@@ -191,3 +191,15 @@ port 27128. It verifies conflict rejection, refresh, undo, prompt insertion,
 sending, delegation to a second fixture, independent cancellation and
 disconnect. Temporary data and the key are discarded on exit. Stop a
 simulator started for this check with `simbox native stop iphone18max`.
+
+### Verify across a private LAN
+
+With both local user installs present and a trusted SSH alias for the paired
+Mac, run `bin/check-lan mac` from strixy. It starts a loopback-only gateway
+over an encrypted SSH reverse forward and creates disposable workspaces.
+It uses only test prompts and local Echo and Delay providers. The peer
+receives a single-use test key through stdin. The test checks both directions
+of catalog exchange, offline writes, a failed offline sync, restart, independent
+preference changes, duplicate delivery, remote task control and key revocation.
+The tunnel and gateway close after the check. It leaves the ordinary
+workspaces and remote-access settings unchanged.

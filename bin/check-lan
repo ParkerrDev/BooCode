@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Test installed releases through a private SSH tunnel and two temporary workspaces."""
+import json
+import os
+from pathlib import Path
+import secrets
+import shlex
+import subprocess
+import sys
+import select
+import tempfile
+
+PEER = r'''
+import json, os, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+os.umask(0o077)
+origin = 'http://127.0.0.1:' + sys.argv[1]
+app = Path.home()/'.local/bin/omarchycode'
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ['OMARCHYCODE_HOME'] = tmp
+    os.chdir(tmp)
+    token = Path(tmp)/'key'
+    token.write_text(input())
+    Path('providers.json').write_text('[{"name":"Echo","command":"cat"},{"name":"Alternate","command":"cat"}]')
+    def cli(*args):
+        return subprocess.check_output([app, *args], text=True, timeout=15)
+    def api(route, body=None):
+        req = urllib.request.Request(origin + '/v1/' + route,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={'Authorization':'Bearer '+token.read_text(),'Content-Type':'application/json'})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req,timeout=6) as res:
+            return json.loads(res.read() or 'null')
+    def sync():
+        return cli('remote','sync',token,origin)
+    assert int(cli('new','1','Echo')) == 1
+    cli('send','1','peer prompt')
+    cli('settings','system','Echo')
+    sync()
+    assert set(json.loads(cli('prompts'))) == {'host prompt','peer prompt'}
+    assert json.loads(cli('settings')) == {'theme':'black','provider':'Echo'}
+    print('merged', flush=True)
+    assert input() == 'offline'
+    cli('send','1','peer offline')
+    cli('settings','black','Alternate')
+    failed=subprocess.run([app,'remote','sync',token,origin],capture_output=True,timeout=10)
+    assert failed.returncode and 'peer offline' in json.loads(cli('prompts'))
+    print('offline ready',flush=True)
+    assert input() == 'reconnect'
+    sync()
+    sync()
+    assert sorted(json.loads(cli('prompts'))) == ['host offline','host prompt','peer offline','peer prompt']
+    assert json.loads(cli('settings')) == {'theme':'light','provider':'Alternate'}
+    assert all('roots' not in p for p in api('workspace')['projects'])
+    thread = api('thread',{'project':1,'provider':'Delay','parent':1})
+    api('run',{'id':thread,'body':'controlled child'})
+    assert api('messages/'+str(thread))['running']
+    api('stop',{'id':thread})
+    for _ in range(50):
+        history = api('messages/'+str(thread))
+        if not history['running']:
+            break
+        time.sleep(.1)
+    assert history['messages'][-1]['body']=='Stopped'
+    print('control passed', flush=True)
+    assert input() == 'revoked'
+    rejected = subprocess.run([app,'remote','sync',token,origin], text=True, capture_output=True, timeout=10)
+    assert rejected.returncode and 'rejected this key' in rejected.stderr
+    print('revocation passed',flush=True)
+'''
+
+
+def check(home, host):
+    app = Path.home() / '.local/bin/omarchycode'
+    env = dict(os.environ, OMARCHYCODE_HOME=str(home))
+    token = home / 'key'
+    token.write_text(secrets.token_hex(32))
+    profiles = [{'name': name, 'command': 'cat'} for name in ('Echo', 'Alternate')]
+    (home / 'providers.json').write_text(json.dumps(profiles + [
+        {'name':'Delay','command':'sh','args':['-c','cat; sleep 60']}
+    ]))
+
+    def cli(*args):
+        return subprocess.check_output([app, *args], env=env, cwd=home, text=True, timeout=10)
+
+    def start(port):
+        job = subprocess.Popen([app, 'remote', token, '--port', str(port), '--control', '--sync'],
+                               cwd=home, env=env, stderr=subprocess.PIPE, text=True)
+        line = job.stderr.readline().strip()
+        if not line.startswith('Listening on 127.0.0.1:'):
+            job.terminate()
+            job.wait()
+            raise RuntimeError(line)
+        return job, int(line.rsplit(':', 1)[1])
+
+    def stop(job):
+        job.terminate()
+        job.wait(timeout=8)
+
+    assert int(cli('new', '1', 'Echo')) == 1
+    cli('send', '1', 'host prompt')
+    cli('settings', 'black')
+    gateway, port = start(0)
+    peer_port = 35000 + secrets.randbelow(15000)
+    command = 'python3 -c ' + shlex.quote(PEER) + ' ' + str(peer_port)
+    transport = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                 '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=6',
+                 '-R', f'127.0.0.1:{peer_port}:127.0.0.1:{port}', '--', host, command]
+    peer = None
+    try:
+        peer = subprocess.Popen(transport, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+        def phase(request, expected):
+            print(request, file=peer.stdin, flush=True)
+            if not select.select([peer.stdout], [], [], 40)[0]:
+                raise RuntimeError(f'Peer timed out waiting for {expected}')
+            observed = peer.stdout.readline().strip()
+            if observed != expected:
+                raise RuntimeError(f'Missing confirmation of {expected}')
+            print(expected, flush=True)
+
+        phase(token.read_text(), 'merged')
+        assert set(json.loads(cli('prompts'))) == {'host prompt', 'peer prompt'}
+        assert json.loads(cli('settings')) == {'theme':'black', 'provider':'Echo'}
+        stop(gateway)
+        cli('settings', 'light', 'Echo')
+        cli('send', '1', 'host offline')
+        phase('offline', 'offline ready')
+        gateway, _ = start(port)
+        phase('reconnect', 'control passed')
+        assert json.loads(cli('settings')) == {'theme':'light','provider':'Alternate'}
+        assert sorted(json.loads(cli('prompts'))) == [
+            'controlled child', 'host offline', 'host prompt', 'peer offline', 'peer prompt']
+        stop(gateway)
+        token.write_text(secrets.token_hex(32))
+        gateway, _ = start(port)
+        phase('revoked', 'revocation passed')
+        assert peer.wait(timeout=8) == 0
+    finally:
+        if gateway.poll() is None:
+            stop(gateway)
+        if peer and peer.poll() is None:
+            peer.stdin.close()
+            try:
+                peer.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                peer.terminate()
+                peer.wait(timeout=5)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as folder:
+        check(Path(folder), sys.argv[1])

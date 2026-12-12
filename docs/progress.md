@@ -87,6 +87,14 @@ inventory is still expanding. Only rows with a reproducible pass count.
   profile on strixy. Both physical desktops have a Brave native host
   registration. Extension activation in the normal profiles remains open.
 
+- D4-lan, `a0428e3`. [Installed machine test](../bin/check-lan) passed between
+  strixy and the physical Apple Silicon Mac with an encrypted private SSH
+  forward. Both wrote offline. The Mac retained a new prompt through a
+  failed sync, merged independent edits after gateway restart and retried
+  without duplicates. It launched a synthetic child on strixy, cancelled
+  that child, observed the result and lost access after key rotation.
+  No real workspace, credential or external provider was used.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
@@ -128,9 +136,9 @@ the disposable workspace. Counts change as the source evolves.
 | D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. Resolve D2-sign and run the full physical matrix. |
 | D3-L | Partial | Real Chromium lifecycle passed. Verify the normal Brave profile. |
 | D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |
-| D4-C | Partial | Repeat the loopback convergence checks on separate devices. |
+| D4-C | Partial | Physical LAN merge and retry passed. Check same-field conflicts between hardware peers. |
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
-| D4-N | Partial | Verify pairing, revocation and session continuity on LAN and WAN. |
+| D4-N | Partial | LAN tunnel, control and revoked key passed. Verify pairing and WAN handoff. |
 | D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Verify named operations with the production runner and on paired hardware. |
 | F1 | Partial | [Bend](../proofs/revisions.bend). Extend account and lease models to switching and recovery, then rerun with release tests. |
 
