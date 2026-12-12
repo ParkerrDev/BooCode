@@ -220,6 +220,47 @@ checks below describe the parts that do work.
 
 ## Release checks on strixy
 
+### C2, installed account meters on December 12, 2026
+
+- `b4f8225` runs on both desktops. Linux `bin/test` passed with both
+  inherited workspace variables pointing into `/dev/null`. Release builds
+  passed and `bin/install` produced three byte-identical Linux binaries.
+  On the paired Mac, `bin/apple-stage mac`, `python3 check-mac` and
+  `python3 apple-install mac-local` verified the archives, fresh install,
+  migration, injected rollback, ad hoc signature and legacy link.
+  SHA-256 of the CLI on strixy was
+  `74dc84d7b1d027aa4a5b4a52cb7647d5f38d91f950297693938d3c4050200151`
+  and on Apple Silicon it was
+  `b10ab5d252b0d250ef7f83cbe5ea5b3754fde57610d6007ce03f4605d19edeb7`.
+- `node omarchy/check-accounts.mjs ~/.local/bin/pbraincode` exercises the
+  CLI and the exact parser used in the bar. The fixture has two IDs in
+  one file. A third profile has no binding. It checked the badge after
+  disable and re-enable, free reset expiry, offline, stale, missing and
+  zero readings. The [storage test](../tests/workspace.rs) also rejects
+  duplicate IDs. A prior binary failed at the new ID discovery command.
+- `node omarchy/check-installed.mjs` verified that the installed plugin was
+  enabled and matched the checkout, and compared all five enabled profiles
+  to the parsed panel. With a disposable configuration it checked 23
+  real collector files and six current windows including remaining
+  percentages and reset timestamps. Counts vary as new reports arrive.
+  No usage records or account identities were copied into the repository.
+- The [Rune test](../desktop/src/tests.rs) set and reopened an account ID,
+  then observed changed limits on disk. `python3 tests/terminal.py APP`
+  passed on both installed clients. A 47-column PTY scrolled through eight
+  windows, refreshed without a keystroke and recovered the original draft.
+  `bin/check-limits OUTPUT` captured the installed Rune and foot views on
+  separate private desks on strixy. Reviewed the fixtures with a 0% account,
+  an Office account at 35% and 68% with two credits and a local provider
+  without metering. Replacing the report removed the Office values and
+  displayed Offline. Both desks closed after capture.
+- The built-in `omarchy.agents` plugin uses its own visibility settings,
+  collector identities and account grouping. The checks above cover
+  pBrainCode's button and clients. Matching that separate panel and
+  verifying all live account types, including issued reset credits, remain
+  open. Older builds reject the new optional `usage_account` field if present.
+
+### Earlier release checks
+
 - D3-grants, `00ad99a`. Browser fixtures exercise the native handshake, stale
   document IDs, grant changes and revoked permissions. Check a real browser
   separately. See [integration checks](../integrations/check).
@@ -544,7 +585,7 @@ the disposable workspace. Counts change as the source evolves.
 | B3 | Partial | B3-pages, B3-search, B3-size and cross-device reuse passed. Verify full-size touch editing and physical phone reuse. |
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
-| C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
+| C2 | Partial | [Installed meter checks](../omarchy/check-installed.mjs) and [subscription tests](../omarchy/check-accounts.mjs) passed. Reconcile the native Agents panel and check real reset credits. |
 | C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |
 | C4 | Verified | [Comparison](../src/analysis.rs), C4-routing and C4-offline passed with explicit provider mappings. |
 | C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
@@ -609,7 +650,7 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Run `git status -sb` and inspect recent commits. Both desktops have the
-`3399fda` application and the original entry points. The iOS simulator is
+`b4f8225` application and the original entry points. The iOS simulator is
 off. The published build completed 30 warm searches under host load.
 T1 missed 14 measured deadlines. Repeat F3 with controlled load and cold
 starts before drawing a conclusion. Exercise B1 with real provider streams,
