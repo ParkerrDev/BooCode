@@ -416,3 +416,76 @@ fn profile_form_tests_without_saving_then_edits_and_disables_the_same_profile() 
     assert!(store.profiles()?.contains(&edited));
     Ok(())
 }
+
+fn pump_until(rt: &mut Runtime<Studio>, condition: impl Fn(&Studio) -> bool) -> Result<()> {
+    for _ in 0..900 {
+        rt.update(|studio, tx| {
+            studio.poll(0., tx);
+        });
+        rt.frame(0.);
+        if condition(&rt.state) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    anyhow::bail!(
+        "Timed out waiting for the desk. Last notice {:?}",
+        rt.state.note
+    )
+}
+
+#[test]
+#[ignore = "bin/check-agents --desktop supplies a private network and four isolated Codex profiles"]
+fn four_installed_agents_in_rune() -> Result<()> {
+    use std::path::Path;
+    anyhow::ensure!(
+        std::env::current_exe()? == Path::new("/desktop-test") && Path::new("/check.py").is_file(),
+        "Use bin/check-agents with --desktop"
+    );
+    let store = Store::open()?;
+    store.save_layout(&[1, 2, 3, 4])?;
+    let make = || {
+        let state = Studio::open(Ok(store.clone()), String::new());
+        let mut rt = Runtime::new(state, Studio::view, (1420., 900.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+        rt.frame(0.);
+        rt
+    };
+    let mut rt = make();
+    for n in 1..=4 {
+        click(&mut rt, &format!("pane-{n}/prompt"))?;
+        rt.paste(format!("task-{n}"));
+        rt.frame(0.);
+        click(&mut rt, &format!("pane-{n}/send"))?;
+        pump_until(&mut rt, |s| s.jobs.contains_key(&n))?;
+    }
+    pump_until(&mut rt, |s| {
+        s.jobs.len() == 4 && Path::new("/tmp/all-active").is_file()
+    })?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("keep");
+    rt.frame(0.);
+    let (before, _) = rt.find("columns-top").context("columns")?;
+    drag(&mut rt, "columns-top", 74., 0.)?;
+    click(&mut rt, "pane-2/maximize")?;
+    assert!(rt.find("pane-4/prompt").is_none());
+    click(&mut rt, "pane-2/stop")?;
+    pump_until(&mut rt, |s| s.jobs.len() == 3 && !s.jobs.contains_key(&2))?;
+    assert_eq!(store.inspect(2)?.status, "stopped");
+    click(&mut rt, "pane-2/maximize")?;
+    click(&mut rt, "pane-2/close")?;
+    assert_eq!(rt.state.jobs.len(), 3);
+    std::fs::write("/tmp/closed", "")?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty() && s.pending.layout == super::RequestState::Idle
+    })?;
+    rt.update(Studio::quit);
+    drop(rt);
+    let rt = make();
+    assert_eq!(rt.state.ids(), [1, 3, 4]);
+    assert_eq!(rt.state.pane(1).context("first")?.draft.text, "keep");
+    let (after, _) = rt.find("columns-top").context("restored columns")?;
+    assert!(after > before + 40.);
+    Ok(())
+}

@@ -156,13 +156,28 @@ checks below describe the parts that do work.
   the test successfully, stopped the simulator and restored automatic GPU
   selection. The test retries address entry only if the field stayed empty.
 
-- C1-settings. The [Rune settings test](../desktop/src/tests.rs) adds and
+- C1-settings, `0e4af2b`. The [Rune settings test](../desktop/src/tests.rs) adds and
   tests a local command, edits arguments and toggles the account. The
   [storage tests](../tests/workspace.rs) reject a failed command and a
   stale definition. A [process check](../tests/shell.sh) verifies that an
   account-specific launch clears inherited API keys and fails with a missing
   account home. `bin/test` passed. Check sanctioned routing, real sign-in
   and provider-specific cache, session and credential isolation separately.
+  Installed and checked the release on strixy and the M2 Mac, including
+  native GPU rendering and the OpenAir plugin check on both machines.
+
+- B1-G-process, after `0e4af2b`. On strixy run
+  `bin/check-agents target/release/omarchycode --desktop`. The Rune test
+  launched four installed Codex CLI 0.177.3 processes with four separate
+  local Responses fixtures. Verified resize, zoom, stop, restore and close
+  during overlapping turns, peer replies and draft recovery after restart.
+  This exercises Rune input handlers without opening a Wayland window.
+- C5-B-local, after `0e4af2b`. [Brainshell check](../bin/check-brainshell)
+  passed against Brainshell 0.1.0 and local `qwen4-35b-a3b-geode-q4i` on
+  port 8082. The test stopped a turn, ran two more on the same thread,
+  checked the temporary tool trace for each fresh file token, then matched
+  the answers against saved history. Test account setup and per-pane model
+  selection used an isolated home. Check visible live tool progress separately.
 
 ## Import rehearsal
 
@@ -189,7 +204,7 @@ the disposable workspace. Counts change as the source evolves.
 | A1 | Partial | [CLI](../src/main.rs) and [TUI](../src/tui.rs). Expand the upstream workflow inventory and exercise each workflow with T3 unavailable. |
 | A2 | Partial | [Import](../src/history.rs). Repeat import, rollback and archives exercised. Migrate outstanding work, settings and session state. |
 | A3 | Partial | [Manifest](../Cargo.toml). Rust core and Rune clients. Replace remaining service scripts and audit each platform boundary. |
-| B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat with live agents during resizing, draft recovery, scrolling and cancellation. |
+| B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat four-process check with long scrolling histories, real models, focus and narrow windows. |
 | B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
 | B3 | Partial | [Revision tests](../tests/workspace.rs). Exercise inspection, edit, undo and catalog reuse from every client. |
@@ -198,7 +213,7 @@ the disposable workspace. Counts change as the source evolves.
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
 | C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |
 | C4 | Partial | [Comparison](../src/analysis.rs). Verify metric coverage, offline behavior and selection through to execution. |
-| C5-B | Partial | Verify a Brainshell task end to end with cancellation and recovery. |
+| C5-B | Partial | Live task and recovery passed. Check tool progress in the interactive clients. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
 | D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Metal offscreen paint passed. Check native window activation and the physical display. |

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Exercise the installed Brainshell CLI and a loopback model with a private project."""
+from pathlib import Path
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+if __file__ != '/exercise.py':
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    agent = Path(shutil.which('bs') or 'bs').resolve(strict=True)
+    os.execvp('bwrap', [
+        'bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--ro-bind', '/usr', '/usr',
+        '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
+        '--symlink', 'usr/lib', '/lib64', '--proc', '/proc', '--dev', '/dev',
+        '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/home/test', '--dir', '/project',
+        '--chdir', '/project', '--clearenv', '--setenv', 'HOME', '/home/test',
+        '--setenv', 'PATH', '/local:/usr/bin', '--setenv', 'TERM', 'dumb',
+        '--ro-bind', str(binary), '/local/oc', '--ro-bind', str(agent), '/local/bs',
+        '--ro-bind', str(Path(__file__).resolve()), '/exercise.py', 'python3', '-u', '/exercise.py'
+    ])
+
+subprocess.run(['bs', '--version'], check=True)
+base = 'http://127.0.0.1:8082/v1'
+with urllib.request.urlopen(base+'/models',timeout=5) as stream:
+    model = json.load(stream)['data'][0]['id']
+config = Path.home() / '.config/brainshell'
+config.mkdir(parents=True)
+(config/'brainshell.json').write_text(json.dumps({
+    'model':'local/check', 'catalog':False, 'effort':'low',
+    'providers':{'local':{'settings':{'baseURL':base},'models':{
+        'check':{'modelID':model,'limit':{'context':131072,'output':2048},
+                 'body':{'temperature':0.0, 'reasoning_effort':'low'}}
+    }}}
+}))
+
+
+def cli(*args):
+    return json.loads(subprocess.check_output(['oc', *args],timeout=8))
+
+
+def task(text, stop):
+    worker = subprocess.Popen(['oc','send',thread,text],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        for _ in range(70):
+            turn = cli('inspect',thread)
+            if turn['turn']:
+                break
+            time.sleep(.05)
+        assert turn['status']=='running' and turn['turn']
+        if stop:
+            cli('stop',thread,turn['turn'])
+        reply,errors = worker.communicate(timeout=10 if stop else 110)
+        if (worker.returncode != 0) != stop:
+            raise SystemExit(errors.decode(errors='replace')[-450:])
+        return reply.decode()
+    finally:
+        if worker.poll() is None:
+            turn=cli('inspect',thread)
+            if turn['turn'] and not turn['stopping']:
+                cli('stop',thread,turn['turn'])
+            worker.wait(timeout=8)
+
+
+thread=str(cli('new','1','Brainshell'))
+cli('model',thread,'local/check')
+task('Write a paragraph about grass.', True)
+assert cli('inspect',thread)['status']=='stopped'
+print('Stopped the first turn')
+for filename in ['sample.txt','another.txt']:
+    marker = 'book-' + secrets.token_hex(8)
+    Path(filename).write_text(marker+'\n')
+    answer = task(f'Use your read tool on {filename} in this directory. Reply only with the line in the file.',False)
+    assert marker in answer and answer==cli('messages',thread)[-1]['body']+'\n', (len(answer),marker in answer)
+    trace = Path.home() / '.local/state/brainshell/trace.jsonl'
+    records = (json.loads(line) for line in trace.read_text().splitlines())
+    assert any(row.get('kind') == 'tool' and row.get('ok') and filename in row['saw']
+               and marker in row['said'] for row in records), 'Missing a successful file read'
+    assert cli('inspect',thread)['status']=='idle'
+    print('Verified fresh file contents and saved reply for',filename)
+print('PASS: Brainshell, cancellation, recovery, live tool reads, history.',model)

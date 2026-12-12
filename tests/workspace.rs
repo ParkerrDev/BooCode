@@ -422,6 +422,12 @@ fn selected_models_survive_reopen_and_stay_local_to_one_thread() -> Result<()> {
         store.thread_by_id(third)?.model.as_deref(),
         Some("provider/model#high")
     );
+    let local = store.thread_with_model(1, "Brainshell", None, Some("local/qwen"))?;
+    assert!(store.set_model(local, Some("local/")).is_err());
+    assert_eq!(
+        store.thread_by_id(local)?.model.as_deref(),
+        Some("local/qwen")
+    );
     Ok(())
 }
 

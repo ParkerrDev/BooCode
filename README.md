@@ -137,7 +137,7 @@ Search from the models panel for measured variants, output speed, latency
 and token prices. To use a model, enter the exact ID accepted by the pane's
 provider and choose **Apply to pane**. Clear it to use the profile default.
 A leaderboard name can refer to multiple variants and does not select one
-automatically. This works with Codex, Claude and OpenCode. OpenCode uses
+automatically. This works with Codex, Claude, OpenCode and Brainshell. The latter two use
 `provider/model`. To inspect, set or clear the override from a shell, use
 `omarchycode model THREAD`, `omarchycode model THREAD ID` or
 `omarchycode model THREAD -`. No turn is sent when choosing a model.
@@ -223,4 +223,8 @@ tests and describe what the models leave out.
 On Linux with Bubblewrap, zstd and an installed Codex CLI under /usr, run
 `bin/check-agents target/release/omarchycode` to exercise four independent
 CLI processes in a network namespace against a local Responses test server.
+Append `--desktop` to drive the same four agents through Rune. With Brainshell
+installed and a local model serving tool calls on `127.0.0.1:8082/v1`, run
+`bin/check-brainshell target/release/omarchycode` to check cancellation,
+file reads and recovery using an isolated home and disposable project.
 See [measurements](docs/startup.md) for the terminal startup procedure.

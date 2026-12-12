@@ -4,8 +4,11 @@ use rusqlite::{Connection, params};
 impl Profile {
     pub(crate) fn apply_model(&mut self, model: &str) -> Result<()> {
         check(
-            matches!(self.command.as_str(), "codex" | "claude" | "opencode"),
-            "Model overrides require a Codex, Claude or OpenCode profile",
+            matches!(
+                self.command.as_str(),
+                "codex" | "claude" | "opencode" | "bs"
+            ),
+            "Model overrides require a Codex, Claude, Brainshell or OpenCode profile",
         )?;
         check(
             model.len() <= 192
@@ -16,12 +19,12 @@ impl Profile {
                 && !model.contains(".."),
             "Enter a single provider model ID",
         )?;
-        if self.command == "opencode" {
+        if matches!(self.command.as_str(), "opencode" | "bs") {
             check(
                 model
                     .split_once('/')
                     .is_some_and(|(provider, name)| !provider.is_empty() && !name.is_empty()),
-                "Use provider/model for OpenCode",
+                "Use provider/model for OpenCode or Brainshell",
             )?;
         }
         check(

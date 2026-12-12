@@ -36,7 +36,7 @@ fn builtins() -> Vec<Profile> {
         ),
         ("Claude", "claude", vec!["-p"]),
         ("OpenCode", "opencode", vec!["run"]),
-        ("Brainshell", "bs", vec!["--ask"]),
+        ("Brainshell", "bs", vec!["--ask", "--quiet"]),
         ("ChatGPT", "omarchycode", vec!["tool", "chat", "ask"]),
     ]
     .into_iter()
