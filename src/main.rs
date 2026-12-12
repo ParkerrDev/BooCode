@@ -2,6 +2,7 @@ mod children;
 mod inbox;
 mod knowledge;
 mod openair;
+mod ports;
 mod tui;
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::{Profile, Settings, Store};
@@ -50,6 +51,7 @@ const HELP: &str = "pBrainCode
   github PROJECT worktree OWNER/REPO NUMBER HEAD_SHA [--folder PATH]
   github PROJECT pulls|issues [STATE] [PAGE] [--folder PATH]
   github PROJECT pr|issue|files|reviews|inline|commits|comments|checks NUMBER [PAGE] [--folder PATH]
+  upstream check | list [BEFORE] | watch | open   Review T3 Code and Herdr commits
   alerts enable|disable PROJECT OWNER/REPO
   alerts link THREAD OWNER/REPO SHA|pr:NUMBER
   alerts list PROJECT           Project inbox and polling status
@@ -113,6 +115,7 @@ fn main() -> Result<()> {
         "openair-plugin" => openair::adapter()?,
         "delegate" | "children" | "collect" => children::run(&Store::open()?, cmd, rest)?,
         "github" => github(&Store::open()?, rest)?,
+        "upstream" => ports::run(&Store::open()?, rest)?,
         "alerts" => alerts(&Store::open()?, rest)?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
     }

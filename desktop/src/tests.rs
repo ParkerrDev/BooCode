@@ -1165,3 +1165,44 @@ fn lost_delivery(root: &std::path::Path, store: &Store) -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn upstream_approval_is_explicit_and_covers_writing_and_pushing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    let seed = r#"import sqlite3,sys,json
+with sqlite3.connect(sys.argv[1]) as db:
+    assessment = dict(recommendation='adapt', change='fix', rationale='yes', risks='risk', plan='work', tests='verify')
+    db.execute("INSERT INTO upstream_reviews(repo,sha,title,state,analysis,sample) VALUES(?,?,?,'ready',?,'{}')",
+               ('herdrdev/herdr','a'*40,'Check edits',json.dumps(assessment)))"#;
+    let status = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(seed)
+        .arg(dir.path().join("state.db"))
+        .status()?;
+    anyhow::ensure!(status.success(), "Cannot create review");
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "upstream")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "upstream-1")?;
+    rt.update(|s, _| s.submit());
+    assert!(
+        store
+            .run_port(|_| Err("Unexpected launch".into()))?
+            .is_none()
+    );
+    click(&mut rt, "review-port")?;
+    settle_write(&mut rt)?;
+    assert_eq!(store.run_port(|_| Ok("c".repeat(40)))?, Some(1));
+    assert!(
+        store
+            .run_port(|_| Err("Unexpected retry".into()))?
+            .is_none()
+    );
+    click(&mut rt, "reviews-refresh")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "upstream-1")?;
+    assert!(rt.find("review-port").is_none());
+    Ok(())
+}

@@ -13,6 +13,7 @@ impl Studio {
                 Some(
                     Panel::Edit(..)
                         | Panel::Inbox
+                        | Panel::Upstream
                         | Panel::AddProfile
                         | Panel::Project
                         | Panel::Folder
@@ -48,6 +49,9 @@ impl Studio {
         self.found = None;
         self.history = None;
         self.panel = Some(panel);
+        if panel == Panel::Upstream {
+            self.load_reviews(None);
+        }
         if panel == Panel::Inbox {
             self.open_inbox();
         }
@@ -180,6 +184,7 @@ impl Studio {
     pub fn panel_view(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let (title, content) = match panel {
+            Panel::Upstream => ("Upstream reviews", self.upstream_view()),
             Panel::Inbox => (self.inbox_title(), self.inbox_view()),
             Panel::Github => ("GitHub", self.github_view()),
             Panel::Changes => ("Project changes", self.changes()),
@@ -789,6 +794,7 @@ impl Studio {
             ("Changes and worktrees", "Ctrl G"),
             ("GitHub", "Ctrl J"),
             ("Crash reports", "Ctrl U"),
+            ("Upstream reviews", "Ctrl I"),
             ("Find threads", "Ctrl F"),
             ("Prompt catalog", "Ctrl K"),
             ("Project knowledge", "/brain help"),

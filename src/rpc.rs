@@ -10,7 +10,15 @@ pub(crate) fn invalid(message: &str) -> Error {
     Error::Invalid(message.to_owned())
 }
 
-pub(crate) async fn exchange(mut cmd: Command, input: Option<&Value>) -> Result<String> {
+pub(crate) async fn exchange(cmd: Command, input: Option<&Value>) -> Result<String> {
+    bounded(cmd, input, Duration::from_secs(12)).await
+}
+
+pub(crate) async fn bounded(
+    mut cmd: Command,
+    input: Option<&Value>,
+    limit: Duration,
+) -> Result<String> {
     let mut child = cmd
         .kill_on_drop(true)
         .stdin(Stdio::piped())
@@ -27,7 +35,7 @@ pub(crate) async fn exchange(mut cmd: Command, input: Option<&Value>) -> Result<
         .ok_or_else(|| invalid("Missing RPC output"))?
         .take(1_048_577);
     let mut text = String::new();
-    tokio::time::timeout(Duration::from_secs(12), async {
+    tokio::time::timeout(limit, async {
         if let Some(body) = input {
             stdin.write_all(format!("{body}\n").as_bytes()).await?;
         }

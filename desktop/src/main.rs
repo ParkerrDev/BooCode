@@ -9,6 +9,7 @@ mod panels;
 mod profiles;
 mod reading;
 mod session;
+mod upstream;
 use layout::{Pane, PaneAction};
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,7 @@ enum Panel {
     Changes,
     Github,
     Inbox,
+    Upstream,
     Help,
     Edit(i64, i64),
     Quit,
@@ -108,6 +110,7 @@ struct Studio {
     task_only: bool,
     github: github::Browser,
     inbox: inbox::Inbox,
+    upstream: upstream::Browser,
     matches: Option<Vec<String>>,
     found: Option<Vec<i64>>,
     history: Option<omarchycode::Revision>,
@@ -182,7 +185,9 @@ impl Studio {
             s.monitor_actions();
         }
         let mut app = Self::open(store, initial);
-        if let Ok(id) = std::env::var("PBRAINCODE_INBOX") {
+        if std::env::var_os("PBRAINCODE_UPSTREAM").is_some() {
+            app.panel = Some(Panel::Upstream);
+        } else if let Ok(id) = std::env::var("PBRAINCODE_INBOX") {
             app.panel = Some(Panel::Inbox);
             app.inbox.launch = id.parse().ok();
         }
@@ -239,6 +244,7 @@ impl Studio {
             task_only: false,
             github: github::Browser::default(),
             inbox: inbox::Inbox::default(),
+            upstream: upstream::Browser::default(),
             matches: None,
             found: None,
             history: None,
@@ -254,6 +260,9 @@ impl Studio {
 
     fn setup(&mut self, wake: Waker) {
         self.worker = self.store.clone().map(|s| Worker::new(s, wake));
+        if self.panel == Some(Panel::Upstream) {
+            self.load_reviews(None);
+        }
         if self.panel == Some(Panel::Inbox) {
             self.open_inbox();
         }
@@ -324,6 +333,7 @@ impl Studio {
             Key::Command('w') if self.panel.is_some() => Action::Dismiss,
             Key::Command('w') if !self.others.is_empty() => Action::Close(self.active.number),
             Key::Command('b') => Action::ToggleSidebar,
+            Key::Command('i') => Action::Show(Panel::Upstream),
             Key::Command('u') => Action::Show(Panel::Inbox),
             Key::Command('j') => Action::Show(Panel::Github),
             Key::Command('g') => Action::Show(Panel::Changes),

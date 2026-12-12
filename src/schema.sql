@@ -178,3 +178,15 @@ CREATE TABLE IF NOT EXISTS incidents(
 );
 CREATE UNIQUE INDEX IF NOT EXISTS active_incident ON incidents(fingerprint) WHERE status='open';
 CREATE INDEX IF NOT EXISTS recent_incidents ON incidents(last_seen,id);
+
+CREATE TABLE IF NOT EXISTS upstream_heads(
+ repo TEXT PRIMARY KEY, tip TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS upstream_reviews(
+ id INTEGER PRIMARY KEY, repo TEXT NOT NULL, sha TEXT NOT NULL,
+ title TEXT NOT NULL, analysis TEXT, sample TEXT, model TEXT,
+ state TEXT NOT NULL DEFAULT 'queued', detail TEXT, attempts INTEGER DEFAULT 0,
+ retry INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT(unixepoch()),
+ UNIQUE(repo,sha)
+);
+CREATE INDEX IF NOT EXISTS next_review ON upstream_reviews(state,retry,id);

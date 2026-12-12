@@ -14,6 +14,7 @@ python3 tests/delegation.py target/debug/omarchycode
 python3 tests/github.py target/debug/omarchycode
 python3 tests/incidents.py target/debug/omarchycode
 python3 tests/signing.py
+python3 tests/upstream.py target/debug/omarchycode
 if command -v magick >/dev/null && command -v zbarimg >/dev/null; then
   python3 tests/pairing.py target/debug/omarchycode
 fi
@@ -23,7 +24,7 @@ fi
 tests/shell.sh target/debug/omarchycode
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs target/debug/omarchycode
-shellcheck openair/package openair/adapter/activity bin/{apple-stage,check-folder-terminal,check-mount,install,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
+shellcheck openair/package openair/adapter/activity bin/{apple-stage,check-folder-terminal,check-mount,install,port-ci,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"

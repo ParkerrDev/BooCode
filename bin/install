@@ -25,6 +25,7 @@ integrations/build "$data/integrations"
 install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
 install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
 if [[ $(uname -s) == Linux ]]; then
+  install -Dm644 omarchy/pbraincode-upstream.service "$root/share/systemd/user/pbraincode-upstream.service"
   unit=pbraincode-alerts.service
   install -Dm644 "omarchy/$unit" "$root/share/systemd/user/$unit"
   if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" &&

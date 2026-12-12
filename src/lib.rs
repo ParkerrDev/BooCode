@@ -22,6 +22,7 @@ mod run;
 mod session;
 mod store;
 mod turn;
+pub mod upstream;
 pub use accounts::Profile;
 pub use analysis::{Comparison, Variant};
 pub use model::ModelLink;

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root=$PWD
+test -x "$root/bin/test"
+test -d "$root/integrations"
+for path in "$root/target" "$root/integrations" "$root/integrations/target" "$root/integrations/bin"; do
+  test ! -L "$path"
+done
+mkdir -p "$root/target" "$root/integrations/target" "$root/integrations/bin"
+build=${PORT_BUILD:-$root}
+mkdir -p "$build/target" "$build/integrations/target"
+toolchain=$(rustc --print sysroot)
+bend=$(realpath "$(command -v bend)")
+node=$(realpath "$(command -v node)")
+exec bwrap --die-with-parent --unshare-all --new-session \
+  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
+  --dev /dev --proc /proc --tmpfs /tmp --dir /build --dir /build/.cargo \
+  --ro-bind "$toolchain" /rust --ro-bind "$HOME/.cargo/registry" /build/.cargo/registry \
+  --ro-bind "$HOME/.cargo/git" /build/.cargo/git \
+  --ro-bind "$HOME/.bend/bend2" /bend2 --ro-bind "$HOME/.bend/bendtt" /build/.bend/bendtt \
+  --ro-bind /etc/ImageMagick-7 /etc/ImageMagick-7 --ro-bind /etc/fonts /etc/fonts --ro-bind "$bend" /tools/bend --ro-bind "$node" /tools/node \
+  --ro-bind "$root" /project --bind "$build/target" /project/target \
+  --bind "$build/integrations/target" /project/integrations/target \
+  --tmpfs /project/integrations/bin --chdir /project --clearenv --setenv HOME /build \
+  --setenv PATH /tools:/rust/bin:/usr/bin --setenv CARGO_NET_OFFLINE true \
+  --setenv CARGO_BUILD_JOBS 6 --setenv CARGO_PROFILE_DEV_DEBUG 0 \
+  --setenv CARGO_INCREMENTAL 0 --setenv PBRAINCODE_HOME /dev/null/never-use \
+  --setenv OMARCHYCODE_HOME /dev/null/never-use bin/test

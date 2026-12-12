@@ -1,0 +1,15 @@
+[Unit]
+Description=pBrainCode upstream commit reviews
+ConditionFileIsExecutable=%h/.local/bin/pbraincode
+
+[Service]
+Type=exec
+Environment=PATH=%h/.cargo/bin:/usr/bin:/usr/share/omarchy/bin:%h/.local/bin
+ExecStart=%h/.local/bin/pbraincode upstream watch
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
