@@ -1,3 +1,4 @@
+mod openair;
 mod tui;
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::{Profile, Settings, Store};
@@ -29,6 +30,10 @@ const HELP: &str = "OmarchyCode
   find QUERY                    Search titles and transcripts
   prompts [QUERY]               Search saved prompts
   status                        Projects, threads and recent prompts
+  inspect THREAD                Show status and current turn ID
+  stop THREAD TURN              Cancel this turn
+  openair-stop THREAD TURN allow|deny
+                                Change OpenAir permission for this turn
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
   model THREAD [ID|-]           Read, select or clear a model override
@@ -68,7 +73,7 @@ fn main() -> Result<()> {
             let svg = include_str!("../assets/icon.svg").replacen("#9ece6a", &accent, 1);
             write!(io::stdout(), "{svg}")?;
         }
-        "openair-plugin" => adapter()?,
+        "openair-plugin" => openair::adapter()?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
     }
     Ok(())
@@ -92,6 +97,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let id = || Ok::<i64, anyhow::Error>(first()?.parse()?);
     let result = match cmd {
         "tui" => return tui::run(store, args),
+        "inspect" | "stop" | "openair-stop" => openair::control(store, cmd, args)?,
         "status" => json!(store.snapshot()?),
         "model" => model(store, id()?, args)?,
         "usage" => json!(store.providers()?),
@@ -222,30 +228,6 @@ fn model(store: &Store, thread: i64, args: &[String]) -> Result<Value> {
         store.set_model(thread, (value != "-").then_some(value.as_str()))?;
     }
     Ok(json!(store.thread_by_id(thread)?.model))
-}
-
-fn adapter() -> Result<()> {
-    let mut bytes = Vec::new();
-    io::stdin().take(65537).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 65536, "Request exceeds 64 KiB");
-    let req: Value = serde_json::from_slice(&bytes)?;
-    let id = req
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty() && s.len() <= 128)
-        .context("Invalid request id")?;
-    let result = if req.get("schema_version") == Some(&json!(1))
-        && req.get("action") == Some(&json!("activity"))
-        && req.get("params") == Some(&json!({}))
-    {
-        let threads = Store::open()?.snapshot()?.threads;
-        let running = threads.iter().filter(|t| t.status == "running").count();
-        json!({"id":id,"schema_version":1,"ok":true,"result":{"running":running,"threads":threads.len()}})
-    } else {
-        json!({"id":id,"schema_version":1,"ok":false,"error":{"code":"unsupported","message":"Only activity with empty params is supported"}})
-    };
-    writeln!(io::stdout(), "{result}")?;
-    Ok(())
 }
 
 fn delegate(store: &Store, args: &[String]) -> Result<()> {

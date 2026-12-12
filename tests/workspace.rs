@@ -424,3 +424,44 @@ fn selected_models_survive_reopen_and_stay_local_to_one_thread() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn stop_permission_expires_before_the_next_turn_in_the_same_thread() -> Result<()> {
+    use omarchycode::Origin;
+    let (dir, store, other) = fixture()?;
+    let id = store.thread(1, "Slow", None)?;
+    let mut previous = None;
+    for _ in 0..2 {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let owner = store.clone();
+        let task = thread::spawn(move || {
+            owner.run(id, "read", &AtomicBool::new(false), |_| {
+                let _notice = tx.try_send(());
+            })
+        });
+        rx.recv_timeout(Duration::from_secs(5))?;
+        let peer = Store::at(dir.path())?;
+        let live = peer.inspect(id)?;
+        let turn = live.turn.context("missing ID")?;
+        assert_eq!(peer.counts()?, (2, 1));
+        assert!(!live.openair_stop && !live.stopping);
+        assert!(peer.stop_turn(id, &turn, Origin::OpenAir).is_err());
+        peer.allow_openair_stop(id, &turn, true)?;
+        assert!(peer.stop_turn(other, &turn, Origin::OpenAir).is_err());
+        if let Some(old) = previous.as_deref() {
+            assert!(peer.allow_openair_stop(id, old, true).is_err());
+            assert!(peer.stop_turn(id, old, Origin::Local).is_err());
+            assert!(peer.stop_turn(id, old, Origin::OpenAir).is_err());
+        }
+        peer.allow_openair_stop(id, &turn, false)?;
+        assert!(peer.stop_turn(id, &turn, Origin::OpenAir).is_err());
+        peer.allow_openair_stop(id, &turn, true)?;
+        peer.stop_turn(id, &turn, Origin::OpenAir)?;
+        assert!(peer.stop_turn(id, &turn, Origin::OpenAir).is_err());
+        assert!(matches!(task.join(), Ok(Err(Error::Stopped))));
+        assert_eq!(store.inspect(id)?.turn, None);
+        assert_eq!(store.counts()?, (2, 0));
+        previous = Some(turn);
+    }
+    Ok(())
+}

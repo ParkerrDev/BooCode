@@ -95,6 +95,14 @@ inventory is still expanding. Only rows with a reproducible pass count.
   that child, observed the result and lost access after key rotation.
   No real workspace, credential or external provider was used.
 
+- D5-local and F1-stop. The [OpenAir check](../bin/check-openair) passed
+  ten production runner cases on strixy with a private HOME and plugin
+  library. Run `bin/check-openair target/debug/omarchycode OPENAIR/scripts/check-plugin`.
+  The [turn regression](../tests/workspace.rs) rejects an expired grant even
+  after the next turn is authorized. Both additional [Bend laws](../proofs/README.md)
+  and `bin/test` passed. Test the packaged plugin on both installed releases
+  and verify host permission separately.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`

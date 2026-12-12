@@ -10,8 +10,8 @@ test -f "$phone"
 stage=$(mktemp -d "$PWD/target/apple.XXXXXXXX")
 tar -czf "$stage/desktop.tar.gz" -C "$root" OmarchyCode.app
 cp "$phone" "$stage/phone.ipa"
-cp bin/apple-job bin/apple-install tests/terminal.py "$stage/"
-(cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa apple-install apple-job terminal.py >SHA256SUMS)
+cp bin/apple-job bin/apple-install tests/terminal.py bin/check-openair openair/cases.json "$stage/"
+(cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa apple-install apple-job terminal.py check-openair cases.json >SHA256SUMS)
 remote="Dev/omarchycode-build/${stage##*/}"
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$host" "umask 077 && mkdir -p Dev/omarchycode-build && mkdir '$remote'"
 rsync -rt -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' "$stage/" "$host:$remote/"

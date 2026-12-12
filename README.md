@@ -145,9 +145,13 @@ Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
   hub. [Two-way sync](remote/README.md) exchanges theme, preferred provider and
   saved prompts on demand. The host grants sync separately from agent control.
   Account homes and provider commands stay on the device.
-- **OpenAir**. The [activity adapter](openair/adapter) exposes only counts.
-  Install and approve it in OpenAir on the host where it will run. The
-  installed OpenAir and Elevate brokers keep their existing permissions.
+- **OpenAir**. Import the [plugin](openair/adapter/SKILL.md) from
+  `~/.local/share/omarchycode/openair` on Linux or from
+  `Contents/share/omarchycode/openair` in the Mac app. OpenAir handles
+  host approval. Use `omarchycode inspect THREAD` to find the current turn.
+  Use `omarchycode openair-stop THREAD TURN allow` to let OpenAir cancel that
+  turn. Replace `allow` with `deny` to revoke. The plugin can count threads
+  and check status without receiving the transcript or account name.
 
 ## Migration and scope
 

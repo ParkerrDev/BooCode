@@ -24,3 +24,4 @@ if command -v omarchy >/dev/null; then
     install -Dm644 "omarchy/parkerrdev.omarchycode/$item" "$dest/$item"
   done
 fi
+openair/package "$data/openair"

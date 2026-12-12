@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Run the production OpenAir package checker with a disposable local workspace."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[1]
+cli = Path(sys.argv[1]).resolve(strict=True)
+checker = Path(sys.argv[2]).resolve(strict=True)
+runner = shutil.which('openair-plugins')
+if not runner:
+    sys.exit('Install the OpenAir plugin runner first')
+package = Path(sys.argv[3]).resolve(strict=True) if len(sys.argv) > 3 else root / 'openair/adapter'
+
+
+def control(*args):
+    return json.loads(sp.check_output([cli, *args], cwd=home, env=env, timeout=5))
+
+
+def verify(cases):
+    path = home / 'cases.json'
+    path.write_text(json.dumps(cases))
+    proc = sp.run([checker, package, '--binary', runner, '--cases', path],
+                  cwd=home, env=env, timeout=40, stdout=sp.PIPE)
+    if proc.returncode:
+        sys.exit(proc.stdout.decode())
+    report = json.loads(proc.stdout)
+    if not report['ok'] or report['user_library_changed']:
+        sys.exit('Unexpected package checker result')
+    print('Verified', report['executed_cases'], 'cases in a private package library')
+
+
+def probe():
+    staged = Path(__file__).with_name('cases.json')
+    cases = staged if staged.exists() else root / 'openair/cases.json'
+    verify(json.loads(cases.read_text()))
+    control('provider', 'Slow', 'sh', '-c', 'cat; sleep 25')
+    thread = str(control('new', '1', 'Slow'))
+    worker = sp.Popen([cli, 'send', thread, 'private test message'], env=env, cwd=home,
+                      stdout=sp.DEVNULL, stderr=sp.PIPE)
+    try:
+        for _ in range(100):
+            state = control('inspect', thread)
+            if state['turn']:
+                break
+            time.sleep(.025)
+        else:
+            sys.exit('Provider did not start')
+        turn = state['turn']
+        stop = dict(action='stop', params=dict(thread=int(thread), turn=turn))
+        denied = dict(stop, error_contains='missing permission')
+        verify([dict(action='activity', params={}, result=dict(threads=1, running=1)),
+                dict(action='inspect', params=dict(thread=int(thread)), result=state), denied])
+        control('openair-stop', thread, turn, 'allow')
+        control('openair-stop', thread, turn, 'deny')
+        verify([denied])
+        control('openair-stop', thread, turn, 'allow')
+        verify([dict(denied, params=dict(thread=int(thread), turn=turn, grant=True)),
+                dict(denied, params=dict(thread=int(thread), turn=turn+'x')),
+                dict(stop, result=dict(requested=True)), denied])
+        if worker.wait(timeout=5) == 0 or control('inspect', thread)['status'] != 'stopped':
+            sys.exit('Cancellation did not reach the owning process')
+        verify([dict(action='inspect', params=dict(thread=int(thread)),
+                     result=dict(thread=int(thread), turn=None, status='stopped',
+                                 stopping=False, openair_stop=False))])
+    finally:
+        if worker.poll() is None:
+            state = control('inspect', thread)
+            if state['turn']:
+                control('stop', thread, state['turn'])
+            worker.wait(timeout=30)
+
+
+with tempfile.TemporaryDirectory() as directory:
+    home = Path(directory)
+    env = dict(os.environ, HOME=directory)
+    for key in list(env):
+        if key.startswith(('XDG_', 'OMARCHYCODE_')):
+            del env[key]
+    (home / '.local/bin').mkdir(parents=True)
+    (home / '.local/bin/omarchycode').symlink_to(cli)
+    probe()

@@ -58,3 +58,14 @@ CREATE TABLE IF NOT EXISTS thread_models(
  thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
  model TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS live_turns(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ turn TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
+ openair_stop INTEGER NOT NULL DEFAULT 0 CHECK(openair_stop IN (0,1)),
+ stopping INTEGER NOT NULL DEFAULT 0 CHECK(stopping IN (0,1))
+);
+CREATE TRIGGER IF NOT EXISTS release_turn AFTER UPDATE OF status ON threads
+WHEN NEW.status!='running'
+BEGIN
+ DELETE FROM live_turns WHERE thread=NEW.id;
+END;

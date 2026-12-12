@@ -81,3 +81,43 @@ def only_first_claim_wins(slot, first, second):
       {==}
     case Owned{owner}:
       {==}
+
+type Permission is Data:
+  Closed{}
+  Allowed{}
+  Stopping{}
+
+type Target is Data:
+  Same{}
+  Different{}
+
+def remote_stop(target: Target, state: Permission) -> Permission:
+  match target:
+    case Different{}:
+      state
+    case Same{}:
+      match state:
+        case Closed{}:
+          Closed{}
+        case Allowed{}:
+          Stopping{}
+        case Stopping{}:
+          Stopping{}
+
+law stale_stop_leaves_current_turn_intact:
+  for +state: Permission
+  {remote_stop(Different{}, state) == state : Permission}
+
+def stale_stop_leaves_current_turn_intact(state):
+  {==}
+
+law ungranted_turn_cannot_be_stopped:
+  for target: Target
+  {remote_stop(target, Closed{}) == Closed{} : Permission}
+
+def ungranted_turn_cannot_be_stopped(target):
+  match target:
+    case Same{}:
+      {==}
+    case Different{}:
+      {==}

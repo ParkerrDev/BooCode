@@ -8,6 +8,7 @@ pub(crate) struct Request {
     pub roots: Vec<String>,
     pub text: String,
     pub thread: i64,
+    pub watch: crate::turn::Watch,
 }
 
 impl Store {
@@ -106,7 +107,12 @@ impl Store {
             params![thread, prompt],
         )?;
         Self::title(db, thread, db.last_insert_rowid(), prompt)?;
+        db.execute(
+            "INSERT OR REPLACE INTO live_turns(thread) VALUES(?)",
+            [thread],
+        )?;
         Ok(Request {
+            watch: crate::turn::Watch::new(self, thread)?,
             profile,
             roots,
             text,

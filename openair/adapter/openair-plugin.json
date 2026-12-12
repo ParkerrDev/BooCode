@@ -2,8 +2,15 @@
   "schema_version": 1,
   "id": "dev.parkerr.omarchycode",
   "platforms": ["linux", "macos"],
-  "capabilities": [{"id": "workspace.activity", "availability": "available", "reason": null}],
-  "actions": [{"id": "activity", "capability": "workspace.activity", "domain": "read"}],
+  "capabilities": [
+    {"id": "workspace.activity", "availability": "available", "reason": null},
+    {"id": "workspace.stop", "availability": "available", "reason": null}
+  ],
+  "actions": [
+    {"id": "activity", "capability": "workspace.activity", "domain": "read"},
+    {"id": "inspect", "capability": "workspace.activity", "domain": "read"},
+    {"id": "stop", "capability": "workspace.stop", "domain": "plugins"}
+  ],
   "skill": "SKILL.md",
   "entrypoint": {"path": "activity", "args": [], "protocol": "stdio-json-v1", "timeout_ms": 3000}
 }

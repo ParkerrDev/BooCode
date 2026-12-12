@@ -17,7 +17,7 @@ bin/apple-stage mac
 ```
 
 The last command takes an existing trusted SSH host alias. It copies only the two
-packages, packaging helpers, terminal test and checksums into a new private
+packages, packaging helpers, terminal and plugin tests and checksums into a new private
 directory on the paired machine. The name printed after verification is
 relative to the Mac home directory. This transfer needs no access to Downloads.
 For a Mac-only local build, run `bin/mac-build` in a checkout on Apple Silicon.

@@ -12,6 +12,7 @@ The tests exercise the actual storage and process boundaries.
 | applying_preferences_preserves_local_identity | Applying a settings payload leaves the receiving device's local account configuration unchanged. The preferred provider can change. | [paging_exchanges_more_than_the_search_limit_without_leaking_profiles](../remote/tests/sync.rs) |
 | replay_is_idempotent | Reapplying the same agreed preferences gives the same device state. | [a_lost_receipt_replays_safely_then_only_changes_cross_the_wire](../remote/src/tests.rs) |
 | only_first_claim_wins | A held thread cannot be claimed again before release. | [cancellation_releases_a_live_turn_without_blocking_peers](../tests/workspace.rs) |
+| stale_stop_leaves_current_turn_intact, ungranted_turn_cannot_be_stopped | Assuming correct comparison of both identifiers, a stale request preserves all permission states and no remote request changes a closed turn. | [stop_permission_expires_before_the_next_turn_in_the_same_thread](../tests/workspace.rs) |
 
 [Revisions](revisions.bend) assumes a successful write and no concurrent edit.
 [Workspace](workspace.bend) assumes a serial order of successful operations.

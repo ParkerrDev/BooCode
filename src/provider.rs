@@ -76,13 +76,13 @@ pub(crate) fn execute(
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        if cancel.load(Ordering::Acquire) { return Err(Error::Stopped) }
+        if cancel.load(Ordering::Acquire) || req.watch.stopping() { return Err(Error::Stopped) }
         let mut child=cmd.spawn().map_err(|err|{
             Error::Invalid(format!("Could not launch {} in this project: {err}",req.profile.name))
         })?;
         let outcome=tokio::select!{
             result=communicate(&mut child,input,on_text)=>result,
-            ()=cancelled(cancel)=>Err(Error::Stopped),
+            ()=cancelled(cancel,&req.watch)=>Err(Error::Stopped),
             ()=time::sleep(Duration::from_secs(3600))=>Err(Error::Invalid("Agent exceeded one hour".into()))
         };
         if outcome.is_err() && let Some(pid)=child.id(){
@@ -96,9 +96,9 @@ pub(crate) fn execute(
     })
 }
 
-async fn cancelled(cancel: &AtomicBool) {
-    for _ in 0..=72_000 {
-        if cancel.load(Ordering::Acquire) {
+async fn cancelled(cancel: &AtomicBool, watch: &crate::turn::Watch) {
+    for tick in 0..=72_000u32 {
+        if cancel.load(Ordering::Acquire) || (tick.is_multiple_of(5) && watch.stopping()) {
             return;
         }
         time::sleep(Duration::from_millis(50)).await;

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+out="${1:?Choose a destination directory}"
+mkdir -p "$out"
+install -m 644 openair/adapter/SKILL.md openair/adapter/openair-plugin.json "$out/"
+install -m 755 openair/adapter/activity "$out/"
