@@ -4,18 +4,22 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 use crossterm::event::KeyCode;
-use omarchycode::{Client, Session, Store};
+use omarchycode::{Client, MAX_PROMPT_BYTES, Session, Store};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Default, Serialize, Deserialize)]
+pub(super) const MAX_PANES: usize = 4;
+const MAX_DRAFTS: usize = 64;
+const RECOVERED_BYTES: usize = MAX_PROMPT_BYTES.saturating_mul(2).saturating_add(1);
+
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Entry {
     draft: String,
     #[serde(flatten)]
     at: Location,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Layout {
     order: Vec<i64>,
     focus: i64,
@@ -23,6 +27,25 @@ struct Layout {
     columns: u16,
     rows: u16,
     drafts: BTreeMap<i64, Entry>,
+}
+
+impl Layout {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.order.len() <= MAX_PANES
+                && self.drafts.len() <= MAX_DRAFTS.saturating_add(MAX_PANES)
+                && self
+                    .drafts
+                    .values()
+                    .all(|entry| { entry.draft.len() <= RECOVERED_BYTES && entry.at.valid() }),
+            "Invalid terminal session"
+        );
+        ensure!(
+            self.drafts.values().filter(|d| !d.draft.is_empty()).count() <= MAX_DRAFTS,
+            "Too many pending drafts. Send or clear a draft first"
+        );
+        Ok(())
+    }
 }
 
 impl Default for Layout {
@@ -47,15 +70,7 @@ impl Grid {
     pub fn load(store: &Store) -> Result<Self> {
         let session = Session::reserve(store, Client::Terminal)?;
         let saved: Layout = session.load()?.unwrap_or_default();
-        ensure!(
-            saved.order.len() <= 4
-                && saved.drafts.len() <= 68
-                && saved
-                    .drafts
-                    .values()
-                    .all(|d| d.draft.len() <= 262_145 && d.at.valid()),
-            "Invalid terminal session"
-        );
+        saved.validate()?;
         Ok(Self { session, saved })
     }
 
@@ -76,18 +91,25 @@ impl Grid {
             p.columns, p.rows
         )
     }
+}
 
-    pub fn geometry(&self, total: usize, w: u16, h: u16) -> Result<Vec<(usize, Rect)>> {
-        ensure!((1..=4).contains(&total), "Select up to four panes");
+impl Desk {
+    pub(super) fn geometry(&self, (w, height): (u16, u16)) -> Result<Vec<(usize, Rect)>> {
+        let total = self.panes.len();
+        ensure!((1..=MAX_PANES).contains(&total), "Select up to four panes");
         let total = u16::try_from(total)?;
+        let h = height.saturating_sub(1);
         let mut layout = vec![];
         let cols = if w >= 100 && total >= 2 { 2 } else { 1 };
         let rows = total.div_ceil(cols);
+        if self.zoom || h < rows.saturating_mul(3) {
+            return Ok(vec![(self.active, Rect { x: 0, y: 0, w, h })]);
+        }
         for i in 0..total {
             let col = i.checked_rem(cols).context("Invalid column")?;
             let row = i.checked_div(cols).context("Invalid row")?;
-            let (x, width) = span(w, col, cols, self.saved.columns, 28);
-            let (y, height) = span(h, row, rows, self.saved.rows, 4);
+            let (x, width) = span(w, col, cols, self.grid.saved.columns, 28);
+            let (y, height) = span(h, row, rows, self.grid.saved.rows, 4);
             let last = i.saturating_add(1) == total;
             let width = if last && col == 0 { w } else { width };
             layout.push((
@@ -130,7 +152,6 @@ fn span(total: u16, index: u16, count: u16, ratio: u16, min: u16) -> (u16, u16) 
 impl Desk {
     pub fn restore(&mut self, args: &[String]) -> Result<()> {
         let previous = &self.grid.saved;
-        let shared = self.store.layout()?;
         let needs_drafts = previous
             .order
             .iter()
@@ -140,20 +161,30 @@ impl Desk {
                 .map(|arg| arg.parse())
                 .collect::<Result<Vec<i64>, _>>()?
         } else if self.grid.session.primary && !needs_drafts {
-            shared
+            self.store.layout()?
         } else {
             previous.order.clone()
         };
-        for id in ids {
-            self.attach(id)?;
-        }
-        if self.panes.is_empty() {
+        if ids.is_empty() {
             if let Some(t) = self.store.snapshot()?.threads.first() {
                 self.attach(t.id)?;
             } else {
                 self.create(false)?;
             }
         }
+        for id in ids {
+            if let Err(error) = self.attach(id) {
+                if !args.is_empty() {
+                    return Err(error.context(format!("Cannot open thread {id}")));
+                }
+                self.notice = format!("Cannot restore thread {id}. {error}");
+            }
+        }
+        ensure!(
+            !self.panes.is_empty(),
+            "{}. Pass a thread ID to open another pane",
+            self.notice
+        );
         if args.is_empty()
             && let Some(position) = self
                 .panes
@@ -189,11 +220,9 @@ impl Desk {
         Ok((entry.draft, history))
     }
 
-    pub fn save(&mut self) -> Result<()> {
-        let layout = &mut self.grid.saved;
-        layout
-            .drafts
-            .retain(|id, v| !v.draft.is_empty() && !self.panes.iter().any(|p| p.id == *id));
+    pub fn save(&self) -> Result<()> {
+        let mut layout = self.grid.saved.clone();
+        layout.drafts.retain(|_, v| !v.draft.is_empty());
         layout.order = self.panes.iter().map(|p| p.id).collect();
         layout.focus = self.panes.get(self.active).context("No active pane")?.id;
         layout.zoom = self.zoom;
@@ -209,16 +238,8 @@ impl Desk {
                 },
             );
         }
-        ensure!(
-            layout
-                .drafts
-                .values()
-                .filter(|d| !d.draft.is_empty())
-                .count()
-                <= 64,
-            "Too many pending drafts. Reopen a saved thread first"
-        );
-        self.grid.session.save(layout)?;
+        layout.validate()?;
+        self.grid.session.save(&layout)?;
         Ok(())
     }
 }

@@ -2,6 +2,8 @@
 mod accounts;
 pub mod alerts;
 mod brain;
+mod branches;
+pub use branches::{Branch, BranchStart};
 mod rpc;
 pub use brain::Brain;
 mod appearance;
@@ -81,6 +83,8 @@ pub struct Message {
     pub role: String,
     pub body: String,
     pub edited: bool,
+    #[serde(default)]
+    pub can_redo: bool,
     pub version: i64,
 }
 #[derive(Clone, Debug, Serialize)]

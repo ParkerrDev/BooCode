@@ -190,3 +190,16 @@ CREATE TABLE IF NOT EXISTS upstream_reviews(
  UNIQUE(repo,sha)
 );
 CREATE INDEX IF NOT EXISTS next_review ON upstream_reviews(state,retry,id);
+
+CREATE TABLE IF NOT EXISTS conversation_branches(
+ thread INTEGER PRIMARY KEY REFERENCES threads,
+ root INTEGER NOT NULL REFERENCES threads, origin INTEGER NOT NULL REFERENCES threads,
+ message INTEGER NOT NULL REFERENCES messages, version INTEGER NOT NULL,
+ action TEXT NOT NULL CHECK(action IN ('branch','resend','regenerate')),
+ CHECK(thread > origin AND origin >= root)
+);
+CREATE INDEX IF NOT EXISTS branch_tree ON conversation_branches(root,thread);
+CREATE TABLE IF NOT EXISTS redo_edits(
+ id INTEGER PRIMARY KEY, message INTEGER NOT NULL REFERENCES messages, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS redo_order ON redo_edits(message,id);

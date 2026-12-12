@@ -121,3 +121,22 @@ Omarchy through its theme hook regardless of the local app preference.
   still depends on ownership of the exact turn. A fixed accessibility frame
   clips the scrolling rows in screen coordinates so iOS can see the visible
   text and controls at the end of long lists.
+
+## Keep upstream decisions and conversation branches independent
+
+- Check a port against its exact tree object and publish its commit ID.
+  A rename could hide a protected deletion in a name-only patch. Testing
+  in the writer's working directory could include ignored build inputs.
+  Materialize only the checked tree in a private directory for CI.
+- Queue historical upstream commits by full repository and hash. Sharing
+  their queue with the live feeds avoids repeated reviews while preserving
+  the feed checkpoints. A decision is specific to one reviewed commit.
+- Keep conversation lineage separate from delegation. The existing parent
+  field grants a child access to some of its parent's context. Reusing it
+  for forks could reveal messages after the fork or feed back later edits.
+  A branch needs a stable prefix, its own model and folder selection, and
+  fresh execution state. Retrying a reply starts at its preceding prompt.
+- Preserve discarded edits separately from the undo stack. Deleting the
+  last revision on undo used to discard the only copy of the edited reply.
+  Keep undo and redo conditional on the displayed version. A resend creates
+  a separate conversation. Changing the visible transcript never runs tools.

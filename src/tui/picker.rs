@@ -17,6 +17,7 @@ enum Action {
     Messages,
     New(bool),
     Threads,
+    Branches(i64),
     Zoom,
     Reload,
     Limits,
@@ -101,6 +102,7 @@ impl Picker {
             ("Delegate to a provider", Action::New(true)),
             ("Open a conversation", Action::Threads),
             ("Edit a message", Action::Messages),
+            ("Conversation branches", Action::Branches(0)),
             ("Reuse a saved prompt", Action::Prompts),
             ("Zoom or restore", Action::Zoom),
             ("Reload workspace", Action::Reload),
@@ -227,14 +229,14 @@ impl Picker {
         } else if self.prior.is_some() {
             " Left older   Right newer   Up/Down scroll   Esc back to edit"
         } else if self.edit.as_ref().is_some_and(|m| m.edited) {
-            " Ctrl+R history   Enter save for future turns   Ctrl+U clear   Esc cancel"
+            " Ctrl+B branch   Ctrl+S retry   Ctrl+R history   Enter save   Ctrl+U clear   Esc cancel"
         } else if self.edit.is_some() {
-            " Enter save for future turns   Ctrl+U clear text   Esc cancel"
+            " Ctrl+B branch   Ctrl+S retry   Enter save   Ctrl+U clear   Esc cancel"
         } else if matches!(self.source, Some(Search::History(..))) {
             if self.pages.older.is_some() || self.pages.before.is_some() {
                 " PgDn older   PgUp newer   Home latest   Enter edit   Ctrl+U undo   Esc cancel"
             } else {
-                " Type to filter   Up/Down select   Enter edit   Ctrl+U undo revision   Esc cancel"
+                " Type to filter   Up/Down select   Enter edit   Ctrl+U undo   Ctrl+Y redo   Esc cancel"
             }
         } else {
             " Type to filter   Up/Down select   Enter run   Esc close"
@@ -300,9 +302,7 @@ impl Picker {
     ) -> Result<()> {
         let (w, h) = size;
         let width = w.saturating_sub(4).min(96);
-        if width < 6 || h < 5 {
-            return Ok(());
-        }
+        debug_assert!(width >= 6 && h >= 5);
         let x = w.saturating_sub(width) / 2;
         let count = usize::from(h.saturating_sub(4));
         queue!(
@@ -394,7 +394,10 @@ impl Desk {
     }
 
     fn choose_provider(&mut self, delegate: bool) -> Result<()> {
-        ensure!(self.panes.len() < 4, "Four panes open. Close one first");
+        ensure!(
+            self.panes.len() < super::grid::MAX_PANES,
+            "Four panes open. Close one first"
+        );
         let mut menu = Picker::new(if delegate { "Delegate to" } else { "New pane" });
         for (i, provider) in self.store.providers()?.into_iter().enumerate() {
             let usage = provider.usage.as_deref().unwrap_or(&provider.usage_status);
@@ -437,6 +440,9 @@ impl Desk {
         {
             return menu.history_key(&self.store, key.code);
         }
+        if ctrl && let KeyCode::Char(action @ ('b' | 's' | 'y')) = key.code {
+            return self.edit_action(action);
+        }
         let paging = matches!(
             key.code,
             KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home
@@ -454,13 +460,17 @@ impl Desk {
         {
             menu.refresh(&self.store)?;
         }
+        self.menu_input(key.code, ctrl)
+    }
+
+    fn menu_input(&mut self, code: KeyCode, ctrl: bool) -> Result<()> {
         let mut menu = self.picker.take().context("Closed menu")?;
-        let result = match key.code {
+        let result = match code {
             KeyCode::Esc => return Ok(()),
             KeyCode::Enter => self.confirm(&mut menu, false),
             KeyCode::Char('u') if ctrl && menu.edit.is_none() => self.confirm(&mut menu, true),
             _ => {
-                let result = match key.code {
+                let result = match code {
                     KeyCode::Up => {
                         menu.selection = menu.selection.saturating_sub(1);
                         Ok(())
@@ -490,6 +500,69 @@ impl Desk {
             self.picker = Some(menu);
         }
         result
+    }
+
+    fn edit_action(&mut self, key: char) -> Result<()> {
+        let menu = self.picker.as_mut().context("Closed menu")?;
+        if key == 'y' && menu.edit.is_none() {
+            menu.refresh(&self.store)?;
+            let Action::Message(index) = menu.selected()? else {
+                return Ok(());
+            };
+            let m = menu.messages.get(index).context("Missing message")?;
+            self.store.redo(m.id, Some(m.version))?;
+            self.picker = None;
+            return self.reload();
+        }
+        let Some(m) = &menu.edit else { return Ok(()) };
+        if key == 'y' {
+            return Ok(());
+        }
+        ensure!(
+            self.panes.len() < super::grid::MAX_PANES,
+            "Close a pane to open a branch"
+        );
+        let start = self
+            .store
+            .branch(m.id, Some(m.version), Some(&menu.query), key == 's')?;
+        self.picker = None;
+        self.open_conversation(start.thread)?;
+        if let Some(prompt) = start.prompt {
+            let p = self
+                .panes
+                .get_mut(self.active)
+                .context("Missing branch pane")?;
+            p.draft = prompt;
+            p.send(self.store.clone(), self.tx.clone());
+        }
+        Ok(())
+    }
+
+    fn tree(&mut self, thread: i64, after: i64) -> Result<()> {
+        let mut menu = Picker::new("Conversation branches");
+        let rows = self.store.branches(thread, after)?;
+        for b in &rows {
+            let source = b.origin.map_or_else(
+                || "original".into(),
+                |id| format!("{} from #{id}", b.action),
+            );
+            menu.items.push(Item::new(
+                &format!("#{}   {source}   {}", b.thread, b.title),
+                Action::Open(b.thread),
+            ));
+        }
+        if rows.len() == 100
+            && let Some(last) = rows.last()
+        {
+            menu.items
+                .push(Item::new("More branches", Action::Branches(last.thread)));
+        }
+        if after != 0 {
+            menu.items
+                .push(Item::new("First page", Action::Branches(0)));
+        }
+        self.picker = Some(menu);
+        Ok(())
     }
 
     fn choose_folder(&mut self) -> Result<()> {
@@ -524,7 +597,10 @@ impl Desk {
         if let Some(index) = self.panes.iter().position(|p| p.id == id) {
             self.active = index;
         } else {
-            ensure!(self.panes.len() < 4, "Close a pane first");
+            ensure!(
+                self.panes.len() < super::grid::MAX_PANES,
+                "Close a pane first"
+            );
             self.attach(id)?;
             self.zoom = false;
             self.persist()?;
@@ -572,6 +648,10 @@ impl Desk {
             Action::New(delegate) => self.choose_provider(delegate)?,
             Action::Prompts => self.open_picker('p')?,
             Action::Messages => self.open_picker('e')?,
+            Action::Branches(after) => {
+                let id = pane.id;
+                self.tree(id, after)?;
+            }
             Action::Threads => self.open_picker('t')?,
             Action::Folders => self.choose_folder()?,
             Action::Folder(index) => {

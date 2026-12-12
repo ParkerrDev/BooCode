@@ -6,6 +6,8 @@ use std::path::Path;
 mod archive;
 pub use archive::{Activity, Attachment};
 
+const MAX_THREAD_MESSAGES: u32 = 1_000_000;
+
 #[derive(Default, Debug, Serialize)]
 pub struct ImportReport {
     pub imported: usize,
@@ -119,10 +121,8 @@ fn threads(
             "antigravity" => "Antigravity",
             other => other,
         };
-        let thread = import_thread(db, row, &key, &title, profile)?;
-        if row.get::<_, Option<String>>(6)?.is_some() {
-            report.worktrees = report.worktrees.saturating_add(1);
-        }
+        let (thread, checkout) = import_thread(db, row, &key, &title, profile)?;
+        report.worktrees = report.worktrees.saturating_add(usize::from(checkout));
         messages(src, db, (&key, thread), files, report)?;
     }
     Ok(())
@@ -134,7 +134,7 @@ fn import_thread(
     key: &str,
     title: &str,
     profile: &str,
-) -> Result<i64> {
+) -> Result<(i64, bool)> {
     let source: String = row.get(1)?;
     let name: String = row.get(4)?;
     let root: String = row.get(5)?;
@@ -166,14 +166,8 @@ fn import_thread(
         "Stop the local conversation before importing it",
     )?;
     if current != target {
-        let dependent: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM threads WHERE parent=?1)
-                 OR EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND source IS NULL)",
-            [id],
-            |r| r.get(0),
-        )?;
         check(
-            current == parent && !dependent,
+            current == parent && !locally_bound(db, id)?,
             "T3 thread changed checkout. Review the source before merging",
         )?;
         db.execute(
@@ -181,7 +175,20 @@ fn import_thread(
             params![target, id],
         )?;
     }
-    Ok(id)
+    Ok((id, target != parent))
+}
+
+fn locally_bound(db: &Connection, thread: i64) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM threads WHERE parent=?1)
+             OR EXISTS(SELECT 1 FROM conversation_branches WHERE root=?1)
+             OR EXISTS(SELECT 1 FROM thread_folders WHERE thread=?1)
+             OR EXISTS(SELECT 1 FROM ci_owners WHERE thread=?1)
+             OR EXISTS(SELECT 1 FROM messages m WHERE m.thread=?1 AND
+                 (m.source IS NULL OR EXISTS(SELECT 1 FROM revisions WHERE message=m.id)))",
+        [thread],
+        |row| row.get(0),
+    )?)
 }
 
 #[derive(Deserialize)]
@@ -199,12 +206,15 @@ fn messages(
 ) -> Result<()> {
     let mut stmt = src.prepare_cached(
         "SELECT message_id,role,payload_json,streaming FROM orchestration_v2_projection_messages
-         WHERE thread_id=? AND role IN ('user','assistant') ORDER BY created_at,rowid LIMIT 4097",
+         WHERE thread_id=? AND role IN ('user','assistant') ORDER BY created_at,rowid LIMIT ?",
     )?;
-    let mut rows = stmt.query([owner.0])?;
-    for seen in 0..4097 {
+    let mut rows = stmt.query(params![owner.0, MAX_THREAD_MESSAGES.saturating_add(1)])?;
+    for seen in 0..=MAX_THREAD_MESSAGES {
         let Some(row) = rows.next()? else { break };
-        check(seen < 4096, "Too many messages in an import thread")?;
+        check(
+            seen < MAX_THREAD_MESSAGES,
+            "Too many messages in an import thread",
+        )?;
         if row.get::<_, bool>(3)? {
             report.incomplete = report.incomplete.saturating_add(1);
             continue;
@@ -221,17 +231,11 @@ fn messages(
             report.incomplete = report.incomplete.saturating_add(1);
             continue;
         }
-        check(
-            attachments.len() <= 128,
-            "Too many attachments in one message",
-        )?;
         let id: String = row.get(0)?;
         let role: String = row.get(1)?;
         let (message, inserted) = message(db, owner.1, &id, &role, &body)?;
         report.imported = report.imported.saturating_add(usize::from(inserted));
-        for attachment in attachments {
-            files.store(db, message, &attachment, report)?;
-        }
+        files.store(db, message, &attachments, report)?;
     }
     Ok(())
 }

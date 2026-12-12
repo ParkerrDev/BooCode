@@ -1206,3 +1206,64 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert!(rt.find("review-port").is_none());
     Ok(())
 }
+
+#[test]
+fn edit_branch_retry_and_return_keep_the_original_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    store.run(1, "Hello", &cancel, |_| {})?;
+    let mut rt = open(&dir, (1280., 780.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Draft");
+    rt.frame(0.);
+    click(&mut rt, "edit-2")?;
+    rt.paste(" alternate");
+    rt.frame(0.);
+    click(&mut rt, "fork")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.target.thread, Some(2));
+    assert!(
+        store
+            .messages(2)?
+            .pop()
+            .context("reply")?
+            .body
+            .contains("alternate")
+    );
+    assert_eq!(store.messages(1)?.pop().context("original")?.body, "Hello");
+    click(&mut rt, "undo-4")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "redo-4")?;
+    settle_write(&mut rt)?;
+    assert!(
+        store
+            .messages(2)?
+            .pop()
+            .context("redo")?
+            .body
+            .contains("alternate")
+    );
+    click(&mut rt, "edit-4")?;
+    click(&mut rt, "resend")?;
+    pump_until(&mut rt, |s| {
+        s.active.target.thread == Some(3)
+            && s.jobs.is_empty()
+            && !s.pending.write
+            && s.data
+                .histories
+                .get(&3)
+                .is_some_and(|h| h.messages.len() == 2)
+    })?;
+    assert_eq!(
+        store.messages(3)?.pop().context("regenerated")?.body,
+        "Hello"
+    );
+    click(&mut rt, "tree-3")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "branch-1")?;
+    assert_eq!(rt.state.active.target.thread, Some(1));
+    assert_eq!(rt.state.active.draft.text, "Draft");
+    Ok(())
+}

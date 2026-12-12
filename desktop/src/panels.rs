@@ -49,6 +49,10 @@ impl Studio {
         self.found = None;
         self.history = None;
         self.panel = Some(panel);
+        if panel == Panel::Tree {
+            self.tree.clear();
+            self.load_tree(0);
+        }
         if panel == Panel::Upstream {
             self.load_reviews(None);
         }
@@ -184,6 +188,7 @@ impl Studio {
     pub fn panel_view(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let (title, content) = match panel {
+            Panel::Tree => ("Conversation branches", self.tree_view()),
             Panel::Upstream => ("Upstream reviews", self.upstream_view()),
             Panel::Inbox => (self.inbox_title(), self.inbox_view()),
             Panel::Github => ("GitHub", self.github_view()),
@@ -337,7 +342,7 @@ impl Studio {
     fn edit_form(&self, panel: Panel, id: i64) -> El {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(12.).child(self.editor(panel)).child(
-            text("Agents receive up to 32 recent messages. Editing updates the text without rerunning earlier actions.")
+            text("Save here to update future context. A branch keeps the original conversation and shares its files. Only resend or regenerate runs the agent.")
                 .font(LABEL)
                 .color(c.muted)
                 .wrap_anywhere()
@@ -352,7 +357,7 @@ impl Studio {
                 Action::History(1),
             ));
         }
-        self.form_actions(fields, "Save edit")
+        self.form_actions(fields.child(self.branch_actions(id)), "Save edit")
     }
 
     pub fn accept_history(

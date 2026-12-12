@@ -65,7 +65,10 @@ enum Update {
 }
 
 pub fn run(store: &Store, args: &[String]) -> Result<()> {
-    ensure!(args.len() <= 4, "Open up to four threads at once");
+    ensure!(
+        args.len() <= grid::MAX_PANES,
+        "Open up to four threads at once"
+    );
     let (tx, rx) = sync_channel(128);
     let mut desk = Desk {
         grid: grid::Grid::load(store)?,
@@ -80,8 +83,6 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
         notice: String::new(),
         exit: Exit::Open,
     };
-    desk.restore(args)?;
-    store.monitor_actions();
     terminal::enable_raw_mode()?;
     let result = (|| -> Result<()> {
         execute!(
@@ -91,6 +92,8 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
             EnableMouseCapture,
             EnableBracketedPaste
         )?;
+        desk.restore(args)?;
+        store.monitor_actions();
         read_input(tx);
         desk.interact(&rx)
     })();
@@ -181,7 +184,7 @@ impl Desk {
     }
     fn create(&mut self, delegate: bool) -> Result<()> {
         ensure!(
-            self.panes.len() < 4,
+            self.panes.len() < grid::MAX_PANES,
             "Four panes open. Close one with Ctrl+W."
         );
         let state = self.store.snapshot()?;
@@ -212,30 +215,7 @@ impl Desk {
     fn apply(&mut self, event: Update) -> Result<()> {
         match event {
             Update::LimitsTick => (),
-            Update::Input(Ok(Event::Key(key)))
-                if key.kind == KeyEventKind::Press && self.exit == Exit::Open =>
-            {
-                self.notice.clear();
-                self.handle(key)?;
-            }
-            Update::Input(Ok(Event::Paste(text))) if self.exit == Exit::Open => {
-                if let Some(picker) = &mut self.picker {
-                    return picker.paste(&text);
-                }
-                if let Some(pane) = self.panes.get_mut(self.active) {
-                    ensure!(
-                        text.len().saturating_add(pane.draft.len())
-                            <= omarchycode::MAX_PROMPT_BYTES,
-                        "Paste exceeds 128 KiB"
-                    );
-                    pane.draft.push_str(&text);
-                }
-            }
-            Update::Input(Ok(Event::Mouse(mouse))) if self.exit == Exit::Open => {
-                if self.picker.is_none() {
-                    self.mouse(mouse)?;
-                }
-            }
+            Update::Input(Ok(event)) if self.exit == Exit::Open => self.input(event)?,
             Update::Input(Err(e)) => {
                 self.stop();
                 self.exit = Exit::Disconnected;
@@ -265,6 +245,58 @@ impl Desk {
         }
         Ok(())
     }
+    fn resize_hint(&self, (w, h): (u16, u16)) -> Option<&'static str> {
+        if self.picker.is_some() {
+            (w < 10 || h < 5).then_some("Resize to 10x5 or press Esc")
+        } else {
+            (w < 8 || h < 4).then_some("Resize to 8x4 or quit with Ctrl+Q")
+        }
+    }
+
+    fn input(&mut self, event: Event) -> Result<()> {
+        let size = terminal::size()?;
+        if self.resize_hint(size).is_some() {
+            if let Event::Key(key) = event
+                && key.kind == KeyEventKind::Press
+            {
+                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+                match key.code {
+                    KeyCode::Esc => self.picker = None,
+                    KeyCode::Char('q') if ctrl && self.picker.is_none() => self.stop(),
+                    KeyCode::Char('c')
+                        if ctrl
+                            && let Some(cancel) =
+                                self.panes.get(self.active).and_then(|p| p.cancel.as_ref()) =>
+                    {
+                        cancel.store(true, Ordering::Release);
+                    }
+                    _ => (),
+                }
+            }
+            return Ok(());
+        }
+        match event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                self.notice.clear();
+                self.handle(key)?;
+            }
+            Event::Paste(text) => {
+                if let Some(picker) = &mut self.picker {
+                    return picker.paste(&text);
+                }
+                let pane = self.panes.get_mut(self.active).context("Select a pane")?;
+                ensure!(
+                    text.len().saturating_add(pane.draft.len()) <= omarchycode::MAX_PROMPT_BYTES,
+                    "Paste exceeds 128 KiB"
+                );
+                pane.draft.push_str(&text);
+            }
+            Event::Mouse(mouse) if self.picker.is_none() => self.mouse(mouse, size)?,
+            _ => (),
+        }
+        Ok(())
+    }
+
     fn stop(&mut self) {
         self.exit = Exit::Requested;
         for p in &self.panes {
@@ -340,8 +372,10 @@ impl Desk {
                 p.draft.push(c);
             }
             KeyCode::Enter if p.cancel.is_none() && !p.draft.trim().is_empty() => {
-                let (w, h) = terminal::size()?;
-                ensure!(w >= 8 && h >= 4, "Enlarge the terminal before sending");
+                ensure!(
+                    p.draft.len() <= omarchycode::MAX_PROMPT_BYTES,
+                    "Shorten the recovered draft to 128 KiB before sending"
+                );
                 p.history.latest(&self.store, p.id)?;
                 if !p.reply.is_empty() {
                     p.history.reload(&self.store, p.id)?;
@@ -354,12 +388,9 @@ impl Desk {
     }
     fn reload(&mut self) -> Result<()> {
         self.colors = omarchycode::palette(&self.store.settings()?.theme);
-        let state = self.store.snapshot()?;
         for pane in &mut self.panes {
-            if let Some(item) = state.threads.iter().find(|t| t.id == pane.id) {
-                pane.status.clone_from(&item.status);
-                pane.history.reload(&self.store, pane.id)?;
-            }
+            pane.status = self.store.thread_by_id(pane.id)?.status;
+            pane.history.reload(&self.store, pane.id)?;
         }
         Ok(())
     }
@@ -389,7 +420,7 @@ impl Desk {
         }
         Ok(())
     }
-    fn mouse(&mut self, mouse: event::MouseEvent) -> Result<()> {
+    fn mouse(&mut self, mouse: event::MouseEvent, size: (u16, u16)) -> Result<()> {
         if !matches!(
             mouse.kind,
             MouseEventKind::Up(MouseButton::Left)
@@ -398,7 +429,7 @@ impl Desk {
         ) {
             return Ok(());
         }
-        for (position, rect) in self.geometry()? {
+        for (position, rect) in self.geometry(size)? {
             if mouse.column >= rect.x
                 && mouse.column < rect.x.saturating_add(rect.w)
                 && mouse.row >= rect.y
@@ -415,26 +446,6 @@ impl Desk {
         }
         Ok(())
     }
-    fn geometry(&self) -> Result<Vec<(usize, Rect)>> {
-        let (w, h) = terminal::size()?;
-        let rows = if w >= 100 {
-            self.panes.len().div_ceil(2)
-        } else {
-            self.panes.len()
-        };
-        if self.zoom || usize::from(h.saturating_sub(1)) < rows.saturating_mul(3) {
-            return Ok(vec![(
-                self.active,
-                Rect {
-                    x: 0,
-                    y: 0,
-                    w,
-                    h: h.saturating_sub(1),
-                },
-            )]);
-        }
-        self.grid.geometry(self.panes.len(), w, h.saturating_sub(1))
-    }
     fn paint(&mut self) -> Result<()> {
         let (w, h) = terminal::size()?;
         let mut out = io::stdout().lock();
@@ -445,8 +456,12 @@ impl Desk {
             SetForegroundColor(rgb(self.colors.text)),
             Clear(ClearType::All)
         )?;
+        if let Some(hint) = self.resize_hint((w, h)) {
+            queue!(out, Print(clip(hint, w)))?;
+            return Ok(out.flush()?);
+        }
         for (position, rect) in self
-            .geometry()?
+            .geometry((w, h))?
             .into_iter()
             .filter(|_| self.picker.is_none())
         {
@@ -569,9 +584,7 @@ impl Pane {
         colors: omarchycode::Palette,
     ) -> Result<()> {
         let Rect { x, y, w, h } = area;
-        if h < 3 || w < 6 {
-            return Ok(());
-        }
+        debug_assert!(h >= 3 && w >= 6);
         let status = if self.cancel.is_some() {
             "working"
         } else {

@@ -10,8 +10,9 @@ use std::{
 };
 
 const MAX_ATTACHMENT: u64 = 64 * 1024 * 1024;
+const MAX_FILES: u16 = 128;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Reference {
     id: String,
@@ -82,6 +83,44 @@ impl Files {
     }
 
     pub(super) fn store(
+        &self,
+        db: &Connection,
+        message: i64,
+        items: &[Reference],
+        report: &mut ImportReport,
+    ) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let overflow = "Too many attachments in one message";
+        check(items.len() <= usize::from(MAX_FILES), overflow)?;
+        let mut incoming = HashMap::new();
+        for file in items {
+            if let Some(previous) = incoming.insert(file.id.as_str(), file) {
+                check(previous == file, "T3 attachment metadata conflict")?;
+            }
+        }
+        let mut total = incoming.len();
+        let mut existing =
+            db.prepare_cached("SELECT source FROM attachments WHERE message=? LIMIT ?")?;
+        let ids = existing.query_map(params![message, MAX_FILES.saturating_add(1)], |r| {
+            r.get::<_, String>(0)
+        })?;
+        for id in ids {
+            if !incoming.contains_key(id?.as_str()) {
+                total = total.saturating_add(1);
+                check(total <= usize::from(MAX_FILES), overflow)?;
+            }
+        }
+        for item in items {
+            if incoming.remove(item.id.as_str()).is_some() {
+                self.store_file(db, message, item, report)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn store_file(
         &self,
         db: &Connection,
         message: i64,
@@ -180,10 +219,10 @@ impl Store {
     pub fn attachments(&self, message: i64) -> Result<Vec<Attachment>> {
         let db = self.db()?;
         let mut stmt = db.prepare(
-            "SELECT id,name,mime,bytes,content IS NOT NULL FROM attachments WHERE message=? ORDER BY id LIMIT 128",
+            "SELECT id,name,mime,bytes,content IS NOT NULL FROM attachments WHERE message=? ORDER BY id LIMIT ?",
         )?;
         Ok(stmt
-            .query_map([message], |r| {
+            .query_map(params![message, MAX_FILES], |r| {
                 Ok(Attachment {
                     id: r.get(0)?,
                     message,

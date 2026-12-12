@@ -1,4 +1,5 @@
 """Exercise a real terminal session without a display or a provider account."""
+import errno
 import fcntl
 import json
 import os
@@ -16,11 +17,12 @@ import time
 binary = Path(sys.argv[1]).resolve(strict=True)
 
 
-def exercise(folder, keys, rows=40, columns=132):
+def exercise(folder, keys, rows=40, columns=132, threads=()):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
     env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder, TERM='xterm-256color')
-    job = subprocess.Popen([binary, 'tui'], stdin=slave, stdout=slave, stderr=slave, env=env)
+    job = subprocess.Popen([binary, 'tui', *map(str, threads)], stdin=slave, stdout=slave,
+                           stderr=slave, env=env)
     os.close(slave)
     try:
         for send, marker in keys:
@@ -37,7 +39,17 @@ def exercise(folder, keys, rows=40, columns=132):
             if marker not in output:
                 raise RuntimeError(f'Expected {marker!r} in {output[-480:]!r}')
         os.write(master, b'\x11')
-        if job.wait(timeout=3):
+        deadline = time.monotonic() + 3
+        while job.poll() is None and time.monotonic() < deadline:
+            if select.select([master], [], [], 0.1)[0]:
+                try:
+                    if not os.read(master, 8192):
+                        break
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+        if job.wait(timeout=max(0, deadline - time.monotonic())):
             raise RuntimeError("terminal failed")
     finally:
         job.kill()
@@ -52,7 +64,7 @@ with tempfile.TemporaryDirectory() as folder:
                       (b'/brain help\r',b'Local project only'),
                       (b'/brain run private\r',b'Nothing was sent'), (b'hello\r',b'assistant   hello'),
                       (b'\x0e',b'Birch  /  2'), (b'\x02%',b'Cedar  /  3'), (b'\x04',b'Dune  /  4'),
-                      (b'\x1b[<0;78;4m', b'^B panes'), (b'\x1a',b'Birch  /  2'),
+                      (b'\x1b[<0;78;4m\x1a', b'Birch  /  2'),
                       (b'\x1b[200~paste\nsecond\x1b[201~\r',b'assistant   paste')])
     session = Path(folder, 'terminal-1.json')
     saved = json.loads(session.read_text())
@@ -72,7 +84,7 @@ with tempfile.TemporaryDirectory() as folder:
                       (b'\x05You\r',b'Edit user message'),
                       (b'\x15amended\r',b'user   amended'),
                       (b'\x10hel\r',b'> hello'),
-                      (b'\x0bzoom\r',b'> hello')])
+                      (b'\x0bzoom\r!',b'> hello!'), (b'\x7f','> hello▏'.encode())])
     saved = json.loads(session.read_text())
     assert saved['focus'] == 1 and saved['zoom']
     assert saved['drafts']['1']['draft'] == 'hello'
@@ -92,6 +104,11 @@ with tempfile.TemporaryDirectory() as folder:
     saved = json.loads(session.read_text())
     assert saved['focus'] == 2 and not saved['zoom']
     assert saved['drafts']['2']['draft'] == 'unsent retry'
+    exercise(folder, [(b'', b'> unsent retry'), (b'\x024discard', b'> discard'),
+                      (block_save, None), (b'\x11', b'Session not saved'), (restore_file, None),
+                      (b'\x03\x17\x022', '> unsent retry▏'.encode())])
+    saved = json.loads(session.read_text())
+    assert saved['order'] == [1, 2, 3] and '4' not in saved['drafts']
     db=sqlite3.connect(Path(folder,'state.db'))
     assert db.execute('select thread,body from messages where role="user" order by id').fetchall()==[(1,'amended'),(2,'paste\nsecond')]
     db.close()
@@ -180,3 +197,73 @@ with tempfile.TemporaryDirectory() as folder:
         (b'',b'Offline'), (publish_limit,None),(b'r',b'Window 0 60% used'),
         (b'\x1b', b'> draft'),(b'\x0blimits\r',b'Provider limits'),(b'\x1b',b'> draft')],
         columns=47,rows=10)
+
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    session = root / 'terminal-1.json'
+    (root / 'providers.json').write_text(json.dumps([{'name': 'Echo', 'command': 'cat'}]))
+    exercise(folder, [(b'', b'Echo  /  1'), (b'\x0eparked', b'> parked')])
+    with sqlite3.connect(root / 'state.db') as db:
+        db.create_function('reusable', 1, lambda body: 1)
+        db.execute("insert into messages(thread,role,body) values(2,'assistant',?)",
+                   ('x' * (2 * 1024 * 1024 + 1),))
+    exercise(folder, [(b'', b'Echo  /  1'), (b'\x0bconversation\r', b'Echo  /  2'),
+                      (b'\r', b'Single message exceeds the page limit'),
+                      (b'\x1b', b'Echo  /  1')], threads=(1,))
+    with sqlite3.connect(root / 'state.db') as db:
+        db.execute('delete from messages where thread=2')
+    exercise(folder, [(b'', b'> parked'), (b'\x0b', b'Resize to 10x5'),
+                      (b'new\r\r\x1b', b'> parked')], threads=(2,), rows=4, columns=40)
+    exercise(folder, [(b'', b'Resize to 8x4'), (b'\x03hidden', b'Resize to 8x4')],
+             rows=3, columns=40)
+    assert json.loads(session.read_text())['drafts']['2']['draft'] == 'parked'
+
+    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    failed = subprocess.run([binary, 'tui', '1'], env=env, stdin=subprocess.DEVNULL,
+                            capture_output=True, start_new_session=True, timeout=4)
+    assert failed.returncode != 0
+    with sqlite3.connect(root / 'state.db') as db:
+        assert db.execute('select thread from panes').fetchall() == [(2,)]
+        db.executemany("insert into threads(project,provider,title) values(1,'Echo',?)",
+                       ((f'newer {i}',) for i in range(4096)))
+        db.execute('update panes set thread=1')
+
+    def update_older_thread():
+        with sqlite3.connect(root / 'state.db') as db:
+            db.create_function('reusable', 1, lambda body: 1)
+            db.execute("insert into messages(thread,role,body) values(2,'assistant','refreshed')")
+
+    saved = json.loads(session.read_text())
+    saved['order'].insert(0, 999999)
+    saved['drafts']['999999'] = {'draft': 'unavailable'}
+    session.write_text(json.dumps(saved))
+    exercise(folder, [(b'', b'Cannot restore thread 999999'), (b'!', b'> parked!'),
+                      (update_older_thread, None), (b'\x12', b'assistant   refreshed')])
+    saved = json.loads(session.read_text())
+    assert saved['drafts']['999999']['draft'] == 'unavailable'
+    with sqlite3.connect(root / 'state.db') as db:
+        assert db.execute('select thread from panes').fetchall() == [(1,)]
+
+    recovered = 'a' * (128 * 1024) + '\nsecond prompt'
+    saved['drafts']['2']['draft'] = recovered
+    session.write_text(json.dumps(saved))
+    exercise(folder, [(b'', b'> second prompt'), (b'\r', b'Shorten the recovered draft')])
+    assert json.loads(session.read_text())['drafts']['2']['draft'] == recovered
+    with sqlite3.connect(root / 'state.db') as db:
+        assert db.execute("select count(*) from messages where role='user'").fetchone() == (0,)
+
+with tempfile.TemporaryDirectory() as folder:
+    Path(folder, 'providers.json').write_text('[{"name":"Echo","command":"cat"}]')
+    exercise(folder, [(b'', b'Echo  /  1'), (b'initial\r', b'assistant   initial'),
+                      (b'\x05\r', b'Edit assistant message'),
+                      (b'\x15alternative\x02', b'assistant   alternative'),
+                      (b'\x05\x15', b'Echo  /  2'), (b'\x05\x19', b'assistant   alternative'),
+                      (b'\x05You\r', b'Edit user message'),
+                      (b'\x15replay\x13', b'assistant   replay'),
+                      (b'\x0bbranches\r', b'resend from #2'),
+                      (b'\r', b'Echo  /  1')])
+    assert json.loads(Path(folder, 'terminal-1.json').read_text())['focus'] == 1
+    with sqlite3.connect(Path(folder,'state.db')) as db:
+        replies = db.execute("SELECT thread,body FROM messages WHERE role='assistant' ORDER BY id").fetchall()
+        assert replies == [(1,'initial'),(2,'alternative'),(3,'replay')], replies

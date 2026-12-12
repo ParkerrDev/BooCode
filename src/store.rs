@@ -62,7 +62,7 @@ impl Store {
         let s = Self(path.as_ref().canonicalize()?);
         let mut db = s.db()?;
         db.execute_batch(include_str!("schema.sql"))?;
-        if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? < 2 {
+        if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? < 3 {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(include_str!("catalog.sql"))?;
             tx.commit()?;
@@ -413,7 +413,8 @@ impl Store {
         };
         let mut stmt = db.prepare(
             "SELECT m.id,m.role,m.body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id),
-                    coalesce((SELECT version FROM message_versions WHERE message=m.id),0)
+                    coalesce((SELECT version FROM message_versions WHERE message=m.id),0),
+                    EXISTS(SELECT 1 FROM redo_edits WHERE message=m.id)
              FROM messages m JOIN threads t ON t.id=m.thread
              WHERE m.thread=?1 AND m.id<?2 AND (?3 IS NULL OR
                 (m.role!='error' AND (length(?3)=0 OR instr(lower(m.body),lower(?3))>0
@@ -444,6 +445,7 @@ impl Store {
                 role: r.get(1)?,
                 body,
                 edited: r.get(3)?,
+                can_redo: r.get(5)?,
                 version: r.get(4)?,
             });
         }
@@ -511,50 +513,8 @@ impl Store {
             .ok_or_else(|| Error::Invalid("Revision unavailable. Reopen the message".into()))
     }
     fn revise(&self, id: i64, new: Option<&str>, expected: Option<i64>) -> Result<()> {
-        self.write(|db| {
-            let (thread, role, old, status, version): (i64, String, String, String,i64) = db.query_row(
-                "SELECT thread,role,body,status,
-                 coalesce((SELECT version FROM message_versions WHERE message=messages.id),0) FROM messages
-                 JOIN threads ON threads.id=thread WHERE messages.id=?",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?,r.get(4)?)),
-            )?;
-            check(
-                status != "running",
-                "Stop the agent before editing this conversation",
-            )?;
-            check(
-                expected.is_none_or(|v| v == version),
-                "Message changed on another client. Reopen it before saving",
-            )?;
-            let body =
-                if let Some(text) = new {
-                    if role == "assistant" {
-                        check(
-                            !text.trim().is_empty() && text.len() <= crate::MAX_REPLY_BYTES && !text.contains('\0'),
-                            "Enter a reply up to 2 MiB without NUL characters",
-                        )?;
-                    } else {
-                        validate(text)?;
-                    }
-                    check(text != old, "Message is unchanged")?;
-                    db.execute(
-                        "INSERT INTO revisions(message,body) VALUES(?,?)",
-                        params![id, old],
-                    )?;
-                    text.to_owned()
-                } else {
-                    db.query_row(
-                    "DELETE FROM revisions WHERE id=(SELECT max(id) FROM revisions WHERE message=?)
-                     RETURNING body", [id], |r|r.get(0)
-                )?
-                };
-            db.execute("UPDATE messages SET body=? WHERE id=?", params![body, id])?;
-            if role == "user" {
-                Self::title(db, thread, id, &body)?;
-            }
-            Ok(())
-        })
+        let change = new.map_or(crate::branches::Edit::Undo, crate::branches::Edit::Set);
+        self.write(|db| crate::branches::revise(db, id, expected, change))
     }
     pub(crate) fn title(db: &Connection, thread: i64, id: i64, text: &str) -> Result<()> {
         let title: String = text

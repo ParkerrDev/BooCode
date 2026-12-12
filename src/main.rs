@@ -36,6 +36,10 @@ const HELP: &str = "pBrainCode
   edit MESSAGE TEXT             Revise a message (use - for stdin)
   revisions MESSAGE             Read the latest 100 prior versions
   undo MESSAGE                  Restore its previous version
+  redo MESSAGE                  Reapply an undone edit
+  branch MESSAGE [TEXT]         Fork through a message, optionally revised
+  resend MESSAGE [TEXT]         Retry on a branch, optionally replacing a user prompt
+  branches THREAD [AFTER]       List the conversation tree
   find QUERY                    Search titles and transcripts
   prompts [QUERY]               Search saved prompts
   status                        Projects, threads and recent prompts
@@ -257,6 +261,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "new" => json!(store.thread(id()?, arg(args, 1)?, None)?),
         "send" => return send(store, id()?, &tail(args, 1, omarchycode::MAX_PROMPT_BYTES)?),
 
+        "branch" | "branches" | "resend" | "redo" => return branch(store, cmd, id()?, args),
         "edit" => {
             store.edit(id()?, &tail(args, 1, omarchycode::MAX_REPLY_BYTES)?)?;
             Value::Null
@@ -290,6 +295,38 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
 }
+fn branch(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
+    let result = match cmd {
+        "branches" if args.len() <= 2 => json!(
+            store.branches(
+                id,
+                args.get(1)
+                    .map(|s| s.parse())
+                    .transpose()?
+                    .unwrap_or_default()
+            )?
+        ),
+        "redo" if args.len() == 1 => {
+            store.redo(id, None)?;
+            Value::Null
+        }
+        "resend" | "branch" => {
+            let text = (args.len() > 1)
+                .then(|| tail(args, 1, omarchycode::MAX_REPLY_BYTES))
+                .transpose()?;
+            let start = store.branch(id, None, text.as_deref(), cmd == "resend")?;
+            if let Some(prompt) = start.prompt {
+                writeln!(io::stderr(), "Conversation branch {}", start.thread)?;
+                return send(store, start.thread, &prompt);
+            }
+            json!(start.thread)
+        }
+        _ => bail!("Run pbraincode help for branch commands"),
+    };
+    writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
+    Ok(())
+}
+
 fn usage_accounts(store: &Store, name: &str) -> Result<Value> {
     let profile = store
         .configured()?

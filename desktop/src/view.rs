@@ -449,6 +449,15 @@ impl Studio {
         let c = self.data.colors;
         let n = pane.number;
         let mut header = self.title_bar(pane);
+        if pane.target.thread.is_some() {
+            header = header.child(small(
+                format!("tree-{n}"),
+                "Conversation branches",
+                Icon::Branch,
+                c,
+                Action::InPane(n, PaneAction::Show(Panel::Tree)),
+            ));
+        }
         if !self.others.is_empty() {
             let (label, icon) = if self.expanded {
                 ("Restore panes", Icon::Restore)
@@ -744,6 +753,15 @@ impl Studio {
                     Action::Undo(id, message.version),
                 ));
             }
+        }
+        if !busy && message.can_redo {
+            head = head.child(small(
+                format!("redo-{id}"),
+                "Redo edit",
+                Icon::Refresh,
+                c,
+                Action::Redo(id, message.version),
+            ));
         }
         head = head.child(small(
             format!("copy-{id}"),

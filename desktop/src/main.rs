@@ -1,3 +1,4 @@
+mod branches;
 mod check;
 mod controls;
 mod github;
@@ -40,6 +41,7 @@ enum Panel {
     Github,
     Inbox,
     Upstream,
+    Tree,
     Help,
     Edit(i64, i64),
     Quit,
@@ -67,6 +69,9 @@ enum Action {
     Reuse(usize),
     Submit,
     Undo(i64, i64),
+    Redo(i64, i64),
+    Fork(bool),
+    TreePage(i64),
     History(u32),
     Copy(i64),
     CopyModels,
@@ -97,6 +102,7 @@ struct Studio {
     session: Option<session::Session>,
     splits: grid::Splits,
     drafts: Vec<Pane>,
+    tree: Vec<omarchycode::Branch>,
     editing: TextEdit,
     jobs: BTreeMap<i64, Job>,
     reports: BTreeMap<i64, String>,
@@ -215,12 +221,8 @@ impl Studio {
             ),
         };
 
-        let active = Pane {
-            number: 1,
-            target: Target::blank(data.overview.projects.first().map_or(1, |p| p.id)),
-            draft: TextEdit::default(),
-            provider: data.default_provider(),
-        };
+        let target = Target::blank(data.overview.projects.first().map_or(1, |p| p.id));
+        let active = Pane::new(1, target, data.default_provider());
         let mut app = Self {
             store,
             data,
@@ -231,6 +233,7 @@ impl Studio {
             expanded: false,
             session: None,
             splits: grid::Splits::default(),
+            tree: Vec::new(),
             editing: TextEdit::default(),
             jobs: BTreeMap::new(),
             reports: BTreeMap::new(),
@@ -385,6 +388,13 @@ impl Studio {
         })
     }
 
+    fn copy_message(&mut self, id: i64, tx: &mut Tx) {
+        if let Some(message) = self.message_by_id(id) {
+            tx.copy(message.body.clone());
+            self.note = Some("Copied to clipboard".into());
+        }
+    }
+
     fn act(&mut self, action: Action, tx: &mut Tx) {
         if self.pending.write || self.pending.quit {
             return;
@@ -416,13 +426,11 @@ impl Studio {
             Action::Inspect => self.inspect(),
             Action::Launch(app) => self.launch(app),
             Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
+            Action::Redo(id, version) => self.write(Change::Redo(id, version)),
+            Action::Fork(resend) => self.fork(resend),
+            Action::TreePage(after) => self.load_tree(after),
             Action::History(depth) => self.history_at(depth),
-            Action::Copy(id) => {
-                if let Some(message) = self.message_by_id(id) {
-                    tx.copy(message.body.clone());
-                    self.note = Some("Copied to clipboard".into());
-                }
-            }
+            Action::Copy(id) => self.copy_message(id, tx),
             Action::Scope(path) => self.write(Change::Scope(
                 self.active.target,
                 self.active.provider.clone(),
@@ -670,6 +678,12 @@ impl Studio {
                 self.select(Target::blank(id), tx);
                 return;
             }
+            Done::Tree(rows) => {
+                self.tree = rows;
+                self.panel = Some(Panel::Tree);
+                return;
+            }
+            Done::Branch(t, prompt) => self.open_branch(*t, prompt, tx),
             Done::Delegated(t) => self.open_child(*t, tx),
             Done::Collected(project, reply) => self.use_reply(project, &reply, tx),
             Done::Saved => (),

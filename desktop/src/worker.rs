@@ -109,6 +109,9 @@ pub enum Change {
     Settings(omarchycode::Settings),
     Folder(i64, String),
     Revise(i64, i64, Option<String>),
+    Redo(i64, i64),
+    Branch(i64, i64, String, bool),
+    Tree(i64, i64),
     Start(Target, String, String),
     Model(Target, String, Option<String>),
     Link(Target, Box<omarchycode::ModelLink>, String),
@@ -117,6 +120,8 @@ pub enum Change {
 #[derive(Debug, Clone)]
 pub enum Done {
     Open(i64),
+    Branch(Box<omarchycode::Thread>, Option<String>),
+    Tree(Vec<omarchycode::Branch>),
     Saved,
     Linked,
     Delegated(Box<omarchycode::Thread>),
@@ -229,6 +234,15 @@ impl Change {
             }
             Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
             Self::Folder(project, path) => store.add_root(project, &path)?,
+            Self::Tree(id, after) => return store.branches(id, after).map(Done::Tree),
+            Self::Redo(id, version) => store.redo(id, Some(version))?,
+            Self::Branch(id, version, text, resend) => {
+                let start = store.branch(id, Some(version), Some(&text), resend)?;
+                return Ok(Done::Branch(
+                    Box::new(store.thread_by_id(start.thread)?),
+                    start.prompt,
+                ));
+            }
             Self::Revise(id, version, body) => {
                 store.revise_if_unchanged(id, version, body.as_deref())?;
             }

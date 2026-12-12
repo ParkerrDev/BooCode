@@ -915,3 +915,90 @@ fn shared_limits_reject_ambiguous_or_missing_accounts_without_inheriting_totals(
     assert_eq!(read()?.usage_status, "Select an account");
     Ok(())
 }
+
+#[test]
+fn branches_survive_diverging_edits_and_retries_keep_only_the_prefix() -> Result<()> {
+    let (dir, store, id) = fixture()?;
+    send(&store, id, "first")?;
+    send(&store, id, "second")?;
+    send(&store, id, "after the fork")?;
+    let rows = store.messages(id)?;
+    let question = rows.get(2).context("prompt")?;
+    let answer = rows.get(3).context("reply")?;
+    let cursor = store.prompts_after(0, 10)?;
+    let fork = store.branch(answer.id, Some(0), Some("alternative"), false)?;
+    assert!(fork.prompt.is_none());
+    assert_eq!(cursor, store.prompts_after(0, 10)?);
+    assert_eq!(store.messages(fork.thread)?.len(), 4);
+    assert_ne!(
+        store.messages(id)?.get(3).context("original")?.body,
+        "alternative"
+    );
+    store.edit(question.id, "changed after branch")?;
+    assert!(store.branch(question.id, Some(0), None, true).is_err());
+    let branch_reply = store.messages(fork.thread)?.pop().context("branch reply")?;
+    assert!(
+        store
+            .branch(branch_reply.id, None, Some("discarded"), true)
+            .is_err()
+    );
+    let retry = store.branch(branch_reply.id, Some(1), None, true)?;
+    let pending = retry.prompt.context("retry")?;
+    assert_eq!(pending, "second");
+    let output = send(&store, retry.thread, &pending)?;
+    assert!(output.contains("user: first") && output.ends_with("Current request:\nsecond"));
+    assert!(!output.contains("alternative") && !output.contains("after the fork"));
+    assert!(store.children(id, None)?.is_empty());
+    let other = store.branch(question.id, Some(1), Some("rewrite"), true)?;
+    assert_eq!(other.prompt.as_deref(), Some("rewrite"));
+    assert_eq!(store.messages(other.thread)?.len(), 2);
+    let reopened = Store::at(dir.path())?;
+    let family = reopened.branches(retry.thread, 0)?;
+    assert_eq!(
+        family.iter().map(|b| b.origin).collect::<Vec<_>>(),
+        [None, Some(id), Some(fork.thread), Some(id)]
+    );
+    assert_eq!(reopened.branches(id, retry.thread)?.len(), 1);
+    assert_eq!(reopened.messages(id)?.len(), 6);
+    assert_eq!(
+        reopened.messages(fork.thread)?.pop().context("reply")?.body,
+        "alternative"
+    );
+    Ok(())
+}
+
+#[test]
+fn redo_is_persistent_ordered_and_rejects_a_stale_or_diverged_editor() -> Result<()> {
+    let (dir, store, id) = fixture()?;
+    send(&store, id, "initial")?;
+    for message in store.messages(id)? {
+        store.edit(message.id, "one")?;
+        store.edit(message.id, "two")?;
+        store.undo(message.id)?;
+        store.undo(message.id)?;
+        let store = Store::at(dir.path())?;
+        assert!(store.redo(message.id, Some(3)).is_err());
+        store.redo(message.id, Some(4))?;
+        let current = store
+            .messages(id)?
+            .into_iter()
+            .find(|m| m.id == message.id)
+            .context("revision")?;
+        assert!(current.can_redo && current.edited && current.body == "one");
+        store.redo(message.id, Some(5))?;
+        assert!(store.redo(message.id, None).is_err());
+        store.undo(message.id)?;
+        assert!(store.edit(message.id, "").is_err());
+        store.redo(message.id, None)?;
+        store.undo(message.id)?;
+        store.edit(message.id, "new path")?;
+        assert!(store.redo(message.id, None).is_err());
+    }
+    assert!(
+        store
+            .messages(id)?
+            .iter()
+            .all(|m| m.body == "new path" && !m.can_redo)
+    );
+    Ok(())
+}
