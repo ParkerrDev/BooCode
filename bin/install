@@ -24,6 +24,15 @@ done
 integrations/build "$data/integrations"
 install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
 install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
+if [[ $(uname -s) == Linux ]]; then
+  unit=pbraincode-alerts.service
+  install -Dm644 "omarchy/$unit" "$root/share/systemd/user/$unit"
+  if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" &&
+      [[ $(systemctl --user show "$unit" -p FragmentPath --value) == "$root/share/systemd/user/$unit" ]]; then
+    systemctl --user daemon-reload
+    systemctl --user try-restart "$unit"
+  fi
+fi
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
   install -Dm755 omarchy/crash/omarchy-notification-send "$data/crash/omarchy-notification-send"

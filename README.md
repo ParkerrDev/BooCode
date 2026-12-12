@@ -143,6 +143,18 @@ to pause. Subscriptions start at first enablement and belong to one local
 project per repository. A failed poll retries after 30 seconds, backing off
 to 15 minutes. The list shows poll failures and the latest 100 events.
 
+On Linux, `bin/install` also installs an optional user service. To watch
+while signed in even when pBrainCode is closed, run
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now pbraincode-alerts.service
+```
+
+Stop the background watcher with
+`systemctl --user disable --now pbraincode-alerts.service`.
+Open clients continue to poll subscribed projects.
+
 For direct pushes, pBrainCode tags the local Git reflog of agents it
 launches in subscribed projects. It checks the checkout and GitHub origin
 and looks for an exact commit among the latest 512 HEAD reflog entries.
