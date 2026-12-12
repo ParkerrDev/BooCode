@@ -60,13 +60,28 @@ and verify with `codesign --verify --deep --strict ~/Applications/OmarchyCode.ap
 
 ## Install on a physical iPhone
 
-Use `python3 apple-job iphone` in the verified directory. The job requires a
-single paired physical iPhone in Developer Mode, a single Apple Development
-identity and a current profile covering the certificate, phone and bundle ID.
-It embeds that profile, signs the device binary, verifies the signature,
-installs with Xcode's device tools and queries the installed app inventory.
-It does not register a device, change Keychain permissions, upload a build or
-launch the app on the phone.
+Use the same login session and Xcode signing workflow as OpenAir.
+From the verified directory on the Mac, run the following commands.
+
+```sh
+python3 apple-install check-xcode
+python3 apple-job iphone-xcode
+```
+
+The first command packages the unsigned ARM64 app in an isolated build
+directory and checks that the executable and all four icon files have the
+same bytes as the inputs. Xcode's build sandbox gets five explicit inputs
+and five corresponding outputs. The second command requires one paired
+physical iPhone with Developer Mode enabled, one Apple Development identity
+and an existing profile covering the certificate, device and bundle ID.
+Xcode selects a locally managed profile for the team. The installer verifies
+the embedded profile, signed entitlements and app signature, installs the
+app with Xcode's device tools and checks the phone's installed app list.
+
+For a directly signed build, `python3 apple-job iphone` uses the same
+preflight with the existing development profile and the system signing tool.
+Neither command registers a device, updates the developer portal, changes
+Keychain permissions, uploads a build or launches an app on the phone.
 
 A job taking longer than six seconds prints a command with its unique label.
 Use that exact command to collect the result and unload the temporary job.

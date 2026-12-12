@@ -4,6 +4,16 @@ The [goal](goal.md) is active on master. The initial checkout is `9e51313`.
 Checks refer to strixy on December 11, 2026 unless otherwise stated. This
 inventory is still expanding. Only rows with a reproducible pass count.
 
+## Current coverage
+
+No complete row has passed all of its acceptance checks. Of 42 product,
+port and comparison rows below, 34 have partial evidence and eight
+comparisons have no trials. The device signing step in D2 is blocked.
+The eight owned project retirements are pending. The third-party source
+stays in place. The separate baseline contains 354 contract, guide and CLI
+entries. None has been certified for full parity in isolation. Individual
+checks below describe the parts that do work.
+
 ## Baseline
 
 - The installed `t3 --version` reports `0.1.9-nightly.20261110.4491`.
@@ -83,6 +93,14 @@ inventory is still expanding. Only rows with a reproducible pass count.
   profile, bundle and device match. The initial app inventory was empty.
   The temporary login-session signing job timed out in codesign after 300 s
   and was unloaded. The physical app is uninstalled. Resume at [signing](apple.md).
+- D2-Xcode. The release IPA at `a5e4a58` passed the Mac's Xcode 27.1 unsigned
+  device build. Xcode bundled the same ARM64 executable and four icons,
+  checked byte for byte. The managed profile required automatic signing.
+  The separate Xcode signing attempt ran in the login domain. The build
+  reached codesign, with SecurityAgent running, then exceeded 180 seconds.
+  Confirmed that Xcode and codesign exited and removed the temporary job.
+  Retry when the Mac owner can respond to local signing authorization.
+  No Apple credentials, developer portal updates or access changes were used.
 - D3-L-grant. [Real Chromium checks](browser-check.md) passed in a disposable
   profile on strixy. Both physical desktops have a Brave native host
   registration. Extension activation in the normal profiles remains open.
@@ -100,8 +118,7 @@ inventory is still expanding. Only rows with a reproducible pass count.
   library. Run `bin/check-openair target/debug/omarchycode OPENAIR/scripts/check-plugin`.
   The [turn regression](../tests/workspace.rs) rejects an expired grant even
   after the next turn is authorized. Both additional [Bend laws](../proofs/README.md)
-  and `bin/test` passed. Test the packaged plugin on both installed releases
-  and verify host permission separately.
+  and `bin/test` passed. See D5-host for package checks.
 
 - B4-route, `f359f38`. [Two Git repositories](../tests/workspace.rs) have different
   branches and dirty files of the same name. Verified selected diff,
@@ -116,19 +133,28 @@ inventory is still expanding. Only rows with a reproducible pass count.
   ten cases on both installed releases, starting at `f359f38`. This runs
   OpenAir's real runner in a temporary library. The live paired host's
   plugin grant was unavailable. No approval was added.
-- D1-render and B2-frame. Ran [GPU readback](../desktop/src/check.rs) at
+- D1-render and B2-frame, `a5e4a58`. Ran [GPU readback](../desktop/src/check.rs) at
   1420 by 900 on Intel Vulkan on strixy and Apple M2 Metal on macOS.
   Both drew four local tasks and a draft, verified foreground and background,
   then zoomed and verified a changed frame in System and Pure black.
   Run `omarchycode-desktop --check-render NEW_DIRECTORY`. See the
   [Mac commands](apple.md). No native window was opened.
-- C2-data. [Usage tests](../tests/workspace.rs) cover expired windows and
+- C2-data, `a5e4a58`. [Usage tests](../tests/workspace.rs) cover expired windows and
   reset credits, a recently written stale payload, malformed and offline
   data, a zero usage report and enablement. [Bar tests](../omarchy/check.mjs)
   cover badge selection and the next expiry. Verify live account changes
-  and all supported provider formats. Recheck the updated phone view.
+  and all supported provider formats.
   Local CI, release builds, installed PTYs, OpenAir, four-agent loopback
   and LAN checks passed after these changes.
+
+- D2-sim and C2-phone, `a5e4a58`. The virtual iPhone 18 Pro Max on iOS
+  27.2 passed launch and [interaction tests](../bin/check-phone). Checked
+  current and offline limits, reset credits, edit conflicts, undo, prompt
+  reuse, delegation, stop and disconnect. The first attempt lost the
+  simulator graphics service during input. Restarted the device with
+  `simbox-iphone --gpu intel`, launched the same installed binary, ran
+  the test successfully, stopped the simulator and restored automatic GPU
+  selection. The test retries address entry only if the field stayed empty.
 
 ## Import rehearsal
 

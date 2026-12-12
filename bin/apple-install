@@ -151,15 +151,65 @@ def provision(udid, signer):
                   'get-task-allow': True}
 
 
-def iphone(stage, signer):
+def xcode(stage, settings):
+    project = stage / 'OmarchyCode.xcodeproj'
+    project.mkdir()
+    shutil.copyfile(ROOT / 'ios-release.pbxproj', project / 'project.pbxproj')
+    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'OmarchyCode',
+            '-configuration', 'Release', '-destination', 'generic/platform=iOS',
+            '-derivedDataPath', stage / 'Build', *settings, 'build']
+    import signal
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          start_new_session=True) as process:
+        try:
+            output, _ = process.communicate(timeout=180)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGINT)
+            try:
+                process.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.communicate()
+            raise SystemExit("Xcode build timed out after 180 seconds")
+    if process.returncode:
+        lines = output.decode(errors='replace').splitlines()
+        messages = [s for s in lines if 'error:' in s or 'denied' in s or 'errSec' in s]
+        raise SystemExit('Xcode build failed\n' + '\n'.join((messages or lines)[-6:])[-1000:])
+    app = stage / 'Build/Build/Products/Release-iphoneos' / APP
+    info = plistlib.loads((app / 'Info.plist').read_bytes())
+    require(info['CFBundleIdentifier'] == PHONE and info['CFBundleExecutable'] == 'omarchycode-phone',
+            'Unexpected Xcode application')
+    require(os.access(app / 'omarchycode-phone', os.X_OK), 'Missing Rune executable')
+    require(len(list(app.glob('AppIcon*.png'))) == 4, 'Icon set incomplete')
+    if 'CODE_SIGNING_ALLOWED=NO' in settings:
+        for src in (stage / 'Payload' / APP).iterdir():
+            if src.name != 'Info.plist':
+                require((app / src.name).read_bytes() == src.read_bytes(), 'Packaged file differs')
+        print('Xcode verified the unsigned device bundle and byte-identical Rust executable')
+    return app
+
+
+def iphone(stage, signer, use_xcode):
     udid = device()
     profile, ent = provision(udid, signer)
     run('ditto', '-x', '-k', ROOT / 'phone.ipa', stage)
-    app = stage / 'Payload' / APP
-    shutil.copyfile(profile, app / 'embedded.mobileprovision')
-    permissions = stage / 'Entitlements.plist'
-    permissions.write_bytes(plistlib.dumps(ent))
-    run('codesign', '--force', '--timestamp=none', '--sign', signer, '--entitlements', permissions, app)
+    if use_xcode:
+        team = ent['com.apple.developer.team-identifier']
+        app = xcode(stage, [f'DEVELOPMENT_TEAM={team}'])
+        embedded = plistlib.loads(run('security', 'cms', '-D', '-i', app / 'embedded.mobileprovision'))
+        require(udid in embedded.get('ProvisionedDevices', [])
+                and embedded['ExpirationDate'] > datetime.utcnow()
+                and team in embedded['TeamIdentifier']
+                and signer in [hashlib.sha1(cert).hexdigest().upper() for cert in embedded['DeveloperCertificates']],
+                'Xcode selected a profile outside this device and identity')
+        signed = plistlib.loads(run('codesign', '-d', '--entitlements', '-', app))
+        require(all(signed.get(k) == v for k, v in ent.items()), 'Unexpected signed entitlement')
+    else:
+        app = stage / 'Payload' / APP
+        shutil.copyfile(profile, app / 'embedded.mobileprovision')
+        permissions = stage / 'Entitlements.plist'
+        permissions.write_bytes(plistlib.dumps(ent))
+        run('codesign', '--force', '--timestamp=none', '--sign', signer, '--entitlements', permissions, app)
     verify(app, PHONE)
     print('iPhone signature verified', flush=True)
     run('xcrun', 'devicectl', 'device', 'install', 'app', '--device', udid, app, '--timeout', '100', seconds=115)
@@ -172,13 +222,16 @@ def iphone(stage, signer):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('platform', choices=('mac', 'mac-local', 'iphone'))
+    parser.add_argument('platform', choices=('mac', 'mac-local', 'iphone', 'iphone-xcode', 'check-xcode'))
     args = parser.parse_args()
     os.umask(0o077)
     os.chdir(ROOT)
     run('shasum', '-a', '256', '-c', 'SHA256SUMS')
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
-        if args.platform == 'iphone':
-            iphone(Path(tmp), identity())
+        if args.platform == 'check-xcode':
+            run('ditto', '-x', '-k', ROOT / 'phone.ipa', tmp)
+            xcode(Path(tmp), ['CODE_SIGNING_ALLOWED=NO'])
+        elif args.platform in ('iphone', 'iphone-xcode'):
+            iphone(Path(tmp), identity(), args.platform == 'iphone-xcode')
         else:
             mac(Path(tmp), '-' if args.platform == 'mac-local' else identity())
