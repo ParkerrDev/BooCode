@@ -253,6 +253,14 @@ Conflicts preserve the receiver's record. Find skills with
 `pbraincode brain memory 12 --consent`. The pbrain CLI is optional and
 discovered on PATH. Its records are separate from normal settings sync.
 
+To measure an active count action, use
+`pbraincode brain optimize 7 REVISION --consent`. Check the returned timing
+and promotion decision. Use `pbraincode brain feedback 7 cancelled --consent`
+to record a cancelled attempt. A feedback record never triggers a retry.
+The host forwards `PBRAIN_RECORD`, `PBRAIN_LEARN`, `BS_RECORD` and
+`BS_LEARN`. Setting any of them to `off` prevents new observations,
+imports, verification, learning, optimization and feedback through the host.
+
 ## Devices
 
 - **Mac**. On Apple Silicon, run `bin/mac-build` with Xcode, ImageMagick,
@@ -320,6 +328,12 @@ scheduling and rich provider event streams remain unfinished. The
 and which existing services still need to stay installed.
 
 ## Verify
+
+`bin/check-knowledge ~/.local/bin/pbraincode` exercises installed pbrain
+with temporary project data. Use `bin/check-cross ~/.local/bin/pbraincode`
+on Linux with Bubblewrap, pbrain and bs installed for two-way reuse
+without external network access. The tests remove their provider before
+replaying a held-out file.
 
 Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
 desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an

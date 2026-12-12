@@ -70,10 +70,13 @@ class Responses(BaseHTTPRequestHandler):
         emit("output_item.added", item=item, output_index=0)
         waiting[model].set()
         try:
-            for _ in range(400):
+            # The test releases the three survivors only after verifying cancellation.
+            for _ in range(2400):
                 emit("output_text.delta", delta="a ", output_index=0, content_index=0, item_id="msg")
                 if finish.wait(.05):
                     break
+            else:
+                raise TimeoutError("Client never released the fixture stream")
             item["content"] = [dict(type="output_text", text="Reply " + model)]
             emit("output_item.done", item=item, output_index=0)
             emit("completed", response={"id":"r", "status":"completed", "output":[item]})
@@ -215,17 +218,22 @@ def emulator():
         process.wait()
 
 
+def wait_stage(process, ready, phase):
+    deadline=time.monotonic()+45
+    while not ready():
+        if process.poll() is not None or time.monotonic()>=deadline:
+            states=[(thread['id'],thread['status']) for thread in cli('status')['threads']]
+            raise RuntimeError(f'Rune failed during {phase}, exit {process.poll()}, states {states}')
+        time.sleep(.05)
+
+
 def rune():
     process = subprocess.Popen(['/desktop-test', '--ignored', '--exact',
                                 'tests::four_installed_agents_in_rune', '--nocapture'])
     try:
-        assert all(signal.wait(10) for signal in waiting.values()), cli("status")
+        wait_stage(process,lambda: all(signal.is_set() for signal in waiting.values()),'four provider requests')
         Path('/tmp/all-active').touch()
-        for _ in range(200):
-            if Path('/tmp/closed').exists() or process.poll() is not None:
-                break
-            time.sleep(.05)
-        assert Path('/tmp/closed').exists(), 'Rune failed before closing the stopped pane'
+        wait_stage(process,lambda: Path('/tmp/closed').is_file(),'close after cancellation')
         threads = cli("status")["threads"]
         assert {t["id"] for t in threads if t["status"] == "running"} == {1, 3, 4}
         finish.set()

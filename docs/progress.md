@@ -73,6 +73,73 @@ existing history stay usable. Earlier evidence uses the original name.
   Xcode checked the unsigned executable and resources. Physical signing
   remains open.
 
+### Installed release 3399fda
+
+- C1 and V5. `bin/test` passed on strixy including locked workspace builds,
+  strict Clippy, Rust, PTY, model cache and provider fixtures, launcher and bar
+  validation, both Bend proof files and the integration suite. Release
+  workspace and gateway tests passed. After `bin/install` all three commands
+  in `~/.local/bin` matched their release binaries byte for byte. The original
+  names and state directory remain usable. No hosted CI workflow was present.
+- Migration. `bin/check-migration ~/.t3/userdata/statev2.sqlite ~/.local/bin/pbraincode`
+  imported 17,661 messages, 127,477 events and 404 worktrees on a disposable
+  snapshot. All 50 attachments matched by hash. Integrity, foreign keys and
+  root mapping passed. The next import added zero messages or events.
+- I1 and I3. With pbrain `6a882f7`, `bin/check-knowledge ~/.local/bin/pbraincode`
+  rejected a symlink, an altered file and a revised answer even after undo.
+  The four recording and learning switches blocked new facts when set to
+  off, no, false or 0. Cancelled, failed and unknown feedback left verified
+  reuse intact. Nine paired trials and ten edge cases kept revision 2
+  active in this run. No optimization speedup was assumed.
+- V1. `bin/check-cross ~/.local/bin/pbraincode` ran the installed shell,
+  pbrain and host in an isolated Linux network namespace. A non-shell
+  provider solved two line counts, then its executable was removed. Separate
+  `bs do` invocations answered a new wording on two new paths and saw a
+  changed file. In the opposite direction, the shell observed word counts
+  computed from two files. The host reused them for two different files.
+  All answers matched independently computed counts. Two total provider
+  starts, zero tokens and inference reported by host replay. Literal
+  `count lines in c.txt` collided with LLVM's `/usr/bin/count` on the
+  initial shell build. The shell owner fixed precedence in `4fffbf0`.
+  The final check passed both literal and held-out wording on all three
+  reads with LLVM still on PATH.
+- I4. `bin/check-knowledge ~/.local/bin/pbraincode --clients OUTPUT` used
+  two real panes in Rune and foot on disposable agent desks with the
+  provider executable removed. Reviewed the screenshots. The displayed
+  counts were 4 and 11 with revision 2, zero model tokens and the history
+  command. The other pane and the transcript were unchanged. Slash commands
+  are local composer actions and never run on model output.
+- I2 and I4. The installed CLI, PTY and Rune each rejected a real
+  write request from the local Qwen4 provider with no file left behind.
+  The first Rune follow-up timed out while waiting for a permission.
+  The test now waits for the previous turn to settle and checks that the
+  new send and the exact decision both dispatch. Repeated with profile
+  default and live Artificial Analysis selection. Both passed.
+- B1. Installed `bin/check-agent-terminal`, `bin/check-agents APP --history`
+  and the latter with `--desktop` passed against four individual Codex
+  profiles and 4,096 earlier messages per account. The original server
+  could finish a stream before the stop assertion on a loaded machine.
+  The fixture now keeps streams running until the explicit release signal
+  with a bounded deadline. A timeout fails the test. After stopping pane
+  two it still requires all three remaining providers to be running.
+- P3. The installed Elevate MCP status and audit endpoints responded.
+  `integrations/check` exercised the broker modes with a fixture, rejected
+  direct commands and extra arguments. `tests/brain.py` confirmed that a
+  mock account key and broker token do not reach pbrain. No real privileged
+  action was issued. The broker authorization and cancellation row is open.
+- Apple. `bin/apple-stage mac` verified both archives. `python3 check-mac`
+  passed the new install, simulated legacy migration, settings, CLI pair,
+  injected failure rollback, 10 browser host tests and protocol fixtures.
+  `python3 apple-install mac-local` installed an ad hoc signed app with a
+  backup. The legacy app link and registered Brave host resolved into
+  `pBrainCode.app`. Metal on Apple M2 rendered both themes. The installed
+  OpenAir plugin runner, live pbrain, native import and Xcode unsigned
+  device check passed. See [Apple checks](apple.md) for the commands.
+- D4. `bin/check-lan mac` passed a paired SSH tunnel run with offline
+  changes, both conflict choices, stale and fresh stop IDs, edited prompt
+  reuse, older message undo and key revocation. This does not prove WAN
+  access or deliver pbrain records through settings sync.
+
 - B1-loaded, `cd89d8b`. `bin/check-agents target/debug/omarchycode --history`
   passed with and without `--desktop`. Each of four installed Codex CLIs
   used a separate private loopback endpoint and 4,096 prior messages.
