@@ -16,7 +16,7 @@ impl Studio {
             .gap(9.)
             .center_y()
             .px(6.)
-            .child(brand(20., c.text))
+            .child(brand(20., c.accent))
             .child(
                 text("pBrainCode")
                     .font(TextStyle::new(15., 610.))

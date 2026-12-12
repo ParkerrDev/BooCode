@@ -1451,3 +1451,30 @@ fn disabling_the_default_keeps_theme_changes_available() -> Result<()> {
     assert_eq!(saved.provider, None);
     Ok(())
 }
+
+#[test]
+fn workspace_details_ignore_a_late_result_from_another_folder() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.paste("Keep this draft");
+    rt.frame(0.);
+    click(&mut rt, "inspector")?;
+    let id = rt.state.active.target.project;
+    rt.update(|s, tx| {
+        s.update_review(id, Some("/other".into()), "other branch".into());
+        tx.settle();
+    });
+    assert!(rt.state.review.is_none());
+    rt.update(|s, tx| {
+        s.update_review(id, None, "current".into());
+        tx.settle();
+    });
+    rt.frame(0.);
+    assert!(rt.state.review_matches());
+    click(&mut rt, "inspector-diff")?;
+    assert_eq!(rt.state.panel, Some(super::Panel::Changes));
+    click(&mut rt, "close-panel")?;
+    assert!(rt.find("inspector-term").is_some());
+    assert_eq!(rt.state.active.draft.text, "Keep this draft");
+    Ok(())
+}

@@ -21,21 +21,22 @@ const TASKS: [(&str, &str, &str); 8] = [
     ("Codex", "Add release notes", "GPT-5.4"),
 ];
 
-fn fixture(dir: &TempDir, theme: &str) -> Result<Store> {
+fn fixture(dir: &TempDir, theme: &str) -> Result<(Store, Vec<i64>)> {
     let store = Store::at(dir.path())?;
-    let mut first = Vec::new();
+    let mut ids = Vec::new();
     for (i, (provider, _, _)) in TASKS.iter().enumerate().rev() {
         let id = store.thread(1, provider, None)?;
-        if i == 0 {
-            first.push(id);
+        if i < 4 {
+            ids.push(id);
         }
     }
-    store.save_layout(&first)?;
+    ids.reverse();
+    store.save_layout(ids.get(..1).context("Missing sample")?)?;
     store.save_settings(&omarchycode::Settings {
         theme: theme.into(),
         provider: Some("Codex".into()),
     })?;
-    Ok(store)
+    Ok((store, ids))
 }
 
 fn dialogue() -> Vec<omarchycode::Message> {
@@ -116,12 +117,23 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         };
     for theme in ["system", "black"] {
         let root = tempfile::tempdir()?;
-        fixture(&root, theme)?;
+        let (store, ids) = fixture(&root, theme)?;
         let mut rt = conversation(&root, (1420., 900.))?;
         capture(&mut rt, &format!("chat-{theme}"), 1420, 900)?;
+        drop(rt);
+        store.save_layout(&ids)?;
+        let mut panes = conversation(&root, (1420., 900.))?;
+        parallel(&mut panes)?;
+        capture(&mut panes, &format!("panes-{theme}"), 1420, 900)?;
+        drop(panes);
         if theme != "black" {
             continue;
         }
+        store.save_layout(ids.get(..1).context("Missing first sample")?)?;
+        let mut rt = conversation(&root, (1420., 900.))?;
+        inspector(&mut rt)?;
+        capture(&mut rt, "inspector", 1420, 900)?;
+        click(&mut rt, "inspector")?;
         rt.update(|s, tx| {
             s.show(Panel::Settings, tx);
             tx.settle();
@@ -137,11 +149,7 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         click(&mut rt, "category-1")?;
         capture(&mut rt, "settings", 1420, 900)?;
         click(&mut rt, "close-panel")?;
-        rt.update(|s, tx| {
-            s.act(crate::Action::New, tx);
-            tx.settle();
-        });
-        rt.frame(0.);
+        click(&mut rt, "new")?;
         capture(&mut rt, "new", 1420, 900)?;
         click(&mut rt, "pane-1/providers")?;
         capture(&mut rt, "chooser", 1420, 900)?;
@@ -151,5 +159,67 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         click(&mut small, "settings-bar")?;
         capture(&mut small, "compact-providers", 680, 640)?;
     }
+    Ok(())
+}
+
+fn inspector(rt: &mut Runtime<Studio>) -> Result<()> {
+    click(rt, "inspector")?;
+    rt.update(|s, tx| {
+        if let Some(project) = s.data.overview.projects.first_mut() {
+            project.roots = vec!["/projects/harbor".into()];
+        }
+        s.update_review(
+            1,
+            None,
+            "/projects/harbor\n## master\n M src/session.rs\n M src/pane.rs\n?? tests/restore.rs\n"
+                .into(),
+        );
+        tx.settle();
+    });
+    rt.frame(0.);
+    Ok(())
+}
+
+fn parallel(rt: &mut Runtime<Studio>) -> Result<()> {
+    let examples = [
+        (
+            "Restore drafts after a restart.",
+            "Drafts now reopen with their **cursor and selection**. I added a two-pane test in `session.rs`.",
+        ),
+        (
+            "Check the keyboard shortcuts on Mac.",
+            "The command menu and the new thread action both used `Cmd+N`. I moved the command menu to `Cmd+K`.",
+        ),
+        (
+            "What slowed down the first frame?",
+            "The sidebar reads every thumbnail at startup. I’ll load just the visible rows and measure the difference.",
+        ),
+        (
+            "Where should we keep thumbnails?",
+            "Use the **system cache directory**. Store a small preview keyed by the image path and modification time.",
+        ),
+    ];
+    rt.update(|s, tx| {
+        for (n, (entry, (prompt, reply))) in
+            s.data.overview.threads.iter().zip(examples).enumerate()
+        {
+            let Some(history) = s.data.histories.get_mut(&entry.id) else {
+                continue;
+            };
+            let mut messages = dialogue();
+            messages.truncate(2);
+            for (m, body) in messages.iter_mut().zip([prompt, reply]) {
+                m.body = body.into();
+                m.id =
+                    m.id.saturating_add(i64::try_from(n).unwrap_or_default().saturating_mul(2));
+            }
+            history.messages = messages;
+        }
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(rt, "pane-1/prompt")?;
+    rt.paste("Include a test for an empty draft");
+    rt.frame(0.);
     Ok(())
 }
