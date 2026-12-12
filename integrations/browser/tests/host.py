@@ -181,6 +181,30 @@ print(json.dumps({"chat": sys.argv[2] if body != "stale" else "other",
         partial = self.invoke("chat", "turn", data=json.dumps(messages[:2]).encode())
         self.assertEqual(json.loads(partial.stdout), {"state": "answering", "answer": ""})
 
+    def test_chat_citations_and_private_messages(self):
+        marker = "\ue200cite\ue201"
+        reply = {"role":"assistant", "ct":"multimodal_text", "end":True,
+                 "status":"finished_successfully", "parts":["See ", {"asset":"image"}, marker, " now"],
+                 "refs":[{"matched":marker,"alt":"[1]"},{"matched":" ","alt":"wrong"}]}
+        turn = [{"role":"user","id":"u"}, dict(reply, ch="analysis", parts=["private"]),
+                dict(reply, recipient="tool", parts=["command"]), reply]
+        result = self.invoke("chat","turn",data=json.dumps(turn).encode())
+        self.assertEqual(json.loads(result.stdout), {"state":"done","answer":"See [1] now"})
+        reply["end"] = False
+        result = self.invoke("chat","turn",data=json.dumps(turn).encode())
+        self.assertEqual(json.loads(result.stdout), {"state":"answering","answer":""})
+
+    def test_chat_rejects_oversized_or_malformed_turns(self):
+        marker = "\ue200a\ue201"
+        expansion = [{"role":"user","id":1},
+                     {"role":"assistant","ct":"text","parts":[marker * 300],"end":True,
+                      "status":"finished_successfully","refs":[{"matched":marker,"alt":"x"*4096}]}]
+        for data in [b"null", b"[null]", b"[]" + b" "*1048576, json.dumps(expansion).encode(),
+                     json.dumps([{}]*2049).encode()]:
+            result = self.invoke("chat","turn",data=data,check=False)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,b"")
+
 
 if __name__ == "__main__":
     unittest.main()

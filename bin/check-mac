@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Exercise a signed installation and failed upgrade in a disposable Mac home."""
+from pathlib import Path
+import os
+import runpy
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parent
+os.chdir(root)
+os.umask(0o077)
+subprocess.run(['shasum','-a','256','-c','SHA256SUMS'], check=True)
+
+
+def exercise(home):
+    os.environ.update(HOME=str(home), OMARCHYCODE_HOME=str(home/'workspace'), TMPDIR='/tmp')
+    assert Path.home().resolve() == home.resolve()
+    installer = runpy.run_path(str(root/'apple-install'))
+    assert installer['HOME'] == home
+    command = home/'.local/bin/omarchycode'
+    app = home/'Applications/OmarchyCode.app'
+    versions = home/'Library/Application Support/OmarchyCode/Backups'
+    cli = installer['run']
+
+    def install(test):
+        with tempfile.TemporaryDirectory(dir=home) as tmp:
+            installer['mac'](Path(tmp), '-', test)
+
+    def check_app(inode):
+        assert app.stat().st_ino == inode
+        installer['verify'](app,'dev.parkerr.omarchycode')
+        assert command.is_symlink() and command.resolve() == app/'Contents/MacOS/omarchycode'
+        assert cli(command, 'settings') == expected
+
+    install(root/'terminal.py')
+    first = app.stat().st_ino
+    cli(command,'settings','black')
+    expected = cli(command,'settings')
+    assert b'black' in expected
+    install(root/'terminal.py')
+    second = app.stat().st_ino
+    assert second != first
+    check_app(second)
+    [previous] = versions.glob('*/previous.bundle')
+    assert previous.stat().st_ino == first
+    installer['verify'](previous,'dev.parkerr.omarchycode')
+    fault = home/'fail.py'
+    fault.write_text('raise SystemExit("intentional terminal check failure")\n')
+    try:
+        install(fault)
+    except SystemExit as error:
+        if 'intentional terminal check failure' not in str(error):
+            raise
+    else:
+        raise RuntimeError('Upgrade survived a failed terminal check')
+    check_app(second)
+    assert list(versions.glob('*/previous.bundle')) == [previous]
+    bundle = app/'Contents/share/omarchycode/integrations'
+    subprocess.run(['python3',root/'host.py',bundle],check=True,timeout=60)
+    print('PASS: isolated Mac install, upgrade, backup, rollback, settings and native host')
+
+
+with tempfile.TemporaryDirectory(dir=root) as folder:
+    exercise(Path(folder))

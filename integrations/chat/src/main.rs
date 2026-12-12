@@ -1,5 +1,6 @@
 //! The web chat adapter owns the signed-in session. Only the complete answer
 //! crosses the provider boundary. Each turn gets its edited local context once.
+mod turn;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::{
@@ -73,6 +74,11 @@ fn ask(prompt: &str) -> Result<String> {
 }
 
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("turn")) {
+        let payload = limited(io::stdin().lock(), 1_048_576)?;
+        writeln!(io::stdout().lock(), "{}", turn::normalize(&payload)?)?;
+        return Ok(());
+    }
     let prompt = limited(io::stdin().lock(), 262_144)?;
     if prompt.trim().is_empty() {
         bail!("enter a prompt on stdin")

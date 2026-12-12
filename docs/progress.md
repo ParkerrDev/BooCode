@@ -212,7 +212,7 @@ checks below describe the parts that do work.
   ZIP checks and the unsigned Xcode build. The physical phone remains unsigned
   and uninstalled. No new signing request was made.
 
-- C5-B, after `a21112b`, verified on strixy. Run `bin/install` and
+- C5-B, `ed49116`, verified on strixy. Run `bin/install` and
   `bin/check-brainshell ~/.local/bin/omarchycode --desktop`. The local
   Brainshell 0.1.0 binary (SHA-256 `639126f11d9d6926066e2db82f5cbd340172c6396daf46bd1a3bff10dfda79df`)
   used the Qwen model above. Stopped the live process after a read, checked
@@ -222,6 +222,20 @@ checks below describe the parts that do work.
   formats, failed tools and split chunks. Tool names and status are saved
   separately from the response to keep provider diagnostics out of future
   context. This result covers the local CLI and model on strixy.
+
+- D1-M-recovery, D3-M-host and E5-turn, after `ed49116`.
+  [Mac recovery rehearsal](../bin/check-mac) found an incompatible Python
+  annotation on the Xcode 27.1 host running Python 3.9. Moved offline
+  [turn extraction](../integrations/chat/src/turn.rs) into the signed Rust
+  binary. `python3 check-mac` in the [verified build directory](apple.md)
+  passed clean install, upgrade, backup, forced failed upgrade, rollback
+  and ten host and chat checks. Verified the restored directory identity,
+  CLI target, preserved settings, signatures and the original backup.
+  Native messaging used a simulated extension port. A signed-in chat
+  still depends on the existing helper. The subsequent real M2 installation
+  passed PTY, Metal, gateway, layout, plugin and offline turn checks.
+  The unsigned Xcode package check, Linux CI, installed four-agent tests,
+  live Brainshell and updated Mac and strixy LAN checks passed.
 
 ## Import rehearsal
 
@@ -260,7 +274,7 @@ the disposable workspace. Counts change as the source evolves.
 | C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
-| D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Metal offscreen paint passed. Check native window activation and the physical display. |
+| D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Rollback and Metal offscreen paint passed. Check native window activation and the physical display. |
 | D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. Resolve D2-sign and run the full physical matrix. |
 | D3-L | Partial | Real Chromium lifecycle passed. Verify the normal Brave profile. |
 | D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |

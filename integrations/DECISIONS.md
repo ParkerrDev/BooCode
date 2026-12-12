@@ -27,7 +27,7 @@ embedded in the bundle.
 | ParkerrDev/mcp-lazy | `c710b9a18bdd10b2dea04d5a64eacdbb1b74c3ea` | Rust shim, cache and tests. Partition selected account homes, reject excessive arguments and publish private temporary files atomically. |
 | ParkerrDev/agent-sync | `c7e4ddc312c0a85d4e6d9e548e6e5c21569fce63` | Skills, rules, project and MCP sync with a trusted hub. Exclude private seeds, fleet setup and credential enrollment. |
 | ParkerrDev/elevate-mcp | `a44dbb5c97472f90620c438610ec30abd5c32632` | Protocol adapter to the installed broker. No privileged implementation copied. |
-| ParkerrDev/chatgpt-agent | `eeed65976611ec6b173535f8a6c83c0efa988e7a` | Offline turn extraction and a Rust provider for the installed chat helper. |
+| ParkerrDev/chatgpt-agent | `eeed65976611ec6b173535f8a6c83c0efa988e7a` | Rust offline turn extraction and a provider for the installed chat helper. |
 | ParkerrDev/agent-browser | `45c0bf4c288f7f33dd99f3707564b5f0cc8135a0` | Native framing and tests in a separately permissioned extension. |
 | ParkerrDev/agent-workspace | `b9b5bc9e5cf7f287562d3c4c9832aed4ac105652` | Desk and window controls shared with dot-code. MIT notice in workspace/LICENSE. |
 | ParkerrDev/shared-workspaces | `b9a31f054d588cda38b380e6b0c0763bea4d6ed8` | Layout, keybindings, reversible installer and tests. MIT notice in shared/LICENSE. |

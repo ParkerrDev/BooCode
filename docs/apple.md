@@ -17,12 +17,20 @@ bin/apple-stage mac
 ```
 
 The last command takes an existing trusted SSH host alias. It copies only the two
-packages, packaging helpers, terminal and plugin tests and checksums into a new private
+packages, packaging helpers, terminal, host and plugin tests and checksums into a new private
 directory on the paired machine. The name printed after verification is
 relative to the Mac home directory. This transfer needs no access to Downloads.
 For a Mac-only local build, run `bin/mac-build` in a checkout on Apple Silicon.
 
 ## Install on the Mac
+
+In the verified directory, run `python3 check-mac` to rehearse an upgrade.
+It signs and installs into a temporary home on the Mac, sets a preference,
+upgrades, then injects a failed terminal check during another upgrade. It
+checks the identity of the restored bundle, its signature, the CLI link,
+the backup and the preference. The test also runs the native messaging
+protocol and offline chat fixtures without starting a browser. The temporary
+home is removed when the check ends.
 
 In the verified staging directory, use `python3 apple-job mac` for a development
 signature. For local use without a developer identity, use

@@ -41,7 +41,7 @@ case "$name" in
     esac ;;
   chat)
     if [ "${1:-}" = ask ]; then built omarchycode-chat; fi
-    if [ "${1:-}" = turn ]; then exec python3 -B "$here/chat/turn.py"; fi
+    if [ "${1:-}" = turn ]; then built omarchycode-chat turn; fi
     external chatgpt-agent "$@" ;;
   elevate)
     case "${1:-mcp}" in

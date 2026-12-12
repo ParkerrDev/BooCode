@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stage = Path(scratch) / "bundle"
     stage.mkdir()
     for relative in ("bin/mcp-lazy", "bin/omarchycode-browser", "bin/omarchycode-chat", "run", "browser/extension",
-                     "browser/LICENSE", "shared", "workspace", "chat/turn.py", "sync", "DECISIONS.md", "README.md"):
+                     "browser/LICENSE", "shared", "workspace", "sync", "DECISIONS.md", "README.md"):
         source = Path(sys.argv[3]) / Path(relative).name if relative.startswith("bin/") else src / relative
         target = stage / relative
         target.parent.mkdir(exist_ok=True, parents=True)
