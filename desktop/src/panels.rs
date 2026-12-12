@@ -1,5 +1,5 @@
 use crate::{
-    Action, Change, Panel, Studio,
+    Action, Change, Panel, RequestState, Studio,
     controls::{BODY, CAPTION, CODE, Icon, LABEL, TITLE, button, named, primary, scroll, small},
 };
 use rune::{El, Key, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
@@ -44,6 +44,7 @@ impl Studio {
         }
         self.matches = None;
         self.found = None;
+        self.history = None;
         self.panel = Some(panel);
         if panel == Panel::Changes {
             self.review = None;
@@ -58,6 +59,13 @@ impl Studio {
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
+        if self.pending.history == RequestState::Active {
+            self.pending.history = RequestState::Stale;
+        }
+        if matches!(self.panel, Some(Panel::Edit(..))) && self.history.take().is_some() {
+            tx.focus("edit", false);
+            return;
+        }
         self.panel = if matches!(self.panel, Some(Panel::Quit | Panel::Discard)) {
             self.prior.take()
         } else {
@@ -86,7 +94,7 @@ impl Studio {
     }
 
     pub fn submit(&mut self) {
-        if self.pending.write || self.pending.quit {
+        if self.pending.write || self.pending.quit || self.history.is_some() {
             return;
         }
         let value = self.field.text.trim().to_owned();
@@ -162,7 +170,10 @@ impl Studio {
             Panel::AddProfile => (self.profile_title(), self.provider_form()),
             Panel::Folder => ("Project folders", self.form(panel)),
             Panel::Project => ("New project", self.form(panel)),
-            Panel::Edit(..) => ("Edit message", self.form(panel)),
+            Panel::Edit(id, ..) => match &self.history {
+                Some(prior) => ("Earlier versions", self.history_view(prior)),
+                None => ("Edit message", self.edit_form(panel, id)),
+            },
             Panel::Models => ("Artificial Analysis", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
             Panel::Quit => ("Close OmarchyCode?", self.quit_view()),
@@ -270,23 +281,22 @@ impl Studio {
                 fields = fields.child(self.folder_row(&format!("scope-{i}"), Some(path)));
             }
         }
-        if !matches!(panel, Panel::Edit(..)) {
-            fields = fields.child(
-                row()
-                    .center_y()
-                    .gap(12.)
-                    .child(self.field("Path to an existing folder", false))
-                    .child(named("browse", "Browse", Icon::Folder, c, Action::Browse)),
-            );
-        }
-        if matches!(panel, Panel::Edit(..)) {
-            fields = fields.child(self.editor(panel));
-        }
+        fields = fields.child(
+            row()
+                .center_y()
+                .gap(12.)
+                .child(self.field("Path to an existing folder", false))
+                .child(named("browse", "Browse", Icon::Folder, c, Action::Browse)),
+        );
         let label = match panel {
             Panel::Project => "Create project",
-            Panel::Folder => "Add folder",
-            _ => "Save edit",
+            _ => "Add folder",
         };
+        self.form_actions(fields, label)
+    }
+
+    fn form_actions(&self, fields: El, label: &'static str) -> El {
+        let c = self.data.colors;
         fields.child(
             row()
                 .justify_end()
@@ -297,6 +307,110 @@ impl Studio {
                 )
                 .child(primary("save", label, c, Action::Submit)),
         )
+    }
+
+    fn edit_form(&self, panel: Panel, id: i64) -> El {
+        let c = self.data.colors;
+        let mut fields = scroll("form").gap(12.).child(self.editor(panel)).child(
+            text("Future turns use the edited text. Earlier actions stay unchanged.")
+                .font(LABEL)
+                .color(c.muted)
+                .wrap_anywhere()
+                .w_full(),
+        );
+        if self.message_by_id(id).is_some_and(|m| m.edited) {
+            fields = fields.child(named(
+                "history",
+                "Earlier versions",
+                Icon::Back,
+                c,
+                Action::History(1),
+            ));
+        }
+        self.form_actions(fields, "Save edit")
+    }
+
+    pub fn accept_history(
+        &mut self,
+        id: i64,
+        version: i64,
+        result: Result<omarchycode::Revision, String>,
+    ) {
+        if std::mem::take(&mut self.pending.history) == RequestState::Active
+            && self.panel == Some(Panel::Edit(id, version))
+        {
+            match result {
+                Ok(previous) => self.history = Some(previous),
+                Err(error) => self.note = Some(error),
+            }
+        }
+    }
+
+    pub fn history_at(&mut self, depth: u32) {
+        if self.pending.history == RequestState::Idle
+            && let Some(Panel::Edit(id, version)) = self.panel
+            && let Some(worker) = &self.worker
+        {
+            match worker.history(id, version, depth) {
+                Ok(()) => self.pending.history = RequestState::Active,
+                Err(error) => self.note = Some(error.to_string()),
+            }
+        }
+    }
+
+    fn history_view(&self, prior: &omarchycode::Revision) -> El {
+        let c = self.data.colors;
+        let depth = prior.depth;
+        let number = prior.total.saturating_sub(depth).saturating_add(1);
+        let mut bar = row().center_y().gap(8.).w_full().child(
+            text(format!("Version {number} of {}", prior.total))
+                .font(LABEL)
+                .color(c.muted)
+                .grow(1.),
+        );
+        if depth < prior.total {
+            bar = bar.child(
+                button(
+                    "older",
+                    "Older",
+                    c,
+                    Action::History(depth.saturating_add(1)),
+                )
+                .child(text("Older").font(LABEL).color(c.text)),
+            );
+        }
+        if depth > 1 {
+            bar = bar.child(
+                button(
+                    "newer",
+                    "Newer",
+                    c,
+                    Action::History(depth.saturating_sub(1)),
+                )
+                .child(text("Newer").font(LABEL).color(c.text)),
+            );
+        }
+        col()
+            .grow(1.)
+            .min_h(0.)
+            .gap(12.)
+            .child(bar)
+            .child(
+                scroll(format!("history-{depth}")).child(
+                    text(prior.body.clone())
+                        .font(BODY)
+                        .color(c.text)
+                        .wrap_anywhere()
+                        .w_full(),
+                ),
+            )
+            .child(row().justify_end().child(named(
+                "return-edit",
+                "Back to edit",
+                Icon::Back,
+                c,
+                Action::Dismiss,
+            )))
     }
 
     pub fn editor(&self, panel: Panel) -> El {

@@ -69,6 +69,12 @@ pub struct Message {
     pub edited: bool,
     pub version: i64,
 }
+#[derive(Clone, Debug, Serialize)]
+pub struct Revision {
+    pub body: String,
+    pub depth: u32,
+    pub total: u32,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Provider {
     pub usage_status: String,

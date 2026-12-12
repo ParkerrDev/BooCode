@@ -179,7 +179,7 @@ checks below describe the parts that do work.
   the answers against saved history. Test account setup and per-pane model
   selection used an isolated home. Check visible live tool progress separately.
 
-- D2-stop and D4-control, after `131df49`. [Gateway tests](../remote/src/tests.rs)
+- D2-stop and D4-control, `4b2c664`. [Gateway tests](../remote/src/tests.rs)
   verify missing, stale and unauthorized stop requests, including a different
   gateway on the same workspace. [Phone checks](../bin/check-phone) on iOS
   27.2 in the simulator stopped both a delegated gateway job and a turn started
@@ -191,6 +191,26 @@ checks below describe the parts that do work.
   after retry, retaining the independent provider change. The Mac stopped
   a gateway job and a subsequent local turn on strixy. Replaying the first
   turn ID failed. The old key failed after rotation. No WAN traffic was used.
+
+- B3-history and B3-reuse, after `4b2c664`. [Rune tests](../desktop/src/tests.rs)
+  inspect two earlier replies and recover the unsaved draft. An edited user
+  prompt is searchable after restart behind 150 newer prompts. [PTY checks](../tests/terminal.py)
+  on both desktops open history with Ctrl+R and preserve the draft on Esc.
+  [Store tests](../tests/workspace.rs) verify undo order, the next provider
+  context, version mismatch rejection and the catalog after restart.
+  [Simulator checks](../bin/check-phone) inspect an older reply, return to
+  an unsaved edit, undo and reuse a prompt behind 105 newer entries on iOS
+  27.2. [Hardware checks](../bin/check-lan) edit a strixy prompt from the Mac,
+  retrieve its previous text and reuse the synced revision in a new Mac
+  conversation. The original remains searchable and the old thread receives
+  no extra turns. Long histories on the phone still need paging.
+- D1 and D2-release, same changes. `bin/test`, both four-process checks,
+  live Brainshell and both desktop installs passed. Ran the [Apple procedure](apple.md)
+  again, including ad hoc signature verification, PTY, CLI, gateway and
+  Rune layout on the M2. Offscreen Metal and Vulkan and the private OpenAir
+  package library passed on their respective hosts. The new ARM64 IPA passed
+  ZIP checks and the unsigned Xcode build. The physical phone remains unsigned
+  and uninstalled. No new signing request was made.
 
 ## Import rehearsal
 
@@ -220,7 +240,7 @@ the disposable workspace. Counts change as the source evolves.
 | B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat four-process check with long scrolling histories, real models, focus and narrow windows. |
 | B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
-| B3 | Partial | [Revision tests](../tests/workspace.rs). Exercise inspection, edit, undo and catalog reuse from every client. |
+| B3 | Partial | History and cross-device reuse passed. Exercise paging and editing older phone messages beyond the first page. |
 | B4 | Partial | [Git](../src/git.rs). Verify terminal launch and actual disconnection after the B4-route suite. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |

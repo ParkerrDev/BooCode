@@ -362,12 +362,16 @@ fn settle_write(rt: &mut Runtime<Studio>) -> Result<()> {
             studio.poll(0., tx);
         });
         rt.frame(0.);
-        if !rt.state.pending.write && rt.state.pending.read == super::RequestState::Idle {
+        if !rt.state.pending.write
+            && !rt.state.pending.search
+            && rt.state.pending.history == super::RequestState::Idle
+            && rt.state.pending.read == super::RequestState::Idle
+        {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    anyhow::bail!("Provider change timed out")
+    anyhow::bail!("Workspace change timed out")
 }
 
 #[test]
@@ -487,5 +491,91 @@ fn four_installed_agents_in_rune() -> Result<()> {
     assert_eq!(rt.state.pane(1).context("first")?.draft.text, "keep");
     let (after, _) = rt.find("columns-top").context("restored columns")?;
     assert!(after > before + 40.);
+    Ok(())
+}
+
+#[test]
+fn browsing_revisions_preserves_the_edit_and_never_runs_another_turn() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        "Original",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    store.edit(2, "Second")?;
+    store.edit(2, "Third")?;
+    let mut rt = open(&dir, (1024., 780.))?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "edit-2")?;
+    rt.paste("Draft");
+    rt.frame(0.);
+    let draft = rt.state.editing.text.clone();
+    assert!(draft.contains("Draft"));
+    for (control, expected) in [
+        ("history", "Second"),
+        ("older", "Original"),
+        ("newer", "Second"),
+    ] {
+        click(&mut rt, control)?;
+        settle_write(&mut rt)?;
+        assert_eq!(
+            rt.state.history.as_ref().context("No revision")?.body,
+            expected
+        );
+        assert!(rt.find("save").is_none());
+    }
+    click(&mut rt, "return-edit")?;
+    assert_eq!(rt.state.editing.text, draft);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    assert_eq!(store.revision(2, 3, 1)?.body, "Third");
+    assert_eq!(store.messages(1)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        "First prompt",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    let mut rt = open(&dir, (1220., 780.))?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "edit-1")?;
+    rt.paste("Northstar");
+    rt.frame(0.);
+    let saved = rt.state.editing.text.clone();
+    assert!(saved.contains("Northstar"));
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    drop(rt);
+    store.import_prompts(
+        &(0..150)
+            .map(|i| format!("Subsequent {i}"))
+            .collect::<Vec<_>>(),
+    )?;
+    let mut rt = open(&dir, (1220., 780.))?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    assert!(!rt.state.data.overview.prompts.contains(&saved));
+    click(&mut rt, "prompts")?;
+    rt.paste("northstar");
+    rt.frame(0.);
+    click(&mut rt, "search")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "reuse-0")?;
+    assert_eq!(rt.state.active.draft.text, saved);
+    assert_eq!(store.messages(1)?.len(), 2);
+    assert_eq!(
+        store.prompts("First prompt")?.last().context("original")?,
+        "First prompt"
+    );
     Ok(())
 }

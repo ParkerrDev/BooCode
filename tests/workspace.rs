@@ -44,7 +44,15 @@ fn edit_undo_and_catalog_survive_restart() -> Result<()> {
     s.edit(assistant, "answer")?;
     let s = Store::at(dir.path())?;
     assert_eq!(s.messages(id)?.first().context("latest")?.body, "second");
+    let previous = s.revision(user, 2, 1)?;
+    assert_eq!((previous.body.as_str(), previous.total), ("first", 2));
+    assert_eq!(s.revision(user, 2, 2)?.body, text);
+    assert_eq!(s.revision(assistant, 1, 1)?.body, text);
+    assert!(s.revision(user, 2, 0).is_err());
+    assert!(s.revision(user, 2, 3).is_err());
     s.undo(user)?;
+    assert!(s.revision(user, 2, 1).is_err());
+    assert_eq!(s.revision(user, 3, 1)?.body, text);
     let answer = send(&s, id, "next")?;
     assert!(answer.contains("user: first") && answer.contains("assistant: answer"));
     assert!(!answer.contains("second"));

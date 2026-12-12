@@ -255,6 +255,12 @@ impl Store {
     pub fn prompts(&self, query: &str) -> Result<Vec<String>> {
         search(&self.db()?, query, 500)
     }
+    /// Search all submissions and return a bounded page for a phone.
+    /// # Errors
+    /// Reports storage errors.
+    pub fn recent_prompts(&self, query: &str) -> Result<Vec<String>> {
+        search(&self.db()?, query, 100)
+    }
     /// Return a page of catalog changes in ascending cursor order.
     /// # Errors
     /// Rejects invalid cursors, page sizes and storage failures.
@@ -376,6 +382,31 @@ impl Store {
         Ok(stmt
             .query_map([message], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)
+    }
+    /// Inspect one prior text, starting at depth one for the next undo.
+    /// # Errors
+    /// Fails if the visible version changed or the requested text is absent.
+    pub fn revision(&self, message: i64, version: i64, depth: u32) -> Result<crate::Revision> {
+        use rusqlite::OptionalExtension;
+        let offset = depth
+            .checked_sub(1)
+            .ok_or_else(|| Error::Invalid("No earlier revision".into()))?;
+        self.db()?
+            .query_row(
+                "SELECT r.body,(SELECT count(*) FROM revisions WHERE message=?1)
+             FROM revisions r JOIN message_versions v ON v.message=r.message
+             WHERE r.message=?1 AND v.version=?2 ORDER BY r.id DESC LIMIT 1 OFFSET ?3",
+                params![message, version, offset],
+                |row| {
+                    Ok(crate::Revision {
+                        body: row.get(0)?,
+                        depth,
+                        total: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or_else(|| Error::Invalid("Revision unavailable. Reopen the message".into()))
     }
     fn revise(&self, id: i64, new: Option<&str>, expected: Option<i64>) -> Result<()> {
         self.write(|db| {

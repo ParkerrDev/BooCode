@@ -27,6 +27,7 @@ struct State {
     key: TextEdit,
     draft: TextEdit,
     edits: TextEdit,
+    prior: Option<net::Revision>,
     search: TextEdit,
     saved: BTreeMap<i64, String>,
     ws: Workspace,
@@ -88,6 +89,9 @@ impl State {
 
     fn back(&mut self) {
         self.error.clear();
+        if self.prior.take().is_some() {
+            return;
+        }
         self.page = match self.page {
             Page::Connect => Page::Connect,
             Page::Chat => {
@@ -109,6 +113,7 @@ impl State {
         self.saved.clear();
         self.draft.clear();
         self.edits.clear();
+        self.prior = None;
         self.search.clear();
         self.key.clear();
         self.ws = Workspace::default();
@@ -125,11 +130,12 @@ impl State {
                 self.key.clear();
                 tx.blur();
             }
-            Reply::Catalog(prompts) => {
+            Reply::Catalog(search, prompts) => {
                 self.ws.prompts = prompts;
-                self.search.clear();
+                self.search = TextEdit::new(search);
                 self.page = Page::Catalog;
             }
+            Reply::Earlier(revision) => self.prior = Some(revision),
             Reply::Messages(id, messages) => {
                 if self.thread == id {
                     self.transcript = messages;

@@ -578,18 +578,22 @@ fn clip(s: &str, width: u16) -> String {
         .collect()
 }
 fn wrap(s: &str, tail: &str, width: u16) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    let mut used = 0usize;
-    for c in s
+    let chars = s
         .chars()
         .chain(tail.chars())
         .rev()
         .take(65536)
         .collect::<Vec<_>>()
         .into_iter()
-        .rev()
-    {
+        .rev();
+    wrapped(chars, width)
+}
+
+fn wrapped(chars: impl Iterator<Item = char>, width: u16) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut used = 0usize;
+    for c in chars {
         let size = c.width().unwrap_or_default();
         if c == '\n' || used.saturating_add(size) > usize::from(width) {
             lines.push(std::mem::take(&mut line));

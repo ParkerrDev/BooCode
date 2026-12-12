@@ -80,19 +80,23 @@ requires signing and a provisioned device.
 
 Tap a project's **New thread** to choose a provider. In a thread, use
 **Delegate** to open a child thread with another provider. **Prompts**
-searches recent prompts and inserts one in the draft. **Edit** and **Undo**
+filters recent prompts as you type. Tap **Search all** to look through the
+entire catalog. Tap a match to insert it in the draft. **Edit** and **Undo**
 work on either side of the conversation. Edits change the stored text used
 in future turns. They cannot reverse a provider's file changes. Upgrade
 the app and gateway together. Edits and undo include the message version
 seen by the client. If another client has changed the text, retain a copy
 of the draft and refresh before applying it again.
+Choose **Earlier versions** in the editor to inspect the undo history.
+Back returns to your draft. Only clients with control can request previous
+versions. The server rejects a history request after a competing edit.
 
 Tap **Refresh** to check for changes. The app checks a running job every two seconds
 while visible. It displays the final answer when the job finishes. A send is
 acknowledged only after its prompt is saved. If the connection fails, refresh
 before sending again. Drafts survive navigation within a connection, and
 disconnecting with drafts asks before discarding them. The phone caps each
-response at 16 MiB and shows up to 100 recent prompts.
+response at 16 MiB and shows up to 100 prompts per search.
 
 [iPhone conversation with synthetic test messages](phone/conversation.png)
 

@@ -195,6 +195,7 @@ pub enum Event {
     Results(Result<String, String>),
     Found(Result<Vec<i64>, String>),
     Matches(Result<Vec<String>, String>),
+    History(i64, i64, Result<omarchycode::Revision, String>),
     Refresh,
     Sources,
     Persisted(Option<String>),
@@ -306,6 +307,18 @@ impl Worker {
 
     pub fn write(&self, change: Change) -> std::io::Result<()> {
         self.task(move |store| Event::Changed(change.apply(store).map_err(|e| e.to_string())))
+    }
+
+    pub fn history(&self, id: i64, version: i64, depth: u32) -> std::io::Result<()> {
+        self.task(move |store| {
+            Event::History(
+                id,
+                version,
+                store
+                    .revision(id, version, depth)
+                    .map_err(|e| e.to_string()),
+            )
+        })
     }
 
     pub fn search(&self, query: String, mode: Search) -> std::io::Result<()> {

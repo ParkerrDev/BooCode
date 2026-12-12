@@ -52,6 +52,13 @@ pub struct Transcript {
     pub messages: Vec<Message>,
 }
 
+#[derive(Deserialize)]
+pub struct Revision {
+    pub body: String,
+    pub depth: u32,
+    pub total: u32,
+}
+
 #[derive(Clone)]
 pub struct Gateway {
     origin: Url,
@@ -60,7 +67,8 @@ pub struct Gateway {
 
 pub enum Query {
     Projects,
-    Catalog,
+    Catalog(String),
+    Earlier(i64, i64, u32),
     Messages(i64),
     Create(i64, String, Option<i64>),
     Run(i64, String),
@@ -71,7 +79,8 @@ pub enum Query {
 
 pub enum Reply {
     Projects(Workspace),
-    Catalog(Vec<String>),
+    Catalog(String, Vec<String>),
+    Earlier(Revision),
     Messages(i64, Transcript),
     Created(Thread),
     Sent(String),
@@ -146,23 +155,37 @@ impl Gateway {
         Ok(data)
     }
 
+    fn workspace(&self) -> Result<Reply> {
+        let ws: Workspace = serde_json::from_slice(&self.request("workspace", None::<&()>)?)?;
+        ensure!(
+            ws.threads.len() <= 4096
+                && ws.projects.len() <= 2048
+                && ws.providers.len() <= 64
+                && ws.prompts.len() <= 100,
+            "Workspace index exceeds its limit."
+        );
+        Ok(Reply::Projects(ws))
+    }
+
     pub fn execute(&self, query: Query) -> Result<Reply> {
         let empty = None::<&()>;
         match query {
-            Query::Projects | Query::Catalog => {
-                let ws: Workspace = serde_json::from_slice(&self.request("workspace", empty)?)?;
+            Query::Projects => self.workspace(),
+            Query::Catalog(search) => {
+                let matches: Vec<String> =
+                    serde_json::from_slice(&self.request("prompts", Some(&search))?)?;
+                ensure!(matches.len() <= 100, "Too many prompts.");
+                Ok(Reply::Catalog(search, matches))
+            }
+            Query::Earlier(id, version, depth) => {
+                let body = json!({"id":id,"version":version,"depth":depth});
+                let prior: Revision =
+                    serde_json::from_slice(&self.request("revision", Some(&body))?)?;
                 ensure!(
-                    ws.threads.len() <= 4096
-                        && ws.projects.len() <= 2048
-                        && ws.providers.len() <= 64
-                        && ws.prompts.len() <= 100,
-                    "Workspace index exceeds its limit."
+                    depth > 0 && prior.depth == depth && depth <= prior.total,
+                    "Unexpected revision."
                 );
-                if matches!(query, Query::Catalog) {
-                    Ok(Reply::Catalog(ws.prompts))
-                } else {
-                    Ok(Reply::Projects(ws))
-                }
+                Ok(Reply::Earlier(prior))
             }
             Query::Messages(id) => {
                 let data = self.request(&format!("messages/{id}"), empty)?;

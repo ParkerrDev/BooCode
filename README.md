@@ -88,7 +88,13 @@ of a conversation to edit, then Ctrl+Enter to save. Undo restores the
 previous text. Revisions affect future context. File changes and prior
 provider calls are separate. In the terminal, choose a message in Ctrl+E.
 Ctrl+U there undoes a revision. Inside the editor it clears the text.
-Enter saves the change. Esc cancels. Use `omarchycode revisions MESSAGE`
+Enter saves the change. Esc cancels.
+
+Open **Earlier versions** in the desktop or phone editor, or press Ctrl+R in
+the terminal editor. Use Left and Right in the terminal to browse versions
+and Up and Down to scroll. Esc returns to the draft. Viewing an older
+version leaves both the draft and the saved text intact.
+Use `omarchycode revisions MESSAGE`
 to inspect older versions. Page backwards with `omarchycode messages THREAD BEFORE`,
 where BEFORE is the oldest message ID displayed.
 

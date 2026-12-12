@@ -71,6 +71,7 @@ enum Action {
     Reuse(usize),
     Submit,
     Undo(i64, i64),
+    History(u32),
     Copy(i64),
     CopyModels,
     SetModel,
@@ -108,6 +109,7 @@ struct Studio {
     review: Option<String>,
     matches: Option<Vec<String>>,
     found: Option<Vec<i64>>,
+    history: Option<omarchycode::Revision>,
     prior: Option<Panel>,
     note: Option<String>,
     sidebar: bool,
@@ -129,6 +131,7 @@ struct Pending {
     layout: RequestState,
     write: bool,
     search: bool,
+    history: RequestState,
     review: Option<i64>,
     quit: bool,
 }
@@ -222,6 +225,7 @@ impl Studio {
             review: None,
             matches: None,
             found: None,
+            history: None,
             prior: None,
             note,
             sidebar: true,
@@ -375,6 +379,7 @@ impl Studio {
             Action::Inspect => self.inspect(),
             Action::Launch(app) => self.launch(app),
             Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
+            Action::History(depth) => self.history_at(depth),
             Action::Copy(id) => {
                 if let Some(message) = self.message_by_id(id) {
                     tx.copy(message.body.clone());
@@ -531,6 +536,7 @@ impl Studio {
                 }
             }
             Event::Finished(id, error) => self.finished(id, error, tx),
+            Event::History(id, version, result) => self.accept_history(id, version, result),
             Event::Found(result) => {
                 self.pending.search = false;
                 match result {

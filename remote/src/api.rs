@@ -136,6 +136,34 @@ pub struct Undo {
     version: i64,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Earlier {
+    id: i64,
+    version: i64,
+    depth: u32,
+}
+
+pub async fn revision(
+    State(state): State<Shared>,
+    Json(input): Json<Earlier>,
+) -> Reply<omarchycode::Revision> {
+    blocking(&state, move |s| {
+        s.revision(input.id, input.version, input.depth)
+    })
+    .await
+    .map(Json)
+}
+
+pub async fn prompts(State(state): State<Shared>, Json(query): Json<String>) -> Reply<Vec<String>> {
+    if query.len() > 1024 {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    blocking(&state, move |s| s.recent_prompts(&query))
+        .await
+        .map(Json)
+}
+
 pub async fn edit(State(state): State<Shared>, Json(input): Json<Edit>) -> Reply<()> {
     blocking(&state, move |s| {
         s.revise_if_unchanged(input.id, input.version, Some(&input.body))

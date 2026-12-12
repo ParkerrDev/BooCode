@@ -90,7 +90,9 @@ async fn requires_one_header_and_explicit_control() -> Result<()> {
             StatusCode::UNAUTHORIZED
         );
     }
-    for route in ["thread", "edit", "undo", "run", "stop"] {
+    for route in [
+        "thread", "edit", "revision", "prompts", "undo", "run", "stop",
+    ] {
         assert_eq!(
             call(&app, route, Some("{}")).await?.status(),
             StatusCode::FORBIDDEN
@@ -164,39 +166,59 @@ async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
     assert_eq!(messages.len(), 2);
     assert_eq!(store.prompts("Check")?, ["Check the build"]);
     for message in messages {
-        assert_eq!(message.body, "Check the build");
-        let payload = format!(r#"{{"id":{},"version":0,"body":"Edited"}}"#, message.id);
-        assert_eq!(
-            call(&app, "edit", Some(&payload)).await?.status(),
-            StatusCode::OK
-        );
-        assert!(
-            store
-                .messages(id)?
-                .iter()
-                .any(|m| m.id == message.id && m.body == "Edited" && m.edited)
-        );
-        let stale = format!(r#"{{"id":{},"version":0}}"#, message.id);
-        assert_eq!(
-            call(&app, "undo", Some(&stale)).await?.status(),
-            StatusCode::CONFLICT
-        );
-        let undo = format!(r#"{{"id":{},"version":1}}"#, message.id);
-        assert_eq!(
-            call(&app, "undo", Some(&undo)).await?.status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            call(&app, "edit", Some(&payload)).await?.status(),
-            StatusCode::CONFLICT
-        );
-        assert!(
-            store.messages(id)?.iter().any(|m| m.id == message.id
-                && m.body == message.body
-                && !m.edited
-                && m.version == 2)
-        );
+        check_revision(&app, &store, id, &message).await?;
     }
+    Ok(())
+}
+
+async fn check_revision(
+    app: &Router,
+    store: &Store,
+    id: i64,
+    message: &omarchycode::Message,
+) -> Result<()> {
+    assert_eq!(message.body, "Check the build");
+    let payload = format!(r#"{{"id":{},"version":0,"body":"Edited"}}"#, message.id);
+    assert_eq!(
+        call(app, "edit", Some(&payload)).await?.status(),
+        StatusCode::OK
+    );
+    assert!(
+        store
+            .messages(id)?
+            .iter()
+            .any(|m| m.id == message.id && m.body == "Edited" && m.edited)
+    );
+    let earlier = format!(r#"{{"id":{},"version":1,"depth":1}}"#, message.id);
+    let reply = json(call(app, "revision", Some(&earlier)).await?).await?;
+    assert_eq!(
+        reply.get("body").and_then(Value::as_str),
+        Some(message.body.as_str())
+    );
+    let stale = format!(r#"{{"id":{},"version":0}}"#, message.id);
+    assert_eq!(
+        call(app, "undo", Some(&stale)).await?.status(),
+        StatusCode::CONFLICT
+    );
+    let undo = format!(r#"{{"id":{},"version":1}}"#, message.id);
+    assert_eq!(
+        call(app, "undo", Some(&undo)).await?.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(app, "revision", Some(&earlier)).await?.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        call(app, "edit", Some(&payload)).await?.status(),
+        StatusCode::CONFLICT
+    );
+    assert!(
+        store
+            .messages(id)?
+            .iter()
+            .any(|m| m.id == message.id && m.body == message.body && !m.edited && m.version == 2)
+    );
     Ok(())
 }
 

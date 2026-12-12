@@ -302,7 +302,7 @@ impl Style {
                 "catalog",
                 "Prompts",
                 false,
-                |s| s.request(Query::Catalog),
+                |s| s.request(Query::Catalog(String::new())),
             ));
             if let Some(t) = s.ws.threads.iter().find(|t| t.id == s.thread) {
                 let project = t.project;
@@ -340,7 +340,7 @@ impl Style {
         page
     }
 
-    fn catalog(&self, s: &State) -> El {
+    fn prompt_results(&self, s: &State) -> El {
         let search = s.search.text.to_lowercase();
         let mut list = scroll("prompts", false);
         let mut matches = 0_usize;
@@ -382,46 +382,96 @@ impl Style {
         if matches == 0 {
             list = list.child(self.note("No matching prompts"));
         }
+        list
+    }
+
+    fn catalog(&self, s: &State) -> El {
+        let list = self.prompt_results(s);
+        let search = self
+            .field(&s.search, "search", "Find a prompt")
+            .shrink()
+            .grow(1.0)
+            .min_h(48.0)
+            .single_line()
+            .max_len(256)
+            .on_edit(|s: &mut State| &mut s.search);
         col()
             .w_full()
             .grow(1.0)
             .shrink()
             .gap(10.0)
-            .child(
-                self.field(&s.search, "search", "Find a prompt")
-                    .w_full()
-                    .min_h(48.0)
-                    .single_line()
-                    .max_len(256)
-                    .on_edit(|s: &mut State| &mut s.search),
-            )
+            .child(row().w_full().gap(8.0).child(search).child(self.button(
+                "search-all",
+                "Search all",
+                false,
+                |s| {
+                    s.request(Query::Catalog(s.search.text.clone()));
+                },
+            )))
             .child(list)
     }
 
     fn editor(&self, s: &State, id: i64, version: i64) -> El {
-        let unchanged = s
-            .transcript
-            .messages
-            .iter()
-            .any(|m| m.id == id && m.body == s.edits.text);
-        col()
+        let message = s.transcript.messages.iter().find(|m| m.id == id);
+        let unchanged = message.is_none_or(|m| m.body == s.edits.text);
+        let mut page = col()
             .w_full()
             .grow(1.0)
             .gap(12.0)
+            .child(self.note("Future turns use the edited text. Earlier actions stay unchanged."))
             .child(
                 self.field(&s.edits, "edit-body", "Message")
                     .w_full()
                     .grow(1.0)
                     .max_len(131_072)
                     .on_edit(|s: &mut State| &mut s.edits),
-            )
-            .child(
-                self.button("save", "Save", true, move |s| {
-                    s.request(Query::Edit(id, version, s.edits.text.clone()));
+            );
+        if message.is_some_and(|m| m.edited) {
+            page = page.child(
+                self.button("history", "Earlier versions", false, move |s| {
+                    s.request(Query::Earlier(id, version, 1));
                 })
-                .w_full()
-                .disabled(unchanged || s.edits.text.trim().is_empty()),
+                .w_full(),
+            );
+        }
+        page.child(
+            self.button("save", "Save", true, move |s| {
+                s.request(Query::Edit(id, version, s.edits.text.clone()));
+            })
+            .w_full()
+            .disabled(unchanged || s.edits.text.trim().is_empty()),
+        )
+    }
+
+    fn earlier(&self, id: i64, version: i64, prior: &crate::net::Revision) -> El {
+        let depth = prior.depth;
+        let mut navigation = row().w_full().gap(8.0);
+        if depth < prior.total {
+            navigation = navigation.child(self.button("older", "Older", false, move |s| {
+                s.request(Query::Earlier(id, version, depth.saturating_add(1)));
+            }));
+        }
+        if depth > 1 {
+            navigation = navigation.child(self.button("newer", "Newer", false, move |s| {
+                s.request(Query::Earlier(id, version, depth.saturating_sub(1)));
+            }));
+        }
+        let number = prior.total.saturating_sub(depth).saturating_add(1);
+        col()
+            .w_full()
+            .grow(1.0)
+            .gap(12.0)
+            .child(self.note(format!("Version {number} of {} in history", prior.total)))
+            .child(
+                scroll("revision", false).child(
+                    text(prior.body.clone())
+                        .w_full()
+                        .wrap_anywhere()
+                        .font(self.body)
+                        .color(self.colors.text),
+                ),
             )
+            .child(navigation)
     }
 }
 
@@ -493,7 +543,10 @@ pub fn screen(s: &State, cx: &mut Cx<State>) -> El {
             (provider, ui.chat(s))
         }
         Page::Catalog => ("Insert prompt", ui.catalog(s)),
-        Page::Editor(id, version) => ("Edit message", ui.editor(s, id, version)),
+        Page::Editor(id, version) => match &s.prior {
+            Some(prior) => ("Earlier versions", ui.earlier(id, version, prior)),
+            None => ("Edit message", ui.editor(s, id, version)),
+        },
         Page::Disconnect => (
             "Discard drafts?",
             ui.button(

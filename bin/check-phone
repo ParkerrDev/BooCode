@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -75,8 +76,22 @@ def exercise(cli, key):
     tap('back')
     tap('refresh')
     wait_for('Local edit')
+    tap('edit-2')
+    tap('edit-body')
+    simulator('type','draft','--keys')
+    tap('history')
+    wait_for('Check the workspace')
+    tap('back')
+    wait_for('value=".*draft.*" id=edit-body')
+    tap('back')
     tap('undo-2')
     tap('catalog')
+    wait_for('Recent sample')
+    tap('search')
+    simulator('type','workspace','--keys')
+    wait_for('No matching prompts')
+    tap('search-all')
+    wait_for('Check the workspace')
     tap('prompt-0')
     wait_for('value="Check the workspace" id=draft')
     tap('send')
@@ -121,7 +136,7 @@ def exercise(cli, key):
     wait_for('id=thread-2')
     tap('back')
     wait_for('id=connect')
-    print('PASS: usage, free resets, offline, stale edit, refresh, undo, prompt reuse, send, delegation, gateway and desktop cancellation, disconnect')
+    print('PASS: usage, free resets, offline, stale edit, refresh, history, draft retention, undo, full prompt search and reuse, send, delegation, gateway and desktop cancellation, disconnect')
 
 
 with tempfile.TemporaryDirectory() as folder:
@@ -146,6 +161,10 @@ with tempfile.TemporaryDirectory() as folder:
 
     cli('new','1','Echo')
     cli('send','1','Check the workspace')
+    with sqlite3.connect(state / 'state.db') as data:
+        data.executemany('INSERT INTO prompts(body) VALUES(?)',
+                         ((f'Recent sample {i}',) for i in range(105)))
+    data.close()
     cli('settings','black')
     job = subprocess.Popen([gateway, token, '--control', '--stop-local', '--port', '27128'], cwd=folder, env=env)
     try:

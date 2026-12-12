@@ -46,6 +46,8 @@ fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
     let controls = Router::new()
         .route("/v1/thread", post(api::thread))
         .route("/v1/edit", post(api::edit))
+        .route("/v1/revision", post(api::revision))
+        .route("/v1/prompts", post(api::prompts))
         .route("/v1/undo", post(api::undo))
         .route("/v1/run", post(api::run))
         .route("/v1/stop", post(api::stop))

@@ -91,6 +91,21 @@ with tempfile.TemporaryDirectory() as tmp:
         sync()
         assert json.loads(cli('settings')) == {'theme':result,'provider':'Echo'}
         print('resolved '+choice,flush=True)
+    assert input() == 'reuse'
+    question = api('messages/1')['messages'][0]
+    assert question['body'] == 'host prompt'
+    api('edit',{'id':question['id'],'version':question['version'],'body':'edited on the Mac'})
+    earlier = api('revision',{'id':question['id'],'version':question['version']+1,'depth':1})
+    assert earlier['body'] == 'host prompt'
+    assert len(api('messages/1')['messages']) == 4
+    sync()
+    saved = json.loads(cli('prompts','edited on the Mac'))
+    assert saved == ['edited on the Mac']
+    conversation = cli('new','1','Echo').strip()
+    cli('send',conversation,saved[0])
+    assert json.loads(cli('messages',conversation))[-1]['body']==saved[0]
+    sync()
+    print('reused after editing',flush=True)
     assert input() == 'revoked'
     rejected = subprocess.run([app,'remote','sync',token,origin], text=True, capture_output=True, timeout=10)
     assert rejected.returncode and 'rejected this key' in rejected.stderr
@@ -176,6 +191,10 @@ def check(home, host):
             assert json.loads(cli('settings')) == {'theme':original,'provider':'Echo'}
             phase('resolve', 'resolved '+choice)
             assert json.loads(cli('settings')) == {'theme':result,'provider':'Echo'}
+        phase('reuse', 'reused after editing')
+        assert json.loads(cli('prompts','edited on the Mac')) == ['edited on the Mac']
+        assert json.loads(cli('prompts','host prompt')) == ['host prompt']
+        assert len(json.loads(cli('messages','1'))) == 4
         stop(gateway)
         token.write_text(secrets.token_hex(32))
         gateway, _ = start(port)

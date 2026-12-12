@@ -59,6 +59,8 @@ pub struct Picker {
     providers: Vec<String>,
     folders: Vec<String>,
     edit: Option<Message>,
+    prior: Option<omarchycode::Revision>,
+    offset: usize,
 }
 
 impl Picker {
@@ -75,6 +77,8 @@ impl Picker {
             providers: vec![],
             folders: vec![],
             edit: None,
+            prior: None,
+            offset: 0,
         }
     }
     fn commands() -> Self {
@@ -140,6 +144,7 @@ impl Picker {
     }
 
     pub fn paste(&mut self, text: &str) -> Result<()> {
+        ensure!(self.prior.is_none(), "Return to the edit before pasting");
         let max = if self.edit.is_some() { 131_072 } else { 512 };
         ensure!(
             self.query.len().saturating_add(text.len()) <= max,
@@ -151,8 +156,12 @@ impl Picker {
     }
 
     pub fn hint(&self) -> &'static str {
-        if self.edit.is_some() {
-            " Enter save edit   Ctrl+U clear text   Esc cancel"
+        if self.prior.is_some() {
+            " Left older   Right newer   Up/Down scroll   Esc back to edit"
+        } else if self.edit.as_ref().is_some_and(|m| m.edited) {
+            " Ctrl+R history   Enter save for future turns   Ctrl+U clear   Esc cancel"
+        } else if self.edit.is_some() {
+            " Enter save for future turns   Ctrl+U clear text   Esc cancel"
         } else if matches!(self.source, Some(Search::History(..))) {
             " Type to filter   Up/Down select   Enter edit   Ctrl+U undo revision   Esc cancel"
         } else {
@@ -160,7 +169,50 @@ impl Picker {
         }
     }
 
-    pub fn draw(&self, out: &mut impl Write, w: u16, h: u16, colors: Palette) -> Result<()> {
+    fn history_key(&mut self, store: &Store, key: KeyCode) -> Result<()> {
+        let message = self.edit.as_ref().context("Select a message")?;
+        let depth = match (&self.prior, key) {
+            (None, KeyCode::Char('r')) => 1,
+            (Some(previous), KeyCode::Left) if previous.depth < previous.total => {
+                previous.depth.saturating_add(1)
+            }
+            (Some(previous), KeyCode::Right) if previous.depth > 1 => {
+                previous.depth.saturating_sub(1)
+            }
+            (_, KeyCode::Esc) => {
+                self.prior = None;
+                return Ok(());
+            }
+            (_, KeyCode::Down) => {
+                self.offset = self.offset.saturating_add(1);
+                return Ok(());
+            }
+            (_, KeyCode::Up) => {
+                self.offset = self.offset.saturating_sub(1);
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        self.prior = Some(store.revision(message.id, message.version, depth)?);
+        self.offset = 0;
+        Ok(())
+    }
+
+    fn show_prior(&mut self, out: &mut impl Write, x: u16, width: u16, count: usize) -> Result<()> {
+        let prior = self.prior.as_ref().context("Missing revision")?;
+        let number = prior.total.saturating_sub(prior.depth).saturating_add(1);
+        let heading = format!("Version {number} of {} in history", prior.total);
+        let lines = super::wrapped(prior.body.chars(), width);
+        self.offset = self.offset.min(lines.len().saturating_sub(count));
+        queue!(out, Print(clip(&heading, width)))?;
+        for (index, line) in lines.iter().skip(self.offset).take(count).enumerate() {
+            let y = 2u16.saturating_add(u16::try_from(index)?);
+            queue!(out, cursor::MoveTo(x, y), Print(line))?;
+        }
+        Ok(())
+    }
+
+    pub fn draw(&mut self, out: &mut impl Write, w: u16, h: u16, colors: Palette) -> Result<()> {
         let width = w.saturating_sub(4).min(96);
         if width < 6 || h < 5 {
             return Ok(());
@@ -177,7 +229,9 @@ impl Picker {
             cursor::MoveTo(x, 1),
             SetForegroundColor(rgb(colors.text))
         )?;
-        if self.edit.is_some() {
+        if self.prior.is_some() {
+            self.show_prior(out, x, width, count)?;
+        } else if self.edit.is_some() {
             let lines = wrap("", &self.query, width.saturating_sub(1));
             let start = lines.len().saturating_sub(count);
             for (index, line) in lines.iter().skip(start).enumerate() {
@@ -260,6 +314,13 @@ impl Desk {
     }
 
     pub fn picker_key(&mut self, key: KeyEvent) -> Result<()> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if let Some(menu) = &mut self.picker
+            && (menu.prior.is_some()
+                || ctrl && key.code == KeyCode::Char('r') && menu.edit.is_some())
+        {
+            return menu.history_key(&self.store, key.code);
+        }
         if matches!(
             key.code,
             KeyCode::Down | KeyCode::Up | KeyCode::Enter | KeyCode::Char('u')
@@ -268,7 +329,6 @@ impl Desk {
             menu.refresh(&self.store)?;
         }
         let mut menu = self.picker.take().context("Closed menu")?;
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let result = match key.code {
             KeyCode::Esc => return Ok(()),
             KeyCode::Enter => self.confirm(&mut menu, false),
