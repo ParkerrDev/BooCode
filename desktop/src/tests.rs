@@ -699,7 +699,7 @@ fn deny_live_write(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<(
     rt.frame(0.);
     anyhow::ensure!(!rt.state.busy(), "The old turn is still marked running");
     click(rt, "pane-1/prompt")?;
-    rt.paste("Use the write tool once to create rune-denied.txt containing just hello. If declined, stop immediately and say denied.");
+    rt.paste("Call the edit tool now to create rune-denied.txt containing hello. Make the tool call before replying. If declined, reply denied and stop.");
     rt.frame(0.);
     anyhow::ensure!(
         rt.state.active.draft.text.contains("rune-denied"),

@@ -116,6 +116,10 @@ def interactive():
                 output.extend(os.read(master, 8192))
             if phrase in output:
                 return
+            if phrase == b'Alt+Y allow once' and b'assistant   ' in output:
+                if len(cli('messages',target)) >= 4 and not cli('inspect',target)['turn']:
+                    assert not Path('terminal-denied.txt').exists(), 'Unexpected write'
+                    raise RuntimeError('Model finished without requesting a terminal edit')
         raise RuntimeError(f'Terminal did not show {phrase!r}')
 
     try:
@@ -123,7 +127,7 @@ def interactive():
         os.write(master,b'Use your read tool on terminal.txt in this directory. Reply only with the line in the file.\r')
         wait_for(b'Tool read finished')
         wait_for(b'assistant   ')
-        os.write(master,b'Use the write tool once to create terminal-denied.txt containing just hello. If declined, stop immediately and say denied.\r')
+        os.write(master,b'Call the edit tool now to create terminal-denied.txt containing hello. Make the tool call before replying. If declined, reply denied and stop.\r')
         wait_for(b'Alt+Y allow once')
         assert 'terminal-denied.txt' in cli('permission',target)['what']
         os.write(master,b'\x1bn')
@@ -147,7 +151,7 @@ def interactive():
 def deny_edit():
     target=str(cli('new','1','Brainshell'))
     cli('model',target,'local/check')
-    prompt='Use the write tool once to create proof.txt containing just hello. If declined, stop immediately and say denied.'
+    prompt='Call the edit tool now to create proof.txt containing hello. Make the tool call before replying. If declined, reply denied and stop.'
     worker=subprocess.Popen(['oc','send',target,prompt],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     try:
         for _ in range(300):
