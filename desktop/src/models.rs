@@ -6,6 +6,12 @@ use omarchycode::{Comparison, Variant};
 use rune::{El, TextEdit, Tx, col, row, text};
 
 impl Studio {
+    pub(super) fn copy_scores(&self, tx: &mut Tx) {
+        if let Some(result) = &self.models {
+            tx.copy(result.report());
+        }
+    }
+
     pub(super) fn accept_models(
         &mut self,
         target: crate::Target,
@@ -116,7 +122,20 @@ impl Studio {
             .min_h(0.)
             .gap(12.)
             .child(self.search("Search language models"))
-            .child(text(hint).font(CAPTION).color(c.muted).wrap_anywhere())
+            .child(
+                row()
+                    .center_y()
+                    .gap(8.)
+                    .child(self.provider_mark(provider, 18.))
+                    .child(
+                        text(hint)
+                            .font(LABEL)
+                            .color(c.muted)
+                            .min_w(0.)
+                            .shrink()
+                            .wrap_anywhere(),
+                    ),
+            )
             .child(
                 row()
                     .center_y()

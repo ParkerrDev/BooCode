@@ -95,6 +95,8 @@ pub struct Revision {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Provider {
+    #[serde(skip)]
+    pub limits: Vec<ProviderLimit>,
     pub usage_status: String,
     pub valid_until: Option<u64>,
     pub peak: Option<f64>,
@@ -102,6 +104,14 @@ pub struct Provider {
     pub usage: Option<String>,
     pub reset: Option<String>,
 }
+#[derive(Clone, Debug)]
+pub struct ProviderLimit {
+    pub credit: bool,
+    pub label: String,
+    pub used: Option<f64>,
+    pub resets_at: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub projects: Vec<Project>,

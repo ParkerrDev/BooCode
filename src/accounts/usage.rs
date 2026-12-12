@@ -1,5 +1,5 @@
 use super::Profile;
-use crate::{Error, Provider, Result};
+use crate::{Error, Provider, ProviderLimit, Result};
 use serde_json::Value;
 use std::{
     env, fs,
@@ -192,6 +192,7 @@ pub(super) fn summary(profile: Profile) -> Provider {
     match reading {
         Ok(report) => report.summary(profile.name),
         Err(status) => Provider {
+            limits: Vec::new(),
             name: profile.name,
             usage_status: status.into(),
             peak: None,
@@ -203,11 +204,42 @@ pub(super) fn summary(profile: Profile) -> Provider {
 }
 
 impl Reading {
+    fn add_credits(
+        &mut self,
+        data: &Value,
+        windows: &mut Vec<ProviderLimit>,
+        resets: &mut Vec<String>,
+    ) -> bool {
+        if let Some(credits) = data.get("resetCredits")
+            && let Some(n) = credits.get("available").and_then(Value::as_u64)
+        {
+            let expires = field(credits, "nextExpiresAt");
+            if self.expired(expires) {
+                return true;
+            }
+            resets.insert(0, format!("Free resets: {n}"));
+            windows.push(ProviderLimit {
+                label: if n == 1 {
+                    "1 free reset".into()
+                } else {
+                    format!("{n} free resets")
+                },
+                credit: true,
+                used: None,
+                resets_at: expires.map(str::to_owned),
+            });
+            if let Some(at) = expires {
+                resets.push(format!("Next expiry {at}"));
+            }
+        }
+        false
+    }
     fn summary(mut self, name: String) -> Provider {
         let data = std::mem::take(&mut self.data);
         let mut usage = Vec::new();
         let mut peak: Option<f64> = None;
         let mut resets = Vec::new();
+        let mut windows = Vec::new();
         let mut stale = false;
         if let Some(limits) = data.get("limits").and_then(Value::as_array) {
             for limit in limits.iter().take(12) {
@@ -217,12 +249,20 @@ impl Reading {
                     stale = true;
                     continue;
                 }
-                if let Some(percent) = limit
+                let used = limit
                     .get("percent")
                     .and_then(Value::as_f64)
                     .filter(|v| (0.0..=1.0).contains(v))
-                {
-                    let used = (percent * 100.).round();
+                    .map(|v| (v * 100.).round());
+                if used.is_some() || reset.is_some() {
+                    windows.push(ProviderLimit {
+                        label: label.into(),
+                        credit: false,
+                        used,
+                        resets_at: reset.map(str::to_string),
+                    });
+                }
+                if let Some(used) = used {
                     peak = Some(peak.unwrap_or_default().max(used));
                     usage.push(format!("{label} {used:.0}% used, {:.0}% left", 100. - used));
                 }
@@ -231,19 +271,7 @@ impl Reading {
                 }
             }
         }
-        if let Some(credits) = data.get("resetCredits")
-            && let Some(n) = credits.get("available").and_then(Value::as_u64)
-        {
-            let expires = field(credits, "nextExpiresAt");
-            if self.expired(expires) {
-                stale = true;
-            } else {
-                resets.insert(0, format!("Free resets: {n}"));
-                if let Some(at) = expires {
-                    resets.push(format!("Next expiry {at}"));
-                }
-            }
-        }
+        stale |= self.add_credits(&data, &mut windows, &mut resets);
         let status = if !usage.is_empty() {
             "Current"
         } else if stale {
@@ -253,11 +281,53 @@ impl Reading {
         };
         Provider {
             name,
+            limits: windows,
             peak,
             usage_status: status.into(),
             valid_until: (peak.is_some() || !resets.is_empty()).then_some(self.until),
             usage: (!usage.is_empty()).then(|| usage.join(" · ")),
             reset: (!resets.is_empty()).then(|| resets.join(" · ")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reading;
+
+    #[test]
+    fn desktop_limits_keep_resets_with_the_right_window_and_drop_expired_rows() {
+        let report = Reading {
+            now: 100,
+            until: 300,
+            data: serde_json::json!({
+                "limits":[
+                    {"label":"old","percent":1,"resetsAt":"1970-01-01T00:00:59Z"},
+                    {"label":"daily","percent":0.27,"resetsAt":"1970-01-01T00:03:30Z"},
+                    {"label":"weekly","percent":0.42}
+                ],
+                "resetCredits":{"available":1,"nextExpiresAt":"1970-01-01T00:02:00Z"}
+            }),
+        }
+        .summary("test".into());
+        let labels = report
+            .limits
+            .iter()
+            .map(|r| r.label.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["daily", "weekly", "1 free reset"]);
+        assert_eq!(report.valid_until, Some(120));
+        assert!(
+            report
+                .limits
+                .first()
+                .is_some_and(|row| row.resets_at.as_deref() == Some("1970-01-01T00:03:30Z"))
+        );
+        assert!(
+            report
+                .limits
+                .last()
+                .is_some_and(|row| row.credit && row.used.is_none())
+        );
     }
 }

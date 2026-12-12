@@ -1,8 +1,8 @@
 use crate::{
     Action, Change, Panel, RequestState, Studio,
-    controls::{BODY, CAPTION, CODE, Icon, LABEL, TITLE, button, named, primary, scroll, small},
+    controls::{BODY, CAPTION, CODE, Icon, LABEL, button, named, primary, scroll, small},
 };
-use rune::{El, Key, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
+use rune::{El, Key, TextEdit, TextStyle, Tx, col, row, text, text_input};
 use std::path::Path;
 
 impl Studio {
@@ -35,6 +35,7 @@ impl Studio {
             self.editing = TextEdit::new(message.body.clone());
         } else if panel == Panel::AddProfile {
             self.profile_form = crate::profiles::Form::default();
+            self.profile_form.from_settings = self.panel == Some(Panel::Settings);
             self.editing.clear();
         }
         self.task_only = false;
@@ -49,6 +50,14 @@ impl Studio {
         self.found = None;
         self.history = None;
         self.panel = Some(panel);
+        if panel == Panel::Settings {
+            self.settings_filter.clear();
+            self.system_colors = crate::theme::Colors::current("system");
+        }
+        if panel == Panel::AddProfile {
+            self.settings_filter.clear();
+            self.section = crate::settings::Page::Providers;
+        }
         if panel == Panel::Tree {
             self.tree.clear();
             self.load_tree(0);
@@ -67,6 +76,7 @@ impl Studio {
             self.inspect();
         }
         let id = match panel {
+            Panel::Picker => "picker-filter",
             Panel::Edit(..) => "edit",
             Panel::AddProfile | Panel::Project => "name",
             _ => "field",
@@ -88,6 +98,8 @@ impl Studio {
         }
         self.panel = if matches!(self.panel, Some(Panel::Quit | Panel::Discard)) {
             self.prior.take()
+        } else if self.panel == Some(Panel::AddProfile) && self.profile_form.from_settings {
+            Some(Panel::Settings)
         } else {
             None
         };
@@ -185,7 +197,7 @@ impl Studio {
         }
     }
 
-    pub fn panel_view(&self, panel: Panel) -> El {
+    pub fn panel_view(&self, panel: Panel, width: f32) -> El {
         let c = self.data.colors;
         let (title, content) = match panel {
             Panel::Tree => ("Conversation branches", self.tree_view()),
@@ -195,6 +207,7 @@ impl Studio {
             Panel::Changes => ("Project changes", self.changes()),
             Panel::Find => ("Find threads", self.found_threads()),
             Panel::Catalog => ("Prompt catalog", self.catalog()),
+            Panel::Picker => return self.picker(),
             Panel::Providers => ("Providers", self.providers(false)),
             Panel::Delegate => ("Delegate to", self.providers(true)),
             Panel::AddProfile => (self.profile_title(), self.provider_form()),
@@ -208,7 +221,7 @@ impl Studio {
             Panel::Help => ("Keyboard shortcuts", self.help()),
             Panel::Quit => ("Close pBrainCode?", self.quit_view()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
-            Panel::Settings => ("Settings", self.preferences()),
+            Panel::Settings => return self.settings_view(width),
             Panel::Navigation => ("Projects", self.projects()),
         };
         let header = row()
@@ -467,12 +480,14 @@ impl Studio {
                     false
                 }
             });
+        let height = if matches!(panel, Panel::AddProfile | Panel::Inbox) {
+            105.
+        } else {
+            230.
+        };
         scroll("editor")
-            .h(if matches!(panel, Panel::AddProfile | Panel::Inbox) {
-                105.
-            } else {
-                230.
-            })
+            .h(height)
+            .min_h(height)
             .grow(0.)
             .padding(12.)
             .fill(c.surface)
@@ -480,59 +495,6 @@ impl Studio {
             .border(1., c.line)
             .child(edit)
     }
-    fn preferences(&self) -> El {
-        let c = self.data.colors;
-        let selected = &self.data.settings;
-        let mut themes = row().gap(8.);
-        for (value, label) in [
-            ("system", "System"),
-            ("dark", "Dark"),
-            ("black", "Pure black"),
-            ("light", "Light"),
-        ] {
-            let setting = omarchycode::Settings {
-                theme: value.into(),
-                ..selected.clone()
-            };
-            let mut choice = button(
-                format!("theme-{value}"),
-                label,
-                c,
-                Action::Preferences(setting),
-            );
-            if selected.theme == value {
-                choice = choice.fill(c.tint);
-            }
-            themes = themes.child(choice.child(text(label).font(LABEL).color(c.text)));
-        }
-        let mut content = scroll("settings")
-            .gap(10.)
-            .child(text("Appearance").font(TITLE).color(c.text))
-            .child(themes)
-            .child(el().h(8.))
-            .child(text("Default provider").font(TITLE).color(c.text));
-        let current = self.data.default_provider();
-        for provider in self.data.overview.providers.iter().take(64) {
-            let name = provider.name.clone();
-            let setting = omarchycode::Settings {
-                provider: Some(name.clone()),
-                ..selected.clone()
-            };
-            let mut choice = button(
-                format!("default-{name}"),
-                name.clone(),
-                c,
-                Action::Preferences(setting),
-            )
-            .h(40.);
-            if name == current {
-                choice = choice.fill(c.tint);
-            }
-            content = content.child(choice.child(text(name).font(LABEL).color(c.text)));
-        }
-        self.manage_profiles(content)
-    }
-
     fn context_choice(&self) -> El {
         let c = self.data.colors;
         let mut choices = row().gap(8.);
@@ -569,45 +531,32 @@ impl Studio {
         }
         let active = self.active.target.thread.is_some() && !delegate;
         if active {
-            list=list.child(text("This thread keeps its provider. Delegate to create a linked thread with another.").font(BODY).color(c.muted).wrap());
+            list = list
+                .child(
+                    text("This conversation uses a fixed provider.")
+                        .font(BODY)
+                        .color(c.muted)
+                        .wrap(),
+                )
+                .child(named(
+                    "pick-model",
+                    "Change model",
+                    Icon::Models,
+                    c,
+                    Action::Show(Panel::Models),
+                ));
+            if self.space() {
+                list = list.child(named(
+                    "delegate-provider",
+                    "Delegate to another provider",
+                    Icon::People,
+                    c,
+                    Action::Show(Panel::Delegate),
+                ));
+            }
         }
         for provider in self.data.overview.providers.iter().take(64) {
-            let name = provider.name.clone();
-            let mut item = col()
-                .padding(12.)
-                .gap(6.)
-                .radius(8.)
-                .key(format!("choose-{name}"));
-            if name == self.active.provider && !delegate {
-                item = item.fill(c.tint);
-            }
-            if !active {
-                item = item
-                    .role("button")
-                    .label(name.clone())
-                    .focusable(true)
-                    .hover(c.text.alpha(0.07))
-                    .press(c.tint)
-                    .on_press(move |s: &mut Self, tx: &mut Tx| {
-                        s.act(Action::Choose(name.clone()), tx);
-                    });
-            }
-            item = item
-                .child(text(provider.name.clone()).font(TITLE).color(c.text))
-                .child(
-                    text(
-                        provider
-                            .usage
-                            .clone()
-                            .unwrap_or_else(|| provider.usage_status.clone()),
-                    )
-                    .font(LABEL)
-                    .color(c.muted)
-                    .wrap(),
-                );
-            if let Some(reset) = &provider.reset {
-                item = item.child(text(reset.clone()).font(LABEL).color(c.muted).wrap());
-            }
+            let item = self.provider_choice(provider, active, delegate);
             list = list.child(item);
         }
         list.child(named(
@@ -617,6 +566,37 @@ impl Studio {
             c,
             Action::Show(Panel::AddProfile),
         ))
+    }
+
+    fn provider_choice(
+        &self,
+        provider: &omarchycode::Provider,
+        active: bool,
+        delegate: bool,
+    ) -> El {
+        let c = self.data.colors;
+        let name = provider.name.clone();
+        let mut item = col()
+            .padding(12.)
+            .gap(6.)
+            .radius(8.)
+            .key(format!("choose-{name}"));
+        if name == self.active.provider && !delegate {
+            item = item.fill(c.tint);
+        }
+        if !active {
+            item = item
+                .role("button")
+                .label(name.clone())
+                .focusable(true)
+                .hover(c.text.alpha(0.07))
+                .press(c.tint)
+                .on_press(move |s: &mut Self, tx: &mut Tx| {
+                    s.act(Action::Choose(name.clone()), tx);
+                });
+        }
+        let selected = provider.name == self.active.provider && !delegate;
+        item.child(self.provider_summary(provider, selected))
     }
 
     pub(super) fn search(&self, hint: &str) -> El {
@@ -784,9 +764,8 @@ impl Studio {
             )
     }
 
-    fn help(&self) -> El {
-        let c = self.data.colors;
-        let mut list = scroll("keys").gap(16.);
+    pub fn help(&self) -> El {
+        let mut list = scroll("keys").gap(4.);
         for (label, key) in [
             ("New thread", "Ctrl N"),
             ("Split pane", "Ctrl T"),
@@ -808,26 +787,63 @@ impl Studio {
             ("Toggle sidebar", "Ctrl B"),
             ("Settings", "Ctrl ,"),
             ("Reload workspace", "Ctrl R"),
-            ("Send", "Enter"),
-            ("New line", "Shift Enter"),
+            (
+                "Send",
+                if self.display.chat.command_send {
+                    "Ctrl Enter"
+                } else {
+                    "Enter"
+                },
+            ),
+            (
+                "New line",
+                if self.display.chat.command_send {
+                    "Enter"
+                } else {
+                    "Shift Enter"
+                },
+            ),
             ("Save edit", "Ctrl Enter"),
             ("Dismiss", "Esc"),
             ("Keyboard shortcuts", "F1"),
             ("Quit", "Ctrl Q"),
         ] {
-            let key = if cfg!(target_os = "macos") {
-                key.replace("Ctrl", "Cmd")
-            } else {
-                key.to_owned()
-            };
-            list = list.child(
-                row()
-                    .center_y()
-                    .child(text(label).font(BODY).color(c.text).grow(1.))
-                    .child(text(key).font(CAPTION.mono()).color(c.muted)),
-            );
+            list = list.child(self.shortcut(label, key));
         }
         list
+    }
+
+    fn shortcut(&self, label: &str, key: &str) -> El {
+        let c = self.data.colors;
+        let key = if cfg!(target_os = "macos") {
+            key.replace("Ctrl", "Cmd")
+        } else {
+            key.to_owned()
+        };
+        row()
+            .h(40.)
+            .center_y()
+            .gap(10.)
+            .px(10.)
+            .radius(8.)
+            .hover(c.rail)
+            .child(
+                text(label)
+                    .font(LABEL)
+                    .color(c.text)
+                    .shrink()
+                    .truncate()
+                    .grow(1.),
+            )
+            .child(
+                row()
+                    .fill(c.surface)
+                    .border(1., c.line)
+                    .radius(6.)
+                    .px(8.)
+                    .py(4.)
+                    .child(text(key).font(CAPTION.mono()).color(c.text)),
+            )
     }
 
     fn quit_view(&self) -> El {

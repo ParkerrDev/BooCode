@@ -3,13 +3,20 @@ mod check;
 mod controls;
 mod github;
 mod grid;
+mod identity;
 mod inbox;
+mod inspector;
 mod layout;
+mod meters;
 mod models;
 mod panels;
+mod picker;
 mod profiles;
 mod reading;
+mod samples;
 mod session;
+mod settings;
+mod sidebar;
 mod upstream;
 use layout::{Pane, PaneAction};
 #[cfg(test)]
@@ -30,6 +37,7 @@ enum Panel {
     Catalog,
     Find,
     Providers,
+    Picker,
     AddProfile,
     Settings,
     Navigation,
@@ -55,6 +63,10 @@ enum Action {
     Inbox(inbox::Action),
     Dismiss,
     ToggleSidebar,
+    Fold(i64),
+    Section(settings::Page),
+    Display(settings::Display),
+    Inspector,
     New,
     ReadPage(i64, Option<i64>),
     Select(Target),
@@ -77,6 +89,7 @@ enum Action {
     CopyModels,
     PickVariant(usize),
     SetModel,
+    RecentModel(String),
     EditProfile(String),
     TestProfile,
     Enabled(String, bool),
@@ -123,6 +136,12 @@ struct Studio {
     prior: Option<Panel>,
     note: Option<String>,
     sidebar: bool,
+    reviewed: Option<(i64, Option<String>)>,
+    display: settings::Display,
+    collapsed: std::collections::BTreeSet<i64>,
+    section: settings::Page,
+    settings_filter: TextEdit,
+    system_colors: theme::Colors,
     pending: Pending,
     reading: BTreeMap<i64, reading::Reading>,
 }
@@ -203,22 +222,7 @@ impl Studio {
     fn open(store: omarchycode::Result<Store>, initial: String) -> Self {
         let (store, data, note) = match store.and_then(|s| Ok((Data::read(&s, &[])?, s))) {
             Ok((data, store)) => (Some(store), data, None),
-            Err(error) => (
-                None,
-                Data {
-                    settings: omarchycode::Settings::default(),
-                    colors: theme::Colors::current("system"),
-                    profiles: vec![],
-                    overview: Snapshot {
-                        projects: Vec::new(),
-                        threads: Vec::new(),
-                        providers: Vec::new(),
-                        prompts: Vec::new(),
-                    },
-                    histories: BTreeMap::new(),
-                },
-                Some(error.to_string()),
-            ),
+            Err(error) => (None, Self::fallback(), Some(error.to_string())),
         };
 
         let target = Target::blank(data.overview.projects.first().map_or(1, |p| p.id));
@@ -254,11 +258,32 @@ impl Studio {
             prior: None,
             note,
             sidebar: true,
+            reviewed: None,
+            collapsed: std::collections::BTreeSet::new(),
+            display: settings::Display::default(),
+            section: settings::Page::default(),
+            settings_filter: TextEdit::default(),
+            system_colors: theme::Colors::current("system"),
             pending: Pending::default(),
             reading: BTreeMap::new(),
         };
         app.restore(initial);
         app
+    }
+
+    fn fallback() -> Data {
+        Data {
+            settings: omarchycode::Settings::default(),
+            colors: theme::Colors::current("system"),
+            profiles: vec![],
+            overview: Snapshot {
+                projects: Vec::new(),
+                threads: Vec::new(),
+                providers: Vec::new(),
+                prompts: Vec::new(),
+            },
+            histories: BTreeMap::new(),
+        }
     }
 
     fn setup(&mut self, wake: Waker) {
@@ -284,6 +309,13 @@ impl Studio {
             self.receive(event, tx);
             changed = true;
         }
+        if self.display.inspector
+            && self.panel.is_none()
+            && !self.review_matches()
+            && self.pending.review.is_none()
+        {
+            self.inspect();
+        }
         self.expire_usage(tx) || changed
     }
 
@@ -303,6 +335,7 @@ impl Studio {
                 profile.valid_until = None;
                 profile.usage = None;
                 profile.peak = None;
+                profile.limits.clear();
                 profile.reset = None;
                 due = true;
             } else {
@@ -401,6 +434,10 @@ impl Studio {
         }
         match action {
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
+            Action::Fold(id) => self.fold_project(id),
+            Action::Section(section) => self.set_section(section),
+            Action::Display(options) => self.display = options,
+            Action::Inspector => self.toggle_inspector(),
             Action::New => self.select(Target::blank(self.active.target.project), tx),
             Action::Select(target) => self.select(target, tx),
             Action::ReadPage(id, before) => self.read_page(id, before),
@@ -441,11 +478,8 @@ impl Studio {
             Action::Enabled(name, value) => self.write(Change::Enable(name, value)),
             Action::PickVariant(index) => self.pick_variant(index, tx),
             Action::SetModel => self.set_model(),
-            Action::CopyModels => {
-                if let Some(result) = &self.models {
-                    tx.copy(result.report());
-                }
-            }
+            Action::RecentModel(id) => self.use_model(id, tx),
+            Action::CopyModels => self.copy_scores(tx),
             Action::Decide(id, ticket, allow) => self.write(Change::Decide(id, ticket, allow)),
             Action::Clear => self.note = None,
             Action::Preferences(settings) => self.write(Change::Settings(settings)),
@@ -569,14 +603,7 @@ impl Studio {
         match event {
             Event::Inbox(response) => self.inbox_result(*response),
             Event::Github(response) => self.github_result(*response),
-            Event::Review(id, folder, value) => {
-                self.pending.review = None;
-                if id == self.active.target.project && folder.as_deref() == self.folder() {
-                    self.review = Some(value);
-                } else if self.panel == Some(Panel::Changes) {
-                    self.inspect();
-                }
-            }
+            Event::Review(id, folder, value) => self.update_review(id, folder, value),
             Event::Loaded(result) => self.loaded(result),
             Event::Changed(result) => {
                 self.pending.write = false;
@@ -659,7 +686,7 @@ impl Studio {
         }
         match result {
             Ok(data) => {
-                if data.settings.provider != self.data.settings.provider
+                if data.default_provider() != self.data.default_provider()
                     && self.active.target.thread.is_none()
                     && self.active.target.parent.is_none()
                     && self.active.draft.text.is_empty()

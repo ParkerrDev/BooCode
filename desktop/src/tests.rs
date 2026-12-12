@@ -1267,3 +1267,187 @@ fn edit_branch_retry_and_return_keep_the_original_draft() -> Result<()> {
     assert_eq!(rt.state.active.draft.text, "Draft");
     Ok(())
 }
+
+#[test]
+fn settings_search_restores_appearance_and_leaves_both_drafts_intact() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 2)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    for (key, draft) in [("pane-1/prompt", "First"), ("pane-2/prompt", "Second")] {
+        click(&mut rt, key)?;
+        rt.paste(draft);
+        rt.frame(0.);
+    }
+    click(&mut rt, "settings")?;
+    click(&mut rt, "settings-filter")?;
+    rt.paste("black");
+    rt.frame(0.);
+    assert!(rt.find("add").is_none());
+    click(&mut rt, "theme-black")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "large-body")?;
+    click(&mut rt, "wide-body")?;
+    click(&mut rt, "clear-filter-field")?;
+    click(&mut rt, "category-4")?;
+    click(&mut rt, "compact-rows")?;
+    click(&mut rt, "close-panel")?;
+    rt.state.save_workspace()?;
+    drop(rt);
+    let rt = open(&dir, (1420., 900.))?;
+    assert_eq!(rt.state.data.settings.theme, "black");
+    assert!(rt.state.display.chat.large && rt.state.display.compact);
+    assert!(rt.state.column_width() > 1420.);
+    assert_eq!(rt.state.active.number, 2);
+    assert_eq!(rt.state.active.draft.text, "Second");
+    assert_eq!(rt.state.pane(1).context("other pane")?.draft.text, "First");
+    Ok(())
+}
+
+#[test]
+fn recent_order_bypasses_saved_project_folds() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let target = rt.state.active.target;
+    let thread = format!("thread-{}", target.thread.context("active")?);
+    click(&mut rt, &format!("fold-{}", target.project))?;
+    assert!(rt.find(&thread).is_none());
+    click(&mut rt, "recent-order")?;
+    assert!(rt.find(&thread).is_some());
+    rt.state.save_workspace()?;
+    drop(rt);
+    let mut rt = open(&dir, (1420., 900.))?;
+    assert!(rt.find(&thread).is_some());
+    click(&mut rt, "project-order")?;
+    assert!(rt.find(&thread).is_none());
+    assert_eq!(rt.state.active.target, target);
+    Ok(())
+}
+
+#[test]
+fn narrow_settings_can_cancel_an_edit_and_select_a_default_for_new_threads() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 0)?);
+    let mut rt = open(&dir, (680., 640.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings-bar")?;
+    click(&mut rt, "edit-Count")?;
+    click(&mut rt, "field")?;
+    rt.paste(" changed");
+    rt.frame(0.);
+    click(&mut rt, "close-panel")?;
+    click(&mut rt, "default-Count")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "close-panel")?;
+    assert_eq!(rt.state.active.provider, "Count");
+    assert!(
+        rt.state
+            .data
+            .profiles
+            .iter()
+            .any(|p| p.name == "Count" && p.command == "wc")
+    );
+    click(&mut rt, "pane-1/providers")?;
+    click(&mut rt, "choose-Echo")?;
+    assert_eq!(rt.state.active.provider, "Echo");
+    assert_eq!(rt.state.data.settings.provider.as_deref(), Some("Count"));
+    Ok(())
+}
+
+#[test]
+fn command_send_keeps_plain_enter_in_the_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-0")?;
+    click(&mut rt, "command-send")?;
+    click(&mut rt, "close-panel")?;
+    rt.paste("one");
+    rt.frame(0.);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::NONE,
+    });
+    rt.paste("two");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "one\ntwo");
+    let id = rt.state.active.target.thread.context("active")?;
+    assert!(Store::at(dir.path())?.messages(id)?.is_empty());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::CMD,
+    });
+    rt.frame(0.);
+    pump_until(&mut rt, |s| {
+        s.data
+            .histories
+            .get(&id)
+            .is_some_and(|h| h.messages.len() == 2)
+    })?;
+    let store = Store::at(dir.path())?;
+    assert_eq!(
+        store.messages(id)?.first().context("prompt")?.body,
+        "one\ntwo"
+    );
+    Ok(())
+}
+
+#[test]
+fn recent_models_stay_with_their_account_and_apply_to_the_correct_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let codex = store.thread(1, "Codex", None)?;
+    let claude = store.thread(1, "Claude", None)?;
+    store.set_model(codex, Some("model-for-codex"))?;
+    store.set_model(claude, Some("model-for-claude"))?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("First");
+    rt.frame(0.);
+    click(&mut rt, "split")?;
+    rt.paste("Second");
+    rt.frame(0.);
+    click(&mut rt, "pane-2/providers")?;
+    assert!(rt.find(&format!("model-{claude}")).is_none());
+    click(&mut rt, "picker-filter")?;
+    rt.paste("model-for");
+    rt.frame(0.);
+    assert!(rt.find("choose-Codex").is_none());
+    click(&mut rt, &format!("model-{codex}"))?;
+    settle_write(&mut rt)?;
+    let id = rt
+        .state
+        .active
+        .target
+        .thread
+        .context("second draft thread")?;
+    assert_ne!(id, codex);
+    assert_eq!(
+        store.thread_by_id(id)?.model.as_deref(),
+        Some("model-for-codex")
+    );
+    assert!(store.messages(id)?.is_empty());
+    assert_eq!(rt.state.active.draft.text, "Second");
+    assert_eq!(rt.state.pane(1).context("first")?.draft.text, "First");
+    Ok(())
+}
+
+#[test]
+fn disabling_the_default_keeps_theme_changes_available() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 0)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "default-Count")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "toggle-Count")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.provider, "Echo");
+    click(&mut rt, "category-1")?;
+    click(&mut rt, "theme-light")?;
+    settle_write(&mut rt)?;
+    let saved = Store::at(dir.path())?.settings()?;
+    assert_eq!(saved.theme, "light");
+    assert_eq!(saved.provider, None);
+    Ok(())
+}

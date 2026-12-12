@@ -5,6 +5,7 @@ use rune::{TextEdit, Tx};
 pub enum PaneAction {
     Show(Panel),
     Zoom,
+    InsertPath,
     Send,
     Stop,
 }
@@ -69,6 +70,7 @@ impl Studio {
         match action {
             PaneAction::Show(panel) => self.show(panel, tx),
             PaneAction::Zoom => self.zoom(tx),
+            PaneAction::InsertPath => self.choose_path(tx),
             PaneAction::Send => self.submit(),
             PaneAction::Stop => {
                 if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id)) {
@@ -292,8 +294,8 @@ impl Studio {
         self.panel = None;
         if self.active.target.thread.is_none() {
             self.active.provider = provider;
-            self.focus_editor(tx);
         }
+        self.focus_editor(tx);
     }
 
     pub fn open_child(&mut self, thread: omarchycode::Thread, tx: &mut Tx) {

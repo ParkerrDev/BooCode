@@ -1,12 +1,10 @@
 use crate::{
-    Action, Pane, PaneAction, Panel, Studio, Target, Thread,
+    Action, Pane, PaneAction, Panel, Studio,
     controls::{BODY, CAPTION, CODE, Icon, LABEL, TITLE, brand, button, named, small},
-    theme::Colors,
 };
 use rune::{Cx, El, Key, ScrollSpec, TextStyle, col, el, row, text, text_input};
 
-const SIDEBAR_WIDTH: f32 = 238.;
-const TOOLBAR_HEIGHT: f32 = 54.;
+use crate::sidebar::{HEIGHT as TOOLBAR_HEIGHT, WIDTH as SIDEBAR_WIDTH};
 const NOTICE_HEIGHT: f32 = 36.;
 
 impl Studio {
@@ -22,41 +20,26 @@ impl Studio {
                     .wrap(),
             );
         }
-        let rail = self.sidebar && width >= 900.;
+        let settings = self.panel == Some(Panel::Settings);
+        let rail = !settings && self.sidebar && width >= 900.;
         if rail {
             root = root.child(self.sidebar());
         }
         let mut main = col().key("main").grow(1.).shrink().min_w(0.).h_full();
-        if self.panel.is_none() {
-            main = main.child(self.toolbar(width < 900.));
+        let page = self.panel.filter(|p| *p != Panel::Picker);
+        if page.is_none() {
+            main = main.child(self.toolbar(width));
         }
         if let Some(note) = &self.note {
-            main = main.child(
-                row()
-                    .key("notice")
-                    .h(NOTICE_HEIGHT)
-                    .center_y()
-                    .gap(8.)
-                    .px(14.)
-                    .py(2.)
-                    .fill(c.tint)
-                    .child(
-                        text(note.clone())
-                            .font(LABEL)
-                            .color(c.text)
-                            .truncate()
-                            .grow(1.)
-                            .shrink()
-                            .min_w(0.),
-                    )
-                    .child(small("clear", "Dismiss", Icon::X, c, Action::Clear)),
-            );
+            main = main.child(self.notice(note));
         }
-        let content = if let Some(panel) = self.panel {
-            self.panel_view(panel)
+        let available = width - if rail { SIDEBAR_WIDTH } else { 0. };
+        let inspect = self.display.inspector && page.is_none() && available >= 920.;
+        let content = if let Some(panel) = page {
+            self.panel_view(panel, width)
         } else {
             self.grid(
-                width - if rail { SIDEBAR_WIDTH } else { 0. },
+                available - if inspect { 265. } else { 0. },
                 height
                     - TOOLBAR_HEIGHT
                     - if self.note.is_some() {
@@ -66,40 +49,89 @@ impl Studio {
                     },
             )
         };
-        root.child(main.child(content))
+        let layout = root.child(main.child(content));
+        let layout = if inspect {
+            layout.child(self.inspector_view())
+        } else {
+            layout
+        };
+        if self.panel == Some(Panel::Picker) {
+            layout.child(self.picker())
+        } else {
+            layout
+        }
     }
 
-    fn toolbar(&self, narrow: bool) -> El {
+    fn notice(&self, note: &str) -> El {
         let c = self.data.colors;
-        let toggle = if narrow {
-            Action::Show(Panel::Navigation)
-        } else {
-            Action::ToggleSidebar
-        };
+        row()
+            .key("notice")
+            .h(NOTICE_HEIGHT)
+            .center_y()
+            .gap(8.)
+            .px(14.)
+            .py(2.)
+            .fill(c.tint)
+            .child(
+                text(note.to_owned())
+                    .font(LABEL)
+                    .color(c.text)
+                    .truncate()
+                    .grow(1.)
+                    .shrink()
+                    .min_w(0.),
+            )
+            .child(small("clear", "Dismiss", Icon::X, c, Action::Clear))
+    }
+
+    fn toolbar(&self, width: f32) -> El {
+        let c = self.data.colors;
+        let narrow = width < 900.;
+        let rail = self.sidebar && !narrow;
         let mut header = row()
             .key("toolbar")
             .h(TOOLBAR_HEIGHT)
             .center_y()
-            .px(12.)
-            .gap(6.)
-            .child(small("sidebar", "Projects", Icon::Sidebar, c, toggle))
-            .child(self.folder_button())
-            .child(small(
-                "changes",
-                "Changes and worktrees",
-                Icon::Branch,
-                c,
-                Action::Show(Panel::Changes),
-            ))
-            .child(small(
-                "github",
-                "GitHub",
-                Icon::Pull,
-                c,
-                Action::Show(Panel::Github),
-            ))
-            .child(el().grow(1.));
-        if narrow || !self.sidebar {
+            .px(14.)
+            .gap(4.);
+        if !rail {
+            let toggle = if narrow {
+                Action::Show(Panel::Navigation)
+            } else {
+                Action::ToggleSidebar
+            };
+            header = header.child(small("sidebar", "Projects", Icon::Sidebar, c, toggle));
+        }
+        header = header.child(self.folder_button());
+        if self.others.is_empty()
+            && let Some(id) = self.active.target.thread
+        {
+            let title = self.thread(id).map_or("Conversation", |t| t.title.as_str());
+            header = header
+                .child(text("/").font(LABEL).color(c.muted))
+                .child(
+                    text(title)
+                        .font(TITLE)
+                        .color(c.text)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate(),
+                )
+                .child(small(
+                    format!("tree-{}", self.active.number),
+                    "Conversation branches",
+                    Icon::Branch,
+                    c,
+                    Action::Show(Panel::Tree),
+                ));
+        }
+        header = header.child(el().grow(1.));
+        self.toolbar_actions(header, width, rail)
+    }
+
+    fn toolbar_actions(&self, mut header: El, width: f32, rail: bool) -> El {
+        let c = self.data.colors;
+        if !rail {
             header = header
                 .child(small("new-bar", "New thread", Icon::New, c, Action::New))
                 .child(small(
@@ -111,22 +143,59 @@ impl Studio {
                 ));
         }
         if self.active.target.thread.is_some() && self.space() {
-            header = header.child(named(
+            header = header.child(small(
                 "delegate",
-                "Delegate",
-                Icon::Branch,
+                "Delegate to another agent",
+                Icon::People,
                 c,
                 Action::Show(Panel::Delegate),
             ));
         }
-        header = header.child(self.split_control());
-        header.child(small(
-            "reload",
-            "Reload workspace",
-            Icon::Refresh,
-            c,
-            Action::Refresh,
-        ))
+        header = header
+            .child(small(
+                "changes",
+                "Changes and worktrees",
+                Icon::Git,
+                c,
+                Action::Show(Panel::Changes),
+            ))
+            .child(small(
+                "github",
+                "GitHub",
+                Icon::Pull,
+                c,
+                Action::Show(Panel::Github),
+            ))
+            .child(small(
+                "reload",
+                "Reload workspace",
+                Icon::Refresh,
+                c,
+                Action::Refresh,
+            ))
+            .child(self.split_control());
+        self.details_toggle(header, width - if rail { SIDEBAR_WIDTH } else { 0. })
+    }
+
+    fn details_toggle(&self, mut header: El, available: f32) -> El {
+        let c = self.data.colors;
+        if available >= 920. {
+            header = header.child(
+                small(
+                    "inspector",
+                    "Workspace details",
+                    Icon::Panel,
+                    c,
+                    Action::Inspector,
+                )
+                .fill(if self.display.inspector {
+                    c.tint
+                } else {
+                    c.text.alpha(0.)
+                }),
+            );
+        }
+        header
     }
 
     fn split_control(&self) -> El {
@@ -176,7 +245,7 @@ impl Studio {
             .help(self.folder().unwrap_or("Project folders"))
             .shrink()
             .min_w(0.)
-            .child(Icon::Folder.draw(17., c.muted))
+            .child(crate::identity::monogram(&name, 20., c))
             .child(
                 text(name)
                     .font(TITLE)
@@ -185,228 +254,6 @@ impl Studio {
                     .shrink()
                     .min_w(0.),
             )
-    }
-
-    fn sidebar(&self) -> El {
-        let c = self.data.colors;
-        let logo = row()
-            .h(TOOLBAR_HEIGHT)
-            .px(9.)
-            .gap(9.)
-            .center_y()
-            .child(brand(21., c.accent))
-            .child(text("pBrainCode").font(TITLE).color(c.text));
-        let panel = col()
-            .key("rail")
-            .w(SIDEBAR_WIDTH)
-            .h_full()
-            .px(12.)
-            .gap(3.)
-            .fill(c.rail)
-            .child(logo)
-            .child(named("new", "New thread", Icon::New, c, Action::New))
-            .child(named(
-                "prompts",
-                "Prompt catalog",
-                Icon::Catalog,
-                c,
-                Action::Show(Panel::Catalog),
-            ))
-            .child(named(
-                "models",
-                "Model scores",
-                Icon::Models,
-                c,
-                Action::Show(Panel::Models),
-            ))
-            .child(el().h(12.))
-            .child(self.projects());
-        self.footer(panel)
-    }
-
-    fn footer(&self, panel: El) -> El {
-        let c = self.data.colors;
-        self.quotas(panel)
-            .child(named(
-                "upstream",
-                "Upstream reviews",
-                Icon::Branch,
-                c,
-                Action::Show(Panel::Upstream),
-            ))
-            .child(named(
-                "inbox",
-                "Crash reports",
-                Icon::Reports,
-                c,
-                Action::Show(Panel::Inbox),
-            ))
-            .child(named(
-                "providers",
-                "Providers",
-                Icon::Terminal,
-                c,
-                Action::Show(Panel::Providers),
-            ))
-            .child(
-                row()
-                    .center_y()
-                    .child(
-                        named(
-                            "settings",
-                            "Settings",
-                            Icon::Settings,
-                            c,
-                            Action::Show(Panel::Settings),
-                        )
-                        .grow(1.),
-                    )
-                    .child(
-                        button("help", "Keyboard shortcuts", c, Action::Show(Panel::Help))
-                            .help("Keyboard shortcuts")
-                            .child(text("F1").font(CAPTION.mono()).color(c.muted)),
-                    ),
-            )
-            .child(el().h(9.))
-    }
-
-    fn quotas(&self, mut panel: El) -> El {
-        let c = self.data.colors;
-        for provider in self
-            .data
-            .overview
-            .providers
-            .iter()
-            .filter(|p| p.usage.is_some())
-            .take(3)
-        {
-            let Some(peak) = provider.peak else {
-                continue;
-            };
-            let usage = format!("{peak:.0}% used");
-            let line = button(
-                format!("quota-{}", provider.name),
-                provider.name.clone(),
-                c,
-                Action::Show(Panel::Providers),
-            )
-            .h(25.)
-            .help(provider.usage.clone().unwrap_or_default())
-            .child(
-                text(provider.name.clone())
-                    .font(CAPTION)
-                    .color(c.text)
-                    .shrink()
-                    .truncate(),
-            )
-            .child(el().grow(1.))
-            .child(text(usage).color(c.muted).font(CAPTION).shrink().truncate());
-            panel = panel.child(line);
-        }
-        panel
-    }
-
-    pub fn projects(&self) -> El {
-        let c = self.data.colors;
-        let head = row()
-            .center_y()
-            .gap(6.)
-            .px(4.)
-            .child(text("Projects").font(CAPTION).color(c.muted).grow(1.))
-            .child(small(
-                "find",
-                "Find threads",
-                Icon::Search,
-                c,
-                Action::Show(Panel::Find),
-            ))
-            .child(small(
-                "project",
-                "New project",
-                Icon::Add,
-                c,
-                Action::Show(Panel::Project),
-            ));
-        let mut list = crate::controls::scroll("project-list").gap(2.);
-        for project in self.data.overview.projects.iter().take(256) {
-            let target = Target::blank(project.id);
-            let mut item = button(
-                format!("project-{}", project.id),
-                project.name.clone(),
-                c,
-                Action::Select(target),
-            )
-            .child(Icon::Folder.draw(17., c.muted))
-            .child(
-                text(project.name.clone())
-                    .color(c.text)
-                    .font(LABEL)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.),
-            );
-            if target == self.active.target {
-                item = item.fill(c.tint);
-            }
-            list = list.child(item);
-            for thread in self
-                .data
-                .overview
-                .threads
-                .iter()
-                .filter(|t| t.project == project.id)
-                .take(256)
-            {
-                list = list.child(self.thread_item(thread));
-            }
-            list = list.child(el().h(8.));
-        }
-        col().grow(1.).min_h(0.).child(head).child(list)
-    }
-
-    pub fn thread_item(&self, t: &Thread) -> El {
-        let c = self.data.colors;
-        let target = Target {
-            project: t.project,
-            thread: Some(t.id),
-            parent: None,
-        };
-        let slot = self.panes().find(|p| p.target == target).map(|p| p.number);
-        let selected = self.active.target == target;
-        let mut item = button(
-            format!("thread-{}", t.id),
-            t.title.clone(),
-            c,
-            Action::Select(target),
-        )
-        .h(32.)
-        .child(el().w(if t.parent.is_some() { 16. } else { 6. }));
-        if selected {
-            item = item.fill(c.tint);
-        }
-        if t.parent.is_some() {
-            item = item.child(Icon::Branch.draw(15., c.muted));
-        }
-        if t.status == "running" {
-            item = item.child(el().w(6.).h(6.).radius(3.).fill(c.signal));
-        }
-        item = item.child(
-            text(t.title.clone())
-                .font(LABEL)
-                .color(if slot.is_some() { c.text } else { c.muted })
-                .shrink()
-                .grow(1.)
-                .min_w(0.)
-                .truncate(),
-        );
-        if let Some(number) = slot {
-            item = item.child(
-                text(number.to_string())
-                    .font(CAPTION.mono())
-                    .color(if selected { c.signal } else { c.muted }),
-            );
-        }
-        item
     }
 
     pub fn pane_view(&self, pane: &Pane, multiple: bool) -> El {
@@ -426,15 +273,16 @@ impl Studio {
                 }
             });
         if multiple {
-            body = body
-                .radius(12.)
-                .border(1., if active { c.accent.alpha(0.72) } else { c.line });
+            body = body.radius(15.).border(
+                1.,
+                if active {
+                    c.accent.alpha(0.44)
+                } else {
+                    c.line.alpha(0.72)
+                },
+            );
         }
-        if multiple
-            || !self.others.is_empty()
-            || pane.target.thread.is_some()
-            || pane.target.parent.is_some()
-        {
+        if multiple || !self.others.is_empty() {
             body = body.child(self.pane_header(pane));
         }
         let timeline = if let Some(id) = pane.target.thread {
@@ -442,6 +290,18 @@ impl Studio {
         } else {
             self.welcome(pane, multiple)
         };
+        if !multiple && pane.target.thread.is_none() {
+            return body.child(
+                col()
+                    .grow(1.)
+                    .min_h(0.)
+                    .center()
+                    .gap(6.)
+                    .child(timeline)
+                    .child(self.composer(pane, false))
+                    .child(self.starters()),
+            );
+        }
         body.child(timeline).child(self.composer(pane, multiple))
     }
 
@@ -504,13 +364,7 @@ impl Studio {
                     .grow(1.)
                     .shrink()
                     .min_w(0.)
-                    .child(text(n.to_string()).font(CAPTION.mono()).color(
-                        if n == self.active.number {
-                            c.signal
-                        } else {
-                            c.muted
-                        },
-                    ))
+                    .child(self.provider_mark(&pane.provider, 17.))
                     .child(
                         text(title)
                             .font(TITLE)
@@ -548,44 +402,85 @@ impl Studio {
 
     fn welcome(&self, pane: &Pane, multiple: bool) -> El {
         let c = self.data.colors;
-        let mut content = col().grow(1.).min_h(0.).center().gap(16.);
         if multiple {
-            return content.child(brand(27., c.muted));
-        }
-        let mut starters = row().gap(6.).center().flex_wrap();
-        for (label, fill) in [
-            (
-                "Explore project",
-                "Walk me through the main entry points and how the pieces fit together.",
-            ),
-            (
-                "Review changes",
-                "Review the working tree for regressions, with file and line references.",
-            ),
-            (
-                "Run tests",
-                "Run the relevant tests and explain any failures.",
-            ),
-        ] {
-            starters = starters.child(
-                button(
-                    format!("start-{label}"),
-                    label,
-                    c,
-                    Action::Fill(fill.into()),
-                )
-                .child(text(label).font(LABEL).color(c.muted)),
-            );
+            return col()
+                .grow(1.)
+                .min_h(0.)
+                .center()
+                .child(self.provider_mark(&pane.provider, 30.));
         }
         let title = if pane.target.parent.is_some() {
             "What should this agent do?"
         } else {
             "What are we building?"
         };
-        content = content
-            .child(brand(36., c.accent))
-            .child(text(title).font(TextStyle::new(26., 600.)).color(c.text));
-        content.child(starters)
+        col()
+            .center()
+            .gap(15.)
+            .child(brand(40., c.accent))
+            .child(text(title).font(TextStyle::new(27., 560.)).color(c.text))
+    }
+
+    fn starters(&self) -> El {
+        let c = self.data.colors;
+        let mut row = row().center().gap(7.).flex_wrap();
+        for (label, symbol, fill) in [
+            (
+                "Explore project",
+                Icon::Folder,
+                "Walk me through the main entry points and how the pieces fit together.",
+            ),
+            (
+                "Review changes",
+                Icon::Git,
+                "Review the working tree for regressions, with file and line references.",
+            ),
+            (
+                "Run tests",
+                Icon::Flask,
+                "Run the relevant tests and explain any failures.",
+            ),
+        ] {
+            row = row.child(
+                button(
+                    format!("start-{label}"),
+                    label,
+                    c,
+                    Action::Fill(fill.into()),
+                )
+                .child(symbol.draw(15., c.muted))
+                .child(text(label).font(LABEL).color(c.muted)),
+            );
+        }
+        row
+    }
+
+    pub fn choose_path(&self, tx: &mut rune::Tx) {
+        let (n, target) = (self.active.number, self.active.target);
+        tx.open_file(
+            rune::FileDialogOptions::default(),
+            move |s: &mut Self, result, tx| match result {
+                Ok(Some(path)) => {
+                    if s.active.number != n || s.active.target != target || s.panel.is_some() {
+                        s.note = Some("Conversation changed. Choose the file again.".into());
+                        return;
+                    }
+                    let path = s
+                        .working_folder()
+                        .and_then(|root| path.strip_prefix(root).ok())
+                        .unwrap_or(&path);
+                    let Some(path) = path.to_str().filter(|v| !v.chars().any(char::is_control))
+                    else {
+                        s.note = Some("This file path cannot be inserted as text.".into());
+                        return;
+                    };
+                    s.active.draft.insert(&format!(" {path:?} "));
+                    s.focus_editor(tx);
+                }
+                Ok(None) => (),
+                Err(error) => s.note = Some(error.to_string()),
+            },
+        );
     }
 
     fn page_bar(&self, id: i64, older: Option<i64>, reading: &crate::reading::Reading) -> El {
@@ -649,9 +544,9 @@ impl Studio {
                 .last()
                 .is_none_or(|m| m.role != "user" || m.body != job.prompt)
             {
-                stream = stream.child(prose(&job.prompt, c, false));
+                stream = stream.child(self.user_bubble(&job.prompt));
             }
-            stream = stream.child(prose(job.live_text(), c, false));
+            stream = stream.child(self.prose(job.live_text(), false));
             if let Some(request) = &job.permission
                 && !job.stopping()
             {
@@ -695,11 +590,11 @@ impl Studio {
         let (title, body) = report.split_once('\n').unwrap_or(("pbrain", report));
         col()
             .key(format!("pbrain-{id}"))
-            .max_w(820.)
+            .max_w(self.column_width())
             .w_full()
             .gap(4.)
             .child(text(title.to_owned()).font(LABEL).color(c.signal))
-            .child(prose(body, c, false))
+            .child(self.prose(body, false))
     }
 
     fn decisions(&self, id: i64, request: &omarchycode::Permission) -> El {
@@ -716,7 +611,7 @@ impl Studio {
             );
         }
         col()
-            .max_w(820.)
+            .max_w(self.column_width())
             .w_full()
             .gap(6.)
             .child(
@@ -731,17 +626,48 @@ impl Studio {
     fn bubble(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
         let c = self.data.colors;
         let id = message.id;
-        let (name, color) = match message.role.as_str() {
-            "user" => ("You", c.muted),
-            "error" => ("Error", c.error),
-            _ => (pane.provider.as_str(), c.signal),
-        };
-        let mut head = row()
-            .center_y()
-            .gap(4.)
-            .h(26.)
-            .child(text(name).font(LABEL).color(color))
-            .child(el().grow(1.));
+        let user = message.role == "user";
+        let error = message.role == "error";
+        let mut head = row().center_y().gap(4.).h(26.).w_full();
+        if !user {
+            head = head
+                .gap(7.)
+                .child(self.provider_mark(&pane.provider, 17.))
+                .child(
+                    text(pane.provider.clone())
+                        .font(TITLE)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.)
+                        .color(if error { c.error } else { c.text }),
+                );
+        }
+        let actions = self.message_actions(pane, message, busy);
+        head = head.child(el().grow(1.)).child(actions);
+        let line = col()
+            .key(format!("message-{id}"))
+            .hover_group()
+            .max_w(self.column_width())
+            .w_full()
+            .gap(6.);
+        if user {
+            line.child(self.user_bubble(&message.body)).child(head)
+        } else {
+            line.child(head).child(self.prose(&message.body, error))
+        }
+    }
+
+    fn message_actions(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
+        let mut head = row().center_y().gap(3.).group_opacity(
+            if message.edited || message.can_redo {
+                1.
+            } else {
+                0.
+            },
+            1.,
+        );
+        let id = message.id;
+        let c = self.data.colors;
         if message.edited {
             head = head.child(text("Edited").font(CAPTION).color(c.muted));
             if !busy {
@@ -782,13 +708,68 @@ impl Studio {
                 ),
             ));
         }
-        col()
-            .key(format!("message-{id}"))
-            .max_w(820.)
+        head
+    }
+
+    fn user_bubble(&self, source: &str) -> El {
+        let c = self.data.colors;
+        row()
             .w_full()
-            .gap(4.)
-            .child(head)
-            .child(prose(&message.body, c, message.role == "error"))
+            .max_w(self.column_width())
+            .justify_end()
+            .child(el().w(28.))
+            .child(
+                col()
+                    .shrink()
+                    .min_w(0.)
+                    .max_w(640.)
+                    .px(16.)
+                    .py(11.)
+                    .radius(16.)
+                    .fill(c.surface)
+                    .child(
+                        text(source.to_owned())
+                            .font(self.message_style())
+                            .color(c.text)
+                            .wrap_anywhere()
+                            .selectable(true),
+                    ),
+            )
+    }
+
+    fn prose(&self, source: &str, error: bool) -> El {
+        use rune_kit_core::{Markdown, MarkdownStyle};
+        let c = self.data.colors;
+        let body = col().w_full().max_w(self.column_width());
+        if self.display.chat.plain
+            || error
+            || source.len() > 65_536
+            || !source.contains(['*', '#', '`', '[', '_', '~', '>', '-', '|'])
+        {
+            return body.child(
+                text(source.to_owned())
+                    .font(self.message_style())
+                    .color(if error { c.error } else { c.text })
+                    .wrap_anywhere()
+                    .selectable(true),
+            );
+        }
+        let style = MarkdownStyle::neutral(c.background.luminance() < 0.35)
+            .text(c.text)
+            .muted(c.muted)
+            .link(c.signal)
+            .body_font(self.message_style())
+            .code_block_font(CODE)
+            .code_block(c.surface, c.line)
+            .inline_code_bg(c.surface)
+            .inline_code_text(c.signal)
+            .rule(c.line)
+            .code_block_radius(10.);
+        let document = Markdown::new(source).on_link_tx(|s: &mut Studio, url, tx| {
+            tx.copy(url.to_owned());
+            s.note = Some("Link copied".into());
+        });
+        body.child(document.render(&style))
     }
 
     fn prompt_editor(&self, pane: &Pane, multiple: bool) -> El {
@@ -797,9 +778,9 @@ impl Studio {
         let hint = if pane.target.thread.is_some() {
             "Follow up…"
         } else {
-            "Describe a task…"
+            "Ask anything or describe a change…"
         };
-        let prompt = text_input(&pane.draft, BODY)
+        let prompt = text_input(&pane.draft, self.message_style())
             .key(pane.prompt())
             .label("Prompt")
             .placeholder(hint, c.muted)
@@ -808,15 +789,20 @@ impl Studio {
             .w_full()
             .on_edit_opt(move |s: &mut Self| s.pane_mut(n).map(|p| &mut p.draft))
             .on_input_key(move |s: &mut Self, ev, tx| {
-                if ev.key == Key::Enter && !ev.mods.shift {
-                    s.act(Action::InPane(n, PaneAction::Send), tx);
-                    true
-                } else {
-                    false
+                if ev.key != Key::Enter {
+                    return false;
                 }
+                if ev.mods.shift || (s.display.chat.command_send && !ev.mods.cmd) {
+                    if let Some(pane) = s.pane_mut(n) {
+                        pane.draft.insert("\n");
+                    }
+                } else {
+                    s.act(Action::InPane(n, PaneAction::Send), tx);
+                }
+                true
             });
         col()
-            .min_h(30.)
+            .min_h(if multiple { 30. } else { 42. })
             .max_h(if multiple { 84. } else { 160. })
             .key(format!("pane-{n}/input"))
             .scroll(ScrollSpec::default())
@@ -827,36 +813,22 @@ impl Studio {
     fn prompt_tools(&self, pane: &Pane) -> El {
         let c = self.data.colors;
         let n = pane.number;
+        let name = pane
+            .target
+            .thread
+            .and_then(|id| self.thread(id))
+            .and_then(|t| t.model.as_deref())
+            .unwrap_or(&pane.provider);
         row()
             .center_y()
-            .gap(4.)
-            .child(
-                button(
-                    format!("pane-{n}/providers"),
-                    "Choose provider",
-                    c,
-                    Action::InPane(n, PaneAction::Show(Panel::Providers)),
-                )
-                .child(
-                    text(
-                        pane.target
-                            .thread
-                            .and_then(|id| self.thread(id))
-                            .and_then(|t| t.model.as_ref())
-                            .map_or_else(
-                                || pane.provider.clone(),
-                                |m| format!("{} · {m}", pane.provider),
-                            ),
-                    )
-                    .font(LABEL)
-                    .color(c.text)
-                    .truncate()
-                    .shrink(),
-                )
-                .shrink()
-                .min_w(0.)
-                .child(Icon::Down.draw(14., c.muted)),
-            )
+            .gap(3.)
+            .child(small(
+                format!("pane-{n}/path"),
+                "Insert file path",
+                Icon::Clip,
+                c,
+                Action::InPane(n, PaneAction::InsertPath),
+            ))
             .child(small(
                 format!("pane-{n}/prompts"),
                 "Prompt catalog",
@@ -865,6 +837,34 @@ impl Studio {
                 Action::InPane(n, PaneAction::Show(Panel::Catalog)),
             ))
             .child(el().grow(1.))
+            .child(small(
+                format!("pane-{n}/model"),
+                "Compare and select models",
+                Icon::Models,
+                c,
+                Action::InPane(n, PaneAction::Show(Panel::Models)),
+            ))
+            .child(
+                button(
+                    format!("pane-{n}/providers"),
+                    "Choose a model or provider",
+                    c,
+                    Action::InPane(n, PaneAction::Show(Panel::Picker)),
+                )
+                .help(format!("{} · Models and providers", pane.provider))
+                .child(self.provider_mark(&pane.provider, 17.))
+                .child(
+                    text(name)
+                        .font(LABEL)
+                        .color(c.text)
+                        .truncate()
+                        .min_w(0.)
+                        .shrink(),
+                )
+                .shrink()
+                .min_w(0.)
+                .child(Icon::Down.draw(13., c.muted)),
+            )
             .child(self.send_button(pane))
     }
 
@@ -898,6 +898,7 @@ impl Studio {
             .px(0.)
             .radius(16.)
             .fill(if enabled { c.accent } else { c.line })
+            .disabled(!enabled)
             .help("Send")
             .child(Icon::Send.draw(19., if enabled { c.ink() } else { c.muted }))
         }
@@ -905,16 +906,16 @@ impl Studio {
     fn composer(&self, pane: &Pane, multiple: bool) -> El {
         let c = self.data.colors;
         let card = col()
-            .max_w(840.)
+            .max_w(self.column_width())
             .w_full()
-            .gap(6.)
-            .padding(9.)
-            .radius(12.)
-            .fill(c.surface)
+            .gap(if multiple { 6. } else { 16. })
+            .padding(if multiple { 9. } else { 12. })
+            .radius(if multiple { 13. } else { 18. })
+            .fill(c.surface.mix(c.background, 0.3))
             .border(
                 1.,
                 if !multiple && pane.draft.focused {
-                    c.accent.alpha(0.6)
+                    c.accent.alpha(0.36)
                 } else {
                     c.line
                 },
@@ -923,37 +924,9 @@ impl Studio {
             .child(self.prompt_tools(pane));
         col()
             .center_y()
-            .padding(if multiple { 10. } else { 22. })
+            .w_full()
+            .px(if multiple { 10. } else { 18. })
+            .py(if multiple { 10. } else { 16. })
             .child(card)
     }
-}
-
-fn prose(source: &str, c: Colors, error: bool) -> El {
-    let mut body = col().gap(7.).w_full().max_w(820.);
-    for (part, block) in source.splitn(65, "```").enumerate() {
-        if block.trim().is_empty() {
-            continue;
-        }
-        if part % 2 == 1 {
-            let code = block.split_once('\n').map_or(block, |(_, code)| code);
-            body = body.child(
-                col().fill(c.surface).radius(8.).padding(12.).child(
-                    text(code.trim_end())
-                        .font(CODE)
-                        .color(c.text)
-                        .wrap_anywhere()
-                        .selectable(true),
-                ),
-            );
-        } else {
-            body = body.child(
-                text(block.trim())
-                    .font(BODY)
-                    .color(if error { c.error } else { c.text })
-                    .wrap_anywhere()
-                    .selectable(true),
-            );
-        }
-    }
-    body
 }

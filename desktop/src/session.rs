@@ -18,6 +18,10 @@ struct Workspace {
     focus: u8,
     zoom: bool,
     sidebar: bool,
+    #[serde(default)]
+    display: crate::settings::Display,
+    #[serde(default)]
+    collapsed: std::collections::BTreeSet<i64>,
     splits: Splits,
     reading: BTreeMap<i64, Reading>,
 }
@@ -93,6 +97,8 @@ impl Workspace {
 
     fn apply(self, app: &mut Studio, shared: Vec<i64>, primary: bool) {
         app.sidebar = self.sidebar;
+        app.display = self.display;
+        app.collapsed = self.collapsed.into_iter().take(256).collect();
         app.splits = self.splits;
         app.reading = self.reading;
         for saved in self.parked.into_iter().take(DRAFT_LIMIT) {
@@ -154,6 +160,8 @@ impl Studio {
             focus: self.active.number,
             zoom: self.expanded,
             sidebar: self.sidebar,
+            display: self.display,
+            collapsed: self.collapsed.clone(),
             splits: self.splits,
             reading: self.reading.clone(),
         };

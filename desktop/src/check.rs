@@ -49,7 +49,16 @@ pub fn check_ui() -> Result<()> {
         rt.find("pane-4/prompt").is_some() && rt.state.active.draft.text == "Review draft",
         "Restore lost a pane or draft"
     );
-    click(&mut rt, "models")?;
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-1")?;
+    click(&mut rt, "large-body")?;
+    click(&mut rt, "close-panel")?;
+    ensure!(
+        rt.state.display.chat.large && rt.state.active.draft.text == "Review draft",
+        "Settings changed the active draft"
+    );
+    click(&mut rt, "pane-2/providers")?;
+    click(&mut rt, "pick-model")?;
     ensure!(rt.find("set-model").is_some(), "Model control is missing");
     Ok(())
 }
@@ -148,6 +157,9 @@ pub fn render(destination: Option<&std::path::Path>) -> Result<()> {
                 > 10_000,
             "Zoom did not repaint"
         );
+    }
+    if let Some(dir) = destination {
+        crate::samples::render(&gpu, &mut renderer, dir)?;
     }
     Ok(())
 }
