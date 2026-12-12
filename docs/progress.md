@@ -34,6 +34,15 @@ existing history stay usable. Earlier evidence uses the original name.
 
 ### Integration checks on strixy and the paired Mac
 
+- Shared runtime report, December 12. The runtime owner reports that
+  pbrain `177492b` passed 106 tests on each platform and was installed on
+  Mac, with the strixy rollout following a benchmark. A replaced project
+  directory now invalidates long-lived sessions. The reported Qwen run
+  used 127 training tokens and nine network-disabled, zero-inference
+  reuses in both directions. V1 operations and request shapes stayed
+  unchanged. These are the owner's measurements, separate from the
+  installed host checks below.
+
 - I2, `c7e28a1`. `python3 tests/structured.py APP PREVIOUS_APP` used the
   installed pre-RPC `ed63f70` to write a legacy profile and history. The
   new CLI reopened both, refused false help prefixes and incompatible
@@ -186,6 +195,72 @@ existing history stay usable. Earlier evidence uses the original name.
   exercised actual foot key events, page navigation, zoom, resize,
   cancellation of the second process, closing its pane and retained draft.
   No authenticated model endpoint was involved.
+
+## GitHub Actions alerts, December 12
+
+The [setup instructions](../README.md#github-actions-alerts) apply to
+`bc2d2fe`. This is an additional A1 notification workflow. Full A1 remains
+open. On strixy, project 1 matched the verified root and origin.
+`pbraincode alerts enable 1 ParkerrDev/pBrainCode`, `alerts check` and
+`alerts list 1` succeeded. This repository had zero workflow runs.
+No GitHub settings, comments, jobs or workflow definitions changed.
+
+- A1 routing. [The isolated check](../bin/check-actions) ran against debug,
+  release and installed builds. An actual Git commit on master made by
+  a launched provider reached only its owning thread. A linked PR reached
+  its own thread. The exact SHA won over another thread's PR. Unmatched
+  and ambiguous events appeared in Project changes and the project list.
+  Late linking worked. Successes, cancellations and another repository's
+  results were ignored. Retrying a failed read worked, the next attempt
+  was distinct, and a page of successes did not obscure the next failure.
+- A1 delivery. Installed Codex 0.177.3 ran against a loopback Responses
+  fixture in a separate network namespace. With the first response held,
+  `alerts watch` picked up the failure, the app server accepted a steer
+  and the second model input contained the original task and run link.
+  It excluded the supplied foreign URL. A failed provider launch kept a
+  queued alert pending across restart. The following successful send
+  consumed it once. The prompt catalog stayed clean. A count submitted
+  with a pending alert still referenced its answer in the evidence table.
+- Live reads. [The public check](../bin/check-actions-live) set a disposable
+  subscription start time to a recent GitHub CLI failure and sent it to
+  a local capture provider. [Run 48882722442](https://github.com/cli/cli/actions/runs/48882722442/attempts/1)
+  had no jobs. [Run 48845001529](https://github.com/cli/cli/actions/runs/48845001529/attempts/1)
+  included the failed govulncheck job in the provider input. These IDs
+  will age out of the latest 100 runs. Use the default selection then.
+- D1. The [gateway test](../remote/tests/sync.rs) exchanged 601 receipt
+  hashes across restarts. On both installed machines, `bin/check-lan mac`
+  queued the same synthetic failure. Linux consumed it, the Mac synced
+  and its next offline turn omitted it. Reconnect, independent settings
+  changes, conflict resolution, remote control and key revocation passed.
+- V5. With both workspace paths pointed at `/dev/null/never-use`, `bin/test`
+  passed strict Clippy, 109 Rust tests, both Bend files, terminal, provider,
+  integration and plugin checks. Release builds passed for Linux and
+  arm64 macOS. All three Linux programs matched the release binaries.
+  The staged Mac passed signature, upgrade, failed-install rollback, PTY,
+  Rune layout and legacy link checks. Both installed copies passed
+  `bin/check-knowledge`. Installed `bin/check-cross` passed in an isolated
+  network namespace with two total provider launches.
+- Separate Rune gates. `bin/check-agents ~/.local/bin/pbraincode --desktop --history`
+  passed four Codex processes with 4,096 prior messages each. In the live
+  shell test, Qwen finished a terminal turn without a permission prompt,
+  and a separate CLI run missed the requested tool call. With `2c26ecc`,
+  all three checks ask explicitly for the edit tool. The terminal check
+  also reports early completion immediately. The full installed
+  `bin/check-brainshell ~/.local/bin/pbraincode --desktop` passed real
+  denial in all three clients, cancellation, fresh file reads and usage.
+- Background polling, `6baad00`. Verified the [user unit](../omarchy/pbraincode-alerts.service)
+  with `systemd-analyze --user verify`. Enabled it on strixy for the
+  existing subscription. The next poll moved forward with zero failed
+  polls. Repeating `bin/install` restarted the running service on the
+  installed executable. The Mac had no matching local project to enroll.
+  No system service or account configuration changed.
+- Limits. Live steering is specific to the standard Codex profile and its
+  accounts. Other adapters receive queued alerts on the next turn.
+  Programs outside pBrainCode need an explicit link. Remote receipts
+  suppress repeats after sync. Disconnected simultaneous deliveries
+  remain possible. Polling has a bounded history window and requires
+  a running client or watcher. Extend live delivery only where a provider
+  can acknowledge input for the exact active turn.
 
 ## Current coverage
 
@@ -650,7 +725,7 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Run `git status -sb` and inspect recent commits. Both desktops have the
-`b4f8225` application and the original entry points. The iOS simulator is
+`bc2d2fe` application and the original entry points. The iOS simulator is
 off. The published build completed 30 warm searches under host load.
 T1 missed 14 measured deadlines. Repeat F3 with controlled load and cold
 starts before drawing a conclusion. Exercise B1 with real provider streams,
