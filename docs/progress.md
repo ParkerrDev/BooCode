@@ -371,8 +371,33 @@ A1 and C3. Both rows remain partial.
   after the network requests. Median and nearest-rank p95 were 2.38
   and 2.67 ms on strixy, 5.21 and 13.00 ms on Mac. This covers one
   local lookup with warm caches. The fork comparison remains open.
-- Continue with external PR creation detection, live linked status
-  changes, review watches, paired-device link sync and offline details.
+- GH7 status refresh, `3f3088c`. Opening a saved link refreshes its title,
+  state and last check time for subsequent offline reads. A delayed
+  response cannot relink a removed item. The GitHub fixture passed on
+  both installs. On strixy at 10:22 UTC, `github link`, `github linked`
+  and then `github links` with an empty PATH retained the merged state
+  of pingdotgg/t3code PR 54184 and open state of issue 54223. A live
+  status refresh on the Mac still needs a usable gh login. Local CI,
+  port checks, the Actions fixture and paired LAN delivery passed.
+  CLI SHA-256 on strixy was
+  `20fc0855b6e1fbdb1aad220c021e8a669abd46fbd52ad32153e18d4a8f89f828`
+  and on Mac was
+  `d5667a91f1286a2df790529a1bf66a548ee6644795277308c285b8430b848cc7`.
+- Continue with external PR creation detection, review watches,
+  paired-device link sync and offline details.
+
+### D2 simulator follow-up, December 12
+
+The unsigned phone build from `7bec3a5` has SHA-256
+`9f1fb3ec6469a9983b254ad80efcbd327030d7c1f81ecfbbfe955639745abf05`.
+Two Nvidia runs stalled. With `simbox-iphone --gpu intel` on iOS 27.2,
+`simbox dev test "$PWD/remote/phone" --device iphone18max` and
+`bin/check-phone --qr` passed. The fixture now retries a failed typing
+command once only when the field stayed unchanged. Coverage included QR
+cancel, reopen and claim, three history pages, stale edits, draft retention,
+redo, regeneration on a branch with the four original messages intact,
+delegation, stop, desktop cancellation and disconnect. Restored automatic
+graphics selection after stopping the simulator. Physical signing remains open.
 
 ## Installed builds and new workflows, December 12
 

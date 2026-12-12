@@ -43,6 +43,26 @@ def tap(key):
     simulator('tap', marker.group(1))
 
 
+def type_in(field, text):
+    def value():
+        row = wait_for(r'^@e\d+ .+ id=' + re.escape(field) + r' .+$').group(0)
+        found = re.search(r' value="([^"]*)"', row)
+        return found.group(1) if found else ''
+
+    before = value()
+    tap(field)
+    try:
+        simulator('type', text, '--keys')
+    except RuntimeError:
+        after = value()
+        if after == before:
+            tap(field)
+            simulator('type', text, '--keys')
+        elif text not in after:
+            raise
+    assert text in value()
+
+
 def page_history(cli):
     thread = int(cli('new','1','Echo'))
     with sqlite3.connect(Path(folder) / 'state.db') as data:
@@ -56,14 +76,12 @@ def page_history(cli):
     tap('refresh')
     tap(f'thread-{thread}')
     wait_for('Entry 82')
-    tap('draft')
-    simulator('type', 'unsent', '--keys')
+    type_in('draft', 'unsent')
     tap('older')
     wait_for('Entry 42')
     tap('older')
     tap(f'edit-{older}')
-    tap('edit-body')
-    simulator('type', 'revised', '--keys')
+    type_in('edit-body', 'revised')
     tap('save')
     wait_for(f'id=undo-{older} ')
     tap('refresh')
@@ -175,8 +193,7 @@ def exercise(cli, key):
     wait_for('Offline')
     tap('thread-1')
     tap('edit-2')
-    tap('edit-body')
-    simulator('type', 'phone', '--keys')
+    type_in('edit-body', 'phone')
     cli('edit', '2', 'Local edit')
     tap('save')
     wait_for('Could not apply the change')
@@ -185,8 +202,7 @@ def exercise(cli, key):
     tap('refresh')
     wait_for('Local edit')
     tap('edit-2')
-    tap('edit-body')
-    simulator('type','draft','--keys')
+    type_in('edit-body', 'draft')
     tap('history')
     wait_for('Check the workspace')
     tap('back')
@@ -195,8 +211,7 @@ def exercise(cli, key):
     tap('undo-2')
     tap('catalog')
     wait_for('Recent sample')
-    tap('search')
-    simulator('type','workspace','--keys')
+    type_in('search', 'workspace')
     wait_for('No matching prompts')
     tap('search-all')
     wait_for('Check the workspace')
