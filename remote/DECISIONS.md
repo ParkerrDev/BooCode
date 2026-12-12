@@ -25,3 +25,46 @@ grants, inject a shell command into a device adapter, or copy its identity.
   its screens use. Storage, provider processes and access to the host file
   system stay on the computer. Each view requests one operation at a time
   on a worker and preserves drafts until the gateway confirms a send.
+
+## Device sync review
+
+The following findings describe the original pull command and gateway.
+
+- Give each pair of stores an agreed settings value and separate prompt
+  positions in each direction. Merge each changed field against the agreed
+  value. Ask which side to keep only when both changed one field differently.
+  - `src/sync.rs` replaces local settings on every pull. No state tells it
+    which computer changed the provider or theme while disconnected.
+  - The client reads before a network round trip and writes without checking
+    for a concurrent edit. A second client can silently overwrite the first.
+  - A missing profile clears a preference and could propagate that deletion
+    back to another computer. Keep unmatched preferences local in two-way sync.
+- Let the store provide ordered pages and compare settings atomically.
+  Persist progress privately after a confirmed exchange. Prompt imports
+  must tolerate redelivery after either side disconnects.
+  - `src/sync.rs` borrows the search UI's newest 500 entries, then truncates
+    them to 4 MiB. Repeating the request never reaches older work.
+  - The catalog moves a reused prompt to a new ID. Offsets and wall clocks
+    cannot account for that move. Inserting an existing prompt again would
+    create an endless exchange.
+  - The settings and prompt writes can be interrupted independently.
+    A successful HTTP send alone cannot establish a common checkpoint.
+- Make two-way sync a separate permission from agent control. Keep the old
+  pull route for older peers and clients that only need a one-way snapshot.
+  - `src/access.rs` assumes all writes imply control over provider execution.
+  - `src/api.rs` flattens the full desktop snapshot into the phone response,
+    including project root paths the phone never uses.
+  - `src/main.rs`, `src/access.rs` and `src/sync.rs` all inspect the process
+    arguments, each relying on a different offset and command convention.
+- Exercise the full connection and resulting workspace contents in tests.
+  - The original pull test calls transport and storage separately. It would
+    miss incorrect CLI dispatch, dropped checkpoints and conflict handling.
+  - Two job tests repeat a sleep and retry sequence tied to a particular
+    machine speed. Await completion of the relevant operation with a deadline.
+- Keep protocol ownership with sync and group permission defaults at the
+  key-loading boundary.
+  - The one-way export points from the chat API back into sync, even though
+    sync already shares its storage worker. Moving that route keeps the
+    dependency in one direction.
+  - Callers pass the same initial permission and port when opening a key.
+    The job reservation and shutdown paths each spell out the same limit.

@@ -1,9 +1,70 @@
-use crate::access::{USAGE, read_key};
-use anyhow::{Context, Result, ensure};
+mod catalog;
+mod settings;
+mod state;
+
+use anyhow::{Result, bail, ensure};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::StatusCode,
+    routing::{get, post},
+};
 use omarchycode::{Settings, Store};
-use reqwest::{Client, Url, header, redirect};
-use serde::{Deserialize, Serialize};
-use std::{env, path::Path, time::Duration};
+use reqwest::{Client, RequestBuilder, Url, header, redirect};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::time::Duration;
+
+use crate::{Shared, api::blocking};
+use catalog::{Exchange, Page, Receipt};
+pub use settings::Resolve;
+use settings::{Hello, Proposal};
+use state::{Checkpoint, identity};
+
+const SYNC: &str = "/v2/sync";
+const PROMPTS: &str = "/v2/sync/prompts";
+pub const PULL: &str = "/v1/sync";
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route(SYNC, get(hello).post(preferences))
+        .route(PROMPTS, post(exchange))
+        .layer(DefaultBodyLimit::max(catalog::REQUEST_LIMIT))
+}
+
+async fn hello(State(s): State<Shared>) -> Result<Json<Hello>, StatusCode> {
+    blocking(&s, |store| {
+        Ok::<_, anyhow::Error>(Hello {
+            id: identity(&store)?,
+            settings: store.settings()?,
+        })
+    })
+    .await
+    .map(Json)
+}
+
+async fn preferences(
+    State(s): State<Shared>,
+    Json(p): Json<Proposal>,
+) -> Result<Json<bool>, StatusCode> {
+    blocking(&s, move |store| {
+        ensure!(identity(&store)? == p.id, "Different workspace");
+        p.apply(&store)
+    })
+    .await
+    .map(Json)
+}
+
+async fn exchange(
+    State(s): State<Shared>,
+    Json(page): Json<Exchange>,
+) -> Result<Json<Receipt>, StatusCode> {
+    blocking(&s, move |store| {
+        ensure!(identity(&store)? == page.id, "Different workspace");
+        page.apply(&store)
+    })
+    .await
+    .map(Json)
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,8 +74,12 @@ pub struct Bundle {
     truncated: bool,
 }
 
+pub async fn export(State(s): State<Shared>) -> Result<Json<Bundle>, StatusCode> {
+    blocking(&s, |store| Bundle::export(&store)).await.map(Json)
+}
+
 impl Bundle {
-    pub fn export(store: &Store) -> omarchycode::Result<Self> {
+    fn export(store: &Store) -> omarchycode::Result<Self> {
         let mut prompts = store.prompts("")?;
         let mut size = 0_usize;
         let original = prompts.len();
@@ -32,99 +97,163 @@ impl Bundle {
             truncated: original > retain || original == 500,
         })
     }
+}
 
-    pub fn save(mut self, store: &Store) -> Result<usize> {
-        let profiles = store.profiles()?;
-        self.settings.provider = self
-            .settings
-            .provider
-            .filter(|name| profiles.iter().any(|p| p.name == *name));
-        ensure!(self.prompts.len() <= 500, "Unexpected number of prompts");
-        for body in &self.prompts {
+pub struct Peer {
+    client: Client,
+    origin: Url,
+    auth: header::HeaderValue,
+}
+
+#[derive(Default)]
+pub struct Report {
+    pub imported: usize,
+    pub exported: usize,
+    pub incomplete: bool,
+    pub provider_skipped: bool,
+}
+
+impl Peer {
+    pub fn new(server: &str, bearer: &str) -> Result<Self> {
+        let origin = Url::parse(server)?;
+        ensure!(
+            origin.host_str().is_some()
+                && origin.username().is_empty()
+                && origin.password().is_none()
+                && origin.query().is_none()
+                && origin.fragment().is_none()
+                && origin.path() == "/",
+            "Enter only the server origin"
+        );
+        ensure!(
+            origin.scheme() == "https"
+                || (origin.scheme() == "http" && origin.host_str() == Some("127.0.0.1")),
+            "Use HTTPS or a local tunnel"
+        );
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()?;
+        let mut auth = header::HeaderValue::from_str(bearer)?;
+        auth.set_sensitive(true);
+        Ok(Self {
+            client,
+            origin,
+            auth,
+        })
+    }
+
+    async fn request<T: DeserializeOwned>(
+        &self,
+        request: RequestBuilder,
+        limit: usize,
+    ) -> Result<T> {
+        let mut response = request
+            .header(header::AUTHORIZATION, self.auth.clone())
+            .send()
+            .await?;
+        match response.status() {
+            StatusCode::OK => (),
+            StatusCode::UNAUTHORIZED => bail!("The computer rejected this key"),
+            StatusCode::FORBIDDEN => bail!("Start the gateway with --sync to permit two-way sync"),
+            StatusCode::CONFLICT => bail!(
+                "The workspace changed or rejected the update. Review both settings and retry."
+            ),
+            status => bail!("Server returned {status}"),
+        }
+        let mut data = Vec::new();
+        for _ in 0..=limit {
+            let Some(chunk) = response.chunk().await? else {
+                return Ok(serde_json::from_slice(&data)?);
+            };
+            ensure!(
+                data.len().saturating_add(chunk.len()) <= limit,
+                "Sync response too large"
+            );
+            data.try_reserve(chunk.len())?;
+            data.extend_from_slice(&chunk);
+        }
+        bail!("Too many sync response chunks")
+    }
+
+    async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
+        let request = self
+            .client
+            .post(self.origin.join(path)?)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(body)?);
+        self.request(request, catalog::REQUEST_LIMIT).await
+    }
+
+    pub async fn pull(&self, store: &Store) -> Result<Report> {
+        let local = store.settings()?;
+        let request = self.client.get(self.origin.join(PULL)?);
+        let mut bundle: Bundle = self.request(request, 25 * 1024 * 1024).await?;
+        let provider_skipped = !settings::available(store, &bundle.settings)?;
+        if provider_skipped {
+            bundle.settings.provider = None;
+        }
+        ensure!(bundle.prompts.len() <= 500, "Unexpected number of prompts");
+        for body in &bundle.prompts {
             omarchycode::validate_body(body)?;
         }
-        store.save_settings(&self.settings)?;
-        store
-            .import_prompts(&self.prompts)
-            .context("Saved settings but could not import prompts")
-    }
-}
-
-fn endpoint(origin: &str) -> Result<Url> {
-    let mut url = Url::parse(origin)?;
-    ensure!(
-        url.host_str().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && url.path() == "/",
-        "Enter only the server origin"
-    );
-    ensure!(
-        url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1")),
-        "Use HTTPS or a local tunnel"
-    );
-    url.set_path("/v1/sync");
-    Ok(url)
-}
-
-pub async fn fetch(origin: &str, auth: String) -> Result<Bundle> {
-    let url = endpoint(origin)?;
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    let mut response = client
-        .get(url)
-        .header(header::AUTHORIZATION, auth)
-        .send()
-        .await?;
-    ensure!(
-        response.status() == reqwest::StatusCode::OK,
-        "Server returned {}",
-        response.status()
-    );
-    let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
         ensure!(
-            data.len().saturating_add(chunk.len()) <= 25 * 1024 * 1024,
-            "Sync response too large"
+            store.compare_exchange_settings(&local, &bundle.settings)?,
+            "Local settings changed during pull"
         );
-        data.try_reserve(chunk.len())?;
-        data.extend_from_slice(&chunk);
+        Ok(Report {
+            imported: store.import_prompts(&bundle.prompts)?,
+            incomplete: bundle.truncated,
+            provider_skipped,
+            ..Report::default()
+        })
     }
-    Ok(serde_json::from_slice(&data)?)
-}
 
-pub async fn pull() -> Result<(usize, bool)> {
-    let mut args = env::args_os().skip(2);
-    let file = args.next().context(USAGE)?;
-    let server = args.next().context(USAGE)?;
-    ensure!(args.next().is_none(), USAGE);
-    let auth = read_key(Path::new(&file))?;
-    let bundle = fetch(server.to_str().context(USAGE)?, auth).await?;
-    let capped = bundle.truncated;
-    Ok((bundle.save(&Store::open()?)?, capped))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::endpoint;
-
-    #[test]
-    fn refuses_insecure_hosts_and_credentials_in_urls() {
-        assert!(endpoint("https://computer.example").is_ok());
-        assert!(endpoint("http://127.0.0.1:7127").is_ok());
-        for bad in [
-            "http://computer.example",
-            "file:///tmp",
-            "https://user@example.org",
-            "https://computer.example?token=1",
-            "https://computer.example/path",
-        ] {
-            assert!(endpoint(bad).is_err());
+    pub async fn sync(&self, store: &Store, resolve: Resolve) -> Result<Report> {
+        let hello: Hello = self
+            .request(self.client.get(self.origin.join(SYNC)?), 4096)
+            .await?;
+        let id = hello.id;
+        let mut checkpoint = Checkpoint::open(store, id)?;
+        let shared = self
+            .preferences(store, &mut checkpoint, hello, resolve)
+            .await?;
+        let mut report = Report {
+            provider_skipped: !shared,
+            ..Report::default()
+        };
+        for _ in 0..128 {
+            let pos = &mut checkpoint.position;
+            let mut local = Page::read(store, pos.sent)?;
+            let uploaded = local.prompts.len();
+            let request = Exchange {
+                id,
+                after: pos.received,
+                prompts: local.prompts,
+            };
+            let Receipt { page, imported } = self.post(PROMPTS, &request).await?;
+            ensure!(
+                imported <= uploaded && page.next >= pos.received,
+                "Invalid sync receipt"
+            );
+            ensure!(
+                page.next > pos.received || (!page.more && page.prompts.is_empty()),
+                "Invalid sync cursor"
+            );
+            let added = catalog::receive(store, &page.prompts, &mut local.next)?;
+            if pos.sent != local.next || pos.received != page.next {
+                pos.sent = local.next;
+                pos.received = page.next;
+                checkpoint.save()?;
+            }
+            report.exported = report.exported.saturating_add(imported);
+            report.imported = report.imported.saturating_add(added);
+            if !local.more && !page.more {
+                return Ok(report);
+            }
         }
+        report.incomplete = true;
+        Ok(report)
     }
 }

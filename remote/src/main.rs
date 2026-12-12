@@ -1,5 +1,6 @@
 mod access;
 mod api;
+mod cli;
 mod jobs;
 mod sync;
 
@@ -8,8 +9,9 @@ use std::{io::Write, net::Ipv4Addr, sync::Arc};
 use anyhow::Result;
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
-    middleware,
+    extract::{DefaultBodyLimit, Request},
+    http::StatusCode,
+    middleware::{self, Next},
     routing::{get, post},
 };
 use omarchycode::Store;
@@ -26,22 +28,34 @@ struct Gateway {
 
 type Shared = Arc<Gateway>;
 
+fn permitted(routes: Router<Shared>, enabled: bool) -> Router<Shared> {
+    if enabled {
+        return routes;
+    }
+    routes.route_layer(middleware::from_fn(|_: Request, _: Next| async {
+        StatusCode::FORBIDDEN
+    }))
+}
+
 fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
     let shared = Arc::new(Gateway {
         store,
         access,
         jobs,
     });
-    Router::new()
-        .route("/v1/workspace", get(api::workspace))
-        .route("/v1/sync", get(api::export))
-        .route("/v1/messages/{id}", get(api::messages))
+    let controls = Router::new()
         .route("/v1/thread", post(api::thread))
         .route("/v1/edit", post(api::edit))
         .route("/v1/undo", post(api::undo))
         .route("/v1/run", post(api::run))
         .route("/v1/stop", post(api::stop))
-        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(DefaultBodyLimit::max(256 * 1024));
+    Router::new()
+        .route("/v1/workspace", get(api::workspace))
+        .route(sync::PULL, get(sync::export))
+        .route("/v1/messages/{id}", get(api::messages))
+        .merge(permitted(controls, shared.access.control))
+        .merge(permitted(sync::routes(), shared.access.sync))
         .layer(middleware::from_fn_with_state(
             shared.clone(),
             access::authorize,
@@ -51,21 +65,52 @@ fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("pull")) {
-        let (count, capped) = sync::pull().await?;
-        if capped {
-            writeln!(
-                std::io::stderr(),
-                "Reached the prompt limit. Earlier prompts may be missing."
-            )?;
+    use cli::Command;
+    let report = match Command::parse(std::env::args_os().skip(1))? {
+        Command::Help => {
+            writeln!(std::io::stdout(), "{}", cli::USAGE)?;
+            return Ok(());
         }
+        Command::Serve(access) => return serve(access).await,
+        Command::Pull(peer) => {
+            let report = peer.pull(&Store::open()?).await?;
+            if report.incomplete {
+                writeln!(
+                    std::io::stderr(),
+                    "Reached the prompt limit. Earlier prompts may be missing."
+                )?;
+            }
+            writeln!(
+                std::io::stdout(),
+                "Saved settings and imported {} new prompts.",
+                report.imported
+            )?;
+            return Ok(());
+        }
+        Command::Sync(peer, resolve) => peer.sync(&Store::open()?, resolve).await?,
+    };
+    if report.incomplete {
         writeln!(
-            std::io::stdout(),
-            "Saved settings and imported {count} new prompts."
+            std::io::stderr(),
+            "Reached the prompt limit. Use sync again to continue a two-way transfer."
         )?;
-        return Ok(());
     }
-    let access = Access::load()?;
+    if report.provider_skipped {
+        writeln!(
+            std::io::stderr(),
+            "Skipped a preferred provider that is unavailable on one computer."
+        )?;
+    }
+    writeln!(
+        std::io::stdout(),
+        "Saved settings. Imported {} new prompts and exported {}.",
+        report.imported,
+        report.exported
+    )?;
+    Ok(())
+}
+
+async fn serve(access: Access) -> Result<()> {
     let address = (Ipv4Addr::LOCALHOST, access.port);
     let jobs = Arc::new(Jobs::default());
     let app = router(Store::open()?, access, jobs.clone());

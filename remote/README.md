@@ -22,14 +22,27 @@ proxy to your own devices and disable request header and body logging. The
 gateway does not provision tunnels, open firewall ports or change OpenAir
 permissions. Avoid public forwarding.
 
-Every client with the key can read the entire workspace, including paths,
-conversation text and prompts. Protect the key in transit and at rest as
+Every client with the key can read project names, conversations, prompts,
+provider summaries and presentation preferences. The gateway omits project
+roots, account directories, commands and credential files. Anything typed
+into a prompt or reply remains visible, including pasted secrets.
+Protect the key in transit and at rest as
 described in [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html#section-5).
 Use a private channel to transfer it and verify the destination hostname.
 The gateway reads the key once at launch. Stop it and replace the key to
 revoke access. The key must be a regular file with mode 0400 or 0600.
 
-To allow changes, stop the read-only process and launch it with control enabled.
+Each extra permission applies to everyone using this key. Restart the
+gateway with only the permissions your clients need.
+
+| Gateway flags | Additional permissions |
+| --- | --- |
+| None | Read only, including a one-way pull |
+| `--sync` | Merge preferences and prompt catalogs in both directions |
+| `--control` | Run agents and change conversations |
+| `--control --sync` | Both permissions |
+
+For example, enable phone control with the following command.
 
 ```sh
 target/release/omarchycode-remote "$key" --control
@@ -89,10 +102,57 @@ Use `--debug` for a development build. Sign and provision the app before
 installing it on an iPhone running iOS 17 or later. The packager does not
 use an Apple account, connect to a phone or submit a build for distribution.
 
-## On a second Linux or macOS computer
+## Sync a second Linux or macOS computer
 
-With the key in a private file on the receiving computer, pull preferences
-and recent prompts explicitly. This works with a read-only gateway.
+On the computer serving the workspace, enable two-way sync.
+
+```sh
+target/release/omarchycode-remote "$HOME/.config/omarchycode/remote.key" --sync
+```
+
+On the second computer, use a private copy of the same key and the server's
+private HTTPS origin. Run this command whenever you want to exchange changes.
+
+```sh
+key="$HOME/.config/omarchycode/remote.key"
+server=https://computer.example
+target/release/omarchycode-remote sync "$key" "$server"
+```
+
+The first exchange combines both prompt catalogs. Identical text appears
+once. Later exchanges use saved positions to send additions and reused
+prompts. A prompt edit leaves the original in the catalog. Existing prompts
+keep their local order. Work offline as usual, then rerun the same command
+after reconnecting. A dropped connection can replay a page safely. Each run
+processes up to 128 pages per direction, each with up to 64 prompts or
+512 KiB of text. If the command reports reaching that limit, run it again.
+
+The client compares the theme and preferred provider separately with their
+last shared values. On first connection the starting values are the system
+theme and no preferred provider. Changes to different fields merge together.
+Where a provider is unavailable on one computer, each keeps its own
+preference. Sync never installs a provider.
+
+When the same setting changed differently, the command stops before
+writing either choice. Inspect `omarchycode settings` on both computers.
+Rerun sync with **one** of the following flags. The choice applies only to
+fields in conflict.
+
+```sh
+target/release/omarchycode-remote sync "$key" "$server" --prefer-local
+target/release/omarchycode-remote sync "$key" "$server" --prefer-remote
+```
+
+The client saves per-workspace progress in private files beside the local
+store. A random store identifier survives changing the tunnel address.
+Settings and prompt pages commit separately. If another program changes
+settings during the exchange, review the values and rerun sync. This
+command runs once. The iPhone continues to use the computer's live store.
+
+### One-way pull for a read-only gateway
+
+Use this command to replace preferences from the server and import a
+recent snapshot. It also works with older gateways.
 
 ```sh
 target/release/omarchycode-remote pull "$HOME/.config/omarchycode/remote.key" https://computer.example
@@ -101,9 +161,8 @@ target/release/omarchycode-remote pull "$HOME/.config/omarchycode/remote.key" ht
 Each pull replaces the local theme and preferred profile name, clearing the
 preference if that profile is unavailable. It adds missing prompts from the
 newest 500, up to 4 MiB of text, and leaves existing prompts in place.
-The command reports when it reaches the limit. No credentials, executable
-profiles, threads or account homes are copied. Settings and prompt imports
-are separate writes. It is safe to repeat a partially completed pull.
+The command reports when it reaches the limit. Pull ignores the two-way
+checkpoints. Avoid using it when you want to preserve local settings.
 The client rejects redirects and allows plain HTTP only at 127.0.0.1
 for local tunnels.
 

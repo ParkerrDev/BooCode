@@ -11,6 +11,8 @@ use tokio::{sync::oneshot, task};
 
 use crate::Shared;
 
+const MAX_JOBS: usize = 4;
+
 #[derive(Default)]
 pub struct Jobs(Mutex<BTreeMap<i64, Arc<AtomicBool>>>);
 
@@ -23,7 +25,7 @@ impl Jobs {
         if jobs.contains_key(&id) {
             return Err(StatusCode::CONFLICT);
         }
-        if jobs.len() >= 4 {
+        if jobs.len() >= MAX_JOBS {
             return Err(StatusCode::TOO_MANY_REQUESTS);
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -47,7 +49,7 @@ impl Jobs {
             .0
             .lock()
             .map_err(|_| std::io::Error::other("Cannot stop active runs"))?;
-        for cancel in jobs.values().take(4) {
+        for cancel in jobs.values().take(MAX_JOBS) {
             cancel.store(true, Ordering::Release);
         }
         Ok(())

@@ -26,7 +26,8 @@ fn write_fixture(dir: &Path) -> Result<()> {
 fn fixture(control: bool) -> Result<(TempDir, Router)> {
     let dir = tempfile::tempdir()?;
     write_fixture(dir.path())?;
-    let access = Access::from_file(&dir.path().join("key"), control, 0)?;
+    let mut access = Access::from_file(&dir.path().join("key"))?;
+    access.control = control;
     let store = Store::at(dir.path())?;
     Ok((dir, router(store, access, std::sync::Arc::default())))
 }
@@ -55,10 +56,10 @@ fn rejects_loose_and_malformed_key_files() -> Result<()> {
     write_fixture(dir.path())?;
     let file = dir.path().join("key");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
-    assert!(Access::from_file(&file, false, 0).is_err());
+    assert!(Access::from_file(&file).is_err());
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
     fs::write(&file, "z".repeat(64))?;
-    assert!(Access::from_file(&file, false, 0).is_err());
+    assert!(Access::from_file(&file).is_err());
     Ok(())
 }
 
@@ -125,6 +126,23 @@ async fn denies_extra_fields_missing_targets_and_excess_input() -> Result<()> {
     Ok(())
 }
 
+async fn wait_until_idle(app: &Router, id: i64) -> Result<()> {
+    let route = format!("messages/{id}");
+    let mut tick = tokio::time::interval(Duration::from_millis(25));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for _ in 0..401 {
+            tick.tick().await;
+            let response = call(app, &route, None).await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            if json(response).await?.get("running") == Some(&Value::Bool(false)) {
+                return Ok(());
+            }
+        }
+        anyhow::bail!("Provider remained active")
+    })
+    .await?
+}
+
 #[tokio::test]
 async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
     let (dir, app) = fixture(true)?;
@@ -139,14 +157,7 @@ async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
         Store::at(dir.path())?.prompts("Check")?,
         ["Check the build"]
     );
-    let route = format!("messages/{id}");
-    for _ in 0..100 {
-        let state = json(call(&app, &route, None).await?).await?;
-        if state.get("running") == Some(&Value::Bool(false)) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    wait_until_idle(&app, id).await?;
     let store = Store::at(dir.path())?;
     let messages = store.messages(id)?;
     assert_eq!(messages.len(), 2);
@@ -180,34 +191,6 @@ async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
 }
 
 #[tokio::test]
-async fn separate_workspaces_pull_only_preferences_and_prompts() -> Result<()> {
-    let (source, app) = fixture(false)?;
-    let origin = Store::at(source.path())?;
-    origin.import_prompts(&["new".into(), "prior".into()])?;
-    origin.save_settings(&omarchycode::Settings {
-        provider: Some("Echo".into()),
-        theme: "black".into(),
-    })?;
-    origin.thread(1, "Echo", None)?;
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-    let url = format!("http://{}", listener.local_addr()?);
-    let host = tokio::spawn(async move { axum::serve(listener, app).await });
-    let dest = tempfile::tempdir()?;
-    let target = Store::at(dest.path())?;
-    for expected in [2, 0] {
-        let data = super::sync::fetch(&url, format!("Bearer {}", "a".repeat(64))).await?;
-        assert_eq!(data.save(&target)?, expected);
-    }
-    host.abort();
-    assert_eq!(target.settings()?.theme, "black");
-    assert_eq!(target.settings()?.provider, None);
-    assert_eq!(target.prompts("")?, ["new", "prior"]);
-    assert!(target.snapshot()?.threads.is_empty());
-    assert!(!dest.path().join("providers.json").exists());
-    Ok(())
-}
-
-#[tokio::test]
 async fn rejects_duplicate_runs_and_allows_cancellation() -> Result<()> {
     let (dir, app) = fixture(true)?;
     fs::write(
@@ -230,18 +213,15 @@ async fn rejects_duplicate_runs_and_allows_cancellation() -> Result<()> {
         call(&app, "stop", Some(&stop)).await?.status(),
         StatusCode::OK
     );
-    for _ in 0..100 {
-        if store
+    wait_until_idle(&app, id).await?;
+    assert!(
+        store
             .snapshot()?
             .threads
-            .first()
-            .is_some_and(|t| t.status == "stopped")
-        {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    anyhow::bail!("Cancellation did not stop the provider")
+            .iter()
+            .any(|thread| thread.id == id && thread.status == "stopped")
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -252,6 +232,8 @@ async fn a_connected_phone_gets_the_active_host_palette() -> Result<()> {
         provider: None,
     })?;
     let workspace = json(call(&app, "workspace", None).await?).await?;
+    assert!(workspace.pointer("/projects/0/roots").is_none());
+    assert!(workspace.pointer("/projects/0/name").is_some());
     assert_eq!(
         workspace
             .pointer("/palette/background")
@@ -262,5 +244,149 @@ async fn a_connected_phone_gets_the_active_host_palette() -> Result<()> {
         workspace.pointer("/palette/accent").and_then(Value::as_u64),
         Some(0x00ff_ffff)
     );
+    Ok(())
+}
+
+#[test]
+fn refuses_insecure_hosts_and_credentials_in_urls() {
+    for server in [
+        "http://computer.example",
+        "file:///tmp",
+        "https://user@example.org",
+        "https://computer.example?token=1",
+        "https://computer.example/path",
+    ] {
+        assert!(super::sync::Peer::new(server, "key").is_err());
+    }
+    assert!(super::sync::Peer::new("https://computer.example", "key").is_ok());
+}
+
+#[tokio::test]
+async fn sync_and_control_are_separate_grants() -> Result<()> {
+    for control in [true, false] {
+        let (_dir, app) = fixture(control)?;
+        for (route, method) in [("/v2/sync", "GET"), ("/v2/sync/prompts", "POST")] {
+            let req = Request::builder()
+                .uri(route)
+                .method(method)
+                .header(header::AUTHORIZATION, format!("Bearer {}", "a".repeat(64)))
+                .body(Body::empty())?;
+            let resp = app.clone().oneshot(req).await?;
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    write_fixture(dir.path())?;
+    let mut access = Access::from_file(&dir.path().join("key"))?;
+    access.sync = true;
+    let app = router(Store::at(dir.path())?, access, std::sync::Arc::default());
+    assert_eq!(
+        call(&app, "run", Some("{}")).await?.status(),
+        StatusCode::FORBIDDEN
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_remote_proposals_cannot_replace_a_newer_preference() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    write_fixture(dir.path())?;
+    let store = Store::at(dir.path())?;
+    let mut access = Access::from_file(&dir.path().join("key"))?;
+    access.sync = true;
+    let app = router(store.clone(), access, std::sync::Arc::default());
+    let url = "/v2/sync";
+    let auth = format!("Bearer {}", "a".repeat(64));
+    let req = Request::builder()
+        .uri(url)
+        .header(header::AUTHORIZATION, &auth)
+        .body(Body::empty())?;
+    let hello = json(app.clone().oneshot(req).await?).await?;
+    let newer = omarchycode::Settings {
+        theme: "light".into(),
+        provider: None,
+    };
+    store.save_settings(&newer)?;
+    let payload = serde_json::json!({
+        "id": hello.get("id"),
+        "expected": hello.get("settings"),
+        "next": {"provider":null,"theme":"black"}
+    });
+    let write = Request::builder()
+        .method("POST")
+        .uri(url)
+        .header(header::AUTHORIZATION, auth)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::to_vec(&payload)?))?;
+    assert_eq!(app.oneshot(write).await?.status(), StatusCode::CONFLICT);
+    assert_eq!(store.settings()?, newer);
+    Ok(())
+}
+
+type Recorded = std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>>;
+
+async fn lose_first_receipt(
+    axum::extract::State(uploads): axum::extract::State<Recorded>,
+    req: Request<Body>,
+    next: axum::middleware::Next,
+) -> Result<Response, StatusCode> {
+    if req.uri().path() != "/v2/sync/prompts" {
+        return Ok(next.run(req).await);
+    }
+    let (parts, body) = req.into_parts();
+    let data = to_bytes(body, 16384)
+        .await
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    let payload: Value = serde_json::from_slice(&data).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let texts = payload
+        .get("prompts")
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .clone();
+    let response = next.run(Request::from_parts(parts, Body::from(data))).await;
+    let mut entries = uploads
+        .lock()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    entries.push(serde_json::from_value(texts).map_err(|_| StatusCode::BAD_REQUEST)?);
+    if entries.len() == 1 {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok(response)
+}
+
+#[tokio::test]
+async fn a_lost_receipt_replays_safely_then_only_changes_cross_the_wire() -> Result<()> {
+    use super::sync::{Peer, Resolve};
+    let dir = tempfile::tempdir()?;
+    write_fixture(dir.path())?;
+    let store = Store::at(dir.path())?;
+    let mut access = Access::from_file(&dir.path().join("key"))?;
+    access.sync = true;
+    let uploads = Recorded::default();
+    let app = router(store.clone(), access, std::sync::Arc::default()).layer(
+        axum::middleware::from_fn_with_state(uploads.clone(), lose_first_receipt),
+    );
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+    let peer = Peer::new(
+        &format!("http://{}", listener.local_addr()?),
+        &format!("Bearer {}", "a".repeat(64)),
+    )?;
+    let host = tokio::spawn(async move { axum::serve(listener, app).await });
+    let dest = tempfile::tempdir()?;
+    let local = Store::at(dest.path())?;
+    local.import_prompts(&["a".into()])?;
+    store.import_prompts(&["b".into()])?;
+    assert!(peer.sync(&local, Resolve::Stop).await.is_err());
+    assert_eq!(store.prompts("")?, ["a", "b"]);
+    peer.sync(&local, Resolve::Stop).await?;
+    assert_eq!(local.prompts("")?, ["b", "a"]);
+    peer.sync(&local, Resolve::Stop).await?;
+    local.import_prompts(&["c".into()])?;
+    peer.sync(&local, Resolve::Stop).await?;
+    host.abort();
+    assert_eq!(store.prompts("")?, ["c", "a", "b"]);
+    let recorded = uploads
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Lost captured uploads"))?;
+    assert_eq!(*recorded, [vec!["a"], vec!["a"], vec![], vec!["c"]]);
     Ok(())
 }

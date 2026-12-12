@@ -1,11 +1,11 @@
 use std::{
-    env, fs::File, io::Read, os::unix::fs::PermissionsExt, path::Path, sync::Arc, time::Duration,
+    fs::File, io::Read, os::unix::fs::PermissionsExt, path::Path, sync::Arc, time::Duration,
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, ensure};
 use axum::{
     extract::{Request, State},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -14,45 +14,22 @@ use tokio::{sync::Semaphore, time::timeout};
 
 use crate::Shared;
 
-pub const USAGE: &str = "Usage: omarchycode-remote KEY_FILE [--control] [--port PORT]\n       omarchycode-remote pull KEY_FILE https://computer";
-
 pub struct Access {
     bearer: String,
     pub port: u16,
     pub control: bool,
+    pub sync: bool,
     slots: Arc<Semaphore>,
 }
 
 impl Access {
-    pub fn load() -> Result<Self> {
-        let mut args = env::args_os().skip(1);
-        let file = args.next().context(USAGE)?;
-        ensure!(file != "--help" && file != "-h", USAGE);
-        let mut control = false;
-        let mut port = 7127;
-        for _ in 0..3 {
-            let Some(arg) = args.next() else { break };
-            match arg.to_str() {
-                Some("--control") => control = true,
-                Some("--port") => {
-                    port = args
-                        .next()
-                        .and_then(|x| x.to_str()?.parse().ok())
-                        .context(USAGE)?;
-                }
-                _ => bail!(USAGE),
-            }
-        }
-        ensure!(args.next().is_none(), USAGE);
-        Self::from_file(Path::new(&file), control, port)
-    }
-
-    pub fn from_file(path: &Path, control: bool, port: u16) -> Result<Self> {
+    pub fn from_file(path: &Path) -> Result<Self> {
         let bearer = read_key(path)?;
         Ok(Self {
             bearer,
-            control,
-            port,
+            control: false,
+            sync: false,
+            port: 7127,
             slots: Arc::new(Semaphore::new(16)),
         })
     }
@@ -91,9 +68,6 @@ pub async fn authorize(State(state): State<Shared>, request: Request, next: Next
     let access = &state.access;
     if !access.valid(request.headers()) {
         return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if request.method() != Method::GET && !access.control {
-        return StatusCode::FORBIDDEN.into_response();
     }
     let Ok(_slot) = access.slots.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();

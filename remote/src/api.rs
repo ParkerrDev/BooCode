@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use omarchycode::{Message, Snapshot, Store};
+use omarchycode::{Message, Provider, Store, Thread};
 use serde::{Deserialize, Serialize};
 use tokio::task;
 
@@ -11,10 +11,11 @@ use crate::{Shared, jobs};
 
 type Reply<T> = Result<Json<T>, StatusCode>;
 
-async fn blocking<T, F>(state: &Shared, operation: F) -> Result<T, StatusCode>
+pub(crate) async fn blocking<T, F, E>(state: &Shared, operation: F) -> Result<T, StatusCode>
 where
     T: Send + 'static,
-    F: FnOnce(Store) -> omarchycode::Result<T> + Send + 'static,
+    F: FnOnce(Store) -> Result<T, E> + Send + 'static,
+    E: Send + 'static,
 {
     let store = state.store.clone();
     task::spawn_blocking(move || operation(store))
@@ -24,16 +25,24 @@ where
 }
 
 #[derive(Serialize)]
+struct Project {
+    id: i64,
+    name: String,
+}
+
+#[derive(Serialize)]
 pub struct Workspace {
     palette: omarchycode::Palette,
     control: bool,
-    #[serde(flatten)]
-    data: Snapshot,
+    projects: Vec<Project>,
+    threads: Vec<Thread>,
+    providers: Vec<Provider>,
+    prompts: Vec<String>,
 }
 
 pub async fn workspace(State(state): State<Shared>) -> Reply<Workspace> {
     let (data, palette) = blocking(&state, |store| {
-        Ok((
+        Ok::<_, omarchycode::Error>((
             store.snapshot()?,
             omarchycode::palette(&store.settings()?.theme),
         ))
@@ -42,7 +51,17 @@ pub async fn workspace(State(state): State<Shared>) -> Reply<Workspace> {
     Ok(Json(Workspace {
         palette,
         control: state.access.control,
-        data,
+        projects: data
+            .projects
+            .into_iter()
+            .map(|p| Project {
+                id: p.id,
+                name: p.name,
+            })
+            .collect(),
+        threads: data.threads,
+        providers: data.providers,
+        prompts: data.prompts,
     }))
 }
 
@@ -120,10 +139,4 @@ pub async fn run(
 pub async fn stop(State(state): State<Shared>, Json(input): Json<Target>) -> Reply<()> {
     state.jobs.stop(input.id)?;
     Ok(Json(()))
-}
-
-pub async fn export(State(state): State<Shared>) -> Reply<crate::sync::Bundle> {
-    blocking(&state, |store| crate::sync::Bundle::export(&store))
-        .await
-        .map(Json)
 }
