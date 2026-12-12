@@ -16,7 +16,14 @@ pub struct Data {
     pub colors: theme::Colors,
     pub overview: Snapshot,
     pub profiles: Vec<omarchycode::Profile>,
-    pub histories: BTreeMap<i64, Vec<Message>>,
+    pub histories: BTreeMap<i64, History>,
+}
+
+#[derive(Debug, Clone)]
+pub struct History {
+    pub before: Option<i64>,
+    pub older: Option<i64>,
+    pub messages: Vec<Message>,
 }
 
 impl Data {
@@ -31,10 +38,18 @@ impl Data {
             .unwrap_or_default()
     }
 
-    pub fn read(store: &Store, ids: &[i64]) -> omarchycode::Result<Self> {
+    pub fn read(store: &Store, windows: &[(i64, Option<i64>)]) -> omarchycode::Result<Self> {
         let mut histories = BTreeMap::new();
-        for id in ids.iter().copied().take(crate::layout::SLOTS.len()) {
-            histories.insert(id, store.messages(id)?);
+        for &(id, before) in windows.iter().take(crate::layout::SLOTS.len()) {
+            let (messages, older) = store.desktop_page(id, before)?;
+            histories.insert(
+                id,
+                History {
+                    before,
+                    older,
+                    messages,
+                },
+            );
         }
         let settings = store.settings()?;
         Ok(Self {
@@ -233,6 +248,15 @@ pub struct Job {
 }
 
 impl Job {
+    pub fn live_text(&self) -> &str {
+        if !self.output.is_empty() {
+            &self.output
+        } else if self.stopping() {
+            "Stopping…"
+        } else {
+            "Working…"
+        }
+    }
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
     }
@@ -280,10 +304,10 @@ impl Worker {
         Ok(())
     }
 
-    pub fn refresh(&self, ids: Vec<i64>) -> std::io::Result<()> {
+    pub fn refresh(&self, windows: Vec<(i64, Option<i64>)>) -> std::io::Result<()> {
         self.task(move |store| {
             Event::Loaded(
-                Data::read(store, &ids)
+                Data::read(store, &windows)
                     .map(Box::new)
                     .map_err(|e| e.to_string()),
             )

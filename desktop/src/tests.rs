@@ -219,6 +219,58 @@ fn long_history_keeps_reader_offset_when_unmounted_and_reopened() -> Result<()> 
 }
 
 #[test]
+fn older_windows_preserve_the_draft_and_resume_after_a_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    let id = store.thread(1, "Count", None)?;
+    store.save_layout(&[id])?;
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    for n in 1..=129 {
+        store.run(id, &format!("Entry {n}"), &cancel, |_| {})?;
+    }
+    let start = || -> Result<Runtime<Studio>> {
+        let mut rt = open(&dir, (1024., 780.))?;
+        rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+        Ok(rt)
+    };
+    let page = |rt: &mut Runtime<Studio>, name: &str, first: i64| -> Result<()> {
+        let key = format!("{name}-{id}");
+        rt.update(|_, tx| tx.settle());
+        rt.frame(0.05);
+        click(rt, &key)?;
+        settle_write(rt)?;
+        let batch = rt.state.data.histories.get(&id).context("history")?;
+        assert_eq!(batch.messages.first().context("first")?.id, first, "{name}");
+        Ok(())
+    };
+    let mut rt = start()?;
+    rt.paste("Unsent");
+    rt.frame(0.);
+    assert!(rt.state.message_by_id(130).is_none());
+    page(&mut rt, "more", 3)?;
+    page(&mut rt, "more", 1)?;
+    assert!(rt.find(&format!("more-{id}")).is_none());
+    click(&mut rt, "edit-2")?;
+    rt.paste("Revised");
+    rt.frame(0.);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    assert!(rt.state.message_by_id(2).context("second")?.edited);
+    rt.update(Studio::quit);
+    drop(rt);
+    let mut rt = start()?;
+    click(&mut rt, "undo-2")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.message_by_id(2).context("undone")?.version, 2);
+    page(&mut rt, "newer", 3)?;
+    page(&mut rt, "latest", 131)?;
+    assert_eq!(rt.state.active.draft.text, "Unsent");
+    assert_eq!(store.messages(id)?.len(), 258);
+    Ok(())
+}
+
+#[test]
 fn keyboard_button_activation_targets_its_own_pane() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 2)?;
@@ -609,7 +661,11 @@ fn live_brainshell_in_rune() -> Result<()> {
             .is_some_and(|job| job.output.contains("Tool read finished"))
     })?;
     pump_until(&mut rt, |s| {
-        s.jobs.is_empty() && s.data.histories.get(&id).is_some_and(|m| m.len() == 2)
+        s.jobs.is_empty()
+            && s.data
+                .histories
+                .get(&id)
+                .is_some_and(|page| page.messages.len() == 2)
     })?;
     let messages = store.messages(id)?;
     let answer = messages.last().context("No reply")?;

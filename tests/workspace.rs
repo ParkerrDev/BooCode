@@ -98,6 +98,73 @@ fn a_failed_launch_keeps_the_prompt() -> Result<()> {
     assert_eq!(s.messages(id)?.last().context("error")?.role, "error");
     Ok(())
 }
+fn history_fixture(dir: &TempDir) -> Result<rusqlite::Connection> {
+    use rusqlite::{Connection, functions::FunctionFlags};
+    let db = Connection::open(dir.path().join("state.db"))?;
+    db.create_scalar_function("reusable", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
+        Ok(ctx
+            .get_raw(0)
+            .as_str()
+            .is_ok_and(|text| omarchycode::validate_body(text).is_ok()))
+    })?;
+    Ok(db)
+}
+
+#[test]
+fn phone_pages_cross_the_desktop_limit_without_gaps_during_a_new_turn() -> Result<()> {
+    let (dir, store, thread) = fixture()?;
+    let other = store.thread(1, "Echo", None)?;
+    let db = history_fixture(&dir)?;
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4201)
+         INSERT INTO messages(thread,role,body)
+         SELECT CASE WHEN i=301 THEN ? ELSE ? END,'assistant',i FROM n",
+        [other, thread],
+    )?;
+    assert!(store.conversation_page(thread, Some(301)).is_err());
+    let mut cursor = None;
+    let mut seen = vec![];
+    for index in 0..110 {
+        let (_, messages, older) = store.conversation_page(thread, cursor)?;
+        assert!(!messages.is_empty() && messages.len() <= 40);
+        seen.extend(messages.iter().rev().map(|m| m.id));
+        if index == 0 {
+            send(&store, thread, "while reading")?;
+        }
+        cursor = older;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert!(cursor.is_none());
+    assert_eq!(
+        seen,
+        (1..=4201).rev().filter(|id| *id != 301).collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_full_size_reply_keeps_its_own_page_and_a_route_to_previous_messages() -> Result<()> {
+    let (dir, store, thread) = fixture()?;
+    let db = history_fixture(&dir)?;
+    let body = "\u{1}".repeat(2_097_152);
+    for _ in 0..2 {
+        db.execute(
+            "INSERT INTO messages(thread,role,body) VALUES(?,'assistant',?)",
+            rusqlite::params![thread, body],
+        )?;
+    }
+    let (_, last, older) = store.conversation_page(thread, None)?;
+    assert_eq!(last.len(), 1);
+    assert!(serde_json::to_vec(&last)?.len() < 16 * 1024 * 1024);
+    assert_eq!(older, Some(last.first().context("newer")?.id));
+    let (_, first, end) = store.conversation_page(thread, older)?;
+    assert_eq!(first.first().context("older")?.body, body);
+    assert!(end.is_none());
+    Ok(())
+}
+
 #[test]
 fn reopening_reclaims_an_abandoned_turn_without_replaying_its_prompt() -> Result<()> {
     let (dir, store, id) = fixture()?;

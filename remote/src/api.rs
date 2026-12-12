@@ -71,6 +71,8 @@ pub struct Transcript {
     stopping: bool,
     turn: Option<String>,
     messages: Vec<Message>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    older: Option<i64>,
 }
 
 fn may_stop(state: &Shared, id: i64, turn: &str) -> Result<bool, StatusCode> {
@@ -79,8 +81,29 @@ fn may_stop(state: &Shared, id: i64, turn: &str) -> Result<bool, StatusCode> {
 
 pub async fn messages(State(state): State<Shared>, Path(id): Path<i64>) -> Reply<Transcript> {
     let (active, messages) = blocking(&state, move |s| s.conversation(id)).await?;
+    transcript(&state, id, active, messages, None)
+}
+
+pub async fn history(
+    State(state): State<Shared>,
+    Path((id, cursor)): Path<(i64, u64)>,
+) -> Reply<Transcript> {
+    let cursor = i64::try_from(cursor).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let before = (cursor != 0).then_some(cursor);
+    let (active, messages, older) =
+        blocking(&state, move |s| s.conversation_page(id, before)).await?;
+    transcript(&state, id, active, messages, older)
+}
+
+fn transcript(
+    state: &Shared,
+    id: i64,
+    active: omarchycode::Turn,
+    messages: Vec<Message>,
+    older: Option<i64>,
+) -> Reply<Transcript> {
     let turn = match active.turn {
-        Some(value) if !active.stopping && may_stop(&state, id, &value)? => Some(value),
+        Some(value) if !active.stopping && may_stop(state, id, &value)? => Some(value),
         _ => None,
     };
     Ok(Json(Transcript {
@@ -88,6 +111,7 @@ pub async fn messages(State(state): State<Shared>, Path(id): Path<i64>) -> Reply
         stopping: active.stopping,
         turn,
         messages,
+        older,
     }))
 }
 

@@ -4,7 +4,7 @@ mod view;
 use net::{Gateway, Query, Reply, Transcript, Workspace};
 use rune::{AppSpec, Latest, TextEdit, Tx};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -32,6 +32,8 @@ struct State {
     saved: BTreeMap<i64, String>,
     ws: Workspace,
     thread: i64,
+    before: i64,
+    newer: VecDeque<i64>,
     transcript: Transcript,
     gateway: Option<Gateway>,
     worker: Latest<anyhow::Result<Reply>>,
@@ -74,9 +76,19 @@ impl State {
     fn chat(&mut self, id: i64) {
         self.thread = id;
         self.page = Page::Chat;
-        self.transcript = Transcript::default();
+        self.reset_transcript();
         self.draft = TextEdit::new(self.saved.remove(&id).unwrap_or_default());
-        self.request(Query::Messages(id));
+        self.reload();
+    }
+
+    fn reset_transcript(&mut self) {
+        self.before = 0;
+        self.newer.clear();
+        self.transcript = Transcript::default();
+    }
+
+    fn reload(&mut self) {
+        self.request(Query::Messages(self.thread, self.before));
     }
 
     fn save_draft(&mut self) {
@@ -118,8 +130,30 @@ impl State {
         self.key.clear();
         self.ws = Workspace::default();
         self.gateway = None;
-        self.transcript = Transcript::default();
+        self.reset_transcript();
         self.page = Page::Connect;
+    }
+
+    fn show_messages(&mut self, before: i64, messages: Transcript, tx: &mut Tx) {
+        if self.before != before {
+            if before == 0 {
+                self.newer.clear();
+            } else if self.before > before {
+                if self.newer.len() == 256 {
+                    self.newer.pop_front();
+                }
+                self.newer.push_back(self.before);
+            } else if self.newer.back() == Some(&before) {
+                self.newer.pop_back();
+            }
+            self.before = before;
+            tx.scroll_to_bottom_instant("messages");
+        }
+        self.transcript = messages;
+        if self.transcript.running {
+            self.refresh = Some(Instant::now());
+            tx.wake_after(Duration::from_secs(2));
+        }
     }
 
     fn accept(&mut self, reply: Reply, tx: &mut Tx) {
@@ -136,13 +170,9 @@ impl State {
                 self.page = Page::Catalog;
             }
             Reply::Earlier(revision) => self.prior = Some(revision),
-            Reply::Messages(id, messages) => {
+            Reply::Messages(id, before, messages) => {
                 if self.thread == id {
-                    self.transcript = messages;
-                    if self.transcript.running {
-                        self.refresh = Some(Instant::now());
-                        tx.wake_after(Duration::from_secs(2));
-                    }
+                    self.show_messages(before, messages, tx);
                 }
             }
             Reply::Created(thread) => {
@@ -152,13 +182,13 @@ impl State {
             }
             Reply::Changed => {
                 self.page = Page::Chat;
-                self.request(Query::Messages(self.thread));
+                self.reload();
             }
             Reply::Sent(text) => {
                 if self.draft.text == text {
                     self.draft.clear();
                 }
-                self.request(Query::Messages(self.thread));
+                self.request(Query::Messages(self.thread, 0));
                 tx.scroll_to_bottom("messages");
             }
         }
@@ -184,7 +214,7 @@ impl State {
         {
             let wait = Duration::from_secs(2).saturating_sub(at.elapsed());
             if wait.is_zero() {
-                self.request(Query::Messages(self.thread));
+                self.reload();
                 return true;
             }
             tx.wake_after(wait);

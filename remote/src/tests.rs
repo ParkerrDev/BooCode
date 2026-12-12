@@ -267,7 +267,7 @@ async fn rejects_duplicate_runs_and_allows_cancellation() -> Result<()> {
 }
 
 async fn stop_request(app: &Router, id: i64) -> Result<String> {
-    let response = json(call(app, &format!("messages/{id}"), None).await?).await?;
+    let response = json(call(app, &format!("history/{id}/0"), None).await?).await?;
     let turn = response
         .get("turn")
         .and_then(Value::as_str)
@@ -302,7 +302,7 @@ async fn stopping_a_different_clients_turn_requires_a_separate_grant() -> Result
     let mut access = Access::from_file(&dir.path().join("key"))?;
     access.control = true;
     let denied = router(store.clone(), access, std::sync::Arc::default());
-    let view = json(call(&denied, &format!("messages/{id}"), None).await?).await?;
+    let view = json(call(&denied, &format!("history/{id}/0"), None).await?).await?;
     assert_eq!(view.get("running"), Some(&Value::Bool(true)));
     assert_eq!(view.get("turn"), Some(&Value::Null));
     assert_eq!(

@@ -56,6 +56,7 @@ fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
         .route("/v1/workspace", get(api::workspace))
         .route(sync::PULL, get(sync::export))
         .route("/v1/messages/{id}", get(api::messages))
+        .route("/v1/history/{id}/{before}", get(api::history))
         .merge(permitted(controls, shared.access.control))
         .merge(permitted(sync::routes(), shared.access.sync))
         .layer(middleware::from_fn_with_state(

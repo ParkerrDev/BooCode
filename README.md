@@ -92,10 +92,16 @@ for that project. Older and imported projects record each folder on first use.
 Each sent prompt and each revision of a user message enters the searchable
 catalog. Identical text moves to the front. Use the pencil on either side
 of a conversation to edit, then Ctrl+Enter to save. Undo restores the
-previous text. Revisions affect future context. File changes and prior
-provider calls are separate. In the terminal, choose a message in Ctrl+E.
+previous text. Editing never runs a tool. The next turn can include up
+to 32 recent messages, 32,768 characters per message and 96 KiB of
+formatted history overall. Reuse an older prompt to bring it back into
+context. In the terminal, choose a message in Ctrl+E.
 Ctrl+U there undoes a revision. Inside the editor it clears the text.
 Enter saves the change. Esc cancels.
+
+Choose **Older**, **Newer** or **Latest** to move through a long thread on
+desktop or iPhone. The desktop reads up to 128 messages per pane at a time
+and saves the open page on quit. A new send returns to the live conversation.
 
 Open **Earlier versions** in the desktop or phone editor, or press Ctrl+R in
 the terminal editor. Use Left and Right in the terminal to browse versions

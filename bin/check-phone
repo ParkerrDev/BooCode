@@ -42,6 +42,45 @@ def tap(key):
     simulator('tap', marker.group(1))
 
 
+def page_history(cli):
+    thread = int(cli('new','1','Echo'))
+    with sqlite3.connect(Path(folder) / 'state.db') as data:
+        data.create_function('reusable', 1, lambda body: 1)
+        data.executemany('INSERT INTO messages(thread,role,body) VALUES(?,?,?)',
+                         ((thread, 'assistant' if n % 2 == 0 else 'user', f'Entry {n}')
+                          for n in range(1, 83)))
+        older = data.execute('SELECT id FROM messages WHERE thread=? AND body=?',
+                             (thread, 'Entry 2')).fetchone()[0]
+    data.close()
+    tap('refresh')
+    tap(f'thread-{thread}')
+    wait_for('Entry 82')
+    tap('draft')
+    simulator('type', 'unsent', '--keys')
+    tap('older')
+    wait_for('Entry 42')
+    tap('older')
+    tap(f'edit-{older}')
+    tap('edit-body')
+    simulator('type', 'revised', '--keys')
+    tap('save')
+    wait_for(f'id=undo-{older} ')
+    tap('refresh')
+    wait_for(f'id=undo-{older} ')
+    tap(f'undo-{older}')
+    wait_for('Entry 2"')
+    tap('newer')
+    wait_for('Entry 42')
+    tap('latest')
+    wait_for('Entry 82')
+    wait_for('value="unsent" id=draft')
+    messages = json.loads(cli('messages', str(thread)))
+    assert len(messages) == 82 and messages[1]['version'] == 2 and messages[1]['body'] == 'Entry 2'
+    tap('back')
+    wait_for(f'id=thread-{thread}')
+    print('PASS: three pages, edit and undo an older reply, return to latest with unsent draft')
+
+
 def exercise(cli, key):
     server = wait_for(r'^@e\d+ .+ id=server .+$').group(0)
     if 'value=' not in server:
@@ -134,7 +173,9 @@ def exercise(cli, key):
             local.wait(timeout=10)
     tap('back')
     wait_for('id=thread-2')
+    page_history(cli)
     tap('back')
+    tap('disconnect')
     wait_for('id=connect')
     print('PASS: usage, free resets, offline, stale edit, refresh, history, draft retention, undo, full prompt search and reuse, send, delegation, gateway and desktop cancellation, disconnect')
 

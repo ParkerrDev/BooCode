@@ -10,6 +10,14 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct Store(PathBuf);
 
+#[derive(Clone, Copy)]
+enum History<'a> {
+    Full,
+    Desktop,
+    Mobile,
+    Search(&'a str),
+}
+
 /// Validate input before dispatch.
 /// # Errors
 /// Rejects empty, oversized and NUL-containing text.
@@ -316,7 +324,7 @@ impl Store {
     /// # Errors
     /// Reports storage errors or an oversized individual record.
     pub fn messages_before(&self, thread: i64, before: Option<i64>) -> Result<Vec<Message>> {
-        Self::transcript(&self.db()?, thread, before, None)
+        Self::transcript(&self.db()?, thread, before, History::Full)
     }
     /// Return a consistent view of the turn and the conversation it belongs to.
     /// # Errors
@@ -325,22 +333,87 @@ impl Store {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         let turn = Self::inspect_in(&tx, thread)?;
-        let messages = Self::transcript(&tx, thread, None, None)?;
+        let messages = Self::transcript(&tx, thread, None, History::Full)?;
         tx.commit()?;
         Ok((turn, messages))
+    }
+    /// Read a mobile page with its current turn and exclusive cursor for older messages.
+    /// # Errors
+    /// Rejects a cursor from another thread or an oversized individual record.
+    pub fn conversation_page(
+        &self,
+        thread: i64,
+        before: Option<i64>,
+    ) -> Result<(crate::Turn, Vec<Message>, Option<i64>)> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let turn = Self::inspect_in(&tx, thread)?;
+        if let Some(id) = before {
+            let found = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=? AND id=?)",
+                params![thread, id],
+                |row| row.get(0),
+            )?;
+            check(found, "Invalid conversation cursor")?;
+        }
+        let (messages, older) = Self::page(&tx, thread, before, History::Mobile)?;
+        tx.commit()?;
+        Ok((turn, messages, older))
+    }
+
+    /// Read one desktop window and its exclusive cursor for the preceding window.
+    /// # Errors
+    /// Returns storage errors or an oversized individual record.
+    pub fn desktop_page(
+        &self,
+        thread: i64,
+        before: Option<i64>,
+    ) -> Result<(Vec<Message>, Option<i64>)> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let page = Self::page(&tx, thread, before, History::Desktop)?;
+        tx.commit()?;
+        Ok(page)
+    }
+
+    fn page(
+        db: &Connection,
+        thread: i64,
+        before: Option<i64>,
+        history: History<'_>,
+    ) -> Result<(Vec<Message>, Option<i64>)> {
+        let messages = Self::transcript(db, thread, before, history)?;
+        let older = if let Some(first) = messages.first() {
+            let more: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=? AND id<?)",
+                params![thread, first.id],
+                |row| row.get(0),
+            )?;
+            more.then_some(first.id)
+        } else {
+            None
+        };
+        Ok((messages, older))
     }
     /// Search the full thread before applying the message page limit.
     /// # Errors
     /// Reports storage errors or an oversized individual record.
     pub fn search_messages(&self, thread: i64, query: &str) -> Result<Vec<Message>> {
-        Self::transcript(&self.db()?, thread, None, Some(query))
+        Self::transcript(&self.db()?, thread, None, History::Search(query))
     }
     fn transcript(
         db: &Connection,
         thread: i64,
         before: Option<i64>,
-        query: Option<&str>,
+        history: History<'_>,
     ) -> Result<Vec<Message>> {
+        let (query, limit, max_bytes) = match history {
+            History::Full => (None, 4096, 32 * 1024 * 1024),
+            History::Desktop => (None, 128, 32 * 1024 * 1024),
+            History::Search(value) => (Some(value), 250, 32 * 1024 * 1024),
+            // Even six-byte JSON escapes must fit inside the phone's 16 MiB response cap.
+            History::Mobile => (None, 40, 2560 * 1024),
+        };
         let mut stmt = db.prepare(
             "SELECT m.id,m.role,m.body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id),
                     coalesce((SELECT version FROM message_versions WHERE message=m.id),0)
@@ -352,13 +425,15 @@ impl Store {
         )?;
         let mut messages = vec![];
         let mut size = 0usize;
-        let limit = if query.is_some() { 250 } else { 4096 };
         let mut rows = stmt.query(params![thread, before.unwrap_or(i64::MAX), query, limit])?;
         while let Some(r) = rows.next()? {
             let body: String = r.get(2)?;
             size = size.saturating_add(body.len());
-            if size > 32 * 1024 * 1024 {
-                check(!messages.is_empty(), "Single message exceeds 32 MiB")?;
+            if size > max_bytes {
+                check(
+                    !messages.is_empty(),
+                    "Single message exceeds the page limit",
+                )?;
                 break;
             }
             messages.push(Message {

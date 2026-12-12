@@ -106,6 +106,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(cli('messages',conversation))[-1]['body']==saved[0]
     sync()
     print('reused after editing',flush=True)
+    assert input() == 'pages'
+    page = api('history/3/0')
+    assert len(page['messages']) == 40 and page['older'] == page['messages'][0]['id']
+    route = 'history/3/'+str(page['older'])
+    first, reply = api(route)['messages']
+    assert first['body'] == 'Entry 1' and reply['role'] == 'assistant'
+    assert page['messages'][0]['body'] == 'Entry 2'
+    api('edit',{'id':reply['id'],'version':reply['version'],'body':'revised on the Mac'})
+    updated = api(route)['messages'][-1]
+    assert updated['body'] == 'revised on the Mac' and updated['version'] == 1
+    api('undo',{'id':reply['id'],'version':updated['version']})
+    restored = api(route)['messages'][-1]
+    assert restored['body'] == reply['body'] and restored['version'] == 2
+    print('older reply restored',flush=True)
     assert input() == 'revoked'
     rejected = subprocess.run([app,'remote','sync',token,origin], text=True, capture_output=True, timeout=10)
     assert rejected.returncode and 'rejected this key' in rejected.stderr
@@ -120,6 +134,7 @@ def check(home, host):
     token.write_text(secrets.token_hex(32))
     profiles = [{'name': name, 'command': 'cat'} for name in ('Echo', 'Alternate')]
     (home / 'providers.json').write_text(json.dumps(profiles + [
+        {'name':'Count','command':'wc','args':['-c']},
         {'name':'Delay','command':'sh','args':['-c','cat; sleep 60']}
     ]))
 
@@ -195,6 +210,12 @@ def check(home, host):
         assert json.loads(cli('prompts','edited on the Mac')) == ['edited on the Mac']
         assert json.loads(cli('prompts','host prompt')) == ['host prompt']
         assert len(json.loads(cli('messages','1'))) == 4
+        assert int(cli('new','1','Count')) == 3
+        for n in range(1,22):
+            cli('send','3',f'Entry {n}')
+        phase('pages', 'older reply restored')
+        messages = json.loads(cli('messages','3'))
+        assert len(messages) == 42 and messages[1]['version'] == 2
         stop(gateway)
         token.write_text(secrets.token_hex(32))
         gateway, _ = start(port)

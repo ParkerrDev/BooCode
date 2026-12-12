@@ -558,14 +558,44 @@ impl Studio {
         content.child(starters)
     }
 
+    fn page_bar(&self, id: i64, older: Option<i64>, reading: &crate::reading::Reading) -> El {
+        let c = self.data.colors;
+        let link = |key: &str, label: &str, before| {
+            button(
+                format!("{key}-{id}"),
+                label,
+                c,
+                Action::ReadPage(id, before),
+            )
+            .child(text(label.to_owned()).font(CAPTION).color(c.muted))
+        };
+        let mut bar = row().w_full().px(10.).h(34.).center_y().gap(4.);
+        if older.is_some() {
+            bar = bar.child(link("more", "Older", older));
+        }
+        if reading.before.is_some() {
+            bar = bar.child(el().grow(1.));
+            if let Some(cursor) = reading.newer.back() {
+                bar = bar.child(link("newer", "Newer", Some(*cursor)));
+            }
+            bar = bar.child(link("latest", "Latest", None));
+        }
+        bar
+    }
+
     fn history(&self, pane: &Pane, id: i64) -> El {
         let c = self.data.colors;
-        let Some(messages) = self.data.histories.get(&id) else {
+        let Some(batch) = self.data.histories.get(&id) else {
             return el().grow(1.);
         };
         let reading = self.reading.get(&id).cloned().unwrap_or_default();
-        let count = reading.count();
-        let start = messages.len().saturating_sub(count);
+        if reading.before != batch.before {
+            return el()
+                .grow(1.)
+                .center()
+                .child(text("Loading messages…").font(LABEL).color(c.muted));
+        }
+        let messages = &batch.messages;
         let mut stream = col()
             .h(0.)
             .grow(1.)
@@ -576,46 +606,32 @@ impl Studio {
             .px(18.)
             .py(12.)
             .center_y();
-        if start > 0 && count < 4096 {
-            stream = stream.child(
-                button(
-                    format!("more-{id}"),
-                    "Earlier messages",
-                    c,
-                    Action::Earlier(id),
-                )
-                .no_scroll_anchor()
-                .child(text("Earlier messages").font(CAPTION).color(c.muted)),
-            );
-        }
         let job = self.jobs.get(&id);
         let busy = job.is_some() || self.thread(id).is_some_and(|t| t.status == "running");
-        for message in messages.iter().skip(start).take(count) {
+        for message in messages.iter().take(128) {
             stream = stream.child(self.bubble(pane, message, busy));
         }
-        if let Some(job) = job {
+        if let Some(job) = job.filter(|_| batch.before.is_none()) {
             if messages
                 .last()
                 .is_none_or(|m| m.role != "user" || m.body != job.prompt)
             {
                 stream = stream.child(prose(&job.prompt, c, false));
             }
-            let hint = if job.stopping() {
-                "Stopping…"
-            } else {
-                "Working…"
-            };
-            stream = stream.child(prose(
-                if job.output.is_empty() {
-                    hint
-                } else {
-                    &job.output
-                },
-                c,
-                false,
-            ));
+            stream = stream.child(prose(job.live_text(), c, false));
         }
-        reading.observe(id, stream)
+        let stream = reading.observe(id, stream);
+        if batch.before.is_some() || batch.older.is_some() {
+            col()
+                .h(0.)
+                .grow(1.)
+                .w_full()
+                .min_h(0.)
+                .child(self.page_bar(id, batch.older, &reading))
+                .child(stream)
+        } else {
+            stream
+        }
     }
 
     fn bubble(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {

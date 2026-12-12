@@ -60,7 +60,7 @@ enum Action {
     Dismiss,
     ToggleSidebar,
     New,
-    Earlier(i64),
+    ReadPage(i64, Option<i64>),
     Select(Target),
     Split,
     Focus(u8),
@@ -362,7 +362,7 @@ impl Studio {
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::New => self.select(Target::blank(self.active.target.project), tx),
             Action::Select(target) => self.select(target, tx),
-            Action::Earlier(id) => self.reading.entry(id).or_default().earlier(),
+            Action::ReadPage(id, before) => self.read_page(id, before),
             Action::Split => self.split(None, self.data.default_provider(), tx),
             Action::Focus(number) => self.focus_pane(number, tx),
             Action::Close(number) => self.close_pane(number, tx),
@@ -437,7 +437,7 @@ impl Studio {
             .histories
             .values()
             .take(layout::SLOTS.len())
-            .flatten()
+            .flat_map(|page| &page.messages)
             .find(|m| m.id == id)
     }
 
@@ -495,7 +495,7 @@ impl Studio {
             return;
         }
         let Some(worker) = &self.worker else { return };
-        match worker.refresh(self.ids()) {
+        match worker.refresh(self.windows()) {
             Ok(()) => self.pending.read = RequestState::Active,
             Err(e) => self.note = Some(e.to_string()),
         }
@@ -644,8 +644,8 @@ impl Studio {
                         }
                         self.active.target.thread = Some(id);
                         self.active.target.parent = None;
-                        self.persist();
                         self.follow(id, tx);
+                        self.persist();
                     }
                     Err(error) => self.note = Some(error.to_string()),
                 }

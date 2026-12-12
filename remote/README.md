@@ -91,6 +91,15 @@ Choose **Earlier versions** in the editor to inspect the undo history.
 Back returns to your draft. Only clients with control can request previous
 versions. The server rejects a history request after a competing edit.
 
+Tap **Older** to read earlier messages, **Newer** to retrace your steps
+or **Latest** to return to the current conversation. Refresh, edit and undo
+keep the page open. The composer keeps your draft. Sending returns to the
+latest messages. Older messages outside the agent's recent context remain
+in the transcript. Reuse a prompt to bring it back into the conversation.
+Upgrade both ends for paging. The phone requests up to 40 messages and
+2.5 MiB of message text per page, leaving room for JSON escaping. The last
+256 page boundaries are kept for retracing your steps.
+
 Tap **Refresh** to check for changes. The app checks a running job every two seconds
 while visible. It displays the final answer when the job finishes. A send is
 acknowledged only after its prompt is saved. If the connection fails, refresh

@@ -184,7 +184,7 @@ impl Style {
             }
             list = list.child(entry);
         }
-        list
+        viewport(list)
     }
 
     fn thread_button(&self, s: &State, thread: &crate::net::Thread) -> El {
@@ -237,7 +237,7 @@ impl Style {
                 .w_full(),
             );
         }
-        list
+        viewport(list)
     }
 
     fn message(&self, m: &Message, editable: bool) -> El {
@@ -280,7 +280,28 @@ impl Style {
         )
     }
 
-    fn chat(&self, s: &State) -> El {
+    fn history_controls(&self, s: &State) -> El {
+        let mut bar = row().w_full().gap(8.0).center_y();
+        if let Some(before) = s.transcript.older {
+            bar = bar.child(self.button("older", "Older", false, move |s| {
+                s.request(Query::Messages(s.thread, before));
+            }));
+        }
+        if s.before != 0 {
+            bar = bar.child(el().grow(1.0));
+            if let Some(before) = s.newer.back().copied() {
+                bar = bar.child(self.button("newer", "Newer", false, move |s| {
+                    s.request(Query::Messages(s.thread, before));
+                }));
+            }
+            bar = bar.child(self.button("latest", "Latest", false, |s| {
+                s.request(Query::Messages(s.thread, 0));
+            }));
+        }
+        bar
+    }
+
+    fn message_list(&self, s: &State) -> El {
         let mut list = scroll("messages", true);
         let running = s.transcript.running;
         for msg in &s.transcript.messages {
@@ -296,7 +317,15 @@ impl Style {
         } else if s.transcript.messages.is_empty() && !s.busy {
             list = list.child(self.note("No messages yet"));
         }
-        let mut page = col().grow(1.0).shrink().w_full().gap(8.0).child(list);
+        viewport(list)
+    }
+
+    fn chat(&self, s: &State) -> El {
+        let mut page = col().grow(1.0).shrink().w_full().gap(8.0);
+        if s.before != 0 || s.transcript.older.is_some() {
+            page = page.child(self.history_controls(s));
+        }
+        page = page.child(self.message_list(s));
         if s.ws.control {
             let mut buttons = row().w_full().center_y().gap(8.0).child(self.button(
                 "catalog",
@@ -310,7 +339,7 @@ impl Style {
                     s.page = Page::Provider(project, Some(s.thread));
                 }));
             }
-            if !running {
+            if !s.transcript.running {
                 buttons = buttons.child(
                     self.button("send", "Send", true, |s| {
                         s.request(Query::Run(s.thread, s.draft.text.clone()));
@@ -382,7 +411,7 @@ impl Style {
         if matches == 0 {
             list = list.child(self.note("No matching prompts"));
         }
-        list
+        viewport(list)
     }
 
     fn catalog(&self, s: &State) -> El {
@@ -418,7 +447,7 @@ impl Style {
             .w_full()
             .grow(1.0)
             .gap(12.0)
-            .child(self.note("Future turns use the edited text. Earlier actions stay unchanged."))
+            .child(self.note("Edits update recent context. Earlier actions stay unchanged."))
             .child(
                 self.field(&s.edits, "edit-body", "Message")
                     .w_full()
@@ -462,7 +491,7 @@ impl Style {
             .grow(1.0)
             .gap(12.0)
             .child(self.note(format!("Version {number} of {} in history", prior.total)))
-            .child(
+            .child(viewport(
                 scroll("revision", false).child(
                     text(prior.body.clone())
                         .w_full()
@@ -470,9 +499,21 @@ impl Style {
                         .font(self.body)
                         .color(self.colors.text),
                 ),
-            )
+            ))
             .child(navigation)
     }
+}
+
+// UIKit needs a stationary clipping box even while Rune translates the list.
+fn viewport(list: El) -> El {
+    col()
+        .role("group")
+        .a11y_clip()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .shrink()
+        .child(list.a11y_omit_bounds())
 }
 
 fn scroll(key: &str, stick_bottom: bool) -> El {
@@ -505,7 +546,7 @@ fn navigation(s: &State, ui: &Style) -> El {
             false,
             |s| {
                 if s.page == Page::Chat {
-                    s.request(Query::Messages(s.thread));
+                    s.reload();
                 } else {
                     s.request(Query::Projects);
                 }

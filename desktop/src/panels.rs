@@ -312,7 +312,7 @@ impl Studio {
     fn edit_form(&self, panel: Panel, id: i64) -> El {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(12.).child(self.editor(panel)).child(
-            text("Future turns use the edited text. Earlier actions stay unchanged.")
+            text("Agents receive up to 32 recent messages. Editing updates the text without rerunning earlier actions.")
                 .font(LABEL)
                 .color(c.muted)
                 .wrap_anywhere()

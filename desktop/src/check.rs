@@ -6,7 +6,7 @@ use tempfile::TempDir;
 pub fn open(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
     let store = Store::at(dir.path())?;
     let state = Studio::open(Ok(store.clone()), String::new());
-    let data = Data::read(&store, &state.ids())?;
+    let data = Data::read(&store, &state.windows())?;
     let mut rt = Runtime::new(state, Studio::view, size, Env::new(true, 1.));
     rt.frame(0.);
     rt.update(move |studio, tx| {

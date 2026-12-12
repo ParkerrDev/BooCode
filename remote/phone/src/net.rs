@@ -50,6 +50,7 @@ pub struct Transcript {
     pub stopping: bool,
     pub turn: Option<String>,
     pub messages: Vec<Message>,
+    pub older: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -69,7 +70,7 @@ pub enum Query {
     Projects,
     Catalog(String),
     Earlier(i64, i64, u32),
-    Messages(i64),
+    Messages(i64, i64),
     Create(i64, String, Option<i64>),
     Run(i64, String),
     Stop(i64, String),
@@ -81,7 +82,7 @@ pub enum Reply {
     Projects(Workspace),
     Catalog(String, Vec<String>),
     Earlier(Revision),
-    Messages(i64, Transcript),
+    Messages(i64, i64, Transcript),
     Created(Thread),
     Sent(String),
     Changed,
@@ -167,8 +168,28 @@ impl Gateway {
         Ok(Reply::Projects(ws))
     }
 
+    fn messages(&self, id: i64, before: i64) -> Result<Reply> {
+        let data = self.request(&format!("history/{id}/{before}"), None::<&()>)?;
+        let transcript: Transcript = serde_json::from_slice(&data)?;
+        let mut previous = 0;
+        ensure!(transcript.messages.len() <= 40, "Too many messages.");
+        for message in &transcript.messages {
+            ensure!(
+                message.id > previous && (before == 0 || message.id < before),
+                "Unexpected message order."
+            );
+            previous = message.id;
+        }
+        if let Some(older) = transcript.older {
+            ensure!(
+                transcript.messages.first().is_some_and(|m| m.id == older),
+                "Invalid history cursor."
+            );
+        }
+        Ok(Reply::Messages(id, before, transcript))
+    }
+
     pub fn execute(&self, query: Query) -> Result<Reply> {
-        let empty = None::<&()>;
         match query {
             Query::Projects => self.workspace(),
             Query::Catalog(search) => {
@@ -187,12 +208,7 @@ impl Gateway {
                 );
                 Ok(Reply::Earlier(prior))
             }
-            Query::Messages(id) => {
-                let data = self.request(&format!("messages/{id}"), empty)?;
-                let transcript: Transcript = serde_json::from_slice(&data)?;
-                ensure!(transcript.messages.len() <= 4096, "Too many messages.");
-                Ok(Reply::Messages(id, transcript))
-            }
+            Query::Messages(id, before) => self.messages(id, before),
             Query::Create(project, provider, parent) => {
                 let payload = json!({"project":project,"provider":provider,"parent":parent});
                 let data = self.request("thread", Some(&payload))?;
