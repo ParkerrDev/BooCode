@@ -43,8 +43,12 @@ with tempfile.TemporaryDirectory() as tmp:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(req,timeout=6) as res:
             return json.loads(res.read() or 'null')
+    profile = Path(tmp)/'synced-device'
+    subprocess.run([app,'remote','pair',profile],input=input(),text=True,
+                   check=True,stdout=subprocess.DEVNULL,timeout=10)
+    assert profile.stat().st_mode & 0o777 == 0o600
     def sync():
-        return cli('remote','sync',token,origin)
+        return cli('remote','sync',profile)
     assert int(cli('new','1','Echo')) == 1
     cli('send','1','peer prompt')
     cli('alerts','enable','1','owner/demo')
@@ -138,7 +142,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert restored['body'] == reply['body'] and restored['version'] == 2
     print('older reply restored',flush=True)
     assert input() == 'revoked'
-    rejected = subprocess.run([app,'remote','sync',token,origin], text=True, capture_output=True, timeout=10)
+    rejected = subprocess.run([app,'remote','sync',profile], text=True, capture_output=True, timeout=10)
     assert rejected.returncode and 'rejected this key' in rejected.stderr
     print('revocation passed',flush=True)
 '''
@@ -200,7 +204,14 @@ def check(home, host):
                 raise RuntimeError(f'Missing confirmation of {expected}')
             print(expected, flush=True)
 
-        phase(token.read_text(), 'merged')
+        qr = home/'sync.svg'
+        cli('remote','invite',token,'sync',f'http://127.0.0.1:{peer_port}',qr)
+        png = subprocess.check_output(['magick',qr,'png:-'],timeout=10)
+        invitation = subprocess.check_output(['zbarimg','--quiet','--raw','-'],
+                                             input=png,stderr=subprocess.PIPE,timeout=10)
+        phase(token.read_text()+'\n'+invitation.decode().strip(), 'merged')
+        assert 'sync' in cli('remote','devices')
+        print('One-time QR paired the Mac sync profile', flush=True)
         assert set(json.loads(cli('prompts'))) == {'host prompt', 'peer prompt'}
         assert json.loads(cli('settings')) == {'theme':'black', 'provider':'Echo'}
         stop(gateway)

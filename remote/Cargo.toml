@@ -7,6 +7,9 @@ version = "0.1.0"
 workspace = true
 
 [dependencies]
+blake3 = "1"
+rusqlite = { version = "0.41", features = ["bundled"] }
+qrcode = { version = "0.13", default-features = false, features = ["svg"] }
 omarchycode = { path = ".." }
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }

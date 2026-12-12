@@ -10,6 +10,9 @@ display-name = "pBrainCode"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
 NSLocalNetworkUsageDescription = "Connect to your pBrainCode computer."
+[[package.metadata.ios.info-plist.CFBundleURLTypes]]
+CFBundleURLName = "dev.parkerr.pBrainCode.pair"
+CFBundleURLSchemes = ["pbraincode"]
 [package.metadata.ios.info-plist.UIApplicationSceneManifest]
 UIApplicationSupportsMultipleScenes = false
 [[package.metadata.ios.info-plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication]]

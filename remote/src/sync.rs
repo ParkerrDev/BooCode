@@ -19,7 +19,8 @@ use crate::{Shared, api::blocking};
 use catalog::{Exchange, Page, Receipt};
 pub use settings::Resolve;
 use settings::{Hello, Proposal};
-use state::{Checkpoint, identity};
+use state::Checkpoint;
+pub(crate) use state::identity;
 
 const SYNC: &str = "/v2/sync";
 const PROMPTS: &str = "/v2/sync/prompts";
@@ -109,6 +110,7 @@ pub struct Peer {
     client: Client,
     origin: Url,
     auth: header::HeaderValue,
+    pub expected: Option<String>,
 }
 
 #[derive(Default)]
@@ -147,6 +149,7 @@ impl Peer {
             client,
             origin,
             auth,
+            expected: None,
         })
     }
 
@@ -183,7 +186,11 @@ impl Peer {
         bail!("Too many sync response chunks")
     }
 
-    async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
+    pub(crate) async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<T> {
         let request = self
             .client
             .post(self.origin.join(path)?)
@@ -226,6 +233,12 @@ impl Peer {
             )
             .await?;
         let id = hello.id;
+        ensure!(
+            self.expected
+                .as_ref()
+                .is_none_or(|value| *value == format!("{:032x}", u128::from_be_bytes(id))),
+            "Different paired workspace"
+        );
         let mut checkpoint = Checkpoint::open(store, id)?;
         if hello.alert_receipts == Some(1) {
             self.sync_alerts(store, id, &checkpoint).await?;

@@ -40,7 +40,10 @@ pub struct Workspace {
     prompts: Vec<String>,
 }
 
-pub async fn workspace(State(state): State<Shared>) -> Reply<Workspace> {
+pub async fn workspace(
+    State(state): State<Shared>,
+    scope: Option<axum::Extension<crate::link::Scope>>,
+) -> Reply<Workspace> {
     let (data, palette) = blocking(&state, |store| {
         Ok::<_, omarchycode::Error>((
             store.snapshot()?,
@@ -50,7 +53,7 @@ pub async fn workspace(State(state): State<Shared>) -> Reply<Workspace> {
     .await?;
     Ok(Json(Workspace {
         palette,
-        control: state.access.control,
+        control: state.access.control && scope.is_none_or(|s| s.0 == crate::link::Scope::Control),
         projects: data
             .projects
             .into_iter()

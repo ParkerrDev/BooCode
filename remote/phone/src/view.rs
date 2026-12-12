@@ -98,10 +98,29 @@ impl Style {
     }
 
     fn connect(&self, s: &State) -> El {
+        if let Some(link) = &s.invitation {
+            let mut fields = col()
+                .w_full()
+                .gap(12.)
+                .child(self.note(format!("Pair for {} access", link.scope.name())))
+                .child(self.note(format!("Local · {}", link.local)));
+            if let Some(secondary) = &link.fallback {
+                fields = fields.child(self.note(format!("If offline · {secondary}")));
+            }
+            return fields
+                .child(
+                    self.button("pair", "Pair with computer", true, State::connect)
+                        .w_full(),
+                )
+                .child(
+                    self.button("cancel-pair", "Cancel", false, |s| s.invitation = None)
+                        .w_full(),
+                );
+        }
         col()
             .w_full()
             .gap(12.0)
-            .child(self.note("Connect to your computer"))
+            .child(self.note("Scan the pairing QR with Camera or connect manually."))
             .child(
                 self.field(&s.server, "server", "https://computer.example")
                     .single_line()

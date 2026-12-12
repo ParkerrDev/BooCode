@@ -36,6 +36,9 @@ impl Access {
         })
     }
 
+    pub fn issuer(&self) -> String {
+        crate::grants::fingerprint(&self.bearer)
+    }
     fn valid(&self, headers: &HeaderMap) -> bool {
         let mut auth = headers.get_all(header::AUTHORIZATION).iter();
         let Some(value) = auth.next() else {
@@ -66,14 +69,18 @@ pub fn read_key(path: &Path) -> Result<String> {
     Ok(format!("Bearer {token}"))
 }
 
-pub async fn authorize(State(state): State<Shared>, request: Request, next: Next) -> Response {
+pub async fn authorize(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
     let access = &state.access;
-    if !access.valid(request.headers()) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
     let Ok(_slot) = access.slots.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
+    if request.uri().path() != crate::grants::PAIR && !access.valid(request.headers()) {
+        let Ok(scope) = crate::grants::scope(&state, request.headers(), request.uri().path()).await
+        else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        request.extensions_mut().insert(scope);
+    }
     let mut response = timeout(Duration::from_secs(15), next.run(request))
         .await
         .unwrap_or_else(|_| StatusCode::REQUEST_TIMEOUT.into_response());

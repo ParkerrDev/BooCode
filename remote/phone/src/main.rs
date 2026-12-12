@@ -1,3 +1,5 @@
+#[path = "../../link.rs"]
+mod link;
 mod net;
 mod view;
 
@@ -24,6 +26,7 @@ enum Page {
 struct State {
     page: Page,
     server: TextEdit,
+    invitation: Option<link::Link>,
     key: TextEdit,
     draft: TextEdit,
     edits: TextEdit,
@@ -50,7 +53,33 @@ impl State {
         }
     }
 
+    fn scan(&mut self, url: &str, _: &mut Tx) {
+        if self.busy
+            || self.page != Page::Connect
+            || self.invitation.is_some()
+            || !self.key.text.is_empty()
+        {
+            return;
+        }
+        match link::Link::parse(url, net::TUNNEL) {
+            Ok(link) if link.scope != link::Scope::Sync => {
+                self.error.clear();
+                self.invitation = Some(link);
+            }
+            _ => self.error = "Scan a valid phone invitation from your computer.".into(),
+        }
+    }
+
     fn connect(&mut self) {
+        if self.busy {
+            return;
+        }
+        if let Some(invite) = self.invitation.take() {
+            self.busy = true;
+            self.error.clear();
+            self.worker.request(invite, Gateway::pair);
+            return;
+        }
         match Gateway::new(&self.server.text, &self.key.text) {
             Ok(gateway) => {
                 self.gateway = Some(gateway);
@@ -158,6 +187,10 @@ impl State {
 
     fn accept(&mut self, reply: Reply, tx: &mut Tx) {
         match reply {
+            Reply::Paired(gateway) => {
+                self.gateway = Some(*gateway);
+                self.request(Query::Projects);
+            }
             Reply::Projects(ws) => {
                 self.ws = ws;
                 self.page = Page::Projects;
@@ -229,7 +262,7 @@ fn main() {
     spec.poll = Some(|state, _, tx| state.poll(tx));
     #[cfg(target_os = "ios")]
     rune::prewarm_gpu_on(rune::GpuBackend::Metal);
-    rune::run(spec);
+    rune::App::new(spec).on_open_url(State::scan).run();
 }
 
 #[cfg(test)]

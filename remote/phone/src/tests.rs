@@ -72,3 +72,42 @@ fn credentials_must_go_to_one_private_origin() {
     }
     assert!(Gateway::new("https://example.test", "short").is_err());
 }
+
+#[test]
+fn scanned_links_require_a_tap_and_cannot_replace_an_active_session() -> Result<()> {
+    let mut rt = Runtime::new(
+        State::initial(),
+        view::screen,
+        (393., 852.),
+        Env::new(true, 3.),
+    );
+    let make = |scope: &str, origin: &str| {
+        format!(
+            "pbraincode://pair#1~{scope}~{}~{}~{origin}~https://remote.test",
+            "0".repeat(32),
+            "a".repeat(64)
+        )
+    };
+    for (scope, origin) in [
+        ("sync", "https://desk.local"),
+        ("control", "http://desk.local"),
+        ("view", "https://user@desk.local"),
+        ("control", "https://example.org"),
+    ] {
+        rt.update(|s, tx| s.scan(&make(scope, origin), tx));
+        assert!(rt.state.invitation.is_none());
+    }
+    let url = make("view", "https://desk.local");
+    rt.update(|s, tx| s.scan(&url, tx));
+    rt.frame(0.);
+    assert!(rt.find("pair").is_some() && rt.find("key").is_none());
+    assert!(!rt.state.busy && rt.state.gateway.is_none());
+    tap(&mut rt, "cancel-pair")?;
+    assert!(rt.state.invitation.is_none());
+    rt.update(|s, tx| {
+        s.page = Page::Projects;
+        s.scan(&url, tx);
+    });
+    assert!(rt.state.invitation.is_none());
+    Ok(())
+}

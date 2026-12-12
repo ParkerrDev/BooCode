@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo test --workspace --locked --all-features
-cargo build --locked -p omarchycode -p omarchycode-desktop
+cargo build --locked -p omarchycode -p omarchycode-desktop -p omarchycode-remote
 target/debug/omarchycode-desktop --check-ui
 python3 tests/terminal.py target/debug/omarchycode
 python3 tests/analysis.py target/debug/omarchycode
@@ -13,6 +13,9 @@ python3 tests/structured.py target/debug/omarchycode
 python3 tests/delegation.py target/debug/omarchycode
 python3 tests/github.py target/debug/omarchycode
 python3 tests/incidents.py target/debug/omarchycode
+if command -v magick >/dev/null && command -v zbarimg >/dev/null; then
+  python3 tests/pairing.py target/debug/omarchycode
+fi
 if [[ $(uname -s) == Linux && -x /usr/bin/codex && -x /usr/bin/bwrap && -x /usr/bin/zstd ]]; then
   bin/check-actions target/debug/omarchycode
 fi

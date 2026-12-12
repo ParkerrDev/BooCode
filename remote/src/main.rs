@@ -1,7 +1,11 @@
 mod access;
 mod api;
 mod cli;
+mod grants;
 mod jobs;
+#[path = "../link.rs"]
+mod link;
+mod pairing;
 mod sync;
 
 use std::{io::Write, net::Ipv4Addr, sync::Arc};
@@ -64,6 +68,10 @@ fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
             )),
         );
     Router::new()
+        .route(
+            grants::PAIR,
+            post(grants::pair).layer(DefaultBodyLimit::max(1024)),
+        )
         .route("/v1/workspace", get(api::workspace))
         .route(sync::PULL, get(sync::export))
         .route("/v1/messages/{id}", get(api::messages))
@@ -86,6 +94,8 @@ async fn main() -> Result<()> {
             writeln!(std::io::stdout(), "{}", cli::USAGE)?;
             return Ok(());
         }
+        Command::Pair(args) => return pairing::command(&args).await,
+        Command::Paired(path, policy) => pairing::sync(&path, policy).await?,
         Command::Serve(access) => return serve(access).await,
         Command::Pull(peer) => {
             let report = peer.pull(&Store::open()?).await?;

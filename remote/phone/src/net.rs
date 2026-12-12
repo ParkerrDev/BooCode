@@ -1,3 +1,5 @@
+use crate::link::Link;
+pub const TUNNEL: bool = cfg!(any(target_abi = "sim", test));
 const LIMIT: u64 = 16 * 1024 * 1024;
 use anyhow::{Result, bail, ensure};
 use reqwest::{Url, blocking::Client, header, redirect};
@@ -79,6 +81,7 @@ pub enum Query {
 }
 
 pub enum Reply {
+    Paired(Box<Gateway>),
     Projects(Workspace),
     Catalog(String, Vec<String>),
     Earlier(Revision),
@@ -118,13 +121,25 @@ impl Gateway {
         Ok(Self { origin, auth })
     }
 
+    pub fn pair(mut link: Link) -> Result<Reply> {
+        let address = link.route(TUNNEL)?.to_owned();
+        let invitation = Self::new(&address, &link.secret)?;
+        let data = invitation.exchange("v2/pair", Some(&link.claim()), 1024)?;
+        link.accept(serde_json::from_slice(&data)?)?;
+        Ok(Reply::Paired(Box::new(Self::new(&address, &link.secret)?)))
+    }
+
     fn request(&self, path: &str, body: Option<&impl Serialize>) -> Result<Vec<u8>> {
+        self.exchange(&format!("v1/{path}"), body, LIMIT)
+    }
+
+    fn exchange(&self, path: &str, body: Option<&impl Serialize>, limit: u64) -> Result<Vec<u8>> {
         let client = Client::builder()
             .no_proxy()
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .build()?;
-        let endpoint = self.origin.join(&format!("v1/{path}"))?;
+        let endpoint = self.origin.join(path)?;
         let request = if let Some(data) = body {
             client
                 .post(endpoint)
@@ -150,9 +165,12 @@ impl Gateway {
         }
         let mut data = Vec::new();
         let bytes = response
-            .take(LIMIT.saturating_add(1))
+            .take(limit.saturating_add(1))
             .read_to_end(&mut data)?;
-        ensure!(u64::try_from(bytes)? <= LIMIT, "Response exceeds 16 MiB.");
+        ensure!(
+            u64::try_from(bytes)? <= limit,
+            "Response exceeds the size limit."
+        );
         Ok(data)
     }
 
