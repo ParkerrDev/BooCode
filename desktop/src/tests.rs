@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use rune::Runtime;
 use tempfile::TempDir;
 
-fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
+pub(crate) fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
     let profiles = r#"[{"name":"Echo","command":"cat","args":[]},{"name":"Count","command":"wc","args":["-w"]}]"#;
     std::fs::write(dir.path().join("providers.json"), profiles)?;
     let store = Store::at(dir.path())?;
@@ -27,20 +27,53 @@ fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
 fn delegated_draft_takes_keyboard_focus_without_overwriting_parent() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     rt.paste("Parent follow-up");
     rt.frame(0.);
     let parent = rt.state.active.target.thread;
     click(&mut rt, "delegate")?;
+    click(&mut rt, "context-true")?;
     click(&mut rt, "choose-Count")?;
+    settle_write(&mut rt)?;
     rt.paste("Delegated draft");
     rt.frame(0.);
-    assert_eq!(rt.state.active.target.parent, parent);
+    let child = rt.state.active.target.thread.context("no child")?;
+    let store = Store::at(dir.path())?;
+    assert_eq!(store.thread_by_id(child)?.parent, parent);
+    assert!(
+        !store
+            .children(parent.context("parent")?, None)?
+            .first()
+            .context("child")?
+            .has_history
+    );
     assert_eq!(rt.state.active.provider, "Count");
     assert_eq!(rt.state.active.draft.text, "Delegated draft");
     assert_eq!(
         rt.state.pane(1).context("parent")?.draft.text,
         "Parent follow-up"
     );
+    rt.update(|s, _| s.submit());
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty()
+            && !s.pending.write
+            && s.data
+                .histories
+                .get(&child)
+                .is_some_and(|h| h.messages.len() == 2)
+    })?;
+    click(&mut rt, &format!("collect-{child}"))?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.target.thread, parent);
+    assert!(
+        rt.state
+            .active
+            .draft
+            .text
+            .starts_with("Parent follow-up\n\nReply from Count")
+    );
+    assert!(rt.state.active.draft.text.trim_end().ends_with('2'));
+    assert!(store.messages(parent.context("parent")?)?.is_empty());
     Ok(())
 }
 

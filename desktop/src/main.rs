@@ -1,5 +1,6 @@
 mod check;
 mod controls;
+mod github;
 mod grid;
 mod layout;
 mod models;
@@ -34,6 +35,7 @@ enum Panel {
     Folder,
     Models,
     Changes,
+    Github,
     Help,
     Edit(i64, i64),
     Quit,
@@ -43,6 +45,7 @@ enum Panel {
 #[derive(Clone)]
 enum Action {
     Show(Panel),
+    Github(github::Action),
     Dismiss,
     ToggleSidebar,
     New,
@@ -52,6 +55,8 @@ enum Action {
     Focus(u8),
     Close(u8),
     InPane(u8, PaneAction),
+    TaskOnly(bool),
+    Collect(i64, i64, i64, i64),
     Choose(String),
     Fill(String),
     Reuse(usize),
@@ -97,6 +102,8 @@ struct Studio {
     models: Option<omarchycode::Comparison>,
     variant: Option<usize>,
     review: Option<String>,
+    task_only: bool,
+    github: github::Browser,
     matches: Option<Vec<String>>,
     found: Option<Vec<i64>>,
     history: Option<omarchycode::Revision>,
@@ -219,6 +226,8 @@ impl Studio {
             models: None,
             variant: None,
             review: None,
+            task_only: false,
+            github: github::Browser::default(),
             matches: None,
             found: None,
             history: None,
@@ -301,6 +310,7 @@ impl Studio {
             Key::Command('w') if self.panel.is_some() => Action::Dismiss,
             Key::Command('w') if !self.others.is_empty() => Action::Close(self.active.number),
             Key::Command('b') => Action::ToggleSidebar,
+            Key::Command('j') => Action::Show(Panel::Github),
             Key::Command('g') => Action::Show(Panel::Changes),
             Key::Command('f') => Action::Show(Panel::Find),
             Key::Command('k') => Action::Show(Panel::Catalog),
@@ -363,7 +373,12 @@ impl Studio {
             Action::Focus(number) => self.focus_pane(number, tx),
             Action::Close(number) => self.close_pane(number, tx),
             Action::InPane(slot, action) => self.pane_action(slot, action, tx),
+            Action::TaskOnly(choice) => self.task_only = choice,
+            Action::Collect(parent, child, id, version) => {
+                self.write(Change::Collect(parent, child, id, version));
+            }
             Action::Choose(provider) => self.choose(provider, tx),
+            Action::Github(action) => self.github_action(action, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
             Action::Fill(value) => {
@@ -518,6 +533,7 @@ impl Studio {
 
     fn receive(&mut self, event: Event, tx: &mut Tx) {
         match event {
+            Event::Github(response) => self.github_result(*response),
             Event::Review(id, folder, value) => {
                 self.pending.review = None;
                 if id == self.active.target.project && folder.as_deref() == self.folder() {
@@ -627,7 +643,13 @@ impl Studio {
                 self.select(Target::blank(id), tx);
                 return;
             }
+            Done::Delegated(t) => self.open_child(*t, tx),
+            Done::Collected(project, reply) => self.use_reply(project, &reply, tx),
             Done::Saved => (),
+            Done::Published(note) => self.note = Some(note),
+            Done::Linked => {
+                self.note = Some("Actions failures for this PR will go to this thread.".into());
+            }
             Done::Configured(id) => {
                 self.active.target.thread = Some(id);
                 self.active.target.parent = None;

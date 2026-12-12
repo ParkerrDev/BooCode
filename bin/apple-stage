@@ -10,8 +10,8 @@ test -f "$phone"
 stage=$(mktemp -d "$PWD/target/apple.XXXXXXXX")
 tar -czf "$stage/desktop.tar.gz" -C "$root" pBrainCode.app
 cp "$phone" "$stage/phone.ipa"
-cp bin/apple-job bin/apple-install tests/terminal.py tests/structured.py tests/brain.py bin/check-knowledge bin/check-mac integrations/browser/tests/host.py bin/check-openair openair/cases.json remote/phone/ios-release.pbxproj "$stage/"
-(cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa apple-install apple-job terminal.py structured.py brain.py check-knowledge check-mac host.py check-openair cases.json ios-release.pbxproj >SHA256SUMS)
+cp bin/apple-job bin/apple-install tests/terminal.py tests/structured.py tests/brain.py tests/github.py tests/delegation.py bin/check-knowledge bin/check-mac integrations/browser/tests/host.py bin/check-openair openair/cases.json remote/phone/ios-release.pbxproj "$stage/"
+(cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa apple-install apple-job terminal.py structured.py brain.py github.py delegation.py check-knowledge check-mac host.py check-openair cases.json ios-release.pbxproj >SHA256SUMS)
 remote="Dev/omarchycode-build/${stage##*/}"
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$host" "umask 077 && mkdir -p Dev/omarchycode-build && mkdir '$remote'"
 rsync -rt -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' "$stage/" "$host:$remote/"

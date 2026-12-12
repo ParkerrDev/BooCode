@@ -13,6 +13,38 @@ use tokio::{
     time,
 };
 
+fn restrict_environment(cmd: &mut Command, req: &Request) {
+    if !req.delegated {
+        return;
+    }
+    cmd.env_clear();
+    for key in [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+        "TMPDIR",
+        "XDG_RUNTIME_DIR",
+        "XDG_STATE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "PBRAINCODE_HOME",
+        "OMARCHYCODE_HOME",
+        "PBRAIN_RECORD",
+        "PBRAIN_LEARN",
+        "BS_LEARN",
+        "BS_RECORD",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+}
+
 fn configure_home(cmd: &mut Command, profile: &crate::Profile) -> Result<()> {
     if let Some(home) = &profile.home {
         check(home.is_dir(), "The account directory is unavailable")?;
@@ -54,6 +86,7 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
     }
     let profile = &req.profile;
     let mut cmd = executable(profile)?;
+    restrict_environment(&mut cmd, req);
     let cwd = req.roots.first().ok_or_else(missing)?;
     if let Some(inbox) = req.watch.as_ref().and_then(|w| w.inbox.as_ref()) {
         cmd.env("GIT_REFLOG_ACTION", format!("pbraincode/{}", inbox.tag));

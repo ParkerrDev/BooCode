@@ -134,3 +134,22 @@ CREATE INDEX IF NOT EXISTS ci_inbox ON ci_events(thread,id);
 CREATE TABLE IF NOT EXISTS ci_receipts(
  id INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE
 );
+
+CREATE INDEX IF NOT EXISTS child_threads ON threads(parent,id);
+CREATE TABLE IF NOT EXISTS handoff_revisions(
+ child INTEGER NOT NULL REFERENCES handoffs(child) ON DELETE CASCADE,
+ message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+ version INTEGER NOT NULL, PRIMARY KEY(child,message)
+);
+CREATE TRIGGER IF NOT EXISTS remember_handoff_edits AFTER INSERT ON handoffs
+BEGIN
+ INSERT INTO handoff_revisions(child,message,version)
+ SELECT NEW.child,m.id,v.version FROM
+ (SELECT id FROM messages WHERE thread=(SELECT parent FROM threads WHERE id=NEW.child)
+  AND id<=NEW.last_message AND role!='error' ORDER BY id DESC LIMIT 32) m
+ JOIN message_versions v ON v.message=m.id;
+END;
+CREATE TABLE IF NOT EXISTS child_progress(
+ turn TEXT PRIMARY KEY REFERENCES live_turns(turn) ON DELETE CASCADE,
+ output_bytes INTEGER NOT NULL, tools INTEGER NOT NULL
+);

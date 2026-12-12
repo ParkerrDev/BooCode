@@ -1,5 +1,7 @@
 //! Read-only GitHub workflow monitoring and scoped delivery.
 mod github;
+pub(crate) use github::get;
+pub(crate) use routes::origin_repo;
 pub(crate) mod inbox;
 mod routes;
 mod sync;
@@ -21,7 +23,7 @@ struct Failure {
     link: String,
 }
 
-fn repository(raw: &str) -> Result<String> {
+pub(crate) fn repository(raw: &str) -> Result<String> {
     let (owner, name) = raw
         .split_once('/')
         .ok_or_else(|| invalid("Use OWNER/REPO"))?;
@@ -42,7 +44,7 @@ fn repository(raw: &str) -> Result<String> {
     Ok(raw.to_ascii_lowercase())
 }
 
-fn sha(value: &str) -> bool {
+pub(crate) fn sha(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

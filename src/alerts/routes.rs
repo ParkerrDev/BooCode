@@ -100,7 +100,7 @@ impl Failure {
     }
 }
 
-fn origin_matches(address: &str, repo: &str) -> bool {
+pub(crate) fn origin_repo(address: &str) -> Option<&str> {
     let url = address.trim();
     let path = [
         "https://github.com/",
@@ -109,11 +109,11 @@ fn origin_matches(address: &str, repo: &str) -> bool {
     ]
     .iter()
     .find_map(|prefix| url.strip_prefix(prefix));
-    path.is_some_and(|p| {
-        p.strip_suffix(".git")
-            .unwrap_or(p)
-            .eq_ignore_ascii_case(repo)
-    })
+    path.map(|p| p.strip_suffix(".git").unwrap_or(p))
+}
+
+fn origin_matches(address: &str, repo: &str) -> bool {
+    origin_repo(address).is_some_and(|p| p.eq_ignore_ascii_case(repo))
 }
 
 async fn git(root: &str, args: &[&str]) -> Result<String> {

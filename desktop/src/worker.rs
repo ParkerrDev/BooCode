@@ -95,6 +95,10 @@ impl App {
 #[derive(Debug, Clone)]
 pub enum Change {
     Launch(App, i64, String),
+    Checkout(i64, Option<String>, Box<omarchycode::github::Pull>),
+    Delegate(i64, String, omarchycode::Delegation),
+    Collect(i64, i64, i64, i64),
+    LinkPull(i64, String, u64),
     Worktree(i64, String, Option<String>),
     Scope(Target, String, Option<String>),
     Project(String, Vec<String>),
@@ -114,6 +118,10 @@ pub enum Change {
 pub enum Done {
     Open(i64),
     Saved,
+    Linked,
+    Delegated(Box<omarchycode::Thread>),
+    Collected(i64, Box<omarchycode::ChildReply>),
+    Published(String),
     Preferences,
     Start(i64, String),
     Configured(i64),
@@ -151,11 +159,27 @@ fn set_model(
 }
 
 impl Change {
-    fn apply(self, store: &Store) -> omarchycode::Result<Done> {
+    fn workspace(self, store: &Store) -> omarchycode::Result<Done> {
         match self {
-            Self::Settings(settings) => {
-                store.save_settings(&settings)?;
-                return Ok(Done::Preferences);
+            Self::Delegate(parent, provider, options) => {
+                let id = store.delegate(parent, &provider, &options)?;
+                return Ok(Done::Delegated(Box::new(store.thread_by_id(id)?)));
+            }
+            Self::Collect(parent, child, id, version) => {
+                let reply = store.collect_child(parent, child, Some((id, version)))?;
+                return Ok(Done::Collected(
+                    store.thread_by_id(parent)?.project,
+                    Box::new(reply),
+                ));
+            }
+            Self::Checkout(project, folder, pull) => {
+                return store
+                    .github_worktree(project, folder.as_deref(), &pull)
+                    .map(Done::Open);
+            }
+            Self::LinkPull(thread, repo, number) => {
+                store.link_alert(thread, &repo, &format!("pr:{number}"))?;
+                return Ok(Done::Linked);
             }
             Self::Launch(app, project, root) => {
                 store.verify_directory(project, &root)?;
@@ -166,6 +190,26 @@ impl Change {
                     .worktree_in(project, &branch, folder.as_deref())
                     .map(Done::Open);
             }
+            _ => {
+                return Err(omarchycode::Error::Invalid(
+                    "Unknown workspace action".into(),
+                ));
+            }
+        }
+        Ok(Done::Saved)
+    }
+    fn apply(self, store: &Store) -> omarchycode::Result<Done> {
+        match self {
+            Self::Settings(settings) => {
+                store.save_settings(&settings)?;
+                return Ok(Done::Preferences);
+            }
+            action @ (Self::Checkout(..)
+            | Self::LinkPull(..)
+            | Self::Launch(..)
+            | Self::Worktree(..)
+            | Self::Delegate(..)
+            | Self::Collect(..)) => return action.workspace(store),
             Self::Scope(target, provider, folder) => {
                 return scope(store, target, &provider, folder.as_deref());
             }
@@ -192,15 +236,9 @@ impl Change {
                     .choose_model(&link, target, &model)
                     .map(Done::Configured);
             }
-            Self::Model(target, provider, model) => {
-                return set_model(store, target, &provider, model.as_deref());
-            }
+            Self::Model(t, p, m) => return set_model(store, t, &p, m.as_deref()),
             Self::Start(target, provider, prompt) => {
-                let thread = match target.thread {
-                    Some(id) => id,
-                    None => store.thread(target.project, &provider, target.parent)?,
-                };
-                return Ok(Done::Start(thread, prompt));
+                return start(store, target, &provider, prompt);
             }
         }
         Ok(Done::Saved)
@@ -216,6 +254,7 @@ pub enum Search {
 pub enum Event {
     Changed(Result<Done, String>),
     Loaded(Result<Box<Data>, String>),
+    Github(Box<crate::github::Response>),
     Review(i64, Option<String>, String),
     Delta(i64, String),
     Report(i64, String),
@@ -310,7 +349,7 @@ impl Worker {
         }
     }
 
-    fn task(&self, work: impl FnOnce(&Store) -> Event + Send + 'static) -> std::io::Result<()> {
+    pub fn task(&self, work: impl FnOnce(&Store) -> Event + Send + 'static) -> std::io::Result<()> {
         let store = self.store.clone();
         let inbox = self.inbox.clone();
         std::thread::Builder::new().spawn(move || {
@@ -382,7 +421,7 @@ impl Worker {
         let handle = std::thread::Builder::new()
             .name(format!("agent-{id}"))
             .spawn(move || {
-                if let Some(report) = store.brain_command(id, &input) {
+                if let Some(report) = store.local_command(id, &input) {
                     inbox.send(Event::Report(id, report));
                     return;
                 }
@@ -466,4 +505,17 @@ fn is_source(path: &Path) -> bool {
         path.file_name().and_then(|s| s.to_str()),
         Some("current" | "theme" | "providers.json" | "provider-change")
     )
+}
+
+fn start(
+    store: &Store,
+    target: Target,
+    provider: &str,
+    prompt: String,
+) -> omarchycode::Result<Done> {
+    let thread = match target.thread {
+        Some(id) => id,
+        None => store.thread(target.project, provider, target.parent)?,
+    };
+    Ok(Done::Start(thread, prompt))
 }

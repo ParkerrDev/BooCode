@@ -1,3 +1,4 @@
+mod children;
 mod knowledge;
 mod openair;
 mod tui;
@@ -25,7 +26,10 @@ const HELP: &str = "pBrainCode
   t3 [ARGS...]                  Use the installed T3 CLI
   new PROJECT PROVIDER          Start a thread
   send THREAD TEXT              Send a turn (use - for stdin)
-  delegate THREAD PROVIDER TEXT Send to a child agent
+  delegate PARENT PROVIDER [--task-only] [--worktree BRANCH] [--background] [--] TEXT
+  children PARENT [BEFORE]      Check child turns and pending approvals
+  collect PARENT CHILD          Read the latest successful child reply
+                               PARENT can be here inside a running agent
   messages THREAD [BEFORE]      Read a transcript page
   edit MESSAGE TEXT             Revise a message (use - for stdin)
   revisions MESSAGE             Read the latest 100 prior versions
@@ -39,6 +43,10 @@ const HELP: &str = "pBrainCode
                                 Change OpenAir permission for this turn
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
+  github PROJECT publish OWNER/REPO --confirm [--folder PATH]   Read action JSON from stdin
+  github PROJECT worktree OWNER/REPO NUMBER HEAD_SHA [--folder PATH]
+  github PROJECT pulls|issues [STATE] [PAGE] [--folder PATH]
+  github PROJECT pr|issue|files|reviews|inline|commits|comments|checks NUMBER [PAGE] [--folder PATH]
   alerts enable|disable PROJECT OWNER/REPO
   alerts link THREAD OWNER/REPO SHA|pr:NUMBER
   alerts list PROJECT           Project inbox and polling status
@@ -100,11 +108,51 @@ fn main() -> Result<()> {
             write!(io::stdout(), "{svg}")?;
         }
         "openair-plugin" => openair::adapter()?,
+        "delegate" | "children" | "collect" => children::run(&Store::open()?, cmd, rest)?,
+        "github" => github(&Store::open()?, rest)?,
         "alerts" => alerts(&Store::open()?, rest)?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
     }
     Ok(())
 }
+fn github(store: &Store, args: &[String]) -> Result<()> {
+    let (project, args) = args.split_first().context("Select a project")?;
+    let (tail, folder) = match args {
+        [queries @ .., flag, root] if flag == "--folder" => (queries, Some(root.as_str())),
+        _ => (args, None),
+    };
+    if let [op, repo, confirm] = tail
+        && op == "publish"
+    {
+        ensure!(
+            confirm == "--confirm",
+            "Review the action and pass --confirm"
+        );
+        let input = tail_input(omarchycode::MAX_PROMPT_BYTES)?;
+        let action = serde_json::from_str(&input)?;
+        let result = store.github_publish(project.parse()?, folder, repo, &action)?;
+        writeln!(io::stdout(), "{result}")?;
+        return Ok(());
+    }
+    if let [op, repo, number, head] = tail
+        && op == "worktree"
+    {
+        let pull = omarchycode::github::Pull {
+            repo: repo.to_ascii_lowercase(),
+            number: number.parse()?,
+            head: head.clone(),
+        };
+        let id = store.github_worktree(project.parse()?, folder, &pull)?;
+        writeln!(io::stdout(), "{id}")?;
+        return Ok(());
+    }
+    let q =
+        omarchycode::github::Query::parse(&tail.iter().map(String::as_str).collect::<Vec<_>>())?;
+    let page = store.github(project.parse()?, folder, q, None)?;
+    writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&page)?)?;
+    Ok(())
+}
+
 fn alerts(store: &Store, args: &[String]) -> Result<()> {
     let result = match args {
         [op, p, repo] if matches!(op.as_str(), "enable" | "disable") => {
@@ -145,10 +193,14 @@ fn tail(args: &[String], start: usize, limit: usize) -> Result<String> {
     if text != "-" {
         return Ok(text);
     }
+    tail_input(limit)
+}
+fn tail_input(limit: usize) -> Result<String> {
     let mut body = String::new();
     io::stdin()
         .take(u64::try_from(limit.saturating_add(1))?)
         .read_to_string(&mut body)?;
+    ensure!(body.len() <= limit, "Input too long");
     Ok(body)
 }
 fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
@@ -176,7 +228,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "worktree" | "changes" | "folder" | "reconnect" => return folders(store, cmd, id()?, args),
         "new" => json!(store.thread(id()?, arg(args, 1)?, None)?),
         "send" => return send(store, id()?, &tail(args, 1, omarchycode::MAX_PROMPT_BYTES)?),
-        "delegate" => return delegate(store, args),
+
         "edit" => {
             store.edit(id()?, &tail(args, 1, omarchycode::MAX_REPLY_BYTES)?)?;
             Value::Null
@@ -323,22 +375,6 @@ fn model(store: &Store, thread: i64, args: &[String]) -> Result<Value> {
         store.set_model(thread, (value != "-").then_some(value.as_str()))?;
     }
     Ok(json!(store.thread_by_id(thread)?.model))
-}
-
-fn delegate(store: &Store, args: &[String]) -> Result<()> {
-    let parent = if arg(args, 0)? == "here" {
-        env::var("OMARCHYCODE_THREAD")
-            .context("Use a thread number outside a running agent")?
-            .parse()?
-    } else {
-        arg(args, 0)?.parse()?
-    };
-    let project = store.thread_by_id(parent)?.project;
-    let prompt = tail(args, 2, omarchycode::MAX_PROMPT_BYTES)?;
-    omarchycode::validate_body(&prompt)?;
-    let child = store.thread(project, arg(args, 1)?, Some(parent))?;
-    writeln!(io::stderr(), "Thread {child}")?;
-    send(store, child, &prompt)
 }
 
 fn archive(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {

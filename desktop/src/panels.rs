@@ -7,18 +7,19 @@ use std::path::Path;
 
 impl Studio {
     pub fn form_open(&self) -> bool {
-        matches!(
-            self.panel,
-            Some(
-                Panel::Edit(..)
-                    | Panel::AddProfile
-                    | Panel::Project
-                    | Panel::Folder
-                    | Panel::Changes
-                    | Panel::Quit
-                    | Panel::Discard
+        self.github_composing()
+            || matches!(
+                self.panel,
+                Some(
+                    Panel::Edit(..)
+                        | Panel::AddProfile
+                        | Panel::Project
+                        | Panel::Folder
+                        | Panel::Changes
+                        | Panel::Quit
+                        | Panel::Discard
+                )
             )
-        )
     }
 
     pub fn show(&mut self, panel: Panel, tx: &mut Tx) {
@@ -34,6 +35,7 @@ impl Studio {
             self.profile_form = crate::profiles::Form::default();
             self.editing.clear();
         }
+        self.task_only = false;
         self.field.clear();
         self.name.clear();
         self.variant = None;
@@ -45,6 +47,9 @@ impl Studio {
         self.found = None;
         self.history = None;
         self.panel = Some(panel);
+        if panel == Panel::Github {
+            self.open_github();
+        }
         if panel == Panel::Changes {
             self.review = None;
             self.inspect();
@@ -58,6 +63,10 @@ impl Studio {
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
+        if self.github_composing() {
+            self.cancel_github();
+            return;
+        }
         if self.pending.history == RequestState::Active {
             self.pending.history = RequestState::Stale;
         }
@@ -167,6 +176,7 @@ impl Studio {
     pub fn panel_view(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let (title, content) = match panel {
+            Panel::Github => ("GitHub", self.github_view()),
             Panel::Changes => ("Project changes", self.changes()),
             Panel::Find => ("Find threads", self.found_threads()),
             Panel::Catalog => ("Prompt catalog", self.catalog()),
@@ -506,9 +516,40 @@ impl Studio {
         self.manage_profiles(content)
     }
 
+    fn context_choice(&self) -> El {
+        let c = self.data.colors;
+        let mut choices = row().gap(8.);
+        for (value, label) in [(false, "Recent context"), (true, "Task only")] {
+            let item = button(
+                format!("context-{value}"),
+                label,
+                c,
+                Action::TaskOnly(value),
+            );
+            let item = if value == self.task_only {
+                item.fill(c.tint)
+            } else {
+                item
+            };
+            choices = choices.child(item.child(text(label).font(LABEL).color(
+                if value == self.task_only {
+                    c.signal
+                } else {
+                    c.muted
+                },
+            )));
+        }
+        choices
+    }
+
     fn providers(&self, delegate: bool) -> El {
         let c = self.data.colors;
         let mut list = scroll("providers").gap(9.);
+        if delegate {
+            list = list
+                .child(self.context_choice())
+                .child(self.field("New worktree branch, or leave empty to share files", false));
+        }
         let active = self.active.target.thread.is_some() && !delegate;
         if active {
             list=list.child(text("This thread keeps its provider. Delegate to create a linked thread with another.").font(BODY).color(c.muted).wrap());
@@ -739,6 +780,7 @@ impl Studio {
             ("Move row divider", "Ctrl - or ="),
             ("Equalize panes", "Ctrl 0"),
             ("Changes and worktrees", "Ctrl G"),
+            ("GitHub", "Ctrl J"),
             ("Find threads", "Ctrl F"),
             ("Prompt catalog", "Ctrl K"),
             ("Project knowledge", "/brain help"),

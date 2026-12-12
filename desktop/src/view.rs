@@ -91,6 +91,13 @@ impl Studio {
                 c,
                 Action::Show(Panel::Changes),
             ))
+            .child(small(
+                "github",
+                "GitHub",
+                Icon::Pull,
+                c,
+                Action::Show(Panel::Github),
+            ))
             .child(el().grow(1.));
         if narrow || !self.sidebar {
             header = header
@@ -611,6 +618,9 @@ impl Studio {
         for message in messages.iter().take(128) {
             stream = stream.child(self.bubble(pane, message, busy));
         }
+        if !busy && batch.before.is_none() {
+            stream = self.collect_button(id, messages.last(), stream);
+        }
         if let Some(job) = job.filter(|_| batch.before.is_none()) {
             if messages
                 .last()
@@ -625,9 +635,7 @@ impl Studio {
                 stream = stream.child(self.decisions(id, request));
             }
         }
-        if batch.before.is_none()
-            && let Some(report) = self.reports.get(&id)
-        {
+        if let Some(report) = self.reports.get(&id).filter(|_| batch.before.is_none()) {
             stream = stream.child(self.knowledge_report(id, report));
         }
         let stream = reading.observe(id, stream);
@@ -642,6 +650,21 @@ impl Studio {
         } else {
             stream
         }
+    }
+
+    fn collect_button(&self, id: i64, last: Option<&omarchycode::Message>, stream: El) -> El {
+        if let Some(parent) = self.thread(id).and_then(|t| t.parent)
+            && let Some(reply) = last.filter(|m| m.role == "assistant")
+        {
+            return stream.child(named(
+                format!("collect-{id}"),
+                "Add reply to parent draft",
+                Icon::Back,
+                self.data.colors,
+                Action::Collect(parent, id, reply.id, reply.version),
+            ));
+        }
+        stream
     }
 
     fn knowledge_report(&self, id: i64, report: &str) -> El {

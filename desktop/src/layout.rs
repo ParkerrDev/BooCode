@@ -274,13 +274,69 @@ impl Studio {
     }
 
     pub fn choose(&mut self, provider: String, tx: &mut Tx) {
-        let delegate = self.panel == Some(crate::Panel::Delegate);
+        if self.panel == Some(Panel::Delegate) {
+            if let Some(parent) = self.active.target.thread
+                && self.space()
+            {
+                let branch = self.field.text.trim();
+                let options = omarchycode::Delegation {
+                    task_only: self.task_only,
+                    worktree: (!branch.is_empty()).then(|| branch.to_owned()),
+                };
+                self.write(crate::Change::Delegate(parent, provider, options));
+            } else {
+                self.note = Some("Open a thread and leave one pane free.".into());
+            }
+            return;
+        }
         self.panel = None;
-        if delegate {
-            self.split(self.active.target.thread, provider, tx);
-        } else if self.active.target.thread.is_none() {
+        if self.active.target.thread.is_none() {
             self.active.provider = provider;
             self.focus_editor(tx);
         }
+    }
+
+    pub fn open_child(&mut self, thread: omarchycode::Thread, tx: &mut Tx) {
+        let target = Target {
+            project: thread.project,
+            thread: Some(thread.id),
+            parent: None,
+        };
+        let Some(number) = self.vacancy() else {
+            self.select(target, tx);
+            return;
+        };
+        self.others
+            .insert(number, Pane::new(number, target, thread.provider));
+        self.expanded = false;
+        self.focus_pane(number, tx);
+        self.track_threads();
+        self.persist();
+    }
+
+    pub fn use_reply(&mut self, project: i64, reply: &omarchycode::ChildReply, tx: &mut Tx) {
+        let target = Target {
+            project,
+            thread: Some(reply.parent),
+            parent: None,
+        };
+        self.select(target, tx);
+        if self.active.target != target {
+            return;
+        }
+        let draft = &self.active.draft.text;
+        let gap = if draft.is_empty() { "" } else { "\n\n" };
+        let content = format!(
+            "{draft}{gap}Reply from {} (thread {})\n{}",
+            reply.provider, reply.child, reply.text
+        );
+        if content.len() > omarchycode::MAX_PROMPT_BYTES {
+            self.note = Some(
+                "The reply is too long to add to this draft. Copy a selection instead.".into(),
+            );
+            return;
+        }
+        self.active.draft = TextEdit::new(content);
+        self.focus_editor(tx);
     }
 }

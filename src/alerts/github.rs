@@ -20,7 +20,7 @@ fn label(value: Option<&Value>) -> Option<String> {
     (!clean.is_empty()).then_some(clean)
 }
 
-async fn get(url: &str, filter: &str) -> Result<Value> {
+pub(crate) async fn get(url: &str, filter: &str) -> Result<Value> {
     let mut cmd = Command::new("gh");
     cmd.args([
         "api",

@@ -16,6 +16,7 @@ pub(super) async fn available(req: &Request) -> Result<bool> {
     let cwd = req.roots.first().ok_or_else(missing)?;
     crate::folder::verify(cwd)?;
     let mut help = Command::new("bs");
+    super::restrict_environment(&mut help, req);
     help.current_dir(cwd).arg("--help");
     // The legacy shell treats unrecognized subcommands as model prompts.
     let usage = rpc::exchange(help, None).await?;
@@ -27,6 +28,7 @@ pub(super) async fn available(req: &Request) -> Result<bool> {
         return Ok(false);
     }
     let mut probe = Command::new("bs");
+    super::restrict_environment(&mut probe, req);
     probe.current_dir(cwd);
     rpc::protocol(
         probe,
@@ -68,6 +70,8 @@ fn request(req: &Request) -> Result<Call> {
         && let Some(session) = watch.resume(&scope)?
     {
         fields.insert("session".into(), json!(session));
+    } else if req.delegated {
+        fields.insert("text".into(), json!(req.text));
     }
     let mut args = req.profile.args.iter();
     if args.any(|arg| matches!(arg.as_str(), "-m" | "--model"))

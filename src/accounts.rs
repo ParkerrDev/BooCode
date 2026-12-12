@@ -222,6 +222,7 @@ impl Profile {
             .to_str()
             .ok_or_else(|| Error::Invalid("Temporary path needs UTF-8".into()))?;
         let req = crate::run::Request {
+            delegated: false,
             profile: self.clone(),
             roots: vec![path.to_owned()],
             text: "Reply with OK. Do not run tools or modify files.".into(),

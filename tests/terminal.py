@@ -48,7 +48,8 @@ def exercise(folder, keys, rows=40, columns=132):
 with tempfile.TemporaryDirectory() as folder:
     config = [{"name":name,"command":"cat"} for name in ('Aster','Birch','Cedar','Dune')]
     Path(folder,'providers.json').write_text(json.dumps(config))
-    exercise(folder, [(b'',b'Aster  /  1'), (b'/brain help\r',b'Local project only'),
+    exercise(folder, [(b'',b'Aster  /  1'), (b'/github help\r', b'/github pr 123'), (b'/github pr 0\r',b'Invalid GitHub number'),
+                      (b'/brain help\r',b'Local project only'),
                       (b'/brain run private\r',b'Nothing was sent'), (b'hello\r',b'assistant   hello'),
                       (b'\x0e',b'Birch  /  2'), (b'\x02%',b'Cedar  /  3'), (b'\x04',b'Dune  /  4'),
                       (b'\x1b[<0;78;4m', b'^B panes'), (b'\x1a',b'Birch  /  2'),

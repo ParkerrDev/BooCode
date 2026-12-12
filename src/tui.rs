@@ -474,7 +474,7 @@ impl Desk {
         } else if self.prefix {
             "  % split   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"
         } else {
-            " ^B panes   ^K commands   ^E edit   ^P prompts   ^L limits   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit   /brain help"
+            " ^B panes   ^K commands   ^E edit   ^P prompts   ^L limits   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit   /brain help   /github help"
         };
         queue!(
             out,
@@ -534,7 +534,7 @@ impl Pane {
         let prompt = std::mem::take(&mut self.draft);
         self.reply = format!("\nYou   {prompt}\n{}   ", self.provider);
         thread::spawn(move || {
-            if let Some(report) = store.brain_command(id, &prompt) {
+            if let Some(report) = store.local_command(id, &prompt) {
                 let _sent = tx.send(Update::Done(id, Ok(()), None, Some(report)));
                 return;
             }

@@ -22,6 +22,7 @@ pub enum Icon {
     Sidebar,
     Search,
     Branch,
+    Pull,
     Split,
     Copy,
     Edit,
@@ -65,6 +66,10 @@ impl Icon {
             Self::Sidebar => path!(
                 "Sidebar",
                 "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM9 4v16"
+            ),
+            Self::Pull => path!(
+                "Pull request",
+                "M5 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0v8m0 4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm14 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0-4V9q0-3-3-3h-4m3-3-3 3 3 3"
             ),
             Self::Branch => path!("Branch", "M5 4v8q0 4 4 4h10m-4-4 4 4-4 4"),
             Self::Split => path!(

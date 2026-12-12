@@ -29,6 +29,7 @@ impl Output<'_> {
 }
 
 pub(crate) struct Request {
+    pub delegated: bool,
     pub profile: Profile,
     pub roots: Vec<String>,
     pub text: String,
@@ -103,7 +104,13 @@ impl Store {
         let (on_saved, mut emit) = callbacks;
         on_saved(turn.clone());
         let mut tools = Vec::new();
+        let mut progress = crate::delegation::Progress::default();
         let outcome = provider::execute(&request, cancel, |event| {
+            if request.delegated
+                && let Some(watch) = &request.watch
+            {
+                progress.observe(watch, event);
+            }
             if let Output::Tool { name, failed } = event
                 && tools.len() < 1024
             {
@@ -209,6 +216,7 @@ impl Store {
             text
         };
         let request = Request {
+            delegated: parent.is_some(),
             watch: Some(crate::turn::Watch::new(self, thread, &turn, prompt, inbox)?),
             profile,
             roots,
@@ -220,9 +228,11 @@ impl Store {
 }
 fn context(db: &Connection, thread: i64, parent: Option<i64>, prompt: &str) -> Result<String> {
     let mut stmt = db.prepare(
-        "SELECT role,substr(body,1,32768) FROM messages
+        "SELECT role,substr(body,1,32768) FROM messages m
          WHERE role!='error' AND (thread=?1 OR
-         (thread=?2 AND id<=(SELECT last_message FROM handoffs WHERE child=?1)))
+         (thread=?2 AND id<=(SELECT last_message FROM handoffs WHERE child=?1)
+          AND coalesce((SELECT version FROM message_versions WHERE message=m.id),0)
+             =coalesce((SELECT version FROM handoff_revisions WHERE child=?1 AND message=m.id),0)))
          ORDER BY id DESC LIMIT 32",
     )?;
     let mut parts = Vec::new();

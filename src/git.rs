@@ -35,6 +35,22 @@ impl Store {
     /// # Errors
     /// Requires an unambiguous, available project root and valid branch.
     pub fn worktree_in(&self, project: i64, branch: &str, folder: Option<&str>) -> Result<i64> {
+        let root = self.worktree_root(project, folder)?;
+        self.checkout(Path::new(&root), branch, "HEAD")
+    }
+
+    pub(crate) fn worktree_root(&self, project: i64, folder: Option<&str>) -> Result<String> {
+        let roots = Self::scope(&self.db()?, project, folder)?;
+        check(
+            roots.len() == 1,
+            "Select a project folder before creating a worktree",
+        )?;
+        let root = roots.into_iter().next().ok_or_else(missing)?;
+        self.verify_directory(project, &root)?;
+        Ok(root)
+    }
+
+    pub(crate) fn checkout(&self, repo: &Path, branch: &str, commit: &str) -> Result<i64> {
         check(
             !branch.starts_with('-')
                 && !branch.is_empty()
@@ -44,14 +60,6 @@ impl Store {
                     .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)),
             "Enter a new branch name",
         )?;
-        let roots = Self::scope(&self.db()?, project, folder)?;
-        check(
-            roots.len() == 1,
-            "Select a project folder before creating a worktree",
-        )?;
-        let root = roots.first().ok_or_else(missing)?;
-        self.verify_directory(project, root)?;
-        let repo = Path::new(root);
         git(repo, &["check-ref-format", "--branch", branch])?;
         let parent = self.directory().join("worktrees");
         std::fs::create_dir_all(&parent)?;
@@ -60,9 +68,8 @@ impl Store {
             .tempdir_in(parent)?;
         let path = base.path().join("checkout");
         let folder = path.to_str().ok_or_else(missing)?;
-        // Release temporary ownership before Git can leave a registered checkout.
+        git(repo, &["worktree", "add", "-b", branch, folder, commit])?;
         let _persistent = base.keep();
-        git(repo, &["worktree", "add", "-b", branch, folder, "HEAD"])?;
         self.project(branch, &[folder.to_owned()]).map_err(|e| {
             Error::Invalid(format!(
                 "Worktree created at {folder}. Could not add project: {e}"
@@ -100,12 +107,17 @@ fn diff(root: &Path) -> Result<String> {
     Ok(status)
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String> {
+    let seconds = if args.first() == Some(&"fetch") {
+        180
+    } else {
+        30
+    };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
-            tokio::time::timeout(Duration::from_secs(30), output(root, args))
+            tokio::time::timeout(Duration::from_secs(seconds), output(root, args))
                 .await
                 .map_err(|_| Error::Invalid("Git timed out".into()))?
         })
@@ -144,15 +156,15 @@ async fn output(root: &Path, args: &[&str]) -> Result<String> {
         }
     )?;
     let status = child.wait().await?;
+    check(m <= 8192, "Git diagnostics exceed 8 KiB")?;
+    if !status.success() {
+        return Err(Error::Invalid(String::from_utf8_lossy(&err).trim().into()));
+    }
     if n > 131_072 {
         return Ok(format!(
             "{}\n[Truncated at 128 KiB]",
             String::from_utf8_lossy(&out)
         ));
-    }
-    check(m <= 8192, "Git diagnostics exceed 8 KiB")?;
-    if !status.success() {
-        return Err(Error::Invalid(String::from_utf8_lossy(&err).trim().into()));
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
