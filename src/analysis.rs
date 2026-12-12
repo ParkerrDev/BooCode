@@ -13,11 +13,180 @@ const ANSWER: &str = "performance_v3.mean_time_to_first_answer_token_seconds";
 const INPUT: &str = "pricing.price_1m_input_tokens";
 const OUTPUT: &str = "pricing.price_1m_output_tokens";
 
-/// Compare public language models on a worker thread.
-/// # Errors
-/// Requires the Artificial Analysis MCP server on PATH and a network connection.
-pub fn models(query: &str) -> Result<String> {
-    check(query.len() <= 128, "Shorten the model name")?;
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Comparison {
+    pub source: String,
+    pub retrieved: String,
+    pub version: String,
+    pub variants: Vec<Variant>,
+    #[serde(skip)]
+    pub warning: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Variant {
+    pub id: Option<String>,
+    pub name: String,
+    pub measurements: [String; 6],
+    pub url: String,
+    #[serde(skip)]
+    pub link: Option<crate::ModelLink>,
+}
+
+impl Comparison {
+    #[must_use]
+    pub fn report(&self) -> String {
+        let mut lines: Vec<_> = self.warning.iter().cloned().collect();
+        lines.push(format!(
+            "Artificial Analysis · {}\n{}\nIntelligence Index, highest first · version {} · performance v3",
+            self.retrieved, self.source, self.version
+        ));
+        if self.variants.is_empty() {
+            lines.push("No measured models matched.".into());
+        }
+        for v in &self.variants {
+            let [index, speed, first, answer, input, output] = &v.measurements;
+            lines.push(format!(
+                "{}\nIndex {index} · {speed} tokens/s · first token {first} s · first answer {answer} s\nUSD per 1M tokens, input {input} / output {output}\n{}",
+                v.name, v.url
+            ));
+        }
+        lines.join("\n\n")
+    }
+
+    fn parse(data: &Value) -> Result<Self> {
+        let rows = data
+            .get("models")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Invalid("Missing leaderboard".into()))?;
+        Ok(Self {
+            retrieved: text(data, "retrieved_at"),
+            source: text(data, "source"),
+            version: text(data, "intelligence_index_version"),
+            variants: rows.iter().take(12).map(variant).collect(),
+            warning: None,
+        })
+    }
+}
+
+fn variant(model: &Value) -> Variant {
+    let id = model.get("id").and_then(Value::as_str).filter(|id| {
+        !id.is_empty()
+            && id.len() <= 128
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    let value = |key: &str| {
+        model
+            .get("values")
+            .and_then(|v| v.get(key))
+            .and_then(Value::as_f64)
+            .map_or_else(
+                || "n/a".to_owned(),
+                |n| {
+                    if n > 0. && n < 0.01 {
+                        n.to_string()
+                    } else {
+                        format!("{n:.2}")
+                    }
+                },
+            )
+    };
+    Variant {
+        id: id.map(str::to_owned),
+        name: text(model, "name"),
+        measurements: [INDEX, SPEED, FIRST, ANSWER, INPUT, OUTPUT].map(value),
+        url: text(model, "url"),
+        link: None,
+    }
+}
+
+impl crate::Store {
+    /// Query public measurements and retain the last successful result for offline use.
+    /// # Errors
+    /// Reports storage failures and unavailable results with no cached match.
+    pub fn compare_models(&self, query: &str) -> Result<Comparison> {
+        self.lookup(query, fetch)
+    }
+
+    fn lookup(
+        &self,
+        query: &str,
+        fetch: impl FnOnce(&str) -> Result<Comparison>,
+    ) -> Result<Comparison> {
+        check(query.len() <= 128, "Shorten the model name")?;
+        let key = blake3::hash(query.as_bytes()).to_hex().to_string();
+        let wait: i64 = self.db()?.query_row(
+            "SELECT coalesce((SELECT until-unixepoch() FROM analysis_backoff),0)",
+            [],
+            |r| r.get(0),
+        )?;
+        let result = if wait > 0 {
+            Err(Error::Invalid(format!(
+                "Artificial Analysis rate limit. Retry after {wait} seconds."
+            )))
+        } else {
+            fetch(query)
+        };
+        match result {
+            Ok(list) => {
+                self.write(|db| {
+                    db.execute(
+                        "INSERT OR REPLACE INTO analysis_cache VALUES(?,?)",
+                        rusqlite::params![key, serde_json::to_string(&list)?],
+                    )?;
+                    db.execute(
+                        "DELETE FROM analysis_cache WHERE rowid NOT IN
+                         (SELECT rowid FROM analysis_cache ORDER BY rowid DESC LIMIT 32)",
+                        [],
+                    )?;
+                    Ok(())
+                })?;
+                Ok(list)
+            }
+            Err(error) => self.fallback(&key, wait, error),
+        }
+    }
+    fn fallback(&self, key: &str, wait: i64, error: Error) -> Result<Comparison> {
+        use rusqlite::OptionalExtension;
+        let reason = error.to_string();
+        if wait <= 0
+            && let Some(delay) = retry_after(&reason)
+        {
+            self.db()?.execute(
+                "INSERT INTO analysis_backoff VALUES(1,unixepoch()+?)
+                         ON CONFLICT(singleton) DO UPDATE SET until=max(until,excluded.until)",
+                [delay],
+            )?;
+        }
+        let cached: Option<String> = self
+            .db()?
+            .query_row(
+                "SELECT result FROM analysis_cache WHERE lookup=?",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(raw) = cached else { return Err(error) };
+        let mut list: Comparison = serde_json::from_str(&raw)?;
+        list.warning = Some(format!("Saved results · {reason}"));
+        Ok(list)
+    }
+}
+
+fn retry_after(reason: &str) -> Option<u32> {
+    let text = reason.to_ascii_lowercase();
+    let delay = ["retry after ", "retry in "].iter().find_map(|prefix| {
+        let (_, remaining) = text.split_once(prefix)?;
+        remaining
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse::<u32>()
+            .ok()
+    });
+    delay.or_else(|| (text.contains("429") || text.contains("rate limit")).then_some(60))
+}
+
+fn fetch(query: &str) -> Result<Comparison> {
     let args = json!({"text":query,"limit":12,"fields":[INDEX,SPEED,FIRST,ANSWER,INPUT,OUTPUT],"sort_by":INDEX,"order":"desc"});
     let data = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -27,43 +196,9 @@ pub fn models(query: &str) -> Result<String> {
                 .await
                 .map_err(|_| Error::Invalid("Artificial Analysis timed out".into()))?
         })?;
-    report(&data)
+    Comparison::parse(&data)
 }
 
-fn report(data: &Value) -> Result<String> {
-    let rows = data
-        .get("models")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::Invalid("Missing leaderboard".into()))?;
-    let mut lines = vec![format!(
-        "Artificial Analysis · {}\n{}\nIntelligence Index, highest first · version {} · performance v3",
-        text(data, "retrieved_at"),
-        text(data, "source"),
-        text(data, "intelligence_index_version")
-    )];
-    if rows.is_empty() {
-        lines.push("No measured models matched.".into());
-    }
-    for model in rows.iter().take(12) {
-        let value = |key: &str| {
-            model
-                .get("values")
-                .and_then(|v| v.get(key))
-                .and_then(Value::as_f64)
-                .map_or_else(|| "n/a".to_owned(), |n| format!("{n:.2}"))
-        };
-        lines.push(format!(
-            "{}\nIndex {} · {} tokens/s · first token {} s · first answer {} s\nUSD per 1M tokens, input {} / output {}\n{}",
-            text(model, "name"),
-            value(INDEX),
-            value(SPEED),
-            value(FIRST),value(ANSWER),
-            value(INPUT),
-            value(OUTPUT),text(model,"url")
-        ));
-    }
-    Ok(lines.join("\n\n"))
-}
 fn clean(raw: &str) -> String {
     raw.chars().filter(|c| !c.is_control()).take(512).collect()
 }
@@ -130,7 +265,7 @@ mod tests {
     fn comparison_keeps_units_variants_and_unknown_measurements() -> Result<()> {
         let data = json!({"source":"https://example.test","retrieved_at":"2026-12-11","intelligence_index_version":"4.1",
         "models":[{"name":"Test (High)","values":{(INDEX):72,(FIRST):0.65,(ANSWER):2.5,(INPUT):0,(OUTPUT):5,(SPEED):null}}]});
-        let result = report(&data)?;
+        let result = Comparison::parse(&data)?.report();
         for token in [
             "https://example.test",
             "2026-12-11",
@@ -151,5 +286,93 @@ mod tests {
     fn error_beats_partial_data_and_keeps_retry_instructions() {
         let data = json!({"result":{"isError":true,"structuredContent":{},"content":[{"text":"429 retry in 12s\u{1b}"}]}});
         assert!(matches!(response(&data),Err(Error::Invalid(e)) if e=="429 retry in 12s"));
+    }
+
+    #[test]
+    fn saved_results_keep_their_source_and_throttle_across_processes() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = crate::Store::at(dir.path())?;
+        let data = json!({"retrieved_at":"a prior time", "source":"test", "models":[{"id":"one","name":"Original"}]});
+        let fresh = store.lookup("one", |_| Comparison::parse(&data))?;
+        let cached = store.lookup("one", |_| Err(Error::Invalid("Offline".into())))?;
+        assert!(cached.report().contains(&fresh.report()));
+        assert!(cached.report().contains("Saved results · Offline"));
+        let throttled = store.lookup("one", |_| {
+            Err(Error::Invalid("HTTP 429. Retry after 123 seconds.".into()))
+        })?;
+        assert!(throttled.report().contains("123 seconds"));
+        let reopened = crate::Store::at(dir.path())?;
+        let call = |_: &str| Comparison::parse(&json!({"models":[]}));
+        assert!(reopened.lookup("two", call).is_err());
+        assert!(reopened.lookup("one", call)?.report().contains("Original"));
+        store
+            .db()?
+            .execute("UPDATE analysis_backoff SET until=unixepoch()-1", [])?;
+        let updated = reopened.lookup("one", call)?;
+        assert!(updated.variants.is_empty() && updated.warning.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn links_distinguish_profiles_and_reasoning_variants_and_reject_stale_choices()
+    -> anyhow::Result<()> {
+        use crate::{Store, Target};
+        use anyhow::Context;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("providers.json");
+        std::fs::write(
+            &path,
+            r#"[{"name":"A","command":"bs"},{"name":"B","command":"bs"}]"#,
+        )?;
+        let store = Store::at(dir.path())?;
+        let list = Comparison::parse(&json!({"models":[
+            {"name":"Foo High","slug":"foo","id":"high"},
+            {"name":"Foo Low","slug":"foo","id":"low"},
+            {"name":"Foo","slug":"foo"}
+        ]}))?;
+        let original = store.model_choices("A", list.clone())?;
+        let first = original
+            .variants
+            .first()
+            .and_then(|v| v.link.as_ref())
+            .context("high")?;
+        let blank = Target::blank(1);
+        assert!(store.choose_model(first, blank, "invalid").is_err());
+        assert!(store.snapshot()?.threads.is_empty());
+        let id = store.choose_model(first, blank, "local/high")?;
+        assert!(store.choose_model(first, blank, "local/stale").is_err());
+        let reopened = Store::at(dir.path())?;
+        let saved = reopened.model_choices("A", list.clone())?;
+        let high = saved
+            .variants
+            .first()
+            .and_then(|v| v.link.as_ref())
+            .context("saved")?;
+        assert_eq!(high.saved(), Some("local/high"));
+        let low = saved
+            .variants
+            .get(1)
+            .and_then(|v| v.link.as_ref())
+            .context("low")?;
+        assert!(low.saved().is_none());
+        assert!(saved.variants.last().context("unnamed")?.link.is_none());
+        let other = reopened.model_choices("B", list)?;
+        let separate = other
+            .variants
+            .first()
+            .and_then(|v| v.link.as_ref())
+            .context("other")?;
+        assert!(separate.saved().is_none());
+        let target = Target {
+            thread: Some(id),
+            ..blank
+        };
+        assert!(store.choose_model(separate, target, "local/other").is_err());
+        std::fs::write(&path, r#"[{"name":"A","command":"bs","args":["run"]}]"#)?;
+        assert!(store.choose_model(high, target, "local/new").is_err());
+        assert_eq!(store.thread_by_id(id)?.model.as_deref(), Some("local/high"));
+        assert_eq!(store.snapshot()?.threads.len(), 1);
+        assert!(store.messages(id)?.is_empty());
+        Ok(())
     }
 }

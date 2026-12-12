@@ -21,6 +21,18 @@ if __file__ != '/exercise.py':
     extra = []
     if '--desktop' in sys.argv[2:]:
         extra = json.loads(subprocess.check_output([sys.executable, Path(__file__).with_name('rune-mounts')]))
+    if '--analysis' in sys.argv[2:]:
+        if not extra:
+            raise SystemExit('Use --desktop with --analysis')
+        server = Path(shutil.which('artificial-analysis-mcp') or 'artificial-analysis-mcp').resolve(strict=True)
+        venv = server.parent.parent
+        runtime = (server.parent / 'python').readlink().parent.parent
+        if not (venv / 'pyvenv.cfg').is_file() or not runtime.name.startswith('cpython-'):
+            raise SystemExit('Use the uv tool installation of artificial-analysis-mcp')
+        extra.extend(['--ro-bind', str(venv), str(venv), '--ro-bind', str(runtime), str(runtime),
+                      '--ro-bind', str(server), '/local/artificial-analysis-mcp',
+                      '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+                      '--setenv', 'OC_TEST_ANALYSIS', '1'])
     os.execvp('bwrap', [
         'bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--ro-bind', '/usr', '/usr',
         '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
@@ -138,7 +150,16 @@ for filename in ['sample.txt','another.txt']:
     print('Verified fresh file contents and saved reply for',filename)
 interactive()
 if Path('/desktop-test').is_file():
+    if os.getenv('OC_TEST_ANALYSIS'):
+        assert model == 'qwen4-35b-a3b-geode-q4i', 'Check the local model before mapping this variant'
+        path = config / 'brainshell.json'
+        settings = json.loads(path.read_text())
+        models = settings['providers']['local']['models']
+        models['measured'] = models.pop('check')
+        path.write_text(json.dumps(settings))
     Path('rune.txt').write_text(secrets.token_hex(8)+'\n')
     subprocess.run(['/desktop-test','--ignored','--exact','tests::live_brainshell_in_rune'],
                    timeout=90,check=True)
+    if os.getenv('OC_TEST_ANALYSIS'):
+        print('PASS: live Artificial Analysis Qwen4 Low selection in Rune and Brainshell model override')
 print('PASS: Brainshell, cancellation, recovery, live tool reads, progress, clean history.',model)

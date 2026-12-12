@@ -154,12 +154,29 @@ collector. A profile may specify its own absolute `usage_file` in
 each reported window. An expired window or credit disappears until the
 next reading. A reading expires after an hour. Offline, stale and missing
 readings have distinct labels. A zero is shown only when reported.
-Artificial Analysis searches require `artificial-analysis-mcp` on PATH.
-Search from the models panel for measured variants, output speed, latency
-and token prices. To use a model, enter the exact ID accepted by the pane's
-provider and choose **Apply to pane**. Clear it to use the profile default.
-A leaderboard name can refer to multiple variants and does not select one
-automatically. This works with Codex, Claude, OpenCode and Brainshell. The latter two use
+
+### Compare and choose models
+
+Open **Model scores** and search for a model. The public Artificial Analysis
+leaderboard ranks measured variants by Intelligence Index. Times are in
+seconds and prices are in USD per million input or output tokens. Missing
+values and unpublished versions appear as `n/a`. **Copy results** includes
+the source links and retrieval time.
+
+Select the exact variant and enter the ID your provider accepts. **Save and
+apply** remembers that pair for this account configuration and sets the
+pane's next turn. Verify the provider's effort and deployment settings too.
+Two variants can share a release name. To skip saving a mapping, enter the
+ID without selecting a result and choose **Apply to pane**. Clear the field
+with no variant selected to use the profile default.
+
+Live searches require `artificial-analysis-mcp` on PATH. The desktop and
+`omarchycode models QUERY` share a local cache of the last 32 successful
+queries. Offline and rate-limited searches label saved results with their
+original retrieval time. Queries without a saved result show the error.
+A retry delay applies across restarts.
+
+This works with Codex, Claude, OpenCode and Brainshell. The latter two use
 `provider/model`. To inspect, set or clear the override from a shell, use
 `omarchycode model THREAD`, `omarchycode model THREAD ID` or
 `omarchycode model THREAD -`. No turn is sent when choosing a model.

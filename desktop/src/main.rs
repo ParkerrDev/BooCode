@@ -2,6 +2,7 @@ mod check;
 mod controls;
 mod grid;
 mod layout;
+mod models;
 mod panels;
 mod profiles;
 mod reading;
@@ -18,22 +19,7 @@ use rune::{App, AppSpec, Chrome, Key, KeyEvent, TextEdit, Tx, Waker};
 use std::collections::BTreeMap;
 use worker::{Change, Data, Done, Event, Job, Worker};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Target {
-    project: i64,
-    thread: Option<i64>,
-    parent: Option<i64>,
-}
-
-impl Target {
-    fn blank(project: i64) -> Self {
-        Self {
-            project,
-            thread: None,
-            parent: None,
-        }
-    }
-}
+use omarchycode::Target;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Panel {
@@ -74,6 +60,7 @@ enum Action {
     History(u32),
     Copy(i64),
     CopyModels,
+    PickVariant(usize),
     SetModel,
     EditProfile(String),
     TestProfile,
@@ -105,7 +92,8 @@ struct Studio {
     field: TextEdit,
     name: TextEdit,
     profile_form: profiles::Form,
-    models: Option<String>,
+    models: Option<omarchycode::Comparison>,
+    variant: Option<usize>,
     review: Option<String>,
     matches: Option<Vec<String>>,
     found: Option<Vec<i64>>,
@@ -222,6 +210,7 @@ impl Studio {
             name: TextEdit::default(),
             profile_form: profiles::Form::default(),
             models: None,
+            variant: None,
             review: None,
             matches: None,
             found: None,
@@ -394,10 +383,11 @@ impl Studio {
             Action::EditProfile(name) => self.edit_profile(&name, tx),
             Action::TestProfile => self.write(Change::Test(self.profile_from_form())),
             Action::Enabled(name, value) => self.write(Change::Enable(name, value)),
+            Action::PickVariant(index) => self.pick_variant(index, tx),
             Action::SetModel => self.set_model(),
             Action::CopyModels => {
                 if let Some(result) = &self.models {
-                    tx.copy(result.clone());
+                    tx.copy(result.report());
                 }
             }
             Action::Clear => self.note = None,
@@ -551,9 +541,8 @@ impl Studio {
                     Err(error) => self.note = Some(error),
                 }
             }
-            Event::Results(result) => {
-                self.pending.search = false;
-                self.models = Some(result.unwrap_or_else(|error| error));
+            Event::Results(target, provider, result) => {
+                self.accept_models(target, &provider, result);
             }
             Event::Failed(error) => self.note = Some(error),
             Event::Sources => {

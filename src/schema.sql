@@ -82,3 +82,13 @@ BEGIN
  INSERT INTO thread_folders(thread,path)
  SELECT NEW.id,path FROM thread_folders WHERE thread=NEW.parent;
 END;
+CREATE TABLE IF NOT EXISTS model_links(
+ profile TEXT NOT NULL, variant TEXT NOT NULL, model TEXT NOT NULL,
+ PRIMARY KEY(profile,variant)
+);
+CREATE TABLE IF NOT EXISTS analysis_cache(
+ lookup TEXT PRIMARY KEY, result TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analysis_backoff(
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1), until INTEGER NOT NULL
+);

@@ -642,13 +642,18 @@ fn live_brainshell_in_rune() -> Result<()> {
         "Use bin/check-brainshell with --desktop"
     );
     let store = Store::open()?;
-    let id = store.thread_with_model(1, "Brainshell", None, Some("local/check"))?;
+    let analysis = std::env::var_os("OC_TEST_ANALYSIS").is_some();
+    let model = (!analysis).then_some("local/check");
+    let id = store.thread_with_model(1, "Brainshell", None, model)?;
     store.save_layout(&[id])?;
     let state = Studio::open(Ok(store.clone()), String::new());
     let mut rt = Runtime::new(state, Studio::view, (1120., 780.), rune::Env::new(true, 1.));
     rt.frame(0.);
     rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
     settle_write(&mut rt)?;
+    if analysis {
+        select_live_variant(&mut rt, &store, id)?;
+    }
     click(&mut rt, "pane-1/prompt")?;
     rt.paste(
         "Use your read tool on rune.txt in this directory. Reply only with the line in the file.",
@@ -682,5 +687,97 @@ fn live_brainshell_in_rune() -> Result<()> {
             .and_then(|a| a.title.as_deref()),
         Some("read")
     );
+    Ok(())
+}
+
+fn select_live_variant(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<()> {
+    click(rt, "models")?;
+    click(rt, "field")?;
+    rt.paste("Qwen4 35B A3B (Low)");
+    rt.frame(0.);
+    click(rt, "search")?;
+    pump_until(rt, |s| !s.pending.search)?;
+    let list = rt
+        .state
+        .models
+        .as_ref()
+        .with_context(|| format!("Missing live results. {:?}", rt.state.note))?;
+    assert!(list.warning.is_none());
+    let entry = list
+        .variants
+        .first()
+        .context("Missing low-effort variant")?;
+    assert_eq!(
+        entry.id.as_deref(),
+        Some("4151e667-9456-4c94-907f-2526f9dc88af")
+    );
+    assert_eq!(entry.name, "Qwen4 35B A3B (Low)");
+    assert!(entry.link.as_ref().context("mapping")?.saved().is_none());
+    click(rt, "variant-0")?;
+    assert_eq!(rt.state.variant, Some(0));
+    rt.paste("local/measured");
+    rt.frame(0.);
+    click(rt, "set-model")?;
+    settle_write(rt)?;
+    assert_eq!(
+        store.thread_by_id(id)?.model.as_deref(),
+        Some("local/measured")
+    );
+    assert!(store.messages(id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_saved_variant_fills_the_model_field_and_never_runs_a_turn() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let variant = omarchycode::Variant {
+        id: Some("one".into()),
+        name: "Measured".into(),
+        url: "source".into(),
+        measurements: std::array::from_fn(|_| "n/a".into()),
+        link: None,
+    };
+    let list = omarchycode::Comparison {
+        variants: vec![variant],
+        retrieved: "yesterday".into(),
+        source: "source".into(),
+        version: "2".into(),
+        warning: Some("Offline".into()),
+    };
+    let mut rt = open(&dir, (1120., 740.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    settle_write(&mut rt)?;
+    rt.paste("preserved");
+    rt.frame(0.);
+    for saved in [false, true] {
+        click(&mut rt, "models")?;
+        let choices = store.model_choices(&rt.state.active.provider, list.clone())?;
+        rt.update(move |s, tx| {
+            s.models = Some(choices);
+            tx.settle();
+        });
+        rt.frame(0.);
+        click(&mut rt, "variant-0")?;
+        if saved {
+            assert_eq!(rt.state.name.text, "my-model");
+            click(&mut rt, "variant-0")?;
+            assert!(rt.state.variant.is_none());
+        } else {
+            assert_eq!(rt.state.name.text, "");
+            rt.paste("my-model");
+            rt.frame(0.);
+            click(&mut rt, "set-model")?;
+            settle_write(&mut rt)?;
+            let id = rt.state.active.target.thread.context("pane")?;
+            assert_eq!(store.thread_by_id(id)?.model.as_deref(), Some("my-model"));
+            assert!(store.messages(id)?.is_empty());
+            assert_eq!(rt.state.active.draft.text, "preserved");
+            store.set_model(id, None)?;
+            rt.update(|s, _| s.refresh());
+            settle_write(&mut rt)?;
+        }
+    }
+    assert_eq!(rt.state.name.text, "");
     Ok(())
 }

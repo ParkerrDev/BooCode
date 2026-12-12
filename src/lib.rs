@@ -15,7 +15,8 @@ mod session;
 mod store;
 mod turn;
 pub use accounts::Profile;
-pub use analysis::models;
+pub use analysis::{Comparison, Variant};
+pub use model::ModelLink;
 pub use run::Output;
 use serde::{Deserialize, Serialize};
 pub use session::{Client, Session};
@@ -96,3 +97,21 @@ pub struct Snapshot {
     pub prompts: Vec<String>,
 }
 pub use store::validate as validate_body;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Target {
+    pub project: i64,
+    pub thread: Option<i64>,
+    pub parent: Option<i64>,
+}
+
+impl Target {
+    #[must_use]
+    pub fn blank(project: i64) -> Self {
+        Self {
+            project,
+            thread: None,
+            parent: None,
+        }
+    }
+}

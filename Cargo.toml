@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
+blake3 = "1"
 crossterm = "0.29"
 rusqlite = { version = "0.41", features = ["bundled","functions"] }
 serde = { version = "1", features = ["derive"] }

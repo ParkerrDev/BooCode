@@ -36,11 +36,10 @@ impl Studio {
         }
         self.field.clear();
         self.name.clear();
-        if panel == Panel::Models
-            && let Some(id) = self.active.target.thread
-            && let Some(model) = self.thread(id).and_then(|t| t.model.as_ref())
-        {
-            self.name = TextEdit::new(model.clone());
+        self.variant = None;
+        self.models = None;
+        if panel == Panel::Models {
+            self.clear_variant();
         }
         self.matches = None;
         self.found = None;
@@ -123,10 +122,16 @@ impl Studio {
             Some(panel @ (Panel::Catalog | Panel::Models | Panel::Find))
                 if !self.pending.search =>
             {
+                if panel == Panel::Models && self.variant.is_some() {
+                    self.clear_variant();
+                }
                 if let Some(worker) = &self.worker {
                     use crate::worker::Search;
                     let mode = match panel {
-                        Panel::Models => Search::Models,
+                        Panel::Models => {
+                            self.models = None;
+                            Search::Models(self.active.target, self.active.provider.clone())
+                        }
                         Panel::Find => Search::Threads,
                         _ => Search::Prompts,
                     };
@@ -556,7 +561,7 @@ impl Studio {
         ))
     }
 
-    fn search(&self, hint: &str) -> El {
+    pub(super) fn search(&self, hint: &str) -> El {
         let label = if self.pending.search {
             "Searching…"
         } else {
@@ -719,70 +724,6 @@ impl Studio {
                     .child(self.field("New branch", false))
                     .child(primary("checkout", "Create worktree", c, Action::Submit)),
             )
-    }
-
-    pub fn set_model(&mut self) {
-        if self.panel != Some(Panel::Models) || self.busy() {
-            return;
-        }
-        let model = self.name.text.trim();
-        if model.is_empty() && self.active.target.thread.is_none() {
-            self.note = Some("This pane already uses the provider default.".into());
-            return;
-        }
-        self.write(Change::Model(
-            self.active.target,
-            self.active.provider.clone(),
-            (!model.is_empty()).then(|| model.to_owned()),
-        ));
-    }
-
-    fn models(&self) -> El {
-        let c = self.data.colors;
-        let mut content = col()
-            .grow(1.)
-            .min_h(0.)
-            .gap(12.)
-            .child(self.search("Search language models"))
-            .child(
-                text(format!(
-                    "{} · Enter the provider’s model ID or clear it for the default.",
-                    self.active.provider
-                ))
-                .font(CAPTION)
-                .color(c.muted)
-                .wrap_anywhere(),
-            )
-            .child(
-                row()
-                    .center_y()
-                    .gap(10.)
-                    .child(self.field("Provider model ID", true))
-                    .child(
-                        primary("set-model", "Apply to pane", c, Action::SetModel)
-                            .disabled(self.busy()),
-                    ),
-            );
-        if let Some(result) = &self.models {
-            content = content
-                .child(named(
-                    "copy-results",
-                    "Copy results",
-                    Icon::Copy,
-                    c,
-                    Action::CopyModels,
-                ))
-                .child(
-                    scroll("results").child(
-                        text(result.clone())
-                            .font(CODE)
-                            .color(c.text)
-                            .wrap_anywhere()
-                            .selectable(true),
-                    ),
-                );
-        }
-        content
     }
 
     fn help(&self) -> El {

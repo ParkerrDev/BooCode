@@ -69,7 +69,11 @@ fn main() -> Result<()> {
                 "Use the omarchy-diagnose-crash skill to diagnose PID {pid} on this machine. Report evidence and suggested fixes before changing anything."
             ));
         }
-        "models" => writeln!(io::stdout(), "{}", omarchycode::models(&rest.join(" "))?)?,
+        "models" => writeln!(
+            io::stdout(),
+            "{}",
+            Store::open()?.compare_models(&rest.join(" "))?.report()
+        )?,
         "icon" => {
             let accent = format!("#{:06x}", omarchycode::palette("system").accent);
             let svg = include_str!("../assets/icon.svg").replacen("#9ece6a", &accent, 1);

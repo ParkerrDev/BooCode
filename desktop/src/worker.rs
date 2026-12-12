@@ -106,6 +106,7 @@ pub enum Change {
     Revise(i64, i64, Option<String>),
     Start(Target, String, String),
     Model(Target, String, Option<String>),
+    Link(Target, Box<omarchycode::ModelLink>, String),
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +132,21 @@ fn scope(
         store.thread_in_folder(target.project, provider, target.parent, folder)?
     };
     Ok(Done::Configured(thread))
+}
+
+fn set_model(
+    store: &Store,
+    target: Target,
+    provider: &str,
+    model: Option<&str>,
+) -> omarchycode::Result<Done> {
+    let id = if let Some(id) = target.thread {
+        store.set_model(id, model)?;
+        id
+    } else {
+        store.thread_with_model(target.project, provider, target.parent, model)?
+    };
+    Ok(Done::Configured(id))
 }
 
 impl Change {
@@ -169,19 +185,13 @@ impl Change {
             Self::Revise(id, version, body) => {
                 store.revise_if_unchanged(id, version, body.as_deref())?;
             }
+            Self::Link(target, link, model) => {
+                return store
+                    .choose_model(&link, target, &model)
+                    .map(Done::Configured);
+            }
             Self::Model(target, provider, model) => {
-                let thread = if let Some(id) = target.thread {
-                    store.set_model(id, model.as_deref())?;
-                    id
-                } else {
-                    store.thread_with_model(
-                        target.project,
-                        &provider,
-                        target.parent,
-                        model.as_deref(),
-                    )?
-                };
-                return Ok(Done::Configured(thread));
+                return set_model(store, target, &provider, model.as_deref());
             }
             Self::Start(target, provider, prompt) => {
                 let thread = match target.thread {
@@ -198,7 +208,7 @@ impl Change {
 pub enum Search {
     Threads,
     Prompts,
-    Models,
+    Models(Target, String),
 }
 
 pub enum Event {
@@ -207,7 +217,7 @@ pub enum Event {
     Review(i64, Option<String>, String),
     Delta(i64, String),
     Finished(i64, Option<String>),
-    Results(Result<String, String>),
+    Results(Target, String, Result<omarchycode::Comparison, String>),
     Found(Result<Vec<i64>, String>),
     Matches(Result<Vec<String>, String>),
     History(i64, i64, Result<omarchycode::Revision, String>),
@@ -347,8 +357,11 @@ impl Worker {
 
     pub fn search(&self, query: String, mode: Search) -> std::io::Result<()> {
         self.task(move |store| match mode {
-            Search::Models => {
-                Event::Results(omarchycode::models(&query).map_err(|e| e.to_string()))
+            Search::Models(target, provider) => {
+                let result = store
+                    .compare_models(&query)
+                    .and_then(|list| store.model_choices(&provider, list));
+                Event::Results(target, provider, result.map_err(|e| e.to_string()))
             }
             Search::Threads => Event::Found(store.find_threads(&query).map_err(|e| e.to_string())),
             Search::Prompts => Event::Matches(store.prompts(&query).map_err(|e| e.to_string())),
