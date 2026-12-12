@@ -186,17 +186,84 @@ fn retry_after(reason: &str) -> Option<u32> {
     delay.or_else(|| (text.contains("429") || text.contains("rate limit")).then_some(60))
 }
 
+const BOARD: &str = "https://artificialanalysis.ai/leaderboards/models";
+
+fn page_version(html: &str) -> Option<String> {
+    let normalized = html.replace(r#"\""#, "\"");
+    let prefix = r#""name":"Artificial Analysis Intelligence Index v"#;
+    let suffix = r#"","shortName":"Artificial Analysis Intelligence Index","href":"/evaluations/artificial-analysis-intelligence-index""#;
+    let mut versions = normalized.match_indices(prefix).filter_map(|(start, _)| {
+        let label = normalized.get(start.checked_add(prefix.len())?..)?;
+        let end = label.find('"')?;
+        let version = label.get(..end)?;
+        if version.len() > 16 || !label.get(end..)?.starts_with(suffix) {
+            return None;
+        }
+        let mut parts = version.split('.');
+        let valid = parts
+            .by_ref()
+            .take(3)
+            .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()));
+        (valid && parts.next().is_none()).then_some(version)
+    });
+    let first = versions.next()?;
+    versions
+        .all(|other| first == other)
+        .then(|| format!("unreported · website v{first}"))
+}
+
+async fn leaderboard_version() -> Option<String> {
+    const LIMIT: u64 = 4_194_304;
+    let mut child = Command::new("curl")
+        .args([
+            "--disable",
+            "--silent",
+            "--fail",
+            "--max-time",
+            "5",
+            "--max-filesize",
+            "4194304",
+            BOARD,
+        ])
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut html = String::new();
+    let n = child
+        .stdout
+        .take()?
+        .take(LIMIT.saturating_add(1))
+        .read_to_string(&mut html)
+        .await
+        .ok()?;
+    if u64::try_from(n).ok()? > LIMIT || !child.wait().await.ok()?.success() {
+        return None;
+    }
+    page_version(&html)
+}
+
 fn fetch(query: &str) -> Result<Comparison> {
     let args = json!({"text":query,"limit":12,"fields":[INDEX,SPEED,FIRST,ANSWER,INPUT,OUTPUT],"sort_by":INDEX,"order":"desc"});
-    let data = tokio::runtime::Builder::new_current_thread()
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
-            tokio::time::timeout(Duration::from_secs(35), request(args))
+            let data = tokio::time::timeout(Duration::from_secs(35), request(args))
                 .await
-                .map_err(|_| Error::Invalid("Artificial Analysis timed out".into()))?
-        })?;
-    Comparison::parse(&data)
+                .map_err(|_| Error::Invalid("Artificial Analysis timed out".into()))??;
+            let mut result = Comparison::parse(&data)?;
+            if result.version == "n/a"
+                && result.source == BOARD
+                && let Ok(Some(label)) =
+                    tokio::time::timeout(Duration::from_secs(6), leaderboard_version()).await
+            {
+                result.version = label;
+            }
+            Ok(result)
+        })
 }
 
 fn clean(raw: &str) -> String {
@@ -261,6 +328,28 @@ async fn request(args: Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_an_unambiguous_index_label_can_supplement_a_missing_version() {
+        let page = r#"{"name":"Artificial Analysis Intelligence Index v5.0.2","shortName":"Artificial Analysis Intelligence Index","href":"/evaluations/artificial-analysis-intelligence-index"}"#;
+        assert_eq!(
+            super::page_version(page).as_deref(),
+            Some("unreported · website v5.0.2")
+        );
+        assert_eq!(
+            super::page_version(&page.replace('"', r#"\""#)),
+            super::page_version(page)
+        );
+        assert_eq!(
+            super::page_version("News about Intelligence Index v1"),
+            None
+        );
+        assert_eq!(super::page_version(&page.replace("5.0.2", "0.1x")), None);
+        assert_eq!(
+            super::page_version(&format!("{page}{}", page.replace("5.0.2", "4"))),
+            None
+        );
+    }
+
     #[test]
     fn comparison_keeps_units_variants_and_unknown_measurements() -> Result<()> {
         let data = json!({"source":"https://example.test","retrieved_at":"2026-12-11","intelligence_index_version":"4.1",
