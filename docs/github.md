@@ -26,6 +26,32 @@ GitHub. Review files before running code.
 does not change GitHub notifications. The independent Actions worker only
 uses GET requests. A commit owner takes priority over PR ownership.
 
+## Linked items
+
+With a thread selected, open an issue or PR and choose **Link to thread**.
+Choose **Linked items** to reopen saved links or remove one. This list
+can be read offline, even in a project with no GitHub origin. Saved
+titles reflect the last link operation. Opening an item checks access and
+loads fresh details. A linked item opens read-only. Use **Repository**
+to work with the selected origin, create a worktree or publish a review.
+
+Each thread can keep 256 local links, including items from other
+GitHub.com repositories. Linking the same item again refreshes its title.
+The list is local to this installation. Removing a link from one thread
+does not change any other thread, the GitHub issue or CI ownership.
+Desktop issue and PR creation from an existing thread also saves a link.
+If GitHub confirmed creation but the link failed, link the URL manually.
+
+In the terminal, run `/github links`. CLI examples for thread 12 follow.
+
+```sh
+pbraincode github link 12 https://github.com/OWNER/REPO/pull/17
+pbraincode github link 12 https://github.com/OWNER/REPO/issues/42
+pbraincode github links 12
+pbraincode github linked 12 https://github.com/OWNER/REPO/pull/17
+pbraincode github unlink 12 https://github.com/OWNER/REPO/issues/42
+```
+
 ## Terminal
 
 Use `/github help`, `/github pulls`, `/github issues closed 2`,
@@ -63,7 +89,9 @@ already succeeded. Inspect GitHub before trying again.
 
 The CLI accepts exactly one action as JSON on stdin through
 `pbraincode github PROJECT publish OWNER/REPO --confirm`. It sends no
-automatic retries. These are example inputs. Replace HEAD_SHA with the
+automatic retries. To link a new issue or PR to a specific thread, add
+`--thread ID` after `--confirm` and before any `--folder PATH`. Check the
+`linked` field on the returned receipt. These are example inputs. Replace HEAD_SHA with the
 full 40-character commit from the overview.
 
 ```jsonl
@@ -93,7 +121,7 @@ Each row is part of A1. Passing one part leaves the rest open.
 | GH4 | Patches, commits, checks, reviews, comments, inline reads | Full file contents and side-by-side diff, viewed status sync and invalidation, activity timeline, comment edits, replies, reactions and resolution |
 | GH5 | Manual publication, head checks and inline JSON review fixture | Live write assertions, local line drafts, stale draft recovery, labels, reviewer candidates and requests, title and body updates |
 | GH6 | Three merge choices, mocked squash, refusal on stale head | Live merge methods, merge credits preference, auto-merge, fork workflow approval, revert PRs, bulk close and undo before submit |
-| GH7 | Link insertion, explicit CI ownership and automatic failure delivery | General many-to-many PR and issue links, automatic association, linked status refreshes and review watches distinct from CI alerts |
+| GH7 | Many-to-many PR and issue links, creation from threads, explicit CI ownership and automatic failure delivery | External CLI association, linked status refreshes, sync and review watches distinct from CI alerts |
 | GH8 | PR checkout in an isolated desktop project | Resume that PR's worktree thread and verify branch updates, including mobile |
 | GH9 | Issue overview and conversation, create and comment fixtures | Project bindings, templates, assignees, updates, edit comments, close, reopen, reactions and related PRs |
 | GH10 | Open | Generate and rewrite ordered review guides in isolated read-only checkouts, customize instructions and ask about selected lines |

@@ -340,6 +340,40 @@ A1 and C3. Both rows remain partial.
   `bin/check-cross ~/.local/bin/pbraincode` passed both directions with
   two provider processes and network access disabled.
 
+### GH7 linked items, December 12
+
+- Application `e9d1fe61e6fef4171369c7e2ecca7b46c09112fa`. The [linked
+  items guide](github.md#linked-items) covers local links and automatic
+  association after confirmed publication. The CLI and Rune client
+  share the same table. The TUI lists links with `/github links`.
+  A fresh read uses the current GitHub account. Links have no effect
+  on the separate Actions subscription or delivery receipts.
+- Rebuilt the application from its Git archive. `bin/test` passed 112
+  Rust tests and all other default checks. Both release builds and the
+  isolated Mac upgrade and rollback passed. On the installed copies,
+  `python3 tests/github.py ~/.local/bin/pbraincode` verified duplicate,
+  shared and removed links, cross-project refusal before a write, offline
+  unlink and independent alert ownership. The test fixture recorded
+  automatic association after issue and PR creation. Rune opened an
+  issue with no PR-only controls and inserted the canonical link.
+  Both copies passed the delegation fixture again. The installed
+  `bin/check-lan mac` suppressed the previously delivered alert again.
+- Installed CLI SHA-256 values were
+  `39b33fbf221f3ad5b1c7fa447fdbb0a5ea754f4acd361c72b307e5537a81c665`
+  on strixy and
+  `4c696b9b5268570f22e0076eb243a946102aac0844902b8f30927b274a2718aa`
+  on the Mac. The original commands remain installed.
+- [Live check](../bin/check-github-links) on both machines linked,
+  reopened and unlinked the same two public items. It left the
+  transcript empty. Run `bin/check-github-links ~/.local/bin/pbraincode`
+  with authenticated gh. [Samples](github-links-samples.json) cover
+  30 local CLI launches reading two links including JSON parsing,
+  after the network requests. Median and nearest-rank p95 were 2.38
+  and 2.67 ms on strixy, 5.21 and 13.00 ms on Mac. This covers one
+  local lookup with warm caches. The fork comparison remains open.
+- Continue with external PR creation detection, live linked status
+  changes, review watches, paired-device link sync and offline details.
+
 ## Current coverage
 
 Of 42 product, port and comparison rows below, four have passed their acceptance
@@ -803,8 +837,8 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Run `git status -sb` and inspect recent commits. Both desktops have the
-`5657553` application and the original entry points. Continue A1 with
-GitHub saved views, persistent linked items, live review edits and the
+`e9d1fe6` application and the original entry points. Continue A1 with
+GitHub saved views, linked status updates, live review edits and the
 other open [GitHub acceptance tests](github.md#parity-checks). The iOS simulator is
 off. The published build completed 30 warm searches under host load.
 T1 missed 14 measured deadlines. Repeat F3 with controlled load and cold
