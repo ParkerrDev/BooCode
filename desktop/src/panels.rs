@@ -35,6 +35,12 @@ impl Studio {
         }
         self.field.clear();
         self.name.clear();
+        if panel == Panel::Models
+            && let Some(id) = self.active.target.thread
+            && let Some(model) = self.thread(id).and_then(|t| t.model.as_ref())
+        {
+            self.name = TextEdit::new(model.clone());
+        }
         self.matches = None;
         self.found = None;
         self.panel = Some(panel);
@@ -205,7 +211,9 @@ impl Studio {
             .w_full()
             .on_edit(move |s: &mut Self| if name { &mut s.name } else { &mut s.field })
             .on_submit(move |s: &mut Self, tx| {
-                if name {
+                if name && s.panel == Some(Panel::Models) {
+                    s.act(Action::SetModel, tx);
+                } else if name {
                     tx.focus("field", false);
                 } else if s.panel == Some(Panel::AddProfile) {
                     tx.focus("edit", false);
@@ -597,13 +605,48 @@ impl Studio {
             )
     }
 
+    pub fn set_model(&mut self) {
+        if self.panel != Some(Panel::Models) || self.busy() {
+            return;
+        }
+        let model = self.name.text.trim();
+        if model.is_empty() && self.active.target.thread.is_none() {
+            self.note = Some("This pane already uses the provider default.".into());
+            return;
+        }
+        self.write(Change::Model(
+            self.active.target,
+            self.active.provider.clone(),
+            (!model.is_empty()).then(|| model.to_owned()),
+        ));
+    }
+
     fn models(&self) -> El {
         let c = self.data.colors;
         let mut content = col()
             .grow(1.)
             .min_h(0.)
             .gap(12.)
-            .child(self.search("Search language models"));
+            .child(self.search("Search language models"))
+            .child(
+                text(format!(
+                    "{} · Enter the provider’s model ID or clear it for the default.",
+                    self.active.provider
+                ))
+                .font(CAPTION)
+                .color(c.muted)
+                .wrap_anywhere(),
+            )
+            .child(
+                row()
+                    .center_y()
+                    .gap(10.)
+                    .child(self.field("Provider model ID", true))
+                    .child(
+                        primary("set-model", "Apply to pane", c, Action::SetModel)
+                            .disabled(self.busy()),
+                    ),
+            );
         if let Some(result) = &self.models {
             content = content
                 .child(named(

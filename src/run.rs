@@ -89,7 +89,15 @@ impl Store {
             [thread],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        let profile = self.profile(&name)?;
+        let mut profile = self.profile(&name)?;
+        let model: Option<String> = db.query_row(
+            "SELECT (SELECT model FROM thread_models WHERE thread=?)",
+            [thread],
+            |r| r.get(0),
+        )?;
+        if let Some(value) = model {
+            profile.apply_model(&value)?;
+        }
         let roots = Self::roots(db, project)?;
         let text = context(db, thread, parent, prompt)?;
         db.execute("UPDATE threads SET status='running' WHERE id=?", [thread])?;

@@ -111,6 +111,14 @@ credits, or right-click to launch. The data comes from Omarchy's usage
 collector. A profile may specify its own absolute `usage_file` in
 `providers.json`. Missing, stale or unsupported readings stay unknown.
 Artificial Analysis searches require `artificial-analysis-mcp` on PATH.
+Search from the models panel for measured variants, output speed, latency
+and token prices. To use a model, enter the exact ID accepted by the pane's
+provider and choose **Apply to pane**. Clear it to use the profile default.
+A leaderboard name can refer to multiple variants and does not select one
+automatically. This works with Codex, Claude and OpenCode. OpenCode uses
+`provider/model`. To inspect, set or clear the override from a shell, use
+`omarchycode model THREAD`, `omarchycode model THREAD ID` or
+`omarchycode model THREAD -`. No turn is sent when choosing a model.
 
 An agent started here can run `omarchycode delegate here NAME TEXT` from
 its shell. It receives the child reply on stdout. Use a thread ID in
@@ -183,4 +191,7 @@ desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
 isolated terminal session, the integration checks and the Bend laws.
 The [proof notes](proofs/README.md) map each abstract law to Rust regression
 tests and describe what the models leave out.
+On Linux with Bubblewrap, zstd and an installed Codex CLI under /usr, run
+`bin/check-agents target/release/omarchycode` to exercise four independent
+CLI processes in a network namespace against a local Responses test server.
 See [measurements](docs/startup.md) for the terminal startup procedure.

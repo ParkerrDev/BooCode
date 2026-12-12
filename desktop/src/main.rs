@@ -71,6 +71,7 @@ enum Action {
     Undo(i64, i64),
     Copy(i64),
     CopyModels,
+    SetModel,
     Inspect,
     Launch(worker::App),
     Clear,
@@ -319,6 +320,7 @@ impl Studio {
                     self.note = Some("Copied to clipboard".into());
                 }
             }
+            Action::SetModel => self.set_model(),
             Action::CopyModels => {
                 if let Some(result) = &self.models {
                     tx.copy(result.clone());
@@ -529,6 +531,11 @@ impl Studio {
                 return;
             }
             Done::Saved => (),
+            Done::Model(id) => {
+                self.active.target.thread = Some(id);
+                self.active.target.parent = None;
+                self.persist();
+            }
             Done::Preferences => self.panel = Some(Panel::Settings),
             Done::Start(id, prompt) => {
                 let Some(worker) = &self.worker else { return };

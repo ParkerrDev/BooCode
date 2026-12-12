@@ -57,6 +57,19 @@ inventory is still expanding. Only rows with a reproducible pass count.
   independent child stop and disconnect. The release ARM64 IPA passed ZIP
   integrity checks. It is unsigned.
 
+- C1-route and B1-T-process, model selection changes after `f609329`.
+  [Four-process check](../bin/check-agents) passed using Codex CLI 0.177.3
+  on strixy inside Bubblewrap. The four profiles had separate homes, model
+  IDs and fixture endpoints. With all four active the test resized, zoomed,
+  stopped and closed pane two, then verified three final replies, layout
+  and draft persistence. No external network or live credentials were used.
+- C4-metrics and C4-select. Live public `omarchycode models` returned the
+  [leaderboard](https://artificialanalysis.ai/leaderboards/models) source,
+  retrieval time, speed, both latency measurements and token prices. Version
+  was absent. [Rune tests](../desktop/src/tests.rs) verify setting the model
+  before a first send without losing the draft. Check the provider's exact
+  model ID manually. Automatic variant mapping and paid service checks remain open.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`

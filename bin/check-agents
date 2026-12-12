@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Drive four installed Codex CLIs against an isolated loopback Responses fixture."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import struct
+import subprocess
+import sys
+import termios
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def isolated(binary):
+    os.execvp("bwrap", [
+        "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev",
+        "--tmpfs", "/tmp", "--tmpfs", "/home", "--dir", "/home/test", "--dir", "/project",
+        "--chdir", "/project", "--clearenv", "--setenv", "HOME", "/home/test",
+        "--setenv", "PATH", "/usr/bin", "--setenv", "TERM", "xterm-256color",
+        "--ro-bind", str(binary.resolve(strict=True)), "/oc",
+        "--ro-bind", str(Path(__file__).resolve()), "/check.py", "python3", "/check.py"
+    ])
+
+
+if __name__ == "__main__" and __file__ != "/check.py":
+    isolated(Path(sys.argv[1]))
+
+waiting = {f"fixture-{n}": threading.Event() for n in range(1, 5)}
+finish = threading.Event()
+
+
+class Responses(BaseHTTPRequestHandler):
+    def do_POST(self):
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.headers.get("Content-Encoding") == "zstd":
+            data = subprocess.check_output(["zstd", "-dcq"], input=data)
+        request = json.loads(data)
+        model = request["model"]
+        number = int(model.rsplit("-", 1)[1])
+        assert self.path == f"/account-{number}/responses", (self.path, model)
+        assert f"task-{number}" in json.dumps(request["input"])
+        self.send_response(200)
+        self.send_header("Content-type", "text/event-stream")
+        self.end_headers()
+
+        def emit(kind, **kw):
+            payload = json.dumps(dict(type="response." + kind, **kw))
+            self.wfile.write(f"data: {payload}\n\n".encode())
+            self.wfile.flush()
+
+        item = dict(type="message", id="msg", role="assistant", content=[])
+        emit("created", response={"id": "r"})
+        emit("output_item.added", item=item, output_index=0)
+        waiting[model].set()
+        try:
+            for _ in range(400):
+                emit("output_text.delta", delta="a ", output_index=0, content_index=0, item_id="msg")
+                if finish.wait(.05):
+                    break
+            item["content"] = [dict(type="output_text", text="Reply " + model)]
+            emit("output_item.done", item=item, output_index=0)
+            emit("completed", response={"id":"r", "status":"completed", "output":[item]})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+
+def cli(*args):
+    return json.loads(subprocess.check_output(["/oc", *args], text=True, timeout=5))
+
+
+def accounts(server):
+    for n in range(1, 5):
+        home = Path(f"/home/test/account-{n}")
+        home.mkdir()
+        (home / "config.toml").write_text(f'''model_provider = "local-test"
+[model_providers.local-test]
+name = "Fixture"
+base_url = "http://127.0.0.1:{server.server_port}/account-{n}"
+wire_api = "responses"
+supports_websockets = false
+''')
+        cli("account", f"Profile{n}", "Codex", str(home))
+        assert cli("new", "1", f"Profile{n}") == n
+        assert cli("model", str(n), f"fixture-{n}") == f"fixture-{n}"
+
+
+def observe(fd, marker):
+    data = bytearray()
+    start = time.monotonic()
+    while time.monotonic() - start < 12 and len(data) < 4_194_304:
+        if select.select([fd], [], [], .2)[0]:
+            data.extend(os.read(fd, 65536))
+            if marker in data:
+                return
+    raise RuntimeError(f"Missing {marker!r}, tail {data[-240:]!r}")
+
+
+def run():
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 132, 0, 0))
+    process = subprocess.Popen(["/oc", "tui", "1", "2", "3", "4"],
+                               stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    try:
+        observe(master, b"Profile4  /  4")
+        for n in range(1, 5):
+            os.write(master, f"\x02{n}task-{n}\r".encode())
+            observe(master, f"Profile{n}  /  {n}   working".encode())
+        assert all(event.wait(6) for event in waiting.values()), cli("status")["threads"]
+        os.write(master, b"\x021keep\x02\x1b[C")
+        observe(master, b"Columns 55%")
+        os.write(master, b"\x022\x1a\x03")
+        observe(master, b"Profile2  /  2   stopped")
+        threads = cli("status")["threads"]
+        assert {t["id"] for t in threads if t["status"] == "running"} == {1, 3, 4}
+        os.write(master, b"\x1a\x17")
+        observe(master, b"> keep")
+        finish.set()
+        for _ in range(80):
+            threads = cli("status")["threads"]
+            if not any(t["status"] == "running" for t in threads):
+                break
+            time.sleep(.2)
+        assert [t["status"] for t in threads] == ["idle", "idle", "stopped", "idle"], threads
+        for n in [1, 3, 4]:
+            assert cli("messages",str(n))[-1]["body"].strip() == f"Reply fixture-{n}"
+        os.write(master, b"\x11")
+        assert process.wait(timeout=5) == 0
+        saved = json.loads(Path("/home/test/.local/share/omarchycode/terminal-1.json").read_text())
+        assert saved["order"] == [1, 3, 4] and saved["columns"] == 55
+        assert saved["drafts"]["1"]["draft"] == "keep"
+    finally:
+        finish.set()
+        process.kill()
+        process.wait()
+        os.close(master)
+
+
+if __name__ == "__main__":
+    subprocess.run(["codex", "--version"], check=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Responses) as fixture:
+        threading.Thread(target=fixture.serve_forever, daemon=True).start()
+        accounts(fixture)
+        run()
+        print("PASS: concurrent model and account routing, resize, zoom, cancellation, close, draft")

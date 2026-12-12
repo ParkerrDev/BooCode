@@ -376,3 +376,51 @@ fn simultaneous_sessions_and_a_failed_save_preserve_the_first_draft() -> Result<
     assert_eq!(desktop.load::<String>()?.as_deref(), Some("desktop"));
     Ok(())
 }
+
+#[test]
+fn selected_models_survive_reopen_and_stay_local_to_one_thread() -> Result<()> {
+    let dir = tempdir()?;
+    let store = Store::at(dir.path())?;
+    let first = store.thread_with_model(1, "Codex", None, Some("example-1"))?;
+    let other = store.thread(1, "Codex", Some(first))?;
+    let store = Store::at(dir.path())?;
+    assert_eq!(
+        store.thread_by_id(first)?.model.as_deref(),
+        Some("example-1")
+    );
+    assert_eq!(store.thread_by_id(other)?.model, None);
+    for invalid in [
+        "",
+        " bad",
+        "-help",
+        "x\n",
+        "model name",
+        "../test",
+        &"a".repeat(193),
+    ] {
+        assert!(store.set_model(first, Some(invalid)).is_err());
+    }
+    assert!(
+        store
+            .thread_with_model(1, "OpenCode", None, Some("missing-prefix"))
+            .is_err()
+    );
+    assert!(
+        store
+            .thread_with_model(1, "Brainshell", None, Some("test"))
+            .is_err()
+    );
+    assert_eq!(store.snapshot()?.threads.len(), 2);
+    assert_eq!(
+        store.thread_by_id(first)?.model.as_deref(),
+        Some("example-1")
+    );
+    store.set_model(first, None)?;
+    assert!(store.thread_by_id(first)?.model.is_none());
+    let third = store.thread_with_model(1, "OpenCode", None, Some("provider/model#high"))?;
+    assert_eq!(
+        store.thread_by_id(third)?.model.as_deref(),
+        Some("provider/model#high")
+    );
+    Ok(())
+}

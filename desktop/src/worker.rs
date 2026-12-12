@@ -85,6 +85,7 @@ pub enum Change {
     Folder(i64, String),
     Revise(i64, i64, Option<String>),
     Start(Target, String, String),
+    Model(Target, String, Option<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +94,7 @@ pub enum Done {
     Saved,
     Preferences,
     Start(i64, String),
+    Model(i64),
 }
 
 impl Change {
@@ -111,6 +113,20 @@ impl Change {
             Self::Folder(project, path) => store.add_root(project, &path)?,
             Self::Revise(id, version, body) => {
                 store.revise_if_unchanged(id, version, body.as_deref())?;
+            }
+            Self::Model(target, provider, model) => {
+                let thread = if let Some(id) = target.thread {
+                    store.set_model(id, model.as_deref())?;
+                    id
+                } else {
+                    store.thread_with_model(
+                        target.project,
+                        &provider,
+                        target.parent,
+                        model.as_deref(),
+                    )?
+                };
+                return Ok(Done::Model(thread));
             }
             Self::Start(target, provider, prompt) => {
                 let thread = match target.thread {

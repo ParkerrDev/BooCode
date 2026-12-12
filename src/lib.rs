@@ -6,6 +6,7 @@ mod analysis;
 mod git;
 mod history;
 mod lock;
+mod model;
 pub use history::{Activity, Attachment, ImportReport};
 mod provider;
 mod run;
@@ -53,6 +54,7 @@ pub struct Thread {
     pub title: String,
     pub provider: String,
     pub status: String,
+    pub model: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Message {

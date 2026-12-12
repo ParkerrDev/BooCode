@@ -54,3 +54,7 @@ BEGIN
  INSERT INTO message_versions(message,version) VALUES(NEW.id,1)
  ON CONFLICT(message) DO UPDATE SET version=version+1;
 END;
+CREATE TABLE IF NOT EXISTS thread_models(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ model TEXT NOT NULL
+);

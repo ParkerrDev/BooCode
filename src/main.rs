@@ -31,6 +31,7 @@ const HELP: &str = "OmarchyCode
   status                        Projects, threads and recent prompts
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
+  model THREAD [ID|-]           Read, select or clear a model override
   models [QUERY]                Artificial Analysis comparison
   provider NAME PROGRAM [ARG...] Add a stdin provider
   account NAME BASE DIRECTORY   Separate provider configuration
@@ -92,6 +93,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let result = match cmd {
         "tui" => return tui::run(store, args),
         "status" => json!(store.snapshot()?),
+        "model" => model(store, id()?, args)?,
         "usage" => json!(store.providers()?),
         "panel" => json!({"profiles":store.providers()?,"files":store.watched_files()?}),
         "enable" | "disable" => {
@@ -214,6 +216,14 @@ fn tools() -> Result<PathBuf> {
     }
     bail!("Install the integrations bundle with bin/install")
 }
+fn model(store: &Store, thread: i64, args: &[String]) -> Result<Value> {
+    ensure!(args.len() <= 2, "Use model THREAD [ID|-]");
+    if let Some(value) = args.get(1) {
+        store.set_model(thread, (value != "-").then_some(value.as_str()))?;
+    }
+    Ok(json!(store.thread_by_id(thread)?.model))
+}
+
 fn adapter() -> Result<()> {
     let mut bytes = Vec::new();
     io::stdin().take(65537).read_to_end(&mut bytes)?;

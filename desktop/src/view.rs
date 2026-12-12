@@ -716,11 +716,20 @@ impl Studio {
                     Action::InPane(n, PaneAction::Show(Panel::Providers)),
                 )
                 .child(
-                    text(pane.provider.clone())
-                        .font(LABEL)
-                        .color(c.text)
-                        .truncate()
-                        .shrink(),
+                    text(
+                        pane.target
+                            .thread
+                            .and_then(|id| self.thread(id))
+                            .and_then(|t| t.model.as_ref())
+                            .map_or_else(
+                                || pane.provider.clone(),
+                                |m| format!("{} · {m}", pane.provider),
+                            ),
+                    )
+                    .font(LABEL)
+                    .color(c.text)
+                    .truncate()
+                    .shrink(),
                 )
                 .shrink()
                 .min_w(0.)

@@ -312,3 +312,35 @@ fn pane_background_click_routes_typing_to_that_pane() -> Result<()> {
     assert_eq!(rt.state.pane(2).context("right")?.draft.text, "Right");
     Ok(())
 }
+
+#[test]
+fn model_selection_in_an_unsent_pane_preserves_the_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1200., 780.))?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Unsent question");
+    rt.frame(0.);
+    click(&mut rt, "models")?;
+    click(&mut rt, "name")?;
+    rt.paste("model-id-here");
+    rt.frame(0.);
+    click(&mut rt, "set-model")?;
+    for _ in 0..100 {
+        rt.update(|studio, tx| {
+            studio.poll(0., tx);
+        });
+        if !rt.state.pending.write {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let id = rt.state.active.target.thread.context("thread")?;
+    let store = Store::at(dir.path())?;
+    assert_eq!(
+        store.thread_by_id(id)?.model.as_deref(),
+        Some("model-id-here")
+    );
+    assert!(store.messages(id)?.is_empty());
+    assert_eq!(rt.state.active.draft.text, "Unsent question");
+    Ok(())
+}
