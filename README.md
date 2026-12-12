@@ -20,7 +20,9 @@ interaction take inspiration from [Herdr](https://github.com/herdrdev/herdr).
 Build with recent stable Rust, a C compiler, Git, pkg-config and the Wayland,
 Vulkan, XKB, font and D-Bus development libraries. The bundled integrations
 also use Bash, Python 3.11+ and Node. Enable a provider by installing and
-signing in to its own CLI.
+signing in to its own CLI. Both the Omarchy installer and Mac build package
+pBrain with pBrainCode. Source builds need Git access to ParkerrDev/pbrain
+and SQLite with FTS5. pBrainShell is optional.
 
 ```sh
 bin/install
@@ -336,8 +338,10 @@ Imports are staged. Recheck actions with two fresh local examples. Review
 non-executable knowledge before `pbraincode brain verify 12 REVISION --consent`.
 Conflicts preserve the receiver's record. Find skills with
 `pbraincode brain skills 12 --consent` and notes with
-`pbraincode brain memory 12 --consent`. The pbrain CLI is optional and
-discovered on PATH. Its records are separate from normal settings sync.
+`pbraincode brain memory 12 --consent`. The app runs the bundled
+`pbraincode-engine` beside its executable. The installer adds a `pbrain`
+command if that name is free. Unpackaged builds can find it on PATH.
+Its records are separate from normal settings sync.
 
 To measure an active count action, use
 `pbraincode brain optimize 7 REVISION --consent`. Check the returned timing
