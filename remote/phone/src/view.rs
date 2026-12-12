@@ -170,7 +170,15 @@ impl Style {
                         .font(self.body)
                         .color(self.colors.text),
                 )
-                .child(self.note(provider.usage.as_deref().unwrap_or("Usage unavailable")));
+                .child(
+                    self.note(
+                        provider
+                            .usage
+                            .as_deref()
+                            .or(provider.usage_status.as_deref())
+                            .unwrap_or("Usage unavailable"),
+                    ),
+                );
             if let Some(reset) = &provider.reset {
                 entry = entry.child(self.note(reset.clone()));
             }

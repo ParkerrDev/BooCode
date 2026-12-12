@@ -132,6 +132,10 @@ fn main() -> anyhow::Result<()> {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-ui")) {
         return check::check_ui();
     }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-render")) {
+        let destination = std::env::args_os().nth(2).map(std::path::PathBuf::from);
+        return check::render(destination.as_deref());
+    }
     rune::set_app_id("omarchycode");
     let spec = AppSpec {
         min_size: Some((540., 420.)),
@@ -238,7 +242,38 @@ impl Studio {
             self.receive(event, tx);
             changed = true;
         }
-        changed
+        self.expire_usage(tx) || changed
+    }
+
+    fn expire_usage(&mut self, tx: &mut Tx) -> bool {
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+        let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+            return false;
+        };
+        let mut deadline = None;
+        let mut due = false;
+        for profile in &mut self.data.overview.providers {
+            let Some(until) = profile.valid_until else {
+                continue;
+            };
+            if until <= now.as_secs() {
+                profile.usage_status = "Stale".into();
+                profile.valid_until = None;
+                profile.usage = None;
+                profile.peak = None;
+                profile.reset = None;
+                due = true;
+            } else {
+                deadline = Some(until.min(deadline.unwrap_or(until)));
+            }
+        }
+        if let Some(at) = deadline {
+            tx.wake_after(Duration::from_secs(at).saturating_sub(now));
+        }
+        if due {
+            self.refresh();
+        }
+        due
     }
 
     fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {

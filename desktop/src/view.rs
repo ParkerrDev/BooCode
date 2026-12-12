@@ -259,13 +259,10 @@ impl Studio {
             .filter(|p| p.usage.is_some())
             .take(3)
         {
-            let usage = provider
-                .usage
-                .as_deref()
-                .unwrap_or_default()
-                .split('·')
-                .next()
-                .unwrap_or_default();
+            let Some(peak) = provider.peak else {
+                continue;
+            };
+            let usage = format!("{peak:.0}% used");
             let line = button(
                 format!("quota-{}", provider.name),
                 provider.name.clone(),
@@ -273,6 +270,7 @@ impl Studio {
                 Action::Show(Panel::Providers),
             )
             .h(25.)
+            .help(provider.usage.clone().unwrap_or_default())
             .child(
                 text(provider.name.clone())
                     .font(CAPTION)
@@ -281,13 +279,7 @@ impl Studio {
                     .truncate(),
             )
             .child(el().grow(1.))
-            .child(
-                text(usage.trim())
-                    .color(c.muted)
-                    .font(CAPTION)
-                    .shrink()
-                    .truncate(),
-            );
+            .child(text(usage).color(c.muted).font(CAPTION).shrink().truncate());
             panel = panel.child(line);
         }
         panel

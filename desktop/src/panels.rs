@@ -443,7 +443,7 @@ impl Studio {
                         provider
                             .usage
                             .clone()
-                            .unwrap_or_else(|| "Usage unavailable".into()),
+                            .unwrap_or_else(|| provider.usage_status.clone()),
                     )
                     .font(LABEL)
                     .color(c.muted)

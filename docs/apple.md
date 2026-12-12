@@ -37,7 +37,19 @@ Run `~/.local/bin/omarchycode tui` to start a terminal workspace, or open
 OmarchyCode in Applications. The installer uses disposable data to exercise
 the CLI, a PTY, gateway help and Rune layout. The layout check runs the
 installed program with `--check-ui` without creating a native window.
-Check the actual window and Metal rendering separately.
+Run both GPU themes and the installed OpenAir runner from the verified
+directory on a Mac with an OpenAir development checkout.
+
+```sh
+app="$HOME/Applications/OmarchyCode.app/Contents"
+"$app/MacOS/omarchycode-desktop" --check-render mac-render
+export PATH="$HOME/Applications/OpenAir.app/Contents/MacOS:$PATH"
+python3 check-openair "$HOME/.local/bin/omarchycode" "$HOME/Dev/openair-build/scripts/check-plugin" "$app/share/omarchycode/openair"
+```
+
+Choose a new output directory each time or omit it to check pixels in memory.
+These commands create no window and use disposable local tasks and a test
+plugin library. Test native window activation, input and display scaling separately.
 
 An upgrade saves the previous verified bundle under
 `~/Library/Application Support/OmarchyCode/Backups`. A failed CLI, terminal

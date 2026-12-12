@@ -198,27 +198,69 @@ fn usage_file(profile: &Profile) -> Option<PathBuf> {
             .join(format!("{}.json", profile.command)),
     )
 }
-fn usage(path: &Path) -> Option<Value> {
-    let file = fs::File::open(path).ok()?;
-    if file
-        .metadata()
-        .ok()?
+struct Reading {
+    data: Value,
+    until: u64,
+    now: u64,
+}
+
+fn usage(path: &Path) -> std::result::Result<Reading, &'static str> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let file = fs::File::open(path).map_err(|_| "No reading")?;
+    let meta = file.metadata().map_err(|_| "Unavailable")?;
+    if !meta.is_file() || meta.len() > 262_144 {
+        return Err("Invalid reading");
+    }
+    let modified = meta
         .modified()
-        .ok()?
-        .elapsed()
-        .ok()?
-        .as_secs()
-        > 3600
-    {
-        return None;
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .ok_or("Unavailable")?
+        .as_secs();
+    let data: Value = serde_json::from_reader(file.take(262_144)).map_err(|_| "Invalid reading")?;
+    if !data.is_object() {
+        return Err("Invalid reading");
     }
-    let data: Value = serde_json::from_reader(file.take(262_144)).ok()?;
-    if data.get("ready") == Some(&Value::Bool(false))
-        || data.get("limitsStale") == Some(&Value::Bool(true))
-    {
-        return None;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "Unavailable")?
+        .as_secs();
+    if data.get("offline") == Some(&Value::Bool(true)) {
+        return Err("Offline");
     }
-    Some(data)
+    if data.get("ready") == Some(&Value::Bool(false)) {
+        return Err("Not connected");
+    }
+    let stamp = data
+        .get("limitsFetchedAt")
+        .and_then(Value::as_u64)
+        .filter(|v| *v > 0)
+        .map_or(modified, |v| v / 1000);
+    let until = stamp.min(modified).saturating_add(3600);
+    if data.get("limitsStale") == Some(&Value::Bool(true))
+        || until <= now
+        || stamp > now.saturating_add(60)
+        || modified > now.saturating_add(60)
+    {
+        return Err("Stale");
+    }
+    Ok(Reading { data, until, now })
+}
+
+impl Reading {
+    fn expired(&mut self, value: Option<&str>) -> bool {
+        let Some(stamp) = value.and_then(|s| {
+            time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()
+        }) else {
+            return false;
+        };
+        let end = u64::try_from(stamp.unix_timestamp()).unwrap_or_default();
+        if end <= self.now {
+            return true;
+        }
+        self.until = self.until.min(end);
+        false
+    }
 }
 fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?
@@ -226,40 +268,78 @@ fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty() && s.len() <= 64 && !s.chars().any(char::is_control))
 }
 fn summary(profile: Profile) -> Provider {
-    let data = usage_file(&profile)
-        .and_then(|p| usage(&p))
-        .unwrap_or_default();
-    let mut usage = Vec::new();
-    let mut peak: Option<f64> = None;
-    let mut resets = Vec::new();
-    if let Some(limits) = data.get("limits").and_then(Value::as_array) {
-        for limit in limits.iter().take(12) {
-            let label = field(limit, "label").unwrap_or("Limit");
-            if let Some(percent) = limit
-                .get("percent")
-                .and_then(Value::as_f64)
-                .filter(|p| (0.0..=1.0).contains(p))
-            {
-                peak = Some(peak.unwrap_or_default().max((percent * 100.0).round()));
-                usage.push(format!("{label} {:.0}% used", percent * 100.0));
-            }
-            if let Some(at) = field(limit, "resetsAt") {
-                resets.push(format!("{label} {at}"));
+    let reading = usage_file(&profile)
+        .ok_or("Unsupported")
+        .and_then(|p| usage(&p));
+    match reading {
+        Ok(report) => report.summary(profile.name),
+        Err(status) => Provider {
+            name: profile.name,
+            usage_status: status.into(),
+            peak: None,
+            usage: None,
+            reset: None,
+            valid_until: None,
+        },
+    }
+}
+
+impl Reading {
+    fn summary(mut self, name: String) -> Provider {
+        let data = std::mem::take(&mut self.data);
+        let mut usage = Vec::new();
+        let mut peak: Option<f64> = None;
+        let mut resets = Vec::new();
+        let mut stale = false;
+        if let Some(limits) = data.get("limits").and_then(Value::as_array) {
+            for limit in limits.iter().take(12) {
+                let label = field(limit, "label").unwrap_or("Limit");
+                let reset = field(limit, "resetsAt");
+                if self.expired(reset) {
+                    stale = true;
+                    continue;
+                }
+                if let Some(percent) = limit
+                    .get("percent")
+                    .and_then(Value::as_f64)
+                    .filter(|v| (0.0..=1.0).contains(v))
+                {
+                    let used = (percent * 100.).round();
+                    peak = Some(peak.unwrap_or_default().max(used));
+                    usage.push(format!("{label} {used:.0}% used, {:.0}% left", 100. - used));
+                }
+                if let Some(at) = reset {
+                    resets.push(format!("{label} {at}"));
+                }
             }
         }
-    }
-    if let Some(credits) = data.get("resetCredits")
-        && let Some(n) = credits.get("available").and_then(Value::as_u64)
-    {
-        resets.insert(0, format!("Free resets: {n}"));
-        if let Some(at) = field(credits, "nextExpiresAt") {
-            resets.push(format!("Next expiry {at}"));
+        if let Some(credits) = data.get("resetCredits")
+            && let Some(n) = credits.get("available").and_then(Value::as_u64)
+        {
+            let expires = field(credits, "nextExpiresAt");
+            if self.expired(expires) {
+                stale = true;
+            } else {
+                resets.insert(0, format!("Free resets: {n}"));
+                if let Some(at) = expires {
+                    resets.push(format!("Next expiry {at}"));
+                }
+            }
         }
-    }
-    Provider {
-        peak,
-        name: profile.name,
-        usage: (!usage.is_empty()).then(|| usage.join(" · ")),
-        reset: (!resets.is_empty()).then(|| resets.join(" · ")),
+        let status = if !usage.is_empty() {
+            "Current"
+        } else if stale {
+            "Stale"
+        } else {
+            "No limits reported"
+        };
+        Provider {
+            name,
+            peak,
+            usage_status: status.into(),
+            valid_until: (peak.is_some() || !resets.is_empty()).then_some(self.until),
+            usage: (!usage.is_empty()).then(|| usage.join(" · ")),
+            reset: (!resets.is_empty()).then(|| resets.join(" · ")),
+        }
     }
 }

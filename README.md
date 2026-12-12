@@ -121,7 +121,10 @@ Keep secrets in the provider's own credential manager.
 usage among enabled profiles. Click for individual windows and free reset
 credits, or right-click to launch. The data comes from Omarchy's usage
 collector. A profile may specify its own absolute `usage_file` in
-`providers.json`. Missing, stale or unsupported readings stay unknown.
+`providers.json`. The panel shows usage and remaining allowance for
+each reported window. An expired window or credit disappears until the
+next reading. A reading expires after an hour. Offline, stale and missing
+readings have distinct labels. A zero is shown only when reported.
 Artificial Analysis searches require `artificial-analysis-mcp` on PATH.
 Search from the models panel for measured variants, output speed, latency
 and token prices. To use a model, enter the exact ID accepted by the pane's

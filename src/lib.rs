@@ -71,6 +71,8 @@ pub struct Message {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Provider {
+    pub usage_status: String,
+    pub valid_until: Option<u64>,
     pub peak: Option<f64>,
     pub name: String,
     pub usage: Option<String>,

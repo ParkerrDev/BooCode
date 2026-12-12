@@ -9,7 +9,8 @@ function parse(raw) {
         return typeof value === "string" && value.length <= 4096 ? value : ""
       }
       const percent = item.peak
-      return {name: item.name, usage: line(item.usage), reset: line(item.reset),
+      return {name: item.name, usage: line(item.usage) || line(item.usage_status), reset: line(item.reset),
+              until: Number.isSafeInteger(item.valid_until) ? item.valid_until : null,
               peak: typeof percent === "number" && percent >= 0 && percent <= 100 ? percent : null}
     })
   } catch (_) { return null }
@@ -32,4 +33,12 @@ function panel(raw) {
         data.files.some(p => typeof p !== "string" || !p.startsWith("/") || p.length > 4096)) return empty
     return {profiles: parse(JSON.stringify(data.profiles)), files: data.files}
   } catch (_) { return empty }
+}
+
+function refreshAfter(profiles, now) {
+  let earliest = null
+  for (const profile of profiles || []) {
+    if (profile.until !== null && (earliest === null || profile.until < earliest)) earliest = profile.until
+  }
+  return earliest === null ? null : Math.max(1, Math.min(3600000, earliest * 1000 - now))
 }

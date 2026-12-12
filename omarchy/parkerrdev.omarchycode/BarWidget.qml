@@ -23,6 +23,15 @@ BarWidget {
     if (reader.running) pending = true
     else reader.running = true
   }
+  onProvidersChanged: {
+    expiry.stop()
+    const delay = Usage.refreshAfter(providers, Date.now())
+    if (delay !== null) {
+      expiry.interval = delay
+      expiry.start()
+    }
+  }
+  Timer { id: expiry; onTriggered: root.refresh() }
   Component.onCompleted: refresh()
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 

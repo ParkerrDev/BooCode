@@ -22,6 +22,7 @@ pub struct Thread {
 pub struct Provider {
     pub name: String,
     pub usage: Option<String>,
+    pub usage_status: Option<String>,
     pub reset: Option<String>,
 }
 #[derive(Deserialize, Default)]

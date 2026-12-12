@@ -103,7 +103,7 @@ inventory is still expanding. Only rows with a reproducible pass count.
   and `bin/test` passed. Test the packaged plugin on both installed releases
   and verify host permission separately.
 
-- B4-route. [Two Git repositories](../tests/workspace.rs) have different
+- B4-route, `f359f38`. [Two Git repositories](../tests/workspace.rs) have different
   branches and dirty files of the same name. Verified selected diff,
   checkout, provider directory, child inheritance, missing folders, a
   symlink replacement, and independent recovery. The [Rune panel test](../desktop/src/tests.rs)
@@ -111,6 +111,24 @@ inventory is still expanding. Only rows with a reproducible pass count.
   [PTY](../tests/terminal.py) selects and resets the scope across restarts.
   `bin/test` passed. Exercise the external terminal's working directory
   and a physical disconnected volume separately.
+
+- D5-host. The [OpenAir package checker](../bin/check-openair) passed
+  ten cases on both installed releases, starting at `f359f38`. This runs
+  OpenAir's real runner in a temporary library. The live paired host's
+  plugin grant was unavailable. No approval was added.
+- D1-render and B2-frame. Ran [GPU readback](../desktop/src/check.rs) at
+  1420 by 900 on Intel Vulkan on strixy and Apple M2 Metal on macOS.
+  Both drew four local tasks and a draft, verified foreground and background,
+  then zoomed and verified a changed frame in System and Pure black.
+  Run `omarchycode-desktop --check-render NEW_DIRECTORY`. See the
+  [Mac commands](apple.md). No native window was opened.
+- C2-data. [Usage tests](../tests/workspace.rs) cover expired windows and
+  reset credits, a recently written stale payload, malformed and offline
+  data, a zero usage report and enablement. [Bar tests](../omarchy/check.mjs)
+  cover badge selection and the next expiry. Verify live account changes
+  and all supported provider formats. Recheck the updated phone view.
+  Local CI, release builds, installed PTYs, OpenAir, four-agent loopback
+  and LAN checks passed after these changes.
 
 ## Import rehearsal
 
@@ -149,14 +167,14 @@ the disposable workspace. Counts change as the source evolves.
 | C5-B | Partial | Verify a Brainshell task end to end with cancellation and recovery. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
-| D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Verify native GUI rendering on the physical display. |
+| D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Metal offscreen paint passed. Check native window activation and the physical display. |
 | D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. Resolve D2-sign and run the full physical matrix. |
 | D3-L | Partial | Real Chromium lifecycle passed. Verify the normal Brave profile. |
 | D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |
 | D4-C | Partial | Physical LAN merge and retry passed. Check same-field conflicts between hardware peers. |
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
 | D4-N | Partial | LAN tunnel, control and revoked key passed. Verify pairing and WAN handoff. |
-| D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Verify named operations with the production runner and on paired hardware. |
+| D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Production runner passed on both desktops. Verify active paired discovery, launch and control through MCP. |
 | F1 | Partial | [Bend](../proofs/revisions.bend). Extend account and lease models to switching and recovery, then rerun with release tests. |
 
 ## Consolidation

@@ -248,7 +248,7 @@ impl Desk {
         ensure!(self.panes.len() < 4, "Four panes open. Close one first");
         let mut menu = Picker::new(if delegate { "Delegate to" } else { "New pane" });
         for (i, provider) in self.store.providers()?.into_iter().enumerate() {
-            let usage = provider.usage.as_deref().unwrap_or("Usage unavailable");
+            let usage = provider.usage.as_deref().unwrap_or(&provider.usage_status);
             let reset = provider.reset.as_deref().unwrap_or("");
             let label = format!("{}   {usage}   {reset}", provider.name);
             menu.items

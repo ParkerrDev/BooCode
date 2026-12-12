@@ -135,7 +135,7 @@ fn usage_only_reports_observed_values() -> Result<()> {
         &path,
         r#"{"limits":[{"percent":0.35,"label":"Weekly","resetsAt":"Friday"},{"percent":-1}],"resetCredits":{"available":2}}"#,
     )?;
-    assert_eq!(read()?.usage.as_deref(), Some("Weekly 35% used"));
+    assert_eq!(read()?.usage.as_deref(), Some("Weekly 35% used, 65% left"));
     assert_eq!(
         read()?.reset.as_deref(),
         Some("Free resets: 2 · Weekly Friday")
@@ -548,5 +548,67 @@ fn working_folder_scopes_context_git_delegation_and_missing_paths() -> Result<()
             .worktree_in(project, "redirected", Some(&first))
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn stale_and_offline_readings_do_not_count_as_zero_or_hide_fresh_windows() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let path = dir.path().join("observed.json");
+    store.add_profile(Profile {
+        name: "Personal".into(),
+        command: "codex".into(),
+        args: vec![],
+        home: Some(dir.path().to_owned()),
+        usage_file: Some(path.clone()),
+    })?;
+    let read = || {
+        store
+            .providers()?
+            .into_iter()
+            .find(|p| p.name == "Personal")
+            .context("missing account")
+    };
+    assert_eq!(read()?.usage_status, "No reading");
+    for (report, status) in [
+        (
+            r#"{"ready":false,"limits":[{"percent":0.8}]}"#,
+            "Not connected",
+        ),
+        (r#"{"offline":true,"limits":[{"percent":0.8}]}"#, "Offline"),
+        (
+            r#"{"limitsFetchedAt":1000,"limits":[{"percent":1.0}]}"#,
+            "Stale",
+        ),
+        (
+            r#"{"limits":[{"percent":1,"resetsAt":"2020-01-01T00:00:00Z"}]}"#,
+            "Stale",
+        ),
+        (r#"{"limits":[]}"#, "No limits reported"),
+        ("[", "Invalid reading"),
+    ] {
+        fs::write(&path, report)?;
+        let p = read()?;
+        assert_eq!(p.usage_status, status);
+        assert!(p.peak.is_none() && p.usage.is_none() && p.valid_until.is_none());
+    }
+    fs::write(
+        &path,
+        r#"{
+        "limits":[{"label":"Expired","percent":1,"resetsAt":"2000-01-01T00:00:00+00:00"},
+                  {"label":"Session","percent":0,"resetsAt":"2099-01-01T00:00:00Z"}],
+        "resetCredits":{"available":2,"nextExpiresAt":"2020-01-01T00:00:00Z"}}"#,
+    )?;
+    let p = read()?;
+    assert!(p.peak.is_some_and(|v| v.abs() < f64::EPSILON));
+    assert_eq!(p.usage.as_deref(), Some("Session 0% used, 100% left"));
+    assert_eq!(p.reset.as_deref(), Some("Session 2099-01-01T00:00:00Z"));
+    assert!(p.valid_until.is_some());
+    store.set_enabled("Personal", false)?;
+    assert!(read().is_err());
+    assert!(!store.watched_files()?.contains(&path));
+    store.set_enabled("Personal", true)?;
+    assert!(store.watched_files()?.contains(&path));
+    assert_eq!(read()?.usage_status, "Current");
     Ok(())
 }
