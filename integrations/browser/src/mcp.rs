@@ -1,22 +1,39 @@
 //! A single tool with a closed action vocabulary, available over MCP stdio.
 use crate::wire;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 
-fn tool(socket: &Path, args: &Value) -> Value {
-    let result = if args.get("name") == Some(&json!("shared_tab")) {
-        let action = args
-            .pointer("/arguments/action")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let target = args.pointer("/arguments/target").and_then(Value::as_str);
-        wire::call(socket, action, target)
-    } else {
-        Err(anyhow::anyhow!("unknown tool"))
-    };
-    match result {
+fn invoke(socket: &Path, params: &Value) -> Result<Value> {
+    ensure!(
+        params.get("name") == Some(&json!("shared_tab")),
+        "unknown tool"
+    );
+    let args = params
+        .get("arguments")
+        .and_then(Value::as_object)
+        .context("expected arguments")?;
+    ensure!(
+        args.len() <= 2
+            && args
+                .keys()
+                .all(|key| matches!(key.as_str(), "action" | "target")),
+        "unexpected argument"
+    );
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .context("expected an action")?;
+    let target = args
+        .get("target")
+        .map(|value| value.as_str().context("expected a string target"))
+        .transpose()?;
+    wire::call(socket, action, target)
+}
+
+fn tool(socket: &Path, params: &Value) -> Value {
+    match invoke(socket, params) {
         Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}]}),
         Err(err) => json!({"isError":true,"content":[{"type":"text","text":err.to_string()}]}),
     }

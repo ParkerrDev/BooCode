@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
@@ -14,12 +14,13 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 pub const ACTIONS: [&str; 6] = ["snapshot", "up", "down", "top", "bottom", "click"];
+
 fn validate(action: &str, target: Option<&str>) -> Result<()> {
     ensure!(ACTIONS.contains(&action), "unsupported action");
     if action == "click" {
         let link = target.context("pass a link id from the latest snapshot")?;
         ensure!(
-            link.len() == 32 && link.bytes().all(|b| b.is_ascii_hexdigit()),
+            link.len() == 32 && link.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
             "invalid link id"
         );
     } else {
@@ -72,7 +73,6 @@ fn bind(path: &Path) -> Result<(File, UnixListener)> {
         Err(error) => return Err(error.into()),
     }
     let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     Ok((guard, listener))
 }
 
@@ -99,25 +99,38 @@ fn relay(local: &mut UnixStream, id: usize, responses: &Receiver<Vec<u8>>) -> Re
 
 pub fn host(socket: &Path) -> Result<()> {
     let (_guard, listener) = bind(socket)?;
+    let bound = socket.symlink_metadata()?;
+    let result = serve(socket, listener);
+    if socket
+        .symlink_metadata()
+        .is_ok_and(|current| current.dev() == bound.dev() && current.ino() == bound.ino())
+    {
+        fs::remove_file(socket)?;
+    }
+    result
+}
+
+fn serve(socket: &Path, listener: UnixListener) -> Result<()> {
+    fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
+    let ready = json!({"type":"ready","actions":ACTIONS});
+    frame::write_frame(&mut io::stdout().lock(), &serde_json::to_vec(&ready)?)?;
     let (tx, rx) = mpsc::sync_channel(4);
     std::thread::Builder::new()
         .name("tab-sharing".into())
         .spawn(move || {
-            // This listener lives exactly as long as the browser's native pipe.
             for (id, stream) in listener.incoming().enumerate().take(1_000_000) {
                 let Ok(mut client) = stream else { break };
                 if let Err(err) = relay(&mut client, id, &rx) {
                     let reply = json!({"error":err.to_string()});
-                    // A disconnected client cannot receive the failure.
                     let _ = frame::write_frame(&mut client, reply.to_string().as_bytes());
                 }
             }
+            let _ = frame::write_frame(&mut io::stdout().lock(), br#"{"type":"closed"}"#);
         })?;
     let mut native = io::stdin().lock();
     // The browser owns this process lifetime via stdin.
     while let Some(msg) = frame::read_frame(&mut native, MAX_FROM_BROWSER)? {
         tx.try_send(msg)?;
     }
-    fs::remove_file(socket)?;
     Ok(())
 }

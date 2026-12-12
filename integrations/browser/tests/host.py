@@ -10,7 +10,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 BUNDLE = Path(sys.argv.pop(1))
@@ -60,18 +59,19 @@ class Bundle(unittest.TestCase):
         self.assertNotEqual(self.invoke("browser", "install", "../other", check=False).returncode, 0)
 
     def test_scope_and_stale_reply(self):
-        self.assertNotEqual(self.invoke("browser", "snapshot", check=False).returncode, 0)
-        self.assertNotEqual(self.invoke("browser", "chrome-extension://other/", check=False).returncode, 0)
+        self.assertIn(b"share a tab", self.invoke("browser", "snapshot", check=False).stderr)
+        self.assertIn(b"unsupported action", self.invoke("browser", "chrome-extension://other/", check=False).stderr)
         with subprocess.Popen([self.run_tool, "browser", self.origin], env=self.env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
             try:
-                for _ in range(150):
-                    if self.socket.is_socket():
-                        break
-                    time.sleep(0.01)
+                ready = command(host)
+                self.assertEqual(ready["type"], "ready")
+                schema = self.invoke("browser", "mcp", data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
+                tool = json.loads(schema.stdout)["result"]["tools"][0]
+                self.assertEqual(ready["actions"], tool["inputSchema"]["properties"]["action"]["enum"])
                 self.assertEqual(self.socket.stat().st_mode & 0o777, 0o600)
-                self.assertNotEqual(self.invoke("browser", self.origin, check=False).returncode, 0)
-                self.assertNotEqual(self.invoke("browser", "evaluate", check=False).returncode, 0)
+                self.assertIn(b"already shared", self.invoke("browser", self.origin, check=False).stderr)
+                self.assertIn(b"unsupported action", self.invoke("browser", "evaluate", check=False).stderr)
                 with subprocess.Popen([self.run_tool, "browser", "down"], env=self.env,
                                       stdout=subprocess.PIPE) as client:
                     req = command(host)
@@ -80,8 +80,9 @@ class Bundle(unittest.TestCase):
                     host.stdin.write(frame({"id": req["id"], "result": "current"}))
                     host.stdin.flush()
                     self.assertEqual(json.loads(client.communicate(timeout=4)[0]), "current")
-                self.assertNotEqual(self.invoke("browser", "click", "https://example.test", check=False).returncode, 0)
-                self.assertNotEqual(self.invoke("browser", "click", check=False).returncode, 0)
+                invalid = self.invoke("browser", "click", "https://example.test", check=False)
+                self.assertIn(b"invalid link id", invalid.stderr)
+                self.assertIn(b"link id", self.invoke("browser", "click", check=False).stderr)
                 target = "a" * 32
                 query = {"jsonrpc": "2.0", "id": 42, "method": "tools/call",
                          "params": {"name": "shared_tab", "arguments": {"action": "click", "target": target}}}
@@ -100,6 +101,27 @@ class Bundle(unittest.TestCase):
                 host.wait(timeout=4)
         self.assertFalse(self.socket.exists())
 
+    def test_broken_pipe_releases_socket(self):
+        for data in (b"\x02", struct.pack("<I", 2_000_000)):
+            failed = self.invoke("browser", self.origin, data=data, check=False)
+            self.assertEqual(json.loads(failed.stdout[4:])["type"], "ready")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse(self.socket.exists())
+
+    def test_replacement_at_socket_path_survives_disconnect(self):
+        with subprocess.Popen([self.run_tool, "browser", self.origin], env=self.env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
+            try:
+                self.assertEqual(command(host)["type"], "ready")
+                self.socket.rename(self.socket.with_suffix(".old"))
+                self.socket.write_text("replacement")
+            finally:
+                host.stdin.close()
+                host.wait(timeout=4)
+        self.assertEqual(self.socket.read_text(), "replacement")
+        self.assertNotEqual(self.invoke("browser", self.origin, check=False).returncode, 0)
+        self.assertEqual(self.socket.read_text(), "replacement")
+
     def test_recover_after_bad_json(self):
         output = self.invoke("browser", "mcp", data=b'wrong\n{"jsonrpc":"2.0","id":5,"method":"ping"}\n')
         bad, good = map(json.loads, output.stdout.splitlines())
@@ -107,10 +129,21 @@ class Bundle(unittest.TestCase):
         self.assertEqual(good, {"jsonrpc": "2.0", "id": 5, "result": {}})
 
     def test_invalid_mcp_call(self):
-        query = {"id": 3, "method": "tools/call", "jsonrpc": "2.0",
-                 "params": {"name": "shared_tab", "arguments": {"action": "evaluate"}}}
-        result = self.invoke("browser", "mcp", data=json.dumps(query).encode() + b"\n")
-        self.assertTrue(json.loads(result.stdout)["result"]["isError"])
+        for args, error in (
+            ({"action": "evaluate"}, "unsupported action"),
+            ({"action": "snapshot", "target": 1}, "string target"),
+            ({"action": "snapshot", "selector": "p"}, "unexpected argument"),
+            ({"action": "up", "target": "a" * 32}, "does not accept a target"),
+            ({"action": "click", "target": "A" * 32}, "invalid link id"),
+            ({"action": "click"}, "link id from the latest snapshot"),
+        ):
+            with self.subTest(args=args):
+                query = {"id": 3, "method": "tools/call", "jsonrpc": "2.0",
+                         "params": {"name": "shared_tab", "arguments": args}}
+                result = self.invoke("browser", "mcp", data=json.dumps(query).encode() + b"\n")
+                response = json.loads(result.stdout)["result"]
+                self.assertTrue(response["isError"])
+                self.assertIn(error, response["content"][0]["text"])
 
     def test_chat_adapter_keeps_prompts_on_stdin(self):
         fake = self.home / "chatgpt-agent"

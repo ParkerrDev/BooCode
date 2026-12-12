@@ -38,3 +38,35 @@ commits. The sync seed also had a local edit. Existing agent commands and
 desktop links can still point into original trees. This partial migration
 cannot safely retire those repositories. Browser-control belongs to its
 upstream author.
+
+## Browser review
+
+- Send one ready frame once the native host owns its private socket. Advertise
+  the same actions to the extension and MCP. Clean up the socket on failed
+  frames as well as normal disconnects.
+  - The badge previously advertised sharing before the host had acquired the
+    lock. Tests guessed when startup finished by polling for a file.
+  - A stale host may never signal readiness. End that grant with a visible
+    reinstall hint instead of leaving the tab in a connecting state.
+  - The extension and host each had a command list. A failed read could leave
+    a dead socket behind, and a duplicate host must leave the first one alone.
+- Check MCP arguments against the same rules as the CLI and socket relay.
+  - Extra keys and non-string targets could silently turn into a valid
+    snapshot. Uppercase target IDs passed validation despite the MCP schema.
+- Bind each grant to the document and its original URL in the isolated world.
+  Check the request deadline at navigation. Drop references on revocation and
+  invalidate the grant on replacement, navigation or host disconnect.
+  - A history change can precede a tab event. A delayed approval could run
+    after the popup deadline. Stopping left the last DOM references behind.
+  - A second tab could leave the old popup's request visible during a switch.
+    Only the pending request for the current grant can authorize its link.
+- Scroll immediately and move the bounded scan through long documents.
+  - A page's smooth scrolling could return the previous viewport. The first
+    600 candidates could all be offscreen after a jump to the bottom.
+- Keep the adapted browser-control text filters beside the agent-browser
+  native transport. Exercise the combined contract through isolated fixtures.
+  - The old invalid-call test would pass on any disconnected socket. The
+    extension fixture depended on the previous case's grant and mocked
+    injected functions with access to imports that Chrome cannot serialize.
+  - Keep credit, wire constraints and isolation notes. Drop comments that
+    duplicate the implementation.
