@@ -1,4 +1,5 @@
 mod brainshell;
+mod structured;
 use crate::{Error, Output, Result, check, run::Request};
 use std::{
     process::Stdio,
@@ -34,7 +35,7 @@ fn configure_home(cmd: &mut Command, profile: &crate::Profile) -> Result<()> {
     Ok(())
 }
 
-fn command(req: &Request) -> Result<(Command, String)> {
+fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
     for root in &req.roots {
         crate::folder::verify(root)?;
     }
@@ -48,10 +49,7 @@ fn command(req: &Request) -> Result<(Command, String)> {
     } else {
         Command::new(&profile.command)
     };
-    let cwd = req
-        .roots
-        .first()
-        .ok_or_else(|| Error::Invalid("No project folder".into()))?;
+    let cwd = req.roots.first().ok_or_else(missing)?;
     if req.watch.is_some() {
         cmd.env("OMARCHYCODE_THREAD", req.thread.to_string());
     } else {
@@ -59,9 +57,17 @@ fn command(req: &Request) -> Result<(Command, String)> {
     }
     cmd.current_dir(cwd)
         .env("OMARCHYCODE_ROOTS", serde_json::to_string(&req.roots)?)
-        .args(&profile.args)
         .kill_on_drop(true)
         .process_group(0);
+    if rpc {
+        let args = profile
+            .args
+            .strip_prefix(&[String::from("run")])
+            .unwrap_or(&profile.args);
+        cmd.arg("rpc").args(args);
+    } else {
+        cmd.args(&profile.args);
+    }
     configure_home(&mut cmd, profile)?;
     let mut input = req.text.clone();
     for root in req.roots.iter().skip(1) {
@@ -76,7 +82,7 @@ fn command(req: &Request) -> Result<(Command, String)> {
             input
         );
     }
-    if profile.command == "bs" {
+    if profile.command == "bs" && !rpc {
         check(
             input.len() < 120_000,
             "Brainshell prompt exceeds the argument limit",
@@ -95,7 +101,6 @@ pub(crate) fn execute(
     cancel: &AtomicBool,
     emit: impl FnMut(Output<'_>),
 ) -> Result<String> {
-    let (mut cmd, input) = command(req)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -103,11 +108,19 @@ pub(crate) fn execute(
     let limit = if watch.is_some() { 3600 } else { 20 };
     runtime.block_on(async {
         if cancel.load(Ordering::Acquire) || watch.is_some_and(crate::turn::Watch::stopping) { return Err(Error::Stopped) }
+        let rpc=tokio::select!{
+            result=structured::available(req)=>result?,
+            ()=cancelled(cancel,watch)=>return Err(Error::Stopped)
+        };
+        let (mut cmd,input)=command(req,rpc)?;
         let mut child=cmd.spawn().map_err(|err|{
             Error::Invalid(format!("Could not launch {} in this project: {err}",req.profile.name))
         })?;
         let outcome=tokio::select!{
-            result=communicate(&mut child,input,req.profile.command == "bs",emit)=>result,
+            result=async {
+                if rpc {structured::communicate(req,&mut child,emit).await}
+                else {communicate(&mut child,input,req.profile.command == "bs",emit).await}
+            }=>result,
             ()=cancelled(cancel,watch)=>Err(Error::Stopped),
             ()=time::sleep(Duration::from_secs(limit))=>Err(Error::Invalid(format!("Agent exceeded {limit} seconds")))
         };

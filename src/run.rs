@@ -6,6 +6,9 @@ use std::{fs::File, sync::atomic::AtomicBool};
 #[derive(Clone, Copy)]
 pub enum Output<'a> {
     Text(&'a str),
+    Preview(&'a str),
+    Confirmed(&'a str),
+    Progress(&'a str),
     Tool { name: &'a str, failed: bool },
 }
 
@@ -13,7 +16,9 @@ impl Output<'_> {
     #[must_use]
     pub fn display(self) -> String {
         match self {
-            Self::Text(text) => text.to_owned(),
+            Self::Text(text) | Self::Preview(text) => text.to_owned(),
+            Self::Confirmed(_) => String::new(),
+            Self::Progress(message) => format!("{message}\n"),
             Self::Tool { name, failed } => {
                 let result = if failed { "failed" } else { "finished" };
                 format!("Tool {name} {result}\n")
@@ -73,7 +78,7 @@ impl Store {
             (
                 |_| {},
                 |event| {
-                    if let Output::Text(text) = event {
+                    if let Output::Text(text) | Output::Confirmed(text) = event {
                         on_text(text);
                     }
                 },
@@ -111,6 +116,14 @@ impl Store {
             Err(e) => ("failed", "error", e.to_string()),
         };
         self.finish(&request, &turn, &tools, (status, role, &text))?;
+        if request
+            .watch
+            .as_ref()
+            .is_some_and(|w| w.completed.get().is_some())
+            && let Ok(reply) = &outcome
+        {
+            emit(Output::Confirmed(reply));
+        }
         outcome.map(|_| ())
     }
 
@@ -140,6 +153,9 @@ impl Store {
                 "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",
                 params![thread, role, text],
             )?;
+            if role == "assistant" && let Some(watch)=&request.watch {
+                watch.save_session(db,db.last_insert_rowid())?;
+            }
             if role == "assistant" && request.profile.command != "bs" {
                 db.execute(
                     "INSERT INTO count_evidence(message,prompt,root,provider)
@@ -178,13 +194,13 @@ impl Store {
             params![thread, prompt],
         )?;
         Self::title(db, thread, db.last_insert_rowid(), prompt)?;
-        let turn = db.query_row(
+        let turn: String = db.query_row(
             "INSERT OR REPLACE INTO live_turns(thread) VALUES(?) RETURNING turn",
             [thread],
             |r| r.get(0),
         )?;
         let request = Request {
-            watch: Some(crate::turn::Watch::new(self, thread)?),
+            watch: Some(crate::turn::Watch::new(self, thread, &turn, prompt)?),
             profile,
             roots,
             text,

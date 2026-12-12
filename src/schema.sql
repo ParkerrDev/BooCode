@@ -97,3 +97,17 @@ CREATE TABLE IF NOT EXISTS count_evidence(
  prompt INTEGER NOT NULL REFERENCES messages, root TEXT NOT NULL,
  provider TEXT NOT NULL, request TEXT UNIQUE
 );
+CREATE TABLE IF NOT EXISTS bs_sessions(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ scope TEXT NOT NULL, message INTEGER NOT NULL, session TEXT NOT NULL, usage TEXT
+);
+CREATE TRIGGER IF NOT EXISTS invalidate_bs_session AFTER UPDATE OF body ON messages
+WHEN NEW.body IS NOT OLD.body
+BEGIN
+ DELETE FROM bs_sessions WHERE thread=NEW.thread;
+END;
+CREATE TABLE IF NOT EXISTS bs_permissions(
+ thread INTEGER PRIMARY KEY REFERENCES live_turns(thread) ON DELETE CASCADE,
+ ticket TEXT NOT NULL UNIQUE DEFAULT(lower(hex(randomblob(16)))),
+ what TEXT NOT NULL, decision INTEGER
+);

@@ -39,6 +39,9 @@ const HELP: &str = "pBrainCode
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
   model THREAD [ID|-]           Read, select or clear a model override
+  permission THREAD             Review a pending tool request
+  approve|deny THREAD TICKET    Reply to the exact request
+  shell-usage THREAD            Last measured shell token counts
   brain observe THREAD KIND FILE --consent  Share a verified count
   brain run|explain THREAD TEXT --consent   Use or explain a shared action
   brain actions|history|stats THREAD --consent  Review shared records
@@ -110,6 +113,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let result = match cmd {
         "tui" => return tui::run(store, args),
         "inspect" | "stop" | "openair-stop" => openair::control(store, cmd, args)?,
+        "permission" | "shell-usage" | "approve" | "deny" => shell_control(store, cmd, args)?,
         "brain" => brain(store, args)?,
         "status" => json!(store.snapshot()?),
         "model" => model(store, id()?, args)?,
@@ -202,10 +206,11 @@ fn send(store: &Store, thread: i64, text: &str) -> Result<()> {
             |event| {
                 if wrote.is_ok() {
                     wrote = match event {
-                        omarchycode::Output::Text(s) => {
+                        omarchycode::Output::Preview(_) => Ok(()),
+                        omarchycode::Output::Text(s) | omarchycode::Output::Confirmed(s) => {
                             out.write_all(s.as_bytes()).and_then(|()| out.flush())
                         }
-                        omarchycode::Output::Tool { .. } => {
+                        omarchycode::Output::Tool { .. } | omarchycode::Output::Progress(_) => {
                             io::stderr().write_all(event.display().as_bytes())
                         }
                     };
@@ -335,4 +340,17 @@ fn brain(store: &Store, args: &[String]) -> Result<Value> {
         _ => bail!("Invalid request. Run pbraincode help"),
     };
     Ok(store.brain(thread, &action, true)?)
+}
+
+fn shell_control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
+    let id = arg(args, 0)?.parse()?;
+    match (cmd, args.len()) {
+        ("permission", 1) => Ok(json!(store.permission(id)?)),
+        ("shell-usage", 1) => Ok(json!(store.shell_usage(id)?)),
+        ("approve" | "deny", 2) => {
+            store.decide(id, arg(args, 1)?, cmd == "approve")?;
+            Ok(Value::Null)
+        }
+        _ => bail!("Check pbraincode help"),
+    }
 }

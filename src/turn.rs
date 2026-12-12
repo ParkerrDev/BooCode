@@ -78,19 +78,129 @@ impl Store {
 }
 
 pub(crate) struct Watch {
+    pub completed: std::cell::OnceCell<(String, String, Option<String>)>,
+    pub turn: String,
+    pub prompt: String,
     db: Connection,
     id: i64,
 }
 impl Watch {
-    pub fn new(store: &Store, id: i64) -> Result<Self> {
+    pub fn new(store: &Store, id: i64, turn: &str, prompt: &str) -> Result<Self> {
         let db = store.db()?;
-        db.busy_timeout(Duration::ZERO)?;
-        Ok(Self { db, id })
+        db.busy_timeout(Duration::from_millis(100))?;
+        Ok(Self {
+            db,
+            id,
+            turn: turn.to_owned(),
+            prompt: prompt.to_owned(),
+            completed: std::cell::OnceCell::new(),
+        })
     }
     pub fn stopping(&self) -> bool {
         self.db
             .prepare_cached("SELECT stopping FROM live_turns WHERE thread=?")
             .and_then(|mut q| q.query_row([self.id], |r| r.get::<_, bool>(0)))
             .unwrap_or_default()
+    }
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Permission {
+    pub ticket: String,
+    pub what: String,
+}
+
+impl Store {
+    /// Inspect a pending tool request without accepting it.
+    /// # Errors
+    /// Reports storage failures.
+    pub fn permission(&self, thread: i64) -> Result<Option<Permission>> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .db()?
+            .query_row(
+                "SELECT ticket,what FROM bs_permissions JOIN live_turns USING(thread)
+             WHERE thread=? AND decision IS NULL AND stopping=0",
+                [thread],
+                |row| {
+                    Ok(Permission {
+                        ticket: row.get(0)?,
+                        what: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Respond to one visible request. A replacement request needs a new ticket.
+    /// # Errors
+    /// Rejects stale, stopped or already answered requests.
+    pub fn decide(&self, thread: i64, ticket: &str, allow: bool) -> Result<()> {
+        let n=self.db()?.execute("UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
+            AND decision IS NULL AND EXISTS(SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0)",
+            params![thread,ticket,allow])?;
+        check(n == 1, "Permission request has expired")
+    }
+
+    /// Get the token counts from the latest successful structured shell turn.
+    /// # Errors
+    /// Reports storage errors or malformed saved usage.
+    pub fn shell_usage(&self, thread: i64) -> Result<Option<serde_json::Value>> {
+        let saved: Option<String> = self.db()?.query_row(
+            "SELECT (SELECT usage FROM bs_sessions WHERE thread=?)",
+            [thread],
+            |r| r.get(0),
+        )?;
+        Ok(saved.map(|v| serde_json::from_str(&v)).transpose()?)
+    }
+}
+
+impl Watch {
+    pub fn resume(&self, scope: &str) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(self.db.query_row("SELECT session FROM bs_sessions WHERE thread=?1 AND scope=?2
+            AND message=(SELECT id FROM messages WHERE thread=?1 ORDER BY id DESC LIMIT 1 OFFSET 1)",
+            params![self.id,scope],|r|r.get(0)).optional()?)
+    }
+
+    pub fn ask(&self, what: &str) -> Result<String> {
+        Ok(self.db.query_row(
+            "INSERT INTO bs_permissions(thread,what) VALUES(?,?) RETURNING ticket",
+            params![self.id, what],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub async fn wait_for_decision(&self, ticket: &str) -> Result<bool> {
+        for _ in 0..1200 {
+            let choice: Option<bool> = self.db.query_row(
+                "SELECT decision FROM bs_permissions WHERE thread=? AND ticket=?",
+                params![self.id, ticket],
+                |r| r.get(0),
+            )?;
+            if let Some(allow) = choice {
+                self.db.execute(
+                    "DELETE FROM bs_permissions WHERE thread=? AND ticket=?",
+                    params![self.id, ticket],
+                )?;
+                return Ok(allow);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        self.db.execute(
+            "DELETE FROM bs_permissions WHERE thread=? AND ticket=?",
+            params![self.id, ticket],
+        )?;
+        Ok(false)
+    }
+
+    pub fn save_session(&self, db: &Connection, message: i64) -> Result<()> {
+        if let Some((scope, session, usage)) = self.completed.get() {
+            db.execute(
+                "INSERT OR REPLACE INTO bs_sessions VALUES(?,?,?,?,?)",
+                params![self.id, scope, message, session, usage],
+            )?;
+        }
+        Ok(())
     }
 }

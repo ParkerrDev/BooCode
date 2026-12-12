@@ -24,7 +24,7 @@ pub use run::Output;
 use serde::{Deserialize, Serialize};
 pub use session::{Client, Session};
 pub use store::{Settings, Store};
-pub use turn::{Origin, Turn};
+pub use turn::{Origin, Permission, Turn};
 
 pub const MAX_PROMPT_BYTES: usize = 128 * 1024;
 pub const MAX_REPLY_BYTES: usize = 2 * 1024 * 1024;

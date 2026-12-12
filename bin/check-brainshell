@@ -64,7 +64,7 @@ def cli(*args):
 
 
 def task(text, stop):
-    worker = subprocess.Popen(['oc','send',thread,text],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    worker = subprocess.Popen(['oc','send',thread,text],stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
     try:
         for _ in range(70):
             turn = cli('inspect',thread)
@@ -73,8 +73,15 @@ def task(text, stop):
             time.sleep(.05)
         assert turn['status']=='running' and turn['turn']
         if stop:
-            assert select.select([worker.stderr],[],[],30)[0], 'The model did not use its tool'
-            assert worker.stderr.readline().strip() == b'Tool read finished'
+            deadline = time.monotonic()+30
+            for _ in range(128):
+                assert select.select([worker.stderr],[],[],max(0,deadline-time.monotonic()))[0]
+                line=worker.stderr.readline()
+                assert line, 'Stopped before a tool call'
+                if line.strip()==b'Tool read finished':
+                    break
+            else:
+                raise AssertionError('Missing read progress')
             assert worker.poll() is None
             cli('stop',thread,turn['turn'])
         reply,errors = worker.communicate(timeout=10 if stop else 110)
@@ -147,7 +154,9 @@ for filename in ['sample.txt','another.txt']:
     assert any(row.get('kind') == 'tool' and row.get('ok') and filename in row['saw']
                and marker in row['said'] for row in records), 'Missing a successful file read'
     assert cli('inspect',thread)['status']=='idle'
-    print('Verified fresh file contents and saved reply for',filename)
+    counts=cli("shell-usage",thread)
+    assert counts['input']>0 and counts['output']>0 and counts['budget']>=counts['window']
+    print('Verified structured usage, fresh file contents and saved reply for',filename)
 interactive()
 if Path('/desktop-test').is_file():
     if os.getenv('OC_TEST_ANALYSIS'):
