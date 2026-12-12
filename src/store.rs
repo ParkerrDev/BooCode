@@ -249,11 +249,34 @@ impl Store {
     /// # Errors
     /// Reports storage errors or an oversized individual record.
     pub fn messages_before(&self, thread: i64, before: Option<i64>) -> Result<Vec<Message>> {
+        self.transcript(thread, before, None)
+    }
+    /// Search the full thread before applying the message page limit.
+    /// # Errors
+    /// Reports storage errors or an oversized individual record.
+    pub fn search_messages(&self, thread: i64, query: &str) -> Result<Vec<Message>> {
+        self.transcript(thread, None, Some(query))
+    }
+    fn transcript(
+        &self,
+        thread: i64,
+        before: Option<i64>,
+        query: Option<&str>,
+    ) -> Result<Vec<Message>> {
         let db = self.db()?;
-        let mut stmt=db.prepare("SELECT id,role,body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id) FROM messages m WHERE thread=? AND id<? ORDER BY id DESC LIMIT 4096")?;
+        let mut stmt = db.prepare(
+            "SELECT m.id,m.role,m.body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id),
+                    coalesce((SELECT version FROM message_versions WHERE message=m.id),0)
+             FROM messages m JOIN threads t ON t.id=m.thread
+             WHERE m.thread=?1 AND m.id<?2 AND (?3 IS NULL OR
+                (m.role!='error' AND (length(?3)=0 OR instr(lower(m.body),lower(?3))>0
+                 OR instr(lower(CASE m.role WHEN 'user' THEN 'You' ELSE t.provider END),lower(?3))>0)))
+             ORDER BY m.id DESC LIMIT ?4"
+        )?;
         let mut messages = vec![];
         let mut size = 0usize;
-        let mut rows = stmt.query([thread, before.unwrap_or(i64::MAX)])?;
+        let limit = if query.is_some() { 250 } else { 4096 };
+        let mut rows = stmt.query(params![thread, before.unwrap_or(i64::MAX), query, limit])?;
         while let Some(r) = rows.next()? {
             let body: String = r.get(2)?;
             size = size.saturating_add(body.len());
@@ -266,6 +289,7 @@ impl Store {
                 role: r.get(1)?,
                 body,
                 edited: r.get(3)?,
+                version: r.get(4)?,
             });
         }
         messages.reverse();
@@ -284,19 +308,19 @@ impl Store {
     pub fn undo(&self, message: i64) -> Result<()> {
         self.revise(message, None, None)
     }
-    /// Edit or undo only if the original message still matches the editor.
+    /// Edit or undo only if the message version still matches the editor.
     /// # Errors
     /// A later edit on a different client or a running agent prevents changes.
     pub fn revise_if_unchanged(
         &self,
         message: i64,
-        original: &str,
+        version: i64,
         body: Option<&str>,
     ) -> Result<()> {
         if let Some(value) = body {
             validate(value)?;
         }
-        self.revise(message, body, Some(original))
+        self.revise(message, body, Some(version))
     }
     /// Read earlier revisions from newest to oldest.
     /// # Errors
@@ -309,20 +333,21 @@ impl Store {
             .query_map([message], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
-    fn revise(&self, id: i64, new: Option<&str>, expected: Option<&str>) -> Result<()> {
+    fn revise(&self, id: i64, new: Option<&str>, expected: Option<i64>) -> Result<()> {
         self.write(|db| {
-            let (thread, role, old, status): (i64, String, String, String) = db.query_row(
-                "SELECT thread,role,body,status FROM messages
+            let (thread, role, old, status, version): (i64, String, String, String,i64) = db.query_row(
+                "SELECT thread,role,body,status,
+                 coalesce((SELECT version FROM message_versions WHERE message=messages.id),0) FROM messages
                  JOIN threads ON threads.id=thread WHERE messages.id=?",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?,r.get(4)?)),
             )?;
             check(
                 status != "running",
                 "Stop the agent before editing this conversation",
             )?;
             check(
-                expected.is_none_or(|v| v == old),
+                expected.is_none_or(|v| v == version),
                 "Message changed on another client. Reopen it before saving",
             )?;
             let body =

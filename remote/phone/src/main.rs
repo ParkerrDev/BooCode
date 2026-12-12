@@ -16,7 +16,7 @@ enum Page {
     Provider(i64, Option<i64>),
     Chat,
     Catalog,
-    Editor(i64),
+    Editor(i64, i64),
     Disconnect,
 }
 
@@ -95,7 +95,7 @@ impl State {
                 self.request(Query::Projects);
                 Page::Projects
             }
-            Page::Catalog | Page::Editor(_) | Page::Provider(_, Some(_)) => Page::Chat,
+            Page::Catalog | Page::Editor(..) | Page::Provider(_, Some(_)) => Page::Chat,
             Page::Projects if self.saved.is_empty() => {
                 self.disconnect();
                 Page::Connect

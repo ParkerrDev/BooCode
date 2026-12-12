@@ -5,6 +5,7 @@ pub use appearance::{Palette, palette, theme_path};
 mod analysis;
 mod git;
 mod history;
+mod lock;
 pub use history::{Activity, Attachment, ImportReport};
 mod provider;
 mod run;
@@ -59,6 +60,7 @@ pub struct Message {
     pub role: String,
     pub body: String,
     pub edited: bool,
+    pub version: i64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Provider {

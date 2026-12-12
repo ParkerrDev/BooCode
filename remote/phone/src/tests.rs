@@ -46,14 +46,14 @@ fn read_only_threads_hide_all_mutations() -> Result<()> {
     let mut state = State::initial();
     state.page = Page::Chat;
     state.transcript = serde_json::from_str(
-        r#"{"running":false,"messages":[{"id":1,"role":"assistant","body":"Result","edited":true}]}"#,
+        r#"{"running":false,"messages":[{"id":1,"role":"assistant","body":"Result","edited":true,"version":4}]}"#,
     )?;
     let mut rt = Runtime::new(state, view::screen, (320.0, 650.0), Env::new(false, 2.0));
     rt.frame(0.0);
     assert!(rt.find("edit-1").is_none() && rt.find("send").is_none());
     rt.update(|state, _| state.ws.control = true);
     tap(&mut rt, "edit-1")?;
-    assert!(rt.state.page == Page::Editor(1));
+    assert!(rt.state.page == Page::Editor(1, 4));
     assert_eq!(rt.state.edits.text, "Result");
     Ok(())
 }

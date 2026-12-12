@@ -1,3 +1,4 @@
+use crate::lock::Lock;
 use crate::{Error, Provider, Result, Store, check};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -122,9 +123,7 @@ impl Store {
     pub fn add_profile(&self, profile: Profile) -> Result<()> {
         let path = self.directory().join("providers.json");
         let guard = fs::File::create(self.directory().join("providers.lock"))?;
-        guard
-            .try_lock()
-            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let _guard = Lock::acquire(guard).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut list = self.configured()?;
         list.push(profile);
         validate(&list)?;

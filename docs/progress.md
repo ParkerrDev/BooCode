@@ -38,7 +38,7 @@ inventory is still expanding. Only rows with a reproducible pass count.
   with four streaming fixture processes. Stopping the second left the others
   running. [Desktop session](../desktop/src/session.rs) covers persistence.
   Repeat with four authenticated agents and physical displays.
-- B1-T-layout and B3-T-edit, terminal changes following `58fb574`. The
+- B1-T-layout and B3-T-edit, `1a91ee8`. The
   [PTY test](../tests/terminal.py) checks split, mouse focus, resize, zoom,
   draft recovery, editing both roles, undo, prompt reuse and a failed save
   followed by retry at 80 by 10. Each run uses a private temporary home.
@@ -50,8 +50,8 @@ inventory is still expanding. Only rows with a reproducible pass count.
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
 after a release build. The tool takes a private disposable SQLite snapshot.
-On strixy the second rehearsal imported 17,239 messages, 398 worktree thread
-assignments, 124,339 activity summaries and 48 attachments. The repeat added
+On strixy the rehearsal at `1a91ee8` imported 17,276 messages, 398 worktree thread
+assignments, 124,653 activity summaries and 48 attachments. The repeat added
 zero messages and zero events. Both integrity checks passed. Every root matched
 the source and every attachment matched its SHA-256 digest. The tool deletes
 the disposable workspace. Counts change as the source evolves.
@@ -83,7 +83,7 @@ the disposable workspace. Counts change as the source evolves.
 | C5-B | Partial | Verify a Brainshell task end to end with cancellation and recovery. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
-| D1-M | Untested | [Mac build](../bin/mac-build). The linked Mac was reachable. Verify install and launch on hardware. |
+| D1-M | Untested | [Mac build](../bin/mac-build). Cross-build at `1a91ee8` passed. Verify install and launch on hardware. |
 | D2 | Partial | [Phone](../remote/README.md). Simulator initially off. No USB iPhone detected. Verify signing and run the full physical device matrix. |
 | D3-L | Partial | Verify installed browser host and actual granted tab lifecycle on strixy. |
 | D3-M | Untested | Repeat browser lifecycle on the physical Mac. |
@@ -123,7 +123,7 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 | --- | --- | --- |
 | F2-1 | Original T3 | Untested |
 | F2-2 | E3-Code | Untested |
-| F2-3 | T1 Code | [First marker only](startup.md), input readiness open |
+| F2-3 | T1 Code | Partial, [command search](startup.md) with [raw trials](terminal-samples.jsonl) |
 | F2-4 | T3.5 Code | Untested |
 | F2-5 | T3Libre | Untested |
 | F2-6 | T3Kanban | Untested |

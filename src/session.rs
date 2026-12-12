@@ -1,3 +1,4 @@
+use crate::lock::Lock;
 use crate::{Error, Result, Store, check};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -17,7 +18,7 @@ pub enum Client {
 
 pub struct Session {
     file: PathBuf,
-    _guard: File,
+    _guard: Lock,
     pub primary: bool,
 }
 
@@ -38,8 +39,8 @@ impl Session {
                 .write(true)
                 .mode(0o600)
                 .open(file.with_extension("lock"))?;
-            match guard.try_lock() {
-                Ok(()) => {
+            match Lock::acquire(guard) {
+                Ok(guard) => {
                     return Ok(Self {
                         file,
                         _guard: guard,

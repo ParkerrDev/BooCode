@@ -426,7 +426,10 @@ impl Desk {
                 pane.draw(&mut out, rect, position == self.active, self.colors)?;
             }
         }
-        if let Some(picker) = &self.picker {
+        if let Some(picker) = &mut self.picker {
+            if let Err(error) = picker.refresh(&self.store) {
+                self.notice = error.to_string();
+            }
             picker.draw(&mut out, w, h, self.colors)?;
         }
         let hint = if !self.notice.is_empty() {

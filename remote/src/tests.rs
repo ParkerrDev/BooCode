@@ -164,7 +164,7 @@ async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
     assert_eq!(store.prompts("Check")?, ["Check the build"]);
     for message in messages {
         assert_eq!(message.body, "Check the build");
-        let payload = format!(r#"{{"id":{},"body":"Edited"}}"#, message.id);
+        let payload = format!(r#"{{"id":{},"version":0,"body":"Edited"}}"#, message.id);
         assert_eq!(
             call(&app, "edit", Some(&payload)).await?.status(),
             StatusCode::OK
@@ -175,16 +175,25 @@ async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
                 .iter()
                 .any(|m| m.id == message.id && m.body == "Edited" && m.edited)
         );
-        let undo = format!(r#"{{"id":{}}}"#, message.id);
+        let stale = format!(r#"{{"id":{},"version":0}}"#, message.id);
+        assert_eq!(
+            call(&app, "undo", Some(&stale)).await?.status(),
+            StatusCode::CONFLICT
+        );
+        let undo = format!(r#"{{"id":{},"version":1}}"#, message.id);
         assert_eq!(
             call(&app, "undo", Some(&undo)).await?.status(),
             StatusCode::OK
         );
+        assert_eq!(
+            call(&app, "edit", Some(&payload)).await?.status(),
+            StatusCode::CONFLICT
+        );
         assert!(
-            store
-                .messages(id)?
-                .iter()
-                .any(|m| m.id == message.id && m.body == message.body && !m.edited)
+            store.messages(id)?.iter().any(|m| m.id == message.id
+                && m.body == message.body
+                && !m.edited
+                && m.version == 2)
         );
     }
     Ok(())

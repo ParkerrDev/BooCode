@@ -40,6 +40,7 @@ pub struct Message {
     pub role: String,
     pub body: String,
     pub edited: bool,
+    pub version: i64,
 }
 #[derive(Deserialize, Default)]
 pub struct Transcript {
@@ -60,8 +61,8 @@ pub enum Query {
     Create(i64, String, Option<i64>),
     Run(i64, String),
     Stop(i64),
-    Edit(i64, String),
-    Undo(i64),
+    Edit(i64, i64, String),
+    Undo(i64, i64),
 }
 
 pub enum Reply {
@@ -180,17 +181,19 @@ impl Gateway {
                 self.request("run", Some(&json!({"id":id,"body":body})))?;
                 Ok(Reply::Sent(body))
             }
-            Query::Edit(id, body) => {
-                self.request("edit", Some(&json!({"id":id,"body":body})))?;
+            Query::Edit(id, version, body) => {
+                self.request(
+                    "edit",
+                    Some(&json!({"id":id,"version":version,"body":body})),
+                )?;
                 Ok(Reply::Changed)
             }
-            Query::Stop(id) | Query::Undo(id) => {
-                let path = if matches!(query, Query::Stop(_)) {
-                    "stop"
-                } else {
-                    "undo"
-                };
-                self.request(path, Some(&json!({"id":id})))?;
+            Query::Undo(id, version) => {
+                self.request("undo", Some(&json!({"id":id,"version":version})))?;
+                Ok(Reply::Changed)
+            }
+            Query::Stop(id) => {
+                self.request("stop", Some(&json!({"id":id})))?;
                 Ok(Reply::Changed)
             }
         }

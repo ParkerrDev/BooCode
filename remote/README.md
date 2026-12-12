@@ -74,7 +74,10 @@ Tap a project's **New thread** to choose a provider. In a thread, use
 **Delegate** to open a child thread with another provider. **Prompts**
 searches recent prompts and inserts one in the draft. **Edit** and **Undo**
 work on either side of the conversation. Edits change the stored text used
-in future turns. They cannot reverse a provider's file changes.
+in future turns. They cannot reverse a provider's file changes. Upgrade
+the app and gateway together. Edits and undo include the message version
+seen by the client. If another client has changed the text, retain a copy
+of the draft and refresh before applying it again.
 
 Tap **Refresh** to check for changes. The app checks a running job every two seconds
 while visible. It displays the final answer when the job finishes. A send is

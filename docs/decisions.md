@@ -95,3 +95,16 @@ Omarchy through its theme hook regardless of the local app preference.
   Check the original text at save time to detect edits by another client.
 - Ctrl+P used to return the first matching prompt. Let the user search and
   select among results, and expose infrequent actions through Ctrl+K.
+
+## Own the revision a user saw
+
+- Comparing only the original text misses an edit followed by another change
+  back to that same text. Increment a version on every body change, including
+  undo. Capture the version when opening a form. Check it in the write
+  transaction before editing from the GUI, TUI or phone.
+- A page limit before filtering hid older messages and prompts. Apply search
+  in SQLite and limit the returned matches. Refresh the terminal menu before
+  accepting input even when search and Enter arrive in the same event batch.
+- A descriptor inherited briefly while another thread launches a process can
+  keep a lock alive after the owner closes its handle. Unlock local session,
+  profile and task files explicitly when the guard drops.

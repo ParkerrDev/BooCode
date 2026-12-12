@@ -47,7 +47,7 @@ enum Panel {
     Models,
     Changes,
     Help,
-    Edit(i64),
+    Edit(i64, i64),
     Quit,
     Discard,
 }
@@ -68,7 +68,7 @@ enum Action {
     Fill(String),
     Reuse(usize),
     Submit,
-    Undo(i64),
+    Undo(i64, i64),
     Copy(i64),
     CopyModels,
     Inspect,
@@ -312,7 +312,7 @@ impl Studio {
                     self.write(Change::Launch(app, root.clone()));
                 }
             }
-            Action::Undo(id) => self.write(Change::Undo(id)),
+            Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
             Action::Copy(id) => {
                 if let Some(message) = self.message_by_id(id) {
                     tx.copy(message.body.clone());

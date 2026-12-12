@@ -1,3 +1,4 @@
+use crate::lock::Lock;
 use crate::{Error, Profile, Result, Store, provider, store::validate};
 use rusqlite::{Connection, params};
 use std::{fs::File, sync::atomic::AtomicBool};
@@ -10,11 +11,14 @@ pub(crate) struct Request {
 }
 
 impl Store {
-    fn lock(&self, id: i64) -> Result<File> {
+    fn lock(&self, id: i64) -> Result<Lock> {
         let lock = File::create(self.directory().join(format!("thread-{id}.lock")))?;
-        lock.try_lock()
-            .map_err(|_| Error::Invalid("Thread already has a running agent".into()))?;
-        Ok(lock)
+        Lock::acquire(lock).map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => {
+                Error::Invalid("Thread already has a running agent".into())
+            }
+            std::fs::TryLockError::Error(e) => e.into(),
+        })
     }
     pub(crate) fn recover(&self, db: &Connection) -> Result<()> {
         let mut stmt = db.prepare("SELECT id FROM threads WHERE status='running' LIMIT 4096")?;

@@ -234,6 +234,7 @@ impl Style {
 
     fn message(&self, m: &Message, editable: bool) -> El {
         let id = m.id;
+        let version = m.version;
         let sender = match m.role.as_str() {
             "user" => "You",
             "assistant" => "Agent",
@@ -252,13 +253,13 @@ impl Style {
         if editable {
             if m.edited {
                 header = header.child(self.button(format!("undo-{id}"), "Undo", false, move |s| {
-                    s.request(Query::Undo(id));
+                    s.request(Query::Undo(id, version));
                 }));
             }
             header = header.child(self.button(format!("edit-{id}"), "Edit", false, move |s| {
                 if let Some(msg) = s.transcript.messages.iter().find(|msg| msg.id == id) {
                     s.edits = TextEdit::new(msg.body.clone());
-                    s.page = Page::Editor(id);
+                    s.page = Page::Editor(id, msg.version);
                 }
             }));
         }
@@ -375,7 +376,7 @@ impl Style {
             .child(list)
     }
 
-    fn editor(&self, s: &State, id: i64) -> El {
+    fn editor(&self, s: &State, id: i64, version: i64) -> El {
         let unchanged = s
             .transcript
             .messages
@@ -394,7 +395,7 @@ impl Style {
             )
             .child(
                 self.button("save", "Save", true, move |s| {
-                    s.request(Query::Edit(id, s.edits.text.clone()));
+                    s.request(Query::Edit(id, version, s.edits.text.clone()));
                 })
                 .w_full()
                 .disabled(unchanged || s.edits.text.trim().is_empty()),
@@ -470,7 +471,7 @@ pub fn screen(s: &State, cx: &mut Cx<State>) -> El {
             (provider, ui.chat(s))
         }
         Page::Catalog => ("Insert prompt", ui.catalog(s)),
-        Page::Editor(id) => ("Edit message", ui.editor(s, id)),
+        Page::Editor(id, version) => ("Edit message", ui.editor(s, id, version)),
         Page::Disconnect => (
             "Discard drafts?",
             ui.button(

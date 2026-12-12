@@ -10,7 +10,7 @@ impl Studio {
         matches!(
             self.panel,
             Some(
-                Panel::Edit(_)
+                Panel::Edit(..)
                     | Panel::AddProfile
                     | Panel::Project
                     | Panel::Folder
@@ -25,8 +25,8 @@ impl Studio {
         if self.form_open() || panel == Panel::Delegate && self.active.target.thread.is_none() {
             return;
         }
-        if let Panel::Edit(id) = panel {
-            let Some(message) = self.message_by_id(id) else {
+        if let Panel::Edit(id, version) = panel {
+            let Some(message) = self.message_by_id(id).filter(|m| m.version == version) else {
                 return;
             };
             self.editing = TextEdit::new(message.body.clone());
@@ -43,7 +43,7 @@ impl Studio {
             self.inspect();
         }
         let id = match panel {
-            Panel::Edit(_) => "edit",
+            Panel::Edit(..) => "edit",
             Panel::AddProfile | Panel::Project => "name",
             _ => "field",
         };
@@ -97,7 +97,9 @@ impl Studio {
                 self.write(Change::Project(name.into(), vec![value]));
             }
             Some(Panel::Folder) => self.write(Change::Folder(self.active.target.project, value)),
-            Some(Panel::Edit(id)) => self.write(Change::Edit(id, self.editing.text.clone())),
+            Some(Panel::Edit(id, version)) => {
+                self.write(Change::Revise(id, version, Some(self.editing.text.clone())));
+            }
             Some(Panel::AddProfile) => self.write(Change::Profile(omarchycode::Profile {
                 name: self.name.text.trim().into(),
                 command: value,
@@ -161,7 +163,7 @@ impl Studio {
             Panel::AddProfile => ("Add provider", self.form(panel)),
             Panel::Folder => ("Project folders", self.form(panel)),
             Panel::Project => ("New project", self.form(panel)),
-            Panel::Edit(_) => ("Edit message", self.form(panel)),
+            Panel::Edit(..) => ("Edit message", self.form(panel)),
             Panel::Models => ("Artificial Analysis", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
             Panel::Quit => ("Close OmarchyCode?", self.quit_view()),
@@ -252,7 +254,7 @@ impl Studio {
         if panel == Panel::AddProfile {
             fields =
                 fields.child(row().child(self.field("Executable name or absolute path", false)));
-        } else if !matches!(panel, Panel::Edit(_)) {
+        } else if !matches!(panel, Panel::Edit(..)) {
             fields = fields.child(
                 row()
                     .center_y()
@@ -261,7 +263,7 @@ impl Studio {
                     .child(named("browse", "Browse", Icon::Folder, c, Action::Browse)),
             );
         }
-        if matches!(panel, Panel::Edit(_) | Panel::AddProfile) {
+        if matches!(panel, Panel::Edit(..) | Panel::AddProfile) {
             fields = fields.child(self.editor(panel));
         }
         let label = match panel {

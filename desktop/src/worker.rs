@@ -83,8 +83,7 @@ pub enum Change {
     Profile(omarchycode::Profile),
     Settings(omarchycode::Settings),
     Folder(i64, String),
-    Edit(i64, String),
-    Undo(i64),
+    Revise(i64, i64, Option<String>),
     Start(Target, String, String),
 }
 
@@ -110,8 +109,9 @@ impl Change {
             Self::Profile(profile) => store.add_profile(profile)?,
             Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
             Self::Folder(project, path) => store.add_root(project, &path)?,
-            Self::Edit(id, body) => store.edit(id, &body)?,
-            Self::Undo(id) => store.undo(id)?,
+            Self::Revise(id, version, body) => {
+                store.revise_if_unchanged(id, version, body.as_deref())?;
+            }
             Self::Start(target, provider, prompt) => {
                 let thread = match target.thread {
                     Some(id) => id,

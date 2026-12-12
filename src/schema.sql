@@ -44,3 +44,13 @@ CREATE TABLE IF NOT EXISTS activity(
  title TEXT, updated TEXT NOT NULL, UNIQUE(thread,source)
 );
 CREATE INDEX IF NOT EXISTS activity_order ON activity(thread,id);
+CREATE TABLE IF NOT EXISTS message_versions(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>0)
+);
+CREATE TRIGGER IF NOT EXISTS version_on_edit AFTER UPDATE OF body ON messages
+WHEN NEW.body IS NOT OLD.body
+BEGIN
+ INSERT INTO message_versions(message,version) VALUES(NEW.id,1)
+ ON CONFLICT(message) DO UPDATE SET version=version+1;
+END;

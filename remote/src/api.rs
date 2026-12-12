@@ -106,14 +106,35 @@ pub struct Target {
     id: i64,
 }
 
-pub async fn edit(State(state): State<Shared>, Json(input): Json<Text>) -> Reply<()> {
-    blocking(&state, move |s| s.edit(input.id, &input.body))
-        .await
-        .map(Json)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
+    id: i64,
+    version: i64,
+    body: String,
 }
 
-pub async fn undo(State(state): State<Shared>, Json(input): Json<Target>) -> Reply<()> {
-    blocking(&state, move |s| s.undo(input.id)).await.map(Json)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Undo {
+    id: i64,
+    version: i64,
+}
+
+pub async fn edit(State(state): State<Shared>, Json(input): Json<Edit>) -> Reply<()> {
+    blocking(&state, move |s| {
+        s.revise_if_unchanged(input.id, input.version, Some(&input.body))
+    })
+    .await
+    .map(Json)
+}
+
+pub async fn undo(State(state): State<Shared>, Json(input): Json<Undo>) -> Reply<()> {
+    blocking(&state, move |s| {
+        s.revise_if_unchanged(input.id, input.version, None)
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn run(

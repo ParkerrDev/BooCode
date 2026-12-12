@@ -637,7 +637,7 @@ impl Studio {
                     "Undo edit",
                     Icon::Back,
                     c,
-                    Action::Undo(id),
+                    Action::Undo(id, message.version),
                 ));
             }
         }
@@ -654,7 +654,10 @@ impl Studio {
                 "Edit message",
                 Icon::Edit,
                 c,
-                Action::InPane(pane.number, PaneAction::Show(Panel::Edit(id))),
+                Action::InPane(
+                    pane.number,
+                    PaneAction::Show(Panel::Edit(id, message.version)),
+                ),
             ));
         }
         col()

@@ -89,3 +89,14 @@ with tempfile.TemporaryDirectory() as folder:
     db=sqlite3.connect(Path(folder,'state.db'))
     assert db.execute('select thread,body from messages where role="user" order by id').fetchall()==[(1,'amended'),(2,'paste\nsecond')]
     db.close()
+    with sqlite3.connect(Path(folder, 'state.db')) as db:
+        db.create_function('reusable', 1, lambda body: 1)
+        db.executemany("insert into messages(thread,role,body) values(1,'user',?)",
+                       ((f'recent topic {i}',) for i in range(4200)))
+    exercise(folder, [(b'',b'> unsent retry'), (b'\x02' + b'1',b'> hello'),
+                      (b'\x05amended\r', b'Edit user message'),
+                      (b'\x15older revision\r', b'> hello'),
+                      (b'\x10amended\r', b'> helloamended')])
+    with sqlite3.connect(Path(folder, 'state.db')) as db:
+        assert db.execute('select body from messages where id=1').fetchone() == ('older revision',)
+        assert db.execute("select count(*) from messages").fetchone() == (4204,)

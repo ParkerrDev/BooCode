@@ -7,7 +7,7 @@ use crossterm::{
     style::{Print, SetBackgroundColor, SetForegroundColor},
     terminal::{Clear, ClearType},
 };
-use omarchycode::{Message, Palette};
+use omarchycode::{Message, Palette, Store};
 use std::io::Write;
 
 #[derive(Clone, Copy)]
@@ -40,7 +40,14 @@ impl Item {
     }
 }
 
+enum Search {
+    Prompts,
+    History(i64, String),
+}
+
 pub struct Picker {
+    source: Option<Search>,
+    loaded: Option<String>,
     title: String,
     items: Vec<Item>,
     selection: usize,
@@ -55,6 +62,8 @@ impl Picker {
     fn new(title: &str) -> Self {
         Self {
             title: title.into(),
+            source: None,
+            loaded: None,
             items: vec![],
             selection: 0,
             query: String::new(),
@@ -82,10 +91,47 @@ impl Picker {
     }
 
     fn results(&self) -> impl Iterator<Item = &Item> {
-        let needle = self.query.to_lowercase();
+        let needle = if self.source.is_some() {
+            String::new()
+        } else {
+            self.query.to_lowercase()
+        };
         self.items
             .iter()
             .filter(move |item| item.search.contains(&needle))
+    }
+
+    pub fn refresh(&mut self, store: &Store) -> Result<()> {
+        if self.loaded.as_ref() == Some(&self.query) {
+            return Ok(());
+        }
+        let Some(source) = &self.source else {
+            return Ok(());
+        };
+        self.items.clear();
+        self.loaded = None;
+        match source {
+            Search::History(id, provider) => {
+                self.messages = store.search_messages(*id, &self.query)?;
+                for (index, m) in self.messages.iter().enumerate().rev() {
+                    let role = if m.role == "user" { "You" } else { provider };
+                    let edited = if m.edited { " · edited" } else { "" };
+                    self.items.push(Item::new(
+                        &format!("{role}{edited}   {}", clip(&m.body, 256)),
+                        Action::Message(index),
+                    ));
+                }
+            }
+            Search::Prompts => {
+                self.prompts = store.prompts(&self.query)?;
+                for (index, p) in self.prompts.iter().enumerate() {
+                    self.items
+                        .push(Item::new(&clip(p, 256), Action::Prompt(index)));
+                }
+            }
+        }
+        self.loaded = Some(self.query.clone());
+        Ok(())
     }
 
     pub fn paste(&mut self, text: &str) -> Result<()> {
@@ -102,7 +148,7 @@ impl Picker {
     pub fn hint(&self) -> &'static str {
         if self.edit.is_some() {
             " Enter save edit   Ctrl+U clear text   Esc cancel"
-        } else if !self.messages.is_empty() {
+        } else if matches!(self.source, Some(Search::History(..))) {
             " Type to filter   Up/Down select   Enter edit   Ctrl+U undo revision   Esc cancel"
         } else {
             " Type to filter   Up/Down select   Enter run   Esc close"
@@ -176,32 +222,9 @@ impl Desk {
         match key {
             'e' => {
                 ensure!(pane.cancel.is_none(), "Stop the agent before editing");
-                menu.messages = self.store.messages(pane.id)?;
-                for (index, m) in menu
-                    .messages
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .filter(|(_, m)| m.role != "error")
-                {
-                    let role = if m.role == "user" {
-                        "You"
-                    } else {
-                        &pane.provider
-                    };
-                    let edited = if m.edited { " · edited" } else { "" };
-                    menu.items.push(Item::new(
-                        &format!("{role}{edited}   {}", m.body),
-                        Action::Message(index),
-                    ));
-                }
+                menu.source = Some(Search::History(pane.id, pane.provider.clone()));
             }
-            'p' => {
-                menu.prompts = self.store.prompts("")?;
-                for (index, p) in menu.prompts.iter().enumerate() {
-                    menu.items.push(Item::new(p, Action::Prompt(index)));
-                }
-            }
+            'p' => menu.source = Some(Search::Prompts),
             't' => {
                 for t in self.store.snapshot()?.threads {
                     menu.items.push(Item::new(
@@ -232,6 +255,13 @@ impl Desk {
     }
 
     pub fn picker_key(&mut self, key: KeyEvent) -> Result<()> {
+        if matches!(
+            key.code,
+            KeyCode::Down | KeyCode::Up | KeyCode::Enter | KeyCode::Char('u')
+        ) && let Some(menu) = &mut self.picker
+        {
+            menu.refresh(&self.store)?;
+        }
         let mut menu = self.picker.take().context("Closed menu")?;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let result = match key.code {
@@ -274,7 +304,7 @@ impl Desk {
     fn confirm(&mut self, menu: &mut Picker, undo: bool) -> Result<()> {
         if let Some(m) = &menu.edit {
             self.store
-                .revise_if_unchanged(m.id, &m.body, Some(&menu.query))?;
+                .revise_if_unchanged(m.id, m.version, Some(&menu.query))?;
             return self.reload();
         }
         let action = menu
@@ -300,7 +330,7 @@ impl Desk {
                 let m = menu.messages.get(i).context("Missing message")?;
                 if undo {
                     ensure!(m.edited, "No earlier revision");
-                    self.store.revise_if_unchanged(m.id, &m.body, None)?;
+                    self.store.revise_if_unchanged(m.id, m.version, None)?;
                     return self.reload();
                 }
                 let mut edit = Picker::new(&format!("Edit {} message", m.role));

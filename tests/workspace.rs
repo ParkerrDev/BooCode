@@ -335,11 +335,20 @@ fn a_stale_editor_cannot_undo_or_overwrite_another_clients_change() -> Result<()
     let m = s.messages(id)?.first().context("question")?.clone();
     let other = Store::at(dir.path())?;
     other.edit(m.id, "latest")?;
-    assert!(s.revise_if_unchanged(m.id, &m.body, Some("stale")).is_err());
-    assert!(s.revise_if_unchanged(m.id, &m.body, None).is_err());
+    assert!(
+        s.revise_if_unchanged(m.id, m.version, Some("stale"))
+            .is_err()
+    );
+    assert!(s.revise_if_unchanged(m.id, m.version, None).is_err());
     assert_eq!(s.revisions(m.id)?, vec!["first"]);
     assert_eq!(s.messages(id)?.first().context("changed")?.body, "latest");
-    s.revise_if_unchanged(m.id, "latest", None)?;
+    let changed = s.messages(id)?.first().context("latest")?.version;
+    s.revise_if_unchanged(m.id, changed, None)?;
+    assert!(
+        other
+            .revise_if_unchanged(m.id, m.version, Some("stale after undo"))
+            .is_err()
+    );
     assert_eq!(
         other.messages(id)?.first().context("restored")?.body,
         "first"
