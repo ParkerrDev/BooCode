@@ -31,7 +31,7 @@ pub(crate) struct Request {
 }
 
 impl Store {
-    fn lock(&self, id: i64) -> Result<Lock> {
+    pub(crate) fn lock(&self, id: i64) -> Result<Lock> {
         let lock = File::create(self.directory().join(format!("thread-{id}.lock")))?;
         Lock::acquire(lock).map_err(|e| match e {
             std::fs::TryLockError::WouldBlock => {
@@ -110,6 +110,19 @@ impl Store {
             Err(Error::Stopped) => ("stopped", "error", "Stopped".into()),
             Err(e) => ("failed", "error", e.to_string()),
         };
+        self.finish(&request, &turn, &tools, (status, role, &text))?;
+        outcome.map(|_| ())
+    }
+
+    fn finish(
+        &self,
+        request: &Request,
+        turn: &str,
+        tools: &[(String, bool)],
+        result: (&str, &str, &str),
+    ) -> Result<()> {
+        let thread = request.thread;
+        let (status, role, text) = result;
         self.write(|db| {
             for (index, (name, failed)) in tools.iter().enumerate() {
                 db.execute(
@@ -127,13 +140,20 @@ impl Store {
                 "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",
                 params![thread, role, text],
             )?;
+            if role == "assistant" && request.profile.command != "bs" {
+                db.execute(
+                    "INSERT INTO count_evidence(message,prompt,root,provider)
+                     SELECT ?1,id,?2,?3 FROM messages WHERE thread=?4 AND role='user' AND body LIKE 'count % in %'
+                     AND id=(SELECT max(id) FROM messages WHERE thread=?4 AND role='user')",
+                    params![db.last_insert_rowid(),request.roots.first(),request.profile.name,thread],
+                )?;
+            }
             db.execute(
                 "UPDATE threads SET status=? WHERE id=?",
                 params![status, thread],
             )?;
             Ok(())
-        })?;
-        outcome.map(|_| ())
+        })
     }
     fn start(&self, db: &Connection, thread: i64, prompt: &str) -> Result<(Request, String)> {
         let (project, name, parent): (i64, String, Option<i64>) = db.query_row(

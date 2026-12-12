@@ -42,7 +42,8 @@ impl Store {
     /// # Errors
     /// Returns filesystem, configuration or database errors.
     pub fn open() -> Result<Self> {
-        let path = env::var_os("OMARCHYCODE_HOME")
+        let path = env::var_os("PBRAINCODE_HOME")
+            .or_else(|| env::var_os("OMARCHYCODE_HOME"))
             .map(PathBuf::from)
             .or_else(|| {
                 env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/omarchycode"))

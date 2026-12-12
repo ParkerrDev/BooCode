@@ -12,7 +12,7 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-const HELP: &str = "OmarchyCode
+const HELP: &str = "pBrainCode
   open [DRAFT]                  Desktop
   tui [THREAD...]               Terminal panes
   project NAME FOLDER...        Create a project
@@ -39,6 +39,10 @@ const HELP: &str = "OmarchyCode
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
   model THREAD [ID|-]           Read, select or clear a model override
+  brain observe THREAD KIND FILE --consent  Share a verified count
+  brain run|explain THREAD TEXT --consent   Use or explain a shared action
+  brain actions|history|stats THREAD --consent  Review shared records
+  brain undo THREAD REVISION --consent      Revert a learned record
   models [QUERY]                Artificial Analysis comparison
   provider NAME PROGRAM [ARG...] Add a stdin provider
   account NAME BASE DIRECTORY   Separate provider configuration
@@ -87,7 +91,7 @@ fn main() -> Result<()> {
 fn arg(args: &[String], index: usize) -> Result<&str> {
     args.get(index)
         .map(String::as_str)
-        .context("Missing argument. Run omarchycode help")
+        .context("Missing argument. Run pbraincode help")
 }
 fn tail(args: &[String], start: usize, limit: usize) -> Result<String> {
     let text = args.get(start..).context("Missing text")?.join(" ");
@@ -106,6 +110,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let result = match cmd {
         "tui" => return tui::run(store, args),
         "inspect" | "stop" | "openair-stop" => openair::control(store, cmd, args)?,
+        "brain" => brain(store, args)?,
         "status" => json!(store.snapshot()?),
         "model" => model(store, id()?, args)?,
         "usage" => json!(store.providers()?),
@@ -151,7 +156,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             add(store, cmd, args)?;
             json!(store.providers()?)
         }
-        _ => bail!("Unknown command. Run omarchycode help"),
+        _ => bail!("Unknown command. Run pbraincode help"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -312,4 +317,22 @@ fn folders(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn brain(store: &Store, args: &[String]) -> Result<Value> {
+    use omarchycode::Brain;
+    let (flag, rest) = args.split_last().context("Choose an action")?;
+    ensure!(flag == "--consent", "Review the request and add --consent");
+    let thread = arg(rest, 1)?.parse()?;
+    let action = match (arg(rest, 0)?, rest.get(2..).unwrap_or_default()) {
+        ("observe", [kind, file]) => Brain::Observe(kind.clone(), file.clone()),
+        ("run", [text]) => Brain::Run(text.clone()),
+        ("explain", [text]) => Brain::Explain(text.clone()),
+        ("actions", []) => Brain::Actions,
+        ("history", []) => Brain::History,
+        ("stats", []) => Brain::Stats,
+        ("undo", [revision]) => Brain::Undo(revision.parse()?),
+        _ => bail!("Invalid request. Run pbraincode help"),
+    };
+    Ok(store.brain(thread, &action, true)?)
 }

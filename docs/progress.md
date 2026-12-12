@@ -1,8 +1,45 @@
-# OmarchyCode verification record
+# pBrainCode verification record
 
 The [goal](goal.md) is active on master. The initial checkout is `9e51313`.
 Checks refer to strixy on December 11, 2026 unless otherwise stated. This
 inventory is still expanding. Only rows with a reproducible pass count.
+
+## Shared integration
+
+The owner of pBrainCode handles all changes, compatibility, packaging,
+installation, CI and master publication here. The coordinating project
+owns pbrain, pbrainshell, the protocol and cross-app evaluation. The
+repository was renamed in place from ParkerrDev/omarchycode to
+ParkerrDev/pBrainCode. Its GitHub ID 1493441243, private visibility,
+master branch and published head `6142e40` were unchanged at cutover.
+The local checkout, state directories, current installations and all
+existing history stay usable. Earlier evidence uses the original name.
+
+- C1 and P3. Ownership agreed. Use installed executables only, keep account
+  policy and context in the host and keep privileged operations behind
+  the existing Elevate broker. No changes here to the two sibling repos.
+- V1 and I3. Start with two independent verified counts by a non-shell
+  provider. Require explicit consent for a structured observation. Replay
+  on an unseen file in the opposite product with inference disabled,
+  repeat after restart, then reverse the direction and check real output.
+- I2. Negotiate JSONL v1 for bs behind an advertised help entry. The
+  legacy CLI interprets an unknown subcommand as a task. Preserve that
+  client's normal invocation without attempting a JSON probe. Never retry a
+  dispatched task through a different transport.
+- I1 and I4. Expose review, reuse, explanation and record undo with scope,
+  permission and failure feedback. Check both terminal and Rune clients.
+- V5. Check the installed protocol versions, recovery and local CI before
+  publishing master. Verify the remote object ID after publication. The
+  shared checks are additional gates, separate from the original 42 rows.
+
+- B1-loaded, `cd89d8b`. `bin/check-agents target/debug/omarchycode --history`
+  passed with and without `--desktop`. Each of four installed Codex CLIs
+  used a separate private loopback endpoint and 4,096 prior messages.
+  The Rune test waited for the asynchronous reload before checking the
+  reader's restored position. `bin/check-agent-terminal target/debug/omarchycode`
+  exercised actual foot key events, page navigation, zoom, resize,
+  cancellation of the second process, closing its pane and retained draft.
+  No authenticated model endpoint was involved.
 
 ## Current coverage
 

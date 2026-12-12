@@ -1,5 +1,8 @@
-//! Shared local state and provider execution for `OmarchyCode`.
+//! Shared local state and provider execution for `pBrainCode`.
 mod accounts;
+mod brain;
+mod rpc;
+pub use brain::Brain;
 mod appearance;
 pub use appearance::{Palette, palette, theme_path};
 mod analysis;

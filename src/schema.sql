@@ -92,3 +92,8 @@ CREATE TABLE IF NOT EXISTS analysis_cache(
 CREATE TABLE IF NOT EXISTS analysis_backoff(
  singleton INTEGER PRIMARY KEY CHECK(singleton=1), until INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS count_evidence(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ prompt INTEGER NOT NULL REFERENCES messages, root TEXT NOT NULL,
+ provider TEXT NOT NULL, request TEXT UNIQUE
+);

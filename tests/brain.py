@@ -1,0 +1,86 @@
+"""Prove that only an explicitly shared, verified count reaches the learning process."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def rpc_fixture():
+    if sys.argv[1:] == ['protocol']:
+        print(json.dumps({'version':1,'capabilities':['observe','run','actions','explain','undo','history']}))
+        return
+    assert sys.argv[1:] == ['rpc']
+    req = json.loads(input())
+    assert req['version']==1 and req['id'] and req['consent'] is True
+    op=req['op']
+    log=Path("shared.jsonl")
+    old=log.read_text().splitlines() if log.exists() else []
+    with log.open('a') as stream:
+        print(json.dumps(req),file=stream)
+    result=dict(action='lines',revision=1)
+    if op=='observe':
+        assert set(req)=={'version','id','op','source','text','steps','answer','consent'}
+        [step]=req['steps']
+        assert step['op']=='lines' and req['source']=='Fixture'
+        assert req['text']=='count lines in '+step['path']
+        assert int(req['answer'])==len(Path(step['path']).read_text().splitlines())
+        result.update(status='active' if old else 'candidate',verified=True)
+    elif op=='run':
+        assert len(old)>=2
+        result.update(text=str(len(Path(req['text'].split()[-1]).read_text().splitlines())),inference=0,tokens=0)
+    elif op=='undo':
+        assert req['revision']==1
+    else:
+        raise ValueError('Unexpected operation')
+    print(json.dumps(dict(version=1,id=req['id'],type='result',data=result)))
+
+
+def exercise(binary, root):
+    env=dict(os.environ,OMARCHYCODE_HOME=str(root/'state'),PATH=str(root)+os.pathsep+os.environ['PATH'])
+    project=root/'project'
+    project.mkdir()
+    server=root/'pbrain'
+    server.write_text(f'#!{sys.executable}\n'+Path(__file__).read_text())
+    server.chmod(0o700)
+    counter=root/'calls'
+    provider=root/'provider'
+    provider.write_text(f'''#!{sys.executable}
+from pathlib import Path
+import sys
+with Path({str(counter)!r}).open("a") as log: print("call",file=log)
+print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
+''')
+    provider.chmod(0o700)
+
+    def cli(*argv, fail=False):
+        job=subprocess.run([binary,*argv],env=env,cwd=project,timeout=12,capture_output=True,text=True)
+        assert (job.returncode!=0)==fail, (argv,job.stderr)
+        return job.stderr if fail else job.stdout
+
+    cli('provider','Fixture',str(provider))
+    thread=cli('new','1','Fixture').strip()
+    for name,n in [('a',3),('b',2),('c',4)]:
+        (project/f'{name}.txt').write_text('line\n'*n)
+    for name,state in [('a.txt','candidate'), ('b.txt','active')]:
+        cli('send',thread,'count lines in '+name)
+        args=('brain','observe',thread,'lines',name)
+        cli(*args,fail=True)
+        cli('brain','observe',thread,'words',name,'--consent',fail=True)
+        assert json.loads(cli(*args,'--consent'))['status']==state
+        cli(*args,'--consent',fail=True)
+    provider.unlink()
+    result=json.loads(cli('brain','run',thread,'count lines in c.txt','--consent'))
+    assert result['text']=='4' and result['inference']==result['tokens']==0
+    assert counter.read_text().splitlines()==['call','call']
+    assert len((project/'shared.jsonl').read_text().splitlines())==3
+    cli('brain','undo',thread,'1','--consent')
+
+
+if Path(sys.argv[0]).name=='pbrain':
+    rpc_fixture()
+else:
+    with tempfile.TemporaryDirectory() as home:
+        exercise(Path(sys.argv[1]).resolve(strict=True),Path(home))
+    print('PASS: two consented observations, verified answers, held-out replay, no further inference and undo')
