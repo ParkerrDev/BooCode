@@ -81,18 +81,28 @@ pub(crate) struct Watch {
     pub completed: std::cell::OnceCell<(String, String, Option<String>)>,
     pub turn: String,
     pub prompt: String,
-    db: Connection,
-    id: i64,
+    pub(crate) db: Connection,
+    pub(crate) id: i64,
+    pub inbox: Option<crate::alerts::inbox::Inbox>,
 }
 impl Watch {
-    pub fn new(store: &Store, id: i64, turn: &str, prompt: &str) -> Result<Self> {
+    pub fn new(
+        store: &Store,
+        id: i64,
+        turn: &str,
+        prompt: &str,
+        inbox: Option<crate::alerts::inbox::Inbox>,
+    ) -> Result<Self> {
         let db = store.db()?;
         db.busy_timeout(Duration::from_millis(100))?;
         Ok(Self {
             db,
             id,
             turn: turn.to_owned(),
-            prompt: prompt.to_owned(),
+            prompt: inbox
+                .as_ref()
+                .map_or_else(|| prompt.to_owned(), |v| v.include(prompt)),
+            inbox,
             completed: std::cell::OnceCell::new(),
         })
     }

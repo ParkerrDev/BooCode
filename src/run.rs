@@ -154,15 +154,17 @@ impl Store {
                 "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",
                 params![thread, role, text],
             )?;
+            let message = db.last_insert_rowid();
             if role == "assistant" && let Some(watch)=&request.watch {
-                watch.save_session(db,db.last_insert_rowid())?;
+                watch.save_session(db,message)?;
+                if let Some(inbox)=&watch.inbox { inbox.delivered(db)?; }
             }
             if role == "assistant" && request.profile.command != "bs" {
                 db.execute(
                     "INSERT INTO count_evidence(message,prompt,root,provider)
                      SELECT ?1,id,?2,?3 FROM messages WHERE thread=?4 AND role='user' AND body LIKE 'count % in %'
                      AND id=(SELECT max(id) FROM messages WHERE thread=?4 AND role='user')",
-                    params![db.last_insert_rowid(),request.roots.first(),request.profile.name,thread],
+                    params![message,request.roots.first(),request.profile.name,thread],
                 )?;
             }
             db.execute(
@@ -200,8 +202,14 @@ impl Store {
             [thread],
             |r| r.get(0),
         )?;
+        let inbox = crate::alerts::inbox::Inbox::open(db, thread)?;
+        let text = if let Some(v) = &inbox {
+            v.include(&text)
+        } else {
+            text
+        };
         let request = Request {
-            watch: Some(crate::turn::Watch::new(self, thread, &turn, prompt)?),
+            watch: Some(crate::turn::Watch::new(self, thread, &turn, prompt, inbox)?),
             profile,
             roots,
             text,

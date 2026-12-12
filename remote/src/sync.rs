@@ -1,3 +1,4 @@
+mod alerts;
 mod catalog;
 mod settings;
 mod state;
@@ -28,12 +29,17 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route(SYNC, get(hello).post(preferences))
         .route(PROMPTS, post(exchange))
+        .route(alerts::PATH, post(alerts::exchange))
         .layer(DefaultBodyLimit::max(catalog::REQUEST_LIMIT))
 }
 
-async fn hello(State(s): State<Shared>) -> Result<Json<Hello>, StatusCode> {
-    blocking(&s, |store| {
+async fn hello(
+    State(s): State<Shared>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Hello>, StatusCode> {
+    blocking(&s, move |store| {
         Ok::<_, anyhow::Error>(Hello {
+            alert_receipts: headers.contains_key("x-pbraincode-alerts").then_some(1),
             id: identity(&store)?,
             settings: store.settings()?,
         })
@@ -212,10 +218,18 @@ impl Peer {
 
     pub async fn sync(&self, store: &Store, resolve: Resolve) -> Result<Report> {
         let hello: Hello = self
-            .request(self.client.get(self.origin.join(SYNC)?), 4096)
+            .request(
+                self.client
+                    .get(self.origin.join(SYNC)?)
+                    .header("x-pbraincode-alerts", "1"),
+                4096,
+            )
             .await?;
         let id = hello.id;
         let mut checkpoint = Checkpoint::open(store, id)?;
+        if hello.alert_receipts == Some(1) {
+            self.sync_alerts(store, id, &checkpoint).await?;
+        }
         let shared = self
             .preferences(store, &mut checkpoint, hello, resolve)
             .await?;

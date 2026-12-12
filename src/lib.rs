@@ -1,5 +1,6 @@
 //! Shared local state and provider execution for `pBrainCode`.
 mod accounts;
+pub mod alerts;
 mod brain;
 mod rpc;
 pub use brain::Brain;

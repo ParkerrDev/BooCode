@@ -75,12 +75,33 @@ impl Checkpoint {
     }
 
     pub fn save(&self) -> Result<()> {
+        self.persist(&self.path, &self.position)
+    }
+
+    // Keep the original strict checkpoint readable by clients predating alerts.
+    pub fn alerts(&self) -> Result<(i64, i64)> {
+        match File::open(self.path.with_extension("alerts")) {
+            Ok(file) => {
+                let pair: (i64, i64) = serde_json::from_reader(file.take(256))?;
+                ensure!(pair.0 >= 0 && pair.1 >= 0, "Invalid alert position");
+                Ok(pair)
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok((0, 0)),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn save_alerts(&self, position: (i64, i64)) -> Result<()> {
+        self.persist(&self.path.with_extension("alerts"), &position)
+    }
+
+    fn persist(&self, path: &std::path::Path, data: &impl Serialize) -> Result<()> {
         let dir = self.path.parent().context("Missing workspace directory")?;
         let mut temp = NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(temp.as_file(), &self.position)?;
+        serde_json::to_writer(temp.as_file(), data)?;
         temp.flush()?;
         temp.as_file().sync_all()?;
-        temp.persist(&self.path)?;
+        temp.persist(path)?;
         Ok(())
     }
 }

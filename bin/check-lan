@@ -10,7 +10,16 @@ import sys
 import select
 import tempfile
 
-PEER = r'''
+GH = r"""#!/bin/sh
+test "$1 $2 $3 $4 $5" = "api --hostname github.com --method GET" || exit 1
+case "$6" in
+  repos/owner/demo/actions/runs/*/jobs*) echo '[]' ;;
+  repos/owner/demo/actions/runs\?*) echo '[{"repository":{"full_name":"Owner/Demo"},"id":702,"run_attempt":1,"conclusion":"failure","status":"completed","name":"release","head_branch":"master","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","updated_at":"2099-01-01T00:00:00Z"}]' ;;
+  *) exit 1 ;;
+esac
+"""
+
+PEER = 'GH = ' + repr(GH) + '\n' + r'''
 import json, os, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 os.umask(0o077)
@@ -19,6 +28,9 @@ app = Path.home()/'.local/bin/omarchycode'
 with tempfile.TemporaryDirectory() as tmp:
     os.environ.update(PBRAINCODE_HOME=tmp, OMARCHYCODE_HOME=tmp)
     os.chdir(tmp)
+    Path('gh').write_text(GH)
+    Path('gh').chmod(0o700)
+    os.environ['PATH'] = tmp + ':' + os.environ['PATH']
     token = Path(tmp)/'key'
     token.write_text(input())
     Path('providers.json').write_text('[{"name":"Echo","command":"cat"},{"name":"Alternate","command":"cat"}]')
@@ -35,13 +47,18 @@ with tempfile.TemporaryDirectory() as tmp:
         return cli('remote','sync',token,origin)
     assert int(cli('new','1','Echo')) == 1
     cli('send','1','peer prompt')
+    cli('alerts','enable','1','owner/demo')
+    cli('alerts','link','1','owner/demo','a'*40)
+    assert json.loads(cli('alerts','check'))['new'] == 1
+    assert not json.loads(cli('alerts','list','1'))['events'][0]['delivered']
     cli('settings','system','Echo')
     sync()
+    assert json.loads(cli('alerts','list','1'))['events'][0]['delivered']
     assert set(json.loads(cli('prompts'))) == {'host prompt','peer prompt'}
     assert json.loads(cli('settings')) == {'theme':'black','provider':'Echo'}
     print('merged', flush=True)
     assert input() == 'offline'
-    cli('send','1','peer offline')
+    assert '/runs/702/' not in cli('send','1','peer offline')
     cli('settings','black','Alternate')
     failed=subprocess.run([app,'remote','sync',token,origin],capture_output=True,timeout=10)
     assert failed.returncode and 'peer offline' in json.loads(cli('prompts'))
@@ -130,6 +147,9 @@ with tempfile.TemporaryDirectory() as tmp:
 def check(home, host):
     app = Path.home() / '.local/bin/omarchycode'
     env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
+    (home/'gh').write_text(GH)
+    (home/'gh').chmod(0o700)
+    env['PATH'] = str(home) + ':' + env['PATH']
     token = home / 'key'
     token.write_text(secrets.token_hex(32))
     profiles = [{'name': name, 'command': 'cat'} for name in ('Echo', 'Alternate')]
@@ -156,7 +176,10 @@ def check(home, host):
         job.wait(timeout=8)
 
     assert int(cli('new', '1', 'Echo')) == 1
-    cli('send', '1', 'host prompt')
+    cli('alerts','enable','1','owner/demo')
+    cli('alerts','link','1','owner/demo','a'*40)
+    assert json.loads(cli('alerts','check'))['new'] == 1
+    assert '/runs/702/attempts/1' in cli('send', '1', 'host prompt')
     cli('settings', 'black')
     gateway, port = start(0)
     peer_port = 35000 + secrets.randbelow(15000)
@@ -184,6 +207,7 @@ def check(home, host):
         cli('settings', 'light', 'Echo')
         cli('send', '1', 'host offline')
         phase('offline', 'offline ready')
+        print('Synced receipt suppressed a queued Actions failure on the Mac', flush=True)
         gateway, _ = start(port)
         phase('reconnect', 'control passed')
         assert json.loads(cli('settings')) == {'theme':'light','provider':'Alternate'}

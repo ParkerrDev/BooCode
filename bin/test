@@ -10,6 +10,9 @@ python3 tests/terminal.py target/debug/omarchycode
 python3 tests/analysis.py target/debug/omarchycode
 python3 tests/brain.py target/debug/omarchycode
 python3 tests/structured.py target/debug/omarchycode
+if [[ $(uname -s) == Linux && -x /usr/bin/codex && -x /usr/bin/bwrap && -x /usr/bin/zstd ]]; then
+  bin/check-actions target/debug/omarchycode
+fi
 tests/shell.sh target/debug/omarchycode
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs target/debug/omarchycode

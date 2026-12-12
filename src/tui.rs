@@ -81,6 +81,7 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
         exit: Exit::Open,
     };
     desk.restore(args)?;
+    store.monitor_actions();
     terminal::enable_raw_mode()?;
     let result = (|| -> Result<()> {
         execute!(

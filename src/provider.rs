@@ -1,4 +1,5 @@
 mod brainshell;
+mod codex;
 mod structured;
 use crate::{Error, Output, Result, check, run::Request};
 use std::{
@@ -35,12 +36,8 @@ fn configure_home(cmd: &mut Command, profile: &crate::Profile) -> Result<()> {
     Ok(())
 }
 
-fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
-    for root in &req.roots {
-        crate::folder::verify(root)?;
-    }
-    let profile = &req.profile;
-    let mut cmd = if profile.command == "omarchycode" {
+fn executable(profile: &crate::Profile) -> Result<Command> {
+    Ok(if profile.command == "omarchycode" {
         Command::new(
             std::env::current_exe()?
                 .canonicalize()?
@@ -48,8 +45,19 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
         )
     } else {
         Command::new(&profile.command)
-    };
+    })
+}
+
+fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
+    for root in &req.roots {
+        crate::folder::verify(root)?;
+    }
+    let profile = &req.profile;
+    let mut cmd = executable(profile)?;
     let cwd = req.roots.first().ok_or_else(missing)?;
+    if let Some(inbox) = req.watch.as_ref().and_then(|w| w.inbox.as_ref()) {
+        cmd.env("GIT_REFLOG_ACTION", format!("pbraincode/{}", inbox.tag));
+    }
     if req.watch.is_some() {
         cmd.env("OMARCHYCODE_THREAD", req.thread.to_string());
     } else {
@@ -59,7 +67,9 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
         .env("OMARCHYCODE_ROOTS", serde_json::to_string(&req.roots)?)
         .kill_on_drop(true)
         .process_group(0);
-    if rpc {
+    if codex::active(req) {
+        cmd.arg("app-server");
+    } else if rpc {
         let args = profile
             .args
             .strip_prefix(&[String::from("run")])
@@ -71,7 +81,7 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
     configure_home(&mut cmd, profile)?;
     let mut input = req.text.clone();
     for root in req.roots.iter().skip(1) {
-        if matches!(profile.command.as_str(), "codex" | "claude") {
+        if !codex::active(req) && matches!(profile.command.as_str(), "codex" | "claude") {
             cmd.arg("--add-dir").arg(root);
         }
     }
@@ -92,7 +102,11 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
     }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(if codex::active(req) {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        });
     Ok((cmd, input))
 }
 
@@ -118,7 +132,8 @@ pub(crate) fn execute(
         })?;
         let outcome=tokio::select!{
             result=async {
-                if rpc {structured::communicate(req,&mut child,emit).await}
+                if codex::active(req) {codex::communicate(req,&mut child,&input,emit).await}
+                else if rpc {structured::communicate(req,&mut child,emit).await}
                 else {communicate(&mut child,input,req.profile.command == "bs",emit).await}
             }=>result,
             ()=cancelled(cancel,watch)=>Err(Error::Stopped),

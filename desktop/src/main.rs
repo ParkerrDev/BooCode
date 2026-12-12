@@ -165,7 +165,11 @@ fn main() -> anyhow::Result<()> {
 impl Studio {
     fn init() -> Self {
         let initial = std::env::var("OMARCHYCODE_DRAFT").unwrap_or_default();
-        Self::open(Store::open(), initial)
+        let store = Store::open();
+        if let Ok(s) = &store {
+            s.monitor_actions();
+        }
+        Self::open(store, initial)
     }
 
     fn open(store: omarchycode::Result<Store>, initial: String) -> Self {

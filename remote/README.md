@@ -38,7 +38,7 @@ gateway with only the permissions your clients need.
 | Gateway flags | Additional permissions |
 | --- | --- |
 | None | Read only, including a one-way pull |
-| `--sync` | Merge preferences and prompt catalogs in both directions |
+| `--sync` | Merge preferences, prompt catalogs and Actions delivery receipts in both directions |
 | `--control` | Run agents and change conversations |
 | `--control --stop-local` | Also stop turns started by other clients on this computer |
 | `--control --sync` | Both permissions |
@@ -151,6 +151,15 @@ after reconnecting. A dropped connection can replay a page safely. Each run
 processes up to 128 pages per direction, each with up to 64 prompts or
 512 KiB of text. If the command reports reaching that limit, run it again.
 
+When both clients support [Actions alerts](../README.md#github-actions-alerts),
+sync also exchanges hashes of delivered repository, run ID and attempt
+tuples. These hashes prevent repeat delivery after sync. Anyone with the
+sync key can submit a receipt, so grant sync only to trusted peers. The
+receipt exchange omits workflow details, thread IDs and credentials.
+Subscriptions and links stay local. The receipt cursor is separate from
+the preferences and prompt checkpoint. Older clients can still read the
+original checkpoint.
+
 The client compares the theme and preferred provider separately with their
 last shared values. On first connection the starting values are the system
 theme and no preferred provider. Changes to different fields merge together.
@@ -218,7 +227,9 @@ simulator started for this check with `simbox native stop iphone18max`.
 With both local user installs present and a trusted SSH alias for the paired
 Mac, run `bin/check-lan mac` from strixy. It starts a loopback-only gateway
 over an encrypted SSH reverse forward and creates disposable workspaces.
-It uses only test prompts and local Echo and Delay providers. The peer
+It uses test prompts, local providers and a read-only GitHub fixture.
+Both machines queue the same run. After the host delivers it and syncs,
+the peer checks that its next offline turn omits the alert. The peer
 receives a single-use test key through stdin. The test checks both directions
 of catalog exchange, offline writes, a failed offline sync, restart, independent
 preference changes, duplicate delivery, remote task control and key revocation.

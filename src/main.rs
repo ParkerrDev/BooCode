@@ -39,6 +39,10 @@ const HELP: &str = "pBrainCode
                                 Change OpenAir permission for this turn
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
+  alerts enable|disable PROJECT OWNER/REPO
+  alerts link THREAD OWNER/REPO SHA|pr:NUMBER
+  alerts list PROJECT           Project inbox and polling status
+  alerts check | alerts watch   Poll once or keep watching
   model THREAD [ID|-]           Read, select or clear a model override
   permission THREAD             Review a pending tool request
   approve|deny THREAD TICKET    Reply to the exact request
@@ -96,8 +100,39 @@ fn main() -> Result<()> {
             write!(io::stdout(), "{svg}")?;
         }
         "openair-plugin" => openair::adapter()?,
+        "alerts" => alerts(&Store::open()?, rest)?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
     }
+    Ok(())
+}
+fn alerts(store: &Store, args: &[String]) -> Result<()> {
+    let result = match args {
+        [op, p, repo] if matches!(op.as_str(), "enable" | "disable") => {
+            store.alerts_enable(p.parse()?, repo, op == "enable")?;
+            store.alerts(p.parse()?)?
+        }
+        [op, t, repo, target] if op == "link" => {
+            store.link_alert(t.parse()?, repo, target)?;
+            json!({"linked":true})
+        }
+        [op, p] if op == "list" => store.alerts(p.parse()?)?,
+        [op] if op == "check" => json!({"new":store.poll_actions(true)?}),
+        [op] if op == "watch" => {
+            for _ in 0..u32::MAX {
+                match store.poll_actions(false) {
+                    Err(err) => writeln!(io::stderr(), "{err}")?,
+                    Ok(count) if count > 0 => {
+                        writeln!(io::stdout(), "{count} new GitHub Actions failures")?;
+                    }
+                    Ok(_) => (),
+                }
+                std::thread::sleep(std::time::Duration::from_secs(10));
+            }
+            return Ok(());
+        }
+        _ => bail!("Run pbraincode help for alerts commands"),
+    };
+    writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
 }
 fn arg(args: &[String], index: usize) -> Result<&str> {
@@ -220,6 +255,7 @@ fn add(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     Ok(())
 }
 fn send(store: &Store, thread: i64, text: &str) -> Result<()> {
+    store.monitor_actions();
     let mut out = io::stdout().lock();
     let mut wrote = Ok(());
     store.run_notified(

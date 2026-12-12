@@ -223,3 +223,39 @@ fn legacy_pull_is_one_way_and_does_not_require_a_sync_grant() -> Result<()> {
     assert!(local.snapshot()?.threads.is_empty());
     Ok(())
 }
+
+#[test]
+fn failure_receipts_cross_both_ways_and_survive_restart_and_redelivery() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let local = workspace(&root.path().join("local"))?;
+    let remote = workspace(&root.path().join("remote"))?;
+    let keys: Vec<_> = (0..600).map(|n| format!("{n:064x}")).collect();
+    for page in keys.chunks(200) {
+        local.import_alert_receipts(page)?;
+    }
+    let external = "b".repeat(64);
+    remote.import_alert_receipts(std::slice::from_ref(&external))?;
+    let host = Host::start(&remote, true)?;
+    host.sync(&local, &[])?;
+    drop(host);
+    let host = Host::start(&remote, true)?;
+    host.sync(&local, &[])?;
+    host.sync(&local, &[])?;
+    for side in [&local, &remote] {
+        let mut records = Vec::new();
+        let mut cursor = 0;
+        for _ in 0..4 {
+            for (id, key) in side.alert_receipts(cursor)? {
+                records.push(key);
+                cursor = id;
+            }
+        }
+        assert_eq!(records.len(), 601);
+        assert!(records.contains(&external) && keys.iter().all(|k| records.contains(k)));
+        assert!(
+            side.import_alert_receipts(&["not a hash".to_owned()])
+                .is_err()
+        );
+    }
+    Ok(())
+}

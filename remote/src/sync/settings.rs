@@ -54,6 +54,8 @@ pub fn available(store: &Store, settings: &Settings) -> Result<bool> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hello {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert_receipts: Option<u8>,
     pub id: Identity,
     pub settings: Settings,
 }

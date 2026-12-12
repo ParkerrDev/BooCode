@@ -124,6 +124,59 @@ Use `pbraincode revisions MESSAGE`
 to inspect older versions. Page backwards with `pbraincode messages THREAD BEFORE`,
 where BEFORE is the oldest message ID displayed.
 
+## GitHub Actions alerts
+
+Use `pbraincode status` to find the local project and thread IDs. With
+`gh` on PATH and read access to Actions on github.com, subscribe a project
+to a repository. For example, to watch this repository in project 1, run
+
+```sh
+pbraincode alerts enable 1 ParkerrDev/pBrainCode
+pbraincode alerts check
+pbraincode alerts list 1
+```
+
+The desktop, TUI, running CLI turns and gateway poll enabled repositories
+about once a minute. Use `pbraincode alerts watch` to keep polling in a
+terminal while those clients are closed. Use `alerts disable 1 ParkerrDev/pBrainCode`
+to pause. Subscriptions start at first enablement and belong to one local
+project per repository. A failed poll retries after 30 seconds, backing off
+to 15 minutes. The list shows poll failures and the latest 100 events.
+
+For direct pushes, pBrainCode tags the local Git reflog of agents it
+launches in subscribed projects. It checks the checkout and GitHub origin
+and looks for an exact commit among the latest 512 HEAD reflog entries.
+If the provider clears the tag, the commit came from outside the app,
+or a PR should follow a specific thread, link it explicitly. For example,
+use either command for thread 7 in the relevant checkout.
+
+```sh
+pbraincode alerts link 7 ParkerrDev/pBrainCode "$(git rev-parse HEAD)"
+pbraincode alerts link 7 ParkerrDev/pBrainCode pr:17
+```
+
+An exact commit takes priority. Otherwise the PRs reported by GitHub must
+point to a single owner. Unmatched and ambiguous failures appear under
+**Project changes** (Ctrl+G) and in `alerts list`. Linking later can route a
+pending notice. The app never guesses from a branch name.
+
+The standard Codex profile and its accounts use the app server in subscribed
+projects. An active turn receives an alert through `turn/steer`. Idle threads,
+rejected steering requests and single-input providers get pending notices
+with their next prompt. Failed launches keep the notices queued. The alert
+includes the repository, branch, commit, workflow, first available failed
+job and an attempt link. The app builds the link itself and labels the
+bounded JSON as untrusted. It never adds notices to the prompt catalog,
+fetches logs, reruns a workflow, applies a fix or changes notification settings.
+
+Only failures, timeouts and startup failures qualify. Each poll scans up
+to ten pages of 100 completed runs, with a recent overlap, and checks up
+to 100 jobs per new failure. Older attempts can fall outside that window.
+The repository, run ID and attempt identify a notice across restarts.
+[Two-way sync](remote/README.md#sync-a-second-linux-or-macos-computer)
+shares delivery receipts. Sync before resuming on another device. Devices
+that deliver before exchanging receipts can both show the same failure.
+
 ## Providers and tools
 
 ```sh
@@ -349,6 +402,13 @@ scheduling and rich provider event streams remain unfinished. The
 and which existing services still need to stay installed.
 
 ## Verify
+
+Use `bin/check-actions ~/.local/bin/pbraincode` on Linux with Bubblewrap,
+Codex and zstd under /usr. It exercises real steering against a loopback
+model, automatic polling, commit and PR ownership, retries and idle delivery.
+For a live read-only check, `bin/check-actions-live ~/.local/bin/pbraincode`
+replays a recent public GitHub CLI failure in a disposable workspace.
+It requires a failed run among the latest 100 completed runs.
 
 `bin/check-knowledge ~/.local/bin/pbraincode` exercises installed pbrain
 with temporary project data. Use `bin/check-cross ~/.local/bin/pbraincode`

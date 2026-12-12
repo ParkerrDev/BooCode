@@ -127,7 +127,9 @@ async fn main() -> Result<()> {
 async fn serve(access: Access) -> Result<()> {
     let address = (Ipv4Addr::LOCALHOST, access.port);
     let jobs = Arc::new(Jobs::default());
-    let app = router(Store::open()?, access, jobs.clone());
+    let store = Store::open()?;
+    store.monitor_actions();
+    let app = router(store, access, jobs.clone());
     let listener = TcpListener::bind(address).await?;
     writeln!(std::io::stderr(), "Listening on {}", listener.local_addr()?)?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;

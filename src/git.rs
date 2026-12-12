@@ -13,7 +13,7 @@ impl Store {
     /// # Errors
     /// Returns errors for unknown projects and folders.
     pub fn review_folder(&self, project: i64, folder: Option<&str>) -> Result<String> {
-        let mut sections = Vec::new();
+        let mut sections = self.project_failures(project)?;
         let db = self.db()?;
         for root in Self::scope(&db, project, folder)?.iter().take(32) {
             let path = Path::new(root);
