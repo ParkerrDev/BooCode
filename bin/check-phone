@@ -182,7 +182,7 @@ def exercise(cli, key):
 
 with tempfile.TemporaryDirectory() as folder:
     state = Path(folder)
-    env = dict(os.environ, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
     observed = state / 'observed.json'
     observed.write_text(json.dumps({'limits':[{'label':'Weekly','percent':.35}],
                                     'resetCredits':{'available':2}}))

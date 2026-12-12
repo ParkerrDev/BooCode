@@ -20,7 +20,7 @@ impl Host {
         let home = store.directory();
         let mut command = Command::new(REMOTE);
         command
-            .env("OMARCHYCODE_HOME", home)
+            .env("PBRAINCODE_HOME", home)
             .arg(home.join("key"))
             .args(["--port", "0"]);
         if allow {
@@ -48,7 +48,7 @@ impl Host {
     fn run(&self, store: &Store, command: &str, flags: &[&str]) -> Result<Output> {
         let home = store.directory();
         Ok(Command::new(REMOTE)
-            .env("OMARCHYCODE_HOME", home)
+            .env("PBRAINCODE_HOME", home)
             .arg(command)
             .arg(home.join("key"))
             .arg(&self.url)

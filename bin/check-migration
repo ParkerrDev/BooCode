@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory() as workspace:
     attachments = source.with_name("attachments")
     if attachments.is_dir() and not attachments.is_symlink():
         shutil.copytree(attachments, scratch / "attachments", symlinks=True)
-    env = dict(os.environ, OMARCHYCODE_HOME=str(scratch / "workspace"))
+    destination = str(scratch / "workspace")
+    env = dict(os.environ, PBRAINCODE_HOME=destination, OMARCHYCODE_HOME=destination)
 
     def migrate():
         result = subprocess.check_output([binary, "import-t3", file, "--archive"], env=env)

@@ -17,7 +17,7 @@ os.umask(0o077)
 origin = 'http://127.0.0.1:' + sys.argv[1]
 app = Path.home()/'.local/bin/omarchycode'
 with tempfile.TemporaryDirectory() as tmp:
-    os.environ['OMARCHYCODE_HOME'] = tmp
+    os.environ.update(PBRAINCODE_HOME=tmp, OMARCHYCODE_HOME=tmp)
     os.chdir(tmp)
     token = Path(tmp)/'key'
     token.write_text(input())
@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 def check(home, host):
     app = Path.home() / '.local/bin/omarchycode'
-    env = dict(os.environ, OMARCHYCODE_HOME=str(home))
+    env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
     token = home / 'key'
     token.write_text(secrets.token_hex(32))
     profiles = [{'name': name, 'command': 'cat'} for name in ('Echo', 'Alternate')]

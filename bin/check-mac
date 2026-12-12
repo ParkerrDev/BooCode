@@ -13,6 +13,7 @@ subprocess.run(['shasum','-a','256','-c','SHA256SUMS'], check=True)
 
 
 def exercise(home):
+    os.environ.pop('PBRAINCODE_HOME', None)
     os.environ.update(HOME=str(home), OMARCHYCODE_HOME=str(home/'workspace'), TMPDIR='/tmp')
     assert Path.home().resolve() == home.resolve()
     installer = runpy.run_path(str(root/'apple-install'))

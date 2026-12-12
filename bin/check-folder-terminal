@@ -10,7 +10,8 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$base/config/foot" "$base/state" "$base/home"
 opts=(HOME="$base/home" XDG_CONFIG_HOME="$base/config" XDG_CACHE_HOME="$base/cache"
-      XDG_STATE_HOME="$base/xdg-state" XDG_DATA_HOME="$base/data" OMARCHYCODE_HOME="$base/state")
+      XDG_STATE_HOME="$base/xdg-state" XDG_DATA_HOME="$base/data"
+      PBRAINCODE_HOME="$base/state" OMARCHYCODE_HOME="$base/state")
 printf 'foot.desktop\n' >"$base/config/xdg-terminals.list"
 test "$(env "${opts[@]}" xdg-terminal-exec --print-id)" = foot.desktop
 cat >"$base/observe" <<'SH'

@@ -3,6 +3,7 @@ set -euo pipefail
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch" XDG_STATE_HOME="$scratch/state"
+unset PBRAINCODE_HOME
 export OMARCHYCODE_HOME="$scratch/local"
 mkdir -p "$scratch/.local/bin" "$XDG_STATE_HOME/omarchy/current/theme"
 ln -s "$(realpath "$1")" "$scratch/.local/bin/omarchycode"
@@ -32,6 +33,11 @@ check_route "$(printf '%s\n' 'Crash report' Diagnose --exec "$app" diagnose 843)
 check_route $'other\n--exec\nkeep' other --exec keep
 check_route $'--exec\nomarchy-agent-crash\nx\napp\npath\n11' --exec omarchy-agent-crash x app path 11
 echo '{"schema_version":1,"id":"probe","params":{},"action":"activity"}' | openair/adapter/activity | jq -e '.ok and .result == {"running":0,"threads":0}' >/dev/null
+PBRAINCODE_HOME="$scratch/alternate" "$app" settings black >/dev/null
+test -f "$scratch/alternate/state.db"
+test -f "$scratch/local/state.db"
+"$app" settings | jq -e '.theme == "system"' >/dev/null
+PBRAINCODE_HOME="$scratch/alternate" "$app" settings | jq -e '.theme == "black"' >/dev/null
 mkdir -p "$scratch/testbin" "$scratch/account"
 cat > "$scratch/testbin/codex" <<'PROVIDER'
 #!/usr/bin/env bash
