@@ -156,6 +156,14 @@ checks below describe the parts that do work.
   the test successfully, stopped the simulator and restored automatic GPU
   selection. The test retries address entry only if the field stayed empty.
 
+- C1-settings. The [Rune settings test](../desktop/src/tests.rs) adds and
+  tests a local command, edits arguments and toggles the account. The
+  [storage tests](../tests/workspace.rs) reject a failed command and a
+  stale definition. A [process check](../tests/shell.sh) verifies that an
+  account-specific launch clears inherited API keys and fails with a missing
+  account home. `bin/test` passed. Check sanctioned routing, real sign-in
+  and provider-specific cache, session and credential isolation separately.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`

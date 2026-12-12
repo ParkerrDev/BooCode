@@ -8,7 +8,7 @@ pub(crate) struct Request {
     pub roots: Vec<String>,
     pub text: String,
     pub thread: i64,
-    pub watch: crate::turn::Watch,
+    pub watch: Option<crate::turn::Watch>,
 }
 
 impl Store {
@@ -112,7 +112,7 @@ impl Store {
             [thread],
         )?;
         Ok(Request {
-            watch: crate::turn::Watch::new(self, thread)?,
+            watch: Some(crate::turn::Watch::new(self, thread)?),
             profile,
             roots,
             text,

@@ -104,8 +104,15 @@ omarchycode tool list
 The five bundled profiles use Codex, Claude, OpenCode, Brainshell and the
 local ChatGPT adapter. A custom profile is an executable with literal
 arguments. It receives the prompt on stdin and writes UTF-8 to stdout.
-For a local smoke test, use `omarchycode provider Echo cat`. The **Add
-provider** form has one argument per line. The first selected folder is the working
+In **Settings**, open **Provider accounts** to add, edit, enable or disable a
+provider. Use one argument per line. **Send test** runs the unsaved command
+in a temporary directory with a fixed prompt and a 20 second deadline.
+The command runs as your user and can use provider credits. Use `cat` to
+test locally. Existing threads keep their provider name. New turns use the
+latest saved definition. If another window saved a change first, reopen
+the profile to see it.
+
+For a CLI smoke test, use `omarchycode provider Echo cat`. The first selected folder is the working
 directory. Selected roots are available as JSON in `OMARCHYCODE_ROOTS`. Codex
 and Claude also receive the additional directories as arguments.
 

@@ -31,6 +31,7 @@ impl Studio {
             };
             self.editing = TextEdit::new(message.body.clone());
         } else if panel == Panel::AddProfile {
+            self.profile_form = crate::profiles::Form::default();
             self.editing.clear();
         }
         self.field.clear();
@@ -110,19 +111,7 @@ impl Studio {
             Some(Panel::Edit(id, version)) => {
                 self.write(Change::Revise(id, version, Some(self.editing.text.clone())));
             }
-            Some(Panel::AddProfile) => self.write(Change::Profile(omarchycode::Profile {
-                name: self.name.text.trim().into(),
-                command: value,
-                args: self
-                    .editing
-                    .text
-                    .lines()
-                    .take(65)
-                    .map(str::to_owned)
-                    .collect(),
-                home: None,
-                usage_file: None,
-            })),
+            Some(Panel::AddProfile) => self.save_profile(),
             Some(panel @ (Panel::Catalog | Panel::Models | Panel::Find))
                 if !self.pending.search =>
             {
@@ -170,7 +159,7 @@ impl Studio {
             Panel::Catalog => ("Prompt catalog", self.catalog()),
             Panel::Providers => ("Providers", self.providers(false)),
             Panel::Delegate => ("Delegate to", self.providers(true)),
-            Panel::AddProfile => ("Add provider", self.form(panel)),
+            Panel::AddProfile => (self.profile_title(), self.provider_form()),
             Panel::Folder => ("Project folders", self.form(panel)),
             Panel::Project => ("New project", self.form(panel)),
             Panel::Edit(..) => ("Edit message", self.form(panel)),
@@ -203,7 +192,7 @@ impl Studio {
         )
     }
 
-    fn field(&self, hint: &str, name: bool) -> El {
+    pub fn field(&self, hint: &str, name: bool) -> El {
         let c = self.data.colors;
         let edit = if name { &self.name } else { &self.field };
         let input = text_input(edit, BODY)
@@ -268,7 +257,7 @@ impl Studio {
     fn form(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(14.);
-        if matches!(panel, Panel::Project | Panel::AddProfile) {
+        if panel == Panel::Project {
             fields = fields.child(row().child(self.field("Name", true)));
         }
         if panel == Panel::Folder
@@ -281,10 +270,7 @@ impl Studio {
                 fields = fields.child(self.folder_row(&format!("scope-{i}"), Some(path)));
             }
         }
-        if panel == Panel::AddProfile {
-            fields =
-                fields.child(row().child(self.field("Executable name or absolute path", false)));
-        } else if !matches!(panel, Panel::Edit(..)) {
+        if !matches!(panel, Panel::Edit(..)) {
             fields = fields.child(
                 row()
                     .center_y()
@@ -293,12 +279,11 @@ impl Studio {
                     .child(named("browse", "Browse", Icon::Folder, c, Action::Browse)),
             );
         }
-        if matches!(panel, Panel::Edit(..) | Panel::AddProfile) {
+        if matches!(panel, Panel::Edit(..)) {
             fields = fields.child(self.editor(panel));
         }
         let label = match panel {
             Panel::Project => "Create project",
-            Panel::AddProfile => "Add provider",
             Panel::Folder => "Add folder",
             _ => "Save edit",
         };
@@ -314,7 +299,7 @@ impl Studio {
         )
     }
 
-    fn editor(&self, panel: Panel) -> El {
+    pub fn editor(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let placeholder = if panel == Panel::AddProfile {
             "One argument per line. Prompts arrive on standard input."
@@ -399,13 +384,7 @@ impl Studio {
             }
             content = content.child(choice.child(text(name).font(LABEL).color(c.text)));
         }
-        content.child(named(
-            "add",
-            "Add provider",
-            Icon::Add,
-            c,
-            Action::Show(Panel::AddProfile),
-        ))
+        self.manage_profiles(content)
     }
 
     fn providers(&self, delegate: bool) -> El {

@@ -355,3 +355,64 @@ fn choosing_a_second_folder_keeps_the_unsent_draft() -> Result<()> {
     assert_eq!(rt.state.active.draft.text, "Check both files");
     Ok(())
 }
+
+fn settle_write(rt: &mut Runtime<Studio>) -> Result<()> {
+    for _ in 0..200 {
+        rt.update(|studio, tx| {
+            studio.poll(0., tx);
+        });
+        rt.frame(0.);
+        if !rt.state.pending.write && rt.state.pending.read == super::RequestState::Idle {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    anyhow::bail!("Provider change timed out")
+}
+
+#[test]
+fn profile_form_tests_without_saving_then_edits_and_disables_the_same_profile() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "add")?;
+    click(&mut rt, "name")?;
+    rt.paste("Local");
+    rt.frame(0.);
+    click(&mut rt, "field")?;
+    rt.paste("cat");
+    rt.frame(0.);
+    click(&mut rt, "test-profile")?;
+    settle_write(&mut rt)?;
+    assert!(
+        rt.state
+            .note
+            .as_deref()
+            .is_some_and(|s| s.contains("returned a reply"))
+    );
+    assert_eq!(store.configured()?.len(), 2);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "edit-Local")?;
+    assert_eq!(rt.state.field.text, "cat");
+    rt.update(|studio, tx| {
+        studio.field = rune::TextEdit::new("wc");
+        studio.editing = rune::TextEdit::new("-w");
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    let edited = store.profiles()?.pop().context("Local")?;
+    assert_eq!(edited.command, "wc");
+    assert_eq!(edited.args, ["-w"]);
+    click(&mut rt, "toggle-Local")?;
+    settle_write(&mut rt)?;
+    assert!(!store.profiles()?.contains(&edited));
+    click(&mut rt, "toggle-Local")?;
+    settle_write(&mut rt)?;
+    assert!(store.profiles()?.contains(&edited));
+    Ok(())
+}

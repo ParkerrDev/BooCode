@@ -15,6 +15,7 @@ pub struct Data {
     pub settings: omarchycode::Settings,
     pub colors: theme::Colors,
     pub overview: Snapshot,
+    pub profiles: Vec<omarchycode::Profile>,
     pub histories: BTreeMap<i64, Vec<Message>>,
 }
 
@@ -38,6 +39,7 @@ impl Data {
         let settings = store.settings()?;
         Ok(Self {
             overview: store.snapshot()?,
+            profiles: store.configured()?,
             colors: theme::Colors::current(&settings.theme),
             settings,
             histories,
@@ -81,7 +83,9 @@ pub enum Change {
     Worktree(i64, String, Option<String>),
     Scope(Target, String, Option<String>),
     Project(String, Vec<String>),
-    Profile(omarchycode::Profile),
+    Profile(Box<crate::profiles::Update>),
+    Test(omarchycode::Profile),
+    Enable(String, bool),
     Settings(omarchycode::Settings),
     Folder(i64, String),
     Revise(i64, i64, Option<String>),
@@ -96,6 +100,22 @@ pub enum Done {
     Preferences,
     Start(i64, String),
     Configured(i64),
+    Tested(omarchycode::Profile),
+}
+
+fn scope(
+    store: &Store,
+    target: Target,
+    provider: &str,
+    folder: Option<&str>,
+) -> omarchycode::Result<Done> {
+    let thread = if let Some(id) = target.thread {
+        store.set_folder(id, folder)?;
+        id
+    } else {
+        store.thread_in_folder(target.project, provider, target.parent, folder)?
+    };
+    Ok(Done::Configured(thread))
 }
 
 impl Change {
@@ -115,20 +135,20 @@ impl Change {
                     .map(Done::Open);
             }
             Self::Scope(target, provider, folder) => {
-                let thread = if let Some(id) = target.thread {
-                    store.set_folder(id, folder.as_deref())?;
-                    id
-                } else {
-                    store.thread_in_folder(
-                        target.project,
-                        &provider,
-                        target.parent,
-                        folder.as_deref(),
-                    )?
-                };
-                return Ok(Done::Configured(thread));
+                return scope(store, target, &provider, folder.as_deref());
             }
-            Self::Profile(profile) => store.add_profile(profile)?,
+            Self::Profile(update) => {
+                store.save_profile(update.previous.as_ref(), update.next)?;
+                return Ok(Done::Preferences);
+            }
+            Self::Test(profile) => {
+                profile.test()?;
+                return Ok(Done::Tested(profile));
+            }
+            Self::Enable(name, enabled) => {
+                store.set_enabled(&name, enabled)?;
+                return Ok(Done::Preferences);
+            }
             Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
             Self::Folder(project, path) => store.add_root(project, &path)?,
             Self::Revise(id, version, body) => {

@@ -10,6 +10,29 @@ use tokio::{
     time,
 };
 
+fn configure_home(cmd: &mut Command, profile: &crate::Profile) -> Result<()> {
+    if let Some(home) = &profile.home {
+        check(home.is_dir(), "The account directory is unavailable")?;
+        let key = match profile.command.as_str() {
+            "codex" => "CODEX_HOME",
+            "claude" => "CLAUDE_CONFIG_DIR",
+            _ => "GROK_HOME",
+        };
+        for key in [
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "XAI_API_KEY",
+            "CODEX_API_KEY",
+        ] {
+            cmd.env_remove(key);
+        }
+        cmd.env(key, home);
+    }
+    Ok(())
+}
+
 fn command(req: &Request) -> Result<(Command, String)> {
     for root in &req.roots {
         crate::folder::verify(root)?;
@@ -28,20 +51,17 @@ fn command(req: &Request) -> Result<(Command, String)> {
         .roots
         .first()
         .ok_or_else(|| Error::Invalid("No project folder".into()))?;
+    if req.watch.is_some() {
+        cmd.env("OMARCHYCODE_THREAD", req.thread.to_string());
+    } else {
+        cmd.env_remove("OMARCHYCODE_THREAD");
+    }
     cmd.current_dir(cwd)
-        .env("OMARCHYCODE_THREAD", req.thread.to_string())
         .env("OMARCHYCODE_ROOTS", serde_json::to_string(&req.roots)?)
         .args(&profile.args)
         .kill_on_drop(true)
         .process_group(0);
-    if let Some(home) = &profile.home {
-        let key = match profile.command.as_str() {
-            "codex" => "CODEX_HOME",
-            "claude" => "CLAUDE_CONFIG_DIR",
-            _ => "GROK_HOME",
-        };
-        cmd.env(key, home);
-    }
+    configure_home(&mut cmd, profile)?;
     let mut input = req.text.clone();
     for root in req.roots.iter().skip(1) {
         if matches!(profile.command.as_str(), "codex" | "claude") {
@@ -78,15 +98,17 @@ pub(crate) fn execute(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
+    let watch = req.watch.as_ref();
+    let limit = if watch.is_some() { 3600 } else { 20 };
     runtime.block_on(async {
-        if cancel.load(Ordering::Acquire) || req.watch.stopping() { return Err(Error::Stopped) }
+        if cancel.load(Ordering::Acquire) || watch.is_some_and(crate::turn::Watch::stopping) { return Err(Error::Stopped) }
         let mut child=cmd.spawn().map_err(|err|{
             Error::Invalid(format!("Could not launch {} in this project: {err}",req.profile.name))
         })?;
         let outcome=tokio::select!{
             result=communicate(&mut child,input,on_text)=>result,
-            ()=cancelled(cancel,&req.watch)=>Err(Error::Stopped),
-            ()=time::sleep(Duration::from_secs(3600))=>Err(Error::Invalid("Agent exceeded one hour".into()))
+            ()=cancelled(cancel,watch)=>Err(Error::Stopped),
+            ()=time::sleep(Duration::from_secs(limit))=>Err(Error::Invalid(format!("Agent exceeded {limit} seconds")))
         };
         if outcome.is_err() && let Some(pid)=child.id(){
             // Descendants can inherit the output pipes and outlive a cancelled provider.
@@ -99,9 +121,11 @@ pub(crate) fn execute(
     })
 }
 
-async fn cancelled(cancel: &AtomicBool, watch: &crate::turn::Watch) {
+async fn cancelled(cancel: &AtomicBool, watch: Option<&crate::turn::Watch>) {
     for tick in 0..=72_000u32 {
-        if cancel.load(Ordering::Acquire) || (tick.is_multiple_of(5) && watch.stopping()) {
+        if cancel.load(Ordering::Acquire)
+            || (tick.is_multiple_of(5) && watch.is_some_and(crate::turn::Watch::stopping))
+        {
             return;
         }
         time::sleep(Duration::from_millis(50)).await;

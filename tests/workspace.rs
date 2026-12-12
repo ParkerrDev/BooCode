@@ -612,3 +612,37 @@ fn stale_and_offline_readings_do_not_count_as_zero_or_hide_fresh_windows() -> Re
     assert_eq!(read()?.usage_status, "Current");
     Ok(())
 }
+
+#[test]
+fn provider_test_rejects_failed_commands_and_edits_compare_the_open_definition() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    let echo = store
+        .profiles()?
+        .into_iter()
+        .find(|p| p.name == "Echo")
+        .context("Echo")?;
+    let mut next = echo.clone();
+    next.command = "sh".into();
+    next.args = vec![
+        "-c".into(),
+        r#"test -z "$OMARCHYCODE_THREAD" && test -z "$(ls -A)" && cat"#.into(),
+    ];
+    next.test()?;
+    assert_eq!(store.prompts("")?, Vec::<String>::new());
+    assert!(store.messages(id)?.is_empty());
+    let mut obsolete = next.clone();
+    obsolete.args = vec!["-c".into(), "exit 2".into()];
+    assert!(obsolete.test().is_err());
+    store.set_enabled("Echo", false)?;
+    store.save_profile(Some(&echo), next.clone())?;
+    assert!(store.save_profile(Some(&echo), obsolete).is_err());
+    assert!(send(&store, id, "hidden").is_err());
+    store.set_enabled("Echo", true)?;
+    assert!(store.profiles()?.contains(&next));
+    let mut invalid = next.clone();
+    invalid.usage_file = Some("relative".into());
+    assert!(store.save_profile(Some(&next), invalid).is_err());
+    store.save_profile(Some(&next), echo)?;
+    assert_eq!(send(&store, id, "active")?, "active");
+    Ok(())
+}

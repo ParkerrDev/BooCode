@@ -32,3 +32,21 @@ check_route "$(printf '%s\n' 'Crash report' Diagnose --exec "$app" diagnose 843)
 check_route $'other\n--exec\nkeep' other --exec keep
 check_route $'--exec\nomarchy-agent-crash\nx\napp\npath\n11' --exec omarchy-agent-crash x app path 11
 echo '{"schema_version":1,"id":"probe","params":{},"action":"activity"}' | openair/adapter/activity | jq -e '.ok and .result == {"running":0,"threads":0}' >/dev/null
+mkdir -p "$scratch/testbin" "$scratch/account"
+cat > "$scratch/testbin/codex" <<'PROVIDER'
+#!/usr/bin/env bash
+set -eu
+test "$CODEX_HOME" = "$EXPECTED_HOME"
+test -z "${OPENAI_API_KEY+x}${ANTHROPIC_API_KEY+x}${CODEX_API_KEY+x}"
+cat
+PROVIDER
+chmod +x "$scratch/testbin/codex"
+"$app" account Separate Codex "$scratch/account" >/dev/null
+thread=$("$app" new 1 Separate)
+reply=$(EXPECTED_HOME="$scratch/account" PATH="$scratch/testbin:$PATH" OPENAI_API_KEY=fixture ANTHROPIC_API_KEY=fixture CODEX_API_KEY=fixture "$app" send "$thread" hello)
+test "$reply" = hello
+mv "$scratch/account" "$scratch/unavailable"
+if PATH="$scratch/testbin:$PATH" "$app" send "$thread" retry >"$scratch/reply" 2>"$scratch/error"; then
+  exit 1
+fi
+grep -q 'account directory is unavailable' "$scratch/error"

@@ -3,6 +3,7 @@ mod controls;
 mod grid;
 mod layout;
 mod panels;
+mod profiles;
 mod reading;
 mod session;
 use layout::{Pane, PaneAction};
@@ -73,6 +74,9 @@ enum Action {
     Copy(i64),
     CopyModels,
     SetModel,
+    EditProfile(String),
+    TestProfile,
+    Enabled(String, bool),
     Inspect,
     Launch(worker::App),
     Scope(Option<String>),
@@ -99,6 +103,7 @@ struct Studio {
     panel: Option<Panel>,
     field: TextEdit,
     name: TextEdit,
+    profile_form: profiles::Form,
     models: Option<String>,
     review: Option<String>,
     matches: Option<Vec<String>>,
@@ -178,6 +183,7 @@ impl Studio {
                 Data {
                     settings: omarchycode::Settings::default(),
                     colors: theme::Colors::current("system"),
+                    profiles: vec![],
                     overview: Snapshot {
                         projects: Vec::new(),
                         threads: Vec::new(),
@@ -211,6 +217,7 @@ impl Studio {
             panel: None,
             field: TextEdit::default(),
             name: TextEdit::default(),
+            profile_form: profiles::Form::default(),
             models: None,
             review: None,
             matches: None,
@@ -366,17 +373,7 @@ impl Studio {
             Action::Reuse(index) => self.reuse(index, tx),
             Action::Submit => self.submit(),
             Action::Inspect => self.inspect(),
-            Action::Launch(app) => {
-                if let Some(root) = self.working_folder() {
-                    self.write(Change::Launch(
-                        app,
-                        self.active.target.project,
-                        root.to_owned(),
-                    ));
-                } else {
-                    self.note = Some("Choose a working folder in Project folders.".into());
-                }
-            }
+            Action::Launch(app) => self.launch(app),
             Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
             Action::Copy(id) => {
                 if let Some(message) = self.message_by_id(id) {
@@ -389,6 +386,9 @@ impl Studio {
                 self.active.provider.clone(),
                 path,
             )),
+            Action::EditProfile(name) => self.edit_profile(&name, tx),
+            Action::TestProfile => self.write(Change::Test(self.profile_from_form())),
+            Action::Enabled(name, value) => self.write(Change::Enable(name, value)),
             Action::SetModel => self.set_model(),
             Action::CopyModels => {
                 if let Some(result) = &self.models {
@@ -401,6 +401,18 @@ impl Studio {
             Action::ConfirmQuit => self.finish_quit(tx),
             Action::Refresh => self.refresh(),
             Action::Browse => self.browse(tx),
+        }
+    }
+
+    fn launch(&mut self, app: worker::App) {
+        if let Some(root) = self.working_folder() {
+            self.write(Change::Launch(
+                app,
+                self.active.target.project,
+                root.to_owned(),
+            ));
+        } else {
+            self.note = Some("Choose a working folder in Project folders.".into());
         }
     }
 
@@ -604,6 +616,15 @@ impl Studio {
                 self.active.target.thread = Some(id);
                 self.active.target.parent = None;
                 self.persist();
+            }
+            Done::Tested(profile) => {
+                self.panel = Some(Panel::AddProfile);
+                self.note = Some(if self.profile_from_form() == profile {
+                    format!("{} returned a reply. No settings were saved.", profile.name)
+                } else {
+                    "The form changed during the test. Run it again.".into()
+                });
+                return;
             }
             Done::Preferences => self.panel = Some(Panel::Settings),
             Done::Start(id, prompt) => {

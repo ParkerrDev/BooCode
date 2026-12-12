@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub name: String,
@@ -108,7 +108,10 @@ impl Store {
         Ok(paths)
     }
 
-    fn configured(&self) -> Result<Vec<Profile>> {
+    /// Read local profiles, including disabled accounts, for the settings editor.
+    /// # Errors
+    /// Returns configuration or validation errors.
+    pub fn configured(&self) -> Result<Vec<Profile>> {
         let path = self.directory().join("providers.json");
         if !path.try_exists()? {
             return Ok(builtins());
@@ -121,11 +124,28 @@ impl Store {
     /// # Errors
     /// Fails for duplicate names, invalid profiles or filesystem errors.
     pub fn add_profile(&self, profile: Profile) -> Result<()> {
+        self.save_profile(None, profile)
+    }
+    /// Update a profile only if the existing definition matches the open form.
+    /// # Errors
+    /// Rejects stale edits, renamed accounts, duplicates and invalid definitions.
+    pub fn save_profile(&self, previous: Option<&Profile>, profile: Profile) -> Result<()> {
         let path = self.directory().join("providers.json");
         let guard = fs::File::create(self.directory().join("providers.lock"))?;
         let _guard = Lock::acquire(guard).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut list = self.configured()?;
-        list.push(profile);
+        if let Some(before) = previous {
+            check(
+                profile.name == before.name,
+                "Create a separate profile to change its name",
+            )?;
+            let entry = list.iter_mut().find(|p| *p == before).ok_or_else(|| {
+                Error::Invalid("Provider changed. Reopen settings to see the latest values.".into())
+            })?;
+            *entry = profile;
+        } else {
+            list.push(profile);
+        }
         validate(&list)?;
         let mut tmp = tempfile::NamedTempFile::new_in(self.directory())?;
         let data = serde_json::to_vec_pretty(&list)?;
@@ -164,9 +184,14 @@ fn validate(list: &[Profile]) -> Result<()> {
         check(
             !p.command.trim().is_empty()
                 && p.command.len() <= 4096
+                && !p.command.contains('\0')
                 && p.args.len() <= 64
-                && p.args.iter().all(|a| a.len() <= 4096),
+                && p.args.iter().all(|a| a.len() <= 4096 && !a.contains('\0')),
             "Check the provider command and arguments",
+        )?;
+        check(
+            p.usage_file.as_ref().is_none_or(|path| path.is_absolute()),
+            "Use an absolute usage file path",
         )?;
         if let Some(home) = &p.home {
             check(
@@ -341,5 +366,28 @@ impl Reading {
             usage: (!usage.is_empty()).then(|| usage.join(" · ")),
             reset: (!resets.is_empty()).then(|| resets.join(" · ")),
         }
+    }
+}
+
+impl Profile {
+    /// Run the exact configured command with a fixed sample in a temporary directory.
+    /// # Errors
+    /// Reports invalid configuration, failed execution, timeout and missing responses.
+    pub fn test(&self) -> Result<()> {
+        validate(std::slice::from_ref(self))?;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let path = root
+            .to_str()
+            .ok_or_else(|| Error::Invalid("Temporary path needs UTF-8".into()))?;
+        let req = crate::run::Request {
+            profile: self.clone(),
+            roots: vec![path.to_owned()],
+            text: "Reply with OK. Do not run tools or modify files.".into(),
+            thread: 0,
+            watch: None,
+        };
+        crate::provider::execute(&req, &std::sync::atomic::AtomicBool::new(false), |_| {})
+            .map(|_| ())
     }
 }
