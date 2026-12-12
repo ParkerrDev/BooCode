@@ -145,6 +145,67 @@ fn phone_pages_cross_the_desktop_limit_without_gaps_during_a_new_turn() -> Resul
 }
 
 #[test]
+fn history_cursors_follow_only_matching_editable_messages_in_the_current_thread() -> Result<()> {
+    let (dir, store, thread) = fixture()?;
+    let other = store.thread(1, "Echo", None)?;
+    let db = history_fixture(&dir)?;
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1002)
+         INSERT INTO messages(thread,role,body)
+         SELECT CASE WHEN i=1 THEN ? ELSE ? END,
+                CASE WHEN i=2 THEN 'error' ELSE 'assistant' END,
+                CASE WHEN i%2=0 OR i=1 THEN 'match' ELSE 'skip' END FROM n",
+        [other, thread],
+    )?;
+    let (latest, older) = store.search_message_page(thread, "MATCH", None)?;
+    assert_eq!(latest.len(), 250);
+    assert_eq!(older, Some(504));
+    let (first, end) = store.search_message_page(thread, "MATCH", older)?;
+    assert_eq!(
+        first.iter().map(|m| m.id).collect::<Vec<_>>(),
+        (4..=502).step_by(2).collect::<Vec<_>>()
+    );
+    assert!(end.is_none());
+    Ok(())
+}
+
+#[test]
+fn full_replies_can_be_revised_and_undone_without_entering_the_prompt_catalog() -> Result<()> {
+    let (dir, store, thread) = fixture()?;
+    send(&store, thread, "a short request")?;
+    let messages = store.messages(thread)?;
+    let request = messages.first().context("user")?.id;
+    let reply = messages.last().context("assistant")?.id;
+    let old = "è".repeat(omarchycode::MAX_REPLY_BYTES / 2);
+    let new = "ø".repeat(omarchycode::MAX_REPLY_BYTES / 2);
+    store.edit(reply, &old)?;
+    assert!(store.edit(request, &new).is_err());
+    assert!(
+        store
+            .revise_if_unchanged(reply, 1, Some(&format!("{old}x")))
+            .is_err()
+    );
+    for text in [" ", "a\0b"] {
+        assert!(store.edit(reply, text).is_err());
+    }
+    store.revise_if_unchanged(reply, 1, Some(&new))?;
+    assert!(store.revise_if_unchanged(reply, 1, Some("stale")).is_err());
+    drop(store);
+    let reopened = Store::at(dir.path())?;
+    assert_eq!(reopened.revision(reply, 2, 1)?.body, old);
+    assert_eq!(
+        reopened.messages(thread)?.last().context("saved")?.body,
+        new
+    );
+    reopened.undo(reply)?;
+    let after = reopened.messages(thread)?;
+    assert_eq!(after.len(), 2);
+    assert_eq!(after.last().context("restored")?.body, old);
+    assert_eq!(reopened.prompts("")?, ["a short request"]);
+    Ok(())
+}
+
+#[test]
 fn a_full_size_reply_keeps_its_own_page_and_a_route_to_previous_messages() -> Result<()> {
     let (dir, store, thread) = fixture()?;
     let db = history_fixture(&dir)?;

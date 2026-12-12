@@ -586,24 +586,23 @@ fn wrap(s: &str, tail: &str, width: u16) -> Vec<String> {
         .collect::<Vec<_>>()
         .into_iter()
         .rev();
-    wrapped(chars, width)
+    wrapped(chars, width).collect()
 }
 
-fn wrapped(chars: impl Iterator<Item = char>, width: u16) -> Vec<String> {
-    let mut lines = Vec::new();
+fn wrapped(chars: impl Iterator<Item = char>, width: u16) -> impl Iterator<Item = String> {
     let mut line = String::new();
     let mut used = 0usize;
-    for c in chars {
+    chars.chain(std::iter::once('\n')).filter_map(move |c| {
         let size = c.width().unwrap_or_default();
-        if c == '\n' || used.saturating_add(size) > usize::from(width) {
-            lines.push(std::mem::take(&mut line));
+        let split = c == '\n' || used.saturating_add(size) > usize::from(width);
+        let finished = split.then(|| {
             used = 0;
-        }
+            std::mem::take(&mut line)
+        });
         if !c.is_control() {
             line.push(c);
             used = used.saturating_add(size);
         }
-    }
-    lines.push(line);
-    lines
+        finished
+    })
 }

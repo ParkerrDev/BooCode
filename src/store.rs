@@ -23,7 +23,7 @@ enum History<'a> {
 /// Rejects empty, oversized and NUL-containing text.
 pub fn validate(body: &str) -> Result<()> {
     check(
-        !body.trim().is_empty() && body.len() <= 131_072 && !body.contains('\0'),
+        !body.trim().is_empty() && body.len() <= crate::MAX_PROMPT_BYTES && !body.contains('\0'),
         "Enter between 1 and 131072 bytes of text without NUL characters",
     )
 }
@@ -324,7 +324,7 @@ impl Store {
     /// # Errors
     /// Reports storage errors or an oversized individual record.
     pub fn messages_before(&self, thread: i64, before: Option<i64>) -> Result<Vec<Message>> {
-        Self::transcript(&self.db()?, thread, before, History::Full)
+        Self::transcript(&self.db()?, thread, before, History::Full).map(|(rows, _)| rows)
     }
     /// Return a consistent view of the turn and the conversation it belongs to.
     /// # Errors
@@ -333,7 +333,7 @@ impl Store {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         let turn = Self::inspect_in(&tx, thread)?;
-        let messages = Self::transcript(&tx, thread, None, History::Full)?;
+        let (messages, _) = Self::transcript(&tx, thread, None, History::Full)?;
         tx.commit()?;
         Ok((turn, messages))
     }
@@ -356,7 +356,7 @@ impl Store {
             )?;
             check(found, "Invalid conversation cursor")?;
         }
-        let (messages, older) = Self::page(&tx, thread, before, History::Mobile)?;
+        let (messages, older) = Self::transcript(&tx, thread, before, History::Mobile)?;
         tx.commit()?;
         Ok((turn, messages, older))
     }
@@ -369,46 +369,28 @@ impl Store {
         thread: i64,
         before: Option<i64>,
     ) -> Result<(Vec<Message>, Option<i64>)> {
-        let mut db = self.db()?;
-        let tx = db.transaction()?;
-        let page = Self::page(&tx, thread, before, History::Desktop)?;
-        tx.commit()?;
-        Ok(page)
+        Self::transcript(&self.db()?, thread, before, History::Desktop)
     }
 
-    fn page(
-        db: &Connection,
-        thread: i64,
-        before: Option<i64>,
-        history: History<'_>,
-    ) -> Result<(Vec<Message>, Option<i64>)> {
-        let messages = Self::transcript(db, thread, before, history)?;
-        let older = if let Some(first) = messages.first() {
-            let more: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=? AND id<?)",
-                params![thread, first.id],
-                |row| row.get(0),
-            )?;
-            more.then_some(first.id)
-        } else {
-            None
-        };
-        Ok((messages, older))
-    }
-    /// Search the full thread before applying the message page limit.
+    /// Return matching messages and a cursor only when another match exists.
     /// # Errors
     /// Reports storage errors or an oversized individual record.
-    pub fn search_messages(&self, thread: i64, query: &str) -> Result<Vec<Message>> {
-        Self::transcript(&self.db()?, thread, None, History::Search(query))
+    pub fn search_message_page(
+        &self,
+        thread: i64,
+        query: &str,
+        before: Option<i64>,
+    ) -> Result<(Vec<Message>, Option<i64>)> {
+        Self::transcript(&self.db()?, thread, before, History::Search(query))
     }
     fn transcript(
         db: &Connection,
         thread: i64,
         before: Option<i64>,
         history: History<'_>,
-    ) -> Result<Vec<Message>> {
+    ) -> Result<(Vec<Message>, Option<i64>)> {
         let (query, limit, max_bytes) = match history {
-            History::Full => (None, 4096, 32 * 1024 * 1024),
+            History::Full => (None, 4096u16, 32 * 1024 * 1024),
             History::Desktop => (None, 128, 32 * 1024 * 1024),
             History::Search(value) => (Some(value), 250, 32 * 1024 * 1024),
             // Even six-byte JSON escapes must fit inside the phone's 16 MiB response cap.
@@ -421,12 +403,17 @@ impl Store {
              WHERE m.thread=?1 AND m.id<?2 AND (?3 IS NULL OR
                 (m.role!='error' AND (length(?3)=0 OR instr(lower(m.body),lower(?3))>0
                  OR instr(lower(CASE m.role WHEN 'user' THEN 'You' ELSE t.provider END),lower(?3))>0)))
-             ORDER BY m.id DESC LIMIT ?4"
+             ORDER BY m.id DESC LIMIT (?4 + 1)"
         )?;
         let mut messages = vec![];
         let mut size = 0usize;
         let mut rows = stmt.query(params![thread, before.unwrap_or(i64::MAX), query, limit])?;
+        let mut more = false;
         while let Some(r) = rows.next()? {
+            if messages.len() == usize::from(limit) {
+                more = true;
+                break;
+            }
             let body: String = r.get(2)?;
             size = size.saturating_add(body.len());
             if size > max_bytes {
@@ -434,6 +421,7 @@ impl Store {
                     !messages.is_empty(),
                     "Single message exceeds the page limit",
                 )?;
+                more = true;
                 break;
             }
             messages.push(Message {
@@ -444,14 +432,14 @@ impl Store {
                 version: r.get(4)?,
             });
         }
+        let older = messages.last().filter(|_| more).map(|m| m.id);
         messages.reverse();
-        Ok(messages)
+        Ok((messages, older))
     }
     /// Replace text while retaining the prior revision for undo.
     /// # Errors
     /// Refuses invalid text and edits during execution.
     pub fn edit(&self, message: i64, body: &str) -> Result<()> {
-        validate(body)?;
         self.revise(message, Some(body), None)
     }
     /// Restore one earlier revision.
@@ -469,9 +457,6 @@ impl Store {
         version: i64,
         body: Option<&str>,
     ) -> Result<()> {
-        if let Some(value) = body {
-            validate(value)?;
-        }
         self.revise(message, body, Some(version))
     }
     /// Read earlier revisions from newest to oldest.
@@ -529,6 +514,14 @@ impl Store {
             )?;
             let body =
                 if let Some(text) = new {
+                    if role == "assistant" {
+                        check(
+                            !text.trim().is_empty() && text.len() <= crate::MAX_REPLY_BYTES && !text.contains('\0'),
+                            "Enter a reply up to 2 MiB without NUL characters",
+                        )?;
+                    } else {
+                        validate(text)?;
+                    }
                     check(text != old, "Message is unchanged")?;
                     db.execute(
                         "INSERT INTO revisions(message,body) VALUES(?,?)",

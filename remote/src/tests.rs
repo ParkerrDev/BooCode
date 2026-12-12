@@ -46,7 +46,7 @@ async fn call(app: &Router, action: &str, data: Option<&str>) -> Result<Response
 }
 
 async fn json(response: Response) -> Result<Value> {
-    let bytes = to_bytes(response.into_body(), 1_048_576).await?;
+    let bytes = to_bytes(response.into_body(), 16 * 1024 * 1024).await?;
     Ok(serde_json::from_slice(&bytes)?)
 }
 
@@ -121,11 +121,17 @@ async fn denies_extra_fields_missing_targets_and_excess_input() -> Result<()> {
             status
         );
     }
-    let oversized = "a".repeat(262_145);
-    assert_eq!(
-        call(&app, "edit", Some(&oversized)).await?.status(),
-        StatusCode::PAYLOAD_TOO_LARGE
-    );
+    for (route, size) in [
+        ("edit", 13 * 1024 * 1024),
+        ("run", 800 * 1024),
+        ("undo", 262_145),
+    ] {
+        let oversized = "a".repeat(size);
+        assert_eq!(
+            call(&app, route, Some(&oversized)).await?.status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+    }
     Ok(())
 }
 
@@ -168,6 +174,36 @@ async fn runs_edits_and_undo_share_the_real_store() -> Result<()> {
     for message in messages {
         check_revision(&app, &store, id, &message).await?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn escaped_messages_fit_their_route_without_raising_the_prompt_limit() -> Result<()> {
+    let (dir, app) = fixture(true)?;
+    let store = Store::at(dir.path())?;
+    let id = store.thread(1, "Echo", None)?;
+    let prompt = "\u{1}".repeat(omarchycode::MAX_PROMPT_BYTES);
+    let payload = serde_json::json!({"id":id, "body":prompt}).to_string();
+    assert_eq!(
+        call(&app, "run", Some(&payload)).await?.status(),
+        StatusCode::ACCEPTED
+    );
+    wait_until_idle(&app, id).await?;
+    let messages = store.messages(id)?;
+    let text = "\u{1}".repeat(omarchycode::MAX_REPLY_BYTES);
+    for message in &messages {
+        let edit = serde_json::json!({"id":message.id, "version":0, "body":text}).to_string();
+        let status = call(&app, "edit", Some(&edit)).await?.status();
+        if message.role == "user" {
+            assert_eq!(status, StatusCode::CONFLICT);
+        } else {
+            assert_eq!(status, StatusCode::OK);
+        }
+    }
+    let edited = store.messages(id)?;
+    assert_eq!(edited.len(), 2);
+    assert_eq!(edited.first().context("request")?.body, prompt);
+    assert_eq!(edited.last().context("reply")?.body, text);
     Ok(())
 }
 

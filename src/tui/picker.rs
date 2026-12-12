@@ -8,7 +8,7 @@ use crossterm::{
     terminal::{Clear, ClearType},
 };
 use omarchycode::{Message, Palette, Store};
-use std::io::Write;
+use std::{collections::VecDeque, io::Write};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -47,7 +47,15 @@ enum Search {
     History(i64, String),
 }
 
+#[derive(Default)]
+struct Pages {
+    before: Option<i64>,
+    older: Option<i64>,
+    newer: VecDeque<Option<i64>>,
+}
+
 pub struct Picker {
+    pages: Pages,
     source: Option<Search>,
     loaded: Option<String>,
     title: String,
@@ -67,6 +75,7 @@ impl Picker {
     fn new(title: &str) -> Self {
         Self {
             title: title.into(),
+            pages: Pages::default(),
             source: None,
             loaded: None,
             items: vec![],
@@ -110,6 +119,14 @@ impl Picker {
             .filter(move |item| item.search.contains(&needle))
     }
 
+    fn selected(&self) -> Result<Action> {
+        Ok(self
+            .results()
+            .nth(self.selection)
+            .context("No match")?
+            .action)
+    }
+
     pub fn refresh(&mut self, store: &Store) -> Result<()> {
         if self.loaded.as_ref() == Some(&self.query) {
             return Ok(());
@@ -121,7 +138,8 @@ impl Picker {
         self.loaded = None;
         match source {
             Search::History(id, provider) => {
-                self.messages = store.search_messages(*id, &self.query)?;
+                (self.messages, self.pages.older) =
+                    store.search_message_page(*id, &self.query, self.pages.before)?;
                 for (index, m) in self.messages.iter().enumerate().rev() {
                     let role = if m.role == "user" { "You" } else { provider };
                     let edited = if m.edited { " · edited" } else { "" };
@@ -143,15 +161,47 @@ impl Picker {
         Ok(())
     }
 
+    fn reset_search(&mut self) {
+        self.pages = Pages::default();
+        self.loaded = None;
+        self.selection = 0;
+    }
+
+    fn turn_page(&mut self, store: &Store, key: KeyCode) -> Result<()> {
+        self.refresh(store)?;
+        match key {
+            KeyCode::PageDown => {
+                let Some(id) = self.pages.older else {
+                    return Ok(());
+                };
+                if self.pages.newer.len() >= 256 {
+                    self.pages.newer.pop_front();
+                }
+                self.pages.newer.push_back(self.pages.before);
+                self.pages.before = Some(id);
+            }
+            KeyCode::PageUp => self.pages.before = self.pages.newer.pop_back().flatten(),
+            KeyCode::Home => self.pages = Pages::default(),
+            _ => return Ok(()),
+        }
+        self.selection = 0;
+        self.loaded = None;
+        self.refresh(store)
+    }
+
     pub fn paste(&mut self, text: &str) -> Result<()> {
         ensure!(self.prior.is_none(), "Return to the edit before pasting");
-        let max = if self.edit.is_some() { 131_072 } else { 512 };
+        let max = match &self.edit {
+            Some(message) if message.role == "assistant" => omarchycode::MAX_REPLY_BYTES,
+            Some(_) => omarchycode::MAX_PROMPT_BYTES,
+            None => 512,
+        };
         ensure!(
             self.query.len().saturating_add(text.len()) <= max,
             "Input is too long"
         );
         self.query.push_str(text);
-        self.selection = 0;
+        self.reset_search();
         Ok(())
     }
 
@@ -163,7 +213,11 @@ impl Picker {
         } else if self.edit.is_some() {
             " Enter save for future turns   Ctrl+U clear text   Esc cancel"
         } else if matches!(self.source, Some(Search::History(..))) {
-            " Type to filter   Up/Down select   Enter edit   Ctrl+U undo revision   Esc cancel"
+            if self.pages.older.is_some() || self.pages.before.is_some() {
+                " PgDn older   PgUp newer   Home latest   Enter edit   Ctrl+U undo   Esc cancel"
+            } else {
+                " Type to filter   Up/Down select   Enter edit   Ctrl+U undo revision   Esc cancel"
+            }
         } else {
             " Type to filter   Up/Down select   Enter run   Esc close"
         }
@@ -202,10 +256,17 @@ impl Picker {
         let prior = self.prior.as_ref().context("Missing revision")?;
         let number = prior.total.saturating_sub(prior.depth).saturating_add(1);
         let heading = format!("Version {number} of {} in history", prior.total);
-        let lines = super::wrapped(prior.body.chars(), width);
-        self.offset = self.offset.min(lines.len().saturating_sub(count));
+        let mut lines = super::wrapped(prior.body.chars(), width)
+            .skip(self.offset)
+            .peekable();
+        if lines.peek().is_none() {
+            self.offset = self.offset.saturating_sub(1);
+            lines = super::wrapped(prior.body.chars(), width)
+                .skip(self.offset)
+                .peekable();
+        }
         queue!(out, Print(clip(&heading, width)))?;
-        for (index, line) in lines.iter().skip(self.offset).take(count).enumerate() {
+        for (index, line) in lines.take(count).enumerate() {
             let y = 2u16.saturating_add(u16::try_from(index)?);
             queue!(out, cursor::MoveTo(x, y), Print(line))?;
         }
@@ -321,6 +382,16 @@ impl Desk {
         {
             return menu.history_key(&self.store, key.code);
         }
+        let paging = matches!(
+            key.code,
+            KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home
+        );
+        if let Some(menu) = &mut self.picker
+            && matches!(menu.source, Some(Search::History(..)))
+            && paging
+        {
+            return menu.turn_page(&self.store, key.code);
+        }
         if matches!(
             key.code,
             KeyCode::Down | KeyCode::Up | KeyCode::Enter | KeyCode::Char('u')
@@ -346,7 +417,7 @@ impl Desk {
                     }
                     KeyCode::Backspace => {
                         menu.query.pop();
-                        menu.selection = 0;
+                        menu.reset_search();
                         Ok(())
                     }
                     KeyCode::Char('u') if ctrl => {
@@ -411,11 +482,7 @@ impl Desk {
                 .revise_if_unchanged(m.id, m.version, Some(&menu.query))?;
             return self.reload();
         }
-        let action = menu
-            .results()
-            .nth(menu.selection)
-            .context("No match")?
-            .action;
+        let action = menu.selected()?;
         ensure!(
             !undo || matches!(action, Action::Message(_)),
             "Select a message to undo"
@@ -425,7 +492,7 @@ impl Desk {
             Action::Prompt(i) => {
                 let text = menu.prompts.get(i).context("Missing prompt")?;
                 ensure!(
-                    text.len().saturating_add(pane.draft.len()) <= 131_072,
+                    text.len().saturating_add(pane.draft.len()) <= omarchycode::MAX_PROMPT_BYTES,
                     "Prompt is too long"
                 );
                 pane.draft.push_str(text);

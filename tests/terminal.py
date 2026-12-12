@@ -105,6 +105,28 @@ with tempfile.TemporaryDirectory() as folder:
         assert db.execute('select body from messages where id=1').fetchone() == ('older revision',)
         assert db.execute("select count(*) from messages").fetchone() == (4204,)
 
+        db.create_function('reusable', 1, lambda body: 1)
+        db.executemany("insert into messages(thread,role,body) values(1,'assistant',?)",
+                       ((f'shared {i:03d}',) for i in range(501)))
+    exercise(folder, [(b'', b'> helloamended'), (b'\x05shared', b'shared 500'),
+                      (b'\x1b[6~', b'shared 250'), (b'\x1b[6~', b'shared 000'),
+                      (b'\x1b[5~', b'shared 250'), (b' 500', b'shared 500'),
+                      (b'\x7f\x7f\x7f\x7f\x1b[6~\x1b[6~\r', b'Edit assistant message'),
+                      (b' update\r', b'> helloamended')])
+    with sqlite3.connect(Path(folder, 'state.db')) as db:
+        assert db.execute('select id from messages where body="shared 000 update"').fetchall() == [(4205,)]
+    exercise(folder, [(b'', b'> helloamended'), (b'\x05shared\x1b[6~\x1b[6~', b'shared 000 update'),
+                      (b'\x15', b'> helloamended')])
+    with sqlite3.connect(Path(folder, 'state.db')) as db:
+        assert db.execute('select body from messages where id=4205').fetchone() == ('shared 000',)
+        assert db.execute("select count(*) from messages").fetchone() == (4705,)
+    body = 'λ' * 1048576
+    env = dict(os.environ, OMARCHYCODE_HOME=folder)
+    subprocess.run([binary, 'edit', '4205', '-'], input=body, text=True, check=True, env=env, stdout=subprocess.DEVNULL)
+    with sqlite3.connect(Path(folder, 'state.db')) as db:
+        assert db.execute('select body from messages where id=4205').fetchone() == (body,)
+
+
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder).resolve()
     (root / 'providers.json').write_text(json.dumps([{'name':'Echo', 'command':'cat'}]))

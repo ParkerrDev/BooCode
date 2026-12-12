@@ -442,6 +442,11 @@ impl Style {
 
     fn editor(&self, s: &State, id: i64, version: i64) -> El {
         let message = s.transcript.messages.iter().find(|m| m.id == id);
+        let max = if message.is_some_and(|m| m.role == "assistant") {
+            2_097_152
+        } else {
+            131_072
+        };
         let unchanged = message.is_none_or(|m| m.body == s.edits.text);
         let mut page = col()
             .w_full()
@@ -452,7 +457,7 @@ impl Style {
                 self.field(&s.edits, "edit-body", "Message")
                     .w_full()
                     .grow(1.0)
-                    .max_len(131_072)
+                    .max_len(max)
                     .on_edit(|s: &mut State| &mut s.edits),
             );
         if message.is_some_and(|m| m.edited) {

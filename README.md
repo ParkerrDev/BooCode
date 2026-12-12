@@ -95,7 +95,10 @@ of a conversation to edit, then Ctrl+Enter to save. Undo restores the
 previous text. Editing never runs a tool. The next turn can include up
 to 32 recent messages, 32,768 characters per message and 96 KiB of
 formatted history overall. Reuse an older prompt to bring it back into
-context. In the terminal, choose a message in Ctrl+E.
+context. In the terminal, press Ctrl+E and type to filter. Page Down and
+Page Up move through older and newer matches. Home returns to the latest
+matches. For large replies, `omarchycode edit MESSAGE -` reads up to 2 MiB
+from stdin. User prompts and their revisions stay within 128 KiB.
 Ctrl+U there undoes a revision. Inside the editor it clears the text.
 Enter saves the change. Esc cancels.
 

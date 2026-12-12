@@ -194,13 +194,13 @@ async fn stream(mut pipe: ChildStdout, mut on_text: impl FnMut(&str)) -> Result<
     let mut buf = [0u8; 8192];
     let mut body = Vec::new();
     let mut sent = 0;
-    for _ in 0..=2_097_152 {
+    for _ in 0..=crate::MAX_REPLY_BYTES {
         let n = pipe.read(&mut buf).await?;
         if n == 0 {
             return String::from_utf8(body).map_err(|e| Error::Invalid(e.to_string()));
         }
         check(
-            body.len().saturating_add(n) <= 2_097_152,
+            body.len().saturating_add(n) <= crate::MAX_REPLY_BYTES,
             "Provider reply exceeded 2 MiB",
         )?;
         body.extend_from_slice(buf.get(..n).ok_or_else(missing)?);

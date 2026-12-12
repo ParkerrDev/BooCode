@@ -45,13 +45,24 @@ fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
     });
     let controls = Router::new()
         .route("/v1/thread", post(api::thread))
-        .route("/v1/edit", post(api::edit))
         .route("/v1/revision", post(api::revision))
         .route("/v1/prompts", post(api::prompts))
         .route("/v1/undo", post(api::undo))
-        .route("/v1/run", post(api::run))
         .route("/v1/stop", post(api::stop))
-        .layer(DefaultBodyLimit::max(256 * 1024));
+        .layer(DefaultBodyLimit::max(256 * 1024))
+        // One UTF-8 byte can occupy six bytes in a JSON string.
+        .route(
+            "/v1/run",
+            post(api::run).layer(DefaultBodyLimit::max(
+                6 * omarchycode::MAX_PROMPT_BYTES + 1024,
+            )),
+        )
+        .route(
+            "/v1/edit",
+            post(api::edit).layer(DefaultBodyLimit::max(
+                6 * omarchycode::MAX_REPLY_BYTES + 1024,
+            )),
+        );
     Router::new()
         .route("/v1/workspace", get(api::workspace))
         .route(sync::PULL, get(sync::export))

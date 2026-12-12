@@ -26,7 +26,7 @@ const HELP: &str = "OmarchyCode
   send THREAD TEXT              Send a turn (use - for stdin)
   delegate THREAD PROVIDER TEXT Send to a child agent
   messages THREAD [BEFORE]      Read a transcript page
-  edit MESSAGE TEXT             Revise a message
+  edit MESSAGE TEXT             Revise a message (use - for stdin)
   revisions MESSAGE             Read the latest 100 prior versions
   undo MESSAGE                  Restore its previous version
   find QUERY                    Search titles and transcripts
@@ -85,13 +85,15 @@ fn arg(args: &[String], index: usize) -> Result<&str> {
         .map(String::as_str)
         .context("Missing argument. Run omarchycode help")
 }
-fn tail(args: &[String], start: usize) -> Result<String> {
+fn tail(args: &[String], start: usize, limit: usize) -> Result<String> {
     let text = args.get(start..).context("Missing text")?.join(" ");
     if text != "-" {
         return Ok(text);
     }
     let mut body = String::new();
-    io::stdin().take(131_073).read_to_string(&mut body)?;
+    io::stdin()
+        .take(u64::try_from(limit.saturating_add(1))?)
+        .read_to_string(&mut body)?;
     Ok(body)
 }
 fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
@@ -115,10 +117,10 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         }
         "worktree" | "changes" | "folder" | "reconnect" => return folders(store, cmd, id()?, args),
         "new" => json!(store.thread(id()?, arg(args, 1)?, None)?),
-        "send" => return send(store, id()?, &tail(args, 1)?),
+        "send" => return send(store, id()?, &tail(args, 1, omarchycode::MAX_PROMPT_BYTES)?),
         "delegate" => return delegate(store, args),
         "edit" => {
-            store.edit(id()?, &tail(args, 1)?)?;
+            store.edit(id()?, &tail(args, 1, omarchycode::MAX_REPLY_BYTES)?)?;
             Value::Null
         }
         "undo" => {
@@ -255,7 +257,7 @@ fn delegate(store: &Store, args: &[String]) -> Result<()> {
         arg(args, 0)?.parse()?
     };
     let project = store.thread_by_id(parent)?.project;
-    let prompt = tail(args, 2)?;
+    let prompt = tail(args, 2, omarchycode::MAX_PROMPT_BYTES)?;
     omarchycode::validate_body(&prompt)?;
     let child = store.thread(project, arg(args, 1)?, Some(parent))?;
     writeln!(io::stderr(), "Thread {child}")?;

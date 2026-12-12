@@ -237,7 +237,10 @@ fn messages(
 }
 
 fn message(db: &Connection, thread: i64, key: &str, role: &str, body: &str) -> Result<(i64, bool)> {
-    check(body.len() <= 2_097_152, "Message exceeds 2 MiB")?;
+    check(
+        body.len() <= crate::MAX_REPLY_BYTES,
+        "Message exceeds 2 MiB",
+    )?;
     let mut save = db.prepare_cached(
         "INSERT INTO messages(source,thread,role,body) VALUES(?,?,?,?)
          ON CONFLICT(source) DO NOTHING RETURNING id",
