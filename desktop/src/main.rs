@@ -1,3 +1,4 @@
+mod check;
 mod controls;
 mod grid;
 mod layout;
@@ -126,7 +127,10 @@ struct Pending {
     quit: bool,
 }
 
-fn main() {
+fn main() -> anyhow::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-ui")) {
+        return check::check_ui();
+    }
     rune::set_app_id("omarchycode");
     let spec = AppSpec {
         min_size: Some((540., 420.)),
@@ -152,6 +156,7 @@ fn main() {
         .on_close(Studio::shutdown)
         .on_quit(Studio::shutdown)
         .run();
+    Ok(())
 }
 
 impl Studio {

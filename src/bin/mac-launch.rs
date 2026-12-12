@@ -4,6 +4,7 @@ use std::{env, os::unix::process::CommandExt, path::PathBuf, process::Command};
 
 fn main() -> Result<()> {
     let directory = env::current_exe()?
+        .canonicalize()?
         .parent()
         .context("Application directory is missing")?
         .to_owned();

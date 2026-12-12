@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+host="${1:-mac}"
+[[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || exit 2
+root="${CARGO_TARGET_DIR:-target/mac-build}/aarch64-apple-darwin/release"
+phone="${IPHONE_IPA:-target/iphone-rune/OmarchyCode-release-unsigned.ipa}"
+test -x "$root/OmarchyCode.app/Contents/MacOS/mac-launch"
+test -f "$phone"
+stage=$(mktemp -d "$PWD/target/apple.XXXXXXXX")
+tar -czf "$stage/desktop.tar.gz" -C "$root" OmarchyCode.app
+cp "$phone" "$stage/phone.ipa"
+cp bin/apple-job bin/apple-install tests/terminal.py "$stage/"
+(cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa apple-install apple-job terminal.py >SHA256SUMS)
+remote="Dev/omarchycode-build/${stage##*/}"
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$host" "umask 077 && mkdir -p Dev/omarchycode-build && mkdir '$remote'"
+rsync -rt -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' "$stage/" "$host:$remote/"
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$host" "cd '$remote' && shasum -a 256 -c SHA256SUMS"
+printf 'Verified %s on %s\n' "$remote" "$host"

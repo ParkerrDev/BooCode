@@ -4,11 +4,12 @@ cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo test --workspace --locked --all-features
-cargo build --locked -p omarchycode
+cargo build --locked -p omarchycode -p omarchycode-desktop
+target/debug/omarchycode-desktop --check-ui
 python3 tests/terminal.py target/debug/omarchycode
 tests/shell.sh target/debug/omarchycode
 node omarchy/check.mjs
-shellcheck bin/{install,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
+shellcheck bin/{apple-stage,install,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"

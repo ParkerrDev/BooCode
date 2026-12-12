@@ -131,6 +131,8 @@ Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
   Python 3 and the ARM64 Rust target. The application is under
   `target/aarch64-apple-darwin/release`. The CLI lives inside
   `OmarchyCode.app/Contents/MacOS`. The package is not notarized.
+  See [Apple installation](docs/apple.md) for signing, upgrade checks and
+  deployment from strixy.
 - **iPhone**. [Build and connect](remote/README.md) through a private HTTPS
   route to the computer running the agents. The gateway defaults to read-only.
   The host supplies its colors on refresh. Device builds need Apple signing.
@@ -138,6 +140,7 @@ Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
   Replace brave with chrome or chromium as needed. Use **Load unpacked** on
   the browser's extensions page and select the printed folder. Sharing is
   scoped to one tab. A link click requires approval in the extension.
+  The [Chromium test](docs/browser-check.md) covers grants and revocation.
 - **Sync**. [Set up skills and MCP](integrations/README.md) with a trusted
   hub. [Two-way sync](remote/README.md) exchanges theme, preferred provider and
   saved prompts on demand. The host grants sync separately from agent control.

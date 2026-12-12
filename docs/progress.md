@@ -28,7 +28,7 @@ inventory is still expanding. Only rows with a reproducible pass count.
 ## Release checks on strixy
 
 - D3-grants, `00ad99a`. Browser fixtures exercise the native handshake, stale
-  document IDs, tab changes and revoked permissions. Check a real browser
+  document IDs, grant changes and revoked permissions. Check a real browser
   separately. See [integration checks](../integrations/check).
 - D4-loop, `8af4674`. [Local gateway tests](../remote/tests/sync.rs) exercise
   competing writes, offline changes, denied writes and paging through more
@@ -70,6 +70,23 @@ inventory is still expanding. Only rows with a reproducible pass count.
   before a first send without losing the draft. Check the provider's exact
   model ID manually. Automatic variant mapping and paid service checks remain open.
 
+- D1-M-install, D1-M-upgrade and D1-M-tty. Installed on Apple Silicon macOS
+  27.0.1 using a local ad hoc signature. The first install at `8b2f275` passed
+  the PTY suite but the symlink could not find its tools. The next build
+  resolves the executable path. The [upgrade](apple.md) retained a backup and
+  passed strict signature checks, the PTY suite, CLI symlink, gateway help
+  and [Rune layout](../desktop/src/check.rs) on the Mac. No physical Mac
+  window or Metal paint was observed. The same checks and four-agent
+  scenario passed on the updated Linux release.
+- D2-sign, blocked. Xcode 27.1 found one paired physical iPhone 14 Pro Max
+  over Wi-Fi with Developer Mode enabled. The development certificate,
+  profile, bundle and device match. The initial app inventory was empty.
+  The temporary login-session signing job timed out in codesign after 300 s
+  and was unloaded. The physical app is uninstalled. Resume at [signing](apple.md).
+- D3-L-grant. [Real Chromium checks](browser-check.md) passed in a disposable
+  profile on strixy. Both physical desktops have a Brave native host
+  registration. Extension activation in the normal profiles remains open.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
@@ -107,10 +124,10 @@ the disposable workspace. Counts change as the source evolves.
 | C5-B | Partial | Verify a Brainshell task end to end with cancellation and recovery. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
-| D1-M | Untested | [Mac build](../bin/mac-build). Cross-build at `1a91ee8` passed. Verify install and launch on hardware. |
-| D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. No USB iPhone detected. Verify signing and run the full physical device matrix. |
-| D3-L | Partial | Verify installed browser host and actual granted tab lifecycle on strixy. |
-| D3-M | Untested | Repeat browser lifecycle on the physical Mac. |
+| D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Verify native GUI rendering on the physical display. |
+| D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. Resolve D2-sign and run the full physical matrix. |
+| D3-L | Partial | Real Chromium lifecycle passed. Verify the normal Brave profile. |
+| D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |
 | D4-C | Partial | Repeat the loopback convergence checks on separate devices. |
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
 | D4-N | Partial | Verify pairing, revocation and session continuity on LAN and WAN. |

@@ -13,7 +13,11 @@ use tokio::{
 fn command(req: &Request) -> Result<(Command, String)> {
     let profile = &req.profile;
     let mut cmd = if profile.command == "omarchycode" {
-        Command::new(std::env::current_exe()?.with_file_name("omarchycode"))
+        Command::new(
+            std::env::current_exe()?
+                .canonicalize()?
+                .with_file_name("omarchycode"),
+        )
     } else {
         Command::new(&profile.command)
     };

@@ -1,6 +1,9 @@
-use super::{Store, Studio, worker::Data};
+use super::{
+    Store, Studio,
+    check::{click, open},
+};
 use anyhow::{Context, Result};
-use rune::{Env, Runtime};
+use rune::Runtime;
 use tempfile::TempDir;
 
 fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
@@ -18,31 +21,6 @@ fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
         .collect::<omarchycode::Result<Vec<_>>>()?;
     store.save_layout(&ids)?;
     open(dir, (1420., 900.))
-}
-
-fn open(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
-    let store = Store::at(dir.path())?;
-    let state = Studio::open(Ok(store.clone()), String::new());
-    let data = Data::read(&store, &state.ids())?;
-    let mut rt = Runtime::new(state, Studio::view, size, Env::new(true, 1.));
-    rt.frame(0.);
-    rt.update(move |studio, tx| {
-        studio.data = data;
-        tx.settle();
-    });
-    rt.frame(0.);
-    Ok(rt)
-}
-
-fn click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
-    let (x, y) = rt
-        .find(id)
-        .with_context(|| format!("no element for {id}"))?;
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.update(|_, tx| tx.settle());
-    rt.frame(0.);
-    Ok(())
 }
 
 #[test]

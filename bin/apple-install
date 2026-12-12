@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Sign verified release artifacts locally on the paired Mac. No repository or portal writes."""
+from datetime import datetime
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+HOME = Path.home()
+APP = 'OmarchyCode.app'
+PHONE = 'dev.parkerr.OmarchyCode.Rune'
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def run(*args, seconds=60, env=None):
+    if args[0] == 'codesign' and '--sign' in args:
+        seconds = 300
+    try:
+        result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seconds, env=env)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f'{args[0]} timed out after {seconds} seconds')
+    if result.returncode:
+        detail = result.stderr.decode(errors='replace')[-1200:]
+        raise SystemExit(f'{args[0]} failed ({result.returncode})\n{detail}')
+    return result.stdout
+
+
+def identity():
+    available = run('security', 'find-identity', '-v', '-p', 'codesigning').decode()
+    ids = re.findall(r'([A-F0-9]{40}) "Apple Development: ', available)
+    require(len(ids) == 1, 'Expected one valid Apple Development identity')
+    return ids[0]
+
+
+def verify(app, bundle):
+    run('codesign', '--verify', '--deep', '--strict', app)
+    info = app / 'Contents/Info.plist' if (app / 'Contents').is_dir() else app / 'Info.plist'
+    require(plistlib.loads(info.read_bytes())['CFBundleIdentifier'] == bundle, 'Unexpected application ID')
+
+
+def mac(stage, signer):
+    run('tar', 'xzf', ROOT / 'desktop.tar.gz', '-C', stage)
+    app = stage / APP
+    content = app / 'Contents'
+    binary = content / 'MacOS'
+    tools = content / 'share/omarchycode/integrations/bin'
+    for path in [*binary.iterdir(), *tools.iterdir(), app]:
+        run('codesign', '--force', '--options', 'runtime', '--timestamp=none', '--sign', signer, path)
+    bundle = 'dev.parkerr.omarchycode'
+    verify(app, bundle)
+    print('Mac signature verified', flush=True)
+    apps = HOME / 'Applications'
+    apps.mkdir(exist_ok=True)
+    dst = apps / APP
+    command = HOME / '.local/bin/omarchycode'
+    exe = dst / 'Contents/MacOS/omarchycode'
+    require(not dst.is_symlink(), 'Refusing to replace a symlink')
+    if command.is_symlink() or command.exists():
+        require(command.is_symlink() and command.resolve() == exe, 'Existing CLI belongs to another installation')
+    old = None
+    if dst.exists():
+        verify(dst, bundle)
+        if signer == '-':
+            signature = subprocess.run(['codesign','-dv', dst],capture_output=True,check=True)
+            require(b'Signature=adhoc' in signature.stderr, 'Refusing to downgrade a certificate-signed installation')
+        backup = HOME / 'Library/Application Support/OmarchyCode/Backups'
+        backup.mkdir(parents=True, exist_ok=True)
+        old = Path(tempfile.mkdtemp(dir=backup)) / 'previous.bundle'
+        dst.rename(old)
+    try:
+        app.rename(dst)
+        verify(dst, bundle)
+        print('Mac version', run(exe, '--version').decode().strip())
+        run('python3', ROOT / 'terminal.py', exe)
+        print('Mac PTY passed')
+        command.parent.mkdir(parents=True, exist_ok=True)
+        new_link = not command.is_symlink()
+        if new_link:
+            command.symlink_to(exe)
+        try:
+            require(b'browser' in run(command, 'tool', 'list'), 'CLI bundle lookup failed')
+            run(command, 'remote', '--help')
+            run(exe.with_name('mac-launch'), '--check-ui')
+            print('CLI tools, remote gateway and Rune layout passed')
+        except BaseException:
+            if new_link:
+                command.unlink()
+            raise
+    except BaseException:
+        if dst.exists() and not app.exists():
+            dst.rename(app)
+        if old:
+            old.rename(dst)
+        raise
+    print('Installed Mac app and CLI')
+    if (Path('/Applications/Brave Browser.app')).exists():
+        manifest = HOME / 'Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/dev.parkerr.omarchycode.json'
+        if manifest.is_symlink() or (manifest.exists() and json.loads(manifest.read_bytes()).get('path') != str(dst / tools.relative_to(app) / 'omarchycode-browser')):
+            print('Existing browser host left in place')
+            return
+        run(exe, 'tool', 'browser', 'install', 'brave')
+        host = json.loads(manifest.read_bytes())
+        require(Path(host['path']).is_file(), 'Browser host missing')
+        print('Brave native host registered')
+
+
+def device():
+    data = json.loads(run('xcrun', 'devicectl', 'list', 'devices', '--json-output', '-', '--timeout', '10'))
+    phones = [d for d in data['result']['devices'] if d['hardwareProperties'].get('reality') == 'physical'
+              and d['hardwareProperties'].get('deviceType') == 'iPhone'
+              and d['connectionProperties'].get('pairingState') == 'paired']
+    require(len(phones) == 1, 'Expected one paired physical iPhone')
+    phone = phones[0]
+    require(phone['deviceProperties'].get('developerModeStatus') == 'enabled', 'Developer Mode unavailable')
+    return phone['hardwareProperties']['udid']
+
+
+def provision(udid, signer):
+    matches = []
+    for folder in ['Library/Developer/Xcode/UserData/Provisioning Profiles', 'Library/MobileDevice/Provisioning Profiles']:
+        for path in (HOME / folder).glob('*.mobileprovision'):
+            profile = plistlib.loads(run('security', 'cms', '-D', '-i', path))
+            if 'iOS' not in profile['Platform'] or udid not in profile.get('ProvisionedDevices', []):
+                continue
+            if profile['ExpirationDate'] <= datetime.utcnow():
+                continue
+            ent = profile['Entitlements']
+            for_id = ent['application-identifier'].partition('.')[2]
+            if for_id not in ('*', PHONE) or not ent.get('get-task-allow'):
+                continue
+            if signer not in [hashlib.sha1(cert).hexdigest().upper() for cert in profile['DeveloperCertificates']]:
+                continue
+            matches.append((for_id == PHONE, profile['ExpirationDate'], path, ent))
+    require(matches, 'No valid development profile covers this phone, app and signing identity')
+    _, expires, path, ent = max(matches)
+    team = ent['com.apple.developer.team-identifier']
+    prefix = ent['application-identifier'].partition('.')[0]
+    print('Profile matches device and certificate, expires', expires.date())
+    return path, {'application-identifier': f'{prefix}.{PHONE}', 'com.apple.developer.team-identifier': team,
+                  'get-task-allow': True}
+
+
+def iphone(stage, signer):
+    udid = device()
+    profile, ent = provision(udid, signer)
+    run('ditto', '-x', '-k', ROOT / 'phone.ipa', stage)
+    app = stage / 'Payload' / APP
+    shutil.copyfile(profile, app / 'embedded.mobileprovision')
+    permissions = stage / 'Entitlements.plist'
+    permissions.write_bytes(plistlib.dumps(ent))
+    run('codesign', '--force', '--timestamp=none', '--sign', signer, '--entitlements', permissions, app)
+    verify(app, PHONE)
+    print('iPhone signature verified', flush=True)
+    run('xcrun', 'devicectl', 'device', 'install', 'app', '--device', udid, app, '--timeout', '100', seconds=115)
+    installed = json.loads(run('xcrun', 'devicectl', 'device', 'info', 'apps', '--device', udid,
+                               '--bundle-id', PHONE, '--json-output', '-', '--timeout', '15'))
+    apps = installed['result']['apps']
+    require(any(item.get('bundleIdentifier') == PHONE for item in apps), 'Bundle missing from iPhone inventory')
+    print('Installed and confirmed iPhone app', PHONE)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('platform', choices=('mac', 'mac-local', 'iphone'))
+    args = parser.parse_args()
+    os.umask(0o077)
+    os.chdir(ROOT)
+    run('shasum', '-a', '256', '-c', 'SHA256SUMS')
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        if args.platform == 'iphone':
+            iphone(Path(tmp), identity())
+        else:
+            mac(Path(tmp), '-' if args.platform == 'mac-local' else identity())

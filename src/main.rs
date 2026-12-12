@@ -192,14 +192,14 @@ fn open(draft: String) -> Result<()> {
     Err(cmd.exec()).context("Could not launch desktop")
 }
 fn sibling(name: &str) -> Result<PathBuf> {
-    Ok(env::current_exe()?.with_file_name(name))
+    Ok(env::current_exe()?.canonicalize()?.with_file_name(name))
 }
 fn launch(path: &Path, args: &[String]) -> Result<()> {
     Err(Command::new(path).args(args).exec())
         .with_context(|| format!("Cannot start {}", path.display()))
 }
 fn tools() -> Result<PathBuf> {
-    let bin = env::current_exe()?;
+    let bin = env::current_exe()?.canonicalize()?;
     let local = bin
         .parent()
         .context("No install directory")?
