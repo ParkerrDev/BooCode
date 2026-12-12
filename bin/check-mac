@@ -18,7 +18,9 @@ def exercise(home):
     installer = runpy.run_path(str(root/'apple-install'))
     assert installer['HOME'] == home
     command = home/'.local/bin/omarchycode'
-    app = home/'Applications/OmarchyCode.app'
+    new_command = command.with_name('pbraincode')
+    app = home/'Applications/pBrainCode.app'
+    legacy = app.with_name('OmarchyCode.app')
     versions = home/'Library/Application Support/OmarchyCode/Backups'
     cli = installer['run']
 
@@ -30,13 +32,22 @@ def exercise(home):
         assert app.stat().st_ino == inode
         installer['verify'](app,'dev.parkerr.omarchycode')
         assert command.is_symlink() and command.resolve() == app/'Contents/MacOS/omarchycode'
-        assert cli(command, 'settings') == expected
+        assert legacy.is_symlink() and legacy.resolve() == app
+        assert new_command.resolve() == command.resolve()
+        assert cli(command, 'settings') == expected == cli(new_command, 'settings')
 
     install(root/'terminal.py')
     first = app.stat().st_ino
     cli(command,'settings','black')
     expected = cli(command,'settings')
     assert b'black' in expected
+    check_app(first)
+    legacy.unlink()
+    new_command.unlink()
+    command.unlink()
+    app.rename(legacy)
+    command.symlink_to(legacy/'Contents/MacOS/omarchycode')
+    assert cli(command,'settings') == expected
     install(root/'terminal.py')
     second = app.stat().st_ino
     assert second != first
@@ -57,7 +68,9 @@ def exercise(home):
     assert list(versions.glob('*/previous.bundle')) == [previous]
     bundle = app/'Contents/share/omarchycode/integrations'
     subprocess.run(['python3',root/'host.py',bundle],check=True,timeout=60)
-    print('PASS: isolated Mac install, upgrade, backup, rollback, settings and native host')
+    for script in ['brain.py','structured.py']:
+        subprocess.run(['python3',root/script,new_command],check=True,timeout=60)
+    print('PASS: isolated Mac install, legacy migration, backup, rollback, settings and native host')
 
 
 with tempfile.TemporaryDirectory(dir=root) as folder:

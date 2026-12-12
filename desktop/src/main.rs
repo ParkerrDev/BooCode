@@ -69,6 +69,7 @@ enum Action {
     Launch(worker::App),
     Scope(Option<String>),
     Clear,
+    Decide(i64, String, bool),
     Quit,
     ConfirmQuit,
     Refresh,
@@ -88,6 +89,7 @@ struct Studio {
     drafts: Vec<Pane>,
     editing: TextEdit,
     jobs: BTreeMap<i64, Job>,
+    reports: BTreeMap<i64, String>,
     panel: Option<Panel>,
     field: TextEdit,
     name: TextEdit,
@@ -139,7 +141,7 @@ fn main() -> anyhow::Result<()> {
         poll: Some(Studio::poll),
         on_key: Some(Studio::key),
         families: ("Inter", "ui-monospace"),
-        ..AppSpec::new("OmarchyCode", (1220., 790.), Studio::init, Studio::view)
+        ..AppSpec::new("pBrainCode", (1220., 790.), Studio::init, Studio::view)
     };
     App::new(spec)
         .chrome(Chrome {
@@ -205,6 +207,7 @@ impl Studio {
             splits: grid::Splits::default(),
             editing: TextEdit::default(),
             jobs: BTreeMap::new(),
+            reports: BTreeMap::new(),
             panel: None,
             field: TextEdit::default(),
             name: TextEdit::default(),
@@ -390,6 +393,7 @@ impl Studio {
                     tx.copy(result.report());
                 }
             }
+            Action::Decide(id, ticket, allow) => self.write(Change::Decide(id, ticket, allow)),
             Action::Clear => self.note = None,
             Action::Preferences(settings) => self.write(Change::Settings(settings)),
             Action::Quit => self.quit(tx),
@@ -500,6 +504,14 @@ impl Studio {
         }
     }
 
+    fn append_output(&mut self, id: i64, text: &str) {
+        if let Some(job) = self.jobs.get_mut(&id)
+            && job.output.len() < 1_048_576
+        {
+            job.output.push_str(text);
+        }
+    }
+
     fn receive(&mut self, event: Event, tx: &mut Tx) {
         match event {
             Event::Review(id, folder, value) => {
@@ -518,12 +530,17 @@ impl Studio {
                     Err(error) => self.note = Some(error),
                 }
             }
-            Event::Delta(id, text) => {
-                if let Some(job) = self.jobs.get_mut(&id)
-                    && job.output.len() < 1_048_576
-                {
-                    job.output.push_str(&text);
+            Event::Delta(id, text) => self.append_output(id, &text),
+            Event::Permission(id, request) => {
+                if let Some(job) = self.jobs.get_mut(&id) {
+                    job.permission = request;
                 }
+            }
+            Event::Report(id, report) => {
+                self.reports
+                    .retain(|key, _| self.data.histories.contains_key(key));
+                self.reports.insert(id, report);
+                self.finished(id, None, tx);
             }
             Event::Finished(id, error) => self.finished(id, error, tx),
             Event::History(id, version, result) => self.accept_history(id, version, result),
@@ -627,6 +644,7 @@ impl Studio {
                 let unchanged = self.active.draft.text == prompt;
                 match worker.run(id, prompt) {
                     Ok(job) => {
+                        self.reports.remove(&id);
                         self.jobs.insert(id, job);
                         if unchanged {
                             self.active.draft.clear();

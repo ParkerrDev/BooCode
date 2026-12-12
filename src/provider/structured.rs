@@ -172,12 +172,18 @@ async fn permission(req: &Request, what: &str, emit: &mut impl FnMut(Output<'_>)
     let Some(watch) = &req.watch else {
         return Ok(false);
     };
-    let ticket = watch.ask(what)?;
+    let request = crate::Permission {
+        ticket: watch.ask(what)?,
+        what: what.to_owned(),
+    };
+    emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(
         "Permission requested · {what}\nReview with pbraincode permission {}",
         req.thread
     )));
-    watch.wait_for_decision(&ticket).await
+    let result = watch.wait_for_decision(&request.ticket).await;
+    emit(Output::Permission(None));
+    result
 }
 
 async fn stream(

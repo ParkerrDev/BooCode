@@ -1,9 +1,12 @@
-# Finish OmarchyCode
+# Finish pBrainCode
 
-Paste this into a new goal in the OmarchyCode checkout.
+OmarchyCode was renamed to pBrainCode. The original scope below, all
+compatibility requirements and the checks in [progress](progress.md)
+remain active. Include the consent-based pbrain and pbrainshell integration
+checks recorded there. Paste this into a new goal in the same checkout.
 
 ```text
-/goal Finish OmarchyCode on master against every requirement in docs/goal.md. Audit the current build, then implement, install, measure and verify the remaining work. Keep docs/progress.md current so another session can resume. Work through independent tasks when blocked. Claim 100% only when every requirement has reproducible evidence and no unresolved gaps remain.
+/goal Finish pBrainCode on master against every requirement in docs/goal.md. Audit the current build, then implement, install, measure and verify the remaining work. Keep docs/progress.md current so another session can resume. Work through independent tasks when blocked. Claim 100% only when every requirement has reproducible evidence and no unresolved gaps remain.
 ```
 
 ## Establish the baseline

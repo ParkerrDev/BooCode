@@ -1,3 +1,4 @@
+mod commands;
 use crate::{
     Result, Store, check,
     rpc::{self, invalid, string},
@@ -20,6 +21,17 @@ pub enum Brain {
     History,
     Stats,
     Undo(u64),
+    Memory(String),
+    Skills(String),
+    Learn(String, String, String, Option<u64>),
+    Verify(u64),
+    Optimize(u64),
+    Feedback(String),
+    Inspect(u64),
+    Correct(u64),
+    Forget(u64),
+    Export(String, u64, String),
+    Import(String, Value),
 }
 
 impl Brain {
@@ -32,6 +44,17 @@ impl Brain {
             Self::History => "history",
             Self::Stats => "stats",
             Self::Undo(_) => "undo",
+            Self::Memory(_) => "memory",
+            Self::Skills(_) => "skills",
+            Self::Learn(..) => "learn",
+            Self::Verify(_) => "verify",
+            Self::Optimize(_) => "optimize",
+            Self::Feedback(_) => "feedback",
+            Self::Inspect(_) => "inspect",
+            Self::Correct(_) => "correct",
+            Self::Forget(_) => "forget",
+            Self::Export(..) => "export",
+            Self::Import(..) => "import",
         }
     }
 }
@@ -77,6 +100,32 @@ fn count(root: &str, kind: &str, file: &str) -> Result<String> {
     Ok(value.to_string())
 }
 
+const POLICY: [&str; 4] = ["PBRAIN_RECORD", "BS_RECORD", "PBRAIN_LEARN", "BS_LEARN"];
+
+fn policy(action: &Brain) -> Result<()> {
+    if matches!(
+        action,
+        Brain::Observe(..)
+            | Brain::Optimize(_)
+            | Brain::Learn(..)
+            | Brain::Verify(_)
+            | Brain::Import(..)
+            | Brain::Feedback(_)
+    ) {
+        for key in POLICY {
+            if let Ok(value) = std::env::var(key)
+                && matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "off" | "no" | "0" | "false"
+                )
+            {
+                return Err(invalid(&format!("Recording or learning disabled by {key}")));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn command(root: &str) -> Command {
     let mut cmd = Command::new("pbrain");
     cmd.current_dir(root).env_clear();
@@ -92,7 +141,10 @@ fn command(root: &str) -> Command {
         "PBRAIN_HOME",
         "PBRAIN_STATE",
         "PBRAIN_DB",
-    ] {
+    ]
+    .into_iter()
+    .chain(POLICY)
+    {
         if let Some(value) = std::env::var_os(key) {
             cmd.env(key, value);
         }
@@ -156,8 +208,7 @@ impl Store {
                 }
                 json!({"text":text})
             }
-            Brain::Undo(revision) => json!({"revision":revision}),
-            _ => json!({}),
+            _ => action.fields()?,
         };
         let fields = body
             .as_object_mut()
@@ -177,6 +228,7 @@ impl Store {
             consent,
             "Explicit consent required. Review the project and add --consent",
         )?;
+        policy(action)?;
         let _guard = self.lock(thread)?;
         let scope = self.brain_scope(thread)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -224,6 +276,29 @@ fn validate_result(action: &Brain, data: &Value) -> Result<()> {
                     .iter()
                     .all(|k| data.get(k).and_then(Value::as_u64) == Some(0)),
             "Reuse did not establish zero inference and tokens",
+        ),
+        Brain::Feedback(_) => check(
+            data.get("recorded") == Some(&Value::Bool(true)),
+            "Feedback was not recorded",
+        ),
+        Brain::Optimize(n) => commands::measurement(*n, data),
+        Brain::Export(name, _, scope) => {
+            let record = data
+                .get("bundle")
+                .ok_or_else(|| invalid("Missing bundle"))?;
+            commands::bundle(record, scope)?;
+            check(
+                string(record, "name")? == name
+                    && data.as_object().is_some_and(|obj| obj.len() == 1),
+                "Unexpected exported record",
+            )
+        }
+        Brain::Import(_, bundle) => check(
+            string(data, "name")? == string(bundle, "name")?
+                && data.get("revision").and_then(Value::as_u64).is_some()
+                && (string(data, "status")? == "staged"
+                    || data.get("duplicate") == Some(&Value::Bool(true))),
+            "Record was not staged",
         ),
         _ => Ok(()),
     }

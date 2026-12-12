@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Check installed pbrain with isolated project scopes, a counted provider and a file transport fixture."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import sqlite3
+
+app=Path(sys.argv[1]).resolve(strict=True)
+channel='review.test-1'
+
+
+def program(path, source):
+    path.write_text(f'#!{sys.executable}\n'+source)
+    path.chmod(0o700)
+
+
+class Project:
+    def __init__(self, home):
+        self.root=home/'project'
+        self.root.mkdir(parents=True)
+        self.env=dict(HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), PBRAIN_HOME=str(home/'knowledge'), PBRAINCODE_HOME=str(home/'state'),
+                      PATH=str(home)+os.pathsep+os.environ['PATH'], LANG='C.UTF-8')
+        program(home/'counter','''from pathlib import Path
+import sys
+with Path('calls').open('a') as f: print('call',file=f)
+print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
+''')
+        program(home/'openair','''from pathlib import Path
+import sys
+assert sys.argv[1:4]==['send','--to','test-peer']
+file=Path(sys.argv[4])
+assert file.stat().st_mode & 0o077 == 0
+Path('received.json').write_bytes(file.read_bytes())
+''')
+        self.cli('provider','Count','counter')
+        self.tid=self.cli('new','1','Count')
+        for name,n in [('a',3),('b',2),('c',4)]:
+            (self.root/f'{name}.txt').write_text('word here\n'*n)
+
+    def cli(self,*args,fail=False,payload=None):
+        proc=subprocess.run([app,*args],text=True,capture_output=True,cwd=self.root,env=self.env,
+                            input=json.dumps(payload) if payload else '',timeout=20)
+        assert bool(proc.returncode)==fail,(args,proc.stdout,proc.stderr)
+        return proc.stderr if fail else proc.stdout.strip()
+
+    def brain(self,op,*args,fail=False,payload=None):
+        out=self.cli('brain',op,self.tid,*map(str,args),'--consent',fail=fail,payload=payload)
+        return out if fail else json.loads(out)
+
+    def observe(self,name,status):
+        self.cli('send',self.tid,'count lines in '+name)
+        result=self.brain('observe','lines',name)
+        assert result['verified'] and result['status']==status,result
+        return result['revision']
+
+    def train(self):
+        self.observe('a.txt','candidate')
+        return self.observe('b.txt','active')
+
+    def replay(self):
+        result=self.brain('run','count lines in c.txt')
+        assert result['text']=='4' and result['tokens']==result['inference']==0
+        assert (self.root/'calls').read_text().splitlines()==['call','call']
+
+
+def transfer(sender,receiver):
+    rev=sender.train()
+    sender.replay()
+    record=sender.brain('export','count-lines',rev,channel)
+    sender.brain('share','count-lines',rev,channel,'test-peer')
+    assert json.loads((sender.root/'received.json').read_text())==record
+    receive(receiver,record)
+
+
+def receive(receiver,record):
+    data=record['bundle']
+    assert set(data)=={'name','channel','kind','digest','content','version'}
+    assert data['content']=='lines'
+    receiver.brain('import','other',payload=record,fail=True)
+    receiver.brain('import',channel,payload=dict(data,digest='0'*len(data['digest'])),fail=True)
+    receiver.brain('import',channel,payload=dict(data,account='x'),fail=True)
+    receiver.brain('import',channel,payload=dict(data,content='elevate'),fail=True)
+    first=receiver.brain('import',channel,payload=record)
+    assert first['status']=='staged' and not first['duplicate']
+    again=receiver.brain('import',channel,payload=data)
+    assert again['duplicate'] and again['revision']==first['revision']
+    receiver.brain('verify',first['revision'],fail=True)
+    receiver.brain('run','count lines in c.txt',fail=True)
+    receiver.observe('a.txt','candidate')
+    receiver.brain('run','count lines in c.txt',fail=True)
+    receiver.observe('b.txt','active')
+    receiver.replay()
+    print('PASS: scoped action, invalid imports, idempotence, two local checks and zero-token reuse')
+
+
+def learn(sender,receiver):
+    learned=sender.brain('learn','skill','review','Read the project guide.')
+    assert learned['status']=='active'
+    name,rev=learned['name'],learned['revision']
+    share=sender.brain('export',name,rev,channel)
+    staged=receiver.brain('import',channel,payload=share)
+    assert not receiver.brain('skills','review')['skills']
+    receiver.brain('inspect',staged['revision'])
+    receiver.brain('verify',staged['revision'])
+    [skill]=receiver.brain('skills','review')['skills']
+    assert skill['content']=='Read the project guide.'
+    changed=sender.brain('learn','skill','review','Read the updated guide.',rev)
+    conflict=sender.brain('export',name,changed['revision'],channel)
+    assert 'conflict' in receiver.brain('import',channel,payload=conflict,fail=True)
+    assert receiver.brain('skills','review')['skills']==[skill]
+    remembered=receiver.brain('learn','preference','format','Use short lists.')
+    assert receiver.brain('memory','format')['memory']
+    receiver.brain('forget',remembered['revision'])
+    assert not receiver.brain('memory','format')['memory']
+    print('PASS: staged skill, review, verification, conflict preserves receiver, preference lookup and forget')
+
+
+def optimize(project):
+    rev=project.train()
+    result=project.brain('optimize',rev)
+    metrics=result['measurement']
+    assert metrics['paired_trials']==9 and metrics['edge_cases']==10
+    assert result['promoted']==(result['revision']!=rev)
+    project.replay()
+    for outcome in ['cancelled','failure','unknown']:
+        assert project.brain('feedback',outcome)['recorded']
+    project.brain('feedback','success',fail=True)
+    project.replay()
+    if result['promoted']:
+        project.brain('undo',result['revision'])
+        project.replay()
+    print('PASS: measured optimize and explicit feedback',result)
+
+
+def reject_untrusted(project):
+    def observe(file):
+        return project.brain('observe','lines',file,fail=True)
+
+    (project.root/'link.txt').symlink_to('a.txt')
+    for filename in ['link.txt','a.txt','b.txt']:
+        project.cli('send',project.tid,'count lines in '+filename)
+        if filename=='link.txt':
+            assert 'symlink' in observe(filename)
+        elif filename=='a.txt':
+            (project.root/filename).write_text('changed')
+            assert 'did not match' in observe(filename)
+        else:
+            last=str(json.loads(project.cli('messages',project.tid))[-1]['id'])
+            project.cli('edit',last,'0')
+            project.cli('undo',last)
+            assert 'unedited' in observe(filename)
+    for key in ['PBRAIN_RECORD','BS_RECORD','PBRAIN_LEARN','BS_LEARN']:
+        for value in ['off','0','false','no']:
+            project.env[key]=value
+            assert key in project.brain('learn','fact','private','not shared',fail=True)
+        del project.env[key]
+    assert not project.brain('memory')['memory']
+    assert not project.brain('actions')['actions']
+    print('PASS: rejected symlink, changed file and retroactively edited evidence')
+
+
+def clients(project, capture):
+    def workspace(*args):
+        return subprocess.check_output(['agent-ws',*args],timeout=15,text=True).strip()
+
+    capture.mkdir(parents=True,exist_ok=True)
+    project.train()
+    (project.root.parent/'counter').unlink()
+    project.cli('settings','black')
+    second=project.cli('new','1','Count')
+    with sqlite3.connect(Path(project.env['PBRAINCODE_HOME'])/'state.db') as db:
+        db.executemany('INSERT INTO panes(position,thread) VALUES(?,?)',[(0,project.tid),(1,second)])
+    db.close()
+    for name,command in [('rune',[str(app)+'-desktop']),('foot',['foot','--config=/dev/null','--',str(app),'tui',project.tid,second])]:
+        desk=workspace('new','knowledge-'+name+'-'+str(os.getpid()))
+        try:
+            workspace('run','--desk',desk,'env',*[f'{k}={v}' for k,v in project.env.items()],*command)
+            for _ in range(60):
+                if 'size ' in workspace('windows',desk):
+                    break
+                time.sleep(.2)
+            time.sleep(.9)
+            if name=='rune':
+                workspace('mouse',desk,'click','left','451','892')
+            prompt='count lines in c.txt' if name=='rune' else 'count lines in d.txt'
+            (project.root/'d.txt').write_text('fresh\n'*11)
+            workspace('type',desk,'/brain run '+prompt+' --consent')
+            workspace('key',desk,'Return')
+            for _ in range(40):
+                if prompt in json.loads(project.cli('prompts')):
+                    break
+                time.sleep(.2)
+            time.sleep(.65)
+            photo=capture/(name+'.png')
+            workspace('shot',desk,str(photo.resolve()))
+            assert prompt in json.loads(project.cli('prompts')),name
+            assert len(json.loads(project.cli('messages',project.tid)))==4
+            assert not json.loads(project.cli('messages',second))
+            print('Check',photo,'for zero-token count and independent second pane')
+        finally:
+            workspace('close',desk)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    if sys.argv[2:3]==['--clients']:
+        clients(Project(root/'desk'),Path(sys.argv[3]))
+    elif sys.argv[2:]==['--emit']:
+        sender=Project(root/'sender')
+        revision=sender.train()
+        sender.replay()
+        print(json.dumps(sender.brain('export','count-lines',revision,channel),separators=(',',':')))
+    elif sys.argv[2:]==['--receive']:
+        receive(Project(root/'receiver'),json.load(sys.stdin))
+    else:
+        a,b=(Project(root/name) for name in ['sender','receiver'])
+        reject_untrusted(Project(root/'invalid'))
+        transfer(a,b)
+        learn(a,b)
+        caps=json.loads(subprocess.check_output(['pbrain','protocol'],env=a.env))['capabilities']
+        if {'feedback','optimize'}.issubset(caps):
+            optimize(Project(root/'measurement'))

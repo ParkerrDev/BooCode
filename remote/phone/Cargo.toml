@@ -6,10 +6,10 @@ publish = false
 
 [package.metadata.ios]
 bundle-id = "dev.parkerr.OmarchyCode.Rune"
-display-name = "OmarchyCode"
+display-name = "pBrainCode"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
-NSLocalNetworkUsageDescription = "Connect to your OmarchyCode computer."
+NSLocalNetworkUsageDescription = "Connect to your pBrainCode computer."
 [package.metadata.ios.info-plist.UIApplicationSceneManifest]
 UIApplicationSupportsMultipleScenes = false
 [[package.metadata.ios.info-plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication]]

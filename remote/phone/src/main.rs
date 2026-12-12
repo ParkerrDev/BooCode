@@ -224,7 +224,7 @@ impl State {
 }
 
 fn main() {
-    let mut spec = AppSpec::new("OmarchyCode", (440.0, 956.0), State::initial, view::screen);
+    let mut spec = AppSpec::new("pBrainCode", (440.0, 956.0), State::initial, view::screen);
     spec.setup = Some(|state, waker| state.worker.set_waker(waker));
     spec.poll = Some(|state, _, tx| state.poll(tx));
     #[cfg(target_os = "ios")]

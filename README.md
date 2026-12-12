@@ -1,6 +1,11 @@
-![OmarchyCode with four independent conversations](desktop/workspace.png)
+![pBrainCode with four independent conversations](desktop/workspace.png)
 
-# OmarchyCode
+# pBrainCode
+
+Formerly OmarchyCode. Both `pbraincode` and `omarchycode` open the same
+workspace. Existing provider names, launchers, plugin IDs, bundle IDs and
+the data directory remain compatible. Use `PBRAINCODE_HOME` for a separate
+workspace. With it unset, the original `OMARCHYCODE_HOME` still applies.
 
 Run up to four coding agents side by side. Split a pane, send a task to a
 different provider, inspect the changes, then come back to the same threads
@@ -20,7 +25,7 @@ signing in to its own CLI.
 ```sh
 bin/install
 bin/activate
-omarchycode open
+pbraincode open
 ```
 
 The installer uses the current user's home. Activation binds
@@ -34,7 +39,7 @@ The program, theme hook and workspace remain installed.
 actions. The terminal refreshes its palette with Ctrl+R. On a machine without
 an Omarchy palette, System uses the dark fallback. **Pure black** uses
 OpenAir's black background, white actions and neutral surfaces. Preferences
-are under Ctrl+Comma or `omarchycode settings black`. The launcher's accent
+are under Ctrl+Comma or `pbraincode settings black`. The launcher's accent
 always follows Omarchy. The white prompt inside the Omarchy mark stays fixed.
 
 ## Work in panes
@@ -53,16 +58,16 @@ order. Restoring unsent drafts takes priority over that order.
 | Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+B then arrow keys |
 | Reset split sizes | Ctrl+0 | Ctrl+B then 0 |
 | Delegate to another provider | Ctrl+D | Ctrl+D |
-| Find a thread or message | Ctrl+F | `omarchycode find TEXT` in a shell |
+| Find a thread or message | Ctrl+F | `pbraincode find TEXT` in a shell |
 | Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
 | Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
 | Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
-| Review Git changes | Ctrl+G | `omarchycode changes PROJECT` in a shell |
+| Review Git changes | Ctrl+G | `pbraincode changes PROJECT` in a shell |
 | Close the pane | Ctrl+W | Ctrl+W |
 | Refresh | Ctrl+R | Ctrl+R |
 | Exit and stop local jobs | Ctrl+Q | Ctrl+Q |
 
-Run `omarchycode tui` or pass up to four thread IDs. Ctrl+C stops the
+Run `pbraincode tui` or pass up to four thread IDs. Ctrl+C stops the
 focused terminal agent or clears an idle draft. Ctrl+K opens commands for
 choosing an account, delegating, or opening an existing conversation.
 Page Up, Page Down and the mouse wheel scroll a pane. Home shows the
@@ -81,16 +86,16 @@ Use **All project folders** to include every root again. A missing folder
 blocks a launch in that scope. Earlier conversation text stays in context.
 This choice controls routing and leaves filesystem permissions unchanged.
 
-Use `omarchycode folder THREAD /absolute/path` to set a folder from the CLI,
-`omarchycode folder THREAD` to inspect it or `omarchycode folder THREAD --all`
+Use `pbraincode folder THREAD /absolute/path` to set a folder from the CLI,
+`pbraincode folder THREAD` to inspect it or `pbraincode folder THREAD --all`
 to reset it. Pass the path after `changes PROJECT` or `worktree PROJECT BRANCH`
 to target that repository directly.
 
-If a drive disconnects, reconnect it before starting another turn. OmarchyCode
+If a drive disconnects, reconnect it before starting another turn. pBrainCode
 checks the device and directory numbers so it can reject an empty mount point
 or a different checkout at the same path. If those numbers changed, inspect
 the contents first. Stop the project's agents, then run
-`omarchycode reconnect PROJECT /absolute/path` to accept the new directory
+`pbraincode reconnect PROJECT /absolute/path` to accept the new directory
 for that project. Older and imported projects record each folder on first use.
 
 Each sent prompt and each revision of a user message enters the searchable
@@ -101,7 +106,7 @@ to 32 recent messages, 32,768 characters per message and 96 KiB of
 formatted history overall. Reuse an older prompt to bring it back into
 context. In the terminal, press Ctrl+E and type to filter. Page Down and
 Page Up move through older and newer matches. Home returns to the latest
-matches. For large replies, `omarchycode edit MESSAGE -` reads up to 2 MiB
+matches. For large replies, `pbraincode edit MESSAGE -` reads up to 2 MiB
 from stdin. User prompts and their revisions stay within 128 KiB.
 Ctrl+U there undoes a revision. Inside the editor it clears the text.
 Enter saves the change. Esc cancels.
@@ -114,8 +119,8 @@ Open **Earlier versions** in the desktop or phone editor, or press Ctrl+R in
 the terminal editor. Use Left and Right in the terminal to browse versions
 and Up and Down to scroll. Esc returns to the draft. Viewing an older
 version leaves both the draft and the saved text intact.
-Use `omarchycode revisions MESSAGE`
-to inspect older versions. Page backwards with `omarchycode messages THREAD BEFORE`,
+Use `pbraincode revisions MESSAGE`
+to inspect older versions. Page backwards with `pbraincode messages THREAD BEFORE`,
 where BEFORE is the oldest message ID displayed.
 
 ## Providers and tools
@@ -138,19 +143,19 @@ test locally. Existing threads keep their provider name. New turns use the
 latest saved definition. If another window saved a change first, reopen
 the profile to see it.
 
-For a CLI smoke test, use `omarchycode provider Echo cat`. The first selected folder is the working
+For a CLI smoke test, use `pbraincode provider Echo cat`. The first selected folder is the working
 directory. Selected roots are available as JSON in `OMARCHYCODE_ROOTS`. Codex
 and Claude also receive the additional directories as arguments.
 
 Add a separately authenticated profile with
-`omarchycode account Work Codex /absolute/path/to/config`. Use an existing
+`pbraincode account Work Codex /absolute/path/to/config`. Use an existing
 directory. Account directories are supported for Codex, Claude and Grok.
 They separate CLI configuration. They share the operating system user,
 network and machine identity. Provider commands run with your permissions.
 Keep secrets in the provider's own credential manager.
 
-`omarchycode disable NAME` hides a profile and prevents new runs.
-`omarchycode enable NAME` restores it. The bar shows the highest reported
+`pbraincode disable NAME` hides a profile and prevents new runs.
+`pbraincode enable NAME` restores it. The bar shows the highest reported
 usage among enabled profiles. Click for individual windows and free reset
 credits, or right-click to launch. The data comes from Omarchy's usage
 collector. A profile may specify its own absolute `usage_file` in
@@ -175,33 +180,91 @@ ID without selecting a result and choose **Apply to pane**. Clear the field
 with no variant selected to use the profile default.
 
 Live searches require `artificial-analysis-mcp` on PATH. The desktop and
-`omarchycode models QUERY` share a local cache of the last 32 successful
+`pbraincode models QUERY` share a local cache of the last 32 successful
 queries. Offline and rate-limited searches label saved results with their
 original retrieval time. Queries without a saved result show the error.
 A retry delay applies across restarts.
 
 This works with Codex, Claude, OpenCode and Brainshell. The latter two use
 `provider/model`. To inspect, set or clear the override from a shell, use
-`omarchycode model THREAD`, `omarchycode model THREAD ID` or
-`omarchycode model THREAD -`. No turn is sent when choosing a model.
+`pbraincode model THREAD`, `pbraincode model THREAD ID` or
+`pbraincode model THREAD -`. No turn is sent when choosing a model.
 
-An agent started here can run `omarchycode delegate here NAME TEXT` from
+An agent started here can run `pbraincode delegate here NAME TEXT` from
 its shell. It receives the child reply on stdout. Use a thread ID in
 place of `here` outside an agent. A dash in place of TEXT reads stdin.
-Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
+Use `pbraincode project NAME FOLDER...` to create a multi-folder project.
+
+## Shell permissions and project knowledge
+
+The Brainshell profile checks `bs --help` before negotiating protocol v1.
+An older shell keeps its original command. Once a task has started it is
+never retried on the other transport. A completed session resumes only in
+the same thread, configuration and folders. Editing history invalidates it.
+Use `pbraincode shell-usage THREAD` for the last recorded token counts.
+
+When a tool asks permission, read the request and choose **Deny** or
+**Allow once** in that pane. In the terminal press Alt+N or Alt+Y.
+An oversized request needs full review in the CLI. Read
+`pbraincode permission THREAD` and use `pbraincode deny THREAD TICKET`
+or `pbraincode approve THREAD TICKET`. Every ticket expires on use,
+stop or timeout. The OpenAir stop grant cannot approve a tool.
+
+Type `/brain help` in either composer. Commands run in the selected folder
+or the first root of the project. Add `--consent` for each operation.
+Use `/brain history --consent` to review revisions. A failed request stays
+in the pane and never triggers an automatic provider retry.
+
+For a reproducible example, choose a non-Brainshell profile that answers
+file counts with decimal numbers. Replace 7 with the thread ID. Use
+different project files with known contents.
+
+```sh
+pbraincode send 7 'count lines in a.txt'
+pbraincode brain observe 7 lines a.txt --consent
+pbraincode send 7 'count lines in b.txt'
+pbraincode brain observe 7 lines b.txt --consent
+pbraincode brain explain 7 'count lines in c.txt' --consent
+pbraincode brain run 7 'count lines in c.txt' --consent
+```
+
+The host verifies the latest unedited pair before sharing the provider name,
+typed count step, relative path, request and decimal answer. Only lines,
+words and bytes in a project text file are supported. No automatic learning
+or account transfer occurs. A run enters the reusable prompt catalog.
+`pbraincode brain undo 7 REVISION --consent` reverts a learned record.
+It cannot reverse an external tool's effects.
+
+Use `pbraincode brain share 7 count-lines REVISION CHANNEL DEVICE --consent`
+to send one revision through the installed OpenAir file sender to a paired
+device. For a private transport of your choice, replace `share` with
+`export`, omit DEVICE and protect the JSON output. Select the same channel
+and a local thread on the other device.
+
+```sh
+pbraincode brain import 12 CHANNEL --consent < received.json
+pbraincode brain inspect 12 REVISION --consent
+```
+
+Imports are staged. Recheck actions with two fresh local examples. Review
+non-executable knowledge before `pbraincode brain verify 12 REVISION --consent`.
+Conflicts preserve the receiver's record. Find skills with
+`pbraincode brain skills 12 --consent` and notes with
+`pbraincode brain memory 12 --consent`. The pbrain CLI is optional and
+discovered on PATH. Its records are separate from normal settings sync.
 
 ## Devices
 
 - **Mac**. On Apple Silicon, run `bin/mac-build` with Xcode, ImageMagick,
   Python 3 and the ARM64 Rust target. The application is under
   `target/aarch64-apple-darwin/release`. The CLI lives inside
-  `OmarchyCode.app/Contents/MacOS`. The package is not notarized.
+  `pBrainCode.app/Contents/MacOS`. The package is not notarized.
   See [Apple installation](docs/apple.md) for signing, upgrade checks and
   deployment from strixy.
 - **iPhone**. [Build and connect](remote/README.md) through a private HTTPS
   route to the computer running the agents. The gateway defaults to read-only.
   The host supplies its colors on refresh. Device builds need Apple signing.
-- **Browser**. Run `omarchycode tool browser install brave` on each machine.
+- **Browser**. Run `pbraincode tool browser install brave` on each machine.
   Replace brave with chrome or chromium as needed. Use **Load unpacked** on
   the browser's extensions page and select the printed folder. Sharing is
   scoped to one tab. A link click requires approval in the extension.
@@ -213,8 +276,8 @@ Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
 - **OpenAir**. Import the [plugin](openair/adapter/SKILL.md) from
   `~/.local/share/omarchycode/openair` on Linux or from
   `Contents/share/omarchycode/openair` in the Mac app. OpenAir handles
-  host approval. Use `omarchycode inspect THREAD` to find the current turn.
-  Use `omarchycode openair-stop THREAD TURN allow` to let OpenAir cancel that
+  host approval. Use `pbraincode inspect THREAD` to find the current turn.
+  Use `pbraincode openair-stop THREAD TURN allow` to let OpenAir cancel that
   turn. Replace `allow` with `deny` to revoke. The plugin can count threads
   and check status without receiving the transcript or account name.
 
@@ -247,7 +310,7 @@ Check the unavailable count for missing files. A failed import rolls back
 as one transaction. Export never overwrites an existing file. Activity
 summaries are historical. Live jobs, original provider sessions, raw tool
 output and pending decisions remain in T3. Ctrl+G offers **Open in T3**
-for the current project, and `omarchycode t3` passes arguments to an installed
+for the current project, and `pbraincode t3` passes arguments to an installed
 T3 CLI. The two applications keep separate histories.
 
 This is an early replacement. Full T3 feature parity, automatic network
@@ -274,5 +337,5 @@ The check uses the first model advertised by that server. Append `--desktop`
 to exercise the same model in Rune. Brainshell tool results appear live in
 the pane and on the CLI's standard error stream. Conversation history and subsequent
 turns use the answer text without the timing footer. Run
-`omarchycode activity THREAD` to inspect the saved tool names and outcomes.
+`pbraincode activity THREAD` to inspect the saved tool names and outcomes.
 See [measurements](docs/startup.md) for the terminal startup procedure.

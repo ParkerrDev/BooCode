@@ -9,6 +9,7 @@ pub enum Output<'a> {
     Preview(&'a str),
     Confirmed(&'a str),
     Progress(&'a str),
+    Permission(Option<&'a crate::Permission>),
     Tool { name: &'a str, failed: bool },
 }
 
@@ -17,7 +18,7 @@ impl Output<'_> {
     pub fn display(self) -> String {
         match self {
             Self::Text(text) | Self::Preview(text) => text.to_owned(),
-            Self::Confirmed(_) => String::new(),
+            Self::Confirmed(_) | Self::Permission(_) => String::new(),
             Self::Progress(message) => format!("{message}\n"),
             Self::Tool { name, failed } => {
                 let result = if failed { "failed" } else { "finished" };

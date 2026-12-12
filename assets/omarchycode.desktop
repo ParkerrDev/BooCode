@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=OmarchyCode
+Name=pBrainCode
 Type=Application
 Comment=Run coding agents across project folders
 Exec=omarchycode open

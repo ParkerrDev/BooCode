@@ -33,6 +33,7 @@ struct Pane {
     draft: String,
     history: Transcript,
     reply: String,
+    request: Option<omarchycode::Permission>,
     cancel: Option<Arc<AtomicBool>>,
 }
 struct Desk {
@@ -58,7 +59,8 @@ enum Exit {
 enum Update {
     Input(io::Result<Event>),
     Text(i64, String),
-    Done(i64, omarchycode::Result<()>, Option<String>),
+    Permission(i64, Option<omarchycode::Permission>),
+    Done(i64, omarchycode::Result<()>, Option<String>, Option<String>),
 }
 
 pub fn run(store: &Store, args: &[String]) -> Result<()> {
@@ -157,6 +159,7 @@ impl Desk {
             draft,
             history,
             reply: String::new(),
+            request: None,
             cancel: None,
         });
         self.active = self.panes.len().saturating_sub(1);
@@ -223,29 +226,23 @@ impl Desk {
                 self.exit = Exit::Disconnected;
                 self.notice = e.to_string();
             }
+            Update::Permission(id, request) => {
+                if let Some(p) = self.panes.iter_mut().find(|p| p.id == id) {
+                    p.request = request;
+                }
+            }
             Update::Text(id, s) => {
                 if let Some(p) = self.panes.iter_mut().find(|p| p.id == id) {
                     p.reply.push_str(&s);
                 }
             }
-            Update::Done(id, result, unsaved) => {
+            Update::Done(id, result, unsaved, report) => {
                 if let Some(p) = self.panes.iter_mut().find(|p| p.id == id) {
                     p.cancel = None;
-                    if let Some(mut previous) = unsaved {
-                        if !p.draft.is_empty() {
-                            previous.push('\n');
-                            previous.push_str(&p.draft);
-                        }
-                        p.draft = previous;
-                    }
-                    p.status = match result {
-                        Ok(()) => "idle",
-                        Err(omarchycode::Error::Stopped) => "stopped",
-                        Err(_) => "failed",
-                    }
-                    .into();
+                    p.request = None;
+                    p.restore_prompt(unsaved, &result);
                     p.history.reload(&self.store, id)?;
-                    p.reply.clear();
+                    p.reply = report.unwrap_or_default();
                 }
                 result?;
             }
@@ -295,6 +292,9 @@ impl Desk {
         let p = self.panes.get_mut(self.active).context("Select a pane")?;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
+            KeyCode::Char(answer @ ('y' | 'n')) if key.modifiers == KeyModifiers::ALT => {
+                p.decide(&self.store, answer == 'y')?;
+            }
             KeyCode::Char('b') if ctrl => self.prefix = true,
             KeyCode::Char('z') if ctrl => self.zoom = !self.zoom,
             KeyCode::PageUp => p.history.scroll(&self.store, p.id, true)?,
@@ -328,6 +328,9 @@ impl Desk {
                 let (w, h) = terminal::size()?;
                 ensure!(w >= 8 && h >= 4, "Enlarge the terminal before sending");
                 p.history.latest(&self.store, p.id)?;
+                if !p.reply.is_empty() {
+                    p.history.reload(&self.store, p.id)?;
+                }
                 p.send(self.store.clone(), self.tx.clone());
             }
             _ => {}
@@ -442,14 +445,21 @@ impl Desk {
             }
             picker.draw(&mut out, w, h, self.colors)?;
         }
-        let hint = if !self.notice.is_empty() {
+        let hint = if let Some(request) =
+            self.panes.get(self.active).and_then(|p| p.request.as_ref())
+            && self.picker.is_none()
+        {
+            &permission_hint(request, w).unwrap_or_else(|| {
+                " Alt+N deny   Review the full request with pbraincode permission THREAD".into()
+            })
+        } else if !self.notice.is_empty() {
             &self.notice
         } else if let Some(picker) = &self.picker {
             picker.hint()
         } else if self.prefix {
             "  % split   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"
         } else {
-            " ^B panes   ^K commands   ^E edit   ^P prompts   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit"
+            " ^B panes   ^K commands   ^E edit   ^P prompts   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit   /brain help"
         };
         queue!(
             out,
@@ -467,7 +477,41 @@ struct Rect {
     w: u16,
     h: u16,
 }
+fn permission_hint(request: &omarchycode::Permission, width: u16) -> Option<String> {
+    let hint = format!(" Alt+N deny   {}   Alt+Y allow once", request.what);
+    (clip(&hint, width) == hint).then_some(hint)
+}
+
 impl Pane {
+    fn restore_prompt(&mut self, unsaved: Option<String>, result: &omarchycode::Result<()>) {
+        if let Some(mut previous) = unsaved {
+            if !self.draft.is_empty() {
+                previous.push('\n');
+                previous.push_str(&self.draft);
+            }
+            self.draft = previous;
+        }
+        self.status = match result {
+            Ok(()) => "idle",
+            Err(omarchycode::Error::Stopped) => "stopped",
+            Err(_) => "failed",
+        }
+        .into();
+    }
+
+    fn decide(&mut self, store: &Store, allow: bool) -> Result<()> {
+        if let Some(pending) = &self.request {
+            let (width, _) = terminal::size()?;
+            ensure!(
+                !allow || permission_hint(pending, width).is_some(),
+                "Use the CLI to review the full request"
+            );
+            store.decide(self.id, &pending.ticket, allow)?;
+            self.request = None;
+        }
+        Ok(())
+    }
+
     fn send(&mut self, store: Store, tx: SyncSender<Update>) {
         let token = Arc::new(AtomicBool::new(false));
         self.cancel = Some(token.clone());
@@ -475,6 +519,10 @@ impl Pane {
         let prompt = std::mem::take(&mut self.draft);
         self.reply = format!("\nYou   {prompt}\n{}   ", self.provider);
         thread::spawn(move || {
+            if let Some(report) = store.brain_command(id, &prompt) {
+                let _sent = tx.send(Update::Done(id, Ok(()), None, Some(report)));
+                return;
+            }
             let mut saved = false;
             let result = store.run_notified(
                 id,
@@ -483,13 +531,19 @@ impl Pane {
                 (
                     |_| saved = true,
                     |s| {
-                        if tx.send(Update::Text(id, s.display())).is_err() {
+                        let event = match s {
+                            omarchycode::Output::Permission(req) => {
+                                Update::Permission(id, req.cloned())
+                            }
+                            _ => Update::Text(id, s.display()),
+                        };
+                        if tx.send(event).is_err() {
                             token.store(true, Ordering::Release);
                         }
                     },
                 ),
             );
-            let _delivered = tx.send(Update::Done(id, result, (!saved).then_some(prompt)));
+            let _delivered = tx.send(Update::Done(id, result, (!saved).then_some(prompt), None));
         });
     }
     fn draw(

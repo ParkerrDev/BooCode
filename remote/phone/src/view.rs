@@ -577,7 +577,7 @@ pub fn screen(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(navigation(s, &ui));
     }
     let (title, page) = match s.page {
-        Page::Connect => ("OmarchyCode", ui.connect(s)),
+        Page::Connect => ("pBrainCode", ui.connect(s)),
         Page::Projects => ("Projects", ui.projects(s)),
         Page::Provider(id, parent) => ("Choose a provider", ui.providers(s, id, parent)),
         Page::Chat => {

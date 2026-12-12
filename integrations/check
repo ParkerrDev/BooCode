@@ -19,3 +19,20 @@ bundle="$stage/integration bundle"
 HOME="$stage" "$bundle/run" sync status
 "$bundle/run" workspace help >/dev/null
 python3 -B browser/tests/host.py "$bundle"
+
+cat >"$stage/elevate" <<'SH'
+#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$@" >>"$HOME/dispatch"
+SH
+chmod 700 "$stage/elevate"
+(
+  export HOME="$stage" PATH="$stage:$PATH"
+  for mode in doctor help mcp; do "$bundle/run" elevate "$mode"; done
+  for mode in run setup policy; do
+    if "$bundle/run" elevate "$mode" 2>/dev/null; then exit 1; fi
+  done
+  if "$bundle/run" elevate doctor extra 2>/dev/null; then exit 1; fi
+  diff -u <(printf '%s\n' doctor help mcp) "$stage/dispatch"
+)
+echo 'PASS: broker dispatch fixture received only three supported modes'

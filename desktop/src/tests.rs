@@ -690,6 +690,61 @@ fn live_brainshell_in_rune() -> Result<()> {
             .and_then(|a| a.title.as_deref()),
         Some("read")
     );
+    deny_live_write(&mut rt, &store, id)
+}
+
+fn deny_live_write(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<()> {
+    settle_write(rt)?;
+    rt.rest();
+    rt.frame(0.);
+    anyhow::ensure!(!rt.state.busy(), "The old turn is still marked running");
+    click(rt, "pane-1/prompt")?;
+    rt.paste("Use the write tool once to create rune-denied.txt containing just hello. If declined, stop immediately and say denied.");
+    rt.frame(0.);
+    anyhow::ensure!(
+        rt.state.active.draft.text.contains("rune-denied"),
+        "Missing edit task"
+    );
+    click(rt, "pane-1/send")?;
+    anyhow::ensure!(rt.state.pending.write, "The second send did not dispatch");
+    pump_until(rt, |s| {
+        !s.pending.write && s.jobs.get(&id).is_none_or(|j| j.permission.is_some())
+    })
+    .with_context(|| {
+        format!(
+            "waiting for a write request. Last tool output {:?}",
+            rt.state.jobs.get(&id).map(|j| &j.output)
+        )
+    })?;
+    settle_write(rt)?;
+    rt.rest();
+    rt.frame(0.);
+    let request = store.permission(id)?.with_context(|| {
+        format!(
+            "no live permission. Last reply {:?}",
+            store.messages(id).ok().and_then(|mut rows| rows.pop())
+        )
+    })?;
+    assert!(request.what.contains("rune-denied.txt"));
+    click(rt, &format!("decision-{id}-false"))?;
+    anyhow::ensure!(
+        rt.state.pending.write,
+        "The permission button did not dispatch"
+    );
+    pump_until(rt, |s| {
+        s.jobs.is_empty()
+            || s.jobs
+                .get(&id)
+                .and_then(|j| j.permission.as_ref())
+                .is_some_and(|next| next.ticket != request.ticket)
+    })
+    .context("waiting for the declined turn")?;
+    anyhow::ensure!(
+        store.permission(id)?.is_none(),
+        "Received another permission request after the denial"
+    );
+    assert!(!std::path::Path::new("rune-denied.txt").exists());
+    assert!(store.decide(id, &request.ticket, true).is_err());
     Ok(())
 }
 
@@ -824,4 +879,40 @@ fn older_while_running(rt: &mut Runtime<Studio>) -> Result<(String, f64)> {
     rt.frame(0.);
     assert!(rt.find("pane-4/prompt").is_some());
     Ok((key, reading))
+}
+
+#[test]
+fn project_knowledge_stays_in_its_pane_and_out_of_provider_context() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    workspace(&dir, 2)?;
+    let store = Store::at(dir.path())?;
+    let mut rt = live_runtime(&store);
+    settle_write(&mut rt)?;
+    click(&mut rt, "pane-2/prompt")?;
+    rt.paste("another draft");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("/brain run private");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| {
+        s.reports
+            .get(&1)
+            .is_some_and(|r| r.contains("Nothing was sent"))
+    })?;
+    assert!(rt.find("pbrain-1").is_some());
+    assert!(store.messages(1)?.is_empty());
+    assert_eq!(store.prompts("private")?, Vec::<String>::new());
+    assert_eq!(
+        rt.state.pane(2).context("second pane")?.draft.text,
+        "another draft"
+    );
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("new task");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| s.jobs.is_empty() && s.reports.is_empty())?;
+    let answer = store.messages(1)?.pop().context("no response")?;
+    assert_eq!(answer.body, "new task");
+    Ok(())
 }

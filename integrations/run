@@ -44,6 +44,7 @@ case "$name" in
     if [ "${1:-}" = turn ]; then built omarchycode-chat turn; fi
     external chatgpt-agent "$@" ;;
   elevate)
+    [ "$#" -le 1 ] || fail 'choose exactly one broker mode'
     case "${1:-mcp}" in
       mcp|doctor|help) external elevate "${1:-mcp}" ;;
       *) fail 'choose elevate mcp, doctor or help' ;;

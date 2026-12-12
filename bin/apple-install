@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
-APP = 'OmarchyCode.app'
+APP = 'pBrainCode.app'
 PHONE = 'dev.parkerr.OmarchyCode.Rune'
 
 
@@ -63,45 +63,55 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
     apps = HOME / 'Applications'
     apps.mkdir(exist_ok=True)
     dst = apps / APP
-    command = HOME / '.local/bin/omarchycode'
-    exe = dst / 'Contents/MacOS/omarchycode'
+    legacy = apps / 'OmarchyCode.app'
     require(not dst.is_symlink(), 'Refusing to replace a symlink')
-    if command.is_symlink() or command.exists():
-        require(command.is_symlink() and command.resolve() == exe, 'Existing CLI belongs to another installation')
+    if legacy.is_symlink():
+        require(legacy.resolve() == dst.resolve() and dst.is_dir(), 'Unexpected legacy app link')
+    elif legacy.exists():
+        require(not dst.exists(), 'Found two app installations')
+    current = legacy if legacy.exists() and not legacy.is_symlink() else dst
+    command = HOME / '.local/bin/pbraincode'
+    commands = (command, command.with_name('omarchycode'))
+    exe = dst / 'Contents/MacOS/omarchycode'
+    for link in commands:
+        if link.is_symlink() or link.exists():
+            require(link.is_symlink() and link.resolve() == current.resolve() / 'Contents/MacOS/omarchycode',
+                    'Existing CLI belongs to another installation')
     old = None
-    if dst.exists():
-        verify(dst, bundle)
+    added = []
+    if current.exists():
+        verify(current, bundle)
         if signer == '-':
-            signature = subprocess.run(['codesign','-dv', dst],capture_output=True,check=True)
+            signature = subprocess.run(['codesign','-dv', current],capture_output=True,check=True)
             require(b'Signature=adhoc' in signature.stderr, 'Refusing to downgrade a certificate-signed installation')
         backup = HOME / 'Library/Application Support/OmarchyCode/Backups'
         backup.mkdir(parents=True, exist_ok=True)
         old = Path(tempfile.mkdtemp(dir=backup)) / 'previous.bundle'
-        dst.rename(old)
+        current.rename(old)
     try:
         app.rename(dst)
         verify(dst, bundle)
+        command.parent.mkdir(parents=True, exist_ok=True)
+        for link, target in [(legacy, dst), *[(link, exe) for link in commands]]:
+            if not link.is_symlink():
+                link.symlink_to(target)
+                added.append(link)
+            require(link.resolve(strict=True) == target.resolve(strict=True), 'Unexpected installed link')
         print('Mac version', run(exe, '--version').decode().strip())
         run('python3', terminal_check, exe)
         print('Mac PTY passed')
-        command.parent.mkdir(parents=True, exist_ok=True)
-        new_link = not command.is_symlink()
-        if new_link:
-            command.symlink_to(exe)
-        try:
-            require(b'browser' in run(command, 'tool', 'list'), 'CLI bundle lookup failed')
-            run(command, 'remote', '--help')
-            run(exe.with_name('mac-launch'), '--check-ui')
-            print('CLI tools, remote gateway and Rune layout passed')
-        except BaseException:
-            if new_link:
-                command.unlink()
-            raise
+        for link in commands:
+            require(b'browser' in run(link, 'tool', 'list'), 'CLI bundle lookup failed')
+        run(command, 'remote', '--help')
+        run(exe.with_name('mac-launch'), '--check-ui')
+        print('CLI tools, remote gateway and Rune layout passed')
     except BaseException:
+        for link in reversed(added):
+            link.unlink()
         if dst.exists() and not app.exists():
             dst.rename(app)
         if old:
-            old.rename(dst)
+            old.rename(current)
         raise
     print('Installed Mac app and CLI')
     if (Path('/Applications/Brave Browser.app')).exists():
@@ -152,10 +162,10 @@ def provision(udid, signer):
 
 
 def xcode(stage, settings):
-    project = stage / 'OmarchyCode.xcodeproj'
+    project = stage / 'pBrainCode.xcodeproj'
     project.mkdir()
     shutil.copyfile(ROOT / 'ios-release.pbxproj', project / 'project.pbxproj')
-    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'OmarchyCode',
+    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'pBrainCode',
             '-configuration', 'Release', '-destination', 'generic/platform=iOS',
             '-derivedDataPath', stage / 'Build', *settings, 'build']
     import signal

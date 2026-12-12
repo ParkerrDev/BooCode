@@ -75,6 +75,10 @@ print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
         observation=json.loads(cli(*args,'--consent'))
         assert observation['verified'] is True and observation['status']==state, observation
         cli(*args,'--consent',fail=True)
+    last=str(json.loads(cli('messages',thread))[-1]['id'])
+    cli('edit',last,'0')
+    cli('undo',last)
+    cli('brain','observe',thread,'lines','b.txt','--consent',fail=True)
     provider.unlink()
     result=json.loads(cli('brain','run',thread,'count lines in c.txt','--consent'))
     assert result['text']=='4' and result['inference']==result['tokens']==0
@@ -90,6 +94,13 @@ print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
     cli('brain','undo',thread,str(result['revision']),'--consent')
     if live:
         cli('brain','run',thread,'count lines in c.txt','--consent',fail=True)
+    (project/'link.txt').symlink_to('a.txt')
+    for path in ['link.txt','../outside.txt','/absolute.txt']:
+        cli('brain','observe',thread,'lines',path,'--consent',fail=True)
+    cli('brain','observe',thread,'elevate','a.txt','--consent',fail=True)
+    if not live:
+        assert len((project/'shared.jsonl').read_text().splitlines())==4
+
 
 
 if Path(sys.argv[0]).name=='pbrain':

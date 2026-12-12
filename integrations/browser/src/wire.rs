@@ -32,7 +32,7 @@ fn validate(action: &str, target: Option<&str>) -> Result<()> {
 pub fn call(socket: &Path, action: &str, target: Option<&str>) -> Result<Value> {
     validate(action, target)?;
     let mut local =
-        UnixStream::connect(socket).context("share a tab from the OmarchyCode extension first")?;
+        UnixStream::connect(socket).context("share a tab from the pBrainCode extension first")?;
     local.set_read_timeout(Some(Duration::from_secs(7)))?;
     local.set_write_timeout(Some(TIMEOUT))?;
     frame::write_frame(&mut local, &serde_json::to_vec(&(action, target))?)?;

@@ -122,7 +122,10 @@ mod tests {
             let mut visible = String::new();
             let mut emit = |event: Output<'_>| match event {
                 Output::Text(text) => visible.push_str(text),
-                Output::Progress(_) | Output::Preview(_) | Output::Confirmed(_) => (),
+                Output::Permission(_)
+                | Output::Progress(_)
+                | Output::Preview(_)
+                | Output::Confirmed(_) => (),
                 Output::Tool { name, failed } => tools.push((name.to_owned(), failed)),
             };
             decoder.push(first, &mut emit);

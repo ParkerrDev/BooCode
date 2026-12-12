@@ -129,7 +129,7 @@ sandbox = ['bwrap', '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib',
            '--clearenv','--setenv','HOME','/tmp','--setenv','TERM','xterm-256color',
            '--setenv','PATH','/t1/node_modules/@oven/bun-linux-x64/bin:/usr/bin',
            '--chdir','/tmp']
-cases = {'OmarchyCode': (['/oc','tui'], b'Codex  /  1', b'New agent pane')}
+cases = {'pBrainCode': (['/oc','tui'], b'Codex  /  1', b'New agent pane')}
 if args.t1:
     sandbox.extend(['--ro-bind',str(args.t1.resolve(strict=True)),'/t1'])
     cases['T1 Code'] = (['bun','/t1/package/bin/t1code.js'], b'New thread', b'navigate')

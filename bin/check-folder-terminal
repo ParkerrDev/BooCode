@@ -38,10 +38,10 @@ done
 desk=$(agent-ws new "oc-folder-$$")
 agent-ws run --desk "$desk" env "${opts[@]}" "$cli-desktop"
 for _ in {1..60}; do
-  if agent-ws windows "$desk" | grep -i omarchycode >/dev/null; then break; fi
+  if agent-ws windows "$desk" | grep -Ei 'omarchycode|pbraincode' >/dev/null; then break; fi
   sleep .2
 done
-agent-ws windows "$desk" | grep -Ei '^omarchycode[[:space:]].*at 10,10 size 1580x980$' >/dev/null || {
+agent-ws windows "$desk" | grep -Ei '^(omarchycode|pbraincode)[[:space:]].*at 10,10 size 1580x980$' >/dev/null || {
   echo 'Expected the stock 1600x1000 agent desk' >&2
   exit 1
 }

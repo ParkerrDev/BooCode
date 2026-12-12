@@ -42,14 +42,14 @@ into Applications under the home directory, adds a CLI symlink under
 The extension still needs to be enabled in the desired browser profile.
 
 Run `~/.local/bin/omarchycode tui` to start a terminal workspace, or open
-OmarchyCode in Applications. The installer uses disposable data to exercise
+pBrainCode in Applications. The installer uses disposable data to exercise
 the CLI, a PTY, gateway help and Rune layout. The layout check runs the
 installed program with `--check-ui` without creating a native window.
 Run both GPU themes and the installed OpenAir runner from the verified
 directory on a Mac with an OpenAir development checkout.
 
 ```sh
-app="$HOME/Applications/OmarchyCode.app/Contents"
+app="$HOME/Applications/pBrainCode.app/Contents"
 "$app/MacOS/omarchycode-desktop" --check-render mac-render
 export PATH="$HOME/Applications/OpenAir.app/Contents/MacOS:$PATH"
 python3 check-openair "$HOME/.local/bin/omarchycode" "$HOME/Dev/openair-build/scripts/check-plugin" "$app/share/omarchycode/openair"
@@ -59,12 +59,15 @@ Choose a new output directory each time or omit it to check pixels in memory.
 These commands create no window and use disposable local tasks and a test
 plugin library. Test native window activation, input and display scaling separately.
 
+The canonical Mac app is `~/Applications/pBrainCode.app`. The installer
+keeps `~/Applications/OmarchyCode.app` as a link, checks both CLI names
+and leaves the application identifiers and local database unchanged.
 An upgrade saves the previous verified bundle under
 `~/Library/Application Support/OmarchyCode/Backups`. A failed CLI, terminal
 or layout check restores it. The installer leaves the workspace database in place.
 To restore a build later, quit the app, keep the current bundle in a separate
-location, move the desired `previous.bundle` back to `~/Applications/OmarchyCode.app`
-and verify with `codesign --verify --deep --strict ~/Applications/OmarchyCode.app`.
+location, move the desired `previous.bundle` back to `~/Applications/pBrainCode.app`
+and verify with `codesign --verify --deep --strict ~/Applications/pBrainCode.app`.
 
 ## Install on a physical iPhone
 

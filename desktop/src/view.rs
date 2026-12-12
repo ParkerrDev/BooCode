@@ -188,7 +188,7 @@ impl Studio {
             .gap(9.)
             .center_y()
             .child(brand(21., c.accent))
-            .child(text("OmarchyCode").font(TITLE).color(c.text));
+            .child(text("pBrainCode").font(TITLE).color(c.text));
         let panel = col()
             .key("rail")
             .w(SIDEBAR_WIDTH)
@@ -619,6 +619,16 @@ impl Studio {
                 stream = stream.child(prose(&job.prompt, c, false));
             }
             stream = stream.child(prose(job.live_text(), c, false));
+            if let Some(request) = &job.permission
+                && !job.stopping()
+            {
+                stream = stream.child(self.decisions(id, request));
+            }
+        }
+        if batch.before.is_none()
+            && let Some(report) = self.reports.get(&id)
+        {
+            stream = stream.child(self.knowledge_report(id, report));
         }
         let stream = reading.observe(id, stream);
         if batch.before.is_some() || batch.older.is_some() {
@@ -632,6 +642,44 @@ impl Studio {
         } else {
             stream
         }
+    }
+
+    fn knowledge_report(&self, id: i64, report: &str) -> El {
+        let c = self.data.colors;
+        let (title, body) = report.split_once('\n').unwrap_or(("pbrain", report));
+        col()
+            .key(format!("pbrain-{id}"))
+            .max_w(820.)
+            .w_full()
+            .gap(4.)
+            .child(text(title.to_owned()).font(LABEL).color(c.signal))
+            .child(prose(body, c, false))
+    }
+
+    fn decisions(&self, id: i64, request: &omarchycode::Permission) -> El {
+        let c = self.data.colors;
+        let mut actions = row().gap(8.).flex_wrap();
+        for (label, allow) in [("Deny", false), ("Allow once", true)] {
+            let action = Action::Decide(id, request.ticket.clone(), allow);
+            actions = actions.child(
+                button(format!("decision-{id}-{allow}"), label, c, action).child(
+                    text(label)
+                        .font(LABEL)
+                        .color(if allow { c.accent } else { c.text }),
+                ),
+            );
+        }
+        col()
+            .max_w(820.)
+            .w_full()
+            .gap(6.)
+            .child(
+                text(request.what.clone())
+                    .font(CODE)
+                    .color(c.text)
+                    .wrap_anywhere(),
+            )
+            .child(actions)
     }
 
     fn bubble(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {

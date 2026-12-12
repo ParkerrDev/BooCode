@@ -101,6 +101,7 @@ pub enum Change {
     Profile(Box<crate::profiles::Update>),
     Test(omarchycode::Profile),
     Enable(String, bool),
+    Decide(i64, String, bool),
     Settings(omarchycode::Settings),
     Folder(i64, String),
     Revise(i64, i64, Option<String>),
@@ -176,6 +177,7 @@ impl Change {
                 profile.test()?;
                 return Ok(Done::Tested(profile));
             }
+            Self::Decide(id, ticket, allow) => store.decide(id, &ticket, allow)?,
             Self::Enable(name, enabled) => {
                 store.set_enabled(&name, enabled)?;
                 return Ok(Done::Preferences);
@@ -216,6 +218,8 @@ pub enum Event {
     Loaded(Result<Box<Data>, String>),
     Review(i64, Option<String>, String),
     Delta(i64, String),
+    Report(i64, String),
+    Permission(i64, Option<omarchycode::Permission>),
     Finished(i64, Option<String>),
     Results(Target, String, Result<omarchycode::Comparison, String>),
     Found(Result<Vec<i64>, String>),
@@ -254,6 +258,7 @@ pub struct Job {
     cancel: Arc<AtomicBool>,
     pub prompt: String,
     pub output: String,
+    pub permission: Option<omarchycode::Permission>,
     pub handle: std::thread::JoinHandle<()>,
 }
 
@@ -377,6 +382,10 @@ impl Worker {
         let handle = std::thread::Builder::new()
             .name(format!("agent-{id}"))
             .spawn(move || {
+                if let Some(report) = store.brain_command(id, &input) {
+                    inbox.send(Event::Report(id, report));
+                    return;
+                }
                 let result = store.run_notified(
                     id,
                     &input,
@@ -384,7 +393,13 @@ impl Worker {
                     (
                         |_| {},
                         |chunk| {
-                            if !inbox.send(Event::Delta(id, chunk.display())) {
+                            let event = match chunk {
+                                omarchycode::Output::Permission(request) => {
+                                    Event::Permission(id, request.cloned())
+                                }
+                                _ => Event::Delta(id, chunk.display()),
+                            };
+                            if !inbox.send(event) {
                                 signal.store(true, Ordering::Release);
                             }
                         },
@@ -396,6 +411,7 @@ impl Worker {
             cancel,
             prompt,
             output: String::new(),
+            permission: None,
             handle,
         })
     }

@@ -13,9 +13,9 @@ fi
 export MACOSX_DEPLOYMENT_TARGET=13.0
 cargo build --locked --release --target "$target" --workspace --exclude omarchycode-phone
 out="${CARGO_TARGET_DIR:-target}/$target/release"
-app="$out/OmarchyCode.app/Contents"
+app="$out/pBrainCode.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
-bin/mac-icon "$app/Resources/OmarchyCode.icns"
+bin/mac-icon "$app/Resources/pBrainCode.icns"
 cp "$out"/omarchycode{,-desktop,-remote} "$app/MacOS"
 cp assets/Info.plist "$app"
 cp "$out/mac-launch" "$app/MacOS/"

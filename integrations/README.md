@@ -1,4 +1,4 @@
-# OmarchyCode integrations
+# pBrainCode integrations
 
 From the repository root, run `integrations/build` to compile locally or
 `integrations/build "$HOME/.local/share/omarchycode/integrations"` to install
@@ -32,7 +32,7 @@ a simulated native browser port and an offline chat adapter.
 
 Install the bundle in its final location before registering its host. In the
 browser's Extensions page, enable developer mode, choose **Load unpacked** and
-select the printed folder. Click OmarchyCode on an HTTP or HTTPS page to
+select the printed folder. Click pBrainCode on an HTTP or HTTPS page to
 share that document. The ON badge indicates a grant. Click again, navigate
 or close the tab to revoke. Only one grant is active on the machine.
 

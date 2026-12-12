@@ -121,7 +121,7 @@ for the SDK.
 remote/phone/unsigned-ipa
 ```
 
-The default output is `target/iphone-rune/OmarchyCode-release-unsigned.ipa`.
+The default output is `target/iphone-rune/pBrainCode-release-unsigned.ipa`.
 Use `--debug` for a development build. Sign and provision the app before
 installing it on an iPhone running iOS 17 or later. The packager does not
 use an Apple account, connect to a phone or submit a build for distribution.

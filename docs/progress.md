@@ -32,6 +32,47 @@ existing history stay usable. Earlier evidence uses the original name.
   publishing master. Verify the remote object ID after publication. The
   shared checks are additional gates, separate from the original 42 rows.
 
+### Integration checks on strixy and the paired Mac
+
+- I2, `c7e28a1`. `python3 tests/structured.py APP PREVIOUS_APP` used the
+  installed pre-RPC `ed63f70` to write a legacy profile and history. The
+  new CLI reopened both, refused false help prefixes and incompatible
+  v1 replies, sent each raw prompt once, resumed after restart and abandoned
+  an edited session. It rejected early EOF, changed session or request ID,
+  extra events and nonzero exit after a result. The final reply wins over
+  different streamed text. Denial, cancellation and stale or repeated
+  approval left the test file absent. An exact approval created it.
+- I2 live. `bin/check-brainshell ~/.local/bin/pbraincode --desktop --analysis`
+  used the installed shell, a disposable home and loopback Qwen4. A denied
+  edit produced a failed tool event and no file. Cancellation after a read,
+  two new files, persisted usage, PTY and Rune all passed. The initial probe
+  of the legacy executable was interpreted as a task and attempted a local
+  command lookup. No files changed. The host now reads the two exact command
+  names in help first and only then asks for the JSON capabilities.
+- V1. `python3 tests/brain.py ~/.local/bin/pbraincode --live` passed with
+  pbrain `42c587f`, then `031c9df`. Separate 3 and 2 line files yielded
+  candidate and active revisions. The counter executable was removed.
+  Revision 2 returned 4 on a third file with two total provider starts,
+  zero inference and zero tokens. Undo disabled replay. The coordinating
+  project reports both directions passing its own transfer test. Keep its
+  network denial and restart evidence separate from this provider counter.
+- I3. `bin/check-knowledge APP` tested private roots, scoped export, a
+  file transport fixture, locally staged knowledge, explicit review,
+  conflict preservation and forget. With native `031c9df` on both devices,
+  use `bin/check-knowledge APP --emit` on one and pass its single synthetic
+  object to `bin/check-knowledge APP --receive` on the other. Both directions
+  passed through paired OpenAir command transport. The return payload was
+  byte-identical. Wrong channel, corrupt digest, extra account field and
+  unknown operation failed. Repeated import was idempotent. Neither a
+  manual verify nor a single local observation activated the action. Two
+  independent observations enabled replay. This exercise used no Downloads
+  access. Direct delivery into the Mac Downloads folder remains unverified.
+- D2. The new iPhone bundle passed `bin/check-phone` on iOS 27.2 in the
+  simulator. The first boot was refused at high host load. Normal startup
+  succeeded once load fell. Shutdown and automatic GPU selection restored.
+  Xcode checked the unsigned executable and resources. Physical signing
+  remains open.
+
 - B1-loaded, `cd89d8b`. `bin/check-agents target/debug/omarchycode --history`
   passed with and without `--desktop`. Each of four installed Codex CLIs
   used a separate private loopback endpoint and 4,096 prior messages.

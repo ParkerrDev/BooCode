@@ -1,3 +1,4 @@
+mod knowledge;
 mod openair;
 mod tui;
 use anyhow::{Context, Result, bail, ensure};
@@ -46,6 +47,13 @@ const HELP: &str = "pBrainCode
   brain run|explain THREAD TEXT --consent   Use or explain a shared action
   brain actions|history|stats THREAD --consent  Review shared records
   brain undo THREAD REVISION --consent      Revert a learned record
+  brain memory|skills THREAD [QUERY] --consent
+  brain learn THREAD KIND NAME CONTENT [REVISION] --consent
+  brain inspect|verify|optimize|correct|forget THREAD REVISION --consent
+  brain feedback THREAD cancelled|failure|unknown --consent
+  brain export THREAD NAME REVISION CHANNEL --consent
+  brain share THREAD NAME REVISION CHANNEL DEVICE --consent
+  brain import THREAD CHANNEL --consent     Read one bundle from stdin
   models [QUERY]                Artificial Analysis comparison
   provider NAME PROGRAM [ARG...] Add a stdin provider
   account NAME BASE DIRECTORY   Separate provider configuration
@@ -114,7 +122,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "tui" => return tui::run(store, args),
         "inspect" | "stop" | "openair-stop" => openair::control(store, cmd, args)?,
         "permission" | "shell-usage" | "approve" | "deny" => shell_control(store, cmd, args)?,
-        "brain" => brain(store, args)?,
+        "brain" => knowledge::execute(store, args)?,
         "status" => json!(store.snapshot()?),
         "model" => model(store, id()?, args)?,
         "usage" => json!(store.providers()?),
@@ -206,7 +214,9 @@ fn send(store: &Store, thread: i64, text: &str) -> Result<()> {
             |event| {
                 if wrote.is_ok() {
                     wrote = match event {
-                        omarchycode::Output::Preview(_) => Ok(()),
+                        omarchycode::Output::Preview(_) | omarchycode::Output::Permission(_) => {
+                            Ok(())
+                        }
                         omarchycode::Output::Text(s) | omarchycode::Output::Confirmed(s) => {
                             out.write_all(s.as_bytes()).and_then(|()| out.flush())
                         }
@@ -322,24 +332,6 @@ fn folders(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn brain(store: &Store, args: &[String]) -> Result<Value> {
-    use omarchycode::Brain;
-    let (flag, rest) = args.split_last().context("Choose an action")?;
-    ensure!(flag == "--consent", "Review the request and add --consent");
-    let thread = arg(rest, 1)?.parse()?;
-    let action = match (arg(rest, 0)?, rest.get(2..).unwrap_or_default()) {
-        ("observe", [kind, file]) => Brain::Observe(kind.clone(), file.clone()),
-        ("run", [text]) => Brain::Run(text.clone()),
-        ("explain", [text]) => Brain::Explain(text.clone()),
-        ("actions", []) => Brain::Actions,
-        ("history", []) => Brain::History,
-        ("stats", []) => Brain::Stats,
-        ("undo", [revision]) => Brain::Undo(revision.parse()?),
-        _ => bail!("Invalid request. Run pbraincode help"),
-    };
-    Ok(store.brain(thread, &action, true)?)
 }
 
 fn shell_control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {

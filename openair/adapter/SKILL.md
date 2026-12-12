@@ -1,4 +1,4 @@
-# OmarchyCode sessions
+# pBrainCode sessions
 
 Use the paired host's OpenAir plugin permission. Each action runs
 `~/.local/bin/omarchycode` against the host's default workspace.
