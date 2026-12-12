@@ -29,7 +29,7 @@ elif '/commits?' in url:
         c = 'c' if Path('new').exists() else 'a'
     print(json.dumps([record(c)]))
 else:
-    print(json.dumps(dict(sha=url.split('/')[-1],message=title,files=[dict(filename='evil',patch=title)])))
+    print(json.dumps(dict(sha=url.split('/')[-1],title=title,message=title,files=[dict(filename='evil',patch=title)])))
 '''
 
 MODEL = r'''
@@ -59,8 +59,8 @@ with tempfile.TemporaryDirectory() as tmp:
         f.chmod(0o700)
     env = dict(HOME=tmp, PBRAINCODE_HOME=tmp, PATH=tmp+':/usr/bin:/bin')
 
-    def run(command):
-        return json.loads(subprocess.check_output([app, 'upstream', command], cwd=tmp, env=env, timeout=15))
+    def run(command, *args):
+        return json.loads(subprocess.check_output([app, 'upstream', command, *args], cwd=tmp, env=env, timeout=15))
 
     assert run('check') == dict(queued=2,ready=[1,2],failed=[])
     assert not run('check')['ready']
@@ -79,5 +79,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not run('check')['ready']
     assert all(item['state']=='ready' and item['analysis']['recommendation']=='adapt' for item in run('list'))
     assert len((root/'calls').read_text().splitlines()) == 6
+    assert run('include', 'herdrdev/herdr', 'e'*40)
+    assert not run('include', 'herdrdev/herdr', 'e'*40)
+    assert run('check') == dict(queued=0,ready=[5],failed=[])
+    assert not run('include', 'herdrdev/herdr', 'e'*40)
+    assert len(run('list')) == 5
     assert not (root/'BAD').exists() and not (root/'ports').exists()
 print('Default branches, independent catch-up, retries, restart and inert reviewer output passed')

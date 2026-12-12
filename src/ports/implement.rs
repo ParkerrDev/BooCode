@@ -91,23 +91,72 @@ impl Build {
             "Implementation changed Git history"
         );
         self.git(&["add", "-A", "--", "."])?;
-        let files = self.git(&["diff", "--cached", "--name-only", "-z"])?;
-        ensure!(!files.is_empty(), "No port was produced");
-        for path in files.split_terminator('\0') {
-            ensure!(
-                allowed(path),
-                "Port touched a protected path. Inspect the local copy."
-            );
-            let file = self.directory.join(path);
-            if let Ok(meta) = file.symlink_metadata() {
-                ensure!(
-                    meta.is_file() && meta.len() <= 2_097_152,
-                    "Unexpected port artifact"
-                );
-            }
+        self.git(&["diff", "--cached", "--check", base])?;
+        let tree = self.git(&["write-tree"])?;
+        let diff = self.git(&[
+            "diff-tree",
+            "-r",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "-z",
+            base,
+            &tree,
+        ])?;
+        let mut records = diff.split_terminator('\0');
+        ensure!(!diff.is_empty(), "No port was produced");
+        for _ in 0..512 {
+            let Some(header) = records.next() else {
+                return Ok(tree);
+            };
+            let path = records.next().context("Missing changed path")?;
+            self.check_change(header, path)?;
         }
-        self.git(&["diff", "--cached", "--check"])?;
-        self.git(&["write-tree"])
+        ensure!(records.next().is_none(), "Port exceeds 512 files");
+        Ok(tree)
+    }
+
+    fn check_change(&self, header: &str, path: &str) -> Result<()> {
+        let fields = header.split_ascii_whitespace().collect::<Vec<_>>();
+        let [old, new, _, blob, status] = fields.as_slice() else {
+            anyhow::bail!("Malformed staged file");
+        };
+        ensure!(
+            allowed(path) && matches!(*old, ":000000" | ":100644" | ":100755"),
+            "Port touched a protected path. Inspect the local copy."
+        );
+        if *status != "D" {
+            ensure!(
+                *new == "100644" || (*old == ":100755" && *new == "100755"),
+                "Unexpected file mode"
+            );
+            ensure!(
+                self.git(&["cat-file", "-s", blob])?.parse::<u64>()? <= 2_097_152,
+                "Unexpected port artifact"
+            );
+        }
+        Ok(())
+    }
+
+    fn snapshot(&self, tree: &str, root: &Path) -> Result<PathBuf> {
+        let source = root.join("snapshot");
+        fs::create_dir(&source)?;
+        let prefix = format!(
+            "--prefix={}/",
+            source.to_str().context("Invalid output path")?
+        );
+        for args in [
+            vec!["read-tree", tree],
+            vec!["checkout-index", "--all", &prefix],
+        ] {
+            let result = self
+                .command(180, "git")?
+                .env("GIT_INDEX_FILE", root.join("index"))
+                .args(args)
+                .status()?;
+            ensure!(result.success(), "Could not materialize staged tree");
+        }
+        Ok(source)
     }
 
     fn publish(&self, job: &Port, remote: &str, tree: &str, base: &str) -> Result<String> {
@@ -141,7 +190,7 @@ impl Build {
             current.split_whitespace().next() == Some(base),
             "Master changed. Port retained locally."
         );
-        self.git(&["push", remote, "HEAD:refs/heads/master"])
+        self.git(&["push", remote, &format!("{commit}:refs/heads/master")])
             .context("Push unconfirmed. Check master and the port log.")?;
         ensure!(
             self.git(&["ls-remote", remote, "refs/heads/master"])?
@@ -169,7 +218,8 @@ fn allowed(path: &str) -> bool {
                 | "docs"
                 | "proofs"
         )
-    ) && path.split('/').all(|part| !part.starts_with('.'))
+    ) && !path.split('/').any(|part| part == "build.rs")
+        && path.split('/').all(|part| !part.starts_with('.'))
         && matches!(
             Path::new(path).extension().and_then(|e| e.to_str()),
             Some("rs" | "sql" | "md" | "py" | "mjs" | "js" | "qml" | "bend" | "svg" | "css")
@@ -205,8 +255,10 @@ pub(super) fn execute(home: &Path, job: &Port) -> Result<String> {
     build.generate(job)?;
     let tree = build.staged(&base)?;
     let output = tempfile::tempdir_in(home.join("ports"))?;
+    let source = build.snapshot(&tree, output.path())?;
     let status = build
         .command(2700, "bash")?
+        .current_dir(source)
         .env("PORT_BUILD", output.path())
         .args(["-c", include_str!("../../bin/port-ci")])
         .status()?;
@@ -218,6 +270,35 @@ pub(super) fn execute(home: &Path, job: &Port) -> Result<String> {
 mod tests {
     use super::{Build, File, Port, Result, fs, prepare};
     use anyhow::Context;
+
+    #[test]
+    fn a_rename_cannot_hide_a_protected_deletion() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let seed = Build {
+            directory: dir.path().to_owned(),
+            log: tempfile::tempfile()?,
+        };
+        fs::create_dir(dir.path().join("src"))?;
+        seed.git(&["init", "-b", "master"])?;
+        fs::write(dir.path().join("protected"), "content")?;
+        seed.git(&["add", "protected"])?;
+        seed.git(&[
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=f@example.invalid",
+            "commit",
+            "-m",
+            "initial",
+        ])?;
+        let base = seed.git(&["rev-parse", "HEAD"])?;
+        seed.git(&["mv", "protected", "src/app.rs"])?;
+        assert!(seed.staged(&base).is_err());
+        seed.git(&["mv", "src/app.rs", "protected"])?;
+        std::os::unix::fs::symlink("../protected", dir.path().join("src/link.rs"))?;
+        assert!(seed.staged(&base).is_err());
+        Ok(())
+    }
 
     #[test]
     fn checked_tree_only_and_no_push_after_branch_movement() -> Result<()> {
@@ -255,6 +336,11 @@ mod tests {
         let source = a.directory.join("src/app.rs");
         fs::write(&source, "allowed\n")?;
         let checked = a.staged(&base)?;
+        let snapshot = a.snapshot(&checked, dir.path())?;
+        assert_eq!(
+            fs::read_to_string(snapshot.join("src/app.rs"))?,
+            "allowed\n"
+        );
         fs::write(&source, "untested\n")?;
         assert!(a.publish(&job, url, &checked, &base).is_err());
         fs::write(&source, "allowed\n")?;

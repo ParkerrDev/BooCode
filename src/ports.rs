@@ -22,6 +22,9 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
                 serde_json::to_string_pretty(&store.upstream(before)?)?
             )?;
         }
+        [op, repo, sha] if op == "include" => {
+            writeln!(io::stdout(), "{}", store.include_upstream(repo, sha)?)?;
+        }
         [op] if op == "open" => {
             return Err(Command::new(sibling("omarchycode-desktop")?)
                 .env("PBRAINCODE_UPSTREAM", "1")
@@ -29,7 +32,7 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
             .context("Could not open upstream reviews");
         }
         [op] if op == "watch" => watch(store)?,
-        _ => bail!("Use upstream check, list [BEFORE], open or watch"),
+        _ => bail!("Use upstream check, include REPO SHA, list [BEFORE], open or watch"),
     }
     Ok(())
 }

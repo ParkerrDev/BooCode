@@ -61,6 +61,36 @@ fn clean(s: &str, max: usize) -> String {
 }
 
 impl Store {
+    /// Queue a historical commit without changing the live feed checkpoint.
+    /// # Errors
+    /// Rejects unknown sources, ambiguous references and mismatched responses.
+    pub fn include_upstream(&self, repo: &str, sha: &str) -> Result<bool> {
+        check(
+            SOURCES.iter().any(|(name, _)| repo == *name) && crate::alerts::sha(sha),
+            "Choose T3 Code or Herdr and a full commit hash",
+        )?;
+        let url = format!("repos/{repo}/commits/{sha}");
+        let raw = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(crate::alerts::get(&url, "{sha,title:.commit.message}"))?;
+        check(
+            crate::rpc::string(&raw, "sha")? == sha,
+            "Upstream commit changed",
+        )?;
+        let title = clean(
+            crate::rpc::string(&raw, "title")?
+                .lines()
+                .next()
+                .unwrap_or_default(),
+            180,
+        );
+        Ok(self.db()?.execute(
+            "INSERT OR IGNORE INTO upstream_reviews(repo,sha,title) VALUES(?,?,?)",
+            params![repo, sha, title],
+        )? == 1)
+    }
+
     /// Collect new commits from both default branches. Retry failed analyses independently.
     /// # Errors
     /// An exclusive watcher and a writable store are required.
