@@ -7,6 +7,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -81,7 +82,36 @@ def page_history(cli):
     print('PASS: three pages, edit and undo an older reply, return to latest with unsent draft')
 
 
-def exercise(cli, key):
+def open_invitation(link):
+    simulator('open-url', link.decode().strip())
+    first = wait_for('Open in “pBrainCode”[?]|id=pair ')
+    if 'Open in' in first.group(0):
+        button = wait_for(r'^(@e\d+) button "Open" ')
+        simulator('tap', button.group(1))
+
+
+def pair_phone(cli):
+    qr = state / 'phone.svg'
+    cli('remote', 'invite', token, 'control', endpoint, qr)
+    png = subprocess.check_output(['magick', qr, 'png:-'], timeout=12)
+    link = subprocess.check_output(['zbarimg', '--quiet', '--raw', '-'],
+                                   input=png, stderr=subprocess.PIPE, timeout=12)
+    wait_for('id=server')
+    open_invitation(link)
+    wait_for('id=pair')
+    assert not cli('remote','devices').strip()
+    tap('cancel-pair')
+    wait_for('id=server')
+    assert not cli('remote','devices').strip()
+    open_invitation(link)
+    wait_for('Pair for control access')
+    tap('pair')
+    wait_for('id=thread-1')
+    assert 'control' in cli('remote','devices')
+    print('PASS: QR link opened the phone app, cancelled safely and paired after a tap')
+
+
+def manual(key):
     server = wait_for(r'^@e\d+ .+ id=server .+$').group(0)
     if 'value=' not in server:
         tap('server')
@@ -101,6 +131,13 @@ def exercise(cli, key):
     tap('key')
     simulator('type', key, '--keys')
     tap('connect')
+
+
+def exercise(cli, key):
+    if sys.argv[1:] == ['--qr']:
+        pair_phone(cli)
+    else:
+        manual(key)
     wait_for('Weekly 35% used, 65% left')
     wait_for('Free resets: 2')
     wait_for('Offline')

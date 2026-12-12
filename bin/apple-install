@@ -36,11 +36,15 @@ def run(*args, seconds=60, env=None):
     return result.stdout
 
 
-def identity():
+def identities():
     available = run('security', 'find-identity', '-v', '-p', 'codesigning').decode()
-    ids = re.findall(r'([A-F0-9]{40}) "Apple Development: ', available)
+    return set(re.findall(r'([A-F0-9]{40}) "Apple Development: ', available))
+
+
+def identity():
+    ids = identities()
     require(len(ids) == 1, 'Expected one valid Apple Development identity')
-    return ids[0]
+    return next(iter(ids))
 
 
 def verify(app, bundle):
@@ -136,7 +140,7 @@ def device():
     return phone['hardwareProperties']['udid']
 
 
-def provision(udid, signer):
+def provision(udid, signers):
     matches = []
     for folder in ['Library/Developer/Xcode/UserData/Provisioning Profiles', 'Library/MobileDevice/Provisioning Profiles']:
         for path in (HOME / folder).glob('*.mobileprovision'):
@@ -149,15 +153,19 @@ def provision(udid, signer):
             for_id = ent['application-identifier'].partition('.')[2]
             if for_id not in ('*', PHONE) or not ent.get('get-task-allow'):
                 continue
-            if signer not in [hashlib.sha1(cert).hexdigest().upper() for cert in profile['DeveloperCertificates']]:
-                continue
-            matches.append((for_id == PHONE, profile['ExpirationDate'], path, ent))
+            for cert in profile['DeveloperCertificates']:
+                signer = hashlib.sha1(cert).hexdigest().upper()
+                if signer in signers:
+                    matches.append((for_id == PHONE, profile['ExpirationDate'], path, signer, ent))
     require(matches, 'No valid development profile covers this phone, app and signing identity')
-    _, expires, path, ent = max(matches)
+    if any(m[0] for m in matches):
+        matches = [m for m in matches if m[0]]
+    require(len({m[3] for m in matches}) == 1, 'Several development identities match this phone and app')
+    _, expires, path, signer, ent = max(matches, key=lambda m: (m[1], m[2]))
     team = ent['com.apple.developer.team-identifier']
     prefix = ent['application-identifier'].partition('.')[0]
     print('Profile matches device and certificate, expires', expires.date())
-    return path, {'application-identifier': f'{prefix}.{PHONE}', 'com.apple.developer.team-identifier': team,
+    return signer, path, {'application-identifier': f'{prefix}.{PHONE}', 'com.apple.developer.team-identifier': team,
                   'get-task-allow': True}
 
 
@@ -199,9 +207,9 @@ def xcode(stage, settings):
     return app
 
 
-def iphone(stage, signer, use_xcode):
+def iphone(stage, use_xcode):
     udid = device()
-    profile, ent = provision(udid, signer)
+    signer, profile, ent = provision(udid, identities())
     run('ditto', '-x', '-k', ROOT / 'phone.ipa', stage)
     if use_xcode:
         team = ent['com.apple.developer.team-identifier']
@@ -242,6 +250,6 @@ if __name__ == '__main__':
             run('ditto', '-x', '-k', ROOT / 'phone.ipa', tmp)
             xcode(Path(tmp), ['CODE_SIGNING_ALLOWED=NO'])
         elif args.platform in ('iphone', 'iphone-xcode'):
-            iphone(Path(tmp), identity(), args.platform == 'iphone-xcode')
+            iphone(Path(tmp), args.platform == 'iphone-xcode')
         else:
             mac(Path(tmp), '-' if args.platform == 'mac-local' else identity())
