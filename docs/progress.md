@@ -139,6 +139,44 @@ existing history stay usable. Earlier evidence uses the original name.
   changes, both conflict choices, stale and fresh stop IDs, edited prompt
   reuse, older message undo and key revocation. This does not prove WAN
   access or deliver pbrain records through settings sync.
+- V5. Pushed `6142e40..4a7beff` on master and verified remote head
+  `4a7beffb38404645618e446c9d93da87ef6e5bb0` using `git ls-remote`.
+  The GitHub API still reported private repository 1493441243 with master
+  as the default branch. The installed code is unchanged from `3399fda`.
+- I3 and V1. Retested the installed clients with pbrain `af6205b` on both
+  hosts. Verified the native Mac SHA-256
+  `213a91d5a368ee93762266870a1e1142e4e44b3b4ad5f5a5157366b29934c65d`.
+  Repeated `bin/check-knowledge APP`, `python3 tests/brain.py APP --live`
+  and the two-way OpenAir export and receive checks above. The serialized
+  bundles matched and both receivers required two fresh local observations.
+  Both optimizers retained revision 2 after nine pairs and ten edge cases.
+  Feedback, zero-token replay, opt-outs and undo passed. The isolated
+  `bin/check-cross APP` passed again on strixy.
+- I3 and V1, final shared runtime `c2df03b`. Repeated both native suites
+  above, both directions of the paired OpenAir transfer and the isolated
+  cross-app test. All passed with the installed clients. Both devices kept
+  revision 2, with two provider starts and zero inference and tokens on
+  the held-out replay. SHA-256 of the installed pbrain executables was
+  `5f70febd77fa82b0fb1c7342276f14e7a4bb3f16b4e942ff78a16598a8372d13`
+  on strixy and
+  `3de159ada2205e600e5606c155917ab39aba01dc423a7094531f7bc6d6dd3bcd`
+  on the Mac.
+- V5, `d259369`. An inherited `PBRAINCODE_HOME` could redirect a check
+  that specified only `OMARCHYCODE_HOME`. The new variable was unset
+  in the original run. Reproduced with an inaccessible path in
+  `tests/analysis.py`. After the fix, ran
+  `PBRAINCODE_HOME=/dev/null/never-use OMARCHYCODE_HOME=/dev/null/never-use bin/test`.
+  All local checks passed, including the two distinct theme databases in
+  `tests/shell.sh`. Repeated the guard with the installed migration, LAN,
+  folder terminal, OpenAir package and staged Mac installation checks.
+  The last migration copied 17,706 messages, 127,785 events and 404
+  worktrees, verified all 50 files and added zero events and messages on
+  repeat. The Mac recovered after the injected installation failure.
+  The simulator was off for this follow-up.
+- F3, `b04e366`. The [loaded run](startup.md#published-pbraincode-under-host-load)
+  recorded both warmup failures, all 14 measured misses and the IDs of
+  successful trials. Recomputed medians, p95 and population deviations
+  from each sample array. The default three-trial pBrainCode check passed.
 
 - B1-loaded, `cd89d8b`. `bin/check-agents target/debug/omarchycode --history`
   passed with and without `--desktop`. Each of four installed Codex CLIs
@@ -500,8 +538,8 @@ the disposable workspace. Counts change as the source evolves.
 | A1 | Partial | [CLI](../src/main.rs) and [TUI](../src/tui.rs). Expand the upstream workflow inventory and exercise each workflow with T3 unavailable. |
 | A2 | Partial | [Import](../src/history.rs). Repeat import, rollback and archives exercised. Migrate outstanding work, settings and session state. |
 | A3 | Partial | [Manifest](../Cargo.toml). Rust core and Rune clients. Replace remaining service scripts and audit each platform boundary. |
-| B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat four-process check with long scrolling histories, real models, focus and narrow windows. |
-| B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
+| B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures with long histories. Exercise authenticated models, focus and narrow windows on both displays. |
+| B1-T | Partial | [Foot test](../bin/check-agent-terminal) passed four streaming CLI processes, resize and independent cancellation. Verify real provider streams and long-history scrolling on both desktops. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
 | B3 | Partial | B3-pages, B3-search, B3-size and cross-device reuse passed. Verify full-size touch editing and physical phone reuse. |
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
@@ -552,7 +590,7 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 | --- | --- | --- |
 | F2-1 | Original T3 | Untested |
 | F2-2 | E3-Code | Untested |
-| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl), [resource trials](terminal-resources.jsonl) and [repeat](terminal-repeat.jsonl) |
+| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl), [resource trials](terminal-resources.jsonl), [repeat](terminal-repeat.jsonl) and [incomplete searches under load](pbraincode-terminal-loaded.jsonl) |
 | F2-4 | T3.5 Code | Untested |
 | F2-5 | T3Libre | Untested |
 | F2-6 | T3Kanban | Untested |
@@ -571,6 +609,10 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Run `git status -sb` and inspect recent commits. Both desktops have the
-`3875aeb` release. The iOS simulator is off. Resume with B1 loaded panes,
-long terminal histories, real terminal paint and the F3 resource trials. Keep the iPhone signing prerequisite separate from the
-simulator and Mac checks. Preserve all nine originals during migration.
+`3399fda` application and the original entry points. The iOS simulator is
+off. The published build completed 30 warm searches under host load.
+T1 missed 14 measured deadlines. Repeat F3 with controlled load and cold
+starts before drawing a conclusion. Exercise B1 with real provider streams,
+physical displays and terminal paint. Keep the iPhone signing prerequisite
+separate from simulator and Mac checks. Preserve the originals until the
+per-project migration and recovery checks in the goal pass.
