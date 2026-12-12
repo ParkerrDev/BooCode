@@ -1,12 +1,14 @@
 use super::{Page, Query, Section, check, fetch, invalid, repository};
 use crate::{Result, Store};
-use rusqlite::params;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct LinkedItem {
     pub url: String,
     pub title: String,
+    pub status: Option<String>,
+    pub checked_at: Option<String>,
 }
 
 struct Location {
@@ -79,12 +81,16 @@ impl Store {
         self.thread_by_id(thread)?;
         let db = self.db()?;
         let mut stmt = db.prepare(
-            "SELECT url,title FROM github_links WHERE thread=? ORDER BY rowid DESC LIMIT 256",
+            "SELECT l.url,l.title,s.status,s.checked_at FROM github_links l
+             LEFT JOIN github_link_status s USING(thread,url)
+             WHERE l.thread=? ORDER BY l.rowid DESC LIMIT 256",
         )?;
         let rows = stmt.query_map([thread], |r| {
             Ok(LinkedItem {
                 url: r.get(0)?,
                 title: r.get(1)?,
+                status: r.get(2)?,
+                checked_at: r.get(3)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -106,18 +112,19 @@ impl Store {
                 Ok(())
             });
         }
+        let revision = link_revision(&self.db()?, thread, &url)?;
         let page = item.read(None)?;
-        let first = page
-            .entries
-            .first()
-            .ok_or_else(|| invalid("Missing GitHub item"))?;
-        let title: String = first.title.chars().take(512).collect();
-        self.write(|db|{
-            let n=db.execute("INSERT INTO github_links(thread,url,title)
+        let (title, status) = snapshot(&page)?;
+        self.write(|db| {
+            revision.validate(db, thread, &url)?;
+            let n = db.execute(
+                "INSERT INTO github_links(thread,url,title)
                 SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM github_links WHERE thread=?1 AND url<>?2)<256
                 ON CONFLICT(thread,url) DO UPDATE SET title=excluded.title",
-                params![thread,url,title])?;
-            check(n==1,"Unlink an item before adding another")
+                params![thread, url, title],
+            )?;
+            check(n == 1, "Unlink an item before adding another")?;
+            remember(db, thread, &url, status)
         })
     }
 
@@ -126,17 +133,98 @@ impl Store {
     /// Refuses a URL belonging only to a different thread or a mismatched section.
     pub fn github_linked(&self, thread: i64, url: &str, query: Option<Query>) -> Result<Page> {
         let item = Location::parse(url)?;
-        let exists: bool = self.db()?.query_row(
-            "SELECT EXISTS(SELECT 1 FROM github_links WHERE thread=? AND url=?)",
-            params![thread, item.url()],
-            |r| r.get(0),
+        let url = item.url();
+        let revision = link_revision(&self.db()?, thread, &url)?;
+        check(
+            revision != Revision::Absent,
+            "This thread has no such GitHub link",
         )?;
-        check(exists, "This thread has no such GitHub link")?;
-        item.read(query)
+        let page = item.read(query)?;
+        if page.query.section == item.section {
+            let (title, status) = snapshot(&page)?;
+            self.write(|db| {
+                revision.validate(db, thread, &url)?;
+                db.execute(
+                    "UPDATE github_links SET title=? WHERE thread=? AND url=?",
+                    params![title, thread, url],
+                )?;
+                remember(db, thread, &url, status)
+            })?;
+        }
+        Ok(page)
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Revision {
+    Absent,
+    Legacy,
+    Current(String),
+}
+
+impl Revision {
+    fn validate(&self, db: &Connection, thread: i64, url: &str) -> Result<()> {
+        check(
+            *self == link_revision(db, thread, url)?,
+            "GitHub link changed while refreshing. Reopen the item",
+        )
+    }
+}
+
+fn link_revision(db: &Connection, thread: i64, url: &str) -> Result<Revision> {
+    let saved = db
+        .query_row(
+            "SELECT s.revision FROM github_links l LEFT JOIN github_link_status s USING(thread,url)
+         WHERE l.thread=? AND l.url=?",
+            params![thread, url],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?;
+    Ok(match saved {
+        None => Revision::Absent,
+        Some(None) => Revision::Legacy,
+        Some(Some(id)) => Revision::Current(id),
+    })
+}
+
+fn snapshot(page: &Page) -> Result<(String, &str)> {
+    let first = page
+        .entries
+        .first()
+        .ok_or_else(|| invalid("Missing GitHub item"))?;
+    let status = first
+        .status
+        .as_deref()
+        .ok_or_else(|| invalid("Missing GitHub status"))?;
+    check(
+        matches!(status, "open" | "closed")
+            || (page.query.section == Section::Pr && matches!(status, "draft" | "merged")),
+        "Unexpected GitHub status",
+    )?;
+    Ok((first.title.chars().take(512).collect(), status))
+}
+
+fn remember(db: &Connection, thread: i64, url: &str, status: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO github_link_status(thread,url,status,checked_at,revision)
+         VALUES(?,?,?,datetime('now'),hex(randomblob(16)))
+         ON CONFLICT(thread,url) DO UPDATE SET status=excluded.status,
+         checked_at=excluded.checked_at,revision=excluded.revision",
+        params![thread, url, status],
+    )?;
+    Ok(())
+}
+
 impl LinkedItem {
+    /// Label the cached observation so offline clients can distinguish it from live state.
+    #[must_use]
+    pub fn last_checked(&self) -> String {
+        match (&self.status, &self.checked_at) {
+            (Some(status), Some(stamp)) => format!("{status} · checked {stamp} UTC"),
+            _ => "Open to check status".to_owned(),
+        }
+    }
+
     /// Return the section and item number for this stored URL.
     /// # Errors
     /// Rejects malformed links.

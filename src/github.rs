@@ -63,6 +63,8 @@ pub struct Entry {
     pub number: Option<u64>,
     pub title: String,
     pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
     pub body: Option<String>,
     pub head: Option<String>,
 }
@@ -189,7 +191,7 @@ async fn read(url: &str, filter: &str) -> Result<serde_json::Value> {
 }
 
 const SUMMARY: &str = r#"{number,title,detail:([.state,(if .draft then "draft" else empty end),.user.login,.updated_at, (.labels[]?.name)]|join(" · "))}"#;
-const PULL: &str = r#"[{number,title,detail:([(if .merged then "merged" elif .draft then "draft" else .state end),.user.login,.head.label,.base.ref,"+\(.additions) -\(.deletions)","\(.changed_files) files",.mergeable_state, (.requested_reviewers[]?.login),(.labels[]?.name)]|join(" · ")),body,head:.head.sha}]"#;
+const PULL: &str = r#"[(if .merged then "merged" elif .state=="closed" then "closed" elif .draft then "draft" else .state end) as $status | {number,title,status:$status,detail:([$status,.user.login,.head.label,.base.ref,"+\(.additions) -\(.deletions)","\(.changed_files) files",.mergeable_state, (.requested_reviewers[]?.login),(.labels[]?.name)]|join(" · ")),body,head:.head.sha}]"#;
 
 async fn endpoint(base: &str, q: Query) -> Result<(String, String)> {
     let n = q.number;
@@ -217,7 +219,7 @@ async fn endpoint(base: &str, q: Query) -> Result<(String, String)> {
         Section::Issue => {
             return Ok((
                 format!("{base}/issues/{n}"),
-                format!("[select(.pull_request==null)|{SUMMARY} + {{body}}]"),
+                format!("[select(.pull_request==null)|{SUMMARY} + {{body,status:.state}}]"),
             ));
         }
         Section::Checks => {
@@ -304,7 +306,12 @@ impl Store {
                 Ok(rows) => {
                     let mut parts = vec![format!("GitHub · {} linked items", rows.len())];
                     for item in rows {
-                        parts.push(format!("{}\n{}", item.title, item.url));
+                        parts.push(format!(
+                            "{}\n{}\n{}",
+                            item.title,
+                            item.last_checked(),
+                            item.url
+                        ));
                     }
                     parts.join("\n")
                 }

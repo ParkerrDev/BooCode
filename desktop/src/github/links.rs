@@ -89,11 +89,11 @@ impl Studio {
         let c = self.data.colors;
         let open = button(
             format!("gh-open-{i}"),
-            item.url.clone(),
+            format!("{} · {}", item.url, item.last_checked()),
             c,
             AppAction::Github(Action::OpenItem(i)),
         )
-        .h(54.)
+        .h(72.)
         .min_w(0.)
         .grow(1.)
         .shrink()
@@ -105,6 +105,12 @@ impl Studio {
                     text(item.title.clone())
                         .font(LABEL)
                         .color(c.text)
+                        .truncate(),
+                )
+                .child(
+                    text(item.last_checked())
+                        .font(CAPTION)
+                        .color(c.signal)
                         .truncate(),
                 )
                 .child(
@@ -168,6 +174,8 @@ mod tests {
         let mut rt = crate::tests::workspace(&dir, 1)?;
         let item = LinkedItem {
             title: "A saved issue".into(),
+            status: Some("closed".into()),
+            checked_at: Some("2026-12-12 10:00:00".into()),
             url: "https://github.com/fixture/repo/issues/32".into(),
         };
         rt.update(|s, _| s.show_github_links(vec![item]));

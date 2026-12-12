@@ -161,6 +161,16 @@ CREATE TABLE IF NOT EXISTS github_links(
  PRIMARY KEY(thread,url)
 );
 
+CREATE TABLE IF NOT EXISTS github_link_status(
+ thread INTEGER NOT NULL,
+ url TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('open','draft','closed','merged')),
+ checked_at TEXT NOT NULL,
+ revision TEXT NOT NULL,
+ PRIMARY KEY(thread,url),
+ FOREIGN KEY(thread,url) REFERENCES github_links(thread,url) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS incidents(
  id INTEGER PRIMARY KEY,
  fingerprint TEXT NOT NULL,

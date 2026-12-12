@@ -31,8 +31,12 @@ uses GET requests. A commit owner takes priority over PR ownership.
 With a thread selected, open an issue or PR and choose **Link to thread**.
 Choose **Linked items** to reopen saved links or remove one. This list
 can be read offline, even in a project with no GitHub origin. Saved
-titles reflect the last link operation. Opening an item checks access and
-loads fresh details. A linked item opens read-only. Use **Repository**
+titles, state and UTC check times reflect the last successful link or
+overview request. Open a saved issue or PR to refresh it, then return
+to **Linked items**. A failed request leaves the previous observation
+intact. Older links display **Open to check status** until their first
+refresh. Refreshing one thread never refreshes the same URL in another.
+A linked item opens read-only on GitHub. Use **Repository**
 to work with the selected origin, create a worktree or publish a review.
 
 Each thread can keep 256 local links, including items from other
@@ -121,7 +125,7 @@ Each row is part of A1. Passing one part leaves the rest open.
 | GH4 | Patches, commits, checks, reviews, comments, inline reads | Full file contents and side-by-side diff, viewed status sync and invalidation, activity timeline, comment edits, replies, reactions and resolution |
 | GH5 | Manual publication, head checks and inline JSON review fixture | Live write assertions, local line drafts, stale draft recovery, labels, reviewer candidates and requests, title and body updates |
 | GH6 | Three merge choices, mocked squash, refusal on stale head | Live merge methods, merge credits preference, auto-merge, fork workflow approval, revert PRs, bulk close and undo before submit |
-| GH7 | Many-to-many PR and issue links, creation from threads, explicit CI ownership and automatic failure delivery | External CLI association, linked status refreshes, sync and review watches distinct from CI alerts |
+| GH7 | Many-to-many PR and issue links, creation from threads, status refresh on open, explicit CI ownership and automatic failure delivery | External CLI association, background refresh, sync and review watches distinct from CI alerts |
 | GH8 | PR checkout in an isolated desktop project | Resume that PR's worktree thread and verify branch updates, including mobile |
 | GH9 | Issue overview and conversation, create and comment fixtures | Project bindings, templates, assignees, updates, edit comments, close, reopen, reactions and related PRs |
 | GH10 | Open | Generate and rewrite ordered review guides in isolated read-only checkouts, customize instructions and ask about selected lines |

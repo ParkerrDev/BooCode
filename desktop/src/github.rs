@@ -485,6 +485,7 @@ mod tests {
                 number: Some(32),
                 title: "A change".into(),
                 detail: "open".into(),
+                status: Some("open".into()),
                 head: Some("a".repeat(40)),
                 body: Some("Do not paste this into the prompt.".into()),
             }],

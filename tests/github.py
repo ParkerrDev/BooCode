@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -33,13 +34,20 @@ pr=dict(number=7,title='Read\x1b]0;unsafe\x07\u202e',state='open',user=dict(logi
         body='$(touch injected)',head=dict(sha=head,label='fork:work'),base=dict(ref='master'),
         pull_request={},labels=[dict(name='bug')],additions=1,deletions=0,changed_files=1)
 if url.endswith('/pulls/7'):
+    if (root/'change').exists():
+        pr.update(json.loads((root/'change').read_text()))
+    if (root/'detach').exists():
+        import sqlite3
+        with sqlite3.connect(root/'data'/'state.db') as db:
+            db.execute('PRAGMA foreign_keys = ON')
+            db.execute('DELETE FROM github_links WHERE thread=?', ((root/'detach').read_text(),))
     data=pr
 elif url.endswith('/pulls?state=closed&per_page=20&page=2'):
     data=[pr]
 elif url.endswith('/issues?state=open&per_page=20&page=1'):
     data=[pr]*19+[dict(pr,number=9,pull_request=None)]
 elif url.endswith('/issues/9'):
-    data=dict(pr,number=9,pull_request=None)
+    data=dict(pr,number=9,pull_request=None,state='closed' if (root/'change').exists() else 'open')
 elif url.endswith('/issues/7'):
     data=pr
 elif url.endswith(f'/commits/{head}/check-runs?per_page=20&page=1'):
@@ -186,6 +194,7 @@ def exercise_links(cmd,app,root,project):
     cmd(app,'github','linked',other,pr,fail=True)
     cmd(app,'github','link',other,pr)
     assert json.loads(cmd(app,'github','linked',other,pr))['query']['number']==7
+    exercise_refresh(cmd,app,root,thread,other,pr,issue)
     for bad in [pr+'?key=bad',pr+'/files',pr.replace('github.com','github.com.invalid'),pr.replace('pull','issues')]:
         cmd(app,'github','link',thread,bad,fail=True)
     cmd(app,'alerts','enable',1,'demo/repo')
@@ -195,7 +204,39 @@ def exercise_links(cmd,app,root,project):
     assert links(thread)==[issue] and links(other)==[pr]
     cmd(app,'alerts','link',other,'demo/repo','pr:7',fail=True)
     assert (root/'calls').read_text()==calls
+    (root/'detach').write_text(other)
+    cmd(app,'github','linked',other,pr,fail=True)
+    assert not links(other)
     print('Scoped links, automatic association, offline unlink and independent CI routing passed')
+
+
+def exercise_refresh(cmd,app,root,thread,other,pr,issue):
+    def rows(t):
+        return json.loads(cmd(app,'github','links',t))
+
+    writes=(root/'writes').read_text()
+    original=rows(other)
+    assert original[0]['status']=='open' and original[0]['checked_at']
+    with sqlite3.connect(root/'data'/'state.db') as db:
+        db.execute('DELETE FROM github_link_status WHERE thread=? AND url=?',(thread,issue))
+    assert rows(thread)[0]['status'] is None
+    change=root/'change'
+    for payload,expected in [
+        (dict(draft=True),'draft'), (dict(draft=True,state='closed'),'closed'),
+        (dict(merged=True,state='closed',title='Shipped'),'merged')
+    ]:
+        change.write_text(json.dumps(payload))
+        cmd(app,'github','linked',thread,pr)
+        assert rows(thread)[1]['status']==expected
+    cmd(app,'github','linked',thread,issue)
+    saved=rows(thread)
+    assert saved[0]['status']=='closed' and saved[1]['title']=='Shipped'
+    change.write_text(json.dumps(dict(state='unexpected',title='Ignore this')))
+    cmd(app,'github','linked',thread,pr,fail=True)
+    assert rows(thread)==saved and rows(other)==original
+    assert (root/'writes').read_text()==writes
+    change.unlink()
+    print('Linked status, legacy cache recovery, stale reads and thread isolation passed')
 
 
 with tempfile.TemporaryDirectory() as folder:
