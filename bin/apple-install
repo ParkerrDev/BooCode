@@ -96,7 +96,13 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         app.rename(dst)
         verify(dst, bundle)
         command.parent.mkdir(parents=True, exist_ok=True)
-        for link, target in [(legacy, dst), *[(link, exe) for link in commands]]:
+        engine = exe.with_name('pbraincode-engine')
+        run(engine, 'protocol')
+        links = [(legacy, dst), *[(link, exe) for link in commands]]
+        brain = command.with_name('pbrain')
+        if not (brain.exists() or brain.is_symlink()):
+            links.append((brain, engine))
+        for link, target in links:
             if not link.is_symlink():
                 link.symlink_to(target)
                 added.append(link)

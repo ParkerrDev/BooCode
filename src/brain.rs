@@ -126,8 +126,15 @@ fn policy(action: &Brain) -> Result<()> {
     Ok(())
 }
 
-fn command(root: &str) -> Command {
-    let mut cmd = Command::new("pbrain");
+fn command(root: &str) -> Result<Command> {
+    let engine = std::env::current_exe()?
+        .canonicalize()?
+        .with_file_name("pbraincode-engine");
+    let mut cmd = if engine.try_exists()? {
+        Command::new(engine)
+    } else {
+        Command::new("pbrain")
+    };
     cmd.current_dir(root).env_clear();
     for key in [
         "HOME",
@@ -149,7 +156,7 @@ fn command(root: &str) -> Command {
             cmd.env(key, value);
         }
     }
-    cmd
+    Ok(cmd)
 }
 
 struct Scope {
@@ -235,9 +242,9 @@ impl Store {
             .enable_all()
             .build()?;
         runtime.block_on(async {
-            rpc::protocol(command(&scope.root), &[action.op()]).await?;
+            rpc::protocol(command(&scope.root)?, &[action.op()]).await?;
             let body = self.brain_request(&scope, action)?;
-            let mut cmd = command(&scope.root);
+            let mut cmd = command(&scope.root)?;
             cmd.arg("rpc");
             let output = rpc::exchange(cmd, Some(&body)).await?;
             let mut response = rpc::event(output.trim(), &scope.id)?;

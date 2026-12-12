@@ -15,6 +15,10 @@ for name in pbraincode pbraincode-remote pbraincode-desktop; do
 done
 install -d -m700 "$data"
 cargo build --release --locked --workspace --exclude omarchycode-phone
+bin/build-pbrain "$root/bin/pbraincode-engine"
+if [[ ! -e "$root/bin/pbrain" && ! -L "$root/bin/pbrain" ]]; then
+  ln -s pbraincode-engine "$root/bin/pbrain"
+fi
 for name in omarchycode omarchycode-remote omarchycode-desktop; do
   install -Dm755 "target/release/$name" "$root/bin/.$name.new"
   mv "$root/bin/.$name.new" "$root/bin/$name"

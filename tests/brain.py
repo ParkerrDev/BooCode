@@ -42,6 +42,9 @@ def exercise(binary, root, live):
     env=dict(HOME=str(root), OMARCHYCODE_HOME=str(root/'state'), PBRAIN_HOME=str(root/'knowledge'),
              XDG_DATA_HOME=str(root/'data'), PATH=str(root)+os.pathsep+os.environ['PATH'],
              ELEVATE_TOKEN='private-marker', OPENAI_API_KEY='private-marker')
+    if '--bundled' in sys.argv[2:]:
+        assert binary.with_name('pbraincode-engine').is_file()
+        env['PATH'] = str(root)
     project=root/'project'
     project.mkdir()
     server=root/'pbrain'

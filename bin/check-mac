@@ -69,8 +69,8 @@ def exercise(home):
     assert list(versions.glob('*/previous.bundle')) == [previous]
     bundle = app/'Contents/share/omarchycode/integrations'
     subprocess.run(['python3',root/'host.py',bundle],check=True,timeout=60)
-    for script in ['brain.py','structured.py']:
-        subprocess.run(['python3',root/script,new_command],check=True,timeout=60)
+    subprocess.run(['python3', root/'brain.py', new_command, '--live', '--bundled'], check=True, timeout=60)
+    subprocess.run(['python3', root/'structured.py', new_command], check=True, timeout=60)
     print('PASS: isolated Mac install, legacy migration, backup, rollback, settings and native host')
 
 

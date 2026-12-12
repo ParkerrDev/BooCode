@@ -24,7 +24,7 @@ fi
 tests/shell.sh target/debug/omarchycode
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs target/debug/omarchycode
-shellcheck openair/package openair/adapter/activity bin/{apple-stage,check-folder-terminal,check-mount,install,port-ci,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
+shellcheck openair/package openair/adapter/activity bin/{apple-stage,build-pbrain,check-folder-terminal,check-mount,install,port-ci,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"

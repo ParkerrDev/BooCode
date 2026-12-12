@@ -15,6 +15,7 @@ cargo build --locked --release --target "$target" --workspace --exclude omarchyc
 out="${CARGO_TARGET_DIR:-target}/$target/release"
 app="$out/pBrainCode.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
+bin/build-pbrain "$app/MacOS/pbraincode-engine" "$target"
 bin/mac-icon "$app/Resources/pBrainCode.icns"
 cp "$out"/omarchycode{,-desktop,-remote} "$app/MacOS"
 cp assets/Info.plist "$app"
