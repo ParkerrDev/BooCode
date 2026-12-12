@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Measure time to first identifiable TUI content with fresh isolated homes."""
+"""Measure TUI startup markers or a complete command search in fresh isolated homes."""
+import argparse
+import json
+import math
 import fcntl
 import os
 from pathlib import Path
@@ -8,34 +11,69 @@ import select
 import statistics
 import struct
 import subprocess
-import sys
 import termios
 import time
 
 
-def trial(command, marker):
+def observe(master, target, start):
+    output = bytearray()
+    while time.monotonic_ns() - start < 5_000_000_000:
+        if not select.select([master], [], [], 0.25)[0]:
+            continue
+        output.extend(os.read(master, 16384))
+        if target in output:
+            return time.monotonic_ns()
+        if len(output) > 1024 * 1024:
+            break
+    raise RuntimeError(f"Missing terminal output for {target!r}")
+
+
+def open_palette(master, marker, start):
+    output = bytearray()
+    for attempt in range(1, 21):
+        os.write(master, b'\x0b')
+        deadline = min(start + 5_000_000_000, time.monotonic_ns() + 250_000_000)
+        while time.monotonic_ns() < deadline and len(output) < 1024 * 1024:
+            timeout = max(0, (deadline - time.monotonic_ns()) / 1e9)
+            if select.select([master], [], [], timeout)[0]:
+                output.extend(os.read(master, 16384))
+                if marker in output:
+                    return attempt
+        if time.monotonic_ns() - start > 5_000_000_000:
+            break
+    raise RuntimeError(f"Command palette did not appear for {marker!r}")
+
+
+def trial(command, marker, ready):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 38, 132, 0, 0))
     start = time.monotonic_ns()
     process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave)
     os.close(slave)
-    output = bytearray()
     try:
-        while (time.monotonic_ns() - start) < 5_000_000_000:
-            if not select.select([master], [], [], 0.25)[0]:
-                continue
-            output.extend(os.read(master, 4096))
-            if marker in output:
-                return (time.monotonic_ns() - start) / 1e6
-            if len(output) > 512 * 1024:
-                break
-        raise RuntimeError(f"first content absent for {marker!r}")
+        first = observe(master, marker, start)
+        if not ready:
+            return {"marker": (first - start) / 1e6}
+        if termios.tcgetattr(master)[3] & termios.ECHO:
+            raise RuntimeError("The terminal is echoing input")
+        attempts = open_palette(master, ready, start)
+        typed = time.monotonic_ns()
+        os.write(master, b'ocprobe')
+        shown = observe(master, b'ocprobe', start)
+        return {"launch_to_search": (shown - start) / 1e6, "query_echo": (shown - typed) / 1e6, "attempts": attempts}
     finally:
         process.kill()
         process.wait(timeout=3)
         os.close(master)
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("t1", nargs="?", type=Path)
+parser.add_argument("--interactive", action="store_true")
+parser.add_argument("--runs", type=int, default=10)
+args = parser.parse_args()
+if not 1 <= args.runs <= 200:
+    parser.error("Choose 1 to 200 trials")
 binary = Path('target/release/omarchycode').resolve(strict=True)
 sandbox = ['bwrap', '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib',
            '--symlink','usr/lib','/lib64','--symlink','usr/bin','/bin',
@@ -44,16 +82,24 @@ sandbox = ['bwrap', '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib',
            '--clearenv','--setenv','HOME','/tmp','--setenv','TERM','xterm-256color',
            '--setenv','PATH','/t1/node_modules/@oven/bun-linux-x64/bin:/usr/bin',
            '--chdir','/tmp']
-cases = {'OmarchyCode': (['/oc','tui'], b'Codex  /  1')}
-if len(sys.argv) == 2:
-    sandbox.extend(['--ro-bind',str(Path(sys.argv[1]).resolve(strict=True)),'/t1'])
-    cases['T1 Code'] = (['bun','/t1/package/bin/t1code.js'], b'New thread')
-samples = {key: [] for key in cases}
-for i in range(12):
+cases = {'OmarchyCode': (['/oc','tui'], b'Codex  /  1', b'New agent pane')}
+if args.t1:
+    sandbox.extend(['--ro-bind',str(args.t1.resolve(strict=True)),'/t1'])
+    cases['T1 Code'] = (['bun','/t1/package/bin/t1code.js'], b'New thread', b'navigate')
+if args.interactive:
+    if args.t1:
+        cases["T1 Code"] = (cases["T1 Code"][0], b"Select branch", b"navigate")
+    sandbox.extend(['--dir','/project','--chdir','/project'])
+samples = {key: {} for key in cases}
+for i in range(args.runs + 2):
     for name in (list(cases) if i % 2 == 0 else reversed(cases)):
-        argv, target = cases[name]
-        elapsed = trial(sandbox + argv, target)
+        argv, target, menu = cases[name]
+        result = trial(sandbox + argv, target, menu if args.interactive else None)
         if i >= 2:
-            samples[name].append(elapsed)
-for name, values in samples.items():
-    print(f'{name} median {statistics.median(values):.2f} ms, samples {[round(x, 2) for x in values]}')
+            for metric, value in result.items():
+                samples[name].setdefault(metric, []).append(value)
+for name, metrics in samples.items():
+    for metric, vals in metrics.items():
+        print(json.dumps({"program": name, "metric": metric, "unit": "count" if metric == "attempts" else "ms",
+            "median": statistics.median(vals), "p95": sorted(vals)[math.ceil(len(vals) * .95) - 1],
+            "samples": vals}))
