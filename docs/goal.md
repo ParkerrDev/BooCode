@@ -47,6 +47,9 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   approvals, cancellation, retry, resume, model and session controls, settings,
   shortcuts, notifications, background jobs and scheduling. Include embedded
   terminals, Git changes, diffs, worktrees, reviews, PRs and remote workflows.
+  Include all [GitHub workflows](github.md#parity-checks) from the installed
+  and upstream builds. The December 12 expansion also includes the
+  [Hermes workflows](delegation.md#hermes-workflows) in addition to full T3 parity.
   Expand this list from the audit. Verify operation with T3 closed and unavailable.
 - **A2.** Migrate existing projects, history, attachments, events, settings,
   sessions and outstanding work safely. Test repeat imports, interrupted imports,

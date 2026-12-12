@@ -262,6 +262,84 @@ No GitHub settings, comments, jobs or workflow definitions changed.
   a running client or watcher. Extend live delivery only where a provider
   can acknowledge input for the exact active turn.
 
+## GitHub and delegation, December 12
+
+Application revision `5657553564f8df1040d68409f89c3fe516667825`.
+The December 12 scope includes first-class GitHub parity across all T3
+clients and a selection of Hermes workflows. The [GitHub inventory](github.md)
+and [delegation inventory](delegation.md) split the acceptance work under
+A1 and C3. Both rows remain partial.
+
+- A1 audit. Rebuilt the [T3 inventory](t3-baseline.json) from the installed
+  archive and pinned upstream source. The result matched byte for byte.
+  Reviewed the source control guide and API contracts. Added GH1 through
+  GH11 and H1 through H7, including issue workflows, saved views, watches,
+  review guides, scheduling, messaging, skill curation and context controls.
+- GH1, GH3 and GH4 live. On both installed desktops in an isolated
+  `PBRAINCODE_HOME`, create a Git repository with an HTTPS origin for
+  `cli/cli`. Use [these read commands](github.md#terminal) with the project
+  ID, PR [15293](https://github.com/cli/cli/pull/15293) and issue
+  [15316](https://github.com/cli/cli/issues/15316). Both returned 20 pulls,
+  five issues on the first page, an issue and PR overview, 16 checks, one
+  changed file, two reviews, one inline comment, no conversation comments
+  and two commits. These counts are time dependent.
+- GH5 and GH6. `python3 tests/github.py ~/.local/bin/pbraincode` passed on
+  strixy and the Mac with an isolated Git repo, a recording GitHub CLI
+  fixture and real jq filters. Verified the issue, PR, comment, inline
+  review and squash requests. Rejected an unconfirmed action, unknown
+  fields, invalid repository, stale head and invalid request for changes.
+  A lost response produced one submission. No live GitHub write was used
+  for these tests. Other merge modes and permission failures need live
+  verification in a dedicated repository.
+- GH7 and GH8. The Rune tests under `cargo test -p omarchycode-desktop
+  github` exercised filtering, late result rejection, details, checks,
+  back navigation, unsent link insertion and exact merge confirmation.
+  The first live worktree attempt failed during fetch. Shallow checkouts
+  now fetch one commit and network fetches have a separate timeout.
+  On strixy fetch `cli/cli` HEAD into a fresh depth-one repository, add a
+  marker file, check PR 15293 and use `github PROJECT worktree cli/cli
+  15293 b0c7667e97d824e98b07c67592e9c5c385cb757d` while that is still
+  the head. The previously absent object was fetched, the new project
+  used that exact commit and the marker was unchanged. The fixture
+  covers a modified tracked file, duplicate branch and stale head.
+- C3 and H1. Before the change a child received a synthetic parent API
+  key and could read a later revision of a parent message. The [new
+  test](../tests/delegation.py) runs with a temporary home and synthetic
+  providers on each machine. It covers an edit before delegation, private
+  edits and messages afterward, separate worktree and task-only modes,
+  simultaneous children, progress, denial, cancellation, errors,
+  collection by the right parent and nested delegation with `here`.
+  Rune checked provider selection, focus and return into the parent's
+  unsent draft. Test real authenticated cross-provider accounts, host
+  restart during a running child and isolated workspace selection in
+  the TUI before closing C3.
+- V5. Rebuilt from a Git archive of the application revision to exclude
+  unrelated in-progress icon work. With both workspace variables set
+  to `/dev/null/never-use`, `bin/test` passed 111 Rust tests, Clippy,
+  PTY, GitHub, delegation, integrations, plugin and both Bend checks.
+  `bin/check-actions` passed on the Linux release, including real Codex
+  steering against the local model fixture. The installed release passed
+  `bin/check-agents ~/.local/bin/pbraincode --desktop --history` with
+  four 4,096-message histories, independent cancellation and resizing.
+  The other opt-in test, `bin/check-brainshell ~/.local/bin/pbraincode
+  --desktop`, passed the installed shell and loopback Qwen4 in CLI,
+  terminal and Rune, including tool denial, cancellation and recovery.
+- Installation. `bin/install` on strixy produced three programs matching
+  the release files and the Actions service remained active. Cross-built
+  arm64 macOS, verified the staged checksums, ran `python3 check-mac`
+  through OpenAir and installed with `python3 apple-install mac-local`.
+  Verification included signature, upgrade, legacy links, failed-install
+  rollback, PTY, native host and Rune. Installed CLI SHA-256 values were
+  `34aee6abff48971f41e1b2dde48b0c54f03d6e37d7de8618772cf40cfb2d7a8a`
+  on strixy and
+  `281360eb3ba249bb5e3a87f864fce761dbc7263ca6fef8e77c4fcb3aae56a72f`
+  on the Mac.
+- Paired checks. `bin/check-lan mac` suppressed a duplicate Actions
+  alert on the receiving device and passed remote control, conflict
+  resolution and revocation. Both installed CLIs passed `bin/check-knowledge`.
+  `bin/check-cross ~/.local/bin/pbraincode` passed both directions with
+  two provider processes and network access disabled.
+
 ## Current coverage
 
 Of 42 product, port and comparison rows below, four have passed their acceptance
@@ -651,7 +729,7 @@ the disposable workspace. Counts change as the source evolves.
 
 | ID | State | Evidence and next acceptance check |
 | --- | --- | --- |
-| A1 | Partial | [CLI](../src/main.rs) and [TUI](../src/tui.rs). Expand the upstream workflow inventory and exercise each workflow with T3 unavailable. |
+| A1 | Partial | [GitHub GH1 to GH11](github.md) and [Hermes H1 to H7](delegation.md) extend the installed and upstream inventory. Verify each workflow with T3 unavailable. |
 | A2 | Partial | [Import](../src/history.rs). Repeat import, rollback and archives exercised. Migrate outstanding work, settings and session state. |
 | A3 | Partial | [Manifest](../Cargo.toml). Rust core and Rune clients. Replace remaining service scripts and audit each platform boundary. |
 | B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures with long histories. Exercise authenticated models, focus and narrow windows on both displays. |
@@ -661,7 +739,7 @@ the disposable workspace. Counts change as the source evolves.
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Installed meter checks](../omarchy/check-installed.mjs) and [subscription tests](../omarchy/check-accounts.mjs) passed. Reconcile the native Agents panel and check real reset credits. |
-| C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |
+| C3 | Partial | [Parallel children](../tests/delegation.py) and Rune draft return passed. Test authenticated accounts and host recovery. |
 | C4 | Verified | [Comparison](../src/analysis.rs), C4-routing and C4-offline passed with explicit provider mappings. |
 | C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
@@ -725,7 +803,9 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Run `git status -sb` and inspect recent commits. Both desktops have the
-`bc2d2fe` application and the original entry points. The iOS simulator is
+`5657553` application and the original entry points. Continue A1 with
+GitHub saved views, persistent linked items, live review edits and the
+other open [GitHub acceptance tests](github.md#parity-checks). The iOS simulator is
 off. The published build completed 30 warm searches under host load.
 T1 missed 14 measured deadlines. Repeat F3 with controlled load and cold
 starts before drawing a conclusion. Exercise B1 with real provider streams,
