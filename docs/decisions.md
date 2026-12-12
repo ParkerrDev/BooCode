@@ -108,3 +108,16 @@ Omarchy through its theme hook regardless of the local app preference.
 - A descriptor inherited briefly while another thread launches a process can
   keep a lock alive after the owner closes its handle. Unlock local session,
   profile and task files explicitly when the guard drops.
+
+## Read conversations a page at a time
+
+- Use the first visible message ID as the exclusive upper bound for the
+  previous page. New messages can arrive on another device while the reader
+  is looking back. A numeric offset would move the page during that read.
+- Keep a bounded trail of page boundaries for Newer. A new phone view or a
+  send starts at the latest page. Refresh and edits keep the current boundary.
+  A desktop pane stores that boundary with its reading position on quit.
+- The phone reads the turn and the page in one transaction. Stop permission
+  still depends on ownership of the exact turn. A fixed accessibility frame
+  clips the scrolling rows in screen coordinates so iOS can see the visible
+  text and controls at the end of long lists.

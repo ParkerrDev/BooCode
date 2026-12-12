@@ -203,7 +203,7 @@ checks below describe the parts that do work.
   27.2. [Hardware checks](../bin/check-lan) edit a strixy prompt from the Mac,
   retrieve its previous text and reuse the synced revision in a new Mac
   conversation. The original remains searchable and the old thread receives
-  no extra turns. Long histories on the phone still need paging.
+  no extra turns. See B3-pages for longer histories.
 - D1 and D2-release, same changes. `bin/test`, both four-process checks,
   live Brainshell and both desktop installs passed. Ran the [Apple procedure](apple.md)
   again, including ad hoc signature verification, PTY, CLI, gateway and
@@ -264,12 +264,34 @@ checks below describe the parts that do work.
   Mac recovery and installation, Vulkan and Metal checks, both private
   OpenAir package suites, the unsigned Xcode check and `bin/check-lan mac`.
 
+- B3-pages, `75de3b4`. [Store checks](../tests/workspace.rs) paged through
+  4,200 messages while a new turn arrived, rejected a cursor from another
+  thread and preserved the route past a 2 MiB reply full of JSON escapes.
+  The [Rune desktop check](../desktop/src/tests.rs) opened a 258-message
+  thread, edited the second message, restarted, undid the edit and returned
+  to the latest page with the unsent draft. Three separate runs and the
+  full suite passed. The desktop reads up to 128 messages per pane.
+  [Phone testing](../bin/check-phone) found the visible rows missing from
+  the iOS accessibility tree after scrolling. The fixed viewport passed on
+  the iOS 27.2 simulator. It read three pages, edited and undid message
+  two of 82, refreshed, returned to the latest page, retained the composer
+  and disconnected. The phone requests up to 40 messages and 2.5 MiB of
+  text per page. The [LAN check](../bin/check-lan) exercised the new
+  endpoint from the physical M2 and restored an older reply without adding
+  a turn. The phone's physical installation still depends on D2-sign.
+- D1 and D2 release checks, `75de3b4`. Passed `bin/test`, the release
+  workspace and remote suites, `bin/install`, both installed B4 checks,
+  the four-process checks, live Brainshell, LAN and both desktop OpenAir
+  package suites. Rehearsed Mac recovery and installed the verified ad hoc
+  build. Checked both GPU backends offscreen. The updated unsigned device
+  archive passed ZIP checks and Xcode's byte-for-byte executable comparison.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
 after a release build. The tool takes a private disposable SQLite snapshot.
-On strixy the rehearsal at `1a91ee8` imported 17,276 messages, 398 worktree thread
-assignments, 124,653 activity summaries and 48 attachments. The repeat added
+On strixy the rehearsal at `75de3b4` imported 17,474 messages, 403 worktree thread
+assignments, 126,485 activity summaries and 50 attachments. The repeat added
 zero messages and zero events. Both integrity checks passed. Every root matched
 the source and every attachment matched its SHA-256 digest. The tool deletes
 the disposable workspace. Counts change as the source evolves.
@@ -292,7 +314,7 @@ the disposable workspace. Counts change as the source evolves.
 | B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat four-process check with long scrolling histories, real models, focus and narrow windows. |
 | B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
-| B3 | Partial | History and cross-device reuse passed. Exercise paging and editing older phone messages beyond the first page. |
+| B3 | Partial | B3-pages and cross-device reuse passed. Check oversized replies, repeated matches beyond the terminal search cap and edits on the physical phone. |
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
@@ -341,7 +363,7 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 | --- | --- | --- |
 | F2-1 | Original T3 | Untested |
 | F2-2 | E3-Code | Untested |
-| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl) and [resource trials](terminal-resources.jsonl) |
+| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl), [resource trials](terminal-resources.jsonl) and [repeat](terminal-repeat.jsonl) |
 | F2-4 | T3.5 Code | Untested |
 | F2-5 | T3Libre | Untested |
 | F2-6 | T3Kanban | Untested |
@@ -349,9 +371,18 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 | F2-8 | T3 Code Copilot | Untested |
 | F2-9 | Orca | Untested |
 
+F3 repeat, `75de3b4` on strixy. Both warm command search groups met the
+median and p95 criteria against T1 on this workload. The installed binary
+matched the release benchmark input. See [commands and limits](startup.md).
+The [history benchmark](../examples/bench-history.rs) verified identical
+initial messages in each of four conversations before timing 30 paired
+reads. [Samples](history-reads.json) measure storage work only. Run the
+separate loaded and cold comparisons before making a general speed claim.
+
 ## Resume
 
-Run `git status -sb`, inspect recent commits and start with unfinished tests.
-Next, verify terminal interaction under load and close the remaining
-provider and session gaps. Preserve
-existing work and keep device-specific checks separate from local tests.
+Run `git status -sb` and inspect recent commits. Both desktops have the
+`75de3b4` release. The iOS simulator is off. Resume with the outstanding
+B3 terminal search and long reply cases, C4 model routing and B1 loaded
+pane tests. Keep the iPhone signing prerequisite separate from the
+simulator and Mac checks. Preserve all nine originals during migration.

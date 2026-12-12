@@ -109,3 +109,39 @@ each process. Summed RSS can count shared pages more than once.
 This establishes a result for warm command search on empty projects only.
 Cold start, terminal emulator paint, GPU, loaded CPU and multi-agent workload
 comparisons remain open.
+
+## Rerun after folder checks and paging
+
+The [second resource run](terminal-repeat.jsonl) used the same hardware,
+options, warmups and comparison build on December 11. The installed
+`75de3b4` executable matched the benchmark input. Its SHA-256 was
+`26f3502e9f6dccb06f94b01d08e265ebcb10b30525932f81263f0de41305ed0e`.
+There were five Ctrl+K retries for T1 and none for OmarchyCode. The same
+limits on interpretation apply.
+
+| Measure | OmarchyCode median / p95 | T1 Code 0.0.24 median / p95 |
+| --- | ---: | ---: |
+| Launch through command query, ms | 9.047 / 10.831 | 876.192 / 1154.869 |
+| Query echo, ms | 0.037 / 0.304 | 15.152 / 16.278 |
+| Next character echo, ms | 0.030 / 0.193 | 16.176 / 17.028 |
+| Idle proportional memory, KiB | 4748 / 4846 | 212004.5 / 213165 |
+| Sum of resident memory, KiB | 10326 / 10408 | 244476 / 245648 |
+| Idle CPU, percent of one core | below resolution | 1.982 / 2.972 |
+
+## Four desktop history reads
+
+Run `cargo run --locked --release --example bench-history` on strixy.
+The [fixture](../examples/bench-history.rs) makes four conversations of
+4,096 replies each with 1 KiB of text per reply. It checks that the initial
+128 visible messages in each pane are identical through both paths. Each
+sample times four sequential SQLite reads on the same warm store, keeping
+all four results alive. Two warmups precede 30 trials in alternating order.
+[Raw times](history-reads.json) are in microseconds.
+
+| Read path | Median, ms | Nearest-rank p95, ms | Population SD, ms |
+| --- | ---: | ---: | ---: |
+| Previous desktop call, 4,096 per pane | 17.940 | 21.629 | 1.593 |
+| Current desktop call, 128 per pane | 1.710 | 2.281 | 0.290 |
+
+This isolates database and allocation costs inside the same release. It
+excludes the project index, rendering, scrolling, network and provider work.
