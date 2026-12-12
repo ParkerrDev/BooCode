@@ -6,8 +6,8 @@ inventory is still expanding. Only rows with a reproducible pass count.
 
 ## Current coverage
 
-Of 42 product, port and comparison rows below, two have passed their acceptance
-checks, 32 have partial evidence and eight
+Of 42 product, port and comparison rows below, three have passed their acceptance
+checks, 31 have partial evidence and eight
 comparisons have no trials. The device signing step in D2 is blocked.
 The eight owned project retirements are pending. The third-party source
 stays in place. The separate baseline contains 354 contract, guide and CLI
@@ -237,7 +237,7 @@ checks below describe the parts that do work.
   The unsigned Xcode package check, Linux CI, installed four-agent tests,
   live Brainshell and updated Mac and strixy LAN checks passed.
 
-- F1-proof, after `298b0a2`. Bend 2.0.40 checked all 13 [abstract laws](../proofs/README.md).
+- F1-proof, `1f18a7b`. Bend 2.0.40 checked all 13 [abstract laws](../proofs/README.md).
   `bin/test`, `cargo test --locked --release -p omarchycode --test workspace`,
   `cargo test --locked --release -p omarchycode-remote` and
   `tests/shell.sh ~/.local/bin/omarchycode` passed. The shell suite initially
@@ -247,6 +247,22 @@ checks below describe the parts that do work.
   its owner. Two account homes were selected against conflicting inherited
   directories. The proofs concern model states and assume working filesystem
   locks and identifier comparison.
+
+- B4, `ec058e7`, verified on strixy with the B4-route suite above.
+  `bin/check-mount ~/.local/bin/omarchycode` initially read the wrong file
+  when a Linux bind mount was absent. Now the underlying directory is
+  rejected, the original mount resumes automatically and an explicitly
+  accepted replacement works. This test uses private mount namespaces.
+  `bin/check-folder-terminal ~/.local/bin/omarchycode` opens the installed
+  Rune client on a stock 1600 by 1000 agent desk and clicks Terminal.
+  A real foot PTY verified the directory, branch and file from the second
+  repository. All 23 release workspace tests passed, including separate
+  project approvals and refusal during live work. Checks occur at use time.
+  They cannot prevent a mount changing during an operation or detect reuse
+  of the same device and inode numbers. Older roots are learned on first use.
+  Repeated `bin/test`, `bin/install`, both four-process tests, live Brainshell,
+  Mac recovery and installation, Vulkan and Metal checks, both private
+  OpenAir package suites, the unsigned Xcode check and `bin/check-lan mac`.
 
 ## Import rehearsal
 
@@ -277,7 +293,7 @@ the disposable workspace. Counts change as the source evolves.
 | B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
 | B3 | Partial | History and cross-device reuse passed. Exercise paging and editing older phone messages beyond the first page. |
-| B4 | Partial | [Git](../src/git.rs). Verify terminal launch and actual disconnection after the B4-route suite. |
+| B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
 | C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |
