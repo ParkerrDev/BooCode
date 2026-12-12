@@ -5,7 +5,7 @@ trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch" XDG_STATE_HOME="$scratch/state"
 export OMARCHYCODE_HOME="$scratch/local"
 mkdir -p "$scratch/.local/bin" "$XDG_STATE_HOME/omarchy/current/theme"
-ln -s "$PWD/$1" "$scratch/.local/bin/omarchycode"
+ln -s "$(realpath "$1")" "$scratch/.local/bin/omarchycode"
 app="$scratch/.local/bin/omarchycode"
 theme="$XDG_STATE_HOME/omarchy/current/theme/colors.toml"
 printf 'accent = "#a4c166"\n' > "$theme"
@@ -45,6 +45,15 @@ chmod +x "$scratch/testbin/codex"
 thread=$("$app" new 1 Separate)
 reply=$(EXPECTED_HOME="$scratch/account" PATH="$scratch/testbin:$PATH" OPENAI_API_KEY=fixture ANTHROPIC_API_KEY=fixture CODEX_API_KEY=fixture "$app" send "$thread" hello)
 test "$reply" = hello
+mkdir "$scratch/second"
+"$app" account Other Codex "$scratch/second" >/dev/null
+other=$("$app" new 1 Other)
+EXPECTED_HOME="$scratch/second" CODEX_HOME="$scratch/account" PATH="$scratch/testbin:$PATH" \
+  "$app" send "$other" second >"$scratch/other"
+grep -qx second "$scratch/other"
+EXPECTED_HOME="$scratch/account" CODEX_HOME="$scratch/second" PATH="$scratch/testbin:$PATH" \
+  "$app" send "$thread" again >"$scratch/first"
+grep -qx again "$scratch/first"
 mv "$scratch/account" "$scratch/unavailable"
 if PATH="$scratch/testbin:$PATH" "$app" send "$thread" retry >"$scratch/reply" 2>"$scratch/error"; then
   exit 1

@@ -6,8 +6,8 @@ inventory is still expanding. Only rows with a reproducible pass count.
 
 ## Current coverage
 
-Of 42 product, port and comparison rows below, one has passed its acceptance
-checks, 33 have partial evidence and eight
+Of 42 product, port and comparison rows below, two have passed their acceptance
+checks, 32 have partial evidence and eight
 comparisons have no trials. The device signing step in D2 is blocked.
 The eight owned project retirements are pending. The third-party source
 stays in place. The separate baseline contains 354 contract, guide and CLI
@@ -223,7 +223,7 @@ checks below describe the parts that do work.
   separately from the response to keep provider diagnostics out of future
   context. This result covers the local CLI and model on strixy.
 
-- D1-M-recovery, D3-M-host and E5-turn, after `ed49116`.
+- D1-M-recovery, D3-M-host and E5-turn, `298b0a2`.
   [Mac recovery rehearsal](../bin/check-mac) found an incompatible Python
   annotation on the Xcode 27.1 host running Python 3.9. Moved offline
   [turn extraction](../integrations/chat/src/turn.rs) into the signed Rust
@@ -236,6 +236,17 @@ checks below describe the parts that do work.
   passed PTY, Metal, gateway, layout, plugin and offline turn checks.
   The unsigned Xcode package check, Linux CI, installed four-agent tests,
   live Brainshell and updated Mac and strixy LAN checks passed.
+
+- F1-proof, after `298b0a2`. Bend 2.0.40 checked all 13 [abstract laws](../proofs/README.md).
+  `bin/test`, `cargo test --locked --release -p omarchycode --test workspace`,
+  `cargo test --locked --release -p omarchycode-remote` and
+  `tests/shell.sh ~/.local/bin/omarchycode` passed. The shell suite initially
+  resolved an absolute path relative to the checkout. It now tests both
+  installed and local builds. Reopening an abandoned lease preserved the
+  transcript and cleared the stop permission. Reopening an active one kept
+  its owner. Two account homes were selected against conflicting inherited
+  directories. The proofs concern model states and assume working filesystem
+  locks and identifier comparison.
 
 ## Import rehearsal
 
@@ -282,7 +293,7 @@ the disposable workspace. Counts change as the source evolves.
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
 | D4-N | Partial | LAN tunnel, control and revoked key passed. Verify pairing and WAN handoff. |
 | D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Production runner passed on both desktops. Verify active paired discovery, launch and control through MCP. |
-| F1 | Partial | [Bend](../proofs/revisions.bend). Extend account and lease models to switching and recovery, then rerun with release tests. |
+| F1 | Verified | [Thirteen Bend laws and mapped Rust regressions](../proofs/README.md) passed. Scope limited to the stated abstract invariants. |
 
 ## Consolidation
 
@@ -314,7 +325,7 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 | --- | --- | --- |
 | F2-1 | Original T3 | Untested |
 | F2-2 | E3-Code | Untested |
-| F2-3 | T1 Code | Partial, [command search](startup.md) with [raw trials](terminal-samples.jsonl) |
+| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl) and [resource trials](terminal-resources.jsonl) |
 | F2-4 | T3.5 Code | Untested |
 | F2-5 | T3Libre | Untested |
 | F2-6 | T3Kanban | Untested |

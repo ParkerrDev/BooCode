@@ -99,6 +99,33 @@ fn a_failed_launch_keeps_the_prompt() -> Result<()> {
     Ok(())
 }
 #[test]
+fn reopening_reclaims_an_abandoned_turn_without_replaying_its_prompt() -> Result<()> {
+    let (dir, store, id) = fixture()?;
+    send(&store, id, "retained")?;
+    let db = rusqlite::Connection::open(dir.path().join("state.db"))?;
+    db.execute("UPDATE threads SET status='running' WHERE id=?", [id])?;
+    db.execute(
+        "INSERT INTO live_turns(thread,openair_stop) VALUES(?,1)",
+        [id],
+    )?;
+    let interrupted = store.inspect(id)?.turn.context("missing simulated turn")?;
+    drop(db);
+    let reopened = Store::at(dir.path())?;
+    let status = reopened.inspect(id)?;
+    assert_eq!(status.status, "stopped");
+    assert!(status.turn.is_none() && !status.openair_stop);
+    assert_eq!(reopened.messages(id)?.len(), 2);
+    assert_eq!(reopened.prompts("")?, ["retained"]);
+    assert!(
+        reopened
+            .stop_turn(id, &interrupted, omarchycode::Origin::OpenAir)
+            .is_err()
+    );
+    assert!(send(&reopened, id, "continue")?.ends_with("continue"));
+    assert_eq!(reopened.messages(id)?.len(), 4);
+    Ok(())
+}
+#[test]
 fn cancellation_releases_a_live_turn_without_blocking_peers() -> Result<()> {
     let (dir, s, other) = fixture()?;
     let id = s.thread(1, "Slow", None)?;
@@ -112,6 +139,8 @@ fn cancellation_releases_a_live_turn_without_blocking_peers() -> Result<()> {
     });
     rx.recv_timeout(Duration::from_secs(5))?;
     let s = Store::at(dir.path())?;
+    assert_eq!(s.inspect(id)?.status, "running");
+    assert!(s.inspect(id)?.turn.is_some());
     assert!(send(&s, id, "second").is_err());
     assert!(
         s.edit(s.messages(id)?.first().context("question")?.id, "change")

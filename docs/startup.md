@@ -76,3 +76,36 @@ These times include differences in startup work such as local server launch.
 The endpoint is terminal output. Compositor paint, typing one character at
 a time, existing histories, provider traffic and active panes require separate
 tests. Neither the cold disk test nor a speed ranking across forks is complete.
+
+## Warm terminal search and resource use
+
+On the same strixy host, repeat the comparison with
+`bin/bench-terminal --interactive --resources --runs 30 "$bench"`.
+[Raw observations](terminal-resources.jsonl) include all measured samples,
+population standard deviations and nearest-rank p95. The release executable
+at `298b0a2` matched the installed binary byte for byte. The host used
+Linux 7.3.6-17-omarchy, Rust 1.99.0 and Bubblewrap 0.13.1.
+
+| Measure | OmarchyCode median / p95 | T1 Code 0.0.24 median / p95 |
+| --- | ---: | ---: |
+| Launch through command query, ms | 8.409 / 10.376 | 853.269 / 1243.719 |
+| Query echo, ms | 0.084 / 0.239 | 15.157 / 16.208 |
+| Next character echo, ms | 0.077 / 0.141 | 16.096 / 17.764 |
+| Idle proportional memory, KiB | 4526.5 / 4625 | 211825 / 213385 |
+| Sum of resident memory, KiB | 10070 / 10196 | 244276 / 245864 |
+| Idle CPU, percent of one core | below resolution | 1.485 / 3.946 |
+
+This repeat used the same query and then sent one additional character
+(`λ`) in its own write. Timing stops when the character appears in the PTY.
+Five of 30 T1 launches required one Ctrl+K retry. None of the OmarchyCode
+launches needed a retry. The idle interval starts 250 ms after the last
+character appears. Sample the Bubblewrap process and all its descendants
+twice, one second apart, requiring the same process IDs. There were three
+processes for OmarchyCode and four for T1. CPU uses the elapsed time and
+change in user and system ticks at 100 Hz. No observed tick means consumption
+below the test resolution. Memory uses the final Linux `smaps_rollup` of
+each process. Summed RSS can count shared pages more than once.
+
+This establishes a result for warm command search on empty projects only.
+Cold start, terminal emulator paint, GPU, loaded CPU and multi-agent workload
+comparisons remain open.

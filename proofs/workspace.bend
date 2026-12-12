@@ -121,3 +121,109 @@ def ungranted_turn_cannot_be_stopped(target):
       {==}
     case Different{}:
       {==}
+
+type LockState is Data:
+  Busy{}
+  Acquired{}
+
+def recover(slot: Lease, lock: LockState) -> Lease:
+  match lock:
+    case Busy{}:
+      slot
+    case Acquired{}:
+      Free{}
+
+law live_owner_survives_reopen:
+  for +owner: Nat
+  for other: Nat
+  {reserve(recover(Owned{owner}, Busy{}), other) == Owned{owner} : Lease}
+
+def live_owner_survives_reopen(owner, other):
+  {==}
+
+law abandoned_slot_can_be_reclaimed:
+  for slot: Lease
+  for +next: Nat
+  {reserve(recover(slot, Acquired{}), next) == Owned{next} : Lease}
+
+def abandoned_slot_can_be_reclaimed(slot, next):
+  {==}
+
+type AccountChoice is Data:
+  FirstAccount{}
+  SecondAccount{}
+
+type Accounts is Data:
+  Homes{first: Nat, second: Nat, selected: AccountChoice}
+
+def choose(accounts: Accounts, selected: AccountChoice) -> Accounts:
+  match accounts:
+    case Homes{first, second, prior}:
+      Homes{first, second, selected}
+
+def home(accounts: Accounts) -> Nat:
+  match accounts:
+    case Homes{first, second, selected}:
+      match selected:
+        case FirstAccount{}:
+          first
+        case SecondAccount{}:
+          second
+
+law previous_selection_cannot_redirect_a_launch:
+  for +accounts: Accounts
+  for previous: AccountChoice
+  for +next: AccountChoice
+  {home(choose(choose(accounts, previous), next)) == home(choose(accounts, next)) : Nat}
+
+def previous_selection_cannot_redirect_a_launch(accounts, previous, next):
+  match accounts:
+    case Homes{first, second, prior}:
+      {==}
+
+type Presence is Data:
+  Missing{}
+  Present{}
+
+def merge_prompt(local: Presence, remote: Presence) -> Presence:
+  match local:
+    case Missing{}:
+      remote
+    case Present{}:
+      Present{}
+
+law both_catalogs_agree_after_exchange:
+  for +local: Presence
+  for +remote: Presence
+  {merge_prompt(local, remote) == merge_prompt(remote, local) : Presence}
+
+def both_catalogs_agree_after_exchange(local, remote):
+  match local:
+    case Missing{}:
+      match remote:
+        case Missing{}:
+          {==}
+        case Present{}:
+          {==}
+    case Present{}:
+      match remote:
+        case Missing{}:
+          {==}
+        case Present{}:
+          {==}
+
+law repeated_delivery_keeps_the_same_catalog:
+  for local: Presence
+  for +remote: Presence
+  {merge_prompt(merge_prompt(local, remote), remote) == merge_prompt(local, remote) : Presence}
+
+def repeated_delivery_keeps_the_same_catalog(local, remote):
+  match local:
+    case Missing{}:
+      match remote:
+        case Missing{}:
+          {==}
+        case Present{}:
+          {==}
+    case Present{}:
+      {==}
