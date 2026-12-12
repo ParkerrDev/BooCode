@@ -145,3 +145,15 @@ all four results alive. Two warmups precede 30 trials in alternating order.
 
 This isolates database and allocation costs inside the same release. It
 excludes the project index, rendering, scrolling, network and provider work.
+
+### Repeat with filtered history cursors
+
+After `3875aeb`, the same command and hardware produced [30 more paired
+samples](history-search-reads.json). The paged path now checks for another
+row in the query that reads each batch. The benchmark checks unfiltered
+desktop reads. It does not time text searches in the terminal.
+
+| Read path | Median, ms | Nearest-rank p95, ms | Population SD, ms |
+| --- | ---: | ---: | ---: |
+| 4,096 per pane | 17.877 | 28.477 | 2.884 |
+| 128 per pane | 1.430 | 2.294 | 0.318 |

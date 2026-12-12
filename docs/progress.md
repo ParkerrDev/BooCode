@@ -6,8 +6,8 @@ inventory is still expanding. Only rows with a reproducible pass count.
 
 ## Current coverage
 
-Of 42 product, port and comparison rows below, three have passed their acceptance
-checks, 31 have partial evidence and eight
+Of 42 product, port and comparison rows below, four have passed their acceptance
+checks, 30 have partial evidence and eight
 comparisons have no trials. The device signing step in D2 is blocked.
 The eight owned project retirements are pending. The third-party source
 stays in place. The separate baseline contains 354 contract, guide and CLI
@@ -77,8 +77,8 @@ checks below describe the parts that do work.
   [leaderboard](https://artificialanalysis.ai/leaderboards/models) source,
   retrieval time, speed, both latency measurements and token prices. Version
   was absent. [Rune tests](../desktop/src/tests.rs) verify setting the model
-  before a first send without losing the draft. Check the provider's exact
-  model ID manually. Automatic variant mapping and paid service checks remain open.
+  before a first send without losing the draft. See C4-routing for the
+  account mapping and live execution test.
 
 - D1-M-install, D1-M-upgrade and D1-M-tty. Installed on Apple Silicon macOS
   27.0.1 using a local ad hoc signature. The first install at `8b2f275` passed
@@ -286,6 +286,50 @@ checks below describe the parts that do work.
   build. Checked both GPU backends offscreen. The updated unsigned device
   archive passed ZIP checks and Xcode's byte-for-byte executable comparison.
 
+- B3-search and B3-size, `42c801b`. [PTY checks](../tests/terminal.py)
+  crossed 501 matching replies in both directions, changed the query,
+  edited and undid the oldest match, kept the unsent draft and checked
+  the exact turn count. A 2 MiB UTF-8 replacement through CLI stdin
+  matched the database byte for byte. [Store checks](../tests/workspace.rs)
+  covered sparse matches, stale versions, restart, undo and catalog isolation.
+  [Gateway checks](../remote/src/tests.rs) sent a 128 KiB prompt and edited
+  a 2 MiB reply with six-byte JSON escapes. A user edit of that size
+  was rejected. The iOS 27.2 simulator passed `bin/check-phone` including
+  its three-page edit, undo and unsent draft. No full-size touch test or
+  physical phone result is implied.
+- C4-routing, `3875aeb`. [Model scores](../desktop/src/models.rs) binds an
+  exact variant to an explicit model ID on one configured account. Run
+  `bin/check-brainshell ~/.local/bin/omarchycode --desktop --analysis` on
+  strixy with the local Qwen4 35B A3B geode Q4I endpoint at port 8082
+  and the uv installation of the public MCP. The [live Rune test](../desktop/src/tests.rs)
+  retrieved Qwen4 35B A3B (Low) from the [public board](https://artificialanalysis.ai/leaderboards/models),
+  checked ID `4151e667-9456-4c94-907f-2526f9dc88af`, applied `local/measured`
+  with the default model unavailable, and got a new random file value via
+  a Brainshell tool read. This verifies routing. It does not equate the
+  local quantized model's performance with published scores. The public
+  result provided performance v3, retrieval time, source and both prices.
+  Index version was unavailable and displayed as `n/a`. Fixture coverage
+  includes published versions, true zero prices, missing scores, profile
+  changes, matching slugs and a stale mapping. Reopening the panel on a
+  private agent desk showed the saved ID only on Low and no new turns.
+- C4-offline, `3875aeb`. Run `python3 tests/analysis.py ~/.local/bin/omarchycode`.
+  Both desktops passed transport, absent server, exact cache keys and
+  HTTP 429 delay checks across CLI launches. Mac uv tool installation
+  used the matching Artificial Analysis MCP 0.1.0 wheel and pinned
+  dependencies. A fresh Mac lookup at 06:49:50 UTC on December 12 survived
+  relaunch with the helper absent from PATH and kept the original timestamp.
+  The local cache holds 32 successful queries. No paid API calls were used.
+- Release `3875aeb`. Passed `bin/test`, 27 release workspace tests, 12
+  gateway tests and four sync tests, `bin/install`, `bin/check-mount` and
+  `bin/check-folder-terminal`. All three installed executables matched the
+  release files. Both four-process runs, the live model test, Vulkan and
+  Metal rendering, both OpenAir suites and `bin/check-lan mac` passed.
+  Staged the signed-on-device upgrade through the private Mac build folder.
+  Mac checks passed install, upgrade, rollback, PTY, signature, native host
+  and gateway before installation. Xcode verified the unsigned iPhone
+  executable byte for byte. The [history rerun](startup.md) records 30
+  paired release reads. Physical phone signing remains open.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
@@ -314,12 +358,12 @@ the disposable workspace. Counts change as the source evolves.
 | B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat four-process check with long scrolling histories, real models, focus and narrow windows. |
 | B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
-| B3 | Partial | B3-pages and cross-device reuse passed. Check oversized replies, repeated matches beyond the terminal search cap and edits on the physical phone. |
+| B3 | Partial | B3-pages, B3-search, B3-size and cross-device reuse passed. Verify full-size touch editing and physical phone reuse. |
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
 | C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |
-| C4 | Partial | [Comparison](../src/analysis.rs). Verify metric coverage, offline behavior and selection through to execution. |
+| C4 | Verified | [Comparison](../src/analysis.rs), C4-routing and C4-offline passed with explicit provider mappings. |
 | C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
@@ -382,7 +426,6 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Run `git status -sb` and inspect recent commits. Both desktops have the
-`75de3b4` release. The iOS simulator is off. Resume with the outstanding
-B3 terminal search and long reply cases, C4 model routing and B1 loaded
-pane tests. Keep the iPhone signing prerequisite separate from the
+`3875aeb` release. The iOS simulator is off. Resume with B1 loaded panes,
+long terminal histories, real terminal paint and the F3 resource trials. Keep the iPhone signing prerequisite separate from the
 simulator and Mac checks. Preserve all nine originals during migration.
