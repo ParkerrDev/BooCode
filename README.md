@@ -233,4 +233,9 @@ Append `--desktop` to drive the same four agents through Rune. With Brainshell
 installed and a local model serving tool calls on `127.0.0.1:8082/v1`, run
 `bin/check-brainshell target/release/omarchycode` to check cancellation,
 file reads and recovery using an isolated home and disposable project.
+The check uses the first model advertised by that server. Append `--desktop`
+to exercise the same model in Rune. Brainshell tool results appear live in
+the pane and on the CLI's standard error stream. Conversation history and subsequent
+turns use the answer text without the timing footer. Run
+`omarchycode activity THREAD` to inspect the saved tool names and outcomes.
 See [measurements](docs/startup.md) for the terminal startup procedure.

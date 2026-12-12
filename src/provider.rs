@@ -1,4 +1,5 @@
-use crate::{Error, Result, check, run::Request};
+mod brainshell;
+use crate::{Error, Output, Result, check, run::Request};
 use std::{
     process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
@@ -92,7 +93,7 @@ fn command(req: &Request) -> Result<(Command, String)> {
 pub(crate) fn execute(
     req: &Request,
     cancel: &AtomicBool,
-    on_text: impl FnMut(&str),
+    emit: impl FnMut(Output<'_>),
 ) -> Result<String> {
     let (mut cmd, input) = command(req)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -106,7 +107,7 @@ pub(crate) fn execute(
             Error::Invalid(format!("Could not launch {} in this project: {err}",req.profile.name))
         })?;
         let outcome=tokio::select!{
-            result=communicate(&mut child,input,on_text)=>result,
+            result=communicate(&mut child,input,req.profile.command == "bs",emit)=>result,
             ()=cancelled(cancel,watch)=>Err(Error::Stopped),
             ()=time::sleep(Duration::from_secs(limit))=>Err(Error::Invalid(format!("Agent exceeded {limit} seconds")))
         };
@@ -138,7 +139,8 @@ fn missing() -> Error {
 async fn communicate(
     child: &mut Child,
     input: String,
-    on_text: impl FnMut(&str),
+    brainshell: bool,
+    emit: impl FnMut(Output<'_>),
 ) -> Result<String> {
     let mut stdin = child.stdin.take().ok_or_else(missing)?;
     let stdout = child.stdout.take().ok_or_else(missing)?;
@@ -154,7 +156,7 @@ async fn communicate(
             drop(stdin);
             Ok::<(), Error>(())
         },
-        stream(stdout, on_text),
+        decode(stdout, brainshell, emit),
         async {
             let n = stderr.read_to_end(&mut diagnostic).await?;
             check(n <= 8_388_608, "Provider diagnostics exceeded 8 MiB")
@@ -173,6 +175,19 @@ async fn communicate(
         return Err(Error::Invalid(format!("Provider ended ({status}). {hint}")));
     }
     Ok(answer)
+}
+
+async fn decode(
+    pipe: ChildStdout,
+    brainshell: bool,
+    mut emit: impl FnMut(Output<'_>),
+) -> Result<String> {
+    if !brainshell {
+        return stream(pipe, |text| emit(Output::Text(text))).await;
+    }
+    let mut decoder = brainshell::Decoder::default();
+    stream(pipe, |chunk| decoder.push(chunk, &mut emit)).await?;
+    Ok(decoder.finish(&mut emit))
 }
 
 async fn stream(mut pipe: ChildStdout, mut on_text: impl FnMut(&str)) -> Result<String> {

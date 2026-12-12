@@ -340,11 +340,19 @@ impl Worker {
         let handle = std::thread::Builder::new()
             .name(format!("agent-{id}"))
             .spawn(move || {
-                let result = store.run(id, &input, &signal, |chunk| {
-                    if !inbox.send(Event::Delta(id, chunk.to_owned())) {
-                        signal.store(true, Ordering::Release);
-                    }
-                });
+                let result = store.run_notified(
+                    id,
+                    &input,
+                    &signal,
+                    (
+                        |_| {},
+                        |chunk| {
+                            if !inbox.send(Event::Delta(id, chunk.display())) {
+                                signal.store(true, Ordering::Release);
+                            }
+                        },
+                    ),
+                );
                 inbox.send(Event::Finished(id, result.err().map(|e| e.to_string())));
             })?;
         Ok(Job {

@@ -481,7 +481,7 @@ impl Pane {
                 (
                     |_| saved = true,
                     |s| {
-                        if tx.send(Update::Text(id, s.to_owned())).is_err() {
+                        if tx.send(Update::Text(id, s.display())).is_err() {
                             token.store(true, Ordering::Release);
                         }
                     },

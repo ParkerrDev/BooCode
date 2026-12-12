@@ -579,3 +579,52 @@ fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> R
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "bin/check-brainshell --desktop supplies the isolated model and project"]
+fn live_brainshell_in_rune() -> Result<()> {
+    use std::path::Path;
+    anyhow::ensure!(
+        std::env::current_exe()? == Path::new("/desktop-test")
+            && Path::new("/exercise.py").is_file(),
+        "Use bin/check-brainshell with --desktop"
+    );
+    let store = Store::open()?;
+    let id = store.thread_with_model(1, "Brainshell", None, Some("local/check"))?;
+    store.save_layout(&[id])?;
+    let state = Studio::open(Ok(store.clone()), String::new());
+    let mut rt = Runtime::new(state, Studio::view, (1120., 780.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    settle_write(&mut rt)?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste(
+        "Use your read tool on rune.txt in this directory. Reply only with the line in the file.",
+    );
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| {
+        s.jobs
+            .get(&id)
+            .is_some_and(|job| job.output.contains("Tool read finished"))
+    })?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty() && s.data.histories.get(&id).is_some_and(|m| m.len() == 2)
+    })?;
+    let messages = store.messages(id)?;
+    let answer = messages.last().context("No reply")?;
+    assert!(
+        answer
+            .body
+            .contains(std::fs::read_to_string("rune.txt")?.trim())
+    );
+    assert!(!answer.body.contains('\x1b') && !answer.body.contains("Tool read"));
+    assert_eq!(
+        store
+            .activity(id, None)?
+            .first()
+            .and_then(|a| a.title.as_deref()),
+        Some("read")
+    );
+    Ok(())
+}

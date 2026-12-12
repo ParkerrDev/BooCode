@@ -181,11 +181,26 @@ fn add(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
 fn send(store: &Store, thread: i64, text: &str) -> Result<()> {
     let mut out = io::stdout().lock();
     let mut wrote = Ok(());
-    store.run(thread, text, &AtomicBool::new(false), |s| {
-        if wrote.is_ok() {
-            wrote = out.write_all(s.as_bytes()).and_then(|()| out.flush());
-        }
-    })?;
+    store.run_notified(
+        thread,
+        text,
+        &AtomicBool::new(false),
+        (
+            |_| {},
+            |event| {
+                if wrote.is_ok() {
+                    wrote = match event {
+                        omarchycode::Output::Text(s) => {
+                            out.write_all(s.as_bytes()).and_then(|()| out.flush())
+                        }
+                        omarchycode::Output::Tool { .. } => {
+                            io::stderr().write_all(event.display().as_bytes())
+                        }
+                    };
+                }
+            },
+        ),
+    )?;
     wrote?;
     writeln!(out)?;
     Ok(())

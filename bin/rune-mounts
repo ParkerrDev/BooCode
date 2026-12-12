@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Return Bubblewrap mounts for the workspace's current Rune test binary."""
+import json
+from pathlib import Path
+import subprocess
+
+def desktop_mounts():
+    compilation = subprocess.check_output(
+        ['cargo', 'test', '--workspace', '--all-features', '--locked', '--no-run',
+         '--message-format=json'], cwd=Path(__file__).resolve().parents[1], text=True)
+    products = [json.loads(line) for line in compilation.splitlines()]
+    [executable] = [p['executable'] for p in products if p.get("executable")
+                    and p["target"]["name"] == "omarchycode-desktop" and p["profile"]["test"]]
+    return ['--ro-bind', executable, '/desktop-test', '--ro-bind', '/etc/fonts', '/etc/fonts']
+
+if __name__ == '__main__':
+    print(json.dumps(desktop_mounts()))

@@ -18,13 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 def isolated(binary, desktop):
     extra = []
     if desktop:
-        compilation = subprocess.check_output(
-            ['cargo', 'test', '--workspace', '--all-features', '--locked', '--no-run',
-             '--message-format=json'], cwd=Path(__file__).resolve().parents[1], text=True)
-        products = [json.loads(line) for line in compilation.splitlines()]
-        [executable] = [p['executable'] for p in products if p.get("executable")
-                        and p["target"]["name"] == "omarchycode-desktop" and p["profile"]["test"]]
-        extra = ['--ro-bind', executable, '/desktop-test', '--ro-bind', '/etc/fonts', '/etc/fonts']
+        extra = json.loads(subprocess.check_output([sys.executable, Path(__file__).with_name('rune-mounts')]))
     os.execvp("bwrap", [
         "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",

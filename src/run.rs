@@ -3,6 +3,25 @@ use crate::{Error, Profile, Result, Store, provider, store::validate};
 use rusqlite::{Connection, params};
 use std::{fs::File, sync::atomic::AtomicBool};
 
+#[derive(Clone, Copy)]
+pub enum Output<'a> {
+    Text(&'a str),
+    Tool { name: &'a str, failed: bool },
+}
+
+impl Output<'_> {
+    #[must_use]
+    pub fn display(self) -> String {
+        match self {
+            Self::Text(text) => text.to_owned(),
+            Self::Tool { name, failed } => {
+                let result = if failed { "failed" } else { "finished" };
+                format!("Tool {name} {result}\n")
+            }
+        }
+    }
+}
+
 pub(crate) struct Request {
     pub profile: Profile,
     pub roots: Vec<String>,
@@ -45,9 +64,21 @@ impl Store {
         thread: i64,
         prompt: &str,
         cancel: &AtomicBool,
-        on_text: impl FnMut(&str),
+        mut on_text: impl FnMut(&str),
     ) -> Result<()> {
-        self.run_notified(thread, prompt, cancel, (|_| {}, on_text))
+        self.run_notified(
+            thread,
+            prompt,
+            cancel,
+            (
+                |_| {},
+                |event| {
+                    if let Output::Text(text) = event {
+                        on_text(text);
+                    }
+                },
+            ),
+        )
     }
 
     /// Give the caller the turn ID as soon as its prompt commits.
@@ -58,20 +89,40 @@ impl Store {
         thread: i64,
         prompt: &str,
         cancel: &AtomicBool,
-        callbacks: (impl FnOnce(String), impl FnMut(&str)),
+        callbacks: (impl FnOnce(String), impl FnMut(Output<'_>)),
     ) -> Result<()> {
         validate(prompt)?;
         let _guard = self.lock(thread)?;
         let (request, turn) = self.write(|db| self.start(db, thread, prompt))?;
-        let (on_saved, on_text) = callbacks;
-        on_saved(turn);
-        let outcome = provider::execute(&request, cancel, on_text);
+        let (on_saved, mut emit) = callbacks;
+        on_saved(turn.clone());
+        let mut tools = Vec::new();
+        let outcome = provider::execute(&request, cancel, |event| {
+            if let Output::Tool { name, failed } = event
+                && tools.len() < 1024
+            {
+                tools.push((name.to_owned(), failed));
+            }
+            emit(event);
+        });
         let (status, role, text) = match &outcome {
             Ok(body) => ("idle", "assistant", body.clone()),
             Err(Error::Stopped) => ("stopped", "error", "Stopped".into()),
             Err(e) => ("failed", "error", e.to_string()),
         };
         self.write(|db| {
+            for (index, (name, failed)) in tools.iter().enumerate() {
+                db.execute(
+                    "INSERT INTO activity(thread,source,kind,status,title,updated)
+                     VALUES(?,?,'tool_call',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                    params![
+                        thread,
+                        format!("local:{turn}:{index}"),
+                        if *failed { "failed" } else { "completed" },
+                        name
+                    ],
+                )?;
+            }
             db.execute(
                 "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",
                 params![thread, role, text],

@@ -6,8 +6,8 @@ inventory is still expanding. Only rows with a reproducible pass count.
 
 ## Current coverage
 
-No complete row has passed all of its acceptance checks. Of 42 product,
-port and comparison rows below, 34 have partial evidence and eight
+Of 42 product, port and comparison rows below, one has passed its acceptance
+checks, 33 have partial evidence and eight
 comparisons have no trials. The device signing step in D2 is blocked.
 The eight owned project retirements are pending. The third-party source
 stays in place. The separate baseline contains 354 contract, guide and CLI
@@ -192,7 +192,7 @@ checks below describe the parts that do work.
   a gateway job and a subsequent local turn on strixy. Replaying the first
   turn ID failed. The old key failed after rotation. No WAN traffic was used.
 
-- B3-history and B3-reuse, after `4b2c664`. [Rune tests](../desktop/src/tests.rs)
+- B3-history and B3-reuse, `a21112b`. [Rune tests](../desktop/src/tests.rs)
   inspect two earlier replies and recover the unsaved draft. An edited user
   prompt is searchable after restart behind 150 newer prompts. [PTY checks](../tests/terminal.py)
   on both desktops open history with Ctrl+R and preserve the draft on Esc.
@@ -211,6 +211,17 @@ checks below describe the parts that do work.
   package library passed on their respective hosts. The new ARM64 IPA passed
   ZIP checks and the unsigned Xcode build. The physical phone remains unsigned
   and uninstalled. No new signing request was made.
+
+- C5-B, after `a21112b`, verified on strixy. Run `bin/install` and
+  `bin/check-brainshell ~/.local/bin/omarchycode --desktop`. The local
+  Brainshell 0.1.0 binary (SHA-256 `639126f11d9d6926066e2db82f5cbd340172c6396daf46bd1a3bff10dfda79df`)
+  used the Qwen model above. Stopped the live process after a read, checked
+  retained activity, resumed the same thread and verified two fresh reads,
+  then checked tool progress and result delivery in the PTY and Rune.
+  [Decoder checks](../src/provider/brainshell.rs) cover both observed timing
+  formats, failed tools and split chunks. Tool names and status are saved
+  separately from the response to keep provider diagnostics out of future
+  context. This result covers the local CLI and model on strixy.
 
 ## Import rehearsal
 
@@ -246,7 +257,7 @@ the disposable workspace. Counts change as the source evolves.
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
 | C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |
 | C4 | Partial | [Comparison](../src/analysis.rs). Verify metric coverage, offline behavior and selection through to execution. |
-| C5-B | Partial | Live task and recovery passed. Check tool progress in the interactive clients. |
+| C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
 | D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Metal offscreen paint passed. Check native window activation and the physical display. |

@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the installed Brainshell CLI and a loopback model with a private project."""
 from pathlib import Path
+import fcntl
 import json
+import pty
+import select
+import struct
+import termios
 import os
 import secrets
 import shutil
@@ -13,13 +18,16 @@ import urllib.request
 if __file__ != '/exercise.py':
     binary = Path(sys.argv[1]).resolve(strict=True)
     agent = Path(shutil.which('bs') or 'bs').resolve(strict=True)
+    extra = []
+    if '--desktop' in sys.argv[2:]:
+        extra = json.loads(subprocess.check_output([sys.executable, Path(__file__).with_name('rune-mounts')]))
     os.execvp('bwrap', [
         'bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--ro-bind', '/usr', '/usr',
         '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
         '--symlink', 'usr/lib', '/lib64', '--proc', '/proc', '--dev', '/dev',
         '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/home/test', '--dir', '/project',
         '--chdir', '/project', '--clearenv', '--setenv', 'HOME', '/home/test',
-        '--setenv', 'PATH', '/local:/usr/bin', '--setenv', 'TERM', 'dumb',
+        '--setenv', 'PATH', '/local:/usr/bin', '--setenv', 'TERM', 'xterm-256color', *extra,
         '--ro-bind', str(binary), '/local/oc', '--ro-bind', str(agent), '/local/bs',
         '--ro-bind', str(Path(__file__).resolve()), '/exercise.py', 'python3', '-u', '/exercise.py'
     ])
@@ -53,10 +61,15 @@ def task(text, stop):
             time.sleep(.05)
         assert turn['status']=='running' and turn['turn']
         if stop:
+            assert select.select([worker.stderr],[],[],30)[0], 'The model did not use its tool'
+            assert worker.stderr.readline().strip() == b'Tool read finished'
+            assert worker.poll() is None
             cli('stop',thread,turn['turn'])
         reply,errors = worker.communicate(timeout=10 if stop else 110)
         if (worker.returncode != 0) != stop:
             raise SystemExit(errors.decode(errors='replace')[-450:])
+        if not stop:
+            assert b'Tool read finished' in errors, 'Progress did not reach the CLI'
         return reply.decode()
     finally:
         if worker.poll() is None:
@@ -66,20 +79,66 @@ def task(text, stop):
             worker.wait(timeout=8)
 
 
+def interactive():
+    target = str(cli('new','1','Brainshell'))
+    cli('model',target,'local/check')
+    token = secrets.token_hex(8)
+    Path('terminal.txt').write_text(token+'\n')
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',40,132,0,0))
+    job = subprocess.Popen(['oc','tui',target],stdin=slave,stdout=slave,stderr=slave)
+    os.close(slave)
+
+    def wait_for(phrase):
+        output = bytearray()
+        deadline = time.monotonic()+60
+        while time.monotonic()<deadline and len(output)<2**20:
+            if select.select([master],[],[],.3)[0]:
+                output.extend(os.read(master, 8192))
+            if phrase in output:
+                return
+        raise RuntimeError(f'Terminal did not show {phrase!r}')
+
+    try:
+        wait_for(b'Brainshell  /')
+        os.write(master,b'Use your read tool on terminal.txt in this directory. Reply only with the line in the file.\r')
+        wait_for(b'Tool read finished')
+        wait_for(b'assistant   ')
+        os.write(master,b'\x11')
+        assert job.wait(timeout=5)==0
+        result=cli('messages',target)[-1]
+        assert token in result['body'] and '\x1b' not in result['body']
+        print('Verified live tool progress and answer in a terminal')
+    finally:
+        job.kill()
+        job.wait()
+        os.close(master)
+
+
 thread=str(cli('new','1','Brainshell'))
 cli('model',thread,'local/check')
-task('Write a paragraph about grass.', True)
+Path('cancellation.txt').write_text('Grass\n')
+task('Use the read tool on cancellation.txt first. Write a long essay about the topic in this file.', True)
 assert cli('inspect',thread)['status']=='stopped'
-print('Stopped the first turn')
+assert cli('activity',thread)[0]['title']=='read'
+print('Stopped a live turn after the first tool call')
 for filename in ['sample.txt','another.txt']:
     marker = 'book-' + secrets.token_hex(8)
     Path(filename).write_text(marker+'\n')
     answer = task(f'Use your read tool on {filename} in this directory. Reply only with the line in the file.',False)
     assert marker in answer and answer==cli('messages',thread)[-1]['body']+'\n', (len(answer),marker in answer)
+    assert '\x1b' not in answer and ' calls · read ' not in answer and 'Tool read' not in answer
+    latest = cli('activity',thread)[0]
+    assert (latest['kind'],latest['status'],latest['title'])==('tool_call','completed','read')
     trace = Path.home() / '.local/state/brainshell/trace.jsonl'
     records = (json.loads(line) for line in trace.read_text().splitlines())
     assert any(row.get('kind') == 'tool' and row.get('ok') and filename in row['saw']
                and marker in row['said'] for row in records), 'Missing a successful file read'
     assert cli('inspect',thread)['status']=='idle'
     print('Verified fresh file contents and saved reply for',filename)
-print('PASS: Brainshell, cancellation, recovery, live tool reads, history.',model)
+interactive()
+if Path('/desktop-test').is_file():
+    Path('rune.txt').write_text(secrets.token_hex(8)+'\n')
+    subprocess.run(['/desktop-test','--ignored','--exact','tests::live_brainshell_in_rune'],
+                   timeout=90,check=True)
+print('PASS: Brainshell, cancellation, recovery, live tool reads, progress, clean history.',model)

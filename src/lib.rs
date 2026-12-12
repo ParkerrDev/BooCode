@@ -16,6 +16,7 @@ mod store;
 mod turn;
 pub use accounts::Profile;
 pub use analysis::models;
+pub use run::Output;
 use serde::{Deserialize, Serialize};
 pub use session::{Client, Session};
 pub use store::{Settings, Store};
