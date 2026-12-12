@@ -1,5 +1,16 @@
-use crate::{Studio, Target};
+use crate::{Panel, RequestState, Studio, Target};
 use rune::{TextEdit, Tx};
+
+#[derive(Clone, Copy)]
+pub enum PaneAction {
+    Show(Panel),
+    Zoom,
+    Send,
+    Stop,
+}
+
+pub const SLOTS: [u8; 4] = [1, 2, 3, 4];
+pub const DRAFT_LIMIT: usize = 64;
 
 pub struct Pane {
     pub number: u8,
@@ -20,6 +31,9 @@ impl Pane {
     pub fn prompt(&self) -> String {
         format!("pane-{}/prompt", self.number)
     }
+    fn matches(&self, number: u8, target: Target) -> bool {
+        self.target == target && (target.thread.is_some() || self.number == number)
+    }
 }
 
 impl Studio {
@@ -30,7 +44,6 @@ impl Studio {
             self.others.get(&number)
         }
     }
-
     pub fn pane_mut(&mut self, number: u8) -> Option<&mut Pane> {
         if self.active.number == number {
             Some(&mut self.active)
@@ -38,9 +51,36 @@ impl Studio {
             self.others.get_mut(&number)
         }
     }
+    pub fn panes(&self) -> impl Iterator<Item = &Pane> {
+        SLOTS.into_iter().filter_map(|number| self.pane(number))
+    }
+    pub fn space(&self) -> bool {
+        self.vacancy().is_some()
+    }
+    pub fn ids(&self) -> Vec<i64> {
+        self.panes().filter_map(|p| p.target.thread).collect()
+    }
+
+    pub fn pane_action(&mut self, number: u8, action: PaneAction, tx: &mut Tx) {
+        if self.panel.is_some() || self.pane(number).is_none() {
+            return;
+        }
+        self.activate(number);
+        match action {
+            PaneAction::Show(panel) => self.show(panel, tx),
+            PaneAction::Zoom => self.zoom(tx),
+            PaneAction::Send => self.submit(),
+            PaneAction::Stop => {
+                if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id)) {
+                    job.stop();
+                }
+                self.focus_editor(tx);
+            }
+        }
+    }
 
     pub fn activate(&mut self, number: u8) {
-        if self.pending.write || self.form_open() {
+        if self.pending.write || self.panel.is_some() {
             return;
         }
         if let Some(pane) = self.others.remove(&number) {
@@ -49,57 +89,62 @@ impl Studio {
             self.others.insert(old.number, old);
         }
     }
-
     pub fn focus_pane(&mut self, number: u8, tx: &mut Tx) {
+        if self.panel.is_some() || self.pane(number).is_none() {
+            return;
+        }
         self.activate(number);
+        self.focus_editor(tx);
+    }
+    pub fn focus_editor(&mut self, tx: &mut Tx) {
         self.active.draft.focused = true;
         tx.focus(self.active.prompt(), false);
     }
 
-    pub fn ids(&self) -> Vec<i64> {
-        (1..=4)
-            .filter_map(|n| self.pane(n)?.target.thread)
-            .collect()
-    }
-
-    pub fn restore(&mut self) {
-        let Some(store) = &self.store else { return };
-        if !self.active.draft.text.is_empty() {
-            return;
-        }
-        match store.layout() {
-            Ok(ids) => {
-                for (number, id) in (1..=4).zip(ids) {
-                    if let Some(t) = self.thread(id) {
-                        let target = Target {
-                            project: t.project,
-                            thread: Some(id),
-                            parent: None,
-                        };
-                        let mut pane = Pane::new(number, target, t.provider.clone());
-                        if number == 1 {
-                            pane.draft.focused = true;
-                            self.active = pane;
-                        } else {
-                            self.others.insert(number, pane);
-                        }
-                    }
+    pub fn open_threads(&mut self, ids: Vec<i64>) {
+        for (number, id) in SLOTS.into_iter().zip(ids) {
+            if let Some(t) = self.thread(id) {
+                let target = Target {
+                    project: t.project,
+                    thread: Some(id),
+                    parent: None,
+                };
+                let pane = self.resume(number, target, t.provider.clone());
+                if number == 1 {
+                    self.active = pane;
+                } else {
+                    self.others.insert(number, pane);
                 }
             }
-            Err(e) => self.note = Some(e.to_string()),
         }
     }
 
     pub fn persist(&mut self) {
-        let Some(worker) = &self.worker else { return };
-        let ids = self.ids();
-        if self.saving {
-            self.queued = Some(ids);
-        } else {
-            match worker.layout(ids) {
-                Ok(()) => self.saving = true,
-                Err(e) => self.note = Some(e.to_string()),
-            }
+        if !self.session.as_ref().is_some_and(|s| s.primary) {
+            return;
+        }
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        if self.pending.layout != RequestState::Idle {
+            self.pending.layout = RequestState::Stale;
+            return;
+        }
+        match worker.layout(self.ids()) {
+            Ok(()) => self.pending.layout = RequestState::Active,
+            Err(error) => self.note = Some(error.to_string()),
+        }
+    }
+
+    pub fn persisted(&mut self, error: Option<String>, tx: &mut Tx) {
+        if std::mem::take(&mut self.pending.layout) == RequestState::Stale {
+            self.persist();
+        } else if let Some(message) = error {
+            self.pending.quit = false;
+            self.note = Some(message);
+        }
+        if self.pending.quit && self.pending.layout == RequestState::Idle {
+            tx.quit();
         }
     }
 
@@ -107,7 +152,7 @@ impl Studio {
         if self.panel.is_some() {
             return;
         }
-        let Some(number) = (1..=4).find(|n| self.pane(*n).is_none()) else {
+        let Some(number) = self.vacancy() else {
             self.note = Some("Close a pane to open another.".into());
             return;
         };
@@ -115,14 +160,46 @@ impl Studio {
             parent,
             ..Target::blank(self.active.target.project)
         };
-        self.others
-            .insert(number, Pane::new(number, target, provider));
+        let pane = self.resume(number, target, provider);
+        self.others.insert(number, pane);
         self.expanded = false;
         self.focus_pane(number, tx);
     }
+    fn vacancy(&self) -> Option<u8> {
+        SLOTS.into_iter().find(|n| self.pane(*n).is_none())
+    }
+
+    pub fn launch_draft(&mut self, initial: String) {
+        if self.active.target.thread.is_some()
+            || self.active.target.parent.is_some()
+            || !self.active.draft.text.is_empty()
+        {
+            let target = Target::blank(self.active.target.project);
+            if let Some(number) = self.vacancy() {
+                self.others.insert(
+                    number,
+                    Pane::new(number, target, self.data.default_provider()),
+                );
+                self.expanded = false;
+                self.activate(number);
+            } else if self.active.target.thread.is_some() && self.drafts.len() < DRAFT_LIMIT {
+                self.replace_pane(Pane::new(
+                    self.active.number,
+                    target,
+                    self.data.default_provider(),
+                ));
+            } else {
+                self.note = Some(
+                    "All panes contain drafts. Make room before launching another task.".into(),
+                );
+                return;
+            }
+        }
+        self.active.draft = TextEdit::new(initial);
+    }
 
     pub fn close_pane(&mut self, number: u8, tx: &mut Tx) {
-        if self.others.is_empty() {
+        if self.others.is_empty() || self.panel.is_some() {
             return;
         }
         if self.pane(number).is_some_and(|p| !p.draft.text.is_empty()) {
@@ -139,7 +216,26 @@ impl Studio {
         self.expanded = false;
         self.persist();
         self.refresh();
-        tx.focus(self.active.prompt(), false);
+        self.focus_editor(tx);
+    }
+
+    fn resume(&mut self, number: u8, target: Target, provider: String) -> Pane {
+        let Some(index) = self.drafts.iter().position(|p| p.matches(number, target)) else {
+            return Pane::new(number, target, provider);
+        };
+        let mut pane = self.drafts.swap_remove(index);
+        pane.number = number;
+        pane
+    }
+
+    fn replace_pane(&mut self, next: Pane) {
+        let mut old = std::mem::replace(&mut self.active, next);
+        if !old.draft.text.is_empty() {
+            old.draft.focused = false;
+            self.drafts.push(old);
+        }
+        self.track_threads();
+        self.persist();
     }
 
     pub fn select(&mut self, target: Target, tx: &mut Tx) {
@@ -149,8 +245,7 @@ impl Studio {
         self.panel = None;
         if let Some(id) = target.thread {
             let existing = self
-                .others
-                .values()
+                .panes()
                 .find(|p| p.target.thread == Some(id))
                 .map(|p| p.number);
             if let Some(number) = existing {
@@ -160,40 +255,22 @@ impl Studio {
         }
         if self.active.target != target {
             let slot = self.active.number;
-            let key = |t: Target| (t, if t.thread.is_some() { 0 } else { slot });
-            if !self.active.draft.text.is_empty() {
-                if self.drafts.len() >= 64 && !self.drafts.contains_key(&key(target)) {
-                    self.note = Some("Finish a draft before opening another thread.".into());
-                    return;
-                }
-                self.drafts.insert(
-                    key(self.active.target),
-                    (
-                        std::mem::take(&mut self.active.draft),
-                        self.active.provider.clone(),
-                    ),
-                );
+            if !self.active.draft.text.is_empty()
+                && self.drafts.len() >= DRAFT_LIMIT
+                && !self.drafts.iter().any(|p| p.matches(slot, target))
+            {
+                self.note = Some("Finish a draft before opening another thread.".into());
+                return;
             }
-            let (draft, provider) = self.drafts.remove(&key(target)).unwrap_or_else(|| {
-                let provider = target
-                    .thread
-                    .and_then(|id| self.thread(id))
-                    .map_or_else(|| self.data.default_provider(), |t| t.provider.clone());
-                (TextEdit::default(), provider)
-            });
-            self.active = Pane {
-                number: slot,
-                target,
-                draft,
-                provider,
-            };
-            let ids = self.ids();
-            self.pages.retain(|id, _| ids.contains(id));
-            self.persist();
+            let provider = target
+                .thread
+                .and_then(|id| self.thread(id))
+                .map_or_else(|| self.data.default_provider(), |t| t.provider.clone());
+            let pane = self.resume(slot, target, provider);
+            self.replace_pane(pane);
+            self.refresh();
         }
-        self.refresh();
-        tx.focus(self.active.prompt(), false);
-        tx.scroll_to_bottom_instant(format!("pane-{}/conversation", self.active.number));
+        self.focus_editor(tx);
     }
 
     pub fn choose(&mut self, provider: String, tx: &mut Tx) {
@@ -203,7 +280,7 @@ impl Studio {
             self.split(self.active.target.thread, provider, tx);
         } else if self.active.target.thread.is_none() {
             self.active.provider = provider;
-            tx.focus(self.active.prompt(), false);
+            self.focus_editor(tx);
         }
     }
 }

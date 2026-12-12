@@ -1,4 +1,4 @@
-use super::{Action, Store, Studio};
+use super::{Store, Studio, worker::Data};
 use anyhow::{Context, Result};
 use rune::{Env, Runtime};
 use tempfile::TempDir;
@@ -17,8 +17,19 @@ fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
         .map(|_| store.thread(project, "Echo", None))
         .collect::<omarchycode::Result<Vec<_>>>()?;
     store.save_layout(&ids)?;
-    let state = Studio::open(Ok(store), String::new());
-    let mut rt = Runtime::new(state, Studio::view, (1420., 900.), Env::new(true, 1.));
+    open(dir, (1420., 900.))
+}
+
+fn open(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
+    let store = Store::at(dir.path())?;
+    let state = Studio::open(Ok(store.clone()), String::new());
+    let data = Data::read(&store, &state.ids())?;
+    let mut rt = Runtime::new(state, Studio::view, size, Env::new(true, 1.));
+    rt.frame(0.);
+    rt.update(move |studio, tx| {
+        studio.data = data;
+        tx.settle();
+    });
     rt.frame(0.);
     Ok(rt)
 }
@@ -65,6 +76,7 @@ fn pane_split_focus_maximize_and_restore_keep_individual_drafts() -> Result<()> 
         }
         rt.paste(format!("agent {number}"));
         rt.frame(0.);
+        rt.frame(0.);
     }
     click(&mut rt, "pane-2/maximize")?;
     assert_eq!(rt.state.active.number, 2);
@@ -91,13 +103,20 @@ fn pane_split_focus_maximize_and_restore_keep_individual_drafts() -> Result<()> 
 fn saved_layout_reopens_in_order_and_selecting_an_open_thread_only_focuses_it() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 4)?;
-    let saved = rt.state.store.as_ref().context("missing store")?.layout()?;
-    assert_eq!(rt.state.ids(), saved);
-    let last = rt.state.pane(4).context("missing fourth pane")?.target;
-    rt.update(|studio, tx| studio.act(Action::Select(last), tx));
+    click(&mut rt, "thread-4")?;
+    rt.paste("Fourth draft");
     rt.frame(0.);
-    assert_eq!(rt.state.active.number, 4);
-    assert_eq!(rt.state.ids(), saved);
+    click(&mut rt, "pane-4/maximize")?;
+    rt.update(Studio::quit);
+    drop(rt);
+    let mut reopened = open(&dir, (1420., 900.))?;
+    reopened.paste("!");
+    reopened.frame(0.);
+    assert_eq!(reopened.state.active.draft.text, "Fourth draft!");
+    assert!(reopened.find("pane-1/prompt").is_none());
+    click(&mut reopened, "pane-4/maximize")?;
+    assert_eq!(reopened.state.ids(), vec![1, 2, 3, 4]);
+    assert_eq!(Store::at(dir.path())?.prompts("")?, Vec::<String>::new());
     Ok(())
 }
 
@@ -113,5 +132,183 @@ fn reviewing_changes_keeps_the_pending_prompt_separate() -> Result<()> {
     assert_eq!(rt.state.field.text, "parallel");
     click(&mut rt, "close-panel")?;
     assert_eq!(rt.state.active.draft.text, "Check diagnostics");
+    Ok(())
+}
+
+fn drag(rt: &mut Runtime<Studio>, key: &str, dx: f32, dy: f32) -> Result<()> {
+    let (x, y) = rt.find(key).context("divider not visible")?;
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + dx, y + dy);
+    rt.frame(0.);
+    rt.pointer_up(x + dx, y + dy);
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    Ok(())
+}
+
+#[test]
+fn resizing_retains_slot_gaps_and_unsent_drafts_after_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    for _ in 0..3 {
+        click(&mut rt, "split")?;
+    }
+    click(&mut rt, "pane-2/close")?;
+    click(&mut rt, "pane-4/prompt")?;
+    rt.paste("Unsent");
+    rt.frame(0.);
+    let (before, _) = rt.find("columns-top").context("column")?;
+    let (_, above) = rt.find("rows").context("row")?;
+    drag(&mut rt, "columns-top", 100., 0.)?;
+    drag(&mut rt, "rows", 0., 65.)?;
+    rt.update(Studio::quit);
+    drop(rt);
+    let mut rt = open(&dir, (1420., 900.))?;
+    let (after, _) = rt.find("columns-top").context("column")?;
+    let (_, below) = rt.find("rows").context("row")?;
+    assert!(after > before + 90., "horizontal {before} to {after}");
+    assert!(below > above + 55., "vertical {above} to {below}");
+    assert!(rt.find("pane-2/prompt").is_none());
+    assert!(rt.find("pane-3/prompt").is_some());
+    rt.paste(" after reopen");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.number, 4);
+    assert_eq!(rt.state.active.draft.text, "Unsent after reopen");
+    Ok(())
+}
+
+#[test]
+fn small_windows_and_concurrent_windows_keep_distinct_active_inputs() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut first = workspace(&dir, 4)?;
+    click(&mut first, "pane-3/prompt")?;
+    first.paste("Primary");
+    first.frame(0.);
+    let mut second = open(&dir, (540., 420.))?;
+    second.paste("Secondary");
+    second.frame(0.);
+    first.update(Studio::quit);
+    second.update(Studio::quit);
+    drop(first);
+    drop(second);
+    let mut first = open(&dir, (540., 420.))?;
+    let second = open(&dir, (540., 420.))?;
+    assert_eq!(first.state.active.draft.text, "Primary");
+    assert_eq!(second.state.active.draft.text, "Secondary");
+    assert!(first.find("pane-1/prompt").is_none());
+    click(&mut first, "tab-1")?;
+    first.paste("First");
+    first.frame(0.);
+    click(&mut first, "tab-3")?;
+    assert_eq!(first.state.active.draft.text, "Primary");
+    Ok(())
+}
+
+#[test]
+fn long_history_keeps_reader_offset_when_unmounted_and_reopened() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        &"Line of conversation\n".repeat(125),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    let key = "thread-1/conversation";
+    let (x, y) = rt.find(key).context("transcript")?;
+    let (_, bottom) = rt.scroll_offset_f64(key).context("initial offset")?;
+    rt.wheel(x, y, 450.);
+    for _ in 0..12 {
+        rt.frame(0.05);
+    }
+    let (_, reading) = rt.scroll_offset_f64(key).context("reader offset")?;
+    assert!(
+        reading < bottom - 10. && reading > 0.,
+        "{reading} from {bottom}"
+    );
+    click(&mut rt, "prompts")?;
+    click(&mut rt, "close-panel")?;
+    let (_, returned) = rt.scroll_offset_f64(key).context("after closing catalog")?;
+    assert!((reading - returned).abs() < 2., "{reading} to {returned}");
+    rt.update(Studio::quit);
+    drop(rt);
+    let rt = open(&dir, (1420., 900.))?;
+    let (_, restarted) = rt.scroll_offset_f64(key).context("after launch")?;
+    assert!((restarted - reading).abs() < 2., "{reading} to {restarted}");
+    Ok(())
+}
+
+#[test]
+fn keyboard_button_activation_targets_its_own_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 2)?;
+    rt.update(|_, tx| tx.focus("pane-2/maximize", true));
+    rt.frame(0.);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text(" ".into()),
+        mods: rune::Mods::NONE,
+    });
+    rt.frame(0.);
+    assert!(rt.find("pane-1/prompt").is_none());
+    rt.paste("Focused by keyboard");
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.pane(2).context("second pane")?.draft.text,
+        "Focused by keyboard"
+    );
+    Ok(())
+}
+
+#[test]
+fn unreadable_session_is_not_overwritten_when_closing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("desktop-1.json");
+    std::fs::write(&path, b"{invalid")?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.paste("Do not discard");
+    rt.frame(0.);
+    rt.update(Studio::quit);
+    rt.frame(0.);
+    click(&mut rt, "cancel")?;
+    assert_eq!(rt.state.active.draft.text, "Do not discard");
+    assert_eq!(std::fs::read(path)?, b"{invalid");
+    Ok(())
+}
+
+#[test]
+fn switching_threads_and_reopening_keeps_both_parked_and_new_drafts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.paste("Unsent follow-up");
+    rt.frame(0.);
+    click(&mut rt, "new")?;
+    rt.paste("Unsent task");
+    rt.frame(0.);
+    rt.update(Studio::quit);
+    drop(rt);
+    let mut restored = open(&dir, (1100., 800.))?;
+    assert_eq!(restored.state.active.draft.text, "Unsent task");
+    click(&mut restored, "thread-1")?;
+    assert_eq!(restored.state.active.draft.text, "Unsent follow-up");
+    click(&mut restored, "new")?;
+    assert_eq!(restored.state.active.draft.text, "Unsent task");
+    Ok(())
+}
+
+#[test]
+fn pane_background_click_routes_typing_to_that_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 0)?;
+    click(&mut rt, "split")?;
+    click(&mut rt, "pane-1")?;
+    rt.paste("Left");
+    rt.frame(0.);
+    click(&mut rt, "pane-2")?;
+    rt.paste("Right");
+    rt.frame(0.);
+    assert_eq!(rt.state.pane(1).context("left")?.draft.text, "Left");
+    assert_eq!(rt.state.pane(2).context("right")?.draft.text, "Right");
     Ok(())
 }

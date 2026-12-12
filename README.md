@@ -40,7 +40,7 @@ always follows Omarchy. The white prompt inside the Omarchy mark stays fixed.
 ## Work in panes
 
 Use Cmd on macOS in place of Ctrl for desktop shortcuts. Press F1 for help.
-Click a pane or choose its number to focus it. Unsent drafts stay in memory.
+Click a pane or choose its number to focus it. On normal close, each desktop window saves its layout, focus, scroll positions and unsent drafts in a private local file.
 Both local interfaces remember the order of saved threads.
 
 | Action | Desktop | Terminal |
@@ -48,6 +48,8 @@ Both local interfaces remember the order of saved threads.
 | Start a new pane | Ctrl+T or Split | Ctrl+N or Ctrl+B then % |
 | Focus a pane | Ctrl+1 to Ctrl+4 | Tab or Ctrl+B then 1 to 4 |
 | Maximize or restore | Ctrl+M | Ctrl+Z |
+| Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | |
+| Reset split sizes | Ctrl+0 | |
 | Delegate to another provider | Ctrl+D | Ctrl+D |
 | Find a thread or message | Ctrl+F | `omarchycode find TEXT` in a shell |
 | Reuse a prompt | Ctrl+K | Type part of a prompt, then Ctrl+P |
@@ -120,8 +122,9 @@ Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
   the browser's extensions page and select the printed folder. Sharing is
   scoped to one tab. A link click requires approval in the extension.
 - **Sync**. [Set up skills and MCP](integrations/README.md) with a trusted
-  hub. Preferences and recent prompts use an [explicit pull](remote/README.md)
-  from the host. Neither mechanism copies account homes.
+  hub. [Two-way sync](remote/README.md) exchanges theme, preferred provider and
+  saved prompts on demand. The host grants sync separately from agent control.
+  Account homes and provider commands stay on the device.
 - **OpenAir**. The [activity adapter](openair/adapter) exposes only counts.
   Install and approve it in OpenAir on the host where it will run. The
   installed OpenAir and Elevate brokers keep their existing permissions.

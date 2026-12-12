@@ -2473,6 +2473,8 @@ dependencies = [
  "notify",
  "omarchycode",
  "rune",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

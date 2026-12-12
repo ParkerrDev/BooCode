@@ -16,6 +16,7 @@ impl Studio {
                     | Panel::Folder
                     | Panel::Changes
                     | Panel::Quit
+                    | Panel::Discard
             )
         )
     }
@@ -50,12 +51,14 @@ impl Studio {
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
-        self.panel = if self.panel == Some(Panel::Quit) {
+        self.panel = if matches!(self.panel, Some(Panel::Quit | Panel::Discard)) {
             self.prior.take()
         } else {
             None
         };
-        tx.focus(self.active.prompt(), false);
+        if self.panel.is_none() {
+            self.focus_editor(tx);
+        }
     }
 
     pub fn browse(&mut self, tx: &mut Tx) {
@@ -162,6 +165,7 @@ impl Studio {
             Panel::Models => ("Artificial Analysis", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
             Panel::Quit => ("Close OmarchyCode?", self.quit_view()),
+            Panel::Discard => ("Close without saving?", self.quit_view()),
             Panel::Settings => ("Settings", self.preferences()),
             Panel::Navigation => ("Projects", self.projects()),
         };
@@ -629,6 +633,9 @@ impl Studio {
             ("Focus pane", "Ctrl 1 to 4"),
             ("Maximize or restore", "Ctrl M"),
             ("Close pane", "Ctrl W"),
+            ("Move column divider", "Ctrl [ or ]"),
+            ("Move row divider", "Ctrl - or ="),
+            ("Equalize panes", "Ctrl 0"),
             ("Changes and worktrees", "Ctrl G"),
             ("Find threads", "Ctrl F"),
             ("Prompt catalog", "Ctrl K"),
@@ -660,15 +667,15 @@ impl Studio {
     }
 
     fn quit_view(&self) -> El {
+        let warning = if self.panel == Some(Panel::Discard) {
+            "Your drafts and layout could not be saved. Closing now loses the latest changes and stops agents in this window."
+        } else {
+            "Closing stops agents in this window and discards open form edits. Prompt drafts are saved locally."
+        };
         let c = self.data.colors;
         col()
             .gap(20.)
-            .child(
-                text("Closing will discard unsent drafts and stop agents started in this window.")
-                    .font(BODY)
-                    .color(c.muted)
-                    .wrap(),
-            )
+            .child(text(warning).font(BODY).color(c.muted).wrap())
             .child(
                 row()
                     .gap(12.)

@@ -1,14 +1,18 @@
 use crate::{
-    Action, Pane, Panel, Studio, Target, Thread,
+    Action, Pane, PaneAction, Panel, Studio, Target, Thread,
     controls::{BODY, CAPTION, CODE, Icon, LABEL, TITLE, brand, button, named, small},
     theme::Colors,
 };
 use rune::{Cx, El, Key, ScrollSpec, TextStyle, col, el, row, text, text_input};
 
+const SIDEBAR_WIDTH: f32 = 238.;
+const TOOLBAR_HEIGHT: f32 = 54.;
+const NOTICE_HEIGHT: f32 = 36.;
+
 impl Studio {
     pub fn view(&self, cx: &mut Cx<Self>) -> El {
         let c = self.data.colors;
-        let [width, height] = cx.layout_size("workspace").unwrap_or([1220., 790.]);
+        let (width, height) = cx.window_size();
         let mut root = row().key("workspace").w_full().h_full().fill(c.background);
         if self.store.is_none() {
             return root.center().padding(32.).child(
@@ -30,6 +34,7 @@ impl Studio {
             main = main.child(
                 row()
                     .key("notice")
+                    .h(NOTICE_HEIGHT)
                     .center_y()
                     .gap(8.)
                     .px(14.)
@@ -50,7 +55,16 @@ impl Studio {
         let content = if let Some(panel) = self.panel {
             self.panel_view(panel)
         } else {
-            self.grid(width < 748., height < 632.)
+            self.grid(
+                width - if rail { SIDEBAR_WIDTH } else { 0. },
+                height
+                    - TOOLBAR_HEIGHT
+                    - if self.note.is_some() {
+                        NOTICE_HEIGHT
+                    } else {
+                        0.
+                    },
+            )
         };
         root.child(main.child(content))
     }
@@ -64,7 +78,7 @@ impl Studio {
         };
         let mut header = row()
             .key("toolbar")
-            .h(54.)
+            .h(TOOLBAR_HEIGHT)
             .center_y()
             .px(12.)
             .gap(6.)
@@ -89,7 +103,7 @@ impl Studio {
                     Action::Show(Panel::Settings),
                 ));
         }
-        if self.active.target.thread.is_some() && self.others.len() < 3 {
+        if self.active.target.thread.is_some() && self.space() {
             header = header.child(named(
                 "delegate",
                 "Delegate",
@@ -110,7 +124,7 @@ impl Studio {
 
     fn split_control(&self) -> El {
         let c = self.data.colors;
-        if self.others.len() < 3 {
+        if self.space() {
             let key = if cfg!(target_os = "macos") {
                 "Split pane (Cmd T)"
             } else {
@@ -158,7 +172,7 @@ impl Studio {
     fn sidebar(&self) -> El {
         let c = self.data.colors;
         let logo = row()
-            .h(54.)
+            .h(TOOLBAR_HEIGHT)
             .px(9.)
             .gap(9.)
             .center_y()
@@ -166,7 +180,7 @@ impl Studio {
             .child(text("OmarchyCode").font(TITLE).color(c.text));
         let panel = col()
             .key("rail")
-            .w(238.)
+            .w(SIDEBAR_WIDTH)
             .h_full()
             .px(12.)
             .gap(3.)
@@ -333,7 +347,7 @@ impl Studio {
             thread: Some(t.id),
             parent: None,
         };
-        let slot = (1..=4).find(|n| self.pane(*n).is_some_and(|p| p.target == target));
+        let slot = self.panes().find(|p| p.target == target).map(|p| p.number);
         let selected = self.active.target == target;
         let mut item = button(
             format!("thread-{}", t.id),
@@ -371,72 +385,17 @@ impl Studio {
         item
     }
 
-    fn grid(&self, narrow: bool, short: bool) -> El {
-        let tabs = narrow || short && self.others.len() > 1;
-        let mut area = col()
-            .key("tiles")
-            .grow(1.)
-            .shrink()
-            .min_h(0.)
-            .gap(8.)
-            .px(10.)
-            .child(el().h(0.));
-        if tabs && !self.others.is_empty() {
-            let c = self.data.colors;
-            let mut strip = row().gap(6.);
-            for pane in (1..=4).filter_map(|n| self.pane(n)) {
-                let mut tab = button(
-                    format!("tab-{}", pane.number),
-                    pane.provider.clone(),
-                    c,
-                    Action::Focus(pane.number),
-                )
-                .child(
-                    text(format!("{}  {}", pane.number, pane.provider))
-                        .font(CAPTION)
-                        .color(c.text)
-                        .truncate()
-                        .shrink(),
-                )
-                .shrink();
-                if pane.number == self.active.number {
-                    tab = tab.fill(c.tint);
-                }
-                strip = strip.child(tab);
-            }
-            area = area.child(strip);
-        }
-        let visible: Vec<&Pane> = (1..=4)
-            .filter_map(|n| self.pane(n))
-            .filter(|p| !(self.expanded || tabs) || p.number == self.active.number)
-            .collect();
-        for (index, pair) in visible.chunks(2).enumerate() {
-            let mut line = row()
-                .key(format!("row-{index}"))
-                .gap(8.)
-                .grow(1.)
-                .h(0.)
-                .min_h(0.)
-                .shrink();
-            for pane in pair {
-                line = line.child(self.pane_view(pane, visible.len() > 1));
-            }
-            area = area.child(line);
-        }
-        area.child(el().h(2.))
-    }
-
-    fn pane_view(&self, pane: &Pane, multiple: bool) -> El {
+    pub fn pane_view(&self, pane: &Pane, multiple: bool) -> El {
         let c = self.data.colors;
         let number = pane.number;
         let active = number == self.active.number;
         let mut body = col()
             .key(format!("pane-{number}"))
-            .grow(1.)
             .w(0.)
             .min_w(0.)
             .shrink()
             .h_full()
+            .on_background_press(move |s: &mut Self, tx: &mut rune::Tx| s.focus_pane(number, tx))
             .on_any_press(move |s: &mut Self, _, p, _| {
                 if p.x >= 0. && p.y >= 0. && p.x < p.w && p.y < p.h {
                     s.activate(number);
@@ -478,7 +437,7 @@ impl Studio {
                     label,
                     icon,
                     c,
-                    Action::Maximize,
+                    Action::InPane(n, PaneAction::Zoom),
                 ))
                 .child(small(
                     format!("pane-{n}/close"),
@@ -598,11 +557,13 @@ impl Studio {
 
     fn history(&self, pane: &Pane, id: i64) -> El {
         let c = self.data.colors;
-        let count = self.pages.get(&id).copied().unwrap_or(128);
-        let messages = self.data.histories.get(&id).map_or(&[][..], Vec::as_slice);
+        let Some(messages) = self.data.histories.get(&id) else {
+            return el().grow(1.);
+        };
+        let reading = self.reading.get(&id).cloned().unwrap_or_default();
+        let count = reading.count();
         let start = messages.len().saturating_sub(count);
         let mut stream = col()
-            .key(format!("pane-{}/conversation", pane.number))
             .h(0.)
             .grow(1.)
             .min_h(0.)
@@ -620,6 +581,7 @@ impl Studio {
                     c,
                     Action::Earlier(id),
                 )
+                .no_scroll_anchor()
                 .child(text("Earlier messages").font(CAPTION).color(c.muted)),
             );
         }
@@ -650,7 +612,7 @@ impl Studio {
                 false,
             ));
         }
-        stream
+        reading.observe(id, stream)
     }
 
     fn bubble(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
@@ -692,14 +654,16 @@ impl Studio {
                 "Edit message",
                 Icon::Edit,
                 c,
-                Action::Show(Panel::Edit(id)),
+                Action::InPane(pane.number, PaneAction::Show(Panel::Edit(id))),
             ));
         }
-        col().max_w(820.).w_full().gap(4.).child(head).child(prose(
-            &message.body,
-            c,
-            message.role == "error",
-        ))
+        col()
+            .key(format!("message-{id}"))
+            .max_w(820.)
+            .w_full()
+            .gap(4.)
+            .child(head)
+            .child(prose(&message.body, c, message.role == "error"))
     }
 
     fn prompt_editor(&self, pane: &Pane, multiple: bool) -> El {
@@ -720,8 +684,7 @@ impl Studio {
             .on_edit_opt(move |s: &mut Self| s.pane_mut(n).map(|p| &mut p.draft))
             .on_input_key(move |s: &mut Self, ev, tx| {
                 if ev.key == Key::Enter && !ev.mods.shift {
-                    s.activate(n);
-                    s.act(Action::Submit, tx);
+                    s.act(Action::InPane(n, PaneAction::Send), tx);
                     true
                 } else {
                     false
@@ -747,7 +710,7 @@ impl Studio {
                     format!("pane-{n}/providers"),
                     "Choose provider",
                     c,
-                    Action::Show(Panel::Providers),
+                    Action::InPane(n, PaneAction::Show(Panel::Providers)),
                 )
                 .child(
                     text(pane.provider.clone())
@@ -765,7 +728,7 @@ impl Studio {
                 "Prompt catalog",
                 Icon::Catalog,
                 c,
-                Action::Show(Panel::Catalog),
+                Action::InPane(n, PaneAction::Show(Panel::Catalog)),
             ))
             .child(el().grow(1.))
             .child(self.send_button(pane))
@@ -784,20 +747,25 @@ impl Studio {
                 "Stop",
                 Icon::Stop,
                 c,
-                Action::Stop,
+                Action::InPane(n, PaneAction::Stop),
             )
             .fill(c.tint)
         } else {
             let enabled = !pane.draft.text.trim().is_empty();
-            button(format!("pane-{n}/send"), "Send", c, Action::Submit)
-                .w(32.)
-                .h(32.)
-                .center()
-                .px(0.)
-                .radius(16.)
-                .fill(if enabled { c.accent } else { c.line })
-                .help("Send")
-                .child(Icon::Send.draw(19., if enabled { c.ink() } else { c.muted }))
+            button(
+                format!("pane-{n}/send"),
+                "Send",
+                c,
+                Action::InPane(n, PaneAction::Send),
+            )
+            .w(32.)
+            .h(32.)
+            .center()
+            .px(0.)
+            .radius(16.)
+            .fill(if enabled { c.accent } else { c.line })
+            .help("Send")
+            .child(Icon::Send.draw(19., if enabled { c.ink() } else { c.muted }))
         }
     }
     fn composer(&self, pane: &Pane, multiple: bool) -> El {

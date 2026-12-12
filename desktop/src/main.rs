@@ -1,7 +1,10 @@
 mod controls;
+mod grid;
 mod layout;
 mod panels;
-use layout::Pane;
+mod reading;
+mod session;
+use layout::{Pane, PaneAction};
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -13,7 +16,7 @@ use rune::{App, AppSpec, Chrome, Key, KeyEvent, TextEdit, Tx, Waker};
 use std::collections::BTreeMap;
 use worker::{Change, Data, Done, Event, Job, Worker};
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Target {
     project: i64,
     thread: Option<i64>,
@@ -46,6 +49,7 @@ enum Panel {
     Help,
     Edit(i64),
     Quit,
+    Discard,
 }
 
 #[derive(Clone)]
@@ -59,7 +63,7 @@ enum Action {
     Split,
     Focus(u8),
     Close(u8),
-    Maximize,
+    InPane(u8, PaneAction),
     Choose(String),
     Fill(String),
     Reuse(usize),
@@ -73,7 +77,6 @@ enum Action {
     Quit,
     ConfirmQuit,
     Refresh,
-    Stop,
     Preferences(omarchycode::Settings),
     Browse,
 }
@@ -85,9 +88,9 @@ struct Studio {
     active: Pane,
     others: BTreeMap<u8, Pane>,
     expanded: bool,
-    saving: bool,
-    queued: Option<Vec<i64>>,
-    drafts: BTreeMap<(Target, u8), (TextEdit, String)>,
+    session: Option<session::Session>,
+    splits: grid::Splits,
+    drafts: Vec<Pane>,
     editing: TextEdit,
     jobs: BTreeMap<i64, Job>,
     panel: Option<Panel>,
@@ -101,11 +104,11 @@ struct Studio {
     note: Option<String>,
     sidebar: bool,
     pending: Pending,
-    pages: BTreeMap<i64, usize>,
+    reading: BTreeMap<i64, reading::Reading>,
 }
 
 #[derive(Default, PartialEq)]
-enum Read {
+enum RequestState {
     #[default]
     Idle,
     Active,
@@ -114,7 +117,8 @@ enum Read {
 
 #[derive(Default)]
 struct Pending {
-    read: Read,
+    read: RequestState,
+    layout: RequestState,
     write: bool,
     search: bool,
     review: Option<i64>,
@@ -174,12 +178,11 @@ impl Studio {
                 Some(error.to_string()),
             ),
         };
-        let mut draft = TextEdit::new(initial);
-        draft.focused = true;
+
         let active = Pane {
             number: 1,
             target: Target::blank(data.overview.projects.first().map_or(1, |p| p.id)),
-            draft,
+            draft: TextEdit::default(),
             provider: data.default_provider(),
         };
         let mut app = Self {
@@ -187,11 +190,11 @@ impl Studio {
             data,
             worker: None,
             active,
-            drafts: BTreeMap::new(),
+            drafts: Vec::new(),
             others: BTreeMap::new(),
             expanded: false,
-            saving: false,
-            queued: None,
+            session: None,
+            splits: grid::Splits::default(),
             editing: TextEdit::default(),
             jobs: BTreeMap::new(),
             panel: None,
@@ -205,9 +208,9 @@ impl Studio {
             note,
             sidebar: true,
             pending: Pending::default(),
-            pages: BTreeMap::new(),
+            reading: BTreeMap::new(),
         };
-        app.restore();
+        app.restore(initial);
         app
     }
 
@@ -232,12 +235,15 @@ impl Studio {
     }
 
     fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.resize_key(event, tx) {
+            return true;
+        }
         let action = match event.key {
             Key::Escape => Action::Dismiss,
             Key::Function(1) | Key::Command('?') => Action::Show(Panel::Help),
             Key::Command('n') => Action::New,
             Key::Command('t') => Action::Split,
-            Key::Command('m') => Action::Maximize,
+            Key::Command('m') => Action::InPane(self.active.number, PaneAction::Zoom),
             Key::Command(n @ '1'..='4') => Action::Focus(
                 u8::try_from(u32::from(n))
                     .unwrap_or(b'1')
@@ -286,17 +292,11 @@ impl Studio {
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::New => self.select(Target::blank(self.active.target.project), tx),
             Action::Select(target) => self.select(target, tx),
-            Action::Earlier(id) => {
-                let count = self.pages.entry(id).or_insert(128);
-                *count = count.saturating_add(128).min(4096);
-            }
+            Action::Earlier(id) => self.reading.entry(id).or_default().earlier(),
             Action::Split => self.split(None, self.data.default_provider(), tx),
             Action::Focus(number) => self.focus_pane(number, tx),
             Action::Close(number) => self.close_pane(number, tx),
-            Action::Maximize => {
-                self.expanded = !self.expanded;
-                tx.focus(self.active.prompt(), false);
-            }
+            Action::InPane(slot, action) => self.pane_action(slot, action, tx),
             Action::Choose(provider) => self.choose(provider, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
@@ -327,13 +327,8 @@ impl Studio {
             Action::Clear => self.note = None,
             Action::Preferences(settings) => self.write(Change::Settings(settings)),
             Action::Quit => self.quit(tx),
-            Action::ConfirmQuit => tx.quit(),
+            Action::ConfirmQuit => self.finish_quit(tx),
             Action::Refresh => self.refresh(),
-            Action::Stop => {
-                if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id)) {
-                    job.stop();
-                }
-            }
             Action::Browse => self.browse(tx),
         }
     }
@@ -353,19 +348,21 @@ impl Studio {
         self.data
             .histories
             .values()
-            .take(4)
+            .take(layout::SLOTS.len())
             .flatten()
             .find(|m| m.id == id)
     }
 
     fn quit(&mut self, tx: &mut Tx) {
-        if self.jobs.is_empty()
-            && self.drafts.is_empty()
-            && self.active.draft.text.is_empty()
-            && self.others.values().all(|p| p.draft.text.is_empty())
-            && self.panel.is_none()
-        {
-            tx.quit();
+        if self.pending.write {
+            self.note = Some("Wait for the pending edit to finish before closing.".into());
+            return;
+        }
+        if self.panel == Some(Panel::Discard) {
+            return;
+        }
+        if self.jobs.is_empty() && !self.form_open() {
+            self.finish_quit(tx);
         } else {
             if self.panel != Some(Panel::Quit) {
                 self.prior = self.panel;
@@ -374,6 +371,23 @@ impl Studio {
         }
     }
 
+    fn finish_quit(&mut self, tx: &mut Tx) {
+        if self.panel != Some(Panel::Discard)
+            && self.store.is_some()
+            && let Err(error) = self.save_workspace()
+        {
+            self.note = Some(format!("Could not save desktop session. {error}"));
+            if self.panel != Some(Panel::Quit) {
+                self.prior = self.panel;
+            }
+            self.panel = Some(Panel::Discard);
+            return;
+        }
+        self.pending.quit = true;
+        if self.pending.layout == RequestState::Idle {
+            tx.quit();
+        }
+    }
     fn shutdown(&mut self, _: &mut Tx) {
         self.pending.quit = true;
         for job in self.jobs.values().take(16) {
@@ -388,13 +402,13 @@ impl Studio {
     }
 
     fn refresh(&mut self) {
-        if self.pending.read != Read::Idle {
-            self.pending.read = Read::Stale;
+        if self.pending.read != RequestState::Idle {
+            self.pending.read = RequestState::Stale;
             return;
         }
         let Some(worker) = &self.worker else { return };
         match worker.refresh(self.ids()) {
-            Ok(()) => self.pending.read = Read::Active,
+            Ok(()) => self.pending.read = RequestState::Active,
             Err(e) => self.note = Some(e.to_string()),
         }
     }
@@ -405,16 +419,6 @@ impl Studio {
         match worker.write(change) {
             Ok(()) => self.pending.write = true,
             Err(e) => self.note = Some(e.to_string()),
-        }
-    }
-
-    fn persisted(&mut self, error: Option<String>) {
-        self.saving = false;
-        if let Some(message) = error {
-            self.note = Some(message);
-        }
-        if self.queued.take().is_some() {
-            self.persist();
         }
     }
 
@@ -470,7 +474,7 @@ impl Studio {
                 self.refresh();
             }
             Event::Refresh => self.refresh(),
-            Event::Persisted(error) => self.persisted(error),
+            Event::Persisted(error) => self.persisted(error, tx),
         }
     }
 
@@ -479,7 +483,7 @@ impl Studio {
             && let Some(error) = error
             && !job.stopping()
         {
-            let retry = (1..=4).find(|n| {
+            let retry = layout::SLOTS.into_iter().find(|n| {
                 self.pane(*n)
                     .is_some_and(|p| p.target.thread == Some(id) && p.draft.text.is_empty())
             });
@@ -489,7 +493,7 @@ impl Studio {
                 pane.draft = TextEdit::new(job.prompt);
                 self.note = Some(format!("Pane {number} has its draft ready to retry."));
                 if self.active.number == number && self.panel.is_none() {
-                    tx.focus(self.active.prompt(), false);
+                    self.focus_editor(tx);
                 }
             } else {
                 self.note = Some(error);
@@ -499,7 +503,7 @@ impl Studio {
     }
 
     fn loaded(&mut self, result: Result<Box<Data>, String>) {
-        if std::mem::take(&mut self.pending.read) == Read::Stale {
+        if std::mem::take(&mut self.pending.read) == RequestState::Stale {
             self.refresh();
             return;
         }
@@ -538,10 +542,7 @@ impl Studio {
                         self.active.target.thread = Some(id);
                         self.active.target.parent = None;
                         self.persist();
-                        tx.scroll_to_bottom_instant(format!(
-                            "pane-{}/conversation",
-                            self.active.number
-                        ));
+                        self.follow(id, tx);
                     }
                     Err(error) => self.note = Some(error.to_string()),
                 }
@@ -549,7 +550,7 @@ impl Studio {
         }
         self.refresh();
         if self.panel.is_none() {
-            tx.focus(self.active.prompt(), false);
+            self.focus_editor(tx);
         }
     }
 }

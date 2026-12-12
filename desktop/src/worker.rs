@@ -32,7 +32,7 @@ impl Data {
 
     pub fn read(store: &Store, ids: &[i64]) -> omarchycode::Result<Self> {
         let mut histories = BTreeMap::new();
-        for id in ids.iter().copied().take(4) {
+        for id in ids.iter().copied().take(crate::layout::SLOTS.len()) {
             histories.insert(id, store.messages(id)?);
         }
         let settings = store.settings()?;
