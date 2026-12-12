@@ -155,7 +155,18 @@ impl Studio {
     fn folder_button(&self) -> El {
         let c = self.data.colors;
         let name = self.project().map_or("Project", |p| p.name.as_str());
+        let name = self.folder().map_or_else(
+            || name.to_owned(),
+            |p| {
+                let folder = std::path::Path::new(p)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(p);
+                format!("{name} / {folder}")
+            },
+        );
         button("folder", "Project folders", c, Action::Show(Panel::Folder))
+            .help(self.folder().unwrap_or("Project folders"))
             .shrink()
             .min_w(0.)
             .child(Icon::Folder.draw(17., c.muted))

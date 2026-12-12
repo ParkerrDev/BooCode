@@ -322,3 +322,36 @@ fn model_selection_in_an_unsent_pane_preserves_the_draft() -> Result<()> {
     assert_eq!(rt.state.active.draft.text, "Unsent question");
     Ok(())
 }
+
+#[test]
+fn choosing_a_second_folder_keeps_the_unsent_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let folder = dir.path().canonicalize()?.to_string_lossy().into_owned();
+    store.add_root(1, &folder)?;
+    let mut rt = open(&dir, (1160., 780.))?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Check both files");
+    rt.frame(0.);
+    click(&mut rt, "folder")?;
+    click(&mut rt, "scope-1")?;
+    for _ in 0..120 {
+        rt.update(|studio, tx| {
+            studio.poll(0., tx);
+        });
+        if rt.state.folder() == Some(folder.as_str()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(rt.state.working_folder(), Some(folder.as_str()));
+    let thread = rt
+        .state
+        .active
+        .target
+        .thread
+        .context("no active conversation")?;
+    assert!(store.messages(thread)?.is_empty());
+    assert_eq!(rt.state.active.draft.text, "Check both files");
+    Ok(())
+}

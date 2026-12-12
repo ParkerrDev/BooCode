@@ -3,6 +3,7 @@ mod accounts;
 mod appearance;
 pub use appearance::{Palette, palette, theme_path};
 mod analysis;
+mod folder;
 mod git;
 mod history;
 mod lock;
@@ -57,6 +58,8 @@ pub struct Thread {
     pub provider: String,
     pub status: String,
     pub model: Option<String>,
+    #[serde(skip)]
+    pub folder: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Message {

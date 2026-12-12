@@ -68,7 +68,19 @@ Ctrl+N cycles through enabled providers. A short terminal shows just the
 focused pane. Tab still switches panes. Desktop users can choose a provider in
 the composer. Delegate opens a child with recent context up to the point
 of delegation. Both agents can write to the same checkout. For isolation,
-create a worktree from the first folder's HEAD using Ctrl+G and a new branch.
+choose a single folder and use Ctrl+G to create a worktree on a new branch.
+
+Choose **Project folders** in the desktop header or **Choose working folder**
+in Ctrl+K in the terminal. Selecting one folder directs the next agent turn,
+terminal, diff and worktree to that folder. Child threads inherit the choice.
+Use **All project folders** to include every root again. A missing folder
+blocks a launch in that scope. Earlier conversation text stays in context.
+This choice controls routing and leaves filesystem permissions unchanged.
+
+Use `omarchycode folder THREAD /absolute/path` to set a folder from the CLI,
+`omarchycode folder THREAD` to inspect it or `omarchycode folder THREAD --all`
+to reset it. Pass the path after `changes PROJECT` or `worktree PROJECT BRANCH`
+to target that repository directly.
 
 Each sent prompt and each revision of a user message enters the searchable
 catalog. Identical text moves to the front. Use the pencil on either side
@@ -93,8 +105,8 @@ The five bundled profiles use Codex, Claude, OpenCode, Brainshell and the
 local ChatGPT adapter. A custom profile is an executable with literal
 arguments. It receives the prompt on stdin and writes UTF-8 to stdout.
 For a local smoke test, use `omarchycode provider Echo cat`. The **Add
-provider** form has one argument per line. The first folder is the working
-directory. All roots are available as JSON in `OMARCHYCODE_ROOTS`. Codex
+provider** form has one argument per line. The first selected folder is the working
+directory. Selected roots are available as JSON in `OMARCHYCODE_ROOTS`. Codex
 and Claude also receive the additional directories as arguments.
 
 Add a separately authenticated profile with

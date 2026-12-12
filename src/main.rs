@@ -17,8 +17,9 @@ const HELP: &str = "OmarchyCode
   tui [THREAD...]               Terminal panes
   project NAME FOLDER...        Create a project
   root PROJECT FOLDER           Attach another folder
-  changes PROJECT               Review each Git folder
-  worktree PROJECT BRANCH       Check out HEAD in a new project
+  folder THREAD [PATH|--all]    Show or change the working folders
+  changes PROJECT [PATH]        Review changes in one or all folders
+  worktree PROJECT BRANCH [PATH] Check out HEAD in a new project
   t3 [ARGS...]                  Use the installed T3 CLI
   new PROJECT PROVIDER          Start a thread
   send THREAD TEXT              Send a turn (use - for stdin)
@@ -111,8 +112,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             store.add_root(id()?, arg(args, 1)?)?;
             Value::Null
         }
-        "worktree" => json!(store.worktree(id()?, arg(args, 1)?)?),
-        "changes" => return Ok(writeln!(io::stdout(), "{}", store.review(id()?)?)?),
+        "worktree" | "changes" | "folder" => return folders(store, cmd, id()?, args),
         "new" => json!(store.thread(id()?, arg(args, 1)?, None)?),
         "send" => return send(store, id()?, &tail(args, 1)?),
         "delegate" => return delegate(store, args),
@@ -265,4 +265,28 @@ fn archive(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
         }
         _ => bail!("Unknown archive command"),
     })
+}
+
+fn folders(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
+    let position: usize = if cmd == "worktree" { 2 } else { 1 };
+    ensure!(
+        args.len() <= position.saturating_add(1),
+        "Unexpected extra folder argument"
+    );
+    let path = args.get(position).map(String::as_str);
+    match cmd {
+        "changes" => writeln!(io::stdout(), "{}", store.review_folder(id, path)?)?,
+        "worktree" => writeln!(
+            io::stdout(),
+            "{}",
+            store.worktree_in(id, arg(args, 1)?, path)?
+        )?,
+        _ => {
+            if let Some(value) = path {
+                store.set_folder(id, (value != "--all").then_some(value))?;
+            }
+            writeln!(io::stdout(), "{}", json!(store.thread_by_id(id)?.folder))?;
+        }
+    }
+    Ok(())
 }

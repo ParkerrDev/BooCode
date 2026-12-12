@@ -165,13 +165,24 @@ impl Store {
             profile.apply_model(value)?;
         }
         self.write(|db| {
-            let count=db.execute("INSERT INTO threads(project,provider,parent)
-                SELECT ?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)",params![project,provider,parent])?;
-            check(count == 1, "Parent must belong to this project")?;
-            let id=db.last_insert_rowid();
-            if model.is_some() {crate::model::write_model(db,id,model)?;}
+            let id = Self::create_thread(db, project, provider, parent)?;
+            if model.is_some() {
+                crate::model::write_model(db, id, model)?;
+            }
             Ok(id)
         })
+    }
+    pub(crate) fn create_thread(
+        db: &Connection,
+        project: i64,
+        provider: &str,
+        parent: Option<i64>,
+    ) -> Result<i64> {
+        let count=db.execute("INSERT INTO threads(project,provider,parent)
+                SELECT ?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)",params![project,provider,parent])?;
+        check(count == 1, "Parent must belong to this project")?;
+        let id = db.last_insert_rowid();
+        Ok(id)
     }
     /// Look up one conversation independently of sidebar pagination.
     /// # Errors
@@ -179,7 +190,8 @@ impl Store {
     pub fn thread_by_id(&self, id: i64) -> Result<Thread> {
         Ok(self.db()?.query_row(
             "SELECT id,project,parent,title,provider,status,
-               (SELECT model FROM thread_models WHERE thread=threads.id) FROM threads WHERE id=?",
+               (SELECT model FROM thread_models WHERE thread=threads.id),
+               (SELECT path FROM thread_folders WHERE thread=threads.id) FROM threads WHERE id=?",
             [id],
             thread_row,
         )?)
@@ -203,7 +215,8 @@ impl Store {
         let threads = tx
             .prepare(
                 "SELECT id,project,parent,title,provider,status,
-               (SELECT model FROM thread_models WHERE thread=threads.id) FROM threads
+               (SELECT model FROM thread_models WHERE thread=threads.id),
+               (SELECT path FROM thread_folders WHERE thread=threads.id) FROM threads
              WHERE id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)
              OR id IN (SELECT thread FROM panes) ORDER BY id DESC",
             )?
@@ -414,6 +427,7 @@ fn thread_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
         provider: r.get(4)?,
         status: r.get(5)?,
         model: r.get(6)?,
+        folder: r.get(7)?,
     })
 }
 

@@ -22,6 +22,8 @@ enum Action {
     Message(usize),
     Provider(usize, bool),
     Open(i64),
+    Folders,
+    Folder(Option<usize>),
 }
 
 struct Item {
@@ -55,6 +57,7 @@ pub struct Picker {
     messages: Vec<Message>,
     prompts: Vec<String>,
     providers: Vec<String>,
+    folders: Vec<String>,
     edit: Option<Message>,
 }
 
@@ -70,6 +73,7 @@ impl Picker {
             messages: vec![],
             prompts: vec![],
             providers: vec![],
+            folders: vec![],
             edit: None,
         }
     }
@@ -83,6 +87,7 @@ impl Picker {
             ("Reuse a saved prompt", Action::Prompts),
             ("Zoom or restore", Action::Zoom),
             ("Reload workspace", Action::Reload),
+            ("Choose working folder", Action::Folders),
         ]
         .into_iter()
         .map(|(label, action)| Item::new(label, action))
@@ -301,6 +306,45 @@ impl Desk {
         result
     }
 
+    fn choose_folder(&mut self) -> Result<()> {
+        let pane = self.panes.get(self.active).context("Select a pane")?;
+        ensure!(
+            pane.cancel.is_none(),
+            "Stop the agent before switching folders"
+        );
+        let mut menu = Picker::new("Working folder");
+        let selected = self.store.thread_by_id(pane.id)?.folder;
+        menu.folders = self
+            .store
+            .snapshot()?
+            .projects
+            .into_iter()
+            .find(|p| p.id == pane.project)
+            .context("Missing project")?
+            .roots;
+        menu.items
+            .push(Item::new("All project folders", Action::Folder(None)));
+        for (index, path) in menu.folders.iter().enumerate() {
+            if Some(path) == selected.as_ref() {
+                menu.selection = menu.items.len();
+            }
+            menu.items
+                .push(Item::new(path, Action::Folder(Some(index))));
+        }
+        self.picker = Some(menu);
+        Ok(())
+    }
+    fn open_conversation(&mut self, id: i64) -> Result<()> {
+        if let Some(index) = self.panes.iter().position(|p| p.id == id) {
+            self.active = index;
+        } else {
+            ensure!(self.panes.len() < 4, "Close a pane first");
+            self.attach(id)?;
+            self.zoom = false;
+            self.persist()?;
+        }
+        Ok(())
+    }
     fn confirm(&mut self, menu: &mut Picker, undo: bool) -> Result<()> {
         if let Some(m) = &menu.edit {
             self.store
@@ -342,20 +386,21 @@ impl Desk {
                 let provider = menu.providers.get(i).context("Missing provider")?;
                 self.new_pane(provider, delegate)?;
             }
-            Action::Open(id) => {
-                if let Some(index) = self.panes.iter().position(|p| p.id == id) {
-                    self.active = index;
-                } else {
-                    ensure!(self.panes.len() < 4, "Close a pane first");
-                    self.attach(id)?;
-                    self.zoom = false;
-                    self.persist()?;
-                }
-            }
+            Action::Open(id) => self.open_conversation(id)?,
             Action::New(delegate) => self.choose_provider(delegate)?,
             Action::Prompts => self.open_picker('p')?,
             Action::Messages => self.open_picker('e')?,
             Action::Threads => self.open_picker('t')?,
+            Action::Folders => self.choose_folder()?,
+            Action::Folder(index) => {
+                let path = index
+                    .map(|i| menu.folders.get(i).context("Missing folder"))
+                    .transpose()?;
+                self.store.set_folder(pane.id, path.map(String::as_str))?;
+                self.notice = path
+                    .cloned()
+                    .unwrap_or_else(|| "All project folders".into());
+            }
             Action::Zoom => self.zoom = !self.zoom,
             Action::Reload => self.reload()?,
         }

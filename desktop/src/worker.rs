@@ -77,8 +77,9 @@ impl App {
 
 #[derive(Debug, Clone)]
 pub enum Change {
-    Launch(App, String),
-    Worktree(i64, String),
+    Launch(App, i64, String),
+    Worktree(i64, String, Option<String>),
+    Scope(Target, String, Option<String>),
     Project(String, Vec<String>),
     Profile(omarchycode::Profile),
     Settings(omarchycode::Settings),
@@ -94,7 +95,7 @@ pub enum Done {
     Saved,
     Preferences,
     Start(i64, String),
-    Model(i64),
+    Configured(i64),
 }
 
 impl Change {
@@ -104,9 +105,28 @@ impl Change {
                 store.save_settings(&settings)?;
                 return Ok(Done::Preferences);
             }
-            Self::Launch(app, root) => app.launch(&root)?,
-            Self::Worktree(project, branch) => {
-                return store.worktree(project, &branch).map(Done::Open);
+            Self::Launch(app, project, root) => {
+                store.verify_directory(project, &root)?;
+                app.launch(&root)?;
+            }
+            Self::Worktree(project, branch, folder) => {
+                return store
+                    .worktree_in(project, &branch, folder.as_deref())
+                    .map(Done::Open);
+            }
+            Self::Scope(target, provider, folder) => {
+                let thread = if let Some(id) = target.thread {
+                    store.set_folder(id, folder.as_deref())?;
+                    id
+                } else {
+                    store.thread_in_folder(
+                        target.project,
+                        &provider,
+                        target.parent,
+                        folder.as_deref(),
+                    )?
+                };
+                return Ok(Done::Configured(thread));
             }
             Self::Profile(profile) => store.add_profile(profile)?,
             Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
@@ -126,7 +146,7 @@ impl Change {
                         model.as_deref(),
                     )?
                 };
-                return Ok(Done::Model(thread));
+                return Ok(Done::Configured(thread));
             }
             Self::Start(target, provider, prompt) => {
                 let thread = match target.thread {
@@ -149,7 +169,7 @@ pub enum Search {
 pub enum Event {
     Changed(Result<Done, String>),
     Loaded(Result<Box<Data>, String>),
-    Review(i64, String),
+    Review(i64, Option<String>, String),
     Delta(i64, String),
     Finished(i64, Option<String>),
     Results(Result<String, String>),
@@ -249,12 +269,12 @@ impl Worker {
         })
     }
 
-    pub fn review(&self, project: i64) -> std::io::Result<()> {
+    pub fn review(&self, project: i64, folder: Option<String>) -> std::io::Result<()> {
         self.task(move |store| {
-            Event::Review(
-                project,
-                store.review(project).unwrap_or_else(|e| e.to_string()),
-            )
+            let diff = store
+                .review_folder(project, folder.as_deref())
+                .unwrap_or_else(|e| e.to_string());
+            Event::Review(project, folder, diff)
         })
     }
 

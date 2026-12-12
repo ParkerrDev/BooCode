@@ -95,13 +95,22 @@ inventory is still expanding. Only rows with a reproducible pass count.
   that child, observed the result and lost access after key rotation.
   No real workspace, credential or external provider was used.
 
-- D5-local and F1-stop. The [OpenAir check](../bin/check-openair) passed
+- D5-local and F1-stop, `d332df2`. The [OpenAir check](../bin/check-openair) passed
   ten production runner cases on strixy with a private HOME and plugin
   library. Run `bin/check-openair target/debug/omarchycode OPENAIR/scripts/check-plugin`.
   The [turn regression](../tests/workspace.rs) rejects an expired grant even
   after the next turn is authorized. Both additional [Bend laws](../proofs/README.md)
   and `bin/test` passed. Test the packaged plugin on both installed releases
   and verify host permission separately.
+
+- B4-route. [Two Git repositories](../tests/workspace.rs) have different
+  branches and dirty files of the same name. Verified selected diff,
+  checkout, provider directory, child inheritance, missing folders, a
+  symlink replacement, and independent recovery. The [Rune panel test](../desktop/src/tests.rs)
+  preserves an unsent draft while choosing the second folder. The
+  [PTY](../tests/terminal.py) selects and resets the scope across restarts.
+  `bin/test` passed. Exercise the external terminal's working directory
+  and a physical disconnected volume separately.
 
 ## Import rehearsal
 
@@ -132,7 +141,7 @@ the disposable workspace. Counts change as the source evolves.
 | B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
 | B3 | Partial | [Revision tests](../tests/workspace.rs). Exercise inspection, edit, undo and catalog reuse from every client. |
-| B4 | Partial | [Git](../src/git.rs). Verify non-primary root selection, missing roots and conflicting paths. |
+| B4 | Partial | [Git](../src/git.rs). Verify terminal launch and actual disconnection after the B4-route suite. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Plugin checks](../omarchy/check.mjs). Validate every enabled profile, fresh, stale, unsupported and expired limits and free resets against the panel. |
 | C3 | Partial | [Runner](../src/run.rs). Verify cross-provider delegation, isolation, return, progress, cancellation, approval and reconnect. |

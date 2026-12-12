@@ -7,10 +7,18 @@ impl Store {
     /// # Errors
     /// Requires a project and a working Git executable.
     pub fn review(&self, project: i64) -> Result<String> {
+        self.review_folder(project, None)
+    }
+    /// Review an exact folder, or all project folders when omitted.
+    /// # Errors
+    /// Returns errors for unknown projects and folders.
+    pub fn review_folder(&self, project: i64, folder: Option<&str>) -> Result<String> {
         let mut sections = Vec::new();
-        for root in Self::roots(&self.db()?, project)?.iter().take(32) {
+        for root in Self::scope(&self.db()?, project, folder)?.iter().take(32) {
             let path = Path::new(root);
-            let changes = diff(path).unwrap_or_else(|err| err.to_string());
+            let changes = crate::folder::verify(root)
+                .and_then(|()| diff(path))
+                .unwrap_or_else(|err| err.to_string());
             sections.push(format!("{root}\n{changes}"));
         }
         Ok(sections.join("\n\n"))
@@ -20,6 +28,12 @@ impl Store {
     /// # Errors
     /// Rejects non-repositories, invalid or existing branches, and checkout failures.
     pub fn worktree(&self, project: i64, branch: &str) -> Result<i64> {
+        self.worktree_in(project, branch, None)
+    }
+    /// Create a branch in a named project directory.
+    /// # Errors
+    /// Requires an unambiguous, available project root and valid branch.
+    pub fn worktree_in(&self, project: i64, branch: &str, folder: Option<&str>) -> Result<i64> {
         check(
             !branch.starts_with('-')
                 && !branch.is_empty()
@@ -29,8 +43,14 @@ impl Store {
                     .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)),
             "Enter a new branch name",
         )?;
-        let roots = Self::roots(&self.db()?, project)?;
-        let repo = Path::new(roots.first().ok_or_else(missing)?);
+        let roots = Self::scope(&self.db()?, project, folder)?;
+        check(
+            roots.len() == 1,
+            "Select a project folder before creating a worktree",
+        )?;
+        let root = roots.first().ok_or_else(missing)?;
+        crate::folder::verify(root)?;
+        let repo = Path::new(root);
         git(repo, &["check-ref-format", "--branch", branch])?;
         let parent = self.directory().join("worktrees");
         std::fs::create_dir_all(&parent)?;

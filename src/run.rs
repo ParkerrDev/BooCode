@@ -99,7 +99,7 @@ impl Store {
         if let Some(value) = model {
             profile.apply_model(&value)?;
         }
-        let roots = Self::roots(db, project)?;
+        let roots = Self::context_roots(db, project, thread)?;
         let text = context(db, thread, parent, prompt)?;
         db.execute("UPDATE threads SET status='running' WHERE id=?", [thread])?;
         db.execute(

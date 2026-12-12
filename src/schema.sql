@@ -69,3 +69,12 @@ WHEN NEW.status!='running'
 BEGIN
  DELETE FROM live_turns WHERE thread=NEW.id;
 END;
+CREATE TABLE IF NOT EXISTS thread_folders(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ path TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS inherit_folder AFTER INSERT ON threads WHEN NEW.parent IS NOT NULL
+BEGIN
+ INSERT INTO thread_folders(thread,path)
+ SELECT NEW.id,path FROM thread_folders WHERE thread=NEW.parent;
+END;

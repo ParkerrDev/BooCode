@@ -100,3 +100,18 @@ with tempfile.TemporaryDirectory() as folder:
     with sqlite3.connect(Path(folder, 'state.db')) as db:
         assert db.execute('select body from messages where id=1').fetchone() == ('older revision',)
         assert db.execute("select count(*) from messages").fetchone() == (4204,)
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder).resolve()
+    (root / 'providers.json').write_text(json.dumps([{'name':'Echo', 'command':'cat'}]))
+    env = dict(os.environ, OMARCHYCODE_HOME=folder)
+    other = root / 'secondary-checkout'
+    other.mkdir()
+    subprocess.run([binary, 'root', '1', other], check=True, env=env, stdout=subprocess.DEVNULL)
+    exercise(folder, [(b'',b'Echo  /  1'), (b'draft', b'> draft'),
+                      (b'\x0bfolder\r',b'Working folder'),
+                      (b'secondary-checkout\r',b'> draft')])
+    assert json.loads(subprocess.check_output([binary, 'folder', '1'], env=env)) == str(other)
+    exercise(folder, [(b'',b'> draft'), (b'\x0bfolder\r', b'Working folder'),
+                      (b'All project\r', b'> draft')])
+    assert json.loads(subprocess.check_output([binary, 'folder', '1'], env=env)) is None

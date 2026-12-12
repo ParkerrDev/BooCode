@@ -75,6 +75,7 @@ enum Action {
     SetModel,
     Inspect,
     Launch(worker::App),
+    Scope(Option<String>),
     Clear,
     Quit,
     ConfirmQuit,
@@ -284,6 +285,23 @@ impl Studio {
         self.data.overview.threads.iter().find(|t| t.id == id)
     }
 
+    fn folder(&self) -> Option<&str> {
+        let target = self.active.target;
+        self.thread(target.thread.or(target.parent)?)
+            .and_then(|t| t.folder.as_deref())
+    }
+
+    fn working_folder(&self) -> Option<&str> {
+        if let Some(root) = self.folder() {
+            return Some(root);
+        }
+        let roots = &self.project()?.roots;
+        match roots.as_slice() {
+            [path] => Some(path),
+            _ => None,
+        }
+    }
+
     fn busy(&self) -> bool {
         self.active.target.thread.is_some_and(|id| {
             self.jobs.contains_key(&id) || self.thread(id).is_some_and(|t| t.status == "running")
@@ -314,8 +332,14 @@ impl Studio {
             Action::Submit => self.submit(),
             Action::Inspect => self.inspect(),
             Action::Launch(app) => {
-                if let Some(root) = self.project().and_then(|p| p.roots.first()) {
-                    self.write(Change::Launch(app, root.clone()));
+                if let Some(root) = self.working_folder() {
+                    self.write(Change::Launch(
+                        app,
+                        self.active.target.project,
+                        root.to_owned(),
+                    ));
+                } else {
+                    self.note = Some("Choose a working folder in Project folders.".into());
                 }
             }
             Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
@@ -325,6 +349,11 @@ impl Studio {
                     self.note = Some("Copied to clipboard".into());
                 }
             }
+            Action::Scope(path) => self.write(Change::Scope(
+                self.active.target,
+                self.active.provider.clone(),
+                path,
+            )),
             Action::SetModel => self.set_model(),
             Action::CopyModels => {
                 if let Some(result) = &self.models {
@@ -431,9 +460,9 @@ impl Studio {
 
     fn receive(&mut self, event: Event, tx: &mut Tx) {
         match event {
-            Event::Review(id, value) => {
+            Event::Review(id, folder, value) => {
                 self.pending.review = None;
-                if id == self.active.target.project {
+                if id == self.active.target.project && folder.as_deref() == self.folder() {
                     self.review = Some(value);
                 } else if self.panel == Some(Panel::Changes) {
                     self.inspect();
@@ -536,7 +565,7 @@ impl Studio {
                 return;
             }
             Done::Saved => (),
-            Done::Model(id) => {
+            Done::Configured(id) => {
                 self.active.target.thread = Some(id);
                 self.active.target.parent = None;
                 self.persist();

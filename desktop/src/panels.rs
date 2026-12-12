@@ -90,7 +90,11 @@ impl Studio {
         }
         let value = self.field.text.trim().to_owned();
         match self.panel {
-            Some(Panel::Changes) => self.write(Change::Worktree(self.active.target.project, value)),
+            Some(Panel::Changes) => self.write(Change::Worktree(
+                self.active.target.project,
+                value,
+                self.folder().map(str::to_owned),
+            )),
             Some(Panel::Project) => {
                 let name = if self.name.text.trim().is_empty() {
                     Path::new(&value)
@@ -234,6 +238,33 @@ impl Studio {
             .child(input)
     }
 
+    fn folder_row(&self, key: &str, path: Option<&str>) -> El {
+        let c = self.data.colors;
+        let selected =
+            self.folder() == path || (self.folder().is_none() && self.working_folder() == path);
+        let label = path.unwrap_or("All project folders");
+        let color = if selected { c.signal } else { c.muted };
+        let mut item = button(key, label, c, Action::Scope(path.map(str::to_owned)))
+            .h(42.)
+            .help(label)
+            .child(Icon::Folder.draw(17., color))
+            .child(
+                text(label)
+                    .font(CODE)
+                    .color(c.text)
+                    .grow(1.)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate(),
+            );
+        if selected {
+            item = item
+                .fill(color.alpha(0.09))
+                .child(text("In use").font(CAPTION).color(color));
+        }
+        item
+    }
+
     fn form(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(14.);
@@ -243,20 +274,11 @@ impl Studio {
         if panel == Panel::Folder
             && let Some(project) = self.project()
         {
-            for root in project.roots.iter().take(32) {
-                fields = fields.child(
-                    row()
-                        .gap(10.)
-                        .center_y()
-                        .child(Icon::Folder.draw(18., c.muted))
-                        .child(
-                            text(root.clone())
-                                .font(CODE)
-                                .color(c.text)
-                                .wrap_anywhere()
-                                .shrink(),
-                        ),
-                );
+            if project.roots.len() > 1 {
+                fields = fields.child(self.folder_row("scope-all", None));
+            }
+            for (i, path) in project.roots.iter().enumerate().take(32) {
+                fields = fields.child(self.folder_row(&format!("scope-{i}"), Some(path)));
             }
         }
         if panel == Panel::AddProfile {
@@ -520,7 +542,7 @@ impl Studio {
         if self.pending.review.is_none()
             && let Some(worker) = &self.worker
         {
-            match worker.review(self.active.target.project) {
+            match worker.review(self.active.target.project, self.folder().map(str::to_owned)) {
                 Ok(()) => self.pending.review = Some(self.active.target.project),
                 Err(e) => self.note = Some(e.to_string()),
             }
@@ -591,7 +613,8 @@ impl Studio {
             )
             .child(self.patch())
             .child(
-                text("Start a separate project from HEAD in the first folder.")
+                text(self.working_folder().map_or_else(||"Choose a working folder in Project folders to open a terminal or create a worktree.".into(),
+                |path|format!("Create a worktree from HEAD in {path}")))
                     .color(c.muted)
                     .font(LABEL)
                     .wrap(),

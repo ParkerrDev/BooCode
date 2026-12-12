@@ -11,6 +11,9 @@ use tokio::{
 };
 
 fn command(req: &Request) -> Result<(Command, String)> {
+    for root in &req.roots {
+        crate::folder::verify(root)?;
+    }
     let profile = &req.profile;
     let mut cmd = if profile.command == "omarchycode" {
         Command::new(

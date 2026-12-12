@@ -465,3 +465,88 @@ fn stop_permission_expires_before_the_next_turn_in_the_same_thread() -> Result<(
     }
     Ok(())
 }
+
+fn repository(path: &std::path::Path, branch: &str) -> Result<String> {
+    fs::create_dir(path)?;
+    let run = |args: &[&str]| -> Result<()> {
+        let data = std::process::Command::new("git")
+            .current_dir(path)
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "user.email=114211845+ParkerrDev@users.noreply.github.com",
+                "-c",
+                "user.name=ParkerrDev",
+            ])
+            .args(args)
+            .output()?;
+        anyhow::ensure!(
+            data.status.success(),
+            "{}",
+            String::from_utf8_lossy(&data.stderr)
+        );
+        Ok(())
+    };
+    run(&["init", "-b", branch])?;
+    fs::write(path.join("data"), branch)?;
+    run(&["add", "data"])?;
+    run(&["commit", "-m", "baseline"])?;
+    fs::write(path.join("data"), format!("dirty-{branch}"))?;
+    Ok(path.canonicalize()?.to_string_lossy().into_owned())
+}
+
+#[test]
+fn working_folder_scopes_context_git_delegation_and_missing_paths() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let first = repository(&dir.path().join("first"), "master")?;
+    let second = repository(&dir.path().join("second"), "feature")?;
+    let project = store.project("shared", &[first.clone(), second.clone()])?;
+    store.add_profile(Profile {
+        name: "Read".into(),
+        command: "sh".into(),
+        args: vec![
+            "-c".into(),
+            r#"cat data; printf '%s' "$OMARCHYCODE_ROOTS"; cat"#.into(),
+        ],
+        home: None,
+        usage_file: None,
+    })?;
+    let parent = store.thread_in_folder(project, "Read", None, Some(&second))?;
+    let child = store.thread(project, "Read", Some(parent))?;
+    let store = Store::at(dir.path())?;
+    store.set_folder(parent, Some(&first))?;
+    let outside = dir.path().to_string_lossy();
+    assert!(store.set_folder(parent, Some(&outside)).is_err());
+    assert!(
+        store
+            .thread_in_folder(project, "Read", None, Some(&outside))
+            .is_err()
+    );
+    let answer = send(&store, child, "read")?;
+    assert!(
+        answer.contains("dirty-feature") && answer.contains(&second) && !answer.contains(&first)
+    );
+    assert!(send(&store, parent, "read")?.contains("dirty-master"));
+    let diff = store.review_folder(project, Some(&second))?;
+    assert!(diff.contains("+dirty-feature") && !diff.contains("dirty-master"));
+    assert!(store.worktree(project, "ambiguous").is_err());
+    let checkout = store.worktree_in(project, "isolated", Some(&second))?;
+    let branch = store.thread(checkout, "Read", None)?;
+    assert!(send(&store, branch, "read")?.starts_with("feature"));
+    fs::rename(&first, dir.path().join("offline"))?;
+    assert!(send(&store, parent, "read").is_err());
+    assert!(send(&store, child, "read")?.starts_with("dirty-feature"));
+    store.set_folder(child, None)?;
+    assert!(send(&store, child, "all").is_err());
+    std::os::unix::fs::symlink(&second, &first)?;
+    assert!(send(&store, parent, "read").is_err());
+    assert!(
+        store
+            .worktree_in(project, "redirected", Some(&first))
+            .is_err()
+    );
+    Ok(())
+}
