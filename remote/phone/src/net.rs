@@ -1,7 +1,7 @@
-use crate::link::Link;
+use crate::link::{Link, PAIR, UNPAIR};
 pub const TUNNEL: bool = cfg!(any(target_abi = "sim", test));
 const LIMIT: u64 = 16 * 1024 * 1024;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Url, blocking::Client, header, redirect};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -43,6 +43,8 @@ pub struct Message {
     pub role: String,
     pub body: String,
     pub edited: bool,
+    #[serde(default)]
+    pub can_redo: bool,
     pub version: i64,
 }
 #[derive(Deserialize, Default)]
@@ -56,6 +58,13 @@ pub struct Transcript {
 }
 
 #[derive(Deserialize)]
+pub struct Branch {
+    pub thread: i64,
+    pub title: String,
+    pub origin: Option<i64>,
+    pub message: Option<i64>,
+}
+#[derive(Deserialize)]
 pub struct Revision {
     pub body: String,
     pub depth: u32,
@@ -63,12 +72,13 @@ pub struct Revision {
 }
 
 #[derive(Clone)]
-pub struct Gateway {
-    origin: Url,
-    auth: header::HeaderValue,
+pub enum Gateway {
+    Manual(Url, header::HeaderValue),
+    Paired(Link),
 }
 
 pub enum Query {
+    Disconnect,
     Projects,
     Catalog(String),
     Earlier(i64, i64, u32),
@@ -78,12 +88,17 @@ pub enum Query {
     Stop(i64, String),
     Edit(i64, i64, String),
     Undo(i64, i64),
+    Redo(i64, i64),
+    Fork(i64, i64, String, bool),
+    Tree(i64, i64),
 }
 
 pub enum Reply {
+    Disconnected,
     Paired(Box<Gateway>),
     Projects(Workspace),
     Catalog(String, Vec<String>),
+    Tree(Vec<Branch>),
     Earlier(Revision),
     Messages(i64, i64, Transcript),
     Created(Thread),
@@ -111,22 +126,34 @@ impl Gateway {
                     && origin.host_str() == Some("127.0.0.1")),
             "Use a private HTTPS address."
         );
-        let key = key.trim();
+        Ok(Self::Manual(origin, Self::authorize(key.trim())?))
+    }
+
+    fn authorize(key: &str) -> Result<header::HeaderValue> {
         ensure!(
             key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
             "The key needs 64 hexadecimal digits."
         );
         let mut auth = header::HeaderValue::from_str(&format!("Bearer {key}"))?;
         auth.set_sensitive(true);
-        Ok(Self { origin, auth })
+        Ok(auth)
     }
 
     pub fn pair(mut link: Link) -> Result<Reply> {
-        let address = link.route(TUNNEL)?.to_owned();
-        let invitation = Self::new(&address, &link.secret)?;
-        let data = invitation.exchange("v2/pair", Some(&link.claim()), 1024)?;
+        let invitation = Self::Paired(link.clone());
+        let data = invitation.exchange(PAIR, Some(&link.claim()), 1024)?;
         link.accept(serde_json::from_slice(&data)?)?;
-        Ok(Reply::Paired(Box::new(Self::new(&address, &link.secret)?)))
+        Ok(Reply::Paired(Box::new(Self::Paired(link))))
+    }
+
+    fn destination(&self) -> Result<(Url, header::HeaderValue)> {
+        match self {
+            Self::Manual(url, key) => Ok((url.clone(), key.clone())),
+            Self::Paired(link) => {
+                let url = Url::parse(link.route(TUNNEL)?)?;
+                Ok((url, Self::authorize(&link.secret)?))
+            }
+        }
     }
 
     fn request(&self, path: &str, body: Option<&impl Serialize>) -> Result<Vec<u8>> {
@@ -135,11 +162,14 @@ impl Gateway {
 
     fn exchange(&self, path: &str, body: Option<&impl Serialize>, limit: u64) -> Result<Vec<u8>> {
         let client = Client::builder()
+            .use_preconfigured_tls(crate::link::tls()?)
+            .retry(reqwest::retry::never())
             .no_proxy()
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .build()?;
-        let endpoint = self.origin.join(path)?;
+        let (origin, auth) = self.destination()?;
+        let endpoint = origin.join(path)?;
         let request = if let Some(data) = body {
             client
                 .post(endpoint)
@@ -149,7 +179,7 @@ impl Gateway {
             client.get(endpoint)
         };
         let response = request
-            .header(header::AUTHORIZATION, self.auth.clone())
+            .header(header::AUTHORIZATION, auth)
             .send()
             .map_err(|_| {
                 anyhow::anyhow!("Could not reach this computer. Refresh before retrying.")
@@ -207,9 +237,41 @@ impl Gateway {
         Ok(Reply::Messages(id, before, transcript))
     }
 
+    fn branch_action(&self, query: Query) -> Result<Reply> {
+        match query {
+            Query::Fork(id, version, body, resend) => {
+                let data = self
+                    .request(
+                        "branch",
+                        Some(&json!({"id":id,"version":version,"body":body,"resend":resend})),
+                    )
+                    .context("Branch request failed. Check Projects before retrying.")?;
+                Ok(Reply::Created(serde_json::from_slice(&data)?))
+            }
+            Query::Tree(id, after) => {
+                let data = self.request("branches", Some(&json!({"id":id,"after":after})))?;
+                let branches: Vec<Branch> = serde_json::from_slice(&data)?;
+                ensure!(branches.len() <= 100, "Unexpected branch count");
+                Ok(Reply::Tree(branches))
+            }
+            Query::Redo(id, version) => {
+                self.request("redo", Some(&json!({"id":id,"version":version})))?;
+                Ok(Reply::Changed)
+            }
+            _ => bail!("Invalid branch request"),
+        }
+    }
+
     pub fn execute(&self, query: Query) -> Result<Reply> {
         match query {
+            Query::Disconnect => {
+                self.exchange(UNPAIR, Some(&()), 1024).context(
+                    "Disconnected here. Check the computer's device list to confirm removal.",
+                )?;
+                Ok(Reply::Disconnected)
+            }
             Query::Projects => self.workspace(),
+            q @ (Query::Fork(..) | Query::Tree(..) | Query::Redo(..)) => self.branch_action(q),
             Query::Catalog(search) => {
                 let matches: Vec<String> =
                     serde_json::from_slice(&self.request("prompts", Some(&search))?)?;

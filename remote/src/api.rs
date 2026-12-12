@@ -237,3 +237,53 @@ pub async fn stop(State(state): State<Shared>, Json(input): Json<Target>) -> Rep
     .await
     .map(Json)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fork {
+    id: i64,
+    version: i64,
+    body: String,
+    resend: bool,
+}
+
+pub async fn branch(State(state): State<Shared>, Json(input): Json<Fork>) -> Reply<Thread> {
+    let start = blocking(&state, move |s| {
+        s.branch(
+            input.id,
+            Some(input.version),
+            Some(&input.body),
+            input.resend,
+        )
+    })
+    .await?;
+    let id = start.thread;
+    if let Some(prompt) = start.prompt {
+        jobs::start(state.clone(), id, prompt).await?;
+    }
+    blocking(&state, move |s| s.thread_by_id(id))
+        .await
+        .map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tree {
+    id: i64,
+    after: i64,
+}
+
+pub async fn branches(
+    State(state): State<Shared>,
+    Json(input): Json<Tree>,
+) -> Reply<Vec<omarchycode::Branch>> {
+    blocking(&state, move |s| s.branches(input.id, input.after))
+        .await
+        .map(Json)
+}
+
+pub async fn redo(State(state): State<Shared>, Json(input): Json<Undo>) -> Reply<()> {
+    blocking(&state, move |s| s.redo(input.id, Some(input.version)))
+        .await
+        .map(Json)
+}

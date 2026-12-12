@@ -62,6 +62,45 @@ you tapped it. A repeated or delayed request cannot stop its replacement.
 With the default control scope, Stop appears only for runs that this gateway
 started. Upgrade the phone and gateway together to use Stop.
 
+## Pair with a QR code
+
+Keep the gateway key on the host. With the gateway running, open a second
+terminal on the host and issue a one-time invitation. Replace the example
+addresses with your private HTTPS endpoints. Each certificate must cover
+its hostname or IP address and chain to a root trusted by the client OS.
+
+```sh
+key="$HOME/.config/omarchycode/remote.key"
+qr="$(dirname "$key")/phone.svg"
+target/release/omarchycode-remote invite "$key" view https://desk.local "$qr" https://desk.example
+```
+
+The first address must be a private IP or a `.local` name. Omit the last
+address for LAN only. Both routes must reach the same gateway. Before each
+phone request or desktop sync, the client tries the LAN route first. It
+uses the second route only when it cannot reach the first by TCP. TLS
+failures and HTTP errors stop the request. Writes never retry automatically.
+
+Display the private SVG locally. Scan it with iPhone Camera, check both
+addresses and the permission, then tap **Pair with computer**. For editing
+and agent runs, use `control` instead of `view` and start the gateway with
+`--control`. If the first workspace read fails, tap **Retry** to keep the
+same session. Disconnect releases the phone's grant when the host is
+reachable. A phone grant expires 24 hours after pairing. The app keeps
+it in memory, so a fresh launch requires a new code.
+
+An invitation expires in five minutes. Issuing another with the same key
+invalidates the previous unused one. Delete the SVG after pairing. Choose
+a new filename if it already exists. Never post a code or decoded link.
+
+On the host, list device IDs and revoke a lost device by its ID. Use
+`revoke 0` to cancel all unclaimed invitations for this workspace.
+
+```sh
+target/release/omarchycode-remote devices
+target/release/omarchycode-remote revoke 3
+```
+
 ## On iPhone
 
 The phone app uses Rust and Rune. On strixy, check the simulator's state
@@ -72,8 +111,8 @@ CARGO_TARGET_DIR="$PWD/target/iphone-rune" CARGO_PROFILE_DEV_DEBUG=0 \
   simbox dev test "$PWD/remote/phone" --device iphone18max
 ```
 
-Use the computer's private HTTPS origin without a path, and enter the 64 hex
-digits from the key file. Only simulator builds also accept HTTP on
+For manual setup, use the computer's private HTTPS origin without a path
+and enter the 64 hex digits from the key file. Only simulator builds also accept HTTP on
 127.0.0.1 for local tests. The app keeps the key in memory for this
 connection. Disconnect to end the session. A physical installation
 requires signing and a provisioned device.
@@ -134,8 +173,28 @@ On the computer serving the workspace, enable two-way sync.
 target/release/omarchycode-remote "$HOME/.config/omarchycode/remote.key" --sync
 ```
 
-On the second computer, use a private copy of the same key and the server's
-private HTTPS origin. Run this command whenever you want to exchange changes.
+For a separate, revocable profile, issue a sync code on the host.
+
+```sh
+key="$HOME/.config/omarchycode/remote.key"
+target/release/omarchycode-remote invite "$key" sync https://desk.local "$(dirname "$key")/sync.svg"
+```
+
+On the second computer, pipe the decoded invitation into `pair`. This
+example reads a privately transferred SVG with ImageMagick and ZBar.
+Keep the profile outside the project. The destination directory must
+exist, and the file must be new. A sync grant lasts until revoked.
+
+```sh
+profile="$HOME/.config/omarchycode/desk.json"
+mkdir -p "$(dirname "$profile")"
+magick sync.svg png:- | zbarimg --quiet --raw - | target/release/omarchycode-remote pair "$profile"
+target/release/omarchycode-remote sync "$profile"
+```
+
+Repeat only the last command for later exchanges. The same conflict flags
+below work with a profile. For manual setup on the second computer, use a
+private copy of the same key and the server's private HTTPS origin.
 
 ```sh
 key="$HOME/.config/omarchycode/remote.key"
@@ -215,6 +274,12 @@ to the test address. From this repository run the following commands.
 cargo build --locked -p omarchycode -p omarchycode-remote
 bin/check-phone
 ```
+
+For the QR path, run `bin/check-phone --qr` with ImageMagick and ZBar
+available. It decodes a generated code, opens the invitation in the
+simulator and checks that cancellation creates no grant. It then confirms
+pairing and runs the same conversation checks. The loopback simulator test
+does not exercise a physical iPhone's HTTPS trust settings.
 
 The check uses only the virtual phone and a temporary loopback gateway on
 port 27128. It verifies conflict rejection, refresh, undo, prompt insertion,

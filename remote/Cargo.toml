@@ -18,7 +18,9 @@ subtle = "2.6"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "signal"] }
 
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-platform-verifier = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots"] }
 serde_json = "1"
 
 [dev-dependencies]

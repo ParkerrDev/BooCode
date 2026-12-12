@@ -139,6 +139,8 @@ impl Peer {
             "Use HTTPS or a local tunnel"
         );
         let client = Client::builder()
+            .use_preconfigured_tls(crate::link::tls()?)
+            .retry(reqwest::retry::never())
             .no_proxy()
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(30))

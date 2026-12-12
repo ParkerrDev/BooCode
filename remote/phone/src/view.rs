@@ -97,7 +97,31 @@ impl Style {
             .border(1.0, self.colors.card_border)
     }
 
+    fn paired(&self, s: &State) -> El {
+        if s.busy {
+            return self.note("Loading workspace…");
+        }
+        col()
+            .w_full()
+            .gap(12.)
+            .child(self.note("Paired. Retry loading your workspace without scanning another code."))
+            .child(
+                self.button("retry-workspace", "Retry", true, State::connect)
+                    .w_full(),
+            )
+            .child(
+                self.button("disconnect", "Disconnect", false, State::disconnect)
+                    .w_full(),
+            )
+    }
+
     fn connect(&self, s: &State) -> El {
+        if s.paired() {
+            return self.paired(s);
+        }
+        if s.busy && s.gateway.is_none() {
+            return self.note("Updating connection…");
+        }
         if let Some(link) = &s.invitation {
             let mut fields = col()
                 .w_full()
@@ -283,6 +307,11 @@ impl Style {
                     s.request(Query::Undo(id, version));
                 }));
             }
+            if m.can_redo {
+                header = header.child(self.button(format!("redo-{id}"), "Redo", false, move |s| {
+                    s.request(Query::Redo(id, version));
+                }));
+            }
             header = header.child(self.button(format!("edit-{id}"), "Edit", false, move |s| {
                 if let Some(msg) = s.transcript.messages.iter().find(|msg| msg.id == id) {
                     s.edits = TextEdit::new(msg.body.clone());
@@ -459,6 +488,46 @@ impl Style {
             .child(list)
     }
 
+    fn branches(&self, s: &State) -> El {
+        let mut list = scroll("tree", false);
+        for branch in &s.tree {
+            let id = branch.thread;
+            let label = branch.origin.zip(branch.message).map_or_else(
+                || "Original".into(),
+                |(from, m)| format!("From #{from} · Message {m}"),
+            );
+            list = list
+                .child(self.note(label))
+                .child(
+                    self.button(
+                        format!("branch-{id}"),
+                        &format!("#{id}"),
+                        id == s.thread,
+                        move |s| {
+                            s.save_draft();
+                            s.chat(id);
+                        },
+                    )
+                    .w_full(),
+                )
+                .child(self.note(branch.title.clone()));
+        }
+        if s.tree.len() == 100
+            && let Some(last) = s.tree.last()
+        {
+            let after = last.thread;
+            list = list.child(self.button("tree-more", "More branches", false, move |s| {
+                s.request(Query::Tree(s.thread, after));
+            }));
+        }
+        if s.tree.first().is_none_or(|b| b.origin.is_some()) {
+            list = list.child(self.button("tree-start", "First page", false, |s| {
+                s.request(Query::Tree(s.thread, 0));
+            }));
+        }
+        viewport(list)
+    }
+
     fn editor(&self, s: &State, id: i64, version: i64) -> El {
         let message = s.transcript.messages.iter().find(|m| m.id == id);
         let max = if message.is_some_and(|m| m.role == "assistant") {
@@ -471,7 +540,7 @@ impl Style {
             .w_full()
             .grow(1.0)
             .gap(12.0)
-            .child(self.note("Edits update recent context. Earlier actions stay unchanged."))
+            .child(self.note("Branches keep the original chat and share project files."))
             .child(
                 self.field(&s.edits, "edit-body", "Message")
                     .w_full()
@@ -487,7 +556,30 @@ impl Style {
                 .w_full(),
             );
         }
-        page.child(
+        let user = message.is_some_and(|m| m.role == "user");
+        let mut actions = row().w_full().gap(8.).flex_wrap().child(self.button(
+            "fork",
+            "Branch",
+            false,
+            move |s| {
+                s.request(Query::Fork(id, version, s.edits.text.clone(), false));
+            },
+        ));
+        if user || unchanged {
+            actions = actions.child(self.button(
+                "retry",
+                if user {
+                    "Resend on branch"
+                } else {
+                    "Regenerate on branch"
+                },
+                false,
+                move |s| {
+                    s.request(Query::Fork(id, version, s.edits.text.clone(), true));
+                },
+            ));
+        }
+        page.child(actions).child(
             self.button("save", "Save", true, move |s| {
                 s.request(Query::Edit(id, version, s.edits.text.clone()));
             })
@@ -563,6 +655,11 @@ fn navigation(s: &State, ui: &Style) -> El {
             .gap(10.0)
             .center_y()
             .child(ui.button("back", action, false, State::back));
+    if s.page == Page::Chat && s.ws.control {
+        nav = nav.child(ui.button("branches", "Branches", false, |s| {
+            s.request(Query::Tree(s.thread, 0));
+        }));
+    }
     if matches!(s.page, Page::Projects | Page::Chat) {
         nav = nav.child(el().grow(1.0)).child(ui.button(
             "refresh",
@@ -607,6 +704,7 @@ pub fn screen(s: &State, cx: &mut Cx<State>) -> El {
                     .map_or("Thread", |t| t.provider.as_str());
             (provider, ui.chat(s))
         }
+        Page::Tree => ("Branches", ui.branches(s)),
         Page::Catalog => ("Insert prompt", ui.catalog(s)),
         Page::Editor(id, version) => match &s.prior {
             Some(prior) => ("Earlier versions", ui.earlier(id, version, prior)),

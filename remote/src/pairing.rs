@@ -2,7 +2,7 @@ use crate::{
     access::read_key,
     cli::USAGE,
     grants,
-    link::{Grant, Link, Scope},
+    link::{Grant, Link, PAIR, Scope, UNPAIR},
     sync::{Peer, Report, Resolve},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -14,6 +14,7 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::Path,
 };
+use tempfile::NamedTempFile;
 
 fn create(path: &Path, body: &[u8]) -> Result<()> {
     let mut output = File::options()
@@ -71,7 +72,7 @@ pub async fn command(args: &[OsString]) -> Result<()> {
     let store = Store::open()?;
     match args {
         [op, tail @ ..] if op == "invite" => invite(&store, tail),
-        [op, profile] if op == "pair" => pair(&store, Path::new(profile)).await,
+        [op, profile] if op == "pair" => pair(&store, Path::new(profile), io::stdin()).await,
         [op] if op == "devices" => {
             for (id, scope, created) in grants::devices(&store)? {
                 writeln!(io::stdout(), "{id}\t{scope}\t{created}")?;
@@ -88,20 +89,48 @@ async fn endpoint(link: &Link) -> Result<String> {
     tokio::task::spawn_blocking(move || routes.route(true).map(str::to_owned)).await?
 }
 
-async fn pair(store: &Store, profile: &Path) -> Result<()> {
-    ensure!(!profile.try_exists()?, "Choose a new device profile");
+fn reserve_profile(profile: &Path) -> Result<NamedTempFile> {
+    match profile.symlink_metadata() {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (),
+        Err(err) => return Err(err.into()),
+        Ok(_) => bail!("Choose a new device profile"),
+    }
+    let dir = profile
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    NamedTempFile::new_in(dir).context("Cannot write a private profile in this directory")
+}
+
+fn save_profile(mut temp: NamedTempFile, profile: &Path, link: &Link) -> Result<()> {
+    temp.write_all(&serde_json::to_vec(link)?)?;
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(profile)?;
+    Ok(())
+}
+
+async fn pair(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
+    let temp = reserve_profile(profile)?;
     let mut raw = String::new();
-    io::stdin().take(1101).read_to_string(&mut raw)?;
+    input.take(1101).read_to_string(&mut raw)?;
     ensure!(raw.len() <= 1100, "Invalid invitation");
     let mut link = Link::parse(&raw, true)?;
     ensure!(
         link.scope == Scope::Sync && link.workspace != grants::workspace(store)?,
         "Scan another computer's sync invitation"
     );
-    let peer = Peer::new(&endpoint(&link).await?, &format!("Bearer {}", link.secret))?;
-    let grant: Grant = peer.post(grants::PAIR, &link.claim()).await?;
+    let address = endpoint(&link).await?;
+    let peer = Peer::new(&address, &format!("Bearer {}", link.secret))?;
+    let grant: Grant = peer.post(PAIR, &link.claim()).await?;
     link.accept(grant)?;
-    create(profile, &serde_json::to_vec(&link)?)?;
+    if let Err(err) = save_profile(temp, profile, &link) {
+        let paired = Peer::new(&address, &format!("Bearer {}", link.secret))?;
+        let released: Result<()> = paired.post(UNPAIR, &()).await;
+        if released.is_err() {
+            return Err(err).context("Profile failed. Revoke the unused device on the host");
+        }
+        return Err(err).context("Profile failed. The unused device was revoked");
+    }
     writeln!(
         io::stdout(),
         "Paired. Run sync with this profile to exchange data."
@@ -127,4 +156,47 @@ pub async fn sync(profile: &Path, policy: Resolve) -> Result<Report> {
     let mut peer = Peer::new(&endpoint(&link).await?, &format!("Bearer {}", link.secret))?;
     peer.expected = Some(link.workspace);
     peer.sync(&Store::open()?, policy).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, io::Cursor, os::unix::fs::symlink};
+
+    #[tokio::test]
+    async fn qr_bad_destination_leaves_the_invitation_unread() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let dangling = dir.path().join("link");
+        symlink("missing", &dangling)?;
+        for path in [dangling, dir.path().join("missing/profile")] {
+            let mut input = Cursor::new("single use");
+            assert!(pair(&store, &path, &mut input).await.is_err());
+            assert_eq!(input.position(), 0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn qr_profile_is_private_and_survives_a_racing_writer() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("profile");
+        let link = Link {
+            scope: Scope::Sync,
+            workspace: "0".repeat(32),
+            secret: "a".repeat(64),
+            local: "https://desk.local".into(),
+            fallback: None,
+        };
+        let first = reserve_profile(&path)?;
+        let second = reserve_profile(&path)?;
+        save_profile(first, &path, &link)?;
+        let mut other = link.clone();
+        other.secret = "b".repeat(64);
+        assert!(save_profile(second, &path, &other).is_err());
+        assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
+        let saved: Link = serde_json::from_reader(File::open(path)?)?;
+        assert_eq!(saved.secret, link.secret);
+        Ok(())
+    }
 }

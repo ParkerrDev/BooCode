@@ -18,6 +18,7 @@ enum Page {
     Provider(i64, Option<i64>),
     Chat,
     Catalog,
+    Tree,
     Editor(i64, i64),
     Disconnect,
 }
@@ -29,6 +30,7 @@ struct State {
     invitation: Option<link::Link>,
     key: TextEdit,
     draft: TextEdit,
+    tree: Vec<net::Branch>,
     edits: TextEdit,
     prior: Option<net::Revision>,
     search: TextEdit,
@@ -53,10 +55,15 @@ impl State {
         }
     }
 
+    fn paired(&self) -> bool {
+        matches!(self.gateway, Some(Gateway::Paired(_)))
+    }
+
     fn scan(&mut self, url: &str, _: &mut Tx) {
         if self.busy
             || self.page != Page::Connect
             || self.invitation.is_some()
+            || self.paired()
             || !self.key.text.is_empty()
         {
             return;
@@ -72,6 +79,10 @@ impl State {
 
     fn connect(&mut self) {
         if self.busy {
+            return;
+        }
+        if self.paired() {
+            self.request(Query::Projects);
             return;
         }
         if let Some(invite) = self.invitation.take() {
@@ -140,7 +151,9 @@ impl State {
                 self.request(Query::Projects);
                 Page::Projects
             }
-            Page::Catalog | Page::Editor(..) | Page::Provider(_, Some(_)) => Page::Chat,
+            Page::Tree | Page::Catalog | Page::Editor(..) | Page::Provider(_, Some(_)) => {
+                Page::Chat
+            }
             Page::Projects if self.saved.is_empty() => {
                 self.disconnect();
                 Page::Connect
@@ -151,7 +164,12 @@ impl State {
     }
 
     fn disconnect(&mut self) {
+        self.error.clear();
+        if self.paired() {
+            self.request(Query::Disconnect);
+        }
         self.saved.clear();
+        self.tree.clear();
         self.draft.clear();
         self.edits.clear();
         self.prior = None;
@@ -187,6 +205,7 @@ impl State {
 
     fn accept(&mut self, reply: Reply, tx: &mut Tx) {
         match reply {
+            Reply::Disconnected => (),
             Reply::Paired(gateway) => {
                 self.gateway = Some(*gateway);
                 self.request(Query::Projects);
@@ -208,7 +227,14 @@ impl State {
                     self.show_messages(before, messages, tx);
                 }
             }
+            Reply::Tree(rows) => {
+                self.tree = rows;
+                self.page = Page::Tree;
+            }
             Reply::Created(thread) => {
+                if matches!(self.page, Page::Editor(..)) {
+                    self.save_draft();
+                }
                 let id = thread.id;
                 self.ws.threads.insert(0, thread);
                 self.chat(id);
@@ -227,17 +253,19 @@ impl State {
         }
     }
 
+    fn failed(&mut self, error: &anyhow::Error) {
+        self.error = error.to_string();
+        if self.page == Page::Connect && !self.paired() {
+            self.gateway = None;
+        }
+    }
+
     fn poll(&mut self, tx: &mut Tx) -> bool {
         if let Some(result) = self.worker.take() {
             self.busy = false;
             match result {
                 Ok(reply) => self.accept(reply, tx),
-                Err(error) => {
-                    self.error = error.to_string();
-                    if self.page == Page::Connect {
-                        self.gateway = None;
-                    }
-                }
+                Err(error) => self.failed(&error),
             }
             return true;
         }

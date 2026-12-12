@@ -74,7 +74,7 @@ pub async fn authorize(State(state): State<Shared>, mut request: Request, next: 
     let Ok(_slot) = access.slots.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
-    if request.uri().path() != crate::grants::PAIR && !access.valid(request.headers()) {
+    if request.uri().path() != crate::link::PAIR && !access.valid(request.headers()) {
         let Ok(scope) = crate::grants::scope(&state, request.headers(), request.uri().path()).await
         else {
             return StatusCode::UNAUTHORIZED.into_response();

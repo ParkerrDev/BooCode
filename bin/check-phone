@@ -82,6 +82,38 @@ def page_history(cli):
     print('PASS: three pages, edit and undo an older reply, return to latest with unsent draft')
 
 
+def branch_history(cli):
+    tap('thread-1')
+    tap('redo-2')
+    wait_for('Local edit')
+    tap('undo-2')
+    wait_for('id=redo-2')
+    tap('edit-2')
+    tap('fork')
+    wait_for('id=branches')
+    tap('branches')
+    wait_for('id=branch-1')
+    family = json.loads(cli('branches', '1'))
+    assert len(family) == 2 and family[1]['origin'] == 1
+    branch = family[1]['thread']
+    copied = json.loads(cli('messages', str(branch)))
+    assert len(copied) == 2 and copied[1]['body'] == 'Check the workspace'
+    tap(f'branch-{branch}')
+    tap(f"edit-{copied[1]['id']}")
+    tap('retry')
+    wait_for('id=branches')
+    tap('branches')
+    family = json.loads(cli('branches', '1'))
+    assert len(family) == 3 and family[2]['origin'] == branch
+    assert family[2]['action'] == 'regenerate'
+    assert len(json.loads(cli('messages', '1'))) == 4
+    tap('branch-1')
+    wait_for('id=edit-4')
+    tap('back')
+    wait_for('id=thread-1')
+    print('PASS: redo, branch, regenerate and return to the original four messages')
+
+
 def open_invitation(link):
     simulator('open-url', link.decode().strip())
     first = wait_for('Open in “pBrainCode”[?]|id=pair ')
@@ -211,6 +243,7 @@ def exercise(cli, key):
     tap('back')
     wait_for('id=thread-2')
     page_history(cli)
+    branch_history(cli)
     tap('back')
     tap('disconnect')
     wait_for('id=connect')

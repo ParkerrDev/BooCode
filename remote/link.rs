@@ -1,10 +1,18 @@
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
+use rustls_platform_verifier::ConfigVerifierExt;
 use serde::{Deserialize, Serialize};
 use std::{
     net::{IpAddr, TcpStream, ToSocketAddrs},
     time::Duration,
 };
+
+pub const PAIR: &str = "/v2/pair";
+pub const UNPAIR: &str = "/v2/unpair";
+
+pub fn tls() -> Result<rustls::ClientConfig> {
+    Ok(rustls::ClientConfig::with_platform_verifier()?)
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

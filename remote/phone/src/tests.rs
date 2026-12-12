@@ -111,3 +111,33 @@ fn scanned_links_require_a_tap_and_cannot_replace_an_active_session() -> Result<
     assert!(rt.state.invitation.is_none());
     Ok(())
 }
+
+#[test]
+fn qr_failed_first_read_keeps_both_routes_and_the_redeemed_grant() -> Result<()> {
+    let url = format!(
+        "pbraincode://pair#1~view~{}~{}~https://desk.local~https://remote.test",
+        "0".repeat(32),
+        "a".repeat(64)
+    );
+    let mut paired = link::Link::parse(&url, false)?;
+    let session = "b".repeat(64);
+    paired.accept(link::Grant {
+        claim: paired.claim(),
+        key: session.clone(),
+    })?;
+    let mut state = State::initial();
+    state.gateway = Some(Gateway::Paired(paired));
+    state.failed(&anyhow::anyhow!("Network changed"));
+    let mut rt = Runtime::new(state, view::screen, (393., 852.), Env::new(true, 3.));
+    rt.update(|s, tx| s.scan(&url, tx));
+    rt.frame(0.);
+    assert!(rt.find("retry-workspace").is_some() && rt.find("disconnect").is_some());
+    assert!(rt.find("key").is_none() && rt.state.invitation.is_none());
+    let Some(Gateway::Paired(link)) = &rt.state.gateway else {
+        anyhow::bail!("Lost the paired session")
+    };
+    assert_eq!(link.secret, session);
+    assert_eq!(link.local, "https://desk.local");
+    assert_eq!(link.fallback.as_deref(), Some("https://remote.test"));
+    Ok(())
+}

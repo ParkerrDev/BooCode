@@ -14,7 +14,7 @@ use omarchycode::Store;
 use rusqlite::{Connection, params};
 use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
 
-pub const PAIR: &str = "/v2/pair";
+const PHONE_LIFETIME: i64 = 24 * 60 * 60;
 
 pub fn random() -> Result<String> {
     let mut bytes = [0u8; 32];
@@ -59,8 +59,17 @@ pub fn issue(store: &Store, issuer: &str, scope: Scope, secret: &str) -> Result<
     Ok(())
 }
 
+fn expire_phones(db: &Connection) -> Result<()> {
+    db.execute(
+        "DELETE FROM devices WHERE scope!='sync' AND created<=unixepoch()-?",
+        [PHONE_LIFETIME],
+    )?;
+    Ok(())
+}
+
 pub fn devices(store: &Store) -> Result<Vec<(i64, String, i64)>> {
     let db = database(store)?;
+    expire_phones(&db)?;
     let mut stmt = db.prepare("SELECT id,scope,created FROM devices ORDER BY id DESC LIMIT 64")?;
     Ok(stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
@@ -86,6 +95,7 @@ fn redeem(store: &Store, issuer: &str, digest: &str, claim: Claim) -> Result<Gra
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     ensure!(tx.execute("DELETE FROM invitations WHERE issuer=? AND digest=? AND scope=? AND workspace=? AND deadline>unixepoch()",
         params![issuer,digest,claim.scope.name(),claim.workspace])?==1,"Invalid invitation");
+    expire_phones(&tx)?;
     ensure!(
         tx.query_row("SELECT count(*) FROM devices", [], |r| r.get::<_, i64>(0))? < 64,
         "Remove an unused device"
@@ -130,6 +140,27 @@ pub async fn pair(
         .map_err(|_| StatusCode::UNAUTHORIZED)
 }
 
+pub async fn unpair(
+    State(s): State<Shared>,
+    grant: Option<axum::Extension<Scope>>,
+    headers: HeaderMap,
+) -> Result<Json<()>, StatusCode> {
+    if grant.is_none() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let digest = digest(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let issuer = s.access.issuer();
+    blocking(&s, move |store| {
+        database(&store)?.execute(
+            "DELETE FROM devices WHERE issuer=? AND digest=? AND workspace=?",
+            params![issuer, digest, workspace(&store)?],
+        )?;
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .map(Json)
+}
+
 pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope> {
     let token = digest(headers).context("Missing key")?;
     let issuer = s.access.issuer();
@@ -139,8 +170,9 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
         Ok::<_, anyhow::Error>(db.query_row(
-            "SELECT scope FROM devices WHERE issuer=? AND digest=? AND workspace=?",
-            params![issuer, token, workspace(&store)?],
+            "SELECT scope FROM devices WHERE issuer=? AND digest=? AND workspace=?
+                AND (scope='sync' OR created>unixepoch()-?)",
+            params![issuer, token, workspace(&store)?, PHONE_LIFETIME],
             |r| r.get::<_, String>(0),
         )?)
     })
@@ -150,23 +182,27 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
     let visible = path == "/v1/workspace"
         || path.starts_with("/v1/messages/")
         || path.starts_with("/v1/history/");
-    let allowed = match grant {
-        Scope::Sync => matches!(path, "/v2/sync" | "/v2/sync/prompts" | "/v2/sync/alerts"),
-        Scope::View => visible,
-        Scope::Control => {
-            visible
-                || matches!(
-                    path,
-                    "/v1/thread"
-                        | "/v1/revision"
-                        | "/v1/prompts"
-                        | "/v1/undo"
-                        | "/v1/stop"
-                        | "/v1/run"
-                        | "/v1/edit"
-                )
-        }
-    };
+    let allowed = path == crate::link::UNPAIR
+        || match grant {
+            Scope::Sync => matches!(path, "/v2/sync" | "/v2/sync/prompts" | "/v2/sync/alerts"),
+            Scope::View => visible,
+            Scope::Control => {
+                visible
+                    || matches!(
+                        path,
+                        "/v1/thread"
+                            | "/v1/revision"
+                            | "/v1/prompts"
+                            | "/v1/undo"
+                            | "/v1/branch"
+                            | "/v1/branches"
+                            | "/v1/redo"
+                            | "/v1/stop"
+                            | "/v1/run"
+                            | "/v1/edit"
+                    )
+            }
+        };
     ensure!(allowed, "Insufficient permissions");
     Ok(grant)
 }
