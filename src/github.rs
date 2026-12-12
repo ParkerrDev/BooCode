@@ -1,4 +1,6 @@
 //! Repository-scoped GitHub views shared by the desktop and terminal.
+mod links;
+pub use links::LinkedItem;
 mod publish;
 use crate::{
     Result, Store,
@@ -296,9 +298,21 @@ impl Store {
             return self.brain_command(thread, prompt);
         }
         let args: Vec<_> = words.take(5).collect();
+        if args.as_slice() == ["links"] {
+            return Some(match self.github_links(thread) {
+                Ok(rows) => {
+                    let mut parts = vec![format!("GitHub · {} linked items", rows.len())];
+                    for item in rows {
+                        parts.push(format!("{}\n{}", item.title, item.url));
+                    }
+                    parts.join("\n")
+                }
+                Err(e) => format!("GitHub · {e}"),
+            });
+        }
         if matches!(args.as_slice(), [] | ["help"]) {
             return Some(format!(
-                "GitHub · /github pulls · /github pr 123\n{}",
+                "GitHub · /github pulls · /github pr 123 · /github links\n{}",
                 usage()
             ));
         }

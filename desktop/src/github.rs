@@ -1,4 +1,5 @@
 mod compose;
+mod links;
 use crate::{
     Action as AppAction, Panel, Studio,
     controls::{BODY, CAPTION, CODE, Icon, LABEL, TITLE, button, named, scroll, small},
@@ -19,11 +20,17 @@ pub enum Action {
     Compose(Form),
     Publish,
     Link,
+    Items,
+    SaveItem,
+    OpenItem(usize),
+    RemoveItem(usize),
 }
 
 #[derive(Default)]
 pub struct Browser {
     form: Option<Form>,
+    items: Option<Vec<omarchycode::github::LinkedItem>>,
+    selected: Option<String>,
     ticket: u64,
     list: Query,
     query: Query,
@@ -51,6 +58,7 @@ impl Studio {
         let target = self.active.target;
         let folder = self.folder().map(str::to_owned);
         let repo = self.github.repo.clone();
+        let selected = self.github.selected.clone();
         let ticket = self.github.ticket.saturating_add(1);
         self.github.ticket = ticket;
         self.github.query = query;
@@ -60,9 +68,12 @@ impl Studio {
         self.github.result = None;
         if let Some(worker) = &self.worker {
             let work = worker.task(move |store| {
-                let result = store
-                    .github(target.project, folder.as_deref(), query, repo.as_deref())
-                    .map_err(|e| e.to_string());
+                let result = if let (Some(thread), Some(url)) = (target.thread, selected) {
+                    store.github_linked(thread, &url, Some(query))
+                } else {
+                    store.github(target.project, folder.as_deref(), query, repo.as_deref())
+                }
+                .map_err(|e| e.to_string());
                 Event::Github(Box::new(Response {
                     ticket,
                     target,
@@ -91,7 +102,10 @@ impl Studio {
     }
 
     pub fn github_action(&mut self, action: Action, tx: &mut Tx) {
-        if self.panel != Some(Panel::Github) || self.github.result.is_none() {
+        if self.panel != Some(Panel::Github)
+            || self.item_action(action)
+            || self.github.result.is_none()
+        {
             return;
         }
         if let Action::Compose(form) = action {
@@ -141,36 +155,14 @@ impl Studio {
         if let Some(form) = self.github.form {
             return self.github_form(form);
         }
-        let repo = self.github.repo.as_deref().unwrap_or("Selected project");
-        let mut header = row().center_y().gap(8.);
-        if !q.list() {
-            header = header
-                .child(small(
-                    "gh-back",
-                    "Back to list",
-                    Icon::Back,
-                    c,
-                    load(self.github.list),
-                ))
-                .child(text(format!("#{}", q.number)).font(TITLE).color(c.signal));
+        if let Some(items) = &self.github.items {
+            return self.linked_items(items);
         }
-        header = header
-            .child(
-                text(repo.to_owned())
-                    .font(TITLE)
-                    .color(c.text)
-                    .shrink()
-                    .truncate(),
-            )
-            .child(el().grow(1.))
-            .child(small(
-                "gh-reload",
-                "Refresh GitHub",
-                Icon::Refresh,
-                c,
-                load(q),
-            ));
-        let mut content = col().gap(12.).grow(1.).min_h(0.).child(header);
+        let mut content = col()
+            .gap(12.)
+            .grow(1.)
+            .min_h(0.)
+            .child(self.github_header(q));
         match &self.github.result {
             None => content.child(text("Reading GitHub…").font(BODY).color(c.muted)),
             Some(Err(reason)) => {
@@ -188,6 +180,55 @@ impl Studio {
                 content.child(items).child(self.github_footer(page))
             }
         }
+    }
+
+    fn github_header(&self, q: Query) -> El {
+        let c = self.data.colors;
+        let repo = self.github.repo.as_deref().unwrap_or("Selected project");
+        let mut header = row().center_y().gap(8.);
+        if !q.list() {
+            header = header
+                .child(small(
+                    "gh-back",
+                    "Back to list",
+                    Icon::Back,
+                    c,
+                    if self.github.selected.is_some() {
+                        AppAction::Github(Action::Items)
+                    } else {
+                        load(self.github.list)
+                    },
+                ))
+                .child(text(format!("#{}", q.number)).font(TITLE).color(c.signal));
+        }
+        header = header
+            .child(
+                text(repo.to_owned())
+                    .font(TITLE)
+                    .color(c.text)
+                    .shrink()
+                    .truncate(),
+            )
+            .child(el().grow(1.));
+        if self.active.target.thread.is_some() {
+            header = header.child(
+                button(
+                    "gh-links",
+                    "Linked items",
+                    c,
+                    AppAction::Github(Action::Items),
+                )
+                .child(text("Linked items").font(LABEL).color(c.text)),
+            );
+        }
+        header = header.child(small(
+            "gh-reload",
+            "Refresh GitHub",
+            Icon::Refresh,
+            c,
+            load(q),
+        ));
+        header
     }
 
     fn github_tabs(&self, q: Query) -> El {
@@ -340,7 +381,11 @@ impl Studio {
     fn github_footer(&self, page: &Page) -> El {
         let c = self.data.colors;
         let q = page.query;
-        let mut footer = self.github_actions(q);
+        let mut footer = if self.github.selected.is_some() {
+            row().gap(6.).center_y().flex_wrap()
+        } else {
+            self.github_actions(q)
+        };
         if !q.list() {
             footer = footer.child(named(
                 "gh-attach",
@@ -349,7 +394,18 @@ impl Studio {
                 c,
                 AppAction::Github(Action::Attach),
             ));
-            if page.pull().is_some() {
+            if self.active.target.thread.is_some() && self.github.selected.is_none() {
+                footer = footer.child(
+                    button(
+                        "gh-save-link",
+                        "Link to thread",
+                        c,
+                        AppAction::Github(Action::SaveItem),
+                    )
+                    .child(text("Link to thread").font(LABEL).color(c.text)),
+                );
+            }
+            if page.pull().is_some() && self.github.selected.is_none() {
                 footer = footer.child(named(
                     "gh-worktree",
                     "Create worktree",

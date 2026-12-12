@@ -646,6 +646,7 @@ impl Studio {
             Done::Delegated(t) => self.open_child(*t, tx),
             Done::Collected(project, reply) => self.use_reply(project, &reply, tx),
             Done::Saved => (),
+            Done::GithubLinks(rows) => self.show_github_links(rows),
             Done::Published(note) => self.note = Some(note),
             Done::Linked => {
                 self.note = Some("Actions failures for this PR will go to this thread.".into());

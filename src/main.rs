@@ -43,7 +43,9 @@ const HELP: &str = "pBrainCode
                                 Change OpenAir permission for this turn
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
-  github PROJECT publish OWNER/REPO --confirm [--folder PATH]   Read action JSON from stdin
+  github links THREAD
+  github link|unlink|linked THREAD URL
+  github PROJECT publish OWNER/REPO --confirm [--thread ID] [--folder PATH]   Read action JSON from stdin
   github PROJECT worktree OWNER/REPO NUMBER HEAD_SHA [--folder PATH]
   github PROJECT pulls|issues [STATE] [PAGE] [--folder PATH]
   github PROJECT pr|issue|files|reviews|inline|commits|comments|checks NUMBER [PAGE] [--folder PATH]
@@ -116,12 +118,28 @@ fn main() -> Result<()> {
     Ok(())
 }
 fn github(store: &Store, args: &[String]) -> Result<()> {
+    if let [op, thread, tail @ ..] = args
+        && matches!(op.as_str(), "link" | "unlink" | "links" | "linked")
+    {
+        let id = thread.parse()?;
+        let result = match (op.as_str(), tail) {
+            ("link" | "unlink", [url]) => {
+                store.github_link(id, url, op == "link")?;
+                json!(store.github_links(id)?)
+            }
+            ("linked", [url]) => json!(store.github_linked(id, url, None)?),
+            ("links", []) => json!(store.github_links(id)?),
+            _ => bail!("Use github links THREAD or github link|unlink|linked THREAD URL"),
+        };
+        writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
+        return Ok(());
+    }
     let (project, args) = args.split_first().context("Select a project")?;
     let (tail, folder) = match args {
         [queries @ .., flag, root] if flag == "--folder" => (queries, Some(root.as_str())),
         _ => (args, None),
     };
-    if let [op, repo, confirm] = tail
+    if let [op, repo, confirm, options @ ..] = tail
         && op == "publish"
     {
         ensure!(
@@ -130,7 +148,13 @@ fn github(store: &Store, args: &[String]) -> Result<()> {
         );
         let input = tail_input(omarchycode::MAX_PROMPT_BYTES)?;
         let action = serde_json::from_str(&input)?;
-        let result = store.github_publish(project.parse()?, folder, repo, &action)?;
+        let mut target = omarchycode::Target::blank(project.parse()?);
+        match options {
+            [] => (),
+            [flag, id] if flag == "--thread" => target.thread = Some(id.parse()?),
+            _ => bail!("Use --thread ID before --folder PATH"),
+        }
+        let result = store.github_publish_for(target, folder, repo, &action)?;
         writeln!(io::stdout(), "{result}")?;
         return Ok(());
     }

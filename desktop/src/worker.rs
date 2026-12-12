@@ -122,6 +122,7 @@ pub enum Done {
     Delegated(Box<omarchycode::Thread>),
     Collected(i64, Box<omarchycode::ChildReply>),
     Published(String),
+    GithubLinks(Vec<omarchycode::github::LinkedItem>),
     Preferences,
     Start(i64, String),
     Configured(i64),

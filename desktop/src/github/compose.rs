@@ -238,20 +238,25 @@ impl Studio {
             }
         };
         let repo = page.repo.clone();
-        let project = self.active.target.project;
+        let target = self.active.target;
         let folder = self.folder().map(str::to_owned);
         let Some(worker) = &self.worker else { return };
         self.note = None;
         let submitted = worker.task(move |store| {
             let result = store
-                .github_publish(project, folder.as_deref(), &repo, &payload)
+                .github_publish_for(target, folder.as_deref(), &repo, &payload)
                 .map(|v| {
                     let suffix = v
                         .get("number")
                         .and_then(serde_json::Value::as_u64)
                         .map_or_else(String::new, |n| format!(" #{n}"));
+                    let linked = match v.get("linked").and_then(serde_json::Value::as_bool) {
+                        Some(true) => " Linked to thread.",
+                        Some(false) => " Could not save the link.",
+                        None => "",
+                    };
                     Done::Published(format!(
-                        "GitHub confirmed {} in {repo}{suffix}.",
+                        "GitHub confirmed {} in {repo}{suffix}.{linked}",
                         form.title().to_lowercase()
                     ))
                 })

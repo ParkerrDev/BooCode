@@ -23,7 +23,7 @@ if sys.argv[5]!='GET':
     if sys.argv[5]=='PUT':
         print(json.dumps(dict(merged=True,sha='f'*40)))
     else:
-        print(json.dumps(dict(id=17,number=42)))
+        print(json.dumps(dict(id=17,number=7 if sys.argv[6].endswith('/pulls') else 9)))
     sys.exit(0)
 url,flag,query=sys.argv[6:]
 assert flag=='--jq' and os.environ['GH_PROMPT_DISABLED']=='1'
@@ -157,8 +157,45 @@ def exercise(app,root):
         ['POST','repos/demo/repo/pulls',dict(title='PR',body='Change',head='topic',base='master',draft=True)],
         ['POST','repos/demo/repo/issues/7/comments',dict(body='timeout')]]
     assert not (project/'injected').exists()
+    exercise_links(cmd,app,root,project)
     print('Explicit issue, pull, comment, review and merge requests passed without automatic retries')
     print('GitHub reads, filters, checks, invalid origins, stale heads and worktree isolation passed')
+
+
+def exercise_links(cmd,app,root,project):
+    cmd(app,'provider','Fixture','cat')
+    thread=cmd(app,'new',1,'Fixture')
+    other=cmd(app,'new',1,'Fixture')
+    wrong=cmd(app,'new',2,'Fixture')
+    pr='https://github.com/demo/repo/pull/7'
+    issue='https://github.com/demo/repo/issues/9'
+    def links(t):
+        return [x['url'] for x in json.loads(cmd(app,'github','links',t))]
+    def publish(t,payload,fail=False):
+        return cmd(app,'github',1,'publish','demo/repo','--confirm','--thread',t,'--folder',project,
+                   body=json.dumps(payload),fail=fail)
+
+    start=(root/'writes').read_text()
+    publish(wrong,dict(action='issue',title='Bad target',body='No'),fail=True)
+    assert (root/'writes').read_text()==start
+    assert json.loads(publish(thread,dict(action='pull',title='PR',body='test',base='master',head='changes')))['linked']
+    assert json.loads(publish(thread,dict(action='issue',title='Repro',body='Steps')))['linked']
+    assert links(thread)==[issue,pr] and not links(other)
+    cmd(app,'github','link',thread,pr.replace('demo','Demo')+'/')
+    assert links(thread)==[issue,pr]
+    cmd(app,'github','linked',other,pr,fail=True)
+    cmd(app,'github','link',other,pr)
+    assert json.loads(cmd(app,'github','linked',other,pr))['query']['number']==7
+    for bad in [pr+'?key=bad',pr+'/files',pr.replace('github.com','github.com.invalid'),pr.replace('pull','issues')]:
+        cmd(app,'github','link',thread,bad,fail=True)
+    cmd(app,'alerts','enable',1,'demo/repo')
+    cmd(app,'alerts','link',thread,'demo/repo','pr:7')
+    calls=(root/'calls').read_text()
+    cmd(app,'github','unlink',thread,pr)
+    assert links(thread)==[issue] and links(other)==[pr]
+    cmd(app,'alerts','link',other,'demo/repo','pr:7',fail=True)
+    assert (root/'calls').read_text()==calls
+    print('Scoped links, automatic association, offline unlink and independent CI routing passed')
 
 
 with tempfile.TemporaryDirectory() as folder:

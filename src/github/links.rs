@@ -1,0 +1,200 @@
+use super::{Page, Query, Section, check, fetch, invalid, repository};
+use crate::{Result, Store};
+use rusqlite::params;
+use serde::Serialize;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LinkedItem {
+    pub url: String,
+    pub title: String,
+}
+
+struct Location {
+    repo: String,
+    number: u64,
+    section: Section,
+}
+
+impl Location {
+    fn parse(url: &str) -> Result<Self> {
+        let bad =
+            || invalid("Use a full https://github.com/OWNER/REPO/pull/NUMBER or issues/NUMBER URL");
+        let path = url.strip_prefix("https://github.com/").ok_or_else(bad)?;
+        let parts: Vec<_> = path.trim_end_matches('/').split('/').take(5).collect();
+        let [owner, name, kind, id] = parts.as_slice() else {
+            return Err(bad());
+        };
+        let section = match *kind {
+            "pull" => Section::Pr,
+            "issues" => Section::Issue,
+            _ => return Err(bad()),
+        };
+        let number = id.parse().map_err(|_| bad())?;
+        check(
+            number > 0 && id.bytes().all(|b| b.is_ascii_digit()),
+            "Invalid GitHub number",
+        )?;
+        Ok(Self {
+            repo: repository(&format!("{owner}/{name}"))?,
+            number,
+            section,
+        })
+    }
+
+    fn url(&self) -> String {
+        let kind = if self.section == Section::Pr {
+            "pull"
+        } else {
+            "issues"
+        };
+        format!("https://github.com/{}/{kind}/{}", self.repo, self.number)
+    }
+
+    fn read(&self, query: Option<Query>) -> Result<Page> {
+        let q = query.unwrap_or(Query {
+            section: self.section,
+            number: self.number,
+            ..Query::default()
+        });
+        q.validate()?;
+        check(
+            q.number == self.number
+                && (q.section == self.section
+                    || q.section == Section::Comments
+                    || (self.section == Section::Pr && !q.list() && q.section != Section::Issue)),
+            "Select a section of the linked item",
+        )?;
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(fetch(self.repo.clone(), q))
+    }
+}
+
+impl Store {
+    /// List a thread's local links without any GitHub request.
+    /// # Errors
+    /// Requires a valid thread and readable store.
+    pub fn github_links(&self, thread: i64) -> Result<Vec<LinkedItem>> {
+        self.thread_by_id(thread)?;
+        let db = self.db()?;
+        let mut stmt = db.prepare(
+            "SELECT url,title FROM github_links WHERE thread=? ORDER BY rowid DESC LIMIT 256",
+        )?;
+        let rows = stmt.query_map([thread], |r| {
+            Ok(LinkedItem {
+                url: r.get(0)?,
+                title: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Verify a PR or issue before linking. Unlinking is local and works offline.
+    /// # Errors
+    /// Rejects unknown threads, invalid GitHub URLs, inaccessible items or a full list.
+    pub fn github_link(&self, thread: i64, url: &str, linked: bool) -> Result<()> {
+        let item = Location::parse(url)?;
+        self.thread_by_id(thread)?;
+        let url = item.url();
+        if !linked {
+            return self.write(|db| {
+                db.execute(
+                    "DELETE FROM github_links WHERE thread=? AND url=?",
+                    params![thread, url],
+                )?;
+                Ok(())
+            });
+        }
+        let page = item.read(None)?;
+        let first = page
+            .entries
+            .first()
+            .ok_or_else(|| invalid("Missing GitHub item"))?;
+        let title: String = first.title.chars().take(512).collect();
+        self.write(|db|{
+            let n=db.execute("INSERT INTO github_links(thread,url,title)
+                SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM github_links WHERE thread=?1 AND url<>?2)<256
+                ON CONFLICT(thread,url) DO UPDATE SET title=excluded.title",
+                params![thread,url,title])?;
+            check(n==1,"Unlink an item before adding another")
+        })
+    }
+
+    /// Read the specific linked item using a fresh request and the current account.
+    /// # Errors
+    /// Refuses a URL belonging only to a different thread or a mismatched section.
+    pub fn github_linked(&self, thread: i64, url: &str, query: Option<Query>) -> Result<Page> {
+        let item = Location::parse(url)?;
+        let exists: bool = self.db()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM github_links WHERE thread=? AND url=?)",
+            params![thread, item.url()],
+            |r| r.get(0),
+        )?;
+        check(exists, "This thread has no such GitHub link")?;
+        item.read(query)
+    }
+}
+
+impl LinkedItem {
+    /// Return the section and item number for this stored URL.
+    /// # Errors
+    /// Rejects malformed links.
+    pub fn query(&self) -> Result<Query> {
+        let item = Location::parse(&self.url)?;
+        Ok(Query {
+            section: item.section,
+            number: item.number,
+            ..Query::default()
+        })
+    }
+}
+
+impl Store {
+    /// Link a confirmed issue or PR to its originating thread without retrying publication.
+    /// # Errors
+    /// Rejects cross-project thread references and failed publication. Link failures
+    /// after publication are reported in the receipt.
+    pub fn github_publish_for(
+        &self,
+        target: crate::Target,
+        folder: Option<&str>,
+        repo: &str,
+        action: &super::Publication,
+    ) -> Result<serde_json::Value> {
+        if let Some(id) = target.thread {
+            let thread = self.thread_by_id(id)?;
+            check(
+                thread.project == target.project
+                    && thread
+                        .folder
+                        .as_deref()
+                        .is_none_or(|root| Some(root) == folder),
+                "Check the selected project, folder and thread",
+            )?;
+        }
+        let mut receipt = self.github_publish(target.project, folder, repo, action)?;
+        let path = match action {
+            super::Publication::Pull { .. } => "pull",
+            super::Publication::Issue { .. } => "issues",
+            _ => return Ok(receipt),
+        };
+        if let Some(thread) = target.thread {
+            let linked = receipt
+                .get("number")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|number| {
+                    self.github_link(
+                        thread,
+                        &format!("https://github.com/{repo}/{path}/{number}"),
+                        true,
+                    )
+                    .is_ok()
+                });
+            if let Some(row) = receipt.as_object_mut() {
+                row.insert("linked".into(), serde_json::Value::Bool(linked));
+            }
+        }
+        Ok(receipt)
+    }
+}
