@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Inventory the installed desktop archive and the pinned upstream source without executing either."""
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+
+root, archive = map(Path, sys.argv[1:])
+revision = subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+if revision != "3cc5aa270d81899ec1b9820df9de7791886d0f6f":
+    raise SystemExit("Checkout does not match the December 11 baseline")
+tables = ("WS_METHODS", "ORCHESTRATION_V2_WS_METHODS")
+
+
+def methods(source):
+    result = set()
+    for name in tables:
+        block = re.search(r"const " + name + r" = \{(.*?)\n\}", source, re.S)
+        if block:
+            result.update(re.findall(r':\s*"([\w.-]+)"', block.group(1)))
+    return result
+
+
+def installed_methods(package):
+    header = struct.unpack("<IIII", package.read(16))
+    if header[-1] > 16 * 1024 * 1024:
+        raise ValueError("Invalid archive index")
+    index = json.loads(package.read(header[-1]))
+    metadata = index["files"]["package.json"]
+    package.seek(8 + header[1] + int(metadata["offset"]))
+    version = json.loads(package.read(metadata["size"]))["version"]
+    for key in ("apps", "server", "dist"):
+        index = index["files"][key]
+    result = set()
+    for name, entry in index["files"].items():
+        if not name.endswith(".mjs") or entry.get("unpacked"):
+            continue
+        if entry["size"] > 64 * 1024 * 1024:
+            raise ValueError("Unexpected bundle size")
+        package.seek(8 + header[1] + int(entry["offset"]))
+        result.update(methods(package.read(entry["size"]).decode()))
+    return version, result
+
+
+contracts = root / "packages/contracts/src"
+upstream = methods((contracts / "rpc.ts").read_text()) | methods((contracts / "orchestrationV2.ts").read_text())
+with archive.open("rb") as package:
+    version, installed = installed_methods(package)
+cli = subprocess.check_output(["t3", "--version"], text=True).strip()
+if cli != f"t3 v{version}":
+    raise SystemExit("The CLI version differs from the installed archive")
+help_text = subprocess.check_output(["t3", "--help"], text=True).split("SUBCOMMANDS")[-1]
+commands = re.findall(r"^  ([a-z][a-z-]*)\s+", help_text, re.M)
+if "thread" not in commands:
+    raise SystemExit("The CLI output format changed")
+for source in (installed, upstream):
+    if not {"orchestration.dispatchCommand", "projects.listEntries"}.issubset(source):
+        raise SystemExit("Incomplete contract extraction")
+docs = sorted(p.stem for p in (root / "docs/user").glob("*.md") if p.stem not in {"README","open-source-licenses"})
+print(json.dumps({
+    "source": revision,
+    "installed": version,
+    "both": sorted(upstream & installed),
+    "upstream_only": sorted(upstream - installed),
+    "installed_only": sorted(installed - upstream),
+    "guide_sections": docs,
+    "installed_commands": sorted(commands),
+}, indent=2))

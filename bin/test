@@ -14,4 +14,5 @@ if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
 fi
 bend proofs/revisions.bend --verdict
+bend proofs/workspace.bend --verdict
 integrations/check

@@ -327,3 +327,43 @@ fn catalog_pages_advance_across_reuse_without_echoing_duplicates() -> Result<()>
     assert!(s.prompts_after(0, 501).is_err());
     Ok(())
 }
+
+#[test]
+fn a_stale_editor_cannot_undo_or_overwrite_another_clients_change() -> Result<()> {
+    let (dir, s, id) = fixture()?;
+    send(&s, id, "first")?;
+    let m = s.messages(id)?.first().context("question")?.clone();
+    let other = Store::at(dir.path())?;
+    other.edit(m.id, "latest")?;
+    assert!(s.revise_if_unchanged(m.id, &m.body, Some("stale")).is_err());
+    assert!(s.revise_if_unchanged(m.id, &m.body, None).is_err());
+    assert_eq!(s.revisions(m.id)?, vec!["first"]);
+    assert_eq!(s.messages(id)?.first().context("changed")?.body, "latest");
+    s.revise_if_unchanged(m.id, "latest", None)?;
+    assert_eq!(
+        other.messages(id)?.first().context("restored")?.body,
+        "first"
+    );
+    Ok(())
+}
+
+#[test]
+fn simultaneous_sessions_and_a_failed_save_preserve_the_first_draft() -> Result<()> {
+    use omarchycode::{Client, Session};
+    let (_dir, store, _) = fixture()?;
+    let first = Session::reserve(&store, Client::Terminal)?;
+    let second = Session::reserve(&store, Client::Terminal)?;
+    let desktop = Session::reserve(&store, Client::Desktop)?;
+    assert!(first.primary && !second.primary && desktop.primary);
+    first.save(&"first")?;
+    second.save(&"second")?;
+    desktop.save(&"desktop")?;
+    assert!(first.save(&"x".repeat(16 * 1024 * 1024)).is_err());
+    drop(first);
+    let next = Session::reserve(&store, Client::Terminal)?;
+    assert!(next.primary);
+    assert_eq!(next.load::<String>()?.as_deref(), Some("first"));
+    assert_eq!(second.load::<String>()?.as_deref(), Some("second"));
+    assert_eq!(desktop.load::<String>()?.as_deref(), Some("desktop"));
+    Ok(())
+}

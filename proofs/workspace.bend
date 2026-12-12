@@ -1,0 +1,83 @@
+import Base
+
+# Nat values are opaque configuration or account identifiers.
+type PairState is Data:
+  Fields{theme: Nat, provider: Nat}
+
+def set_theme(s: PairState, value: Nat) -> PairState:
+  match s:
+    case Fields{theme, provider}:
+      Fields{value, provider}
+
+def set_provider(s: PairState, value: Nat) -> PairState:
+  match s:
+    case Fields{theme, provider}:
+      Fields{theme, value}
+
+law independent_edits_converge:
+  for +s: PairState
+  for +theme: Nat
+  for +provider: Nat
+  {set_theme(set_provider(s, provider), theme) == set_provider(set_theme(s, theme), provider) : PairState}
+
+def independent_edits_converge(s, theme, provider):
+  match s:
+    case Fields{a, b}:
+      {==}
+
+type DeviceConfig is Data:
+  Device{settings: PairState, local_account: Nat}
+
+def sync_to(device: DeviceConfig, next: PairState) -> DeviceConfig:
+  match device:
+    case Device{settings, local_account}:
+      Device{next, local_account}
+
+def account(device: DeviceConfig) -> Nat:
+  match device:
+    case Device{settings, local_account}:
+      local_account
+
+law applying_preferences_preserves_local_identity:
+  for +device: DeviceConfig
+  for next: PairState
+  {account(sync_to(device, next)) == account(device) : Nat}
+
+def applying_preferences_preserves_local_identity(device, next):
+  match device:
+    case Device{settings, local_account}:
+      {==}
+
+law replay_is_idempotent:
+  for +device: DeviceConfig
+  for +next: PairState
+  {sync_to(sync_to(device, next), next) == sync_to(device, next) : DeviceConfig}
+
+def replay_is_idempotent(device, next):
+  match device:
+    case Device{settings, local_account}:
+      {==}
+
+type Lease is Data:
+  Free{}
+  Owned{owner: Nat}
+
+def reserve(slot: Lease, claimant: Nat) -> Lease:
+  match slot:
+    case Free{}:
+      Owned{claimant}
+    case Owned{owner}:
+      Owned{owner}
+
+law only_first_claim_wins:
+  for +slot: Lease
+  for +first: Nat
+  for second: Nat
+  {reserve(reserve(slot, first), second) == reserve(slot, first) : Lease}
+
+def only_first_claim_wins(slot, first, second):
+  match slot:
+    case Free{}:
+      {==}
+    case Owned{owner}:
+      {==}

@@ -1,0 +1,231 @@
+use super::{Desk, Rect};
+use anyhow::{Context, Result, ensure};
+use crossterm::event::KeyCode;
+use omarchycode::{Client, Session, Store};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Default, Serialize, Deserialize)]
+struct Entry {
+    draft: String,
+    offset: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Layout {
+    order: Vec<i64>,
+    focus: i64,
+    zoom: bool,
+    columns: u16,
+    rows: u16,
+    drafts: BTreeMap<i64, Entry>,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            order: vec![],
+            focus: 0,
+            zoom: false,
+            columns: 50,
+            rows: 50,
+            drafts: BTreeMap::new(),
+        }
+    }
+}
+
+pub struct Grid {
+    session: Session,
+    saved: Layout,
+}
+
+impl Grid {
+    pub fn load(store: &Store) -> Result<Self> {
+        let session = Session::reserve(store, Client::Terminal)?;
+        let saved: Layout = session.load()?.unwrap_or_default();
+        ensure!(
+            saved.order.len() <= 4
+                && saved.drafts.len() <= 68
+                && saved.drafts.values().all(|d| d.draft.len() <= 262_145),
+            "Invalid terminal session"
+        );
+        Ok(Self { session, saved })
+    }
+
+    pub fn resize(&mut self, key: KeyCode) -> String {
+        let p = &mut self.saved;
+        match key {
+            KeyCode::Left => p.columns = p.columns.saturating_sub(5).max(20),
+            KeyCode::Right => p.columns = p.columns.saturating_add(5).min(80),
+            KeyCode::Up => p.rows = p.rows.saturating_sub(5).max(20),
+            KeyCode::Down => p.rows = p.rows.saturating_add(5).min(80),
+            _ => {
+                p.columns = 50;
+                p.rows = 50;
+            }
+        }
+        format!(
+            "Columns {}%   Rows {}%   Ctrl+B then 0 resets",
+            p.columns, p.rows
+        )
+    }
+
+    pub fn geometry(&self, total: usize, w: u16, h: u16) -> Result<Vec<(usize, Rect)>> {
+        ensure!((1..=4).contains(&total), "Select up to four panes");
+        let total = u16::try_from(total)?;
+        let mut layout = vec![];
+        let cols = if w >= 100 && total >= 2 { 2 } else { 1 };
+        let rows = total.div_ceil(cols);
+        for i in 0..total {
+            let col = i.checked_rem(cols).context("Invalid column")?;
+            let row = i.checked_div(cols).context("Invalid row")?;
+            let (x, width) = span(w, col, cols, self.saved.columns, 28);
+            let (y, height) = span(h, row, rows, self.saved.rows, 4);
+            let last = i.saturating_add(1) == total;
+            let width = if last && col == 0 { w } else { width };
+            layout.push((
+                usize::from(i),
+                Rect {
+                    x,
+                    y,
+                    w: width.saturating_sub(1),
+                    h: height,
+                },
+            ));
+        }
+        Ok(layout)
+    }
+}
+
+fn span(total: u16, index: u16, count: u16, ratio: u16, min: u16) -> (u16, u16) {
+    if count == 2 && total >= min.saturating_mul(2) {
+        let size = u32::from(total).saturating_mul(u32::from(ratio)) / 100;
+        let split = u16::try_from(size)
+            .unwrap_or(total / 2)
+            .clamp(min, total.saturating_sub(min));
+        if index == 0 {
+            (0, split)
+        } else {
+            (split, total.saturating_sub(split))
+        }
+    } else {
+        let part = total.checked_div(count).unwrap_or_default();
+        let start = index.saturating_mul(part);
+        let length = if index.saturating_add(1) == count {
+            total.saturating_sub(start)
+        } else {
+            part
+        };
+        (start, length)
+    }
+}
+
+impl Desk {
+    pub fn restore(&mut self, args: &[String]) -> Result<()> {
+        let previous = &self.grid.saved;
+        let shared = self.store.layout()?;
+        let needs_drafts = previous
+            .order
+            .iter()
+            .any(|id| previous.drafts.get(id).is_some_and(|s| !s.draft.is_empty()));
+        let ids = if !args.is_empty() {
+            args.iter()
+                .map(|arg| arg.parse())
+                .collect::<Result<Vec<i64>, _>>()?
+        } else if self.grid.session.primary && !needs_drafts {
+            shared
+        } else {
+            previous.order.clone()
+        };
+        for id in ids {
+            self.attach(id)?;
+        }
+        if self.panes.is_empty() {
+            if let Some(t) = self.store.snapshot()?.threads.first() {
+                self.attach(t.id)?;
+            } else {
+                self.create(false)?;
+            }
+        }
+        if args.is_empty()
+            && let Some(position) = self
+                .panes
+                .iter()
+                .position(|p| p.id == self.grid.saved.focus)
+        {
+            self.active = position;
+            self.zoom = self.grid.saved.zoom && self.panes.len() > 1;
+        }
+        if args.is_empty() {
+            Ok(())
+        } else {
+            self.persist()
+        }
+    }
+
+    pub fn persist(&self) -> Result<()> {
+        if self.grid.session.primary {
+            self.store
+                .save_layout(&self.panes.iter().map(|p| p.id).collect::<Vec<_>>())?;
+        }
+        Ok(())
+    }
+
+    pub fn saved_draft(&mut self, id: i64) -> (String, usize) {
+        let entry = self.grid.saved.drafts.remove(&id).unwrap_or_default();
+        (entry.draft, entry.offset.min(65_536))
+    }
+
+    pub fn save(&mut self) -> Result<()> {
+        let layout = &mut self.grid.saved;
+        layout
+            .drafts
+            .retain(|id, v| !v.draft.is_empty() && !self.panes.iter().any(|p| p.id == *id));
+        layout.order = self.panes.iter().map(|p| p.id).collect();
+        layout.focus = self.panes.get(self.active).context("No active pane")?.id;
+        layout.zoom = self.zoom;
+        for p in &self.panes {
+            if p.draft.is_empty() && p.offset == 0 {
+                continue;
+            }
+            layout.drafts.insert(
+                p.id,
+                Entry {
+                    draft: p.draft.clone(),
+                    offset: p.offset,
+                },
+            );
+        }
+        ensure!(
+            layout
+                .drafts
+                .values()
+                .filter(|d| !d.draft.is_empty())
+                .count()
+                <= 64,
+            "Too many pending drafts. Reopen a saved thread first"
+        );
+        self.grid.session.save(layout)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::span;
+    #[test]
+    fn splits_tile_the_terminal_without_gaps_and_clamp_on_shrink() {
+        for length in [18, 49, 100, 125, 381, 65535] {
+            for ratio in [0, 20, 50, 80, 100] {
+                let (start, width) = span(length, 0, 2, ratio, 28);
+                let (next, last) = span(length, 1, 2, ratio, 28);
+                assert_eq!(start, 0);
+                assert_eq!(width, next);
+                assert_eq!(width.checked_add(last), Some(length));
+                if length >= 56 {
+                    assert!(width >= 28 && last >= 28);
+                }
+            }
+        }
+    }
+}

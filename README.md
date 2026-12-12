@@ -40,27 +40,32 @@ always follows Omarchy. The white prompt inside the Omarchy mark stays fixed.
 ## Work in panes
 
 Use Cmd on macOS in place of Ctrl for desktop shortcuts. Press F1 for help.
-Click a pane or choose its number to focus it. On normal close, each desktop window saves its layout, focus, scroll positions and unsent drafts in a private local file.
-Both local interfaces remember the order of saved threads.
+Click a pane or choose its number to focus it. On normal exit, each desktop
+window and terminal saves its layout, focus, scroll positions and unsent
+drafts in a private local file. The first window of each kind shares thread
+order. Restoring unsent drafts takes priority over that order.
 
 | Action | Desktop | Terminal |
 | --- | --- | --- |
 | Start a new pane | Ctrl+T or Split | Ctrl+N or Ctrl+B then % |
 | Focus a pane | Ctrl+1 to Ctrl+4 | Tab or Ctrl+B then 1 to 4 |
 | Maximize or restore | Ctrl+M | Ctrl+Z |
-| Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | |
-| Reset split sizes | Ctrl+0 | |
+| Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+B then arrow keys |
+| Reset split sizes | Ctrl+0 | Ctrl+B then 0 |
 | Delegate to another provider | Ctrl+D | Ctrl+D |
 | Find a thread or message | Ctrl+F | `omarchycode find TEXT` in a shell |
-| Reuse a prompt | Ctrl+K | Type part of a prompt, then Ctrl+P |
+| Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
+| Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
 | Review Git changes | Ctrl+G | `omarchycode changes PROJECT` in a shell |
 | Close the pane | Ctrl+W | Ctrl+W |
 | Refresh | Ctrl+R | Ctrl+R |
 | Exit and stop local jobs | Ctrl+Q | Ctrl+Q |
 
 Run `omarchycode tui` or pass up to four thread IDs. Ctrl+C stops the
-focused terminal agent or clears an idle draft. The terminal cycles through
-enabled providers when splitting. Desktop users can choose a provider in
+focused terminal agent or clears an idle draft. Ctrl+K opens commands for
+choosing an account, delegating, or opening an existing conversation.
+Ctrl+N cycles through enabled providers. A short terminal shows just the
+focused pane. Tab still switches panes. Desktop users can choose a provider in
 the composer. Delegate opens a child with recent context up to the point
 of delegation. Both agents can write to the same checkout. For isolation,
 create a worktree from the first folder's HEAD using Ctrl+G and a new branch.
@@ -69,7 +74,11 @@ Each sent prompt and each revision of a user message enters the searchable
 catalog. Identical text moves to the front. Use the pencil on either side
 of a conversation to edit, then Ctrl+Enter to save. Undo restores the
 previous text. Revisions affect future context. File changes and prior
-provider calls are separate.
+provider calls are separate. In the terminal, choose a message in Ctrl+E.
+Ctrl+U there undoes a revision. Inside the editor it clears the text.
+Enter saves the change. Esc cancels. Use `omarchycode revisions MESSAGE`
+to inspect older versions. Page backwards with `omarchycode messages THREAD BEFORE`,
+where BEFORE is the oldest message ID displayed.
 
 ## Providers and tools
 
@@ -172,6 +181,6 @@ and which existing services still need to stay installed.
 Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
 desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
 isolated terminal session, the integration checks and the Bend laws.
-The [proof](proofs/revisions.bend) covers visibility and undo of abstract
-message revisions. The SQLite implementation has separate regression tests.
+The [proof notes](proofs/README.md) map each abstract law to Rust regression
+tests and describe what the models leave out.
 See [measurements](docs/startup.md) for the terminal startup procedure.

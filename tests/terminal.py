@@ -16,14 +16,17 @@ import time
 binary = Path(sys.argv[1]).resolve(strict=True)
 
 
-def exercise(folder, keys):
+def exercise(folder, keys, rows=40, columns=132):
     master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 132, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
     env = dict(os.environ, OMARCHYCODE_HOME=folder, TERM='xterm-256color')
     job = subprocess.Popen([binary, 'tui'], stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
     try:
         for send, marker in keys:
+            if callable(send):
+                send()
+                continue
             if send:
                 os.write(master, send)
             deadline = time.monotonic() + 4
@@ -49,7 +52,40 @@ with tempfile.TemporaryDirectory() as folder:
                       (b'\x0e',b'Birch  /  2'), (b'\x02%',b'Cedar  /  3'), (b'\x04',b'Dune  /  4'),
                       (b'\x1b[<0;78;4m', b'^B panes'), (b'\x1a',b'Birch  /  2'),
                       (b'\x1b[200~paste\nsecond\x1b[201~\r',b'assistant   paste')])
-    exercise(folder, [(b'',b'Dune  /  4'),(b'\x02' + b'2\x1a',b'assistant   paste')])
+    session = Path(folder, 'terminal-1.json')
+    saved = json.loads(session.read_text())
+    assert saved['focus'] == 2 and saved['zoom']
+    exercise(folder, [(b'',b'Birch  /  2'), (b'\x1a',b'Dune  /  4'),
+                      (b'\x02\x1b[C',b'Columns 55%'),(b'unsent',b'> unsent')])
+    saved = json.loads(session.read_text())
+    assert saved['focus'] == 2 and saved['columns'] == 55 and not saved['zoom']
+    exercise(folder, [(b'',b'> unsent'),(b'\x02' + b'1',b'Aster  /  1'),
+                      (b'\x05',b'Edit message'), (b'\r',b'Edit assistant message'),
+                      (b'\x15revised\r',b'assistant   revised'),
+                      (b'\x05',b'Edit message'), (b'\x15',b'assistant   hello'),
+                      (b'\x05You\r',b'Edit user message'),
+                      (b'\x15amended\r',b'user   amended'),
+                      (b'\x10hel\r',b'> hello'),
+                      (b'\x0bzoom\r',b'> hello')])
+    saved = json.loads(session.read_text())
+    assert saved['focus'] == 1 and saved['zoom']
+    assert saved['drafts']['1']['draft'] == 'hello'
+    assert saved['drafts']['2']['draft'] == 'unsent'
+
+    def block_save():
+        session.rename(session.with_suffix('.previous'))
+        session.mkdir()
+
+    def restore_file():
+        session.rmdir()
+        session.with_suffix('.previous').rename(session)
+
+    exercise(folder, [(b'',b'> hello'),(b'\x1a',b'> hello'),(b'\t',b'> unsent'),
+                      (b' retry',b'> unsent retry'), (block_save,None),
+                      (b'\x11',b'Session not saved'), (restore_file,None)], rows=10, columns=80)
+    saved = json.loads(session.read_text())
+    assert saved['focus'] == 2 and not saved['zoom']
+    assert saved['drafts']['2']['draft'] == 'unsent retry'
     db=sqlite3.connect(Path(folder,'state.db'))
-    assert db.execute('select thread,body from messages where role="user" order by id').fetchall()==[(1,'hello'),(2,'paste\nsecond')]
+    assert db.execute('select thread,body from messages where role="user" order by id').fetchall()==[(1,'amended'),(2,'paste\nsecond')]
     db.close()

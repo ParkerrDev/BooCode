@@ -166,8 +166,14 @@ fn import_thread(
         "Stop the local conversation before importing it",
     )?;
     if current != target {
+        let dependent: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE parent=?1)
+                 OR EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND source IS NULL)",
+            [id],
+            |r| r.get(0),
+        )?;
         check(
-            current == parent,
+            current == parent && !dependent,
             "T3 thread changed checkout. Review the source before merging",
         )?;
         db.execute(

@@ -4,26 +4,12 @@ use crate::{
     layout::{DRAFT_LIMIT, SLOTS},
     reading::Reading,
 };
-use anyhow::{Context, Result, bail, ensure};
-use omarchycode::Store;
+use anyhow::{Context, Result, ensure};
+use omarchycode::Client;
+pub use omarchycode::Session;
 use rune::TextEdit;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeMap,
-    fs::{File, TryLockError},
-    io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
-    path::PathBuf,
-};
-
-const LIMIT: u64 = 16 * 1024 * 1024;
-const WINDOWS: u8 = 16;
-
-pub struct Session {
-    file: PathBuf,
-    _guard: File,
-    pub primary: bool,
-}
+use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize)]
 struct Workspace {
@@ -70,71 +56,6 @@ impl SavedPane {
             provider,
             draft,
         }
-    }
-}
-
-impl Session {
-    fn reserve(store: &Store) -> Result<Self> {
-        for slot in 1..=WINDOWS {
-            let file = store.directory().join(format!("desktop-{slot}.json"));
-            let guard = File::options()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .mode(0o600)
-                .open(file.with_extension("lock"))?;
-            match guard.try_lock() {
-                Ok(()) => {
-                    return Ok(Self {
-                        file,
-                        _guard: guard,
-                        primary: slot == 1,
-                    });
-                }
-                Err(TryLockError::WouldBlock) => (),
-                Err(TryLockError::Error(error)) => return Err(error.into()),
-            }
-        }
-        bail!("All desktop sessions are in use")
-    }
-
-    fn load(&self) -> Result<Option<Workspace>> {
-        if !self.file.try_exists()? {
-            return Ok(None);
-        }
-        let file = File::open(&self.file)?;
-        ensure!(
-            file.metadata()?.len() <= LIMIT,
-            "Desktop session exceeds 16 MiB"
-        );
-        let workspace: Workspace = serde_json::from_reader(file.take(LIMIT))?;
-        workspace.validate()?;
-        Ok(Some(workspace))
-    }
-
-    fn save(&self, app: &Studio) -> Result<()> {
-        let workspace = Workspace {
-            open: app.panes().map(SavedPane::from).collect(),
-            parked: app.drafts.iter().map(SavedPane::from).collect(),
-            focus: app.active.number,
-            zoom: app.expanded,
-            sidebar: app.sidebar,
-            splits: app.splits,
-            reading: app.reading.clone(),
-        };
-        workspace.validate()?;
-        let bytes = serde_json::to_vec(&workspace)?;
-        ensure!(
-            u64::try_from(bytes.len())? <= LIMIT,
-            "Desktop session exceeds 16 MiB"
-        );
-        let mut temp = tempfile::NamedTempFile::new_in(
-            self.file.parent().context("Missing workspace directory")?,
-        )?;
-        temp.write_all(&bytes)?;
-        temp.as_file().sync_all()?;
-        temp.persist(&self.file)?;
-        Ok(())
     }
 }
 
@@ -214,9 +135,10 @@ impl Studio {
         let Some(store) = &self.store else {
             return Ok(());
         };
-        let session = Session::reserve(store)?;
+        let session = Session::reserve(store, Client::Desktop)?;
         let shared = store.layout()?;
-        if let Some(saved) = session.load()? {
+        if let Some(saved) = session.load::<Workspace>()? {
+            saved.validate()?;
             saved.apply(self, shared, session.primary);
         } else if session.primary {
             self.open_threads(shared);
@@ -226,9 +148,20 @@ impl Studio {
     }
 
     pub fn save_workspace(&self) -> Result<()> {
+        let workspace = Workspace {
+            open: self.panes().map(SavedPane::from).collect(),
+            parked: self.drafts.iter().map(SavedPane::from).collect(),
+            focus: self.active.number,
+            zoom: self.expanded,
+            sidebar: self.sidebar,
+            splits: self.splits,
+            reading: self.reading.clone(),
+        };
+        workspace.validate()?;
         self.session
             .as_ref()
             .context("Desktop session unavailable")?
-            .save(self)
+            .save(&workspace)?;
+        Ok(())
     }
 }

@@ -1,3 +1,5 @@
+mod grid;
+mod picker;
 use anyhow::{Context, Result, ensure};
 use crossterm::{
     cursor,
@@ -25,14 +27,18 @@ use unicode_width::UnicodeWidthChar;
 struct Pane {
     status: String,
     offset: usize,
+    previous: Option<(u16, usize)>,
     id: i64,
     provider: String,
+    project: i64,
     draft: String,
     history: String,
     reply: String,
     cancel: Option<Arc<AtomicBool>>,
 }
 struct Desk {
+    grid: grid::Grid,
+    picker: Option<picker::Picker>,
     zoom: bool,
     colors: omarchycode::Palette,
     prefix: bool,
@@ -41,8 +47,15 @@ struct Desk {
     store: Store,
     tx: SyncSender<Update>,
     notice: String,
-    quitting: bool,
+    exit: Exit,
 }
+#[derive(PartialEq)]
+enum Exit {
+    Open,
+    Requested,
+    Disconnected,
+}
+
 enum Update {
     Input(io::Result<Event>),
     Text(i64, String),
@@ -53,6 +66,8 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
     ensure!(args.len() <= 4, "Open up to four threads at once");
     let (tx, rx) = sync_channel(128);
     let mut desk = Desk {
+        grid: grid::Grid::load(store)?,
+        picker: None,
         zoom: false,
         colors: omarchycode::palette(&store.settings()?.theme),
         prefix: false,
@@ -61,7 +76,7 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
         store: store.clone(),
         tx: tx.clone(),
         notice: String::new(),
-        quitting: false,
+        exit: Exit::Open,
     };
     desk.restore(args)?;
     terminal::enable_raw_mode()?;
@@ -73,32 +88,8 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
             EnableMouseCapture,
             EnableBracketedPaste
         )?;
-        thread::spawn(move || {
-            // The terminal event pump lasts for the process lifetime.
-            loop {
-                let event = event::read();
-                if matches!(&event, Ok(Event::Mouse(m)) if m.kind == MouseEventKind::Moved) {
-                    continue;
-                }
-                let failed = event.is_err();
-                if tx.send(Update::Input(event)).is_err() || failed {
-                    break;
-                }
-            }
-        });
-        desk.paint()?;
-        for event in &rx {
-            for update in std::iter::once(event).chain(rx.try_iter()).take(64) {
-                if let Err(error) = desk.apply(update) {
-                    desk.notice = error.to_string();
-                }
-            }
-            if desk.quitting && desk.panes.iter().all(|p| p.cancel.is_none()) {
-                break;
-            }
-            desk.paint()?;
-        }
-        Ok(())
+        read_input(tx);
+        desk.interact(&rx)
     })();
     let reset = execute!(
         io::stdout(),
@@ -113,49 +104,62 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
     result
 }
 
-impl Desk {
-    fn restore(&mut self, args: &[String]) -> Result<()> {
-        let ids = if args.is_empty() {
-            self.store.layout()?
-        } else {
-            args.iter()
-                .map(|arg| arg.parse())
-                .collect::<Result<Vec<i64>, _>>()?
-        };
-        for id in ids {
-            self.attach(id)?;
-        }
-        if self.panes.is_empty() {
-            if let Some(t) = self.store.snapshot()?.threads.first() {
-                self.attach(t.id)?;
-            } else {
-                self.create(false)?;
+fn read_input(tx: SyncSender<Update>) {
+    thread::spawn(move || {
+        for _ in 0..u32::MAX {
+            let event = event::read();
+            if matches!(&event, Ok(Event::Mouse(m)) if m.kind == MouseEventKind::Moved) {
+                continue;
+            }
+            let failed = event.is_err();
+            if tx.send(Update::Input(event)).is_err() || failed {
+                return;
             }
         }
-        self.persist()
-    }
-    fn persist(&self) -> Result<()> {
-        let ids = self.panes.iter().map(|p| p.id).collect::<Vec<_>>();
-        self.store.save_layout(&ids)?;
-        Ok(())
+        let _closed = tx.send(Update::Input(Err(io::Error::other(
+            "Terminal input limit reached",
+        ))));
+    });
+}
+
+impl Desk {
+    fn interact(&mut self, rx: &std::sync::mpsc::Receiver<Update>) -> Result<()> {
+        self.paint()?;
+        for event in rx {
+            for update in std::iter::once(event).chain(rx.try_iter()).take(64) {
+                if let Err(error) = self.apply(update) {
+                    self.notice = error.to_string();
+                }
+            }
+            if self.exit != Exit::Open && self.panes.iter().all(|p| p.cancel.is_none()) {
+                match self.save() {
+                    Ok(()) => return Ok(()),
+                    Err(error) if self.exit == Exit::Disconnected => return Err(error),
+                    Err(error) => {
+                        self.exit = Exit::Open;
+                        self.notice = format!("Session not saved. {error}. Retry Ctrl+Q");
+                    }
+                }
+            }
+            self.paint()?;
+        }
+        self.save()
     }
 
     fn attach(&mut self, id: i64) -> Result<()> {
         ensure!(!self.panes.iter().any(|p| p.id == id), "Already open");
-        let t = self
-            .store
-            .snapshot()?
-            .threads
-            .into_iter()
-            .find(|t| t.id == id)
-            .context("Thread not found")?;
+        let t = self.store.thread_by_id(id)?;
+        let history = history(&self.store, id)?;
+        let (draft, offset) = self.saved_draft(id);
         self.panes.push(Pane {
             id,
             provider: t.provider,
+            project: t.project,
             status: t.status,
-            offset: 0,
-            draft: String::new(),
-            history: history(&self.store, id)?,
+            offset,
+            previous: None,
+            draft,
+            history,
             reply: String::new(),
             cancel: None,
         });
@@ -169,8 +173,7 @@ impl Desk {
         );
         let state = self.store.snapshot()?;
         let current = self.panes.get(self.active);
-        let current_thread = current.and_then(|p| state.threads.iter().find(|t| t.id == p.id));
-        let project = current_thread.map_or(1, |t| t.project);
+
         let next = current
             .and_then(|p| state.providers.iter().position(|v| v.name == p.provider))
             .and_then(|i| state.providers.get(i.saturating_add(1)));
@@ -183,20 +186,28 @@ impl Desk {
             .or_else(|| if current.is_none() { preferred } else { None })
             .or_else(|| state.providers.first())
             .context("Enable a provider")?;
-        let parent = current_thread.filter(|_| delegate).map(|t| t.id);
+        self.new_pane(&provider.name, delegate)
+    }
+    fn new_pane(&mut self, provider: &str, delegate: bool) -> Result<()> {
+        let current = self.panes.get(self.active);
+        let project = current.map_or(1, |p| p.project);
+        let parent = current.filter(|_| delegate).map(|p| p.id);
         self.zoom = false;
-        self.attach(self.store.thread(project, &provider.name, parent)?)?;
+        self.attach(self.store.thread(project, provider, parent)?)?;
         self.persist()
     }
     fn apply(&mut self, event: Update) -> Result<()> {
         match event {
             Update::Input(Ok(Event::Key(key)))
-                if key.kind == KeyEventKind::Press && !self.quitting =>
+                if key.kind == KeyEventKind::Press && self.exit == Exit::Open =>
             {
                 self.notice.clear();
                 self.handle(key)?;
             }
-            Update::Input(Ok(Event::Paste(text))) if !self.quitting => {
+            Update::Input(Ok(Event::Paste(text))) if self.exit == Exit::Open => {
+                if let Some(picker) = &mut self.picker {
+                    return picker.paste(&text);
+                }
                 if let Some(pane) = self.panes.get_mut(self.active) {
                     ensure!(
                         text.len().saturating_add(pane.draft.len()) <= 131_072,
@@ -205,11 +216,14 @@ impl Desk {
                     pane.draft.push_str(&text);
                 }
             }
-            Update::Input(Ok(Event::Mouse(mouse))) if !self.quitting => {
-                self.mouse(mouse)?;
+            Update::Input(Ok(Event::Mouse(mouse))) if self.exit == Exit::Open => {
+                if self.picker.is_none() {
+                    self.mouse(mouse)?;
+                }
             }
             Update::Input(Err(e)) => {
                 self.stop();
+                self.exit = Exit::Disconnected;
                 self.notice = e.to_string();
             }
             Update::Text(id, s) => {
@@ -243,7 +257,7 @@ impl Desk {
         Ok(())
     }
     fn stop(&mut self) {
-        self.quitting = true;
+        self.exit = Exit::Requested;
         for p in &self.panes {
             if let Some(token) = &p.cancel {
                 token.store(true, Ordering::Release);
@@ -251,6 +265,9 @@ impl Desk {
         }
     }
     fn handle(&mut self, key: KeyEvent) -> Result<()> {
+        if self.picker.is_some() {
+            return self.picker_key(key);
+        }
         if self.prefix {
             self.prefix = false;
             return self.leader(key.code);
@@ -293,16 +310,14 @@ impl Desk {
             }
             KeyCode::Char('n' | 'd') if ctrl => self.create(key.code == KeyCode::Char('d'))?,
             KeyCode::Char('r') if ctrl => self.reload()?,
-            KeyCode::Char('p') if ctrl => {
-                let found = self.store.prompts(&p.draft)?;
-                p.draft
-                    .clone_from(found.first().context("No matching prompt")?);
-            }
+            KeyCode::Char(c @ ('k' | 'p' | 'e')) if ctrl => self.open_picker(c)?,
             KeyCode::Backspace => {
                 p.draft.pop();
             }
             KeyCode::Char(c) if !ctrl && p.draft.len() < 131_068 => p.draft.push(c),
             KeyCode::Enter if p.cancel.is_none() && !p.draft.trim().is_empty() => {
+                let (w, h) = terminal::size()?;
+                ensure!(w >= 8 && h >= 4, "Enlarge the terminal before sending");
                 p.send(self.store.clone(), self.tx.clone());
             }
             _ => {}
@@ -322,6 +337,10 @@ impl Desk {
     }
     fn leader(&mut self, code: KeyCode) -> Result<()> {
         match code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down | KeyCode::Char('0') => {
+                self.notice = self.grid.resize(code);
+            }
+
             KeyCode::Char('%' | '"' | 'c') => self.create(false)?,
             KeyCode::Char('z') => self.zoom = !self.zoom,
             KeyCode::Char('1'..='4') => {
@@ -370,7 +389,12 @@ impl Desk {
     }
     fn geometry(&self) -> Result<Vec<(usize, Rect)>> {
         let (w, h) = terminal::size()?;
-        if self.zoom {
+        let rows = if w >= 100 {
+            self.panes.len().div_ceil(2)
+        } else {
+            self.panes.len()
+        };
+        if self.zoom || usize::from(h.saturating_sub(1)) < rows.saturating_mul(3) {
             return Ok(vec![(
                 self.active,
                 Rect {
@@ -381,36 +405,9 @@ impl Desk {
                 },
             )]);
         }
-        let mut layout = vec![];
-        let total = u16::try_from(self.panes.len())?;
-        let cols = if w >= 100 && total >= 2 { 2 } else { 1 };
-        let rows = total.div_ceil(cols);
-        let width = w.checked_div(cols).context("Invalid width")?;
-        let height = h
-            .saturating_sub(1)
-            .checked_div(rows)
-            .context("Invalid height")?;
-        for position in 0..self.panes.len() {
-            let index = u16::try_from(position)?;
-            let x = index
-                .checked_rem(cols)
-                .context("No columns")?
-                .saturating_mul(width);
-            let y = index
-                .checked_div(cols)
-                .context("No rows")?
-                .saturating_mul(height);
-            let rect = Rect {
-                x,
-                y,
-                w: width.saturating_sub(1),
-                h: height,
-            };
-            layout.push((position, rect));
-        }
-        Ok(layout)
+        self.grid.geometry(self.panes.len(), w, h.saturating_sub(1))
     }
-    fn paint(&self) -> Result<()> {
+    fn paint(&mut self) -> Result<()> {
         let (w, h) = terminal::size()?;
         let mut out = io::stdout().lock();
         queue!(
@@ -420,17 +417,26 @@ impl Desk {
             SetForegroundColor(rgb(self.colors.text)),
             Clear(ClearType::All)
         )?;
-        for (position, rect) in self.geometry()? {
-            if let Some(pane) = self.panes.get(position) {
+        for (position, rect) in self
+            .geometry()?
+            .into_iter()
+            .filter(|_| self.picker.is_none())
+        {
+            if let Some(pane) = self.panes.get_mut(position) {
                 pane.draw(&mut out, rect, position == self.active, self.colors)?;
             }
         }
-        let hint = if self.prefix {
-            "  % split    1-4 select    o next    z zoom    Esc cancel"
-        } else if self.notice.is_empty() {
-            " ^B panes   Tab switch   ^N split   ^D delegate   ^Z zoom   ^P reuse   ^R reload   ^C stop   ^W close   ^Q quit"
-        } else {
+        if let Some(picker) = &self.picker {
+            picker.draw(&mut out, w, h, self.colors)?;
+        }
+        let hint = if !self.notice.is_empty() {
             &self.notice
+        } else if let Some(picker) = &self.picker {
+            picker.hint()
+        } else if self.prefix {
+            "  % split   1-4 select   o next   z zoom   Arrows resize   0 reset   Esc cancel"
+        } else {
+            " ^B panes   ^K commands   ^E edit   ^P prompts   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit"
         };
         queue!(
             out,
@@ -482,7 +488,7 @@ impl Pane {
         });
     }
     fn draw(
-        &self,
+        &mut self,
         out: &mut impl Write,
         area: Rect,
         active: bool,
@@ -508,10 +514,18 @@ impl Pane {
         )?;
         let count = usize::from(h.saturating_sub(2));
         let lines = wrap(&self.history, &self.reply, w);
-        let skip = lines
-            .len()
-            .saturating_sub(count)
-            .saturating_sub(self.offset);
+        let available = lines.len().saturating_sub(count);
+        if self.offset > 0
+            && let Some((width, before)) = self.previous
+            && width == w
+        {
+            self.offset = self
+                .offset
+                .saturating_add(lines.len().saturating_sub(before));
+        }
+        self.offset = self.offset.min(available);
+        self.previous = Some((w, lines.len()));
+        let skip = available.saturating_sub(self.offset);
         for (i, line) in lines.iter().skip(skip).take(count).enumerate() {
             let offset = u16::try_from(i)?;
             queue!(

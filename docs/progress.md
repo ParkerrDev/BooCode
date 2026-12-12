@@ -17,6 +17,35 @@ inventory is still expanding. Only rows with a reproducible pass count.
   history. Many threads have their own checkout. Test with private temporary
   storage and discard the temporary data when done.
 
+- [Contract inventory](t3-baseline.json) includes 218 common server methods,
+  56 upstream additions, 59 user guide sections and 21 installed CLI commands.
+  Rebuild with `bin/audit-t3 UPSTREAM_CHECKOUT INSTALLED_APP_ASAR`. The stable
+  identifiers are the RPC names, guide names and CLI commands, prefixed with
+  A1-rpc, A1-guide and A1-cli respectively. A method count cannot establish
+  workflow parity. UI-only actions, defaults, changelogs and integration
+  tests still need to be reconciled.
+
+## Release checks on strixy
+
+- D3-grants, `00ad99a`. Browser fixtures exercise the native handshake, stale
+  document IDs, tab changes and revoked permissions. Check a real browser
+  separately. See [integration checks](../integrations/check).
+- D4-loop, `8af4674`. [Local gateway tests](../remote/tests/sync.rs) exercise
+  competing writes, offline changes, denied writes and paging through more
+  than 600 prompts. [Transport tests](../remote/src/tests.rs) drop a receipt.
+  These checks use loopback and temporary stores.
+- B1-G-layout, `58fb574`. Tested the Rune desktop on an isolated Wayland desk
+  with four streaming fixture processes. Stopping the second left the others
+  running. [Desktop session](../desktop/src/session.rs) covers persistence.
+  Repeat with four authenticated agents and physical displays.
+- B1-T-layout and B3-T-edit, terminal changes following `58fb574`. The
+  [PTY test](../tests/terminal.py) checks split, mouse focus, resize, zoom,
+  draft recovery, editing both roles, undo, prompt reuse and a failed save
+  followed by retry at 80 by 10. Each run uses a private temporary home.
+- F1-model, [six Bend laws](../proofs/README.md). Run `bin/test` to check the
+  abstract laws and the concrete regressions. The models assume serialized
+  successful updates. Account separation beyond preference sync stays open.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
@@ -40,10 +69,10 @@ the disposable workspace. Counts change as the source evolves.
 | ID | State | Evidence and next acceptance check |
 | --- | --- | --- |
 | A1 | Partial | [CLI](../src/main.rs) and [TUI](../src/tui.rs). Expand the upstream workflow inventory and exercise each workflow with T3 unavailable. |
-| A2 | Partial | [Import](../src/history.rs). Rehearse a repeat import, local edit, recovery and rollback with attachments and historical worktrees. |
+| A2 | Partial | [Import](../src/history.rs). Repeat import, rollback and archives exercised. Migrate outstanding work, settings and session state. |
 | A3 | Partial | [Manifest](../Cargo.toml). Rust core and Rune clients. Replace remaining service scripts and audit each platform boundary. |
-| B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Verify resizing, draft recovery, scrolling and cancellation during four concurrent runs. |
-| B1-T | Partial | [PTY test](../tests/terminal.py). Verify the same interactions in a real terminal. |
+| B1-G | Partial | [Desktop decisions](../desktop/DECISIONS.md). Repeat with live agents during resizing, draft recovery, scrolling and cancellation. |
+| B1-T | Partial | [PTY test](../tests/terminal.py). Verify four real agents streaming and cancellation in a terminal emulator. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
 | B3 | Partial | [Revision tests](../tests/workspace.rs). Exercise inspection, edit, undo and catalog reuse from every client. |
 | B4 | Partial | [Git](../src/git.rs). Verify non-primary root selection, missing roots and conflicting paths. |
@@ -58,11 +87,11 @@ the disposable workspace. Counts change as the source evolves.
 | D2 | Partial | [Phone](../remote/README.md). Simulator initially off. No USB iPhone detected. Verify signing and run the full physical device matrix. |
 | D3-L | Partial | Verify installed browser host and actual granted tab lifecycle on strixy. |
 | D3-M | Untested | Repeat browser lifecycle on the physical Mac. |
-| D4-C | Partial | Test sync convergence and races across separate stores, including offline edits and reconnect. |
+| D4-C | Partial | Repeat the loopback convergence checks on separate devices. |
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
 | D4-N | Partial | Verify pairing, revocation and session continuity on LAN and WAN. |
 | D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Verify named operations with the production runner and on paired hardware. |
-| F1 | Partial | [Bend](../proofs/revisions.bend). Add sync, identity separation and task ownership and link to implementation tests. |
+| F1 | Partial | [Bend](../proofs/revisions.bend). Extend account and lease models to switching and recovery, then rerun with release tests. |
 
 ## Consolidation
 

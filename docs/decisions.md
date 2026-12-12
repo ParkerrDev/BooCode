@@ -79,3 +79,19 @@ Omarchy through its theme hook regardless of the local app preference.
   and export only to a new user-chosen file.
 - Separate imported activity from agent context. Completed commands, failures
   and earlier approval requests are history. Import cannot schedule actions.
+
+## Restore terminals and desktop windows independently
+
+- Opening a second terminal used to overwrite the global pane list. Reuse
+  the desktop's slot reservation and atomic persistence for both clients.
+  The first window in each client may update shared thread order. Saved
+  drafts take priority over a reordered list. Explicit thread arguments
+  must not replace a previous session's unsent text.
+- The terminal computed geometry separately from its focus and reload rules.
+  Use one geometry calculation for both drawing and hit testing. Store ratios
+  rather than pixel widths so a narrow terminal still has usable panes.
+- Terminal input used to have only a send path. Give edits their own state
+  so Enter never sends an edit and dismissing it restores the existing draft.
+  Check the original text at save time to detect edits by another client.
+- Ctrl+P used to return the first matching prompt. Let the user search and
+  select among results, and expose infrequent actions through Ctrl+K.

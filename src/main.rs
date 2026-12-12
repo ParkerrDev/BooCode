@@ -22,8 +22,9 @@ const HELP: &str = "OmarchyCode
   new PROJECT PROVIDER          Start a thread
   send THREAD TEXT              Send a turn (use - for stdin)
   delegate THREAD PROVIDER TEXT Send to a child agent
-  messages THREAD               Read a transcript
+  messages THREAD [BEFORE]      Read a transcript page
   edit MESSAGE TEXT             Revise a message
+  revisions MESSAGE             Read the latest 100 prior versions
   undo MESSAGE                  Restore its previous version
   find QUERY                    Search titles and transcripts
   prompts [QUERY]               Search saved prompts
@@ -115,7 +116,10 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             store.undo(id()?)?;
             Value::Null
         }
-        "messages" => json!(store.messages(id()?)?),
+        "revisions" => json!(store.revisions(id()?)?),
+        "messages" => {
+            json!(store.messages_before(id()?, args.get(1).map(|v| v.parse()).transpose()?)?)
+        }
         "find" => json!(store.find_threads(&args.join(" "))?),
         "prompts" => json!(store.prompts(&args.join(" "))?),
         "import-t3" | "activity" | "attachments" | "export-file" => archive(store, cmd, args)?,
@@ -242,13 +246,7 @@ fn delegate(store: &Store, args: &[String]) -> Result<()> {
     } else {
         arg(args, 0)?.parse()?
     };
-    let project = store
-        .snapshot()?
-        .threads
-        .into_iter()
-        .find(|t| t.id == parent)
-        .context("Unknown parent thread")?
-        .project;
+    let project = store.thread_by_id(parent)?.project;
     let prompt = tail(args, 2)?;
     omarchycode::validate_body(&prompt)?;
     let child = store.thread(project, arg(args, 1)?, Some(parent))?;

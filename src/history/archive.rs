@@ -106,12 +106,12 @@ impl Files {
              ON CONFLICT(message,source) DO NOTHING",
             params![message, item.id, item.name, item.mime_type, size],
         )?;
-        let (id, stored, available): (i64, i64, bool) = db.query_row(
-            "SELECT id,bytes,content IS NOT NULL FROM attachments WHERE message=? AND source=?",
-            params![message, item.id],
+        let (id, matches, available): (i64, bool, bool) = db.query_row(
+            "SELECT id,(bytes=?3 AND name=?4 AND mime=?5),content IS NOT NULL FROM attachments WHERE message=?1 AND source=?2",
+            params![message, item.id,size,item.name,item.mime_type],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        check(size == stored, "T3 attachment size conflict")?;
+        check(matches, "T3 attachment metadata conflict")?;
         if !available {
             if let Some(data) = self.content(item)? {
                 db.execute(

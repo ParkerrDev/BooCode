@@ -1,0 +1,334 @@
+use super::{Desk, clip, rgb, wrap};
+use anyhow::{Context, Result, ensure};
+use crossterm::{
+    cursor,
+    event::{KeyCode, KeyEvent, KeyModifiers},
+    queue,
+    style::{Print, SetBackgroundColor, SetForegroundColor},
+    terminal::{Clear, ClearType},
+};
+use omarchycode::{Message, Palette};
+use std::io::Write;
+
+#[derive(Clone, Copy)]
+enum Action {
+    Prompts,
+    Messages,
+    New(bool),
+    Threads,
+    Zoom,
+    Reload,
+    Prompt(usize),
+    Message(usize),
+    Provider(usize, bool),
+    Open(i64),
+}
+
+struct Item {
+    label: String,
+    search: String,
+    action: Action,
+}
+
+impl Item {
+    fn new(label: &str, action: Action) -> Self {
+        Self {
+            label: clip(label, 256),
+            search: label.to_lowercase(),
+            action,
+        }
+    }
+}
+
+pub struct Picker {
+    title: String,
+    items: Vec<Item>,
+    selection: usize,
+    query: String,
+    messages: Vec<Message>,
+    prompts: Vec<String>,
+    providers: Vec<String>,
+    edit: Option<Message>,
+}
+
+impl Picker {
+    fn new(title: &str) -> Self {
+        Self {
+            title: title.into(),
+            items: vec![],
+            selection: 0,
+            query: String::new(),
+            messages: vec![],
+            prompts: vec![],
+            providers: vec![],
+            edit: None,
+        }
+    }
+    fn commands() -> Self {
+        let mut menu = Self::new("Commands");
+        menu.items = [
+            ("New agent pane", Action::New(false)),
+            ("Delegate to a provider", Action::New(true)),
+            ("Open a conversation", Action::Threads),
+            ("Edit a message", Action::Messages),
+            ("Reuse a saved prompt", Action::Prompts),
+            ("Zoom or restore", Action::Zoom),
+            ("Reload workspace", Action::Reload),
+        ]
+        .into_iter()
+        .map(|(label, action)| Item::new(label, action))
+        .collect();
+        menu
+    }
+
+    fn results(&self) -> impl Iterator<Item = &Item> {
+        let needle = self.query.to_lowercase();
+        self.items
+            .iter()
+            .filter(move |item| item.search.contains(&needle))
+    }
+
+    pub fn paste(&mut self, text: &str) -> Result<()> {
+        let max = if self.edit.is_some() { 131_072 } else { 512 };
+        ensure!(
+            self.query.len().saturating_add(text.len()) <= max,
+            "Input is too long"
+        );
+        self.query.push_str(text);
+        self.selection = 0;
+        Ok(())
+    }
+
+    pub fn hint(&self) -> &'static str {
+        if self.edit.is_some() {
+            " Enter save edit   Ctrl+U clear text   Esc cancel"
+        } else if !self.messages.is_empty() {
+            " Type to filter   Up/Down select   Enter edit   Ctrl+U undo revision   Esc cancel"
+        } else {
+            " Type to filter   Up/Down select   Enter run   Esc close"
+        }
+    }
+
+    pub fn draw(&self, out: &mut impl Write, w: u16, h: u16, colors: Palette) -> Result<()> {
+        let width = w.saturating_sub(4).min(96);
+        if width < 6 || h < 5 {
+            return Ok(());
+        }
+        let x = w.saturating_sub(width) / 2;
+        let count = usize::from(h.saturating_sub(4));
+        queue!(
+            out,
+            SetBackgroundColor(rgb(colors.background)),
+            Clear(ClearType::All),
+            cursor::MoveTo(x, 0),
+            SetForegroundColor(rgb(colors.accent)),
+            Print(clip(&self.title, width)),
+            cursor::MoveTo(x, 1),
+            SetForegroundColor(rgb(colors.text))
+        )?;
+        if self.edit.is_some() {
+            let lines = wrap("", &self.query, width.saturating_sub(1));
+            let start = lines.len().saturating_sub(count);
+            for (index, line) in lines.iter().skip(start).enumerate() {
+                let y = 2u16.saturating_add(u16::try_from(index)?);
+                queue!(out, cursor::MoveTo(x, y), Print(line))?;
+            }
+            queue!(out, Print("▏"))?;
+        } else {
+            let text = wrap("", &self.query, width.saturating_sub(3))
+                .pop()
+                .unwrap_or_default();
+            queue!(out, Print(format!("> {text}▏")))?;
+            let start = self.selection.saturating_add(1).saturating_sub(count);
+            let mut any = false;
+            for (row, item) in self.results().skip(start).take(count).enumerate() {
+                any = true;
+                let current = row.saturating_add(start) == self.selection;
+                let y = 3u16.saturating_add(u16::try_from(row)?);
+                let marker = if current { "› " } else { "  " };
+                let color = if current { colors.accent } else { colors.text };
+                queue!(
+                    out,
+                    cursor::MoveTo(x, y),
+                    SetForegroundColor(rgb(color)),
+                    Print(marker),
+                    Print(clip(&item.label, width.saturating_sub(2)))
+                )?;
+            }
+            if !any {
+                queue!(out, cursor::MoveTo(x, 3), Print(clip("No matches", width)))?;
+            }
+        }
+        queue!(out, SetForegroundColor(rgb(colors.muted)))?;
+        Ok(())
+    }
+}
+
+impl Desk {
+    pub fn open_picker(&mut self, key: char) -> Result<()> {
+        let pane = self.panes.get(self.active).context("Select a pane")?;
+        let mut menu = match key {
+            'e' => Picker::new("Edit message"),
+            'p' => Picker::new("Saved prompts"),
+            't' => Picker::new("Conversations"),
+            _ => Picker::commands(),
+        };
+        match key {
+            'e' => {
+                ensure!(pane.cancel.is_none(), "Stop the agent before editing");
+                menu.messages = self.store.messages(pane.id)?;
+                for (index, m) in menu
+                    .messages
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, m)| m.role != "error")
+                {
+                    let role = if m.role == "user" {
+                        "You"
+                    } else {
+                        &pane.provider
+                    };
+                    let edited = if m.edited { " · edited" } else { "" };
+                    menu.items.push(Item::new(
+                        &format!("{role}{edited}   {}", m.body),
+                        Action::Message(index),
+                    ));
+                }
+            }
+            'p' => {
+                menu.prompts = self.store.prompts("")?;
+                for (index, p) in menu.prompts.iter().enumerate() {
+                    menu.items.push(Item::new(p, Action::Prompt(index)));
+                }
+            }
+            't' => {
+                for t in self.store.snapshot()?.threads {
+                    menu.items.push(Item::new(
+                        &format!("{}  /  {}   {}", t.provider, t.id, t.title),
+                        Action::Open(t.id),
+                    ));
+                }
+            }
+            _ => (),
+        }
+        self.picker = Some(menu);
+        Ok(())
+    }
+
+    fn choose_provider(&mut self, delegate: bool) -> Result<()> {
+        ensure!(self.panes.len() < 4, "Four panes open. Close one first");
+        let mut menu = Picker::new(if delegate { "Delegate to" } else { "New pane" });
+        for (i, provider) in self.store.providers()?.into_iter().enumerate() {
+            let usage = provider.usage.as_deref().unwrap_or("Usage unavailable");
+            let reset = provider.reset.as_deref().unwrap_or("");
+            let label = format!("{}   {usage}   {reset}", provider.name);
+            menu.items
+                .push(Item::new(&label, Action::Provider(i, delegate)));
+            menu.providers.push(provider.name);
+        }
+        self.picker = Some(menu);
+        Ok(())
+    }
+
+    pub fn picker_key(&mut self, key: KeyEvent) -> Result<()> {
+        let mut menu = self.picker.take().context("Closed menu")?;
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let result = match key.code {
+            KeyCode::Esc => return Ok(()),
+            KeyCode::Enter => self.confirm(&mut menu, false),
+            KeyCode::Char('u') if ctrl && menu.edit.is_none() => self.confirm(&mut menu, true),
+            _ => {
+                let result = match key.code {
+                    KeyCode::Up => {
+                        menu.selection = menu.selection.saturating_sub(1);
+                        Ok(())
+                    }
+                    KeyCode::Down => {
+                        let max = menu.results().count().saturating_sub(1);
+                        menu.selection = menu.selection.saturating_add(1).min(max);
+                        Ok(())
+                    }
+                    KeyCode::Backspace => {
+                        menu.query.pop();
+                        menu.selection = 0;
+                        Ok(())
+                    }
+                    KeyCode::Char('u') if ctrl => {
+                        menu.query.clear();
+                        Ok(())
+                    }
+                    KeyCode::Char(c) if !ctrl => menu.paste(&c.to_string()),
+                    _ => Ok(()),
+                };
+                self.picker = Some(menu);
+                return result;
+            }
+        };
+        if result.is_err() {
+            self.picker = Some(menu);
+        }
+        result
+    }
+
+    fn confirm(&mut self, menu: &mut Picker, undo: bool) -> Result<()> {
+        if let Some(m) = &menu.edit {
+            self.store
+                .revise_if_unchanged(m.id, &m.body, Some(&menu.query))?;
+            return self.reload();
+        }
+        let action = menu
+            .results()
+            .nth(menu.selection)
+            .context("No match")?
+            .action;
+        ensure!(
+            !undo || matches!(action, Action::Message(_)),
+            "Select a message to undo"
+        );
+        let pane = self.panes.get_mut(self.active).context("Missing pane")?;
+        match action {
+            Action::Prompt(i) => {
+                let text = menu.prompts.get(i).context("Missing prompt")?;
+                ensure!(
+                    text.len().saturating_add(pane.draft.len()) <= 131_072,
+                    "Prompt is too long"
+                );
+                pane.draft.push_str(text);
+            }
+            Action::Message(i) => {
+                let m = menu.messages.get(i).context("Missing message")?;
+                if undo {
+                    ensure!(m.edited, "No earlier revision");
+                    self.store.revise_if_unchanged(m.id, &m.body, None)?;
+                    return self.reload();
+                }
+                let mut edit = Picker::new(&format!("Edit {} message", m.role));
+                edit.query.clone_from(&m.body);
+                edit.edit = Some(m.clone());
+                self.picker = Some(edit);
+            }
+            Action::Provider(i, delegate) => {
+                let provider = menu.providers.get(i).context("Missing provider")?;
+                self.new_pane(provider, delegate)?;
+            }
+            Action::Open(id) => {
+                if let Some(index) = self.panes.iter().position(|p| p.id == id) {
+                    self.active = index;
+                } else {
+                    ensure!(self.panes.len() < 4, "Close a pane first");
+                    self.attach(id)?;
+                    self.zoom = false;
+                    self.persist()?;
+                }
+            }
+            Action::New(delegate) => self.choose_provider(delegate)?,
+            Action::Prompts => self.open_picker('p')?,
+            Action::Messages => self.open_picker('e')?,
+            Action::Threads => self.open_picker('t')?,
+            Action::Zoom => self.zoom = !self.zoom,
+            Action::Reload => self.reload()?,
+        }
+        Ok(())
+    }
+}

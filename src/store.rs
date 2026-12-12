@@ -1,4 +1,5 @@
 use crate::{Error, Message, Project, Result, Snapshot, Thread, check};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, TransactionBehavior, params};
 use std::{
     env, fs,
@@ -51,7 +52,7 @@ impl Store {
         let s = Self(path.as_ref().canonicalize()?);
         let mut db = s.db()?;
         db.execute_batch(include_str!("schema.sql"))?;
-        if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
+        if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? < 2 {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(include_str!("catalog.sql"))?;
             tx.commit()?;
@@ -76,6 +77,14 @@ impl Store {
     pub(crate) fn db(&self) -> Result<Connection> {
         let db = Connection::open(self.0.join("state.db"))?;
         db.pragma_update(None, "foreign_keys", true)?;
+        db.create_scalar_function(
+            "reusable",
+            1,
+            FunctionFlags::SQLITE_UTF8
+                | FunctionFlags::SQLITE_DETERMINISTIC
+                | FunctionFlags::SQLITE_INNOCUOUS,
+            |ctx| Ok(ctx.get_raw(0).as_str().is_ok_and(|s| validate(s).is_ok())),
+        )?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(db)
     }
@@ -145,6 +154,16 @@ impl Store {
         check(count == 1, "Parent must belong to this project")?;
         Ok(db.last_insert_rowid())
     }
+    /// Look up one conversation independently of sidebar pagination.
+    /// # Errors
+    /// Reports an unknown thread or a storage error.
+    pub fn thread_by_id(&self, id: i64) -> Result<Thread> {
+        Ok(self.db()?.query_row(
+            "SELECT id,project,parent,title,provider,status FROM threads WHERE id=?",
+            [id],
+            thread_row,
+        )?)
+    }
     /// Read the project and thread index and most recent reusable prompts.
     /// # Errors
     /// Returns storage and profile configuration errors.
@@ -161,12 +180,14 @@ impl Store {
                 roots: serde_json::from_str(&row.get::<_, String>(2)?)?,
             });
         }
-        let threads=tx.prepare(
-            "SELECT id,project,parent,title,provider,status FROM threads ORDER BY id DESC LIMIT 4096"
-        )?.query_map([], |r| Ok(Thread{
-            id:r.get(0)?,project:r.get(1)?,parent:r.get(2)?,
-            title:r.get(3)?,provider:r.get(4)?,status:r.get(5)?,
-        }))?.collect::<rusqlite::Result<_>>()?;
+        let threads = tx
+            .prepare(
+                "SELECT id,project,parent,title,provider,status FROM threads
+             WHERE id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)
+             OR id IN (SELECT thread FROM panes) ORDER BY id DESC",
+            )?
+            .query_map([], thread_row)?
+            .collect::<rusqlite::Result<_>>()?;
         let prompts = search(&tx, "", 100)?;
         Ok(Snapshot {
             projects,
@@ -210,7 +231,9 @@ impl Store {
         )?;
         let db = self.db()?;
         let limit = i64::try_from(limit).map_err(|_| Error::Invalid("Invalid page size".into()))?;
-        let mut stmt = db.prepare("SELECT id,body FROM prompts WHERE id>? ORDER BY id LIMIT ?")?;
+        let mut stmt = db.prepare(
+            "SELECT id,body FROM prompts WHERE id>? AND reusable(body) ORDER BY id LIMIT ?",
+        )?;
         Ok(stmt
             .query_map(params![after, limit], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?)
@@ -219,15 +242,25 @@ impl Store {
     /// # Errors
     /// Returns database errors.
     pub fn messages(&self, thread: i64) -> Result<Vec<Message>> {
+        self.messages_before(thread, None)
+    }
+    /// Read a page of up to 4096 messages and 32 MiB ending before a message.
+    /// Pass the oldest returned ID to read the preceding page.
+    /// # Errors
+    /// Reports storage errors or an oversized individual record.
+    pub fn messages_before(&self, thread: i64, before: Option<i64>) -> Result<Vec<Message>> {
         let db = self.db()?;
-        let mut stmt=db.prepare("SELECT id,role,body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id) FROM messages m WHERE thread=? ORDER BY id DESC LIMIT 4096")?;
+        let mut stmt=db.prepare("SELECT id,role,body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id) FROM messages m WHERE thread=? AND id<? ORDER BY id DESC LIMIT 4096")?;
         let mut messages = vec![];
         let mut size = 0usize;
-        let mut rows = stmt.query([thread])?;
+        let mut rows = stmt.query([thread, before.unwrap_or(i64::MAX)])?;
         while let Some(r) = rows.next()? {
             let body: String = r.get(2)?;
             size = size.saturating_add(body.len());
-            check(size <= 32 * 1024 * 1024, "Transcript exceeds 32 MiB")?;
+            if size > 32 * 1024 * 1024 {
+                check(!messages.is_empty(), "Single message exceeds 32 MiB")?;
+                break;
+            }
             messages.push(Message {
                 id: r.get(0)?,
                 role: r.get(1)?,
@@ -243,15 +276,40 @@ impl Store {
     /// Refuses invalid text and edits during execution.
     pub fn edit(&self, message: i64, body: &str) -> Result<()> {
         validate(body)?;
-        self.revise(message, Some(body))
+        self.revise(message, Some(body), None)
     }
     /// Restore one earlier revision.
     /// # Errors
     /// Refuses a missing revision or a busy thread.
     pub fn undo(&self, message: i64) -> Result<()> {
-        self.revise(message, None)
+        self.revise(message, None, None)
     }
-    fn revise(&self, id: i64, new: Option<&str>) -> Result<()> {
+    /// Edit or undo only if the original message still matches the editor.
+    /// # Errors
+    /// A later edit on a different client or a running agent prevents changes.
+    pub fn revise_if_unchanged(
+        &self,
+        message: i64,
+        original: &str,
+        body: Option<&str>,
+    ) -> Result<()> {
+        if let Some(value) = body {
+            validate(value)?;
+        }
+        self.revise(message, body, Some(original))
+    }
+    /// Read earlier revisions from newest to oldest.
+    /// # Errors
+    /// Reports storage errors.
+    pub fn revisions(&self, message: i64) -> Result<Vec<String>> {
+        let db = self.db()?;
+        let mut stmt =
+            db.prepare("SELECT body FROM revisions WHERE message=? ORDER BY id DESC LIMIT 100")?;
+        Ok(stmt
+            .query_map([message], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    fn revise(&self, id: i64, new: Option<&str>, expected: Option<&str>) -> Result<()> {
         self.write(|db| {
             let (thread, role, old, status): (i64, String, String, String) = db.query_row(
                 "SELECT thread,role,body,status FROM messages
@@ -262,6 +320,10 @@ impl Store {
             check(
                 status != "running",
                 "Stop the agent before editing this conversation",
+            )?;
+            check(
+                expected.is_none_or(|v| v == old),
+                "Message changed on another client. Reopen it before saving",
             )?;
             let body =
                 if let Some(text) = new {
@@ -297,9 +359,20 @@ impl Store {
         Ok(())
     }
 }
+fn thread_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
+    Ok(Thread {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        parent: r.get(2)?,
+        title: r.get(3)?,
+        provider: r.get(4)?,
+        status: r.get(5)?,
+    })
+}
+
 fn search(db: &Connection, query: &str, limit: i64) -> Result<Vec<String>> {
     let mut stmt = db.prepare(
-        "SELECT body FROM prompts WHERE instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT ?",
+        "SELECT body FROM prompts WHERE instr(lower(body),lower(?))>0 AND reusable(body) ORDER BY id DESC LIMIT ?",
     )?;
     Ok(stmt
         .query_map(params![query, limit], |row| row.get(0))?

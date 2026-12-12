@@ -8,10 +8,12 @@ mod history;
 pub use history::{Activity, Attachment, ImportReport};
 mod provider;
 mod run;
+mod session;
 mod store;
 pub use accounts::Profile;
 pub use analysis::models;
 use serde::{Deserialize, Serialize};
+pub use session::{Client, Session};
 pub use store::{Settings, Store};
 
 #[derive(Debug, thiserror::Error)]
