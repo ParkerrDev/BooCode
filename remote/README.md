@@ -174,3 +174,20 @@ for local tunnels.
 Run `cargo test -p omarchycode-remote -p omarchycode-phone` and
 `cargo clippy -p omarchycode-remote -p omarchycode-phone --all-targets --no-deps -- -D warnings`.
 Tests use temporary stores and local programs without contacting providers.
+
+### Reproduce the simulator control check
+
+Start the simulator, run the simulator test command above, and leave the
+app on **Connect** with the key blank. The address must be empty or set
+to the test address. From this repository run the following commands.
+
+```sh
+cargo build --locked -p omarchycode -p omarchycode-remote
+bin/check-phone
+```
+
+The check uses only the virtual phone and a temporary loopback gateway on
+port 27128. It verifies conflict rejection, refresh, undo, prompt insertion,
+sending, delegation to a second fixture, independent cancellation and
+disconnect. Temporary data and the key are discarded on exit. Stop a
+simulator started for this check with `simbox native stop iphone18max`.

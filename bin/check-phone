@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Exercise the simulator against disposable data. Start the app at Connect first."""
+from pathlib import Path
+import json
+import os
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[1]
+binary = root / 'target/debug/omarchycode'
+gateway = binary.with_name('omarchycode-remote')
+device = 'iphone18max'
+endpoint = 'http://127.0.0.1:27128'
+
+
+def simulator(cmd, *args):
+    result = subprocess.run(['simbox', 'native', cmd, device, *args], capture_output=True,
+                            text=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError(f'Simulator {cmd} failed')
+    return result.stdout
+
+
+def wait_for(pattern):
+    for _ in range(30):
+        tree = simulator('snapshot', '--text')
+        if 'front dev.parkerr.OmarchyCode.Rune' not in tree:
+            raise RuntimeError('Open the Rune phone app on the simulator first')
+        found = re.search(pattern, tree, re.MULTILINE)
+        if found:
+            return found
+        time.sleep(.2)
+    raise RuntimeError(f'Missing {pattern}')
+
+
+def tap(key):
+    marker = wait_for(r'^(@e\d+) .+ id=' + re.escape(key) + r' (?!\[disabled\])')
+    simulator('tap', marker.group(1))
+
+
+def exercise(cli, key):
+    server = wait_for(r'^@e\d+ .+ id=server .+$').group(0)
+    if 'value=' not in server:
+        tap('server')
+        simulator('type', endpoint, '--keys')
+    elif f'value="{endpoint}"' not in server:
+        raise RuntimeError('Clear the simulator address first')
+    if 'value=' in wait_for(r'^@e\d+ .+ id=key .+$').group(0):
+        raise RuntimeError('Clear the simulator key first')
+    tap('key')
+    simulator('type', key, '--keys')
+    tap('connect')
+    tap('thread-1')
+    tap('edit-2')
+    tap('edit-body')
+    simulator('type', 'phone', '--keys')
+    cli('edit', '2', 'Local edit')
+    tap('save')
+    wait_for('Could not apply the change')
+    wait_for('value=".*phone.*" id=edit-body')
+    tap('back')
+    tap('refresh')
+    wait_for('Local edit')
+    tap('undo-2')
+    tap('catalog')
+    tap('prompt-0')
+    wait_for('value="Check the workspace" id=draft')
+    tap('send')
+    wait_for('id=edit-4')
+    messages = json.loads(cli('messages', '1'))
+    assert len(messages) == 4
+    assert messages[1]['version'] == 2 and messages[1]['body'] == 'Check the workspace'
+    assert messages[2]['body'] == 'Check the workspace'
+    tap('delegate')
+    tap('choose-Second')
+    wait_for('id=draft')
+    tap('catalog')
+    tap('prompt-0')
+    tap('send')
+    wait_for('id=stop')
+    tap('stop')
+    wait_for('Stopped')
+    threads = json.loads(cli('status'))['threads']
+    assert threads[0]['parent'] == 1 and threads[0]['status'] == 'stopped'
+    assert threads[1]['status'] == 'idle'
+    tap('back')
+    wait_for('id=thread-2')
+    tap('back')
+    wait_for('id=connect')
+    print('PASS: stale edit, refresh, undo, prompt reuse, send, delegation, cancellation, disconnect')
+
+
+with tempfile.TemporaryDirectory() as folder:
+    state = Path(folder)
+    env = dict(os.environ, OMARCHYCODE_HOME=folder)
+    (state / 'providers.json').write_text(json.dumps([
+        {'name':'Echo','command':'cat'},
+        {'name':'Second','command':'sh','args':['-c','cat; sleep 120']}
+    ]))
+    key = secrets.token_hex(32)
+    token = state / 'key'
+    token.touch(mode=0o600)
+    token.write_text(key)
+
+    def cli(*args):
+        return subprocess.check_output([binary, *args], cwd=folder, env=env, text=True)
+
+    cli('new','1','Echo')
+    cli('send','1','Check the workspace')
+    cli('settings','black')
+    job = subprocess.Popen([gateway, token, '--control', '--port', '27128'], cwd=folder, env=env)
+    try:
+        time.sleep(.5)
+        if job.poll() is not None:
+            raise RuntimeError('Test gateway could not start')
+        exercise(cli, key)
+    finally:
+        job.terminate()
+        job.wait(timeout=8)

@@ -46,6 +46,17 @@ inventory is still expanding. Only rows with a reproducible pass count.
   abstract laws and the concrete regressions. The models assume serialized
   successful updates. Account separation beyond preference sync stays open.
 
+- B3-conflict, `fd83f05`. The Rust suite rejects stale edits on either side of
+  a conversation, including after undo, and the PTY finds an old message
+  behind 4,200 newer entries. `bin/test` passed. Ten repeats of
+  `cargo test --locked -p omarchycode --test workspace` passed after fixing a
+  lock that could outlive a turn during a concurrent process launch.
+- D2-sim, `fd83f05`. [Simulator check](../bin/check-phone) passed on a virtual
+  iPhone 18 Pro Max running iOS 27.2 using the debug Rune build. Checked
+  stale edit retention, refresh, undo, catalog reuse, send, delegation,
+  independent child stop and disconnect. The release ARM64 IPA passed ZIP
+  integrity checks. It is unsigned.
+
 ## Import rehearsal
 
 Run `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" target/release/omarchycode`
@@ -84,7 +95,7 @@ the disposable workspace. Counts change as the source evolves.
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
 | D1-M | Untested | [Mac build](../bin/mac-build). Cross-build at `1a91ee8` passed. Verify install and launch on hardware. |
-| D2 | Partial | [Phone](../remote/README.md). Simulator initially off. No USB iPhone detected. Verify signing and run the full physical device matrix. |
+| D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. No USB iPhone detected. Verify signing and run the full physical device matrix. |
 | D3-L | Partial | Verify installed browser host and actual granted tab lifecycle on strixy. |
 | D3-M | Untested | Repeat browser lifecycle on the physical Mac. |
 | D4-C | Partial | Repeat the loopback convergence checks on separate devices. |
