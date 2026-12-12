@@ -32,7 +32,8 @@ Recheck the live state before deciding what to build.
 
 Use `$parker-design-taste`, `$enrico-design-taste`, `$power-of-ten-rust`,
 `$omarchy-make-app`, `$omarchy-make-plugin`, `$ios-app-dev`, `$openair`,
-`$openair-plugin`, `$artificial-analysis` and `$untangle-codebase` in their
+`$openair-plugin`, `$artificial-analysis`, `$reverse-engineer-anything` and
+`$untangle-codebase` in their
 respective areas. Both optional cleanup passes are selected. Remove comments
 that restate code, remove tests that cannot catch a real regression and repair
 tests that fail on correct behavior. Keep meaningful coverage. Follow the
@@ -50,7 +51,13 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   Include all [GitHub workflows](github.md#parity-checks) from the installed
   and upstream builds. The December 12 expansion also includes the
   [Hermes workflows](delegation.md#hermes-workflows) in addition to full T3 parity.
+  Compare [OpenCode](https://github.com/anomalyco/opencode) as another reference.
   Expand this list from the audit. Verify operation with T3 closed and unavailable.
+  - **A1-upstream.** Automatically review new T3 Code and Herdr commits.
+    Present the source, independent assessment, port recommendation, risks
+    and tests. Require one explicit approval for both writing and pushing
+    each port. Keep unapproved changes out of the fork. Verify deduplication,
+    catch-up, failure recovery, local CI and exact published revisions.
 - **A2.** Migrate existing projects, history, attachments, events, settings,
   sessions and outstanding work safely. Test repeat imports, interrupted imports,
   conflicts, rollback and recovery against representative copies. Preserve source
@@ -62,6 +69,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   necessary platform bindings, packaging, extension glue and proof files outside
   Rust. Inventory and justify those boundaries. A launcher or shell wrapper
   around another product leaves its replacement open.
+  Ship pBrain and pBrainCode as one product. Test with pBrainShell absent.
 
 ### B. Design the workspace
 
@@ -79,6 +87,9 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   how edits affect later context. Save every submitted prompt and user revision
   from every client in a searchable, reusable catalog. Verify cross-device reuse
   and persistence after restart. Editing must never rerun prior tools by itself.
+  Support redo, resend, regeneration and persistent branches from messages
+  by either speaker. Return to any branch. Verify rollback of conversation
+  edits and of file changes separately, preserving unrelated local work.
 - **B4.** Open several repositories and folders as one project. Route context,
   terminals, changes, worktrees and agent actions to the selected roots. Test
   duplicate filenames, different branches and a missing or disconnected root.
@@ -104,6 +115,8 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   Compare capability, speed, latency and price with units, metric version,
   source, freshness and missing values. Verify model mapping, selection and
   an actual provider run. Handle offline and rate-limited requests.
+  Inspect the public website for missing metric provenance. Distinguish
+  the website's current label from the version attached to a score.
 - **C5.** Exercise Brainshell from setup through a live task, tool use, progress,
   cancellation, recovery and result delivery. Verify Elevate MCP's allowed,
   denied and cancelled paths through its existing privilege boundary.
@@ -115,6 +128,10 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   Super+Ctrl+Shift+A and the default bug diagnosis action open OmarchyCode.
   Show a reviewable diagnosis draft before sharing logs. Preserve other bindings
   and provide a tested undo path. Leave system-managed Omarchy files untouched.
+  - **D1-inbox.** Accept application crashes, pBrainCode failures and tool
+    failures into pBrainCode. Allow a user to start a scoped repair. Draft
+    issues for diagnosed Omarchy bugs and require review and explicit approval
+    before publication. Check privacy, repeated crashes and ambiguous delivery.
 - **D2.** Deliver a signed, installed Rune client on Parker's physical iPhone.
   Test pairing, pane overview and switching, composing, editing, delegation,
   approvals, cancellation, changes, prompts, settings, backgrounding and
@@ -130,6 +147,8 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   offline edits, reconnection, idempotent delivery, revocation and recovery.
   Keep machine-local paths and credentials separate. Prove convergence after
   competing edits and continuity when switching networks mid-task.
+  Pair via QR. Try the local route before a configured remote route. Check
+  T3 hosted sync compatibility and retain direct pairing independently.
 - **D5.** Ship an OpenAir plugin using its supported interfaces. Expose useful
   session status and permissioned actions through the app and MCP. Exercise
   discovery, launch, monitoring, approvals, denial and reconnect on paired

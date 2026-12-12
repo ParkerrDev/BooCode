@@ -83,8 +83,9 @@ The first command packages the unsigned ARM64 app in an isolated build
 directory and checks that the executable and all four icon files have the
 same bytes as the inputs. Xcode's build sandbox gets five explicit inputs
 and five corresponding outputs. The second command requires one paired
-physical iPhone with Developer Mode enabled, one Apple Development identity
-and an existing profile covering the certificate, device and bundle ID.
+physical iPhone with Developer Mode enabled and an Apple Development identity
+matched to a profile covering the certificate, device and bundle ID. Multiple
+identities can coexist if the valid profile identifies one certificate.
 Xcode selects a locally managed profile for the team. The installer verifies
 the embedded profile, signed entitlements and app signature, installs the
 app with Xcode's device tools and checks the phone's installed app list.

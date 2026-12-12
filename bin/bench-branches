@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Measure a fresh CLI process and a durable branch from a warm local store."""
+from pathlib import Path
+from statistics import median
+import json
+import math
+import os
+import platform
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def measure(app, home):
+    env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
+
+    def cli(*args):
+        return subprocess.check_output([app, *args], cwd=home, env=env, text=True, timeout=20)
+
+    (home / 'providers.json').write_text('[{"name":"Echo","command":"cat"}]')
+    thread = int(cli('new', '1', 'Echo'))
+    with sqlite3.connect(home / 'state.db') as db:
+        db.create_function('reusable', 1, lambda body: 1)
+        db.executemany('INSERT INTO messages(thread,role,body) VALUES(?,?,?)',
+                       ((thread, 'assistant' if i % 2 else 'user', f'{i:04d}' + 'x' * 252)
+                        for i in range(1000)))
+        tip = str(db.execute('SELECT max(id) FROM messages').fetchone()[0])
+    db.close()
+    samples = []
+    branches = []
+    load = os.getloadavg()
+    for _ in range(30):
+        start = time.monotonic_ns()
+        branch = cli('branch', tip)
+        samples.append((time.monotonic_ns() - start) / 1_000_000)
+        branches.append(int(branch))
+    tree = json.loads(cli('branches', str(thread)))
+    if [item['thread'] for item in tree] != [thread, *branches]:
+        raise RuntimeError('Missing branch or incorrect order')
+    with sqlite3.connect(home / 'state.db') as db:
+        counts = db.execute('SELECT count(*) FROM messages GROUP BY thread').fetchall()
+        if counts != [(1000,)] * 31 or db.execute('SELECT count(*) FROM prompts').fetchone() != (500,):
+            raise RuntimeError('Incomplete branch or unexpected catalog size')
+    db.close()
+    return dict(platform=platform.platform(), load=load, messages=1000, bytes_per_message=256,
+                median_ms=median(samples), p95_ms=sorted(samples)[math.ceil(.95 * len(samples)) - 1],
+                samples_ms=samples)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    print(json.dumps(measure(Path(sys.argv[1]).absolute(), Path(tmp)), indent=2))

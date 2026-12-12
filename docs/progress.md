@@ -374,6 +374,122 @@ A1 and C3. Both rows remain partial.
 - Continue with external PR creation detection, live linked status
   changes, review watches, paired-device link sync and offline details.
 
+## Installed builds and new workflows, December 12
+
+The executable revision is `722dedb`. These checks used an export of master
+without the separate website and logo edits in the working tree. The
+[conversation guide](branches.md), [crash guide](crashes.md),
+[upstream guide](upstream.md) and [pairing guide](../remote/README.md#pair-with-a-qr-code)
+describe the entry points. These tests extend the original 42 rows. The
+new workflows remain partial wherever a device or real action is outstanding.
+
+### Installation and integration
+
+- **A3-package, I2, V1.** Both installers include pBrain
+  `7f7e2027b2916fa15fdc3aa10f433dbfba9fa474` as `pbraincode-engine`.
+  A preexisting pbrain command is preserved. The app prefers its packaged
+  copy. With pBrainShell and standalone pbrain absent from the test PATH,
+  `python3 tests/brain.py APP --live --bundled` passed on both platforms.
+  Two observations produced a four-line result on an unseen file, two
+  provider processes in total, zero inference on reuse and working undo.
+  On strixy, `bin/check-cross APP` passed both directions with the optional
+  shell, a removed provider and no network. Both machines passed
+  `bin/check-knowledge APP`, including rejection of bad imports, local
+  revalidation, human review and no promotion of a slower optimization.
+- **D1-L.** Ran `bin/install` on strixy. Checked all three release binaries
+  byte for byte and verified the old command aliases. Installed CLI SHA256
+  `a5ec21be309f6828a12686f4d900b911fbba6dd85cdbfbb7dd31f9167bc29325`.
+  The crash watcher, Actions monitor and upstream service are active.
+  A clean Omarchy host and real display checks are outstanding.
+- **D1-M.** Ran `bin/mac-build`, `bin/apple-stage mac`, manifest verification
+  and `python3 check-mac` on the physical ARM64 Mac. In a disposable home,
+  the first install, upgrade from old names, backup, failed upgrade rollback,
+  settings and native browser host passed. Used paired OpenAir to run
+  `python3 apple-install mac-local`. Verified the installed app with
+  `codesign --verify --deep --strict`. The signature is local. The existing
+  browser host was left in place. The CLI SHA256 is
+  `af06ce4164112886cf95a3b483af27a790aab695fd10d86721f6f5cb7632a836`.
+  Terminal, GitHub fixtures, delegation, incidents, remote gateway and Rune
+  layout passed. Native window use, browser enrollment and a distribution
+  signature remain separate.
+- **V5.** `bin/test`, `bin/port-ci` in the offline sandbox, the locked
+  Linux workspace release build excluding the phone, `bin/check-actions`
+  on release and the ARM64 Mac build passed. The offline sandbox reads
+  the public CA file with networking disabled. The real Codex CLI accepted
+  a failure during a turn against a local model fixture. The next request
+  contained it. No GitHub notification settings changed. Two opt-in Rune
+  tests skipped by ordinary cargo test passed separately. Run
+  `bin/check-agents APP --desktop --history` for four concurrent Codex
+  profiles with 4,096 messages each and `bin/check-brainshell APP --desktop
+  --analysis` for the live local Qwen4 model selected from Artificial
+  Analysis. Both were offscreen. This leaves authenticated multi-provider
+  display trials open.
+
+### Workflow checks
+
+- **A1-upstream**, `864207f`, `33bd412`, `722dedb`. Ctrl+I opens the local
+  review list. Strixy watches both default branches. Twelve real reviews
+  were ready at 02:13 PST, including T3 Code
+  [eca46b2](https://github.com/pingdotgg/t3code/commit/eca46b27d3c30c25e766103e9d888b0007e2af7c)
+  and Herdr [fc0f99a](https://github.com/herdrdev/herdr/commit/fc0f99a5c54e40e60270c4f91c20ebaef03bb924).
+  The reviewer suggested adapting per-checkout retry pacing and skipping
+  the Herdr documentation update. `python3 tests/upstream.py APP` exercised
+  catch-up, restart, retries, stalled feeds and inert metadata. Rust tests
+  checked the single write and push decision, replay rejection, protected
+  renames and publication of only the checked tree in a disposable repo.
+  No real port was approved, implemented or published. The first live port
+  and provider failure recovery still need verification.
+- **D1-inbox**, `6ebd677`. Ctrl+U opens local crash and tool reports.
+  `python3 tests/incidents.py APP` passed on both machines. The installed
+  Omarchy adapter routed 30 synthetic notifications to one report with
+  count 30 in a temporary home. The final notification sink was a fixture.
+  Median intake took 4.80 ms and p95 5.79 ms. Rune tests covered an unsent
+  repair and publication of an exact reviewed issue through a fake GitHub
+  client. No public issue was created. Verify a real diagnosis, repair and
+  authorized publication. A crash alone cannot establish upstream ownership.
+- **B3-tree**, `618989f`, `7bec3a5`. Store, Rune, PTY and gateway tests
+  cover selecting either speaker, editing, redo, retry, a branch from a
+  branch, reimport, stale writers and returning to a draft. See
+  [history checks](history-review.md), [terminal checks](terminal-review.md)
+  and [pairing checks](../remote/pairing-review.md). The copy includes
+  stored attachments. Files remain shared. Tool side effects, safe file
+  rollback and independent filesystem snapshots remain open.
+- **B3-measure.** `bin/bench-branches ~/.local/bin/pbraincode` launched
+  30 fresh CLI processes per run against a warm private store. Each forked
+  a 1,000-message thread with 256 bytes per message. All 31 histories
+  retained 1,000 rows and the catalog retained 500 prompts. On strixy
+  median and nearest-rank p95 were 4.93 and 5.55 ms. An initial Mac run
+  gave 7.99 and 8.26 ms. The [recorded repeat](branch-samples.json) gave
+  7.78 and 8.04 ms. These include process startup and storage. They
+  exclude rendering and inference. The machines were under different
+  loads. This is no evidence for a competitive speed ranking.
+- **C4-source**, `722dedb`. The connector omitted the index version. A
+  response-only capture of the [public leaderboard](https://artificialanalysis.ai/leaderboards/models)
+  was inspected with REA. The evaluation link named Intelligence Index
+  v5.0.2. At 10:09 UTC a fresh `pbraincode models` displayed the missing
+  connector version separately from that website label. Tests reject
+  ambiguous, malformed and unrelated text. The fallback has a fixed URL,
+  time and size bounds. It sends no model query to the page. The live Rune
+  selection, price units, cached results and rate limit tests passed.
+- **D4-N**, `9a3170c` through `722dedb`. The QR grant is scoped and
+  single-use. The client tries LAN before an optional second route.
+  `python3 tests/pairing.py APP` verified races, expiry, identity, revoked
+  grants, local preference and fallback. `bin/check-lan mac` paired the Mac
+  over an SSH tunnel, synced a failure receipt, suppressed duplicate
+  delivery, exercised controls and cancellation, resolved conflicts both
+  ways, reused edited prompts, restored an older reply and verified
+  revocation. TLS and HTTP errors do not replay writes. See
+  [T3 remote access at the audit cutoff](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/docs/user/remote-access.md).
+  No compatible standalone sync endpoint was established. Direct pairing
+  requires transport setup. Test WAN handoff and real certificate changes.
+- **D2-sign.** The unsigned ARM64 build passed. The paired phone had
+  Developer Mode on. Two identities were present. The matching profile
+  covers the device and certificate through December 9, 2027. Xcode chose
+  the other certificate. Direct signing with the matching identity in
+  the Mac login session failed with `errSecInternalComponent`. Both
+  temporary jobs were unloaded. No Keychain settings changed. The physical
+  iPhone remains uninstalled. See [signing steps](apple.md).
+
 ## Current coverage
 
 Of 42 product, port and comparison rows below, four have passed their acceptance
@@ -769,7 +885,7 @@ the disposable workspace. Counts change as the source evolves.
 | B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures with long histories. Exercise authenticated models, focus and narrow windows on both displays. |
 | B1-T | Partial | [Foot test](../bin/check-agent-terminal) passed four streaming CLI processes, resize and independent cancellation. Verify real provider streams and long-history scrolling on both desktops. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
-| B3 | Partial | B3-pages, B3-search, B3-size and cross-device reuse passed. Verify full-size touch editing and physical phone reuse. |
+| B3 | Partial | B3-pages, B3-search, B3-size and cross-device reuse passed. See [branches](branches.md). Verify file rollback and physical touch editing. |
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
 | C2 | Partial | [Installed meter checks](../omarchy/check-installed.mjs) and [subscription tests](../omarchy/check-accounts.mjs) passed. Reconcile the native Agents panel and check real reset credits. |
@@ -784,7 +900,7 @@ the disposable workspace. Counts change as the source evolves.
 | D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |
 | D4-C | Partial | Physical LAN merge, competing edits and retries passed. Check prompt reuse and simultaneous writers over a network transition. |
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
-| D4-N | Partial | LAN tunnel, control and revoked key passed. Verify pairing and WAN handoff. |
+| D4-N | Partial | LAN tunnel, control and revoked key passed. QR pairing passed. Verify WAN handoff. |
 | D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Production runner passed on both desktops. Verify active paired discovery, launch and control through MCP. |
 | F1 | Verified | [Thirteen Bend laws and mapped Rust regressions](../proofs/README.md) passed. Scope limited to the stated abstract invariants. |
 
@@ -836,13 +952,14 @@ separate loaded and cold comparisons before making a general speed claim.
 
 ## Resume
 
-Run `git status -sb` and inspect recent commits. Both desktops have the
-`e9d1fe6` application and the original entry points. Continue A1 with
-GitHub saved views, linked status updates, live review edits and the
-other open [GitHub acceptance tests](github.md#parity-checks). The iOS simulator is
-off. The published build completed 30 warm searches under host load.
-T1 missed 14 measured deadlines. Repeat F3 with controlled load and cold
-starts before drawing a conclusion. Exercise B1 with real provider streams,
-physical displays and terminal paint. Keep the iPhone signing prerequisite
-separate from simulator and Mac checks. Preserve the originals until the
-per-project migration and recovery checks in the goal pass.
+Both desktops have the `722dedb` executable revision and the old entry
+points. Inspect `git status -sb` before working around the separate branding
+changes. Check that `pbraincode upstream list` still advances. A port needs
+the user's combined approval for its exact source revision. Continue A1
+with saved views, linked status updates and the open
+[GitHub checks](github.md#parity-checks). Continue B3 with recovery of
+file changes without losing unrelated edits. Recheck D2 signing access
+before attempting a device install. Continue D4 with a real LAN to WAN
+transition. Repeat the F3 comparisons at controlled load with cold starts.
+The earlier T1 run missed 14 deadlines. Keep all originals until the
+per-project migration and recovery checks pass.
