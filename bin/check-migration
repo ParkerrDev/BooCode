@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Rehearse an archive import in private temporary storage and print only counts."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+source = Path(sys.argv[1]).resolve(strict=True)
+binary = Path(sys.argv[2]).resolve(strict=True)
+with tempfile.TemporaryDirectory() as workspace:
+    scratch = Path(workspace)
+    file = scratch / "statev2.sqlite"
+    db = sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
+    copy = sqlite3.connect(file)
+    db.backup(copy)
+    copy.close()
+    db.close()
+    attachments = source.with_name("attachments")
+    if attachments.is_dir() and not attachments.is_symlink():
+        shutil.copytree(attachments, scratch / "attachments", symlinks=True)
+    env = dict(os.environ, OMARCHYCODE_HOME=str(scratch / "workspace"))
+
+    def migrate():
+        result = subprocess.check_output([binary, "import-t3", file, "--archive"], env=env)
+        data = json.loads(result)
+        print(data, flush=True)
+        return data
+
+    first = migrate()
+    second = migrate()
+    if second["imported"] or second["events"]:
+        raise RuntimeError("Duplicate import")
+    dst = sqlite3.connect(scratch / "workspace/state.db")
+    dst.execute("ATTACH DATABASE ? AS old", [str(file)])
+    if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise RuntimeError("Integrity check failed")
+    if dst.execute("PRAGMA foreign_key_check").fetchall():
+        raise RuntimeError("Foreign key errors")
+    unmatched = dst.execute("""
+        SELECT count(*) FROM old.orchestration_v2_projection_threads orig
+        JOIN old.projection_projects base USING(project_id)
+        LEFT JOIN threads t ON orig.thread_id=t.source
+        LEFT JOIN projects p ON p.id=t.project
+        WHERE orig.deleted_at IS NULL AND base.deleted_at IS NULL
+          AND coalesce(json_extract(orig.payload_json,'$.worktreePath'),base.workspace_root)
+            IS NOT json_extract(p.roots,'$[0]')
+    """).fetchone()[0]
+    if unmatched:
+        raise RuntimeError(f"{unmatched} missing or mismatched project roots")
+    count = 0
+    for key, data in dst.execute("SELECT source,content FROM attachments WHERE content IS NOT NULL"):
+        original = next((scratch / "attachments").glob(key + ".*"))
+        with original.open("rb") as stream:
+            if hashlib.sha256(data).digest() != hashlib.file_digest(stream, "sha256").digest():
+                raise RuntimeError("Attachment contents changed")
+        count += 1
+    if count != first["attachments"] or first["unavailable"]:
+        raise RuntimeError("Some files could not be recovered")
+    dst.close()
+    print(f"Project roots and database integrity verified. {count} matching files.")

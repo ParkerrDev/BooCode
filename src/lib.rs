@@ -5,6 +5,7 @@ pub use appearance::{Palette, palette, theme_path};
 mod analysis;
 mod git;
 mod history;
+pub use history::{Activity, Attachment, ImportReport};
 mod provider;
 mod run;
 mod store;

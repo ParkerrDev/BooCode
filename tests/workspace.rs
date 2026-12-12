@@ -281,3 +281,49 @@ fn search_follows_edits_across_message_roles() -> Result<()> {
     assert_eq!(store.find_threads("walkthrough")?, Vec::<i64>::new());
     Ok(())
 }
+
+#[test]
+fn settings_merge_rejects_a_stale_base_and_invalid_input() -> Result<()> {
+    let (dir, local, _) = fixture()?;
+    let peer = Store::at(dir.path())?;
+    let base = local.settings()?;
+    let theme = Settings {
+        theme: "black".into(),
+        ..base.clone()
+    };
+    let changed = Settings {
+        provider: Some("Echo".into()),
+        ..base.clone()
+    };
+    local.save_settings(&theme)?;
+    assert!(!peer.compare_exchange_settings(&base, &changed)?);
+    assert_eq!(local.settings()?, theme);
+    let invalid = Settings {
+        theme: "invalid".into(),
+        ..base
+    };
+    assert!(peer.compare_exchange_settings(&theme, &invalid).is_err());
+    assert!(peer.compare_exchange_settings(&theme, &changed)?);
+    assert_eq!(local.settings()?, changed);
+    Ok(())
+}
+
+#[test]
+fn catalog_pages_advance_across_reuse_without_echoing_duplicates() -> Result<()> {
+    let (_dir, s, id) = fixture()?;
+    let initial = (1..=120).map(|n| n.to_string()).collect::<Vec<_>>();
+    s.import_prompts(&initial)?;
+    let page = s.prompts_after(0, 100)?;
+    assert_eq!(page.len(), 100);
+    let cursor = page.last().context("cursor")?.0;
+    send(&s, id, "120")?;
+    let tail = s.prompts_after(cursor, 100)?;
+    assert_eq!(tail.len(), 21);
+    let (last, body) = tail.last().context("reused")?;
+    assert_eq!(body, "120");
+    assert_eq!(s.import_prompts(&initial)?, 0);
+    assert_eq!(s.prompts_after(*last, 100)?, Vec::<(i64, String)>::new());
+    assert!(s.prompts_after(-1, 1).is_err());
+    assert!(s.prompts_after(0, 501).is_err());
+    Ok(())
+}

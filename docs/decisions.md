@@ -51,3 +51,31 @@ center. The accent follows the system while the center stays legible. A
 single Rust palette supplies desktop, terminal and the authenticated phone
 workspace. Pure black uses the OpenAir neutral colors. Launchers follow
 Omarchy through its theme hook regardless of the local app preference.
+
+## Keep sync cursors and conflict checks inside the store
+
+- The snapshot truncates the catalog at 100 entries. Pulling that list after
+  a long disconnection loses older prompts. Page by the catalog's increasing
+  ID, including moves when a prompt is reused. Import without touching the
+  order of duplicates so peers can finish exchanging changes.
+- Reading and then saving settings in separate transactions lets a remote
+  write erase a simultaneous local change. Compare the expected state inside
+  the write transaction and use the same validation as a local save.
+- Messages imported from T3 can exceed the size allowed for new prompts.
+  Distinguish archival data from text accepted for execution.
+
+## Preserve T3 checkout identity and attachment ownership
+
+- A T3 thread can name a worktree that differs from the project root. Give
+  each distinct checkout one project so provider, review and child operations
+  share a directory. Retain missing paths for history. A missing directory
+  must stop execution rather than falling back to another checkout.
+- Exclude deleted projects and conversations at the source join. An absent
+  destination or reused ID must not silently drop or misroute messages.
+- Import attachment metadata with the owning message, even if it has no
+  text. Only an explicit archive request reads files. Resolve a bounded
+  opaque ID against regular files in the adjacent attachments directory.
+  Never treat the human-readable name as a path. Store bytes transactionally
+  and export only to a new user-chosen file.
+- Separate imported activity from agent context. Completed commands, failures
+  and earlier approval requests are history. Import cannot schedule actions.

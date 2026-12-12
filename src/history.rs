@@ -1,18 +1,46 @@
-use crate::{Result, Store, check};
-use rusqlite::{Connection, OpenFlags, params};
+use crate::{Error, Result, Store, check};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+mod archive;
+pub use archive::{Activity, Attachment};
+
+#[derive(Default, Debug, Serialize)]
+pub struct ImportReport {
+    pub imported: usize,
+    pub attachments: usize,
+    pub unavailable: usize,
+    pub events: usize,
+    pub worktrees: usize,
+    pub incomplete: usize,
+}
+
 impl Store {
-    /// Import completed text from T3 v2 using a read-only snapshot.
+    /// Import completed conversations and attachment references, leaving originals intact.
     /// # Errors
-    /// Missing or incompatible projections roll back the entire import.
+    /// Incompatible projections roll back the entire import.
     pub fn import_t3(&self, path: &Path) -> Result<usize> {
-        let mut source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Ok(self.migrate_t3(path, false)?.imported)
+    }
+
+    /// With archive enabled, also retain attachment bytes and historical activity locally.
+    /// # Errors
+    /// Reports unreadable data, ambiguous identifiers and storage limits.
+    pub fn migrate_t3(&self, path: &Path, archive: bool) -> Result<ImportReport> {
+        let path = path.canonicalize()?;
+        let mut source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         source.pragma_update(None, "trusted_schema", false)?;
         let read = source.transaction()?;
+        let files = archive::Files::open(&path, archive)?;
         self.write(|db| {
             projects(&read, db)?;
-            threads(&read, db)
+            let mut report = ImportReport::default();
+            threads(&read, db, &files, &mut report)?;
+            if archive {
+                report.events = archive::activity(&read, db)?;
+            }
+            Ok(report)
         })
     }
 }
@@ -25,75 +53,199 @@ fn projects(src: &Connection, db: &Connection) -> Result<()> {
     let mut rows = stmt.query([])?;
     for count in 0..2049 {
         let Some(row) = rows.next()? else { break };
-        check(count < 2047, "Too many projects")?;
+        check(count < 2048, "Too many projects")?;
         let key: String = row.get(0)?;
         let name: String = row.get(1)?;
         let root: String = row.get(2)?;
-        db.execute(
-            "INSERT INTO projects(source,name,roots) VALUES(?,?,?)
-             ON CONFLICT(source) DO NOTHING",
-            params![key, name, serde_json::to_string(&[root])?],
-        )?;
+        project(db, &key, &name, &root)?;
     }
     Ok(())
 }
 
-fn threads(src: &Connection, db: &Connection) -> Result<usize> {
-    let mut stmt = src.prepare(
-        "SELECT thread_id,project_id,title,default_provider
-         FROM orchestration_v2_projection_threads
-         WHERE deleted_at IS NULL ORDER BY created_at LIMIT 4097",
+fn project(db: &Connection, key: &str, name: &str, root: &str) -> Result<i64> {
+    check(
+        Path::new(root).is_absolute(),
+        "Invalid T3 project directory",
     )?;
+    db.execute(
+        "INSERT INTO projects(source,name,roots) VALUES(?,?,?)
+         ON CONFLICT(source) DO NOTHING",
+        params![key, name, serde_json::to_string(&[root])?],
+    )?;
+    let id = db.query_row("SELECT id FROM projects WHERE source=?", [key], |r| {
+        r.get(0)
+    })?;
+    check(
+        Store::roots(db, id)?.first().is_some_and(|p| p == root),
+        "T3 project identifier now points to a different directory",
+    )?;
+    Ok(id)
+}
+
+fn threads(
+    src: &Connection,
+    db: &Connection,
+    files: &archive::Files,
+    report: &mut ImportReport,
+) -> Result<()> {
+    let has_payload: bool = src.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('orchestration_v2_projection_threads')
+         WHERE name='payload_json')",
+        [],
+        |r| r.get(0),
+    )?;
+    let path = if has_payload {
+        "json_extract(t.payload_json,'$.worktreePath')"
+    } else {
+        "NULL"
+    };
+    let mut stmt = src.prepare(&format!(
+        "SELECT t.thread_id,t.project_id,t.title,t.default_provider,p.title,p.workspace_root,{path}
+         FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+         WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.created_at,t.thread_id LIMIT 4097"
+    ))?;
     let mut rows = stmt.query([])?;
-    let mut total = 0usize;
     for count in 0..4097 {
         let Some(row) = rows.next()? else { break };
         check(count < 4096, "Too many threads")?;
         let key: String = row.get(0)?;
-        let project: String = row.get(1)?;
         let title: String = row.get(2)?;
         let adapter: String = row.get(3)?;
         let profile = match adapter.as_str() {
             "claudeAgent" => "Claude",
             "codex" => "Codex",
             "opencode" => "OpenCode",
+            "grok" => "Grok",
+            "antigravity" => "Antigravity",
             other => other,
         };
-        db.execute(
-            "INSERT INTO threads(source,project,title,provider)
-             SELECT ?1,id,?2,?3 FROM projects WHERE source=?4
-             ON CONFLICT(source) DO NOTHING",
-            params![key, title, profile, project],
-        )?;
-        total = total.saturating_add(messages(src, db, &key)?);
+        let thread = import_thread(db, row, &key, &title, profile)?;
+        if row.get::<_, Option<String>>(6)?.is_some() {
+            report.worktrees = report.worktrees.saturating_add(1);
+        }
+        messages(src, db, (&key, thread), files, report)?;
     }
-    Ok(total)
+    Ok(())
 }
 
-fn messages(src: &Connection, db: &Connection, key: &str) -> Result<usize> {
-    let mut stmt = src.prepare_cached(
-        "SELECT message_id,role,json_extract(payload_json,'$.text')
-         FROM orchestration_v2_projection_messages
-         WHERE thread_id=? AND streaming=0 AND role IN ('user','assistant')
-         ORDER BY created_at,rowid LIMIT 4097",
-    )?;
-    let mut save = db.prepare_cached(
-        "INSERT INTO messages(source,thread,role,body)
-         SELECT ?1,id,?2,?3 FROM threads WHERE source=?4
+fn import_thread(
+    db: &Connection,
+    row: &rusqlite::Row<'_>,
+    key: &str,
+    title: &str,
+    profile: &str,
+) -> Result<i64> {
+    let source: String = row.get(1)?;
+    let name: String = row.get(4)?;
+    let root: String = row.get(5)?;
+    let parent: i64 = db.query_row("SELECT id FROM projects WHERE source=?", [&source], |r| {
+        r.get(0)
+    })?;
+    let target = if let Some(path) = row.get::<_, Option<String>>(6)?.filter(|v| *v != root) {
+        let label = Path::new(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("checkout");
+        let id = serde_json::to_string(&("t3-worktree", source, &path))?;
+        project(db, &id, &format!("{name} / {label}"), &path)?
+    } else {
+        parent
+    };
+    db.execute(
+        "INSERT INTO threads(source,project,title,provider) VALUES(?,?,?,?)
          ON CONFLICT(source) DO NOTHING",
+        params![key, target, title, profile],
     )?;
-    let mut rows = stmt.query([key])?;
-    let mut count = 0usize;
+    let (id, current, status): (i64, i64, String) = db.query_row(
+        "SELECT id,project,status FROM threads WHERE source=?",
+        [key],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    check(
+        status != "running",
+        "Stop the local conversation before importing it",
+    )?;
+    if current != target {
+        check(
+            current == parent,
+            "T3 thread changed checkout. Review the source before merging",
+        )?;
+        db.execute(
+            "UPDATE threads SET project=? WHERE id=?",
+            params![target, id],
+        )?;
+    }
+    Ok(id)
+}
+
+#[derive(Deserialize)]
+struct Content {
+    text: Option<String>,
+    attachments: Option<Vec<archive::Reference>>,
+}
+
+fn messages(
+    src: &Connection,
+    db: &Connection,
+    owner: (&str, i64),
+    files: &archive::Files,
+    report: &mut ImportReport,
+) -> Result<()> {
+    let mut stmt = src.prepare_cached(
+        "SELECT message_id,role,payload_json,streaming FROM orchestration_v2_projection_messages
+         WHERE thread_id=? AND role IN ('user','assistant') ORDER BY created_at,rowid LIMIT 4097",
+    )?;
+    let mut rows = stmt.query([owner.0])?;
     for seen in 0..4097 {
         let Some(row) = rows.next()? else { break };
         check(seen < 4096, "Too many messages in an import thread")?;
-        let (id, role, body): (String, String, Option<String>) =
-            (row.get(0)?, row.get(1)?, row.get(2)?);
-        let Some(body) = body.filter(|s| !s.is_empty()) else {
+        if row.get::<_, bool>(3)? {
+            report.incomplete = report.incomplete.saturating_add(1);
             continue;
-        };
-        check(body.len() <= 2_097_152, "Message exceeds 2 MiB")?;
-        count = count.saturating_add(save.execute(params![id, role, body, key])?);
+        }
+        let raw = row
+            .get_ref(2)?
+            .as_str()
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        check(raw.len() <= 4_194_304, "Message payload exceeds 4 MiB")?;
+        let content: Content = serde_json::from_str(raw)?;
+        let body = content.text.unwrap_or_default();
+        let attachments = content.attachments.unwrap_or_default();
+        if body.is_empty() && attachments.is_empty() {
+            report.incomplete = report.incomplete.saturating_add(1);
+            continue;
+        }
+        check(
+            attachments.len() <= 128,
+            "Too many attachments in one message",
+        )?;
+        let id: String = row.get(0)?;
+        let role: String = row.get(1)?;
+        let (message, inserted) = message(db, owner.1, &id, &role, &body)?;
+        report.imported = report.imported.saturating_add(usize::from(inserted));
+        for attachment in attachments {
+            files.store(db, message, &attachment, report)?;
+        }
     }
-    Ok(count)
+    Ok(())
+}
+
+fn message(db: &Connection, thread: i64, key: &str, role: &str, body: &str) -> Result<(i64, bool)> {
+    check(body.len() <= 2_097_152, "Message exceeds 2 MiB")?;
+    let mut save = db.prepare_cached(
+        "INSERT INTO messages(source,thread,role,body) VALUES(?,?,?,?)
+         ON CONFLICT(source) DO NOTHING RETURNING id",
+    )?;
+    if let Some(id) = save
+        .query_row(params![key, thread, role, body], |r| r.get(0))
+        .optional()?
+    {
+        return Ok((id, true));
+    }
+    let id = db
+        .prepare_cached("SELECT id FROM messages WHERE source=? AND thread=? AND role=?")?
+        .query_row(params![key, thread, role], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| Error::Invalid("Conflicting T3 message identity".into()))?;
+    Ok((id, false))
 }

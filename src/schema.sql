@@ -19,14 +19,6 @@ CREATE TABLE IF NOT EXISTS revisions(
 );
 CREATE INDEX IF NOT EXISTS edits ON revisions(message,id);
 CREATE TABLE IF NOT EXISTS prompts(id INTEGER PRIMARY KEY,body TEXT NOT NULL UNIQUE);
-CREATE TRIGGER IF NOT EXISTS remember AFTER INSERT ON messages WHEN NEW.role='user'
-BEGIN
- INSERT INTO prompts(body) VALUES(NEW.body) ON CONFLICT(body) DO UPDATE SET id=(SELECT max(id)+1 FROM prompts);
-END;
-CREATE TRIGGER IF NOT EXISTS remember_edit AFTER UPDATE OF body ON messages WHEN NEW.role='user'
-BEGIN
- INSERT INTO prompts(body) VALUES(NEW.body) ON CONFLICT(body) DO UPDATE SET id=(SELECT max(id)+1 FROM prompts);
-END;
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panes(
  position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 3),
@@ -41,3 +33,14 @@ BEGIN
  INSERT INTO handoffs(child,last_message)
  SELECT NEW.id,coalesce(max(id),0) FROM messages WHERE thread=NEW.parent;
 END;
+CREATE TABLE IF NOT EXISTS attachments(
+ id INTEGER PRIMARY KEY, message INTEGER NOT NULL REFERENCES messages,
+ source TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL,
+ bytes INTEGER NOT NULL, content BLOB, UNIQUE(message,source)
+);
+CREATE TABLE IF NOT EXISTS activity(
+ id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads,
+ source TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL,
+ title TEXT, updated TEXT NOT NULL, UNIQUE(thread,source)
+);
+CREATE INDEX IF NOT EXISTS activity_order ON activity(thread,id);

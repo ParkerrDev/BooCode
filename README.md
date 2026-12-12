@@ -136,9 +136,25 @@ Use a private directory and avoid entering credentials in prompts.
 omarchycode import-t3 "$HOME/.t3/userdata/statev2.sqlite"
 ```
 
-Import reads T3 v2 projects and completed text messages. It can be repeated
-without overwriting locally edited messages. Provider sessions, attachments,
-tool traces, approvals and live jobs remain in T3. Ctrl+G offers **Open in T3**
+Import reads active T3 v2 projects, threads, completed messages and file
+references. It retains worktree paths, including missing directories. A
+missing checkout must be restored before running its agent. Repeat imports
+preserve locally edited messages. Review imported projects before sending.
+To copy local files and activity summaries as well, use archive mode.
+
+```sh
+omarchycode import-t3 "$HOME/.t3/userdata/statev2.sqlite" --archive
+omarchycode activity THREAD
+omarchycode attachments MESSAGE
+omarchycode export-file ID NEW_PATH
+```
+
+Files are stored inside the private database in plaintext. The archive
+accepts regular files up to 64 MiB from the adjacent attachments directory.
+Check the unavailable count for missing files. A failed import rolls back
+as one transaction. Export never overwrites an existing file. Activity
+summaries are historical. Live jobs, original provider sessions, raw tool
+output and pending decisions remain in T3. Ctrl+G offers **Open in T3**
 for the current project, and `omarchycode t3` passes arguments to an installed
 T3 CLI. The two applications keep separate histories.
 

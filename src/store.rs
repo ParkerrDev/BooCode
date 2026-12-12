@@ -49,8 +49,13 @@ impl Store {
             .recursive(true)
             .create(path.as_ref())?;
         let s = Self(path.as_ref().canonicalize()?);
-        let db = s.db()?;
+        let mut db = s.db()?;
         db.execute_batch(include_str!("schema.sql"))?;
+        if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(include_str!("catalog.sql"))?;
+            tx.commit()?;
+        }
         let mut cwd = env::current_dir()?;
         if cwd.parent().is_none() || env::var_os("HOME").as_deref() == Some(cwd.as_os_str()) {
             cwd = s.directory().join("Projects");
@@ -195,6 +200,21 @@ impl Store {
     pub fn prompts(&self, query: &str) -> Result<Vec<String>> {
         search(&self.db()?, query, 500)
     }
+    /// Return a page of catalog changes in ascending cursor order.
+    /// # Errors
+    /// Rejects invalid cursors, page sizes and storage failures.
+    pub fn prompts_after(&self, after: i64, limit: usize) -> Result<Vec<(i64, String)>> {
+        check(
+            after >= 0 && (1..=500).contains(&limit),
+            "Invalid catalog page",
+        )?;
+        let db = self.db()?;
+        let limit = i64::try_from(limit).map_err(|_| Error::Invalid("Invalid page size".into()))?;
+        let mut stmt = db.prepare("SELECT id,body FROM prompts WHERE id>? ORDER BY id LIMIT ?")?;
+        Ok(stmt
+            .query_map(params![after, limit], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
     /// Read a conversation in order.
     /// # Errors
     /// Returns database errors.
@@ -305,9 +325,11 @@ impl Store {
     /// # Errors
     /// Returns storage and serialization errors.
     pub fn settings(&self) -> Result<Settings> {
+        Self::read_settings(&self.db()?)
+    }
+    fn read_settings(db: &Connection) -> Result<Settings> {
         use rusqlite::OptionalExtension;
-        let raw: Option<String> = self
-            .db()?
+        let raw: Option<String> = db
             .query_row("SELECT body FROM settings WHERE id=1", [], |r| r.get(0))
             .optional()?;
         Ok(raw
@@ -319,6 +341,21 @@ impl Store {
     /// # Errors
     /// Rejects unsupported themes and providers.
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
+        self.write(|db| self.write_settings(db, settings))
+    }
+    /// Only apply a merge if the local preferences still match its inputs.
+    /// # Errors
+    /// Rejects invalid settings and reports storage or configuration failures.
+    pub fn compare_exchange_settings(&self, expected: &Settings, next: &Settings) -> Result<bool> {
+        self.write(|db| {
+            if Self::read_settings(db)? != *expected {
+                return Ok(false);
+            }
+            self.write_settings(db, next)?;
+            Ok(true)
+        })
+    }
+    fn write_settings(&self, db: &Connection, settings: &Settings) -> Result<()> {
         check(
             matches!(
                 settings.theme.as_str(),
@@ -329,7 +366,7 @@ impl Store {
         if let Some(name) = &settings.provider {
             self.profile(name)?;
         }
-        self.db()?.execute(
+        db.execute(
             "INSERT OR REPLACE INTO settings VALUES(1,?)",
             [serde_json::to_string(settings)?],
         )?;

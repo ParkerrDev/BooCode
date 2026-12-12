@@ -34,7 +34,10 @@ const HELP: &str = "OmarchyCode
   provider NAME PROGRAM [ARG...] Add a stdin provider
   account NAME BASE DIRECTORY   Separate provider configuration
   settings [THEME [PROVIDER]]   system, black, dark or light
-  import-t3 DATABASE            Copy completed T3 v2 messages
+  import-t3 DATABASE [--archive] Copy history, optionally files and activity
+  activity THREAD [BEFORE]      Page through historical events
+  attachments MESSAGE           List files on a message
+  export-file ID NEW_PATH       Save one archived file
   tool list                     List integrations
   remote KEY_FILE [OPTIONS]     Start the paired client gateway
   diagnose PID                  Open a crash report for review";
@@ -115,7 +118,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "messages" => json!(store.messages(id()?)?),
         "find" => json!(store.find_threads(&args.join(" "))?),
         "prompts" => json!(store.prompts(&args.join(" "))?),
-        "import-t3" => json!({"imported":store.import_t3(Path::new(first()?))?}),
+        "import-t3" | "activity" | "attachments" | "export-file" => archive(store, cmd, args)?,
         "settings" => {
             if let Some(theme) = args.first() {
                 store.save_settings(&Settings {
@@ -251,4 +254,25 @@ fn delegate(store: &Store, args: &[String]) -> Result<()> {
     let child = store.thread(project, arg(args, 1)?, Some(parent))?;
     writeln!(io::stderr(), "Thread {child}")?;
     send(store, child, &prompt)
+}
+
+fn archive(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
+    let first = || arg(args, 0);
+    let id = || Ok::<i64, anyhow::Error>(first()?.parse()?);
+    Ok(match cmd {
+        "import-t3" => {
+            ensure!(
+                args.len() == 1 || (args.len() == 2 && arg(args, 1)? == "--archive"),
+                "Use import-t3 DATABASE [--archive]"
+            );
+            json!(store.migrate_t3(Path::new(first()?), args.len() == 2)?)
+        }
+        "activity" => json!(store.activity(id()?, args.get(1).map(|v| v.parse()).transpose()?)?),
+        "attachments" => json!(store.attachments(id()?)?),
+        "export-file" => {
+            store.export_attachment(id()?, Path::new(arg(args, 1)?))?;
+            Value::Null
+        }
+        _ => bail!("Unknown archive command"),
+    })
 }
