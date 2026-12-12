@@ -1,3 +1,4 @@
+mod limits;
 use super::{Desk, clip, rgb, wrap};
 use anyhow::{Context, Result, ensure};
 use crossterm::{
@@ -18,6 +19,7 @@ enum Action {
     Threads,
     Zoom,
     Reload,
+    Limits,
     Prompt(usize),
     Message(usize),
     Provider(usize, bool),
@@ -55,6 +57,7 @@ struct Pages {
 }
 
 pub struct Picker {
+    limits: Option<limits::Limits>,
     pages: Pages,
     source: Option<Search>,
     loaded: Option<String>,
@@ -75,6 +78,7 @@ impl Picker {
     fn new(title: &str) -> Self {
         Self {
             title: title.into(),
+            limits: None,
             pages: Pages::default(),
             source: None,
             loaded: None,
@@ -100,6 +104,7 @@ impl Picker {
             ("Reuse a saved prompt", Action::Prompts),
             ("Zoom or restore", Action::Zoom),
             ("Reload workspace", Action::Reload),
+            ("Provider limits", Action::Limits),
             ("Choose working folder", Action::Folders),
         ]
         .into_iter()
@@ -189,7 +194,16 @@ impl Picker {
         self.refresh(store)
     }
 
+    pub fn wait(&self) -> Option<std::time::Duration> {
+        self.limits
+            .as_ref()
+            .map(|view| view.wait().max(std::time::Duration::from_millis(250)))
+    }
+
     pub fn paste(&mut self, text: &str) -> Result<()> {
+        if self.limits.is_some() {
+            return Ok(());
+        }
         ensure!(self.prior.is_none(), "Return to the edit before pasting");
         let max = match &self.edit {
             Some(message) if message.role == "assistant" => omarchycode::MAX_REPLY_BYTES,
@@ -206,7 +220,11 @@ impl Picker {
     }
 
     pub fn hint(&self) -> &'static str {
-        if self.prior.is_some() {
+        if self.limits.is_some() {
+            " Up/Down scroll   PgUp/PgDn page   R refresh   Esc close"
+        } else if !self.providers.is_empty() {
+            " Ctrl+L full limits   Up/Down select   Enter run   Esc close"
+        } else if self.prior.is_some() {
             " Left older   Right newer   Up/Down scroll   Esc back to edit"
         } else if self.edit.as_ref().is_some_and(|m| m.edited) {
             " Ctrl+R history   Enter save for future turns   Ctrl+U clear   Esc cancel"
@@ -273,7 +291,14 @@ impl Picker {
         Ok(())
     }
 
-    pub fn draw(&mut self, out: &mut impl Write, w: u16, h: u16, colors: Palette) -> Result<()> {
+    pub fn draw(
+        &mut self,
+        out: &mut impl Write,
+        size: (u16, u16),
+        colors: Palette,
+        store: &Store,
+    ) -> Result<()> {
+        let (w, h) = size;
         let width = w.saturating_sub(4).min(96);
         if width < 6 || h < 5 {
             return Ok(());
@@ -290,6 +315,9 @@ impl Picker {
             cursor::MoveTo(x, 1),
             SetForegroundColor(rgb(colors.text))
         )?;
+        if let Some(limits) = &mut self.limits {
+            return limits.draw(out, size, colors, store);
+        }
         if self.prior.is_some() {
             self.show_prior(out, x, width, count)?;
         } else if self.edit.is_some() {
@@ -333,6 +361,12 @@ impl Picker {
 impl Desk {
     pub fn open_picker(&mut self, key: char) -> Result<()> {
         let pane = self.panes.get(self.active).context("Select a pane")?;
+        if key == 'l' {
+            let mut menu = Picker::new("Provider limits");
+            menu.limits = Some(limits::Limits::default());
+            self.picker = Some(menu);
+            return Ok(());
+        }
         let mut menu = match key {
             'e' => Picker::new("Edit message"),
             'p' => Picker::new("Saved prompts"),
@@ -375,6 +409,27 @@ impl Desk {
     }
 
     pub fn picker_key(&mut self, key: KeyEvent) -> Result<()> {
+        if let Some(sheet) = self.picker.as_mut().and_then(|p| p.limits.as_mut()) {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('l') => self.picker = None,
+                KeyCode::Char('q') if key.modifiers.contains(KeyModifiers::CONTROL) => self.stop(),
+                _ => sheet.key(key.code),
+            }
+            return Ok(());
+        }
+        if key.code == KeyCode::Char('l')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && self
+                .picker
+                .as_ref()
+                .is_some_and(|p| !p.providers.is_empty())
+        {
+            return self.open_picker('l');
+        }
+        self.menu_key(key)
+    }
+
+    fn menu_key(&mut self, key: KeyEvent) -> Result<()> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if let Some(menu) = &mut self.picker
             && (menu.prior.is_some()
@@ -530,6 +585,7 @@ impl Desk {
             }
             Action::Zoom => self.zoom = !self.zoom,
             Action::Reload => self.reload()?,
+            Action::Limits => self.open_picker('l')?,
         }
         Ok(())
     }

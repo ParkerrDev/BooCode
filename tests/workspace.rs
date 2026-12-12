@@ -298,6 +298,7 @@ fn usage_only_reports_observed_values() -> Result<()> {
         args: vec![],
         home: Some(dir.path().to_owned()),
         usage_file: Some(path.clone()),
+        usage_account: None,
     })?;
     let read = || s.providers()?.pop().context("profile");
     assert!(read()?.usage.is_none());
@@ -689,6 +690,7 @@ fn working_folder_scopes_context_git_delegation_and_missing_paths() -> Result<()
         ],
         home: None,
         usage_file: None,
+        usage_account: None,
     })?;
     let parent = store.thread_in_folder(project, "Read", None, Some(&second))?;
     let child = store.thread(project, "Read", Some(parent))?;
@@ -776,6 +778,7 @@ fn stale_and_offline_readings_do_not_count_as_zero_or_hide_fresh_windows() -> Re
         args: vec![],
         home: Some(dir.path().to_owned()),
         usage_file: Some(path.clone()),
+        usage_account: None,
     })?;
     let read = || {
         store
@@ -859,5 +862,56 @@ fn provider_test_rejects_failed_commands_and_edits_compare_the_open_definition()
     assert!(store.save_profile(Some(&next), invalid).is_err());
     store.save_profile(Some(&next), echo)?;
     assert_eq!(send(&store, id, "active")?, "active");
+    Ok(())
+}
+
+#[test]
+fn shared_limits_reject_ambiguous_or_missing_accounts_without_inheriting_totals() -> Result<()> {
+    let dir = tempdir()?;
+    let store = Store::at(dir.path())?;
+    let file = dir.path().join("usage.json");
+    let profile = Profile {
+        name: "Team".into(),
+        command: "codex".into(),
+        args: vec![],
+        home: Some(dir.path().to_owned()),
+        usage_file: Some(file.clone()),
+        usage_account: Some("team".into()),
+    };
+    store.add_profile(profile.clone())?;
+    let read = || {
+        store
+            .providers()?
+            .into_iter()
+            .find(|p| p.name == "Team")
+            .context("Team")
+    };
+    for (entries, status) in [
+        (
+            r#"[{"id":"team"},{"id":"team","limits":[{"percent":1}]}]"#,
+            "Invalid reading",
+        ),
+        (r#"[{"id":"other","active":true}]"#, "Account unavailable"),
+        ("[]", "Account unavailable"),
+        (r#"[{"id":"team","ready":false}]"#, "Not connected"),
+        (
+            r#"[{"id":"team","limits":[{"percent":0.3}],"stale":true}]"#,
+            "Stale",
+        ),
+    ] {
+        fs::write(
+            &file,
+            format!(
+                r#"{{"accounts":{entries},"limits":[{{"percent":0.3}}],"resetCredits":{{"available":3}}}}"#
+            ),
+        )?;
+        let shown = read()?;
+        assert_eq!(shown.usage_status, status);
+        assert!(shown.peak.is_none() && shown.usage.is_none() && shown.reset.is_none());
+    }
+    let mut unnamed = profile.clone();
+    unnamed.usage_account = None;
+    store.save_profile(Some(&profile), unnamed)?;
+    assert_eq!(read()?.usage_status, "Select an account");
     Ok(())
 }

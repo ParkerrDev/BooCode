@@ -56,7 +56,8 @@ const HELP: &str = "pBrainCode
   brain import THREAD CHANNEL --consent     Read one bundle from stdin
   models [QUERY]                Artificial Analysis comparison
   provider NAME PROGRAM [ARG...] Add a stdin provider
-  account NAME BASE DIRECTORY   Separate provider configuration
+  account NAME BASE DIRECTORY [ID]   Separate provider configuration
+  usage-accounts NAME           List local usage account IDs
   settings [THEME [PROVIDER]]   system, black, dark or light
   import-t3 DATABASE [--archive] Copy history, optionally files and activity
   activity THREAD [BEFORE]      Page through historical events
@@ -126,6 +127,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "status" => json!(store.snapshot()?),
         "model" => model(store, id()?, args)?,
         "usage" => json!(store.providers()?),
+        "usage-accounts" => usage_accounts(store, first()?)?,
         "panel" => json!({"profiles":store.providers()?,"files":store.watched_files()?}),
         "enable" | "disable" => {
             store.set_enabled(first()?, cmd == "enable")?;
@@ -173,10 +175,23 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
 }
+fn usage_accounts(store: &Store, name: &str) -> Result<Value> {
+    let profile = store
+        .configured()?
+        .into_iter()
+        .find(|p| p.name == name)
+        .context("Unknown provider")?;
+    Ok(json!(profile.usage_accounts()?))
+}
+
 fn add(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let name = arg(args, 0)?.to_owned();
     let program = arg(args, 1)?;
     let profile = if cmd == "account" {
+        ensure!(
+            args.len() <= 4,
+            "Expected account name, provider, directory and optional usage ID"
+        );
         let p = store
             .profiles()?
             .into_iter()
@@ -188,6 +203,7 @@ fn add(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             name,
             home: Some(home),
             usage_file: None,
+            usage_account: args.get(3).cloned(),
             ..p
         }
     } else {
@@ -197,6 +213,7 @@ fn add(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             args: args.get(2..).unwrap_or_default().to_vec(),
             home: None,
             usage_file: None,
+            usage_account: None,
         }
     };
     store.add_profile(profile)?;

@@ -58,6 +58,7 @@ order. Restoring unsent drafts takes priority over that order.
 | Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+B then arrow keys |
 | Reset split sizes | Ctrl+0 | Ctrl+B then 0 |
 | Delegate to another provider | Ctrl+D | Ctrl+D |
+| Inspect usage windows and resets | Open the provider menu | Ctrl+L |
 | Find a thread or message | Ctrl+F | `pbraincode find TEXT` in a shell |
 | Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
 | Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
@@ -163,6 +164,26 @@ collector. A profile may specify its own absolute `usage_file` in
 each reported window. An expired window or credit disappears until the
 next reading. A reading expires after an hour. Offline, stale and missing
 readings have distinct labels. A zero is shown only when reported.
+
+When Omarchy collects several subscriptions in one file, run
+`pbraincode usage-accounts Codex` to see the available local IDs. Enter
+the matching ID in **Settings** under **Provider accounts**, or supply
+it when creating an account. For example, if the usage record contains
+an ID named `work`, use
+`pbraincode account Office Codex /absolute/path/to/config work`.
+The ID selects the meter only. The account directory determines which
+credentials the provider uses.
+
+The default profile follows the collector's active subscription. A
+separate account folder needs its own usage file or an explicit
+`usage_account` ID to read a shared collector. A missing or ambiguous ID
+never inherits another subscription's totals. When copying profiles to an
+older client, remove the optional `usage_account` field first.
+
+In the terminal, **Ctrl+L** opens all usage windows and reset credits,
+even with four panes open. Use the arrows, Page Up, Page Down, Home or End
+to scroll. The list refreshes every two seconds while open. Press **R**
+for an immediate refresh and **Esc** to return to your draft.
 
 ### Compare and choose models
 

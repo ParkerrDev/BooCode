@@ -11,6 +11,7 @@ pub struct Form {
     previous: Option<Profile>,
     home: TextEdit,
     usage: TextEdit,
+    account: TextEdit,
 }
 
 #[derive(Clone, Debug)]
@@ -51,12 +52,14 @@ impl Studio {
         self.profile_form = Form {
             home: path(&profile.home),
             usage: path(&profile.usage_file),
+            account: TextEdit::new(profile.usage_account.clone().unwrap_or_default()),
             previous: Some(profile),
         };
         tx.focus("field", false);
     }
 
     pub fn profile_from_form(&self) -> Profile {
+        let id = self.profile_form.account.text.trim();
         Profile {
             name: self.name.text.trim().into(),
             command: self.field.text.trim().into(),
@@ -69,6 +72,7 @@ impl Studio {
                 .collect(),
             home: optional(&self.profile_form.home),
             usage_file: optional(&self.profile_form.usage),
+            usage_account: (!id.is_empty()).then(|| id.to_owned()),
         }
     }
 
@@ -142,21 +146,14 @@ impl Studio {
         list
     }
 
-    fn path_field(&self, home: bool) -> El {
+    fn profile_field(
+        &self,
+        key: &'static str,
+        label: &'static str,
+        edit: fn(&mut Form) -> &mut TextEdit,
+        field: &TextEdit,
+    ) -> El {
         let c = self.data.colors;
-        let (key, label, field) = if home {
-            (
-                "home",
-                "Account folder for Codex, Claude or Grok (optional)",
-                &self.profile_form.home,
-            )
-        } else {
-            (
-                "usage",
-                "Usage JSON file (optional)",
-                &self.profile_form.usage,
-            )
-        };
         text_input(field, BODY)
             .key(key)
             .label(label)
@@ -169,13 +166,7 @@ impl Studio {
             .radius(8.)
             .fill(c.surface)
             .border(1., if field.focused { c.signal } else { c.line })
-            .on_edit(move |s: &mut Self| {
-                if home {
-                    &mut s.profile_form.home
-                } else {
-                    &mut s.profile_form.usage
-                }
-            })
+            .on_edit(move |s: &mut Self| edit(&mut s.profile_form))
     }
 
     pub fn provider_form(&self) -> El {
@@ -198,8 +189,24 @@ impl Studio {
         };
         list.child(row().child(self.field("Executable name or absolute path", false)))
             .child(self.editor(Panel::AddProfile))
-            .child(self.path_field(true))
-            .child(self.path_field(false))
+            .child(self.profile_field(
+                "home",
+                "Account folder for Codex, Claude or Grok (optional)",
+                |f| &mut f.home,
+                &self.profile_form.home,
+            ))
+            .child(self.profile_field(
+                "usage",
+                "Usage JSON file (optional)",
+                |f| &mut f.usage,
+                &self.profile_form.usage,
+            ))
+            .child(self.profile_field(
+                "usage-account",
+                "Omarchy usage account ID (optional)",
+                |f| &mut f.account,
+                &self.profile_form.account,
+            ))
             .child(text(hint).wrap().font(LABEL).color(c.muted))
             .child(
                 row()

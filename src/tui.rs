@@ -58,6 +58,7 @@ enum Exit {
 
 enum Update {
     Input(io::Result<Event>),
+    LimitsTick,
     Text(i64, String),
     Permission(i64, Option<omarchycode::Permission>),
     Done(i64, omarchycode::Result<()>, Option<String>, Option<String>),
@@ -124,9 +125,21 @@ fn read_input(tx: SyncSender<Update>) {
 }
 
 impl Desk {
+    fn receive(&self, rx: &std::sync::mpsc::Receiver<Update>) -> Option<Update> {
+        let Some(wait) = self.picker.as_ref().and_then(picker::Picker::wait) else {
+            return rx.recv().ok();
+        };
+        match rx.recv_timeout(wait) {
+            Ok(update) => Some(update),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Some(Update::LimitsTick),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+        }
+    }
+
     fn interact(&mut self, rx: &std::sync::mpsc::Receiver<Update>) -> Result<()> {
         self.paint()?;
-        for event in rx {
+        for _ in 0..u64::MAX {
+            let Some(event) = self.receive(rx) else { break };
             for update in std::iter::once(event).chain(rx.try_iter()).take(64) {
                 if let Err(error) = self.apply(update) {
                     self.notice = error.to_string();
@@ -197,6 +210,7 @@ impl Desk {
     }
     fn apply(&mut self, event: Update) -> Result<()> {
         match event {
+            Update::LimitsTick => (),
             Update::Input(Ok(Event::Key(key)))
                 if key.kind == KeyEventKind::Press && self.exit == Exit::Open =>
             {
@@ -313,7 +327,7 @@ impl Desk {
             KeyCode::Char('w') if ctrl => self.close_pane()?,
             KeyCode::Char('n' | 'd') if ctrl => self.create(key.code == KeyCode::Char('d'))?,
             KeyCode::Char('r') if ctrl => self.reload()?,
-            KeyCode::Char(c @ ('k' | 'p' | 'e')) if ctrl => self.open_picker(c)?,
+            KeyCode::Char(c @ ('k' | 'p' | 'e' | 'l')) if ctrl => self.open_picker(c)?,
             KeyCode::Backspace => {
                 p.draft.pop();
             }
@@ -443,7 +457,7 @@ impl Desk {
             if let Err(error) = picker.refresh(&self.store) {
                 self.notice = error.to_string();
             }
-            picker.draw(&mut out, w, h, self.colors)?;
+            picker.draw(&mut out, (w, h), self.colors, &self.store)?;
         }
         let hint = if let Some(request) =
             self.panes.get(self.active).and_then(|p| p.request.as_ref())
@@ -459,7 +473,7 @@ impl Desk {
         } else if self.prefix {
             "  % split   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"
         } else {
-            " ^B panes   ^K commands   ^E edit   ^P prompts   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit   /brain help"
+            " ^B panes   ^K commands   ^E edit   ^P prompts   ^L limits   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit   /brain help"
         };
         queue!(
             out,

@@ -916,3 +916,51 @@ fn project_knowledge_stays_in_its_pane_and_out_of_provider_context() -> Result<(
     assert_eq!(answer.body, "new task");
     Ok(())
 }
+
+#[test]
+fn rune_binds_the_account_id_and_tracks_the_selected_record() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let file = dir.path().join("shared.json");
+    let set = |fraction: &str| {
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"accounts":[{{"id":"a","active":true,"limits":[{{"percent":1}}]}},{{"id":"b","limits":[{{"percent":{fraction}}}]}}]}}"#
+            ),
+        )
+    };
+    set("0.52")?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "edit-Count")?;
+    click(&mut rt, "usage")?;
+    rt.paste(file.to_str().context("usage file")?);
+    rt.frame(0.);
+    click(&mut rt, "usage-account")?;
+    rt.paste("b");
+    rt.frame(0.);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    let current = |s: &Studio| {
+        s.data
+            .overview
+            .providers
+            .iter()
+            .find(|p| p.name == "Count")
+            .and_then(|p| p.usage.clone())
+    };
+    pump_until(&mut rt, |s| {
+        current(s).is_some_and(|line| line.contains("52% used"))
+    })?;
+    set("0.24")?;
+    pump_until(&mut rt, |s| {
+        current(s).is_some_and(|line| line.contains("24% used"))
+    })?;
+    click(&mut rt, "edit-Count")?;
+    assert_eq!(
+        rt.state.profile_from_form().usage_account.as_deref(),
+        Some("b")
+    );
+    Ok(())
+}

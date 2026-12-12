@@ -85,6 +85,7 @@ fn four_tasks(dir: &TempDir) -> Result<Store> {
             args: rest.iter().map(|s| (*s).to_owned()).collect(),
             home: None,
             usage_file: None,
+            usage_account: None,
         })?;
         let thread = store.thread(project, name, None)?;
         store.run(thread, prompt, &AtomicBool::new(false), |_| {})?;

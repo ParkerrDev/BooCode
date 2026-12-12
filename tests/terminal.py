@@ -159,3 +159,23 @@ with tempfile.TemporaryDirectory() as folder:
     saved = json.loads(Path(folder,'terminal-1.json').read_text())
     assert saved['drafts']['1']['before'] is None
     assert saved['drafts']['1']['draft'] == 'private!'
+
+with tempfile.TemporaryDirectory() as folder:
+    report = Path(folder, 'limits.json')
+    Path(folder, 'providers.json').write_text(json.dumps([
+        {'name':'Office','command':'cat','usage_file':str(report),'usage_account':'work'},
+        {'name':'Local','command':'/bin/cat'}
+    ]))
+
+    def publish_limit():
+        report.write_text(json.dumps({'accounts':[{'id':'work', 'resetCredits':{'available':7},
+            'limits':[{'label':'Window '+str(i),'percent':.6,'resetsAt':'2099-03-01T12:30:00Z'}
+                      for i in range(8)]}]}))
+
+    publish_limit()
+    exercise(folder, [(b'',b'Office  /  1'), (b'draft',b'> draft'),(b'\x0c',b'Window 0 60% used, 40% left'),
+        (b'\x1b[6~',b'Free resets: 7'), (b'\x1b[F',b'Window 7 2099-03-01T12:30:00Z'),
+        (lambda: report.write_text('{"accounts":[{"id":"work","offline":true}]}'),None),
+        (b'',b'Offline'), (publish_limit,None),(b'r',b'Window 0 60% used'),
+        (b'\x1b', b'> draft'),(b'\x0blimits\r',b'Provider limits'),(b'\x1b',b'> draft')],
+        columns=47,rows=10)
