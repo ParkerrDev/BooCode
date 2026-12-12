@@ -40,6 +40,7 @@ gateway with only the permissions your clients need.
 | None | Read only, including a one-way pull |
 | `--sync` | Merge preferences and prompt catalogs in both directions |
 | `--control` | Run agents and change conversations |
+| `--control --stop-local` | Also stop turns started by other clients on this computer |
 | `--control --sync` | Both permissions |
 
 For example, enable phone control with the following command.
@@ -53,6 +54,13 @@ running configured providers and cancelling this gateway's jobs. A provider
 can spend credits or change files with its usual permissions. Anyone with
 this key has the same access. At most four gateway runs can be active at once.
 Ctrl+C or SIGTERM requests cancellation during shutdown.
+
+The phone shows when a desktop or terminal turn is running. To let your
+phone stop those turns too, add `--stop-local` to `--control`. Every holder
+of this key gains this permission. Stop applies only to the turn shown when
+you tapped it. A repeated or delayed request cannot stop its replacement.
+With the default control scope, Stop appears only for runs that this gateway
+started. Upgrade the phone and gateway together to use Stop.
 
 ## On iPhone
 

@@ -7,7 +7,8 @@ use crate::{
     sync::{Peer, Resolve},
 };
 
-pub const USAGE: &str = "Usage: omarchycode-remote KEY_FILE [--control] [--sync] [--port PORT]
+pub const USAGE: &str =
+    "Usage: omarchycode-remote KEY_FILE [--control [--stop-local]] [--sync] [--port PORT]
        omarchycode-remote pull KEY_FILE https://computer
        omarchycode-remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
 
@@ -20,8 +21,8 @@ pub enum Command {
 
 impl Command {
     pub fn parse(args: impl Iterator<Item = OsString>) -> Result<Self> {
-        let args: Vec<_> = args.take(6).collect();
-        ensure!(args.len() <= 5, USAGE);
+        let args: Vec<_> = args.take(7).collect();
+        ensure!(args.len() <= 6, USAGE);
         let (first, rest) = args.split_first().context(USAGE)?;
         if first == "sync" || first == "pull" {
             let [key, origin, flags @ ..] = rest else {
@@ -45,10 +46,11 @@ impl Command {
         }
         let mut access = Access::from_file(Path::new(first))?;
         let mut params = rest.iter();
-        for _ in 0..3 {
+        for _ in 0..4 {
             let Some(arg) = params.next() else { break };
             match arg.to_str() {
                 Some("--control") => access.control = true,
+                Some("--stop-local") => access.stop_local = true,
                 Some("--sync") => access.sync = true,
                 Some("--port") => {
                     access.port = params
@@ -60,6 +62,10 @@ impl Command {
             }
         }
         ensure!(params.next().is_none(), USAGE);
+        ensure!(
+            !access.stop_local || access.control,
+            "--stop-local requires --control"
+        );
         Ok(Self::Serve(access))
     }
 }

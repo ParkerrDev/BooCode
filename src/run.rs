@@ -47,10 +47,10 @@ impl Store {
         cancel: &AtomicBool,
         on_text: impl FnMut(&str),
     ) -> Result<()> {
-        self.run_notified(thread, prompt, cancel, (|| {}, on_text))
+        self.run_notified(thread, prompt, cancel, (|_| {}, on_text))
     }
 
-    /// Notify a caller as soon as a prompt is committed for execution.
+    /// Give the caller the turn ID as soon as its prompt commits.
     /// # Errors
     /// Returns the same failures as [`Self::run`]. No callback is made on a failed save.
     pub fn run_notified(
@@ -58,13 +58,13 @@ impl Store {
         thread: i64,
         prompt: &str,
         cancel: &AtomicBool,
-        callbacks: (impl FnOnce(), impl FnMut(&str)),
+        callbacks: (impl FnOnce(String), impl FnMut(&str)),
     ) -> Result<()> {
         validate(prompt)?;
         let _guard = self.lock(thread)?;
-        let request = self.write(|db| self.start(db, thread, prompt))?;
+        let (request, turn) = self.write(|db| self.start(db, thread, prompt))?;
         let (on_saved, on_text) = callbacks;
-        on_saved();
+        on_saved(turn);
         let outcome = provider::execute(&request, cancel, on_text);
         let (status, role, text) = match &outcome {
             Ok(body) => ("idle", "assistant", body.clone()),
@@ -84,7 +84,7 @@ impl Store {
         })?;
         outcome.map(|_| ())
     }
-    fn start(&self, db: &Connection, thread: i64, prompt: &str) -> Result<Request> {
+    fn start(&self, db: &Connection, thread: i64, prompt: &str) -> Result<(Request, String)> {
         let (project, name, parent): (i64, String, Option<i64>) = db.query_row(
             "SELECT project,provider,parent FROM threads WHERE id=?",
             [thread],
@@ -107,17 +107,19 @@ impl Store {
             params![thread, prompt],
         )?;
         Self::title(db, thread, db.last_insert_rowid(), prompt)?;
-        db.execute(
-            "INSERT OR REPLACE INTO live_turns(thread) VALUES(?)",
+        let turn = db.query_row(
+            "INSERT OR REPLACE INTO live_turns(thread) VALUES(?) RETURNING turn",
             [thread],
+            |r| r.get(0),
         )?;
-        Ok(Request {
+        let request = Request {
             watch: Some(crate::turn::Watch::new(self, thread)?),
             profile,
             roots,
             text,
             thread,
-        })
+        };
+        Ok((request, turn))
     }
 }
 fn context(db: &Connection, thread: i64, parent: Option<i64>, prompt: &str) -> Result<String> {

@@ -287,7 +287,12 @@ impl Style {
             list = list.child(self.message(msg, s.ws.control && !running));
         }
         if running {
-            list = list.child(self.note("Working…"));
+            let note = if s.transcript.stopping {
+                "Stopping…"
+            } else {
+                "Working…"
+            };
+            list = list.child(self.note(note));
         } else if s.transcript.messages.is_empty() && !s.busy {
             list = list.child(self.note("No messages yet"));
         }
@@ -305,14 +310,23 @@ impl Style {
                     s.page = Page::Provider(project, Some(s.thread));
                 }));
             }
-            let submit = if running {
-                self.button("stop", "Stop", true, |s| s.request(Query::Stop(s.thread)))
-            } else {
-                self.button("send", "Send", true, |s| {
-                    s.request(Query::Run(s.thread, s.draft.text.clone()));
-                })
-                .disabled(s.draft.text.trim().is_empty())
-            };
+            if !running {
+                buttons = buttons.child(
+                    self.button("send", "Send", true, |s| {
+                        s.request(Query::Run(s.thread, s.draft.text.clone()));
+                    })
+                    .disabled(s.draft.text.trim().is_empty())
+                    .grow(1.0),
+                );
+            } else if let Some(turn) = s.transcript.turn.clone() {
+                let id = s.thread;
+                buttons = buttons.child(
+                    self.button("stop", "Stop", true, move |s| {
+                        s.request(Query::Stop(id, turn.clone()));
+                    })
+                    .grow(1.0),
+                );
+            }
             page = page
                 .child(
                     self.field(&s.draft, "draft", "Message")
@@ -321,7 +335,7 @@ impl Style {
                         .max_len(131_072)
                         .on_edit(|s: &mut State| &mut s.draft),
                 )
-                .child(buttons.child(submit.grow(1.0)));
+                .child(buttons);
         }
         page
     }

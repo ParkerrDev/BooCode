@@ -111,7 +111,8 @@ async fn denies_extra_fields_missing_targets_and_excess_input() -> Result<()> {
         ("thread", r#"{"project":1,"provider":"Disabled"}"#, 409),
         ("run", r#"{"id":1,"body":"   "}"#, 422),
         ("run", r#"{"id":9,"body":"missing"}"#, 404),
-        ("stop", r#"{"id":101}"#, 404),
+        ("stop", r#"{"id":101}"#, 422),
+        ("stop", r#"{"id":101,"turn":"old"}"#, 409),
     ] {
         assert_eq!(
             call(&app, route, Some(body)).await?.status().as_u16(),
@@ -209,7 +210,6 @@ async fn rejects_duplicate_runs_and_allows_cancellation() -> Result<()> {
     let store = Store::at(dir.path())?;
     let id = store.thread(1, "Busy", None)?;
     let data = format!(r#"{{"id":{id},"body":"Wait"}}"#);
-    let stop = format!(r#"{{"id":{id}}}"#);
     assert_eq!(
         call(&app, "run", Some(&data)).await?.status(),
         StatusCode::ACCEPTED
@@ -218,18 +218,82 @@ async fn rejects_duplicate_runs_and_allows_cancellation() -> Result<()> {
         call(&app, "run", Some(&data)).await?.status(),
         StatusCode::CONFLICT
     );
+    let stop = stop_request(&app, id).await?;
     assert_eq!(
         call(&app, "stop", Some(&stop)).await?.status(),
         StatusCode::OK
     );
     wait_until_idle(&app, id).await?;
-    assert!(
-        store
-            .snapshot()?
-            .threads
-            .iter()
-            .any(|thread| thread.id == id && thread.status == "stopped")
+    assert_eq!(store.inspect(id)?.status, "stopped");
+    assert_eq!(
+        call(&app, "run", Some(&data)).await?.status(),
+        StatusCode::ACCEPTED
     );
+    assert_eq!(
+        call(&app, "stop", Some(&stop)).await?.status(),
+        StatusCode::CONFLICT
+    );
+    let current = stop_request(&app, id).await?;
+    assert_ne!(current, stop);
+    assert_eq!(
+        call(&app, "stop", Some(&current)).await?.status(),
+        StatusCode::OK
+    );
+    wait_until_idle(&app, id).await?;
+    assert_eq!(store.inspect(id)?.status, "stopped");
+    Ok(())
+}
+
+async fn stop_request(app: &Router, id: i64) -> Result<String> {
+    let response = json(call(app, &format!("messages/{id}"), None).await?).await?;
+    let turn = response
+        .get("turn")
+        .and_then(Value::as_str)
+        .context("No active turn")?;
+    Ok(serde_json::json!({"id":id, "turn":turn}).to_string())
+}
+
+#[tokio::test]
+async fn stopping_a_different_clients_turn_requires_a_separate_grant() -> Result<()> {
+    let (dir, owner) = fixture(true)?;
+    fs::write(
+        dir.path().join("providers.json"),
+        r#"[{"name":"Busy","command":"sleep","args":["15"]}]"#,
+    )?;
+    let store = Store::at(dir.path())?;
+    let id = store.thread(1, "Busy", None)?;
+    let key = dir.path().join("key");
+    let args = [key.into_os_string(), "--stop-local".into()];
+    assert!(super::cli::Command::parse(args.clone().into_iter()).is_err());
+    let data = format!(r#"{{"id":{id},"body":"Wait"}}"#);
+    assert_eq!(
+        call(&owner, "run", Some(&data)).await?.status(),
+        StatusCode::ACCEPTED
+    );
+    let stop = stop_request(&owner, id).await?;
+    let super::cli::Command::Serve(access) =
+        super::cli::Command::parse(args.into_iter().chain(["--control".into()]))?
+    else {
+        anyhow::bail!("Expected a server")
+    };
+    let allowed = router(store.clone(), access, std::sync::Arc::default());
+    let mut access = Access::from_file(&dir.path().join("key"))?;
+    access.control = true;
+    let denied = router(store.clone(), access, std::sync::Arc::default());
+    let view = json(call(&denied, &format!("messages/{id}"), None).await?).await?;
+    assert_eq!(view.get("running"), Some(&Value::Bool(true)));
+    assert_eq!(view.get("turn"), Some(&Value::Null));
+    assert_eq!(
+        call(&denied, "stop", Some(&stop)).await?.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(stop_request(&allowed, id).await?, stop);
+    assert_eq!(
+        call(&allowed, "stop", Some(&stop)).await?.status(),
+        StatusCode::OK
+    );
+    wait_until_idle(&owner, id).await?;
+    assert_eq!(store.inspect(id)?.status, "stopped");
     Ok(())
 }
 

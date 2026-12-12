@@ -479,7 +479,7 @@ impl Pane {
                 &prompt,
                 &token,
                 (
-                    || saved = true,
+                    |_| saved = true,
                     |s| {
                         if tx.send(Update::Text(id, s.to_owned())).is_err() {
                             token.store(true, Ordering::Release);

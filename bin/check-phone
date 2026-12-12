@@ -99,9 +99,29 @@ def exercise(cli, key):
     assert threads[1]['status'] == 'idle'
     tap('back')
     wait_for('id=thread-2')
+    local = subprocess.Popen([binary, 'send', '2', 'Review desktop task'], cwd=folder, env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for _ in range(50):
+            if json.loads(cli('inspect','2'))['turn']:
+                break
+            time.sleep(.1)
+        tap('thread-2')
+        wait_for('Review desktop task')
+        tap('stop')
+        local.communicate(timeout=10)
+        assert local.returncode and json.loads(cli('inspect','2'))['status']=='stopped'
+    finally:
+        if local.poll() is None:
+            state = json.loads(cli('inspect','2'))
+            if state['turn'] and not state['stopping']:
+                cli('stop','2',state['turn'])
+            local.wait(timeout=10)
+    tap('back')
+    wait_for('id=thread-2')
     tap('back')
     wait_for('id=connect')
-    print('PASS: usage, free resets, offline, stale edit, refresh, undo, prompt reuse, send, delegation, cancellation, disconnect')
+    print('PASS: usage, free resets, offline, stale edit, refresh, undo, prompt reuse, send, delegation, gateway and desktop cancellation, disconnect')
 
 
 with tempfile.TemporaryDirectory() as folder:
@@ -127,7 +147,7 @@ with tempfile.TemporaryDirectory() as folder:
     cli('new','1','Echo')
     cli('send','1','Check the workspace')
     cli('settings','black')
-    job = subprocess.Popen([gateway, token, '--control', '--port', '27128'], cwd=folder, env=env)
+    job = subprocess.Popen([gateway, token, '--control', '--stop-local', '--port', '27128'], cwd=folder, env=env)
     try:
         time.sleep(.5)
         if job.poll() is not None:

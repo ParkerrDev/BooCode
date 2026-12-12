@@ -23,7 +23,10 @@ impl Store {
     /// # Errors
     /// Returns an error for an unknown thread or inaccessible workspace.
     pub fn inspect(&self, thread: i64) -> Result<Turn> {
-        Ok(self.db()?.query_row(
+        Self::inspect_in(&self.db()?, thread)
+    }
+    pub(crate) fn inspect_in(db: &Connection, thread: i64) -> Result<Turn> {
+        Ok(db.query_row(
             "SELECT status,turn,coalesce(openair_stop,0),coalesce(stopping,0)
              FROM threads LEFT JOIN live_turns ON thread=id WHERE id=?",
             [thread],

@@ -68,13 +68,27 @@ pub async fn workspace(State(state): State<Shared>) -> Reply<Workspace> {
 #[derive(Serialize)]
 pub struct Transcript {
     running: bool,
+    stopping: bool,
+    turn: Option<String>,
     messages: Vec<Message>,
 }
 
+fn may_stop(state: &Shared, id: i64, turn: &str) -> Result<bool, StatusCode> {
+    Ok(state.access.control && (state.access.stop_local || state.jobs.owns(id, turn)?))
+}
+
 pub async fn messages(State(state): State<Shared>, Path(id): Path<i64>) -> Reply<Transcript> {
-    let running = state.jobs.active(id)?;
-    let messages = blocking(&state, move |s| s.messages(id)).await?;
-    Ok(Json(Transcript { running, messages }))
+    let (active, messages) = blocking(&state, move |s| s.conversation(id)).await?;
+    let turn = match active.turn {
+        Some(value) if !active.stopping && may_stop(&state, id, &value)? => Some(value),
+        _ => None,
+    };
+    Ok(Json(Transcript {
+        running: active.status == "running",
+        stopping: active.stopping,
+        turn,
+        messages,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -104,6 +118,7 @@ pub struct Text {
 #[serde(deny_unknown_fields)]
 pub struct Target {
     id: i64,
+    turn: String,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +173,12 @@ pub async fn run(
 }
 
 pub async fn stop(State(state): State<Shared>, Json(input): Json<Target>) -> Reply<()> {
-    state.jobs.stop(input.id)?;
-    Ok(Json(()))
+    if !may_stop(&state, input.id, &input.turn)? {
+        return Err(StatusCode::CONFLICT);
+    }
+    blocking(&state, move |s| {
+        s.stop_turn(input.id, &input.turn, omarchycode::Origin::Local)
+    })
+    .await
+    .map(Json)
 }

@@ -18,6 +18,7 @@ pub struct Access {
     bearer: String,
     pub port: u16,
     pub control: bool,
+    pub stop_local: bool,
     pub sync: bool,
     slots: Arc<Semaphore>,
 }
@@ -28,6 +29,7 @@ impl Access {
         Ok(Self {
             bearer,
             control: false,
+            stop_local: false,
             sync: false,
             port: 7127,
             slots: Arc::new(Semaphore::new(16)),

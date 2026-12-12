@@ -166,18 +166,31 @@ checks below describe the parts that do work.
   Installed and checked the release on strixy and the M2 Mac, including
   native GPU rendering and the OpenAir plugin check on both machines.
 
-- B1-G-process, after `0e4af2b`. On strixy run
+- B1-G-process, `131df49`. On strixy run
   `bin/check-agents target/release/omarchycode --desktop`. The Rune test
   launched four installed Codex CLI 0.177.3 processes with four separate
   local Responses fixtures. Verified resize, zoom, stop, restore and close
   during overlapping turns, peer replies and draft recovery after restart.
   This exercises Rune input handlers without opening a Wayland window.
-- C5-B-local, after `0e4af2b`. [Brainshell check](../bin/check-brainshell)
+- C5-B-local, `131df49`. [Brainshell check](../bin/check-brainshell)
   passed against Brainshell 0.1.0 and local `qwen4-35b-a3b-geode-q4i` on
   port 8082. The test stopped a turn, ran two more on the same thread,
   checked the temporary tool trace for each fresh file token, then matched
   the answers against saved history. Test account setup and per-pane model
   selection used an isolated home. Check visible live tool progress separately.
+
+- D2-stop and D4-control, after `131df49`. [Gateway tests](../remote/src/tests.rs)
+  verify missing, stale and unauthorized stop requests, including a different
+  gateway on the same workspace. [Phone checks](../bin/check-phone) on iOS
+  27.2 in the simulator stopped both a delegated gateway job and a turn started
+  separately by the CLI. `--stop-local` requires `--control`. Both permissions
+  were confined to the temporary test servers. `bin/test` passed.
+- D4-conflicts. [LAN checks](../bin/check-lan) passed on the physical M2 Mac
+  running `0e4af2b` with the updated strixy release. Conflicting theme edits
+  stopped sync before a write. Each explicit choice converged on both hosts
+  after retry, retaining the independent provider change. The Mac stopped
+  a gateway job and a subsequent local turn on strixy. Replaying the first
+  turn ID failed. The old key failed after rotation. No WAN traffic was used.
 
 ## Import rehearsal
 
@@ -220,7 +233,7 @@ the disposable workspace. Counts change as the source evolves.
 | D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. Resolve D2-sign and run the full physical matrix. |
 | D3-L | Partial | Real Chromium lifecycle passed. Verify the normal Brave profile. |
 | D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |
-| D4-C | Partial | Physical LAN merge and retry passed. Check same-field conflicts between hardware peers. |
+| D4-C | Partial | Physical LAN merge, competing edits and retries passed. Check prompt reuse and simultaneous writers over a network transition. |
 | D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
 | D4-N | Partial | LAN tunnel, control and revoked key passed. Verify pairing and WAN handoff. |
 | D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Production runner passed on both desktops. Verify active paired discovery, launch and control through MCP. |

@@ -283,21 +283,31 @@ impl Store {
     /// # Errors
     /// Reports storage errors or an oversized individual record.
     pub fn messages_before(&self, thread: i64, before: Option<i64>) -> Result<Vec<Message>> {
-        self.transcript(thread, before, None)
+        Self::transcript(&self.db()?, thread, before, None)
+    }
+    /// Return a consistent view of the turn and the conversation it belongs to.
+    /// # Errors
+    /// Rejects missing threads and inaccessible history.
+    pub fn conversation(&self, thread: i64) -> Result<(crate::Turn, Vec<Message>)> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let turn = Self::inspect_in(&tx, thread)?;
+        let messages = Self::transcript(&tx, thread, None, None)?;
+        tx.commit()?;
+        Ok((turn, messages))
     }
     /// Search the full thread before applying the message page limit.
     /// # Errors
     /// Reports storage errors or an oversized individual record.
     pub fn search_messages(&self, thread: i64, query: &str) -> Result<Vec<Message>> {
-        self.transcript(thread, None, Some(query))
+        Self::transcript(&self.db()?, thread, None, Some(query))
     }
     fn transcript(
-        &self,
+        db: &Connection,
         thread: i64,
         before: Option<i64>,
         query: Option<&str>,
     ) -> Result<Vec<Message>> {
-        let db = self.db()?;
         let mut stmt = db.prepare(
             "SELECT m.id,m.role,m.body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id),
                     coalesce((SELECT version FROM message_versions WHERE message=m.id),0)

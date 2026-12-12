@@ -46,6 +46,9 @@ pub struct Message {
 #[derive(Deserialize, Default)]
 pub struct Transcript {
     pub running: bool,
+    #[serde(default)]
+    pub stopping: bool,
+    pub turn: Option<String>,
     pub messages: Vec<Message>,
 }
 
@@ -61,7 +64,7 @@ pub enum Query {
     Messages(i64),
     Create(i64, String, Option<i64>),
     Run(i64, String),
-    Stop(i64),
+    Stop(i64, String),
     Edit(i64, i64, String),
     Undo(i64, i64),
 }
@@ -193,8 +196,8 @@ impl Gateway {
                 self.request("undo", Some(&json!({"id":id,"version":version})))?;
                 Ok(Reply::Changed)
             }
-            Query::Stop(id) => {
-                self.request("stop", Some(&json!({"id":id})))?;
+            Query::Stop(id, turn) => {
+                self.request("stop", Some(&json!({"id":id,"turn":turn})))?;
                 Ok(Reply::Changed)
             }
         }

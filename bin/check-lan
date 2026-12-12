@@ -54,8 +54,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all('roots' not in p for p in api('workspace')['projects'])
     thread = api('thread',{'project':1,'provider':'Delay','parent':1})
     api('run',{'id':thread,'body':'controlled child'})
-    assert api('messages/'+str(thread))['running']
-    api('stop',{'id':thread})
+    first = api('messages/'+str(thread))
+    assert first['running'] and first['turn']
+    api('stop',{'id':thread,'turn':first['turn']})
     for _ in range(50):
         history = api('messages/'+str(thread))
         if not history['running']:
@@ -63,6 +64,33 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(.1)
     assert history['messages'][-1]['body']=='Stopped'
     print('control passed', flush=True)
+    assert input() == 'local'
+    for _ in range(60):
+        current = api('messages/'+str(thread))
+        if current['running']:
+            break
+        time.sleep(.1)
+    assert current['turn'] and current['turn'] != first['turn']
+    assert current['messages'][-1]['body'] == 'local task'
+    try:
+        api('stop',{'id':thread,'turn':first['turn']})
+        raise RuntimeError('A stale stop cancelled the next turn')
+    except urllib.error.HTTPError as error:
+        assert error.code == 409
+    api('stop',{'id':thread,'turn':current['turn']})
+    print('local stopped',flush=True)
+    for choice, result in [('local','dark'),('remote','system')]:
+        assert input() == choice
+        cli('settings','dark' if choice == 'local' else 'light','Alternate' if choice == 'local' else 'Echo')
+        before = cli('settings')
+        conflict = subprocess.run([app,'remote','sync',token,origin],text=True,capture_output=True,timeout=10)
+        assert conflict.returncode and 'theme' in conflict.stderr and cli('settings') == before
+        print('conflict detected',flush=True)
+        assert input() == 'resolve'
+        cli('remote','sync',token,origin,'--prefer-'+choice)
+        sync()
+        assert json.loads(cli('settings')) == {'theme':result,'provider':'Echo'}
+        print('resolved '+choice,flush=True)
     assert input() == 'revoked'
     rejected = subprocess.run([app,'remote','sync',token,origin], text=True, capture_output=True, timeout=10)
     assert rejected.returncode and 'rejected this key' in rejected.stderr
@@ -84,7 +112,7 @@ def check(home, host):
         return subprocess.check_output([app, *args], env=env, cwd=home, text=True, timeout=10)
 
     def start(port):
-        job = subprocess.Popen([app, 'remote', token, '--port', str(port), '--control', '--sync'],
+        job = subprocess.Popen([app, 'remote', token, '--port', str(port), '--control', '--sync', '--stop-local'],
                                cwd=home, env=env, stderr=subprocess.PIPE, text=True)
         line = job.stderr.readline().strip()
         if not line.startswith('Listening on 127.0.0.1:'):
@@ -131,6 +159,23 @@ def check(home, host):
         assert json.loads(cli('settings')) == {'theme':'light','provider':'Alternate'}
         assert sorted(json.loads(cli('prompts'))) == [
             'controlled child', 'host offline', 'host prompt', 'peer offline', 'peer prompt']
+        local = subprocess.Popen([app,'send','2','local task'],env=env,cwd=home,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:
+            phase('local','local stopped')
+            local.communicate(timeout=8)
+            assert local.returncode and json.loads(cli('inspect','2'))['status']=='stopped'
+        finally:
+            if local.poll() is None:
+                task = json.loads(cli('inspect','2'))
+                if task['turn'] and not task['stopping']:
+                    cli('stop','2',task['turn'])
+                local.wait(timeout=10)
+        for choice, original, result in [('local','black','dark'), ('remote','system','system')]:
+            cli('settings',original,'Echo')
+            phase(choice, 'conflict detected')
+            assert json.loads(cli('settings')) == {'theme':original,'provider':'Echo'}
+            phase('resolve', 'resolved '+choice)
+            assert json.loads(cli('settings')) == {'theme':result,'provider':'Echo'}
         stop(gateway)
         token.write_text(secrets.token_hex(32))
         gateway, _ = start(port)
