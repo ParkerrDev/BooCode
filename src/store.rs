@@ -14,6 +14,7 @@ pub struct Store(PathBuf);
 enum History<'a> {
     Full,
     Desktop,
+    Terminal,
     Mobile,
     Search(&'a str),
 }
@@ -372,6 +373,17 @@ impl Store {
         Self::transcript(&self.db()?, thread, before, History::Desktop)
     }
 
+    /// Read a terminal page bounded by the size of one maximum provider reply.
+    /// # Errors
+    /// Reports storage errors and oversized individual records.
+    pub fn terminal_page(
+        &self,
+        thread: i64,
+        before: Option<i64>,
+    ) -> Result<(Vec<Message>, Option<i64>)> {
+        Self::transcript(&self.db()?, thread, before, History::Terminal)
+    }
+
     /// Return matching messages and a cursor only when another match exists.
     /// # Errors
     /// Reports storage errors or an oversized individual record.
@@ -391,6 +403,7 @@ impl Store {
     ) -> Result<(Vec<Message>, Option<i64>)> {
         let (query, limit, max_bytes) = match history {
             History::Full => (None, 4096u16, 32 * 1024 * 1024),
+            History::Terminal => (None, 128, crate::MAX_REPLY_BYTES),
             History::Desktop => (None, 128, 32 * 1024 * 1024),
             History::Search(value) => (Some(value), 250, 32 * 1024 * 1024),
             // Even six-byte JSON escapes must fit inside the phone's 16 MiB response cap.

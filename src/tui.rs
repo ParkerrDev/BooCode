@@ -1,5 +1,6 @@
 mod grid;
 mod picker;
+mod transcript;
 use anyhow::{Context, Result, ensure};
 use crossterm::{
     cursor,
@@ -12,7 +13,6 @@ use crossterm::{
     terminal::{self, Clear, ClearType},
 };
 use omarchycode::Store;
-use std::fmt::Write as _;
 use std::{
     io::{self, Write},
     sync::{
@@ -22,17 +22,16 @@ use std::{
     },
     thread,
 };
+use transcript::Transcript;
 use unicode_width::UnicodeWidthChar;
 
 struct Pane {
     status: String,
-    offset: usize,
-    previous: Option<(u16, usize)>,
     id: i64,
     provider: String,
     project: i64,
     draft: String,
-    history: String,
+    history: Transcript,
     reply: String,
     cancel: Option<Arc<AtomicBool>>,
 }
@@ -149,15 +148,12 @@ impl Desk {
     fn attach(&mut self, id: i64) -> Result<()> {
         ensure!(!self.panes.iter().any(|p| p.id == id), "Already open");
         let t = self.store.thread_by_id(id)?;
-        let history = history(&self.store, id)?;
-        let (draft, offset) = self.saved_draft(id);
+        let (draft, history) = self.restore_pane(id)?;
         self.panes.push(Pane {
             id,
             provider: t.provider,
             project: t.project,
             status: t.status,
-            offset,
-            previous: None,
             draft,
             history,
             reply: String::new(),
@@ -210,7 +206,8 @@ impl Desk {
                 }
                 if let Some(pane) = self.panes.get_mut(self.active) {
                     ensure!(
-                        text.len().saturating_add(pane.draft.len()) <= 131_072,
+                        text.len().saturating_add(pane.draft.len())
+                            <= omarchycode::MAX_PROMPT_BYTES,
                         "Paste exceeds 128 KiB"
                     );
                     pane.draft.push_str(&text);
@@ -247,7 +244,7 @@ impl Desk {
                         Err(_) => "failed",
                     }
                     .into();
-                    p.history = history(&self.store, id)?;
+                    p.history.reload(&self.store, id)?;
                     p.reply.clear();
                 }
                 result?;
@@ -264,6 +261,29 @@ impl Desk {
             }
         }
     }
+    fn close_pane(&mut self) -> Result<()> {
+        let p = self.panes.get(self.active).context("Select a pane")?;
+        ensure!(
+            p.cancel.is_none() && p.draft.is_empty(),
+            "Stop or clear the pane first"
+        );
+        if self.panes.len() == 1 {
+            self.stop();
+        } else {
+            self.panes.remove(self.active);
+            self.active = self.active.saturating_sub(1);
+            self.persist()?;
+        }
+        Ok(())
+    }
+
+    fn next_pane(&mut self) {
+        self.active = self
+            .active
+            .saturating_add(1)
+            .checked_rem(self.panes.len())
+            .unwrap_or_default();
+    }
     fn handle(&mut self, key: KeyEvent) -> Result<()> {
         if self.picker.is_some() {
             return self.picker_key(key);
@@ -272,21 +292,16 @@ impl Desk {
             self.prefix = false;
             return self.leader(key.code);
         }
-        let n = self.panes.len();
         let p = self.panes.get_mut(self.active).context("Select a pane")?;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('b') if ctrl => self.prefix = true,
             KeyCode::Char('z') if ctrl => self.zoom = !self.zoom,
-            KeyCode::PageUp => p.scroll(true),
-            KeyCode::PageDown => p.scroll(false),
-            KeyCode::Tab => {
-                self.active = self
-                    .active
-                    .saturating_add(1)
-                    .checked_rem(n)
-                    .unwrap_or_default();
-            }
+            KeyCode::PageUp => p.history.scroll(&self.store, p.id, true)?,
+            KeyCode::PageDown => p.history.scroll(&self.store, p.id, false)?,
+            KeyCode::End => p.history.latest(&self.store, p.id)?,
+            KeyCode::Home => p.history.home(),
+            KeyCode::Tab => self.next_pane(),
             KeyCode::Char('q') if ctrl => self.stop(),
             KeyCode::Char('c') if ctrl => {
                 if let Some(token) = &p.cancel {
@@ -295,29 +310,24 @@ impl Desk {
                     p.draft.clear();
                 }
             }
-            KeyCode::Char('w') if ctrl => {
-                ensure!(
-                    p.cancel.is_none() && p.draft.is_empty(),
-                    "Stop or clear the pane first"
-                );
-                if n == 1 {
-                    self.stop();
-                } else {
-                    self.panes.remove(self.active);
-                    self.active = self.active.saturating_sub(1);
-                    self.persist()?;
-                }
-            }
+            KeyCode::Char('w') if ctrl => self.close_pane()?,
             KeyCode::Char('n' | 'd') if ctrl => self.create(key.code == KeyCode::Char('d'))?,
             KeyCode::Char('r') if ctrl => self.reload()?,
             KeyCode::Char(c @ ('k' | 'p' | 'e')) if ctrl => self.open_picker(c)?,
             KeyCode::Backspace => {
                 p.draft.pop();
             }
-            KeyCode::Char(c) if !ctrl && p.draft.len() < 131_068 => p.draft.push(c),
+            KeyCode::Char(c)
+                if !ctrl
+                    && p.draft.len().saturating_add(c.len_utf8())
+                        <= omarchycode::MAX_PROMPT_BYTES =>
+            {
+                p.draft.push(c);
+            }
             KeyCode::Enter if p.cancel.is_none() && !p.draft.trim().is_empty() => {
                 let (w, h) = terminal::size()?;
                 ensure!(w >= 8 && h >= 4, "Enlarge the terminal before sending");
+                p.history.latest(&self.store, p.id)?;
                 p.send(self.store.clone(), self.tx.clone());
             }
             _ => {}
@@ -330,7 +340,7 @@ impl Desk {
         for pane in &mut self.panes {
             if let Some(item) = state.threads.iter().find(|t| t.id == pane.id) {
                 pane.status.clone_from(&item.status);
-                pane.history = history(&self.store, pane.id)?;
+                pane.history.reload(&self.store, pane.id)?;
             }
         }
         Ok(())
@@ -341,6 +351,11 @@ impl Desk {
                 self.notice = self.grid.resize(code);
             }
 
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let pane = self.panes.get_mut(self.active).context("Select a pane")?;
+                pane.history
+                    .page(&self.store, pane.id, code == KeyCode::PageUp)?;
+            }
             KeyCode::Char('%' | '"' | 'c') => self.create(false)?,
             KeyCode::Char('z') => self.zoom = !self.zoom,
             KeyCode::Char('1'..='4') => {
@@ -351,13 +366,7 @@ impl Desk {
                     }
                 }
             }
-            KeyCode::Char('o') => {
-                self.active = self
-                    .active
-                    .saturating_add(1)
-                    .checked_rem(self.panes.len())
-                    .unwrap_or_default();
-            }
+            KeyCode::Char('o') => self.next_pane(),
             _ => {}
         }
         Ok(())
@@ -380,7 +389,8 @@ impl Desk {
                 if mouse.kind == MouseEventKind::Up(MouseButton::Left) {
                     self.active = position;
                 } else if let Some(p) = self.panes.get_mut(position) {
-                    p.scroll(mouse.kind == MouseEventKind::ScrollUp);
+                    p.history
+                        .scroll(&self.store, p.id, mouse.kind == MouseEventKind::ScrollUp)?;
                 }
                 break;
             }
@@ -437,7 +447,7 @@ impl Desk {
         } else if let Some(picker) = &self.picker {
             picker.hint()
         } else if self.prefix {
-            "  % split   1-4 select   o next   z zoom   Arrows resize   0 reset   Esc cancel"
+            "  % split   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"
         } else {
             " ^B panes   ^K commands   ^E edit   ^P prompts   Tab switch   ^N split   ^D delegate   ^Z zoom   ^C stop   ^Q quit"
         };
@@ -458,15 +468,7 @@ struct Rect {
     h: u16,
 }
 impl Pane {
-    fn scroll(&mut self, up: bool) {
-        self.offset = if up {
-            self.offset.saturating_add(4).min(65536)
-        } else {
-            self.offset.saturating_sub(4)
-        };
-    }
     fn send(&mut self, store: Store, tx: SyncSender<Update>) {
-        self.offset = 0;
         let token = Arc::new(AtomicBool::new(false));
         self.cancel = Some(token.clone());
         let id = self.id;
@@ -506,7 +508,12 @@ impl Pane {
         } else {
             self.status.as_str()
         };
-        let title = format!(" {}  /  {}   {status}", self.provider, self.id);
+        let title = format!(
+            " {}  /  {}   {status}{}",
+            self.provider,
+            self.id,
+            self.history.label()
+        );
         let color = rgb(if active { colors.accent } else { colors.muted });
         queue!(
             out,
@@ -516,20 +523,8 @@ impl Pane {
             SetForegroundColor(rgb(colors.text))
         )?;
         let count = usize::from(h.saturating_sub(2));
-        let lines = wrap(&self.history, &self.reply, w);
-        let available = lines.len().saturating_sub(count);
-        if self.offset > 0
-            && let Some((width, before)) = self.previous
-            && width == w
-        {
-            self.offset = self
-                .offset
-                .saturating_add(lines.len().saturating_sub(before));
-        }
-        self.offset = self.offset.min(available);
-        self.previous = Some((w, lines.len()));
-        let skip = available.saturating_sub(self.offset);
-        for (i, line) in lines.iter().skip(skip).take(count).enumerate() {
+        let lines = self.history.lines(&self.reply, w, count)?;
+        for (i, line) in lines.iter().enumerate() {
             let offset = u16::try_from(i)?;
             queue!(
                 out,
@@ -549,15 +544,6 @@ impl Pane {
         )?;
         Ok(())
     }
-}
-fn history(store: &Store, id: i64) -> Result<String> {
-    let mut rows = store.messages(id)?;
-    rows.drain(..rows.len().saturating_sub(24));
-    let mut transcript = String::new();
-    for message in rows {
-        writeln!(transcript, "{}   {}", message.role, message.body)?;
-    }
-    Ok(transcript)
 }
 fn rgb(value: u32) -> Color {
     let [_, r, g, b] = value.to_be_bytes();

@@ -500,14 +500,7 @@ fn four_installed_agents_in_rune() -> Result<()> {
     );
     let store = Store::open()?;
     store.save_layout(&[1, 2, 3, 4])?;
-    let make = || {
-        let state = Studio::open(Ok(store.clone()), String::new());
-        let mut rt = Runtime::new(state, Studio::view, (1420., 900.), rune::Env::new(true, 1.));
-        rt.frame(0.);
-        rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
-        rt.frame(0.);
-        rt
-    };
+    let make = || live_runtime(&store);
     let mut rt = make();
     for n in 1..=4 {
         click(&mut rt, &format!("pane-{n}/prompt"))?;
@@ -519,6 +512,11 @@ fn four_installed_agents_in_rune() -> Result<()> {
     pump_until(&mut rt, |s| {
         s.jobs.len() == 4 && Path::new("/tmp/all-active").is_file()
     })?;
+    let position = if std::env::var_os("OC_TEST_HISTORY").is_some() {
+        Some(older_while_running(&mut rt)?)
+    } else {
+        None
+    };
     click(&mut rt, "pane-1/prompt")?;
     rt.paste("keep");
     rt.frame(0.);
@@ -538,11 +536,16 @@ fn four_installed_agents_in_rune() -> Result<()> {
     })?;
     rt.update(Studio::quit);
     drop(rt);
-    let rt = make();
+    let mut rt = make();
+    settle_write(&mut rt)?;
     assert_eq!(rt.state.ids(), [1, 3, 4]);
     assert_eq!(rt.state.pane(1).context("first")?.draft.text, "keep");
     let (after, _) = rt.find("columns-top").context("restored columns")?;
     assert!(after > before + 40.);
+    if let Some((key, position)) = position {
+        let (_, actual) = rt.scroll_offset_f64(&key).context("restored history")?;
+        assert!((actual - position).abs() < 2., "{actual} from {position}");
+    }
     Ok(())
 }
 
@@ -780,4 +783,45 @@ fn a_saved_variant_fills_the_model_field_and_never_runs_a_turn() -> Result<()> {
     }
     assert_eq!(rt.state.name.text, "");
     Ok(())
+}
+
+fn live_runtime(store: &Store) -> Runtime<Studio> {
+    let state = Studio::open(Ok(store.clone()), String::new());
+    let mut rt = Runtime::new(state, Studio::view, (1420., 900.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    rt.frame(0.);
+    rt
+}
+
+fn older_while_running(rt: &mut Runtime<Studio>) -> Result<(String, f64)> {
+    settle_write(rt)?;
+    click(rt, "more-1")?;
+    settle_write(rt)?;
+    let first = rt.state.data.histories.get(&1).context("pane history")?;
+    let cursor = first.before.context("older page")?;
+    assert_eq!(first.messages.len(), 128);
+    assert!(
+        first
+            .messages
+            .iter()
+            .all(|m| m.body.starts_with("prior-1-") && m.id < cursor)
+    );
+    let key = format!("thread-1/before-{cursor}");
+    let (x, y) = rt.find(&key).context("scroller")?;
+    let (_, bottom) = rt.scroll_offset_f64(&key).context("initial position")?;
+    rt.wheel(x, y, 450.);
+    for _ in 0..12 {
+        rt.frame(0.05);
+    }
+    let (_, reading) = rt.scroll_offset_f64(&key).context("reader")?;
+    assert!(reading < bottom - 10. && reading > 0.);
+    rt.set_viewport((760., 580.), 1.);
+    rt.frame(0.);
+    assert_eq!(rt.state.jobs.len(), 4);
+    assert_eq!(rt.state.ids(), [1, 2, 3, 4]);
+    rt.set_viewport((1420., 900.), 1.);
+    rt.frame(0.);
+    assert!(rt.find("pane-4/prompt").is_some());
+    Ok((key, reading))
 }

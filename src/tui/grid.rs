@@ -1,4 +1,7 @@
-use super::{Desk, Rect};
+use super::{
+    Desk, Rect,
+    transcript::{Location, Transcript},
+};
 use anyhow::{Context, Result, ensure};
 use crossterm::event::KeyCode;
 use omarchycode::{Client, Session, Store};
@@ -8,7 +11,8 @@ use std::collections::BTreeMap;
 #[derive(Default, Serialize, Deserialize)]
 struct Entry {
     draft: String,
-    offset: usize,
+    #[serde(flatten)]
+    at: Location,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,7 +50,10 @@ impl Grid {
         ensure!(
             saved.order.len() <= 4
                 && saved.drafts.len() <= 68
-                && saved.drafts.values().all(|d| d.draft.len() <= 262_145),
+                && saved
+                    .drafts
+                    .values()
+                    .all(|d| d.draft.len() <= 262_145 && d.at.valid()),
             "Invalid terminal session"
         );
         Ok(Self { session, saved })
@@ -171,9 +178,15 @@ impl Desk {
         Ok(())
     }
 
-    pub fn saved_draft(&mut self, id: i64) -> (String, usize) {
-        let entry = self.grid.saved.drafts.remove(&id).unwrap_or_default();
-        (entry.draft, entry.offset.min(65_536))
+    pub fn restore_pane(&mut self, id: i64) -> Result<(String, Transcript)> {
+        let drafts = &mut self.grid.saved.drafts;
+        let location = drafts
+            .get(&id)
+            .map(|entry| entry.at.clone())
+            .unwrap_or_default();
+        let history = Transcript::load(&self.store, id, location)?;
+        let entry = drafts.remove(&id).unwrap_or_default();
+        Ok((entry.draft, history))
     }
 
     pub fn save(&mut self) -> Result<()> {
@@ -185,14 +198,14 @@ impl Desk {
         layout.focus = self.panes.get(self.active).context("No active pane")?.id;
         layout.zoom = self.zoom;
         for p in &self.panes {
-            if p.draft.is_empty() && p.offset == 0 {
+            if p.draft.is_empty() && p.history.at.following() {
                 continue;
             }
             layout.drafts.insert(
                 p.id,
                 Entry {
                     draft: p.draft.clone(),
-                    offset: p.offset,
+                    at: p.history.at.clone(),
                 },
             );
         }

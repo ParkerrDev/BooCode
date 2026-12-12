@@ -141,3 +141,20 @@ with tempfile.TemporaryDirectory() as folder:
     exercise(folder, [(b'',b'> draft'), (b'\x0bfolder\r', b'Working folder'),
                       (b'All project\r', b'> draft')])
     assert json.loads(subprocess.check_output([binary, 'folder', '1'], env=env)) is None
+
+with tempfile.TemporaryDirectory() as folder:
+    env = dict(os.environ, OMARCHYCODE_HOME=folder)
+    subprocess.run([binary, 'new', '1', 'Codex'], check=True, env=env, stdout=subprocess.DEVNULL)
+    with sqlite3.connect(Path(folder, 'state.db')) as db:
+        db.create_function('reusable', 1, lambda body: 1)
+        db.executemany("insert into messages(thread,role,body) values(1,'assistant',?)",
+                       ((f'entry {i:03d}',) for i in range(1, 301)))
+    older, newer = b'\x02\x1b[5~', b'\x02\x1b[6~'
+    exercise(folder, [(b'', b'entry 300'), (b'private', b'> private'),
+                      (older, b'entry 172'), (b'\x1b[H', b'entry 045'),
+                      (older, b'entry 044'), (newer, b'entry 045')], rows=12)
+    exercise(folder, [(b'', b'entry 045'), (b'!', b'> private!'), (newer, b'entry 173'),
+                      (b'\x1b[F', b'entry 300')], rows=12, columns=78)
+    saved = json.loads(Path(folder,'terminal-1.json').read_text())
+    assert saved['drafts']['1']['before'] is None
+    assert saved['drafts']['1']['draft'] == 'private!'

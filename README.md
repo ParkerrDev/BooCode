@@ -54,6 +54,7 @@ order. Restoring unsent drafts takes priority over that order.
 | Reset split sizes | Ctrl+0 | Ctrl+B then 0 |
 | Delegate to another provider | Ctrl+D | Ctrl+D |
 | Find a thread or message | Ctrl+F | `omarchycode find TEXT` in a shell |
+| Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
 | Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
 | Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
 | Review Git changes | Ctrl+G | `omarchycode changes PROJECT` in a shell |
@@ -64,6 +65,9 @@ order. Restoring unsent drafts takes priority over that order.
 Run `omarchycode tui` or pass up to four thread IDs. Ctrl+C stops the
 focused terminal agent or clears an idle draft. Ctrl+K opens commands for
 choosing an account, delegating, or opening an existing conversation.
+Page Up, Page Down and the mouse wheel scroll a pane. Home shows the
+start of its current page. Use Ctrl+B then Page Up or Page Down to jump a
+page at a time. End or sending a prompt returns to the live conversation.
 Ctrl+N cycles through enabled providers. A short terminal shows just the
 focused pane. Tab still switches panes. Desktop users can choose a provider in
 the composer. Delegate opens a child with recent context up to the point

@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Run real terminal key events on a private agent desk with isolated accounts."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+
+
+def workspace(*args):
+    return subprocess.check_output(['agent-ws', *args],timeout=15,text=True).strip()
+
+
+def exercise(desk, directory, args):
+    def wait_for(name):
+        for _ in range(160):
+            if (directory/name).exists():
+                return
+            time.sleep(.05)
+        log = directory/'log'
+        raise RuntimeError(f"Missing {name}. " + (log.read_text()[-580:] if log.exists() else 'No log'))
+
+    def keys(*names):
+        for name in names:
+            workspace('key',desk,name)
+            time.sleep(.06)
+
+    def capture(name):
+        time.sleep(.25)
+        shot = Path(workspace('shot',desk))
+        if args.capture:
+            shutil.copyfile(shot, args.capture / f'{name}.png')
+
+    harness = Path(__file__).resolve().with_name('check-agents')
+    workspace('run','--desk',desk,'foot','--config=/dev/null','--title=Terminal check',
+              '--',str(harness),str(args.binary.resolve(strict=True)),'--history','--emulator',str(directory))
+    wait_for('open')
+    time.sleep(.45)
+    for i in range(1,5):
+        keys('ctrl+b',str(i))
+        workspace('type',desk,f'task-{i}')
+        keys('Return')
+    wait_for('busy')
+    keys('ctrl+b','1')
+    workspace('type',desk,'keep')
+    keys('ctrl+b','Right','ctrl+b','Page_Up','Home')
+    capture('busy')
+    keys('ctrl+b','2','ctrl+z','ctrl+c')
+    (directory/'check').touch()
+    time.sleep(.5)
+    keys('ctrl+z','ctrl+w')
+    (directory/'finish').touch()
+    wait_for('idle')
+    capture('done')
+    keys('ctrl+q')
+    wait_for('passed')
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument('binary', type=Path)
+parser.add_argument('--capture', type=Path)
+args = parser.parse_args()
+if args.capture:
+    args.capture.mkdir(parents=True,exist_ok=False)
+with tempfile.TemporaryDirectory(prefix='oc-foot-') as tmp:
+    desk = workspace('new',Path(tmp).name.replace('_','-'))
+    try:
+        exercise(desk, Path(tmp), args)
+    finally:
+        workspace('close', desk)
+print('PASS: foot on an agent desk, four Codex profiles, older history, draft, resize, zoom and independent stop')
