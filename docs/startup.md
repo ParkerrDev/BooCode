@@ -42,12 +42,33 @@ bin/bench-terminal "$bench"
 
 ## Desktop resource sample
 
-The Linux release build displayed the [four-pane fixture](../desktop/system.png)
-in an isolated 1580 by 980 Wayland window. With the window idle, the process
-used two CPU ticks over ten seconds at 100 ticks per second, about 0.2% of
-one core. Linux reported 75,124 KiB RSS, 63,696 KiB PSS and 19,636 KiB of
-private dirty memory via smaps_rollup. This single sample excludes agents
-and the compositor. No competing desktop was measured.
+The previous four-pane Linux sample used 75,124 KiB RSS and 63,696 KiB PSS.
+On December 12 the installed `cc75d99` desktop used 79,916 KiB RSS,
+67,667 KiB PSS and 20,552 KiB private dirty memory. Both samples consumed
+two CPU ticks in ten seconds at 100 ticks per second, about 0.2% of one
+core. These are single observations with different content. No competing
+desktop was measured.
+
+To repeat the new observation, use an empty `PBRAINCODE_HOME` with
+`[{"name":"Echo","command":"/usr/bin/cat","args":[]}]` in `providers.json`.
+Launch `pbraincode-desktop` on a private agent desk, System theme, at
+1580 by 980. Open four panes with Ctrl+T, submitting one short Markdown
+prompt in each. Verify four completed replies. Wait two seconds, read
+the process user and system tick counts from `/proc/PID/stat` ten seconds
+apart, and take memory totals from `/proc/PID/smaps_rollup`. This excludes
+the compositor and provider processes.
+
+For a separate interaction check, time the installed desktop executable
+with `--check-ui` from process creation through successful exit. Discard
+one warmup. The [check](../desktop/src/check.rs) opens a temporary store,
+types in pane two, maximizes and restores it, changes reading size and
+opens the model field from the picker. It does not open a GPU window or
+measure time to first frame. Ten runs took the following times in ms.
+
+| Device | Consecutive runs |
+| --- | --- |
+| strixy | 64.44, 64.88, 64.56, 64.36, 63.82, 63.89, 64.10, 63.79, 63.99, 63.87 |
+| Apple M2 | 77.32, 77.32, 77.25, 77.28, 75.44, 77.11, 77.43, 77.41, 77.25, 77.08 |
 
 ## Time to command search
 

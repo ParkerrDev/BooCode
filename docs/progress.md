@@ -4,6 +4,63 @@ The [goal](goal.md) is active on master. The initial checkout is `9e51313`.
 Checks refer to strixy on December 11, 2026 unless otherwise stated. This
 inventory is still expanding. Only rows with a reproducible pass count.
 
+## Desktop redesign, December 12
+
+Application revision `cc75d99fd85a9f49e5078c236176158a851bb45b` includes
+`e71c0e3`. See the [workspace and settings guide](../desktop/DECISIONS.md#conversation-and-settings).
+I compared T3 Code at `3cc5aa2` with the old Rune workspace, including
+the sidebar, composer, picker, conversation hierarchy and settings
+navigation. The [four-pane view](../desktop/workspace.png), [Git sidebar](../desktop/conversation.png),
+[provider picker](../desktop/picker.png), [usage meters](../desktop/usage.png)
+and [appearance controls](../desktop/settings.png) are installed Rune renders
+with synthetic content. The screenshots illustrate layout and interaction.
+They make no claim about provider availability or a real account's usage.
+
+- `bin/test` and network-isolated `bin/port-ci` passed on separate
+  source exports. The standard run passed 119 workspace Rust tests
+  including 34 desktop tests, 24 integration Rust tests, browser and
+  service fixtures, both Bend proofs and the GitHub Actions routing check.
+  The two Rust tests that require external programs passed separately.
+  `bin/check-agents ~/.local/bin/pbraincode --desktop --history` used
+  four installed Codex processes against a loopback fixture and four
+  4,096-message histories. It checked focus, scrolling, resize, zoom,
+  account routing, cancellation and draft retention.
+  `bin/check-brainshell ~/.local/bin/pbraincode --desktop --analysis`
+  selected Qwen4 Low through Artificial Analysis and exercised live
+  Brainshell progress, tool reads, denial, cancellation and recovery.
+- `bin/install` on strixy and the Apple Silicon package from
+  `bin/mac-build` passed. The paired Mac verified checksums, performed
+  two isolated upgrades, migration and rollback with `bin/check-mac`,
+  installed the ad hoc signed application and passed deep strict signature
+  verification. Both installed copies passed `--check-ui` and
+  `--check-render NEW_DIRECTORY` (15 images each, Intel Vulkan and
+  Apple M2 Metal). The Mac also passed terminal, GitHub, delegation,
+  knowledge and incident fixtures. `bin/check-lan mac` passed QR pairing,
+  remote control, conflict resolution, alert receipt deduplication,
+  prompt reuse and revocation.
+- Real desktop on strixy, 1580 by 980 in an isolated agent desk. Typed a
+  draft, opened settings with Ctrl+Comma, filtered for font, enabled larger
+  messages and switched from Pure black to Light. Pressed Escape, split
+  with Ctrl+T, typed another draft, filtered the picker to Claude and
+  opened workspace details on the local git checkout. After Ctrl+Q and
+  relaunch, the first pane kept Codex, the second kept Claude, the
+  inspector and text preference persisted and new text appended only to
+  the second draft. Closed the test desk. The installed user's theme
+  setting was left as found. See the [resource sample](startup.md#desktop-resource-sample).
+- Desktop executable SHA-256 on strixy was
+  `88280c45026b3d7d3f89b9c49331e9f65809be3178f777fe169f7653fb098dbe`
+  and on the Mac was
+  `b7f5651ae3bc8b2952d2f29aadc24e5d9942c3a33872e09734d81de30105f081`.
+  These builds use the committed Omarchy logo. The separate branding
+  and website work was outside the export.
+
+A1, B1, B2 and C2 remain partial. The recent picker is scoped to one
+profile's thread history. The paperclip inserts a path. Binary attachment
+upload, full upstream workflow coverage, non-desktop parity, accessibility
+checks and direct performance comparisons are still open. The new
+window preferences stay local. Only theme and default provider use the
+existing shared preferences path.
+
 ## Shared integration
 
 The owner of pBrainCode handles all changes, compatibility, packaging,
@@ -977,11 +1034,11 @@ separate loaded and cold comparisons before making a general speed claim.
 
 ## Resume
 
-Both desktops have the `722dedb` executable revision and the old entry
+Both desktops have the `cc75d99` executable revision and the old entry
 points. Inspect `git status -sb` before working around the separate branding
 changes. Check that `pbraincode upstream list` still advances. A port needs
 the user's combined approval for its exact source revision. Continue A1
-with saved views, linked status updates and the open
+with saved views, review watches and the open
 [GitHub checks](github.md#parity-checks). Continue B3 with recovery of
 file changes without losing unrelated edits. Recheck D2 signing access
 before attempting a device install. Continue D4 with a real LAN to WAN

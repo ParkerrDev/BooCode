@@ -12,6 +12,27 @@ On a normal close each window atomically replaces its own private `desktop-N.jso
 
 Drag the divider handles to resize or double-click a handle to center it. Columns stay aligned across both rows. To keep prompts usable, the grid limits divider travel and switches to tabs when it runs out of space. The focused pane keeps its number when another pane closes.
 
+## Conversation and settings
+
+The desktop takes its [workspace reference](https://github.com/pingdotgg/t3code/tree/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components) from T3 Code. The [provider artwork](providers/README.md) ships with the app. A local executable name identifies a supported provider even when the account has a different name. Other profiles use initials. Enabling a profile makes it available for selection. It does not sign in to a provider.
+
+- Switch between Projects and Recent above the thread list. Collapse a project with its chevron. Recent includes conversations from collapsed projects. Open a [conversation](conversation.png) and use the panel button beside Split to inspect the branch and files, open a terminal or jump to GitHub. The panel needs 920 points of workspace width after the sidebar.
+- Open the [picker](picker.png) beside Send. A fresh draft can switch providers. Existing conversations keep their provider and can delegate to another account. Search the current account's recent models or choose **Compare or enter model ID** for Artificial Analysis and custom model IDs. Choosing a model leaves the prompt unsent.
+- Use the paperclip to insert a quoted local path. It does not upload file contents. Hover over a message or focus its controls with Tab to copy or edit the original text. Agent Markdown renders locally. Selecting a link copies its address. Errors and replies longer than 65,536 bytes stay in plain text.
+- Open Settings from the gear or with Ctrl+Comma (Command+Comma on a Mac). Filter by a section name or keyword. Escape returns to the conversation and its draft.
+
+| Section | Controls |
+| --- | --- |
+| General | Choose the send shortcut, show Markdown source, open the prompt catalog or change the default provider. |
+| [Appearance](settings.png) | Preview System, Pure black, Dark and Light. Adjust reading width and type size. |
+| [Providers](providers.png) | Select a default, enable or disable an account, edit its command and usage source or add a provider. |
+| [Usage limits](usage.png) | Refresh reported limits, reset times and free reset credits. Missing readings stay unknown. Times use UTC. |
+| Workspace | Change the sidebar density and initial order. Open folders, worktrees or GitHub. |
+| Keyboard | Check platform shortcuts and the current send and line break keys. |
+| Diagnostics | Open crash reports or upstream reviews and identify the build and platform. |
+
+Theme and default provider use the shared settings store. Reading, send, sidebar and inspector preferences follow each local desktop window on normal close. The [narrow Mac view](mac-compact.png) uses the same controls. Screenshots use an isolated example project with illustrative messages, branches and readings. Run `omarchycode-desktop --check-render NEW_DIRECTORY` to reproduce them with the machine's renderer and System palette.
+
 ## Runtime
 
 Provider processes run on worker threads. Bounded channels and Rune wake notifications deliver partial output. A store read reconciles the final history. Provider limits and resets appear only when the provider reports them. Artificial Analysis runs on an explicit search. The application uses Rune's native renderer and does not embed a browser.
