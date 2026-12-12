@@ -1,0 +1,339 @@
+use crate::{Target, theme};
+use notify::{EventKind, RecursiveMode, Watcher};
+use omarchycode::{Message, Snapshot, Store};
+use rune::Waker;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Debug, Clone)]
+pub struct Data {
+    pub settings: omarchycode::Settings,
+    pub colors: theme::Colors,
+    pub overview: Snapshot,
+    pub histories: BTreeMap<i64, Vec<Message>>,
+}
+
+impl Data {
+    pub fn default_provider(&self) -> String {
+        let available = &self.overview.providers;
+        self.settings
+            .provider
+            .as_ref()
+            .filter(|name| available.iter().any(|p| p.name == **name))
+            .cloned()
+            .or_else(|| available.first().map(|p| p.name.clone()))
+            .unwrap_or_default()
+    }
+
+    pub fn read(store: &Store, ids: &[i64]) -> omarchycode::Result<Self> {
+        let mut histories = BTreeMap::new();
+        for id in ids.iter().copied().take(4) {
+            histories.insert(id, store.messages(id)?);
+        }
+        let settings = store.settings()?;
+        Ok(Self {
+            overview: store.snapshot()?,
+            colors: theme::Colors::current(&settings.theme),
+            settings,
+            histories,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum App {
+    Terminal,
+    T3,
+}
+
+impl App {
+    fn launch(&self, root: &str) -> omarchycode::Result<()> {
+        use std::process::Command;
+        let mut command = match self {
+            Self::Terminal if cfg!(target_os = "macos") => {
+                let mut cmd = Command::new("open");
+                cmd.args(["-a", "Terminal", root]);
+                cmd
+            }
+            Self::Terminal => Command::new("xdg-terminal-exec"),
+            Self::T3 => {
+                let mut cmd = Command::new("t3");
+                cmd.args(["app", root]);
+                cmd
+            }
+        };
+        let mut child = command.current_dir(root).spawn()?;
+        std::thread::Builder::new().spawn(move || {
+            let _status = child.wait();
+        })?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Change {
+    Launch(App, String),
+    Worktree(i64, String),
+    Project(String, Vec<String>),
+    Profile(omarchycode::Profile),
+    Settings(omarchycode::Settings),
+    Folder(i64, String),
+    Edit(i64, String),
+    Undo(i64),
+    Start(Target, String, String),
+}
+
+#[derive(Debug, Clone)]
+pub enum Done {
+    Open(i64),
+    Saved,
+    Preferences,
+    Start(i64, String),
+}
+
+impl Change {
+    fn apply(self, store: &Store) -> omarchycode::Result<Done> {
+        match self {
+            Self::Settings(settings) => {
+                store.save_settings(&settings)?;
+                return Ok(Done::Preferences);
+            }
+            Self::Launch(app, root) => app.launch(&root)?,
+            Self::Worktree(project, branch) => {
+                return store.worktree(project, &branch).map(Done::Open);
+            }
+            Self::Profile(profile) => store.add_profile(profile)?,
+            Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
+            Self::Folder(project, path) => store.add_root(project, &path)?,
+            Self::Edit(id, body) => store.edit(id, &body)?,
+            Self::Undo(id) => store.undo(id)?,
+            Self::Start(target, provider, prompt) => {
+                let thread = match target.thread {
+                    Some(id) => id,
+                    None => store.thread(target.project, &provider, target.parent)?,
+                };
+                return Ok(Done::Start(thread, prompt));
+            }
+        }
+        Ok(Done::Saved)
+    }
+}
+
+pub enum Search {
+    Threads,
+    Prompts,
+    Models,
+}
+
+pub enum Event {
+    Changed(Result<Done, String>),
+    Loaded(Result<Box<Data>, String>),
+    Review(i64, String),
+    Delta(i64, String),
+    Finished(i64, Option<String>),
+    Results(Result<String, String>),
+    Found(Result<Vec<i64>, String>),
+    Matches(Result<Vec<String>, String>),
+    Refresh,
+    Sources,
+    Persisted(Option<String>),
+    Failed(String),
+}
+
+#[derive(Clone)]
+struct Inbox {
+    sender: SyncSender<Event>,
+    wake: Waker,
+}
+
+impl Inbox {
+    fn send(&self, event: Event) -> bool {
+        if self.sender.send(event).is_err() {
+            return false;
+        }
+        (self.wake)();
+        true
+    }
+}
+
+pub struct Worker {
+    store: Store,
+    inbox: Inbox,
+    pub events: Receiver<Event>,
+    watcher: Option<notify::RecommendedWatcher>,
+}
+
+pub struct Job {
+    cancel: Arc<AtomicBool>,
+    pub prompt: String,
+    pub output: String,
+    pub handle: std::thread::JoinHandle<()>,
+}
+
+impl Job {
+    pub fn stop(&self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+    pub fn stopping(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
+    }
+}
+
+impl Worker {
+    pub fn new(store: Store, wake: Waker) -> Self {
+        let (sender, events) = mpsc::sync_channel(64);
+        let inbox = Inbox { sender, wake };
+        let mut worker = Self {
+            store,
+            inbox,
+            events,
+            watcher: None,
+        };
+        worker.subscribe();
+        worker
+    }
+
+    pub fn subscribe(&mut self) {
+        match subscribe(&self.store, self.inbox.clone()) {
+            Ok(watcher) => self.watcher = Some(watcher),
+            Err(error) => {
+                if self
+                    .inbox
+                    .sender
+                    .try_send(Event::Failed(format!("Live refresh unavailable. {error}")))
+                    .is_ok()
+                {
+                    (self.inbox.wake)();
+                }
+            }
+        }
+    }
+
+    fn task(&self, work: impl FnOnce(&Store) -> Event + Send + 'static) -> std::io::Result<()> {
+        let store = self.store.clone();
+        let inbox = self.inbox.clone();
+        std::thread::Builder::new().spawn(move || {
+            inbox.send(work(&store));
+        })?;
+        Ok(())
+    }
+
+    pub fn refresh(&self, ids: Vec<i64>) -> std::io::Result<()> {
+        self.task(move |store| {
+            Event::Loaded(
+                Data::read(store, &ids)
+                    .map(Box::new)
+                    .map_err(|e| e.to_string()),
+            )
+        })
+    }
+
+    pub fn review(&self, project: i64) -> std::io::Result<()> {
+        self.task(move |store| {
+            Event::Review(
+                project,
+                store.review(project).unwrap_or_else(|e| e.to_string()),
+            )
+        })
+    }
+
+    pub fn layout(&self, ids: Vec<i64>) -> std::io::Result<()> {
+        self.task(move |store| {
+            Event::Persisted(store.save_layout(&ids).err().map(|e| e.to_string()))
+        })
+    }
+
+    pub fn write(&self, change: Change) -> std::io::Result<()> {
+        self.task(move |store| Event::Changed(change.apply(store).map_err(|e| e.to_string())))
+    }
+
+    pub fn search(&self, query: String, mode: Search) -> std::io::Result<()> {
+        self.task(move |store| match mode {
+            Search::Models => {
+                Event::Results(omarchycode::models(&query).map_err(|e| e.to_string()))
+            }
+            Search::Threads => Event::Found(store.find_threads(&query).map_err(|e| e.to_string())),
+            Search::Prompts => Event::Matches(store.prompts(&query).map_err(|e| e.to_string())),
+        })
+    }
+
+    pub fn run(&self, id: i64, prompt: String) -> std::io::Result<Job> {
+        let store = self.store.clone();
+        let inbox = self.inbox.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signal = Arc::clone(&cancel);
+        let input = prompt.clone();
+        let handle = std::thread::Builder::new()
+            .name(format!("agent-{id}"))
+            .spawn(move || {
+                let result = store.run(id, &input, &signal, |chunk| {
+                    if !inbox.send(Event::Delta(id, chunk.to_owned())) {
+                        signal.store(true, Ordering::Release);
+                    }
+                });
+                inbox.send(Event::Finished(id, result.err().map(|e| e.to_string())));
+            })?;
+        Ok(Job {
+            cancel,
+            prompt,
+            output: String::new(),
+            handle,
+        })
+    }
+}
+
+fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedWatcher> {
+    let files = store.watched_files().unwrap_or_default();
+    let mut dirs = std::collections::BTreeSet::new();
+    dirs.insert(store.directory().to_owned());
+    for dir in files
+        .iter()
+        .take(66)
+        .filter_map(|path| path.parent())
+        .filter(|dir| dir.is_dir())
+    {
+        dirs.insert(dir.to_owned());
+    }
+    if let Some(path) = theme::path() {
+        for dir in path.ancestors().skip(1).take(3).filter(|dir| dir.is_dir()) {
+            dirs.insert(dir.to_owned());
+        }
+    }
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        let update = match result {
+            Ok(event) if matches!(event.kind, EventKind::Access(_)) => return,
+            Ok(event) if event.paths.iter().take(32).any(|p| is_source(p)) => Event::Sources,
+            Ok(event)
+                if event.paths.iter().take(32).any(|path| {
+                    matches!(
+                        path.file_name().and_then(|s| s.to_str()),
+                        Some("colors.toml" | "state.db")
+                    ) || files.contains(path)
+                }) =>
+            {
+                Event::Refresh
+            }
+            Ok(_) => return,
+            Err(error) => Event::Failed(error.to_string()),
+        };
+        if inbox.sender.try_send(update).is_ok() {
+            (inbox.wake)();
+        }
+    })?;
+    for dir in dirs.iter().take(70) {
+        watcher.watch(dir, RecursiveMode::NonRecursive)?;
+    }
+    Ok(watcher)
+}
+
+fn is_source(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|s| s.to_str()),
+        Some("current" | "theme" | "providers.json" | "provider-change")
+    )
+}

@@ -1,0 +1,198 @@
+const LIMIT: u64 = 16 * 1024 * 1024;
+use anyhow::{Result, bail, ensure};
+use reqwest::{Url, blocking::Client, header, redirect};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{io::Read, time::Duration};
+
+#[derive(Deserialize)]
+pub struct Project {
+    pub id: i64,
+    pub name: String,
+}
+#[derive(Deserialize)]
+pub struct Thread {
+    pub project: i64,
+    pub id: i64,
+    pub provider: String,
+    pub title: String,
+    pub status: String,
+}
+#[derive(Deserialize)]
+pub struct Provider {
+    pub name: String,
+    pub usage: Option<String>,
+    pub reset: Option<String>,
+}
+#[derive(Deserialize, Default)]
+pub struct Workspace {
+    #[serde(default)]
+    pub palette: std::collections::BTreeMap<String, u32>,
+    pub control: bool,
+    pub projects: Vec<Project>,
+    pub threads: Vec<Thread>,
+    pub providers: Vec<Provider>,
+    pub prompts: Vec<String>,
+}
+#[derive(Deserialize)]
+pub struct Message {
+    pub id: i64,
+    pub role: String,
+    pub body: String,
+    pub edited: bool,
+}
+#[derive(Deserialize, Default)]
+pub struct Transcript {
+    pub running: bool,
+    pub messages: Vec<Message>,
+}
+
+#[derive(Clone)]
+pub struct Gateway {
+    origin: Url,
+    auth: header::HeaderValue,
+}
+
+pub enum Query {
+    Projects,
+    Catalog,
+    Messages(i64),
+    Create(i64, String, Option<i64>),
+    Run(i64, String),
+    Stop(i64),
+    Edit(i64, String),
+    Undo(i64),
+}
+
+pub enum Reply {
+    Projects(Workspace),
+    Catalog(Vec<String>),
+    Messages(i64, Transcript),
+    Created(Thread),
+    Sent(String),
+    Changed,
+}
+
+impl Gateway {
+    pub fn new(address: &str, key: &str) -> Result<Self> {
+        let origin =
+            Url::parse(address.trim()).map_err(|_| anyhow::anyhow!("Enter the server address."))?;
+        ensure!(
+            origin.host_str().is_some()
+                && origin.username().is_empty()
+                && origin.password().is_none()
+                && origin.query().is_none()
+                && origin.fragment().is_none()
+                && origin.path() == "/",
+            "Enter only the server address."
+        );
+        ensure!(
+            origin.scheme() == "https"
+                || (cfg!(any(target_abi = "sim", test))
+                    && origin.scheme() == "http"
+                    && origin.host_str() == Some("127.0.0.1")),
+            "Use a private HTTPS address."
+        );
+        let key = key.trim();
+        ensure!(
+            key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "The key needs 64 hexadecimal digits."
+        );
+        let mut auth = header::HeaderValue::from_str(&format!("Bearer {key}"))?;
+        auth.set_sensitive(true);
+        Ok(Self { origin, auth })
+    }
+
+    fn request(&self, path: &str, body: Option<&impl Serialize>) -> Result<Vec<u8>> {
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(redirect::Policy::none())
+            .timeout(Duration::from_secs(20))
+            .build()?;
+        let endpoint = self.origin.join(&format!("v1/{path}"))?;
+        let request = if let Some(data) = body {
+            client
+                .post(endpoint)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(serde_json::to_vec(data)?)
+        } else {
+            client.get(endpoint)
+        };
+        let response = request
+            .header(header::AUTHORIZATION, self.auth.clone())
+            .send()
+            .map_err(|_| {
+                anyhow::anyhow!("Could not reach this computer. Refresh before retrying.")
+            })?;
+        match response.status().as_u16() {
+            200 | 202 => (),
+            401 => bail!("The computer rejected this key."),
+            403 => bail!("This computer is read only."),
+            409 => bail!("Could not apply the change. Refresh and try again."),
+            413 | 422 => bail!("Check the message and try again."),
+            429 => bail!("The computer is busy. Wait for a run to finish."),
+            _ => bail!("The computer did not confirm this request. Refresh before retrying."),
+        }
+        let mut data = Vec::new();
+        let bytes = response
+            .take(LIMIT.saturating_add(1))
+            .read_to_end(&mut data)?;
+        ensure!(u64::try_from(bytes)? <= LIMIT, "Response exceeds 16 MiB.");
+        Ok(data)
+    }
+
+    pub fn execute(&self, query: Query) -> Result<Reply> {
+        let empty = None::<&()>;
+        match query {
+            Query::Projects | Query::Catalog => {
+                let ws: Workspace = serde_json::from_slice(&self.request("workspace", empty)?)?;
+                ensure!(
+                    ws.threads.len() <= 4096
+                        && ws.projects.len() <= 2048
+                        && ws.providers.len() <= 64
+                        && ws.prompts.len() <= 100,
+                    "Workspace index exceeds its limit."
+                );
+                if matches!(query, Query::Catalog) {
+                    Ok(Reply::Catalog(ws.prompts))
+                } else {
+                    Ok(Reply::Projects(ws))
+                }
+            }
+            Query::Messages(id) => {
+                let data = self.request(&format!("messages/{id}"), empty)?;
+                let transcript: Transcript = serde_json::from_slice(&data)?;
+                ensure!(transcript.messages.len() <= 4096, "Too many messages.");
+                Ok(Reply::Messages(id, transcript))
+            }
+            Query::Create(project, provider, parent) => {
+                let payload = json!({"project":project,"provider":provider,"parent":parent});
+                let data = self.request("thread", Some(&payload))?;
+                Ok(Reply::Created(Thread {
+                    project,
+                    id: serde_json::from_slice(&data)?,
+                    provider,
+                    title: String::new(),
+                    status: String::from("idle"),
+                }))
+            }
+            Query::Run(id, body) => {
+                self.request("run", Some(&json!({"id":id,"body":body})))?;
+                Ok(Reply::Sent(body))
+            }
+            Query::Edit(id, body) => {
+                self.request("edit", Some(&json!({"id":id,"body":body})))?;
+                Ok(Reply::Changed)
+            }
+            Query::Stop(id) | Query::Undo(id) => {
+                let path = if matches!(query, Query::Stop(_)) {
+                    "stop"
+                } else {
+                    "undo"
+                };
+                self.request(path, Some(&json!({"id":id})))?;
+                Ok(Reply::Changed)
+            }
+        }
+    }
+}

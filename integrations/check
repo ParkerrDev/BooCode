@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+cargo fmt --all -- --check
+cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
+cargo test --workspace --locked --all-features
+python3 -B -m unittest discover -s sync/tests
+node browser/tests/popup.mjs
+node browser/tests/extension.mjs
+if [ "$(uname -s)" = Linux ]; then
+  bash shared/tests/run.sh
+  bash -n workspace/bin/agent-ws
+fi
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+./build "$stage/integration bundle"
+bundle="$stage/integration bundle"
+"$bundle/run" lazy --version
+HOME="$stage" "$bundle/run" sync status
+"$bundle/run" workspace help >/dev/null
+python3 -B browser/tests/host.py "$bundle"

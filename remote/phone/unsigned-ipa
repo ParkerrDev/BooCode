@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target/iphone-rune}"
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
+if [[ -z ${SDKROOT:-} ]]; then
+  if [[ $(uname -s) == Darwin ]]; then
+    SDKROOT=$(xcrun --sdk iphoneos --show-sdk-path)
+  else
+    roots=("$HOME"/.cache/xtool/darwin-iPhoneOS*.xtoolsdk/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk)
+    [[ ${#roots[@]} == 1 && -d ${roots[0]} ]] || { echo "Set SDKROOT to your iPhoneOS SDK." >&2; exit 1; }
+    SDKROOT=${roots[0]}
+  fi
+fi
+export SDKROOT
+if [[ $(uname -s) == Linux ]]; then
+  export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=clang
+  export CC_aarch64_apple_ios=clang CXX_aarch64_apple_ios=clang++ AR_aarch64_apple_ios=llvm-ar
+  export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=-isysroot -C link-arg=$SDKROOT -C link-arg=-target -C link-arg=arm64-apple-ios17.0 -C link-arg=-Wl,-no_adhoc_codesign"
+fi
+case "${1:---release}" in
+  --debug) profile=dev; output=debug; export CARGO_PROFILE_DEV_DEBUG=0 ;;
+  --release) profile=release; output=release ;;
+  *) echo "usage: remote/phone/unsigned-ipa [--release|--debug]" >&2; exit 2 ;;
+esac
+cargo build --locked -p omarchycode-phone --target aarch64-apple-ios --profile "$profile"
+python3 - "$output" <<'PY'
+import os, pathlib, plistlib, shutil, subprocess, sys, tempfile, tomllib, zipfile
+
+target = pathlib.Path(os.environ["CARGO_TARGET_DIR"])
+profile = sys.argv[1]
+package = tomllib.loads(pathlib.Path("remote/phone/Cargo.toml").read_text())["package"]
+ios = package["metadata"]["ios"]
+name = ios["display-name"]
+binary = package["name"]
+source = target / "aarch64-apple-ios" / profile / binary
+archive = target / f"{name}-{profile}-unsigned.ipa"
+
+def icons(names):
+    return {"CFBundlePrimaryIcon": {"CFBundleIconFiles": names}}
+
+with tempfile.TemporaryDirectory(dir=target) as stage:
+    app = pathlib.Path(stage) / "Payload" / f"{name}.app"
+    app.mkdir(parents=True)
+    shutil.copy2(source, app / binary)
+    if shutil.which("llvm-strip"):
+        subprocess.run(["llvm-strip", "-x", app / binary], check=True)
+    info = dict(ios["info-plist"], CFBundleIdentifier=ios["bundle-id"],
+                CFBundleExecutable=binary, CFBundleName=name, CFBundleDisplayName=name,
+                CFBundleInfoDictionaryVersion="6.0", CFBundlePackageType="APPL",
+                CFBundleShortVersionString=package["version"], CFBundleVersion="1",
+                CFBundleSupportedPlatforms=["iPhoneOS"], LSRequiresIPhoneOS=True,
+                MinimumOSVersion=os.environ["IPHONEOS_DEPLOYMENT_TARGET"],
+                UILaunchScreen={}, UIDeviceFamily=[1, 2], UIRequiredDeviceCapabilities=["arm64"],
+                CFBundleIcons=icons(["AppIcon60x60"]))
+    info["CFBundleIcons~ipad"] = icons(["AppIcon60x60", "AppIcon76x76", "AppIcon83.5x83.5"])
+    (app / "Info.plist").write_bytes(plistlib.dumps(info))
+    for suffix, size in [("60x60@2x", 120), ("60x60@3x", 180), ("76x76@2x", 152), ("83.5x83.5@2x", 167)]:
+        subprocess.run(["magick", "-background", "#161719", "-size", "1200x1200", "assets/icon.svg",
+                        "-alpha", "remove", "-resize", f"{round(size * 0.70)}x", "-gravity", "center",
+                        "-extent", f"{size}x{size}", f"PNG24:{app}/AppIcon{suffix}.png"], check=True)
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as ipa:
+        for path in sorted(app.iterdir()):
+            ipa.write(path, path.relative_to(stage))
+print(archive.resolve())
+PY

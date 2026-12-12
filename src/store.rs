@@ -1,0 +1,384 @@
+use crate::{Error, Message, Project, Result, Snapshot, Thread, check};
+use rusqlite::{Connection, TransactionBehavior, params};
+use std::{
+    env, fs,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug)]
+pub struct Store(PathBuf);
+
+/// Validate input before dispatch.
+/// # Errors
+/// Rejects empty, oversized and NUL-containing text.
+pub fn validate(body: &str) -> Result<()> {
+    check(
+        !body.trim().is_empty() && body.len() <= 131_072 && !body.contains('\0'),
+        "Enter between 1 and 131072 bytes of text without NUL characters",
+    )
+}
+
+fn root(path: &str) -> Result<String> {
+    let p = Path::new(path).canonicalize()?;
+    check(p.is_dir(), "Choose a directory")?;
+    p.into_os_string()
+        .into_string()
+        .map_err(|_| Error::Invalid("Folder name needs UTF-8".into()))
+}
+
+impl Store {
+    /// Open the user's workspace.
+    /// # Errors
+    /// Returns filesystem, configuration or database errors.
+    pub fn open() -> Result<Self> {
+        let path = env::var_os("OMARCHYCODE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| {
+                env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/omarchycode"))
+            })
+            .ok_or_else(|| Error::Invalid("Set HOME or OMARCHYCODE_HOME".into()))?;
+        Self::at(path)
+    }
+    /// Open a workspace directory and initialize it on first use.
+    /// # Errors
+    /// Returns an error for inaccessible directories or incompatible databases.
+    pub fn at(path: impl AsRef<Path>) -> Result<Self> {
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(path.as_ref())?;
+        let s = Self(path.as_ref().canonicalize()?);
+        let db = s.db()?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        let mut cwd = env::current_dir()?;
+        if cwd.parent().is_none() || env::var_os("HOME").as_deref() == Some(cwd.as_os_str()) {
+            cwd = s.directory().join("Projects");
+            fs::create_dir_all(&cwd)?;
+        }
+        let name = cwd
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or("Workspace");
+        db.execute("INSERT INTO projects(id,name,roots) SELECT 1,?1,?2 WHERE NOT EXISTS(SELECT 1 FROM projects)", params![name,serde_json::to_string(&[&cwd])?])?;
+        s.recover(&db)?;
+        Ok(s)
+    }
+    #[must_use]
+    pub fn directory(&self) -> &Path {
+        &self.0
+    }
+    pub(crate) fn db(&self) -> Result<Connection> {
+        let db = Connection::open(self.0.join("state.db"))?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(db)
+    }
+    pub(crate) fn write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let out = op(&tx)?;
+        tx.commit()?;
+        Ok(out)
+    }
+    /// Add a project using existing local directories.
+    /// # Errors
+    /// Rejects empty, duplicate or inaccessible roots.
+    pub fn project(&self, name: &str, roots: &[String]) -> Result<i64> {
+        check(
+            !name.trim().is_empty() && name.len() <= 128 && (1..=32).contains(&roots.len()),
+            "Choose a name and 1 to 32 folders",
+        )?;
+        let mut paths = vec![];
+        for path in roots {
+            let path = root(path)?;
+            check(
+                !paths.contains(&path),
+                "Folder is already part of this project",
+            )?;
+            paths.push(path);
+        }
+        let db = self.db()?;
+        db.execute(
+            "INSERT INTO projects(name,roots) VALUES(?,?)",
+            params![name.trim(), serde_json::to_string(&paths)?],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+    pub(crate) fn roots(db: &Connection, id: i64) -> Result<Vec<String>> {
+        let raw: String = db.query_row("SELECT roots FROM projects WHERE id=?", [id], |row| {
+            row.get(0)
+        })?;
+        Ok(serde_json::from_str(&raw)?)
+    }
+    /// Attach a directory to a project.
+    /// # Errors
+    /// Rejects missing, duplicate or excessive roots.
+    pub fn add_root(&self, project: i64, path: &str) -> Result<()> {
+        let path = root(path)?;
+        self.write(|db| {
+            let mut paths = Self::roots(db, project)?;
+            check(
+                paths.len() < 32 && !paths.contains(&path),
+                "Duplicate folder or project already has 32 folders",
+            )?;
+            paths.push(path);
+            db.execute(
+                "UPDATE projects SET roots=? WHERE id=?",
+                params![serde_json::to_string(&paths)?, project],
+            )?;
+            Ok(())
+        })
+    }
+    /// Start a conversation, optionally delegating within an existing project.
+    /// # Errors
+    /// Requires a configured profile and matching project.
+    pub fn thread(&self, project: i64, provider: &str, parent: Option<i64>) -> Result<i64> {
+        self.profile(provider)?;
+        let db = self.db()?;
+        let count=db.execute("INSERT INTO threads(project,provider,parent) SELECT ?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)",params![project,provider,parent])?;
+        check(count == 1, "Parent must belong to this project")?;
+        Ok(db.last_insert_rowid())
+    }
+    /// Read the project and thread index and most recent reusable prompts.
+    /// # Errors
+    /// Returns storage and profile configuration errors.
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let mut projects = vec![];
+        let mut stmt = tx.prepare("SELECT id,name,roots FROM projects ORDER BY id LIMIT 2048")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            projects.push(Project {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                roots: serde_json::from_str(&row.get::<_, String>(2)?)?,
+            });
+        }
+        let threads=tx.prepare(
+            "SELECT id,project,parent,title,provider,status FROM threads ORDER BY id DESC LIMIT 4096"
+        )?.query_map([], |r| Ok(Thread{
+            id:r.get(0)?,project:r.get(1)?,parent:r.get(2)?,
+            title:r.get(3)?,provider:r.get(4)?,status:r.get(5)?,
+        }))?.collect::<rusqlite::Result<_>>()?;
+        let prompts = search(&tx, "", 100)?;
+        Ok(Snapshot {
+            projects,
+            threads,
+            providers: self.providers()?,
+            prompts,
+        })
+    }
+    /// Search recent threads across titles, providers, projects and saved messages.
+    /// # Errors
+    /// Returns storage errors or an invalid query length.
+    pub fn find_threads(&self, query: &str) -> Result<Vec<i64>> {
+        check(query.len() <= 512, "Shorten the search to 512 bytes")?;
+        let db = self.db()?;
+        let mut stmt = db.prepare(
+            "SELECT t.id FROM (SELECT * FROM threads ORDER BY id DESC LIMIT 4096) AS t
+            JOIN projects AS p ON t.project=p.id
+            WHERE instr(lower(p.name),lower(?1)) OR instr(lower(t.title),lower(?1))
+               OR instr(lower(t.provider),lower(?1)) OR EXISTS(
+                   SELECT 1 FROM messages AS m WHERE m.thread=t.id
+                   AND m.role != 'error' AND instr(lower(m.body),lower(?1)))
+            ORDER BY t.id DESC LIMIT 500",
+        )?;
+        Ok(stmt
+            .query_map([query], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    /// Find catalog entries by substring, newest first.
+    /// # Errors
+    /// Returns database errors.
+    pub fn prompts(&self, query: &str) -> Result<Vec<String>> {
+        search(&self.db()?, query, 500)
+    }
+    /// Read a conversation in order.
+    /// # Errors
+    /// Returns database errors.
+    pub fn messages(&self, thread: i64) -> Result<Vec<Message>> {
+        let db = self.db()?;
+        let mut stmt=db.prepare("SELECT id,role,body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id) FROM messages m WHERE thread=? ORDER BY id DESC LIMIT 4096")?;
+        let mut messages = vec![];
+        let mut size = 0usize;
+        let mut rows = stmt.query([thread])?;
+        while let Some(r) = rows.next()? {
+            let body: String = r.get(2)?;
+            size = size.saturating_add(body.len());
+            check(size <= 32 * 1024 * 1024, "Transcript exceeds 32 MiB")?;
+            messages.push(Message {
+                id: r.get(0)?,
+                role: r.get(1)?,
+                body,
+                edited: r.get(3)?,
+            });
+        }
+        messages.reverse();
+        Ok(messages)
+    }
+    /// Replace text while retaining the prior revision for undo.
+    /// # Errors
+    /// Refuses invalid text and edits during execution.
+    pub fn edit(&self, message: i64, body: &str) -> Result<()> {
+        validate(body)?;
+        self.revise(message, Some(body))
+    }
+    /// Restore one earlier revision.
+    /// # Errors
+    /// Refuses a missing revision or a busy thread.
+    pub fn undo(&self, message: i64) -> Result<()> {
+        self.revise(message, None)
+    }
+    fn revise(&self, id: i64, new: Option<&str>) -> Result<()> {
+        self.write(|db| {
+            let (thread, role, old, status): (i64, String, String, String) = db.query_row(
+                "SELECT thread,role,body,status FROM messages
+                 JOIN threads ON threads.id=thread WHERE messages.id=?",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            check(
+                status != "running",
+                "Stop the agent before editing this conversation",
+            )?;
+            let body =
+                if let Some(text) = new {
+                    check(text != old, "Message is unchanged")?;
+                    db.execute(
+                        "INSERT INTO revisions(message,body) VALUES(?,?)",
+                        params![id, old],
+                    )?;
+                    text.to_owned()
+                } else {
+                    db.query_row(
+                    "DELETE FROM revisions WHERE id=(SELECT max(id) FROM revisions WHERE message=?)
+                     RETURNING body", [id], |r|r.get(0)
+                )?
+                };
+            db.execute("UPDATE messages SET body=? WHERE id=?", params![body, id])?;
+            if role == "user" {
+                Self::title(db, thread, id, &body)?;
+            }
+            Ok(())
+        })
+    }
+    pub(crate) fn title(db: &Connection, thread: i64, id: i64, text: &str) -> Result<()> {
+        let title: String = text
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(72)
+            .collect();
+        db.execute("UPDATE threads SET title=?1 WHERE id=?2 AND ?3=(SELECT min(id) FROM messages WHERE thread=?2 AND role='user')",params![title,thread,id])?;
+        Ok(())
+    }
+}
+fn search(db: &Connection, query: &str, limit: i64) -> Result<Vec<String>> {
+    let mut stmt = db.prepare(
+        "SELECT body FROM prompts WHERE instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT ?",
+    )?;
+    Ok(stmt
+        .query_map(params![query, limit], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub provider: Option<String>,
+    pub theme: String,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            provider: None,
+            theme: "system".into(),
+        }
+    }
+}
+impl Store {
+    /// Read presentation preferences without exposing local execution settings.
+    /// # Errors
+    /// Returns storage and serialization errors.
+    pub fn settings(&self) -> Result<Settings> {
+        use rusqlite::OptionalExtension;
+        let raw: Option<String> = self
+            .db()?
+            .query_row("SELECT body FROM settings WHERE id=1", [], |r| r.get(0))
+            .optional()?;
+        Ok(raw
+            .map(|v| serde_json::from_str(&v))
+            .transpose()?
+            .unwrap_or_default())
+    }
+    /// Change theme and preferred provider.
+    /// # Errors
+    /// Rejects unsupported themes and providers.
+    pub fn save_settings(&self, settings: &Settings) -> Result<()> {
+        check(
+            matches!(
+                settings.theme.as_str(),
+                "system" | "black" | "dark" | "light"
+            ),
+            "Unknown theme",
+        )?;
+        if let Some(name) = &settings.provider {
+            self.profile(name)?;
+        }
+        self.db()?.execute(
+            "INSERT OR REPLACE INTO settings VALUES(1,?)",
+            [serde_json::to_string(settings)?],
+        )?;
+        Ok(())
+    }
+    /// Add catalog text in newest-first order without reordering existing prompts.
+    /// # Errors
+    /// Rejects invalid batches atomically.
+    pub fn import_prompts(&self, prompts: &[String]) -> Result<usize> {
+        check(prompts.len() <= 500, "Import up to 500 prompts at once")?;
+        self.write(|db| {
+            let mut count = 0usize;
+            for body in prompts.iter().rev() {
+                validate(body)?;
+                count = count.saturating_add(
+                    db.execute("INSERT OR IGNORE INTO prompts(body) VALUES(?)", [body])?,
+                );
+            }
+            Ok(count)
+        })
+    }
+}
+
+impl Store {
+    /// Read the last visible pane order for this local workspace.
+    /// # Errors
+    /// Returns storage errors.
+    pub fn layout(&self) -> Result<Vec<i64>> {
+        let db = self.db()?;
+        let mut stmt = db.prepare("SELECT thread FROM panes ORDER BY position")?;
+        Ok(stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Replace the pane order as one operation.
+    /// # Errors
+    /// Unknown, repeated or excessive thread IDs leave the old layout intact.
+    pub fn save_layout(&self, ids: &[i64]) -> Result<()> {
+        check(ids.len() <= 4, "Choose at most four panes")?;
+        self.write(|db| {
+            db.execute("DELETE FROM panes", [])?;
+            for (index, id) in (0i64..4).zip(ids) {
+                db.execute(
+                    "INSERT INTO panes(position,thread) VALUES(?,?)",
+                    params![index, id],
+                )?;
+            }
+            Ok(())
+        })
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "omarchycode-remote"
+edition = "2024"
+version = "0.1.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+omarchycode = { path = ".." }
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+subtle = "2.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "signal"] }
+
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

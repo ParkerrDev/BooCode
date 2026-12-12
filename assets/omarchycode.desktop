@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=OmarchyCode
+Type=Application
+Comment=Run coding agents across project folders
+Exec=omarchycode open
+Icon=omarchycode
+Terminal=false
+Categories=Development;
+StartupWMClass=omarchycode
+Actions=Terminal;
+
+[Desktop Action Terminal]
+Name=Open terminal panes
+Exec=xdg-terminal-exec -- omarchycode tui

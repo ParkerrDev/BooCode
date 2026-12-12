@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+# Finder does not inherit the user's terminal PATH.
+export PATH="$here:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+exec "$here/omarchycode-desktop" "$@"

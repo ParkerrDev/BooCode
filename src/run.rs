@@ -1,0 +1,134 @@
+use crate::{Error, Profile, Result, Store, provider, store::validate};
+use rusqlite::{Connection, params};
+use std::{fs::File, sync::atomic::AtomicBool};
+
+pub(crate) struct Request {
+    pub profile: Profile,
+    pub roots: Vec<String>,
+    pub text: String,
+    pub thread: i64,
+}
+
+impl Store {
+    fn lock(&self, id: i64) -> Result<File> {
+        let lock = File::create(self.directory().join(format!("thread-{id}.lock")))?;
+        lock.try_lock()
+            .map_err(|_| Error::Invalid("Thread already has a running agent".into()))?;
+        Ok(lock)
+    }
+    pub(crate) fn recover(&self, db: &Connection) -> Result<()> {
+        let mut stmt = db.prepare("SELECT id FROM threads WHERE status='running' LIMIT 4096")?;
+        let ids = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        for id in ids {
+            if let Ok(_guard) = self.lock(id) {
+                db.execute(
+                    "UPDATE threads SET status='stopped' WHERE id=? AND status='running'",
+                    [id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+    /// Save a prompt, run its provider and publish the final answer.
+    /// Call on a worker thread. Deltas arrive as UTF-8, in order.
+    /// # Errors
+    /// Returns a busy, validation, storage or provider error. A failed launch retains the prompt.
+    pub fn run(
+        &self,
+        thread: i64,
+        prompt: &str,
+        cancel: &AtomicBool,
+        on_text: impl FnMut(&str),
+    ) -> Result<()> {
+        self.run_notified(thread, prompt, cancel, (|| {}, on_text))
+    }
+
+    /// Notify a caller as soon as a prompt is committed for execution.
+    /// # Errors
+    /// Returns the same failures as [`Self::run`]. No callback is made on a failed save.
+    pub fn run_notified(
+        &self,
+        thread: i64,
+        prompt: &str,
+        cancel: &AtomicBool,
+        callbacks: (impl FnOnce(), impl FnMut(&str)),
+    ) -> Result<()> {
+        validate(prompt)?;
+        let _guard = self.lock(thread)?;
+        let request = self.write(|db| self.start(db, thread, prompt))?;
+        let (on_saved, on_text) = callbacks;
+        on_saved();
+        let outcome = provider::execute(&request, cancel, on_text);
+        let (status, role, text) = match &outcome {
+            Ok(body) => ("idle", "assistant", body.clone()),
+            Err(Error::Stopped) => ("stopped", "error", "Stopped".into()),
+            Err(e) => ("failed", "error", e.to_string()),
+        };
+        self.write(|db| {
+            db.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",
+                params![thread, role, text],
+            )?;
+            db.execute(
+                "UPDATE threads SET status=? WHERE id=?",
+                params![status, thread],
+            )?;
+            Ok(())
+        })?;
+        outcome.map(|_| ())
+    }
+    fn start(&self, db: &Connection, thread: i64, prompt: &str) -> Result<Request> {
+        let (project, name, parent): (i64, String, Option<i64>) = db.query_row(
+            "SELECT project,provider,parent FROM threads WHERE id=?",
+            [thread],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let profile = self.profile(&name)?;
+        let roots = Self::roots(db, project)?;
+        let text = context(db, thread, parent, prompt)?;
+        db.execute("UPDATE threads SET status='running' WHERE id=?", [thread])?;
+        db.execute(
+            "INSERT INTO messages(thread,role,body) VALUES(?,'user',?)",
+            params![thread, prompt],
+        )?;
+        Self::title(db, thread, db.last_insert_rowid(), prompt)?;
+        Ok(Request {
+            profile,
+            roots,
+            text,
+            thread,
+        })
+    }
+}
+fn context(db: &Connection, thread: i64, parent: Option<i64>, prompt: &str) -> Result<String> {
+    let mut stmt = db.prepare(
+        "SELECT role,substr(body,1,32768) FROM messages
+         WHERE role!='error' AND (thread=?1 OR
+         (thread=?2 AND id<=(SELECT last_message FROM handoffs WHERE child=?1)))
+         ORDER BY id DESC LIMIT 32",
+    )?;
+    let mut parts = Vec::new();
+    let mut bytes = 0usize;
+    let mut rows = stmt.query(params![thread, parent])?;
+    while let Some(row) = rows.next()? {
+        let role: String = row.get(0)?;
+        let body: String = row.get(1)?;
+        let item = format!("{role}: {body}\n");
+        bytes = bytes.saturating_add(item.len());
+        if bytes > 98_304 {
+            break;
+        }
+        parts.push(item);
+    }
+
+    if parts.is_empty() {
+        return Ok(prompt.to_owned());
+    }
+    parts.reverse();
+    Ok(format!(
+        "Conversation history for context:\n{}\nCurrent request:\n{prompt}",
+        parts.concat()
+    ))
+}

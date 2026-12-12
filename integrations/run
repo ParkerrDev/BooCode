@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+name=${1:-list}
+if [ "$#" -gt 0 ]; then shift; fi
+
+fail() { printf 'omarchycode: %s\n' "$1" >&2; exit 2; }
+external() {
+  command -v "$1" >/dev/null || fail "$1 is unavailable on this device"
+  exec "$@"
+}
+built() {
+  [ -x "$here/bin/$1" ] || fail "build the integration bundle first with integrations/build"
+  local bin="$here/bin/$1"
+  shift
+  exec "$bin" "$@"
+}
+case "$name" in
+  list)
+    printf '%s\n' 'sync      status | apply' 'lazy      --name SERVER -- COMMAND ...' \
+      'browser   install BROWSER | snapshot | click LINK_ID | up | down | top | bottom | mcp' \
+      'workspace help' 'shared    install | uninstall' 'chat      ask | turn | CHATGPT-AGENT-ARGS' \
+      'elevate   mcp | doctor | help' 'openair   mcp | status | devices' 'brainshell --help' ;;
+  sync)
+    if [ -x "$here/bin/mcp-lazy" ]; then export OMARCHYCODE_LAZY="$here/bin/mcp-lazy"; fi
+    case "${1:-status}" in
+      apply) shift; set -- sync "$@" ;;
+      status) set -- status ;;
+    esac
+    exec python3 -B "$here/sync/agent-sync" "$@" ;;
+  lazy) built mcp-lazy "$@" ;;
+  browser) built omarchycode-browser "$@" ;;
+  workspace)
+    export AGENT_WS_DESK_CONFIG="$here/workspace/hypr/desk.lua"
+    export PATH="$here/workspace/bin:$PATH"
+    exec "$here/workspace/bin/agent-ws" "$@" ;;
+  shared)
+    case "${1:-}" in
+      install|uninstall) exec "$here/shared/$1.sh" ;;
+      *) fail 'choose shared install or shared uninstall' ;;
+    esac ;;
+  chat)
+    if [ "${1:-}" = ask ]; then built omarchycode-chat; fi
+    if [ "${1:-}" = turn ]; then exec python3 -B "$here/chat/turn.py"; fi
+    external chatgpt-agent "$@" ;;
+  elevate)
+    case "${1:-mcp}" in
+      mcp|doctor|help) external elevate "${1:-mcp}" ;;
+      *) fail 'choose elevate mcp, doctor or help' ;;
+    esac ;;
+  openair)
+    case "${1:-status}" in
+      mcp) external openair-mcp ;;
+      status|devices) external openair "${1:-status}" ;;
+      *) fail 'choose openair mcp, status or devices' ;;
+    esac ;;
+  brainshell) external brainshell "$@" ;;
+  *) fail 'unknown integration. Run omarchycode tool list' ;;
+esac

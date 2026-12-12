@@ -1,0 +1,31 @@
+[package]
+name = "mcp-lazy"
+version = "0.1.0"
+edition = "2024"
+description = "A stdio MCP shim that answers startup traffic from a cache and starts the real server only when needed"
+publish = false
+default-run = "mcp-lazy"
+
+[lib]
+name = "mcp_lazy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mcp-lazy"
+path = "src/main.rs"
+
+# The integration suite runs the shim against a real stdio child.
+[[bin]]
+name = "fake-mcp-server"
+path = "tests/support/fake_server.rs"
+test = false
+doc = false
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Review link</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  body { width: 340px; padding: 18px; margin: 0; }
+  h1 { margin: 0; font-size: 17px; }
+  p { margin: 8px 0; overflow-wrap: anywhere; }
+  #url { font: 13px/1.5 ui-monospace, monospace; user-select: text; }
+  footer { display: flex; gap: 6px; margin-top: 18px; }
+  footer[hidden] { display: none; }
+  button { padding: 8px 10px; font: inherit; border: 1px solid GrayText; border-radius: 7px; }
+  button:active { opacity: .7; }
+  #stop { margin-right: auto; background: none; border-color: transparent; }
+  #approve { color: HighlightText; background: Highlight; border-color: Highlight; }
+</style>
+<h1>Open this link and stop sharing?</h1>
+<p id="label"></p>
+<p id="url" dir="ltr"></p>
+<p id="status" role="status"></p>
+<footer hidden>
+  <button id="stop">Stop sharing</button>
+  <button id="deny">Deny</button>
+  <button id="approve">Open link</button>
+</footer>
+<script src="confirm.js" type="module"></script>
+</html>

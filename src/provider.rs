@@ -1,0 +1,176 @@
+use crate::{Error, Result, check, run::Request};
+use std::{
+    process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::{Child, ChildStdout, Command},
+    time,
+};
+
+fn command(req: &Request) -> Result<(Command, String)> {
+    let profile = &req.profile;
+    let mut cmd = if profile.command == "omarchycode" {
+        Command::new(std::env::current_exe()?.with_file_name("omarchycode"))
+    } else {
+        Command::new(&profile.command)
+    };
+    let cwd = req
+        .roots
+        .first()
+        .ok_or_else(|| Error::Invalid("No project folder".into()))?;
+    cmd.current_dir(cwd)
+        .env("OMARCHYCODE_THREAD", req.thread.to_string())
+        .env("OMARCHYCODE_ROOTS", serde_json::to_string(&req.roots)?)
+        .args(&profile.args)
+        .kill_on_drop(true)
+        .process_group(0);
+    if let Some(home) = &profile.home {
+        let key = match profile.command.as_str() {
+            "codex" => "CODEX_HOME",
+            "claude" => "CLAUDE_CONFIG_DIR",
+            _ => "GROK_HOME",
+        };
+        cmd.env(key, home);
+    }
+    let mut input = req.text.clone();
+    for root in req.roots.iter().skip(1) {
+        if matches!(profile.command.as_str(), "codex" | "claude") {
+            cmd.arg("--add-dir").arg(root);
+        }
+    }
+    if req.roots.len() > 1 {
+        input = format!(
+            "Project folders: {}\n\n{}",
+            serde_json::to_string(&req.roots)?,
+            input
+        );
+    }
+    if profile.command == "bs" {
+        check(
+            input.len() < 120_000,
+            "Brainshell prompt exceeds the argument limit",
+        )?;
+        cmd.arg(format!("Task: {input}"));
+        input.clear();
+    }
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    Ok((cmd, input))
+}
+
+pub(crate) fn execute(
+    req: &Request,
+    cancel: &AtomicBool,
+    on_text: impl FnMut(&str),
+) -> Result<String> {
+    let (mut cmd, input) = command(req)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        if cancel.load(Ordering::Acquire) { return Err(Error::Stopped) }
+        let mut child=cmd.spawn().map_err(|err|{
+            Error::Invalid(format!("Could not launch {} in this project: {err}",req.profile.name))
+        })?;
+        let outcome=tokio::select!{
+            result=communicate(&mut child,input,on_text)=>result,
+            ()=cancelled(cancel)=>Err(Error::Stopped),
+            ()=time::sleep(Duration::from_secs(3600))=>Err(Error::Invalid("Agent exceeded one hour".into()))
+        };
+        if outcome.is_err() && let Some(pid)=child.id(){
+            // Descendants can inherit the output pipes and outlive a cancelled provider.
+            let _signal=Command::new("/bin/kill")
+                .args(["-KILL","--",&format!("-{pid}")])
+                .stderr(Stdio::null()).status().await;
+            let _reaped=child.kill().await;
+        }
+        outcome
+    })
+}
+
+async fn cancelled(cancel: &AtomicBool) {
+    for _ in 0..=72_000 {
+        if cancel.load(Ordering::Acquire) {
+            return;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+}
+fn missing() -> Error {
+    Error::Invalid("Provider pipe unavailable".into())
+}
+
+async fn communicate(
+    child: &mut Child,
+    input: String,
+    on_text: impl FnMut(&str),
+) -> Result<String> {
+    let mut stdin = child.stdin.take().ok_or_else(missing)?;
+    let stdout = child.stdout.take().ok_or_else(missing)?;
+    let mut stderr = child.stderr.take().ok_or_else(missing)?.take(8_388_609);
+    let mut diagnostic = Vec::new();
+    let ((), answer, ()) = tokio::try_join!(
+        async move {
+            if let Err(e) = stdin.write_all(input.as_bytes()).await
+                && e.kind() != std::io::ErrorKind::BrokenPipe
+            {
+                return Err(e.into());
+            }
+            drop(stdin);
+            Ok::<(), Error>(())
+        },
+        stream(stdout, on_text),
+        async {
+            let n = stderr.read_to_end(&mut diagnostic).await?;
+            check(n <= 8_388_608, "Provider diagnostics exceeded 8 MiB")
+        }
+    )?;
+    let status = child.wait().await?;
+    if !status.success() || answer.trim().is_empty() {
+        let hint = String::from_utf8_lossy(&diagnostic)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("No reply received")
+            .chars()
+            .take(512)
+            .collect::<String>();
+        return Err(Error::Invalid(format!("Provider ended ({status}). {hint}")));
+    }
+    Ok(answer)
+}
+
+async fn stream(mut pipe: ChildStdout, mut on_text: impl FnMut(&str)) -> Result<String> {
+    let mut buf = [0u8; 8192];
+    let mut body = Vec::new();
+    let mut sent = 0;
+    for _ in 0..=2_097_152 {
+        let n = pipe.read(&mut buf).await?;
+        if n == 0 {
+            return String::from_utf8(body).map_err(|e| Error::Invalid(e.to_string()));
+        }
+        check(
+            body.len().saturating_add(n) <= 2_097_152,
+            "Provider reply exceeded 2 MiB",
+        )?;
+        body.extend_from_slice(buf.get(..n).ok_or_else(missing)?);
+        let tail = body.get(sent..).ok_or_else(missing)?;
+        let valid = match std::str::from_utf8(tail) {
+            Ok(s) => s,
+            Err(e) if e.error_len().is_none() => {
+                std::str::from_utf8(tail.get(..e.valid_up_to()).ok_or_else(missing)?)
+                    .map_err(|_| missing())?
+            }
+            Err(e) => return Err(Error::Invalid(e.to_string())),
+        };
+        if !valid.is_empty() {
+            on_text(valid);
+            sent = sent.saturating_add(valid.len());
+        }
+    }
+    Err(Error::Invalid("Too many provider chunks".into()))
+}

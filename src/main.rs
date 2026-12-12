@@ -1,0 +1,254 @@
+mod tui;
+use anyhow::{Context, Result, bail, ensure};
+use omarchycode::{Profile, Settings, Store};
+use serde_json::{Value, json};
+use std::{
+    env,
+    io::{self, Read, Write},
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::AtomicBool,
+};
+
+const HELP: &str = "OmarchyCode
+  open [DRAFT]                  Desktop
+  tui [THREAD...]               Terminal panes
+  project NAME FOLDER...        Create a project
+  root PROJECT FOLDER           Attach another folder
+  changes PROJECT               Review each Git folder
+  worktree PROJECT BRANCH       Check out HEAD in a new project
+  t3 [ARGS...]                  Use the installed T3 CLI
+  new PROJECT PROVIDER          Start a thread
+  send THREAD TEXT              Send a turn (use - for stdin)
+  delegate THREAD PROVIDER TEXT Send to a child agent
+  messages THREAD               Read a transcript
+  edit MESSAGE TEXT             Revise a message
+  undo MESSAGE                  Restore its previous version
+  find QUERY                    Search titles and transcripts
+  prompts [QUERY]               Search saved prompts
+  status                        Projects, threads and recent prompts
+  enable NAME | disable NAME    Change provider availability
+  usage                         Enabled providers and reported limits
+  models [QUERY]                Artificial Analysis comparison
+  provider NAME PROGRAM [ARG...] Add a stdin provider
+  account NAME BASE DIRECTORY   Separate provider configuration
+  settings [THEME [PROVIDER]]   system, black, dark or light
+  import-t3 DATABASE            Copy completed T3 v2 messages
+  tool list                     List integrations
+  remote KEY_FILE [OPTIONS]     Start the paired client gateway
+  diagnose PID                  Open a crash report for review";
+
+fn main() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    let (cmd, rest) = args
+        .split_first()
+        .map_or(("open", &[][..]), |(a, b)| (a.as_str(), b));
+    match cmd {
+        "--help" | "-h" | "help" => writeln!(io::stdout(), "{HELP}")?,
+        "--version" => writeln!(io::stdout(), "{}", env!("CARGO_PKG_VERSION"))?,
+        "open" => return open(rest.join(" ")),
+        "remote" => return launch(&sibling("omarchycode-remote")?, rest),
+        "t3" => return launch(Path::new("t3"), rest),
+        "tool" => return launch(&tools()?, rest),
+        "diagnose" => {
+            let pid = arg(rest, 0)?.parse::<u32>()?;
+            return open(format!(
+                "Use the omarchy-diagnose-crash skill to diagnose PID {pid} on this machine. Report evidence and suggested fixes before changing anything."
+            ));
+        }
+        "models" => writeln!(io::stdout(), "{}", omarchycode::models(&rest.join(" "))?)?,
+        "icon" => {
+            let accent = format!("#{:06x}", omarchycode::palette("system").accent);
+            let svg = include_str!("../assets/icon.svg").replacen("#9ece6a", &accent, 1);
+            write!(io::stdout(), "{svg}")?;
+        }
+        "openair-plugin" => adapter()?,
+        _ => dispatch(&Store::open()?, cmd, rest)?,
+    }
+    Ok(())
+}
+fn arg(args: &[String], index: usize) -> Result<&str> {
+    args.get(index)
+        .map(String::as_str)
+        .context("Missing argument. Run omarchycode help")
+}
+fn tail(args: &[String], start: usize) -> Result<String> {
+    let text = args.get(start..).context("Missing text")?.join(" ");
+    if text != "-" {
+        return Ok(text);
+    }
+    let mut body = String::new();
+    io::stdin().take(131_073).read_to_string(&mut body)?;
+    Ok(body)
+}
+fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
+    let first = || arg(args, 0);
+    let id = || Ok::<i64, anyhow::Error>(first()?.parse()?);
+    let result = match cmd {
+        "tui" => return tui::run(store, args),
+        "status" => json!(store.snapshot()?),
+        "usage" => json!(store.providers()?),
+        "panel" => json!({"profiles":store.providers()?,"files":store.watched_files()?}),
+        "enable" | "disable" => {
+            store.set_enabled(first()?, cmd == "enable")?;
+            json!(store.providers()?)
+        }
+        "project" => json!(store.project(first()?, args.get(1..).context("Choose a folder")?)?),
+        "root" => {
+            store.add_root(id()?, arg(args, 1)?)?;
+            Value::Null
+        }
+        "worktree" => json!(store.worktree(id()?, arg(args, 1)?)?),
+        "changes" => return Ok(writeln!(io::stdout(), "{}", store.review(id()?)?)?),
+        "new" => json!(store.thread(id()?, arg(args, 1)?, None)?),
+        "send" => return send(store, id()?, &tail(args, 1)?),
+        "delegate" => return delegate(store, args),
+        "edit" => {
+            store.edit(id()?, &tail(args, 1)?)?;
+            Value::Null
+        }
+        "undo" => {
+            store.undo(id()?)?;
+            Value::Null
+        }
+        "messages" => json!(store.messages(id()?)?),
+        "find" => json!(store.find_threads(&args.join(" "))?),
+        "prompts" => json!(store.prompts(&args.join(" "))?),
+        "import-t3" => json!({"imported":store.import_t3(Path::new(first()?))?}),
+        "settings" => {
+            if let Some(theme) = args.first() {
+                store.save_settings(&Settings {
+                    theme: theme.clone(),
+                    provider: args.get(1).cloned(),
+                })?;
+            }
+            json!(store.settings()?)
+        }
+        "provider" | "account" => {
+            add(store, cmd, args)?;
+            json!(store.providers()?)
+        }
+        _ => bail!("Unknown command. Run omarchycode help"),
+    };
+    writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
+    Ok(())
+}
+fn add(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
+    let name = arg(args, 0)?.to_owned();
+    let program = arg(args, 1)?;
+    let profile = if cmd == "account" {
+        let p = store
+            .profiles()?
+            .into_iter()
+            .find(|v| v.name == program)
+            .context("Choose a configured provider")?;
+        let home = PathBuf::from(arg(args, 2)?).canonicalize()?;
+        ensure!(home.is_dir(), "Choose an existing account directory");
+        Profile {
+            name,
+            home: Some(home),
+            usage_file: None,
+            ..p
+        }
+    } else {
+        Profile {
+            name,
+            command: program.into(),
+            args: args.get(2..).unwrap_or_default().to_vec(),
+            home: None,
+            usage_file: None,
+        }
+    };
+    store.add_profile(profile)?;
+    Ok(())
+}
+fn send(store: &Store, thread: i64, text: &str) -> Result<()> {
+    let mut out = io::stdout().lock();
+    let mut wrote = Ok(());
+    store.run(thread, text, &AtomicBool::new(false), |s| {
+        if wrote.is_ok() {
+            wrote = out.write_all(s.as_bytes()).and_then(|()| out.flush());
+        }
+    })?;
+    wrote?;
+    writeln!(out)?;
+    Ok(())
+}
+fn open(draft: String) -> Result<()> {
+    let mut cmd = Command::new(sibling("omarchycode-desktop")?);
+    if !draft.is_empty() {
+        cmd.env("OMARCHYCODE_DRAFT", draft);
+    }
+    Err(cmd.exec()).context("Could not launch desktop")
+}
+fn sibling(name: &str) -> Result<PathBuf> {
+    Ok(env::current_exe()?.with_file_name(name))
+}
+fn launch(path: &Path, args: &[String]) -> Result<()> {
+    Err(Command::new(path).args(args).exec())
+        .with_context(|| format!("Cannot start {}", path.display()))
+}
+fn tools() -> Result<PathBuf> {
+    let bin = env::current_exe()?;
+    let local = bin
+        .parent()
+        .context("No install directory")?
+        .join("../share/omarchycode/integrations/run");
+    if local.is_file() {
+        return Ok(local);
+    }
+    let source = bin
+        .parent()
+        .context("No executable directory")?
+        .join("../../integrations/run");
+    if source.is_file() {
+        return Ok(source);
+    }
+    bail!("Install the integrations bundle with bin/install")
+}
+fn adapter() -> Result<()> {
+    let mut bytes = Vec::new();
+    io::stdin().take(65537).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= 65536, "Request exceeds 64 KiB");
+    let req: Value = serde_json::from_slice(&bytes)?;
+    let id = req
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && s.len() <= 128)
+        .context("Invalid request id")?;
+    let result = if req.get("schema_version") == Some(&json!(1))
+        && req.get("action") == Some(&json!("activity"))
+        && req.get("params") == Some(&json!({}))
+    {
+        let threads = Store::open()?.snapshot()?.threads;
+        let running = threads.iter().filter(|t| t.status == "running").count();
+        json!({"id":id,"schema_version":1,"ok":true,"result":{"running":running,"threads":threads.len()}})
+    } else {
+        json!({"id":id,"schema_version":1,"ok":false,"error":{"code":"unsupported","message":"Only activity with empty params is supported"}})
+    };
+    writeln!(io::stdout(), "{result}")?;
+    Ok(())
+}
+
+fn delegate(store: &Store, args: &[String]) -> Result<()> {
+    let parent = if arg(args, 0)? == "here" {
+        env::var("OMARCHYCODE_THREAD")
+            .context("Use a thread number outside a running agent")?
+            .parse()?
+    } else {
+        arg(args, 0)?.parse()?
+    };
+    let project = store
+        .snapshot()?
+        .threads
+        .into_iter()
+        .find(|t| t.id == parent)
+        .context("Unknown parent thread")?
+        .project;
+    let prompt = tail(args, 2)?;
+    omarchycode::validate_body(&prompt)?;
+    let child = store.thread(project, arg(args, 1)?, Some(parent))?;
+    writeln!(io::stderr(), "Thread {child}")?;
+    send(store, child, &prompt)
+}

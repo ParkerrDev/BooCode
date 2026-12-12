@@ -1,0 +1,283 @@
+use anyhow::{Context, Result};
+use omarchycode::{Error, Profile, Settings, Store};
+use std::{
+    fs,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
+use tempfile::{TempDir, tempdir};
+
+fn fixture() -> Result<(TempDir, Store, i64)> {
+    let dir = tempdir()?;
+    fs::write(
+        dir.path().join("providers.json"),
+        r#"[
+ {"name":"Echo","command":"cat"},
+ {"name":"Missing","command":"/omarchycode/invalid"},
+ {"name":"Slow","command":"sh","args":["-c","cat; sleep 120"]}
+ ]"#,
+    )?;
+    let store = Store::at(dir.path())?;
+    let id = store.thread(1, "Echo", None)?;
+    Ok((dir, store, id))
+}
+fn send(store: &Store, id: i64, text: &str) -> Result<String> {
+    let mut out = String::new();
+    store.run(id, text, &AtomicBool::new(false), |part| out.push_str(part))?;
+    Ok(out)
+}
+#[test]
+fn edit_undo_and_catalog_survive_restart() -> Result<()> {
+    let (dir, s, id) = fixture()?;
+    let text = "Hello 🙋🏾‍♂️".repeat(2000);
+    assert_eq!(send(&s, id, &text)?, text);
+    let m = s.messages(id)?;
+    let user = m.first().context("question")?.id;
+    let assistant = m.last().context("answer")?.id;
+    s.edit(user, "first")?;
+    s.edit(user, "second")?;
+    s.edit(assistant, "answer")?;
+    let s = Store::at(dir.path())?;
+    assert_eq!(s.messages(id)?.first().context("latest")?.body, "second");
+    s.undo(user)?;
+    let answer = send(&s, id, "next")?;
+    assert!(answer.contains("user: first") && answer.contains("assistant: answer"));
+    assert!(!answer.contains("second"));
+    s.undo(assistant)?;
+    s.undo(user)?;
+    assert!(s.undo(user).is_err());
+    let old = s.messages(id)?;
+    assert!(old.iter().take(2).all(|m| !m.edited && m.body == text));
+    assert_eq!(
+        s.prompts("")?,
+        vec![text.as_str(), "next", "first", "second"]
+    );
+    assert_eq!(s.import_prompts(&["next".into()])?, 0);
+    Ok(())
+}
+#[test]
+fn projects_and_delegation_stay_scoped() -> Result<()> {
+    let (dir, s, id) = fixture()?;
+    let root = dir.path().display().to_string();
+    let project = s.project("Tools", std::slice::from_ref(&root))?;
+    assert!(s.add_root(project, &root).is_err());
+    s.add_root(project, ".")?;
+    assert!(s.thread(project, "Echo", Some(id)).is_err());
+    assert!(s.thread(project, "Disabled", None).is_err());
+    let owner = s.thread(project, "Echo", None)?;
+    let reply = send(&s, owner, "parent")?;
+    assert!(reply.contains(&root));
+    let child = s.thread(project, "Echo", Some(owner))?;
+    assert!(send(&s, child, "review")?.contains("user: parent"));
+    assert!(s.messages(id)?.is_empty());
+    Ok(())
+}
+#[test]
+fn a_failed_launch_keeps_the_prompt() -> Result<()> {
+    let (_dir, s, _) = fixture()?;
+    let id = s.thread(1, "Missing", None)?;
+    assert!(send(&s, id, "why").is_err());
+    assert_eq!(s.prompts("")?, vec!["why"]);
+    assert_eq!(
+        s.snapshot()?.threads.first().context("thread")?.status,
+        "failed"
+    );
+    assert_eq!(s.messages(id)?.last().context("error")?.role, "error");
+    Ok(())
+}
+#[test]
+fn cancellation_releases_a_live_turn_without_blocking_peers() -> Result<()> {
+    let (dir, s, other) = fixture()?;
+    let id = s.thread(1, "Slow", None)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let token = cancel.clone();
+    let (tx, rx) = mpsc::sync_channel(1);
+    let task = thread::spawn(move || {
+        s.run(id, "working", &token, |_| {
+            let _signal = tx.try_send(());
+        })
+    });
+    rx.recv_timeout(Duration::from_secs(5))?;
+    let s = Store::at(dir.path())?;
+    assert!(send(&s, id, "second").is_err());
+    assert!(
+        s.edit(s.messages(id)?.first().context("question")?.id, "change")
+            .is_err()
+    );
+    assert_eq!(send(&s, other, "ok")?, "ok");
+    cancel.store(true, Ordering::Release);
+    assert!(matches!(task.join(), Ok(Err(Error::Stopped))));
+    assert_eq!(
+        s.snapshot()?.threads.first().context("thread")?.status,
+        "stopped"
+    );
+    Ok(())
+}
+#[test]
+fn usage_only_reports_observed_values() -> Result<()> {
+    let (dir, s, _) = fixture()?;
+    let path = dir.path().join("limits.json");
+    s.add_profile(Profile {
+        name: "Work".into(),
+        command: "codex".into(),
+        args: vec![],
+        home: Some(dir.path().to_owned()),
+        usage_file: Some(path.clone()),
+    })?;
+    let read = || s.providers()?.pop().context("profile");
+    assert!(read()?.usage.is_none());
+    fs::write(
+        &path,
+        r#"{"limits":[{"percent":0.35,"label":"Weekly","resetsAt":"Friday"},{"percent":-1}],"resetCredits":{"available":2}}"#,
+    )?;
+    assert_eq!(read()?.usage.as_deref(), Some("Weekly 35% used"));
+    assert_eq!(
+        read()?.reset.as_deref(),
+        Some("Free resets: 2 · Weekly Friday")
+    );
+    fs::write(path, r#"{"limitsStale":true,"limits":[{"percent":0}]}"#)?;
+    assert!(read()?.usage.is_none());
+    Ok(())
+}
+#[test]
+fn settings_never_import_a_command() -> Result<()> {
+    let (_dir, s, _) = fixture()?;
+    let mut prefs = Settings {
+        theme: "black".into(),
+        provider: Some("Echo".into()),
+    };
+    s.save_settings(&prefs)?;
+    assert_eq!(s.settings()?, prefs);
+    prefs.provider = Some("sh".into());
+    assert!(s.save_settings(&prefs).is_err());
+    assert!(s.import_prompts(&[String::new(), "test".into()]).is_err());
+    assert_eq!(s.prompts("")?, Vec::<String>::new());
+    Ok(())
+}
+#[test]
+fn t3_import_preserves_local_edits_and_skips_incomplete_rows() -> Result<()> {
+    let (dir, s, _) = fixture()?;
+    let path = dir.path().join("old.sqlite");
+    let db = rusqlite::Connection::open(&path)?;
+    db.execute_batch(r#"
+ CREATE TABLE projection_projects AS SELECT 'abc' project_id,'demo' title,'/tmp' workspace_root,NULL deleted_at;
+ CREATE TABLE orchestration_v2_projection_threads AS SELECT 't' thread_id,'abc' project_id,'demo' title,'codex' default_provider,1 created_at,NULL deleted_at;
+ CREATE TABLE orchestration_v2_projection_messages AS SELECT 'a' message_id,'user' role,'{"text":"draft"}' payload_json,'t' thread_id,0 streaming,1 created_at;
+ INSERT INTO orchestration_v2_projection_messages VALUES('b','assistant','{"text":"partial"}','t',1,2);
+ "#)?;
+    assert_eq!(s.import_t3(&path)?, 1);
+    let t = s.snapshot()?.threads.first().context("thread")?.id;
+    let id = s.messages(t)?.first().context("imported")?.id;
+    s.edit(id, "local")?;
+    assert_eq!(s.import_t3(&path)?, 0);
+    assert_eq!(s.messages(t)?.first().context("retained")?.body, "local");
+    Ok(())
+}
+#[test]
+fn layouts_are_atomic_and_local() -> Result<()> {
+    let (dir, s, id) = fixture()?;
+    let other = s.thread(1, "Echo", None)?;
+    s.save_layout(&[other, id])?;
+    assert!(s.save_layout(&[id, id]).is_err());
+    assert!(s.save_layout(&[-1]).is_err());
+    assert_eq!(Store::at(dir.path())?.layout()?, vec![other, id]);
+    Ok(())
+}
+#[test]
+fn disabling_keeps_history_but_blocks_sends() -> Result<()> {
+    let (_dir, s, id) = fixture()?;
+    send(&s, id, "remember")?;
+    s.set_enabled("Echo", false)?;
+    assert!(!s.providers()?.iter().any(|p| p.name == "Echo"));
+    assert!(send(&s, id, "no").is_err());
+    s.set_enabled("Slow", false)?;
+    assert!(s.set_enabled("Missing", false).is_err());
+    s.set_enabled("Echo", true)?;
+    assert!(send(&s, id, "again")?.contains("remember"));
+    Ok(())
+}
+#[test]
+fn delegation_does_not_forward_later_parent_messages() -> Result<()> {
+    let (_dir, s, parent) = fixture()?;
+    send(&s, parent, "shared")?;
+    let child = s.thread(1, "Echo", Some(parent))?;
+    send(&s, parent, "private")?;
+    let input = send(&s, child, "review")?;
+    assert!(!input.contains("private"));
+    assert!(input.contains("shared"));
+    Ok(())
+}
+#[test]
+fn changes_and_worktrees_keep_dirty_files_in_the_source() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let repo = dir.path().join("repo");
+    fs::create_dir(&repo)?;
+    let run = |args: &[&str]| -> Result<()> {
+        let out = std::process::Command::new("git")
+            .current_dir(&repo)
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(())
+    };
+    run(&["init", "-b", "master"])?;
+    fs::write(repo.join("data"), "base\n")?;
+    run(&["add", "data"])?;
+    run(&[
+        "-c",
+        "user.email=114211845+ParkerrDev@users.noreply.github.com",
+        "-c",
+        "user.name=ParkerrDev",
+        "commit",
+        "-m",
+        "baseline",
+    ])?;
+    fs::write(repo.join("data"), "pending\n")?;
+    run(&["add", "data"])?;
+    fs::write(repo.join("data"), "unstaged\n")?;
+    let id = store.project("review", &[repo.to_string_lossy().into_owned()])?;
+    let diff = store.review(id)?;
+    assert!(diff.contains("+pending") && diff.contains("+unstaged"));
+    assert!(store.worktree(id, "--help").is_err());
+    let second = store.worktree(id, "parallel")?;
+    let checkout = store
+        .snapshot()?
+        .projects
+        .into_iter()
+        .find(|p| p.id == second)
+        .context("project")?;
+    let path = std::path::Path::new(checkout.roots.first().context("checkout")?);
+    assert_eq!(fs::read_to_string(path.join("data"))?, "base\n");
+    assert_eq!(fs::read_to_string(repo.join("data"))?, "unstaged\n");
+    assert!(store.worktree(id, "parallel").is_err());
+    Ok(())
+}
+
+#[test]
+fn search_follows_edits_across_message_roles() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    send(&store, id, "Project brief")?;
+    send(&store, id, "Unusual detail")?;
+    assert_eq!(store.find_threads("DETAIL")?, vec![id]);
+    let reply = store.messages(id)?.last().context("reply")?.id;
+    store.edit(reply, "Walkthrough")?;
+    assert_eq!(store.find_threads("walkthrough")?, vec![id]);
+    store.undo(reply)?;
+    assert_eq!(store.find_threads("walkthrough")?, Vec::<i64>::new());
+    Ok(())
+}

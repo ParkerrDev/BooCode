@@ -1,0 +1,27 @@
+[package]
+name = "omarchycode-phone"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[package.metadata.ios]
+bundle-id = "dev.parkerr.OmarchyCode.Rune"
+display-name = "OmarchyCode"
+[package.metadata.ios.info-plist]
+CADisableMinimumFrameDurationOnPhone = true
+NSLocalNetworkUsageDescription = "Connect to your OmarchyCode computer."
+[package.metadata.ios.info-plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[[package.metadata.ios.info-plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication]]
+UISceneConfigurationName = "Default Configuration"
+UISceneDelegateClassName = "RuneIosSceneDelegate"
+
+[dependencies]
+anyhow = "1"
+rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["svg","accessibility","embedded-fonts","metal-backend"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
+
+[lints]
+workspace = true

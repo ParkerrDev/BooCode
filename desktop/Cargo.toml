@@ -1,0 +1,17 @@
+[package]
+name = "omarchycode-desktop"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+omarchycode = { path = ".." }
+rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["svg","accessibility","embedded-fonts","dbus","metal-backend","native-file-dialog"] }
+notify = "8.2"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+tempfile = "3"

@@ -1,0 +1,43 @@
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS projects(
+ id INTEGER PRIMARY KEY, name TEXT NOT NULL, roots TEXT NOT NULL, source TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS threads(
+ id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects,
+ parent INTEGER REFERENCES threads, title TEXT NOT NULL DEFAULT 'New thread',
+ provider TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'idle'
+ CHECK(status IN ('idle','running','failed','stopped')), source TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS messages(
+ id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads,
+ role TEXT NOT NULL CHECK(role IN ('user','assistant','error')), body TEXT NOT NULL,
+ source TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS transcript ON messages(thread,id);
+CREATE TABLE IF NOT EXISTS revisions(
+ id INTEGER PRIMARY KEY, message INTEGER NOT NULL REFERENCES messages, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS edits ON revisions(message,id);
+CREATE TABLE IF NOT EXISTS prompts(id INTEGER PRIMARY KEY,body TEXT NOT NULL UNIQUE);
+CREATE TRIGGER IF NOT EXISTS remember AFTER INSERT ON messages WHEN NEW.role='user'
+BEGIN
+ INSERT INTO prompts(body) VALUES(NEW.body) ON CONFLICT(body) DO UPDATE SET id=(SELECT max(id)+1 FROM prompts);
+END;
+CREATE TRIGGER IF NOT EXISTS remember_edit AFTER UPDATE OF body ON messages WHEN NEW.role='user'
+BEGIN
+ INSERT INTO prompts(body) VALUES(NEW.body) ON CONFLICT(body) DO UPDATE SET id=(SELECT max(id)+1 FROM prompts);
+END;
+CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS panes(
+ position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 3),
+ thread INTEGER UNIQUE NOT NULL REFERENCES threads
+);
+CREATE TABLE IF NOT EXISTS disabled(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS handoffs(
+ child INTEGER PRIMARY KEY REFERENCES threads, last_message INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS freeze_parent AFTER INSERT ON threads WHEN NEW.parent IS NOT NULL
+BEGIN
+ INSERT INTO handoffs(child,last_message)
+ SELECT NEW.id,coalesce(max(id),0) FROM messages WHERE thread=NEW.parent;
+END;

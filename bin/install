@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+root="$HOME/.local"
+data="$root/share/omarchycode"
+install -d -m700 "$data"
+cargo build --release --locked --workspace --exclude omarchycode-phone
+for name in omarchycode omarchycode-remote omarchycode-desktop; do
+  install -Dm755 "target/release/$name" "$root/bin/.$name.new"
+  mv "$root/bin/.$name.new" "$root/bin/$name"
+done
+integrations/build "$data/integrations"
+install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
+install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
+if command -v omarchy >/dev/null; then
+  omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
+  install -Dm755 omarchy/crash/omarchy-notification-send "$data/crash/omarchy-notification-send"
+  install -Dm644 omarchy/key.lua "$data/key.lua"
+  install -Dm755 omarchy/theme-icon "$HOME/.config/omarchy/hooks/theme-set.d/60-omarchycode"
+  omarchy/theme-icon
+  dest="$HOME/.config/omarchy/plugins/parkerrdev.omarchycode"
+  for item in i18n/en.json manifest.json Usage.js BarWidget.qml; do
+    install -Dm644 "omarchy/parkerrdev.omarchycode/$item" "$dest/$item"
+  done
+fi

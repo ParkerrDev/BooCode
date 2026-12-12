@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+build_release() {
+  cargo build --locked --release --manifest-path "$here/Cargo.toml" --target-dir "$here/target" \
+    --bin mcp-lazy --bin omarchycode-browser --bin omarchycode-chat "$@"
+}
+if [ -n "${OMARCHYCODE_TARGET:-}" ]; then
+  [ "$#" -eq 1 ] || { echo 'Cross builds need a bundle destination' >&2; exit 2; }
+  build_release --target "$OMARCHYCODE_TARGET"
+  release="$here/target/$OMARCHYCODE_TARGET/release"
+else
+  build_release
+  release="$here/target/release"
+  mkdir -p "$here/bin"
+  for program in mcp-lazy omarchycode-browser omarchycode-chat; do
+    install -m 755 "$release/$program" "$here/bin/.$program.$$.new"
+    mv "$here/bin/.$program.$$.new" "$here/bin/$program"
+  done
+fi
+
+if [ "$#" -eq 0 ]; then exit 0; fi
+python3 - "$here" "$1" "$release" <<'PY'
+from pathlib import Path
+import os
+import shutil
+import sys
+import tempfile
+
+src = Path(sys.argv[1])
+dest = Path(sys.argv[2]).absolute()
+marker = ".omarchycode-integrations"
+if dest.is_symlink() or (dest.exists() and not (dest / marker).is_file() and any(dest.iterdir())):
+    raise SystemExit(f"Refusing to replace an unrelated directory at {dest}")
+dest.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
+    stage = Path(scratch) / "bundle"
+    stage.mkdir()
+    for relative in ("bin/mcp-lazy", "bin/omarchycode-browser", "bin/omarchycode-chat", "run", "browser/extension",
+                     "browser/LICENSE", "shared", "workspace", "chat/turn.py", "sync", "DECISIONS.md", "README.md"):
+        source = Path(sys.argv[3]) / Path(relative).name if relative.startswith("bin/") else src / relative
+        target = stage / relative
+        target.parent.mkdir(exist_ok=True, parents=True)
+        if source.is_dir():
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "tests"))
+        else:
+            shutil.copy2(source, target)
+    (stage / marker).touch()
+    backup = Path(scratch) / "previous"
+    if dest.exists():
+        os.rename(dest, backup)
+    try:
+        os.rename(stage, dest)
+    except BaseException:
+        if backup.exists():
+            os.rename(backup, dest)
+        raise
+PY

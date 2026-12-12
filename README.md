@@ -1,5 +1,158 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+![OmarchyCode with four independent conversations](desktop/workspace.png)
 
 # OmarchyCode
 
-Created in [T3 Code](https://t3.codes).
+Run up to four coding agents side by side. Split a pane, send a task to a
+different provider, inspect the changes, then come back to the same threads
+in the terminal or on your phone.
+
+[Rune](https://github.com/anomalyco/rune) renders the Rust desktop and
+iPhone clients. The terminal uses Crossterm. The pane shortcuts and zoom
+interaction take inspiration from [Herdr](https://github.com/herdrdev/herdr).
+
+## Start on Omarchy
+
+Build with recent stable Rust, a C compiler, Git, pkg-config and the Wayland,
+Vulkan, XKB, font and D-Bus development libraries. The bundled integrations
+also use Bash, Python 3.11+ and Node. Enable a provider by installing and
+signing in to its own CLI.
+
+```sh
+bin/install
+bin/activate
+omarchycode open
+```
+
+The installer uses the current user's home. Activation binds
+**Super+Ctrl+Shift+A**, puts a usage button next to Agents and routes the
+crash watcher's diagnosis action to a draft. It never sends a crash report.
+The original picker remains available through `omarchy-agent --pick`.
+Run `bin/activate undo` to restore the shortcut, watcher and bar placement.
+The program, theme hook and workspace remain installed.
+
+[System](desktop/system.png) follows the Omarchy palette, including the icon frame and primary
+actions. The terminal refreshes its palette with Ctrl+R. On a machine without
+an Omarchy palette, System uses the dark fallback. **Pure black** uses
+OpenAir's black background, white actions and neutral surfaces. Preferences
+are under Ctrl+Comma or `omarchycode settings black`. The launcher's accent
+always follows Omarchy. The white prompt inside the Omarchy mark stays fixed.
+
+## Work in panes
+
+Use Cmd on macOS in place of Ctrl for desktop shortcuts. Press F1 for help.
+Click a pane or choose its number to focus it. Unsent drafts stay in memory.
+Both local interfaces remember the order of saved threads.
+
+| Action | Desktop | Terminal |
+| --- | --- | --- |
+| Start a new pane | Ctrl+T or Split | Ctrl+N or Ctrl+B then % |
+| Focus a pane | Ctrl+1 to Ctrl+4 | Tab or Ctrl+B then 1 to 4 |
+| Maximize or restore | Ctrl+M | Ctrl+Z |
+| Delegate to another provider | Ctrl+D | Ctrl+D |
+| Find a thread or message | Ctrl+F | `omarchycode find TEXT` in a shell |
+| Reuse a prompt | Ctrl+K | Type part of a prompt, then Ctrl+P |
+| Review Git changes | Ctrl+G | `omarchycode changes PROJECT` in a shell |
+| Close the pane | Ctrl+W | Ctrl+W |
+| Refresh | Ctrl+R | Ctrl+R |
+| Exit and stop local jobs | Ctrl+Q | Ctrl+Q |
+
+Run `omarchycode tui` or pass up to four thread IDs. Ctrl+C stops the
+focused terminal agent or clears an idle draft. The terminal cycles through
+enabled providers when splitting. Desktop users can choose a provider in
+the composer. Delegate opens a child with recent context up to the point
+of delegation. Both agents can write to the same checkout. For isolation,
+create a worktree from the first folder's HEAD using Ctrl+G and a new branch.
+
+Each sent prompt and each revision of a user message enters the searchable
+catalog. Identical text moves to the front. Use the pencil on either side
+of a conversation to edit, then Ctrl+Enter to save. Undo restores the
+previous text. Revisions affect future context. File changes and prior
+provider calls are separate.
+
+## Providers and tools
+
+```sh
+omarchycode help
+omarchycode usage
+omarchycode models
+omarchycode tool list
+```
+
+The five bundled profiles use Codex, Claude, OpenCode, Brainshell and the
+local ChatGPT adapter. A custom profile is an executable with literal
+arguments. It receives the prompt on stdin and writes UTF-8 to stdout.
+For a local smoke test, use `omarchycode provider Echo cat`. The **Add
+provider** form has one argument per line. The first folder is the working
+directory. All roots are available as JSON in `OMARCHYCODE_ROOTS`. Codex
+and Claude also receive the additional directories as arguments.
+
+Add a separately authenticated profile with
+`omarchycode account Work Codex /absolute/path/to/config`. Use an existing
+directory. Account directories are supported for Codex, Claude and Grok.
+They separate CLI configuration. They share the operating system user,
+network and machine identity. Provider commands run with your permissions.
+Keep secrets in the provider's own credential manager.
+
+`omarchycode disable NAME` hides a profile and prevents new runs.
+`omarchycode enable NAME` restores it. The bar shows the highest reported
+usage among enabled profiles. Click for individual windows and free reset
+credits, or right-click to launch. The data comes from Omarchy's usage
+collector. A profile may specify its own absolute `usage_file` in
+`providers.json`. Missing, stale or unsupported readings stay unknown.
+Artificial Analysis searches require `artificial-analysis-mcp` on PATH.
+
+An agent started here can run `omarchycode delegate here NAME TEXT` from
+its shell. It receives the child reply on stdout. Use a thread ID in
+place of `here` outside an agent. A dash in place of TEXT reads stdin.
+Use `omarchycode project NAME FOLDER...` to create a multi-folder project.
+
+## Devices
+
+- **Mac**. On Apple Silicon, run `bin/mac-build` with Xcode, ImageMagick,
+  Python 3 and the ARM64 Rust target. The application is under
+  `target/aarch64-apple-darwin/release`. The CLI lives inside
+  `OmarchyCode.app/Contents/MacOS`. The package is not notarized.
+- **iPhone**. [Build and connect](remote/README.md) through a private HTTPS
+  route to the computer running the agents. The gateway defaults to read-only.
+  The host supplies its colors on refresh. Device builds need Apple signing.
+- **Browser**. Run `omarchycode tool browser install brave` on each machine.
+  Replace brave with chrome or chromium as needed. Use **Load unpacked** on
+  the browser's extensions page and select the printed folder. Sharing is
+  scoped to one tab. A link click requires approval in the extension.
+- **Sync**. [Set up skills and MCP](integrations/README.md) with a trusted
+  hub. Preferences and recent prompts use an [explicit pull](remote/README.md)
+  from the host. Neither mechanism copies account homes.
+- **OpenAir**. The [activity adapter](openair/adapter) exposes only counts.
+  Install and approve it in OpenAir on the host where it will run. The
+  installed OpenAir and Elevate brokers keep their existing permissions.
+
+## Migration and scope
+
+The workspace lives in `~/.local/share/omarchycode`. Override it with
+`OMARCHYCODE_HOME`. History, revisions and prompts are local plaintext.
+Use a private directory and avoid entering credentials in prompts.
+
+```sh
+omarchycode import-t3 "$HOME/.t3/userdata/statev2.sqlite"
+```
+
+Import reads T3 v2 projects and completed text messages. It can be repeated
+without overwriting locally edited messages. Provider sessions, attachments,
+tool traces, approvals and live jobs remain in T3. Ctrl+G offers **Open in T3**
+for the current project, and `omarchycode t3` passes arguments to an installed
+T3 CLI. The two applications keep separate histories.
+
+This is an early replacement. Full T3 feature parity, automatic network
+pairing, integrated terminal emulation, native PR workflows, background
+scheduling and rich provider event streams remain unfinished. The
+[integration inventory](integrations/DECISIONS.md) records what is bundled
+and which existing services still need to stay installed.
+
+## Verify
+
+Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
+desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
+isolated terminal session, the integration checks and the Bend laws.
+The [proof](proofs/revisions.bend) covers visibility and undo of abstract
+message revisions. The SQLite implementation has separate regression tests.
+See [measurements](docs/startup.md) for the terminal startup procedure.

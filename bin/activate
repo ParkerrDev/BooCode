@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+data="$HOME/.local/share/omarchycode"
+widget=parkerrdev.omarchycode
+bindings="$HOME/.config/hypr/bindings.lua"
+line='dofile(os.getenv("HOME") .. "/.local/share/omarchycode/key.lua")'
+override="$HOME/.config/systemd/user/omarchy-crash-watch.service.d/omarchycode.conf"
+case ${1:-install} in
+  undo)
+    if [[ -f $override ]] && cmp -s "$override" omarchy/watch.conf; then unlink "$override"; fi
+    if grep -Fqx "$line" "$bindings"; then
+      sed -i '\|^dofile(os.getenv("HOME") \.\. "/\.local/share/omarchycode/key\.lua")$|d' "$bindings"
+    fi
+    if [[ -e "$data/added-widget" ]]; then
+      if omarchy plugin list --json | jq -e --arg id "$widget" 'any(.[]; .id==$id and .enabled)' >/dev/null; then
+        omarchy plugin disable "$widget"
+      fi
+      unlink "$data/added-widget"
+    fi
+    ;;
+  install)
+    test -x "$HOME/.local/bin/omarchycode-desktop"
+    test -x "$data/crash/omarchy-notification-send"
+    test -r "$bindings"
+    if [[ -e $override ]] && ! cmp -s "$override" omarchy/watch.conf; then
+      printf 'Existing drop-in at %s differs. Preserving it.\n' "$override" >&2
+      exit 1
+    fi
+    omarchy-shell shell rescanPlugins >/dev/null
+    plugins=$(omarchy plugin list --json)
+    if ! jq -e --arg id "$widget" 'any(.[]; .id==$id and .enabled)' <<< "$plugins" >/dev/null; then
+      omarchy plugin enable "$widget" --after omarchy.agents
+      touch "$data/added-widget"
+    fi
+    if ! grep -Fqx "$line" "$bindings"; then
+      if [[ ! -e "$data/bindings.before-omarchycode.lua" ]]; then
+        cp -p "$bindings" "$data/bindings.before-omarchycode.lua"
+      fi
+      printf '\n%s\n' "$line" >> "$bindings"
+    fi
+    install -Dm644 omarchy/watch.conf "$override"
+    ;;
+  *) printf 'Usage: bin/activate [undo]\n' >&2; exit 1 ;;
+esac
+systemctl --user daemon-reload
+systemctl --user try-restart omarchy-crash-watch.service
+hyprctl reload

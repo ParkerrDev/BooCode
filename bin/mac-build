@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+target=aarch64-apple-darwin
+if [[ $(uname -s) != Darwin ]]; then
+  : "${SDKROOT:?Set SDKROOT to the macOS SDK}"
+  export CC_aarch64_apple_darwin=clang AR_aarch64_apple_darwin=llvm-ar
+  export CFLAGS_aarch64_apple_darwin="-isysroot $SDKROOT"
+  export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=clang
+  export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=--target=arm64-apple-macosx13.0 -C link-arg=-fuse-ld=lld -C link-arg=-isysroot -C link-arg=$SDKROOT"
+  export CARGO_PROFILE_RELEASE_STRIP=none
+fi
+export MACOSX_DEPLOYMENT_TARGET=13.0
+cargo build --locked --release --target "$target" --workspace --exclude omarchycode-phone
+out="${CARGO_TARGET_DIR:-target}/$target/release"
+app="$out/OmarchyCode.app/Contents"
+mkdir -p "$app/MacOS" "$app/Resources"
+bin/mac-icon "$app/Resources/OmarchyCode.icns"
+cp "$out"/omarchycode{,-desktop,-remote} "$app/MacOS"
+cp assets/Info.plist "$app"
+cp bin/mac-launch "$app/MacOS/"
+OMARCHYCODE_TARGET="$target" integrations/build "$app/share/omarchycode/integrations"
