@@ -124,6 +124,9 @@ impl Store {
             Err(e) => ("failed", "error", e.to_string()),
         };
         self.finish(&request, &turn, &tools, (status, role, &text))?;
+        if status != "stopped" {
+            self.capture_turn_failures(thread, status, &tools);
+        }
         if request
             .watch
             .as_ref()

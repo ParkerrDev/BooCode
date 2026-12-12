@@ -260,3 +260,12 @@ fn review_body(comments: &[Inline], body: &str, event: Verdict) -> Result<()> {
     )?;
     Ok(())
 }
+
+pub(crate) async fn file_issue(repo: &str, title: String, body: String) -> Result<i64> {
+    let reply = send(repo, Publication::Issue { title, body }.request()?).await?;
+    reply
+        .get("number")
+        .and_then(Value::as_i64)
+        .filter(|n| *n > 0)
+        .ok_or_else(|| invalid("Missing issue number. Check GitHub before retrying."))
+}

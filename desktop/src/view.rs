@@ -228,6 +228,13 @@ impl Studio {
         let c = self.data.colors;
         self.quotas(panel)
             .child(named(
+                "inbox",
+                "Crash reports",
+                Icon::Reports,
+                c,
+                Action::Show(Panel::Inbox),
+            ))
+            .child(named(
                 "providers",
                 "Providers",
                 Icon::Terminal,

@@ -80,6 +80,7 @@ fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     use cli::Command;
+    omarchycode::incidents::watch_panics("gateway");
     let report = match Command::parse(std::env::args_os().skip(1))? {
         Command::Help => {
             writeln!(std::io::stdout(), "{}", cli::USAGE)?;

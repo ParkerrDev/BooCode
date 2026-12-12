@@ -2,6 +2,7 @@ mod check;
 mod controls;
 mod github;
 mod grid;
+mod inbox;
 mod layout;
 mod models;
 mod panels;
@@ -36,6 +37,7 @@ enum Panel {
     Models,
     Changes,
     Github,
+    Inbox,
     Help,
     Edit(i64, i64),
     Quit,
@@ -46,6 +48,7 @@ enum Panel {
 enum Action {
     Show(Panel),
     Github(github::Action),
+    Inbox(inbox::Action),
     Dismiss,
     ToggleSidebar,
     New,
@@ -104,6 +107,7 @@ struct Studio {
     review: Option<String>,
     task_only: bool,
     github: github::Browser,
+    inbox: inbox::Inbox,
     matches: Option<Vec<String>>,
     found: Option<Vec<i64>>,
     history: Option<omarchycode::Revision>,
@@ -134,6 +138,7 @@ struct Pending {
 }
 
 fn main() -> anyhow::Result<()> {
+    omarchycode::incidents::watch_panics("desktop");
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-ui")) {
         return check::check_ui();
     }
@@ -176,7 +181,12 @@ impl Studio {
         if let Ok(s) = &store {
             s.monitor_actions();
         }
-        Self::open(store, initial)
+        let mut app = Self::open(store, initial);
+        if let Ok(id) = std::env::var("PBRAINCODE_INBOX") {
+            app.panel = Some(Panel::Inbox);
+            app.inbox.launch = id.parse().ok();
+        }
+        app
     }
 
     fn open(store: omarchycode::Result<Store>, initial: String) -> Self {
@@ -228,6 +238,7 @@ impl Studio {
             review: None,
             task_only: false,
             github: github::Browser::default(),
+            inbox: inbox::Inbox::default(),
             matches: None,
             found: None,
             history: None,
@@ -243,6 +254,9 @@ impl Studio {
 
     fn setup(&mut self, wake: Waker) {
         self.worker = self.store.clone().map(|s| Worker::new(s, wake));
+        if self.panel == Some(Panel::Inbox) {
+            self.open_inbox();
+        }
         if !self.ids().is_empty() {
             self.refresh();
         }
@@ -310,6 +324,7 @@ impl Studio {
             Key::Command('w') if self.panel.is_some() => Action::Dismiss,
             Key::Command('w') if !self.others.is_empty() => Action::Close(self.active.number),
             Key::Command('b') => Action::ToggleSidebar,
+            Key::Command('u') => Action::Show(Panel::Inbox),
             Key::Command('j') => Action::Show(Panel::Github),
             Key::Command('g') => Action::Show(Panel::Changes),
             Key::Command('f') => Action::Show(Panel::Find),
@@ -378,6 +393,7 @@ impl Studio {
                 self.write(Change::Collect(parent, child, id, version));
             }
             Action::Choose(provider) => self.choose(provider, tx),
+            Action::Inbox(action) => self.inbox_action(action, tx),
             Action::Github(action) => self.github_action(action, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
@@ -533,6 +549,7 @@ impl Studio {
 
     fn receive(&mut self, event: Event, tx: &mut Tx) {
         match event {
+            Event::Inbox(response) => self.inbox_result(*response),
             Event::Github(response) => self.github_result(*response),
             Event::Review(id, folder, value) => {
                 self.pending.review = None;

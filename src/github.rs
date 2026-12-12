@@ -9,6 +9,7 @@ use crate::{
     git::git,
     rpc::invalid,
 };
+pub(crate) use publish::file_issue;
 pub use publish::{Inline, Method, Publication, Side, Verdict};
 use serde::{Deserialize, Serialize};
 use std::path::Path;

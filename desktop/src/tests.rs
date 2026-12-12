@@ -997,3 +997,171 @@ fn rune_binds_the_account_id_and_tracks_the_selected_record() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn crash_report_opens_unsent_repair_without_disturbing_active_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    let id = store.capture_crash(780, "/opt/private/example", "SIGABRT")?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Parent follow-up");
+    rt.frame(0.);
+    let thread = rt.state.active.target.thread.context("Missing thread")?;
+    click(&mut rt, "inbox")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, &format!("report-{id}"))?;
+    click(&mut rt, "report-omarchy")?;
+    assert!(rt.find("issue-approve").is_none());
+    click(&mut rt, "issue-search")?;
+    settle_write(&mut rt)?;
+    assert!(
+        rt.state
+            .note
+            .as_deref()
+            .is_some_and(|n| n.contains("reproduction"))
+    );
+    click(&mut rt, "report-back")?;
+    click(&mut rt, "report-repair")?;
+    assert_eq!(rt.state.active.target.thread, None);
+    assert!(rt.state.active.draft.text.contains("SIGABRT"));
+    assert!(rt.state.active.draft.text.contains("PID 780"));
+    assert!(!rt.state.active.draft.text.contains("/opt/private"));
+    assert_eq!(
+        rt.state.others.get(&1).context("Draft lost")?.draft.text,
+        "Parent follow-up"
+    );
+    assert!(store.messages(thread)?.is_empty());
+    assert!(rt.state.jobs.is_empty());
+    Ok(())
+}
+
+#[test]
+fn report_publication_requires_exact_fresh_review() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(root) = std::env::var_os("REPORT_FIXTURE") {
+        let path = std::path::PathBuf::from(root);
+        assert_eq!(
+            std::env::var_os("PATH").as_ref(),
+            Some(&path.clone().into_os_string())
+        );
+        assert_eq!(std::fs::read_to_string(path.join("gh"))?, REPORT_GH);
+        return approve_fixture(&path);
+    }
+    let dir = tempfile::tempdir()?;
+    let stub = dir.path().join("gh");
+    std::fs::write(&stub, REPORT_GH)?;
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700))?;
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "tests::report_publication_requires_exact_fresh_review",
+            "--nocapture",
+        ])
+        .env_clear()
+        .env("HOME", dir.path())
+        .env("PATH", dir.path())
+        .env("REPORT_FIXTURE", dir.path())
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(dir.path().join("posts").exists());
+    Ok(())
+}
+
+const REPORT_GH: &str = r#"#!/bin/sh
+set -eu
+if test "$1" = auth; then test "$2" = status && exit 0; fi
+test "$1" = api && test "$2" = --hostname && test "$3" = github.com && test "$4" = --method || exit 1
+case "$5:$6" in
+ GET:user) if test -e "$HOME/switch"; then echo '{"login":"other"}'; else echo '{"login":"owner"}'; fi ;;
+ GET:search/issues*)
+    test "$7" = --jq
+    if test -e "$HOME/duplicate"; then
+      echo '{"incomplete_results":false,"total_count":1,"items":[{"repository_url":"https://api.github.com/repos/omacom/omarchy","number":7,"state":"closed","title":"menu: Suspected bug"}]}'
+    else
+      echo '{"incomplete_results":false,"total_count":0,"items":[]}'
+    fi ;;
+ POST:repos/*/issues)
+    echo "$6" >>"$HOME/posts"
+    /bin/cat >"$HOME/payload"
+    test ! -e "$HOME/lost" || exit 1
+    echo '{"id":500,"number":45}' ;;
+ *) exit 1 ;;
+esac
+"#;
+
+fn approve_fixture(root: &std::path::Path) -> Result<()> {
+    use omarchycode::incidents::Destination;
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    let id = store.suggest(Destination::Omarchy, "menu")?;
+    let report = store.incident(id)?;
+    let prepare = || report.preview(Destination::Omarchy, &report.title(), "test");
+    std::fs::write(root.join("duplicate"), "")?;
+    assert!(prepare().is_err());
+    std::fs::remove_file(root.join("duplicate"))?;
+    let pending = prepare()?;
+    std::fs::write(root.join("switch"), "")?;
+    assert!(pending.approve(&store).is_err());
+    std::fs::remove_file(root.join("switch"))?;
+    let pending = prepare()?;
+    store.suggest(Destination::Omarchy, "menu")?;
+    assert!(pending.approve(&store).is_err());
+    let stale = store
+        .incident(id)?
+        .preview(Destination::Omarchy, "menu", "test")?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "inbox")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, &format!("report-{id}"))?;
+    click(&mut rt, "report-omarchy")?;
+    click(&mut rt, "edit")?;
+    rt.paste("Reproduce on a clean install");
+    rt.frame(0.);
+    click(&mut rt, "issue-search")?;
+    settle_write(&mut rt)?;
+    assert!(rt.find("issue-approve").is_some(), "{:?}", rt.state.note);
+    rt.update(|s, _| s.submit());
+    assert!(!root.join("posts").exists());
+    click(&mut rt, "issue-approve")?;
+    settle_write(&mut rt)?;
+    assert_eq!(store.incident(id)?.issue, Some(45));
+    assert!(stale.approve(&store).is_err());
+    let sent: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("payload"))?)?;
+    assert_eq!(
+        sent.get("title").and_then(|v| v.as_str()),
+        Some("menu: Suspected bug")
+    );
+    assert!(
+        sent.get("body")
+            .and_then(|v| v.as_str())
+            .is_some_and(|b| b.ends_with("Reproduce on a clean install"))
+    );
+    lost_delivery(root, &store)
+}
+
+fn lost_delivery(root: &std::path::Path, store: &Store) -> Result<()> {
+    use omarchycode::incidents::Destination;
+    std::fs::write(root.join("lost"), "")?;
+    let own = store.capture_fault("Desktop", "failure", None)?;
+    let prepare = || {
+        store
+            .incident(own)?
+            .preview(Destination::Code, "failure", "test")
+    };
+    let retry = prepare()?;
+    assert!(prepare()?.approve(store).is_err());
+    assert_eq!(store.incident(own)?.status, "unconfirmed");
+    assert!(retry.approve(store).is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.join("posts"))?,
+        "repos/omacom/omarchy/issues\nrepos/ParkerrDev/pBrainCode/issues\n"
+    );
+    Ok(())
+}

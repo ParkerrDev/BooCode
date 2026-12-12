@@ -1,4 +1,5 @@
 mod children;
+mod inbox;
 mod knowledge;
 mod openair;
 mod tui;
@@ -79,9 +80,13 @@ const HELP: &str = "pBrainCode
   export-file ID NEW_PATH       Save one archived file
   tool list                     List integrations
   remote KEY_FILE [OPTIONS]     Start the paired client gateway
+  inbox suggest omarchy|pbraincode COMPONENT   Queue a suspected bug locally
+  inbox list [--all] | show ID | draft ID | open [ID] | dismiss ID COUNT
+  inbox capture PID EXE SIGNAL   Record a crash locally
   diagnose PID                  Open a crash report for review";
 
 fn main() -> Result<()> {
+    omarchycode::incidents::watch_panics("cli");
     let args = env::args().skip(1).collect::<Vec<_>>();
     let (cmd, rest) = args
         .split_first()
@@ -92,13 +97,9 @@ fn main() -> Result<()> {
         "open" => return open(rest.join(" ")),
         "remote" => return launch(&sibling("omarchycode-remote")?, rest),
         "t3" => return launch(Path::new("t3"), rest),
-        "tool" => return launch(&tools()?, rest),
-        "diagnose" => {
-            let pid = arg(rest, 0)?.parse::<u32>()?;
-            return open(format!(
-                "Use the omarchy-diagnose-crash skill to diagnose PID {pid} on this machine. Report evidence and suggested fixes before changing anything."
-            ));
-        }
+        "tool" => return inbox::integration(rest),
+        "inbox" => return inbox::run(rest),
+        "diagnose" => return inbox::diagnose(arg(rest, 0)?.parse()?),
         "models" => writeln!(
             io::stdout(),
             "{}",

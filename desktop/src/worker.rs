@@ -256,6 +256,7 @@ pub enum Event {
     Changed(Result<Done, String>),
     Loaded(Result<Box<Data>, String>),
     Github(Box<crate::github::Response>),
+    Inbox(Box<Result<crate::inbox::Response, String>>),
     Review(i64, Option<String>, String),
     Delta(i64, String),
     Report(i64, String),

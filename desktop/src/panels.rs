@@ -12,6 +12,7 @@ impl Studio {
                 self.panel,
                 Some(
                     Panel::Edit(..)
+                        | Panel::Inbox
                         | Panel::AddProfile
                         | Panel::Project
                         | Panel::Folder
@@ -47,6 +48,9 @@ impl Studio {
         self.found = None;
         self.history = None;
         self.panel = Some(panel);
+        if panel == Panel::Inbox {
+            self.open_inbox();
+        }
         if panel == Panel::Github {
             self.open_github();
         }
@@ -176,6 +180,7 @@ impl Studio {
     pub fn panel_view(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let (title, content) = match panel {
+            Panel::Inbox => (self.inbox_title(), self.inbox_view()),
             Panel::Github => ("GitHub", self.github_view()),
             Panel::Changes => ("Project changes", self.changes()),
             Panel::Find => ("Find threads", self.found_threads()),
@@ -430,7 +435,9 @@ impl Studio {
 
     pub fn editor(&self, panel: Panel) -> El {
         let c = self.data.colors;
-        let placeholder = if panel == Panel::AddProfile {
+        let placeholder = if panel == Panel::Inbox {
+            "Steps to reproduce, expected behavior and evidence of the cause"
+        } else if panel == Panel::AddProfile {
             "One argument per line. Prompts arrive on standard input."
         } else {
             "Message"
@@ -451,7 +458,7 @@ impl Studio {
                 }
             });
         scroll("editor")
-            .h(if panel == Panel::AddProfile {
+            .h(if matches!(panel, Panel::AddProfile | Panel::Inbox) {
                 105.
             } else {
                 230.
@@ -781,6 +788,7 @@ impl Studio {
             ("Equalize panes", "Ctrl 0"),
             ("Changes and worktrees", "Ctrl G"),
             ("GitHub", "Ctrl J"),
+            ("Crash reports", "Ctrl U"),
             ("Find threads", "Ctrl F"),
             ("Prompt catalog", "Ctrl K"),
             ("Project knowledge", "/brain help"),

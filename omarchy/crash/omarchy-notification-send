@@ -3,6 +3,9 @@ set -eu
 # Only the systemd crash watcher sees this directory in its search path.
 # Match its final argv sequence, never a process name inside the notification.
 if (( $# >= 6 )) && [[ ${*: -6:1} == --exec && ${*: -5:1} == omarchy-agent-crash && ${*: -4:1} =~ ^[0-9]+$ ]]; then
+  exe=${*: -2:1}
+  [[ $exe != - ]] || exe=${*: -3:1}
+  "$HOME/.local/bin/omarchycode" inbox capture "${*: -4:1}" "$exe" "${*: -1:1}" >/dev/null 2>&1 || true
   exec /usr/bin/omarchy-notification-send "${@:1:$#-6}" --exec "$HOME/.local/bin/omarchycode" diagnose "${*: -4:1}"
 fi
 exec /usr/bin/omarchy-notification-send "$@"

@@ -160,3 +160,21 @@ CREATE TABLE IF NOT EXISTS github_links(
  title TEXT NOT NULL,
  PRIMARY KEY(thread,url)
 );
+
+CREATE TABLE IF NOT EXISTS incidents(
+ id INTEGER PRIMARY KEY,
+ fingerprint TEXT NOT NULL,
+ source TEXT NOT NULL,
+ component TEXT NOT NULL,
+ symptom TEXT NOT NULL,
+ pid INTEGER,
+ thread INTEGER REFERENCES threads(id) ON DELETE SET NULL,
+ occurrences INTEGER NOT NULL DEFAULT 1,
+ first_seen INTEGER NOT NULL DEFAULT(unixepoch()),
+ last_seen INTEGER NOT NULL DEFAULT(unixepoch()),
+ status TEXT NOT NULL DEFAULT 'open',
+ repository TEXT,
+ issue INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS active_incident ON incidents(fingerprint) WHERE status='open';
+CREATE INDEX IF NOT EXISTS recent_incidents ON incidents(last_seen,id);

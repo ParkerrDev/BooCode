@@ -13,6 +13,7 @@ mod folder;
 mod git;
 pub mod github;
 mod history;
+pub mod incidents;
 mod lock;
 mod model;
 pub use history::{Activity, Attachment, ImportReport};

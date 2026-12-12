@@ -75,6 +75,7 @@ impl Store {
             tx.commit()?;
         }
         s.recover(&db)?;
+        crate::incidents::recover(&s);
         Ok(s)
     }
     fn initialize_project(&self, db: &Connection) -> Result<()> {

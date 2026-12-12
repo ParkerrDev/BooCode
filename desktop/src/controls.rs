@@ -13,6 +13,7 @@ pub use logo::brand;
 
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Reports,
     Terminal,
     Add,
     Catalog,
@@ -47,6 +48,7 @@ macro_rules! path {
 impl Icon {
     pub fn draw(self, size: f32, color: Color) -> El {
         let symbol = match self {
+            Self::Reports => path!("Crash reports", "M3 12h4l3-9 4 18 3-9h4"),
             Self::Search => path!("Search", "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"),
             Self::Terminal => path!(
                 "Terminal",
