@@ -115,6 +115,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("t1", nargs="?", type=Path)
 parser.add_argument("--interactive", action="store_true")
 parser.add_argument("--resources", action="store_true")
+parser.add_argument("--keep-failures", action="store_true",
+                    help="Finish the trial schedule, recording timeouts alongside successful samples")
 parser.add_argument("--runs", type=int, default=10)
 args = parser.parse_args()
 if args.resources and not args.interactive:
@@ -138,11 +140,23 @@ if args.interactive:
         cases["T1 Code"] = (cases["T1 Code"][0], b"Select branch", b"navigate")
     sandbox.extend(['--dir','/project','--chdir','/project'])
 samples = {key: {} for key in cases}
+completed = {key: [] for key in cases}
+failures = 0
+initial_load = os.getloadavg()
 for i in range(args.runs + 2):
     for name in (list(cases) if i % 2 == 0 else reversed(cases)):
         argv, target, menu = cases[name]
-        result = trial(sandbox + argv, target, menu if args.interactive else None)
+        try:
+            result = trial(sandbox + argv, target, menu if args.interactive else None)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            if not args.keep_failures:
+                raise
+            failures += 1
+            print(json.dumps({"program": name, "trial": i-1, "warmup": i<2,
+                              "error": str(error), "load": os.getloadavg()}), flush=True)
+            continue
         if i >= 2:
+            completed[name].append(i-1)
             for metric, value in result.items():
                 samples[name].setdefault(metric, []).append(value)
 units = {"attempts":"count","processes":"count","idle_cpu":"% of one core",
@@ -153,3 +167,10 @@ for name, metrics in samples.items():
             "sd": statistics.pstdev(vals),
             "median": statistics.median(vals), "p95": sorted(vals)[math.ceil(len(vals) * .95) - 1],
             "samples": vals}))
+
+if args.keep_failures:
+    print(json.dumps({"runs": args.runs, "failures_including_warmup": failures,
+                      "completed_trials": completed, "initial_load": initial_load,
+                      "final_load": os.getloadavg(), "logical_cpus": len(os.sched_getaffinity(0))}))
+    if failures:
+        raise SystemExit(1)

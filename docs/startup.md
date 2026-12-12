@@ -128,6 +128,33 @@ limits on interpretation apply.
 | Sum of resident memory, KiB | 10326 / 10408 | 244476 / 245648 |
 | Idle CPU, percent of one core | below resolution | 1.982 / 2.972 |
 
+## Published pBrainCode under host load
+
+The installed Linux executable from `3399fda` also shipped in `4a7beff`.
+Its SHA-256 matched the benchmark input,
+`3aa334b8d03988002cc52c74295ca074c3e9e13ef39477785d3bb7d5b3805708`.
+The first attempt on December 11 stopped when the T1 command palette
+missed the deadline. Repeat the full schedule with the prepared directory
+from above and keep the [complete log](pbraincode-terminal-loaded.jsonl).
+
+```sh
+bin/bench-terminal --interactive --resources --runs 30 --keep-failures "$bench"
+```
+
+The one-minute load averaged 54.52 at the start and 47.13 at the end,
+with 30 logical CPUs available. This was incidental host contention.
+The test still used empty projects, two warmups and alternating order.
+The five-second deadline for command search stayed in place.
+The final line maps each array of successful samples to trial numbers.
+Failures, including warmups, have individual records and the runner
+exits with status 1 if any trial fails.
+
+pBrainCode completed all 30 measured searches. Its median was 36.03 ms,
+p95 220.42 ms and population standard deviation 75.51 ms. T1 Code 0.0.24
+missed both warmups and 14 measured searches. Seven missed the branch
+marker and seven missed the palette. Comparing only the remaining 16
+searches would exclude all those misses. This run has no winner.
+
 ## Four desktop history reads
 
 Run `cargo run --locked --release --example bench-history` on strixy.
