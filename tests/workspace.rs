@@ -141,6 +141,11 @@ fn cancellation_releases_a_live_turn_without_blocking_peers() -> Result<()> {
     let s = Store::at(dir.path())?;
     assert_eq!(s.inspect(id)?.status, "running");
     assert!(s.inspect(id)?.turn.is_some());
+    let root = std::env::current_dir()?;
+    assert!(
+        s.reconnect(1, root.to_str().context("working folder")?)
+            .is_err()
+    );
     assert!(send(&s, id, "second").is_err());
     assert!(
         s.edit(s.messages(id)?.first().context("question")?.id, "change")
@@ -591,6 +596,45 @@ fn working_folder_scopes_context_git_delegation_and_missing_paths() -> Result<()
             .worktree_in(project, "redirected", Some(&first))
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn a_replacement_at_the_same_path_needs_explicit_approval_per_project() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let path = dir.path().join("source");
+    let original = repository(&path, "master")?;
+    let create = || store.project("project", std::slice::from_ref(&original));
+    let project = create()?;
+    let independent = create()?;
+    let thread = store.thread_in_folder(project, "Echo", None, Some(&original))?;
+    fs::rename(&path, dir.path().join("offline"))?;
+    let replacement = repository(&path, "replacement")?;
+    assert_eq!(replacement, original);
+    let store = Store::at(dir.path())?;
+    assert!(store.set_folder(thread, Some(&original)).is_err());
+    assert!(store.verify_directory(project, &original).is_err());
+    assert!(send(&store, thread, "do not send").is_err());
+    assert!(store.messages(thread)?.is_empty());
+    let diff = store.review_folder(project, Some(&original))?;
+    assert!(diff.contains("Folder identity changed") && !diff.contains("dirty-replacement"));
+    assert!(
+        store
+            .worktree_in(project, "unexpected", Some(&original))
+            .is_err()
+    );
+    assert!(
+        store
+            .reconnect(project, &dir.path().to_string_lossy())
+            .is_err()
+    );
+    store.reconnect(project, &replacement)?;
+    assert!(store.review(project)?.contains("+dirty-replacement"));
+    assert_eq!(send(&store, thread, "ok")?, "ok");
+    assert!(store.verify_directory(independent, &original).is_err());
+    fs::rename(&path, dir.path().join("removed"))?;
+    std::os::unix::fs::symlink(dir.path().join("offline"), &path)?;
+    assert!(store.reconnect(project, &original).is_err());
     Ok(())
 }
 

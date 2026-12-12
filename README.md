@@ -82,6 +82,13 @@ Use `omarchycode folder THREAD /absolute/path` to set a folder from the CLI,
 to reset it. Pass the path after `changes PROJECT` or `worktree PROJECT BRANCH`
 to target that repository directly.
 
+If a drive disconnects, reconnect it before starting another turn. OmarchyCode
+checks the device and directory numbers so it can reject an empty mount point
+or a different checkout at the same path. If those numbers changed, inspect
+the contents first. Stop the project's agents, then run
+`omarchycode reconnect PROJECT /absolute/path` to accept the new directory
+for that project. Older and imported projects record each folder on first use.
+
 Each sent prompt and each revision of a user message enters the searchable
 catalog. Identical text moves to the front. Use the pencil on either side
 of a conversation to edit, then Ctrl+Enter to save. Undo restores the

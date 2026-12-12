@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+app=$(realpath "$1")
+base=$(mktemp -d)
+trap 'rm -rf "$base"' EXIT
+mkdir -p "$base/root/volume" "$base/source" "$base/state"
+printf 'wrong folder\n' >"$base/root/volume/sample"
+printf 'mounted copy\n' >"$base/source/sample"
+printf '%s\n' '[{"name":"Read","command":"sh","args":["-c","cat sample"]}]' >"$base/state/providers.json"
+invoke() {
+  local mode=$1
+  shift
+  local -a extra=()
+  if [[ $mode == connected ]]; then
+    extra=(--ro-bind "$base/source" /project/volume)
+  fi
+  bwrap --unshare-all --die-with-parent --clearenv --setenv HOME /home/test \
+    --setenv OMARCHYCODE_HOME /state --setenv PATH /usr/bin \
+    --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin \
+    --proc /proc --dev /dev --tmpfs /tmp --bind "$base/state" /state \
+    --ro-bind "$app" /oc --ro-bind "$base/root" /project "${extra[@]}" --chdir /project /oc "$@"
+}
+invoke connected root 1 /project/volume >/dev/null
+thread=$(invoke connected new 1 Read)
+invoke connected folder "$thread" /project/volume >/dev/null
+test "$(invoke connected send "$thread" inspect)" = "mounted copy"
+if invoke detached send "$thread" disconnected >"$base/answer" 2>"$base/error"; then
+  echo 'The provider ran in the underlying directory after unmount' >&2
+  exit 1
+fi
+grep -q 'Folder identity changed' "$base/error"
+test "$(invoke connected send "$thread" reconnect)" = "mounted copy"
+invoke detached reconnect 1 /project/volume
+test "$(invoke detached send "$thread" replacement)" = "wrong folder"
+echo 'PASS: unmounted volume refused, same mount resumed, explicit replacement accepted'

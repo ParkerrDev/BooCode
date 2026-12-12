@@ -14,9 +14,10 @@ impl Store {
     /// Returns errors for unknown projects and folders.
     pub fn review_folder(&self, project: i64, folder: Option<&str>) -> Result<String> {
         let mut sections = Vec::new();
-        for root in Self::scope(&self.db()?, project, folder)?.iter().take(32) {
+        let db = self.db()?;
+        for root in Self::scope(&db, project, folder)?.iter().take(32) {
             let path = Path::new(root);
-            let changes = crate::folder::verify(root)
+            let changes = crate::folder::verify_root(&db, project, root)
                 .and_then(|()| diff(path))
                 .unwrap_or_else(|err| err.to_string());
             sections.push(format!("{root}\n{changes}"));
@@ -49,7 +50,7 @@ impl Store {
             "Select a project folder before creating a worktree",
         )?;
         let root = roots.first().ok_or_else(missing)?;
-        crate::folder::verify(root)?;
+        self.verify_directory(project, root)?;
         let repo = Path::new(root);
         git(repo, &["check-ref-format", "--branch", branch])?;
         let parent = self.directory().join("worktrees");

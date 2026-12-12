@@ -57,18 +57,39 @@ impl Store {
             tx.execute_batch(include_str!("catalog.sql"))?;
             tx.commit()?;
         }
+        if !db.query_row("SELECT EXISTS(SELECT 1 FROM projects)", [], |r| {
+            r.get::<_, bool>(0)
+        })? {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            s.initialize_project(&tx)?;
+            tx.commit()?;
+        }
+        s.recover(&db)?;
+        Ok(s)
+    }
+    fn initialize_project(&self, db: &Connection) -> Result<()> {
         let mut cwd = env::current_dir()?;
         if cwd.parent().is_none() || env::var_os("HOME").as_deref() == Some(cwd.as_os_str()) {
-            cwd = s.directory().join("Projects");
+            cwd = self.directory().join("Projects");
             fs::create_dir_all(&cwd)?;
+            cwd = cwd.canonicalize()?;
         }
         let name = cwd
             .file_name()
             .and_then(|v| v.to_str())
             .unwrap_or("Workspace");
-        db.execute("INSERT INTO projects(id,name,roots) SELECT 1,?1,?2 WHERE NOT EXISTS(SELECT 1 FROM projects)", params![name,serde_json::to_string(&[&cwd])?])?;
-        s.recover(&db)?;
-        Ok(s)
+        let path = cwd
+            .to_str()
+            .ok_or_else(|| Error::Invalid("Folder name needs UTF-8".into()))?;
+        let inserted = db.execute(
+            "INSERT INTO projects(id,name,roots) SELECT 1,?1,?2
+             WHERE NOT EXISTS(SELECT 1 FROM projects)",
+            params![name, serde_json::to_string(&[path])?],
+        )?;
+        if inserted == 1 {
+            crate::folder::verify_root(db, 1, path)?;
+        }
+        Ok(())
     }
     #[must_use]
     pub fn directory(&self) -> &Path {
@@ -112,12 +133,17 @@ impl Store {
             )?;
             paths.push(path);
         }
-        let db = self.db()?;
-        db.execute(
-            "INSERT INTO projects(name,roots) VALUES(?,?)",
-            params![name.trim(), serde_json::to_string(&paths)?],
-        )?;
-        Ok(db.last_insert_rowid())
+        self.write(|db| {
+            db.execute(
+                "INSERT INTO projects(name,roots) VALUES(?,?)",
+                params![name.trim(), serde_json::to_string(&paths)?],
+            )?;
+            let project = db.last_insert_rowid();
+            for path in &paths {
+                crate::folder::verify_root(db, project, path)?;
+            }
+            Ok(project)
+        })
     }
     pub(crate) fn roots(db: &Connection, id: i64) -> Result<Vec<String>> {
         let raw: String = db.query_row("SELECT roots FROM projects WHERE id=?", [id], |row| {
@@ -136,6 +162,7 @@ impl Store {
                 paths.len() < 32 && !paths.contains(&path),
                 "Duplicate folder or project already has 32 folders",
             )?;
+            crate::folder::verify_root(db, project, &path)?;
             paths.push(path);
             db.execute(
                 "UPDATE projects SET roots=? WHERE id=?",

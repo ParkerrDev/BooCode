@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS thread_folders(
  thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
  path TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS folder_identities(
+ project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
+ path TEXT NOT NULL, identity TEXT NOT NULL, PRIMARY KEY(project,path)
+);
 CREATE TRIGGER IF NOT EXISTS inherit_folder AFTER INSERT ON threads WHEN NEW.parent IS NOT NULL
 BEGIN
  INSERT INTO thread_folders(thread,path)

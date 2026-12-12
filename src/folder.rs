@@ -1,14 +1,39 @@
 use crate::{Result, Store, check};
-use rusqlite::{Connection, params};
-use std::path::Path;
+use rusqlite::{Connection, OptionalExtension, params};
+use std::{os::unix::fs::MetadataExt, path::Path};
 
 impl Store {
     /// Validate the configured directory before launching an external app.
     /// # Errors
     /// Rejects a missing, moved or unrelated folder.
     pub fn verify_directory(&self, project: i64, path: &str) -> Result<()> {
-        let _ = Self::scope(&self.db()?, project, Some(path))?;
-        verify(path)
+        let db = self.db()?;
+        let _ = Self::scope(&db, project, Some(path))?;
+        verify_root(&db, project, path)
+    }
+
+    /// Accept a replacement directory at an existing project's exact path.
+    /// # Errors
+    /// Rejects redirected paths, missing roots and projects with live turns.
+    pub fn reconnect(&self, project: i64, path: &str) -> Result<()> {
+        self.write(|db| {
+            let _ = Self::scope(db, project, Some(path))?;
+            let running: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM threads WHERE project=? AND status='running')",
+                [project],
+                |row| row.get(0),
+            )?;
+            check(
+                !running,
+                "Stop this project's agents before replacing a folder",
+            )?;
+            db.execute(
+                "INSERT INTO folder_identities(project,path,identity) VALUES(?,?,?)
+                ON CONFLICT(project,path) DO UPDATE SET identity=excluded.identity",
+                params![project, path, identity(path)?],
+            )?;
+            Ok(())
+        })
     }
 
     /// Create a conversation scoped to one project directory or the entire project.
@@ -45,7 +70,7 @@ impl Store {
         check(!running, "Stop the agent before switching folders")?;
         if let Some(path) = folder {
             let _ = Self::scope(db, project, Some(path))?;
-            verify(path)?;
+            verify_root(db, project, path)?;
             db.execute(
                 "INSERT INTO thread_folders(thread,path) VALUES(?,?)
                  ON CONFLICT(thread) DO UPDATE SET path=excluded.path",
@@ -76,8 +101,44 @@ impl Store {
             [thread],
             |r| r.get(0),
         )?;
-        Self::scope(db, project, folder.as_deref())
+        let roots = Self::scope(db, project, folder.as_deref())?;
+        for path in roots.iter().take(32) {
+            verify_root(db, project, path)?;
+        }
+        Ok(roots)
     }
+}
+
+fn identity(root: &str) -> Result<String> {
+    verify(root)?;
+    let metadata = std::fs::metadata(root)?;
+    Ok(format!("{}:{}", metadata.dev(), metadata.ino()))
+}
+
+pub(crate) fn verify_root(db: &Connection, project: i64, root: &str) -> Result<()> {
+    let current = identity(root)?;
+    let read = || {
+        db.query_row(
+            "SELECT identity FROM folder_identities WHERE project=? AND path=?",
+            params![project, root],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    };
+    let mut recorded = read()?;
+    if recorded.is_none() {
+        db.execute(
+            "INSERT OR IGNORE INTO folder_identities(project,path,identity) VALUES(?,?,?)",
+            params![project, root, current],
+        )?;
+        recorded = read()?;
+    }
+    check(
+        recorded.as_ref() == Some(&current),
+        &format!(
+            "Folder identity changed: {root}. Restore the original mount or verify the replacement and use omarchycode reconnect {project} PATH"
+        ),
+    )
 }
 
 pub(crate) fn verify(root: &str) -> Result<()> {
