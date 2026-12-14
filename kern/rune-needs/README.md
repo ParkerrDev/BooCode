@@ -34,6 +34,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 5dd91ec, rune/bidi_hit | both pins, 2624 carets, 24707 hits, 15456 directed selections | 49 refusals, 4 mutations and 400 optional stress layouts per pin |
 | ac6cb04, rune/rtl | both pins, 15024 exact glyph layouts plus 1060 symbol fallbacks per pin | 15 malformed cases, 6 mutations, 338 geometry queries per profile and 49656 optional stress layouts per pin |
 | 7b08811 and 9b32e59, rune/rtl_wrap | both pins, 714 measured layouts, 1623 rows and 153064 editing queries per pin | 20 malformed requests, 19 fallback controls, 13 mutations, Hebrew controls and optional stress with 600 editing layouts and 14001 punctuation layouts |
+| e187492, rune/rtl_nav | both pins, 103 layout requests, 41318 key sequences and 125740 transitions per pin | 28 refusals, 5 fallback cases, 9 mutations, signed x restore and 110269 optional stress transitions per pin |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -430,8 +431,8 @@ and Rune's default line height of 1.25 times the pixel size.
 5. Preserve the selection anchor during a drag. Use `bh_caret` with the
    stored byte and affinity. Paint every box from `bh_select(anchor,focus)`
    translated and clipped in the same frame. Copy the active results
-   before the next query. Cross-row keyboard navigation and preferred x
-   for mixed runs remain separate work.
+   before the next query. For [keyboard movement](#mixed-field-keyboard-movement)
+   prepare this same layout through the navigation entry point.
 
 With `بب بب بب` at 16 px, auto direction and width 40 the stops are 5,
 10 and 14. Byte 5 upstream is near x = 14.048 on row 0. Downstream
@@ -511,6 +512,101 @@ aligned origin or paint bounds changed both layout and geometry.
 Capacity checks cover 4096 LFs, 2048 wrapped Arabic letters, the 512
 grapheme Inter limit and oversized runs. A short skipped query fails
 even on fallback. Rasterization and desktop dispatch remain untested.
+
+## Mixed field keyboard movement
+
+Enable shared `rune/rtl_nav` only for the [reviewed wrapped fields](#wrapped-rtl-fields).
+The Rust reference is Linux `TextEdit::key_in_on` on a single plain layout.
+Keep **profile 18** for this desktop. Both profiles move horizontally
+through the primary visual stops. At a row edge, step one grapheme in
+the paragraph direction for the forward arrow. This can skip a shared
+wrap byte when the caret already occupies it.
+
+1. Include the navigation rules and layouts from `rtl_nav/nav.kn`
+   above the task, plus its storage and motion procedures inside.
+   Keep one copy of the field, visual and wrapped font helpers.
+   Call `nv_prepare(n,mode,18,pixels,width,1)` in place of `rw_prepare`
+   on the opt-in path. This builds the same paint and hit buffers.
+   Respect every nonzero status before touching the editor. Do not
+   remeasure an unsupported suffix or reuse another field's layout.
+2. In [edit_key](../desktop/src/input.kn) keep word dispatch first.
+   Route action 1 units 0, 1 and 4 through 13 to this path **before**
+   the existing split between `adjacent` and `visual_key`. Restore
+   `nv_set(anchors[r],carets[r],visual_side[r],goal)`. Pass grapheme
+   boundaries relative to the current field. Call
+   `nv_move(unit,code%10)`. Copy all four fields from `nv_state[0]`
+   together and end the typing run. No text or history change is needed.
+3. Store goal as unsigned binary32 bits. Convert the desktop free value
+   -1 to 4294967295 on entry and back on exit. Preserve the sign bit
+   of negative x values on overwide RTL lines. The existing
+   [handover](../desktop/src/editor_transfer.kn) packs only nonnegative
+   goal coordinates. Keep that boundary on fallback until it can
+   preserve signed positions. Do not truncate the bit pattern or
+   treat every negative x as free. Clear the goal after pointer
+   placement, edits or changes to the coordinate frame.
+4. In [visual_query](../desktop/src/navigation.kn) save the result of
+   `bh_caret(focus,side,f32(0))` for actual row and x, then call
+   `nv_strict(0)` and `nv_strict(1)`. Each overwrites the hit scratch.
+   Read `nv_landing[0]` after each call. A missing neighbor is
+   (-1,-1,free). These queries observe affinity. Normal vertical keys
+   start from downstream, preserve preferred x through short rows and
+   keep the prior side only with Shift. Paint the updated focus and
+   every rectangle from `bh_select(anchor,focus)` in the field frame.
+
+This adapter is documented only. Desktop dispatch, transfer format,
+selection painting, IME, multiple carets and cross-field movement
+are outside this check. The single-direction path below remains
+available with its original interface.
+
+### Reference differences and replay
+
+At 17 px, auto direction, width 72 and wrap-anywhere, start
+`سَلام AV.txt` at byte 0. End and then Home give these results.
+
+| Rust pin | End | Home |
+| --- | --- | --- |
+| 6310d142, profile 17 | byte 11 upstream on row 0 | byte 0 |
+| 30b9bd61, profile 18 | byte 11 downstream on row 1 | byte 11 |
+
+The first uses the current affinity to choose the source row and
+preserves a soft End upstream. The second always uses downstream
+for these line edges. Their fixed captures differ after 8672 keys,
+including 3035 changes to selection geometry. Keep both digests.
+
+The [guarded replay](check) runs the frozen comparisons for both pins.
+Use `kern/rune-needs/check --rust --rtl-stress` for a fresh desktop
+capture with all seeded cases. The checked run used the same
+`P3_DESKTOP_DEPS` override as the wrapped layout check. For two fresh
+captures build shared `rune/visual/oracle.rs` as the locked example in
+`rune/visual/README.md` at 6310d142 and link it as the visual probe
+in [replay.py](replay.py) at 30b9bd61. Store the executables as
+`ref17` and `ref18` in the directory below. The test passes both
+reviewed font paths to each executable in its optional `--rtl` mode.
+
+```sh
+. kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export RUNE_ROOT="$HOME/.cache/p3-agents/rune/r6310"
+probes="$HOME/.cache/p3-agents/rune/work/rtl_nav"
+PYTHONPATH="$KERN_TREE" bin/guard python3 -B -m rune.rtl_nav.test_nav \
+  --rust17 "$probes/ref17" --rust18 "$probes/ref18" --stress
+```
+
+On x86-64 and emulated ARM64 each pin matched 236009 transitions
+in 92838 traces. This includes 300 seeded layouts and all accepted
+chords on both sides of the shared byte. The probe observes the
+editor's anchor, focus and affinity. It tracks the private preferred
+column independently via `TextFlow::move_line` and checks subsequent
+landings. It also compares row, actual x, both strict neighbors and
+all selection boxes after every event. The fixed cases emitted 53086
+boxes on profile 17 and 53413 on profile 18.
+
+The 18 strict laws cover integer decisions. Six pure mutations must
+fail with E34. Replay detects three changes to visual movement, goal
+retention and soft End. Controls include truncated fallback input,
+invalid UTF-8, invalid grapheme boundaries, nonfinite coordinates,
+unsupported keys, restoring an overflowing RTL column and the limits
+of 4096 LFs, 4096 traces per field and 64 keys per trace.
 
 ## Visual line navigation
 

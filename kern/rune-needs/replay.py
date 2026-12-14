@@ -215,7 +215,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rust", action="store_true")
     parser.add_argument("--rtl-stress", action="store_true",
-                        help="compare additional wrapped fields and punctuation with the desktop Rust pin")
+                        help="compare additional wrapped fields, punctuation and key sequences with the desktop Rust pin")
     args = parser.parse_args()
     if args.rtl_stress and not args.rust:
         parser.error("--rtl-stress requires --rust for fresh Rune layouts")
@@ -260,6 +260,13 @@ def main():
         if args.rtl_stress:
             wrapped.append("--stress")
         subprocess.run(wrapped, cwd=ROOT, check=True,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)))
+        mixed = [sys.executable, "-B", RUNE/"rtl_nav/test_nav.py"]
+        if args.rust:
+            mixed.extend(["--rust18", folder/"visual"])
+        if args.rtl_stress:
+            mixed.append("--stress")
+        subprocess.run(mixed, cwd=ROOT, check=True,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)))
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
