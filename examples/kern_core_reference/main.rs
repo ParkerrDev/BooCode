@@ -18,6 +18,7 @@ mod checks;
 mod links;
 mod names;
 mod prefs;
+mod quotes;
 use cases::{Cases, Rule, malformed, sample};
 
 /// `thread_link::pull_label`: one field, always a value.
@@ -102,6 +103,7 @@ fn main() -> Result<()> {
     pieces.extend(names::pieces());
     pieces.extend(checks::pieces());
     pieces.extend(prefs::pieces());
+    pieces.extend(quotes::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

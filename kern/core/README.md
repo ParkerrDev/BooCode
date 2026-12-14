@@ -25,6 +25,8 @@ thousands of cases.
 | `model_key` | `src/interface.rs` `Interface::validate`, `valid_key`; `src/accounts.rs` `valid_name`; `src/model.rs` `valid_model_id` | 525 |
 | `preset` | `src/interface.rs` `Interface::validate` presets, `valid_effort` | 21 |
 | `pref_limits` | `src/interface.rs` `Interface::validate` collection limits | 12 |
+| `quote_location` | `src/citation.rs` `Citation::validate` (location, hash and span; `src/work.rs` `valid_turn`) | 53 |
+| `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the five `text/props/*.kn` property functions, found through
@@ -97,6 +99,18 @@ range, a missing surrogate check) each fail the check.
   settings live as JSON in the store (`interface.body`, with a legacy
   window form); porting them to Kern records waits on Kern's JSON
   decoding, after which a reader for the old JSON keeps users' settings.
+- Quotes are the first rule that builds a long prompt: `quote_prefix`
+  writes the prefix straight into the output and rolls back to an error
+  on the budget check, as Rust drops its partial `String`. UTF-16 lengths
+  are a byte count: every lead byte is one unit and a four-byte lead is
+  two.
+- Rust parses quote numbers as `i64` and spans as `usize`. The cases stay
+  within `i64`; a span above that is a parse failure in Kern and a
+  validation failure in Rust, and both reject it.
+- Two Kern rules cost debugging time: strings have no escapes (`"\n"` is a
+  backslash and an `n`; use `chr(10)`), and a procedure called as a
+  statement must return 0, or the task stops with only "task failed (I/O,
+  range or overflow)".
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys
@@ -119,4 +133,5 @@ range, a missing surrogate check) each fail the check.
 | A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
 | No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
+| A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
 | `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
