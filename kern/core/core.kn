@@ -1975,6 +1975,51 @@ task {
     return 1;
   }
 
+  # Siblings can be outside the visible page. Only a live version in the
+  # same project sharing an explicit family marks the row as parallel.
+  proc sibling(b,end) {
+    if absent(b+2)==1 { return 0; }
+    var j=2;
+    while j<end {
+      if j!=b && count(j)==1 && absent(j+1)==0 && equals_field(fs[j+2],fl[j+2],b+2)==1 { return 1; }
+      j=j+3;
+    }
+    return 0;
+  }
+
+  proc draft_pages() {
+    let mark=count(1);
+    if mark<0 { o=put(out,o,"Invalid draft cursor"); return 1; }
+    var end=2;
+    while end<104 && fl[end]>0 { end=end+3; }
+    var emitted=0;
+    if field_is(0,put(lit,0,"list"))==1 {
+      var i=end;
+      while i>2 && emitted<16 {
+        i=i-3;
+        let seq=(i-2)/3+1;
+        if (mark==0 || seq<mark) && count(i)==1 && absent(i+1)==0 {
+          o=putnum(out,o,seq); sp(); o=putnum(out,o,sibling(i,end)); chr(10);
+          emitted=emitted+1;
+        }
+      }
+    } else {
+      var i=2;
+      var size=0;
+      while i<end && emitted<32 {
+        let seq=(i-2)/3+1;
+        if seq>mark && count(i)==1 {
+          if absent(i+1)==0 { size=size+fl[i+1]-1; }
+          if size>393216 { return 1; }
+          o=putnum(out,o,seq); chr(10);
+          emitted=emitted+1;
+        }
+        i=i+3;
+      }
+    }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -1999,6 +2044,7 @@ task {
     if id==21 { return send_grace(); }
     if id==22 { return draft_op(); }
     if id==23 { return draft_sync(); }
+    if id==24 { return draft_pages(); }
     return 0;
   }
 
@@ -2031,6 +2077,7 @@ task {
     if is(name,m,"send_grace") { id=21; fields=4; }
     if is(name,m,"draft_op") { id=22; fields=8; }
     if is(name,m,"draft_sync") { id=23; fields=170; }
+    if is(name,m,"draft_pages") { id=24; fields=104; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

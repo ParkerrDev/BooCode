@@ -15,8 +15,8 @@ thousands of cases.
 | `link_markdown` | `src/thread_link.rs` `ThreadLink::markdown`, `url` | 444 |
 | `link_find` | `src/thread_link.rs` `find`, `labelled` | 3,045 |
 | `case_table` | Rust's `char::to_uppercase` and `to_lowercase` for every code point | 1 (the whole table) |
-| `model_name` | `src/names.rs` `model_name` | 2,670 |
-| `short_name` | `src/names.rs` `short_name` | 5,524 |
+| `model_name` | `src/names.rs` `model_name` | 2,698 |
+| `short_name` | `src/names.rs` `short_name` | 5,584 |
 | `local_prompt` | `src/send_grace.rs` `local_prompt` | 849 |
 | `body_valid` | `src/store.rs` `validate` | 350 |
 | `image_type` | `src/attachment_type.rs` `image_type` (raw bytes) | 906 |
@@ -33,6 +33,7 @@ thousands of cases.
 | `send_grace` | `src/send_grace.rs` and the countdown decisions in `src/tui/hold.rs` | 324 |
 | `draft_op` | `src/drafts/edit.rs` manage_drafts | 344 |
 | `draft_sync` | `src/drafts.rs` import_drafts and merge | 386 |
+| `draft_pages` | `src/drafts/edit.rs` list and `src/drafts.rs` draft_changes | 56 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -87,6 +88,10 @@ No provider runs. The Kern task returns decisions and has no database.
   family upgrades, conflicting parents, ownership, deletion and rollback.
   The Rust wire decoder constructs private Change fields in the fixture.
   Project hashing, project discovery and persistent undo are host work.
+- `draft_pages` compares selected sequence numbers for up to 34 rows.
+  A local page lists 16 live saves newest first. A peer batch includes
+  removals, takes 32 changes oldest first and stops at 384 KiB. A live
+  sibling on a different page still sets the parallel flag.
 
 ## Reference cases
 

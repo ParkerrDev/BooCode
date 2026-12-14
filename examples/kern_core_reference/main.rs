@@ -17,6 +17,7 @@ mod cases;
 mod checks;
 mod conversation;
 mod draft_ops;
+mod draft_pages;
 mod draft_sync;
 mod links;
 mod names;
@@ -106,6 +107,7 @@ fn main() -> Result<()> {
     let mut pieces = vec![(Rule::text("pull_label", 1, pull_label), pull_inputs())];
     conversation::freeze(dir)?;
     draft_ops::freeze(dir)?;
+    draft_pages::freeze(dir)?;
     draft_sync::freeze(dir)?;
     pieces.extend(links::pieces());
     pieces.extend(names::pieces());

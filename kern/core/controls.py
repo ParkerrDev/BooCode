@@ -32,6 +32,11 @@ CONTROLS = [
     ("draft_sync", "if absent(old+3)==1", "if absent(old+3)==0"),
     ("draft_sync", "if absent(old+4)==0", "if absent(old+4)==1"),
     ("draft_sync", "if import_page()==0", "if import_page()==1"),
+    ("draft_pages", "emitted<16", "emitted<15"),
+    ("draft_pages", "emitted<32", "emitted<31"),
+    ("draft_pages", "seq>mark", "seq>=mark"),
+    ("draft_pages", "size>393216", "size>=393216"),
+    ("draft_pages", "j!=b && count(j)==1", "j==b && count(j)==1"),
 ]
 
 
