@@ -177,9 +177,13 @@ guide](remote/README.md#save-a-project-draft-for-later) for sharing.
 
 To change providers after a conversation starts, open the model list,
 select another account and choose **Hand off**. The composer keeps your
-draft. The new branch shows a **Context handoff** divider. The next
-send includes recent transcript text. No provider session moves between
-accounts. The original remains available in conversation history.
+draft. The new branch shows T3 Code's **Context handoff pending** row
+with the two models. Choosing again before you send moves it, and
+**Return to** the first provider removes it. The next send includes
+recent transcript text, and the row then names every model that text
+came from. Hover or focus its label to see what the send shared. A failed
+send turns the row red. No provider session moves between accounts. The
+original remains available in conversation history.
 
 ## Desktop updates
 
