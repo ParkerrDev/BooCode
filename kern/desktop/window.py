@@ -11,6 +11,7 @@ from host import HERE, Display, Workspace
 from catalog import Catalog
 from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
+from gtk_ime import InputMethod
 from picker import Picker
 from revision import Revision
 from usage import usage_page
@@ -67,6 +68,23 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         notice.set_visible(True)
         notice_id = GLib.timeout_add(5000, dismiss)
 
+    def composed(changed):
+        painter.scrolled.clear()
+        if changed and autosave:
+            autosave.changed()
+        area.queue_draw()
+
+    ime = InputMethod(area, Gtk.IMMulticontext, GLib.idle_add, composed, notify)
+
+    def input_focus(*_):
+        shell = area.get_root()
+        enabled = editable and not page and area.has_focus() and shell and shell.is_active()
+        ime.focus(window if enabled else None)
+
+    def draw(_, ctx, width, height):
+        painter.draw(ctx, window)
+        ime.place(painter.ime_cursor, Gdk.Rectangle)
+
     def confirm(shell, question, detail, choices, accept):
         dialog = Gtk.AlertDialog(message=question, detail=detail, modal=True)
         dialog.set_buttons(choices)
@@ -85,6 +103,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def close_request(shell):
         nonlocal busy
+        ime.cancel()
         if busy:
             notify("Wait for the current change to finish before closing.")
             return True
@@ -168,6 +187,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if command == "poll":
                 result, grant = result
             for update in result if attaching else (result,):
+                if update.change:
+                    ime.cancel()
                 schedule.accept(update, original, grant)
                 if update.change:
                     painter.scrolled.clear()
@@ -218,7 +239,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         if not outbox or busy or captured or disabled:
             return True
         # Several simultaneous watches can keep a poll due on every tick.
-        if schedule.refresh and not page:
+        if schedule.refresh and not page and not ime.mark:
             schedule.refresh = False
             change_workspace(None, transcript=True)
             return True
@@ -268,6 +289,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             resume(error)
         else:
+            ime.focus(None)
             previous, display = display, replacement
             completed_edit = revision is not None
             diagnosis = page is not None and window.tree[0].key == "reports"
@@ -276,6 +298,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 page.close()
                 page = revision = None
             window = display.window
+            input_focus()
             if (diagnosis or picked) and autosave:
                 autosave.changed()
             painter.prompts.clear()
@@ -297,8 +320,10 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def switch_page(next_page):
         nonlocal window, page
+        ime.focus(None)
         previous, page = page, next_page
         window = (page or display).window
+        input_focus()
         painter.prompts.clear()
         painter.offsets.clear()
         painter.scrolled.clear()
@@ -385,6 +410,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def change_workspace(request, body=None, *, launch=None, report=None, transcript=False, project=None):
         nonlocal busy
+        ime.cancel()
         if schedule.current and (request or report):
             removing = report and len(display.window.scroll) == 4
             if request:
@@ -593,6 +619,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         return True
 
     def dispatch(*event):
+        if event[0] != 17:
+            ime.cancel()
         if event[0] not in (16, 17):
             painter.scrolled.clear()
         window.send(*event)
@@ -610,6 +638,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         nonlocal captured
         if busy or (count > 1 and isinstance(page, Picker)):
             return
+        ime.cancel()
         area.grab_focus()
         captured = window.divider(x, y)
         if captured:
@@ -692,7 +721,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     4: "Line navigation is unavailable for this text."}[warning])
         return True
 
-    def key(_, keyval, code, flags):
+    def key(event, keyval, code, flags):
         # The saved version may change while the writer is running.
         # Apply new typing to the same editor, never to the returned list.
         control = flags & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
@@ -705,10 +734,20 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 notify("Wait for this change to finish, then press Enter again.")
                 return True
             if len(pending) < 256:
-                pending.append((None, keyval, code, flags))
+                pending.append((event, keyval, code, flags))
             else:
                 notify("Input paused while the workspace is busy.")
             return True
+        if not captured and ime.context:
+            undo = None
+            if control == Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+                undo = bool(flags & Gdk.ModifierType.SHIFT_MASK)
+            if ime.filter(event, enter=keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter),
+                          escape=keyval == Gdk.KEY_Escape, undo=undo):
+                return True
+            if ime.mark and not event.is_modifier():
+                ime.cancel()
+                return True
         if page and window.tree[0].key == "harness-settings" and keyval != Gdk.KEY_Escape:
             if control != Gdk.ModifierType.CONTROL_MASK or keyval not in (
                     Gdk.KEY_h, Gdk.KEY_r, Gdk.KEY_1, Gdk.KEY_2, Gdk.KEY_q):
@@ -817,6 +856,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             title = f"P3 Code (local workspace, private session {recovery.slot})"
         shell = Gtk.ApplicationWindow(application=app, title=title)
         shell.connect("close-request", close_request)
+        shell.connect("notify::is-active", input_focus)
         shell.set_default_size(1420, 900)
         overlay = Gtk.Overlay()
         overlay.set_child(area)
@@ -843,7 +883,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         autosave = save_timer()
         if autosave and initial is not None:
             autosave.changed()
-        area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
+        area.set_draw_func(draw)
         area.connect("resize", resize)
         press = Gtk.GestureClick()
         press.set_button(1)
@@ -851,6 +891,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         press.connect("released", release)
         press.connect("cancel", cancel)
         focus = Gtk.EventControllerFocus()
+        focus.connect("enter", input_focus)
+        focus.connect("leave", lambda *_: ime.focus(None))
         focus.connect("leave", cancel)
         area.add_controller(focus)
         area.add_controller(press)
@@ -862,7 +904,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         wheel.connect("scroll", scroll)
         area.add_controller(wheel)
         keyboard = Gtk.EventControllerKey()
-        keyboard.connect("key-pressed", key)
+        keyboard.connect("key-pressed", lambda ctl, *args: key(ctl.get_current_event(), *args))
+        keyboard.connect("key-released", lambda ctl, *_: not busy and not captured and
+                         ime.filter(ctl.get_current_event()))
         area.add_controller(keyboard)
         app.connect("activate", activate)
         clock_id = GLib.timeout_add_seconds(30, limits_tick)
@@ -872,6 +916,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 delivery("attach")
             return app.run([])
         finally:
+            ime.focus(None)
             GLib.source_remove(clock_id)
             if delivery_id:
                 GLib.source_remove(delivery_id)

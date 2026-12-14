@@ -3,11 +3,13 @@ from pathlib import Path
 from struct import pack, unpack_from
 import subprocess
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import cairo
 
 from harness_test import draw
+from gtk_ime import InputMethod
 from host import HERE, connect
 from ime import ABSENT, Composition, ranges, underlines
 from panes_test import click, editors, fixture, image, point
@@ -199,12 +201,86 @@ def refusals(scene):
         assert result.returncode and reason in result.stderr, result.stderr
 
 
+def gtk_callbacks(scene):
+    deferred, redraws, notices = [], [], []
+    def factory():
+        ctx = Mock()
+        signals = {}
+        ctx.connect.side_effect = signals.__setitem__
+        ctx.emit.side_effect = lambda name, *args: signals[name](ctx, *args)
+        ctx.filter_keypress.side_effect = lambda event: event(ctx)
+        ctx.reset.side_effect = lambda: ctx.emit("commit", "reset")
+        return ctx
+
+    def mark(ctx):
+        ctx.emit("preedit-start")
+        ctx.get_preedit_string.return_value = ("変換", None, 1)
+        ctx.emit("preedit-changed")
+        return True
+
+    def accept(ctx):
+        ctx.emit("preedit-end")
+        ctx.emit("commit", "確定")
+        return False
+
+    im = InputMethod(object(), factory, lambda *args: deferred.append(args), redraws.append, notices.append)
+    with connect(scene) as w:
+        im.focus(w)
+        w.send(31, 1, 3, 1, "abcd")
+        original = w.editors()
+        assert im.filter(mark) and prompt(w).text == "a変換d"
+        assert w.editors() == original and not any(redraws)
+        im.place((1.2, 3.7, .4, 12), SimpleNamespace)
+        assert vars(im.context.set_cursor_location.call_args.args[0]) == dict(x=1, y=4, width=1, height=12)
+        # An IM can retain the mark on Return or commit while reporting false.
+        assert im.filter(lambda ctx: True, enter=True) and im.mark
+        assert im.filter(accept, enter=True) and not im.mark
+        assert prompt(w).text == "a確定d" and sum(redraws) == 1
+        assert not im.filter(lambda ctx: False, enter=True)
+        saved = w.editors()
+        for result in (False, True):
+            for text in ("", "a"):
+                assert im.filter(mark)
+                im.context.get_preedit_string.return_value = (text, None, len(text))
+                im.context.emit("preedit-changed")
+                assert im.filter(mark, undo=result)
+                assert not im.mark and saved == w.editors()
+        for action in (dict(escape=True), dict(enter=True)):
+            assert im.filter(mark)
+            assert im.filter(lambda ctx: False, **action) and not im.mark
+            assert saved == w.editors()
+        assert im.filter(mark)
+        old = im.context
+        old.emit("preedit-end")
+        old.emit("commit", "終")
+        assert im.filter(mark)
+        callback, handle = deferred.pop()
+        assert not callback(handle) and im.mark
+        im.focus(None)
+        assert prompt(w).text == "a確定終d" and sum(redraws) == 2
+        w.send(29, 2)
+        im.focus(w)
+        mark(old)
+        accept(old)
+        im.context.emit("commit", "late")
+        assert not prompt(w).text and not im.mark
+        assert im.filter(lambda ctx: ctx.emit("commit", "é"))
+        assert prompt(w).text == "é" and sum(redraws) == 3
+        assert im.filter(mark)
+        im.context.get_preedit_string.return_value = ("a" * 16385, None, 0)
+        im.context.emit("preedit-changed")
+        assert not im.mark and len(notices) == 1 and prompt(w).text == "é"
+        im.focus(None)
+    print("ime: GTK filtering, candidate position, focus loss, stale callbacks and isolated commits passed")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as root:
         scene = fixture(Path(root), "ime")
         before = image(scene)
         parity(scene)
         lifecycle(scene)
+        gtk_callbacks(scene)
         drawing(scene)
         refusals(scene)
         assert image(scene) == before
