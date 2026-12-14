@@ -44,13 +44,18 @@ fn options(case: &str) -> (Option<&'static str>, Option<&'static str>) {
         "traversal" => (Some("m..v"), None),
         "unsupported" => (Some(MODEL), Some("unknown")),
         "override" => (Some("override"), None),
-        "model" => (Some(MODEL), None),
+        "model" | "combined" => (Some(MODEL), None),
         "full" => (Some(MODEL), Some("xhigh")),
         _ => (Some(MODEL), Some("minimal")),
     }
 }
 
-fn request(store: &Store, root: &Path, provider: &str, case: &str) -> crate::Result<Request> {
+pub(super) fn request(
+    store: &Store,
+    root: &Path,
+    provider: &str,
+    case: &str,
+) -> crate::Result<Request> {
     let (model, effort) = options(case);
     let text = if case == "blank" { " \t" } else { PROMPT };
     crate::validate_body(text)?;
@@ -71,11 +76,11 @@ fn request(store: &Store, root: &Path, provider: &str, case: &str) -> crate::Res
         profile.home = Some(root.join(if case == "full" { "home π" } else { "absent" }));
     }
     let mut roots = vec![root.join("work area").display().to_string()];
-    if matches!(case, "full" | "multi") {
+    if matches!(case, "full" | "multi" | "combined") {
         roots.push(root.join(SECOND).display().to_string());
         roots.push(root.join("third").display().to_string());
     }
-    let files = if matches!(case, "full" | "files") {
+    let files = if matches!(case, "full" | "files" | "combined") {
         staged(store, thread)?
     } else {
         None
