@@ -1673,6 +1673,38 @@ The goal audit remains at four verified, 37 partial and one stale row.
 Terminal attachments, account switching, live-provider evidence and
 a matched comparison with other products remain open.
 
+### Terminal history costs and Rune replay, December 14
+
+The [paired viewer check](../kern/terminal/measure_history.py) ran with
+the native x86-64 terminal from `ef5bc22` and `9043e5d`. Both used Slop
+`5379aca`. The latter binary also matched a new build on `56dce30`.
+The table shows median milliseconds before and after adding Saved tools.
+The second run reversed process startup order. All 800 paired screen
+comparisons matched. Each pair included pipe transfer and decoding.
+The tests used disposable stores and two persistent readers on strixy.
+
+| Messages | Action | Before | After | Before, reversed | After, reversed |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 128 | Reload | 0.178 | 0.175 | 0.117 | 0.114 |
+| 128 | Scroll | 0.120 | 0.119 | 0.097 | 0.095 |
+| 8,192 | Reload | 2.118 | 2.082 | 1.517 | 1.565 |
+| 8,192 | Scroll | 0.198 | 0.198 | 0.141 | 0.118 |
+
+Large reloads were slower by 0.048 ms in the reversed run and faster
+by 0.036 ms in the first. This does not establish a speed lead. The
+viewer grew by 19,904 bytes, from 220,515 to 240,419. The comparison
+covers neither another application nor real terminal paint.
+
+I ran `kern/rune-needs/check --rust --rtl-stress` on published Slop
+`56dce30dc600e76215ca1dbdb23a0569faf455dc` against the locked Rust
+editor `30b9bd61eef04f10d510a97c65446ed38aa895b8`. Native x86-64 and
+emulated ARM64 passed. The live profile 18 hard-break comparisons
+matched 441 layouts, 8,106 carets, 68,577 hits, 49,431 selections and
+315,534 keyboard transitions per target. Profile 17 used frozen data.
+Both targets matched 17 desktop and 36 pane layouts. The extra 14,001
+punctuation cases still include 16 explicit ligature fallbacks. Broader
+script coverage and real hardware checks remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on

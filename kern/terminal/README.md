@@ -816,6 +816,15 @@ cannot change delivery. Two synthetic final states use the copied test
 adapter. The Claude fixture covers interleaved text, concurrent tools,
 repeated results, cancellation, measured times and draft isolation.
 
+To check the cost of a change outside the panel, build the two commits
+with the same compiler and keep the executables at separate paths. Run
+`bin/guard python3 -B kern/terminal/measure_history.py EARLIER LATER`
+and repeat with paths reversed. The two persistent read-only viewers
+share a disposable workspace. For each history length, compare 100
+Ctrl+R frames and 100 alternating PgUp and End frames. The first process
+to receive each key changes every two pairs. Timings include the pipe
+and frame decoding. Startup and terminal emulation are excluded.
+
 Run `bin/guard python3 -B kern/terminal/preview_bench.py` for 100
 alternating pairs per batch size. It compares cumulative UTF-8 and
 ordered delta serialization for the same 64 KiB assistant stream.
