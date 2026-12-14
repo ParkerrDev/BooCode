@@ -1057,3 +1057,19 @@ fn profile_form_tests_without_saving_then_edits_and_disables_the_same_profile() 
     assert!(store.profiles()?.contains(&edited));
     Ok(())
 }
+
+#[test]
+fn a_plan_names_its_creating_turn_apart_from_a_later_reporting_turn() {
+    use crate::branches::turn_caption;
+    assert_eq!(
+        turn_caption(Some(1), Some(3)).as_deref(),
+        Some("Turn 1, updated in turn 3")
+    );
+    assert_eq!(turn_caption(Some(2), Some(2)).as_deref(), Some("Turn 2"));
+    assert_eq!(turn_caption(Some(2), None).as_deref(), Some("Turn 2"));
+    assert_eq!(
+        turn_caption(None, Some(4)).as_deref(),
+        Some("Updated in turn 4")
+    );
+    assert_eq!(turn_caption(None, None), None);
+}

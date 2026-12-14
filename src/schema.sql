@@ -346,6 +346,9 @@ CREATE TABLE IF NOT EXISTS t3_work(
 );
 CREATE INDEX IF NOT EXISTS t3_work_owner ON t3_work(thread,id);
 CREATE INDEX IF NOT EXISTS t3_work_child ON t3_work(child,id);
+CREATE TABLE IF NOT EXISTS t3_work_turns(
+ work INTEGER PRIMARY KEY REFERENCES t3_work ON DELETE CASCADE, created INTEGER, reported INTEGER
+);
 CREATE TABLE IF NOT EXISTS interface(
  id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL
 );

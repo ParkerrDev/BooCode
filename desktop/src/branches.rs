@@ -4,6 +4,18 @@ use crate::{
 };
 use rune::{El, TextEdit, Tx, col, row, text};
 
+/// Name the turn that wrote an imported plan and, when a later turn updated it, that turn too.
+pub fn turn_caption(created: Option<i64>, reported: Option<i64>) -> Option<String> {
+    match (created, reported) {
+        (Some(first), Some(last)) if first != last => {
+            Some(format!("Turn {first}, updated in turn {last}"))
+        }
+        (Some(turn), _) => Some(format!("Turn {turn}")),
+        (None, Some(turn)) => Some(format!("Updated in turn {turn}")),
+        (None, None) => None,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Tree {
     pub thread: i64,
@@ -223,7 +235,11 @@ impl Studio {
             "parent" => "Parent conversation",
             _ => "Agent",
         };
-        let meta = format!("{label}  ·  {}", entry.status);
+        let mut meta = format!("{label}  ·  {}", entry.status);
+        if let Some(turns) = turn_caption(entry.created_turn, entry.reported_turn) {
+            meta.push_str("  ·  ");
+            meta.push_str(&turns);
+        }
         let key = format!("past-{}", entry.id);
         if let Some(t) = &entry.link {
             let target = Target {

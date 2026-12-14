@@ -631,6 +631,53 @@ fn plans_and_agent_links_are_history_only_and_page_in_both_directions() -> Resul
 }
 
 #[test]
+fn a_later_turn_reports_a_plan_without_becoming_its_creator() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let source = fixture(root.path())?;
+    source.execute_batch(r#"
+        CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY,thread_id,ordinal,requested_at);
+        INSERT INTO orchestration_v2_projection_runs VALUES
+         ('r1','thread',1,'2026-12-01T08:00:00Z'),('r2','thread',2,'2026-12-02T08:00:00Z'),
+         ('r3','thread',3,'2026-12-03T08:00:00Z'),('other','elsewhere',9,'2026-12-04T08:00:00Z');
+        CREATE TABLE orchestration_v2_projection_plans(plan_id,thread_id,status,payload_json);
+        INSERT INTO orchestration_v2_projection_plans VALUES
+         ('todo','thread','active','{"kind":"todo_list","runId":"r1","steps":[{"text":"Read","status":"in_progress"}]}'),
+         ('draft','thread','draft','{"kind":"proposed_plan","runId":"r2","markdown":"1. Fix the parser"}');
+    "#)?;
+    let path = root.path().join("source.sqlite");
+    let store = Store::at(root.path().join("app"))?;
+    let turns = |store: &Store, source: &str| -> Result<(String, String, Option<i64>, Option<i64>)> {
+        let work = store.past_work(1, None)?;
+        let plan = work.iter().find(|w| w.detail.contains(source)).context("plan")?;
+        Ok((plan.status.clone(), plan.detail.clone(), plan.created_turn, plan.reported_turn))
+    };
+    assert_eq!(store.migrate_t3(&path, true)?.work, 2);
+    assert_eq!(turns(&store, "Fix the parser")?.2, Some(2));
+    assert_eq!(turns(&store, "Read")?.3, Some(1));
+    let update = |status: &str, payload: &str| {
+        source.execute("UPDATE orchestration_v2_projection_plans SET status=?,payload_json=? WHERE plan_id='todo'",
+            [status, payload])
+    };
+    update("active", r#"{"kind":"todo_list","runId":"r1","steps":[{"text":"Read","status":"completed"},{"text":"Write","status":"pending"}]}"#)?;
+    assert_eq!(store.migrate_t3(&path, true)?.work, 1, "the same run can update its own plan");
+    update("completed", r#"{"kind":"todo_list","runId":"r1","reportedByRunId":"r3","steps":[{"text":"Read","status":"completed"},{"text":"Write","status":"completed"}]}"#)?;
+    assert_eq!(store.migrate_t3(&path, true)?.work, 1);
+    let later = ("completed".to_owned(), "completed · Read\ncompleted · Write".to_owned(), Some(1), Some(3));
+    assert_eq!(turns(&store, "Write")?, later);
+    drop(store);
+    let reopened = Store::at(root.path().join("app"))?;
+    assert_eq!(reopened.migrate_t3(&path, true)?.work, 0);
+    assert_eq!(turns(&reopened, "Write")?, later, "reopening keeps the reporting turn");
+    update("active", r#"{"kind":"todo_list","runId":"r1","steps":[{"text":"Read","status":"in_progress"}]}"#)?;
+    assert_eq!(reopened.migrate_t3(&path, true)?.work, 0, "an older copy cannot undo a later turn");
+    assert_eq!(turns(&reopened, "Write")?, later);
+    update("active", r#"{"kind":"todo_list","runId":"r1","reportedByRunId":"other","steps":[]}"#)?;
+    reopened.migrate_t3(&path, true)?;
+    assert_eq!(turns(&reopened, "Write")?, later, "a run in another thread is not a turn here");
+    Ok(())
+}
+
+#[test]
 fn config_requires_a_private_workspace_before_importing_any_data() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir()?;
