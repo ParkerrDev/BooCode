@@ -90,6 +90,36 @@ class Approved:
         raise AssertionError("two small catalogs did not converge")
 
 
+class Automatic(Approved):
+    """Use one bounded two-way run with the previously approved identities."""
+
+    resumed = False
+
+    def __call__(self, a, b):
+        assert (a, b) in ((self.a, self.b), (self.b, self.a))
+        for _ in range(4):
+            if self.step() == "complete":
+                return
+            self.resumed = True
+        raise AssertionError("the two catalogs did not finish within four runs")
+
+    def step(self):
+        result = call(self.a, "run", self.b.scene.directory, *self.ids, *self.last[:2], 1, data=SCOPE)
+        report = parse(result.decode())
+        assert report.columns == tuple(
+            "left right epoch generation sent received rounds pages_ab pages_ba rows_ab rows_ba outcome".split())
+        row, = report.rows
+        assert row[:3] == (*self.ids, self.last[0]) and row[-1] in ("complete", "resume")
+        assert max(row[7:9]) == row[6] <= 1
+        if row[-1] == "resume":
+            assert row[3] > self.last[1]
+        assert row[3] == self.last[1] + row[7] + row[8]
+        assert row[4] >= self.last[2] and row[5] >= self.last[3]
+        assert row[2:6] == self.position("status")
+        self.last = row[2:6]
+        return row[-1]
+
+
 def checkpoint(cat, text):
     with screen(cat.scene, provider="Codex") as view:
         view.type(HELD)
@@ -155,13 +185,15 @@ def reuse(cat, snapshot):
         return records
 
 
-def check(root, paired=False):
+def check(root, driver=None):
     peers = [peer(root, name) for name in ("left", "right")]
     a, b = peers
     snapshots = [checkpoint(cat, text) for cat, text in zip(peers, PRIVATE)]
     paused = queues(peers)
-    transfer = Approved(a, b) if paired else exchange
+    transfer = driver(a, b) if driver else exchange
     branches(a, b, transfer)
+    if driver is Automatic:
+        assert transfer.resumed
     left, right = (reuse(cat, state) for cat, state in zip(peers, snapshots))
     assert left == right
     removed = next(uid for uid, text in left.items() if text.endswith(b" west"))
@@ -181,8 +213,7 @@ def check(root, paired=False):
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as tmp:
-        check(Path(tmp))
-    with TemporaryDirectory() as tmp:
-        check(Path(tmp), paired=True)
-    print("draft peers: rescans and approved checkpoints, stale save, sibling reuse, private restart and deletion passed")
+    for driver in (None, Approved, Automatic):
+        with TemporaryDirectory() as tmp:
+            check(Path(tmp), driver)
+    print("draft peers: rescans, approved pages and two-way runs, stale save, sibling reuse, restart and deletion passed")
