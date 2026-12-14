@@ -7,6 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B words.py
+  python3 -B ime_reference.py | cmp - reference/ime/events.kn
   python3 -B navigation_reference.py | cmp - reference/navigation/keys.kn
   python3 -B preview_reference.py | cmp - reference/preview/live.kn
   python3 -B reply_reference.py | cmp - reference/reply/actions.kn
@@ -30,6 +31,7 @@ timeout 60s python3 -B caret_test.py || status=1
 timeout 80s python3 -B navigation_test.py || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
+timeout 60s python3 -B ime_test.py || status=1
 timeout 60s python3 -B undo_test.py || status=1
 timeout 90s python3 -B reply_test.py || status=1
 timeout 60s python3 -B grapheme_test.py || status=1

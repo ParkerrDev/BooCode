@@ -6,9 +6,12 @@
     tab();
     op = putnum(out, op, pane_number(r));
     tab();
-    op = putnum(out, op, anchors[r]);
+    var a = anchors[r];
+    var b = carets[r];
+    if im_n > 0 { a = im_cursor; b = im_cursor; }
+    op = putnum(out, op, a);
     tab();
-    op = putnum(out, op, carets[r]);
+    op = putnum(out, op, b);
     var slot_ = 0;
     while slot_ < tb_rows[st_panes] {
       tab();
@@ -119,6 +122,16 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
+    if key >= 55 && key <= 59 {
+      if size_ > len(im_input) { fail("composition packet too large"); }
+      got = 0;
+      while got < size_ {
+        let n = read(0, im_input, got, size_ - got);
+        if n == 0 { fail("short composition packet"); }
+        got = got + n;
+      }
+      return 1;
+    }
     if key >= 46 && key <= 48 {
       if size_ > len(preview_input) { fail("preview packet too large"); }
       got = 0;
@@ -224,6 +237,19 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
+    if im_ticket > 0 && key != 17 && key != 44 {
+      let marked = im_n;
+      im_reset(6, 0);
+      if key == 15 { return 1; }
+      if marked > 0 {
+        if (key == 11 || key == 12) && load32(packet, 16) == 1 {
+          let action = field_key(key, drafts[0], mods, 0, 3) / 1000;
+          if action == 6 || action == 7 { edit_run[im_row] = 0; return 1; }
+        }
+        # Hit testing and visual movement must use the committed field.
+        refresh();
+      }
+    }
     if key == 40 { return reply_apply(mods, x, y); }
     # Clear only the exact submitted draft. Keep the same undo selection
     # as Select All and Backspace, without changing the focused pane.
@@ -332,6 +358,26 @@
     return flush();
   }
 
+  proc im_dispatch(key) {
+    let n = load32(packet, 16);
+    var result = 0;
+    let before_ = base_ap;
+    if key == 59 { im_ranges(); } else {
+      result = im_event(key, load32(packet, 4), load32(packet, 8), load32(packet, 12), n);
+      store32(out, 0, result);
+      write(1, out, 0, 4);
+    }
+    var i = 0;
+    while i < n { im_input[i] = 0; i = i + 1; }
+    if key != 55 && result > 0 {
+      if before_ != base_ap { compact_drafts(live_base); }
+      reply_pending = 0;
+      refresh();
+      frame_out();
+    }
+    return 0;
+  }
+
   proc live(resume_) {
     init_carets();
     let base = base_ap;
@@ -352,7 +398,10 @@
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
       if key == 36 { caret_query(); }
-      if key == 37 { visual_query(); }
+      if key == 37 {
+        if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
+      }
+      if key >= 55 && key <= 59 { im_dispatch(key); }
       if key >= 46 && key <= 48 {
         let result = preview_event(key);
         store32(out, 0, result);
@@ -364,7 +413,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         (key < 46 || key > 48) {
+         (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {
           if base_ap != before_ {

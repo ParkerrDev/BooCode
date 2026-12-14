@@ -112,6 +112,11 @@
     nwrap[cur] = 1;
     ntext_s[cur] = text_s(st_panes, r, c);
     ntext_n[cur] = text_n(st_panes, r, c);
+    if im_n > 0 && im_row == r {
+      ntext_s[cur] = base_ap;
+      ntext_n[cur] = im_size;
+      paint_kind[cur] = 9;
+    }
     up();
     return up();
   }

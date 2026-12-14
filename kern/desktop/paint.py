@@ -10,6 +10,7 @@ import cairo
 import gi
 
 from host import HERE, layout_file
+from ime import ranges, underlines
 
 gi.require_foreign("cairo")
 gi.require_version("Pango", "1.0")
@@ -152,9 +153,14 @@ def paint_field(ctx, node, window, font, painter, color, accent):
             ctx.move_to(x, y + row.baseline - line.get_baseline() / Pango.SCALE)
             ctx.set_source_rgb(*rgb(color))
             PangoCairo.show_layout(ctx, line)
+    if node.kind == 9:
+        for dx, dy, width, height in underlines(window, field.scroll, len(data)):
+            box(ctx, (x + dx, y + dy, width, height), accent)
     dx, dy, width, height = field.caret
-    if window.anchor == window.focus and width and height:
-        box(ctx, (x + dx, y + dy, width, height), accent)
+    if width and height:
+        painter.ime_cursor = (x + dx, y + dy, width, height)
+        if window.anchor == window.focus:
+            box(ctx, painter.ime_cursor, accent)
     return True
 
 
@@ -192,6 +198,14 @@ def run(ctx, n, window, ink, muted, accent, painter):
     if editing and paint_field(ctx, n, window, font, painter, muted if n.face == 0 else ink, accent):
         painter.prompts.append((n, ctx.clip_extents(), layout, y + painter.native[n.key].origin))
         return
+    if editing and n.kind == 9:
+        _, mark, target = ranges(window)
+        for style, (start, end) in ((Pango.Underline.SINGLE, mark), (Pango.Underline.DOUBLE, target)):
+            if start < end:
+                attr = Pango.attr_underline_new(style)
+                attr.start_index, attr.end_index = start, end
+                attrs.change(attr)
+        layout.set_attributes(attrs)
     if editing and window.anchor != window.focus:
         selection = Pango.attr_background_new(12000, 23000, 42000)
         selection.start_index, selection.end_index = sorted((window.anchor, window.focus))
@@ -223,8 +237,17 @@ def run(ctx, n, window, ink, muted, accent, painter):
     ctx.set_source_rgb(*rgb(muted if n.face == 0 else ink))
     PangoCairo.show_layout(ctx, layout)
     if editing:
-        box(ctx, (x + caret.x/Pango.SCALE, top + caret.y/Pango.SCALE, 1.5,
-                  caret.height/Pango.SCALE), accent)
+        # As in query 36, keep candidate placement inside the viewport
+        # even if the user manually scrolls away from the composition.
+        cx = x + caret.x / Pango.SCALE
+        cy = top + caret.y / Pango.SCALE
+        left, upper, right, lower = ctx.clip_extents()
+        left, upper = max(left, cx), max(upper, cy)
+        right = min(right, cx + 1.5)
+        lower = min(lower, cy + caret.height / Pango.SCALE)
+        if left < right and upper < lower:
+            painter.ime_cursor = (left, upper, right-left, lower-upper)
+            box(ctx, painter.ime_cursor, accent)
 
 
 class Painter:
@@ -232,6 +255,7 @@ class Painter:
         state = layout_file(scene).read_text()
         self.offsets = {}
         self.prompts = []
+        self.ime_cursor = None
         self.native = {}
         self.scrolled = set()
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
@@ -271,6 +295,7 @@ class Painter:
         return 13, 0, *at
 
     def draw(self, ctx, window):
+        self.ime_cursor = None
         self.prompts.clear()
         self.native.clear()
         background, rail, surface, ink, muted, line, accent, _ = self.palette

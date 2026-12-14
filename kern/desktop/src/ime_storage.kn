@@ -1,0 +1,19 @@
+  # One focused composer per renderer. Only the projection contains
+  # marked bytes. No table cell or change record refers to it.
+  buf im_input[131072];
+  buf im_display[131072];
+  var im_serial;
+  var im_ticket;
+  var im_row;
+  var im_thread;
+  var im_anchor;
+  var im_focus;
+  var im_start;
+  var im_stop;
+  var im_size;
+  var im_n;
+  var im_cursor;
+  var im_left;
+  var im_right;
+  var im_target;
+  var im_end;

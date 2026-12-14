@@ -180,7 +180,7 @@
     if line_end_ <= from_ { return 0; }
     let r = active_row();
     var side = 0;
-    if anchor == anchors[r] && focus == carets[r] { side = visual_side[r]; }
+    if im_n == 0 && anchor == anchors[r] && focus == carets[r] { side = visual_side[r]; }
     focus_header(hit, focus, side, line_end_-from_, total, limit);
     var first = 0;
     var line = 0;
