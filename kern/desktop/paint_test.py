@@ -43,6 +43,34 @@ def rounded_labels():
 
 rounded_labels()
 
+
+def editor_advances():
+    # The local system can map Inter to Liberation Sans. The highlight of
+    # the final letter then used to fall entirely beyond the painted word.
+    text = "preserve this selection"
+    ctx = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 2240, 550))
+    with connect("split-black") as window:
+        window.send(11, 2, value="a")
+        window.send(14, value=text)
+        window.send(0, 1)
+        painter = Painter("split-black")
+        with patch.object(PangoCairo, "show_layout", wraps=PangoCairo.show_layout) as shown:
+            painter.draw(ctx, window)
+        painted, = (call.args[1] for call in shown.call_args_list if call.args[1].get_text() == text)
+        x, _, width, _ = painter.native["pane-2/prompt"].lines[0].selection
+        assert window.selection() == "n" and width > 0
+        if hasattr(Pango.FontMap, "add_font_file"):
+            for i, expected in ((len(text)-1, x), (len(text), x+width)):
+                actual = painted.get_cursor_pos(i)[0].x / Pango.SCALE
+                assert abs(actual - expected) <= 0.5, (i, actual, expected)
+        window.send(29, 1)
+        painter.draw(ctx, window)
+        layout, = (line for node, _, line, _ in painter.prompts if node.text == text)
+        assert layout.get_size()[0] == painted.get_size()[0]
+
+
+editor_advances()
+
 scenes = sorted(Path("reference").glob("*.boxes.kn"))
 for path in scenes:
     name = path.name.removesuffix(".boxes.kn")

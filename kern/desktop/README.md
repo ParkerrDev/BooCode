@@ -119,6 +119,14 @@ all four hashes as in [the Rune checks](../rune-needs/fonts.py). Keep the
 executable and its `.faces` sibling together. Each task loads them once.
 The build and live process never read the Rust metric lists.
 
+On hosts with Pango's `FontMap.add_font_file`, the GTK adapter opens
+the same four faces on anonymous descriptors for the lifetime of the
+process. Active and inactive editors use that font map and fractional
+advances. The selection test compares both edges of the final letter in
+`preserve this selection` with Rune to within half a pixel. Older Pango
+versions retain the system font map, where a substituted face can put
+the highlight beyond the last letter. No system font is installed.
+
 Rune's `unicode_measure(4, 2, 0)` from Kern `eb958ce` now measures both
 live and batch text. The desktop selects Inter first for sans and
 Liberation Mono first for code. It selects the weight in each family

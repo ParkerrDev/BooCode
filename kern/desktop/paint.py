@@ -1,6 +1,9 @@
 """Draw the task's frame with Pango and Cairo, without a display connection."""
+import atexit
+from contextlib import ExitStack
 from functools import lru_cache
 from math import ceil, pi
+import os
 import re
 
 import cairo
@@ -32,7 +35,7 @@ SYMBOLS = {
     "turn-next": "Down", "bring-history": "Folder", "pair-device": "Devices",
     "start-Explore project": "Folder", "start-Review changes": "Git", "start-Run tests": "Flask",
 }
-PRIMARY = {"revision-save", "draft-commit", "sent-search", "project-open"}
+PRIMARY = {"revision-save", "draft-commit", "sent-search", "project-open", "picker-confirm"}
 FACES = [(12, 400), (14, 400), (14, 500), (9.8, 700), (14, 600), (13, 400),
          (12, 400), (14, 670), (12.6, 400), (27, 560), (26, 620)]
 
@@ -92,6 +95,39 @@ def box(ctx, rect, color, radius=0, outline=False):
         ctx.fill()
 
 
+@lru_cache(maxsize=1)
+def field_fonts():
+    # Rune measures with these exact static faces, even on machines where
+    # "Inter" resolves to another family. Keep the font map process-local.
+    fonts = PangoCairo.FontMap.new()
+    if not hasattr(fonts, "add_font_file"):
+        return PangoCairo.FontMap.get_default()
+    with (HERE / "build/desktop.faces").open("rb") as bank, ExitStack() as pending:
+        if bank.read(4) != bytes((4, 0, 0, 0)):
+            raise ValueError("Invalid desktop font count.")
+        for _ in range(4):
+            length = int.from_bytes(bank.read(4), "little")
+            data = bank.read(length) if 0 < length <= 4 * 1024 * 1024 else b""
+            if not data or len(data) != length:
+                raise ValueError("Invalid desktop font size.")
+            stream = pending.enter_context(os.fdopen(os.memfd_create("p3-face"), "wb"))
+            stream.write(data)
+            stream.flush()
+            fonts.add_font_file(f"/proc/self/fd/{stream.fileno()}")
+        if bank.read(1):
+            raise ValueError("Invalid desktop font data.")
+        # Pango can reopen the file for a different weight or size.
+        atexit.register(pending.pop_all().close)
+    return fonts
+
+
+def field_layout(ctx):
+    line = PangoCairo.create_layout(ctx)
+    line.get_context().set_font_map(field_fonts())
+    line.get_context().set_round_glyph_positions(False)
+    return line
+
+
 def paint_field(ctx, node, window, font, painter, color, accent):
     data = node.text.encode()
     field = window.geometry(painter.offsets.get(node.key, 0), len(data))
@@ -104,8 +140,7 @@ def paint_field(ctx, node, window, font, painter, color, accent):
     painter.native[node.key] = field
     # Rasterize the visible byte spans on Rune's baselines. Pango must
     # not rewrap them or round the advance of every glyph independently.
-    line = PangoCairo.create_layout(ctx)
-    line.get_context().set_round_glyph_positions(False)
+    line = field_layout(ctx)
     line.set_font_description(font)
     for row in field.lines:
         dx, dy, width, height = row.selection
@@ -132,7 +167,7 @@ def run(ctx, n, window, ink, muted, accent, painter):
     font.set_family("Liberation Mono" if n.face in (5, 6, 8) else "Inter")
     font.set_absolute_size(size * Pango.SCALE)
     font.set_weight(Pango.Weight.BOLD if weight >= 600 else Pango.Weight.MEDIUM if weight >= 500 else Pango.Weight.NORMAL)
-    layout = PangoCairo.create_layout(ctx)
+    layout = field_layout(ctx) if n.role == 5 else PangoCairo.create_layout(ctx)
     layout.set_font_description(font)
     # Pango rounds advances to pixels. In a fractional Rune box this
     # can elide a whole suffix or wrap the last word below the clip.
