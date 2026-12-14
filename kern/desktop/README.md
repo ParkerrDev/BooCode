@@ -503,8 +503,8 @@ query 37 is unavailable during a mark. Ordinary edit, pane, pointer and
 resize commands invalidate the ticket even if the selection later
 returns to the same bytes. Scrolling and outbox status can redraw it.
 
-[The native task](src/ime.kn) uses shared Rune `ime_step`, `ime_floor`
-and `ime_clause`. The task owns the display splice, memory bounds,
+[The native task](src/ime.kn) uses shared Rune `ime_step`, `ime_floor`,
+`ime_clause` and `ime_take`. The task owns the display splice, memory bounds,
 ticket and editor integration. It refuses NUL, invalid UTF-8, a selection
 inside a grapheme, marks over 16 KiB, projections or drafts over 128 KiB,
 and edits that exceed the existing aggregate or arena limits. Truncated
@@ -522,7 +522,8 @@ checks [33 states](reference/ime/events.kn) across five traces, including
 reversed selection, kana coalescing, CRLF and lone CR, empty updates,
 cancellation and undo. Additional offscreen tests cover renderer and
 pane changes, stale callbacks, malformed packets, grapheme joins,
-scroll reveal, fallback painting and unchanged store and handover bytes.
+scroll reveal, clipped candidate positions under fallback painting, the
+exact 128 KiB draft limit and unchanged store and handover bytes.
 From the repository root, run the following with the shared compiler
 available and the guard's default single slot.
 

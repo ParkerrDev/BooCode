@@ -5,6 +5,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import cairo
+
 from harness_test import draw
 from host import HERE, connect
 from ime import ABSENT, Composition, ranges, underlines
@@ -125,7 +127,16 @@ def drawing(scene):
         h = begin(w)
         assert h.preedit(w, "東京", 0, 1)
         with patch.object(w, "geometry", return_value=None):
-            assert draw(scene, w).ime_cursor
+            fallback = draw(scene, w)
+            assert fallback.ime_cursor
+            key = prompt(w).key
+            assert fallback.offsets[key] > 0
+            fallback.offsets[key] = 0
+            fallback.scrolled.add(key)
+            width, height = w.tree[0].rect[2:]
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(width), int(height))
+            fallback.draw(cairo.Context(surface), w)
+            assert fallback.ime_cursor is None, fallback.ime_cursor
         assert h.cancel(w)
 
 
@@ -148,6 +159,10 @@ def refusals(scene):
         assert h.preedit(w, "ä👩‍💻", 1) and w.focus == 3
         assert h.preedit(w, "ä👩‍💻", 4) and w.focus == 6
         assert h.preedit(w, "\u0308") and ranges(w)[:2] == ((3, 5), (0, 5))
+        w.request(56, h.ticket, 1, 5, "🙂文")
+        assert w.task.stdout.read(4) == pack("<I", 1)
+        w.receive()
+        assert w.focus == 7 and ranges(w)[2] == (3, 7)
         before = w.handover()
         for event, x, y, data in ((56, 0, 0, b"\xf0\x80"), (57, 0, 0, b"ab\0c"),
                                   (56, ABSENT, 0, b"a"), (56, 0, 0, b"a"*16385),
@@ -155,11 +170,15 @@ def refusals(scene):
             raw(w, event, h.ticket, x, y, data)
         assert not h.preedit(w, "abc", 4)
         assert h.commit(w, "a"*131072) is None and h.commit(w, "x"*131073) is None
-        assert w.handover() == before and prompt(w).text == "é̈"
+        assert w.handover() == before and prompt(w).text == "é🙂文"
         assert h.cancel(w)
         newer = begin(w)
         assert not h.cancel(w) and h.commit(w, "stale") is None
         assert newer.preedit(w, "a"*16384) and newer.cancel(w)
+        assert begin(w).commit(w, "a"*131069)
+        assert len(w.record()[1]) == 131072
+        w.send(11, 2, value="z")
+        assert w.record()[1] == "é".encode()
     with connect(scene) as w:
         w.send(31, 1, 4, 4, "👩💻")
         h = begin(w)
@@ -169,6 +188,11 @@ def refusals(scene):
         assert w.focus == 4 and prompt(w).text == "👩💻"
         w.send(11, 3, value="z")
         assert w.focus == 11 and prompt(w).text == "👩‍💻"
+        with connect(scene, state=w.handover()) as next_window:
+            next_window.send(11, 2, value="z")
+            assert next_window.focus == 4 and prompt(next_window).text == "👩💻"
+            next_window.send(11, 3, value="z")
+            assert next_window.focus == 11 and prompt(next_window).text == "👩‍💻"
     for n, body, reason in ((131073, b"", b"too large"), (5, b"z", b"short composition")):
         result = subprocess.run([HERE/"build/desktop", HERE/"reference/chat-black.kn", "--live"],
                                 input=pack("<5I", 56, 1, 0, 0, n)+body, capture_output=True, timeout=10)

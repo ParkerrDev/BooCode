@@ -202,9 +202,17 @@ def run(ctx, n, window, ink, muted, accent, painter):
     ctx.set_source_rgb(*rgb(muted if n.face == 0 else ink))
     PangoCairo.show_layout(ctx, layout)
     if editing:
-        painter.ime_cursor = (x + caret.x/Pango.SCALE, top + caret.y/Pango.SCALE,
-                              1.5, caret.height/Pango.SCALE)
-        box(ctx, painter.ime_cursor, accent)
+        # As in query 36, keep candidate placement inside the viewport
+        # even if the user manually scrolls away from the composition.
+        cx = x + caret.x / Pango.SCALE
+        cy = top + caret.y / Pango.SCALE
+        left, upper, right, lower = ctx.clip_extents()
+        left, upper = max(left, cx), max(upper, cy)
+        right = min(right, cx + 1.5)
+        lower = min(lower, cy + caret.height / Pango.SCALE)
+        if left < right and upper < lower:
+            painter.ime_cursor = (left, upper, right-left, lower-upper)
+            box(ctx, painter.ime_cursor, accent)
 
 
 class Painter:
@@ -212,6 +220,7 @@ class Painter:
         state = layout_file(scene).read_text()
         self.offsets = {}
         self.prompts = []
+        self.ime_cursor = None
         self.native = {}
         self.scrolled = set()
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
