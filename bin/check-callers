@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""List what on this machine still calls the original projects that P3 Code
+consolidates. It only reads: commands, user units, agent MCP settings, hooks,
+Hyprland files, browser registrations and skill links. Values of settings,
+environment and secrets are never printed, only where a caller is and which
+program it runs.
+
+    bin/check-callers [--home DIR] [--json]
+
+Exit status 0 means the scan finished. Callers are findings, not failures.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+# Each project: checkout folders, the commands it installs, and words that
+# identify it inside a settings file.
+PROJECTS = {
+    'dot-code': {
+        'checkouts': ['Dev/GitHub/deputy', 'Dev/GitHub/dot-code'],
+        'commands': ['deputy', 'agent-browser', 'accounts'],
+        'skills': ['accounts', 'agent-browser', 'agent-workspace', 'chatgpt-web-subagent'],
+        'words': [r'\bdeputy\b', r'dev\.agent_browser\.host', r'\.local/share/agent-browser/extension'],
+    },
+    'mcp-lazy': {
+        'checkouts': ['Dev/GitHub/mcp-lazy'],
+        'commands': ['mcp-lazy'],
+        'words': [r'\.local/bin/mcp-lazy\b'],
+    },
+    'agent-sync': {
+        'checkouts': ['Dev/GitHub/agent-sync', 'agent-sync'],
+        'commands': ['agent-sync'],
+        'words': [r'agent-sync/agent-sync\b', r'\.local/share/agent-sync/'],
+    },
+    'elevate-mcp': {
+        'checkouts': ['Dev/GitHub/claude-elevate', 'Dev/GitHub/elevate-mcp'],
+        'commands': ['elevate'],
+        'skills': ['elevate'],
+        'words': [r'\.local/bin/elevate\b', r'\belevate (mcp|hook|scrub-transcript)\b'],
+    },
+    'chatgpt-agent': {
+        'checkouts': ['Dev/GitHub/chatgpt-agent'],
+        'commands': ['chatgpt-agent'],
+        'skills': ['chatgpt-web-subagents'],
+        'words': [r'\bchatgpt-agent\b'],
+    },
+    'agent-browser': {
+        'checkouts': ['Dev/GitHub/agent-browser', 'agent-sync/agent-browser'],
+        'commands': [],
+        'words': [r'Dev/GitHub/agent-browser\b'],
+    },
+    'agent-workspace': {
+        'checkouts': ['Dev/GitHub/agent-workspace'],
+        'commands': ['agent-ws'],
+        'words': [r'\bagent-ws\b', r'Dev/GitHub/agent-workspace\b'],
+    },
+    'shared-workspaces': {
+        'checkouts': ['Dev/GitHub/shared-workspaces'],
+        'commands': [],
+        'words': [r'Dev/GitHub/shared-workspaces\b'],
+    },
+}
+
+# Settings files that start MCP servers, by format and the key holding them.
+MCP_FILES = [
+    ('.claude.json', 'json', 'mcpServers'), ('.cursor/mcp.json', 'json', 'mcpServers'),
+    ('.qwen/settings.json', 'json', 'mcpServers'), ('.pi/agent/mcp.json', 'json', 'mcpServers'),
+    ('.gemini/settings.json', 'json', 'mcpServers'), ('.gemini/config/mcp_config.json', 'json', 'mcpServers'),
+    ('.copilot/mcp-config.json', 'json', 'mcpServers'), ('.config/devin/mcp_config.json', 'json', 'mcpServers'),
+    ('.config/muse/settings.json', 'json', 'mcpServers'), ('.config/zed/settings.json', 'json', 'context_servers'),
+    ('.config/Claude/claude_desktop_config.json', 'json', 'mcpServers'),
+    ('.config/opencode/opencode.json', 'json', 'mcp'), ('.grok/user-settings.json', 'json', 'mcpServers'),
+    ('.codex/config.toml', 'toml', 'mcp_servers'),
+]
+# Plain files read whole for the words above.
+TEXT_FILES = ['.config/hypr/hyprland.lua', '.config/brave-flags.conf', '.config/chromium-flags.conf',
+              '.claude/settings.json', '.codex/hooks.json', '.config/hypr/bindings.lua']
+TEXT_GLOBS = ['.config/systemd/user/*.service', '.config/systemd/user/*.timer',
+              '.config/hypr/*.lua', '.config/omarchy/hooks/*/*',
+              '.config/*/NativeMessagingHosts/*.json',
+              '.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/*.json',
+              '.config/omarchy/plugins/*/*.qml', '.config/omarchy/plugins/*/*/*/*.qml',
+              '.config/omarchy/plugins/*/manifest.json', '.local/share/applications/*.desktop']
+LINK_GLOBS = ['.local/bin/*', '.config/hypr/*', '.config/omarchy/plugins/*',
+              '.claude/skills/*', '.codex/skills/*', '.agents/skills/*', '.config/opencode/skills/*',
+              '.grok/skills/*', '.cursor/skills/*', '.gemini/skills/*', '.pi/agent/skills/*',
+              '.qwen/skills/*', '.copilot/skills/*']
+STATE_DIRS = {
+    'dot-code': ['.local/share/agent-browser', '.local/state/agent-browser', '.config/accounts'],
+    'agent-sync': ['.config/agent-sync', '.local/share/agent-sync'],
+    'elevate-mcp': ['.config/elevate', '.local/state/elevate'],
+    'chatgpt-agent': ['.local/share/chatgpt-agent', '.local/state/chatgpt-agent'],
+    'agent-workspace': ['.local/share/agent-workspace'],
+    'shared-workspaces': ['.config/shared-workspaces'],
+}
+MAX_FILES = 2000
+MAX_BYTES = 4 * 1024 * 1024
+
+
+def tilde(home, path):
+    text = str(path)
+    return '~' + text[len(str(home)):] if text.startswith(str(home)) else text
+
+
+def owner_of(home, text):
+    """The project a path or command line belongs to, by checkout first."""
+    for name, project in PROJECTS.items():
+        for checkout in project['checkouts']:
+            if re.search(re.escape(str(home / checkout)) + r'(/|$)', text):
+                return name
+    for name, project in PROJECTS.items():
+        if any(re.search(word, text) for word in project['words']):
+            return name
+    return None
+
+
+def program_line(spec):
+    if not isinstance(spec, dict):
+        return ''
+    command = spec.get('command') or spec.get('cmd') or ''
+    args = spec.get('args') or []
+    if isinstance(command, list):
+        command, args = (command[0] if command else ''), command[1:]
+    return ' '.join(str(part) for part in [command, *args] if isinstance(part, (str, int)))
+
+
+def mcp_callers(home, found):
+    for relative, kind, key in MCP_FILES:
+        path = home / relative
+        if not path.is_file() or path.stat().st_size > MAX_BYTES:
+            continue
+        try:
+            data = (tomllib.loads(path.read_text()) if kind == 'toml'
+                    else json.loads(path.read_text()))
+        except (ValueError, OSError):
+            continue
+        tables = [data.get(key) or {}]
+        for project in (data.get('projects') or {}).values() if relative == '.claude.json' else []:
+            tables.append((project or {}).get('mcpServers') or {})
+        for table in tables:
+            for server, spec in table.items() if isinstance(table, dict) else []:
+                mcp_entry(home, found, relative, server, program_line(spec).split())
+
+
+def mcp_entry(home, found, relative, server, words):
+    """One server: the lazy wrapper in front, if any, and the program it runs."""
+    wrapper = words[0] if words and Path(words[0]).name == 'mcp-lazy' else None
+    real = words[words.index('--') + 1:] if wrapper and '--' in words else words
+    if wrapper and owner_of(home, wrapper) == 'mcp-lazy':
+        found.append(('mcp-lazy', 'mcp', relative, f'{server}: wrapped by {tilde(home, wrapper)}'))
+    owner = owner_of(home, ' '.join(real)) if real else None
+    if owner:
+        program = next((w for w in real if owner_of(home, w) == owner), real[0])
+        found.append((owner, 'mcp', relative, f'{server}: {tilde(home, program)}'))
+
+
+def link_callers(home, found):
+    seen = 0
+    for pattern in LINK_GLOBS:
+        for path in sorted(home.glob(pattern)):
+            seen += 1
+            if seen > MAX_FILES:
+                return
+            if path.is_symlink():
+                target = os.readlink(path)
+                absolute = str((path.parent / target).resolve()) if not os.path.isabs(target) else target
+                owner = owner_of(home, absolute)
+                if owner:
+                    found.append((owner, 'link', tilde(home, path), tilde(home, absolute)))
+                    continue
+            name = path.name
+            if pattern.endswith('skills/*') and path.is_dir() and not path.is_symlink():
+                for project, spec in PROJECTS.items():
+                    if name in spec.get('skills', []):
+                        found.append((project, 'skill', tilde(home, path), 'copied skill folder'))
+            if pattern == '.local/bin/*' and path.is_file():
+                for project, spec in PROJECTS.items():
+                    if name in spec['commands']:
+                        found.append((project, 'command', tilde(home, path), 'installed program'))
+
+
+def text_callers(home, found):
+    paths = [home / p for p in TEXT_FILES]
+    for pattern in TEXT_GLOBS:
+        paths.extend(sorted(home.glob(pattern)))
+    seen = set()
+    for path in paths[:MAX_FILES]:
+        if path in seen or not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
+            continue
+        seen.add(path)
+        try:
+            lines = path.read_text(errors='replace').splitlines()
+        except OSError:
+            continue
+        for number, line in enumerate(lines[:20000], 1):
+            owner = owner_of(home, line)
+            if owner:
+                found.append((owner, 'file', f'{tilde(home, path)}:{number}', line.strip()[:120]))
+
+
+def checkout_state(home, found):
+    for name, project in PROJECTS.items():
+        for checkout in project['checkouts']:
+            path = home / checkout
+            if (path / '.git').exists():
+                found.append((name, 'checkout', tilde(home, path), 'source checkout'))
+        for state in STATE_DIRS.get(name, []):
+            if (home / state).exists():
+                found.append((name, 'data', tilde(home, home / state), 'stored data'))
+
+
+def scan(home):
+    found = []
+    mcp_callers(home, found)
+    link_callers(home, found)
+    text_callers(home, found)
+    checkout_state(home, found)
+    report = {name: [] for name in PROJECTS}
+    for owner, kind, where, detail in found:
+        entry = {'kind': kind, 'where': where, 'detail': detail}
+        if entry not in report[owner]:
+            report[owner].append(entry)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--home', type=Path, default=Path.home())
+    parser.add_argument('--json', action='store_true')
+    options = parser.parse_args()
+    report = scan(options.home.resolve())
+    if options.json:
+        json.dump(report, sys.stdout, indent=1)
+        print()
+        return 0
+    for name, entries in report.items():
+        print(f'{name}: {len(entries)} callers')
+        groups = {}
+        for entry in entries:
+            groups.setdefault((entry['kind'], entry['where'].split(':')[0]), []).append(entry['detail'])
+        for (kind, where), details in groups.items():
+            shown = details[0] if len(details) == 1 else f'{len(details)} entries, first {details[0]}'
+            print(f'  {kind:8} {where}  {shown}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
