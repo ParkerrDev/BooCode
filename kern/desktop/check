@@ -10,4 +10,5 @@ status=0
 for scene in chat-black chat-light compact-black; do
   python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
 done
+python3 -B state_test.py || status=1
 exit $status

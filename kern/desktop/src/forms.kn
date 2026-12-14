@@ -92,13 +92,26 @@
 
   # The escape at p (just after the backslash) decoded into the arena;
   # returns the offset after it.
-  proc escape(p) {
+  proc escape(p, end) {
+    if p >= end {
+      fail("a text cell ends in a backslash");
+    }
     let e = ar[p];
     if e == 117 {
+      if p + 5 > end {
+        fail("a text cell has a short unicode escape");
+      }
       var v = hex4(p + 1);
       var at = p + 5;
-      if v >= 55296 && v < 56320 && ar[at] == 92 && ar[at + 1] == 117 {
-        v = 65536 + (v - 55296) * 1024 + (hex4(at + 2) - 56320);
+      if v >= 55296 && v < 57344 {
+        if v >= 56320 || at + 6 > end || ar[at] != 92 || ar[at + 1] != 117 {
+          fail("a text cell has an unpaired surrogate");
+        }
+        let low = hex4(at + 2);
+        if low < 56320 || low >= 57344 {
+          fail("a text cell has an unpaired surrogate");
+        }
+        v = 65536 + (v - 55296) * 1024 + (low - 56320);
         at = at + 6;
       }
       emit_utf8(v);
@@ -120,6 +133,9 @@
     if e == 102 {
       b = 12;
     }
+    if b == e && e != 34 && e != 47 && e != 92 {
+      fail("a text cell has a bad escape");
+    }
     ar[ap] = b;
     ap = ap + 1;
     return p + 1;
@@ -137,8 +153,11 @@
         at = at + 1;
       } else {
         if b == 92 {
-          at = escape(at + 1);
+          at = escape(at + 1, end);
         } else {
+          if b < 32 {
+            fail("a text cell has an unescaped control character");
+          }
           ar[ap] = b;
           ap = ap + 1;
           at = at + 1;
@@ -159,7 +178,7 @@
       return string_cell(p, end, c);
     }
     let we = word_end(p, end);
-    if ar[p] == 126 {
+    if ar[p] == 126 && we == p + 1 {
       ck[c] = 2;
       return we;
     }
@@ -179,6 +198,9 @@
     var line = 1;
     while line == 1 {
       let we = word_end(at, end);
+      if we == at {
+        fail("expected a column name");
+      }
       hd_s[heads] = at;
       hd_n[heads] = we - at;
       heads = heads + 1;
@@ -198,8 +220,15 @@
     while at < end {
       let t = tables;
       tables = tables + 1;
-      at = skip(word_end(at, end), end);
+      let keyword = word_end(at, end);
+      if keyword - at != put(name, 0, "table") || cmpbytes(ar, at, name, 0, 5) != 0 {
+        fail("expected table");
+      }
+      at = skip(keyword, end);
       let ne = word_end(at, end);
+      if ne == at {
+        fail("expected a table name");
+      }
       tb_s[t] = at;
       tb_n[t] = ne - at;
       at = skip(ne, end);
@@ -214,6 +243,9 @@
         at = skip(read_cell(at, end, cells), end);
         cells = cells + 1;
         count = count + 1;
+      }
+      if at == end {
+        fail("a table lacks its closing brace");
       }
       if count % tb_cols[t] != 0 {
         fail("a table row has the wrong number of cells");
@@ -234,9 +266,15 @@
     var got = read(fd, ar, 0, len(ar));
     while got > 0 {
       total = total + got;
+      if total == len(ar) {
+        fail("the state file is too large for the text arena");
+      }
       got = read(fd, ar, total, len(ar) - total);
     }
     close(fd);
+    if utf8(ar, 0, total) != total {
+      fail("the state file is not UTF-8");
+    }
     ap = total;
     return read_tables(total);
   }
@@ -267,6 +305,9 @@
   }
 
   proc cell_at(t, row, c) {
+    if row < 0 || row >= tb_rows[t] || c < 0 || c >= tb_cols[t] {
+      fail("missing state cell");
+    }
     return tb_cell[t] + row * tb_cols[t] + c;
   }
 

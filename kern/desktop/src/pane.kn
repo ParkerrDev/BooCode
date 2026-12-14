@@ -34,8 +34,11 @@
     let ic = column(st_messages, put(name, 0, "id"));
     mcount = 0;
     var r = 0;
-    while r < tb_rows[st_messages] && mcount < 128 {
+    while r < tb_rows[st_messages] {
       if int_cell(st_messages, r, tc) == thread {
+        if mcount >= len(mnode) {
+          fail("too many messages for the timeline");
+        }
         bubble(r, ps, pn);
         mnode[mcount] = made;
         mid[mcount] = int_cell(st_messages, r, ic);

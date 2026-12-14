@@ -5,8 +5,9 @@ reference: it builds the window with Rune, and a reference generator freezes
 what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
-Run `./check`. It builds the Kern task and compares every box in the
-regions ported so far, for each sample scene.
+Run `./check` to build the Kern task and compare every element's path,
+role and box as well as each wrapped text width in all three scenes.
+It also tests malformed inputs and the history limit.
 
 ## How it works
 
@@ -30,6 +31,10 @@ lines and compares the boxes with the reference.
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
 | `toolbar.kn` | `view.rs` `toolbar`, `toolbar_actions`, `folder_button` | The bar above the panes |
+| `pane.kn` | `grid.rs`, `view.rs` | One conversation pane, its prompt editor and tools |
+| `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
+| `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
+| `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -38,7 +43,7 @@ lines and compares the boxes with the reference.
 nothing changes how the desktop runs):
 
 ```sh
-P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+P3_KERN_REFERENCE="$PWD/kern/desktop/build/reference" bin/guard cargo test -p omarchycode-desktop kern_ -- --ignored --test-threads 1
 ```
 
 | File | Contents |
@@ -64,10 +69,14 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
+| Single pane, history, turn map and composer | `grid.rs`, `view.rs`, `minimap.rs` | Whole scenes total 691 boxes and 24 wrapped text widths |
 
-Not yet: the pane grid, the conversation, the composer, the
-inspector, pages and popups, hit testing and actions, rendering through
-Kern's CPU renderer, and a running window.
+The layout task accepts one populated pane with up to 128 messages and
+4,096 elements. It rejects longer histories before emitting any layout.
+The state file, decoded strings and labels share a 1 MiB arena. The font
+metrics cover the sample characters. A full shaper, split panes, welcome
+and draft views, edit history, attachments, quotes, inspector, pages,
+popups, hit testing, actions, rendering and a running window remain open.
 
 ## Kern gaps
 
