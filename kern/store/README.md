@@ -13,7 +13,7 @@ from their old SQLite file.
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| [store.kn](store.kn) | Kern task, built with `--io --files` | Reads the KTB1 tables of a store directory, replays its KTL1 change log (`log.ktl`) over them and answers the store's queries as Kern table bodies. `append` adds one transaction to the log |
+| [store.kn](store.kn) | Kern task, built with `--io --files --include "$KERN_TREE"` | Reads the KTB1 tables of a store directory, replays its KTL1 change log (`log.ktl`) over them and answers the store's queries as Kern table bodies. `append` adds one transaction to the log |
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
@@ -31,7 +31,7 @@ against a Kern reader and writer of the SQLite file format. Before any
 prototype was built Parker set the direction: Kern replaces SQLite, JSON,
 CSV and TOON with its own data layer, so neither option is built. The
 reasons that already showed up in the survey still matter for the import:
-the schema has 87 tables, 25 indexes, 9 triggers (one calls a function
+the schema has 87 tables, 25 indexes, 9 triggers (two call a function
 defined in Rust), 82 foreign keys and 50 CHECK constraints, and the store
 runs in WAL mode. A Kern writer of the SQLite format would have had to
 reproduce all of that. The import reads SQLite once, through the same
@@ -45,9 +45,12 @@ rusqlite code the Rust build uses.
 | One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
 | Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
 | One-time import of every table | none (new) | the 23 cases above run on the imported tables | |
-| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 200 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
-| Shared reading: every query holds `DIR/lock` shared until it ends | none (Kern's data layer) | `replay.py`: a reader waits while another process holds the lock alone, then answers | 1 |
+| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 200 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 200+ |
+| Shared reading: queries on writable stores hold `DIR/lock` shared until it ends | none (Kern's data layer) | `replay.py`: a reader waits while another process holds the lock alone, then answers | 1 |
 | Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Kern's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
+
+The read-only fallback for a directory where no lock file can be opened
+assumes the directory is immutable. Writers always require the lock.
 
 ### Editing
 
@@ -74,11 +77,12 @@ It compares the Rust snapshot and three transcripts too.
 two redos, catalog reuse, session retention, inclusive handoffs, an excluded
 child and a grandchild. They try every prefix of the first edit record,
 retry after a torn append, reject interior corruption and race six identical
-edits. Prompt and error edits accept up to 131072 bytes, assistant edits up
-to 2097152. The test checks both sides of those limits and malformed UTF-8.
+edits. A blocked writer must see a competing commit made while it waited.
+Prompt and error edits accept up to 131072 bytes, assistant edits up to
+2097152. The test checks both sides of those limits and malformed UTF-8.
 A failed validation leaves even a torn log untouched. Storage failures after
-the append can leave an uncertain commit. The tests simulate truncation,
-not hardware power loss. The writer rejects exhausted signed ids and versions.
+the append can leave an uncertain commit. The tests simulate truncation.
+Physical power loss remains untested. The writer rejects exhausted signed ids and versions.
 
 ### Title and history writes
 
@@ -110,6 +114,23 @@ user and assistant rows. The row operation also accepts the schema's error role.
 Negative controls: a changed expected row fails the check, and a flipped
 byte in a table file is refused with `ktb: table checksum mismatch`.
 
+### Reproducing the checks
+
+The Rust baseline is `bf27a81` with its locked dependencies. Run on x86-64
+Linux with a checkout of Kern containing 364b3e3 and 133c6d7. Source
+`kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
+The standalone task needs only its directory and the native tables and log.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard cargo test --locked --test workspace edit_undo_and_catalog_survive_restart -- --exact
+bin/guard cargo test --locked --test workspace t3_import_preserves_local_edits_and_skips_incomplete_rows -- --exact
+bin/guard cargo clippy --locked -p omarchycode --all-targets --all-features -- -D warnings
+bin/guard python3 -B tests/boundaries.py
+bin/guard kern/store/refresh --check
+bin/guard kern/store/check
+```
+
 ## Earlier read-only measurements
 
 Synthetic store: 60 threads, 1,188 messages, 87 tables.
@@ -140,8 +161,8 @@ uses tag 6.
 | Gap | Status |
 | --- | --- |
 | KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | Closed by Kern c79db1f: tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits) in `forms/storage.md` and the Python codec. The importer writes both and store.kn reads both |
-| No native KTB1 reader: KTB1 was read only by the Python forms reader | store.kn carries a native reader (CRC, varints, all integer tags, text dictionary with duplicate detection, strict UTF-8, presence bitmaps). To move into Kern as a general utility with differential tests against the Python reader |
-| No source inclusion: a Kern task cannot share procedures with another file | The KTB1 reader and the KTL1 replay live inside store.kn for now |
+| No native KTB1 reader: KTB1 was read only by the Python forms reader | Closed by Kern 133c6d7. `forms/native` supplies the KTB1 reader, KTL1 replay, transaction encoder and framing. `tests/forms_native.py` compares native rows and records with Python |
+| No source inclusion: a Kern task cannot share procedures with another file | Closed by Kern 364b3e3. Explicit `--include DIR` expands nested files before verification and session key capture. `tests/include.py` covers lookup, cycles, proof failures and cache invalidation |
 | No way to change a stored table without rewriting it | Closed by Kern 8e87ed5: KTL1 change logs (`forms/log.md`, reference `forms/log.py`, `tests/forms_log.py`) with keyed puts and deletes, checksummed headers so mid-file damage is refused, and idempotent replay so compaction can stop anywhere. store.kn replays it natively |
 | No file creation, fsync, rename, truncate or locking in tasks | Closed by Kern 9fa6fd4: `create`, `seek`, `sync`, `lock`, `resize`, `rename`, `unlink` and `mkdir` under a new `--files` authority, x86-64 only (AArch64 fails closed with E09), differential tests against Python's os module |
 | One text representation shared with the language | Agreed with core's `docs/text.md` (Kern 31b2dc6): UTF-8 bytes in a `buf` arena, a value is a start and a byte length, null is length -1. store.kn uses it |
@@ -149,6 +170,5 @@ uses tag 6.
 
 ## Next
 
-1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader.
-2. Undo, redo and conditional revisions.
-3. Compaction (under the exclusive lock, as `forms/log.md` describes), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.
+1. Undo, redo and conditional revisions.
+2. Compaction (under the exclusive lock, as `forms/log.md` describes), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.

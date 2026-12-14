@@ -1,4 +1,5 @@
 """Run Rust's frozen writes on imported tables, checking every durable change."""
+import fcntl
 import os
 import shutil
 import subprocess
@@ -127,6 +128,25 @@ def boundaries(store):
         request(store, ["edit", key], b"x" * size, False)
 
 
+def wait_for_writer(store, first):
+    # Publish a competing edit while this editor waits. It must see the
+    # committed body when it gets the lock and reject the duplicate edit.
+    complete, body = first
+    with (store / "lock").open("a+b") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        p = subprocess.Popen([STORE, store, "edit", "2"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            p.communicate(body, timeout=0.2)
+            raise AssertionError("editor did not wait for exclusive access")
+        except subprocess.TimeoutExpired:
+            (store / "log.ktl").write_bytes(complete)
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+    out, err = p.communicate(timeout=15)
+    assert p.returncode == 2 and not out and b"unchanged" in err and image(store) == complete
+
+
 def concurrent(store):
     # An unlocked read before taking the lock would allow duplicate successes.
     procs = [subprocess.Popen([STORE, store, "edit", "2"], stdin=subprocess.PIPE,
@@ -148,6 +168,7 @@ def main():
         inserts(fresh("inserts"))
         torn(fresh("torn"), first, base)
         boundaries(fresh("limits"))
+        wait_for_writer(fresh("locked"), first)
         concurrent(fresh("race"))
         print(f"writes: {len(base)} edited tables, titles and inserts match Rust, replay, truncations, limits and race passed")
 

@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 build=$(mktemp -d "${TMPDIR:-/var/tmp}/kern-store.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-"$KERN" --json build "$here/store.kn" --io --files -o "$build/store"
+"$KERN" --json build "$here/store.kn" --io --files --include "$KERN_TREE" -o "$build/store"
 STORE_TMP="$build" python3 -B "$here/compare.py" "$build/store" "$here/reference"
 STORE_TMP="$build" python3 -B "$here/replay.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/writes.py" "$build/store" "$KERN_TREE"
