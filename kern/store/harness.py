@@ -88,7 +88,27 @@ def rust(work):
     return store
 
 
+def snapshot(store):
+    # Deliberately reverse pane order. The renderer looks measurements up
+    # by message ID even when their owning pane is not active.
+    output(store, "save-layout", "2", "1")
+    plain = output(store, "workspace")
+    assert b"table firsts" not in plain
+    for current in (0, 1, 0):
+        output(store, "harness", "claude", MODES[current])
+        view = output(store, "desktop-view")
+        rows = parse(view.split(b"table firsts {\n")[1].removesuffix(b"}\n").decode()).rows
+        assert rows == ((1, 1, 1, 0, 1, "claude", current),
+                        (2, 3, 0, 42, 0, "codex", 1),
+                        (1, 4, 0, 100000000, 0, "claude", current),
+                        (1, 7, 0, 99, 0, "claude", current))
+        assert output(store, "workspace") == plain
+        compact(store)
+        assert output(store, "desktop-view") == view
+
+
 def captions(store):
+    snapshot(store)
     switch = ("harness", "claude", "lean", "default")
     for args, error in [
         (("1", "1", "0"), STALE),

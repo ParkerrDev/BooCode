@@ -1954,46 +1954,6 @@ task(1) {
     return 0;
   }
 
-  proc scene_render(desktop,focus) {
-    let t=write_threads();
-    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
-    var rows=argc()-3;
-    if desktop==1 { rows=0; }
-    let count=scene_select(t,p,rows);
-    let tm=layout(side(put(want,0,"thread_models")),put(query,0,"thread model"),1);
-    let m=write_messages();
-    scene_mode=1;
-    var versions=0-1;
-    if desktop==1 {
-      versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
-      room(80);
-      out_n=put(out,out_n,"table activation {"); emit(10);
-      out_n=put(out,out_n,"thread"); emit(10);
-      emit_int(focus); emit(10); emit(125); emit(10);
-    }
-    scene_overview(p,t,tm,count,desktop);
-    scene_panes(t,count);
-    room(64);
-    out_n=put(out,out_n,"table messages {"); emit(10);
-    out_n=put(out,out_n,"thread id role body");
-    if desktop==1 { out_n=put(out,out_n," version"); }
-    emit(10);
-    var i=0;
-    while i<count {
-      scene_history(m,integer_at(t,0,picks[i]),versions);
-      i=i+1;
-    }
-    emit(125); emit(10);
-    return 0;
-  }
-
-  proc workspace_cmd(desktop) {
-    read_lock();
-    log_load();
-    scene_render(desktop,0);
-    return flush();
-  }
-
   # A text turn has two durable transactions. The caller owns execution.
   proc live_table() {
     return layout(side(put(want,0,"live_turns")),put(query,0,"thread turn openair_stop stopping"),13);
@@ -2284,16 +2244,19 @@ task(1) {
     return flush();
   }
 
-  proc reply_provider(thread) {
-    let t=write_threads();
-    let r=lookup(t,thread);
-    if r<0 { return 0; }
-    let provider=cell(t,4,r);
+  proc enabled_mode(provider) {
     let key=mode_provider(provider);
     if key==0 { return 0; }
     copybytes(source_key,0,arena,cv[provider],cl[provider]);
     if profile_available(cl[provider])==0 { return 0; }
     return key;
+  }
+
+  proc reply_provider(thread) {
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if r<0 { return 0; }
+    return enabled_mode(cell(t,4,r));
   }
 
   proc reply_measurements() {
@@ -2428,6 +2391,85 @@ task(1) {
     if argc()==9 { check_caption(key); }
     save_mode(t,key,value);
     return mode_list();
+  }
+
+  # The workspace already limits every thread to one page. Join the
+  # sparse measurements once in message order, including staged pane edits.
+  # Leave snapshots without measurements byte-for-byte unchanged.
+  proc scene_firsts(t,m,versions,count) {
+    let saved=reply_measurements();
+    var emitted=0;
+    var r=0;
+    while r<tab_rows[saved] {
+      let id=integer_at(saved,0,r);
+      let row=lookup(m,id);
+      if row>=0 {
+        let thread=integer_at(m,1,row);
+        var i=0;
+        while i<count && integer_at(t,0,picks[i])!=thread { i=i+1; }
+        if i<count && matches(cell(m,2,row),put(want,0,"user"))==0 {
+          if emitted==0 {
+            load_modes(mode_table());
+            # The overview has finished with the project flags.
+            var j=0;
+            while j<count {
+              flags[j]=enabled_mode(cell(t,4,picks[j]));
+              j=j+1;
+            }
+            room(96);
+            out_n=put(out,out_n,"table firsts {"); emit(10);
+            out_n=put(out,out_n,"thread message version tokens lean command current"); emit(10);
+            emitted=1;
+          }
+          room(128);
+          emit_first(thread,id,versions,saved,r,flags[i]);
+        }
+      }
+      r=r+1;
+    }
+    if emitted==1 { emit(125); emit(10); }
+    return 0;
+  }
+
+  proc scene_render(desktop,focus) {
+    let t=write_threads();
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    var rows=argc()-3;
+    if desktop==1 { rows=0; }
+    let count=scene_select(t,p,rows);
+    let tm=layout(side(put(want,0,"thread_models")),put(query,0,"thread model"),1);
+    let m=write_messages();
+    scene_mode=1;
+    var versions=0-1;
+    if desktop==1 {
+      versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+      room(80);
+      out_n=put(out,out_n,"table activation {"); emit(10);
+      out_n=put(out,out_n,"thread"); emit(10);
+      emit_int(focus); emit(10); emit(125); emit(10);
+    }
+    scene_overview(p,t,tm,count,desktop);
+    scene_panes(t,count);
+    room(64);
+    out_n=put(out,out_n,"table messages {"); emit(10);
+    out_n=put(out,out_n,"thread id role body");
+    if desktop==1 { out_n=put(out,out_n," version"); }
+    emit(10);
+    var i=0;
+    while i<count {
+      scene_history(m,integer_at(t,0,picks[i]),versions);
+      i=i+1;
+    }
+    emit(125); emit(10);
+    if desktop==1 { scene_firsts(t,m,versions,count); }
+    return 0;
+  }
+
+  proc workspace_cmd(desktop) {
+    read_lock();
+    log_load();
+    scene_render(desktop,0);
+    return flush();
   }
 
   proc turn_match(t,i,key) {

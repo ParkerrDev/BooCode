@@ -316,8 +316,14 @@ needed for the receipt checks.
 
 ### First requests and launch settings
 
-Use these commands with empty stdin. They leave the existing `desktop-view`,
-`begin`, `finish` and `finish-receipt` tables unchanged.
+Use these commands with empty stdin. The writable `desktop-view` adds an
+optional `firsts` table after the existing tables, using the same columns
+as `first-requests`. It covers measured replies in the open panes in
+ascending message ID order, including error replies. The store joins the
+records, versions and effective choices under the same lock as the pane
+snapshot, including during a staged pane change. Unmeasured histories
+omit this table. Plain `workspace` snapshots and the turn commands keep
+their original formats.
 
 | Command after `store DIR` | Result |
 | --- | --- |
