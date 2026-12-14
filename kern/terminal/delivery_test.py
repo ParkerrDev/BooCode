@@ -98,7 +98,14 @@ def cancel(root):
         w.finish(128+signal.SIGTERM, sig=signal.SIGTERM)
     with window(CLI, *args(store, private, 62)) as w:
         assert w.screen()[0, 20][1] == "> preserve▏"
-        w.finish(0, QUIT)
+        w.finish(0, SEND+QUIT)
+    with window(CLI, "--edit", private, store, "62") as w:
+        w.screen()
+        w.finish(0, b" newer"+QUIT)
+    with window(CLI, *args(store, private, 62)) as w:
+        assert w.screen()[0, 20][1] == "> preserve newer▏"
+        w.screen(SEND, marker=b"Sending in")
+        w.finish(0, STOP+QUIT)
     assert not rows(store, "reply_turns") and not rows(store, "send_tickets")
     print("terminal send: disabled default, two holds, undo, edit, paste, local command and interrupted hold")
 
@@ -175,6 +182,14 @@ def interrupted(root):
     with window(CLI, *args(store, private, 61)) as w:
         assert "Unconfirmed" in w.screen()[0, 0][1]
         assert "Unconfirmed" in w.screen(SEND)[0, 0][1]
+        ledger = store / "send_tickets.ktb"
+        hidden = store / "missing-ticket-table"
+        ledger.rename(hidden)
+        try:
+            assert "Unconfirmed" in w.screen(CHECK)[0, 0][1]
+            assert "Unconfirmed" in w.screen(SEND)[0, 0][1]
+        finally:
+            hidden.rename(ledger)
         result = w.screen(CHECK, marker=b"Accepted, check history")
         assert result[0, 20][1] == "> new text▏"
         w.finish(0, QUIT)

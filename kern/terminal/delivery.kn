@@ -76,7 +76,9 @@
     action(p,put(wire,0,"inspect"));
     if is(wire,result_n,"empty") { return 0; }
     if !is(wire,result_n,"view") { fail("terminal: unavailable delivery"); }
-    if queued_n!=0 { delivery[p]=13; return 0; }
+    if queued_n!=0 || (job_phase[p]==4 && shadow_n>0) {
+      delivery[p]=13; return 0;
+    }
     if job_phase[p]==4 { delivery[p]=5; return 0; }
     if job_phase[p]!=0 { fail("terminal: invalid recovered delivery"); }
     return restore_job(p);
@@ -95,6 +97,7 @@
     if delivery[p]==13 || delivery[p]==15 { return 0; }
     preserve();
     if blocked==1 { return 0; }
+    snapshot(0);
     let r=lookup(thread_table,ids[p]);
     let profile=cell(thread_table,4,r);
     if parents[p]!=0 || cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 {
@@ -193,12 +196,15 @@
   }
 
   proc service_jobs() {
-    if sending==0 || quitting==1 { return 0; }
+    if sending==0 { return 0; }
     var p=0;
     while p<pane_count {
-      if delivery[p]==1 && blocked==0 { tick_job(p); }
+      if delivery[p]==1 && blocked==0 {
+        if quitting==1 { cancel_job(p,10); }
+        else { tick_job(p); }
+      }
       else {
-        if delivery[p]>=2 && delivery[p]<=4 { poll_job(p); }
+        if quitting==0 && delivery[p]>=2 && delivery[p]<=4 { poll_job(p); }
       }
       p=p+1;
     }

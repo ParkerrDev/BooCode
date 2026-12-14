@@ -59,15 +59,16 @@ def session():
 def exchange(task, size, data=b"", expired=False):
     task.stdin.write(pack("<III", *size, 4097 if expired else len(data)) + data)
     task.stdin.flush()
+    transport = getattr(task, "transport", None)
     while True:
         header = task.stdout.read(8)
         if len(header) != 8:
             raise OSError("terminal task stopped")
         length, pending = unpack("<II", header)
-        if length != 0xffffffff or not task.transport:
+        if length != 0xffffffff or not transport:
             break
-        task.transport.relay(task, pending)
-    if length > 4194304 or pending > (5 if task.transport else 2):
+        transport.relay(task, pending)
+    if length > 4194304 or pending > (5 if transport else 2):
         raise OSError("invalid frame")
     frame = task.stdout.read(length)
     if len(frame) != length:
