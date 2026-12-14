@@ -98,6 +98,7 @@
     let c = column(st_panes, put(name, 0, "draft"));
     node(5);
     keyed(cur, put(ar, pane_key(n), "/prompt"));
+    focus_pane[cur] = n;
     full_w(cur);
     nface[cur] = 1;
     nline[cur] = f32(22);
@@ -168,6 +169,7 @@
       pad(cur, 18, 16, 18, 16);
     }
     col();
+    paint_kind[cur] = 2;
     nmaxw[cur] = f32(810);
     full_w(cur);
     if multiple == 1 {
@@ -237,6 +239,8 @@
       small(putnum(ar, put(ar, ap, "tree-"), n));
     }
     small(put(ar, pane_key(n), "/maximize"));
+    focus_pane[made] = n;
+    paint_kind[made] = 7;
     small(put(ar, pane_key(n), "/close"));
     return up();
   }
@@ -289,6 +293,8 @@
     let pn = cell_n;
     col();
     keyed(cur, pane_key(n));
+    paint_kind[cur] = 1;
+    focus_pane[cur] = n;
     nhit[cur] = 1;
     width(cur, 0);
     min_w0(cur);

@@ -39,6 +39,8 @@
     nlast[n] = -1;
     nnext[n] = -1;
     nrole[n] = role;
+    paint_kind[n] = 0;
+    art_n[n] = 0;
     nhit[n] = 0;
     focus_pane[n] = 0;
     if role == 1 || role == 4 || role == 5 || role == 6 {

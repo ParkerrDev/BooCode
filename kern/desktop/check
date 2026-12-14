@@ -12,6 +12,8 @@ for scene in chat-black chat-light compact-black split-black edited-black grid-l
 done
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
+timeout 40s python3 -B live_test.py || status=1
+timeout 40s python3 -B paint_test.py || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status

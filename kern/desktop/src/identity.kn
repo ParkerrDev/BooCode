@@ -84,13 +84,17 @@
 
   proc provider_mark(s, n, size_) {
     if artwork(s, n) == 1 {
-      return draw_icon(size_);
+      draw_icon(size_);
+      art_s[made] = s;
+      art_n[made] = n;
+      return 0;
     }
     return monogram(s, n, size_);
   }
 
   proc plain_brand(h) {
     leaf(0);
+    paint_kind[made] = 4;
     nw[made] = f32(h) * f32(176) / f32(146);
     return height(made, h);
   }

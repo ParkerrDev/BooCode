@@ -48,6 +48,13 @@
   words nface[4096];
   words nline:f32[4096];
   words nwrap[4096];
+  buf packet[20];
+  buf drafts[262144];
+  words scroll_y[4];
+  words scroll_max[4];
+  words paint_kind[4096];
+  words art_s[4096];
+  words art_n[4096];
   words nhit[4096];
   words focus_pane[4096];
   words anchors[4];

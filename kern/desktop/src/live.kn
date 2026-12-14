@@ -1,0 +1,182 @@
+  # The native host reads the same tree as the comparison, with each
+  # element followed by drawing attributes and a length-prefixed run.
+  proc frame_out() {
+    let r = active_row();
+    op = putnum(out, op, nodes);
+    tab();
+    op = putnum(out, op, pane_number(r));
+    tab();
+    op = putnum(out, op, anchors[r]);
+    tab();
+    op = putnum(out, op, carets[r]);
+    out[op] = 10;
+    op = op + 1;
+    var n = 0;
+    while n < nodes {
+      emit_node(n);
+      op = putnum(out, op, paint_kind[n]);
+      tab();
+      op = putnum(out, op, nface[n]);
+      tab();
+      op = putnum(out, op, nclip[n]);
+      tab();
+      op = putnum(out, op, nwrap[n]);
+      tab();
+      var start = art_s[n];
+      var length_ = art_n[n];
+      if ntext_n[n] >= 0 {
+        start = ntext_s[n];
+        length_ = ntext_n[n];
+      }
+      op = putnum(out, op, length_);
+      out[op] = 10;
+      op = op + 1;
+      if op + length_ > len(out) {
+        flush();
+      }
+      copybytes(out, op, ar, start, length_);
+      op = op + length_;
+      n = n + 1;
+    }
+    return flush();
+  }
+
+  # Reclaim temporary edits between frames. Only the current drafts
+  # survive above the end of the original scene data.
+  proc compact_drafts(base) {
+    var used = 0;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      let n = cb[cell];
+      if used + n > len(drafts) {
+        fail("live draft limit exceeded");
+      }
+      copybytes(drafts, used, ar, ca[cell], n);
+      ca[cell] = base + used;
+      used = used + n;
+      r = r + 1;
+    }
+    copybytes(ar, base, drafts, 0, used);
+    base_ap = base + used;
+    return 0;
+  }
+
+  proc wheel(x, y, up_) {
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      if tl_node[r] >= 0 && contains(tl_node[r], f32(x), f32(y)) == 1 {
+        let next = scroll_y[r] + (1 - 2 * up_) * 48 * 64;
+        offsets[r] = next;
+        if next < 0 {
+          offsets[r] = 0;
+        }
+        if next >= scroll_max[r] || stick_follows(1, offsets[r], scroll_max[r]) == 1 {
+          offsets[r] = -1;
+        }
+      }
+      r = r + 1;
+    }
+    return 0;
+  }
+
+  proc receive() {
+    var got = 0;
+    while got < len(packet) {
+      let n = read(0, packet, got, len(packet) - got);
+      if n == 0 {
+        if got == 0 {
+          return 0;
+        }
+        fail("short window event");
+      }
+      got = got + n;
+    }
+    let size_ = load32(packet, 16);
+    let key = load32(packet, 0);
+    if size_ != 0 && key != 11 && key != 12 && key != 14 {
+      fail("unexpected window text");
+    }
+    if size_ > 65536 || size_ > len(ar) - base_ap {
+      fail("window event too large");
+    }
+    got = 0;
+    while got < size_ {
+      let n = read(0, ar, base_ap + got, size_ - got);
+      if n == 0 {
+        fail("short window text");
+      }
+      got = got + n;
+    }
+    if utf8(ar, base_ap, size_) != base_ap + size_ {
+      fail("invalid window text");
+    }
+    return 1;
+  }
+
+  proc live_event() {
+    let key = load32(packet, 0);
+    let mods = load32(packet, 4);
+    let x = load32(packet, 8);
+    let y = load32(packet, 12);
+    if key == 16 {
+      if x < 320 || y < 240 || x > 16384 || y > 16384 {
+        fail("invalid window size");
+      }
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "width")))] = x * 1000;
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = y * 1000;
+      return 1;
+    }
+    if key == 17 && mods <= 1 {
+      wheel(x, y, mods);
+      return 1;
+    }
+    if key == 13 {
+      return pane_click(x, y);
+    }
+    let s = base_ap;
+    let n = load32(packet, 16);
+    base_ap = s + n;
+    edit_key(active_row(), key, mods, s, n);
+    return 1;
+  }
+
+  proc live() {
+    init_carets();
+    let base = base_ap;
+    frame_out();
+    while receive() == 1 {
+      if live_event() == 1 {
+        compact_drafts(base);
+        refresh();
+      }
+      frame_out();
+    }
+    return 0;
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    state_tables();
+    read_panes();
+    base_ap = ap;
+    refresh();
+    if argc() > 2 {
+      let n = arg(2, path);
+      if is(path, n, "--live") {
+        return live();
+      }
+      fail("unknown desktop option");
+    }
+    let events = find_table(put(name, 0, "events"));
+    if events >= 0 {
+      replay(events);
+    }
+    let queries = find_table(put(name, 0, "probes"));
+    if queries >= 0 {
+      return probes(queries);
+    }
+    emit();
+    return 0;
+  }

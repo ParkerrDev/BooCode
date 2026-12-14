@@ -1,0 +1,73 @@
+"""Pipe adapter for a single long-lived Kern desktop task."""
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+import struct
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+
+
+@dataclass(frozen=True)
+class Node:
+    parent: int
+    role: int
+    key: str
+    rect: tuple
+    kind: int
+    face: int
+    clip: int
+    wrap: int
+    text: str
+
+
+class Window:
+    def __init__(self, task):
+        self.task = task
+        self.receive()
+
+    def receive(self):
+        stream = self.task.stdout
+        count, self.active, self.anchor, self.focus = map(int, stream.readline().split())
+        if not 1 <= count <= 4096:
+            raise ValueError("bad desktop tree size")
+        self.tree = []
+        lines = []
+        for _ in range(count):
+            line = stream.readline().decode()
+            lines.append(line)
+            parent, role, key, x, y, w, h, _ = line.rstrip("\n").split("\t")
+            kind, face, clip, wrap, size = map(int, stream.readline().split())
+            if not 0 <= size <= 1048576:
+                raise ValueError("bad desktop run length")
+            rect = tuple(int(v) / 64 for v in (x, y, w, h))
+            run = stream.read(size)
+            if len(run) != size:
+                raise ValueError("short desktop run")
+            self.tree.append(Node(int(parent), int(role), key, rect, kind, face, clip, wrap, run.decode()))
+        self.layout = "".join(lines)
+
+    def send(self, key, mods=0, x=0, y=0, value=""):
+        data = value.encode()
+        self.task.stdin.write(struct.pack("<5I", key, mods, x, y, len(data)) + data)
+        self.task.stdin.flush()
+        self.receive()
+
+
+@contextmanager
+def connect(scene):
+    cmd = [HERE / "build/desktop", HERE / "reference" / f"{scene}.kn", "--live"]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as task:
+        try:
+            yield Window(task)
+        finally:
+            task.stdin.close()
+            task.stdout.close()
+            try:
+                task.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                task.kill()
+                task.wait()
+                raise
+        if task.returncode:
+            raise subprocess.CalledProcessError(task.returncode, cmd)

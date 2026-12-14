@@ -110,10 +110,10 @@ per visible timeline and 4,096 elements across the window. It rejects longer his
 The state file, decoded strings and labels share a 1 MiB arena. The font
 metrics cover the sample characters and elision fits one scalar at a time.
 Split shares are equal. Starter buttons fit one row. Histories are idle,
-unpaged and free of live jobs. The check compares layout, not paint,
-opacity, text content or resolved styles. Full shaping, resizing, edit
-history, attachments, quotes, inspector, other pages, popups,
-actions, rendering and a running window remain open.
+unpaged and free of live jobs. The comparisons cover geometry, text widths,
+picks and editor snapshots. They do not establish parity for color, opacity,
+rich text, glyph placement or every label. Divider drags, edit history,
+attachments, quotes, inspector, other pages and popups remain open.
 
 ## Pointer checks
 
@@ -144,6 +144,39 @@ inserts a newline. Arrow and deletion targets are scalar boundaries.
 Grapheme clusters, IME, soft-line motion, undo and submit remain open.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
+
+## Offline window
+
+`src/live.kn` keeps the task alive across input events. `host.py` exchanges
+frame records over pipes. `window.py` connects a GTK 4 drawing area, pointer
+and keyboard to that task. `paint.py` uses Cairo, Pango and librsvg to draw
+the tree with the project's brand and provider assets and the control paths
+in `desktop/src/controls.rs`. The Linux host needs Python 3 with PyGObject,
+PyCairo and introspection data for those libraries.
+
+After building, `kern/desktop/window.py split-black` starts the optional
+native window. The checks never launch it. It runs only synthetic scenes.
+Click a title, prompt or tab to focus a pane. Type ASCII, select with Shift
+and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
+restore, or scroll a conversation and return to its end. Prompt clicks
+retain the existing caret. Wheel events move 48 points per step. Other
+controls are visual only. There is no store, provider, send or OS clipboard
+connection. Closing the process discards the drafts.
+
+`live_test.py` compares the initial and edited live trees to Rust and
+replays all editor snapshots. It checks wheel isolation, return to end,
+zoom, tab activation, restoration after resize and three bad packets.
+A live request carries five little-endian unsigned words (key, modifiers,
+x, y and payload length) followed by up to 65,536 bytes of UTF-8. Event
+16 sets window dimensions and 17 scrolls the viewport at the pointer.
+The four drafts share 256 KiB of scratch space and compact after each edit.
+`paint_test.py` draws each scene to a Cairo image in memory and rejects
+blank frames. GTK presentation and native event delivery remain untested.
+
+See [Rune needs](../rune-needs.md) for shared component work. The local
+layout still computes flex distribution, wrapping and field clipping.
+Evaluate Rune `line` (`ce2410c`), `greedy` (`5f912a7`) and `field_scroll`
+(`49d700e`) against the frozen scenes before replacing those calculations.
 
 ## Kern gaps
 

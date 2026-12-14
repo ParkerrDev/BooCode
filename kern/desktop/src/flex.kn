@@ -579,6 +579,8 @@
       request = 0;
     }
     let y = stick_settle(1, 1, follow, request, limit, 0, 0, 0);
+    scroll_y[r] = y;
+    scroll_max[r] = limit;
     away[r] = stick_far(y, limit, 56 * 64);
     if away[r] < 0 {
       fail("invalid scroll range");

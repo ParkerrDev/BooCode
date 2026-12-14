@@ -124,6 +124,8 @@
     if away[r] == 1 && wide_ > f32(192) && high > f32(90) {
       placed(1, round_pt((wide_ - f32(116)) / f32(2)), high - f32(42), f32(116), f32(30));
       keyed(cur, put(ar, ap, "scroll-end"));
+      paint_kind[cur] = 8;
+      focus_pane[cur] = pane_number(r);
       center(cur);
       gap(cur, 5);
       draw_icon(14);
