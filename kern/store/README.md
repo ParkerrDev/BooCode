@@ -45,12 +45,14 @@ rusqlite code the Rust build uses.
 | One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
 | Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
 | One-time import of every table | none (new) | the 23 cases above run on the imported tables | |
-| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 200 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 200+ |
-| Shared reading: queries on writable stores hold `DIR/lock` shared until it ends | none (Kern's data layer) | `replay.py`: a reader waits while another process holds the lock alone, then answers | 1 |
+| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
+| Queries hold a shared lock on `DIR/lock` until exit | none (Kern's data layer) | `replay.py`: readers wait for an exclusive lock with file modes 0600 and 0400, reject an invalid lock path, and read an immutable snapshot without a lock file | 4 |
 | Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Kern's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
 
-The read-only fallback for a directory where no lock file can be opened
-assumes the directory is immutable. Writers always require the lock.
+If a reader lacks write access, it opens the existing lock file read-only
+and takes a shared lock. If permissions or a read-only filesystem prevent
+creation and the lock file is absent, the reader assumes the snapshot is
+immutable. Other errors stop the query. Writers always require the lock.
 
 ### Editing
 

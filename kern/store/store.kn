@@ -93,12 +93,20 @@ task(1) {
     return log_append(start,arena_used-start);
   }
 
-  # Hold DIR/lock shared until the task ends, so a writer or a compaction
-  # cannot change the tables while this task reads them. A directory where
-  # the lock file cannot be made is read without it.
+  # Keep the shared lock until exit. Only a read-only snapshot with no
+  # existing lock file can be read without a lock.
   proc read_lock() {
     let n=put(path,put(path,dir_n,"/"),"lock");
-    try let fd=create(path,n,1,384) else { return 0; }
+    try let fd=create(path,n,1,384) else {
+      let err=errno();
+      if err!=13 && err!=30 { fail("store: cannot open the lock file"); }
+      try let ro=open(path,n) else {
+        if errno()==2 { return 0; }
+        fail("store: cannot open the lock file");
+      }
+      try lock(ro,1) else { fail("store: cannot lock the store"); }
+      return 0;
+    }
     try lock(fd,1) else { fail("store: cannot lock the store"); }
     return 0;
   }

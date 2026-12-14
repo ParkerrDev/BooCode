@@ -122,7 +122,7 @@ def compare(name, store, tables, transactions, touched):
 
 
 def main():
-    seeds = int(sys.argv[3]) if len(sys.argv) > 3 else 200
+    seeds = int(sys.argv[3]) if len(sys.argv) > 3 else 300
     with tempfile.TemporaryDirectory(dir=os.environ.get("STORE_TMP")) as work:
         store = os.path.join(work, "store")
         shutil.copytree(HERE / "reference" / "store", store)
@@ -225,16 +225,37 @@ def answers(store, tables, log_path):
 def readers_wait(store):
     import fcntl
     import time
-    with open(os.path.join(store, "lock"), "a+b") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        reader = subprocess.Popen([STORE, store, "threads"], stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE)
-        time.sleep(0.3)
-        waiting = reader.poll() is None
-        fcntl.flock(held, fcntl.LOCK_UN)
-    out, _ = reader.communicate(timeout=60)
-    if not waiting or reader.returncode != 0 or not out:
-        failures.append("a reader did not wait for the exclusive lock")
+    path = Path(store, "lock")
+    with path.open("a+b") as held:
+        for mode in (0o600, 0o400):
+            path.chmod(mode)
+            fcntl.flock(held, fcntl.LOCK_EX)
+            try:
+                reader = subprocess.Popen([STORE, store, "threads"], stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE)
+                time.sleep(0.3)
+                waiting = reader.poll() is None
+            finally:
+                fcntl.flock(held, fcntl.LOCK_UN)
+                path.chmod(0o600)
+            out, _ = reader.communicate(timeout=60)
+            if not waiting or reader.returncode != 0 or not out:
+                failures.append(f"reader did not wait for exclusive lock with mode {mode:o}")
+    path.unlink()
+    path.mkdir()
+    try:
+        r = run(store, "threads")
+        if r.returncode == 0 or r.stdout or b"lock" not in r.stderr:
+            failures.append("reader ignored an invalid lock path")
+    finally:
+        path.rmdir()
+    Path(store).chmod(0o555)
+    try:
+        r = run(store, "threads")
+        if r.returncode != 0 or not r.stdout:
+            failures.append("reader could not open an immutable snapshot without a lock")
+    finally:
+        Path(store).chmod(0o755)
 
 
 def payload(transaction):
