@@ -195,7 +195,8 @@ impl Studio {
         };
         let mut at = 0;
         for (range, url, title) in &chips {
-            pane.draft.insert(text.get(at..range.start).unwrap_or_default());
+            pane.draft
+                .insert(text.get(at..range.start).unwrap_or_default());
             pane.draft.insert_pill(url.as_str(), title);
             at = range.end;
         }
@@ -250,9 +251,14 @@ impl Studio {
             .gap(1.)
             .padding(5.)
             .child(
-                self.menu_item("thread-menu-reference", "Copy reference", Icon::Copy, Input::Reference(id))
-                    .help(format!("{what} · {shortcut}"))
-                    .child(text(what).font(CAPTION).color(c.muted)),
+                self.menu_item(
+                    "thread-menu-reference",
+                    "Copy reference",
+                    Icon::Copy,
+                    Input::Reference(id),
+                )
+                .help(format!("{what} · {shortcut}"))
+                .child(text(what).font(CAPTION).color(c.muted)),
             )
             .child(self.menu_item("thread-menu-link", "Copy link", Icon::Link, Input::Link(id)));
         Some(
@@ -274,11 +280,7 @@ impl Studio {
             .h(32.)
             .gap(9.)
             .child(icon.draw(15., c.muted))
-            .child(
-                row()
-                    .grow(1.)
-                    .child(text(label).font(LABEL).color(c.text)),
-            )
+            .child(row().grow(1.).child(text(label).font(LABEL).color(c.text)))
     }
 }
 

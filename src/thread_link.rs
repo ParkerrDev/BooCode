@@ -30,7 +30,10 @@ impl ThreadLink {
     fn at_start(text: &str) -> Option<(Self, usize)> {
         let rest = text.strip_prefix(PREFIX)?;
         let hex = rest.get(..WORKSPACE_DIGITS)?;
-        if !hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        if !hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return None;
         }
         let workspace = u128::from_str_radix(hex, 16).ok()?;
@@ -41,7 +44,9 @@ impl ThreadLink {
             .take_while(u8::is_ascii_digit)
             .count();
         let id = after.get(..digits)?;
-        if id.is_empty() || id.starts_with('0') || after.as_bytes().get(digits).is_some_and(joins)
+        if id.is_empty()
+            || id.starts_with('0')
+            || after.as_bytes().get(digits).copied().is_some_and(joins)
         {
             return None;
         }
@@ -84,7 +89,7 @@ impl fmt::Display for ThreadLink {
 }
 
 /// A byte that would continue a link past its thread number.
-fn joins(b: &u8) -> bool {
+fn joins(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'%')
 }
 
@@ -105,7 +110,7 @@ pub fn find(text: &str) -> Vec<Found> {
             break;
         }
         let before = text.get(..start).unwrap_or_default();
-        if before.as_bytes().last().is_some_and(joins)
+        if before.as_bytes().last().copied().is_some_and(joins)
             || found.last().is_some_and(|f| f.range.end > start)
         {
             continue;
@@ -141,7 +146,10 @@ pub fn find(text: &str) -> Vec<Found> {
 /// The opening bracket and unescaped label of a Markdown link whose text ends `before`.
 fn labelled(before: &str) -> Option<(usize, String)> {
     let close = before.len().checked_sub(2)?;
-    let line = before.get(..close)?.rfind('\n').map_or(0, |n| n.saturating_add(1));
+    let line = before
+        .get(..close)?
+        .rfind('\n')
+        .map_or(0, |n| n.saturating_add(1));
     let segment = before.get(line..close)?;
     if segment.len() > MAX_LABEL.saturating_mul(4) {
         return None;

@@ -350,8 +350,14 @@ impl Studio {
             .center_y()
             .child(item)
             .child(
-                small(format!("thread-more-{id}"), "Thread actions", Icon::More, c, Action::Reference(menu))
-                    .group_opacity(if open { 1. } else { 0. }, 1.),
+                small(
+                    format!("thread-more-{id}"),
+                    "Thread actions",
+                    Icon::More,
+                    c,
+                    Action::Reference(menu),
+                )
+                .group_opacity(if open { 1. } else { 0. }, 1.),
             )
     }
 

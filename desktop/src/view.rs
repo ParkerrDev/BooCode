@@ -4,8 +4,8 @@ use crate::{
         BODY, CAPTION, CODE, Icon, LABEL, TITLE, brand, button, named, small, tool, tool_frame,
     },
 };
-use rune::{Cx, El, Key, ScrollSpec, TextStyle, col, el, row, text, text_input};
 use omarchycode::thread_link::ThreadLink;
+use rune::{Cx, El, Key, ScrollSpec, TextStyle, col, el, row, text, text_input};
 
 use crate::find::{Marks, Row};
 use crate::frame::{Frame, HEIGHT as TOOLBAR_HEIGHT};

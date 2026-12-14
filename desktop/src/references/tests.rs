@@ -54,7 +54,10 @@ fn desk(dir: &TempDir) -> Result<Desk> {
 }
 
 fn clipboard(board: &MemoryClipboard) -> String {
-    board.text().map(|t| t.as_str().to_owned()).unwrap_or_default()
+    board
+        .text()
+        .map(|t| t.as_str().to_owned())
+        .unwrap_or_default()
 }
 
 fn key(rt: &mut Runtime<Studio>, key: Key, mods: Mods) {
@@ -63,18 +66,37 @@ fn key(rt: &mut Runtime<Studio>, key: Key, mods: Mods) {
     rt.frame(0.);
 }
 
-/// Pastes what the clipboard holds into the composer of pane 1, as Ctrl+V does.
+/// Pastes what the clipboard holds into the composer of pane 1 with Ctrl+V. The clipboard
+/// answers after the key's frame and the paste lands in the next one.
 fn paste_back(rt: &mut Runtime<Studio>) -> Result<()> {
     rt.update(|s, _| s.active.draft = TextEdit::default());
     click(rt, "pane-1/prompt")?;
     key(rt, Key::Command('v'), Mods::CMD);
+    rt.frame(0.);
     Ok(())
+}
+
+/// Ctrl Shift C as the window's key handler receives it: Rune lowercases the letter.
+fn copy_shortcut(rt: &mut Runtime<Studio>) -> bool {
+    let event = KeyEvent {
+        key: Key::Command('c'),
+        mods: Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    };
+    let mut handled = false;
+    rt.update(|s, tx| handled = s.key(&event, tx));
+    rt.frame(0.);
+    handled
 }
 
 fn right_click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
     rt.settle_all();
     rt.frame(0.);
-    let (x, y) = rt.find(id).with_context(|| format!("no element for {id}"))?;
+    let (x, y) = rt
+        .find(id)
+        .with_context(|| format!("no element for {id}"))?;
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rt.frame(0.);
@@ -109,9 +131,16 @@ fn copy_reference_and_paste_back_for_linked_and_unlinked_threads() -> Result<()>
     click(&mut rt, "thread-menu-reference")?;
     ensure!(clipboard(&board) == PULL, "copied {:?}", clipboard(&board));
     ensure!(rt.state.note.as_deref() == Some("PR link copied"));
-    ensure!(rt.find("thread-menu").is_none(), "the menu closes after a copy");
+    ensure!(
+        rt.find("thread-menu").is_none(),
+        "the menu closes after a copy"
+    );
     paste_back(&mut rt)?;
-    ensure!(rt.state.active.draft.text == PULL, "{:?}", rt.state.active.draft.text);
+    ensure!(
+        rt.state.active.draft.text == PULL,
+        "{:?}",
+        rt.state.active.draft.text
+    );
     ensure!(chips(&rt).is_empty(), "a pull request stays a link");
 
     right_click(&mut rt, &format!("thread-{plain}"))?;
@@ -149,7 +178,12 @@ fn a_chip_survives_a_restart_and_backspace_removes_it_whole() -> Result<()> {
     ensure!(saved == format!("See [{PLAIN}]({link}) first"), "{saved}");
     let again = restore(&saved, Some(workspace));
     ensure!(again.text == rt.state.active.draft.text);
-    ensure!(again.pills().map(|(_, id)| id.to_owned()).eq([link.clone()]));
+    ensure!(
+        again
+            .pills()
+            .map(|(_, id)| id.to_owned())
+            .eq([link.clone()])
+    );
     let elsewhere = restore(&saved, Some(workspace ^ 1));
     ensure!(elsewhere.text == saved && elsewhere.pills().next().is_none());
 
@@ -179,16 +213,19 @@ fn copy_link_shortcut_and_links_from_elsewhere() -> Result<()> {
     click(&mut rt, &format!("thread-more-{linked}"))?;
     click(&mut rt, "thread-menu-link")?;
     let link = format!("p3code://thread/{workspace:032x}/{linked}");
-    ensure!(clipboard(&board) == link, "Copy link copies the thread, not its PR");
+    ensure!(
+        clipboard(&board) == link,
+        "Copy link copies the thread, not its PR"
+    );
 
     click(&mut rt, &format!("thread-{linked}"))?;
     board.set_text("");
-    let shift = Mods {
-        shift: true,
-        ..Mods::CMD
-    };
-    key(&mut rt, Key::Command('C'), shift);
-    ensure!(clipboard(&board) == PULL, "Ctrl Shift C copied {:?}", clipboard(&board));
+    ensure!(copy_shortcut(&mut rt), "Ctrl Shift C is a shortcut");
+    ensure!(
+        clipboard(&board) == PULL,
+        "Ctrl Shift C copied {:?}",
+        clipboard(&board)
+    );
 
     let foreign = format!("p3code://thread/{:032x}/{plain}", workspace ^ 1);
     board.set_text(&foreign);

@@ -74,7 +74,7 @@ fn markdown_labels_stay_on_one_line() {
 fn copy_reference_prefers_the_latest_linked_pull_request() -> crate::Result<()> {
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
-    let project = store.snapshot()?.projects.first().map(|p| p.id).unwrap_or(1);
+    let project = store.snapshot()?.projects.first().map_or(1, |p| p.id);
     let linked = store.thread(project, "Codex", None)?;
     let plain = store.thread(project, "Codex", None)?;
     store.db()?.execute_batch(&format!(
@@ -107,7 +107,10 @@ fn copy_reference_prefers_the_latest_linked_pull_request() -> crate::Result<()> 
         .collect();
     assert!(pulls.contains(&(linked, Some("https://github.com/o/r/pull/7".into()))));
     assert!(pulls.contains(&(plain, None)));
-    assert_eq!(store.thread_by_id(linked)?.pull.as_deref(), Some("https://github.com/o/r/pull/7"));
+    assert_eq!(
+        store.thread_by_id(linked)?.pull.as_deref(),
+        Some("https://github.com/o/r/pull/7")
+    );
     Ok(())
 }
 
@@ -115,7 +118,7 @@ fn copy_reference_prefers_the_latest_linked_pull_request() -> crate::Result<()> 
 fn links_open_only_threads_of_this_workspace() -> crate::Result<()> {
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
-    let project = store.snapshot()?.projects.first().map(|p| p.id).unwrap_or(1);
+    let project = store.snapshot()?.projects.first().map_or(1, |p| p.id);
     let id = store.thread(project, "Codex", None)?;
     let own = store.thread_link(id)?;
     assert_eq!(store.linked_thread(own)?.id, id);
@@ -135,7 +138,10 @@ fn links_open_only_threads_of_this_workspace() -> crate::Result<()> {
         ..own
     };
     let err = store.linked_thread(gone).err().map(|e| e.to_string());
-    assert_eq!(err.as_deref(), Some("This thread is no longer in this workspace"));
+    assert_eq!(
+        err.as_deref(),
+        Some("This thread is no longer in this workspace")
+    );
     assert!(store.thread_argument("p3code://thread/x").is_err());
     assert!(store.thread_link(id.saturating_add(100)).is_err());
     Ok(())

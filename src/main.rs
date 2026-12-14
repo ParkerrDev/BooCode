@@ -667,7 +667,10 @@ fn agents(store: &Store, args: &[String]) -> Result<()> {
 }
 fn open(draft: String) -> Result<()> {
     let mut cmd = Command::new(sibling("omarchycode-desktop")?);
-    if draft.trim_start().starts_with(omarchycode::thread_link::PREFIX) {
+    if draft
+        .trim_start()
+        .starts_with(omarchycode::thread_link::PREFIX)
+    {
         let thread = Store::open()?.thread_argument(&draft)?;
         cmd.env("OMARCHYCODE_THREAD", thread.to_string());
     } else if draft.starts_with("p3code://") {

@@ -54,6 +54,11 @@ impl History {
 }
 
 impl Data {
+    /// A new thread in the first project, where the window starts.
+    pub fn blank_target(&self) -> Target {
+        Target::blank(self.overview.projects.first().map_or(1, |p| p.id))
+    }
+
     pub fn default_provider(&self) -> String {
         let available = &self.overview.providers;
         self.settings

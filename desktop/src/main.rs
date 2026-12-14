@@ -340,7 +340,6 @@ impl Studio {
     }
 
     fn new_workspace(store: Option<Store>, data: Data, note: Option<String>) -> Self {
-        let target = Target::blank(data.overview.projects.first().map_or(1, |p| p.id));
         Self {
             source: projects::Source::default(),
             remote_url: TextEdit::default(),
@@ -356,7 +355,7 @@ impl Studio {
             experiments: experiments::State::default(),
             library: actions::Library::default(),
             store,
-            active: Pane::new(1, target, data.default_provider()),
+            active: Pane::new(1, data.blank_target(), data.default_provider()),
             data,
             worker: None,
             drafts: Vec::new(),
@@ -685,11 +684,7 @@ impl Studio {
             Action::Reference(input) => self.reference_input(input, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
-            Action::Fill(value) => {
-                self.active.draft.insert(&value);
-                self.draft_changed(tx);
-                self.dismiss(tx);
-            }
+            Action::Fill(value) => self.fill(&value, tx),
             Action::Reuse(index) => self.reuse(index, tx),
             Action::Submit => self.submit(),
             Action::Inspect => self.inspect(),
@@ -697,6 +692,13 @@ impl Studio {
             rest => self.edit_action(rest, tx),
         }
     }
+    /// Puts a chosen value into the draft and closes the panel that offered it.
+    fn fill(&mut self, value: &str, tx: &mut Tx) {
+        self.active.draft.insert(value);
+        self.draft_changed(tx);
+        self.dismiss(tx);
+    }
+
     fn edit_action(&mut self, action: Action, tx: &mut Tx) {
         match action {
             Action::Dictate(input) => self.dictate(input, tx),
