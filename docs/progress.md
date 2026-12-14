@@ -30,6 +30,35 @@ overlap the product rows. Keep them separate when counting outcomes.
 | Actions | Partial | [Count operations](action-learning-checks.json), [164 requests](request-checks.json) and [three naming conventions](naming-checks.json) support checked reuse. [Branch rules](branch-actions.md) and [release titles](release-titles.md) passed in two projects each with one local model. [Scripted choices](action-language.md#how-quickly-the-estimate-changes) test five patterns. [Failure recovery](action-language.md#fix-a-failed-count) covers all seven counts. [Skill transfer](project-skills.md#what-changed-on-december-13) covers six projects, complete rules and partial updates. [Revision replay](skill-output-replay.json) checks one conflicting instruction. Investigate incorrect responses and test independent models. |
 | Website | Partial | Interactive checks cover Boo, the brain fallback, [Undo send](../website/index.html#undo-example), keyboard controls, learning and benchmark charts. Finish the physical phone review, parrot realism and missing comparisons. |
 
+## A2. Paused T3 work and sessions, December 13
+
+Built at `79c8d08` on strixy. Imports now carry T3 provider sessions as
+resumable references, and open runs, waiting requests, outbox side effects,
+goals, background tasks and planned limit continuations as paused records. A
+later import gives each record T3's final status. Scheduled tasks import
+paused without webhook tokens or secrets. Unsupported thread, project and
+settings state is kept as data, and each key is counted. Nothing is sent,
+answered or replayed.
+
+The seven tests in `tests/migration_state.rs` passed with the twenty existing
+migration tests. They cover repeat imports, closing finished work, session and
+schedule conflicts with full rollback, credentials left out of every workspace
+file, and an import killed inside its write transaction; a probe confirmed the
+kills landed with uncommitted data and committed nothing. `bin/check-migration`
+on a private snapshot of `statev2.sqlite` with `--config` imported 22,003
+messages, 625 sessions, 32 paused records and 2 schedules, and counted 111
+unsupported keys. The repeat added nothing. Integrity, roots, session counts,
+97 attachment digests and the credential scan passed.
+
+Merged with the A1 plan turn work, one A1 test failed: its T3 fixture has a
+runs table without the `status` column the paused import reads. The import
+now checks every column a record kind reads and skips that kind when a
+column is missing, as an older T3 would need. The desktop UI check that
+failed from a Git checkout under load now runs from a temporary folder,
+because the first project follows the working folder and its Git details
+moved the title bar mid-check. What still requires T3 is listed in
+[decisions](decisions.md#what-still-requires-t3).
+
 ## A3. Runtime boundaries, December 13
 
 Every tracked file outside Rust now has a class and a reason in
@@ -73,6 +102,30 @@ a cgroup above it already has a ceiling, and `bin/test` runs itself under it.
 [`bin/offload HOST`](../bin/offload) copies the tree to another machine and
 runs the portable Rust half there with this machine's Rust version.
 `bin/test --rust-on mac` does that while the Linux half runs here.
+
+That guard failed the same evening. At 21:00 four agents built at once: a
+workspace build linking the desktop test binaries, a workspace Clippy run, a
+GPU render and a desktop Clippy run, each Cargo run free to start 30
+compilers. The 24 GB ceiling had assumed the local model needs 26 GB, but
+with its mapped model files it keeps about 37 GB resident, so the agents'
+share left the desktop about 1 GB. strixy stopped responding for 15 minutes
+and was power-cycled; its journal ends at 21:00:19. The Mac ran no build. Its
+keyboard and mouse come from strixy through openair-kvm, so it lost its input
+at the same moment. The disk weights never acted either: this NVMe uses the
+kyber scheduler, which ignores them.
+
+Every compiler now starts through [`bin/rustc-slot`](../bin/rustc-slot), Cargo's
+`rustc-wrapper` in `.cargo/config.toml`, so the limit holds in every checkout
+and worktree however many agents build. At most six compilers run on the
+machine at once, and only one of them works on the five crates that each need
+about 3 GB (`rune` and the four workspace crates). A compiler starts only while
+3 GB are free, and it is the kernel's first choice if memory still runs out.
+`app-t3code.slice` is now capped at 10 GB high, 13 GB max, no swap and 24
+cores, and `app-graphical.slice` keeps 3 GB protected. `bin/guard` queues
+guarded commands one at a time unless `P3_GUARD_SLOTS` says otherwise, and
+`bin/offload` runs one command at a time on the other machine, on half its
+cores. Dev builds keep line tables only, and dependencies carry no debug
+information.
 
 Two waves of Haiku reviewers classified 593 tests and scripts against the
 timing baseline. Removed were tests that wait on timers or settle loops,
@@ -4605,7 +4658,7 @@ the disposable workspace. Counts change as the source evolves.
 | ID | State | Evidence and next acceptance check |
 | --- | --- | --- |
 | A1 | Partial | [GitHub GH1 to GH11](github.md) and [Hermes H1 to H7](delegation.md) extend the installed and upstream inventory. Verify each workflow with T3 unavailable. |
-| A2 | Partial | [Import](../src/history.rs). History, files, plan and agent records, model choices and supported preferences exercised. Remaining work includes unsupported settings, outstanding jobs, session state and recovery. |
+| A2 | Partial | [Import](../src/history.rs) and [paused T3 state](../src/history/pending.rs). History, files, plan and agent records, model choices and supported preferences exercised. Provider sessions import as resumable references. Open runs, waiting requests, side effects, goals, background tasks and limit continuations import as paused records that close when T3 finishes them. Scheduled tasks import paused without webhook credentials, and unsupported settings and fields are kept and counted ([what still requires T3](decisions.md#what-still-requires-t3)). [State tests](../tests/migration_state.rs) cover repeat, killed, conflicting and rolled-back imports. Duplicate native imports, applying kept thread and project state, and refreshing settings after the first snapshot remain open. |
 | A3 | Partial | [Boundaries](boundaries.md) list all 871 tracked files outside Rust by class, and `tests/boundaries.py` keeps the list complete. The watcher refresh and themed icon now run in the Rust CLI behind one-line entry points. pBrain passed `tests/brain.py --live --bundled` with pBrainShell absent. Port or replace the bundled agent-sync (Python) and agent-workspace (Bash). |
 | B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures during [long history searches](history-search.md). Exercise authenticated models, focus and narrow windows on both displays. |
 | B1-T | Partial | [Foot test](../bin/check-agent-terminal) passed four streaming CLI processes, resize and independent cancellation. Verify real provider streams and long-history scrolling on both desktops. |
