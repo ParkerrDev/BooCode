@@ -42,7 +42,7 @@ fn fixture(dir: &TempDir, theme: &str) -> Result<(Store, Vec<i64>)> {
     Ok((store, ids))
 }
 
-fn dialogue() -> Vec<omarchycode::Message> {
+pub(crate) fn dialogue() -> Vec<omarchycode::Message> {
     [
         (1, "user", "Can we reopen the last workspace without losing unsent drafts?"),
         (2, "assistant", "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."),
@@ -389,7 +389,8 @@ fn timeline_sample(rt: &mut Runtime<Studio>) -> Result<()> {
                 .and_then(|i| i.checked_sub(1))
                 .and_then(|i| h.messages.get(i))
             {
-                h.transfers.insert(before.id, sample_transfer("Codex", "Claude"));
+                h.transfers
+                    .insert(before.id, sample_transfer("Codex", "Claude"));
             }
             if let Some(reply) = h.messages.iter().rev().find(|m| m.role == "assistant") {
                 let first = omarchycode::FirstRequest {
