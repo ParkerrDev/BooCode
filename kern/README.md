@@ -11,9 +11,12 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | [store](store) | The thread store and history on Kern's own tables, storage and queries, with a one-time import of the SQLite file the Rust build writes | `src/store.rs`, `src/schema.sql`, `src/history*`, `src/recovery*` |
 | [branch](branch) | Durable forks, edits, retries, snapshots and rewinds using the store lock and log | `src/branches.rs`, `src/history*` |
 | [recovery](recovery) | Private per-window editors and autosave timing | `src/session.rs`, `src/session/drafts.rs`, `desktop/src/session.rs` |
+| [watch](watch) | Run one saved text turn through the provider, reduce output and persist its receipt | `src/run.rs`, `src/turn.rs` |
+| [send](send) | Countdown, queued follow-ups and private interrupted release recovery | `src/send_grace.rs`, `desktop/src/session.rs` |
+| [statistics](statistics) | Usage, cost, model rankings and first-request averages | `src/statistics.rs` |
 | [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
 
-The [offline desktop](desktop/README.md#offline-window) can open a snapshot of saved panes or selected conversations in an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads and forks messages. The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
+The [offline desktop](desktop/README.md#offline-window) can open a snapshot of saved panes or selected conversations in an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads, edits and forks messages, and searches sent prompts. The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
 
 Kern replaces SQLite, JSON, CSV and TOON with its own data forms, tables and queries, so P3's data becomes Kern records and tables. JSON remains only where outside programs speak it, such as the provider command lines, and old SQLite, JSON and TOML files get one-time readers.
 

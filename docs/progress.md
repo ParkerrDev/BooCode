@@ -103,8 +103,7 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   delay before the store edit let us type while saving. The earlier
   text committed and the newer text remained editable. Saving that
   copy left the original conversation's private checkpoint unchanged.
-  Catalog search, sent prompts, rich references, sync and native Mac
-  and physical phone checks still need coverage.
+  Rich references, peer sync, native Mac and physical phone checks remain open.
 * **Desktop text.** The live renderer matched 95 Unicode runs. At
   `32572d1` the editor matched 1,368 keyboard actions at 228 carets
   against the Unicode 18 Rust capture. Shared Rune uses Unicode 17 by
@@ -126,6 +125,46 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   History is limited to 128 changes and 1 MiB per editor. A closed pane
   or a process restart discards that history. Real concurrent agent
   streams and the other clients still need equivalent checks.
+
+* **B3, saved messages.** At `8c39ebc`, [the editor](../kern/desktop/README.md#edit-a-message)
+  opens a prompt, reply or error on its saved version. Each edit, undo
+  and redo matched the ordinary native store byte for byte, including
+  after compaction. The tests cover earlier versions, editing on a branch,
+  running threads, competing writers, a changed pane order, corrupt input
+  and disconnects before acknowledgement. One of two simultaneous writes
+  committed. The loser left the store unchanged. In an isolated GTK
+  window, Ctrl+S saved a reply. Older and Escape restored an unsaved edit
+  with its backwards selection. Typing replaced the selected character.
+  Ctrl+Z restored it, and saved undo and redo survived reopening the message.
+  Edits require an idle, stopped or failed thread. Unsaved transcript edits
+  are window-local. The editor cannot open a reply over 256 KiB.
+* **B3, sent prompts.** At `9c218c7`, [16 searches](../kern/desktop/sent_test.py)
+  matched Rust's SQL on the same imported rows. The check covers results
+  past the first 500, literal wildcards, newlines, mixed case, Unicode,
+  a 128 KiB body, duplicate reuse, isolation and pagination at 480 by 360.
+  On the same GTK desk, save a prompt edit, press Ctrl+P, select Sent
+  prompts, enter a mixed-case substring and press Enter. Clicking the
+  matching result inserted it after the private text. Ctrl+Z removed
+  only the insertion and Ctrl+Shift+Z restored it. Queries are limited
+  to 512 UTF-8 bytes and use SQLite's default ASCII case folding.
+* **Integrated desktop and turns.** At `31fa097` all eight then-registered
+  suites passed `kern/verify`, as did three Rust catalog tests, formatting,
+  strict Clippy for the affected packages and examples, and inventory.
+  The line break check matched 386 layouts and 1,936 line endings and
+  widths. The native store matched six Rust text turns, all 16 receipt
+  outcomes, 200 truncated prefixes and 57 malformed packets.
+  The volatile send controller matched 53 Rust snapshots. The live
+  desktop had no release path to the controller in this build.
+* **B1 and G13, provider delivery.** The [native watcher](../kern/watch/README.md)
+  at `da624b8` joins the store, runner and reducer over private pipes.
+  `bin/guard kern/watch/check` exercised the 16 Rust outcomes end to end
+  with synthetic children, including first context and measured zero,
+  missing usage, per-model totals, tools, launch mode and terminal states.
+  A mode change during a turn retained the original mode. After replacing
+  a running turn, the old completion failed and left the new log unchanged.
+  Reopening after compaction retained the elapsed duration. Cancellation
+  released a child-held lock. Closing the reader before acknowledgement
+  stopped the saved turn. No real accounts or external providers ran.
 
 ### Kern workspace timings
 
@@ -179,11 +218,12 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, connect the send countdown, durable turn records, provider delivery and review
-decisions to a saved conversation. Check cancellation, late updates,
-first-request context, launch mode and restart before enabling live sends.
-Add catalog search and sent prompts and test concurrent edits across peers.
-Retain the originals until recovery is verified.
+Next, bind durable release tickets to store acceptance and reconcile
+uncertain releases before connecting the desktop countdown to the watcher.
+Exercise approvals, cancellation and restart without automatic resends.
+Show usage and first-request measurements in the live desktop. Repeat
+transcript edits and catalog synchronization across peers. Retain the
+originals until recovery is verified.
 
 ## Daily workflow audit
 
