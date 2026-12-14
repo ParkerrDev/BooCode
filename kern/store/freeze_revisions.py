@@ -5,8 +5,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.environ["KERN_TREE"])
-from forms.log import MAGIC, Delete, Put, record
-from forms.storage import decode
+from forms.log import MAGIC, Delete, Put, apply, record
+from forms.storage import decode, encode
 
 
 def snapshot(directory):
@@ -49,7 +49,16 @@ def main(work, importer):
             directory = work / db.stem
             subprocess.run([importer, db, directory], check=True, timeout=60)
             after = snapshot(directory)
-            log.write(record(delta(before, after)))
+            changes = list(delta(before, after))
+            # The frozen deltas must also reproduce the exact KTB1 files
+            # emitted by the Rust importer at every compaction boundary.
+            names = {op.table for op in changes}
+            tables = {name: decode(before[name]) for name in names}
+            merged = apply(tables, [changes], dict.fromkeys(tables, 1))
+            for name, table in merged.items():
+                if encode(table) != after[name]:
+                    raise ValueError(f"checkpoint {i} cannot reproduce {name}")
+            log.write(record(changes))
             before = after
 
 

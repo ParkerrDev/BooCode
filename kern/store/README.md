@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py and revisions.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py and compact.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -160,10 +160,49 @@ user and assistant rows. The row operation also accepts the schema's error role.
 Negative controls: a changed expected row fails the check, and a flipped
 byte in a table file is refused with `ktb: table checksum mismatch`.
 
+### Compaction and restart
+
+Run `store DIR compact` explicitly. It takes the same exclusive lock as
+edits, checks the current log and syncs it and the directory. Before
+publishing anything it validates every touched table and every committed
+change, including overwritten puts and deletes. Only the eight tables
+changed by edits plus `conversation_branches`, `handoff_revisions` and
+`thread_speed` are supported. All use a single leading integer key,
+including the imported rowid of `handoff_revisions`. The checks cover
+column order, types, nullability and keys. They do not enforce all SQL
+constraints or foreign keys for raw `append` calls.
+
+The task prepares the KTB1 images in memory. For each changed table it
+creates a new file with mode 0600, writes the image, syncs and closes it,
+renames it over the table and syncs the directory. Only after the last
+directory sync does it install a four-byte `KTL1` log the same way.
+A missing log or a clean four-byte log already needs no work. A restart
+can replay the old log over any mix of old and new tables. Run compact
+again to finish. It skips existing `.compact.0` through `.compact.63`
+names without modifying them and fails if all are occupied. Replacements
+require regular files with a single link and a stable directory shared
+only by cooperating processes.
+
+A short magic prefix or incomplete append can be retired. Compaction
+refuses damage before committed data, an invalid full frame header or
+a complete final frame that fails validation. Normal reads still use
+KTL1 torn-tail rules. The 160 MiB arena must fit the log, changed input
+files and encoded outputs. The task reserves room for replay after any
+partial installation, including growth in the decoded cell pool. It fails
+before replacing files if these limits would be exceeded.
+
+[compact.py](compact.py) starts on the imported store and compacts the
+setup and each successful revision in a fresh process. It compares the
+bytes of all 87 tables after each of the 36 calls, including refusals,
+then checks both final transcripts. During `refresh --check` the freezer
+also verifies that replaying each frozen delta and encoding its results
+reproduces the Rust importer's exact table bytes. Repeated compaction,
+absent and partial magic and five interrupted append lengths are covered.
+
 ### Reproducing the checks
 
-The Rust baseline is `b367e01` with its locked dependencies. Run on x86-64
-Linux with a checkout of Kern containing 364b3e3 and 133c6d7. Source
+The Rust baseline is `e293f08` with its locked dependencies. Run on x86-64
+Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task needs only its directory and the native tables and log.
 
@@ -208,6 +247,7 @@ uses tag 6.
 | Gap | Status |
 | --- | --- |
 | KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | Closed by Kern c79db1f: tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits) in `forms/storage.md` and the Python codec. The importer writes both and store.kn reads both |
+| No native KTB1 encoder for compaction | Closed by Kern 0283ee4. `forms/native/encode.kn` emits checksummed tables after replay and `tests/forms_native.py` checks exact bytes against Python |
 | No native KTB1 reader: KTB1 was read only by the Python forms reader | Closed by Kern 133c6d7. `forms/native` supplies the KTB1 reader, KTL1 replay, transaction encoder and framing. `tests/forms_native.py` compares native rows and records with Python |
 | No source inclusion: a Kern task cannot share procedures with another file | Closed by Kern 364b3e3. Explicit `--include DIR` expands nested files before verification and session key capture. `tests/include.py` covers lookup, cycles, proof failures and cache invalidation |
 | No way to change a stored table without rewriting it | Closed by Kern 8e87ed5: KTL1 change logs (`forms/log.md`, reference `forms/log.py`, `tests/forms_log.py`) with keyed puts and deletes, checksummed headers so mid-file damage is refused, and idempotent replay so compaction can stop anywhere. store.kn replays it natively |
@@ -217,6 +257,6 @@ uses tag 6.
 
 ## Next
 
-Compaction under the exclusive lock, then schema changes, history search
-and recovery. Compare each with Rust on the same inputs, including corrupt
+Extend compaction to more schemas, then add schema changes, history search
+and broader recovery. Compare each with Rust on the same inputs, including corrupt
 and locked stores.
