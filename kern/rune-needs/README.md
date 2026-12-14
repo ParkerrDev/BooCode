@@ -6,11 +6,12 @@ Python 3.11 or later and qemu-aarch64-static. The Rust product and the
 existing [desktop implementation](../desktop) stay in place.
 
 `kern/rune-needs/check --rust` first recaptures the reference answers without
-writing into either repository. It needs the locked Rune source under Cargo's
-Git checkouts and one stable debug build of the desktop dependencies. Set
-`P3_DESKTOP_DEPS` to its debug/deps directory if it differs from
-`~/.cache/p3-agents/desktop/target/debug/deps`. The probe links the existing
-libraries read-only. The check uses synthetic inputs and opens no windows.
+changing any fixtures. It needs the locked Rune source under Cargo's Git
+checkouts. Cargo builds the desktop tests offline and identifies the exact
+libraries to link, even if the target contains several versions. To reuse
+a separate build, set `P3_DESKTOP_DEPS` to a debug/deps directory with a
+single build of each dependency. The check uses synthetic inputs and opens
+no windows.
 
 ## Results on both CPUs
 

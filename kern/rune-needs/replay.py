@@ -1,6 +1,7 @@
 """Compare the shared layout tasks to Rune and the Rust desktop's frozen boxes."""
 import argparse
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 from struct import iter_unpack
@@ -103,25 +104,41 @@ def check_desktop(folder):
         print(arch, count, "desktop boxes and", len(expected), "pane boxes", flush=True)
 
 
+def desktop_libraries():
+    # Only Cargo knows which hashes belong to this build in a reused target.
+    if deps := os.environ.get("P3_DESKTOP_DEPS"):
+        return list(Path(deps).glob("lib*.rlib"))
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--offline", "-p", "omarchycode-desktop",
+         "--no-run", "--message-format=json-render-diagnostics"],
+        cwd=HERE.parents[1], stdout=subprocess.PIPE, check=True)
+    records = (json.loads(line) for line in result.stdout.splitlines())
+    return [Path(name) for record in records if record["reason"] == "compiler-artifact"
+            for name in record["filenames"] if name.endswith(".rlib")]
+
+
 def verify_rust(folder):
-    # Use already built, locked desktop dependencies. Never write to that target.
-    deps = Path(os.environ.get("P3_DESKTOP_DEPS",
-                Path.home()/".cache/p3-agents/desktop/target/debug/deps"))
+    artifacts = desktop_libraries()
+
     def probe(area, names):
         flags = []
+        directories = set()
         for name in names:
-            libraries = list(deps.glob(f"lib{name}-*.rlib"))
+            libraries = [lib for lib in artifacts if lib.name.startswith(f"lib{name}-")]
             if len(libraries) != 1:
-                raise ValueError(f"expected one {name} build in {deps}, got {len(libraries)}")
+                raise ValueError(f"expected one {name} build, got {len(libraries)}")
             lib, = libraries
-            depinfo = deps / (lib.stem[3:] + ".d")
+            directories.add(lib.parent)
+            depinfo = lib.with_name(lib.stem[3:] + ".d")
             if name.startswith("rune_") and str(checkout/"crates") not in depinfo.read_text():
                 raise ValueError(f"wrong Rune build in {depinfo}")
             if name == "taffy" and "/taffy-0.15.1/" not in depinfo.read_text():
                 raise ValueError(f"wrong Taffy build in {depinfo}")
             flags.extend(["--extern", f"{name}={lib}"])
+        for directory in sorted(directories):
+            flags.extend(["-L", f"dependency={directory}"])
         exe = folder / area
-        subprocess.run(["rustc", "+stable", "--edition=2024", "-L", f"dependency={deps}",
+        subprocess.run(["rustc", "+stable", "--edition=2024",
                         *flags, RUNE/area/"oracle.rs", "-o", exe], check=True, timeout=90)
         return exe
 

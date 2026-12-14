@@ -28,10 +28,11 @@ kern/verify         # recheck the Rust references first
 ```
 
 `kern/verify` uses the build guard and two Cargo jobs by default. It
-recreates the core cases, synthetic store, imported tables and desktop
-scenes in a temporary directory and compares them with the checked-in
-files before running `kern/check`. The desktop generator needs an offscreen
-GPU backend. Run from a checkout with the locked Rune revision available.
+recreates the core cases, synthetic store, imported tables, desktop scenes,
+provider traces and Rune layout results and compares them with the checked-in
+files. The desktop generator needs an offscreen GPU backend. The
+[Rune checks](rune-needs/README.md) need the locked Rune revision,
+Kern's cross compiler, its solver and qemu-aarch64-static.
 Use a temporary directory outside any Git checkout. On Linux an empty
 `.git` in an ancestor also interferes with the Rust recovery tests.
 

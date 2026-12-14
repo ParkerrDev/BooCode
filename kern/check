@@ -7,7 +7,11 @@ status=0
 for check in "$here"/*/check; do
   [ -x "$check" ] || continue
   name=$(basename "$(dirname "$check")")
-  if "$check"; then
+  args=()
+  case "$name" in
+    provider|rune-needs) if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then args+=(--rust); fi ;;
+  esac
+  if "$check" "${args[@]}"; then
     echo "ok   $name"
   else
     echo "FAIL $name"
