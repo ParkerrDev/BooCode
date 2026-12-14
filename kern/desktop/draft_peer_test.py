@@ -1,0 +1,152 @@
+"""Two independent desktop catalogs sharing only explicitly saved project drafts."""
+from contextlib import closing
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from catalog import Catalog
+from catalog_test import click, paint
+from delivery_test import private, rows
+from forms.table import parse
+from host import Display, HERE, Workspace
+from outbox_test import screen
+from panes_test import image, store
+from project_form import fields, ProjectForm
+from recovery import Recovery
+
+SYNC = HERE / "build/sync"
+SAVED = '  École 雪\nnotes e\u0301  '.encode()
+PRIVATE = ("left private 🥝", "right private 🌳")
+HELD = "unsent private queue"
+KEYS = (HERE.parent / "sync/reference/keys.kn").read_text()
+ALPHA = dict(parse(KEYS.split("{", 1)[1].split("}", 1)[0]).rows)["Alpha"]
+SCOPE = b"DSP1\x01\0\0\0" + ALPHA.encode()
+
+
+def peer(root, name):
+    scene = Workspace(root / name, editable=True)
+    folder = root / (name + "-project")
+    folder.mkdir()
+    form = ProjectForm(scene, None)
+    with closing(form.page()) as page:
+        page.window.send(14, value="Alpha")
+        page.window.send(29, 2)
+        page.window.send(14, value=str(folder))
+        with closing(form.submit(None, fields(page.window))) as first:
+            assert first.window.record()[1] == b""
+    return Catalog(scene, 1, "Alpha")
+
+
+def call(cat, *args, data=b""):
+    result = subprocess.run([SYNC, cat.scene.directory, *map(str, args)], input=data,
+                            capture_output=True, timeout=10, check=True)
+    assert not result.stderr
+    assert all(text.encode() not in result.stdout for text in (*PRIVATE, HELD))
+    assert str(cat.scene.directory.parent).encode() not in result.stdout
+    return result.stdout
+
+
+def exchange(a, b):
+    # Each synthetic catalog explicitly approves the one frozen project.
+    # The fixture always fits one page. Rescan from zero to test replay.
+    for cat in (a, b):
+        assert call(cat, "projects") == SCOPE
+    upload = call(a, "export", 0, data=SCOPE)
+    reply = call(b, "reconcile", 0, 0, data=SCOPE + upload)
+    assert int.from_bytes(reply[:8], "little") > 0
+    assert int(call(a, "import", 0, data=SCOPE + reply[8:])) >= 0
+
+
+def checkpoint(cat, text):
+    with screen(cat.scene, provider="Codex") as view:
+        view.type(HELD)
+        assert view.press("submit").outcome == "held"
+        view.type(text)
+        paused = view.press("undo").pane
+        assert paused.count == 1 and not paused.running and paused.queue[0].text == HELD
+        w = view.window
+        w.send(0, 1)
+        view.save()
+        return w.editors()
+
+
+def queues(peers):
+    files = [next(private(cat.scene).glob("send.*.ktb")).read_bytes() for cat in peers]
+    assert all(HELD.encode() in data for data in files)
+    return files
+
+
+def branches(a, b):
+    with closing(Display(a.scene)) as main:
+        w = main.window
+        w.send(14, value=SAVED.decode())
+        assert w.action(13) == ("catalog", (1, 1, 1))
+        assert w.record()[1] == SAVED
+        a.request("save", None, w.record()[1])
+    exchange(a, b)
+    with closing(a.page()) as left, closing(b.page()) as right, closing(b.page()) as stale:
+        for page, suffix in ((left, " west"), (right, " east"), (stale, " stale")):
+            w = page.window
+            assert w.record(1)[1] == SAVED
+            assert click(w, "edit-draft-0") == ("revise", (1,))
+            w.send(32, 1)
+            w.send(14, value=suffix)
+            assert w.action(13) == ("commit", (1,))
+        for cat, page in ((a, left), (b, right)):
+            cat.request(*cat.change(page.window, "commit", 1))
+        exchange(a, b)
+        try:
+            b.request(*b.change(stale.window, "commit", 1))
+        except ValueError as error:
+            assert "changed elsewhere" in str(error)
+        else:
+            raise AssertionError("stale save overwrote a parallel draft")
+        assert stale.window.record()[1] == SAVED + b" stale"
+
+
+def reuse(cat, snapshot):
+    store(cat.scene, "compact")
+    with closing(Recovery(cat.scene, private(cat.scene), 1)) as session, \
+            closing(Display(cat.scene, recovery=session)) as main, closing(cat.page()) as page:
+        source, w = main.window, page.window
+        assert source.editors() == snapshot
+        records = dict(w.record(n) for n in (1, 2))
+        assert set(records.values()) == {SAVED + b" west", SAVED + b" east"}
+        assert sum(node.text.startswith("Parallel edit") for node in w.tree) == 2
+        paint(cat.scene, w)
+        assert click(w, "draft-0") == ("insert", (1,))
+        source.send(14, value=w.record(1)[1].decode())
+        assert source.record()[1].endswith(w.record(1)[1])
+        source.send(11, 2, value="z")
+        assert source.editors() == snapshot
+        return records
+
+
+def check(root):
+    peers = [peer(root, name) for name in ("left", "right")]
+    a, b = peers
+    snapshots = [checkpoint(cat, text) for cat, text in zip(peers, PRIVATE)]
+    paused = queues(peers)
+    branches(a, b)
+    left, right = (reuse(cat, state) for cat, state in zip(peers, snapshots))
+    assert left == right
+    removed = next(uid for uid, text in left.items() if text.endswith(b" west"))
+    a.request("remove", removed)
+    exchange(a, b)
+    exchange(b, a)
+    committed = [image(cat.scene) for cat in peers]
+    exchange(a, b)
+    for cat, original in zip(peers, committed):
+        assert image(cat.scene) == original
+        with closing(cat.page()) as page:
+            assert page.window.record(1)[1] == SAVED + b" east"
+            assert not any(n.text.startswith("Parallel edit") or n.key == "draft-1" for n in page.window.tree)
+        assert not rows(cat.scene, "messages") and not rows(cat.scene, "live_turns")
+        assert all(text.encode() not in data for text in (*PRIVATE, HELD) for data in original.values())
+    assert queues(peers) == paused
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as tmp:
+        check(Path(tmp))
+    print("draft peers: two desktop catalogs, stale save, sibling reuse, private restart and deletion passed")
