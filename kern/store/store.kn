@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
@@ -291,8 +291,8 @@ task(1) {
     return 0;
   }
 
-  proc trimmed_start(n) {
-    var i=0;
+  proc trimmed_start(off,n) {
+    var i=off;
     while i<n && whitespace(i)==1 { i=i+char_size(i); }
     return i;
   }
@@ -315,14 +315,14 @@ task(1) {
     return j;
   }
 
-  proc title_change(m,t,r,id,n) {
+  proc title_change(m,t,r,id,off,n) {
     let thread=integer_at(t,0,r);
     var i=0;
     while i<tab_rows[m] {
       if integer_at(m,1,i)==thread && matches(cell(m,2,i),put(want,0,"user"))==1 {
         if integer_at(m,0,i)!=id { return 0; }
-        let start=trimmed_start(n);
-        let end=title_end(start,n);
+        let start=trimmed_start(off,off+n);
+        let end=title_end(start,off+n);
         tx_row(put(want,0,"threads"),7,thread);
         tx_integer(integer_at(t,1,r));
         let parent=cell(t,2,r);
@@ -366,7 +366,29 @@ task(1) {
     return 0;
   }
 
-  proc history_change(revs,redo,id,old) {
+  # The last matching primary key is the top of this message's stack.
+  # Keep the restored body in its original arena slice across the commit.
+  proc pop_history(stack,id,name_n) {
+    var i=tab_rows[stack];
+    while i>0 {
+      i=i-1;
+      if integer_at(stack,1,i)==id {
+        let a=cell(stack,2,i);
+        if cl[a]<0 { fail("store: missing revision body"); }
+        tx_row(name_n,0,integer_at(stack,0,i));
+        return a;
+      }
+    }
+    fail("No further revisions");
+  }
+
+  proc push_history(stack,id,old,name_n) {
+    tx_row(name_n,3,next_key(stack));
+    tx_integer(id);
+    return saved_text(old);
+  }
+
+  proc clear_redo(redo,id) {
     var i=0;
     while i<tab_rows[redo] {
       if integer_at(redo,1,i)==id {
@@ -374,9 +396,6 @@ task(1) {
       }
       i=i+1;
     }
-    tx_row(put(want,0,"revisions"),3,next_key(revs));
-    tx_integer(id);
-    saved_text(old);
     return 0;
   }
 
@@ -385,59 +404,98 @@ task(1) {
   }
 
   # The catalog keeps a unique body. Reuse moves it to max(id)+1.
-  proc remember(prompts,n) {
+  proc remember(prompts,off,n) {
     var i=0;
     while i<tab_rows[prompts] {
       let a=cell(prompts,1,i);
-      if cl[a]==n && cmpbytes(arena,cv[a],arena,0,n)==0 {
+      if cl[a]==n && cmpbytes(arena,cv[a],arena,off,n)==0 {
         tx_row(put(want,0,"prompts"),0,integer_at(prompts,0,i));
       }
       i=i+1;
     }
     tx_row(put(want,0,"prompts"),2,next_key(prompts));
-    tx_text(0,n);
+    tx_text(off,n);
     return 0;
   }
 
-  proc edit_cmd(id) {
-    let n=slurp(0);
-    if n>2097152 { fail("store: reply exceeds 2 MiB"); }
-    unicode(0,n);
-    if trimmed_start(n)==n { fail("store: empty message"); }
+  proc check_version(versions,id,expected) {
+    let row=lookup(versions,id);
+    var current=0;
+    if row>=0 { current=integer_at(versions,1,row); }
+    if expected!=current { fail("Message changed on another client. Reopen it before saving"); }
+    return 0;
+  }
+
+  proc validate_edit(role,n,old) {
+    let reply=matches(role,put(want,0,"assistant"));
+    var limit=131072;
+    if reply==1 { limit=2097152; }
+    if n>limit || utf8(arena,0,n)!=n || findbyte(arena,0,n,0)<n || trimmed_start(0,n)==n {
+      if reply==1 { fail("Enter a reply up to 2 MiB without NUL characters"); }
+      fail("Enter between 1 and 131072 bytes of text without NUL characters");
+    }
+    if cl[old]==n && cmpbytes(arena,cv[old],arena,0,n)==0 { fail("Message is unchanged"); }
+    return 0;
+  }
+
+  # 0 sets a new body, 1 undoes, 2 redoes. Resolve the version from
+  # the locked, replayed state before validating text or popping history.
+  proc revise_cmd(id,action,expected) {
+    var n=0;
+    if action==0 { n=slurp(0); }
     begin_write();
     let m=write_messages();
     let t=write_threads();
     let row=lookup(m,id);
-    if row<0 { fail("store: missing message"); }
+    if row<0 { fail("Query returned no rows"); }
     let thread=integer_at(m,1,row);
     let r=lookup(t,thread);
-    if r<0 { fail("store: missing thread"); }
+    if r<0 { fail("Query returned no rows"); }
     if matches(cell(t,5,r),put(want,0,"running"))==1 { fail("Stop the agent before editing this conversation"); }
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    if argc()==5 { check_version(versions,id,expected); }
     let role=cell(m,2,row);
-    if n>131072 && matches(role,put(want,0,"assistant"))==0 { fail("store: message exceeds 131072 bytes"); }
     let old=cell(m,3,row);
-    if cl[old]==n && cmpbytes(arena,cv[old],arena,0,n)==0 { fail("Message is unchanged"); }
+    if action==0 { validate_edit(role,n,old); }
 
     let revs=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
     let redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
-    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
     let sessions=layout(side(put(want,0,"bs_sessions")),put(query,0,"thread scope message session usage"),5);
     let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
     let v=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
     let prompts=catalog_table();
     tx_begin();
-    history_change(revs,redo,id,old);
-    tx_row(put(want,0,"messages"),5,id);
-    tx_integer(thread);
-    saved_text(role);
-    tx_text(0,n);
-    saved_text(cell(m,4,row));
-    bump(versions,id,put(want,0,"message_versions"));
-    if lookup(sessions,thread)>=0 { tx_row(put(want,0,"bs_sessions"),0,thread); }
-    if matches(role,put(want,0,"error"))==0 { contexts(t,h,v,thread,id); }
+    var off=0;
+    if action==1 {
+      let prior=pop_history(revs,id,put(want,0,"revisions"));
+      off=cv[prior];
+      n=cl[prior];
+      push_history(redo,id,old,put(want,0,"redo_edits"));
+    } else {
+      if action==2 {
+        let next_body=pop_history(redo,id,put(want,0,"redo_edits"));
+        off=cv[next_body];
+        n=cl[next_body];
+      } else {
+        clear_redo(redo,id);
+      }
+      push_history(revs,id,old,put(want,0,"revisions"));
+    }
+
+    if cl[old]!=n || cmpbytes(arena,cv[old],arena,off,n)!=0 {
+      tx_row(put(want,0,"messages"),5,id);
+      tx_integer(thread);
+      saved_text(role);
+      tx_text(off,n);
+      saved_text(cell(m,4,row));
+      bump(versions,id,put(want,0,"message_versions"));
+      if lookup(sessions,thread)>=0 { tx_row(put(want,0,"bs_sessions"),0,thread); }
+      if matches(role,put(want,0,"error"))==0 { contexts(t,h,v,thread,id); }
+    }
+    # The catalog and first-prompt title also run on a same-body restore.
     if matches(role,put(want,0,"user"))==1 {
-      remember(prompts,n);
-      title_change(m,t,r,id,n);
+      if n<=131072 && trimmed_start(off,off+n)<off+n { remember(prompts,off,n); }
+      title_change(m,t,r,id,off,n);
     }
     return tx_commit();
   }
@@ -451,7 +509,7 @@ task(1) {
     let r=lookup(t,thread);
     if r<0 { return 0; }
     tx_begin();
-    title_change(m,t,r,id,n);
+    title_change(m,t,r,id,0,n);
     return tx_commit();
   }
 
@@ -507,8 +565,8 @@ task(1) {
     tx_text(role_start,role_n);
     tx_text(0,n);
     tx_text(n,size);
-    if user && n<=131072 && trimmed_start(n)<n && (size<5 || !is(source_key,5,"fork:")) {
-      remember(prompts,n);
+    if user && n<=131072 && trimmed_start(0,n)<n && (size<5 || !is(source_key,5,"fork:")) {
+      remember(prompts,0,n);
     }
     tx_commit();
     return report_message(id,1);
@@ -859,7 +917,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -874,7 +932,12 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
-    if is(want,c,"edit") && argc()==4 { cmd=7; }
+    var action=0;
+    if argc()==4 || argc()==5 {
+      if is(want,c,"edit") { cmd=7; }
+      if is(want,c,"undo") { cmd=7; action=1; }
+      if is(want,c,"redo") { cmd=7; action=2; }
+    }
     if is(want,c,"title") && argc()==5 { cmd=8; }
     if is(want,c,"message") && argc()==6 { cmd=9; }
     if cmd>=1 && cmd<=4 {
@@ -895,11 +958,15 @@ task(1) {
     if cmd==4 { status=table_cmd(number_arg(4)); }
     if cmd==5 { status=dump_cmd(); }
     if cmd==6 { status=append_cmd(); }
-    if cmd==7 { status=edit_cmd(number_arg(3)); }
+    if cmd==7 {
+      var expected=0;
+      if argc()==5 { expected=number_arg(4); }
+      status=revise_cmd(number_arg(3),action,expected);
+    }
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
