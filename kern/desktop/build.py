@@ -19,6 +19,7 @@ FRAGMENTS = (
     "controls",
     "identity",
     "sidebar",
+    "toolbar",
     "window",
 )
 

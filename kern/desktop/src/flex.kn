@@ -185,11 +185,17 @@
     return fmax(x, min_auto(c, axis));
   }
 
-  proc factor(c, growing) : f32 {
+  # The flex factor; shrinking scales by the inner flex basis, without
+  # padding, as Taffy does.
+  proc factor(c, growing, axis) : f32 {
     if growing == 1 {
       return ngrow[c];
     }
-    return nshrink[c] * nbase[c];
+    var pads = npl[c] + npr[c];
+    if axis == 1 {
+      pads = npt[c] + npb[c];
+    }
+    return nshrink[c] * (nbase[c] - pads);
   }
 
   # Sets base and hypothetical sizes; returns the count of flowing children.
@@ -230,7 +236,7 @@
     while c >= 0 {
       if npin[c] == 0 {
         let hyp = get_main(c, axis);
-        if factor(c, growing) == f32(0) || (growing == 1 && nbase[c] > hyp) || (growing == 0 && nbase[c] < hyp) {
+        if factor(c, growing, axis) == f32(0) || (growing == 1 && nbase[c] > hyp) || (growing == 0 && nbase[c] < hyp) {
           nfrozen[c] = 1;
         }
       }
@@ -239,12 +245,12 @@
     return 0;
   }
 
-  proc flex_factors(n, growing): f32 {
+  proc flex_factors(n, growing, axis): f32 {
     var sum = f32(0);
     var c = nfirst[n];
     while c >= 0 {
       if npin[c] == 0 && nfrozen[c] == 0 {
-        sum = sum + factor(c, growing);
+        sum = sum + factor(c, growing, axis);
       }
       c = nnext[c];
     }
@@ -260,7 +266,7 @@
       if npin[c] == 0 && nfrozen[c] == 0 {
         var want = nbase[c];
         if sum > f32(0) {
-          want = nbase[c] + free * (factor(c, growing) / sum);
+          want = nbase[c] + free * (factor(c, growing, axis) / sum);
         }
         let clamped = clamp_main(c, axis, want);
         total = total + (clamped - want);
@@ -329,7 +335,7 @@
     var rounds = 0;
     while left > 0 && rounds <= count {
       var free = inner - gaps - flex_used(n, axis);
-      let sum = flex_factors(n, growing);
+      let sum = flex_factors(n, growing, axis);
       if sum == f32(0) {
         left = 0;
       } else {

@@ -29,6 +29,7 @@ lines and compares the boxes with the reference.
 | `controls.kn` | `controls.rs` | `button`, `small`, `named`, `scroll` |
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
+| `toolbar.kn` | `view.rs` `toolbar`, `toolbar_actions`, `folder_button` | The bar above the panes |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -54,6 +55,7 @@ layout, so `fonts.kn` is measured without one as well.
 Rune keeps a text run's width up to a 64th of a point less 0.001
 (`text_width`), rounds element positions and sizes to the nearest 64th, and
 lays out with flexbox defaults except that items do not shrink unless asked.
+Taffy scales a shrinking item by its inner flex basis, without padding.
 
 ## Ported
 
@@ -61,8 +63,9 @@ lays out with flexbox defaults except that items do not shrink unless asked.
 | --- | --- | --- |
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
+| Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
 
-Not yet: the toolbar, the pane grid, the conversation, the composer, the
+Not yet: the pane grid, the conversation, the composer, the
 inspector, pages and popups, hit testing and actions, rendering through
 Kern's CPU renderer, and a running window.
 

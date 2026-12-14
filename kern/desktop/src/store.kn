@@ -88,6 +88,7 @@
   var st_threads;
   var st_providers;
   var st_panes;
+  var st_messages;
 
   buf out[1048576];
   var op;

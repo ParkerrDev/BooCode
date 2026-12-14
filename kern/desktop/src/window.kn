@@ -7,7 +7,9 @@
     keyed(cur, put(ar, ap, "workspace"));
     full_w(cur);
     full_h(cur);
+    var rail = 0;
     if win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
+      rail = 1;
       sidebar(win_points(put(name, 0, "rail")));
     }
     col();
@@ -16,6 +18,7 @@
     shrink(cur);
     min_w0(cur);
     full_h(cur);
+    toolbar(width_, rail);
     up();
     leaf(0);
     keyed(made, put(ar, ap, "window-edge"));
