@@ -143,9 +143,15 @@
     while p<pane_count {
       wire_n=0;
       editor_key(p);
-      append_number(marks[p]); append_number(carets[p]); append_number(sizes[p]);
-      if write_line()==0 { return 0; }
-      try write(tx,drafts,p*131072,sizes[p]) else { return 0; }
+      if queue_edit==p+1 {
+        append_number(parked_mark); append_number(parked_caret); append_number(parked_n);
+        if write_line()==0 { return 0; }
+        try write(tx,parked,0,parked_n) else { return 0; }
+      } else {
+        append_number(marks[p]); append_number(carets[p]); append_number(sizes[p]);
+        if write_line()==0 { return 0; }
+        try write(tx,drafts,p*131072,sizes[p]) else { return 0; }
+      }
       p=p+1;
     }
     if status_word()!=3 || token()!=revision+1 { return 0; }
@@ -164,6 +170,10 @@
   }
 
   proc shift_editor(p) {
+    queue_n[p]=queue_n[p+1]; queue_version[p]=queue_version[p+1];
+    queue_index[p]=queue_index[p+1]; queue_run[p]=queue_run[p+1];
+    following[p]=following[p+1]; preview_n[p]=preview_n[p+1];
+    copybytes(preview,p*131072,preview,(p+1)*131072,preview_n[p]);
     delivery[p]=delivery[p+1]; job_key[p]=job_key[p+1];
     job_phase[p]=job_phase[p+1]; remains[p]=remains[p+1];
     projects[p]=projects[p+1]; parents[p]=parents[p+1];

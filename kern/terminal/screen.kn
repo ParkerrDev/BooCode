@@ -37,10 +37,15 @@
     let state=delivery[p];
     if state==1 {
       page_n=putnum(page_text,put(page_text,page_n,"Sending in "),remains[p]);
-      page_n=put(page_text,page_n,"s   ^G Undo");
+      if following[p]==1 { page_n=put(page_text,page_n,"s   ^G Pause"); }
+      else { page_n=put(page_text,page_n,"s   ^G Undo"); }
     }
-    if state==2 { page_n=put(page_text,page_n,"Starting   ^G Stop"); }
-    if state==3 { page_n=put(page_text,page_n,"Accepted   ^G Stop"); }
+    if state==2 { page_n=put(page_text,page_n,"Starting"); }
+    if state==3 { page_n=put(page_text,page_n,"Accepted"); }
+    if state==2 || state==3 {
+      if queue_n[p]>0 { page_n=put(page_text,page_n,"   ^C Stop"); }
+      else { page_n=put(page_text,page_n,"   ^G Stop"); }
+    }
     if state==4 { page_n=put(page_text,page_n,"Stopping"); }
     if state==5 { page_n=put(page_text,page_n,"Unconfirmed   ^Y check ticket"); }
     if state==6 { page_n=put(page_text,page_n,"Accepted, check history"); }
@@ -53,8 +58,26 @@
     if state==13 { page_n=put(page_text,page_n,"Private queue needs review"); }
     if state==14 { page_n=put(page_text,page_n,"Draft recovered"); }
     if state==15 { page_n=put(page_text,page_n,"Different saved draft, send paused"); }
+    if state==17 { page_n=put(page_text,page_n,"Unsent text saved for review"); }
     if state==16 { page_n=put(page_text,page_n,"Enter ordinary text"); }
     return 0;
+  }
+
+  proc queue_line(p) {
+    move_to(px[p],py[p]+ph[p]-1-draft_height,1);
+    if queue_edit==p+1 { page_n=put(page_text,0,"Editing "); }
+    else {
+      if job_phase[p]==2 && following[p]==1 { page_n=put(page_text,0,"Sending soon "); }
+      else {
+        if queue_run[p]==1 { page_n=put(page_text,0,"Queued "); }
+        else { page_n=put(page_text,0,"Paused "); }
+      }
+    }
+    page_n=putnum(page_text,page_n,queue_index[p]+1);
+    page_n=putnum(page_text,put(page_text,page_n,"/"),queue_n[p]);
+    page_n=put(page_text,page_n,"  ");
+    copybytes(page_text,page_n,preview,p*131072,preview_n[p]);
+    return clipped(0,page_n+preview_n[p],pw[p]);
   }
 
   proc pane_screen(p) {
@@ -63,7 +86,7 @@
     if active==p { style=1; }
     reflow(p);
     var j=0;
-    while j<ph[p]-1-draft_height && first_line+j<rows_n {
+    while j<ph[p]-1-draft_height-queue_visible(p) && first_line+j<rows_n {
       move_to(px[p],py[p]+1+j,0);
       clipped(starts[first_line+j],starts[first_line+j+1],pw[p]);
       j=j+1;
@@ -76,6 +99,7 @@
     if before[p]>0 { page_n=put(page_text,page_n,"   History · End for latest"); }
     else { if older[p]>0 { page_n=put(page_text,page_n,"   Ctrl+B PgUp older"); } }
     clipped(0,page_n,pw[p]-1);
+    if queue_n[p]>0 { queue_line(p); }
     if editing==1 { return composer(p,style); }
     move_to(px[p],py[p]+ph[p]-1,style);
     page_n=putnum(page_text,0,p+1);
@@ -136,7 +160,14 @@
 
   proc hint() {
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
-    if notice==7 { return put(page_text,0,"Wait for delivery or use ^G before changing panes"); }
+    if notice==8 { return put(page_text,0,"Queue full, invalid prompt or unavailable target. Draft kept"); }
+    if notice==9 { return put(page_text,0,"Queue unchanged. Withdraw and review the saved text"); }
+    if notice==10 { return put(page_text,0,"Queue paused. Keep or clear the current draft first"); }
+    if notice==11 { return put(page_text,0,"End of queue"); }
+    if notice==13 { return put(page_text,0,"Wait for acceptance before editing queued text"); }
+    if notice==12 { return put(page_text,0,"Edit not saved. Check text or press Esc to reopen"); }
+    if queue_edit>0 { return put(page_text,0," ^S Save edit   Esc cancel   Queue stays paused"); }
+    if notice==7 { return put(page_text,0,"Wait for delivery or stop it before changing panes"); }
     if notice==5 { return put(page_text,0,"Draft limit is 128 KiB"); }
     if notice==6 { return put(page_text,0,"Paste ignored. Use UTF-8 without NUL"); }
     if notice==1 { return put(page_text,0,"Close a pane first"); }
@@ -152,6 +183,12 @@
     if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if sending==1 {
       let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
+      if pane_count>0 && queue_controls(active)==1 {
+        var at=end;
+        if queue_run[active]==1 { at=put(page_text,end,"   ^G Pause"); }
+        else { at=put(page_text,end,"   ^G Resume"); }
+        return put(page_text,at,"   ^O Edit   Esc withdraw   ↑↓ select   Ctrl+↑↓ move   ^S add   ^C Stop   ^Q quit");
+      }
       return put(page_text,end,"   ^S Send   ^G Undo or Stop   Enter newline   Tab switch   ^Q quit");
     }
     if editing==1 {

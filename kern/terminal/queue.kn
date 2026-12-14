@@ -1,0 +1,80 @@
+# Queue mutations use the selected row and the exact revision returned
+  # by the controller. Selection and reordering revoke a queued timer.
+  proc queue_step(p,n,index) {
+    request_job(p,n,0,queue_version[p],index);
+    if job_phase[p]==0 && delivery[p]==1 { delivery[p]=0; }
+    return 0;
+  }
+
+  proc toggle_queue(p) {
+    if queue_run[p]==1 { return pause_queue(p); }
+    action(p,put(wire,0,"resume"));
+    if is(wire,result_n,"held") { delivery[p]=1; return 0; }
+    if !is(wire,result_n,"queued") { notice=9; }
+    return 0;
+  }
+
+  proc withdraw(p) {
+    if sizes[p]>0 {
+      pause_queue(p);
+      notice=10;
+      return 0;
+    }
+    queue_step(p,put(wire,0,"withdraw"),queue_index[p]);
+    if !is(wire,result_n,"withdrawn") { notice=9; return 0; }
+    return restore_job(p);
+  }
+
+  proc shift_queue(p,code) {
+    let index=queue_index[p];
+    if delivery[p]==1 { pause_queue(p); }
+    var next=index+1;
+    if code==321 || code==521 { next=index-1; }
+    if next<0 || next>=queue_n[p] { notice=11; return 0; }
+    if code==521 { queue_step(p,put(wire,0,"earlier"),index); }
+    else {
+      if code==522 { queue_step(p,put(wire,0,"later"),index); }
+      else { queue_step(p,put(wire,0,"select"),next); }
+    }
+    if !is(wire,result_n,"moved") { notice=9; }
+    return 0;
+  }
+
+  # A temporary edit never replaces the ordinary draft in recovery.
+  proc edit_queued(p) {
+    # A pending launch can still restore an unsent draft into this pane.
+    if job_phase[p]==4 { notice=13; return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    queue_step(p,put(wire,0,"begin"),queue_index[p]);
+    if !is(wire,result_n,"editing") { notice=9; return 0; }
+    queue_edit=p+1;
+    edit_version=queue_version[p]; edit_index=queue_index[p];
+    parked_n=sizes[p]; parked_mark=marks[p]; parked_caret=carets[p];
+    let start=p*131072;
+    copybytes(parked,0,drafts,start,parked_n);
+    copybytes(drafts,start,preview,start,preview_n[p]);
+    sizes[p]=preview_n[p]; marks[p]=sizes[p]; carets[p]=sizes[p];
+    return 0;
+  }
+
+  proc finish_edit(p,save) {
+    if save==1 {
+      request_job(p,put(wire,0,"amend"),sizes[p],edit_version,edit_index);
+      if !is(wire,result_n,"paused") { notice=12; return 0; }
+    }
+    copybytes(drafts,p*131072,parked,0,parked_n);
+    sizes[p]=parked_n; marks[p]=parked_mark; carets[p]=parked_caret;
+    queue_edit=0;
+    return 0;
+  }
+
+  proc queue_visible(p) {
+    if queue_n[p]>0 { return 1; }
+    return 0;
+  }
+
+  proc queue_controls(p) {
+    if queue_n[p]==0 || delivery[p]==5 || delivery[p]==13 || delivery[p]==15 { return 0; }
+    return 1;
+  }

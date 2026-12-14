@@ -44,7 +44,26 @@
 
   proc key(code) {
     notice=0;
-    if sending==1 && code==7 && pane_count>0 && picking==0 {
+    if queue_edit>0 && blocked==0 {
+      if code==3 { return stop_job(active); }
+      if code==27 { return finish_edit(active,0); }
+      if code==19 { return finish_edit(active,1); }
+      if code==17 { quitting=1; return 0; }
+      if too_small()==1 { return 0; }
+      if code==321 || code==322 || code==421 || code==422 { geometry(); }
+      return edit_key(active,code);
+    }
+    if sending==1 && pane_count>0 && picking==0 && blocked==0 && prefix==0 {
+      if queue_controls(active)==1 && too_small()==0 {
+        if code==7 { return toggle_queue(active); }
+        if code==27 { return withdraw(active); }
+        if code==15 { return edit_queued(active); }
+        if code==321 || code==322 || code==521 || code==522 { return shift_queue(active,code); }
+        if code==3 && job_phase[active]<4 { return pause_queue(active); }
+      }
+      if code==3 && job_phase[active]>0 { return stop_job(active); }
+    }
+    if sending==1 && code==7 && pane_count>0 && picking==0 && queue_n[active]==0 {
       prefix=0;
       return stop_job(active);
     }
@@ -126,10 +145,10 @@
     if is(sequence,seq_n,"3~") { return key(402); }
     if seq_n==4 && sequence[0]==49 && sequence[1]==59 {
       if sequence[2]==50 && ((b>=65 && b<=68) || b==70 || b==72) { return key(b+356); }
-      if sequence[2]==53 && (b==70 || b==72) { return key(b+456); }
+      if sequence[2]==53 && (b==65 || b==66 || b==70 || b==72) { return key(b+456); }
     }
     if is(sequence,seq_n,"200~") {
-      if pane_count>0 && delivery[active]==1 { cancel_job(active,10); }
+      if pane_count>0 && delivery[active]==1 && following[active]==0 { cancel_job(active,10); }
       paste=1; paste_n=0; insert_n=0; prefix=0;
     }
     return 0;

@@ -14,7 +14,7 @@
   }
 
   proc select_range(p,a,b) {
-    if marks[p]!=a || carets[p]!=b { dirty=1; }
+    if queue_edit==0 && (marks[p]!=a || carets[p]!=b) { dirty=1; }
     marks[p]=a; carets[p]=b;
     return 0;
   }
@@ -35,12 +35,12 @@
     let tail=sizes[p]-b;
     if a+n+tail>131072 { notice=5; return 0; }
     if a==b && n==0 { return 0; }
-    if delivery[p]==1 { cancel_job(p,10); }
+    if delivery[p]==1 && following[p]==0 { cancel_job(p,10); }
     let base=p*131072;
     copybytes(drafts,base+a+n,drafts,base+b,tail);
     copybytes(drafts,base+a,inserted,0,n);
     sizes[p]=a+n+tail;
-    dirty=1;
+    if queue_edit==0 { dirty=1; }
     return select_range(p,a+n,a+n);
   }
 
