@@ -441,7 +441,10 @@ mod tests {
         let row = reports.last().and_then(|r| r.first()).cloned();
         let tokens = row.as_ref().and_then(|r| r.tokens).unwrap_or_default();
         assert_eq!(reports.len(), 1);
-        assert_eq!((tokens.uncached, tokens.cached, tokens.output), (20, 200, 10));
+        assert_eq!(
+            (tokens.uncached, tokens.cached, tokens.output),
+            (20, 200, 10)
+        );
         assert_eq!(row.and_then(|r| r.cost_usd), Some(0.25));
         Ok(())
     }

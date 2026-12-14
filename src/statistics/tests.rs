@@ -55,24 +55,41 @@ fn harness_reports_become_t3_categories() {
     );
 }
 
-#[test]
-fn statistics_keep_unreported_and_unpriced_replies_apart() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
+/// Two Codex replies without cost, one priced Claude reply, one Claude reply
+/// that reported nothing, and one outside every range but the quarter.
+fn seed(store: &Store) -> anyhow::Result<()> {
     let (codex, claude) = (
         store.thread(1, "Codex", None)?,
         store.thread(1, "Claude", None)?,
     );
-    let now = NOW;
     let first = |tokens, lean| Some(crate::FirstRequest { tokens, lean });
     let gpt = |uncached, output| [used("gpt-5", uncached, output, None)];
-    store.record_reply((codex, "a"), ("codex", MINUTE_AGO), &gpt(100, 20), first(18_000, false))?;
-    store.record_reply((codex, "b"), ("codex", TWO_DAYS_AGO), &gpt(300, 40), first(9_000, true))?;
+    store.record_reply(
+        (codex, "a"),
+        ("codex", MINUTE_AGO),
+        &gpt(100, 20),
+        first(18_000, false),
+    )?;
+    store.record_reply(
+        (codex, "b"),
+        ("codex", TWO_DAYS_AGO),
+        &gpt(300, 40),
+        first(9_000, true),
+    )?;
     let sonnet = [used("sonnet", 10, 5, Some(1.25))];
     store.record_reply((claude, "c"), ("claude", THREE_DAYS_AGO), &sonnet, None)?;
     store.record_reply((claude, "d"), ("claude", THREE_DAYS_AGO), &[], None)?;
     let old = [used("sonnet", 9, 9, Some(9.))];
     store.record_reply((claude, "e"), ("claude", FORTY_DAYS_AGO), &old, None)?;
+    Ok(())
+}
+
+#[test]
+fn statistics_keep_unreported_and_unpriced_replies_apart() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    seed(&store)?;
+    let now = NOW;
 
     let week = store.usage_statistics(Range::Week, now)?;
     assert_eq!(week.periods.len(), 7);
