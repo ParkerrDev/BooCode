@@ -435,6 +435,8 @@ and the same store directory for all participants in a workspace.
    no authority. Otherwise forward those bytes unchanged to
    [watch](../watch/README.md#bound-releases) with the final `bound`
    argument. A second dispatch or a reopened window returns zero.
+   A stop before dispatch also returns zero. Resolve that release to
+   recover its text. After dispatch use the watch cancellation pipe.
 4. On `started`, an interrupted pipe, a failed launch or a reopened
    phase 4, request `probe` using the same header fields. Send the
    entire nonempty packet to `store DIR send-resolve THREAD` and

@@ -394,6 +394,14 @@ def collisions(work):
 
 
 def interruption(work):
+    store, address = fixture(work, "stop-before-dispatch")
+    with window(store, address) as w:
+        w.hold(FIRST)
+        w.release()
+        w.call("stop", "stopping")
+        assert not packet(w, "dispatch")
+        w.call("settle", "recovered", resolve(store, packet(w, "probe")))
+        assert w.bodies() == [FIRST, b""] and not rows(store, "reply_turns")
     store, address = fixture(work, "interrupted")
     with window(store, address) as w:
         launch, query = release(w, FIRST)

@@ -29,7 +29,7 @@
     }
     var mode=2;
     if is(header,verb,"dispatch") {
-      if unresolved[p]==1 || issued[p]==1 { return emit(put(response,0,"packet 0")); }
+      if unresolved[p]==1 || issued[p]==1 || stopping[p]==1 { return emit(put(response,0,"packet 0")); }
       issued[p]=1;
       mode=1;
     }
