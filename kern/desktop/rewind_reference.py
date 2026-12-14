@@ -26,13 +26,14 @@ def capture(folder):
     probe = folder/"reference"
     subprocess.run(["rustc", "--edition=2024", *flags, "-L", f"dependency={lib.parent}",
                     HERE/"rewind_reference.rs", "-o", probe], cwd=ROOT, check=True, timeout=90)
-    env = dict(os.environ, HOME=str(folder), XDG_CONFIG_HOME=str(folder/"config"))
-    for key in ("TASTO_HOME", "PBRAINCODE_HOME", "OMARCHYCODE_HOME"):
-        env.pop(key, None)
+    # The only executable on the probe's PATH is the offline test child.
+    (folder/"claude").symlink_to(HERE.parent/"provider/fixture.py")
+    env = dict(HOME=str(folder), TMPDIR=str(folder), PATH=str(folder), LANG="C.UTF-8")
     return subprocess.check_output([probe], cwd=folder, env=env, timeout=30)
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as work:
-        assert capture(Path(work)) == (HERE/"reference/rewind.kn").read_bytes()
-    print("rewind: fresh Rust desktop pages, stale point, checked prefix and first turn match")
+        expected = b"".join((HERE/"reference"/name).read_bytes() for name in ("rewind.kn", "rewind_final.kn"))
+        assert capture(Path(work)) == expected
+    print("rewind: fresh Rust desktop pages, stale point, checked prefix, stop and failure match")

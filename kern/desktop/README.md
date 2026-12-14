@@ -1017,20 +1017,27 @@ The comparison excludes Python result decoding, window layout and paint.
 
 ### Reviewing a rewind
 
-Click **Rewind** under the latest assistant reply or press Ctrl+Shift+R
+Click **Rewind** under the latest saved reply or press Ctrl+Shift+R
 in its pane. Use Page Up, Page Down or the wheel to read a long prompt.
 Escape or **Cancel** returns to the original conversation. Only a click
 on **Create branch** confirms the change. Typing and Enter have no effect
 in this review. Find the original conversation with Ctrl+Shift+F.
 
-The last assistant reply in a writable idle pane offers **Rewind** when
-the preceding message is a user prompt. The desktop snapshot has no
-work ids. The [private reader](rewind_store.kn) checks for a completed
-local turn before opening the review. Imported or copied messages without
-that record, active work, quoted turns and turns with files cannot be
-rewound here. A queue, outbox state or pending composition also blocks
-the action. This path never requests a stop, starts a provider, resends
-text or inserts the prompt into a composer.
+A writable pane offers Rewind for a user prompt immediately followed by
+an assistant message in an idle thread or an error message in a stopped
+or failed thread. The review labels stopped and failed results. An error
+alone does not establish that a turn finished. The desktop snapshot has
+no work ids, so the [private reader](rewind_store.kn) requires an
+unambiguous saved local work row linking that prompt to the latest
+nonempty reply. It rejects active or stopping turns, recovery without a
+reply, mismatched roles, files and citations on the selected pair. A
+queue, outbox state or pending composition also blocks the action.
+After a live transcript replacement, reload the saved view first.
+
+Rewind never requests a stop, starts a provider, resends text or inserts
+the prompt into a composer. A failed send can independently restore its
+retry draft. That draft stays with the original thread. Other open panes
+can continue their own turns during the review.
 
 The Rust desktop selects the new thread in the source pane. It keeps
 the original in history. The [review](src/rewind.kn) adds a separate
@@ -1050,7 +1057,7 @@ checkpoints and swapping displays.
 
 | Host input | Native request | Host response |
 | --- | --- | --- |
-| Click `rewind-ID` or request the active turn | `source.action(0, x, y)` or `source.action(71)` | For `rewind`, call `page = owner.open(source, args)`. For `unavailable`, wait for an idle completed turn. |
+| Click `rewind-ID` or request the active turn | `source.action(0, x, y)` or `source.action(71)` | For `rewind`, call `page = owner.open(source, args)`. For `unavailable`, check the send state and reload the saved result. |
 | Resize | `page.window.send(16, 0, width, height)` | Paint the new frame. |
 | Previous or Next | `page.window.action(0, x, y)` | For `page`, call `page.window.send(75, *args)`. Direction 1 goes back, 2 goes forward. |
 | Escape or Cancel | `page.window.action(15)` or click `rewind-cancel` | For `back`, call `owner.close(page)` and reveal the source unchanged. |
@@ -1084,8 +1091,15 @@ planner with stopping disabled. It loads the branch tables once per
 request. The lock is released before the user reads the review. Confirmation
 rebuilds the complete native forms under the write lock and compares
 them byte for byte, including the pane order, slot, turn, text, message
-versions, context revision and prospective branch id. The branch and
-pane change share one log frame. The host starts a replacement renderer
+versions, context revision and prospective branch id. An error edit
+can leave the context revision unchanged. The proof therefore also
+binds the original thread, branch ancestry and copied thread settings,
+the final work row and every ordered message and version. The reader
+encodes these cells in temporary native storage and hashes consecutive
+128 KiB blocks with the existing [BLAKE3 implementation](../send/digest.kn).
+Only the digests and final status accompany the prompt. No error body
+or extra transcript is sent to the review. The branch and pane change
+share one log frame. The host starts a replacement renderer
 and verifies the editor blocks and focus before acknowledging that
 frame. EOF, refusal or a failed renderer before acknowledgment publishes
 nothing. A short final record is ignored and repaired on the next
@@ -1093,7 +1107,8 @@ successful write. A lost response after acknowledgment can leave the
 whole frame committed. The original messages remain in either case.
 
 Prompts are limited to 131072 UTF-8 bytes, turn ids to 256 bytes and
-the private review to 790528 bytes. The renderer uses measured editor
+the private review to 790528 bytes. The encoded source snapshot is
+bounded to 2 MiB. The renderer uses measured editor
 breaks, mounting at most 24 lines per page. Existing scene, history,
 store and editor limits apply. This path has no attachment or citation
 review, external rollback or provider recall.
@@ -1105,7 +1120,19 @@ both prefix lengths, original histories, stale edits and live refusal.
 exercise 320 by 240 and 1440 by 900 reviews, multibyte paging, cancellation,
 one-shot confirmation, busy and malformed input, competing edits and
 layouts, four panes with 64-bit ids, renderer failure, truncated log
-records, private recovery and undo. Run from the repository root.
+records, private recovery and undo.
+
+The [final turn cases](reference/rewind_final.kn) come from fresh
+Rust `run_for` calls with a bound destination. The probe runs with only
+the [synthetic child](../provider/fixture.py) on its executable path.
+It cancels after the first preview or receives a result followed by exit
+code 7. [Native delivery tests](rewind_final_test.py) compare the saved
+status, role, exact error, prompt, branch title and history counts. They
+drive the compiled sender, watcher, renderer and recovery with another
+pane running. They check late previews and finish attempts, paused
+follow-ups, draft and selection recovery through Search, undo and redo,
+ambiguous work rows, missing replies and changes during review.
+Run from the repository root.
 
 ```sh
 source kern/env.sh

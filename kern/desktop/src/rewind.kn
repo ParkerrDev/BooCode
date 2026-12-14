@@ -5,11 +5,20 @@
   proc rewind_init() {
     rewind_table = find_table(put(name, 0, "rewind"));
     let order = find_table(put(name, 0, "rewind_order"));
-    if rewind_table < 0 && order < 0 { return 0; }
-    if rewind_table < 0 || order < 0 || tb_rows[rewind_table] != 1 ||
+    let source = find_table(put(name, 0, "rewind_snapshot"));
+    if rewind_table < 0 && order < 0 && source < 0 { return 0; }
+    if rewind_table < 0 || order < 0 || source < 0 || tb_rows[source] != 1 ||
+       tb_rows[rewind_table] != 1 ||
        tb_rows[order] < 1 || tb_rows[order] > 4 || tb_rows[st_panes] != 1 ||
        tb_rows[st_messages] != 0 || find_table(put(name, 0, "activation")) >= 0 {
       fail("invalid rewind review");
+    }
+    let status = cell_at(source, 0, column(source, put(name, 0, "status")));
+    search_label_ok(status, 7);
+    if same(ca[status], cb[status], put(name, 0, "stopped")) == 1 { rewind_result = 1; }
+    if same(ca[status], cb[status], put(name, 0, "failed")) == 1 { rewind_result = 2; }
+    if rewind_result == 0 && same(ca[status], cb[status], put(name, 0, "idle")) == 0 {
+      fail("invalid final result");
     }
     let slot_ = rewind_value(put(name, 0, "slot"));
     let thread = rewind_value(put(name, 0, "thread"));
@@ -113,7 +122,10 @@
     pad(cur, margin, 8, margin, 8);
     gap(cur, 3);
     usage_text(5, put(ar, ap, "Rewind before this prompt?"));
-    usage_text(0, putnum(ar, put(ar, ap, "Original thread "), rewind_value(put(name, 0, "thread"))));
+    var origin = putnum(ar, put(ar, ap, "Original thread "), rewind_value(put(name, 0, "thread")));
+    if rewind_result == 1 { origin = put(ar, origin, " · Stopped"); }
+    if rewind_result == 2 { origin = put(ar, origin, " · Failed"); }
+    usage_text(0, origin);
     usage_text(0, putnum(ar, put(ar, ap, "New branch "), rewind_value(put(name, 0, "branch"))));
     rewind_prompt(w - 2 * margin, h);
     usage_text(0, put(ar, ap, "The original stays in history. Nothing is resent."));

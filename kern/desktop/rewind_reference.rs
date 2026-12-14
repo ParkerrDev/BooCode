@@ -1,4 +1,4 @@
-//! Capture the actual desktop messages and Store::rewind_checked without a provider.
+//! Capture the actual desktop messages and Store::rewind_checked with disposable offline data.
 #![forbid(unsafe_code)]
 
 #[path = "../../examples/kern_core_reference/workspace.rs"]
@@ -7,6 +7,7 @@ mod workspace;
 
 use anyhow::{Context, Result, ensure};
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use workspace::Workspace;
 
 fn fixture() -> Result<Workspace> {
@@ -91,7 +92,70 @@ fn live_refusal() -> Result<()> {
     Ok(())
 }
 
+// Use the same synthetic executable as the native delivery tests. Stop
+// only after a preview has actually arrived from the accepted child.
+fn terminal(prompt: &str, stop: bool, out: &mut impl Write) -> Result<()> {
+    let ws = Workspace::new()?;
+    let s = &ws.store;
+    let id = s.thread(1, "Claude", None)?;
+    let target = s.delivery_target(id, "Claude")?;
+    let cancel = AtomicBool::new(false);
+    let mut saved = None;
+    let result = s.run_for(
+        (id, Some(&target)),
+        (prompt, &[], &[]),
+        &cancel,
+        (
+            |turn| saved = Some(turn),
+            |event| {
+                if stop && matches!(event, omarchycode::Output::Preview(_)) {
+                    cancel.store(true, Ordering::Release);
+                }
+            },
+        ),
+    );
+    ensure!(result.is_err() && matches!(result, Err(omarchycode::Error::Stopped)) == stop);
+    let status: String = ws
+        .db
+        .query_row("SELECT status FROM threads WHERE id=?", [id], |row| {
+            row.get(0)
+        })?;
+    let before = s.desktop_page(id, None)?.0;
+    let reply = before.last().context("missing error")?;
+    let work = reply.work.as_ref().context("missing work")?;
+    let (point, preview) = s.rewind_preview(id)?.context("missing review")?;
+    ensure!(point.turn == saved.context("turn not accepted")? && point.turn == work.turn);
+    ensure!(preview == prompt && reply.role == "error" && !reply.body.is_empty());
+    let branch = s.rewind_checked(&point, false)?;
+    let after = s.desktop_page(id, None)?.0;
+    ensure!(
+        after
+            .last()
+            .is_some_and(|m| m.id == reply.id && m.body == reply.body)
+    );
+    let copied = s.desktop_page(branch.id, None)?.0;
+    writeln!(
+        out,
+        "{:?} {:?} {:?} {:?} {:?} {} {}",
+        status,
+        reply.role,
+        reply.body,
+        preview,
+        branch.title,
+        after.len(),
+        copied.len()
+    )?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
+    let dir = std::env::current_dir()?;
+    ensure!(std::env::var_os("PATH").as_deref() == Some(dir.as_os_str()));
+    ensure!(
+        dir.join("claude")
+            .canonicalize()?
+            .ends_with("kern/provider/fixture.py")
+    );
     live_refusal()?;
     let mut out = io::stdout().lock();
     writeln!(
@@ -99,5 +163,8 @@ fn main() -> Result<()> {
         "thread branch revision prompt version reply edited turn body title original copied"
     )?;
     capture(101, &mut out)?;
-    capture(102, &mut out)
+    capture(102, &mut out)?;
+    writeln!(out, "status role result prompt title original copied")?;
+    terminal("stopmeta \"π\"\n", true, &mut out)?;
+    terminal("exit \"π\"\n", false, &mut out)
 }

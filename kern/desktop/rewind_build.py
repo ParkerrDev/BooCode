@@ -27,9 +27,10 @@ def compile_task(root):
         raise ValueError("Branch table initialization changed")
     planner.write_text(code.replace("    br_load();", ""))
     task = branch.STORE.read_text()
-    task = insert(task, "  var dir_n;", "  buf reviewed[790528];")
+    fields, code = (HERE.parent/"send/digest.kn").read_text().split("  proc ", 1)
+    task = insert(task, "  var dir_n;", fields + "  buf reviewed[790528];")
     task = insert(task, '  include "forms/native/write.kn"', '  include "branch_state.kn"')
-    helpers = ['  include "branch.kn"']
+    helpers = ['  include "branch.kn"', '  proc ' + code]
     for file, proc in (("commands", "br_check_tail"), ("panes", "pane_expect")):
         source = (BRANCH/f"{file}.kn").read_text()
         start = source.index("  proc " + proc + "(")
