@@ -15,16 +15,20 @@ if [[ ${1:-} != --check-rust && ${1:-} != --refresh ]]; then
   fi
   python3 -B "$here/build.py" "$work/accounts"
   STORE_TMP="$work" python3 -B "$here/check.py" "$store" "$KERN_TREE" "$work/accounts"
+  STORE_TMP="$work" python3 -B "$here/selection_test.py" "$store" "$KERN_TREE" "$work/accounts"
   exit
 fi
 mkdir "$work/home" "$work/project"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
-bin/guard cargo build --locked --example store_reference_accounts
-(cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
-  "$CARGO_TARGET_DIR/debug/examples/store_reference_accounts") > "$work/profiles.out"
-if [[ ${1:-} == --check-rust ]]; then
-  cmp "$here/reference/profiles.out" "$work/profiles.out"
-else
-  cp "$work/profiles.out" "$here/reference/profiles.out"
-fi
+bin/guard cargo build --locked --example store_reference_accounts --example store_reference_selection
+for pair in accounts:profiles selection:selection; do
+  name=${pair#*:}.out
+  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+    "$CARGO_TARGET_DIR/debug/examples/store_reference_${pair%:*}") > "$work/$name"
+  if [[ ${1:-} == --check-rust ]]; then
+    cmp "$here/reference/$name" "$work/$name"
+  else
+    cp "$work/$name" "$here/reference/$name"
+  fi
+done
