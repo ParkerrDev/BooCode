@@ -1,0 +1,156 @@
+  # Valid Rust writes are at most 10^12 per cell. Even four columns
+  # over the full scope then sum to less than 2^60.
+  proc metric(row,c) {
+    let k=cell(usageTable,c,row);
+    if cl[k]<0 { return 0; }
+    if cv[k]<0 || cv[k]>1000000000000 { fail("statistics: invalid measurement"); }
+    return cv[k];
+  }
+
+  proc addUsage(g,row) {
+    let fresh=metric(row,5);
+    let cached=metric(row,6);
+    let created=metric(row,7);
+    let output=metric(row,8);
+    let processed=fresh+cached+created+output;
+    totals[g].input=totals[g].input+fresh;
+    totals[g].cached=totals[g].cached+cached;
+    totals[g].created=totals[g].created+created;
+    totals[g].output=totals[g].output+output;
+    totals[g].reasoning=totals[g].reasoning+metric(row,9);
+    totals[g].processed=totals[g].processed+processed;
+    if cl[cell(usageTable,10,row)]>=0 {
+      totals[g].priced=1;
+      totals[g].cost=totals[g].cost+metric(row,10);
+    } else {
+      if cl[cell(usageTable,5,row)]>=0 { totals[g].unpriced=totals[g].unpriced+1; }
+    }
+    if g>=1 && g<=64 {
+      let stamp=localTime(integer_at(usageTable,4,row));
+      if stamp>=oldest && stamp<oldest+periods*interval {
+        let slotIndex=(g-1)*periods+(stamp-oldest)/interval;
+        points[slotIndex].tokens=points[slotIndex].tokens+processed;
+        points[slotIndex].cost=points[slotIndex].cost+metric(row,10);
+      }
+    }
+    return 0;
+  }
+
+  proc firstRequest(m) {
+    totals[0].replies=totals[0].replies+1;
+    let r=lookup(contextTable,integer_at(messageTable,0,m));
+    if r>=0 {
+      let n=integer_at(contextTable,1,r);
+      let lean=integer_at(contextTable,2,r);
+      if lean<0 || lean>1 || n<0 || n>100000000 { fail("statistics: invalid first request"); }
+      firstSum[lean]=firstSum[lean]+n;
+      firstCount[lean]=firstCount[lean]+1;
+    }
+    return 0;
+  }
+
+  # flags and picks are the store's zeroed per-message work arrays.
+  # One reply can be both reported and unreported across different models.
+  proc providerRow(i,r) {
+    let m=messageIndex[i];
+    if flags[m]==0 { firstRequest(m); }
+    if providers>64 { flags[m]=providers; return 0; }
+    if flags[m]!=providers {
+      totals[providers].replies=totals[providers].replies+1;
+      flags[m]=providers;
+    }
+    let t=threadId[i];
+    if threadMark[t]!=providers {
+      threadMark[t]=providers;
+      totals[providers].threads=totals[providers].threads+1;
+    }
+    if cl[cell(usageTable,5,r)]<0 && picks[m]!=providers {
+      picks[m]=providers;
+      totals[providers].unreported=totals[providers].unreported+1;
+    }
+    return addUsage(providers,r);
+  }
+
+  # SQLite selects the first 64 harnesses and 256 measured model groups
+  # independently in byte order. Global message and context counts are uncapped.
+  proc aggregate() {
+    var i=0;
+    var last=0;
+    var lastModel=0;
+    var lastMessage=0;
+    while i<matched {
+      let k=sortedRows[i];
+      let row=usageRow[k];
+      if i==0 || compareName(last,row,3)!=0 {
+        providers=providers+1;
+        if providers<=64 { totals[providers].source=row; }
+      }
+      providerRow(k,row);
+      if cl[cell(usageTable,5,row)]>=0 && models<=256 {
+        if models==0 || compareName(lastModel,row,3)!=0 || compareName(lastModel,row,2)!=0 {
+          models=models+1;
+          if models<=256 { totals[64+models].source=row; }
+          lastMessage=-1;
+        }
+        if models<=256 {
+          let g=64+models;
+          if messageIndex[k]!=lastMessage { totals[g].replies=totals[g].replies+1; }
+          addUsage(g,row);
+          lastMessage=messageIndex[k];
+        }
+        lastModel=row;
+      }
+      last=row;
+      i=i+1;
+    }
+    if providers>64 { providers=64; }
+    if models>256 { models=256; }
+    return 0;
+  }
+
+  # Global metrics sum only the providers retained by the query. The Rust
+  # USD conversion drops costs above u32::MAX whole dollars per provider.
+  proc sumProviders() {
+    var i=1;
+    while i<=providers {
+      totals[0].unreported=totals[0].unreported+totals[i].unreported;
+      totals[0].unpriced=totals[0].unpriced+totals[i].unpriced;
+      totals[0].input=totals[0].input+totals[i].input;
+      totals[0].cached=totals[0].cached+totals[i].cached;
+      totals[0].created=totals[0].created+totals[i].created;
+      totals[0].output=totals[0].output+totals[i].output;
+      totals[0].reasoning=totals[0].reasoning+totals[i].reasoning;
+      totals[0].processed=totals[0].processed+totals[i].processed;
+      if totals[i].priced==1 && totals[i].cost<4294967296000000 {
+        totals[0].priced=1;
+        totals[0].cost=totals[0].cost+totals[i].cost;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc cost(g) {
+    if totals[g].priced==0 || (g>0 && totals[g].cost>=4294967296000000) { return -1; }
+    return totals[g].cost;
+  }
+
+  proc higher(a,b) {
+    if totals[a].processed>totals[b].processed { return 1; }
+    if a>64 && totals[a].processed==totals[b].processed && cost(a)>0 && cost(a)>cost(b) { return 1; }
+    return 0;
+  }
+
+  proc rankGroups(start,n) {
+    var i=start;
+    while i<start+n {
+      var j=i;
+      while j>start && higher(i,ranking[j-1])==1 {
+        ranking[j]=ranking[j-1];
+        j=j-1;
+      }
+      ranking[j]=i;
+      i=i+1;
+    }
+    return 0;
+  }
