@@ -430,8 +430,85 @@ exercised search, resize, zoom, history paging and paste isolation.
 Termios, screen, cursor and paste modes were restored on normal exit,
 signals, invalid startup and failed reload. Both original Rust terminal
 tests, rustfmt, ShellCheck and the 1,678-file inventory passed. This
-suite ran separately after the twelve above. Physical terminals, editing,
-private persistence and delivery remain unverified in the Kern terminal.
+suite ran separately after the twelve above.
+
+### Local projects, provider changes and usage reports
+
+These are December 14 results on strixy using synthetic accounts, local
+folders, disposable stores and private sessions.
+
+* **Projects and delivery.** `12b277b` and `4fb6cc0` connect
+  [Ctrl+O](../kern/desktop/README.md#new-local-project) to the
+  [project writer](../kern/projects/README.md). In an isolated GTK window
+  with panes 2 and 11, typing in pane 1 and opening two copies of the
+  same folder left the form editable. Replacing the duplicate opened
+  thread 61 in pane 3 with the old draft intact. Discarding a second
+  form kept that layout. Opening a single folder with no name took its
+  basename and added pane 4. Compaction left the four-byte log header.
+  `kern/projects/check` covered 12 Rust cases and 319 torn prefixes.
+  The shared compactor rejected deletion, replacement and unordered keys.
+  The first watched send failed because the registration helper returned
+  a positive cell number as its status. Returning zero fixed it.
+  [The desktop replay](../kern/desktop/project_test.py) now passes a
+  synthetic Claude child 1, 2 and 32 directories. It checks the working
+  directory, arguments, prompt prefix, environment and saved reply.
+  Reordering secondary folders recovered the held text without a launch.
+  Missing and replaced folders failed before dispatch. Imported projects
+  still require one supported root. No live provider was exercised.
+* **Provider choice.** `6318498` and `48c1106` add versioned
+  [profile changes](../kern/accounts/README.md) and a
+  [picker](../kern/desktop/README.md#choose-a-provider). The checks
+  include 15 Rust tables, 64 profiles, competing choices, returning to
+  the sender and preserving the original conversation. In the GTK trial
+  above, reopen the saved session, select pane 3, type a draft, select
+  its last character and press Ctrl+M. Choosing Claude and pressing
+  Enter left the review open. Clicking Done switched the empty thread
+  and kept the selection. Custom profiles remain save-only.
+* **G13-limits.** `082b6b4` and `fc74c65` add
+  [direct report input](../kern/limits/README.md#read-reports-in-the-desktop).
+  `kern/limits/check --rust` compared 53 readings and checked stale
+  reports, duplicate choices, credit counts and a failed refresh.
+  Supply two rows of the shared fixture with selectors `id:north` and
+  `active`. In GTK, replacing the file and pressing Ctrl+R changed
+  the first account from 50% left and two credits to 75% left and one
+  credit. The second account retained its weekly reading. No automatic
+  account discovery, sign-in, live polling or redemption was tested.
+* **Terminal.** At `e0611fb` the [optional editor](../kern/terminal/README.md#private-editor)
+  matched 18 fresh Rust snapshots. Disposable PTYs exercised multiline
+  text, selection, resize, per-thread drafts, oversized paste and
+  recovery after conflicting or interrupted writes. The default remains
+  read-only. Physical terminals and terminal delivery remain open.
+* **Preview and layout.** `99c5a07` adds the [preview renderer](../kern/desktop/README.md#in-progress-assistant-text).
+  The offscreen tests cover 2,048-row histories, split UTF-8, cancellation,
+  stale turns, final refresh and draft isolation. It retains at most
+  64 KiB per pane. Live watcher transport and GTK wiring remain open.
+  With shared Kern `ac6cb04`, `a4cfe5d` checks
+  [mirroring and Arabic joining](../kern/rune-needs/README.md#mirroring-and-arabic-joining)
+  against two Rust pins on x86-64 and emulated ARM64. The ordinary suite
+  matched 15,024 glyph layouts per pin and target, with 1,060 explicit
+  symbol fallbacks. Multiline shaping and mixed-direction GTK editing
+  remain open.
+
+The first integrated run lacked Z3 in the isolated compiler directory.
+The desktop and limits builds failed with E40. After restoring the
+checkout's Z3 5.5.0, all 14 suites in `bin/guard kern/verify` passed at
+`5223267`. The run used a fixed copy of shared Kern through `ac6cb04`,
+with local compiler changes. The compiler SHA-256 was
+`1fefc0c35d7dc7000bdb1955aaa8472e4cc0b46ae57ea3f5c847cb0c1a447533`.
+ShellCheck, formatting, Clippy with warnings denied, three catalog tests,
+the additional Rust send and incident comparisons, 14 activation checks,
+the notification route and the 1,717-file inventory passed.
+
+In the GTK provider trial, Inter resolved to Liberation Sans in the
+system font map. The highlight for the last letter of
+`preserve this selection` landed past the text. At `e62a347` both
+editor states use the measured font bank on hosts with Pango font file
+support. Reopening the private session put the highlight over the
+selected letter. The regression checks each edge within half a pixel.
+The offscreen paint, project, picker, preview, limits, profile, usage,
+harness and Reply tests passed again. Older font maps still need
+separate verification. The goal counts and the nine unavailable
+benchmark groups below are unchanged.
 
 ### Clearing a submitted draft
 
@@ -579,11 +656,10 @@ Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
 Next, connect provider review events and partial replies to the desktop.
-The watcher currently refreshes on acceptance and completion. Check
-changing a thread's profile, importing quota readings, multi-folder project
-creation and private terminal editing. Then repeat transcript edits and catalog
-synchronization across peers. Verify live accounts and credits separately
-from offline readings. Retain the originals until recovery is verified.
+Check first launch without an imported store and terminal delivery with
+private recovery. Then repeat transcript edits and catalog synchronization
+across peers. Verify live accounts and credits separately from offline
+readings. Retain the originals until recovery is verified.
 
 ## Daily workflow audit
 
