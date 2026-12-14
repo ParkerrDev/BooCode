@@ -177,8 +177,14 @@
     }
     let base = 2048 * r;
     var i = base;
-    while i < base + history_count[r] && history_id[i] < id {
-      i = i + 1;
+    var high = base + history_count[r];
+    while i < high {
+      let mid = (i + high) / 2;
+      if history_id[mid] < id {
+        i = mid + 1;
+      } else {
+        high = mid;
+      }
     }
     if i >= base + history_count[r] || history_id[i] != id {
       fail("missing history message");
@@ -194,6 +200,9 @@
     cb[cell] = old + size_;
     base_ap = base_ap + old + size_;
     history_height[i] = 0;
+    if i - base < history_dirty[r] {
+      history_dirty[r] = i - base;
+    }
     return 0;
   }
 
@@ -265,8 +274,11 @@
       if load32(packet, 0) == 18 {
         reveal_caret();
       } else {
+        let before_ = base_ap;
         if live_event() == 1 {
-          compact_drafts(base);
+          if base_ap != before_ {
+            compact_drafts(base);
+          }
           refresh();
         }
         frame_out();

@@ -112,17 +112,16 @@
   words tl_h:f32[4];
   words offsets[4];
   words away[4];
-  # The messages of the shown stream: node, id, prompt indices and
-  # whether the first layout showed it.
+  # Message nodes, prompt indices and visible bounds for each stream.
   words stream_node[4];
   words stream_count[4];
   words mnode[8192];
-  words mid[2048];
   words turn_index[8192];
   words turn_counts[4];
   # Zero for ordinary nodes, -1 for a track, turn number plus one for an arrow.
   words jump_turn[4096];
-  words mvis[8192];
+  words visible_first[4];
+  words visible_stop[4];
   var mbase;
   var mcount;
   # A text cell's start and length, for procs that read one.
@@ -156,6 +155,7 @@
   words history_height[8192];
   words history_top[8192];
   words history_width:f32[4];
+  words history_dirty[4];
   words history_end[4];
   words history_anchor[4];
   words history_offset[4];

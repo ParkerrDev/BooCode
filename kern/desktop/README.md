@@ -259,7 +259,11 @@ the viewport and half a viewport of overscan on each side. Two optional
 spacers preserve the omitted extent and the 18-point gaps. The turn map
 can seek to prompts outside this range. Initial measurement and reflow
 are linear in history length. Edits invalidate only the changed height.
-The prefix pass and turn index still scan the history.
+The task indexes prompts when it loads the pane. Scrolling reuses the
+prefix positions and binary searches both row boundaries and the active
+turn. After an edit, only the suffix starting at the earliest changed
+row needs new positions. Compacting changed text still scans the message
+table after writes. Pointer motion and scrolling skip that copy.
 
 Event 25 replaces the body of an existing message and 26 appends a UTF-8
 chunk. Send pane number, message id and zero after the event code. The

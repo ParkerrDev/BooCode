@@ -21,9 +21,7 @@
     stream_node[pane] = cur;
     mbase = 2048 * pane;
     let tc = column(st_messages, put(name, 0, "thread"));
-    let ic = column(st_messages, put(name, 0, "id"));
     mcount = 0;
-    turn_counts[pane] = 0;
     if history_count[pane] > 32 {
       mcount = history_count[pane];
       stream_count[pane] = mcount;
@@ -32,6 +30,7 @@
       }
       return up();
     }
+    turn_counts[pane] = 0;
     var r = 0;
     while r < tb_rows[st_messages] {
       if int_cell(st_messages, r, tc) == thread {
@@ -40,7 +39,6 @@
         }
         bubble(r, ps, pn);
         mnode[mbase + mcount] = made;
-        mid[mcount] = int_cell(st_messages, r, ic);
         if role_is(r, 0) == 1 {
           turn_index[mbase + turn_counts[pane]] = mcount;
           turn_counts[pane] = turn_counts[pane] + 1;
@@ -60,15 +58,19 @@
     let top = nfy[stream_node[r]];
     let view = snap(nfh[stream_node[r]]);
     let offset = scroll_y[r];
+    visible_first[r] = stream_count[r];
+    visible_stop[r] = 0;
     var k = 0;
     while k < stream_count[r] {
       let n = mnode[base + k];
-      mvis[base + k] = 0;
       let start = snap(nfy[n] - top) + offset;
       let end = start + snap(nfh[n]);
       if view > 0 && virtual_skip(0, end, offset, view, 0) == 0 &&
          virtual_skip(1, start, offset, view, 0) == 1 {
-        mvis[base + k] = 1;
+        if k < visible_first[r] {
+          visible_first[r] = k;
+        }
+        visible_stop[r] = k + 1;
       }
       k = k + 1;
     }

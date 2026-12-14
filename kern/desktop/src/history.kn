@@ -20,6 +20,10 @@
           }
           history_id[base + count] = id;
           history_row[base + count] = i;
+          if role_is(i, 0) == 1 {
+            turn_index[base + turn_counts[r]] = count;
+            turn_counts[r] = turn_counts[r] + 1;
+          }
           count = count + 1;
         }
         i = i + 1;
@@ -85,11 +89,18 @@
   proc measure_history(r) {
     let width_ = fmin(f32(810), fmax(f32(0), tl_w[r] - f32(36)));
     let base = 2048 * r;
+    var i = base;
+    var top = 12 * 64;
+    if history_width[r] == width_ && history_dirty[r] > 0 {
+      if history_dirty[r] == history_count[r] {
+        return 0;
+      }
+      i = base + history_dirty[r];
+      top = history_top[i];
+    }
     pane_text(r, put(name, 0, "provider"));
     let ps = cell_s;
     let pn = cell_n;
-    var top = 12 * 64;
-    var i = base;
     while i < base + history_count[r] {
       if history_width[r] != width_ || history_height[i] == 0 {
         measure_message(i, ps, pn, width_);
@@ -98,6 +109,7 @@
       top = top + history_height[i] + 18 * 64;
       i = i + 1;
     }
+    history_dirty[r] = history_count[r];
     history_width[r] = width_;
     history_end[r] = top - 18 * 64;
     return 0;
@@ -140,6 +152,8 @@
     history_anchor[r] = 0;
     var i = history_bound(r, 0, view, 0);
     let end = history_bound(r, 1, view, 0);
+    visible_first[r] = i;
+    visible_stop[r] = end;
     while i < end && history_anchor[r] == 0 {
       if stick_candidate(history_top[base + i], history_height[base + i], y, view) == 1 {
         history_anchor[r] = i + 1;
@@ -160,29 +174,12 @@
   proc mount_history(r, ps, pn) {
     let start = first_row[r];
     let end = stop_row[r];
-    let view = snap(tl_h[r]);
-    let first = history_bound(r, 0, view, 0);
-    let stop = history_bound(r, 1, view, 0);
     if start > 0 {
       spacer(history_top[mbase + start] - 30 * 64);
     }
-    var i = 0;
-    while i < mcount {
-      let at = mbase + i;
-      let row_ = history_row[at];
-      mid[i] = history_id[at];
-      mvis[at] = 0;
-      if i >= first && i < stop {
-        mvis[at] = 1;
-      }
-      if role_is(row_, 0) == 1 {
-        turn_index[mbase + turn_counts[r]] = i;
-        turn_counts[r] = turn_counts[r] + 1;
-      }
-      if i >= start && i < end {
-        bubble(row_, ps, pn);
-        mnode[at] = made;
-      }
+    var i = start;
+    while i < end {
+      bubble(history_row[mbase + i], ps, pn);
       i = i + 1;
     }
     if end < mcount {
