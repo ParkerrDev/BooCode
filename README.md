@@ -216,6 +216,7 @@ for later** on the desktop to add a project draft for your next sync.
 | Inspect usage windows and resets | Open the provider menu | Ctrl+L |
 | Review and restore a file | Project changes or Conversation history, then File history | Ctrl+K, then File history |
 | Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | `p3code find TEXT` in a shell |
+| Copy a thread's reference | Ctrl+Shift+C, or the thread's menu | Ctrl+K, Open a conversation, then Ctrl+R |
 | Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
 | Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
 | Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
@@ -317,6 +318,25 @@ separate from the reply so you can search and cite the answer on its own.
 Tab moves into the selection menu. For a shortcut, turn on **Cite selection**
 in **Settings > Keyboard**. Then select text and press **Ctrl+Shift+E** or
 **Command+Shift+E** on Mac.
+
+### Reference a thread
+
+Right-click a thread in the sidebar, or choose its **Thread actions** button,
+for **Copy reference** and **Copy link**. Copy reference copies the thread's
+most recently linked pull request, or the thread's link when it has none.
+Ctrl+Shift+C copies the open thread's reference. Copy link always copies the
+link, which looks like `p3code://thread/WORKSPACE/ID` and opens only in the
+workspace that made it. Paste a link into the composer and it becomes a chip
+with the thread's title: click it to open the thread, or press Backspace to
+remove it. The sent prompt carries the chip as a Markdown link with that
+title, and a saved draft keeps it.
+
+In the terminal, press Ctrl+K and choose **Open a conversation**. Select a
+thread and press Ctrl+R for its reference or Ctrl+L for its link. The
+terminal copies with OSC 52, so it needs a terminal that allows clipboard
+writes. A link pasted into a terminal draft becomes a Markdown link with
+the thread's title. `p3code open LINK` and `p3code tui LINK` open the thread
+a link names.
 
 ### Listen to replies
 
