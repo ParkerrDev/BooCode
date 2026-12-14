@@ -3,7 +3,7 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use omarchycode::{Message, Snapshot, Store};
 use rune::Waker;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{
     Arc,
@@ -695,6 +695,8 @@ fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedW
             dirs.insert(dir.to_owned());
         }
     }
+    let real: Vec<PathBuf> = files.iter().take(66).filter_map(|p| resolved(p)).collect();
+    let files = [files, real].concat();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         let update = match result {
             Ok(event) if matches!(event.kind, EventKind::Access(_)) => return,
@@ -720,6 +722,13 @@ fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedW
         watcher.watch(dir, RecursiveMode::NonRecursive)?;
     }
     Ok(watcher)
+}
+
+/// The same file under its real folder. macOS reports changes there, so a
+/// file configured as `/var/x` changes as `/private/var/x`.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    let real = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
+    (real != path).then_some(real)
 }
 
 fn is_source(path: &Path) -> bool {

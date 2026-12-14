@@ -100,12 +100,14 @@ fn restore_keeps_dirty_content_the_index_and_unrelated_files() -> Result<()> {
 #[test]
 fn failed_turn_keeps_recovery_but_replaced_files_and_roots_are_blocked() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let root = dir.path().join("work");
+    // macOS temp paths resolve from /var to /private/var.
+    let base = dir.path().canonicalize()?;
+    let root = base.join("work");
     let folder = root.join("src");
     fs::create_dir_all(&folder)?;
     let file = folder.join("x");
     fs::write(&file, "before")?;
-    let (store, project, thread) = workspace(dir.path(), "printf after >src/x; exit 1")?;
+    let (store, project, thread) = workspace(&base, "printf after >src/x; exit 1")?;
     store.enable_recovery(project, true)?;
     assert!(
         store
@@ -118,7 +120,7 @@ fn failed_turn_keeps_recovery_but_replaced_files_and_roots_are_blocked() -> Resu
     assert!(store.restore_file(entry, Side::Before).is_err());
     assert_eq!(fs::read(&file)?, b"other");
     fs::write(&file, "after")?;
-    let outside = dir.path().join("outside");
+    let outside = base.join("outside");
     fs::rename(&folder, &outside)?;
     symlink(&outside, &folder)?;
     assert!(store.restore_file(entry, Side::Before).is_err());
@@ -127,7 +129,7 @@ fn failed_turn_keeps_recovery_but_replaced_files_and_roots_are_blocked() -> Resu
     fs::create_dir(&folder)?;
     fs::hard_link(outside.join("x"), &file)?;
     assert!(store.restore_file(entry, Side::Before).is_err());
-    fs::rename(&root, dir.path().join("prior"))?;
+    fs::rename(&root, base.join("prior"))?;
     fs::create_dir_all(&folder)?;
     fs::write(&file, "after")?;
     store.reconnect(project, &root.display().to_string())?;

@@ -273,6 +273,10 @@ mod tests {
     use anyhow::Context;
 
     #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "ports run under GNU timeout, which only the Linux watcher has"
+    )]
     fn a_rename_cannot_hide_a_protected_deletion() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let seed = Build {
@@ -302,6 +306,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "ports run under GNU timeout, which only the Linux watcher has"
+    )]
     fn checked_tree_only_and_no_push_after_branch_movement() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let seed = Build {

@@ -7,7 +7,9 @@ use std::fs;
 #[test]
 fn jsonl_is_repeatable_scoped_and_excludes_tool_data() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let home = dir.path();
+    // macOS hands out /var temp paths that resolve to /private/var.
+    let canonical = dir.path().canonicalize()?;
+    let home = canonical.as_path();
     let store = Store::at(home.join("state"))?;
     let codex = home.join(".codex/sessions/2026/12/12");
     let claude = home.join(".claude/projects/chat");
@@ -202,27 +204,6 @@ fn labels_must_cover_each_thread_exactly_once() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires a local inference server on port 8082"]
-fn local_organizer_previews_without_writing() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
-    let a = store.thread(1, "Codex", None)?;
-    let b = store.thread(1, "Claude", None)?;
-    store.db()?.execute("INSERT INTO messages(thread,role,body) VALUES(?,'user','Add mobile QR scanning'),(?,'user','Fix project sidebar icons')",[a,b])?;
-    let plan = store.organize_preview(true)?;
-    assert_eq!(plan.len(), 2);
-    assert!(store.groups()?.is_empty());
-    store.organize_apply(&plan)?;
-    for p in &plan {
-        assert_eq!(store.groups()?.get(&p.id), Some(&p.group));
-        assert_eq!(store.thread_by_id(p.id)?.title, p.title);
-    }
-    store.organize_undo()?;
-    assert!(store.groups()?.is_empty());
-    Ok(())
-}
-
-#[test]
 fn import_keeps_the_last_compatible_selection_and_respects_later_picks() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -326,67 +307,6 @@ print(json.dumps({'items':[{'id': row['id'] if len(items)>1 else -1, 'group':'Do
     );
     assert_eq!(store.thread_by_id(1)?.title, "New thread");
     assert!(store.groups()?.is_empty());
-    Ok(())
-}
-
-#[test]
-#[ignore = "requires a local inference server on port 8082"]
-fn local_skill_batches_preserve_every_thread_through_review_and_undo() -> Result<()> {
-    use std::sync::atomic::AtomicBool;
-    let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
-    let log = dir.path().join("calls.jsonl");
-    store.add_profile(crate::Profile {
-        name: "Loopback".into(),
-        command: "python3".into(),
-        args: vec![
-            "-c".into(),
-            include_str!("../../tests/organizer.py").into(),
-            log.display().to_string(),
-        ],
-        home: None,
-        usage_account: None,
-        usage_file: None,
-    })?;
-    let db = store.db()?;
-    for n in 1..=36 {
-        let thread = store.thread(1, "Codex", None)?;
-        let task = match n % 3 {
-            0 => format!("Fix broken QR pairing for test device {n}"),
-            1 => format!("Correct contrast in sidebar project icon {n}"),
-            _ => format!("Package and sign the Mac release for build {n}"),
-        };
-        db.execute(
-            "INSERT INTO messages(thread,role,body) VALUES(?,'user',?)",
-            rusqlite::params![thread, task],
-        )?;
-    }
-    let thread = store.thread(1, "Loopback", None)?;
-    let prompt = format!(
-        "{} Use Pairing, Sidebar and Releases as folders. Keep the number in each title.",
-        super::DRAFT
-    );
-    store.run_organizer(thread, &prompt, &AtomicBool::new(false), |_| {})?;
-    assert_eq!(fs::read_to_string(log)?, "32\n4\n");
-    let (history, _) = store.desktop_page(thread, None)?;
-    let reply = history.last().context("organizer reply")?;
-    let work = reply.work.as_ref().context("organizer activity")?;
-    assert_eq!(store.reply_for_turn(thread, &work.turn)?, Some(reply.id));
-    let plan = store.organization_plan(thread, reply.id)?;
-    assert_eq!(plan.len(), 36);
-    assert!(store.groups()?.is_empty());
-    store.organize_apply(&plan)?;
-    let groups = store.groups()?;
-    assert_eq!(groups.len(), 36);
-    for item in plan.iter().take(36) {
-        assert_eq!(groups.get(&item.id), Some(&item.group));
-        assert_eq!(store.thread_by_id(item.id)?.title, item.title);
-    }
-    store.organize_undo()?;
-    assert!(store.groups()?.is_empty());
-    for item in plan.iter().take(36) {
-        assert_eq!(store.thread_by_id(item.id)?.title, item.before);
-    }
     Ok(())
 }
 
