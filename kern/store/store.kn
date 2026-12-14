@@ -30,6 +30,13 @@ task(1) {
   var extra_bytes;
   var extra_cells;
 
+  var draft_rows;
+  var draft_links;
+  var draft_undo;
+  var draft_slots;
+  var draft_time;
+  var draft_fresh;
+
   include "forms/native/write.kn"
   include "forms/native/encode.kn"
   include "forms/native/keys.kn"
@@ -89,8 +96,7 @@ task(1) {
     return log_load();
   }
 
-  proc log_append(start,n) {
-    tx_frame(start,n,1);
+  proc publish_frame(start,n) {
     let gn=put(path,put(path,dir_n,"/"),"log.ktl");
     try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); }
     if log_valid<log_size {
@@ -112,6 +118,11 @@ task(1) {
     try sync(fd) else { fail("store: the change did not reach storage"); }
     try close(fd) else { fail("store: cannot close the change log"); }
     return 0;
+  }
+
+  proc log_append(start,n) {
+    tx_frame(start,n,1);
+    return publish_frame(start,n);
   }
 
   proc tx_commit() {
@@ -340,6 +351,97 @@ task(1) {
     return put(path,at+op_name_n[o],".ktb");
   }
 
+  # Immutable draft IDs are exactly 16 bytes in hexadecimal. Imported
+  # IDs keep their original case and are never interpreted as paths.
+  proc draft_key(off,n) {
+    if n!=32 { fail("store: invalid draft id"); }
+    var i=0;
+    while i<32 {
+      let b=arena[off+i];
+      if !(b>=48 && b<=57) && !(b>=65 && b<=70) && !(b>=97 && b<=102) {
+        fail("store: invalid draft id");
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc draft_find(off) {
+    var r=hash_head[slot(off,32,draft_slots)]-1;
+    while r>=0 {
+      if cmpbytes(arena,off,arena,cv[cell(draft_rows,2,r)],32)==0 { return r; }
+      r=dict_next[r]-1;
+    }
+    return -1;
+  }
+
+  # Reuse the decoder's dictionary after the last table load. flags
+  # maps a save to its family row, picks maps the family row back.
+  proc draft_index() {
+    let rows=tab_rows[draft_rows];
+    draft_slots=16;
+    while draft_slots<2*rows { draft_slots=draft_slots*2; }
+    if draft_slots>len(hash_head) || tab_rows[draft_links]>len(picks) {
+      fail("store: too many drafts");
+    }
+    var i=0;
+    while i<draft_slots { hash_head[i]=0; i=i+1; }
+    i=0;
+    while i<rows {
+      let a=cell(draft_rows,2,i);
+      draft_key(cv[a],cl[a]);
+      if draft_find(cv[a])>=0 { fail("store: duplicate draft id"); }
+      let s=slot(cv[a],32,draft_slots);
+      dict_next[i]=hash_head[s];
+      hash_head[s]=i+1;
+      flags[i]=-1;
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[draft_links] {
+      let a=cell(draft_links,1,i);
+      let b=cell(draft_links,2,i);
+      draft_key(cv[a],cl[a]);
+      draft_key(cv[b],cl[b]);
+      let r=draft_find(cv[a]);
+      if r<0 || flags[r]>=0 || cl[cell(draft_rows,3,r)]<0 ||
+         cmpbytes(arena,cv[a],arena,cv[b],32)==0 { fail("store: invalid draft family"); }
+      flags[r]=i;
+      picks[i]=r;
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[draft_undo] {
+      var c=1;
+      while c<=3 {
+        let a=cell(draft_undo,c,i);
+        if c!=2 || cl[a]>=0 { draft_key(cv[a],cl[a]); }
+        c=c+1;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # During compaction, use the already replayed images and load only
+  # missing tables. Family links must resolve across partial installs.
+  proc draft_table(nn,columns,integers) {
+    var i=0;
+    while i<tabs_used {
+      let op=table_op[i];
+      if image_size[i]>0 && op_name_n[op]==nn && cmpbytes(arena,op_name[op],want,0,nn)==0 { return i; }
+      i=i+1;
+    }
+    return layout(side(nn),columns,integers);
+  }
+
+  proc load_drafts() {
+    draft_rows=draft_table(put(want,0,"project_drafts"),put(query,0,"seq project draft body"),3);
+    draft_links=draft_table(put(want,0,"draft_families"),put(query,0,"rowid draft family"),1);
+    draft_undo=draft_table(put(want,0,"draft_undo"),put(query,0,"project original replacement family body expires"),33);
+    return draft_index();
+  }
+
   # Validate every operation, even one that a later change hides.
   proc check_change(o,width,integers,nullable,blobs) {
     if op_key[o]!=1 || (op_kind[o]==1 && op_width[o]!=width) {
@@ -391,11 +493,20 @@ task(1) {
       c=c+1;
     }
     let panes=is(want,nn,"panes");
+    let drafts=is(want,nn,"project_drafts");
+    let links=is(want,nn,"draft_families");
+    let undo=is(want,nn,"draft_undo");
     if panes { check_panes(t,-1); }
     o=0;
     while o<count {
       check_change(sel[o],tab_width[t],integers,nullable,blobs);
       if panes { check_position(ocv[op_first[sel[o]]]); }
+      if op_kind[sel[o]]==1 && (drafts || links || undo) {
+        let a=op_first[sel[o]];
+        if drafts || links || ocl[a+2]>=0 { draft_key(ocv[a+2],ocl[a+2]); }
+        if links || undo { draft_key(ocv[a+1],ocl[a+1]); }
+        if undo { draft_key(ocv[a+3],ocl[a+3]); }
+      }
       o=o+1;
     }
     replay(t,nn,1);
@@ -445,6 +556,11 @@ task(1) {
     prepare_table(put(want,0,"message_citations"),put(query,0,"message quotes"),1,0);
     prepare_typed(put(want,0,"attachments"),put(query,0,"id message source name mime bytes content"),35,64,64);
     prepare_table(put(want,0,"live_turns"),put(query,0,"thread turn openair_stop stopping"),13,0);
+    let prior=tabs_used;
+    prepare_table(put(want,0,"project_drafts"),put(query,0,"seq project draft body"),3,8);
+    prepare_table(put(want,0,"draft_families"),put(query,0,"rowid draft family"),1,0);
+    prepare_table(put(want,0,"draft_undo"),put(query,0,"project original replacement family body expires"),33,4);
+    if tabs_used>prior { load_drafts(); }
     if recognized!=ops_used { fail("store: unsupported table in change log"); }
     if arena_used+extra_bytes>=len(arena) || cells_used+extra_cells>len(cv) {
       fail("store: insufficient capacity for compaction recovery");
@@ -1165,6 +1281,273 @@ task(1) {
     return v;
   }
 
+  # ---- Explicit project saves. No live editor or prompt catalog input. ----
+
+  # File timestamps are Unix seconds on the local Linux store. Sample
+  # after locking, even when stdin waited a long time before the call.
+  proc draft_clock() {
+    copybytes(staging,0,path,0,dir_n);
+    let prefix=put(staging,dir_n,"/.draft-clock.");
+    var i=0;
+    while i<64 {
+      let n=putnum(staging,prefix,i);
+      let fd=stage(n);
+      if fd>=0 {
+        close(fd);
+        try meta(staging,n,0,info) else { fail("store: cannot read draft clock"); }
+        try unlink(staging,n) else { fail("store: cannot remove draft clock"); }
+        return info[5];
+      }
+      i=i+1;
+    }
+    fail("store: no free draft clock name");
+  }
+
+  # No clock or counter fallback. An ID still exists after retirement.
+  proc draft_random() {
+    let fd=open(query,put(query,0,"/dev/urandom"));
+    var got=0;
+    while got<16 {
+      let n=read(fd,head,got,16-got);
+      if n==0 { fail("store: no draft randomness"); }
+      got=got+n;
+    }
+    close(fd);
+    let off=draft_fresh;
+    var i=0;
+    while i<16 {
+      arena[off+2*i]=hex(head[i]/16);
+      arena[off+2*i+1]=hex(head[i]%16);
+      i=i+1;
+    }
+    if draft_find(off)>=0 { fail("store: draft id collision"); }
+    i=0;
+    while i<tab_rows[draft_links] {
+      if cmpbytes(arena,off,arena,cv[cell(draft_links,2,i)],32)==0 { fail("store: draft id collision"); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc draft_validate(off,n) {
+    if n<1 || n>131072 || utf8(arena,off,n)!=off+n || findbyte(arena,off,n,0)<off+n ||
+       trimmed_start(off,off+n)==off+n {
+      fail("Enter between 1 and 131072 bytes of text without NUL characters");
+    }
+    return 0;
+  }
+
+  proc draft_live(project,off) {
+    let r=draft_find(off);
+    if r<0 || integer_at(draft_rows,1,r)!=project || cl[cell(draft_rows,3,r)]<0 {
+      fail("Draft changed elsewhere. Save a copy to keep this text.");
+    }
+    return r;
+  }
+
+  proc draft_put(project,seq,id,body,n) {
+    tx_row(put(want,0,"project_drafts"),4,seq);
+    tx_integer(project);
+    tx_text(id,32);
+    return tx_text(body,n);
+  }
+
+  proc draft_save(project,n) {
+    var i=0;
+    while i<tab_rows[draft_rows] {
+      let a=cell(draft_rows,3,i);
+      if integer_at(draft_rows,1,i)==project && cl[a]==n && cmpbytes(arena,cv[a],arena,0,n)==0 {
+        return 0;
+      }
+      i=i+1;
+    }
+    draft_random();
+    return draft_put(project,next_key(draft_rows),draft_fresh,0,n);
+  }
+
+  # Retiring an ID replaces the live row with a higher-sequence
+  # tombstone. The family link is deleted by SQLite's replacement cascade.
+  proc draft_retire(project,r,seq) {
+    tx_row(put(want,0,"project_drafts"),0,integer_at(draft_rows,0,r));
+    draft_put(project,seq,cv[cell(draft_rows,2,r)],0,-1);
+    if flags[r]>=0 {
+      tx_row(put(want,0,"draft_families"),0,integer_at(draft_links,0,flags[r]));
+    }
+    return 0;
+  }
+
+  proc draft_insert(project,seq,body,n,family,removed) {
+    draft_validate(body,n);
+    draft_random();
+    draft_put(project,seq,draft_fresh,body,n);
+    # A non-autoincrement rowid can be reused if the last link went away.
+    var last=tab_rows[draft_links]-1;
+    if last==removed { last=last-1; }
+    var key=1;
+    if last>=0 { key=integer_at(draft_links,0,last)+1; }
+    tx_row(put(want,0,"draft_families"),3,key);
+    tx_text(draft_fresh,32);
+    return tx_text(family,32);
+  }
+
+  proc draft_revise(project,id,n) {
+    let r=draft_live(project,id);
+    let old=cell(draft_rows,3,r);
+    if n==cl[old] && cmpbytes(arena,cv[old],arena,0,n)==0 { return 0; }
+    var family=id;
+    if flags[r]>=0 { family=cv[cell(draft_links,2,flags[r])]; }
+    let seq=next_key(draft_rows);
+    draft_retire(project,r,seq);
+    if n>=0 { draft_insert(project,seq+1,0,n,family,flags[r]); }
+    tx_row(put(want,0,"draft_undo"),6,project);
+    tx_text(id,32);
+    if n>=0 { tx_text(draft_fresh,32); } else { tx_text(0,-1); }
+    tx_text(family,32);
+    saved_text(old);
+    return tx_integer(draft_time+600);
+  }
+
+  proc draft_restore(project,id,forget) {
+    let r=lookup(draft_undo,project);
+    if r<0 || integer_at(draft_undo,5,r)<=draft_time ||
+       cmpbytes(arena,cv[cell(draft_undo,1,r)],arena,id,32)!=0 {
+      fail("Undo expired. Reopen project drafts.");
+    }
+    tx_row(put(want,0,"draft_undo"),0,project);
+    if forget==1 { return 0; }
+    let replacement=cell(draft_undo,2,r);
+    var seq=next_key(draft_rows);
+    var removed=-1;
+    if cl[replacement]>=0 {
+      let next=draft_live(project,cv[replacement]);
+      draft_retire(project,next,seq);
+      removed=flags[next];
+      seq=seq+1;
+    }
+    let old=cell(draft_undo,4,r);
+    return draft_insert(project,seq,cv[old],cl[old],cv[cell(draft_undo,3,r)],removed);
+  }
+
+  proc draft_parallel(project,r) {
+    let link=flags[r];
+    if link<0 { return 0; }
+    let family=cv[cell(draft_links,2,link)];
+    var i=0;
+    while i<tab_rows[draft_links] {
+      if i!=link && integer_at(draft_rows,1,picks[i])==project &&
+         cmpbytes(arena,family,arena,cv[cell(draft_links,2,i)],32)==0 { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc draft_page(project,before) {
+    out_n=put(out,0,"table drafts {"); emit(10);
+    out_n=put(out,out_n,"seq id body parallel"); emit(10);
+    var i=tab_rows[draft_rows]-1;
+    var count=0;
+    while i>=0 && count<16 {
+      let seq=integer_at(draft_rows,0,i);
+      if (before==0 || seq<before) && integer_at(draft_rows,1,i)==project && cl[cell(draft_rows,3,i)]>=0 {
+        emit_int(seq); emit(32);
+        emit_cell_text(tab_first[draft_rows]+2,i); emit(32);
+        emit_cell_text(tab_first[draft_rows]+3,i); emit(32);
+        emit_int(draft_parallel(project,i)); emit(10);
+        count=count+1;
+      }
+      i=i-1;
+    }
+    room(64);
+    emit(125); emit(10);
+    out_n=put(out,out_n,"table undo {"); emit(10);
+    out_n=put(out,out_n,"id edit"); emit(10);
+    let r=lookup(draft_undo,project);
+    if r>=0 && integer_at(draft_undo,5,r)>draft_time {
+      emit_cell_text(tab_first[draft_undo]+1,r); emit(32);
+      if cl[cell(draft_undo,2,r)]>=0 { emit(49); } else { emit(48); }
+      emit(10);
+    }
+    emit(125); emit(10);
+    return flush();
+  }
+
+  proc draft_commit() {
+    if tx_count==0 { return 0; }
+    let start=tx_finish();
+    let n=arena_used-start;
+    tx_frame(start,n,1);
+    # Check the resulting page state and replay capacity before publishing.
+    replay(draft_rows,put(want,0,"project_drafts"),1);
+    replay(draft_links,put(want,0,"draft_families"),1);
+    replay(draft_undo,put(want,0,"draft_undo"),1);
+    draft_index();
+    return publish_frame(start,n);
+  }
+
+  proc draft_action() {
+    if argc()==4 { return 0; }
+    if argc()>=5 {
+      try let n=arg(4,query) else { fail("store: invalid draft operation"); }
+      if is(query,n,"list") && argc()<=6 { return 0; }
+      if is(query,n,"save") && argc()==5 { return 1; }
+      if argc()==6 {
+        if is(query,n,"edit") { return 2; }
+        if is(query,n,"remove") || is(query,n,"discard") { return 3; }
+        if is(query,n,"undo") { return 4; }
+        if is(query,n,"forget") { return 5; }
+      }
+    }
+    fail("Choose list, save, edit, remove, undo or forget");
+  }
+
+  proc drafts_cmd() {
+    if argc()<4 { fail("Choose a project"); }
+    let project=number_arg(3);
+    let action=draft_action();
+    var before=0;
+    if action==0 && argc()==6 {
+      before=number_arg(5);
+      if before<0 { fail("Invalid draft cursor"); }
+    }
+    var n=-1;
+    if action==1 || action==2 { n=read_up_to(0,131073); }
+    let id=arena_used;
+    if action>=2 {
+      # Match by exact bytes against validated stored IDs. A malformed
+      # argument is a miss, just as it is in Rust's equality query.
+      try let size=arg(5,source_key) else { fail("store: draft id too long"); }
+      if size!=32 {
+        if action>=4 { fail("Undo expired. Reopen project drafts."); }
+        fail("Draft changed elsewhere. Save a copy to keep this text.");
+      }
+      copybytes(arena,id,source_key,0,32);
+      arena_used=id+32;
+    }
+    begin_write();
+    if action==1 {
+      draft_validate(0,n);
+      let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+      if lookup(projects,project)<0 { fail("FOREIGN KEY constraint failed"); }
+    }
+    load_drafts();
+    if tab_rows[draft_undo]>0 || action==2 || action==3 { draft_time=draft_clock(); }
+    draft_fresh=arena_used;
+    arena_used=arena_used+32;
+    tx_begin();
+    var i=0;
+    while i<tab_rows[draft_undo] {
+      if integer_at(draft_undo,5,i)<=draft_time {
+        tx_row(put(want,0,"draft_undo"),0,integer_at(draft_undo,0,i));
+      }
+      i=i+1;
+    }
+    if action==1 { draft_save(project,n); }
+    if action==2 || action==3 { draft_revise(project,id,n); }
+    if action>=4 { draft_restore(project,id,action-4); }
+    draft_commit();
+    return draft_page(project,before);
+  }
+
   # The imported database supplies disabled names. Until custom profile
   # import exists, accept only Rust's default set, with exact case.
   proc enabled_provider(n) {
@@ -1494,6 +1877,7 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
+    if is(want,c,"drafts") { return drafts_cmd(); }
     if is(want,c,"compact") && argc()==3 { return compact_cmd(); }
     var action=0;
     if argc()==4 || argc()==5 {
