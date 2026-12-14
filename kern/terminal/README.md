@@ -498,6 +498,39 @@ failure. SIGTSTP exits cleanly. SIGKILL, abrupt loss of the terminal,
 preexisting hidden cursor or alternate screen modes, and suspend/resume
 are outside that guarantee.
 
+## Rewind transaction
+
+The terminal build produces a separate `.build/rewind` task. The current
+terminal has no keyboard binding or review screen for it. It implements
+the [desktop transaction](../desktop/rewind_store.kn) with an additional
+[delivery check](rewind_guard.kn) for a trusted private directory shared
+by both clients.
+
+The arguments after the workspace are `review` or `confirm`, the one-based
+pane, prompt ID and version, reply ID and version, one to four thread
+IDs in saved order, the private directory and the 32-digit lowercase
+workspace identity. Review returns the prospective branch ID, status
+and prompt byte length on one line. Status 1 means completed, 2 stopped
+and 3 failed. The exact prompt bytes follow, then a private proof. Treat
+prompt and proof as data. Never write them directly to a terminal.
+
+Confirmation takes a little-endian u32 proof length and the proof bytes.
+It rechecks the transcript, saved order, workspace and private send state.
+It returns a length-prefixed desktop preview. The host must validate that
+preview before sending byte 1 to commit. Closing the pipe before that
+acknowledgement leaves both branch and pane order unchanged. Reopen the
+store after an uncertain acknowledgement. Never retry automatically.
+
+The task takes all 16 desktop and 16 terminal send locks without waiting
+and holds them through the transaction. It accepts existing private
+drafts, refuses queues and unresolved releases and rejects running turns.
+An open delivery controller also blocks the operation. This check only
+covers the supplied private directory. The transaction replaces the
+selected saved pane with a clean branch. The original chat remains
+available. It cannot undo file changes or recall provider activity.
+Files, citations, stopping a live turn and switching terminal editors
+still need separate integration.
+
 ## Reproduction and results
 
 From the P3 root with the exports above, run

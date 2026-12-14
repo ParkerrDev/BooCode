@@ -10,6 +10,7 @@ if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   diff -ru "$here/reference" "$work/reference"
 fi
 python3 -B "$here/build.py" "$work/.build/terminal"
+timeout 45s python3 -B "$here/rewind_test.py" "$work"
 timeout 90s python3 -B "$here/compare.py" "$work"
 timeout 45s python3 -B "$here/pty_test.py" "$work"
 timeout 60s python3 -B "$here/editor_test.py" "$work"
