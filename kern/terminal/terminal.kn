@@ -6,6 +6,18 @@ task {
   buf query[1024];
   var view_fd;
   var editing;
+  var sending;
+  var provider_n;
+  buf provider_name[16];
+  words delivery[4];
+  words job_key[4];
+  words job_phase[4];
+  words remains[4];
+  var refresh_needed;
+  var result_n;
+  var queued_n;
+  var shadow_n;
+  buf shadow[131072];
   var first_id;
   var slot_id;
   var revision;
@@ -103,6 +115,7 @@ task {
 # @readers@
 # @private@
 # @view@
+# @delivery@
 # @text@
 # @editor@
 # @history@
@@ -123,7 +136,7 @@ task {
   }
 
   proc main() {
-    if argc()<2 || argc()>10 { fail("terminal: choose a store and up to four threads"); }
+    if argc()<2 || argc()>11 { fail("terminal: choose a store and up to four threads"); }
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
@@ -137,6 +150,7 @@ task {
     init_width();
     crc_init();
     snapshot(1);
+    var first_frame=1;
     while receive(0,12)==1 {
       screen_w=load32(packet,0);
       screen_h=load32(packet,4);
@@ -144,19 +158,25 @@ task {
       if screen_w>65535 || screen_h>65535 || events>4097 { fail("terminal: invalid event"); }
       if screen_w>512 { screen_w=512; }
       if screen_h>256 { screen_h=256; }
+      if events<=4096 && receive(12,events)!=1 { fail("terminal: missing input"); }
+      if first_frame==1 {
+        var p=0;
+        while p<pane_count { inspect_job(p); p=p+1; }
+        first_frame=0;
+      }
       if events==4097 { timeout_escape(); }
       else {
-        if receive(12,events)!=1 { fail("terminal: missing input"); }
         var i=12;
         while i<12+events && quitting==0 { input_byte(packet[i]); i=i+1; }
       }
       if picking==1 && filter_dirty==1 { search(); }
       preserve();
+      service_jobs();
       warned=blocked;
       used=8;
       if quitting==0 { paint(); }
       store32(frame,0,used-8);
-      store32(frame,4,escape%2);
+      store32(frame,4,escape%2+busy_panes()*4);
       write(1,frame,0,used);
       if quitting==1 { return 0; }
     }

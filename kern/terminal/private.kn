@@ -1,8 +1,8 @@
 # The terminal talks directly to a locked terminal session over two pipes.
-  proc reply_line() {
+  proc reply_line(fd) {
     reply_n=0; token_at=0;
     while reply_n<len(wire) {
-      try let got=read(rx,wire,reply_n,1) else { return 0; }
+      try let got=read(fd,wire,reply_n,1) else { return 0; }
       if got==0 { return 0; }
       if wire[reply_n]==10 { return 1; }
       reply_n=reply_n+1;
@@ -20,7 +20,7 @@
   }
 
   proc status_word() {
-    if reply_line()==0 { return 0; }
+    if reply_line(rx)==0 { return 0; }
     let n=findbyte(wire,0,reply_n,32);
     token_at=n+1;
     if is(wire,n,"ready") { return 1; }
@@ -33,9 +33,11 @@
     first_id=2;
     if argc()>2 {
       let n=arg(2,query);
-      if is(query,n,"--edit") {
+      if is(query,n,"--edit") || is(query,n,"--deliver") {
+        if is(query,n,"--deliver") { sending=1; }
         if argc()<6 { fail("terminal: missing session"); }
-        first_id=6; editing=1;
+        first_id=6+sending; editing=1;
+        if sending==1 { provider_n=arg(6,provider_name); }
         tx=number_arg(3); rx=number_arg(4);
         if tx<3 || rx<3 || tx==rx || arg(5,workspace)!=32 { fail("terminal: invalid session"); }
         if status_word()!=1 { fail("terminal: private session unavailable"); }
@@ -111,7 +113,7 @@
     let count=token();
     if token_at!=reply_n+1 { fail("terminal: invalid session count"); }
     if count==0 { return 0; }
-    if count!=1 || reply_line()==0 || token()!=projects[p] || token()!=ids[p] || token()!=parents[p] {
+    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=ids[p] || token()!=parents[p] {
       fail("terminal: wrong editor");
     }
     let old_pane=token();
@@ -162,6 +164,8 @@
   }
 
   proc shift_editor(p) {
+    delivery[p]=delivery[p+1]; job_key[p]=job_key[p+1];
+    job_phase[p]=job_phase[p+1]; remains[p]=remains[p+1];
     projects[p]=projects[p+1]; parents[p]=parents[p+1];
     sizes[p]=sizes[p+1]; marks[p]=marks[p+1]; carets[p]=carets[p+1];
     copybytes(drafts,p*131072,drafts,(p+1)*131072,sizes[p]);
