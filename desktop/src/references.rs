@@ -235,7 +235,7 @@ impl Studio {
             Reference::Thread(_) => "Thread link".into(),
         };
         let shortcut = if cfg!(target_os = "macos") {
-            "⇧⌘C"
+            "Cmd Shift C"
         } else {
             "Ctrl Shift C"
         };

@@ -239,5 +239,12 @@ fn copy_link_shortcut_and_links_from_elsewhere() -> Result<()> {
     );
     rt.update(|s, tx| s.open_link(&format!("p3code://thread/{workspace:032x}/{plain}"), tx));
     ensure!(rt.state.active.target.thread == Some(plain));
+
+    // `p3code open LINK` starts the window with the thread it names.
+    rt.update(|s, tx| {
+        s.pending.open = Some(linked);
+        s.poll(0., tx);
+    });
+    ensure!(rt.state.active.target.thread == Some(linked) && rt.state.pending.open.is_none());
     Ok(())
 }

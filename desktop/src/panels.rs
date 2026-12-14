@@ -938,6 +938,7 @@ impl Studio {
             ("Upstream reviews", "Ctrl I"),
             ("Find in thread", "Ctrl F"),
             ("Search workspace", "Ctrl Shift F"),
+            ("Copy thread reference", "Ctrl Shift C"),
             ("Prompt catalog", "Ctrl K"),
             ("Choose model", "Ctrl L"),
             ("Pick a model by position", "Ctrl 1 to 9 in picker"),

@@ -357,6 +357,7 @@ impl Studio {
                     c,
                     Action::Reference(menu),
                 )
+                .label(format!("Thread actions for {}", self.display_title(t)))
                 .group_opacity(if open { 1. } else { 0. }, 1.),
             )
     }
