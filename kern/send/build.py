@@ -36,10 +36,15 @@ def source():
     controller = (HERE / "controller.kn").read_text()
     prefix, _ = split(controller, "  proc main()")
     data, actions = split(prefix, "  proc offset(r)")
+    digest_fields, digest = (HERE / "digest.kn").read_text().split("  proc ", 1)
+    bridge_fields, bridge = (HERE / "bridge.kn").read_text().split("  proc ", 1)
+    live, receipts = split((HERE / "durable.kn").read_text(), "  proc receipt()")
     return "".join([scoped(data), globals_, (HERE / "state.kn").read_text(),
-                    '  include "forms/native/storage.kn"\n', files,
+                    digest_fields, bridge_fields, '  include "forms/native/storage.kn"\n', files,
                     "  proc offset(r)", scoped(actions), scoped((HERE / "snapshot.kn").read_text()),
-                    scoped((HERE / "durable.kn").read_text()), "}\n"])
+                    "  proc ", digest, scoped(live), "  proc ", scoped(bridge),
+                    "  proc receipt()", scoped(receipts), "}\n"])
+
 
 
 def build(output, program):

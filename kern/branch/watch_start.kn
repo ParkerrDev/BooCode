@@ -1,5 +1,6 @@
     # The turn and launch fields come from the same locked transaction.
-    if watch_packet==1 {
+    if watch_packet==2 { send_mark(send_rows+1); }
+    if watch_packet!=0 {
       launch_record[0].version=1;
       launch_record[0].flags=lean;
       launch_record[0].thread=thread;
