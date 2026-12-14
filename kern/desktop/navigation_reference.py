@@ -35,10 +35,19 @@ SAMPLES = (
 def probe(folder):
     # Keep the shared oracle unchanged on disk. Only the desktop style differs.
     source = (TREE/"rune/visual/oracle.rs").read_text()
-    style = "TextStyle::new(16.0, 400.0)"
-    assert source.count(style) == 1
+    # The RTL-capable oracle takes its size from the request in mixed
+    # mode. The ordinary capture uses its fixed default, as before.
+    style = "TextStyle::new(f32::from(pixels), 400.0)"
+    if style in source:
+        default = "let mut pixels = 16;"
+        assert source.count(default) == 1 and source.count(style) == 1
+        source = source.replace(default, "let mut pixels = 14;").replace(style, style + ".lh(22.0)")
+    else:
+        style = "TextStyle::new(16.0, 400.0)"
+        assert source.count(style) == 1
+        source = source.replace(style, "TextStyle::new(14.0, 400.0).lh(22.0)")
     file = folder/"capture.rs"
-    file.write_text(source.replace(style, "TextStyle::new(14.0, 400.0).lh(22.0)"))
+    file.write_text(source)
     libraries = desktop_libraries()
     flags = []
     for name in ("rune_edit", "rune_core", "rune_text", "parley"):
