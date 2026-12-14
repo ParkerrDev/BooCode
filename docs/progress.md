@@ -1831,6 +1831,67 @@ unconfirmed. Before claiming disk coverage for this runtime, rerun
 `bin/guard kern/terminal/check --rust` and `bin/guard kern/desktop/check`
 on disk after the write stalls clear.
 
+### Terminal provider handoffs in Slop, December 14
+
+At `bbb7cbacfecb1c0bd11d3d52c110d3854f89565c`, open
+[Providers](../kern/terminal/README.md#change-providers) with Ctrl+B then p
+in an editor. Review the selected command's launch setting with h.
+Enter previews a change and Ctrl+P confirms it separately. The picker
+shows the local branch size and how much text a subsequent send would
+use. It keeps private drafts out of the shared transaction.
+
+For A1-T11 and G13-harness, [the new tests](../kern/terminal/providers_test.py)
+matched five Rust provider changes across 15 tables. They preserved
+selections, attachments, citations and original history through
+compaction and restart. Two simultaneous choices created one branch.
+Stale choices, a locked delivery slot, an occupied successor draft and
+46 single-byte changes to the 4,736-byte selection record all stopped
+publication. A lost acknowledgement blocked sending until restart.
+
+Two separate 45-message handoffs kept the file locally. After an
+explicit send, the captured offline Claude requests matched the
+preview and saved transfer counts exactly. One used 32 history messages
+(848 bytes) and one used 29 (96,205 bytes). Both sent zero files.
+The terminal refused to use an unrelated executable for another
+preset or a custom profile.
+
+On strixy I built public Slop `28a399b04e3cabcb7b8c2f4d91c353fdc1c608fb`
+and `00ab5ee9848df2f39ccaa03012e55b1d923cfeec` from published sources.
+The Rune, forms and text inputs were unchanged from `eef00cd`. Each
+revision produced identical sets of nine terminal executables under
+`slop` and `kern`. The first revision matched the freshly generated Rust
+terminal fixtures and passed all 14 suites from
+[kern/terminal/check](../kern/terminal/check) individually. I used a
+separate private directory under `$XDG_RUNTIME_DIR` per suite, with
+`.build` linked to the on-disk binaries. The second revision passed the
+provider, launch, Rewind and viewer suites with the same setup.
+I repeated provider selection, launch and Rewind on disk with the
+second revision. All three passed with the original timeouts. This
+does not establish physical power-loss durability.
+Six Rust terminal tests, rustfmt, ShellCheck and the file inventory
+passed. The account reference check initially ran out of storage.
+`bin/guard kern/accounts/check --check-rust` later matched all three
+references on disk.
+
+On `00ab5ee`, the [50-open check](../kern/terminal/README.md#reproduction-and-results)
+with disk fixtures measured 3.085 ms median for four choices and
+3.099 ms for 64. Moving down took 0.118 and 0.131 ms respectively.
+On `28a399b`, I compared `4d1b977` and the new build in both orders
+with [measure_history.py](../kern/terminal/measure_history.py) on
+memory-backed fixtures. All 800 paired frames matched. At 8,192
+messages median reload changed from 1.424 to 1.418 ms in one run and
+2.073 to 2.080 ms in the other. Scrolling went from 0.166 to 0.168 ms
+and 0.246 to 0.243 ms. There is no consistent speedup. The viewer grew
+from 264,995 to 285,763 bytes and the new helper adds 492,355 bytes.
+
+Both requirements remain partial. The configured executable stays
+fixed for the session. Account sign-in, custom profile execution and
+live token comparisons remain open. The store commits before the
+successor's private draft checkpoint. After interruption, check both
+panes and recover from the original thread if necessary. Next, test
+interruption between those writes and surface the recovery choice on
+reopen.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
