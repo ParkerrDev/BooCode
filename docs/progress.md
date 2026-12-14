@@ -2028,6 +2028,62 @@ boundary between the shared pane change and the private editor save.
 Keep recovery explicit so a cleared draft cannot silently reappear.
 The live provider and attachment gaps above remain open.
 
+### Interrupted desktop provider handoffs, December 14
+
+At `5a72470`, ending the desktop after the new pane committed but before
+the private editor checkpoint left thread 63 empty. The original 17 bytes
+were still saved on thread 62. The user had no recovery action in the
+new pane. Private commit `c41857a955a611fd479cf38187e6e6e897fa00b9`
+adds [explicit copy in Ctrl+M](../kern/desktop/README.md#recover-a-private-draft-after-a-handoff).
+Slop records the intended fork privately and checks the actual shared
+branch. Python carries the request, switches the display and waits for
+the new private checkpoint. The original stays parked. No action sends
+a prompt.
+
+On strixy, a real GTK window on an isolated Wayland desk exposed a
+second issue. Focusing the empty pane checkpointed an unchanged editor
+and invalidated the offer. The final build kept the offer after a click
+and a one-second wait. Selecting it wrote private revision 2 once. Both
+threads held the same 17 UTF-8 bytes with anchor 17 and caret 14. The
+neighbor kept its 19 bytes. Clearing the copy saved revision 3, retained
+both earlier drafts and removed the offer. All 93 shared files kept
+their checksums. The separate 176-byte private record was mode 0600 and
+contained no draft body.
+
+The compiler was built from published Slop
+`f044f8636b2a8f31c23ab22080b9005939283065`. Its compiler, runtime,
+forms, Rune and text inputs matched published `cedfee3`. Both `./slop`
+and `./kern` produced byte-identical desktop renderers, face packs,
+desktop pickers and all nine terminal executables. The desktop and
+terminal session executables also matched. No public files changed.
+
+* Guarded `kern/desktop/check` passed the 17 scenes and 5,010 pointer
+  picks. The [new cases](../kern/desktop/handoff_test.py) exercise an
+  abrupt process exit, lost acknowledgement, cancelled fork, exact
+  262,144-byte limit, compaction, damaged record, blocked competing
+  writer, stale transcript, recipient, pane order and newer typing.
+* `kern/recovery/check --rust` passed seven histories, 37 deadlines,
+  damaged snapshots, size limits and five interrupted writes.
+  `kern/accounts/check`, its `--check-rust` replay and the terminal
+  provider PTY tests passed, including four offline history deliveries.
+  ShellCheck and the inventory of 1,918 tracked non-Rust files passed.
+* With `TMPDIR=/var/tmp`, two build jobs and offline Cargo,
+  `bin/guard python3 -B kern/desktop/handoff_test.py --measure` measured
+  20 alternating pairs after three warmups. The median fork rose from
+  12.993 ms to 15.555 ms with private recording, a 2.562 ms cost.
+  The separate offer check took 2.716 ms median. These local timings
+  exclude GTK painting and provider execution.
+
+A1-T11 remains partial. Only the latest recorded fork in a private
+slot qualifies, and any later editor checkpoint expires the offer.
+Older sessions have no record. Physical power loss, live sign-in,
+custom execution and sending attachments remain unverified here.
+Next, check the cost of opening an ordinary workspace with no pending
+handoff and reduce duplicate reads if needed. The port inventory is
+85.6% native by nonblank lines. It measures code volume. `bin/goal`
+still reports four verified, 37 partial and one stale top-level check.
+Feature completion is unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
