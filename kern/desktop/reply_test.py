@@ -7,7 +7,7 @@ from struct import pack
 from tempfile import TemporaryDirectory
 
 from harness_test import draw, sample, text
-from host import Workspace, connect
+from host import HERE, Workspace, connect
 from navigation_test import visual
 from panes_test import click, editors, fixture, image, point, store
 from reply import CHANGED, LIMIT, Reply
@@ -49,7 +49,7 @@ def snapshot(w):
 
 
 def frozen():
-    lines = Path("reference/reply/actions.kn").read_text().split("\n")
+    lines = (HERE / "reference/reply/actions.kn").read_text().split("\n")
     assert lines[:2] == ["table replies {", "  body repeat draft copies anchor focus version note changed snapshots"]
     decoder = json.JSONDecoder()
     for line in lines[2:-2]:
@@ -105,7 +105,7 @@ def prefixes(root):
     # Legacy Rust evidence only. A single untrimmed excerpt with no comment
     # agrees with Reply when its edges already have no whitespace.
     count = 0
-    for line in Path("../core/reference/quote_prefix.jsonl").read_text().split("\n"):
+    for line in (HERE.parent / "core/reference/quote_prefix.jsonl").read_text().split("\n"):
         if not line:
             continue
         row = json.loads(line)
@@ -284,7 +284,7 @@ def edges(root):
         saved = w.handover()
         w.send(40, pending.ticket)
         assert w.action(19) == ("warning", (5,)) and saved == w.handover()
-    result = subprocess.run(["build/desktop", "reference/compact-black.kn", "--live"],
+    result = subprocess.run([HERE / "build/desktop", HERE / "reference/compact-black.kn", "--live"],
                             input=pack("<5I", 40, 1, 0, 0, 1)+b"x", capture_output=True, timeout=5)
     assert result.returncode == 2 and result.stderr
 
