@@ -161,6 +161,7 @@
       return 0;
     }
     let r = active_row();
+    edit_run[r] = 0;
     if extend == 0 {
       anchors[r] = pos;
     }

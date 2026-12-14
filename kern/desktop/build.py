@@ -31,6 +31,7 @@ FRAGMENTS = (
     "welcome",
     "hit",
     "window",
+    "editor",
     "input",
     "workspace",
     "measure",
@@ -84,7 +85,7 @@ def source():
     storage = (rune / "line/storage.kn").read_text()
     storage = re.sub(r"(?m)^  buf line_header:.*$", "", storage)
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    imports = [storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
+    imports = [(HERE / "src/editor_storage.kn").read_text(), storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
                "  buf gb_text[1048576];", "  buf gb_stops: GraphemeStops[1];",
                "  buf atom_face[1048577];", "  buf cached_face[131072];",
                'include "rune/grapheme/scan.kn"',

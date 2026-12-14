@@ -268,7 +268,7 @@ fn input(rt: &mut Runtime<Studio>, key: u8, mods: u8, value: &str) -> Result<(i3
                 1 => Key::Right,
                 6 => Key::Backspace,
                 7 => Key::Delete,
-                11 => Key::Command('a'),
+                11 => Key::Command(value.chars().next().context("missing command")?),
                 12 => Key::Text(value.into()),
                 15 => Key::Enter,
                 _ => anyhow::bail!("unknown sample key"),
@@ -276,6 +276,7 @@ fn input(rt: &mut Runtime<Studio>, key: u8, mods: u8, value: &str) -> Result<(i3
             let flags = match mods {
                 1 => Mods::SHIFT,
                 2 => Mods::CMD,
+                3 => Mods::CMD | Mods::SHIFT,
                 _ => Mods::NONE,
             };
             rt.key(rune::KeyEvent {
@@ -290,26 +291,34 @@ fn input(rt: &mut Runtime<Studio>, key: u8, mods: u8, value: &str) -> Result<(i3
 
 /// Record a real sequence of clicks and editor events without sending.
 fn edits(rt: &mut Runtime<Studio>) -> Result<String> {
+    edit_trace(
+        rt,
+        &[
+            (13, 0, "pane-1/title"),
+            (0, 1, ""),
+            (12, 0, "?"),
+            (0, 0, ""),
+            (6, 0, ""),
+            (13, 0, "pane-2/title"),
+            (11, 2, "a"),
+            (14, 0, "Review both panes"),
+            (15, 1, ""),
+            (12, 0, "X"),
+            (0, 0, ""),
+            (7, 0, ""),
+            (13, 0, "pane-1/title"),
+            (1, 0, ""),
+            (14, 0, " now"),
+            (6, 0, ""),
+            (13, 0, "pane-2/title"),
+        ],
+    )
+}
+
+fn edit_trace(rt: &mut Runtime<Studio>, events: &[(u8, u8, &str)]) -> Result<String> {
+    anyhow::ensure!(events.len() <= 256);
     let mut out = String::from("table edits {\n  key mods x y value pane anchor focus draft\n");
-    for (key, mods, value) in [
-        (13, 0, "pane-1/title"),
-        (0, 1, ""),
-        (12, 0, "?"),
-        (0, 0, ""),
-        (6, 0, ""),
-        (13, 0, "pane-2/title"),
-        (11, 2, "a"),
-        (14, 0, "Review both panes"),
-        (15, 1, ""),
-        (12, 0, "X"),
-        (0, 0, ""),
-        (7, 0, ""),
-        (13, 0, "pane-1/title"),
-        (1, 0, ""),
-        (14, 0, " now"),
-        (6, 0, ""),
-        (13, 0, "pane-2/title"),
-    ] {
+    for &(key, mods, value) in events {
         let (x, y) = input(rt, key, mods, value)?;
         rt.frame(0.);
         rt.settle_all();
@@ -799,6 +808,7 @@ fn kern_reference() -> Result<()> {
     scene(View::Chat, &dir, "chat-light", "light", (1420, 900))?;
     scene(View::Chat, &dir, "compact-black", "black", (680, 640))?;
     scene(View::Split, &dir, "split-black", "black", (2240, 550))?;
+    freeze_undo(&dir)?;
     scene(View::Grid, &dir, "grid-light", "light", (1500, 1000))?;
     scene(View::Tabs, &dir, "tabs-black", "black", (620, 700))?;
     scene(View::Zoom, &dir, "zoom-black", "black", (1420, 900))?;
@@ -1145,4 +1155,45 @@ fn kern_unicode_layout() -> Result<()> {
     out.push_str("}\n");
     std::fs::write(Path::new(&dir).join("marked.kn"), out)?;
     Ok(())
+}
+
+/// Use a fresh split in the same isolated working directory as the scenes.
+fn freeze_undo(dir: &Path) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, ids) = fixture(&root, "black")?;
+    store.save_layout(ids.get(..2).context("sample layout")?)?;
+    let mut rt = conversation(&root, point_size((2240, 550))?)?;
+    View::Split.prepare(&mut rt)?;
+    rt.settle_all();
+    rt.frame(0.);
+    let events = history_keys();
+    let trace = edit_trace(&mut rt, &events)?;
+    std::fs::write(dir.join("split-black.undo.kn"), trace)?;
+    Ok(())
+}
+
+#[rustfmt::skip]
+fn history_keys() -> Vec<(u8, u8, &'static str)> {
+    let undo = (11, 2, "z");
+    let redo = (11, 3, "z");
+    let left = (13, 0, "pane-1/title");
+    let right = (13, 0, "pane-2/title");
+    let all = (11, 2, "a");
+    let back = (6, 0, "");
+    let delete = (7, 0, "");
+    let select = (0, 1, "");
+    vec![
+        left, undo, redo, all, (14, 0, "Aé漢e\u{301}😀"), select, select,
+        (12, 0, "Ω"), (12, 0, " "), (12, 0, "x"), (15, 1, ""), (12, 0, "y"),
+        undo, undo, undo, redo, redo, redo, back, back, (12, 0, "λ"), undo, redo, undo, undo, redo,
+        (0, 0, ""), (1, 0, ""), (12, 0, "!"), redo, undo, undo, redo, redo,
+        right, all, (12, 0, "é"), (12, 0, "ç"), undo, redo,
+        (14, 0, "中"), (14, 0, "文"), undo, undo, redo, redo,
+        (0, 0, ""), delete, back, (12, 0, "a"), undo, redo,
+        left, undo, right, undo, left, redo, right, redo,
+        all, back, (12, 0, "e"), (12, 0, "\u{301}"), back, undo, undo, redo, redo,
+        (12, 0, "a"), left, right, (12, 0, "b"), undo, redo,
+        all, (14, 0, "é🪴"), (0, 0, ""), (0, 0, ""), (1, 1, ""),
+        (12, 0, "ç"), undo, redo, undo, (12, 0, "è"), redo,
+    ]
 }

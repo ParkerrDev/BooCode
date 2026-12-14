@@ -1,0 +1,7 @@
+  # One 1 MiB change budget plus 128 seven-word headers per live
+  # thread. Each partition has a sentinel offset after the last step.
+  buf changes[4208640];
+  words change_at[516];
+  words edit_count[4];
+  words edit_cursor[4];
+  words edit_run[4];

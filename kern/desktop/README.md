@@ -262,9 +262,33 @@ allocates the field buffer to match its 1 MiB text arena so scanning
 never starts partway through a long grapheme. `grapheme_test.py` compares
 six live keyboard actions at 228 carets with the Rust capture, including
 the selection, removed bytes and surviving text. Visual bidi movement,
-IME, soft-line motion, undo and submit remain open.
+IME, soft-line motion and submit remain open.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
+
+### Undo and redo
+
+Ctrl+Z and Ctrl+Shift+Z dispatch command 11 with `z` and modifier 2 or
+3. Both use the normal private autosave path. Event 12 accepts one typed
+scalar, including a space or a multibyte character. Event 14 remains a
+paste. Each editor retains up to 128 changes and 1 MiB of changed UTF-8
+bytes, as in Rune `30b9bd6` (`rune-edit/src/history.rs`). Each step stores
+the replaced and inserted spans, the directed selection before the edit
+and the caret afterward. Undo and redo check the expected length and span
+before applying a step. New edits drop redo. Empty stacks do nothing.
+
+Typing continues across spaces and title switches. Adjacent Backspace
+and Delete operations join each other and subsequent typing. Deletion
+after typing starts another step. Motion, pointer selection, Select All,
+undo and redo close the run. Paste and Shift+Enter each stand alone
+because `desktop/src/view.rs` inserts the newline programmatically.
+
+`undo_test.py` replays all 86 actions from [the Rust split editor](reference/split-black.undo.kn)
+through both batch and live input. It compares every draft, active pane,
+anchor and focus, including reversed multibyte selections, combining
+marks, emoji, two independent stacks and editing after undo. Additional
+checks cover pointer placement, the 128-step limit and malformed keys.
+The captures use the same guarded reference command as the scenes.
 
 ## Offline window
 
