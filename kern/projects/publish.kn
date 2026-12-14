@@ -1,0 +1,89 @@
+  # Reject existing entries including dangling symlinks. This check is
+  # for early feedback. Only mkdir grants permission to install images.
+  proc init_absent(n) {
+    try meta(path,n,0,info) else {
+      if errno()==2 { return 0; }
+      fail("Cannot check the workspace path.");
+    }
+    fail("Workspace path already exists. Choose a new path.");
+  }
+
+  # Walk ordinary components only. Check ancestors by device and inode
+  # as well as the canonical spelling, including bind aliases of a root.
+  proc init_walk() {
+    # Leave room for a slash, a 64-byte table name and the .ktb suffix.
+    if dir_n<2 || dir_n+69>4095 || path[0]!=47 || path[dir_n-1]==47 || utf8(path,0,dir_n)!=dir_n {
+      fail("Choose a new absolute workspace path.");
+    }
+    try let root=dir(path,1,0) else { fail("Cannot open the filesystem root."); }
+    var fd=root;
+    var p=1;
+    while p<dir_n {
+      let end=findbyte(path,p,dir_n-p,47);
+      if end==p || end-p>255 || (path[p]==46 && (end-p==1 || (end-p==2 && path[p+1]==46))) {
+        fail("Choose a new absolute workspace path.");
+      }
+      if end==dir_n {
+        init_leaf=p;
+        init_absent(dir_n);
+        return fd;
+      }
+      try let next=childdir(fd,path,p,end-p) else { fail("Choose an existing parent without links."); }
+      close(fd);
+      fd=next;
+      try dirmeta(fd,info) else { fail("Cannot check the workspace parent."); }
+      let dev=info[7]*256+info[8]%256+(info[8]/256)*1048576;
+      let n=putnum(query,put(query,putnum(query,0,dev),":"),info[6]);
+      var i=0;
+      while i<local_count {
+        if local_bytes[i]==n && cmpbytes(arena,local_id[i],query,0,n)==0 {
+          fail("Choose a folder outside the workspace data.");
+        }
+        i=i+1;
+      }
+      p=end+1;
+    }
+    fail("Choose a new absolute workspace path.");
+  }
+
+  proc init_install(directory,n,start,size) {
+    init_absent(n);
+    return install(directory,n,start,size);
+  }
+
+  proc init_publish(off,size) {
+    let parent=init_walk();
+    try dirmeta(init_parent,info) else { fail("Cannot recheck the workspace parent."); }
+    let ino=info[6];
+    let major=info[7];
+    let minor=info[8];
+    try dirmeta(parent,info) else { fail("Cannot recheck the workspace parent."); }
+    if ino!=info[6] || major!=info[7] || minor!=info[8] { fail("Workspace parent changed."); }
+    close(parent);
+    # Address both directories through pinned descriptors. Never rename
+    # onto DIR or adopt a directory from an interrupted initializer.
+    let prefix=put(local_path,putnum(local_path,put(local_path,0,"/proc/self/fd/"),init_parent),"/");
+    copybytes(local_path,prefix,path,init_leaf,dir_n-init_leaf);
+    try mkdir(local_path,prefix+dir_n-init_leaf,448) else { fail("Cannot create a new workspace here."); }
+    try let directory=childdir(init_parent,path,init_leaf,dir_n-init_leaf) else { fail("Cannot open the new workspace."); }
+    dir_n=putnum(path,put(path,0,"/proc/self/fd/"),directory);
+    try let lk=create(path,put(path,dir_n,"/lock"),2,384) else { fail("Cannot create workspace lock."); }
+    try lock(lk,2) else { fail("Cannot lock the new workspace."); }
+    try sync(init_parent) else { fail("Cannot sync the workspace parent."); }
+    close(init_parent);
+    var i=0;
+    while i<init_count {
+      let at=put(path,dir_n,"/");
+      copybytes(path,at,arena,init_name[i],init_length[i]);
+      init_install(directory,put(path,at+init_length[i],".ktb"),init_start[i],init_size[i]);
+      i=i+1;
+    }
+    # No schema contains any rows. Publish all user data in one rename.
+    local_recheck();
+    let start=arena_used;
+    let frame=put(arena,start,"KTL1");
+    copybytes(arena,frame,arena,off-12,size+12);
+    init_install(directory,put(path,dir_n,"/log.ktl"),start,size+16);
+    close(directory);
+    return 0;
+  }

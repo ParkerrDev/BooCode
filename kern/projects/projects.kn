@@ -92,7 +92,7 @@
   proc local_name(start,stop,optional) {
     var off=trimmed_start(start,stop);
     var end=stop;
-    if off==end && optional==1 {
+    if off==end && optional!=0 {
       local_default();
       end=local_title+local_title_n;
       off=trimmed_start(local_title,end);
@@ -135,10 +135,15 @@
       p=end+1;
     }
     local_name(8,8+title,preview);
-    copybytes(local_path,0,path,0,dir_n);
-    local_store_n=local_resolve(dir_n);
     local_store=arena_used;
-    copybytes(arena,arena_used,local_real,0,local_store_n);
+    if preview==2 {
+      local_store_n=dir_n;
+      copybytes(arena,arena_used,path,0,dir_n);
+    } else {
+      copybytes(local_path,0,path,0,dir_n);
+      local_store_n=local_resolve(dir_n);
+      copybytes(arena,arena_used,local_real,0,local_store_n);
+    }
     arena_used=arena_used+local_store_n;
     var i=0;
     while i<local_count { local_inspect(i,0); i=i+1; }
@@ -166,16 +171,23 @@
       i=i+1;
     }
     let n=put(source_key,0,"Codex");
-    if enabled_provider(n)==0 { fail("Choose an enabled provider first."); }
+    if init_count==0 && enabled_provider(n)==0 { fail("Choose an enabled provider first."); }
     picks[count]=plan_thread(t,id,0,n,0);
     plan_layout(panes,count+1);
     return picks[count];
   }
 
+  # 0 creates only a project, 1 opens in a saved layout, 2 initializes DIR.
   proc project_create(preview) {
     local_request(preview);
-    begin_write();
-    check_log_tail();
+    if preview==2 {
+      init_parent=init_walk();
+      init_schemas();
+      if init_count!=len(init_name) { fail("Incomplete workspace schemas."); }
+    } else {
+      begin_write();
+      check_log_tail();
+    }
     let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
     let folders=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
     if tab_rows[projects]>0 && integer_at(projects,0,tab_rows[projects]-1)>=9223372036854775807 {
@@ -196,7 +208,7 @@
     arena_used=put(arena,marker,"folder_identities");
     let n=arena_used-marker;
     var focus=0;
-    if preview==1 { focus=local_pane(id); } else { tx_begin(); }
+    if preview!=0 { focus=local_pane(id); } else { tx_begin(); }
     tx_row(put(want,0,"projects"),4,id);
     tx_text(local_title,local_title_n);
     tx_text(marker,n);
@@ -224,6 +236,7 @@
     flush();
     if read(0,head,0,1)!=1 || head[0]!=1 { fail("Project creation cancelled."); }
     local_recheck();
+    if preview==2 { return init_publish(off,size); }
     return publish_frame(off,size);
   }
 

@@ -212,16 +212,17 @@ def append_only():
     print("projects: shared compactor refused replacement, deletion, duplicate and unordered keys")
 
 
-ROOT.mkdir()
-for folder in ["雪", *(f"folder {i}" for i in range(33))]:
-    (ROOT / folder).mkdir()
-(ROOT / "alias").symlink_to("雪")
-(ROOT / "file").write_text("fixture")
-request = packet("Team", [ROOT / "雪", ROOT / "folder 1"])
-rust_cases()
-invalid(request)
-defaults()
-recovery(request)
-append_only()
-assert all(not list(p.iterdir()) for p in ROOT.iterdir() if p.is_dir())
-interrupted()
+if __name__ == "__main__":
+    ROOT.mkdir()
+    for folder in ["雪", *(f"folder {i}" for i in range(33))]:
+        (ROOT / folder).mkdir()
+    (ROOT / "alias").symlink_to("雪")
+    (ROOT / "file").write_text("fixture")
+    request = packet("Team", [ROOT / "雪", ROOT / "folder 1"])
+    rust_cases()
+    invalid(request)
+    defaults()
+    recovery(request)
+    append_only()
+    assert all(not list(p.iterdir()) for p in ROOT.iterdir() if p.is_dir())
+    interrupted()
