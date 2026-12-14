@@ -14,9 +14,12 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | [watch](watch) | Run one saved text turn through the provider, reduce output and persist its receipt | `src/run.rs`, `src/turn.rs` |
 | [send](send) | Countdown, queued follow-ups and private interrupted release recovery | `src/send_grace.rs`, `desktop/src/session.rs` |
 | [statistics](statistics) | Usage, cost, model rankings and first-request averages | `src/statistics.rs` |
+| [accounts](accounts) | Local provider definitions, picker visibility and version checks | `src/accounts.rs` |
+| [limits](limits) | Pooled usage windows, account cards and reset review with offline readings | `desktop/src/limits.rs` |
+| [rune-needs](rune-needs) | Layout, text measurement, navigation and direction checks for shared Rune | Both pinned Rune versions |
 | [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
 
-The [offline desktop](desktop/README.md#offline-window) can open a snapshot of saved panes or selected conversations in an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads, edits and forks messages, and searches sent prompts. The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
+The [offline desktop](desktop/README.md#offline-window) opens saved panes or selected conversations from an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads, edits and forks messages, and searches sent prompts. It also opens [reports as unsent drafts](desktop/README.md#crash-diagnosis) and shows [usage and launch choices](desktop/README.md#usage-and-launch-choices). The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
 
 Kern replaces SQLite, JSON, CSV and TOON with its own data forms, tables and queries, so P3's data becomes Kern records and tables. JSON remains only where outside programs speak it, such as the provider command lines, and old SQLite, JSON and TOML files get one-time readers.
 

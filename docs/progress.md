@@ -282,6 +282,75 @@ were
 | Kern cross compiler | `125a0f10735f9b4351f93b5b7432ed962d45682eafb3b45e983b66c49956533a` |
 | Z3 | `da6ff4e0768c4deb4fff02b9feb77d7f0a300fcef85dccb96dff896330e874fa` |
 
+### Reports, profile visibility and keyboard navigation
+
+* **G13-diagnose, local inbox.** At `47ed442`, Ctrl+I and the sidebar
+  Reports icon open [the same inbox](../kern/desktop/README.md#crash-diagnosis).
+  `reports_test.py` inserts 153 disposable incidents and compares the
+  newest 100 with Rust's `inbox list`. It also compares a PID-less
+  provider draft with `inbox draft`. The test pages forward and back at
+  1,420 by 900, 480 by 360 and 320 by 240. It rejects a changed
+  occurrence, timestamp, PID or status, a disappearing record during
+  journal capture and a stale pane layout. Only thread and pane changes
+  reached the shared log. Existing editor text and undo history survived.
+  The earlier missing inbox list is now present for imported reports.
+  Direct capture into Kern and local dismissal remain open.
+* **G13-limits, storage.** `09b3d5c` integrates [provider profiles](../kern/accounts/README.md).
+  Six frozen Rust snapshots and 13 exact errors cover ordering, visibility
+  and selection by name, version and command. Checks include 64 profiles,
+  Unicode duplicates, three competing writer pairs and 24 interrupted
+  replacements. These tables hold nonsecret configuration. They do not
+  discover signed-in accounts.
+* **G13-limits, view.** At `82cc580`, Ctrl+L shows [Usage limits](../kern/limits/README.md).
+  The explicit snapshot path covers pooled windows, account bars, pace,
+  countdowns, restore shares, banked credits and cards for signed-out and
+  hidden accounts. Without readings the page reports unknown usage.
+  Only the isolated test backend can approve a synthetic reset. Tests
+  exercised cancellation, stale review responses, repeated confirmation and
+  provider errors. Live account management, readings and credit redemption
+  are unverified. The local profiles and limit cards still need connecting.
+* **Editor.** At `00d8352`, [visual navigation](../kern/desktop/README.md#visual-line-navigation)
+  matched 955 Rust steps in 190 traces. `514263d` connects GTK movement,
+  selection, soft-wrap pointer affinity and private checkpoints.
+  [Bidirectional analysis](../kern/rune-needs/README.md#bidirectional-plain-fields)
+  at `d028ea6` matched 7,601 paragraphs, 315 measured layouts and
+  534 visual lines per pin on both x86-64 and emulated ARM64. Joining,
+  mirroring and mixed-direction editing in GTK remain open.
+
+On an isolated Linux Wayland desk, start with the two saved fixture panes
+and the [limits sample](../kern/limits/reference/sample.kn). Add a
+synthetic crash for PID 843 and a provider report. Type in pane 1, press
+Ctrl+I and choose **Diagnose with AI** for the crash. The complete prompt
+opened in pane 3 without an intermediate page. Ctrl+Home then Shift+Down
+selected the first line. Ctrl+End, Home and Shift+End selected the final
+journal line. Visit limits, usage and launch settings. After a clean
+restart with the same private slot, the original draft and the selected
+journal line were intact. Clicking the sidebar icon and diagnosing the
+provider report also opened a private draft in pane 4. No request was sent.
+
+The first window trial clipped a countdown, two short labels and the
+prompt `a #11.36`. A Pango measurement of 91 pixels in a 90.8125-pixel
+box produced an ellipsis. The host now rounds display widths up to the
+next pixel and keeps the original clip. Wrapped message text uses
+fractional advances. The editor keeps its native hit-test width.
+Repeating the trial showed all four strings in full. A long thread title
+still truncated within the sidebar as intended.
+
+The guarded `kern/verify` run passed all 12 suites, including fresh Rust
+profile, inbox, limits and visual navigation references. It also passed
+three Rust catalog tests, 14 activation tests, the crash route check,
+ShellCheck, formatting, file inventory and Clippy with warnings denied for
+the desktop, library, tests and affected examples. After the final label
+fix at `514263d`, the full `bin/guard kern/desktop/check` passed again,
+including the new Pango regressions, and the inventory covered 1,645
+tracked files outside Rust. The tool snapshot for this run included Rune
+`57e1ddd` and used the same Z3 binary as above.
+
+| Tool | SHA-256 |
+| --- | --- |
+| Kern | `d7f5ceee48de117a2c41f475809ccf5f11c9bca2f0e0a5aa5a0c14bd4e8b3996` |
+| Kern cross compiler | `08394182a916df00229956b1cb50e5489c57c39a680fc23ed2986be946b5f956` |
+
 ### Kern workspace timings
 
 Run `TMPDIR=/var/tmp bin/guard python3 -B kern/desktop/measure_workspace.py`
@@ -368,6 +437,24 @@ Mixed text gained little at the median and lost at p95 in the first
 trial. These are warm local renderer timings. They exclude GTK painting,
 input devices and any competing app.
 
+At `2bcb085` the cache tries up to six slots before replacing a run.
+The allocation and span limits are unchanged. Repeat the same command
+twice with `--probes` to compare one candidate with six. The cold
+measurement checks also forced eight colliding labels through the last
+slot in each size class, including wraparound and eviction.
+
+| Input | One, trial 1 | Six, trial 1 | One, trial 2 | Six, trial 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Short prompt | 3.387 / 3.687 | 1.839 / 1.951 | 3.593 / 3.792 | 1.971 / 2.200 |
+| 4,096 repeated letters | 5.104 / 6.094 | 3.464 / 4.204 | 5.307 / 6.270 | 3.408 / 3.607 |
+| 90 stack frames | 6.874 / 7.870 | 5.368 / 5.785 | 7.577 / 9.619 | 5.094 / 6.709 |
+| Mixed Unicode | 19.643 / 24.522 | 4.051 / 4.399 | 20.756 / 22.466 | 4.024 / 5.349 |
+
+The second change reduced the median and p95 in both trials on all
+four inputs. Every compared draft, frame and geometry reply matched.
+The mixed text includes unsupported glyphs with estimated widths.
+Agreement between cache policies does not verify shaping accuracy.
+
 ### Other verification and next work
 
 The [proof recheck](preference-recovery-checks.json) passed 26 Bend laws
@@ -387,9 +474,9 @@ Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
 Next, connect the desktop countdown to the bound watcher. Exercise
-approvals, cancellation and restart without automatic resends. Check
-account visibility, provider windows and reset credits separately from
-recorded usage. Repeat transcript edits and catalog synchronization
+approvals, cancellation and restart without automatic resends. Connect
+local profile changes to the limits page and verify live usage and credits
+separately from offline readings. Repeat transcript edits and catalog synchronization
 across peers. Retain the originals until recovery is verified.
 
 ## Daily workflow audit
