@@ -1,10 +1,40 @@
 """Draw all scenes to memory. Never import GTK or open a native window."""
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import cairo
 
-from host import connect
-from paint import Painter, Pango
+from host import Node, connect
+from paint import Painter, Pango, PangoCairo, run
+
+
+def rounded_labels():
+    ctx = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 256, 24))
+    for text in ("Failed", "Claude", "Reset 1113d 11h"):
+        width = 240
+        for gap in (0, 0.25, 2):
+            rect = (0, 0, width - gap, 22)
+            node = Node(-1, 2, "", rect, 0, 0, 0, 0, text)
+            ctx.save()
+            with patch.object(PangoCairo, "show_layout") as shown:
+                run(ctx, node, SimpleNamespace(active=1), 0, 0, 0, None)
+            ctx.restore()
+            layout = shown.call_args.args[1]
+            assert layout.is_ellipsized() == (gap == 2), (text, gap)
+            if not gap:
+                width = layout.get_pixel_size()[0]
+    # This short imported prompt used to wrap below its one-line bubble.
+    for width, lines in ((53.046875, 1), (44, 2)):
+        node = Node(-1, 2, "", (0, 0, width, 22), 0, 1, 0, 1, "a #11.36")
+        ctx.save()
+        with patch.object(PangoCairo, "show_layout") as shown:
+            run(ctx, node, SimpleNamespace(active=1), 0, 0, 0, None)
+        ctx.restore()
+        assert shown.call_args.args[1].get_line_count() == lines
+
+
+rounded_labels()
 
 scenes = sorted(Path("reference").glob("*.boxes.kn"))
 for path in scenes:
@@ -63,10 +93,14 @@ with connect("split-black") as window:
     x = left.rect[0] + 1
     # Click the trailing side of a multibyte glyph, then extend to line two.
     width = layout.index_to_pos(0).width / Pango.SCALE
-    window.send(*painter.pointer_event(window, left.rect[0] + width * 0.8, top + 4))
+    target = painter.pointer_event(window, left.rect[0] + width * 0.8, top + 4)
+    assert target[0] == 38
+    window.send(*target)
     if (window.anchor, window.focus) != (2, 2):
         raise SystemExit("trailing click split a multibyte character")
-    window.send(*painter.pointer_event(window, x, top + layout.get_pixel_size()[1] - 4, True))
+    target = painter.pointer_event(window, x, top + layout.get_pixel_size()[1] - 4, True)
+    assert target[0] == 39
+    window.send(*target)
     if (window.anchor, window.focus) != (2, 4):
         raise SystemExit("shift-click lost the anchor or missed the newline")
     painter.draw(ctx, window)
@@ -93,6 +127,16 @@ with connect("split-black") as window:
     assert len(rows) > 1
     assert all(a.end == b.start for a, b in zip(rows, rows[1:]))
     assert rows[-1].end == len(window.record()[1])
+    window.send(4, 10)
+    painter.draw(ctx, window)
+    rows = painter.native[left.key].lines
+    assert rows[0].start == 0
+    window.send(3, 1)
+    assert (window.anchor, window.focus) == (0, rows[1].start)
+    painter.draw(ctx, window)
+    assert any(line.selection[2] > 0 for line in painter.native[left.key].lines)
+    window.send(5, 10)
+    assert window.anchor == window.focus == len(window.record()[1])
 with connect("split-black") as window:
     window.send(11, 2, 0, 0, "a")
     assert window.selection() == "Keep this draft."

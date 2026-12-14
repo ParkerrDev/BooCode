@@ -14,6 +14,7 @@ unset KERN_CORE_STATE
 cargo run --locked --example kern_core_reference -- "$work/core"
 diff -qr kern/core/reference "$work/core"
 kern/store/refresh --check
+kern/accounts/check --check-rust
 mkdir "$P3_KERN_REFERENCE"
 cargo test --locked -p omarchycode-desktop kern_ -- --ignored --test-threads 1
 # The generator also renders PNGs and instance buffers for local inspection.

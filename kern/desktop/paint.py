@@ -1,6 +1,6 @@
 """Draw the task's frame with Pango and Cairo, without a display connection."""
 from functools import lru_cache
-from math import pi
+from math import ceil, pi
 import re
 
 import cairo
@@ -134,8 +134,13 @@ def run(ctx, n, window, ink, muted, accent, painter):
     font.set_weight(Pango.Weight.BOLD if weight >= 600 else Pango.Weight.MEDIUM if weight >= 500 else Pango.Weight.NORMAL)
     layout = PangoCairo.create_layout(ctx)
     layout.set_font_description(font)
-    layout.set_width(int(w * Pango.SCALE))
+    # Pango rounds advances to pixels. In a fractional Rune box this
+    # can elide a whole suffix or wrap the last word below the clip.
+    # Keep the original clip and the exact editor hit-test width.
+    layout.set_width(int(w * Pango.SCALE) if n.role == 5 else ceil(w) * Pango.SCALE)
     if n.wrap:
+        if n.role != 5:
+            layout.get_context().set_round_glyph_positions(False)
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
     else:
         layout.set_ellipsize(Pango.EllipsizeMode.END)
@@ -211,9 +216,10 @@ class Painter:
         for node, (left, top, right, bottom), layout, origin in reversed(self.prompts):
             if not (left <= x < right and top <= y < bottom) or node not in window.tree:
                 continue
-            index = window.pointer_byte(x, y, self.offsets[node.key])
-            if index >= 0:
-                return (20 if extend else 19), index, *at
+            offset = self.offsets[node.key]
+            if window.pointer_byte(x, y, offset) >= 0:
+                # Keep both sides of a soft wrap, even at the same byte.
+                return (39 if extend else 38), round(offset * 64), round(x * 64), round(y * 64)
             _, index, trailing = layout.xy_to_index(round((x - node.rect[0]) * Pango.SCALE),
                                                    round((y - origin) * Pango.SCALE))
             # Pango returns a byte index but counts trailing characters.

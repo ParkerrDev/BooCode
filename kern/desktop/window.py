@@ -383,7 +383,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         if event[0] not in (16, 17):
             painter.scrolled.clear()
         window.send(*event)
-        if autosave and not page and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20, 35):
+        if autosave and not page and event[0] in (0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 19, 20, 35, 38, 39):
             autosave.changed()
         area.queue_draw()
         return True
@@ -407,8 +407,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         event = painter.pointer_event(window, x, y, extend)
         if event[0] != 13 or not action(0, x, y):
             dispatch(*event)
-            if count == 2 and event[0] == 19:
-                word_action(35, 0)
+            if count == 2 and event[0] in (19, 38):
+                editor_action(35, 0)
 
     def release(_, count, x, y):
         nonlocal captured
@@ -469,13 +469,14 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         area.get_clipboard().read_text_async(None, received)
         return True
 
-    def word_action(keycode, mods):
+    def editor_action(keycode, mods):
         dispatch(keycode, mods)
         _, (warning,) = window.action(19)
         if warning:
             notify({1: "Word navigation supports up to 64 KiB of text.",
                     2: "Install the word dictionary to move between these words.",
-                    3: "This edit exceeds the window text limit."}[warning])
+                    3: "This edit exceeds the window text limit.",
+                    4: "Line navigation is unavailable for this text."}[warning])
         return True
 
     def key(_, keyval, code, flags):
@@ -531,7 +532,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
                 return not held_edit and paste_text()
             word_keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}
             if keyval in word_keys:
-                return word_action(word_keys[keyval], 10 + shift)
+                return editor_action(word_keys[keyval], 10 + shift)
+            if keyval in (Gdk.KEY_Home, Gdk.KEY_End):
+                return editor_action(4 if keyval == Gdk.KEY_Home else 5, 10 + shift)
             if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
                 return dispatch(11, 2 + shift, 0, 0, "z")
             if keyval == Gdk.KEY_a:
@@ -551,6 +554,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
             return action(18)
         if shift and keyval == Gdk.KEY_Return:
             return dispatch(15, 1)
+        visual = {Gdk.KEY_Up: 2, Gdk.KEY_Down: 3, Gdk.KEY_Home: 4, Gdk.KEY_End: 5}
+        if keyval in visual:
+            return editor_action(visual[keyval], shift)
         keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}
         if keyval in keys:
             return dispatch(keys[keyval], shift)

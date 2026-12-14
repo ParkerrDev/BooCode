@@ -377,8 +377,10 @@ returns a single -1 for those drafts, invalid arguments, a missing field
 or unsupported shaping. For tabs, bidi and other unsupported scripts,
 a key needing measured geometry leaves the selection in place and
 `window.action(19)` consumes warning 4. Document edges still work.
-This path covers plain left-to-right fields. Host key bindings and
-scroll application are separate from the offscreen tests.
+This path covers plain left-to-right fields. GTK dispatches these keys,
+resumes caret reveal after movement and checkpoints changed selections
+when private recovery is enabled. A native pointer hit uses event 38 or
+39. Unsupported layouts retain the Pango position and events 19 and 20.
 
 [navigation_test.py](navigation_test.py) replays 955 steps in 190 traces
 from 13 synthetic fields with the pinned Rust editor, including directed
@@ -527,7 +529,9 @@ Click a title, prompt or tab to focus a pane. Type printable characters, select 
 and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
 restore, scroll a conversation, return to its end or pick a turn from the map.
 Click inside the prompt to place the caret or Shift-click to extend the
-selection. Kern checks the visible editor and UTF-8 boundary. Wheel
+selection. Up and Down move by visible line. Home and End move to the
+line edges, or to the document edges with Ctrl. Hold Shift to select.
+Kern checks the visible editor and UTF-8 boundary. Wheel
 events move 48 points per step. Scrolling by hand keeps the chosen view
 until the next edit or caret move. Caret reveal includes the full
 22-point line so that the first row stays visible.
@@ -542,6 +546,11 @@ saves the child first, compacts the store and checks both messages appear
 in the correct panes after reopening.
 
 ### Usage and launch choices
+
+Ctrl+L opens [Usage limits](../limits/README.md). Supply an explicit
+`--limits-snapshot FILE` for the account windows. The page distinguishes
+hidden, enabled and signed-out accounts. Without a reading it shows
+unknown usage. Snapshot files cannot sign in or redeem credits.
 
 In a writable workspace, click **Usage** or press Ctrl+U to open the
 [usage report](../statistics/README.md). Choose 24 hours, 7, 30 or 90
