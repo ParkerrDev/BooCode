@@ -1791,6 +1791,46 @@ The new compiler did not improve this workload consistently. These
 were targeted checks after the runtime change. The full terminal
 suite above used `78561c0`.
 
+### Reply excerpt boundaries in Slop, December 14
+
+Slop revision `eef00cd918614d02f8662c52cc9bb34d204c512a` changes
+byte comparison and search on x86-64. I rebuilt the same private
+`a685216` terminal with both compiler names from a clean export.
+The package manifest passed. The aliases matched on all eight outputs.
+The terminal grew from 264,907 to 264,995 bytes.
+
+Commit `a0538ab` adds [44 excerpt checks](../kern/terminal/launch_test.py) for
+first lines, including breaks around powers of two from 16 through
+2,048 bytes and a partial UTF-8 character at the cutoff. It passed
+with both `84811cb` and `eef00cd`. On the new runtime the viewer,
+Saved tools and private editor passed on disk.
+
+Two disk-backed Rewind runs timed out, first after a turn was accepted
+and then when saving a draft. Other applications were waiting on Btrfs
+writes at the time. Rewind and the complete launch tests passed on
+both runtimes with disposable fixtures under `$XDG_RUNTIME_DIR`,
+without changing any timeouts. Reproduce by linking `.build` in an
+empty private directory there to the absolute terminal build directory,
+then passing the private directory to `rewind_test.py` and
+`launch_test.py`. The small, memory-backed fixtures exercise recovery
+logic but cannot verify disk durability.
+
+I repeated the [history comparison](../kern/terminal/measure_history.py)
+with those two compilers and memory-backed fixtures in both orders.
+All 800 pairs matched. At 8,192 messages, median reload changed from
+1.500 to 1.481 ms and from 1.511 to 1.446 ms. Median scroll changed from
+0.131 to 0.114 ms and from 0.112 to 0.100 ms. These figures are specific
+to the paired runs. Storage conditions differed from the earlier tests.
+
+The desktop compiler failed to publish the executable on disk during
+the same period of high write latency. I rebuilt the generated source
+to a private runtime directory. Its 959,200 bytes matched the compiler's
+unpublished file exactly. All 17 desktop scenes matched 7,079 boxes
+and 985 text widths. The cause of the publication failure remains
+unconfirmed. Before claiming disk coverage for this runtime, rerun
+`bin/guard kern/terminal/check --rust` and `bin/guard kern/desktop/check`
+on disk after the write stalls clear.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
