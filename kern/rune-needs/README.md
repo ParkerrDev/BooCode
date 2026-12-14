@@ -18,9 +18,9 @@ no windows.
 The [replay](replay.py) ran on Linux x86-64 and ARM64 under QEMU. Public
 Kern pins Rune 6310d14246e7dc3955f74990ef5604388c18e086 and Taffy 0.15.0.
 The Rust desktop locks Rune 30b9bd61eef04f10d510a97c65446ed38aa895b8
-and Taffy 0.15.1. The six public captures matched at both pins. This
-comparison covers only the inputs below. The two pins still differ in
-[other behaviors](../rune-needs.md).
+and Taffy 0.15.1. The six layout and font captures matched at both pins
+on these inputs. Grapheme targets differ with the Unicode dependencies.
+The pins also differ in [other behaviors](../rune-needs.md).
 
 | Shared Kern commit | Rust reference and frozen coverage | Extra cases per CPU |
 | --- | --- | --- |
@@ -28,6 +28,7 @@ comparison covers only the inputs below. The two pins still differ in
 | 4074c5e, rune/font | rune-text layout_rich, 32 runs with exact cluster ends, glyph IDs and binary32 advances, 286 greedy paragraphs | 7 synthetic runs, 37 invalid requests, 1089 single glyphs, 107811 pairs and 697 labels |
 | eb958ce, rune/font/unicode.kn | 48 shaped runs across two family orders, 22 combining-mark wraps | 12 synthetic runs, 18 invalid requests and a missing fallback control |
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
+| 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
 
@@ -48,6 +49,42 @@ rounded with the desktop's 1/64 point rule. It covers the workspace in
 actions rows in both wide scenes.
 It derives the brand widths from [the asset dimensions](../../assets/brand.rs)
 and the row insets and gaps from [sidebar.rs](../../desktop/src/sidebar.rs).
+
+## Field editing
+
+Use `gb_seek(size,focus,18)` for the composer's plain text and the form
+fields. P3 locks unicode-segmentation 1.14.0 and icu_properties 2.4.0.
+Kern's Rune checkout uses 1.13.3 and 2.3.0, so its reference uses 17.
+For example, after a Devanagari virama and ka (U+094D U+0915), Left
+moves from byte 6 to 0 in P3 and to 3 at the shared pin.
+
+Follow `rune/grapheme/keys.kn` for the includes and buffers. Copy the
+whole UTF-8 field to `gb_text`. Use a scalar boundary for the focus.
+After the call, pass `gb_stops[0].previous` or `.following` to
+`field_move` for Left or Right. Preserve the anchor and Shift flag.
+For an empty selection, pass `.backspace` or `.following` to
+`field_edit` for Backspace or Delete. For example, after an ASCII
+letter with a combining acute accent, Left crosses both scalars and
+Backspace removes just the accent. Use the edit range to change the
+buffer. Font clusters can span several editing stops.
+
+The check replays frozen targets for both versions. With `--rust` it
+also links the shared probe against P3's locked rune-edit and rune-text.
+It checks every scalar's pictographic flag and all Unicode 18 targets,
+then runs Left, Right, both Shift variants, Backspace and Delete from
+228 collapsed carets on Linux without layout. The shared pin was also
+recaptured separately with its own locked dependencies. Inputs include
+CRLF, flags, emoji sequences, combining marks, Indic conjuncts, Thai,
+Hangul, Arabic and Hebrew. Flipping regional indicator parity, changing
+the CRLF rule and removing the Unicode 18 linker rule each failed a
+strict law with E34 on both targets.
+
+Each request validates up to 65536 bytes and scans the prefix. Larger
+fields need a different buffer strategy. Splitting at arbitrary offsets
+can change the result. The stream rejects malformed UTF-8, carets inside
+a scalar, invalid versions, truncated input and requests beyond 131072.
+Desktop integration, visual bidi movement, word segmentation, pills,
+multiple carets and IME composition remain separate.
 
 ## Native font measurements
 
