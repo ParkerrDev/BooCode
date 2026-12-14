@@ -2,6 +2,7 @@
 """Rehearse an archive import in private temporary storage and print only counts."""
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +10,38 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+
+LIVE = """JOIN old.orchestration_v2_projection_threads orig ON orig.thread_id=x.thread_id
+    JOIN old.projection_projects base ON base.project_id=orig.project_id
+    WHERE orig.deleted_at IS NULL AND base.deleted_at IS NULL"""
+
+
+def check_state(dst, first):
+    """Sessions, paused work and schedules match the source and stay inert."""
+    sessions = dst.execute(f"SELECT count(*) FROM old.orchestration_v2_projection_provider_threads x {LIVE}").fetchone()[0]
+    stored = dst.execute("SELECT count(*) FROM t3_work WHERE kind='session'").fetchone()[0]
+    if sessions != stored or first["sessions"] != stored:
+        raise RuntimeError("Mismatched provider sessions")
+    running = dst.execute("SELECT count(*) FROM threads WHERE status='running'").fetchone()[0]
+    paused = dst.execute("SELECT count(*) FROM t3_work WHERE status='paused'").fetchone()[0]
+    if running or paused != first["outstanding"]:
+        raise RuntimeError("Outstanding T3 work did not import as paused")
+    tasks = dst.execute("""SELECT count(*) FROM old.scheduled_tasks s JOIN old.projection_projects p
+        ON p.project_id=s.project_id WHERE p.deleted_at IS NULL""").fetchone()[0]
+    if tasks != dst.execute("SELECT count(*) FROM t3_schedules").fetchone()[0]:
+        raise RuntimeError("Mismatched scheduled tasks")
+    secrets = [row[0].encode() for row in dst.execute("""SELECT webhook_token FROM old.scheduled_tasks
+        WHERE length(webhook_token)>=8 UNION SELECT webhook_secret FROM old.scheduled_tasks
+        WHERE length(webhook_secret)>=8""")]
+    workspace = Path(dst.execute("PRAGMA main.database_list").fetchone()[2]).parent
+    for file in workspace.iterdir():
+        if file.is_file() and file.stat().st_size:
+            with file.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                if any(data.find(secret) >= 0 for secret in secrets):
+                    raise RuntimeError("A webhook credential reached the workspace")
+    print(f"Verified {stored} sessions, {paused} paused records, {tasks} schedules "
+          f"and {first['unsupported']} unsupported keys without credentials.")
+
 
 source = Path(sys.argv[1]).resolve(strict=True)
 binary = Path(sys.argv[2]).resolve(strict=True)
@@ -43,7 +76,7 @@ with tempfile.TemporaryDirectory() as workspace:
 
     first = migrate()
     second = migrate()
-    if second["imported"] or second["events"] or second["work"]:
+    if any(second[key] for key in ["imported", "events", "work", "sessions", "outstanding", "schedules"]):
         raise RuntimeError("Duplicate import")
     dst = sqlite3.connect(scratch / "workspace/state.db")
     if extra:
@@ -82,10 +115,11 @@ with tempfile.TemporaryDirectory() as workspace:
     """).fetchone()
     if missing or changed:
         raise RuntimeError("Missing or mismatched message text, role or thread")
-    work = dst.execute("SELECT count(*) FROM t3_work").fetchone()[0]
+    work = dst.execute("SELECT count(*) FROM t3_work WHERE kind IN ('plan','agent')").fetchone()[0]
     if work != first["work"]:
         raise RuntimeError("Mismatched plan and agent import")
     print(f"Verified {first['imported']} message bodies and {work} historical records.")
+    check_state(dst, first)
     count = 0
     for key, data in dst.execute("SELECT source,content FROM attachments WHERE content IS NOT NULL"):
         original = next((scratch / "attachments").glob(key + ".*"))
