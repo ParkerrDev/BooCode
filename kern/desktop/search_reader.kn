@@ -1,0 +1,85 @@
+  # Keep one original case bit per arena byte. The query folds in place.
+  buf search_case[20971520];
+  var search_limit;
+  var search_panes;
+  # ---
+  # Project only bounded single-line labels. No message body, folder
+  # path or account fields enter the desktop results.
+  proc search_label(at, maximum) {
+    let s=cv[at];
+    let n=cl[at];
+    if n<0 { fail("Missing search label."); }
+    var i=0;
+    while i<n && i+char_size(s+i)<=maximum { i=i+char_size(s+i); }
+    if utf8(arena,s,i)!=s+i { fail("Invalid search label."); }
+    var j=0;
+    while j<i {
+      var b=arena[s+j];
+      if bit(search_case[(s+j)/8],shl(1,(s+j)%8))!=0 { b=b-32; }
+      if b<32 || b==127 { b=32; }
+      arena[j]=b;
+      j=j+1;
+    }
+    emit(32);
+    return emit_text(0,i);
+  }
+
+  proc search_row(r,pr,ids,projects,names,titles,providers,statuses) {
+    let id=cv[col_cells[ids]+r];
+    let project=cv[col_cells[projects]+r];
+    if id<=0 || project<=0 { fail("Invalid search identity."); }
+    emit_int(id);
+    emit(32);
+    emit_int(project);
+    search_label(col_cells[names]+pr,96);
+    search_label(col_cells[titles]+r,256);
+    search_label(col_cells[providers]+r,64);
+    search_label(col_cells[statuses]+r,24);
+    var i=0;
+    var slot_=0;
+    while i<tab_rows[search_panes] {
+      if integer_at(search_panes,1,i)==id { slot_=i+1; }
+      i=i+1;
+    }
+    emit(32);
+    return emit_int(slot_);
+  }
+  # ---
+  proc search_read() {
+    if argc()<5 || argc()>8 { fail("Missing search panes."); }
+    search_limit=number_arg(3);
+    if search_limit!=30 && search_limit!=500 { fail("Invalid search size."); }
+    let n=read_up_to(0,513);
+    if n>512 || utf8(arena,0,n)!=n || findbyte(arena,0,n,0)<n || (search_limit==30 && n!=0) {
+      fail("Enter a search of up to 512 bytes without NUL characters.");
+    }
+    # Reuse the input prefix as scratch only after emitting the query.
+    arena_used=512;
+    read_lock();
+    log_load();
+    search_panes=panes_table();
+    check_panes(search_panes,-1);
+    if tab_rows[search_panes]!=argc()-4 { fail("Workspace changed. Reopen Search."); }
+    var i=0;
+    while i<tab_rows[search_panes] {
+      if integer_at(search_panes,1,i)!=number_arg(i+4) { fail("Workspace changed. Reopen Search."); }
+      i=i+1;
+    }
+    scene_mode=1;
+    out_n=put(out,0,"table search {"); emit(10);
+    out_n=put(out,out_n,"limit query"); emit(10);
+    emit_int(search_limit); emit(32); emit_text(0,n); emit(10); emit(125); emit(10);
+    out_n=put(out,out_n,"table results {"); emit(10);
+    let first=trimmed_start(0,n);
+    var stop=first;
+    i=first;
+    while i<n {
+      if whitespace(i)==0 { stop=i+char_size(i); }
+      i=i+char_size(i);
+    }
+    query_n=stop-first;
+    copybytes(query,0,arena,first,query_n);
+    if find_cmd()!=0 { fail("Could not search threads."); }
+    emit(125); emit(10);
+    return flush();
+  }
