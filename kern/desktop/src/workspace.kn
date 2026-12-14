@@ -79,6 +79,7 @@
 
   proc workspace_action() {
     let key = load32(packet, 4);
+    if limit_clock >= 0 { return limits_action(key); }
     if key == 16 {
       if revision_depth > 0 || (shelf_rows >= 0 && sent_table < 0 && shelf_edit == 0) {
         return workspace_reply(put(out, 0, "limit"));
@@ -98,6 +99,7 @@
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
     if key == 85 { return usage_open(); }
     if key == 73 { return workspace_reply(put(out, 0, "reports")); }
+    if key == 76 { return workspace_reply(put(out, 0, "limits")); }
     if key == 72 { return workspace_reply(put(out, 0, "harness")); }
     if key == 13 { return shelf_request(active_row(), 1); }
     if key == 14 { return shelf_request(active_row(), 0); }

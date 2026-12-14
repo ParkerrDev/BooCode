@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+if [[ $# == 1 && $1 == --rust ]]; then
+  python3 -B kern/limits/reference.py
+elif (( $# )); then
+  echo "usage: kern/limits/check [--rust]" >&2
+  exit 64
+fi
+cd kern/desktop
+python3 -B build.py
+python3 -B ../branch/build.py build/store
+timeout 60s python3 -B limits_test.py

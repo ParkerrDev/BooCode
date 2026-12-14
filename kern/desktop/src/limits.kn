@@ -1,0 +1,183 @@
+  proc limit_text(at, field_) {
+    if field_ < 0 { return put(ar, at, "Unknown"); }
+    return copy_at(at, ca[field_], cb[field_]);
+  }
+
+  proc limit_truncated(style, end) {
+    usage_text(style, end);
+    shrink(made);
+    min_w0(made);
+    return truncate(made);
+  }
+
+  proc limit_space() {
+    leaf(0);
+    return grow(made);
+  }
+
+  proc limit_percent(at, v) {
+    return put(ar, putnum(ar, at, v), "%");
+  }
+
+  proc limit_speed(p) {
+    if p == 1 { return usage_text(0, put(ar, ap, "Ahead of pace")); }
+    if p == 2 { return usage_text(0, put(ar, ap, "On pace")); }
+    if p == 3 { return usage_text(0, put(ar, ap, "Under pace")); }
+    return usage_text(0, put(ar, ap, "Pace unknown"));
+  }
+
+  proc limit_until(at, stamp) {
+    if stamp < 0 { return put(ar, at, "Unknown"); }
+    let seconds = stamp - limit_now;
+    if seconds <= 0 { return put(ar, at, "Past due"); }
+    let days = seconds / 86400;
+    let hours = seconds % 86400 / 3600;
+    let mins = seconds % 3600 / 60;
+    if days > 0 {
+      let p = put(ar, putnum(ar, at, days), "d ");
+      return put(ar, putnum(ar, p, hours), "h");
+    }
+    if hours > 0 {
+      let p = put(ar, putnum(ar, at, hours), "h ");
+      return put(ar, putnum(ar, p, mins), "m");
+    }
+    if mins == 0 { return put(ar, at, "1m"); }
+    return put(ar, putnum(ar, at, mins), "m");
+  }
+
+  proc limit_two(at, n) {
+    ar[at] = 48 + n / 10;
+    ar[at + 1] = 48 + n % 10;
+    return at + 2;
+  }
+
+  # UTC labels cover the unsigned 32-bit clock, including the year 2100.
+  proc limit_leap(year) {
+    if year % 4 == 0 && year != 2100 { return 1; }
+    return 0;
+  }
+
+  proc limit_date(at, stamp) {
+    if stamp < 0 { return put(ar, at, "Unknown"); }
+    var year = 1970;
+    var d = stamp / 86400;
+    while d >= 365 + limit_leap(year) {
+      d = d - 365 - limit_leap(year);
+      year = year + 1;
+    }
+    let n = put(name, 0, "312831303130313130313031");
+    var m = 0;
+    var more = 1;
+    while m < n && more == 1 {
+      var days = (name[m] - 48) * 10 + name[m + 1] - 48;
+      if m == 2 { days = days + limit_leap(year); }
+      if d < days { more = 0; } else { d = d - days; m = m + 2; }
+    }
+    let months = put(name, 0, "JanFebMarAprMayJunJulAugSepOctNovDec");
+    if m / 2 * 3 >= months { fail("invalid month"); }
+    copybytes(ar, at, name, m / 2 * 3, 3);
+    var p = putnum(ar, put(ar, at + 3, " "), d + 1);
+    p = limit_two(put(ar, p, ", "), stamp % 86400 / 3600);
+    p = limit_two(put(ar, p, ":"), stamp % 3600 / 60);
+    p = put(ar, p, " UTC");
+    if stamp > limit_now { return limit_until(put(ar, p, " · in "), stamp); }
+    return p;
+  }
+
+  proc limit_credits(a) {
+    let n = limit_people[a].credits;
+    if n < 0 { return put(ar, ap, "Reset credits unknown"); }
+    if n == 0 { return put(ar, ap, "No reset credits banked"); }
+    var p = putnum(ar, ap, n);
+    if n == 1 { p = put(ar, p, " reset credit banked"); }
+    else { p = put(ar, p, " reset credits banked"); }
+    let stamp = limit_people[a].expires;
+    if stamp > limit_now { return limit_until(put(ar, p, " · next expires in "), stamp); }
+    return p;
+  }
+
+  proc limit_picker(a) {
+    if limit_people[a].enabled == 1 { return usage_text(0, put(ar, ap, "Enabled")); }
+    return usage_text(0, put(ar, ap, "Hidden"));
+  }
+
+  proc limit_detail(a) {
+    if limit_people[a].signed == 0 { return put(ar, ap, "Signed out"); }
+    let plan = limit_people[a].plan;
+    let status = limit_people[a].status;
+    if plan < 0 { return limit_text(ap, status); }
+    let end = limit_text(ap, plan);
+    if same(ca[status], cb[status], put(name, 0, "Current")) == 1 { return end; }
+    return limit_text(put(ar, end, " · "), status);
+  }
+
+  proc limit_section_title(g) {
+    usage_line(34);
+    gap(cur, 6);
+    let a = limit_pools[g].section;
+    var p = put(ar, ap, "Codex");
+    if a > 0 { p = limit_text(ap, limit_people[a].title); }
+    let w = limit_pools[g].first;
+    limit_truncated(5, limit_text(put(ar, p, " · "), limit_readings[w].label));
+    limit_space();
+    usage_text(5, put(ar, limit_percent(ap, limit_left(g)), " left"));
+    limit_speed(limit_pace(g));
+    let count = limit_pools[g].count;
+    if count > 1 && limit_pools[g].best > 0 {
+      usage_text(2, limit_percent(put(ar, ap, "Best +"), limit_round(limit_pools[g].best, count)));
+    }
+    return up();
+  }
+
+  proc limit_meter(i, w) {
+    let track = f32(w - 16);
+    placed(0, f32(8), f32(29), track, f32(4));
+    paint_kind[cur] = 2;
+    up();
+    let share = 100 - limit_readings[i].used;
+    if share > 0 {
+      placed(0, f32(8), f32(29), track * f32(share) / f32(100), f32(4));
+      keyed(cur, putnum(ar, put(ar, ap, "tick-left-"), i));
+      up();
+    }
+    let even = limit_even(i);
+    if even >= 0 {
+      let x = fmax(f32(1), fmin(f32(even), f32(99)));
+      placed(0, f32(7) + track * x / f32(100), f32(26), f32(2), f32(10));
+      keyed(cur, putnum(ar, put(ar, ap, "tick-even-"), i));
+      up();
+    }
+    return 0;
+  }
+
+  proc limit_member(i, w) {
+    let a = limit_readings[i].owner;
+    button(putnum(ar, put(ar, ap, "limits-member-"), i));
+    full_w(cur);
+    height(cur, 42);
+    pad(cur, 8, 0, 8, 16);
+    if a <= limit_linked {
+      usage_text(0, putnum(ar, ap, a));
+      limit_truncated(2, limit_text(ap, limit_people[a].title));
+    } else { usage_text(0, put(ar, ap, "Provider")); }
+    usage_text(2, limit_percent(ap, 100 - limit_readings[i].used));
+    limit_space();
+    if limit_people[a].credits > 0 {
+      usage_text(0, putnum(ar, put(ar, ap, "Credits "), limit_people[a].credits));
+    }
+    usage_text(0, limit_until(put(ar, ap, "Reset "), limit_readings[i].reset));
+    limit_meter(i, w);
+    return up();
+  }
+
+  proc limit_link(a) {
+    button(putnum(ar, put(ar, ap, "limits-linked-"), a));
+    full_w(cur);
+    height(cur, 42);
+    usage_text(0, putnum(ar, ap, a));
+    limit_truncated(2, limit_text(ap, limit_people[a].title));
+    limit_truncated(0, limit_detail(a));
+    limit_space();
+    limit_picker(a);
+    return up();
+  }

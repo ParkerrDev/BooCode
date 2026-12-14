@@ -36,6 +36,8 @@ FRAGMENTS = (
     "statistics",
     "statistics_rows",
     "reports",
+    "limits",
+    "limits_view",
     "window",
     "editor",
     "workspace_keys",
@@ -47,6 +49,7 @@ FRAGMENTS = (
     "shelf_actions",
     "statistics_actions",
     "report_actions",
+    "limits_actions",
     "workspace",
     "editor_transfer",
     "measure",
@@ -128,6 +131,10 @@ def source():
     # Kern rejects the vl_prepare parameter named like our global atoms buffer.
     imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))
+    limits = HERE.parent / "limits"
+    libraries.append((limits / "records.kn").read_text())
+    body[0] += (limits / "storage.kn").read_text()
+    body.insert(FRAGMENTS.index("limits"), (limits / "pools.kn").read_text())
     body[1:1] = imports
     return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
 

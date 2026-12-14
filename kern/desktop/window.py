@@ -13,11 +13,12 @@ from diagnose import diagnose_report, open_draft, prompt, reports_page
 from harness import Harness
 from revision import Revision
 from usage import usage_page
+import limits
 from paint import Painter
 from recovery import Autosave, Recovery
 
 
-def run(scene, recovery=None, initial=None):
+def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -332,6 +333,13 @@ def run(scene, recovery=None, initial=None):
         if name == "copy-message":
             copy_text(window.record(args[0])[1].decode())
             return True
+        if name == "limits":
+            busy = True
+            future = worker.submit(limits.limits_page, scene, limits_snapshot)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        if name in ("limit-review", "limit-confirm"):
+            name, args = limits.unavailable(window, *args)
         if name == "usage":
             busy = True
             future = worker.submit(usage_page, scene, *args)
@@ -498,6 +506,15 @@ def run(scene, recovery=None, initial=None):
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
+        if page and window.tree[0].key == "limits":
+            if control == Gdk.ModifierType.CONTROL_MASK:
+                if keyval == Gdk.KEY_q:
+                    area.get_root().close()
+                if keyval == Gdk.KEY_l:
+                    return action(76)
+                if keyval == Gdk.KEY_r:
+                    return action(7)
+            return True
         if page and window.tree[0].key == "usage":
             if flags & Gdk.ModifierType.CONTROL_MASK:
                 if keyval == Gdk.KEY_q:
@@ -526,7 +543,7 @@ def run(scene, recovery=None, initial=None):
                     area.get_root().close()
                     return True
                 keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
-                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72, Gdk.KEY_i: 73,
+                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72, Gdk.KEY_i: 73, Gdk.KEY_l: 76,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
             return False
@@ -543,6 +560,11 @@ def run(scene, recovery=None, initial=None):
         if char > 126 and chr(char).isprintable():
             return dispatch(12, 0, 0, 0, chr(char))
         return False
+
+    def limits_tick():
+        if not busy and page and window.tree[0].key == "limits" and limits.tick(window)[0] == "redraw":
+            dispatch(16, 0, *map(int, window.tree[0].rect[2:]))
+        return True
 
     def activate(app):
         title = "P3 Code (read-only snapshot)" if isinstance(scene, Workspace) else "P3 Code (offline)"
@@ -588,9 +610,11 @@ def run(scene, recovery=None, initial=None):
         keyboard.connect("key-pressed", key)
         area.add_controller(keyboard)
         app.connect("activate", activate)
+        clock_id = GLib.timeout_add_seconds(30, limits_tick)
         try:
             return app.run([])
         finally:
+            GLib.source_remove(clock_id)
             if autosave:
                 autosave.cancel()
             if held_edit:
@@ -607,6 +631,7 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
     modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
+    parser.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
     parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")
     parser.add_argument("--slot", type=int, choices=range(1, 17), help="Reopen a specific private session")
     parser.add_argument("--thread", type=int, action="append", default=[],
@@ -623,6 +648,8 @@ if __name__ == "__main__":
         parser.error("choose either a sample scene or a store")
     if args.thread and not args.store:
         parser.error("--thread requires --store")
+    if args.limits_snapshot and not args.workspace:
+        parser.error("--limits-snapshot requires --workspace")
     if args.recovery and not args.workspace:
         parser.error("--recovery requires --workspace")
     diagnose = args.diagnose is not None or args.diagnose_report is not None
@@ -638,7 +665,7 @@ if __name__ == "__main__":
         initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
         if args.recovery:
             with closing(Recovery(scene, args.recovery, args.slot or 0)) as session:
-                raise SystemExit(run(scene, session, initial))
-        raise SystemExit(run(scene, initial=initial))
+                raise SystemExit(run(scene, session, initial, limits_snapshot=args.limits_snapshot))
+        raise SystemExit(run(scene, initial=initial, limits_snapshot=args.limits_snapshot))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
