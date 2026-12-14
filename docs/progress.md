@@ -1892,6 +1892,45 @@ panes and recover from the original thread if necessary. Next, test
 interruption between those writes and surface the recovery choice on
 reopen.
 
+### Recovering a private handoff draft in the terminal, December 14
+
+At `61c13a74ee5e93cc38fbbc81f6b1a8b45987e2c1`, a reopened terminal offers
+[explicit recovery](../kern/terminal/README.md#recover-a-draft-after-a-handoff)
+when a provider branch is saved but its draft is missing. Check the
+source thread in Providers and press Ctrl+Y to copy the text and
+directed selection. The original stays in the same private slot.
+The terminal never sends the copy or writes it to shared history.
+
+A synthetic PTY lost the acknowledgement after the real store committed.
+On restart the new branch had an empty composer. Ctrl+Y restored the
+original without a second handoff or delivery ticket. A separate
+test stopped after the shared transaction, copied a reversed selection
+over a multibyte character and reopened it after compaction. A changed
+message, later typing, returning to the sender, a second slot and a
+paused follow-up in a sibling pane all prevented a copy.
+The terminal copied exactly 128 KiB and left a 131,073-byte original
+intact without offering it.
+
+On published Slop `00ab5ee9848df2f39ccaa03012e55b1d923cfeec`,
+both compiler names matched across all nine terminal executables.
+The fresh Rust terminal references matched and all 14 guarded suites
+passed individually with the private fixture setup above. The expanded
+provider suite also passed on disk.
+With 64 choices and disk fixtures, median open took 3.009 ms and
+moving down took 0.122 ms. The viewer grew by 7,120 bytes. Against
+`cea6391` on the same compiler, all 800 history frames matched.
+At 8,192 messages, median reload slowed from 1.400 to 1.440 ms and
+from 1.362 to 1.372 ms in the reversed run. Scroll changed from
+0.155 to 0.167 ms and from 0.101 to 0.096 ms. These are paired
+viewer timings with memory-backed fixtures. They exclude startup.
+The file inventory and ShellCheck passed.
+
+A1-T11 remains partial. Recovery offers the original thread's latest
+saved text, which can change after handoff. An intentional clear can leave
+a branch eligible, so copying always requires an explicit choice. The
+two stores still commit separately. Next, compare handoff counts on
+the desktop and terminal using the same long histories and attachments.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
