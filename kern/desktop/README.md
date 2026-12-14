@@ -47,6 +47,7 @@ lines and compares the boxes with the reference.
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
+| `navigation.kn` | Rune TextEdit and TextFlow | Move on measured lines and query strict neighbors |
 | `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
 | `workspace.kn` | `layout.rs`, `session.rs` | Route pane actions and transfer editor state by thread |
 | `shelf.kn`, `shelf_actions.kn` | `drafts.rs` | Browse a project's saved drafts, preview, insert, edit, copy, remove and undo |
@@ -73,6 +74,7 @@ bin/guard kern/desktop/check
 | `split-black.edits.kn` | Input events and Rust snapshots after each step |
 | `geometry.kn` | Rust text and triples of x, y (64ths of a point) and UTF-8 byte offset |
 | `carets.kn` | Plain field text, directed range, scroll and exact reply bytes from the Rust capture |
+| `navigation/keys.kn` | Rune visual key sequences, directed selections, affinity, x and strict neighbors |
 | `split-black.pointer.kn` | Rust presses in two prompts with the resulting pane, anchor and focus |
 | `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
 | `fonts.kn` | Rust advances and pair adjustments for the differential test only |
@@ -320,9 +322,84 @@ allocates the field buffer to match its 1 MiB text arena so scanning
 never starts partway through a long grapheme. `grapheme_test.py` compares
 six live keyboard actions at 228 carets with the Rust capture, including
 the selection, removed bytes and surviving text. Visual bidi movement,
-IME, soft-line motion and submit remain open.
+IME and submit remain open.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
+
+### Visual line navigation
+
+The live editor uses [Rune visual navigation](../rune-needs/README.md#visual-line-navigation)
+with policy 18 for the Linux desktop pin. For GTK, give popup and
+application commands priority. When the field owns navigation, send
+one event and consume the ordinary frame. Use the new anchor and focus
+in [query 36](#native-caret-and-selection-geometry) to reveal the caret.
+
+| Keys or gesture | Event | Arguments after the event number |
+| --- | --- | --- |
+| Up, Down, Home, End | 2, 3, 4, 5 | `mods, 0, 0, 0` |
+| Ctrl+Home, Ctrl+End | 4, 5 | `10, 0, 0, 0` |
+| Place from a point, extend from a point | 38, 39 | `scroll_y_64, x_64, y_64, 0` |
+
+Use `window.send(key, mods)` with zero for a plain key. Add 1 to the
+modifier for Shift. Shift retains the anchor. Vertical motion remembers
+the original x across shorter lines. Up above the first line keeps x
+and lands at byte zero. Down below the last line releases x and lands
+at the end. Horizontal movement, word actions, Home, End, select all,
+pointer placement and edits clear x. Moving closes a typing run without
+writing text or adding an undo step. Each thread retains its own column
+and affinity across a live workspace handover.
+
+Events 38 and 39 take the same fixed-point coordinates and scroll as
+[query 34](#native-pointer-geometry). They pick the field and remember
+which side was hit. A miss leaves the frame unchanged. At a soft wrap
+a trailing hit draws at the preceding line end and a leading hit draws
+on the following line. The desktop pin computes vertical moves from
+the downstream line even after an upstream hit. Shift+Up and Shift+Down
+retain the old side. Home and End use downstream affinity, so End at
+a wrap can draw at the start of the following line. Events 19 and 20
+still place a supplied byte downstream. Use them for a host fallback.
+
+For diagnostics send `window.request(37, 0, 0, 0, "")`. Read one LF-ended
+line of tab-separated signed decimals, without a frame. The first six
+values are anchor byte, focus byte, side (0 downstream, 1 upstream),
+preferred x, zero-based row and actual x. Two triples follow, up then
+down, each giving byte, side and preferred x for a strict hit from
+the displayed side. A missing neighbor is three -1 values. The x values
+are raw nonnegative binary32 bits in logical points. A free column is
+-1. The query leaves the editor unchanged.
+
+The task caches one measured layout by exact draft bytes, face and wrap
+width. It uses the same untrimmed ends as painting, including hanging
+spaces and the final empty row after a newline. The shared visual buffer
+holds 65,536 bytes. Larger drafts use the desktop's provisional line
+breaks and scan to the adjacent row for keyboard movement. Query 37
+returns a single -1 for those drafts, invalid arguments, a missing field
+or unsupported shaping. For tabs, bidi and other unsupported scripts,
+a key needing measured geometry leaves the selection in place and
+`window.action(19)` consumes warning 4. Document edges still work.
+This path covers plain left-to-right fields. Host key bindings and
+scroll application are separate from the offscreen tests.
+
+[navigation_test.py](navigation_test.py) replays 955 steps in 190 traces
+from 13 synthetic fields with the pinned Rust editor, including directed
+selections, marks, mixed scripts, CRLF, blank lines, hanging spaces,
+word and emergency wraps. Eight traces start from a trailing click at
+a soft wrap, including four with a reversed selection. The test compares
+all 12 integers after each step and checks the query 36 caret row and x.
+Additional cases cover pointer affinity, reflow, long prompts, thread
+handover, undo and redo, read-only revision selection and invalid packets.
+The guarded reference suite regenerates the navigation capture. To check
+it separately, run these commands from the repository root.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+capture=$(mktemp /var/tmp/navigation.XXXXXXXX)
+bin/guard python3 -B kern/desktop/navigation_reference.py > "$capture"
+cmp "$capture" kern/desktop/reference/navigation/keys.kn
+rm "$capture"
+bin/guard kern/desktop/check
+```
 
 ### Word editing and clipboard
 
@@ -389,6 +466,11 @@ original length-prefixed session is followed by a second private block
 up to 4,208,744 bytes. Its size and row count precede one entry per
 thread in the original order. Each entry holds a 64-bit thread id, then
 32-bit step count, cursor, run state and byte length, then packed changes.
+The run word holds 0, 1 or 2 as before. Moving ends the run, so a retained
+column or upstream caret can use the same word. Its value is
+`1073741824 + 2 * (goal_bits + 1) + side`, with a minimum of 1073741825.
+The reader checks the column before restoring it by thread id. The
+recovery snapshot stays unchanged.
 Each change has seven 32-bit words followed by removed and inserted text.
 The replacement task checks thread ids and replays both directions in
 scratch space before showing its first frame. Query 28 with modifier 0
@@ -831,7 +913,8 @@ hard break adds Rune's newline highlight. An empty field keeps the font's
 line metrics with a zero-length source range. Empty intersections return
 four zeros. The focus rectangle uses Rune's 1.5 point logical stroke even
 for a range, so the host can reveal the directed end while hiding the caret.
-Soft wraps use downstream affinity. The reveal target is an absolute
+For the current directed selection, soft wraps use the active caret's
+affinity. Other probes use downstream affinity. The reveal target is an absolute
 scroll position calculated by `field_reveal` with zero margin. To reveal,
 apply it in the host and query again for the translated boxes.
 

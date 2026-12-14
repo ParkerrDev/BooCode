@@ -87,21 +87,33 @@
     return field_rect(left, top, right-left, bottom-top);
   }
 
-  # A wrap belongs to the next line. An explicit final separator
-  # contributes one more (empty) line at the end of the source.
-  proc focus_header(hit, focus, visible, total, limit) {
+  # Query 36 uses the current selection's affinity. An independent
+  # probe and the desktop pin's vertical motion both use downstream.
+  proc locate_focus(hit, focus, limit, side) {
     let s = ntext_s[hit];
     let n = ntext_n[hit];
-    var first = 0;
+    prior_first = -1;
+    focus_first = 0;
     var line = 0;
-    var stop = next_break(s, n, first, limit, 1);
+    var stop = next_break(s, n, 0, limit, 1);
     while stop > 0 && source_byte(s, stop) <= focus {
-      first = stop;
+      if side == 1 && source_byte(s, stop) == focus && atoms[stop-1].kind != 2 {
+        focus_stop = stop;
+        return line;
+      }
+      prior_first = focus_first;
+      focus_first = stop;
       line = line + 1;
-      stop = next_break(s, n, first, limit, 1);
+      stop = next_break(s, n, focus_first, limit, 1);
     }
-    if stop == 0 { stop = atom_count; }
-    let x = snap(field_x(s, n, first, stop, focus));
+    focus_stop = stop;
+    if stop == 0 { focus_stop = atom_count; }
+    return line;
+  }
+
+  proc focus_header(hit, focus, side, visible, total, limit) {
+    let line = locate_focus(hit, focus, limit, side);
+    let x = snap(field_x(ntext_s[hit], ntext_n[hit], focus_first, focus_stop, focus));
     let y = field_origin + line * field_step;
     let delta = field_reveal(y, field_step, field_view, 0) / 2;
     let reveal_y = lesser(greater(0, total - field_view), greater(0, field_scroll + delta));
@@ -166,7 +178,10 @@
     let from_ = greater(0, field_top - field_origin) / field_step;
     let line_end_ = lesser(total / field_step, (field_bottom - field_origin + field_step-1) / field_step);
     if line_end_ <= from_ { return 0; }
-    focus_header(hit, focus, line_end_-from_, total, limit);
+    let r = active_row();
+    var side = 0;
+    if anchor == anchors[r] && focus == carets[r] { side = visual_side[r]; }
+    focus_header(hit, focus, side, line_end_-from_, total, limit);
     var first = 0;
     var line = 0;
     while line < line_end_ {

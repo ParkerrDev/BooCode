@@ -32,6 +32,7 @@
     let insert = copy_at(base_ap, old, start);
     let tail = copy_at(insert, s, added);
     let end = copy_at(tail, old + after, n - after);
+    reset_column(r);
     record_edit(r, kind, start, removed, added, next);
     ca[cell] = base_ap;
     cb[cell] = size_;
@@ -88,6 +89,7 @@
     let b = carets[r];
     if key == 35 {
       if word_stops(cell, b, 1) == 0 { return 0; }
+      reset_column(r);
       anchors[r] = wd_stops[0].start;
       carets[r] = wd_stops[0].stop;
       edit_run[r] = 0;
@@ -103,6 +105,7 @@
       if key % 2 == 1 { dest = wd_stops[0].following; }
     }
     if action == 1 && (unit == 2 || unit == 3) {
+      reset_column(r);
       edit_run[r] = 0;
       anchors[r] = field_move(cb[cell], a, b, unit, code % 10, dest, 0);
       carets[r] = field_move(cb[cell], a, b, unit, code % 10, dest, 1);
@@ -153,12 +156,17 @@
     let size_ = cb[cell];
     if action == 6 || action == 7 { return recall_edit(r, action - 6); }
     if action == 5 {
+      reset_column(r);
       edit_run[r] = 0;
       anchors[r] = 0;
       carets[r] = size_;
       return 0;
     }
+    if action == 1 && unit >= 4 {
+      return visual_key(r, unit, code % 10);
+    }
     if action == 1 && unit < 2 {
+      reset_column(r);
       edit_run[r] = 0;
       let a = anchors[r];
       let b = carets[r];

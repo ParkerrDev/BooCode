@@ -1,5 +1,13 @@
   # A second length-prefixed block follows the original session when
   # requested. All offsets inside a change refer to its own document.
+  # Motion and a coalescing run are mutually exclusive. Keep the old
+  # run values 0..2 and the same block size even at the history cap.
+  proc handover_run(r) {
+    if visual_side[r] == 0 && visual_goal[r] == -1 { return edit_run[r]; }
+    if edit_run[r] != 0 { fail("editor moved during typing"); }
+    return 1073741824 + 2 * (visual_goal[r] + 1) + visual_side[r];
+  }
+
   proc export_changes() {
     store32(edit_wire, 4, tb_rows[st_panes]);
     var p = 8;
@@ -10,7 +18,7 @@
       store64(edit_wire, p, u64(pane_thread(r)));
       store32(edit_wire, p+8, edit_count[r]);
       store32(edit_wire, p+12, edit_cursor[r]);
-      store32(edit_wire, p+16, edit_run[r]);
+      store32(edit_wire, p+16, handover_run(r));
       store32(edit_wire, p+20, size_);
       copybytes(edit_wire, p+24, changes, change_at[first], size_);
       p = p + 24 + size_;
@@ -69,7 +77,15 @@
   proc import_changes(r, p, size_) {
     let count = load32(edit_wire, p+8);
     let cursor = load32(edit_wire, p+12);
-    let run = load32(edit_wire, p+16);
+    var run = load32(edit_wire, p+16);
+    if run > 1073741824 {
+      let packed = run - 1073741824;
+      let goal = packed / 2 - 1;
+      if goal > 1266679808 { fail("invalid editor column"); }
+      visual_side[r] = packed % 2;
+      visual_goal[r] = goal;
+      run = 0;
+    }
     if count > 128 || cursor > count || run > 2 ||
        (run > 0 && (cursor == 0 || cursor != count)) ||
        size_ > 1048576 + count * 28 { fail("invalid editor history"); }

@@ -5,7 +5,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 cd "$here"
-if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then python3 -B words.py; fi
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  python3 -B words.py
+  python3 -B navigation_reference.py | cmp - reference/navigation/keys.kn
+fi
 python3 build.py
 python3 -B ../branch/build.py build/store
 python3 -B ../statistics/build.py build/statistics
@@ -17,6 +20,7 @@ done
 timeout 60s python3 -B font_test.py || status=1
 timeout 60s python3 -B geometry_test.py || status=1
 timeout 60s python3 -B caret_test.py || status=1
+timeout 80s python3 -B navigation_test.py || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
 timeout 60s python3 -B undo_test.py || status=1

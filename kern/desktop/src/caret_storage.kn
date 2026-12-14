@@ -9,3 +9,7 @@
   var field_origin;
   var field_baseline;
   var newline_width:f32;
+  var hit_side;
+  var prior_first;
+  var focus_first;
+  var focus_stop;

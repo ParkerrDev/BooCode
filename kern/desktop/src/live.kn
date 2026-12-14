@@ -141,11 +141,11 @@
     return 1;
   }
 
-  # The host knows the shaped glyphs. Check its byte offset against
-  # the visible editor picked by Kern before changing that pane.
-  proc place_caret(x, y, pos, extend) {
-    let hit = pick(f32(x), f32(y));
-    if hit < 0 || nrole[hit] != 5 {
+  # Validate supplied and measured byte offsets against the visible
+  # editor before changing the active pane.
+  proc place_caret(x: f32, y: f32, pos, extend, side) {
+    let hit = pick(x, y);
+    if hit < 0 || nrole[hit] != 5 || focus_pane[hit] == 0 || pos < 0 {
       return 0;
     }
     let size_ = ntext_n[hit];
@@ -158,10 +158,11 @@
         return 0;
       }
     }
-    if pane_click(x, y) == 0 {
-      return 0;
-    }
+    let active = cell_at(st_window, 0, column(st_window, put(name, 0, "pane")));
+    ca[active] = focus_pane[hit];
     let r = active_row();
+    reset_column(r);
+    visual_side[r] = side;
     edit_run[r] = 0;
     if extend == 0 {
       anchors[r] = pos;
@@ -246,7 +247,7 @@
       ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = y * 1000;
       return 1;
     }
-    if revision_table >= 0 && (key == 17 || (revision_depth > 0 && key != 0 && key != 1 &&
+    if revision_table >= 0 && (key == 17 || (revision_depth > 0 && key > 5 && key != 38 && key != 39 &&
        key != 19 && key != 20 && key != 35 && (key != 11 || mods != 2 || drafts[0] != 97))) { return 0; }
     if shelf_rows >= 0 && ((sent_table < 0 && shelf_edit == 0) || key == 17) { return 0; }
     if key == 17 && mods <= 1 {
@@ -257,9 +258,20 @@
       return pane_click(x, y);
     }
     if key == 19 || key == 20 {
-      return place_caret(x, y, mods, key - 19);
+      return place_caret(f32(x), f32(y), mods, key - 19, 0);
+    }
+    if key == 38 || key == 39 {
+      let pos = pointer_byte(mods, x, y);
+      if pos < 0 { return 0; }
+      return place_caret(f32(x) / f32(64), f32(y) / f32(64), pos, key - 38, hit_side);
     }
     if win(put(name, 0, "welcome")) == 1 {
+      return 0;
+    }
+    # Navigation changes only the frame header. Reusing the tree also
+    # avoids reflowing every pane on each repeated vertical key.
+    if key >= 2 && key <= 5 {
+      edit_key(active_row(), key, mods, 0, 0);
       return 0;
     }
     let s = base_ap;
@@ -305,7 +317,8 @@
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
       if key == 36 { caret_query(); }
-      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 {
+      if key == 37 { visual_query(); }
+      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 {
         let before_ = base_ap;
         if live_event() == 1 {
           if base_ap != before_ {
