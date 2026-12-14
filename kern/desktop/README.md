@@ -387,6 +387,31 @@ reverses four panes after a narrow resize, edits during an outstanding
 save, interrupts a session, changes revisions and checks corruption,
 failed publication, clear and private file permissions.
 
+### Workspace timing
+
+After `kern/desktop/check`, run the [paired workload](measure_workspace.py)
+on a quiet machine with a disposable temporary directory.
+
+```sh
+TMPDIR=/var/tmp bin/guard python3 -B kern/desktop/measure_workspace.py
+```
+
+The two writable windows open the same two imported threads. Each gets
+the same multiline draft and 44 single-letter edits in alternating order.
+Every frame and editor state must agree. The timed interval includes the
+Kern event, layout, pipe transport and Python frame decoding. The second
+window also notifies the native autosave timer. Each private checkpoint
+is forced after the pair and timed separately, including editor export,
+publication, sync and timer acknowledgement. Normal use coalesces edits.
+
+Each pane trial starts with a fresh fixture, types an unsent draft,
+splits and closes the new pane, then compares the surviving editors.
+The time includes both task launches, rendering, handover and durable
+commit. It excludes fixture setup, previous process teardown, GTK, screen
+presentation and thread pool scheduling. Each row discards four warmups
+and reports a median and nearest-rank p95. This measures a local cost.
+Comparisons against Rust and other products require equivalent workloads.
+
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
 zoom, tab activation, restoration after resize and ignored typing on the

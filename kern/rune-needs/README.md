@@ -52,7 +52,8 @@ and the row insets and gaps from [sidebar.rs](../../desktop/src/sidebar.rs).
 
 ## Field editing
 
-Use `gb_seek(size,focus,18)` for the composer's plain text and the form
+The [live editor](../desktop/src/input.kn) uses `gb_seek(size,focus,18)`.
+Use the same version for the form
 fields. P3 locks unicode-segmentation 1.14.0 and icu_properties 2.4.0.
 Kern's Rune checkout uses 1.13.3 and 2.3.0, so its reference uses 17.
 For example, after a Devanagari virama and ka (U+094D U+0915), Left
@@ -142,11 +143,9 @@ in 16384ths of a pixel. Keep inline padding separate.
 
 ### Unicode and fallback
 
-The desktop work at c0af2a7 uses `font_measure(4)` and caches runs.
-Its embedded includes, request layout and cluster fields are unchanged.
-The Unicode path is opt-in. See the shared `rune/font/unicode.md` for
-the additional includes, initialization order and a runnable example.
-This branch only changes the comparisons and documentation in P3.
+The [desktop](../desktop/src/faces.kn) adopted the Unicode path at
+`69819b0`. See the shared `rune/font/unicode.md` for the additional
+includes, initialization order and a runnable example.
 
 * Initialize `unicode_mark_features()` once for each loaded face.
   For sans text, select the primary from slots 0 through 2 and the
@@ -185,7 +184,7 @@ This covers a bounded left-to-right subset. The host still needs system
 font discovery, full normalization, bidi, joining scripts, emoji sequences,
 Unicode break opportunities, font variation, wide mono cells, rasterization
 and atlas upload. Kerning across uncomposed mark boundaries and per-script
-OpenType features remain open. The desktop agent owns adoption.
+OpenType features remain open.
 
 ## Wiring still needed
 
