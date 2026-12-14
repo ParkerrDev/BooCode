@@ -16,4 +16,12 @@ rsync -az --delete --exclude target/ --exclude '*/target/' --exclude .git/ \
 # Lints change between Rust releases, so the other machine uses this one's.
 toolchain=$(rustc --version | cut -d' ' -f2)
 printf -v command '%q ' "$@"
-exec ssh "$host" "cd $dir && PATH=\$HOME/.cargo/bin:\$PATH RUSTUP_TOOLCHAIN=$toolchain P3_GUARDED=1 nice -n 15 $command"
+# The other machine runs one offloaded command at a time, on half its cores
+# at low priority, so whoever is using it keeps a responsive machine.
+lock=/tmp/p3-offload.lock
+wait="n=0; while ! mkdir $lock 2>/dev/null; do"
+wait+=" [ -f $lock/pid ] && ! kill -0 \$(cat $lock/pid) 2>/dev/null && rm -rf $lock;"
+wait+=" n=\$((n + 1)); [ \$n -lt 3600 ] || exit 75; sleep 1; done;"
+wait+=" echo \$\$ >$lock/pid; trap 'rm -rf $lock' EXIT HUP INT TERM"
+half="\$(( \$(getconf _NPROCESSORS_ONLN) / 2 ))"
+exec ssh "$host" "$wait; cd $dir && PATH=\$HOME/.cargo/bin:\$PATH RUSTUP_TOOLCHAIN=$toolchain P3_GUARDED=1 CARGO_BUILD_JOBS=$half nice -n 15 $command"

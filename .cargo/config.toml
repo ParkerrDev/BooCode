@@ -1,0 +1,4 @@
+# Every compiler goes through bin/rustc-slot, which caps how many run at once
+# on the whole machine and starts them only while memory is free.
+[build]
+rustc-wrapper = "bin/rustc-slot"

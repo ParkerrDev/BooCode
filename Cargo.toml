@@ -33,6 +33,14 @@ time = { version = "0.3", default-features = false, features = ["parsing", "form
 [profile.release]
 strip = true
 
+# Line tables keep file and line numbers in backtraces for a fraction of the
+# memory, disk and link time of full debug information. Dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unreachable_code = "deny"

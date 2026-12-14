@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Run a command so it can never starve the desktop: low CPU and disk
-# priority everywhere, and on Linux a memory ceiling. Inside a cgroup that
-# already has a ceiling (an agent's slice, an earlier guard) only the
-# priorities change, so guards never nest or escape a stricter parent.
+# Run a command so it can never starve the desktop: low CPU priority
+# everywhere (disk priority too where the BFQ scheduler honors it), and on
+# Linux a memory ceiling with no swap. Inside a cgroup that already has a
+# ceiling (an agent's slice, an earlier guard) only the priorities change, so
+# guards never nest or escape a stricter parent.
 set -euo pipefail
 (($#)) || { echo "usage: bin/guard COMMAND [ARGS...]" >&2; exit 2; }
 
@@ -18,9 +19,12 @@ limited() {
   return 1
 }
 
-# P3_GUARD_SLOTS=N makes parallel agents take turns: the command waits for
-# one of N slots and holds it until it exits, so at most N heavy builds run.
-if [[ -n ${P3_GUARD_SLOTS:-} && -z ${P3_GUARD_SLOT:-} ]] && command -v flock >/dev/null; then
+# Guarded commands take turns: each waits for one of P3_GUARD_SLOTS slots
+# (default 1, 0 turns the queue off) and holds it until it exits, so parallel
+# agents run one heavy build or test at a time. bin/rustc-slot separately caps
+# the compilers inside every build.
+P3_GUARD_SLOTS=${P3_GUARD_SLOTS:-1}
+if ((P3_GUARD_SLOTS > 0)) && [[ -z ${P3_GUARD_SLOT:-} ]] && command -v flock >/dev/null; then
   slots=${XDG_RUNTIME_DIR:-/tmp}/p3-guard-slots
   mkdir -p "$slots"
   for ((tick = 0; tick < 7200; tick++)); do
@@ -38,8 +42,8 @@ fi
 if [[ $(uname -s) == Linux ]] && ! limited && command -v systemd-run >/dev/null \
   && [[ -S ${XDG_RUNTIME_DIR:-/nonexistent}/bus ]]; then
   exec systemd-run --user --scope --quiet --collect --unit="p3-guard-$$-$RANDOM" \
-    -p MemoryHigh="${P3_GUARD_HIGH:-16G}" -p MemoryMax="${P3_GUARD_MAX:-20G}" \
-    -p MemorySwapMax=1G -p CPUWeight=20 -p IOWeight=20 nice -n 10 "$@"
+    -p MemoryHigh="${P3_GUARD_HIGH:-10G}" -p MemoryMax="${P3_GUARD_MAX:-13G}" \
+    -p MemorySwapMax=0 -p CPUWeight=10 -p CPUQuota=2400% nice -n 10 "$@"
 fi
 if command -v ionice >/dev/null; then
   exec nice -n 10 ionice -c 2 -n 7 "$@"

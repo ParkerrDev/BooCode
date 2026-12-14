@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Cargo starts every compiler through this script (.cargo/config.toml), in
+# every checkout and worktree, so the limits below hold for the whole machine
+# however many agents build at once. On Linux:
+#   - at most P3_RUSTC_SLOTS compilers (default 6) run at the same time, and
+#     only P3_RUSTC_BIG_SLOTS (default 1) of them compile a crate named in
+#     P3_RUSTC_BIG, the ones that each need about 3 GB;
+#   - a compiler starts only while P3_RUSTC_ROOM MiB (default 3072) are free,
+#     both on the machine and under the nearest cgroup memory limit;
+#   - a compiler is the first thing the kernel kills if memory still runs
+#     out, before an agent, the desktop or the local model.
+# Elsewhere it runs the compiler unchanged.
+set -euo pipefail
+(($#)) || { echo "usage: bin/rustc-slot RUSTC [ARGS...]" >&2; exit 2; }
+if [[ $(uname -s) != Linux ]] || ! command -v flock >/dev/null; then
+  exec "$@"
+fi
+# Cargo's version and target probes are tiny; they never wait.
+case " $* " in
+  *" --crate-name ___ "* | *" -vV "*) exec "$@" ;;
+esac
+echo 1000 >/proc/self/oom_score_adj 2>/dev/null || true
+
+# Free MiB: the machine's available memory, or less if a cgroup above this
+# process is closer to its limit. Page cache inside the cgroup can be dropped,
+# so only its anonymous memory counts against the limit.
+room() {
+  local free path limit anon depth=0
+  free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+  path=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)
+  while [[ -n $path && $path != / && $depth -lt 32 ]]; do
+    limit=$(cat "/sys/fs/cgroup$path/memory.high" 2>/dev/null || echo max)
+    [[ $limit == max ]] && limit=$(cat "/sys/fs/cgroup$path/memory.max" 2>/dev/null || echo max)
+    if [[ $limit != max ]]; then
+      anon=$(awk '$1 == "anon" { print $2 }' "/sys/fs/cgroup$path/memory.stat" 2>/dev/null || echo 0)
+      ((limit / 1048576 - ${anon:-0} / 1048576 < free)) && free=$((limit / 1048576 - ${anon:-0} / 1048576))
+    fi
+    path=${path%/*}
+    depth=$((depth + 1))
+  done
+  echo "$free"
+}
+
+slots=${P3_RUSTC_SLOTS:-6}
+need=${P3_RUSTC_ROOM:-3072}
+dir=${XDG_RUNTIME_DIR:-/tmp}/p3-rustc-slots
+mkdir -p "$dir"
+
+# A heavy crate first waits for a heavy turn and keeps it until it exits.
+# Nothing holding a normal slot ever waits for a heavy one, so they cannot
+# deadlock.
+crate=
+for ((i = 1; i < $#; i++)); do
+  [[ ${!i} == --crate-name ]] && { next=$((i + 1)); crate=${!next}; break; }
+done
+if [[ " ${P3_RUSTC_BIG:-rune omarchycode omarchycode_desktop omarchycode_phone omarchycode_remote} " == *" $crate "* ]]; then
+  for ((tick = 0; tick < 3600; tick++)); do
+    for ((i = 1; i <= ${P3_RUSTC_BIG_SLOTS:-1} && i <= 8; i++)); do
+      exec {big}>"$dir/big-$i"
+      flock -n "$big" && break 2
+      exec {big}>&-
+    done
+    sleep 1
+  done
+fi
+# Wait up to an hour, then compile anyway rather than hang the build.
+for ((tick = 0; tick < 3600; tick++)); do
+  if (($(room) >= need)); then
+    for ((i = 1; i <= slots && i <= 32; i++)); do
+      exec {slot}>"$dir/$i"
+      # The open slot passes to the compiler and is released when it exits.
+      flock -n "$slot" && exec "$@"
+      exec {slot}>&-
+    done
+  fi
+  sleep 1
+done
+exec "$@"

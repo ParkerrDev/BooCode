@@ -69,7 +69,7 @@ decides, so specific rows come before general ones.
 | `remote/phone/ios-release.pbxproj`, `remote/phone/unsigned-ipa` | Packaging | Xcode project and unsigned iPhone archive builder. |
 | `integrations/build` | Packaging | Builds the integration binaries and replaces the marked bundle in one step. |
 | `openair/package` | Packaging | Installs the OpenAir adapter. |
-| `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `*/Cargo.toml`, `integrations/Cargo.lock`, `integrations/clippy.toml` | Packaging | Rust build manifests and lint thresholds. |
+| `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `.cargo/config.toml`, `*/Cargo.toml`, `integrations/Cargo.lock`, `integrations/clippy.toml` | Packaging | Rust build manifests, the compiler limiter setting and lint thresholds. |
 | `.gitignore`, `integrations/.gitignore` | Packaging | Repository ignore lists. |
 | `desktop/assets/*`, `desktop/providers/*.svg` | Packaging | The Inter font and provider marks compiled into the desktop. |
 | `assets/brain/build.py` | Dev tool | Regenerates the brain images from their sources. |
@@ -88,7 +88,7 @@ decides, so specific rows come before general ones.
 | `omarchy/check*.mjs`, `omarchy/tests/*` | Dev tool | Checks for the bar widget and installed meters. |
 | `integrations/check`, `integrations/*/tests/*` | Dev tool | The integration bundle's test suite. |
 | `openair/cases.json` | Dev tool | Cases for `bin/check-openair`. |
-| `bin/test`, `bin/guard`, `bin/offload`, `bin/goal` | Dev tool | Local CI, the build guard, remote test runs and the goal tracker. |
+| `bin/test`, `bin/guard`, `bin/rustc-slot`, `bin/offload`, `bin/goal` | Dev tool | Local CI, the build guard, the machine-wide compiler limit, remote test runs and the goal tracker. |
 | `bin/bench-*`, `bin/check-*`, `bin/*-results`, `bin/audit-t3`, `bin/prepare-e3`, `bin/paired-*`, `bin/verify-grok`, `bin/rune-mounts`, `bin/*.py` | Dev tool | Benchmarks, release checks and measurement helpers. |
 | `inference-bench/*` | Dev tool | A separate inference benchmark page. |
 | `website/*` | Documentation | The public site, published separately. |

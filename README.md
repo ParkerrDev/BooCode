@@ -782,10 +782,13 @@ with temporary project data.
 Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
 desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
 isolated terminal session, the integration checks and the Bend laws.
-It runs inside `bin/guard`: lower CPU and disk priority, and on Linux a
-20 GB memory ceiling, so a build or test cannot starve the desktop.
-With `P3_GUARD_SLOTS=2`, parallel agents take turns: at most two guarded
-commands run at once and the rest wait for a free slot.
+It runs inside `bin/guard`: lower CPU priority, and on Linux a 13 GB
+memory ceiling with no swap, so a build or test cannot starve the desktop.
+Guarded commands take turns, one at a time by default (`P3_GUARD_SLOTS=N`
+allows N, 0 turns the queue off). Cargo starts every compiler through
+`bin/rustc-slot`, so at most six compile at once on the whole machine,
+however many checkouts and agents build, and each waits until 3 GB of
+memory are free.
 `bin/test --rust-on mac` sends the Rust half (format, Clippy, Rust tests,
 the desktop UI check) to another machine through `bin/offload` and runs
 the Linux checks here at the same time.
