@@ -1265,8 +1265,7 @@ fn a_worktree_that_fails_its_project_check_leaves_nothing_behind() -> Result<()>
     let folder = store.project("plain", std::slice::from_ref(&plain))?;
     let both = store.project("both", &[source.clone(), plain.clone()])?;
     let state = || -> Result<_> {
-        let created = fs::read_dir(store.directory().join("worktrees"))
-            .map_or(0, Iterator::count);
+        let created = fs::read_dir(store.directory().join("worktrees")).map_or(0, Iterator::count);
         Ok((
             created,
             store.snapshot()?.projects.len(),
@@ -1296,7 +1295,10 @@ fn a_worktree_that_fails_its_project_check_leaves_nothing_behind() -> Result<()>
         .context("checkout project")?
         .roots;
     let root = roots.first().context("checkout root")?;
-    assert_eq!(fs::read_to_string(std::path::Path::new(root).join("data"))?, "master");
+    assert_eq!(
+        fs::read_to_string(std::path::Path::new(root).join("data"))?,
+        "master"
+    );
     assert!(git_output(&source, &["branch", "--list", "parallel"])?.contains("parallel"));
     Ok(())
 }

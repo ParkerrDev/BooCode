@@ -119,7 +119,12 @@ pub(super) fn import(src: &Connection, db: &Connection) -> Result<usize> {
     let mut count = 0usize;
     if src.table_exists(None, "orchestration_v2_projection_plans")? {
         let runs = src.table_exists(None, "orchestration_v2_projection_runs")?;
-        count = copy(src, db, "plan", if runs { PLANS } else { PLANS_WITHOUT_RUNS })?;
+        count = copy(
+            src,
+            db,
+            "plan",
+            if runs { PLANS } else { PLANS_WITHOUT_RUNS },
+        )?;
     }
     if src.table_exists(None, "orchestration_v2_projection_subagents")? {
         count = count.saturating_add(copy(src, db, "agent", AGENTS)?);
