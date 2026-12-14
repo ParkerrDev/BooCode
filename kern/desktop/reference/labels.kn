@@ -1,0 +1,80 @@
+table labels {
+  style width wrap text tw th
+  0 380 0 "Café Noël • office AV" 121094 40000
+  0 84 0 "Été   à Zürich, édition 3" 77672 40000
+  0 4 0 "Öffnen" 19031 40000
+  0 4 0 "Ö" 9188 40000
+  0 82 1 "fi café naïve   AV file" 69141 80000
+  0 95 1 "Vérité\nclé à clé\n" 47016 120000
+  0 120 1 "co-op résumé • fête" 115141 40000
+  1 380 0 "Café Noël • office AV" 141266 40000
+  1 84 0 "Été   à Zürich, édition 3" 82625 40000
+  1 4 0 "Öffnen" 22203 40000
+  1 4 0 "Ö" 10719 40000
+  1 82 1 "fi café naïve   AV file" 80656 80000
+  1 95 1 "Vérité\nclé à clé\n" 54844 120000
+  1 120 1 "co-op résumé • fête" 104844 80000
+  2 380 0 "Café Noël • office AV" 141813 40000
+  2 84 0 "Été   à Zürich, édition 3" 83359 40000
+  2 4 0 "Öffnen" 22859 40000
+  2 4 0 "Ö" 10734 40000
+  2 82 1 "fi café naïve   AV file" 81578 80000
+  2 95 1 "Vérité\nclé à clé\n" 55078 120000
+  2 120 1 "co-op résumé • fête" 105047 80000
+  3 380 0 "Café Noël • office AV" 99641 40000
+  3 84 0 "Été   à Zürich, édition 3" 81781 40000
+  3 4 0 "Öffnen" 16484 40000
+  3 4 0 "Ö" 7531 40000
+  3 82 1 "fi café naïve   AV file" 78656 80000
+  3 95 1 "Vérité\nclé à clé\n" 38703 120000
+  3 120 1 "co-op résumé • fête" 94672 40000
+  4 380 0 "Café Noël • office AV" 142328 40000
+  4 84 0 "Été   à Zürich, édition 3" 84109 40000
+  4 4 0 "Öffnen" 23531 40000
+  4 4 0 "Ö" 10766 40000
+  4 82 1 "fi café naïve   AV file" 66406 120000
+  4 95 1 "Vérité\nclé à clé\n" 55297 120000
+  4 120 1 "co-op résumé • fête" 105234 80000
+  5 380 0 "Café Noël • office AV" 163828 40000
+  5 84 0 "Été   à Zürich, édition 3" 78016 40000
+  5 4 0 "Öffnen" 15609 40000
+  5 4 0 "Ö" 7813 40000
+  5 82 1 "fi café naïve   AV file" 78016 120000
+  5 95 1 "Vérité\nclé à clé\n" 70219 120000
+  5 120 1 "co-op résumé • fête" 109219 80000
+  6 380 0 "Café Noël • office AV" 151234 40000
+  6 84 0 "Été   à Zürich, édition 3" 79219 40000
+  6 4 0 "Öffnen" 14406 40000
+  6 4 0 "Ö" 7203 40000
+  6 82 1 "fi café naïve   AV file" 72016 120000
+  6 95 1 "Vérité\nclé à clé\n" 64813 120000
+  6 120 1 "co-op résumé • fête" 100828 80000
+  7 380 0 "Café Noël • office AV" 142328 40000
+  7 84 0 "Été   à Zürich, édition 3" 84109 40000
+  7 4 0 "Öffnen" 23531 40000
+  7 4 0 "Ö" 10766 40000
+  7 82 1 "fi café naïve   AV file" 66406 120000
+  7 95 1 "Vérité\nclé à clé\n" 55297 120000
+  7 120 1 "co-op résumé • fête" 105234 80000
+  8 380 0 "Café Noël • office AV" 158781 40000
+  8 84 0 "Été   à Zürich, édition 3" 83156 40000
+  8 4 0 "Öffnen" 15125 40000
+  8 4 0 "Ö" 7563 40000
+  8 82 1 "fi café naïve   AV file" 75609 120000
+  8 95 1 "Vérité\nclé à clé\n" 68047 120000
+  8 120 1 "co-op résumé • fête" 105859 80000
+  9 380 0 "Café Noël • office AV" 274484 40000
+  9 84 0 "Été   à Zürich, édition 3" 67406 40000
+  9 4 0 "Öffnen" 45391 40000
+  9 4 0 "Ö" 20750 40000
+  9 82 1 "fi café naïve   AV file" 81844 160000
+  9 95 1 "Vérité\nclé à clé\n" 77250 160000
+  9 120 1 "co-op résumé • fête" 118125 120000
+  10 380 0 "Café Noël • office AV" 264328 40000
+  10 84 0 "Été   à Zürich, édition 3" 64906 40000
+  10 4 0 "Öffnen" 43703 40000
+  10 4 0 "Ö" 19984 40000
+  10 82 1 "fi café naïve   AV file" 81672 120000
+  10 95 1 "Vérité\nclé à clé\n" 74391 160000
+  10 120 1 "co-op résumé • fête" 113750 120000
+}

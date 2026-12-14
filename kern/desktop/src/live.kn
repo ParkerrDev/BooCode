@@ -290,6 +290,9 @@
   proc main() {
     load_faces();
     read_file(1);
+    if argc() == 3 && is(path, arg(2, path), "--measure") {
+      return measure_labels();
+    }
     state_tables();
     read_panes();
     init_splits();
