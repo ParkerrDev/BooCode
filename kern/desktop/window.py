@@ -352,7 +352,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 removing = request[0] in (3, 4, 6) or (request[0] == 5 and len(display.window.scroll) == 4)
             if removing:
                 slot = request[1] if request else display.window.active
-                if schedule.escape(editors(display.window.editors())[slot - 1].thread) in ("undo", "stop"):
+                if schedule.in_flight(editors(display.window.editors())[slot - 1].thread):
                     notify("Undo or stop the send before replacing this pane.")
                     return True
 

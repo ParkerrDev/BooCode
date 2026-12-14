@@ -195,11 +195,14 @@ class OutboxTest(unittest.TestCase):
             view.press("pause")
             view.type(TYPING)
             self.assertEqual(status(view.press("stop")), 6)
+            self.assertTrue(view.schedule.in_flight(61))
+            self.assertIsNone(view.schedule.escape(61))
             for _ in range(600):
                 if view.advance(125, "poll").outcome == "stopped":
                     break
                 time.sleep(.01)
             self.assertEqual(controls(view.schedule.current[61]), (9, 1))
+            self.assertFalse(view.schedule.in_flight(61))
             self.assertFalse(view.schedule.due)
             self.assertEqual(view.editor(1).text, TYPING)
             self.assertEqual(len(rows(self.scene, "reply_turns")), 1)

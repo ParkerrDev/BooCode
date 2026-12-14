@@ -171,9 +171,13 @@ class Schedule:
                 return thread, "tick" if phase == Phase.HELD else "poll"
         return None
 
+    def in_flight(self, thread):
+        update = self.current.get(thread)
+        return update is not None and 1 <= status(update) <= 6
+
     def check_layout(self, snapshot):
         visible = {e.thread for e in editors(snapshot)}
-        if any(t not in visible and 1 <= status(u) <= 6 for t, u in self.current.items()):
+        if any(t not in visible and self.in_flight(t) for t in self.current):
             raise ValueError("Undo or stop the send before replacing this pane.")
 
     def accept(self, update, window):
