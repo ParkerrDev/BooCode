@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Build the Kern desktop window and compare its layout with the boxes Rune
+# laid out for each frozen sample scene, within the regions ported so far.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+cd "$here"
+python3 build.py
+regions=(=workspace =workspace/main workspace/project-sidebar workspace/window-edge)
+status=0
+for scene in chat-black chat-light compact-black; do
+  python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" "${regions[@]}" || status=1
+done
+exit $status

@@ -1,0 +1,71 @@
+  # The sample state the view reads: the tables of the state file.
+
+  proc state_tables() {
+    st_window = find_table(put(name, 0, "window"));
+    st_projects = find_table(put(name, 0, "projects"));
+    st_threads = find_table(put(name, 0, "threads"));
+    st_providers = find_table(put(name, 0, "providers"));
+    st_panes = find_table(put(name, 0, "panes"));
+    if st_window < 0 || st_projects < 0 || st_threads < 0 || st_providers < 0 {
+      fail("the state file lacks a table the view reads");
+    }
+    return 0;
+  }
+
+  # A window field named name[0, n).
+  proc win(n) {
+    return int_cell(st_window, 0, column(st_window, n));
+  }
+
+  # The window field in points (the file keeps thousandths).
+  proc win_points(n): f32 {
+    return f32(win(n)) / f32(1000);
+  }
+
+  proc text_s(t, row, c) {
+    let at = cell_at(t, row, c);
+    if ck[at] != 1 {
+      fail("expected a text cell");
+    }
+    return ca[at];
+  }
+
+  proc text_n(t, row, c) {
+    return cb[cell_at(t, row, c)];
+  }
+
+  proc is_null(t, row, c) {
+    if ck[cell_at(t, row, c)] == 2 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc lower(c) {
+    if c >= 65 && c <= 90 {
+      return c + 32;
+    }
+    return c;
+  }
+
+  # Whether ar[s, s+n) equals name[0, m), ignoring ASCII case.
+  proc same_ci(s, n, m) {
+    if n != m {
+      return 0;
+    }
+    var i = 0;
+    while i < n {
+      if lower(ar[s + i]) != lower(name[i]) {
+        return 0;
+      }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+
+  # Puts ar[s, s+n) at offset at; returns the end.
+  proc copy_at(at, s, n) {
+    copybytes(ar, at, ar, s, n);
+    return at + n;
+  }

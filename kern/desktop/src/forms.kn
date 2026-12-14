@@ -1,0 +1,283 @@
+  # Forms tables in text: `table NAME {`, a line of column names, then rows
+  # of cells up to `}`. A cell is a decimal integer, a JSON string or ~ for
+  # null. A # outside a string starts a comment that runs to the line end.
+
+  proc blank(c) {
+    if c == 32 || c == 9 || c == 10 || c == 13 {
+      return 1;
+    }
+    return 0;
+  }
+
+  # The first byte at or after p that is neither blank nor in a comment.
+  proc skip(p, end) {
+    var at = p;
+    var going = 1;
+    while going == 1 && at < end {
+      let c = ar[at];
+      if c == 35 {
+        at = findbyte(ar, at, end - at, 10);
+      } else {
+        if blank(c) == 1 {
+          at = at + 1;
+        } else {
+          going = 0;
+        }
+      }
+    }
+    return at;
+  }
+
+  # Skips spaces and tabs only, stopping at a line end.
+  proc skip_line(p, end) {
+    var at = p;
+    while at < end && (ar[at] == 32 || ar[at] == 9 || ar[at] == 13) {
+      at = at + 1;
+    }
+    return at;
+  }
+
+  proc word_end(p, end) {
+    var at = p;
+    while at < end && blank(ar[at]) == 0 && ar[at] != 123 && ar[at] != 125 {
+      at = at + 1;
+    }
+    return at;
+  }
+
+  proc hex(c) {
+    if c >= 48 && c <= 57 {
+      return c - 48;
+    }
+    if c >= 97 && c <= 102 {
+      return c - 87;
+    }
+    if c >= 65 && c <= 70 {
+      return c - 55;
+    }
+    fail("a text cell has a bad unicode escape");
+    return 0;
+  }
+
+  proc hex4(p) {
+    return ((hex(ar[p]) * 16 + hex(ar[p + 1])) * 16 + hex(ar[p + 2])) * 16 + hex(ar[p + 3]);
+  }
+
+  # Appends code point v to the arena as UTF-8.
+  proc emit_utf8(v) {
+    if v < 128 {
+      ar[ap] = v;
+      ap = ap + 1;
+      return 0;
+    }
+    if v < 2048 {
+      ar[ap] = 192 + shr(v, 6);
+      ar[ap + 1] = 128 + bit(v, 63);
+      ap = ap + 2;
+      return 0;
+    }
+    if v < 65536 {
+      ar[ap] = 224 + shr(v, 12);
+      ar[ap + 1] = 128 + bit(shr(v, 6), 63);
+      ar[ap + 2] = 128 + bit(v, 63);
+      ap = ap + 3;
+      return 0;
+    }
+    ar[ap] = 240 + shr(v, 18);
+    ar[ap + 1] = 128 + bit(shr(v, 12), 63);
+    ar[ap + 2] = 128 + bit(shr(v, 6), 63);
+    ar[ap + 3] = 128 + bit(v, 63);
+    ap = ap + 4;
+    return 0;
+  }
+
+  # The escape at p (just after the backslash) decoded into the arena;
+  # returns the offset after it.
+  proc escape(p) {
+    let e = ar[p];
+    if e == 117 {
+      var v = hex4(p + 1);
+      var at = p + 5;
+      if v >= 55296 && v < 56320 && ar[at] == 92 && ar[at + 1] == 117 {
+        v = 65536 + (v - 55296) * 1024 + (hex4(at + 2) - 56320);
+        at = at + 6;
+      }
+      emit_utf8(v);
+      return at;
+    }
+    var b = e;
+    if e == 110 {
+      b = 10;
+    }
+    if e == 116 {
+      b = 9;
+    }
+    if e == 114 {
+      b = 13;
+    }
+    if e == 98 {
+      b = 8;
+    }
+    if e == 102 {
+      b = 12;
+    }
+    ar[ap] = b;
+    ap = ap + 1;
+    return p + 1;
+  }
+
+  # Decodes the string whose quote is at p into the arena as cell c.
+  proc string_cell(p, end, c) {
+    let start = ap;
+    var at = p + 1;
+    var going = 1;
+    while going == 1 && at < end {
+      let b = ar[at];
+      if b == 34 {
+        going = 0;
+        at = at + 1;
+      } else {
+        if b == 92 {
+          at = escape(at + 1);
+        } else {
+          ar[ap] = b;
+          ap = ap + 1;
+          at = at + 1;
+        }
+      }
+    }
+    if going == 1 {
+      fail("a text cell has no closing quote");
+    }
+    ck[c] = 1;
+    ca[c] = start;
+    cb[c] = ap - start;
+    return at;
+  }
+
+  proc read_cell(p, end, c) {
+    if ar[p] == 34 {
+      return string_cell(p, end, c);
+    }
+    let we = word_end(p, end);
+    if ar[p] == 126 {
+      ck[c] = 2;
+      return we;
+    }
+    try let v = parse64(ar, p, we - p) else {
+      fail("a cell is neither text, an integer nor ~");
+      return we;
+    }
+    ck[c] = 0;
+    ca[c] = v;
+    return we;
+  }
+
+  # The column names on the line after a table's brace.
+  proc read_head(p, end, t) {
+    var at = skip(p, end);
+    tb_head[t] = heads;
+    var cols = 0;
+    var line = 1;
+    while line == 1 {
+      let we = word_end(at, end);
+      hd_s[heads] = at;
+      hd_n[heads] = we - at;
+      heads = heads + 1;
+      cols = cols + 1;
+      at = skip_line(we, end);
+      if at >= end || ar[at] == 10 {
+        line = 0;
+      }
+    }
+    tb_cols[t] = cols;
+    return at;
+  }
+
+  # Reads every table in ar[0, end).
+  proc read_tables(end) {
+    var at = skip(0, end);
+    while at < end {
+      let t = tables;
+      tables = tables + 1;
+      at = skip(word_end(at, end), end);
+      let ne = word_end(at, end);
+      tb_s[t] = at;
+      tb_n[t] = ne - at;
+      at = skip(ne, end);
+      if at >= end || ar[at] != 123 {
+        fail("a table name is not followed by {");
+      }
+      at = read_head(at + 1, end, t);
+      tb_cell[t] = cells;
+      at = skip(at, end);
+      var count = 0;
+      while at < end && ar[at] != 125 {
+        at = skip(read_cell(at, end, cells), end);
+        cells = cells + 1;
+        count = count + 1;
+      }
+      if count % tb_cols[t] != 0 {
+        fail("a table row has the wrong number of cells");
+      }
+      tb_rows[t] = count / tb_cols[t];
+      at = skip(at + 1, end);
+    }
+    return 0;
+  }
+
+  # Reads the forms file named by argument i.
+  proc read_file(i) {
+    try let n = arg(i, path) else {
+      fail("no state file argument");
+      return 0;
+    }
+    let fd = open(path, n);
+    var total = 0;
+    var got = read(fd, ar, 0, len(ar));
+    while got > 0 {
+      total = total + got;
+      got = read(fd, ar, total, len(ar) - total);
+    }
+    close(fd);
+    ap = total;
+    return read_tables(total);
+  }
+
+  # The table named name[0, n), or -1.
+  proc find_table(n) {
+    var t = 0;
+    while t < tables {
+      if tb_n[t] == n && cmpbytes(ar, tb_s[t], name, 0, n) == 0 {
+        return t;
+      }
+      t = t + 1;
+    }
+    return -1;
+  }
+
+  # The column of table t named name[0, n).
+  proc column(t, n) {
+    var i = 0;
+    while i < tb_cols[t] {
+      let h = tb_head[t] + i;
+      if hd_n[h] == n && cmpbytes(ar, hd_s[h], name, 0, n) == 0 {
+        return i;
+      }
+      i = i + 1;
+    }
+    fail("a state table lacks a column the view reads");
+    return 0;
+  }
+
+  proc cell_at(t, row, c) {
+    return tb_cell[t] + row * tb_cols[t] + c;
+  }
+
+  proc int_cell(t, row, c) {
+    let at = cell_at(t, row, c);
+    if ck[at] != 0 {
+      fail("expected an integer cell");
+    }
+    return ca[at];
+  }

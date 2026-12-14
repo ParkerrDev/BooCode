@@ -1,0 +1,192 @@
+  # Text measurement from frozen Rune metrics (reference/fonts.kn): a run is
+  # the sum of its characters' advances plus the adjustment of each adjacent
+  # pair, and Rune keeps its width up to a 64th of a point, less 0.001.
+
+  # The index of code point c in glyph_codes, or -1 for a character the
+  # faces lack, which takes no room.
+  proc glyph(c) {
+    if c >= 32 && c <= 126 {
+      return c - 32;
+    }
+    var i = 95;
+    while i < len(glyph_codes) {
+      if glyph_codes[i] == c {
+        return i;
+      }
+      i = i + 1;
+    }
+    return -1;
+  }
+
+  # Sets cp to the character at p and returns the offset after it.
+  proc decode(p) {
+    let b = ar[p];
+    if b < 128 {
+      cp = b;
+      return p + 1;
+    }
+    if b < 224 {
+      cp = (b - 192) * 64 + (ar[p + 1] - 128);
+      return p + 2;
+    }
+    if b < 240 {
+      cp = ((b - 224) * 64 + (ar[p + 1] - 128)) * 64 + (ar[p + 2] - 128);
+      return p + 3;
+    }
+    cp = (((b - 240) * 64 + (ar[p + 1] - 128)) * 64 + (ar[p + 2] - 128)) * 64 + (ar[p + 3] - 128);
+    return p + 4;
+  }
+
+  # The unrounded advance of ar[s, s+n) in face f.
+  proc span(s, n, f): f64 {
+    var w = f64(0);
+    var p = s;
+    var prev = -1;
+    let end = s + n;
+    while p < end {
+      p = decode(p);
+      let g = glyph(cp);
+      if g >= 0 {
+        w = w + f64(adv[f * 128 + g]);
+        if prev >= 0 {
+          let k = get32(pairs, f * 65536 + prev * 256 + g, 0);
+          if k != 0 {
+            w = w + f64(from_bits32(u64(k)));
+          }
+        }
+      }
+      prev = g;
+    }
+    return w;
+  }
+
+  # At magnitude 2^52 every binary64 number is already integral.
+  proc floor64(v: f64): f64 {
+    let bias = f64(4503599627370496);
+    var a = v;
+    if a < f64(0) {
+      a = -a;
+    }
+    if a >= bias {
+      return v;
+    }
+    var near = a + bias - bias;
+    if v < f64(0) {
+      near = -near;
+    }
+    if near > v {
+      return near - f64(1);
+    }
+    return near;
+  }
+
+  # A run's width as Rune keeps it (rune-text text_width).
+  proc run_width(w: f64): f32 {
+    let x = -floor64(-((w - f64(1) / f64(1000)) * f64(64)));
+    if x < f64(0) {
+      return f32(0);
+    }
+    return f32(x / f64(64));
+  }
+
+  # The widest hard line of ar[s, s+n) in face f.
+  proc text_max(s, n, f): f32 {
+    var best = f32(0);
+    var p = s;
+    let end = s + n;
+    var more = 1;
+    while more == 1 {
+      let nl = findbyte(ar, p, end - p, 10);
+      let w = run_width(span(p, nl - p, f));
+      if w > best {
+        best = w;
+      }
+      if nl >= end {
+        more = 0;
+      } else {
+        p = nl + 1;
+      }
+    }
+    return best;
+  }
+
+  # The widest word, the narrowest a wrapping text gets.
+  proc text_min(s, n, f): f32 {
+    var best = f32(0);
+    var p = s;
+    let end = s + n;
+    while p < end {
+      var q = p;
+      while q < end && ar[q] != 32 && ar[q] != 10 {
+        q = q + 1;
+      }
+      let w = run_width(span(p, q - p, f));
+      if w > best {
+        best = w;
+      }
+      p = q + 1;
+    }
+    return best;
+  }
+
+  # The number of hard lines.
+  proc hard_lines(s, n) {
+    return countbyte(ar, s, n, 10) + 1;
+  }
+
+  proc note_line(s, n, f) {
+    let w = run_width(span(s, n, f));
+    if w > widest {
+      widest = w;
+    }
+    return 0;
+  }
+
+  # Lines of ar[s, s+n) in face f broken at spaces to fit width w, greedily
+  # as Parley breaks them; sets widest to the widest line.
+  proc wrap_lines(s, n, f, w: f32) {
+    let end = s + n;
+    let limit = f64(w);
+    var count = 0;
+    widest = f32(0);
+    var line = s;
+    var fit = -1;
+    var p = s;
+    var done = 0;
+    while done == 0 {
+      var q = p;
+      while q < end && ar[q] != 32 && ar[q] != 10 {
+        q = q + 1;
+      }
+      if fit < 0 || span(line, q - line, f) <= limit {
+        fit = q;
+        if q >= end || ar[q] == 10 {
+          count = count + 1;
+          note_line(line, fit - line, f);
+          if q >= end {
+            done = 1;
+          } else {
+            line = q + 1;
+            p = q + 1;
+            fit = -1;
+          }
+        } else {
+          p = q;
+          while p < end && ar[p] == 32 {
+            p = p + 1;
+          }
+          if p >= end {
+            count = count + 1;
+            note_line(line, fit - line, f);
+            done = 1;
+          }
+        }
+      } else {
+        count = count + 1;
+        note_line(line, fit - line, f);
+        line = p;
+        fit = -1;
+      }
+    }
+    return count;
+  }

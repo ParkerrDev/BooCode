@@ -1,0 +1,219 @@
+  # Building the element tree: node() opens a child of the current node and
+  # makes it current (cur), up() closes it and leaves its id in made. Every
+  # builder returns zero so that a call can stand as a statement. Setters
+  # take whole points.
+
+  proc node(role) {
+    let n = nodes;
+    if n >= len(np) {
+      fail("the view has more nodes than the tree holds");
+    }
+    nodes = nodes + 1;
+    np[n] = cur;
+    nfirst[n] = -1;
+    nlast[n] = -1;
+    nnext[n] = -1;
+    nrole[n] = role;
+    nkey_n[n] = -1;
+    ntext_n[n] = -1;
+    nface[n] = -1;
+    nself[n] = -1;
+    nw[n] = f32(-1);
+    nh[n] = f32(-1);
+    nwp[n] = f32(-1);
+    nhp[n] = f32(-1);
+    nminw[n] = f32(-1);
+    nminh[n] = f32(-1);
+    nmaxw[n] = f32(-1);
+    nmaxh[n] = f32(-1);
+    if cur >= 0 {
+      if nlast[cur] >= 0 {
+        nnext[nlast[cur]] = n;
+      } else {
+        nfirst[cur] = n;
+      }
+      nlast[cur] = n;
+      nkids[cur] = nkids[cur] + 1;
+    }
+    cur = n;
+    return 0;
+  }
+
+  proc up() {
+    made = cur;
+    cur = np[cur];
+    return 0;
+  }
+
+  # A finished element with no children.
+  proc leaf(role) {
+    node(role);
+    return up();
+  }
+
+  # The text just put at ap, up to end, becomes n's key.
+  proc keyed(n, end) {
+    nkey_s[n] = ap;
+    nkey_n[n] = end - ap;
+    ap = end;
+    return 0;
+  }
+
+
+  proc row() {
+    return node(0);
+  }
+
+  proc col() {
+    node(0);
+    ncol[cur] = 1;
+    return 0;
+  }
+
+  proc size(n, w, h) {
+    nw[n] = f32(w);
+    nh[n] = f32(h);
+    return 0;
+  }
+
+  proc width(n, w) {
+    nw[n] = f32(w);
+    return 0;
+  }
+
+  proc height(n, h) {
+    nh[n] = f32(h);
+    return 0;
+  }
+
+  proc full_w(n) {
+    nwp[n] = f32(1);
+    return 0;
+  }
+
+  proc full_h(n) {
+    nhp[n] = f32(1);
+    return 0;
+  }
+
+  proc pad(n, l, t, r, b) {
+    npl[n] = f32(l);
+    npt[n] = f32(t);
+    npr[n] = f32(r);
+    npb[n] = f32(b);
+    return 0;
+  }
+
+  proc padx(n, v) {
+    npl[n] = f32(v);
+    npr[n] = f32(v);
+    return 0;
+  }
+
+
+  proc gap(n, v) {
+    ngap[n] = f32(v);
+    return 0;
+  }
+
+  proc grow(n) {
+    ngrow[n] = f32(1);
+    return 0;
+  }
+
+  proc shrink(n) {
+    nshrink[n] = f32(1);
+    return 0;
+  }
+
+  proc min_w0(n) {
+    nminw[n] = f32(0);
+    return 0;
+  }
+
+  proc min_h0(n) {
+    nminh[n] = f32(0);
+    return 0;
+  }
+
+  # align-items center (Rune center_y on a row, center_x on a column).
+  proc center_y(n) {
+    nalign[n] = 2;
+    return 0;
+  }
+
+  proc center(n) {
+    nalign[n] = 2;
+    njust[n] = 1;
+    return 0;
+  }
+
+  # Text styles: 0 caption, 1 label, 2 title, 3 body, 4 initials, 5 strong,
+  # 6 code, 7 caption mono. Faces follow reference/fonts.kn.
+  proc style_face(st) {
+    if st == 0 {
+      return 0;
+    }
+    if st == 1 || st == 3 {
+      return 1;
+    }
+    if st == 2 {
+      return 2;
+    }
+    if st == 4 {
+      return 3;
+    }
+    if st == 5 {
+      return 4;
+    }
+    if st == 6 {
+      return 5;
+    }
+    return 6;
+  }
+
+  # Line heights: 1.25 times the size unless the style sets one.
+  proc style_line(st): f32 {
+    if st == 0 || st == 7 {
+      return f32(15);
+    }
+    if st == 3 {
+      return f32(22);
+    }
+    if st == 4 {
+      return f32(49) / f32(4);
+    }
+    if st == 6 {
+      return f32(20);
+    }
+    return f32(35) / f32(2);
+  }
+
+  # A text element showing ar[s, s+n).
+  proc text_at(st, s, n) {
+    node(2);
+    nface[cur] = style_face(st);
+    nline[cur] = style_line(st);
+    ntext_s[cur] = s;
+    ntext_n[cur] = n;
+    return up();
+  }
+
+  # A text element showing the text just put at ap, up to end.
+  proc text(st, end) {
+    let s = ap;
+    ap = end;
+    return text_at(st, s, end - s);
+  }
+
+  proc draw_icon(size_) {
+    leaf(3);
+    return size(made, size_, size_);
+  }
+
+  # Truncating text: clipped, so its automatic minimum width is zero.
+  proc truncate(n) {
+    nclip[n] = 1;
+    return 0;
+  }
+

@@ -1,0 +1,93 @@
+  # Text arena: the state file, the strings decoded from it, then the keys
+  # and labels the view sets. A text is a start offset and a byte length.
+  buf ar[1048576];
+  var ap;
+  # A name to look up, written with put before the call.
+  buf name[64];
+  buf path[4096];
+
+  # Forms tables read from the state file. Cell kinds: 0 integer, 1 text,
+  # 2 null. An integer cell keeps its value in ca; a text cell its start in
+  # ca and its length in cb.
+  words tb_s[64];
+  words tb_n[64];
+  words tb_cols[64];
+  words tb_rows[64];
+  words tb_head[64];
+  words tb_cell[64];
+  var tables;
+  words hd_s[1024];
+  words hd_n[1024];
+  var heads;
+  words ck[65536];
+  words ca[65536];
+  words cb[65536];
+  var cells;
+
+  # Faces: advances by face and glyph index, pair adjustments by
+  # face * 65536 + first * 256 + second, both as binary32.
+  words adv:f32[1024];
+  map32 pairs[16384];
+  var cp;
+
+  # Nodes in creation order, which is preorder. Lengths are points; -1
+  # means unset. Roles: 0 group, 1 button, 2 text, 3 icon, 4 separator,
+  # 5 textbox, 6 slider, 7 code.
+  words np[4096];
+  words nfirst[4096];
+  words nlast[4096];
+  words nnext[4096];
+  words nkids[4096];
+  words nrole[4096];
+  words nkey_s[4096];
+  words nkey_n[4096];
+  words ntext_s[4096];
+  words ntext_n[4096];
+  words nface[4096];
+  words nline:f32[4096];
+  words nwrap[4096];
+  words nclip[4096];
+  words ncol[4096];
+  words nalign[4096];
+  words nself[4096];
+  words njust[4096];
+  words npin[4096];
+  words ngap:f32[4096];
+  words npl:f32[4096];
+  words npt:f32[4096];
+  words npr:f32[4096];
+  words npb:f32[4096];
+  words nw:f32[4096];
+  words nh:f32[4096];
+  words nwp:f32[4096];
+  words nhp:f32[4096];
+  words nminw:f32[4096];
+  words nminh:f32[4096];
+  words nmaxw:f32[4096];
+  words nmaxh:f32[4096];
+  words ngrow:f32[4096];
+  words nshrink:f32[4096];
+  # Layout results: intrinsic widths, content height, final box.
+  words nmaxc:f32[4096];
+  words nminc:f32[4096];
+  words nch:f32[4096];
+  words nfw:f32[4096];
+  words nfh:f32[4096];
+  words nfx:f32[4096];
+  words nfy:f32[4096];
+  words nfrozen[4096];
+  words nbase:f32[4096];
+  var nodes;
+  var cur;
+  var made;
+  var widest:f32;
+
+  # The state tables the view reads.
+  var st_window;
+  var st_projects;
+  var st_threads;
+  var st_providers;
+  var st_panes;
+
+  buf out[1048576];
+  var op;

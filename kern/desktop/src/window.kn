@@ -1,0 +1,35 @@
+  # view.rs: the workspace row with the sidebar and the main column, and
+  # frame.rs: the window edge pinned over everything.
+
+  proc workspace() {
+    let width_ = win_points(put(name, 0, "width"));
+    row();
+    keyed(cur, put(ar, ap, "workspace"));
+    full_w(cur);
+    full_h(cur);
+    if win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
+      sidebar(win_points(put(name, 0, "rail")));
+    }
+    col();
+    keyed(cur, put(ar, ap, "main"));
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    full_h(cur);
+    up();
+    leaf(0);
+    keyed(made, put(ar, ap, "window-edge"));
+    npin[made] = 1;
+    return up();
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    state_tables();
+    cur = -1;
+    workspace();
+    lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
+    emit();
+    return 0;
+  }
