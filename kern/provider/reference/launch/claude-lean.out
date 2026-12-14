@@ -1,0 +1,17 @@
+usage 1
+? 1 0 0 2 0 ?
+confirmed 376:cwd '$BASE/work area'
+argv[0] '-p'
+argv[1] '--output-format'
+argv[2] 'stream-json'
+argv[3] '--verbose'
+argv[4] '--include-partial-messages'
+argv[5] '--strict-mcp-config'
+argv[6] '--disable-slash-commands'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Test "π" \\path\r\nnext\t🦀'
+idle

@@ -1,0 +1,19 @@
+usage 1
+? 1 0 0 2 0 ?
+confirmed 536:cwd '$BASE/work area'
+argv[0] '-p'
+argv[1] '--output-format'
+argv[2] 'stream-json'
+argv[3] '--verbose'
+argv[4] '--include-partial-messages'
+argv[5] '--add-dir'
+argv[6] '$BASE/other "π" \\dir'
+argv[7] '--add-dir'
+argv[8] '$BASE/third'
+OMARCHYCODE_ROOTS '["$BASE/work area","$BASE/other \\"π\\" \\\\dir","$BASE/third"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Project folders: ["$BASE/work area","$BASE/other \\"π\\" \\\\dir","$BASE/third"]\n\nTest "π" \\path\r\nnext\t🦀'
+idle

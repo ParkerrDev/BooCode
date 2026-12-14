@@ -27,7 +27,16 @@ bin/guard cargo test --locked --offline -p omarchycode --lib -- --ignored --exac
 diff -ru kern/provider/reference "$work/reference"
 ```
 
-Rust reference revision `bf27a81` with its locked dependencies. Kern
+The launch suite in `src/provider/kern_reference/launch.rs` uses the
+locked Rust code at `1eb10d6`. It stages synthetic files through
+`TurnFiles::save`, selects options through `Store::turn_profile` and
+executes the resulting request. The child reports argv, cwd, selected
+environment entries, the Claude input bytes and the decoded Codex
+requests. Object keys are sorted, duplicate keys rejected and list order
+preserved. Only the random fixture and staging directories become
+`$BASE` and `$FILES`. The 28 resulting traces live under `reference/launch`.
+
+The original stream reference revision is `bf27a81`. Kern
 `8d2f2f0` added child processes, `0219c46` added JSON record I/O and
 `a5e100b` and `e02f0a5` corrected number, array and null handling.
 Kern `364b3e3` added the source includes used by this task.
