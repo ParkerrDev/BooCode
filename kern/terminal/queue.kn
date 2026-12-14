@@ -52,8 +52,9 @@
     edit_version=queue_version[p]; edit_index=queue_index[p];
     parked_n=sizes[p]; parked_mark=marks[p]; parked_caret=carets[p];
     let start=p*131072;
-    copybytes(parked,0,drafts,start,parked_n);
-    copybytes(drafts,start,preview,start,preview_n[p]);
+    copybytes(parked,0,gb_text,start,parked_n);
+    copybytes(gb_text,start,preview,start,preview_n[p]);
+    reset_edges(p);
     sizes[p]=preview_n[p]; marks[p]=sizes[p]; carets[p]=sizes[p];
     return 0;
   }
@@ -63,7 +64,8 @@
       request_job(p,put(wire,0,"amend"),sizes[p],edit_version,edit_index);
       if !is(wire,result_n,"paused") { notice=12; return 0; }
     }
-    copybytes(drafts,p*131072,parked,0,parked_n);
+    copybytes(gb_text,p*131072,parked,0,parked_n);
+    reset_edges(p);
     sizes[p]=parked_n; marks[p]=parked_mark; carets[p]=parked_caret;
     queue_edit=0;
     return 0;

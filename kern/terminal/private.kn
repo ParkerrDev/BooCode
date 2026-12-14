@@ -100,7 +100,7 @@
   proc valid_offset(p,i) {
     if i<0 || i>sizes[p] { return 0; }
     if i==sizes[p] { return 1; }
-    let b=drafts[p*131072+i];
+    let b=gb_text[p*131072+i];
     if b>=128 && b<192 { return 0; }
     return 1;
   }
@@ -108,7 +108,7 @@
   proc recover(p,r) {
     if editing==0 { return 0; }
     projects[p]=integer_at(thread_table,1,r); parents[p]=parent_id(r);
-    sizes[p]=0; marks[p]=0; carets[p]=0;
+    reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
     wire_n=put(wire,0,"get ");
     editor_key(p);
     if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
@@ -126,15 +126,15 @@
     let start=p*131072;
     var i=0;
     while i<sizes[p] {
-      let got=read(rx,drafts,start+i,sizes[p]-i);
+      let got=read(rx,gb_text,start+i,sizes[p]-i);
       if got==0 { fail("terminal: incomplete draft"); }
       i=i+got;
     }
-    if utf8(drafts,start,i)!=start+i || findbyte(drafts,start,i,0)!=start+i ||
+    if utf8(gb_text,start,i)!=start+i || findbyte(gb_text,start,i,0)!=start+i ||
        valid_offset(p,marks[p])==0 || valid_offset(p,carets[p])==0 {
       fail("terminal: invalid recovery");
     }
-    return 0;
+    return recover_selection(p);
   }
 
   proc checkpoint() {
@@ -152,7 +152,7 @@
       } else {
         append_number(marks[p]); append_number(carets[p]); append_number(sizes[p]);
         if write_line()==0 { return 0; }
-        try write(tx,drafts,p*131072,sizes[p]) else { return 0; }
+        try write(tx,gb_text,p*131072,sizes[p]) else { return 0; }
       }
       p=p+1;
     }
@@ -179,7 +179,8 @@
     delivery[p]=delivery[p+1]; job_key[p]=job_key[p+1];
     job_phase[p]=job_phase[p+1]; remains[p]=remains[p+1];
     projects[p]=projects[p+1]; parents[p]=parents[p+1];
+    reset_edges(p);
     sizes[p]=sizes[p+1]; marks[p]=marks[p+1]; carets[p]=carets[p+1];
-    copybytes(drafts,p*131072,drafts,(p+1)*131072,sizes[p]);
+    copybytes(gb_text,p*131072,gb_text,(p+1)*131072,sizes[p]);
     return 0;
   }

@@ -1,5 +1,8 @@
 # Offline reader. Only the host owns terminal modes and the resize signal.
 include "text/case.kn"
+include "rune/grapheme/properties.kn"
+include "rune/grapheme/rules.kn"
+layout DraftEdge { offset:i32 }
 # @width@
 task {
   var dir_n;
@@ -71,9 +74,16 @@ task {
   words sizes[4];
   words marks[4];
   words carets[4];
-  buf drafts[524288];
+  # Four complete drafts. Rune receives absolute start and end offsets
+  # into this buffer, always confined to the selected pane.
+  buf gb_text[524288];
+  words edge_count[4];
+  buf edges: DraftEdge[524288];
+  words advances_by_cluster[131072];
   buf inserted[131072];
   var insert_n;
+  var wrapped_pane;
+  var wrapped_width;
   var draft_height;
   var draft_top;
   var caret_row;
@@ -149,6 +159,8 @@ task {
   include "forms/native/log.kn"
   include "forms/native/keys.kn"
 # @readers@
+# @scanner@
+# @clusters@
 # @private@
 # @live@
 # @view@

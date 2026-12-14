@@ -1,0 +1,85 @@
+# Each pane caches a prefix of complete Unicode 18 graphemes. Byte zero
+  # is implicit. Even 131072 single-byte clusters fit in one pane.
+  proc edge(p,k) {
+    if k==0 { return 0; }
+    return edges[p*131072+k-1].offset;
+  }
+
+  # First cached boundary at or after x. The caller extends the index
+  # first when it needs an exact answer.
+  proc locate(p,x) {
+    var lo=0;
+    var hi=edge_count[p];
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if edge(p,mid)<x { lo=mid+1; } else { hi=mid; }
+    }
+    return lo;
+  }
+
+  proc seek_edge(p,x) {
+    let base=p*131072;
+    var k=edge_count[p];
+    var stop=edge(p,k);
+    if stop>x { return locate(p,x); }
+    while stop<x {
+      stop=gb_scan(base+stop,base+sizes[p],18,1)-base;
+      edges[base+k].offset=stop;
+      k=k+1;
+    }
+    edge_count[p]=k;
+    return k;
+  }
+
+  proc reset_edges(p) {
+    wrapped_pane=0;
+    edge_count[p]=0;
+    return 0;
+  }
+
+  # Both sides can join across a splice, even on deletion. A run of
+  # regional indicators can change every subsequent pairing.
+  proc invalidate_edges(p,x) {
+    wrapped_pane=0;
+    if edge(p,edge_count[p])<x { return 0; }
+    let k=locate(p,x);
+    edge_count[p]=0;
+    if k>0 { edge_count[p]=k-1; }
+    return 0;
+  }
+
+  proc ceiling_edge(p,x) {
+    if x==sizes[p] { return x; }
+    return edge(p,seek_edge(p,x));
+  }
+
+  proc floor_edge(p,x) {
+    let k=seek_edge(p,x);
+    if edge(p,k)>x { return edge(p,k-1); }
+    return edge(p,k);
+  }
+
+  proc previous_cluster(p,x) {
+    if x==0 { return 0; }
+    return edge(p,seek_edge(p,x)-1);
+  }
+
+  proc next_cluster(p,x) {
+    if x==sizes[p] { return x; }
+    return ceiling_edge(p,x+1);
+  }
+
+  # Old sessions allowed scalar offsets. Never lose a selected byte or
+  # reverse the direction, and never turn a caret into a selection.
+  proc recover_selection(p) {
+    let a=marks[p];
+    let b=carets[p];
+    if a==b {
+      carets[p]=ceiling_edge(p,a);
+      marks[p]=carets[p];
+    } else {
+      if a<b { marks[p]=floor_edge(p,a); carets[p]=ceiling_edge(p,b); }
+      else { marks[p]=ceiling_edge(p,a); carets[p]=floor_edge(p,b); }
+    }
+    return 0;
+  }

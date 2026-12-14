@@ -1,18 +1,4 @@
 # One 128 KiB slice per pane. Anchor and caret are UTF-8 byte offsets.
-  proc previous_char(p,x) {
-    var i=x;
-    if i>0 { i=i-1; }
-    while i>0 && valid_offset(p,i)==0 { i=i-1; }
-    return i;
-  }
-
-  proc next_char(p,x) {
-    var i=x;
-    if i<sizes[p] { i=i+1; }
-    while i<sizes[p] && valid_offset(p,i)==0 { i=i+1; }
-    return i;
-  }
-
   proc select_range(p,a,b) {
     if queue_edit==0 && (marks[p]!=a || carets[p]!=b) { dirty=1; }
     marks[p]=a; carets[p]=b;
@@ -36,45 +22,85 @@
     if a+n+tail>131072 { notice=5; return 0; }
     if a==b && n==0 { return 0; }
     if delivery[p]==1 && following[p]==0 { cancel_job(p,10); }
+    invalidate_edges(p,a);
     let base=p*131072;
-    copybytes(drafts,base+a+n,drafts,base+b,tail);
-    copybytes(drafts,base+a,inserted,0,n);
+    copybytes(gb_text,base+a+n,gb_text,base+b,tail);
+    copybytes(gb_text,base+a,inserted,0,n);
     sizes[p]=a+n+tail;
     if queue_edit==0 { dirty=1; }
-    return select_range(p,a+n,a+n);
+    let joined_end=ceiling_edge(p,a+n);
+    return select_range(p,joined_end,joined_end);
   }
 
-  # Wrap using Rust's last 65536 scalars. Expose earlier text on movement.
+  # Row breaks and advances use cluster ordinals, while draft offsets
+  # stay in bytes. Reserve one cell for an unrenderably large cluster.
+  proc cluster_width(start,stop,limit) {
+    if stop-start>256 || stop-start>(limit+4)*16+64 { return -1; }
+    var cells=0;
+    var i=start;
+    while i<stop {
+      cells=cells+width(scalar(i));
+      if cells>limit { return -1; }
+      i=i+step_n;
+    }
+    return cells;
+  }
+
+  proc advance(k) {
+    if advances_by_cluster[k]<0 { return 1; }
+    return advances_by_cluster[k];
+  }
+
+  proc wrap_draft(p) {
+    page_n=sizes[p];
+    copybytes(page_text,0,gb_text,p*131072,page_n);
+    let count=seek_edge(p,page_n);
+    breaks[0]=0;
+    draft_count=1;
+    var filled=0;
+    var row_bytes=0;
+    var k=0;
+    while k<count {
+      let start=edge(p,k);
+      let stop=edge(p,k+1);
+      let cells=cluster_width(start,stop,pw[p]-4);
+      advances_by_cluster[k]=cells;
+      var display_n=stop-start;
+      if cells<0 { display_n=3; }
+      if page_text[stop-1]==10 {
+        breaks[draft_count]=k+1;
+        draft_count=draft_count+1;
+        filled=0; row_bytes=0;
+      } else {
+        if filled+advance(k)>pw[p]-4 || row_bytes+display_n>pw[p]*16+64 {
+          breaks[draft_count]=k;
+          draft_count=draft_count+1;
+          filled=0; row_bytes=0;
+        }
+        filled=filled+advance(k);
+        row_bytes=row_bytes+display_n;
+      }
+      k=k+1;
+    }
+    breaks[draft_count]=count;
+    wrapped_pane=p+1;
+    wrapped_width=pw[p];
+    return 0;
+  }
+
+  # Auto-repeat can put hundreds of vertical keys into one packet.
+  # Reuse the row map until the width, pane or draft changes.
   proc draft_layout(p) {
     draft_height=1;
     if editing==0 { return 0; }
-    page_n=sizes[p];
-    copybytes(page_text,0,drafts,p*131072,page_n);
-    var i=0;
-    if page_n>65536 {
-      i=page_n;
-      var count=0;
-      while i>0 && count<65536 { i=previous_char(p,i); count=count+1; }
-      if carets[p]<i { i=0; }
+    if wrapped_pane!=p+1 || wrapped_width!=pw[p] { wrap_draft(p); }
+    caret_row=0;
+    var high=draft_count;
+    while caret_row+1<high {
+      let mid=(caret_row+high)/2;
+      if edge(p,breaks[mid])<=carets[p] { caret_row=mid; }
+      else { high=mid; }
     }
-    breaks[0]=i;
-    draft_count=1;
-    var filled=0;
-    while i<page_n {
-      let c=scalar(i);
-      let cells=width(c);
-      if c==10 || filled+cells>pw[p]-4 {
-        breaks[draft_count]=i;
-        if c==10 { breaks[draft_count]=i+1; }
-        draft_count=draft_count+1;
-        filled=0;
-      }
-      filled=filled+cells;
-      i=i+step_n;
-    }
-    breaks[draft_count]=page_n;
-    caret_row=draft_count-1;
-    while breaks[caret_row]>carets[p] { caret_row=caret_row-1; }
     draft_height=ph[p]/2;
     if draft_height<1 { draft_height=1; }
     if draft_height>10 { draft_height=10; }
@@ -89,32 +115,31 @@
     let row=caret_row+direction;
     if row<0 { return 0; }
     if row>=draft_count { return sizes[p]; }
-    var i=breaks[caret_row];
+    var k=breaks[caret_row];
     var distance=0;
-    while i<carets[p] {
-      distance=distance+width(scalar(i));
-      i=i+step_n;
+    while edge(p,k)<carets[p] {
+      distance=distance+advance(k);
+      k=k+1;
     }
-    i=breaks[row];
-    while i<breaks[row+1] && page_text[i]!=10 {
-      let advance=width(scalar(i));
-      if advance>distance { return i; }
-      if i+step_n==breaks[row+1] && row+1<draft_count { return i; }
-      i=i+step_n;
-      distance=distance-advance;
+    k=breaks[row];
+    while k<breaks[row+1] {
+      if gb_text[p*131072+edge(p,k+1)-1]==10 || advance(k)>distance { return edge(p,k); }
+      if k+1==breaks[row+1] && row+1<draft_count { return edge(p,k); }
+      distance=distance-advance(k);
+      k=k+1;
     }
-    return i;
+    return edge(p,k);
   }
 
   proc move_caret(p,code,extend) {
     var x=carets[p];
     if code==324 {
       if extend==0 && x!=marks[p] { x=range_start(p); }
-      else { x=previous_char(p,x); }
+      else { x=previous_cluster(p,x); }
     }
     if code==323 {
       if extend==0 && x!=marks[p] { x=range_end(p); }
-      else { x=next_char(p,x); }
+      else { x=next_cluster(p,x); }
     }
     if code==321 { x=vertical(p,0-1); }
     if code==322 { x=vertical(p,1); }
@@ -132,8 +157,8 @@
     }
     if code==127 || code==8 || code==402 {
       if marks[p]==carets[p] {
-        if code==402 { marks[p]=next_char(p,carets[p]); }
-        else { marks[p]=previous_char(p,carets[p]); }
+        if code==402 { marks[p]=next_cluster(p,carets[p]); }
+        else { marks[p]=previous_cluster(p,carets[p]); }
       }
       return replace_text(p,0);
     }
@@ -142,6 +167,20 @@
     if code>=421 && code<=428 { return move_caret(p,code-100,1); }
     if code==526 || code==528 { return move_caret(p,code-200,0); }
     return 0;
+  }
+
+  proc draft_segment(p,start,stop) {
+    var k=start;
+    var first=edge(p,k);
+    while k<stop {
+      if advances_by_cluster[k]<0 {
+        clipped(first,edge(p,k),pw[p]);
+        used=put(frame,used,"…");
+        first=edge(p,k+1);
+      }
+      k=k+1;
+    }
+    return clipped(first,edge(p,stop),pw[p]);
   }
 
   proc draft_line(p,row,style) {
@@ -153,26 +192,26 @@
       if row==draft_count-1 { used=put(frame,used,"> "); }
       else { used=put(frame,used,"│ "); }
     }
-    var a=range_start(p);
-    var b=range_end(p);
+    var a=locate(p,range_start(p));
+    var b=locate(p,range_end(p));
     if a<start { a=start; }
     if b<start { b=start; }
     if a>stop { a=stop; }
     if b>stop { b=stop; }
-    clipped(start,a,pw[p]);
-    if active==p && caret_row==row && carets[p]==a { used=put(frame,used,"▏"); }
+    draft_segment(p,start,a);
+    if active==p && caret_row==row && carets[p]==edge(p,a) { used=put(frame,used,"▏"); }
     if b>a {
       csi(); used=put(frame,used,"7m");
-      clipped(a,b,pw[p]);
+      draft_segment(p,a,b);
       csi(); used=put(frame,used,"27m");
-      if active==p && caret_row==row && carets[p]==b { used=put(frame,used,"▏"); }
+      if active==p && caret_row==row && carets[p]==edge(p,b) { used=put(frame,used,"▏"); }
     }
-    return clipped(b,stop,pw[p]);
+    return draft_segment(p,b,stop);
   }
 
   proc composer(p,style) {
     page_n=sizes[p];
-    copybytes(page_text,0,drafts,p*131072,page_n);
+    copybytes(page_text,0,gb_text,p*131072,page_n);
     var row=draft_top;
     while row<draft_top+draft_height {
       draft_line(p,row,style);

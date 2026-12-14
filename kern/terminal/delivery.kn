@@ -14,7 +14,7 @@
     write(1,frame,0,8);
     write(1,wire,0,wire_n);
     if deciding==1 { write(1,offers,p*8320,amount); }
-    else { if amount>0 { write(1,drafts,p*131072,amount); } }
+    else { if amount>0 { write(1,gb_text,p*131072,amount); } }
     if reply_line(0)==0 { fail("terminal: delivery interrupted"); }
     result_n=findbyte(wire,0,reply_n,32);
     token_at=result_n+1;
@@ -88,7 +88,7 @@
   proc restore_job(p) {
     if shadow_n>0 {
       let off=p*131072;
-      if sizes[p]!=0 && (shadow_n!=sizes[p] || cmpbytes(shadow,0,drafts,off,shadow_n)!=0) {
+      if sizes[p]!=0 && (shadow_n!=sizes[p] || cmpbytes(shadow,0,gb_text,off,shadow_n)!=0) {
         # Keep the newer session draft in place. A restored copy can
         # only return to the queue without a destination, for review.
         action(p,put(wire,0,"shelve"));
@@ -96,7 +96,8 @@
         delivery[p]=15; return 0;
       }
       if sizes[p]==0 {
-        copybytes(drafts,off,shadow,0,shadow_n);
+        reset_edges(p);
+        copybytes(gb_text,off,shadow,0,shadow_n);
         marks[p]=shadow_n; carets[p]=shadow_n; sizes[p]=shadow_n;
       }
       dirty=1; preserve();
@@ -137,7 +138,7 @@
     let b=carets[p];
     relay(p,put(wire,0,"edit"),n);
     if !is(wire,result_n,"edited") { notice=8; return 0; }
-    sizes[p]=0; marks[p]=0; carets[p]=0;
+    reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
     dirty=1; preserve();
     if blocked==0 { action(p,put(wire,0,"start")); }
     if blocked==0 && is(wire,result_n,"queued") { return 0; }
@@ -222,7 +223,7 @@
     let n=sizes[p];
     let a=marks[p];
     let b=carets[p];
-    if queued==0 { sizes[p]=0; marks[p]=0; carets[p]=0; }
+    if queued==0 { reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0; }
     dirty=1; preserve();
     if blocked==0 { action(p,put(wire,0,"release")); }
     if blocked==1 || !is(wire,result_n,"released") {
