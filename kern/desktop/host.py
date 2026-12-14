@@ -16,6 +16,8 @@ class Workspace:
 
 
 def layout_file(scene):
+    if isinstance(scene, Path):
+        return scene
     if isinstance(scene, Workspace):
         return HERE / "workspace.kn"
     return HERE / "reference" / f"{scene}.kn"
@@ -62,7 +64,7 @@ class Window:
         header = stream.readline()
         if not header:
             raise ValueError("The Kern desktop closed before returning a frame.")
-        count, self.active, self.anchor, self.focus = map(int, header.split())
+        count, self.active, self.anchor, self.focus, *self.scroll = map(int, header.split())
         if not 1 <= count <= 4096:
             raise ValueError("bad desktop tree size")
         self.tree = []

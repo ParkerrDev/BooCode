@@ -23,6 +23,7 @@ FRAGMENTS = (
     "markdown",
     "messages",
     "minimap",
+    "history",
     "pane",
     "grid",
     "welcome",
@@ -65,13 +66,8 @@ def loader(fonts):
 def source():
     fonts = (HERE / "reference" / "fonts.kn").read_text()
     rune = Path(os.environ["KERN_TREE"]) / "rune"
-    stick = (rune / "stick/stick.kn").read_text()
-    # Kern rejects unused functions. This task restores settled offsets
-    # and checks the tail gap. It has no preceding frame to anchor yet.
-    stick = "\n".join(part for part in re.split(r"(?m)(?=^fn )", stick)
-                      if not part.startswith("fn stick_candidate("))
     libraries = [f'include "rune/{part}.kn"' for part in (
-        "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
     )]
     libraries.extend(f'include "text/{part}.kn"' for part in
                      ("case", "props/alphabetic", "props/numeric"))
@@ -83,7 +79,7 @@ def source():
     storage = re.sub(r"(?m)^  buf line_header:.*$", "", storage)
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
     body[1:1] = [storage, 'include "rune/line/solve.kn"', loader(fonts)]
-    return "\n".join((stick, *libraries, fonts, "task {", *body, "}", ""))
+    return "\n".join((*libraries, fonts, "task {", *body, "}", ""))
 
 
 def main():

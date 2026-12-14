@@ -33,6 +33,14 @@ def paint(scene, window):
     assert len(set(surface.get_data().cast("I")[::127])) >= 8
 
 
+def first_turn(window):
+    # The saved conversations start at the tail with older rows unmounted.
+    track = next(n for n in window.tree if n.key == "turns")
+    neighbors = window.scroll[1:]
+    window.send(13, 0, int(track.rect[0] + 3), int(track.rect[1] + 3))
+    assert window.scroll == [0, *neighbors]
+
+
 def check_snapshot(folder):
     original = command(folder, "workspace")
     assert original == (REF / "workspace.out").read_bytes()
@@ -41,6 +49,8 @@ def check_snapshot(folder):
     after = 'New "title" 漢字'
     with connect(scene) as window:
         paint(scene, window)
+        assert before not in {n.text for n in window.tree}
+        first_turn(window)
         assert before in {n.text for n in window.tree}
         assert [n.text for n in window.tree if n.role == 5] == ["", ""]
         assert any(n.role == 3 and n.text == "grok" for n in window.tree)
@@ -55,6 +65,7 @@ def check_snapshot(folder):
         assert before in {n.text for n in window.tree}
         assert [n.text for n in window.tree if n.role == 5] == ["local draft", ""]
     with connect(scene) as window:
+        first_turn(window)
         texts = {n.text for n in window.tree}
         assert after in texts and before not in texts and "local draft" not in texts
         paint(scene, window)
@@ -110,6 +121,7 @@ def invalid(folder):
     large = "é" * 300000
     command(folder, "edit", "60", body=large.encode())
     with connect(Workspace(folder, (2,))) as window:
+        first_turn(window)
         assert any(n.text == large for n in window.tree)
     command(folder, "edit", "60", body=b"A" * 1048576)
     command(folder, "workspace", "2", refuse=b"capacity")

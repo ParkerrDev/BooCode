@@ -9,6 +9,12 @@
     op = putnum(out, op, anchors[r]);
     tab();
     op = putnum(out, op, carets[r]);
+    var slot_ = 0;
+    while slot_ < tb_rows[st_panes] {
+      tab();
+      op = putnum(out, op, scroll_y[slot_]);
+      slot_ = slot_ + 1;
+    }
     out[op] = 10;
     op = op + 1;
     var n = 0;
@@ -41,8 +47,8 @@
     return flush();
   }
 
-  # Reclaim temporary edits between frames. Only the current drafts
-  # survive above the end of the original scene data.
+  # Reclaim temporary edits. Keep only current drafts and changed bodies
+  # above the original scene. Copy the full set before reusing the arena.
   proc compact_drafts(base) {
     var used = 0;
     var r = 0;
@@ -56,6 +62,24 @@
       ca[cell] = base + used;
       used = used + n;
       r = r + 1;
+    }
+    let bc = msg_col(put(name, 0, "body"));
+    r = 0;
+    while r < tb_rows[st_messages] {
+      let cell = cell_at(st_messages, r, bc);
+      if ca[cell] >= base {
+        let n = cb[cell];
+        if used + n > len(drafts) {
+          fail("live history limit exceeded");
+        }
+        copybytes(drafts, used, ar, ca[cell], n);
+        ca[cell] = base + used;
+        used = used + n;
+      }
+      r = r + 1;
+    }
+    if base + used > len(ar) {
+      fail("live text exceeds arena");
     }
     copybytes(ar, base, drafts, 0, used);
     base_ap = base + used;
@@ -95,7 +119,7 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
-    if size_ != 0 && key != 11 && key != 12 && key != 14 {
+    if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 {
       fail("unexpected window text");
     }
     if size_ > 65536 || size_ > len(ar) - base_ap {
@@ -144,11 +168,56 @@
     return 1;
   }
 
+  # Replace a body or append a UTF-8 chunk to it. Resolve ids within
+  # the addressed pane even when a tab or zoom has hidden its viewport.
+  proc update_message(slot_, id, append_, size_) {
+    let r = row_of(st_panes, column(st_panes, put(name, 0, "number")), slot_);
+    if r < 0 || id <= 0 {
+      fail("invalid history target");
+    }
+    let base = 2048 * r;
+    var i = base;
+    var high = base + history_count[r];
+    while i < high {
+      let mid = (i + high) / 2;
+      if history_id[mid] < id {
+        i = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if i >= base + history_count[r] || history_id[i] != id {
+      fail("missing history message");
+    }
+    let cell = cell_at(st_messages, history_row[i], msg_col(put(name, 0, "body")));
+    let old = append_ * cb[cell];
+    if old + size_ > 65536 || base_ap + old + size_ > len(ar) {
+      fail("history body too large");
+    }
+    copybytes(ar, base_ap, ar, ca[cell], old);
+    copybytes(ar, base_ap + old, drafts, 0, size_);
+    ca[cell] = base_ap;
+    cb[cell] = old + size_;
+    base_ap = base_ap + old + size_;
+    history_height[i] = 0;
+    if i - base < history_dirty[r] {
+      history_dirty[r] = i - base;
+    }
+    return 0;
+  }
+
   proc live_event() {
     let key = load32(packet, 0);
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
+    if key == 25 || key == 26 {
+      if y != 0 {
+        fail("invalid history flags");
+      }
+      update_message(mods, x, key - 25, load32(packet, 16));
+      return 1;
+    }
     if key >= 21 && key <= 24 {
       return divider_event(key, mods, signed_point(x), signed_point(y));
     }
@@ -205,8 +274,11 @@
       if load32(packet, 0) == 18 {
         reveal_caret();
       } else {
+        let before_ = base_ap;
         if live_event() == 1 {
-          compact_drafts(base);
+          if base_ap != before_ {
+            compact_drafts(base);
+          }
           refresh();
         }
         frame_out();
@@ -222,14 +294,16 @@
     read_panes();
     init_splits();
     base_ap = ap;
-    refresh();
     if argc() > 2 {
       let n = arg(2, path);
       if is(path, n, "--live") {
+        index_history();
+        refresh();
         return live();
       }
       fail("unknown desktop option");
     }
+    refresh();
     let events = find_table(put(name, 0, "events"));
     if events >= 0 {
       replay(events);

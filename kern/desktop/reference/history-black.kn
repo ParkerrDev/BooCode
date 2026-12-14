@@ -1,0 +1,177 @@
+# The history-black sample, theme black, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+
+table window {
+  width height rail inspector sidebar details recent compact theme pane expanded welcome
+  2240000 550000 266000 265000 1 0 0 0 "black" 1 0 0
+}
+
+table palette {
+  background rail surface text muted line accent error
+  0 789516 1579032 16777215 11776947 3355443 15870336 16777215
+}
+
+table projects {
+  id name
+  1 "Harbor"
+  2 "Atlas"
+}
+
+table threads {
+  id project title provider model status
+  8 1 "Restore the last workspace" "Claude" "Sonnet 4.6" "idle"
+  7 1 "Review keyboard shortcuts" "Codex" "GPT-5.4" "idle"
+  6 1 "Trace a slow first frame" "OpenCode" "Opus 4.6" "idle"
+  5 1 "Cache project thumbnails" "Codex" "GPT-5.4" "idle"
+  4 1 "Simplify the command menu" "Claude" "Sonnet 4.6" "idle"
+  3 2 "Audit sync conflicts" "OpenCode" "Opus 4.6" "idle"
+  2 2 "Improve offline search" "Claude" "Sonnet 4.6" "idle"
+  1 2 "Add release notes" "Codex" "GPT-5.4" "idle"
+}
+
+table providers {
+  name peak
+  "Codex" 340
+  "Claude" 620
+  "OpenCode" ~
+  "Brainshell" ~
+  "ChatGPT" ~
+}
+
+table panes {
+  number project thread provider draft scroll parent
+  1 1 8 "Claude" "Check the cursor.\nThen sav? no" 3101000 ~
+  2 1 7 "Codex" "Review both panes\n" ~ ~
+}
+
+table messages {
+  thread id role body
+  7 2001 "user" "History row 2001"
+  7 2002 "assistant" "History row 2002"
+  7 2003 "user" "History row 2003"
+  7 2004 "assistant" "History row 2004"
+  7 2005 "user" "History row 2005"
+  7 2006 "assistant" "History row 2006\nSecond line\nThird line"
+  7 2007 "user" "History row 2007"
+  7 2008 "assistant" "History row 2008"
+  7 2009 "user" "History row 2009"
+  7 2010 "assistant" "History row 2010"
+  7 2011 "user" "History row 2011"
+  7 2012 "assistant" "History row 2012\nSecond line\nThird line"
+  7 2013 "user" "History row 2013"
+  7 2014 "assistant" "History row 2014"
+  7 2015 "user" "History row 2015"
+  7 2016 "assistant" "History row 2016"
+  7 2017 "user" "History row 2017"
+  7 2018 "assistant" "History row 2018\nSecond line\nThird line"
+  7 2019 "user" "History row 2019"
+  7 2020 "assistant" "History row 2020"
+  7 2021 "user" "History row 2021"
+  7 2022 "assistant" "History row 2022"
+  7 2023 "user" "History row 2023"
+  7 2024 "assistant" "History row 2024\nSecond line\nThird line"
+  7 2025 "user" "History row 2025"
+  7 2026 "assistant" "History row 2026"
+  7 2027 "user" "History row 2027"
+  7 2028 "assistant" "History row 2028"
+  7 2029 "user" "History row 2029"
+  7 2030 "assistant" "History row 2030\nSecond line\nThird line"
+  7 2031 "user" "History row 2031"
+  7 2032 "assistant" "History row 2032"
+  7 2033 "user" "History row 2033"
+  7 2034 "assistant" "History row 2034"
+  7 2035 "user" "History row 2035"
+  7 2036 "assistant" "History row 2036\nSecond line\nThird line"
+  7 2037 "user" "History row 2037"
+  7 2038 "assistant" "History row 2038"
+  7 2039 "user" "History row 2039"
+  7 2040 "assistant" "History row 2040"
+  7 2041 "user" "History row 2041"
+  7 2042 "assistant" "History row 2042\nSecond line\nThird line"
+  7 2043 "user" "History row 2043"
+  7 2044 "assistant" "History row 2044"
+  7 2045 "user" "History row 2045"
+  7 2046 "assistant" "History row 2046"
+  7 2047 "user" "History row 2047"
+  7 2048 "assistant" "History row 2048\nSecond line\nThird line"
+  7 2049 "user" "History row 2049"
+  7 2050 "assistant" "History row 2050"
+  7 2051 "user" "History row 2051"
+  7 2052 "assistant" "History row 2052"
+  7 2053 "user" "History row 2053"
+  7 2054 "assistant" "History row 2054\nSecond line\nThird line"
+  7 2055 "user" "History row 2055"
+  7 2056 "assistant" "History row 2056"
+  7 2057 "user" "History row 2057"
+  7 2058 "assistant" "History row 2058"
+  7 2059 "user" "History row 2059"
+  7 2060 "assistant" "History row 2060\nSecond line\nThird line"
+  7 2061 "user" "History row 2061"
+  7 2062 "assistant" "History row 2062"
+  7 2063 "user" "History row 2063"
+  7 2064 "assistant" "History row 2064"
+  8 1001 "user" "History row 1001"
+  8 1002 "assistant" "History row 1002"
+  8 1003 "user" "History row 1003"
+  8 1004 "assistant" "History row 1004"
+  8 1005 "user" "History row 1005"
+  8 1006 "assistant" "History row 1006\nSecond line\nThird line"
+  8 1007 "user" "History row 1007"
+  8 1008 "assistant" "History row 1008"
+  8 1009 "user" "History row 1009"
+  8 1010 "assistant" "History row 1010"
+  8 1011 "user" "History row 1011"
+  8 1012 "assistant" "History row 1012\nSecond line\nThird line"
+  8 1013 "user" "History row 1013"
+  8 1014 "assistant" "History row 1014"
+  8 1015 "user" "History row 1015"
+  8 1016 "assistant" "History row 1016"
+  8 1017 "user" "History row 1017"
+  8 1018 "assistant" "History row 1018\nSecond line\nThird line"
+  8 1019 "user" "History row 1019"
+  8 1020 "assistant" "History row 1020"
+  8 1021 "user" "History row 1021"
+  8 1022 "assistant" "History row 1022"
+  8 1023 "user" "History row 1023"
+  8 1024 "assistant" "History row 1024\nSecond line\nThird line"
+  8 1025 "user" "History row 1025"
+  8 1026 "assistant" "History row 1026"
+  8 1027 "user" "History row 1027"
+  8 1028 "assistant" "History row 1028"
+  8 1029 "user" "History row 1029"
+  8 1030 "assistant" "History row 1030\nSecond line\nThird line"
+  8 1031 "user" "History row 1031"
+  8 1032 "assistant" "History row 1032"
+  8 1033 "user" "History row 1033"
+  8 1034 "assistant" "History row 1034"
+  8 1035 "user" "History row 1035"
+  8 1036 "assistant" "History row 1036\nSecond line\nThird line"
+  8 1037 "user" "History row 1037"
+  8 1038 "assistant" "History row 1038"
+  8 1039 "user" "History row 1039"
+  8 1040 "assistant" "History row 1040"
+  8 1041 "user" "History row 1041"
+  8 1042 "assistant" "History row 1042\nSecond line\nThird line"
+  8 1043 "user" "History row 1043"
+  8 1044 "assistant" "History row 1044"
+  8 1045 "user" "History row 1045"
+  8 1046 "assistant" "History row 1046"
+  8 1047 "user" "History row 1047"
+  8 1048 "assistant" "History row 1048\nSecond line\nThird line"
+  8 1049 "user" "History row 1049"
+  8 1050 "assistant" "History row 1050"
+  8 1051 "user" "History row 1051"
+  8 1052 "assistant" "History row 1052"
+  8 1053 "user" "History row 1053"
+  8 1054 "assistant" "History row 1054\nSecond line\nThird line"
+  8 1055 "user" "History row 1055"
+  8 1056 "assistant" "History row 1056"
+  8 1057 "user" "History row 1057"
+  8 1058 "assistant" "History row 1058"
+  8 1059 "user" "History row 1059"
+  8 1060 "assistant" "History row 1060\nSecond line\nThird line"
+  8 1061 "user" "History row 1061"
+  8 1062 "assistant" "History row 1062"
+  8 1063 "user" "History row 1063"
+  8 1064 "assistant" "History row 1064"
+}

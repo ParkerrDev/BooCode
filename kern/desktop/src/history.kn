@@ -1,0 +1,189 @@
+  # Keep a separate set of measured rows per pane. A live window can
+  # inspect a long history while the reference CLI emits complete trees.
+  proc index_history() {
+    let tc = msg_col(put(name, 0, "thread"));
+    let ic = msg_col(put(name, 0, "id"));
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let thread = pane_thread(r);
+      let base = r * 2048;
+      var i = 0;
+      var count = 0;
+      while i < tb_rows[st_messages] {
+        if thread >= 0 && int_cell(st_messages, i, tc) == thread {
+          if count >= 2048 {
+            fail("too many live messages");
+          }
+          let id = int_cell(st_messages, i, ic);
+          if id <= 0 || (count > 0 && id <= history_id[base + count - 1]) {
+            fail("invalid live message order");
+          }
+          history_id[base + count] = id;
+          history_row[base + count] = i;
+          if role_is(i, 0) == 1 {
+            turn_index[base + turn_counts[r]] = count;
+            turn_counts[r] = turn_counts[r] + 1;
+          }
+          count = count + 1;
+        }
+        i = i + 1;
+      }
+      history_count[r] = count;
+      r = r + 1;
+    }
+    return 0;
+  }
+
+  # Use the same bubble and float sizing passes on one detached row.
+  # Rewind its nodes and labels before measuring the next one.
+  proc measure_message(i, ps, pn, width_: f32) {
+    let start = nodes;
+    let saved = ap;
+    cur = -1;
+    bubble(history_row[i], ps, pn);
+    var n = nodes - 1;
+    while n >= start {
+      intrinsic(n);
+      n = n - 1;
+    }
+    nfw[start] = width_;
+    n = start;
+    while n < nodes {
+      if nfirst[n] >= 0 {
+        widths(n);
+      }
+      n = n + 1;
+    }
+    n = nodes - 1;
+    while n >= start {
+      content_h(n);
+      n = n - 1;
+    }
+    history_height[i] = snap(nch[start]);
+    nodes = start;
+    ap = saved;
+    return 0;
+  }
+
+  # Rune uses inclusive end exclusion and a strict start test. Search
+  # measured positions in 64ths. Extra is in quarters of the viewport.
+  proc history_bound(r, edge_, view, extra) {
+    let base = 2048 * r;
+    var low = 0;
+    var high = history_count[r];
+    while low < high {
+      let i = (low + high) / 2;
+      var pos = history_top[base + i];
+      if edge_ == 0 {
+        pos = pos + history_height[base + i];
+      }
+      if virtual_skip(edge_, pos, scroll_y[r], view, extra) == 1 {
+        low = i + 1;
+      } else {
+        high = i;
+      }
+    }
+    return low;
+  }
+
+  proc measure_history(r) {
+    let width_ = fmin(f32(810), fmax(f32(0), tl_w[r] - f32(36)));
+    let base = 2048 * r;
+    var i = base;
+    var top = 12 * 64;
+    if history_width[r] == width_ && history_dirty[r] > 0 {
+      if history_dirty[r] == history_count[r] {
+        return 0;
+      }
+      i = base + history_dirty[r];
+      top = history_top[i];
+    }
+    pane_text(r, put(name, 0, "provider"));
+    let ps = cell_s;
+    let pn = cell_n;
+    while i < base + history_count[r] {
+      if history_width[r] != width_ || history_height[i] == 0 {
+        measure_message(i, ps, pn, width_);
+      }
+      history_top[i] = top;
+      top = top + history_height[i] + 18 * 64;
+      i = i + 1;
+    }
+    history_dirty[r] = history_count[r];
+    history_width[r] = width_;
+    history_end[r] = top - 18 * 64;
+    return 0;
+  }
+
+  proc history_window(r) {
+    let base = 2048 * r;
+    let view = snap(tl_h[r]);
+    var found = 0;
+    var shift = 0;
+    let anchor_ = history_anchor[r];
+    if anchor_ > 0 && offsets[r] == history_offset[r] && offsets[r] >= 0 {
+      found = 1;
+      shift = -history_top[base + anchor_ - 1];
+    }
+    measure_history(r);
+    if found == 1 {
+      shift = shift + history_top[base + anchor_ - 1];
+    }
+    let limit = virtual_camera(history_end[r], view, 0, 1);
+    var request = offsets[r];
+    var follow = 0;
+    if request < 0 {
+      request = 0;
+      follow = 1;
+    }
+    let y = stick_settle(1, 1, follow, request, limit, found, shift, 0);
+    if y < 0 {
+      fail("invalid history viewport");
+    }
+    scroll_y[r] = y;
+    away[r] = stick_far(y, limit, 56 * 64);
+    offsets[r] = y;
+    if stick_settle(1, 1, follow, request, limit, found, shift, 1) == 1 {
+      offsets[r] = -1;
+    }
+    history_offset[r] = offsets[r];
+    first_row[r] = history_bound(r, 0, view, 2);
+    stop_row[r] = history_bound(r, 1, view, 2);
+    history_anchor[r] = 0;
+    var i = history_bound(r, 0, view, 0);
+    let end = history_bound(r, 1, view, 0);
+    visible_first[r] = i;
+    visible_stop[r] = end;
+    while i < end && history_anchor[r] == 0 {
+      if stick_candidate(history_top[base + i], history_height[base + i], y, view) == 1 {
+        history_anchor[r] = i + 1;
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # The two spacers stand in for complete ranges of unmounted bubbles.
+  # The parent supplies one gap between each spacer and its neighbor.
+  proc spacer(length_) {
+    leaf(0);
+    nh[made] = f32(length_) / f32(64);
+    return 0;
+  }
+
+  proc mount_history(r, ps, pn) {
+    let start = first_row[r];
+    let end = stop_row[r];
+    if start > 0 {
+      spacer(history_top[mbase + start] - 30 * 64);
+    }
+    var i = start;
+    while i < end {
+      bubble(history_row[mbase + i], ps, pn);
+      i = i + 1;
+    }
+    if end < mcount {
+      spacer(history_end[r] - history_top[mbase + end]);
+    }
+    return 0;
+  }

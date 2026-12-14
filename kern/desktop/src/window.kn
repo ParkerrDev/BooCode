@@ -62,7 +62,11 @@
       if tl_node[r] >= 0 {
         tl_w[r] = nfw[tl_node[r]];
         tl_h[r] = nfh[tl_node[r]];
-        observe(r);
+        if history_count[r] > 32 {
+          history_window(r);
+        } else {
+          observe(r);
+        }
         again = 1;
       }
       r = r + 1;
