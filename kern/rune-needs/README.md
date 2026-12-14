@@ -30,6 +30,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
 | a5c1fd5, rune/linebreak | 122867 scalar flags, 1044 wraps, 450 also measured from Inter | 8 boundary paragraphs, 26 rejections and 2 shaping errors |
 | 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
+| be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
 
@@ -139,8 +140,79 @@ Each request validates up to 65536 bytes and scans the prefix. Larger
 fields need a different buffer strategy. Splitting at arbitrary offsets
 can change the result. The stream rejects malformed UTF-8, carets inside
 a scalar, invalid versions, truncated input and requests beyond 131072.
-Desktop integration, visual bidi movement, word segmentation, pills,
-multiple carets and IME composition remain separate.
+Visual bidi movement, pills, multiple carets and IME composition remain separate.
+
+## Word editing
+
+Use the opt-in shared `rune/word` task for a plain, unmasked Linux field.
+Its inputs and outputs are UTF-8 byte offsets in logical order. With the
+caret at byte 2 in `foo.bar`, Ctrl+Right lands at 3, Ctrl+Shift+Right
+selects 2 through 3, Ctrl+Delete removes that byte and Select Word
+selects 0 through 7. Movement uses ICU, including Rune's tailoring for
+periods and colons. Select Word uses unicode-segmentation. Pass **18**
+for the desktop, including dictionary handling. Kern's own pin uses 17.
+
+1. In [build.py](../desktop/build.py) keep the existing field key and move
+   imports. Add `field/word`, `word/data`, `word/rules` and `word/layout`.
+   Inside the task include the storage and procedures in the order in
+   `rune/word/word.kn`, omitting its request, result and stream driver.
+   The shipped storage accepts 65536 bytes. The desktop grapheme buffer
+   is 1048576 bytes. Check before copying. For larger drafts, fall back
+   to Rust or explicitly decline the chord until the word text, character
+   (one extra sentinel) and run buffers have all been sized and tested
+   together. Never cut at an arbitrary byte or word.
+2. At initialization load the checked, sorted vocabulary once into
+   `wd_lexicon` and call `wd_index(bytes)`. The shared offline export
+   reads the locked ICU data. The check keeps it in disposable storage.
+   Without a lexicon, adjacent complex-script scalars return -1 from
+   `wd_seek`. Preserve the draft and selection on that result. Do not
+   substitute a grapheme deletion. Select Word alone remains available.
+3. In [window.py](../desktop/window.py) route Ctrl with Left, Right,
+   BackSpace and Delete to `dispatch(key, 10 + shift)` with keys 0, 1,
+   6 and 7 and no payload. Match before the Ctrl shortcut branches,
+   after rejecting Alt and Super. Apply the same whitelist to the
+   in-flight editor guard if input should continue while saving. Keep
+   focus and popup ownership intact. The live packet already passes
+   modifiers through. Raw 10 means cmd and ctrl, 11 also sets Shift.
+   Raw 2 alone can mean line edge. The [Rust sample helper](../../desktop/src/samples/kern_reference.rs)
+   maps only 0 through 3, so extend that mapping for 10 and 11 before
+   using it for a window trace. These captures use real Rune KeyEvents.
+4. In [edit_key](../desktop/src/input.kn) take one snapshot before mutation.
+   Copy `copybytes(wd_text, 0, ar, ca[cell], size_)` and bind the result
+   of `wd_seek(size_, b, 18)` where `b = carets[r]`. For action 1, units
+   2 and 3 take `wd_stops[0].previous` and `.following` respectively.
+   Clear `edit_run[r]` and pass the original anchor, focus, unit,
+   `code % 10` and target to both existing `field_move` calls. Shift
+   holds the anchor. Without Shift an existing selection collapses to
+   its ordered edge. Select Word explicitly sets anchor and caret to
+   `.start` and `.stop` at the hit position.
+5. For actions 2 and 3 with unit 1, pass previous and following respectively
+   as the destination into `replace_draft` instead of calling `adjacent`.
+   Keep all four `field_edit` calls, arena bounds and `record_edit`.
+   Both Shift variants delete the same range. A selection wins and needs
+   no segmentation. With a collapsed caret and a nonempty deletion, Rune
+   uses DeleteRun. Clear the old run before recording kind 2 to open a new
+   deleting run. Ordinary grapheme edits keep their existing path.
+
+The default check replays frozen answers for both versions. With `--rust`
+it also rebuilds the desktop probe and checks the actual ICU property
+export, dictionary and local test data. This needs the test data shipped
+in the local icu_segmenter 2.4.0 crate. The two freshly linked probes
+matched the frozen digests for 38826 positions and 19864 key results
+each. Cases include decimals, paths, whitespace, CRLF, Hebrew quotes,
+combining marks, flags, emoji with ZWJ, reversed selections and incomplete
+Thai, Khmer, Lao, Myanmar, Chinese and Japanese dictionary prefixes.
+The ICU dictionaries exported the same 495045 entries. Their iterators
+can give different results. From byte zero of `ตามที่กล่าวมาแล้ว`,
+Ctrl+Right lands at byte 15 with the shared pin and byte 9 with P3.
+All eleven pure laws passed. Changing the decimal rule, flag pairing
+or whitespace affinity failed with E34 on both CPUs.
+
+Word commands are independent
+one-step comparisons without layout. The Rust probe verifies the retained
+prefix and suffix as well as the reported caret. No window routing,
+undo trace, transformed display, protected fields or inline objects are
+covered here. The public README gives the standalone two-pin replay.
 
 ## Native font measurements
 

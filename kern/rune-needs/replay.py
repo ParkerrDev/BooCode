@@ -17,6 +17,8 @@ from rune.harness import ROOT, TARGETS
 from rune.line.cases import encode, rows
 from rune.line.test_line import DIGEST, source
 from rune.linebreak.cases import verify_rust as verify_lines
+from rune.word.generate import ICU
+from rune.word.lexicon import lexicon
 
 HERE = Path(__file__).resolve().parent
 RUNE = ROOT / "rune"
@@ -120,6 +122,25 @@ def desktop_libraries():
             for name in record["filenames"] if name.endswith(".rlib")]
 
 
+def check_words(folder, probe, artifacts):
+    """Use the same ICU library and corpus as the desktop word capture."""
+    command = [sys.executable, "-B", RUNE/"word/test_word.py"]
+    if probe:
+        word = probe("word", ["rune_edit"])
+        properties = probe("word_data", ["icu_segmenter"], RUNE/"word/properties.rs")
+        assert sha256(output(properties)).hexdigest() == ICU
+        dictionary = probe("dictionary", ["icu_segmenter", "icu_provider"],
+                           RUNE/"word/dictionary.rs")
+        words = folder/"lexicon"
+        words.write_bytes(lexicon(dictionary))
+        lib, = [path for path in artifacts if path.name.startswith("libicu_segmenter-")]
+        depinfo = lib.with_name(lib.stem[3:]+".d")
+        source = depinfo.read_text().split(": ",1)[1].split(" ",1)[0]
+        corpus = Path(source).parents[1]/"tests/testdata"
+        command.extend(["--rust18",word,"--lexicon",words,"--corpus",corpus])
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
 def verify_rust(folder, checkout):
     artifacts = desktop_libraries()
 
@@ -151,6 +172,7 @@ def verify_rust(folder, checkout):
                                 RUNE_MONO=str(MONO.resolve())), check=True, timeout=90)
         return exe
 
+    check_words(folder, probe, artifacts)
     line = probe("line", ["rune_taffy", "taffy"])
     assert frozen_panes(line) == PANES.read_text()
     assert sha256(output(line, data=b"".join(encode(*r) for r in rows()))).hexdigest() == DIGEST
@@ -202,6 +224,8 @@ def main():
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         live = verify_rust(folder, checkout) if args.rust else None
+        if not args.rust:
+            check_words(folder, None, ())
         for test in ("line/test_line", "greedy/test_greedy", "field_scroll/test_offset",
                      "virtual/test_virtual", "grapheme/test_grapheme"):
             subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)
