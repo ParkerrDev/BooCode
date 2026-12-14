@@ -360,8 +360,9 @@ messages. Preview and review text never enter the receipt.
   work. `activity` and `tool_details` retain the newest 1024 calls in
   start order with the original one-based number and source
   `local:TURN:ZERO_BASED_INDEX`. One local clock sample supplies UTC
-  activity timestamps and Unix usage seconds. Per-tool elapsed time
-  stays null. The Rust schema stores no separate failure count.
+  activity timestamps and Unix usage seconds. A [version 2 receipt](../provider/README.md#timed-activity)
+  supplies per-tool milliseconds. Version 1 leaves them null. The Rust
+  schema stores no separate failure count.
 
 The offline check reduces synthetic events and compares 16
 [original Rust finishes](../provider/reference/receipt) and 13
@@ -378,8 +379,9 @@ Tests cover 200 incomplete prefixes, 57 invalid packets, wrong IDs,
 a changed launch setting, duplicate callbacks, conflicting stored rows,
 four concurrent finishes, recovery racing finish, six torn log cuts,
 a corrupt complete frame and interrupted table replacement. The maximum
-4212792-byte receipt combines a 2 MiB answer, 1024 pairs of 256-scalar
-labels and eight 200-byte model names. The test checks all 87 table
+4212792-byte version 1 receipt combines a 2 MiB answer, 1024 pairs of 256-scalar
+labels and eight 200-byte model names. The timed test also checks all
+1024 durations in a 4220984-byte version 2 receipt. The test checks all 87 table
 images after compaction. No desktop, live runner or real profile is
 needed for the receipt checks.
 

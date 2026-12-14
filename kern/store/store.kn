@@ -253,6 +253,7 @@ table incident_write_alnum {
 task(1) {
   buf received: Receipt[1];
   buf receipt_tools: ReceiptTool[1024];
+  buf tool_times[8192];
   buf receipt_rows: ReceiptUsage[8];
   words tool_name[1024];
   words tool_detail[1024];
@@ -3338,7 +3339,8 @@ task(1) {
     let n=received[0].bodyBytes;
     let reported=received[0].reportedModels;
     let count=received[0].models;
-    if received[0].version!=1 || h<1 || h>4 || lean<0 || lean>1 || lean!=received[0].lean ||
+    if (received[0].version!=1 && (received[0].version!=2 || received[0].retained==0)) ||
+       h<1 || h>4 || lean<0 || lean>1 || lean!=received[0].lean ||
        (h>=3 && lean!=0) || received[0].hasContext>1 ||
        (received[0].hasContext==0 && received[0].context!=0u) {
       fail("store: invalid receipt header or launch mode");
@@ -3367,6 +3369,21 @@ task(1) {
     receipt_calls();
     var i=0;
     while i<count { receipt_usage(i); i=i+1; }
+    if received[0].version==2 {
+      let width=received[0].retained*8;
+      got=0;
+      while got<width {
+        let size=read(0,tool_times,got,width-got);
+        if size==0 { fail("store: short receipt durations"); }
+        got=got+size;
+      }
+      i=0;
+      while i<width {
+        let ms=bitcast_i64(load64(tool_times,i));
+        if ms< -1 || ms>4294967295 { fail("store: invalid tool duration"); }
+        i=i+8;
+      }
+    }
     if read_up_to(0,1)!=0 { fail("store: trailing receipt bytes"); }
     if outcome==0 { return 1; }
     if outcome==130 { return 2; }
@@ -3485,7 +3502,9 @@ task(1) {
       tx_text(updated,24);
       tx_row(put(want,0,"tool_details"),4,activity_id+i);
       tx_text(tool_detail[i],receipt_tools[i].detailBytes);
-      tx_text(0,-1);
+      var duration= -1;
+      if received[0].version==2 { duration=bitcast_i64(load64(tool_times,i*8)); }
+      if duration<0 { tx_text(0,-1); } else { tx_integer(duration); }
       tx_integer(receipt_tools[i].number);
       i=i+1;
     }
@@ -3560,7 +3579,7 @@ task(1) {
     var usage=0;
     var at=0;
     var body_size=key;
-    let receipt=received[0].version==1;
+    let receipt=received[0].version!=0;
     if receipt {
       check_receipt_target(provider);
       prepare_receipt(thread,key,reply);

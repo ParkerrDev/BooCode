@@ -7,7 +7,7 @@ task {
   buf harness[16];
   buf key[32];
   buf control[73];
-  buf packet[4212793];
+  buf packet[4220985];
   buf stream[67108865];
   words ids[4];
   words fds[5];
@@ -29,6 +29,7 @@ task {
   var relayUntil;
   var bound;
   var preview;
+  var timed;
   words side[1];
 
   proc clock_ms() {
@@ -311,6 +312,7 @@ task {
     try let ready=waitfds(side,1,1,0) else { return 0; }
     if ready!=1 { return 0; }
     let at=put(field,0,"P3P1");
+    if timed==1 { field[3]=50; }
     copybytes(field,at,key,0,32);
     try write(2,field,0,at+32) else { return 0; }
     return 1;
@@ -321,8 +323,12 @@ task {
     let next=add_path(at,5);
     var size=end(putnum(spec,next,limit));
     if preview==1 { preview=beginPreview(); }
+    if preview==0 { timed=0; }
     if reviewMs!=0 { size=reviewArgs(size); }
-    else { if preview==1 { size=end(put(spec,size,"--preview")); } }
+    else {
+      if timed==1 { size=end(put(spec,size,"--activity")); }
+      else { if preview==1 { size=end(put(spec,size,"--preview")); } }
+    }
     return invoke(1,size,count,limit+10000);
   }
 
@@ -331,7 +337,8 @@ task {
     let at=add_harness(end(put(spec,program(),"receipt")));
     var next=at;
     if lean==1 { next=put(spec,at,"lean"); } else { next=put(spec,at,"default"); }
-    let size=end(putnum(spec,end(next),code));
+    var size=end(putnum(spec,end(next),code));
+    if timed==1 { size=end(put(spec,size,"timed")); }
     if invoke(2,size,received,15000)!=0 || received<56 || received==len(packet) { return 1; }
     return 0;
   }
@@ -376,14 +383,15 @@ task {
   }
 
   proc main() {
-    if argc()<7 || argc()>11 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview] [review MS]]"); }
+    if argc()<7 || argc()>11 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview|activity] [review MS]]"); }
     if argc()>7 {
       let option=arg(7,field);
       if !is(field,option,"bound") { fail("watch: unknown mode"); }
       bound=1;
       if argc()==9 || argc()==11 {
         let channel=arg(8,field);
-        if !is(field,channel,"preview") { fail("watch: unknown channel"); }
+        if is(field,channel,"activity") { timed=1; }
+        if timed==0 && !is(field,channel,"preview") { fail("watch: unknown channel"); }
         preview=1;
       }
       if argc()>=10 {

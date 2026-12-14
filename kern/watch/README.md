@@ -166,6 +166,25 @@ delivery. Run `bin/guard kern/provider/check` for trace and limit comparisons
 and `bin/guard kern/desktop/check` for the offline two-pane, split UTF-8,
 closed reader, pipe pressure, stop and failure cases.
 
+## Live tool activity
+
+Use `bound activity` in place of `bound preview` to opt in. The watcher
+sends `P3P2` plus the committed turn, then interleaves text frames with
+tool records. Offset 65536 identifies a tool. Its payload is a 24-byte
+little-endian header (`u32 ordinal, u32 state, i64 ms, u32 title_bytes,
+u32 detail_bytes`), then both UTF-8 labels. Each label is at most 1024
+bytes and 256 scalars. The states in order from 1 are running, completed,
+failed, declined and interrupted. Unknown time is -1. The first event
+for each call assigns a one-based ordinal. An observed start can have
+one terminal update. Calls can finish out of order.
+
+This channel carries the runner's display labels only. It cannot request
+or grant permission. With optional `review MS` the watcher routes the
+separate Grok control messages as before. A blocked pipe can cut off the
+preview. Once the activity channel opens, the [timed receipt](../provider/README.md#timed-activity)
+remains independent of the reader. If the channel cannot open the launch
+continues with the original untimed format.
+
 ## Bound Grok review
 
 The [GTK review control](../desktop/README.md#grok-permission-requests)

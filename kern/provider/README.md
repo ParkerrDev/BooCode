@@ -192,8 +192,8 @@ accept the explicit offline stock preset for one folder. The watcher
 keeps the accepted turn binding, drains the runner and uses
 `receipt opencode default EXIT_CODE`. A zero runner exit alone cannot
 replace a valid receipt. Multiple roots, staged files and a model override
-remain standalone runner options. Per-tool elapsed times are outside
-the current wire format.
+remain standalone runner options. Version 2 adds elapsed time for calls
+with an observed start.
 
 ## Reply receipt
 
@@ -219,6 +219,25 @@ complete lengths and EOF. Reducer exit 64 means bad arguments, 65 means
 invalid or incomplete events and 1 indicates I/O failure. A failed
 provider turn can have a valid receipt. Startup errors 64 and 127 have
 no terminal event and need separate handling by the caller.
+
+### Timed activity
+
+The runner accepts `--activity` or Grok's `--bound-review-activity`.
+Each adds the [private tool stream](../watch/README.md#live-tool-activity)
+to text previews. The transcript ends its events with one
+`duration ORDINAL MS` line per observed start, in ascending order,
+before the confirmation or terminal record. Durations use the monotonic
+clock from the first running event to the first result or turn end.
+Repeated events do not reset a timer. Stopped and unfinished calls
+keep their duration. A result alone has no duration.
+
+Pass `timed` as the fourth reducer argument for this transcript.
+The reducer rejects missing, repeated, out-of-order and unpaired times.
+For a turn with calls, version 2 appends a little-endian signed 64-bit
+millisecond value per retained tool after the last model, in the same
+order. Values range from 0 through 4294967295. Only -1 means unknown.
+The largest receipt is 4,220,984 bytes. Empty lists and ordinary streams
+still produce version 1.
 
 ### Store contract, version 1
 
@@ -266,8 +285,7 @@ The store caller owns thread, turn, prompt, reply ID, elapsed time and
 wall-clock timestamps. Bind each transcript to its original live turn.
 Check the same thread and unfilled reply under the store lock before
 committing all rows together. The reducer does not write the store or
-estimate timings. Per-tool elapsed time remains unknown without a
-separate clock at event capture.
+estimate timings. Only a timed runner supplies per-tool elapsed time.
 
 ### Limits and evidence
 

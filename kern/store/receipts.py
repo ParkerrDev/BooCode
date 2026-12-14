@@ -26,11 +26,16 @@ EFFECTS = ("messages", "threads", "live_turns", "reply_turns", "reply_context", 
 OK = b"confirmed 2:ok\nidle\n"
 
 
-def reduce(events, harness="claude", lean=0):
+def reduce(events, harness="claude", lean=0, *, timed=False, invalid=False):
     end = bytes(events.splitlines()[-1])
     status = {b"idle": 0, b"stopped": 130, b"timeout": 124}.get(end, 1)
-    p = subprocess.run([REDUCER, harness, "lean" if lean else "default", str(status)],
-                       input=events, capture_output=True, timeout=10)
+    args = [REDUCER, harness, "lean" if lean else "default", str(status)]
+    if timed:
+        args.append("timed")
+    p = subprocess.run(args, input=events, capture_output=True, timeout=10)
+    if invalid:
+        assert p.returncode == 65 and not p.stdout, (events[:100], p)
+        return
     assert p.returncode == 0 and not p.stderr, (events[:100], p)
     return p.stdout
 
@@ -310,6 +315,34 @@ def outcomes(work):
     assert finish(codex, args, reduce(b"confirmed 1: \nidle\n", "codex"))[1] == "idle"
 
 
+def durations(work):
+    store, initial = setup(work, "timed")
+    args, _ = begin(store)
+    rows = (b"tool 1 Running 4:Read 0:\ntool 2 Completed 4:Edit 0:\n"
+            b"tool 3 Running 4:Test 0:\ntool 1 Completed 4:Read 0:\n")
+    stamps = b"duration 1 0\nduration 3 37\n"
+    assert reduce(OK, timed=True) == reduce(OK)
+    reduce(rows + stamps + OK, invalid=True)
+    for bad in (b"", b"duration 1 0\n", stamps * 2, stamps + b"tool 4 Running 0: 0:\n",
+                b"duration 3 1\nduration 1 2\n", b"duration 1 0\nduration 2 5\n",
+                b"duration 1 0\nduration 4 1\n", b"duration 1 0\nduration 3 4294967296\n",
+                b"duration 1 00\nduration 3 1\n", b"duration 1 -1\nduration 3 1\n"):
+        reduce(rows + bad + OK, timed=True, invalid=True)
+    wire = reduce(rows + stamps + b"stopped\n", timed=True)
+    assert HEADER.unpack_from(wire)[0] == 2 and wire[-24:] == Struct("<3q").pack(0, -1, 37)
+    for n in range(1, 25):
+        rejected(store, *args, data=wire[:-n])
+    for bad in (-2, 2**32):
+        rejected(store, *args, data=wire[:-8] + Struct("<q").pack(bad))
+    rejected(store, *args, data=wire + b"x")
+    finish(store, args, wire)
+    saved = state(store, initial)
+    assert [r[2] for r in saved["tool_details"].rows] == [0, None, 37]
+    assert saved["activity"].rows[-1][4] == "interrupted"
+    compact(store)
+    verify_images(store, saved)
+
+
 def limits(work):
     store, initial = setup(work, "limits")
     args, _ = begin(store)
@@ -327,6 +360,13 @@ def limits(work):
     events += b"confirmed 2097152:" + b"z"*2097152 + b"\nidle\n"
     wire = reduce(events)
     assert len(wire) == 4212792
+    extra = b"".join(f"duration {i} {i}\n".encode() for i in range(3073, 4097))
+    measured_wire = reduce(events.replace(b"confirmed ", extra + b"confirmed "), timed=True)
+    assert len(measured_wire) == 4220984
+    second, base = setup(work, "largest-timed")
+    second_args, _ = begin(second)
+    finish(second, second_args, measured_wire)
+    assert [row[2] for row in state(second, base)["tool_details"].rows] == list(range(3073, 4097))
     rejected(store, *args, data=wire+b"x")
     finish(store, args, wire)
     saved = state(store, initial)
@@ -409,6 +449,7 @@ if __name__ == "__main__":
         invalid(work)
         opencode_invalid(work)
         outcomes(work)
+        durations(work)
         limits(work)
         interrupted(work)
         contention(work)

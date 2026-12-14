@@ -61,18 +61,18 @@ def reduce(data, status=0, provider="claude", mode="default", error=0):
     return head, tools, usage, reported, failures, context
 
 
-def launch(provider, case, mode):
+def launch(provider, case, mode, *, timed=False):
     prompt = (case + ' "π"\n').encode()
     child = HERE / "fixture.py"
     cwd = BASE
     if provider == "grok":
         child = HERE / "grok_fixture.py"
-        cwd = BASE / "receipt-grok" / case
+        cwd = BASE / ("timed-grok" if timed else "receipt-grok") / case
         cwd.mkdir(parents=True)
     model = b""
     if provider == "opencode":
         child = HERE / "opencode_fixture.py"
-        cwd = BASE / "receipt-opencode" / case
+        cwd = BASE / ("timed-opencode" if timed else "receipt-opencode") / case
         cwd.mkdir(parents=True)
         if case == "model":
             model = b"team/unit"
@@ -80,6 +80,8 @@ def launch(provider, case, mode):
     launch = pack("<IIqIIIIII", 1, mode == "lean", 1, 1, 0, len(model), 0, 0, len(prompt))
     packet = launch + model + prompt + pack("<I", len(root)) + root
     args = [RUN, provider, child, "5000"]
+    if timed:
+        args.append("--activity")
     with subprocess.Popen(args, cwd=BASE, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, bufsize=0) as proc:
         prefix = b""
@@ -98,6 +100,8 @@ def launch(provider, case, mode):
                     raise AssertionError(prefix)
             packet = b"!"
         output, err = proc.communicate(packet, timeout=8)
+        if timed:
+            return prefix + output, err, proc.returncode
         assert not err
         data = prefix + output
         if provider == "opencode":
@@ -115,6 +119,48 @@ def launch(provider, case, mode):
                     else:
                         raise AssertionError("cancelled process group still holds the lock")
         return reduce(data, proc.returncode, provider, mode)
+
+
+def timed_rows():
+    states = ("", "Running", "Completed", "Failed", "Declined", "Interrupted")
+    for provider, case in (("claude", "tools"), ("codex", "tools"), ("grok", "complete"),
+                           ("grok", "failed"), ("opencode", "tools"), ("claude", "stopmeta")):
+        data, side, status = launch(provider, case, "default", timed=True)
+        plain = b"".join(line for line in data.splitlines(True) if not line.startswith(b"duration "))
+        if case != "stopmeta":
+            path = (REFERENCE / "opencode/streams/tools.out" if provider == "opencode"
+                    else REFERENCE / f"{provider}-{case}.out")
+            assert plain == path.read_bytes(), (provider, data)
+        else:
+            assert status == 130 and plain.endswith(b"stopped\n")
+        expected = [s for s in plain.splitlines() if s.startswith(b"tool ")]
+        observed, starts, elapsed = [], set(), {}
+        while side:
+            kind, width = Struct("<II").unpack_from(side)
+            frame, side = side[8:8+width], side[8+width:]
+            assert len(frame) == width
+            if kind < 65536:
+                continue
+            i, state, ms, a, b = Struct("<IIqII").unpack_from(frame)
+            assert kind == 65536 and 24 + a + b == width <= 2072
+            if state == 1:
+                starts.add(i)
+            if state != 1 and i in starts:
+                assert ms >= 0
+                elapsed[i] = ms
+            else:
+                assert ms == -1
+            observed.append(f"tool {i} {states[state]} {a}:".encode() + frame[24:24+a]
+                            + f" {b}:".encode() + frame[24+a:])
+        assert observed == expected and starts, (provider, observed, expected)
+        wire = subprocess.check_output([RECEIPT, provider, "default", str(status), "timed"],
+                                       input=data, env={}, timeout=5)
+        count = HEADER.unpack_from(wire)[-1]
+        assert HEADER.unpack_from(wire)[0] == 2
+        times = Struct(f"<{count}q").unpack_from(wire, len(wire) - 8 * count)
+        for i, ms in enumerate(times, 1):
+            assert (ms >= 0) == (i in starts) and ms == elapsed.get(i, ms)
+    print("ok   tool preview and durations (four harnesses, reversed results, failures, stop)")
 
 
 def opencode_rows():
@@ -256,6 +302,7 @@ def limits():
 
 
 rust_rows()
+timed_rows()
 opencode_rows()
 limits()
 replacements()
