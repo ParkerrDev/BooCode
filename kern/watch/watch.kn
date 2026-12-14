@@ -20,6 +20,7 @@ task {
   var received;
   var deadline;
   var cancelled;
+  var bound;
 
   proc clock_ms() {
     try let now=monotonic() else { fail("watch: no monotonic clock"); }
@@ -200,7 +201,9 @@ task {
   }
 
   proc start(n) {
-    let at=end(put(spec,store_args(),"watch-start"));
+    var at=store_args();
+    if bound==1 { at=end(put(spec,at,"watch-release")); }
+    else { at=end(put(spec,at,"watch-start")); }
     let next=end(putnum(spec,at,thread));
     copybytes(spec,next,profile,0,name_n);
     if invoke(0,end(next+name_n),n,15000)!=0 || received<78 { return 1; }
@@ -268,7 +271,13 @@ task {
   }
 
   proc main() {
-    if argc()!=7 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS"); }
+    if argc()==8 {
+      let option=arg(7,field);
+      if !is(field,option,"bound") { fail("watch: unknown mode"); }
+      bound=1;
+    } else {
+      if argc()!=7 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound]"); }
+    }
     thread=number_arg(3);
     limit=number_arg(6);
     if thread<=0 || limit<=0 || limit>3600000 || path_arg(5)<2 { fail("watch: invalid launch"); }
@@ -288,7 +297,7 @@ task {
       size=size+got;
     }
     let n=load32(control,0);
-    if n==0 || n>131072 { fail("watch: invalid prompt size"); }
+    if n<=280*bound || n>131072+280*bound { fail("watch: invalid prompt size"); }
     size=0;
     while size<n {
       let got=read(0,stream,size,n-size);

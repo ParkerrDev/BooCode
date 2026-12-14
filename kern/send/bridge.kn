@@ -1,0 +1,68 @@
+  # Emit a complete release or query from the checkpoint, never from a
+  # second copy of the host's editor text. Only fresh releases may launch.
+  var bound_mode;
+  words issued[5];
+
+  proc make_envelope(mode) {
+    let job=base+1;
+    let n=length[job];
+    arena[0]=1;
+    arena[1]=mode;
+    arena[2]=terminal;
+    arena[3]=window;
+    store32(arena,4,n);
+    store64(arena,8,u64(thread));
+    store64(arena,16,u64(token[p]));
+    copybytes(arena,24,workspace_id,0,32);
+    copybytes(arena,56,tickets,p*32,32);
+    copybytes(arena,88,digests,destination[job]*64,64);
+    # Handle zero is permanently empty.
+    copybytes(arena,152,digests,previous[job]*64,64);
+    copybytes(arena,216,body,offset(job),n);
+    arena_used=216+n;
+    return send_digest(0,arena_used);
+  }
+
+  proc envelope() {
+    if bound_mode==0 || size!=0 || phase[p]!=4 || thread!=identity[p] || key!=token[p] {
+      return emit(put(response,0,"packet 0"));
+    }
+    var mode=2;
+    if is(header,verb,"dispatch") {
+      if unresolved[p]==1 || issued[p]==1 || stopping[p]==1 { return emit(put(response,0,"packet 0")); }
+      issued[p]=1;
+      mode=1;
+    }
+    unchanged();
+    let end=make_envelope(mode);
+    emit(putnum(response,put(response,0,"packet "),end+68));
+    store32(response,0,end+64);
+    write(1,response,0,4);
+    write(1,arena,end,64);
+    write(1,arena,0,end);
+    return 0;
+  }
+
+  # The trusted store's fixed receipt includes the query binding, the
+  # accepted turn (zero bytes for sealed absence) and a transport check.
+  proc settle() {
+    if phase[p]!=4 || key!=token[p] || size!=160 { return put(response,0,"stale"); }
+    let binding=make_envelope(2);
+    if cmpbytes(incoming,0,arena,binding,64)!=0 { return put(response,0,"stale"); }
+    copybytes(arena,0,incoming,0,96);
+    let checksum=send_digest(0,96);
+    if cmpbytes(incoming,96,arena,checksum,64)!=0 { return put(response,0,"uncertain"); }
+    if arena[64]==0 {
+      var i=65;
+      while i<96 {
+        if arena[i]!=0 { return put(response,0,"uncertain"); }
+        i=i+1;
+      }
+      return apply_receipt(1);
+    }
+    if valid_hex(64,32)==0 { return put(response,0,"uncertain"); }
+    arg1=intern(send_digest(64,32),64);
+    after=previous[base+1];
+    if arg1<1 { return put(response,0,"uncertain"); }
+    return apply_receipt(0);
+  }

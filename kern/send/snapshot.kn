@@ -104,7 +104,7 @@
   proc save_row(s,i,kind,index,src,bound) {
     let r=row_count;
     row_count=r+1;
-    num(0,r,1);
+    num(0,r,1+bound_mode);
     copybytes(arena,arena_used,workspace_id,0,32);
     string_cell(1,r,32);
     copybytes(arena,arena_used,client_name,0,client_n);
@@ -198,7 +198,7 @@
     schema_check(0);
     var r=0;
     while r<tab_rows[0] {
-      if value(0,r)!=1 || cell_n(1,r)!=32 || cmpbytes(arena,value(1,r),workspace_id,0,32)!=0 ||
+      if value(0,r)!=value(0,0) || (value(0,r)!=1 && value(0,r)!=2) || cell_n(1,r)!=32 || cmpbytes(arena,value(1,r),workspace_id,0,32)!=0 ||
          value(3,r)!=w || value(4,r)!=value(4,0) || value(4,r)<1 {
         fail("send: wrong snapshot scope");
       }
@@ -232,6 +232,9 @@
   }
 
   proc load_job(r,s,b) {
+    # A legacy handoff may have used an entirely different transaction
+    # owner. Its absence from this ledger is never evidence of rejection.
+    if value(0,r)!=1+bound_mode { fail("send: wrong release protocol"); }
     let t=value(8,r);
     if t<=0 || t>serial || count[s]!=0 || phase[s]!=0 || cell_n(11,r)!=32 ||
        valid_hex(value(11,r),32)==0 || value(12,r)<0 || value(12,r)>1 || value(13,r)!=0 {

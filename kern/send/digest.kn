@@ -1,0 +1,122 @@
+  # Unkeyed BLAKE3, limited to a release packet. Keep the leaf chaining
+  # values in order, then reduce adjacent pairs, carrying the odd tail.
+  words b3_iv[8];
+  words b3_state[16];
+  words b3_block[16];
+  words b3_perm[16];
+  words b3_tree[1032];
+  buf b3_tmp[64];
+
+  proc b3_xor(x,y) { return i64(bxor(u64(x),u64(y))); }
+
+  proc b3_rotate(x,k) {
+    return shr(x,k)+shl(bit(x,shl(1,k)-1),32-k);
+  }
+
+  proc b3_mix(a,b,c,d,j) {
+    b3_state[a]=bit(b3_state[a]+b3_state[b]+b3_block[j],4294967295);
+    b3_state[d]=b3_rotate(b3_xor(b3_state[d],b3_state[a]),16);
+    b3_state[c]=bit(b3_state[c]+b3_state[d],4294967295);
+    b3_state[b]=b3_rotate(b3_xor(b3_state[b],b3_state[c]),12);
+    b3_state[a]=bit(b3_state[a]+b3_state[b]+b3_block[j+1],4294967295);
+    b3_state[d]=b3_rotate(b3_xor(b3_state[d],b3_state[a]),8);
+    b3_state[c]=bit(b3_state[c]+b3_state[d],4294967295);
+    b3_state[b]=b3_rotate(b3_xor(b3_state[b],b3_state[c]),7);
+    return 0;
+  }
+
+  proc b3_compress(dst,counter,n,mode) {
+    var i=0;
+    while i<8 {
+      b3_state[i]=b3_iv[i];
+      if bit(mode,5)==0 { b3_state[i]=b3_tree[dst+i]; }
+      i=i+1;
+    }
+    i=0;
+    while i<4 { b3_state[8+i]=b3_iv[i]; i=i+1; }
+    b3_state[12]=counter;
+    b3_state[13]=0;
+    b3_state[14]=n;
+    b3_state[15]=mode;
+    var round=0;
+    while round<7 {
+      b3_mix(0,4,8,12,0);
+      b3_mix(1,5,9,13,2);
+      b3_mix(2,6,10,14,4);
+      b3_mix(3,7,11,15,6);
+      b3_mix(0,5,10,15,8);
+      b3_mix(1,6,11,12,10);
+      b3_mix(2,7,8,13,12);
+      b3_mix(3,4,9,14,14);
+      i=0;
+      while i<16 {
+        store32(b3_tmp,i*4,b3_block[b3_perm[i]]);
+        i=i+1;
+      }
+      i=0;
+      while i<16 { b3_block[i]=load32(b3_tmp,i*4); i=i+1; }
+      round=round+1;
+    }
+    i=0;
+    while i<8 { b3_tree[dst+i]=b3_xor(b3_state[i],b3_state[i+8]); i=i+1; }
+    return 0;
+  }
+
+  # Hash n bytes at off in arena. Return the offset of 64 lowercase
+  # hex digits appended to arena. No native state survives a call.
+  proc send_digest(off,n) {
+    if n<1 || n>131288 || off<0 || off+n>arena_used { fail("send: invalid digest span"); }
+    b3_iv[0]=1779033703; b3_iv[1]=3144134277; b3_iv[2]=1013904242; b3_iv[3]=2773480762;
+    b3_iv[4]=1359893119; b3_iv[5]=2600822924; b3_iv[6]=528734635; b3_iv[7]=1541459225;
+    b3_perm[0]=2; b3_perm[1]=6; b3_perm[2]=3; b3_perm[3]=10;
+    b3_perm[4]=7; b3_perm[5]=0; b3_perm[6]=4; b3_perm[7]=13;
+    b3_perm[8]=1; b3_perm[9]=11; b3_perm[10]=12; b3_perm[11]=5;
+    b3_perm[12]=9; b3_perm[13]=14; b3_perm[14]=15; b3_perm[15]=8;
+    var pos3=0;
+    var i=0;
+    while pos3<n {
+      var bytes3=n-pos3;
+      if bytes3>64 { bytes3=64; }
+      copybytes(b3_tmp,0,arena,off+pos3,bytes3);
+      i=bytes3;
+      while i<64 { b3_tmp[i]=0; i=i+1; }
+      i=0;
+      while i<16 { b3_block[i]=load32(b3_tmp,i*4); i=i+1; }
+      var mode=0;
+      if pos3%1024==0 { mode=1; }
+      if pos3%1024==960 || pos3+bytes3==n {
+        mode=mode+2;
+        if n<=1024 { mode=mode+8; }
+      }
+      b3_compress(8*(pos3/1024),pos3/1024,bytes3,mode);
+      pos3=pos3+bytes3;
+    }
+    var nodes=(n+1023)/1024;
+    while nodes>1 {
+      var j=0;
+      while j+1<nodes {
+        i=0;
+        while i<16 { b3_block[i]=b3_tree[j*8+i]; i=i+1; }
+        var mode=4;
+        if nodes==2 { mode=12; }
+        b3_compress(j*4,0,64,mode);
+        j=j+2;
+      }
+      if j<nodes {
+        i=0;
+        while i<8 { b3_tree[j*4+i]=b3_tree[j*8+i]; i=i+1; }
+      }
+      nodes=(nodes+1)/2;
+    }
+    let dst=arena_used;
+    let digits=put(b3_tmp,0,"0123456789abcdef");
+    i=0;
+    while i<32 {
+      let b=bit(shr(b3_tree[i/4],(i%4)*8),255);
+      arena[dst+i*2]=b3_tmp[b/digits];
+      arena[dst+i*2+1]=b3_tmp[b%digits];
+      i=i+1;
+    }
+    arena_used=dst+64;
+    return dst;
+  }

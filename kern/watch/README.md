@@ -62,6 +62,19 @@ unusable transcript saves a generic failure. A rejected finish leaves
 the store authoritative. The private exchange never writes raw provider
 output, prompt text or search terms to a named temporary file.
 
+## Bound releases
+
+For private queued or delayed text append `bound` to the watch command.
+Use the [controller handshake](../send/README.md#bound-watcher). Feed its
+entire dispatch packet in place of the usual length and prompt. Keep
+the same cancellation and output pipes. The watcher calls the composed
+store's `watch-release` variant of `watch-start`. Both use the same
+`begin_turn` transaction and launch record. Only a newly committed
+release can produce a launch record. A duplicate, stale target or sealed
+absence fails before the runner. Resolve any uncertain start through the
+store and pass the resulting receipt back to the controller. Never
+fall back to an unbound invocation for the same job.
+
 ## Limits
 
 The runner and reducer retain their individual limits. The watcher drains
@@ -71,5 +84,5 @@ seconds for cleanup. Deadline enforcement starts after the host supplies
 the prompt. Hard termination can leave a saved running turn requiring
 explicit recovery. No power-loss or process-tree guarantee applies after
 a forced kill of the watcher itself. This command does not implement
-queue ticket reconciliation, live preview, attachments, model overrides,
+live preview, attachments, model overrides,
 custom profiles or the desktop send button.
