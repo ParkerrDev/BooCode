@@ -16,7 +16,11 @@ class Catalog:
             raise ValueError("Choose a project in a writable workspace.")
 
     def request(self, operation, arg=None, body=b""):
-        cmd = [HERE / "build/store", self.scene.directory, "drafts", str(self.project), operation]
+        cmd = [HERE / "build/store", self.scene.directory]
+        if operation == "search":
+            cmd.append("catalog")
+        else:
+            cmd.extend(("drafts", str(self.project), operation))
         if arg is not None:
             cmd.append(str(arg))
         result = subprocess.run(cmd, input=body, capture_output=True, timeout=15)
@@ -26,6 +30,8 @@ class Catalog:
 
     def page(self, operation="list", arg=None, body=b""):
         data = self.request(operation, arg, body)
+        if operation == "search":
+            return Display(self.scene, page=(HERE / "catalog.kn").read_bytes() + data)
         # Kern escapes line breaks inside a field. Only split whole rows.
         # The renderer owns the cursor, version, selection and body parsing.
         prefix = b"table drafts {\nseq id body parallel\n"
@@ -50,6 +56,10 @@ class Catalog:
         return Display(self.scene, page=page)
 
     def change(self, window, action, *args):
+        if action == "sent":
+            return "search", 0
+        if action == "search":
+            return "search", args[0], window.record()[1]
         if action == "list":
             return ("list", *args)
         if action in ("undo", "forget"):

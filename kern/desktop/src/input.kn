@@ -198,6 +198,11 @@
       if ck[cell] != 1 {
         fail("expected a draft");
       }
+      if sent_table >= 0 {
+        let q = column(sent_table, put(name, 0, "query"));
+        ca[cell] = text_s(sent_table, 0, q);
+        cb[cell] = text_n(sent_table, 0, q);
+      }
       if revision_table >= 0 {
         let field = column(revision_table, put(name, 0, "body"));
         ca[cell] = text_s(revision_table, 0, field);

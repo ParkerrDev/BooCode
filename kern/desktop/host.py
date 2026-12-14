@@ -162,7 +162,8 @@ class Window:
             raise ValueError("Incomplete draft header.")
         version, size = header.split(b" ", 1)
         n = int(size)
-        if len(version) != (0 if row in (0, 18) else 32) or not 0 <= n <= 262144:
+        version_size = 0 if row in (0, 18) or self.tree[0].key == "sent" else 32
+        if len(version) != version_size or not 0 <= n <= 262144:
             raise ValueError("Invalid draft record.")
         body = self.task.stdout.read(n)
         if len(body) != n:

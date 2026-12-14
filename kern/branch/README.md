@@ -43,6 +43,16 @@ repeat the ID and describe each retry file in attachment ID order.
 Missing values are `~`. No provider starts. Reopen with `threads`,
 `messages ID` or `table NAME 1` for the full stored rows.
 
+## Search sent prompts
+
+`store DIR catalog BEFORE` accepts a UTF-8 query on stdin, up to 512
+bytes. Use 0 for the newest page. For the next page pass the sequence
+of the last displayed row. A page has at most 16 prompts or 128 KiB of
+raw bodies. The `sent` table carries the query, pagination flag and
+whether another matching row exists. The row table has only `seq body`.
+Its rows come exclusively from `prompts`. The literal search folds ASCII
+case and keeps the original body, including whitespace and line breaks.
+
 ## Desktop pane transactions
 
 The [desktop](../desktop/README.md#local-workspace) builds this same

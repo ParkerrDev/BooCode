@@ -26,6 +26,7 @@ timeout 55s python3 -B panes_test.py || status=1
 timeout 60s python3 -B revision_test.py || status=1
 timeout 45s python3 -B recovery_test.py || status=1
 timeout 55s python3 -B catalog_test.py || status=1
+timeout 60s python3 -B sent_test.py || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status

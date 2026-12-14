@@ -30,6 +30,7 @@ def store_source(source):
         ('  proc main() {', '  include "branch.kn"\n  include "commands.kn"\n  include "panes.kn"\n  include "reading.kn"'),
         ('    var cmd=0;', '''    if is(want,c,"pane-change") { return pane_change(); }
     if is(want,c,"revision") && argc()==7 { return revision_page(); }
+    if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
     let branch_verb=br_command(c);
     if branch_verb>=0 { return br_execute(branch_verb); }'''),
     )

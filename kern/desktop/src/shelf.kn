@@ -13,7 +13,7 @@
     var at = s;
     var count = 0;
     let start = ap;
-    if int_cell(shelf_rows, i, column(shelf_rows, put(name, 0, "parallel"))) == 1 {
+    if sent_table < 0 && int_cell(shelf_rows, i, column(shelf_rows, put(name, 0, "parallel"))) == 1 {
       ap = put(ar, ap, "Parallel edit · ");
     }
     while at < end && count < 150 {
@@ -49,6 +49,7 @@
     draw_icon(17);
     shelf_preview(i);
     up();
+    if sent_table >= 0 { return up(); }
     small(putnum(ar, put(ar, ap, "edit-draft-"), i));
     small(putnum(ar, put(ar, ap, "remove-draft-"), i));
     return up();
@@ -58,10 +59,10 @@
     col();
     paint_kind[cur] = 2;
     grow(cur);
-    full_w(cur);
+    if sent_table < 0 { full_w(cur); } else { min_w0(cur); }
     shrink(cur);
     min_h0(cur);
-    pad(cur, 14, 12, 14, 12);
+    pad(cur, 14, 8, 14, 8);
     truncate(cur);
     node(5);
     keyed(cur, put(ar, ap, "pane-1/prompt"));
@@ -110,6 +111,8 @@
     truncate(made);
     leaf(0);
     grow(made);
+    button(put(ar, ap, "sent-prompts"));
+    shelf_label(put(ar, ap, "Sent prompts"));
     small(put(ar, ap, "close"));
     up();
     row();
@@ -134,13 +137,52 @@
     return up();
   }
 
+  proc sent_header() {
+    row();
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 12);
+    text(8, put(ar, ap, "Sent prompts"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "show-drafts"));
+    shelf_label(put(ar, ap, "Project drafts"));
+    small(put(ar, ap, "close"));
+    up();
+    row();
+    full_w(cur);
+    center_y(cur);
+    height(cur, 40);
+    gap(cur, 8);
+    page_editor();
+    button(put(ar, ap, "sent-search"));
+    shelf_label(put(ar, ap, "Search"));
+    up();
+    let q = column(sent_table, put(name, 0, "query"));
+    let c = column(st_panes, put(name, 0, "draft"));
+    let n = text_n(st_panes, 0, c);
+    if n != text_n(sent_table, 0, q) ||
+       cmpbytes(ar, text_s(st_panes, 0, c), ar, text_s(sent_table, 0, q), n) != 0 {
+      text(1, put(ar, ap, "Press Enter to search all sent prompts."));
+      return 0;
+    }
+    if tb_rows[shelf_rows] == 0 {
+      if n == 0 { text(1, put(ar, ap, "Sent prompts will appear here.")); }
+      else { text(1, put(ar, ap, "No matches. Try a shorter phrase.")); }
+    } else {
+      text(1, put(ar, ap, "Choose a prompt to insert it in your draft."));
+    }
+    return 1;
+  }
+
   proc shelf_view() {
     let w = win(put(name, 0, "width")) / 1000;
     let h = win(put(name, 0, "height")) / 1000;
     var margin = 18;
     if w > 796 { margin = (w - 760) / 2; }
     col();
-    keyed(cur, put(ar, ap, "project-drafts"));
+    if sent_table < 0 { keyed(cur, put(ar, ap, "project-drafts")); }
+    else { keyed(cur, put(ar, ap, "sent")); }
     full_w(cur);
     full_h(cur);
     gap(cur, 10);
@@ -149,16 +191,23 @@
       shelf_editor();
       return up();
     }
-    shelf_header();
     let size_ = tb_rows[shelf_rows];
-    if size_ == 0 { text(2, put(ar, ap, "No saved drafts on this page.")); }
+    var fixed = 182;
+    var t = sent_table;
+    if sent_table >= 0 {
+      if sent_header() == 0 { return up(); }
+      fixed = 220;
+    } else {
+      t = find_table(put(name, 0, "shelf"));
+      shelf_header();
+      if size_ == 0 { text(2, put(ar, ap, "No saved drafts on this page.")); }
+    }
     var count = 0;
-    while count < size_ && (count == 0 || 182 + (count + 1) * 58 <= h) {
+    while count < size_ && (count == 0 || fixed + (count + 1) * 58 <= h) {
       shelf_item(count);
       count = count + 1;
     }
     shelf_cursor = 0;
-    let t = find_table(put(name, 0, "shelf"));
     if count > 0 && (count < size_ || int_cell(t, 0, column(t, put(name, 0, "more"))) == 1) {
       shelf_cursor = int_cell(shelf_rows, count - 1, column(shelf_rows, put(name, 0, "seq")));
     }
@@ -173,7 +222,8 @@
     grow(made);
     if shelf_cursor > 0 {
       button(put(ar, ap, "draft-older"));
-      shelf_label(put(ar, ap, "Older drafts"));
+      if sent_table < 0 { shelf_label(put(ar, ap, "Older drafts")); }
+      else { shelf_label(put(ar, ap, "Older prompts")); }
     }
     up();
     return up();

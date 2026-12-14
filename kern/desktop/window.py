@@ -417,6 +417,8 @@ def run(scene, recovery=None):
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
             return False
+        if not shift and page and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            return action(18)
         if shift and keyval == Gdk.KEY_Return:
             return dispatch(15, 1)
         keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}

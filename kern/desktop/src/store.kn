@@ -18,6 +18,7 @@
   var tables;
   var revision_table;
   var revision_depth;
+  var sent_table;
   var shelf_rows;
   var shelf_undo;
   var shelf_edit;

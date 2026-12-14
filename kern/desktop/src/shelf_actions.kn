@@ -27,7 +27,7 @@
   }
 
   proc shelf_begin(i) {
-    if shelf_rows < 0 { fail("no project drafts"); }
+    if shelf_rows < 0 || sent_table >= 0 { fail("no project drafts"); }
     let cell = draft_cell(0);
     shelf_edit = i;
     if i == 0 {
@@ -47,20 +47,24 @@
   proc shelf_record(i) {
     var id = -1;
     var body = -1;
-    if i == 0 || i == 18 {
-      if i == 0 { body = draft_cell(active_row()); }
-      if i == 18 {
-        let project = int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "project")));
-        let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
-        if r >= 0 { body = cell_at(st_projects, r, column(st_projects, put(name, 0, "name"))); }
-      }
+    if sent_table >= 0 && i > 0 {
+      body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
     } else {
-      if shelf_rows < 0 { fail("expected project drafts"); }
-      if i == 17 {
-        id = shelf_field(shelf_undo, 0, put(name, 0, "id"));
+      if i == 0 || i == 18 {
+        if i == 0 { body = draft_cell(active_row()); }
+        if i == 18 {
+          let project = int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "project")));
+          let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
+          if r >= 0 { body = cell_at(st_projects, r, column(st_projects, put(name, 0, "name"))); }
+        }
       } else {
-        id = shelf_field(shelf_rows, i - 1, put(name, 0, "id"));
-        body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+        if shelf_rows < 0 { fail("expected project drafts"); }
+        if i == 17 {
+          id = shelf_field(shelf_undo, 0, put(name, 0, "id"));
+        } else {
+          id = shelf_field(shelf_rows, i - 1, put(name, 0, "id"));
+          body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+        }
       }
     }
     op = 0;
@@ -79,6 +83,7 @@
   }
 
   proc shelf_action(key) {
+    if key == 18 && sent_table >= 0 { return workspace_reply(put(out, 0, "search 0")); }
     if key == 12 {
       if shelf_edit > 0 {
         let saved = shelf_field(shelf_rows, shelf_edit - 1, put(name, 0, "body"));
@@ -100,6 +105,15 @@
     let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
     if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
     if workspace_key(hit, put(name, 0, "close")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "sent-prompts")) == 1 { return workspace_reply(put(out, 0, "sent")); }
+    if workspace_key(hit, put(name, 0, "show-drafts")) == 1 { return workspace_reply(put(out, 0, "list 0")); }
+    if sent_table >= 0 {
+      if workspace_key(hit, put(name, 0, "sent-search")) == 1 ||
+         workspace_key(hit, put(name, 0, "draft-newest")) == 1 { return workspace_reply(put(out, 0, "search 0")); }
+      if workspace_key(hit, put(name, 0, "draft-older")) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "search "), shelf_cursor));
+      }
+    }
     if workspace_key(hit, put(name, 0, "draft-cancel")) == 1 { return workspace_reply(put(out, 0, "cancel")); }
     if workspace_key(hit, put(name, 0, "draft-commit")) == 1 {
       return workspace_reply(putnum(out, put(out, 0, "commit "), shelf_edit));

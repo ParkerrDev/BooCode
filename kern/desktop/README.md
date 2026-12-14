@@ -461,6 +461,23 @@ competing edits, save as copy, removal, Undo, Forget, a 128 KiB draft
 and paging at 480 by 360 and 1600 by 1200. Search, sent prompts, rich
 references, attachments and peer delivery remain open in this view.
 
+### Sent prompts
+
+Press Ctrl+P, choose **Sent prompts**, type a phrase and press Enter.
+Search covers all projects in this store. It accepts up to 512 UTF-8
+bytes. An empty query shows the newest prompts. **Older prompts**
+continues from the last visible result. **Newest** repeats the same
+search from the start. Click a result to replace the current selection
+in the original composer. Ctrl+Z undoes the insertion. The search field
+has its own editor and never enters recovery.
+
+The [catalog reader](../branch/README.md#search-sent-prompts) uses
+literal matching with SQLite's default ASCII case folding. Unlike the
+desktop reference's first 500 results, subsequent pages can reach older
+matches. [The tests](sent_test.py) run the SQL from the Rust store against
+the same disposable rows. They cover 16 searches, edits, reuse, narrow
+windows, long prompts and isolation from unsent drafts.
+
 ### Private recovery
 
 To keep local text and selections across launches, add a private directory
