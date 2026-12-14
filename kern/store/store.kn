@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
@@ -19,7 +19,17 @@ task(1) {
   var log_size;
   var log_valid;
 
+  buf staging[4352];
+  words info[10];
+  words table_op[64];
+  words image_start[64];
+  words image_size[64];
+  var recognized;
+  var extra_bytes;
+  var extra_cells;
+
   include "forms/native/write.kn"
+  include "forms/native/encode.kn"
   include "forms/native/keys.kn"
   include "forms/native/row.kn"
 
@@ -65,12 +75,16 @@ task(1) {
 
   # Read under one exclusive lock and retain the committed offset. Do
   # not even create the log until validation and serialization succeed.
-  proc begin_write() {
+  proc exclusive() {
     let ln=put(path,put(path,dir_n,"/"),"lock");
     try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); }
     try lock(lk,2) else { fail("store: cannot lock the store"); }
-    log_load();
     return 0;
+  }
+
+  proc begin_write() {
+    exclusive();
+    return log_load();
   }
 
   proc log_append(start,n) {
@@ -247,6 +261,166 @@ task(1) {
     if c!=tab_width[t] { fail("store: unexpected table width"); }
     keyed(t,tab_first[t]);
     return t;
+  }
+
+  # Compaction only replaces regular files in a stable store directory.
+  proc regular(n) {
+    try meta(path,n,0,info) else {
+      if errno()==2 { return 0; }
+      fail("store: cannot inspect the file");
+    }
+    if bit(info[0],61440)!=32768 || info[1]!=1 { fail("store: unsafe compaction target"); }
+    return 1;
+  }
+
+  proc table_path(o) {
+    let at=put(path,dir_n,"/");
+    copybytes(path,at,arena,op_name[o],op_name_n[o]);
+    return put(path,at+op_name_n[o],".ktb");
+  }
+
+  # Validate every operation, even one that a later change hides.
+  proc check_change(o,width,integers,nullable) {
+    if op_key[o]!=1 || (op_kind[o]==1 && op_width[o]!=width) {
+      fail("store: unexpected change dimensions");
+    }
+    var c=0;
+    while c<op_width[o] {
+      let tag=otag[op_first[o]+c];
+      if tag==0 {
+        if bit(shr(nullable,c),1)==0 { fail("store: unexpected null in change"); }
+      } else {
+        if tag!=2-bit(shr(integers,c),1) { fail("store: unexpected change type"); }
+      }
+      c=c+1;
+    }
+    return 0;
+  }
+
+  # Prepare every image before publishing any of them. Reserve enough
+  # capacity to replay the same log over any prefix of replacements.
+  proc prepare_table(nn,columns,integers,nullable) {
+    var o=0;
+    var count=0;
+    while o<ops_used {
+      if op_name_n[o]==nn && cmpbytes(arena,op_name[o],want,0,nn)==0 {
+        sel[count]=o;
+        count=count+1;
+      }
+      o=o+1;
+    }
+    if count==0 { return 0; }
+    recognized=recognized+count;
+    let first=sel[0];
+    let n=table_path(first);
+    if regular(n)==0 { fail("store: missing compaction table"); }
+    let before=arena_used;
+    let t=layout(load(n),columns,integers);
+    let size=arena_used-before;
+    let rows=tab_rows[t];
+    var c=0;
+    while c<tab_width[t] {
+      if bit(shr(nullable,c),1)==0 {
+        var r=0;
+        while r<rows {
+          if cl[col_cells[tab_first[t]+c]+r]<0 { fail("store: unexpected null in table"); }
+          r=r+1;
+        }
+      }
+      c=c+1;
+    }
+    o=0;
+    while o<count {
+      check_change(sel[o],tab_width[t],integers,nullable);
+      o=o+1;
+    }
+    replay(t,nn,1);
+    table_op[t]=first;
+    let start=encode_table(t);
+    image_start[t]=start;
+    image_size[t]=arena_used-start;
+    if image_size[t]>size { extra_bytes=extra_bytes+image_size[t]-size; }
+    if tab_rows[t]>rows { extra_cells=extra_cells+2*(tab_rows[t]-rows)*tab_width[t]; }
+    return 0;
+  }
+
+  proc prepare_images() {
+    # The two masks select integer and nullable columns, low bit first.
+    prepare_table(put(want,0,"threads"),put(query,0,"id project parent title provider status source"),7,68);
+    prepare_table(put(want,0,"messages"),put(query,0,"id thread role body source"),3,16);
+    prepare_table(put(want,0,"prompts"),put(query,0,"id body"),1,0);
+    prepare_table(put(want,0,"revisions"),put(query,0,"id message body"),3,0);
+    prepare_table(put(want,0,"redo_edits"),put(query,0,"id message body"),3,0);
+    prepare_table(put(want,0,"bs_sessions"),put(query,0,"thread scope message session usage"),5,16);
+    prepare_table(put(want,0,"message_versions"),put(query,0,"message version"),3,0);
+    prepare_table(put(want,0,"context_versions"),put(query,0,"thread version"),3,0);
+    prepare_table(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31,0);
+    prepare_table(put(want,0,"handoff_revisions"),put(query,0,"rowid child message version"),15,0);
+    prepare_table(put(want,0,"thread_speed"),put(query,0,"thread tier"),1,0);
+    if recognized!=ops_used { fail("store: unsupported table in change log"); }
+    if arena_used+extra_bytes>=len(arena) || cells_used+extra_cells>len(cv) {
+      fail("store: insufficient capacity for compaction recovery");
+    }
+    return 0;
+  }
+
+  # A stale temporary name never grants permission to reuse its contents.
+  proc stage(m) {
+    try let fd=create(staging,m,2,384) else {
+      if errno()==17 { return 0-1; }
+      fail("store: cannot stage replacement");
+    }
+    return fd;
+  }
+
+  proc install(directory,n,start,size) {
+    copybytes(staging,0,path,0,dir_n);
+    let prefix=put(staging,dir_n,"/.compact.");
+    var i=0;
+    var m=putnum(staging,prefix,i);
+    var fd=stage(m);
+    while fd<0 {
+      i=i+1;
+      if i>=64 { fail("store: too many stale compaction files"); }
+      m=putnum(staging,prefix,i);
+      fd=stage(m);
+    }
+    write(fd,arena,start,size);
+    try sync(fd) else { fail("store: cannot sync replacement"); }
+    try close(fd) else { fail("store: cannot close replacement"); }
+    try rename(staging,m,path,n) else { fail("store: cannot install replacement"); }
+    try sync(directory) else { fail("store: cannot sync replacement directory"); }
+    return 0;
+  }
+
+  proc compact_cmd() {
+    exclusive();
+    let n=put(path,dir_n,"/log.ktl");
+    if regular(n)==0 { return 0; }
+    log_load();
+    if log_size==4 { return 0; }
+    # Readers ignore a damaged final frame. Refuse to discard one that
+    # has a full but invalid header, or all its declared payload bytes.
+    if log_size-log_valid>=12 {
+      let size=load32(arena,log_valid);
+      if size<1 || size>16777216 || i64(crc(log_valid,8))!=load32(arena,log_valid+8) ||
+         size<=log_size-log_valid-12 { fail("store: suspect final record"); }
+    }
+    let directory=open(path,dir_n);
+    let log_fd=open(path,n);
+    try sync(log_fd) else { fail("store: cannot sync the original log"); }
+    close(log_fd);
+    try sync(directory) else { fail("store: cannot sync the original directory"); }
+    prepare_images();
+    var t=0;
+    while t<tabs_used {
+      install(directory,table_path(table_op[t]),image_start[t],image_size[t]);
+      t=t+1;
+    }
+    let end=put(arena,0,"KTL1");
+    install(directory,put(path,dir_n,"/log.ktl"),0,end);
+    close(directory);
+    return 0;
   }
 
   proc write_threads() {
@@ -924,7 +1098,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -939,6 +1113,7 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
+    if is(want,c,"compact") && argc()==3 { return compact_cmd(); }
     var action=0;
     if argc()==4 || argc()==5 {
       if is(want,c,"edit") { cmd=7; }
@@ -973,7 +1148,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
