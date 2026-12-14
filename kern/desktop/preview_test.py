@@ -1,5 +1,5 @@
 """Offscreen live replies. Exercise real acceptance and offline native renderer packets."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 from dataclasses import replace
 from pathlib import Path
 import struct
@@ -123,8 +123,6 @@ def refresh(view, stack):
 
 
 def watched(root):
-    from contextlib import ExitStack
-
     child = preview_child(root)
     for case, outcome in (("ready", "completed"), ("cancel", "stopped"), ("failure", "failed")):
         scene = workspace(root, "bound-" + case)
@@ -162,6 +160,57 @@ def watched(root):
             if outcome == "completed":
                 assert rows(scene, "messages")[-1][3] == "saved answer"
     print("preview: bound watcher to active renderer, replay on reload, stop, failure and final replacement")
+
+
+def four_panes(root):
+    scene = workspace(root, "four")
+    ids = [61, 62] + [int(store(scene, "thread", 3, "Claude").split()[1]) for _ in range(2)]
+    store(scene, "save-layout", *ids)
+    cases = ("north", "east", "south", "west")
+    expected = ["π🦀\n" + name for name in cases]
+    with screen(scene, client=preview_child(root), preview=True) as view, ExitStack() as stack:
+        for slot, case in enumerate(cases, 1):
+            view.type(case, slot)
+            view.act("submit", slot)
+            view.act("now", slot)
+            view.type("draft " + case, slot)
+        saved = view.window.editors()
+        def drive(ready):
+            for _ in range(320):
+                if view.schedule.refresh:
+                    refresh(view, stack)
+                if ready():
+                    return
+                view.clock[0] += 50
+                due = view.schedule.next()
+                if due:
+                    thread, command = due
+                    view.act(command, ids.index(thread) + 1)
+                time.sleep(.004)
+            raise AssertionError([(t, body(view.window, t)) for t in ids])
+
+        drive(lambda: [body(view.window, t) for t in ids] == expected)
+        assert len(rows(scene, "live_turns")) == 4 and len(view.schedule.replies) == 4
+        assert len({reply.turn for reply in view.schedule.replies.values()}) == 4
+        assert view.window.editors() == saved and view.window.active == 4
+        view.act("stop", 2)
+        expected[1] = ""
+        assert [body(view.window, t) for t in ids] == expected
+        for index in (0, 2, 3):
+            (root / "project" / cases[index]).touch()
+            expected[index] += "!"
+        drive(lambda: [body(view.window, t) for t in ids] == expected and not view.schedule.in_flight(ids[1]))
+        for index in (3, 0, 2):
+            (root / "project" / (cases[index] + "-end")).touch()
+        drive(lambda: not view.schedule.due)
+        assert view.window.editors() == saved and not view.schedule.replies
+        assert not rows(scene, "live_turns") and len(rows(scene, "reply_turns")) == 4
+        for i, thread in enumerate(ids):
+            records = [(r[2], r[3]) for r in rows(scene, "messages") if r[1] == thread]
+            result = ("error", "Stopped") if i == 1 else ("assistant", "saved answer")
+            assert records == [("user", cases[i]), result], records
+        assert all("π🦀".encode() not in data and b"draft north" not in data for data in image(scene).values())
+    print("preview: four concurrent watched turns, independent cancellation, draft identity and refresh passed")
 
 
 def completed(root):
@@ -418,6 +467,7 @@ if __name__ == "__main__":
         replay(workspace(root, "replay"))
         accepted(root)
         watched(root)
+        four_panes(root)
         completed(root)
         scene = workspace(root, "tests")
         privacy(scene)
