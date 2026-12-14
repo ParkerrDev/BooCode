@@ -1,0 +1,64 @@
+  # The picker and the saved selection share one read lock. Only expose
+  # profiles supported by the picker. A custom preset never grants launch.
+  proc picker_view(thread,project,version,a,current,action,last,context) {
+    try let n=arg(5,source_key) else { fail("Invalid pane provider."); }
+    if project!=number_arg(4) || n!=cl[a] || cmpbytes(arena,cv[a],source_key,0,n)!=0 {
+      fail("Thread changed. Reload the workspace before choosing a provider.");
+    }
+    out_n=put(out,0,"table picker {"); emit(10); flush();
+    choice_display(thread,project,version,a,current,action,last,context);
+    out_n=put(out,0,"}"); emit(10);
+    out_n=put(out,out_n,"table candidates {"); emit(10);
+    out_n=put(out,out_n,"name version mode preset returning"); emit(10);
+    var sender=-1;
+    if action==3 { sender=cell(br_transfers,1,lookup(br_transfers,last)); }
+    var i=0;
+    while i<definitions && action>0 {
+      load_profile(i);
+      let mode=profile_mode();
+      if mode>0 && i!=current && disabled_at(i)<0 {
+        copybytes(source_key,0,arena,pf[0],pf[1]);
+        emit_text(pf[0],pf[1]); emit(32); emit_int(versions_meta[i]); emit(32);
+        emit_int(mode); emit(32); emit_int(preset_ok(pf[1])); emit(32);
+        if sender>=0 && br_equal(sender,pf[0],pf[1])==1 { emit(49); } else { emit(48); }
+        emit(10);
+      }
+      i=i+1;
+    }
+    emit(125); emit(10);
+    return flush();
+  }
+
+  proc picker_prepare(thread,current,chosen) {
+    if current==chosen || profile_mode()==0 { fail("Choose another supported provider."); }
+    picker_panes=panes_table();
+    check_panes(picker_panes,br_threads);
+    if tab_rows[picker_panes]!=argc()-14 { fail("Workspace changed. Reload before choosing."); }
+    picker_slot=-1;
+    var i=0;
+    while i<tab_rows[picker_panes] {
+      let id=number_arg(14+i);
+      if integer_at(picker_panes,1,i)!=id { fail("Workspace changed. Reload before choosing."); }
+      if id==thread { picker_slot=i; }
+      i=i+1;
+    }
+    if picker_slot<0 { fail("The selected thread is no longer open."); }
+    return 0;
+  }
+
+  proc picker_replace(dest) {
+    tx_row(put(want,0,"panes"),2,integer_at(picker_panes,0,picker_slot));
+    return tx_integer(dest);
+  }
+
+  # The transaction is already validated and replayable in memory. Defer
+  # even the empty choice schema until the replacement renderer is ready.
+  proc picker_preview(dest) {
+    scene_render(1,dest);
+    store64(head,0,u64(dest));
+    store32(head,8,out_n);
+    write(1,head,0,12);
+    flush();
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Provider change cancelled."); }
+    return 0;
+  }

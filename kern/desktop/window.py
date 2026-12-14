@@ -11,6 +11,7 @@ from host import HERE, Display, Workspace
 from catalog import Catalog
 from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
+from picker import Picker
 from revision import Revision
 from usage import usage_page
 import limits
@@ -238,11 +239,12 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             previous, display = display, replacement
             completed_edit = revision is not None
             diagnosis = page is not None and window.tree[0].key == "reports"
-            if revision or diagnosis or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
+            picked = isinstance(page, Picker)
+            if revision or diagnosis or picked or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
                 page.close()
                 page = revision = None
             window = display.window
-            if diagnosis and autosave:
+            if (diagnosis or picked) and autosave:
                 autosave.changed()
             painter.prompts.clear()
             painter.offsets.clear()
@@ -432,6 +434,30 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             finish()
         return True
 
+    def handle_picker(name, args):
+        nonlocal busy
+        if name == "assign-provider" and schedule.in_flight(page.thread):
+            notify("Undo or stop the send before switching providers.")
+            return True
+
+        def submit(error):
+            if error:
+                resume(error)
+                return
+            future = worker.submit(page.apply, display.window.handover(), args)
+            future.add_done_callback(lambda f: GLib.idle_add(loaded, f))
+
+        busy = True
+        if name == "assign-provider":
+            if autosave:
+                autosave.flush(submit)
+            else:
+                submit(None)
+        else:
+            future = worker.submit(Picker, scene, args if name == "picker" else page.args)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+        return True
+
     def action(shortcut=0, x=0, y=0):
         nonlocal busy
         if not editable:
@@ -463,6 +489,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         if name == "copy-message":
             copy_text(window.record(args[0])[1].decode())
             return True
+        if name == "picker" or (isinstance(page, Picker) and name in ("picker-reload", "assign-provider")):
+            return handle_picker(name, args)
         if name == "limits":
             busy = True
             future = worker.submit(limits.limits_page, scene, limits_snapshot)
@@ -541,7 +569,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def click(gesture, count, x, y):
         nonlocal captured
-        if busy:
+        if busy or (count > 1 and isinstance(page, Picker)):
             return
         area.grab_focus()
         captured = window.divider(x, y)
@@ -664,6 +692,12 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 return dispatch(29, 2) if window.active == 1 else dispatch(15, 1)
             if not control and keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
                 return dispatch(29, 3 - window.active)
+        if isinstance(page, Picker):
+            if control == Gdk.ModifierType.CONTROL_MASK and keyval == Gdk.KEY_r:
+                return action(7)
+            if control == Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_m, Gdk.KEY_q):
+                return action(50)
+            return True
         if page and window.tree[0].key == "limits":
             if control == Gdk.ModifierType.CONTROL_MASK:
                 if keyval == Gdk.KEY_q:
@@ -702,7 +736,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 if keyval == Gdk.KEY_q:
                     area.get_root().close()
                     return True
-                keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7, Gdk.KEY_o: 79,
+                keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7, Gdk.KEY_o: 79, Gdk.KEY_m: 50,
                         Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72, Gdk.KEY_i: 73, Gdk.KEY_l: 76,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
