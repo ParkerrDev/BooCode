@@ -1977,6 +1977,57 @@ Private and shared commits remain separate. Sending attachments, live
 Grok results, multiple Codex launches and official sign-in from the
 picker still need evidence.
 
+### Measuring handoff history without copying it, December 14
+
+At `40b8cf3c8bc41f9b5279f193f35f7b5bf092254f`, both pickers count
+branch messages during the [store history scan](../kern/store/store.kn).
+They use the same UTF-8 cut points as the text writer without building
+a request. For bodies up to 32,768 bytes the byte length alone proves
+that the scalar limit is satisfied. Larger inputs still need a scan.
+The first replay caught a nonzero count treated as a failed Slop call.
+The writer now checks that count against the number of messages shared.
+
+Published Slop `7790686d2a5d858bc051ba5b19024f2956132db1` and
+`f044f8636b2a8f31c23ab22080b9005939283065` produced byte-identical
+desktop renderers, desktop pickers, standalone stores and nine terminal
+executables with both compiler names. Rune, forms and text inputs were
+unchanged. The guarded store, branch, watcher, send and desktop suites
+passed. The watcher matched 28 Rust outcomes. All 14 terminal suites
+passed individually with fresh Rust references and the timeouts from
+`kern/terminal/check`. Provider, Rewind, launch and delivery fixtures ran
+on disk. Other terminal suites used small private per-suite directories
+under `$XDG_RUNTIME_DIR` with builds on disk.
+
+The four Rust workspace handoff tests, fresh account captures, both
+interfaces' four request digests, inventory and [14 boundary cases](../kern/store/turns.py)
+passed. A separate local comparison used seed 7790686 for 128 mixed
+Unicode histories around the 8,192, 24,576 and 32,768 scalar thresholds
+and beyond. The old and new terminal picker packets matched. Each store
+also matched an independently constructed text request.
+
+Median [picker reads](../kern/desktop/README.md#choose-a-provider) in ms
+from two separate comparisons, each with 50 alternating pairs per row.
+The first compares to the new preview before optimization. The second
+compares to the original picker with no history counts.
+
+| History | `e5e24d3` | Optimized | `7b5d861` | Optimized |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 0.465 | 0.472 | 0.498 | 0.496 |
+| Long | 1.574 | 1.485 | 1.521 | 1.391 |
+| Oversized | 1.837 | 1.805 | 1.517 | 1.646 |
+| Errors only | 0.497 | 0.492 | 0.499 | 0.510 |
+
+The long-history median improved in both runs. The oversized preview
+still cost 0.129 ms over the original picker. The terminal median on
+disk with 64 choices was 2.296 ms to open and 0.035 ms to move down.
+These measurements exclude GTK and network activity. They do not
+establish a lead over other products.
+
+A1-T11 remains partial. Next, test interrupted desktop handoffs at the
+boundary between the shared pane change and the private editor save.
+Keep recovery explicit so a cleared draft cannot silently reappear.
+The live provider and attachment gaps above remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
