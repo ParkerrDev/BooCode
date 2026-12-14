@@ -28,9 +28,10 @@ def run(scene):
         if width >= 320 and height >= 240 and window.tree[0].rect[2:] != (width, height):
             dispatch(16, 0, width, height)
 
-    def click(_, count, x, y):
+    def click(gesture, count, x, y):
         area.grab_focus()
-        dispatch(13, 0, max(0, int(x)), max(0, int(y)))
+        extend = bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
+        dispatch(*painter.pointer_event(window, x, y, extend))
 
     def move(_, x, y):
         pointer[:] = max(0, int(x)), max(0, int(y))
@@ -54,6 +55,8 @@ def run(scene):
         char = Gdk.keyval_to_unicode(keyval)
         if 32 <= char <= 126:
             return dispatch(14 if char == 32 else 12, 0, 0, 0, chr(char))
+        if char > 126 and chr(char).isprintable():
+            return dispatch(14, 0, 0, 0, chr(char))
         return False
 
     def activate(app):

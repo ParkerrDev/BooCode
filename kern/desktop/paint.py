@@ -87,7 +87,7 @@ def box(ctx, rect, color, radius=0, outline=False):
         ctx.fill()
 
 
-def run(ctx, n, window, ink, muted, accent, offsets):
+def run(ctx, n, window, ink, muted, accent, offsets, prompts):
     x, y, w, h = n.rect
     ctx.rectangle(x, y, w, h)
     ctx.clip()
@@ -124,6 +124,7 @@ def run(ctx, n, window, ink, muted, accent, offsets):
                 offset = min(limit, max(0, offset + delta))
         offsets[n.key] = offset
         top = y + max(0, (view - height) / 2) - offset
+        prompts.append((n, ctx.clip_extents(), layout, top))
     else:
         top = y + max(0, (h - height) / 2)
     ctx.move_to(x, top)
@@ -138,9 +139,26 @@ class Painter:
     def __init__(self, scene):
         state = (HERE / "reference" / f"{scene}.kn").read_text()
         self.offsets = {}
+        self.prompts = []
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
 
+    def pointer_event(self, window, x, y, extend=False):
+        """Use the last painted layout, including its scroll and clipping."""
+        at = max(0, int(x)), max(0, int(y))
+        for node, (left, top, right, bottom), layout, origin in reversed(self.prompts):
+            if not (left <= x < right and top <= y < bottom) or node not in window.tree:
+                continue
+            _, index, trailing = layout.xy_to_index(round((x - node.rect[0]) * Pango.SCALE),
+                                                   round((y - origin) * Pango.SCALE))
+            # Pango returns a byte index but counts trailing characters.
+            if trailing:
+                tail = node.text.encode()[index:].decode()
+                index += len(tail[:trailing].encode())
+            return (20 if extend else 19), index, *at
+        return 13, 0, *at
+
     def draw(self, ctx, window):
+        self.prompts.clear()
         background, rail, surface, ink, muted, line, accent, _ = self.palette
         ctx.set_source_rgb(*rgb(background))
         ctx.paint()
@@ -172,7 +190,7 @@ class Painter:
                 ctx.set_source_surface(image)
                 ctx.paint()
             elif n.role in (2, 5):
-                run(ctx, n, window, ink, muted, accent, self.offsets)
+                run(ctx, n, window, ink, muted, accent, self.offsets, self.prompts)
             elif n.role == 3:
                 rect = Rsvg.Rectangle()
                 rect.x, rect.y, rect.width, rect.height = n.rect

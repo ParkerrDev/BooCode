@@ -70,17 +70,17 @@ def source():
     # and checks the tail gap. It has no preceding frame to anchor yet.
     stick = "\n".join(part for part in re.split(r"(?m)(?=^fn )", stick)
                       if not part.startswith("fn stick_candidate("))
-    libraries = [(rune / f"{part}.kn").read_text() for part in (
+    libraries = [f'include "rune/{part}.kn"' for part in (
         "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
     )]
     # The multiline composer only needs vertical reveal.
     offsets = (rune / "field_scroll/offset.kn").read_text()
     libraries.append(offsets[offsets.index("fn field_reveal("):])
-    line = [(rune / "line" / f"{part}.kn").read_text() for part in ("storage", "solve")]
     # The line driver reads a packet header. Our caller already has the sizes.
-    line[0] = re.sub(r"(?m)^  buf line_header:.*$", "", line[0])
+    storage = (rune / "line/storage.kn").read_text()
+    storage = re.sub(r"(?m)^  buf line_header:.*$", "", storage)
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    body[1:1] = [*line, loader(fonts)]
+    body[1:1] = [storage, 'include "rune/line/solve.kn"', loader(fonts)]
     return "\n".join((stick, *libraries, fonts, "task {", *body, "}", ""))
 
 
@@ -92,7 +92,8 @@ def main():
     out.mkdir(exist_ok=True)
     path = out / "desktop.kn"
     path.write_text(source())
-    done = subprocess.run([kern, "build", str(path), "--io", "-o", str(out / "desktop")], timeout=300)
+    done = subprocess.run([kern, "build", str(path), "--io", "--include", os.environ["KERN_TREE"],
+                           "-o", str(out / "desktop")], timeout=300)
     sys.exit(done.returncode)
 
 

@@ -116,6 +116,34 @@
     return 1;
   }
 
+  # The host knows the shaped glyphs. Check its byte offset against
+  # the visible editor picked by Kern before changing that pane.
+  proc place_caret(x, y, pos, extend) {
+    let hit = pick(f32(x), f32(y));
+    if hit < 0 || nrole[hit] != 5 {
+      return 0;
+    }
+    let size_ = ntext_n[hit];
+    if pos > size_ {
+      return 0;
+    }
+    if pos < size_ {
+      let b = ar[ntext_s[hit] + pos];
+      if b >= 128 && b < 192 {
+        return 0;
+      }
+    }
+    if pane_click(x, y) == 0 {
+      return 0;
+    }
+    let r = active_row();
+    if extend == 0 {
+      anchors[r] = pos;
+    }
+    carets[r] = pos;
+    return 1;
+  }
+
   proc live_event() {
     let key = load32(packet, 0);
     let mods = load32(packet, 4);
@@ -135,6 +163,9 @@
     }
     if key == 13 {
       return pane_click(x, y);
+    }
+    if key == 19 || key == 20 {
+      return place_caret(x, y, mods, key - 19);
     }
     if win(put(name, 0, "welcome")) == 1 {
       return 0;

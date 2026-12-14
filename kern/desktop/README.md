@@ -11,10 +11,11 @@ It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
 
-`build.py` joins the fragments in `src/` into one Kern task (Kern has no
-imports yet) with the shared Rune functions described below
-and the declarations in `reference/fonts.kn`, and compiles it
-with `$KERN build --io`. The task reads a state file named on its command
+`build.py` assembles the private fragments in `src/` and the font loader
+from `reference/fonts.kn`. The compiler imports the shared Rune sources
+with `--include "$KERN_TREE"`. The build script still selects the used
+parts of the stick, field scroll and line storage files.
+The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
 in 64ths of a point. `compare.py` rebuilds Rune's element paths from those
 lines and compares the boxes with the reference.
@@ -49,7 +50,6 @@ nothing changes how the desktop runs):
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
-export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/desktop/target"
 export P3_KERN_REFERENCE=$(mktemp -d /var/tmp/desktop-reference.XXXXXXXX)
 bin/guard cargo test --locked --offline -p omarchycode-desktop kern_ -- --ignored --test-threads 1
 for file in kern/desktop/reference/*.kn; do cmp "$file" "$P3_KERN_REFERENCE/${file##*/}" || exit 1; done
@@ -158,10 +158,12 @@ PyCairo and introspection data for those libraries.
 
 After building, `kern/desktop/window.py split-black` starts the optional
 native window. The checks never launch it. It runs only synthetic scenes.
-Click a title, prompt or tab to focus a pane. Type ASCII, select with Shift
+Click a title, prompt or tab to focus a pane. Type printable characters, select with Shift
 and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
-restore, scroll a conversation, return to its end or pick a turn from the map. Prompt clicks
-retain the existing caret. Wheel events move 48 points per step. Other
+restore, scroll a conversation, return to its end or pick a turn from the map.
+Click inside the prompt to place the caret or Shift-click to extend the
+selection. Pango uses the displayed line and scroll offset. Kern checks
+the visible editor and UTF-8 boundary. Wheel events move 48 points per step. Other
 controls are visual only. There is no store, provider, send or OS clipboard
 connection. Closing the process discards the drafts.
 
@@ -180,12 +182,18 @@ x, y and payload length) followed by up to 65,536 bytes of UTF-8. Event
 16 sets window dimensions and 17 scrolls the viewport at the pointer.
 Query 18 sends a viewport-relative caret top biased by 2147483647,
 caret height and viewport height in 64ths, with a zero payload length.
-It returns the signed vertical delta in 128ths on its own line.
+It returns the signed vertical delta in 128ths on its own line. Events
+19 and 20 place or extend the caret at the UTF-8 byte offset in the second
+word. The next two words are the pointer position in logical points.
 The four drafts share 256 KiB of scratch space and compact after each edit.
 `paint_test.py` draws each scene to a Cairo image in memory and rejects
 blank frames. A twelve-line insertion checks that only the active editor
 scrolls and that returning to the first byte reveals the first line.
-GTK presentation and native event delivery remain untested.
+The paint check covers clicks after scrolling, clipping, multibyte text,
+Shift-click across a newline, invalid offsets and selection replacement.
+A separate GTK 4 check on an isolated Wayland desk exercised pane focus,
+typing, multiline placement, a click after `é`, scrolling and zoom with
+draft retention. IME composition and pixel parity remain unverified.
 
 ## Shared Rune layout
 
@@ -217,8 +225,8 @@ the shared decisions against the full Rust scenes on every run.
 | --- | --- | --- |
 | Lists and native tables hold at most 256 rows | Pair adjustments split into `face_N_pairs_K` lists; `build.py` generates the loader | Open |
 | No floor or round for floats in tasks | `floor64` adds and subtracts 2^52 | Open |
-| No imports between Kern files | `build.py` joins fragments into one task | Open |
-| No text cells in native tables | `forms.kn` reads the state file at run time | The store agent is making forms tables native; read from its work when it lands |
+| Single include directory | `build.py` assembles private fragments and imports shared Rune files | Kern `364b3e3` supports source includes |
+| Native store integration | `forms.kn` reads synthetic scenes | Kern `133c6d7` supplies native table readers. Product data is still disconnected |
 | No text shaping or font files | Advances and pairs frozen from Rune | Rune agent |
 | A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`) reports only `E03 expected a name` | Renamed | Open |
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import cairo
 
 from host import connect
-from paint import Painter
+from paint import Painter, Pango
 
 scenes = sorted(Path("reference").glob("*.boxes.kn"))
 for path in scenes:
@@ -23,9 +23,45 @@ with connect("split-black") as window:
     painter.draw(cairo.Context(surface), window)
     if painter.offsets["pane-2/prompt"] <= 0 or painter.offsets["pane-1/prompt"] != 0:
         raise SystemExit("caret reveal moved the wrong editor")
+    node, (left, _, _, bottom), _, _ = painter.prompts[-1]
+    window.send(*painter.pointer_event(window, left + 1, bottom - 4))
+    if window.focus != len(node.text.encode()) - len("last line"):
+        raise SystemExit("click missed the last visible line after scrolling")
+    if painter.pointer_event(window, left + 1, bottom + 8)[0] != 13:
+        raise SystemExit("clipped text intercepted a click")
     window.send(11, 2, 0, 0, "a")
     window.send(0)
     painter.draw(cairo.Context(surface), window)
     if window.focus != 0 or painter.offsets["pane-2/prompt"] != 0:
         raise SystemExit("caret did not return to the first line")
-print(f"desktop paint: drew {len(scenes)} offscreen frames and revealed a multiline caret")
+
+with connect("split-black") as window:
+    painter = Painter("split-black")
+    ctx = cairo.Context(surface)
+    painter.draw(ctx, window)
+    left, _, _, top = painter.prompts[0]
+    window.send(*painter.pointer_event(window, left.rect[0] + 1, top + 4))
+    if (window.active, window.anchor, window.focus) != (1, 0, 0):
+        raise SystemExit("click did not focus the first character of the other pane")
+    window.send(11, 2, 0, 0, "a")
+    window.send(14, 0, 0, 0, "éZ\nsecond")
+    painter.draw(ctx, window)
+    left, _, layout, top = painter.prompts[0]
+    x = left.rect[0] + 1
+    # Click the trailing side of a multibyte glyph, then extend to line two.
+    width = layout.index_to_pos(0).width / Pango.SCALE
+    window.send(*painter.pointer_event(window, left.rect[0] + width * 0.8, top + 4))
+    if (window.anchor, window.focus) != (2, 2):
+        raise SystemExit("trailing click split a multibyte character")
+    window.send(*painter.pointer_event(window, x, top + layout.get_pixel_size()[1] - 4, True))
+    if (window.anchor, window.focus) != (2, 4):
+        raise SystemExit("shift-click lost the anchor or missed the newline")
+    for offset in (1, 65536):
+        window.send(19, offset, int(x), int(top + 4))
+        if (window.anchor, window.focus) != (2, 4):
+            raise SystemExit("invalid caret offset changed the selection")
+    window.send(12, 0, 0, 0, "!")
+    drafts = [n.text for n in window.tree if n.role == 5]
+    if drafts != ["é!second", "Keep this draft."]:
+        raise SystemExit("selection replacement affected the wrong text")
+print(f"desktop paint: {len(scenes)} frames, caret reveal, pointer placement and selection passed")
