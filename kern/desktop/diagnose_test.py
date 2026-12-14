@@ -114,6 +114,65 @@ def compare(root, scene, cli, freeze):
     return expected
 
 
+def notification(root):
+    # No Rust installation. Capture the real adapter's notification argv,
+    # then pass only its click facts to the headless desktop.
+    home = root / "native"
+    home.mkdir()
+    scene = Workspace(shutil.copytree(SOURCE, home / "store with spaces"), editable=True)
+    notify = home / "notify"
+    executable(notify, 'test -s "$P3_KERN_WORKSPACE/log.ktl" || exit 2\nprintf "%s\\0" "$@"\n')
+    route = home / "route"
+    adapter = HERE.parents[1] / "omarchy/crash/omarchy-notification-send"
+    route.write_text(adapter.read_text().replace("/usr/bin/omarchy-notification-send", '"$HOME/notify"'))
+    desktop = HERE / "window.py"
+    env = dict(HOME=str(home), PATH=str(home), P3_KERN_DESKTOP=str(desktop),
+               P3_KERN_WORKSPACE=str(scene.directory), OMARCHY_PATH="/tmp/test omarchy")
+
+    def alert(*facts):
+        result = subprocess.run(["/bin/bash", route, "Crash report", "Diagnose", "--exec",
+                                 "omarchy-agent-crash", *facts], check=True, capture_output=True,
+                                env=env, cwd=home, timeout=10)
+        argv = result.stdout.decode().removesuffix("\0").split("\0")
+        assert argv == ["Crash report", "Diagnose", "--exec", str(desktop), "--workspace",
+                        str(scene.directory), "--diagnose", *facts]
+        return argv[-4:]
+
+    click = alert(PID, "app --test", "/opt/example/file name", "11")
+    path = scene.directory / "log.ktl"
+    first = read(path.read_bytes())
+    assert not first.torn and len(first.transactions) == 1
+    capture, = first.transactions[0]
+    assert capture.table == "incidents" and capture.row[2:8] == (
+        "Application", "file name", "Process terminated by signal 11", 843, None, 1)
+    assert b"/opt/example" not in path.read_bytes() and b"app --test" not in path.read_bytes()
+    assert b'"file name"' in query(scene, "reports")
+    assert query(scene, "crash-report", 1) == b"843\n11"
+    journal(home)
+    (home / "info").write_text(INFO)
+    (home / "list").write_bytes(LIST)
+    with patch.dict(os.environ, env):
+        text = prompt(scene, click)
+        assert f"{sha256(text.encode()).hexdigest()}  notification\n" in CASES.read_text()
+        with closing(open_draft(scene, None, text)) as draft:
+            assert draft.window.record()[1] == text.encode()
+            assert draft.window.active == 3
+    data = path.read_bytes()
+    assert b"Stack trace" not in data and b"app --test" not in data
+    saved, layout = read(data).transactions
+    assert saved == first.transactions[0]
+    assert {op.table for op in layout} == {"threads", "panes"}
+    # The watcher can lack an executable. Preserve the original dash on
+    # the click and use just the process label for local deduplication.
+    alert("844", "file name", "-", "11")
+    again, = read(path.read_bytes()).transactions[-1]
+    assert again.table == "incidents" and again.row[0] == 1 and again.row[5:8] == (844, None, 2)
+    before = path.read_bytes()
+    alert("845", "file name", "-", "invalid")
+    assert path.read_bytes() == before
+    print("desktop notification: native capture before click, one unsent draft and no duplicate capture passed")
+
+
 def refused(fn, *args, **kwargs):
     try:
         fn(*args, **kwargs)
@@ -184,6 +243,7 @@ if __name__ == "__main__":
         scene = Workspace(shutil.copytree(SOURCE, root / "scene"), editable=True)
         expected = compare(root, scene, cli, freeze)
         if not freeze:
+            notification(root)
             rejected(scene)
             panes(root, scene, expected)
             print("desktop diagnosis: 15 Rust prompts, inbox lookup, journal limits, private draft and refusals passed")
