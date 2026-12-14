@@ -11,6 +11,8 @@ use std::path::Path;
 use tempfile::TempDir;
 
 mod handoff;
+#[cfg(test)]
+mod kern_reference;
 use handoff::sample_transfer;
 
 const TASKS: [(&str, &str, &str); 8] = [

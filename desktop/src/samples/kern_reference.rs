@@ -1,0 +1,369 @@
+//! Reference outputs for the Kern port of the desktop window (`kern/desktop`).
+//!
+//! `P3_KERN_REFERENCE=DIR cargo test -p omarchycode-desktop kern_reference -- --ignored`
+//! writes, for each sample scene, the state the scene was built from and the
+//! boxes Rune laid out for it, both as Kern table declarations, plus the
+//! paint instances and a GPU frame. Nothing here changes how the desktop runs.
+
+use super::{conversation, fixture};
+use crate::Studio;
+use anyhow::{Context, Result};
+use num_traits::ToPrimitive;
+use rune::Runtime;
+use std::fmt::Write as _;
+use std::path::Path;
+
+/// One cell of a Kern table: text in JSON string syntax, `~` for none.
+fn cell(text: Option<&str>) -> Result<String> {
+    Ok(match text {
+        Some(t) => serde_json::to_string(t)?,
+        None => "~".into(),
+    })
+}
+
+/// Points to thousandths, the unit of every coordinate in the tables.
+fn milli(v: f32) -> i64 {
+    (f64::from(v) * 1000.).round().to_i64().unwrap_or(i64::MIN)
+}
+
+fn boxes(rt: &Runtime<Studio>) -> Result<String> {
+    let mut out = String::from("table boxes {\n  n path key role x y w h opacity text\n");
+    for (n, e) in rt.elements().iter().enumerate() {
+        let [x, y, w, h] = e.rect;
+        writeln!(
+            out,
+            "  {n} {} {} {} {} {} {} {} {} {}",
+            cell(Some(&e.path))?,
+            cell(e.key.as_deref())?,
+            cell(Some(e.role))?,
+            milli(x),
+            milli(y),
+            milli(w),
+            milli(h),
+            milli(e.opacity),
+            cell(e.text.as_deref())?,
+        )?;
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
+/// How each text element was set and how big Rune laid it out, for checking
+/// the Kern text model; not compared by the check.
+fn texts(rt: &Runtime<Studio>) -> Result<String> {
+    let mut out =
+        String::from("\ntable texts {\n  n family size weight line tracking tw th truncate wrap\n");
+    for (n, e) in rt.elements().iter().enumerate() {
+        let (Some(st), Some([tw, th])) = (e.text_style.as_ref(), e.text_size) else {
+            continue;
+        };
+        writeln!(
+            out,
+            "  {n} {} {} {} {} {} {} {} {} {}",
+            cell(st.family.as_deref())?,
+            milli(st.size),
+            milli(st.weight),
+            milli(st.line_height),
+            milli(st.tracking),
+            milli(tw),
+            milli(th),
+            i64::from(e.truncate),
+            i64::from(e.wrap),
+        )?;
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
+fn projects_and_threads(s: &Studio, out: &mut String) -> Result<()> {
+    out.push_str("table projects {\n  id name\n");
+    for p in &s.data.overview.projects {
+        writeln!(out, "  {} {}", p.id, cell(Some(&p.name))?)?;
+    }
+    out.push_str("}\n\ntable threads {\n  id project title provider model status\n");
+    for t in &s.data.overview.threads {
+        writeln!(
+            out,
+            "  {} {} {} {} {} {}",
+            t.id,
+            t.project,
+            cell(Some(&t.title))?,
+            cell(Some(&t.provider))?,
+            cell(t.model.as_deref())?,
+            cell(Some(&t.status))?,
+        )?;
+    }
+    out.push_str("}\n\ntable providers {\n  name peak\n");
+    for p in &s.data.overview.providers {
+        let peak = p.peak.and_then(|v| (v * 10.).round().to_i64());
+        let peak = peak.map_or("~".into(), |v| v.to_string());
+        writeln!(out, "  {} {peak}", cell(Some(&p.name))?)?;
+    }
+    out.push_str("}\n");
+    Ok(())
+}
+
+fn messages(s: &Studio, out: &mut String) -> Result<()> {
+    out.push_str("\ntable messages {\n  thread id role body\n");
+    for (thread, history) in &s.data.histories {
+        for m in &history.messages {
+            writeln!(
+                out,
+                "  {thread} {} {} {}",
+                m.id,
+                cell(Some(&m.role))?,
+                cell(Some(&m.body))?
+            )?;
+        }
+    }
+    out.push_str("}\n");
+    Ok(())
+}
+
+fn panes(s: &Studio, out: &mut String) -> Result<()> {
+    out.push_str("\ntable panes {\n  number project thread provider\n");
+    for p in s.panes() {
+        writeln!(
+            out,
+            "  {} {} {} {}",
+            p.number,
+            p.target.project,
+            p.target.thread.map_or("~".into(), |t| t.to_string()),
+            cell(Some(&p.provider))?,
+        )?;
+    }
+    out.push_str("}\n");
+    Ok(())
+}
+
+fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> {
+    let s = &rt.state;
+    let p = omarchycode::palette(theme);
+    let mut out = String::from(
+        "table window {\n  width height rail inspector sidebar details recent compact theme pane draft\n",
+    );
+    writeln!(
+        out,
+        "  {} {} {} {} {} {} {} {} {} {} {}\n}}\n",
+        milli(size.0),
+        milli(size.1),
+        milli(s.splits.rail()),
+        milli(s.splits.inspector()),
+        i64::from(s.sidebar),
+        i64::from(s.display.inspector),
+        i64::from(s.display.recent),
+        i64::from(s.display.compact),
+        cell(Some(theme))?,
+        s.active.number,
+        cell(Some(&s.active.draft.text))?,
+    )?;
+    out.push_str("table palette {\n  background rail surface text muted line accent error\n");
+    writeln!(
+        out,
+        "  {} {} {} {} {} {} {} {}\n}}\n",
+        p.background, p.rail, p.surface, p.text, p.muted, p.line, p.accent, p.error
+    )?;
+    projects_and_threads(s, &mut out)?;
+    panes(s, &mut out)?;
+    messages(s, &mut out)?;
+    Ok(out)
+}
+
+fn instances(rt: &Runtime<Studio>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rt.instances().len().saturating_mul(128));
+    for i in rt.instances() {
+        for v in [i.rect, i.radii, i.fill, i.border, i.params, i.uv, i.clip] {
+            for f in v {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        for w in i.fade {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    out
+}
+
+fn frame(rt: &mut Runtime<Studio>, path: &Path, size: (u32, u32)) -> Result<()> {
+    use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
+    let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let target = Offscreen::new(&gpu.device, size.0, size.1);
+    renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, rt);
+    write_png(path, size.0, size.1, &target.read(&gpu.device))?;
+    Ok(())
+}
+
+fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (_store, _ids) = fixture(&root, theme)?;
+    let points = (
+        f32::from(u16::try_from(size.0)?),
+        f32::from(u16::try_from(size.1)?),
+    );
+    let mut rt = conversation(&root, points)?;
+    rt.settle_all();
+    rt.frame(0.);
+    let head = format!(
+        "# The {name} sample, theme {theme}, frozen from the Rust desktop by\n\
+         # desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.\n\n"
+    );
+    std::fs::write(
+        dir.join(format!("{name}.kn")),
+        head.clone() + &state(&rt, points, theme)?,
+    )?;
+    std::fs::write(
+        dir.join(format!("{name}.boxes.kn")),
+        head + &boxes(&rt)? + &texts(&rt)?,
+    )?;
+    std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
+    frame(&mut rt, &dir.join(format!("{name}.png")), size)
+}
+
+#[test]
+#[ignore = "writes the kern/desktop reference files; set P3_KERN_REFERENCE"]
+fn kern_reference() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let dir = std::path::absolute(dir)?;
+    std::fs::create_dir_all(&dir)?;
+    // Render from a folder outside Git, as the render check does.
+    let work = tempfile::tempdir()?;
+    std::env::set_current_dir(work.path())?;
+    scene(&dir, "chat-black", "black", (1420, 900))?;
+    scene(&dir, "chat-light", "light", (1420, 900))?;
+    scene(&dir, "compact-black", "black", (680, 640))
+}
+
+/// Faces the Kern window measures text in: (size, weight, mono). The samples
+/// lay out with the desktop's families but without its bundled font:
+/// `check::open` drops its fonts guard before the scenes are laid out, so
+/// these are measured the same way.
+const FACES: [(f32, f32, bool); 9] = [
+    (12., 400., false),
+    (14., 400., false),
+    (14., 500., false),
+    (20. * 0.49, 700., false),
+    (14., 600., false),
+    (13., 400., true),
+    (12., 400., true),
+    (14., 670., false),
+    (14. * 0.9, 400., true),
+];
+
+fn face_style(face: (f32, f32, bool)) -> rune::TextStyle {
+    let style = rune::TextStyle::new(face.0, face.1);
+    if face.2 { style.mono() } else { style }
+}
+
+/// Characters past ASCII that the samples set.
+const EXTRA: [char; 4] = ['\u{2019}', '\u{2026}', '\u{b7}', '\u{2014}'];
+
+fn glyphs() -> Vec<char> {
+    (' '..='~').chain(EXTRA).collect()
+}
+
+/// Pair adjustments of one face: `(i << 8 | j, bits)` for the characters at
+/// indices `i` and `j` of `glyphs()`, leaving out float noise below 1e-4.
+fn pairs(style: rune::TextStyle, adv: &[f32]) -> Result<Vec<(u32, u32)>> {
+    let set = glyphs();
+    let mut out = Vec::new();
+    for (i, a) in set.iter().enumerate() {
+        for (j, b) in set.iter().enumerate() {
+            let both = rune::text::advance(&format!("{a}{b}"), style);
+            let (Some(x), Some(y)) = (adv.get(i), adv.get(j)) else {
+                continue;
+            };
+            let d = both - x - y;
+            if d.abs() >= 1e-4 {
+                out.push(((u32::try_from(i)? << 8) | u32::try_from(j)?, d.to_bits()));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One face's advances and pair adjustments as Kern lists of at most 256
+/// words: `face_N_adv` holds f32 bits, `face_N_pairs_K` packs a pair key
+/// above its bits. Returns the number of pair lists.
+fn face_metrics(n: usize, style: rune::TextStyle, out: &mut String) -> Result<usize> {
+    let adv: Vec<f32> = glyphs()
+        .iter()
+        .map(|c| rune::text::advance(&c.to_string(), style))
+        .collect();
+    let words: Vec<String> = adv.iter().map(|a| a.to_bits().to_string()).collect();
+    writeln!(out, "list face_{n}_adv {{ {} }}", words.join(" "))?;
+    let all = pairs(style, &adv)?;
+    let mut lists = 0_usize;
+    for (k, chunk) in all.chunks(256).enumerate() {
+        let words: Vec<String> = chunk
+            .iter()
+            .map(|(key, bits)| ((u64::from(*key) << 32) | u64::from(*bits)).to_string())
+            .collect();
+        writeln!(out, "list face_{n}_pairs_{k} {{ {} }}", words.join(" "))?;
+        lists = k.saturating_add(1);
+    }
+    writeln!(out)?;
+    Ok(lists)
+}
+
+fn probe_view(_: &(), _: &mut rune::Cx<()>) -> rune::El {
+    let style = rune_kit_core::MarkdownStyle::neutral(true)
+        .body_font(crate::controls::BODY)
+        .code_block_font(crate::controls::CODE);
+    rune::col()
+        .w(400.)
+        .child(rune_kit_core::Markdown::new("x `y`").render(&style))
+}
+
+/// A runtime with the desktop's font families, as the scenes set them.
+/// Text measured while it lives resolves faces as the scenes do.
+fn families() -> Runtime<()> {
+    let mut rt = Runtime::new((), probe_view, (400., 200.), rune::Env::new(true, 1.));
+    rt.set_font_families(crate::typography::FAMILIES.0, crate::typography::FAMILIES.1);
+    rt
+}
+
+/// The height Rune gives one line of message text that holds inline code.
+/// Parley sizes such a line from the inline boxes of each run; the Kern
+/// port takes this measured height instead of modelling them.
+fn code_line(rt: &mut Runtime<()>) -> Result<f32> {
+    rt.frame(0.);
+    rt.elements()
+        .iter()
+        .find_map(|e| e.text_size.filter(|_| e.role == "text"))
+        .map(|[_, h]| h)
+        .context("the probe laid out no text")
+}
+
+#[test]
+#[ignore = "writes the kern/desktop text metrics; set P3_KERN_REFERENCE"]
+fn kern_text_metrics() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let mut rt = families();
+    let mut out = String::from(
+        "# Text metrics frozen from Rune's shaper by desktop/src/samples/kern_reference.rs.\n\
+         # face_N_adv: advance of each glyph_codes character, f32 bits.\n\
+         # face_N_pairs_K: (first << 40 | second << 32 | adjustment f32 bits), by index.\n\n",
+    );
+    let mut table = String::from("table faces {\n  id size weight mono pairs\n");
+    for (n, face) in FACES.iter().enumerate() {
+        let lists = face_metrics(n, face_style(*face), &mut out)?;
+        writeln!(
+            table,
+            "  {n} {} {} {} {lists}",
+            milli(face.0),
+            milli(face.1),
+            i64::from(face.2)
+        )?;
+    }
+    table.push_str("}\n");
+    writeln!(
+        table,
+        "\ntable markdown {{\n  code_line\n  {}\n}}",
+        milli(code_line(&mut rt)?)
+    )?;
+    let chars: Vec<String> = glyphs().iter().map(|c| u32::from(*c).to_string()).collect();
+    writeln!(out, "list glyph_codes {{ {} }}\n", chars.join(" "))?;
+    std::fs::write(std::path::Path::new(&dir).join("fonts.kn"), out + &table)?;
+    Ok(())
+}

@@ -1,0 +1,55 @@
+  # view.rs: the workspace row with the sidebar and the main column of the
+  # toolbar over the tiles, and frame.rs: the window edge pinned over
+  # everything.
+
+  proc workspace() {
+    let width_ = win_points(put(name, 0, "width"));
+    row();
+    keyed(cur, put(ar, ap, "workspace"));
+    full_w(cur);
+    full_h(cur);
+    var rail = 0;
+    if win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
+      rail = 1;
+      sidebar(win_points(put(name, 0, "rail")));
+    }
+    col();
+    keyed(cur, put(ar, ap, "main"));
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    full_h(cur);
+    toolbar(width_, rail);
+    tiles();
+    up();
+    leaf(0);
+    keyed(made, put(ar, ap, "window-edge"));
+    npin[made] = 1;
+    return up();
+  }
+
+  # One build of the tree from the state, laid out at the window's size.
+  proc build() {
+    cur = -1;
+    nodes = 0;
+    ap = base_ap;
+    tl_node = -1;
+    workspace();
+    return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    state_tables();
+    base_ap = ap;
+    build();
+    if tl_node >= 0 {
+      tl_w = nfw[tl_node];
+      tl_h = nfh[tl_node];
+      observe();
+      build();
+    }
+    emit();
+    return 0;
+  }

@@ -1,0 +1,63 @@
+  # Output: one line per node in preorder, tab separated: parent, role,
+  # key (~ for none), then x, y, width and height in 64ths of a point,
+  # each rounded to the nearest 64th as Rune rounds element rects, and the
+  # widest line of a wrapping text in 64ths (-1 for other nodes).
+
+  proc snap(v: f32) {
+    return i64(floor64(f64(v) * f64(64) + f64(1) / f64(2)));
+  }
+
+  proc flush() {
+    write(1, out, 0, op);
+    op = 0;
+    return 0;
+  }
+
+  proc tab() {
+    out[op] = 9;
+    op = op + 1;
+    return 0;
+  }
+
+  proc emit_node(n) {
+    if op > len(out) - 8192 {
+      flush();
+    }
+    op = putnum(out, op, np[n]);
+    tab();
+    op = putnum(out, op, nrole[n]);
+    tab();
+    if nkey_n[n] >= 0 {
+      copybytes(out, op, ar, nkey_s[n], nkey_n[n]);
+      op = op + nkey_n[n];
+    } else {
+      out[op] = 126;
+      op = op + 1;
+    }
+    tab();
+    op = putnum(out, op, snap(nfx[n]));
+    tab();
+    op = putnum(out, op, snap(nfy[n]));
+    tab();
+    op = putnum(out, op, snap(nfw[n]));
+    tab();
+    op = putnum(out, op, snap(nfh[n]));
+    tab();
+    if (nrole[n] == 2 || nrole[n] == 5) && nwrap[n] == 1 && ntext_n[n] >= 0 {
+      op = putnum(out, op, snap(ntw[n]));
+    } else {
+      op = putnum(out, op, -1);
+    }
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  proc emit() {
+    var n = 0;
+    while n < nodes {
+      emit_node(n);
+      n = n + 1;
+    }
+    return flush();
+  }
