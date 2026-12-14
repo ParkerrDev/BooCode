@@ -8,10 +8,12 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | --- | --- | --- |
 | [core](core) | Domain rules with no I/O: thread names, thread links, citations, drafts, send grace, branches, the model catalog | `src/names.rs`, `src/thread_link.rs`, `src/citation.rs`, `src/drafts*`, `src/send_grace.rs`, `src/branches.rs`, `src/model.rs` |
 | [provider](provider) | Provider runs: starting the agent command lines, reading their event streams and turning them into thread events | `src/provider*`, `src/run.rs`, `src/turn.rs`, `src/harness.rs` |
-| [store](store) | The thread store and history, reading and writing the same SQLite file as the Rust build | `src/store.rs`, `src/schema.sql`, `src/history*`, `src/recovery*` |
+| [store](store) | The thread store and history on Kern's own tables, storage and queries, with a one-time import of the SQLite file the Rust build writes | `src/store.rs`, `src/schema.sql`, `src/history*`, `src/recovery*` |
 | [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
 
 The TUI, the remote gateway and phone app, GitHub, the brain, the agent workspace and analysis come after these four.
+
+Kern replaces SQLite, JSON, CSV and TOON with its own data forms, tables and queries, so P3's data becomes Kern records and tables. JSON remains only where outside programs speak it, such as the provider command lines, and old SQLite, JSON and TOML files get one-time readers.
 
 New language features, runtime pieces and Rune widgets belong in the Kern repository. Kern is public and this repository is private, so nothing about P3 goes into Kern: Kern changes are general capabilities with their own Kern tests and documentation.
 
