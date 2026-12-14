@@ -8,7 +8,9 @@ use tokio::{
 
 mod plans;
 mod scores;
+mod sources;
 pub use plans::{PlanReport, PlanUsage};
+pub use sources::{Entry, Listing, Metric, Reading, Source, number};
 
 const INDEX: &str = "evaluations.artificial_analysis_intelligence_index";
 const SPEED: &str = "performance_v3.mean_output_tokens_per_second";

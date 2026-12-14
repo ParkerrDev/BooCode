@@ -463,6 +463,7 @@ impl Studio {
         }
         self.refresh_limits(tx);
         self.refresh_plans(tx);
+        self.refresh_source(tx);
         self.release_sends(tx)
             | self.poll_draft_save(tx)
             | self.tick_work(tx)

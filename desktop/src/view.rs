@@ -71,6 +71,7 @@ impl Studio {
             layout
         };
         self.with_popup(layout, width, height)
+            .children(self.source_popup())
     }
 
     fn window_notice(&self) -> Option<&str> {

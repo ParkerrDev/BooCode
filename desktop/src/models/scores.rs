@@ -7,6 +7,10 @@ use std::{
 
 pub(crate) enum Update {
     Board(Result<Comparison, String>),
+    Listing(
+        omarchycode::ModelSource,
+        Result<omarchycode::SourceListing, String>,
+    ),
     Plans(Result<omarchycode::PlanReport, String>),
 }
 
@@ -127,6 +131,7 @@ impl Studio {
     pub(crate) fn accept_scores(&mut self, update: Update) {
         let result = match update {
             Update::Plans(report) => return self.accept_plans(report),
+            Update::Listing(source, listing) => return self.accept_listing(source, listing),
             Update::Board(result) => result,
         };
         let scores = &mut self.selector.scores;

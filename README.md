@@ -534,6 +534,18 @@ includes source links and the retrieval time. The expand button opens the
 [public leaderboard](https://artificialanalysis.ai/leaderboards/models)
 in your browser.
 
+The switch at the top of **Model scores** also reads
+[Slopalytics](https://slopalytics.com/) and
+[Hugging Face](https://huggingface.co/inference/models). Slopalytics adds
+tokens, time and total cost for each Intelligence Index run and each
+model's share of T3 Code turns. Hugging Face adds provider prices, speed,
+first token and context for open models, with the GPQA Diamond, HLE and
+SWE-bench Verified results their model cards report. Filter as you type,
+rank by any column and click a model for all of its numbers. **Compare
+with…** shows a second model below each number, the better one in green.
+Every number names its source and date, and one a source leaves out reads
+**not reported**. See [model sources](docs/model-rankings.md#model-sources).
+
 The picker shows the published Intelligence Index next to each measured
 effort. A model without a known default shows its highest measured score
 in the model list. Hover for the effort and source. Missing or ambiguous

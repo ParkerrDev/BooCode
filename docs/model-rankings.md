@@ -33,8 +33,9 @@
 
 ## Use the comparison
 
-Open **Artificial Analysis > Plans**. Intelligence ranks each account by
-its best measured, visible model and effort. Select **T3 usage** for the
+Open **Model scores**, keep **Artificial Analysis** and choose **Plans**.
+Intelligence ranks each account by its best measured, visible model and
+effort. Select **T3 usage** for the
 estimated USD cost of model calls in the latest saved report. Input and
 output counts appear separately. In **Net value**, select **Set fee**,
 enter the monthly amount you pay after credits, then choose **Save**.
@@ -107,6 +108,129 @@ synthetic connections inside one OpenCode installation. Separate OpenCode
 login homes are still unsupported: a second home timed out when querying
 the shared service, and the standalone API returned no metadata. Restore
 the checks from commit 20ef2c9 to repeat them.
+
+## Model sources
+
+Open **Model scores** in the sidebar. The page reads Artificial Analysis,
+Slopalytics or Hugging Face: pick one with the switch at the top. Type in
+the filter to narrow the list as you type, choose a column to rank by and
+click a model to see all of its numbers in a popup. **Compare with…** pins
+that model; click a second one and each popup box shows both numbers, the
+pinned model's below. Green marks the better of two reported numbers and
+nothing else. Red is kept for errors. Every other number is muted gray.
+
+Each number says where it came from. The line above the list names the
+source and the date the source gives its data, or the day P3 Code read it
+when the source dates nothing. Hover a row, a column or a popup box for the
+column's origin and the number's own note: the provider that offers a
+price, or the model card, date and verification of a benchmark result.
+A number the source does not give reads **not reported**. Models without
+one are listed after the ranked ones and get no rank.
+
+A source is read when its page opens and kept for six hours in the local
+`source_cache` table. While the page stays open, it is read again when
+that copy expires, or a minute after a failed read. **Read again** asks
+the source now. When a source cannot be read, the saved copy
+stays on screen with a red line such as `Saved results from 2026-12-12 ·
+Could not read …`. With nothing saved, the page shows the error and
+**Try again**. Requests are plain HTTPS GETs through curl. They carry no
+account, model choice, usage or other local data.
+
+### Slopalytics
+
+[Slopalytics](https://slopalytics.com/) compares models by intelligence,
+cost, speed and how much they think, from Artificial Analysis runs, and
+shows how often T3 Code users pick each model. It has no API and no
+model data file. On December 14, 2026 P3 Code read:
+
+* `https://slopalytics.com/`, a 629 byte HTML shell whose module script
+  is `/assets/index-<hash>.js`. The hash changes with each deploy, so P3
+  Code takes the name from the page and accepts only letters, digits,
+  `-`, `_` and `.` ending in `.js`.
+* `https://slopalytics.com/assets/index-B0VPEIib.js` (684 KB). It holds
+  the snapshot as a JavaScript object literal that starts with
+  `{fetchedAt:` and lists `sources` (four Artificial Analysis addresses)
+  and `models`. P3 Code reads that one literal as JSON without running
+  any script: unquoted keys, template strings, `!0`, `!1` and numbers such
+  as `.45` are converted, and anything computed is rejected. The snapshot
+  read was dated `2026-12-12T23:32:40.347Z` and had 800 rows.
+* `https://slopalytics.com/data/t3-usage.json` (1.7 MB, schema version 4,
+  `Access-Control-Allow-Origin: *`). Its `models` rows give, per UTC day,
+  harness and model, turns per 100,000 turns that day across all
+  harnesses. It covered 2026-11-14 to 2026-12-13 and refreshes daily at
+  02:17 UTC.
+
+Columns and fields, all from the snapshot unless noted: Intelligence
+(`intelligence`, points), Coding (`code.intelligence`, points), Tokens
+per task (`tokens`), Total cost (`costTotal`, USD to run the index),
+Speed (`speed`, tokens/s), Time per task (`time`, seconds), Input and
+Output price (`inputPrice`, `outputPrice`, USD per million tokens),
+Context (`context`, tokens) and T3 Code share. Tokens per task, Time per task and Total cost
+are Slopalytics' own names for these fields. The rows
+use the snapshot's `variant` name, which includes the effort, and link to
+`https://artificialanalysis.ai/models/<id>` as Slopalytics does.
+
+T3 Code share is the average daily share of T3 Code turns: the model's
+turns summed over harnesses and days, divided by 1,000 times the number of
+days. It counts every effort of a model, because T3 Code reports none. A
+usage name matches a snapshot model when the names are equal, ignoring
+case, or equal once the snapshot's leading `Claude` is dropped (T3 Code
+writes `Opus 5.5` for `Claude Opus 5.5`). Of 41 usage names, 14 matched
+current models; the rest are retired models, `Unreported model` and
+`Other models`, and show nothing. Rows the snapshot marks `deprecated`
+are left out, as Slopalytics hides them by default, which left 301 rows.
+
+If Slopalytics changes its page, the reader stops with `Slopalytics changed
+its page format` and the saved copy stays. The usage file is optional: when
+it fails, the scores still load and the page says the usage could not be
+read.
+
+### Hugging Face
+
+Hugging Face publishes no overall intelligence score, and the page says
+so. Its open leaderboards are task specific. P3 Code reads what fits a
+model comparison from three public addresses, without signing in:
+
+* `https://router.huggingface.co/v1/models` (297 KB, 103 models). For
+  each model served by Inference Providers it lists `providers` with
+  `status`, `pricing.input` and `pricing.output` (USD per million tokens),
+  `throughput` (tokens/s), `first_token_latency_ms`, `context_length` and
+  `provider_name`, plus `owned_by` and `reasoning`.
+* `https://huggingface.co/api/models?inference_provider=all&pipeline_tag=text-generation&limit=100&expand[]=downloads&expand[]=evalResults`
+  and the same for `pipeline_tag=image-text-to-text`. These give
+  `downloads` (last 30 days) and `evalResults`, the benchmark results in a
+  model card's `.eval_results/*.yaml` files. Each result has
+  `data.dataset.id`, `data.dataset.task_id`, `data.value`, `data.date`,
+  optional `data.notes`, `verified` and, for results proposed but not yet
+  merged, `pullRequest`. The two lists returned 50 and 42 models; the
+  Hub allows 500 API requests per 300 seconds and a read uses three.
+
+Columns: Providers (live ones), Input price, Output price, Speed, First
+token and Context, each the best live provider for that model with the
+provider named; then GPQA Diamond (`Idavidrein/gpqa`, task `diamond`),
+HLE (`cais/hle`, task `hle`) and SWE-bench Verified
+(`SWE-bench/SWE-bench_Verified`) as each model card reports them, and
+Downloads. Values above 100 are not read as percentages and are left out.
+When a card has several results for one benchmark, a merged one beats a
+pull request, a verified one beats an unverified one, and then the newest
+wins. The note keeps the date, the card or pull request, the verification
+and the card's own remark, such as `With web search tool`. Of the 103
+models, 45 report GPQA Diamond, 38 HLE and 27 SWE-bench Verified; nearly
+all of those results were unverified. Models served only through other
+pipelines show no Hub details.
+
+### Checks
+
+`cargo test -p omarchycode --lib analysis::sources` covers the literal
+reader, the snapshot and usage join, the provider and model card rules and
+the offline cache. `cargo test -p omarchycode-desktop models::sources`
+switches sources, ranks with unreported rows last, filters without
+starting an Artificial Analysis search, compares two models in the popup
+and shows failures and saved copies. To check that both public sources
+still parse, run
+`cargo test -p omarchycode --lib public_sources -- --ignored`, with
+`SOURCES_OUT` set to a folder to keep what was read. The render check
+captures `slopalytics-page`, `huggingface-page` and `huggingface-compare`.
 
 ## Local checks
 

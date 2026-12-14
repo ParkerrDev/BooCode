@@ -711,6 +711,7 @@ fn preset_samples(
     });
     rt.frame(0.);
     capture(rt, "benchmarks-page", 1420, 900)?;
+    source_samples(rt, capture)?;
     rt.update(|s, tx| {
         s.dismiss(tx);
         s.prefs.presets = previous;
@@ -718,6 +719,37 @@ fn preset_samples(
         tx.settle();
     });
     rt.frame(0.);
+    Ok(())
+}
+
+/// Slopalytics and Hugging Face on the model page, and a comparison popup.
+fn source_samples(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    use omarchycode::ModelSource;
+    for (source, name) in [
+        (ModelSource::Slopalytics, "slopalytics-page"),
+        (ModelSource::HuggingFace, "huggingface-page"),
+    ] {
+        click(rt, &format!("source-{source:?}"))?;
+        rt.update(|s, tx| {
+            s.accept_listing(source, Ok(crate::models::fixture::listing(source)));
+            tx.settle();
+        });
+        rt.frame(0.);
+        capture(rt, name, 1420, 900)?;
+    }
+    click(rt, "column-6")?;
+    click(rt, "source-row-1")?;
+    click(rt, "source-compare")?;
+    click(rt, "source-row-0")?;
+    capture(rt, "huggingface-compare", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.selector.sources.reset();
+        tx.settle();
+    });
+    click(rt, "source-Analysis")?;
     Ok(())
 }
 

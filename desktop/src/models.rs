@@ -1,7 +1,10 @@
+mod browse;
 mod chart;
+pub(crate) mod fixture;
 mod map;
 pub(crate) mod plans;
 pub(crate) mod scores;
+pub(crate) mod sources;
 use crate::{
     Action, Change, Panel, Studio,
     controls::{CODE, Icon, LABEL, small},
@@ -142,7 +145,16 @@ impl Studio {
         if self.selector.plans.visible {
             return self.plans();
         }
-        self.board()
+        let body = match self.selector.sources.current {
+            omarchycode::ModelSource::Analysis => self.board(),
+            other => self.browse_source(other),
+        };
+        col()
+            .grow(1.)
+            .min_h(0.)
+            .gap(10.)
+            .child(self.source_switch())
+            .child(body)
     }
 
     fn board(&self) -> El {
