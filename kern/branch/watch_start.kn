@@ -1,0 +1,15 @@
+    # The turn and launch fields come from the same locked transaction.
+    if watch_packet==1 {
+      launch_record[0].version=1;
+      launch_record[0].flags=lean;
+      launch_record[0].thread=thread;
+      launch_record[0].roots=1;
+      launch_record[0].promptBytes=key-request;
+      store32(head,0,cl[root]);
+      write(1,arena,key,32);
+      write(1,launch_record,0,Launch.size);
+      write(1,arena,request,key-request);
+      write(1,head,0,4);
+      write(1,arena,cv[root],cl[root]);
+      return 0;
+    }

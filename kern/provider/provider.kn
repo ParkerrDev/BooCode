@@ -1,10 +1,6 @@
 include "wire.kn"
 
-# Launch input is a sequence of little-endian Kern records and text.
-layout Launch {
-  version: u32, flags: u32, thread: i64, roots: u32, files: u32,
-  modelBytes: u32, effortBytes: u32, homeBytes: u32, promptBytes: u32
-}
+include "launch_wire.kn"
 layout Review { waitMs: u32 }
 layout Member { key: Text, offset: i64 }
 layout RootField { length: u32 }

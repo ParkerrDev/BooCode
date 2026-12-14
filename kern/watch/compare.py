@@ -1,0 +1,216 @@
+"""Drive one native watcher per disposable turn with the real provider tasks."""
+from dataclasses import replace
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+from selectors import DefaultSelector, EVENT_READ
+from struct import pack
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "store"))
+from receipts import FROZEN, PROFILES, PROVIDER, project, setup, state
+from replay import STORE, Put, apply, encode, read, record, run
+from turns import accepted, rejected, STALE
+from writes import image
+from compact import compact
+from forms.table import parse
+
+BIN = Path(STORE).parent
+
+
+def command(data, harness="claude", limit=6000, executable=None):
+    child = PROVIDER / ("grok_fixture.py" if harness == "grok" else "fixture.py")
+    return [BIN / "watch", BIN, data, "61", PROFILES[harness], executable or child, str(limit)]
+
+
+def frame(case):
+    prompt = (case + ' "π"\n').encode()
+    if case == "pressure":
+        prompt += b"x" * 96000
+    return pack("<I", len(prompt)) + prompt
+
+
+def invoke(data, case, harness="claude", **options):
+    result = subprocess.run(command(data, harness, **options), input=frame(case),
+                            timeout=12, capture_output=True)
+    assert result.returncode == 0 and not result.stderr, (result, result.stderr)
+    return result.stdout
+
+
+def header(prefix):
+    match = re.fullmatch(rb"started 61 ([0-9a-f]{32}) ([01])\n", prefix)
+    assert match, prefix
+    return match[1].decode(), int(match[2])
+
+
+def terminal(data):
+    first, sep, answer = data.partition(b"\n")
+    key, mode = header(first + sep)
+    row, = parse(answer.decode()).rows
+    assert row[:2] == (61, key)
+    return key, mode, row[2], row[3]
+
+
+def sample(work, case, harness, lean, name):
+    data, initial = setup(work, name, harness, lean)
+    if harness == "grok":
+        root = work / case
+        root.mkdir()
+        stat = root.stat()
+        ops = [Put("projects", 1, (3, "Turn fixture", json.dumps([str(root)]), None)),
+               Put("folder_identities", 1, (2, 3, str(root), f"{stat.st_dev}:{stat.st_ino}"))]
+        initial = apply(initial, [ops], dict.fromkeys(initial, 1))
+        for op in ops:
+            (data / f"{op.table}.ktb").write_bytes(encode(initial[op.table]))
+    return data, initial
+
+
+def started(task):
+    with DefaultSelector() as selector:
+        selector.register(task.stdout, EVENT_READ)
+        assert selector.select(4), "no start confirmation"
+    prefix = task.stdout.readline()
+    header(prefix)
+    return prefix
+
+
+def cancel(data, case):
+    with subprocess.Popen(command(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as task:
+        task.stdin.write(frame(case))
+        task.stdin.flush()
+        prefix = started(task)
+        key, _ = header(prefix)
+        rejected(data, "recover", "61", key, reason="Thread already has a running agent")
+        before = image(data)
+        other = subprocess.run(command(data), input=frame("paired"), timeout=3, capture_output=True)
+        assert other.returncode == 2 and b"already" in other.stderr and image(data) == before
+        # The fake client needs time to emit its tool before cancellation.
+        time.sleep(.25)
+        out, err = task.communicate(b"!", timeout=6)
+        assert (task.returncode, err) == (0, b""), (out, err)
+    return prefix + out
+
+
+def references(work):
+    paths = sorted((FROZEN / "receipt").glob("*.out"))
+    assert len(paths) == 16
+    for path in paths:
+        harness, case, mode = path.stem.split("-")
+        lean = int(mode == "lean")
+        data, initial = sample(work, case, harness, lean, path.stem)
+        earliest = int(time.time()) - 1
+        start = time.monotonic_ns()
+        result = cancel(data, case) if case == "stopmeta" else invoke(data, case, harness)
+        key, flags, reply, status = terminal(result)
+        saved = state(data, initial)
+        assert len(read(image(data)).transactions) == 2
+        assert flags == lean and not saved["live_turns"].rows
+        row, = saved["reply_turns"].rows
+        elapsed = row[5]
+        assert 0 <= elapsed <= (time.monotonic_ns()-start)//1000000 + 1
+        assert row[1] == key and row[4] == reply
+        if case == "stopmeta":
+            assert elapsed >= 200
+        # The independent store projection uses 48 as its fixed test duration.
+        normal = replace(saved["reply_turns"], rows=((*row[:5], 48, row[6]),))
+        view = project(saved | {"reply_turns": normal}, key, row[3], reply, status, earliest)
+        assert view == path.read_text(), (path.name, view, path.read_text())
+        compact(data)
+        rejected(data, "finish", "61", key, "assistant", "1", data=b"late", reason=STALE)
+        assert accepted(run(data, "table", "reply_turns", "1")) == row
+
+
+def faults(work):
+    data, _ = setup(work, "invalid")
+    before = image(data)
+    for raw in (b"", b"1", pack("<I", 0), pack("<I", 131073), pack("<I", 2)+b"x",
+                pack("<I", 1)+b" ", pack("<I", 1)+b"\xff"):
+        result = subprocess.run(command(data), input=raw, timeout=5, capture_output=True)
+        assert result.returncode and not result.stdout and image(data) == before
+    for args in (command(data, "codex"), command(data, limit=0)):
+        result = subprocess.run(args, input=frame("paired"), timeout=5, capture_output=True)
+        assert result.returncode and not result.stdout and image(data) == before
+    data, initial = setup(work, "broken")
+    key, _, _, status = terminal(invoke(data, "paired", executable=work / "missing"))
+    assert status == "failed"
+    saved = state(data, initial)
+    assert not saved["live_turns"].rows and saved["reply_turns"].rows[0][1] == key
+    assert saved["messages"].rows[-1][2:4] == ("error", "Provider exited without a valid reply receipt")
+    data, initial = setup(work, "deadline")
+    assert terminal(invoke(data, "timeout", limit=450))[3] == "failed"
+    assert state(data, initial)["messages"].rows[-1][3] == "Agent timed out"
+    data, initial = setup(work, "pressure")
+    assert terminal(invoke(data, "pressure"))[3] == "idle"
+    assert state(data, initial)["messages"].rows[-2][3].encode() == frame("pressure")[4:]
+    data, initial = setup(work, "cancel")
+    assert terminal(cancel(data, "cancel"))[3] == "stopped"
+    with (work / "project/live-group").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    assert state(data, initial)["messages"].rows[-1][3] == "Stopped"
+
+
+def superseded(work):
+    data, initial = setup(work, "late")
+    with subprocess.Popen(command(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as task:
+        task.stdin.write(frame("stopmeta"))
+        task.stdin.flush()
+        key, _ = header(started(task))
+        # Another owner commits and moves on before the first callback.
+        accepted(run(data, "finish", "61", key, "stopped", "1"))
+        thread, other, *_ = accepted(run(data, "begin", "61", "Claude", data=b"replacement"))
+        before = image(data)
+        out, err = task.communicate(b"!", timeout=6)
+        assert task.returncode == 2 and not out and STALE.encode() in err
+        assert image(data) == before and thread == 61 and key != other
+        assert state(data, initial)["live_turns"].rows[-1][1] == other
+    accepted(run(data, "recover", "61", other))
+
+
+def launched_mode(work):
+    data, initial = setup(work, "change mode")
+    with subprocess.Popen(command(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as task:
+        task.stdin.write(frame("stopmeta"))
+        task.stdin.flush()
+        prefix = started(task)
+        assert header(prefix)[1] == 0
+        change = Put("harness_modes", 1, (1, "claude", 1))
+        (data / "log.ktl").write_bytes(image(data) + record([change]))
+        time.sleep(.25)
+        out, err = task.communicate(b"!", timeout=6)
+        assert task.returncode == 0 and not err
+        _, _, reply, status = terminal(prefix + out)
+        assert status == "stopped"
+        assert state(data, initial)["reply_context"].rows == ((reply, 23, 0),)
+
+
+def closed_reader(work):
+    data, initial = setup(work, "lost")
+    with subprocess.Popen(command(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as task:
+        task.stdout.close()
+        task.stdin.write(frame("paired"))
+        task.stdin.close()
+        assert task.wait(timeout=6) != 0
+    saved = state(data, initial)
+    assert not saved["live_turns"].rows
+    assert saved["messages"].rows[-1][2:4] == ("error", "Stopped")
+    assert not saved["reply_context"].rows
+
+
+with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as root:
+    references(Path(root))
+    faults(Path(root))
+    superseded(Path(root))
+    launched_mode(Path(root))
+    closed_reader(Path(root))
+print("watch: 16 Rust outcomes from native starts, child streams, receipts and reopened stores passed")
+print("watch: invalid starts, thread exclusion, stale completion, cancellation, timeout and pressure passed")

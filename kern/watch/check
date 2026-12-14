@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-watch.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+"$here/build.sh" "$work"
+STORE_TMP="$work" timeout 75s python3 -B "$here/compare.py" "$work/store" "$KERN_TREE"

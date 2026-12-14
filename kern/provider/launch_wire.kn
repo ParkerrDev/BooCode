@@ -1,0 +1,5 @@
+# Launch input is a sequence of little-endian Kern records and text.
+layout Launch {
+  version: u32, flags: u32, thread: i64, roots: u32, files: u32,
+  modelBytes: u32, effortBytes: u32, homeBytes: u32, promptBytes: u32
+}
