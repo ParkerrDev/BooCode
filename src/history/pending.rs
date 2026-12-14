@@ -23,15 +23,28 @@ const PROVIDER: &str = "(SELECT thread_id,provider_thread_id,provider,status,upd
 struct Kind {
     name: &'static str,
     table: &'static str,
+    /// Every column the queries read. An older T3 without one of them
+    /// skips this kind instead of failing the whole import.
+    columns: &'static [&'static str],
     open: fn() -> String,
     status: Option<&'static str>,
     is_open: fn(&str) -> bool,
 }
 
+const PROVIDER_COLUMNS: &[&str] = &[
+    "thread_id",
+    "provider_thread_id",
+    "provider",
+    "status",
+    "updated_at",
+    "payload_json",
+];
+
 const KINDS: [Kind; 6] = [
     Kind {
         name: "run",
         table: "orchestration_v2_projection_runs",
+        columns: &["thread_id", "run_id", "ordinal", "status", "payload_json", "requested_at"],
         open: runs,
         status: Some("SELECT status FROM orchestration_v2_projection_runs WHERE run_id=?"),
         is_open: |s| matches!(s, "queued" | "preparing" | "starting" | "running" | "waiting"),
@@ -39,6 +52,7 @@ const KINDS: [Kind; 6] = [
     Kind {
         name: "request",
         table: "orchestration_v2_projection_runtime_requests",
+        columns: &["thread_id", "runtime_request_id", "kind", "status", "created_at"],
         open: requests,
         status: Some(
             "SELECT status FROM orchestration_v2_projection_runtime_requests WHERE runtime_request_id=?",
@@ -48,6 +62,7 @@ const KINDS: [Kind; 6] = [
     Kind {
         name: "effect",
         table: "orchestration_v2_effect_outbox",
+        columns: &["thread_id", "effect_id", "effect_type", "status", "attempt_count", "updated_at"],
         open: effects,
         status: Some("SELECT status FROM orchestration_v2_effect_outbox WHERE effect_id=?"),
         is_open: |s| matches!(s, "pending" | "running"),
@@ -55,6 +70,7 @@ const KINDS: [Kind; 6] = [
     Kind {
         name: "goal",
         table: "orchestration_v2_projection_provider_threads",
+        columns: PROVIDER_COLUMNS,
         open: goals,
         status: Some(
             "SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.goal.status') END
@@ -65,6 +81,7 @@ const KINDS: [Kind; 6] = [
     Kind {
         name: "background",
         table: "orchestration_v2_projection_provider_threads",
+        columns: PROVIDER_COLUMNS,
         open: background,
         status: None,
         is_open: |_| false,
@@ -72,6 +89,7 @@ const KINDS: [Kind; 6] = [
     Kind {
         name: "resume",
         table: "orchestration_v2_projection_threads",
+        columns: &["thread_id", "payload_json"],
         open: resumes,
         status: None,
         is_open: |_| false,
@@ -165,6 +183,19 @@ const PAUSE: &str = "INSERT INTO t3_work(thread,source,kind,status,detail,update
 
 type Seen = HashSet<(&'static str, String)>;
 
+/// The source has the kind's table and every column its queries read.
+fn usable(src: &Connection, kind: &Kind) -> Result<bool> {
+    if !src.table_exists(None, kind.table)? {
+        return Ok(false);
+    }
+    for column in kind.columns {
+        if !src.column_exists(None, kind.table, column)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn open_items(src: &Connection, db: &Connection, kind: &Kind, seen: &mut Seen) -> Result<usize> {
     let mut query = src.prepare(&(kind.open)())?;
     let mut rows = query.query([])?;
@@ -202,7 +233,7 @@ fn close_finished(src: &Connection, db: &Connection, kind: &Kind, seen: &Seen) -
         .collect::<rusqlite::Result<Vec<_>>>()?;
     check(paused.len() <= LIMIT, "Too many paused T3 records")?;
     let mut lookup = match kind.status {
-        Some(sql) if src.table_exists(None, kind.table)? => Some(src.prepare(sql)?),
+        Some(sql) if usable(src, kind)? => Some(src.prepare(sql)?),
         _ => None,
     };
     let mut count = 0usize;
@@ -235,13 +266,8 @@ fn close_finished(src: &Connection, db: &Connection, kind: &Kind, seen: &Seen) -
 pub(super) fn outstanding(src: &Connection, db: &Connection) -> Result<usize> {
     let mut seen = Seen::new();
     let mut count = 0usize;
-    let payload = src.column_exists(None, "orchestration_v2_projection_threads", "payload_json")?;
     for kind in &KINDS {
-        let usable = src.table_exists(None, kind.table)?
-            && (kind.name != "resume" || payload)
-            && (kind.table != "orchestration_v2_projection_provider_threads"
-                || src.column_exists(None, kind.table, "payload_json")?);
-        if usable {
+        if usable(src, kind)? {
             count = count.saturating_add(open_items(src, db, kind, &mut seen)?);
         }
     }
