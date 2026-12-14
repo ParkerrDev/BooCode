@@ -57,6 +57,39 @@ def exchange(a, b):
     assert int(call(a, "import", 0, data=SCOPE + reply[8:])) >= 0
 
 
+class Approved:
+    """Pin both identities and the last observed checkpoint outside the stores."""
+    def __init__(self, a, b):
+        self.a, self.b = a, b
+        self.ids = tuple(store(cat.scene, "workspace-id").decode().strip() for cat in (a, b))
+        assert self.ids[0] != self.ids[1]
+        self.last = self.position("approve")
+        assert self.last[1:] == (0, 0, 0)
+
+    def position(self, action, *args, frame=b""):
+        result = call(self.a, action, self.b.scene.directory, *self.ids, *args, data=SCOPE + frame)
+        table = parse(result.decode())
+        assert table.columns == ("epoch", "generation", "sent", "received")
+        row, = table.rows
+        return row
+
+    def __call__(self, a, b):
+        assert (a, b) in ((self.a, self.b), (self.b, self.a))
+        assert self.last == self.position("status")
+        for _ in range(4):
+            start = self.last
+            for direction in ("ab", "ba"):
+                args = (*self.last[:2], direction)
+                frame = call(self.a, "offer", self.b.scene.directory, *self.ids, *args, data=SCOPE)
+                assert frame.startswith(b"DPG1")
+                next_row = self.position("apply", *args, frame=frame)
+                assert next_row[0] == self.last[0] and self.last[1] <= next_row[1] <= self.last[1] + 1
+                self.last = next_row
+            if self.last == start:
+                return
+        raise AssertionError("two small catalogs did not converge")
+
+
 def checkpoint(cat, text):
     with screen(cat.scene, provider="Codex") as view:
         view.type(HELD)
@@ -76,14 +109,14 @@ def queues(peers):
     return files
 
 
-def branches(a, b):
+def branches(a, b, transfer):
     with closing(Display(a.scene)) as main:
         w = main.window
         w.send(14, value=SAVED.decode())
         assert w.action(13) == ("catalog", (1, 1, 1))
         assert w.record()[1] == SAVED
         a.request("save", None, w.record()[1])
-    exchange(a, b)
+    transfer(a, b)
     with closing(a.page()) as left, closing(b.page()) as right, closing(b.page()) as stale:
         for page, suffix in ((left, " west"), (right, " east"), (stale, " stale")):
             w = page.window
@@ -94,7 +127,7 @@ def branches(a, b):
             assert w.action(13) == ("commit", (1,))
         for cat, page in ((a, left), (b, right)):
             cat.request(*cat.change(page.window, "commit", 1))
-        exchange(a, b)
+        transfer(a, b)
         try:
             b.request(*b.change(stale.window, "commit", 1))
         except ValueError as error:
@@ -122,20 +155,21 @@ def reuse(cat, snapshot):
         return records
 
 
-def check(root):
+def check(root, paired=False):
     peers = [peer(root, name) for name in ("left", "right")]
     a, b = peers
     snapshots = [checkpoint(cat, text) for cat, text in zip(peers, PRIVATE)]
     paused = queues(peers)
-    branches(a, b)
+    transfer = Approved(a, b) if paired else exchange
+    branches(a, b, transfer)
     left, right = (reuse(cat, state) for cat, state in zip(peers, snapshots))
     assert left == right
     removed = next(uid for uid, text in left.items() if text.endswith(b" west"))
     a.request("remove", removed)
-    exchange(a, b)
-    exchange(b, a)
+    transfer(a, b)
+    transfer(b, a)
     committed = [image(cat.scene) for cat in peers]
-    exchange(a, b)
+    transfer(a, b)
     for cat, original in zip(peers, committed):
         assert image(cat.scene) == original
         with closing(cat.page()) as page:
@@ -149,4 +183,6 @@ def check(root):
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         check(Path(tmp))
-    print("draft peers: two desktop catalogs, stale save, sibling reuse, private restart and deletion passed")
+    with TemporaryDirectory() as tmp:
+        check(Path(tmp), paired=True)
+    print("draft peers: rescans and approved checkpoints, stale save, sibling reuse, private restart and deletion passed")
