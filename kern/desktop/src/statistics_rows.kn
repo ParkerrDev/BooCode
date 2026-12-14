@@ -48,7 +48,34 @@
     return up();
   }
 
-  proc usage_columns(t, w) {
+  # Produce tenths of a percent without scaling a 19-digit total by 1000.
+  # Each unsigned remainder is below 4 * 262144 * 10^12, so ten times
+  # that remainder still fits in u64. Guard endpoints before rounding.
+  proc usage_share(part, whole) {
+    if part < 0 || whole <= 0 { return ap; }
+    if part > whole || whole > 1048576000000000000 { fail("invalid usage share"); }
+    if part == 0 { return put(ar, ap, "0.0%"); }
+    if part == whole { return put(ar, ap, "100.0%"); }
+    let divisor = u64(whole);
+    var rest = u64(part);
+    var tenths = 0;
+    var i = 0;
+    while i < 3 {
+      rest = rest * 10u;
+      tenths = tenths * 10 + i64(rest / divisor);
+      rest = rest % divisor;
+      i = i + 1;
+    }
+    if tenths == 0 { return put(ar, ap, "<0.1%"); }
+    if tenths == 999 && rest > 0u { return put(ar, ap, ">99.9%"); }
+    if rest * 2u > divisor || (rest * 2u == divisor && tenths % 2 == 1) {
+      tenths = tenths + 1;
+    }
+    let decimal = put(ar, putnum(ar, ap, tenths / 10), ".");
+    return put(ar, putnum(ar, decimal, tenths % 10), "%");
+  }
+
+  proc usage_columns(t, w, shareWidth) {
     usage_line(30);
     if t == usage_periods { usage_text(0, put(ar, ap, "Local time")); }
     if t == usage_providers { usage_text(0, put(ar, ap, "Provider")); }
@@ -56,12 +83,35 @@
     leaf(0);
     grow(made);
     if t != usage_periods { usage_cell(64, 0, put(ar, ap, "Replies")); }
-    usage_cell(w, 0, put(ar, ap, "Tokens"));
+    if t == usage_providers { usage_cell(w, 0, put(ar, ap, "Processed tokens")); }
+    else { usage_cell(w, 0, put(ar, ap, "Tokens")); }
+    if shareWidth > 0 { usage_cell(shareWidth, 0, put(ar, ap, "Token share")); }
     usage_cell(w, 0, put(ar, ap, "Reported cost"));
+    if shareWidth > 0 { usage_cell(shareWidth, 0, put(ar, ap, "Cost share")); }
     return up();
   }
 
-  proc usage_entry(t, i, w, h) {
+  # Providers use the full snapshot totals. Empty slots keep both
+  # amounts aligned when only one of the two shares is defined.
+  proc usage_metric(t, w, shareWidth, end, value, fieldLen) {
+    if t != usage_providers { return usage_cell(w, 6, end); }
+    var space = shareWidth;
+    if space == 0 {
+      col();
+      width(cur, w);
+      space = w;
+    }
+    usage_cell(w, 6, end);
+    let finish = usage_share(value, usage_total(fieldLen));
+    if finish == ap {
+      leaf(0);
+      size(made, space, 15);
+    } else { usage_cell(space, 0, finish); }
+    if shareWidth == 0 { up(); }
+    return 0;
+  }
+
+  proc usage_entry(t, i, w, h, shareWidth) {
     usage_line(h);
     if t != usage_periods {
       usage_text(0, putnum(ar, ap, i + 1));
@@ -81,12 +131,12 @@
     if t == usage_providers && tokens >= 0 && usage_value(t, i, put(name, 0, "unreported")) > 0 {
       tokenEnd = put(ar, tokenEnd, "*");
     }
-    usage_cell(w, 6, tokenEnd);
+    usage_metric(t, w, shareWidth, tokenEnd, tokens, put(name, 0, "tokens"));
     var costEnd = usage_number(ap, cost, 1);
     if t != usage_periods && cost >= 0 && usage_value(t, i, put(name, 0, "unpriced")) > 0 {
       costEnd = put(ar, costEnd, "*");
     }
-    usage_cell(w, 6, costEnd);
+    usage_metric(t, w, shareWidth, costEnd, cost, put(name, 0, "cost"));
     return up();
   }
 
@@ -117,6 +167,11 @@
        usage_total(put(name, 0, "cost")) >= 100000000000 { cellWidth = 146; }
     if w >= 620 { cellWidth = 176; }
     var step = 32;
+    var shareWidth = 0;
+    if t == usage_providers {
+      if w >= 720 { shareWidth = 88; }
+      else { step = 44; }
+    }
     if t == usage_models { step = 44; }
     usage_size = (h - 206) / step;
     if t == usage_periods {
@@ -129,12 +184,12 @@
     if usage_size > 32 { usage_size = 32; }
     usage_start = usage_start / usage_size * usage_size;
     if usage_start >= tb_rows[t] { usage_start = 0; }
-    usage_columns(t, cellWidth);
+    usage_columns(t, cellWidth, shareWidth);
     var j = usage_start;
     while j < tb_rows[t] && j < usage_start + usage_size {
       var i = j;
       if t == usage_periods { i = tb_rows[t] - 1 - j; }
-      usage_entry(t, i, cellWidth, step);
+      usage_entry(t, i, cellWidth, step, shareWidth);
       j = j + 1;
     }
     if t != usage_periods {

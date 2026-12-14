@@ -3,16 +3,20 @@ from contextlib import closing
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 
 from catalog_test import click, paint
-from host import HERE, Workspace, connect
+from host import Display, HERE, Workspace, connect
 from panes_test import fixture, image, store
 from paint import FACES, Pango, PangoCairo, cairo
 from usage import snapshot, usage_page
 
 REF = HERE.parent / "statistics/reference"
 NOW = 1710072900
+sys.path.insert(0, str(REF.parent))
+from forms import source, storage, table
+from page_test import compare_page, share_label
 
 
 def labels(w):
@@ -126,6 +130,155 @@ def ranges(scene):
                 check_frame(scene, w)
 
 
+def figure(value, cost, partial):
+    if value is None:
+        return "Unreported" if cost else "Unknown"
+    label = str(value)
+    if cost:
+        dollars, micros = divmod(value, 1000000)
+        cents = f"{micros:06d}".rstrip("0").ljust(2, "0")
+        label = f"${dollars}.{cents}"
+    return label + ("*" if partial else "")
+
+
+def provider_page(w, rows, total):
+    # Read each provider's own labels in tree order, including empty share
+    # slots. Check their placement as well as the exact text.
+    names = [n for n in w.tree if n.role == 2 and n.clip]
+    assert names
+    first = next(i for i, row in enumerate(rows) if row[0] == names[0].text)
+    wide = "Token share" in labels(w)
+    assert wide == ("Cost share" in labels(w)) == (w.tree[0].rect[2] >= 752)
+    for rank, name in enumerate(names, first):
+        provider, _, replies, tokens, cost, unpriced, unreported = rows[rank]
+        assert provider == name.text
+        group = w.tree[name.parent].parent
+        start, height = w.tree[group].rect[1::2]
+        cells = [n for n in w.tree if n.role == 2 and start <= n.rect[1] < start + height]
+        expected = [str(rank + 1), provider, str(replies)]
+        for money, value, whole, partial in ((False, tokens, total[-3], unreported),
+                                              (True, cost, total[-2], unpriced)):
+            expected.append(figure(value, money, partial))
+            percent = share_label(value, whole)
+            if percent:
+                expected.append(percent)
+        assert [n.text for n in cells] == expected, (provider, [n.text for n in cells], expected)
+        for i, cell in enumerate(cells):
+            if cell.text.endswith("%"):
+                x, y, dx, dy = cell.rect
+                ax, ay, aw, ah = cells[i-1].rect
+                if wide:
+                    assert x >= ax + aw and abs(y + dy/2 - ay - ah/2) <= 1
+                else:
+                    assert y >= ay + ah and abs(x + dx - ax - aw) <= 1
+    return first, first + len(names)
+
+
+def provider_ranges(scene):
+    for span, case in ((24, "day"), (7, "week"), (30, "month"), (90, "quarter"), (7, "limits")):
+        now = 1600000000 if case == "limits" else NOW
+        data = snapshot(scene, span, now=now, zone="UTC")
+        report = compare_page((REF / f"{case}.out").read_bytes(), data)
+        rows, total = report["by_provider"], report["usage"][0]
+        with closing(usage_page(scene, span, 1, now=now, zone="UTC")) as page:
+            w = page.window
+            for width, height in ((480, 360), (1440, 900)):
+                w.send(16, 0, width, height)
+                redraw(w, "section-1")
+                start = 0
+                for _ in range(64):
+                    first, end = provider_page(w, rows, total)
+                    assert first == start and end > start
+                    if end == len(rows):
+                        assert not any(n.key == "usage-next" for n in w.tree)
+                        break
+                    redraw(w, "usage-next")
+                    start = end
+                else:
+                    raise AssertionError("provider paging failed")
+                check_frame(scene, w)
+                if start:
+                    redraw(w, "usage-prev")
+                    first, end = provider_page(w, rows, total)
+                    assert end == start
+                    for new_width in (751, 752, 480):
+                        w.send(16, 0, new_width, height)
+                        a, b = provider_page(w, rows, total)
+                        assert a <= first < b
+                        first = a
+                        check_frame(scene, w)
+
+
+def ranking_caps(root):
+    # Make the 65th name dwarf the first 64. The final model of g63
+    # falls past the 256-model cap but still belongs in both totals.
+    scene = Workspace(shutil.copytree(REF / "store", root / "caps"), editable=True)
+    path = scene.directory / "reply_usage.ktb"
+    usage = storage.decode(path.read_bytes())
+    records = []
+    for row in usage.rows:
+        if row[4] == 1600000000:
+            value = 10**12 if row[3] == "g64" else 1
+            records.append((*row[:5], value, 0, 0, 0, 0, value))
+    path.write_bytes(storage.encode(table.Table(usage.columns, tuple(records))))
+    data, _ = source.parse(snapshot(scene, 7, now=1600000000, zone="UTC").decode())
+    rows = data["by_provider"].value.rows
+    total, = data["usage"].value.rows
+    assert len(rows) == 64 and len(data["by_model"].value.rows) == 256
+    assert total[-3:] == (257, 257, None)
+    assert rows[0][0] == "g00" and rows[-1][0] == "g63"
+    with closing(usage_page(scene, 7, 1, now=1600000000, zone="UTC")) as page:
+        w = page.window
+        w.send(16, 0, 480, 360)
+        assert provider_page(w, rows, total)[0] == 0
+        assert labels(w).count("1.9%") == 2
+        w.send(16, 0, 1440, 900)
+        for _ in range(3):
+            redraw(w, "usage-next")
+        assert provider_page(w, rows, total)[1] == 64
+        check_frame(scene, w)
+
+
+def exact_shares(scene):
+    # Synthetic pages hit the arithmetic bounds without allocating the
+    # quarter-million source rows already exercised by statistics/check.
+    report = snapshot(scene, 7, now=NOW, zone="UTC").decode()
+    assets, _ = source.parse(report)
+    high = 4 * 262144 * 10**12
+    price = 4294967295999999
+
+    def measured(values):
+        return None if all(v is None for v in values) else sum(v or 0 for v in values)
+
+    for tokens, costs in (
+        ((high - 1, 1), (price - 1, 1)),
+        ((high * 999 // 1000, high // 1000), (1999, 1)),
+        ((high * 999 // 1000 + 1, high // 1000 - 1), (999, 1)),
+        ((high * 13 // 16 - 1, high * 3 // 16 + 1), (3, 13)),
+        ((13, 3), (15, 1)),
+        ((0, None), (None, 0)),
+        ((None, None), (None, None)),
+        ((1, 0), (None, 1)),
+    ):
+        total = (*assets["usage"].value.rows[0][:-3], measured(tokens), measured(costs), None)
+        # The desktop reader needs quoted labels, without shorthand cells.
+        rows = tuple((f"Provider {i}", None, 2, t, c, 1, 1)
+                     for i, (t, c) in enumerate(zip(tokens, costs, strict=True)))
+        report_rows = report
+        for key, cells in (("usage", (total,)), ("by_provider", rows)):
+            prefix = f"table {key} {{\n"
+            start = report_rows.index(prefix) + len(prefix)
+            stop = report_rows.index("\n}", start)
+            body = table.encode(table.Table(assets[key].value.columns, cells))
+            report_rows = report_rows[:start] + body + report_rows[stop:]
+        data = (HERE / "catalog.kn").read_bytes() + b"table usage_view {\ntab\n1\n}\n"
+        with closing(Display(scene, page=data + report_rows.encode())) as page:
+            for width in (480, 1440):
+                page.window.send(16, 0, width, 360)
+                assert provider_page(page.window, rows, total) == (0, 2)
+                check_frame(scene, page.window)
+
+
 def isolation(root):
     scene = fixture(root, "workspace")
     with connect(scene) as w:
@@ -135,6 +288,8 @@ def isolation(root):
         before = w.handover()
         assert click(w, "usage") == w.action(85) == ("usage", (30, 0))
         with closing(usage_page(scene, 30, 0, now=NOW, zone="UTC")) as page:
+            redraw(page.window, "section-1")
+            page.window.send(16, 0, 480, 360)
             assert "Private" not in "".join(labels(page.window))
             assert page.window.action(15) == ("back", ())
         assert w.handover() == before
@@ -157,6 +312,9 @@ def main():
         root = Path(folder)
         scene = Workspace(shutil.copytree(REF / "store", root / "tables"), editable=True)
         before = image(scene)
+        provider_ranges(scene)
+        ranking_caps(root)
+        exact_shares(scene)
         for size in ((480, 360), (1440, 900)):
             inspect_day(scene, size)
         ranges(scene)
@@ -168,7 +326,7 @@ def main():
                 pass
         assert image(scene) == before
         isolation(root)
-    print("usage: native ranges, rankings, timeline, first context, 480 and wide frames, draft and undo passed")
+    print("usage: full-range provider shares, exact totals, paging, timeline, first context, resize, draft and undo passed")
 
 
 if __name__ == "__main__":
