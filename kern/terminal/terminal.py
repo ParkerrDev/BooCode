@@ -146,7 +146,8 @@ def launch(private, slot, args, delivery=None):
             from transport import Transport
             sys.path.pop(0)
             adapter = Transport(args[0], private, extra[-1], *delivery)
-            extra = ["--deliver", *extra[1:], delivery[0]]
+            mode = "--deliver-review" if adapter.review_grok else "--deliver"
+            extra = [mode, *extra[1:], delivery[0]]
         command = [TASK, args[0], *extra, *args[1:]]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, pass_fds=pipes, restore_signals=False) as task:
@@ -174,11 +175,15 @@ def main(args):
                     or not path.is_file() or not os.access(path, os.X_OK)):
                 raise ValueError
             preview = args[index+3] == "--preview"
-            delivery = profile, path, preview
-            args = args[:index] + args[index+3+int(preview):]
+            end = index + 3 + int(preview)
+            review = args[end:end+1] == ["--review-grok"]
+            if review and profile != "Grok":
+                raise ValueError
+            delivery = profile, path, preview, review
+            args = args[:index] + args[end+int(review):]
         private, slot, args = options(args)
     except ValueError:
-        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview]]] STORE [THREAD ...]", file=sys.stderr)
+        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview] [--review-grok]]] STORE [THREAD ...]", file=sys.stderr)
         return 64
     if not os.isatty(0) or not os.isatty(1) or os.fstat(0).st_rdev != os.fstat(1).st_rdev:
         print("Use one terminal for input and output.", file=sys.stderr)

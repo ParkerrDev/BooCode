@@ -44,6 +44,7 @@
 
   proc key(code) {
     notice=0;
+    if reviewing>0 { return review_key(code); }
     if queue_edit>0 && blocked==0 {
       if code==3 { return stop_job(active); }
       if code==27 { return finish_edit(active,0); }
@@ -149,6 +150,7 @@
     }
     if is(sequence,seq_n,"200~") {
       if pane_count>0 && delivery[active]==1 && following[active]==0 { cancel_job(active,10); }
+      review_paste=reviewing;
       paste=1; paste_n=0; insert_n=0; prefix=0;
     }
     return 0;
@@ -170,6 +172,7 @@
     paste_n=paste_n+1;
     if paste_n<6 { return 0; }
     paste=0; paste_n=0;
+    if review_paste!=0 { review_paste=0; return 0; }
     if editing==0 || blocked==1 || picking!=0 || pane_count==0 || insert_n==0 { return 0; }
     notice=0;
     if insert_n>len(inserted) { notice=5; return 0; }
@@ -191,6 +194,7 @@
     if b==27 { escape=1; seq_n=0; return 0; }
     if b==17 || b==3 || (b==7 && sending==1) { escape=0; return key(b); }
     if escape>0 { return escape_byte(b); }
+    if reviewing>0 { return key(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
     if picking!=1 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
     if pending_n==0 && b>=128 && b<192 { return 0; }

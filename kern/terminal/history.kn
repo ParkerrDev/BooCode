@@ -50,7 +50,7 @@
   # Rust Transcript::lines appends a transient reply on the latest
   # page. The accepted prompt is already saved, so render that row once.
   proc display_message(p,r) {
-    if before[p]!=0 || live_prompt[p]==0 || live_bound(p)==0 ||
+    if before[p]!=0 || live_size[p]==0 || live_prompt[p]==0 || live_bound(p)==0 ||
        integer_at(messages,0,r)!=live_prompt[p] { return add_message(r); }
     let body=cell(messages,3,r);
     if require_text(body)+live_size[p]+provider_n+144>len(page_text)-page_n { return add_message(r); }

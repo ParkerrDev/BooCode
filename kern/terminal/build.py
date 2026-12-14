@@ -43,7 +43,7 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("private", "live", "view", "delivery", "queue", "text", "editor", "history", "screen", "keys"):
+    for part in ("private", "live", "view", "delivery", "queue", "text", "editor", "history", "review", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
