@@ -43,6 +43,37 @@ repeat the ID and describe each retry file in attachment ID order.
 Missing values are `~`. No provider starts. Reopen with `threads`,
 `messages ID` or `table NAME 1` for the full stored rows.
 
+## Desktop pane transactions
+
+The [desktop](../desktop/README.md#local-workspace) builds this same
+executable. Its private command is
+`store DIR pane-change KIND SLOT VALUE VERSION ACTIVE ID...`.
+The last one to four IDs are the full order the window displayed.
+SLOT and ACTIVE are one-based positions. The store checks the order
+under the exclusive lock before planning any write.
+
+| Kind | Operation | Value and version |
+| --- | --- | --- |
+| 1 | Split | 0 and 0 |
+| 2 | Create child and freeze handoff | 0 and 0 |
+| 3 | Close a pane | 0 and 0 |
+| 4 | Replace a pane with a new thread | 0 and 0 |
+| 5 | Fork a message belonging to SLOT | Message ID and exact version |
+| 6 | Open a different thread in SLOT | Thread ID and 0 |
+
+[panes.kn](panes.kn) stages the new order and related records in one
+KTL1 frame. It replays that frame in memory and emits the new
+`desktop-view` as a little-endian 32-bit byte length followed by Kern forms.
+The host starts the replacement renderer and restores editors by thread
+ID. After reading the first complete frame, the host writes byte 1 to
+standard input and checks the exit status before switching windows.
+EOF or a different byte cancels the operation. The host limits the
+exchange to 15 seconds. An interruption after acknowledgement requires
+reloading the store to determine whether the frame committed.
+
+[panes_test.py](../desktop/panes_test.py) exercises this exchange
+through the two compiled tasks. Run `bin/guard kern/desktop/check`.
+
 The CLI reads request text before locking and rejects input over 2 MiB
 after the first excess byte. The planner applies role-specific limits.
 Under `begin_write()` it checks the committed log, replays current rows,

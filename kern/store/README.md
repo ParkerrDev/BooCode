@@ -98,6 +98,11 @@ layout and refuses an empty selection. Explicit IDs override the saved
 layout for that query only. The original `workspace` and `workspace-grid`
 cases compare both forms with Rust.
 
+`store DIR desktop-view` adds message versions, a focus hint and up to
+six other threads from the selected projects for the writable desktop.
+It always reads the saved order. Use the [branch build](../branch/README.md#desktop-pane-transactions)
+to change that order and create the associated thread in one transaction.
+
 [The Rust fixture](../../examples/store_reference/panes.rs) freezes 19
 calls to `save_layout` with the error and `layout` result after each.
 [layouts.py](layouts.py) checks the sequence with continuous replay and

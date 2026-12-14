@@ -134,7 +134,7 @@ it keeps the base advance and the entire original byte interval. Other
 unsupported bases reserve one em each. Standalone unsupported combining
 marks in that block, U+200D and U+FE00 through U+FE0F reserve zero.
 These estimates preserve input bytes. Full normalization, bidi, joining
-scripts, emoji sequences, font discovery, grapheme editing and Unicode
+scripts, emoji shaping, font discovery and Unicode
 line breaking remain open. Pango still draws text and supplies pointer
 geometry. The native comparison excludes rasterization and mark offsets.
 
@@ -254,8 +254,14 @@ Rune `field_key`, `field_move` and `field_edit` (Kern `4acfdab`) handle the
 Linux key decisions. The replay starts at the end of each draft. It covers
 Left, Shift+Left, Right, Backspace, Delete, Select All and printable ASCII.
 Event 13 clicks a title or tab, 14 inserts pasted text and 15 with Shift
-inserts a newline. Arrow and deletion targets are scalar boundaries.
-Grapheme clusters, IME, soft-line motion, undo and submit remain open.
+inserts a newline. [Rune grapheme scanning](../rune-needs/README.md#field-editing)
+from Kern `8e85897` uses P3's Unicode 18 data. Left and Right follow
+graphemes. Backspace can remove a single combining mark. The desktop
+allocates the field buffer to match its 1 MiB text arena so scanning
+never starts partway through a long grapheme. `grapheme_test.py` compares
+six live keyboard actions at 228 carets with the Rust capture, including
+the selection, removed bytes and surviving text. Visual bidi movement,
+IME, soft-line motion, undo and submit remain open.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
 
@@ -294,9 +300,10 @@ and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
 restore, scroll a conversation, return to its end or pick a turn from the map.
 Click inside the prompt to place the caret or Shift-click to extend the
 selection. Pango uses the displayed line and scroll offset. Kern checks
-the visible editor and UTF-8 boundary. Wheel events move 48 points per step. Other
-controls are visual only. There is no writeback, provider connection,
-send or OS clipboard support. Closing the process discards the drafts.
+the visible editor and UTF-8 boundary. Wheel events move 48 points per step.
+Samples and `--store` keep every change in the running window. Closing
+the process discards the drafts. Provider runs, send and OS clipboard
+support remain open in both modes.
 
 `workspace_test.py` checks saved and selected panes, including an unloaded
 first turn, a 600,000-byte reply, custom providers and invalid selections.
@@ -304,6 +311,47 @@ It also checks that a second process can edit and compact the store while
 the first window retains its snapshot. It creates a parent and child,
 saves the child first, compacts the store and checks both messages appear
 in the correct panes after reopening.
+
+### Local workspace
+
+Use `kern/desktop/window.py --workspace DIR` for local pane changes.
+Start with a disposable copy of the imported store. It needs a saved
+order of one to four threads. If the copy has no saved order, pick an ID
+from `kern/desktop/build/store DIR threads` and run
+`kern/desktop/build/store DIR save-layout ID`. Opening a window alone
+does not change the order. The sidebar also shows up to six other
+threads from the open projects.
+
+| Action | Shortcut | Result |
+| --- | --- | --- |
+| Split | Ctrl+T | Add a new thread in the active project |
+| Delegate | Ctrl+Shift+T | Add a child with the parent's handoff and folder |
+| New | Ctrl+N | Replace the active pane with a new thread |
+| Close | Ctrl+W | Remove the pane and keep its thread |
+| Select | Ctrl+1 through Ctrl+4 | Focus an open pane |
+| Reload | Ctrl+R | Read current history and the saved order |
+| Quit | Ctrl+Q | Confirm before discarding any unsent text |
+
+Click a sidebar thread to focus it or open it in the active pane. Fork
+copies through the selected version of a message. It opens a new pane
+when there is space and replaces the source pane when all four are open.
+New threads use the source provider if it is enabled and supported by
+the store. Otherwise they use Codex if enabled. No command starts an agent.
+
+The [pane transaction](../branch/README.md#desktop-pane-transactions)
+checks that the saved order still matches the window. A separate renderer
+must reconstruct the first frame before the write commits. The old window
+keeps its drafts if another client changed the order or edited the fork
+target. A close, replacement or reload that would lose typing is refused.
+Selection, scroll, divider positions and text move with surviving threads
+in memory. Only thread changes and pane order persist across launches.
+Private text stays out of the project drafts and prompt catalog.
+
+`panes_test.py` checks all six writes, reload, hidden drafts, caret and
+divider restoration, two competing windows and a changed message version.
+It rejects a broken renderer handover and a closed confirmation pipe. It
+interrupts a child write at four offsets, checks the original threads and
+layout, retries to the exact original record and refuses a damaged checksum.
 
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
@@ -394,7 +442,7 @@ cover excess and duplicate rows, invalid pane, wrong thread and bad flags.
 | --- | --- | --- |
 | No floor or round for floats in tasks | `floor64` adds and subtracts 2^52 | Open |
 | Single include directory | `build.py` assembles private fragments and imports shared Rune files | Kern `364b3e3` supports source includes |
-| Native store integration | `forms.kn` reads a snapshot from the Kern store | Read-only panes work. Live updates and writeback remain open |
+| Native store integration | `forms.kn` reads a snapshot from the Kern store | The workspace writes pane order, threads and forks. Other clients' changes require Reload |
 | Complex shaping and font fallback | Static Latin faces and bounded estimates outside the supported range | Shared Rune work remains |
 | A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`) reports only `E03 expected a name` | Renamed | Open |
 
