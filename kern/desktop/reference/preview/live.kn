@@ -1,0 +1,13 @@
+table preview {
+changed keys delta body
+0 "running-61 work" "" ""
+1 "running-61 work live-reply-61" "Café " "Café "
+1 ^ "雪" "Café 雪"
+1 ^ " 🦀" "Café 雪 🦀"
+1 ^ " e" "Café 雪 🦀 e"
+1 ^ "́" "Café 雪 🦀 é"
+1 ^ "\nSecond line" "Café 雪 🦀 é\nSecond line"
+0 ^ "" ^
+0 "" ^ ""
+1 limit "é雪" "é"
+}
