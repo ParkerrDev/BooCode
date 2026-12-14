@@ -33,7 +33,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 57e1ddd, rune/bidi | Parley Analyzer and Rune layout_rich_with, 7601 paragraphs, 315 measured layouts and 534 visual lines per pin | 12 controls, 27 rejections, 4 mutations and 20000 optional stress cases per pin |
 | 5dd91ec, rune/bidi_hit | both pins, 2624 carets, 24707 hits, 15456 directed selections | 49 refusals, 4 mutations and 400 optional stress layouts per pin |
 | ac6cb04, rune/rtl | both pins, 15024 exact glyph layouts plus 1060 symbol fallbacks per pin | 15 malformed cases, 6 mutations, 338 geometry queries per profile and 49656 optional stress layouts per pin |
-| 7b08811, rune/rtl_wrap | both pins, 260 measured layouts, 750 rows and 63965 editing queries per pin | 20 malformed requests, 9 fallbacks, 7 mutations and 300 optional stress layouts with 86468 queries per pin |
+| 7b08811 and 9b32e59, rune/rtl_wrap | both pins, 714 measured layouts, 1623 rows and 153064 editing queries per pin | 20 malformed requests, 19 fallback controls, 13 mutations, Hebrew controls and optional stress with 600 editing layouts and 14001 punctuation layouts |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -390,8 +390,11 @@ where the entire field can use weight 400, scale one, start alignment
 and Rune's default line height of 1.25 times the pixel size.
 
 1. Branch before [shape](../desktop/src/text.kn) divides the text into
-   spans. Initialize the separate two-face bank as above. Keep one copy
-   of each shared buffer and include. Copy `ntext_n[hit]` UTF-8 bytes
+   spans. Initialize the separate two-face bank as above. Keep font
+   bytes read-only and verify both hashes. The Inter substitution pass
+   uses its own scratch records. Include the shared font reader,
+   `FontCluster` and `font_clusters` only once. Never repurpose a live
+   desktop face slot or discover extra system fonts. Copy `ntext_n[hit]` UTF-8 bytes
    from `ar` at `ntext_s[hit]` to `gb_text`. Keep editing positions
    relative to the slice. Use `rw_prepare(n,mode,18,pixels,width,1)` for
    wrap-anywhere, or 0 for ordinary wrapping. Use mode 0 auto, 1 LTR or
@@ -400,11 +403,10 @@ and Rune's default line height of 1.25 times the pixel size.
    before calling if these conditions fail or the text exceeds 4096 bytes.
 2. A nonzero status invalidates the whole result. Codes 1 through 4
    match the single-line shaper. Code 5 covers empty text and missing
-   line geometry. Keep the existing path for unsupported fields, including
-   mixed Latin letters and Arabic, Hebrew, tabs, CRLF, isolates and
-   stacked marks. The mixed cases tested here use Arabic letters,
-   Western and Arabic-Indic digits, punctuation, spaces and LF. Use
-   separate preparations for independent paragraph directions.
+   line geometry. Keep the existing whole-field path for unsupported
+   input. Do not draw a prefix, merge runs from separate layouts or
+   reuse a stale caret index. Use separate preparations for independent
+   paragraph directions.
 3. On success `rw_reply[0].lines` includes an empty row after a final LF.
    Use `bh_lines` for byte stops, press bands and enclosing paint bounds.
    Update the field's height from the layout before computing scroll
@@ -438,12 +440,45 @@ and cluster byte 9. Selecting [0,10) gives two boxes meeting at y = 20.
 The integration check replays both affinities and every pair of
 selection endpoints for each default layout.
 
+### Mixed Arabic and Latin
+
+Use the same multiline call for identifiers, paths and filenames.
+Preserve punctuation, spaces and digits in the input. The shaper
+groups by script, face and resolved level. In `سَلام AV.txt` the letters
+of the filename come from Inter but Noto supplies the period. The
+Arabic letter and its mark have one editing range. A change to the
+filename can affect the entire line, including its RTL origin.
+
+At 17 px, width 72, auto direction and wrap-anywhere, the two lines
+end at bytes 11 and 17. A one-pixel caret at byte 11 upstream lands
+near x = 35.841 on row 0. Downstream it lands at x = 72 on row 1.
+A hit at (45,30) gives byte 13 downstream and clicked byte 12.
+Selecting [0,13) paints x = 35.841 to 72 from y = -8 to 21 and
+x = 24.413 to 46.709 from y = 21 to 49, rounded to three decimals.
+
+The extension accepts printable ASCII, U+060C, U+061B, U+061F and
+U+066A through U+066C alongside the existing Arabic subset. It leaves
+accented Latin, isolates, tabs, CRLF and stacked marks on fallback.
+Neither reviewed face covers the 27 Hebrew letters U+05D0 through
+U+05EA. Both Rust probes returned glyph zero even though the advances
+were positive. Inter runs longer than 512 graphemes and substitutions
+combining multiple graphemes, such as the arrow in `a=>b`, return
+status 4. The run bound limits substitution work before wrapping.
+The unwrapped `rt_shape` entry point keeps its original repertoire.
+
 ### Multiline comparison
 
 `kern/rune-needs/check --rust` builds the desktop probe from shared
 `rune/bidi_hit/oracle.rs` and compares the new path against that pin
-and frozen captures on both CPUs. The checked run reused offline
-libraries with `P3_DESKTOP_DEPS="$HOME/.cache/p3-agents/desktop/target/debug/deps"`.
+and frozen captures on both CPUs. Add `--rtl-stress` for the seeded
+and punctuation batches against the desktop pin. The checked run
+used these offline dependencies and the default guard slot.
+
+```sh
+P3_DESKTOP_DEPS="$HOME/.cache/p3-agents/desktop/target/debug/deps" \
+  kern/rune-needs/check --rust --rtl-stress
+```
+
 For both fresh pins build the same probe as in shared
 `rune/bidi_hit/README.md` for the first pin and with the desktop
 `rune_text`, `rune_core` and `parley` libraries as in [replay.py](replay.py)
@@ -458,16 +493,24 @@ PYTHONPATH="$KERN_TREE" bin/guard python3 -B -m rune.rtl_wrap.test_wrap \
   --rust17 "$probes/ref17" --rust18 "$probes/ref18" --stress
 ```
 
-On each pin and CPU the two batches matched 560 layouts, including
-427 multiline, 1569 rows, 10692 carets, 80529 hits and 59212 directed
-selections. Rust measured line metrics, glyphs, cluster origins and
-editing results independently. Kern received only fonts, input bytes,
-options and queries. Thirteen strict laws check break decisions,
-row indices and rounding. Five pure mutations failed with E34. Two
-task mutations changed the aligned origin or paint bounds and failed
-both layout and geometry comparisons. Capacity controls include 4096
-LFs and 2048 separately wrapped letters. A truncated query on fallback
-also fails. These tests do not verify rasterization or desktop dispatch.
+Per Rust pin and CPU the original and mixed batches matched 1314
+layouts, 3152 rows and 340420 editing queries. The 754 new mixed cases
+include 480 multiline layouts, 14536 carets, 98511 hits and 76940
+directed selections. Rust measures line metrics, glyphs, visual origins
+and editing results independently. Kern receives only fonts, input
+bytes, options and queries.
+
+The additional sweep covers all 10201 pairs of printable ASCII and six
+Arabic punctuation characters after an Arabic prefix, then 3800 seeded
+fields. Of these 13985 match the complete Rust layout. For the other
+16 Rust shared an advance between graphemes. Each returned status 4
+with zero counts. The replay identifies those cases from the Rust
+glyphs. Twenty-three strict laws check the integer decisions. Ten pure
+mutations failed with E34. Removing Inter kerning or changing the
+aligned origin or paint bounds changed both layout and geometry.
+Capacity checks cover 4096 LFs, 2048 wrapped Arabic letters, the 512
+grapheme Inter limit and oversized runs. A short skipped query fails
+even on fallback. Rasterization and desktop dispatch remain untested.
 
 ## Visual line navigation
 
