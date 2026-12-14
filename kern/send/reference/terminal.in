@@ -1,0 +1,26 @@
+edit 0 7
+タブ	start 1 0
+saved 1 0
+edit 2 7
+changedstart 3 0
+saved 3 0
+cancel 4 0
+start 5 0
+saved 5 0
+now 6 0
+release 6 0
+edit 7 6
+followstart 8 0
+edit 9 4
+nextstart 10 0
+earlier 11 0
+ack 12 0
+done 13 0
+pause 14 0
+resume 15 0
+withdraw 16 0
+edit 17 4
+morestart 18 0
+resume 19 0
+pause 20 0
+withdraw 21 0
