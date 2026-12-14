@@ -1370,6 +1370,52 @@ inventory. The next step is to show these details in the writable desktop.
 Live tool updates, per-call timings from the native provider and actual
 device interaction remain open. No real provider or account was used.
 
+### Expand saved calls in a reply, December 14
+
+Private `7049b06cccc90eee83bf1995eb888d0e72cfaa89` connects the
+[desktop](../kern/desktop/README.md#saved-tool-activity) to that reader.
+Click the call count to see four rows at a time. Older and Newer reach
+the latest 64. The selected reply stays visible, with one expansion per
+pane. Reload closes the lists. The original Rust view uses a scrolling
+list with icons.
+
+On strixy the guarded desktop suite ran through `slop` at `f5abde5`.
+All 17 scenes matched, including 7,079 boxes, 985 text widths and 5,010
+picks. The mixed editor replay matched 828 glyphs, 720 pointer hits,
+1,372 key transitions and 553 highlights. The terminal suite with
+`--rust` passed through the same build's `kern` alias, including delivery,
+queue recovery, previews, reviews and OpenCode. The boundary inventory
+and ShellCheck passed. No live provider or user session was involved.
+
+On [Slop 8bcecea](https://github.com/ParkerrDev/slop-lang/commit/8bcecea364aaa914cb34c48eae6e9ef7f671145b)
+the two compiler names built identical native desktop and standalone
+store binaries, also byte-identical to the versions built at `f5abde5`.
+The 12 Rust store comparisons passed again. On x86-64 and emulated ARM64,
+`python3 -B -m rune.rtl_nav.test_hard --rust18 BIDI_HIT VISUAL` passed
+the frozen profile and live Rune `30b9bd61eef04f10d510a97c65446ed38aa895b8`.
+The replay covered 441 layouts, 8,106 carets, 68,577 hits, 49,431
+selections and 315,534 key transitions per profile and target.
+
+`bin/guard python3 -B kern/desktop/work_test.py --rust` covered 15 sets
+of Rust duration and count labels, the largest 132,688-byte packet,
+132 damaged packets, seven invalid summaries, a damaged activity table
+and an offline watched Claude fixture. Offscreen paint exposed clipped
+durations and counts at 320 pixels. The corrected layout also passed
+at 480 and 1,420 pixels. The full suite measured 3.67 ms median for six
+expansions in 8, 40 and 2,048-message histories including pipe reads,
+native layout and Python decoding. The focused rerun measured 4.24 ms.
+Both exclude GTK paint.
+
+**Measured cost.** The [paired reader test](../kern/desktop/work_test.py)
+used four panes, 8,192 messages and 4,096 replies with both captions.
+Across 20 alternating pairs the prior `5ac2772` standalone store returned
+314,263 bytes in 4.081 ms median. The new reader returned 533,850 bytes
+in 6.985 ms. All other snapshot bytes matched. The extra 219,587 bytes
+and 2.904 ms matter near the 1 MiB limit. Reduce transfer overhead and
+measure again. Live tool updates, timings for native calls and GTK
+interaction remain open. The Python host still carries events. Overall
+feature completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
