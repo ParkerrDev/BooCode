@@ -106,14 +106,6 @@ fn chip_label(title: &str) -> String {
     }
 }
 
-/// The pull request number a GitHub URL ends with, for the menu.
-fn pull_label(url: &str) -> String {
-    url.rsplit('/')
-        .next()
-        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        .map_or_else(|| "Pull request".into(), |n| format!("PR #{n}"))
-}
-
 impl Studio {
     pub fn thread_link(&self, thread: i64) -> Option<ThreadLink> {
         Some(ThreadLink {
@@ -239,7 +231,7 @@ impl Studio {
         self.thread_link(id)?;
         let c = self.data.colors;
         let what = match &reference {
-            Reference::Pull(url) => pull_label(url),
+            Reference::Pull(url) => thread_link::pull_label(url),
             Reference::Thread(_) => "Thread link".into(),
         };
         let shortcut = if cfg!(target_os = "macos") {

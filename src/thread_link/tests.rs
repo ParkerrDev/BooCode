@@ -146,3 +146,10 @@ fn links_open_only_threads_of_this_workspace() -> crate::Result<()> {
     assert!(store.thread_link(id.saturating_add(100)).is_err());
     Ok(())
 }
+
+#[test]
+fn a_pull_request_is_named_by_its_number() {
+    assert_eq!(pull_label("https://github.com/o/r/pull/7"), "PR #7");
+    assert_eq!(pull_label("https://github.com/o/r/pull/"), "Pull request");
+    assert_eq!(pull_label("https://github.com/o/r/pull/7x"), "Pull request");
+}

@@ -3,7 +3,6 @@
 //! `p3code open` resolve them, and the composer shows them as chips.
 
 use crate::{Result, Store, Thread, check};
-use rusqlite::OptionalExtension;
 use std::{fmt, io::Read, ops::Range};
 
 pub const PREFIX: &str = "p3code://thread/";
@@ -175,6 +174,15 @@ fn labelled(before: &str) -> Option<(usize, String)> {
     Some((line.checked_add(open)?, label))
 }
 
+/// The name a thread list gives a pull request URL, such as `PR #42`.
+#[must_use]
+pub fn pull_label(url: &str) -> String {
+    url.rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map_or_else(|| "Pull request".into(), |n| format!("PR #{n}"))
+}
+
 /// What Copy reference puts on the clipboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reference {
@@ -270,17 +278,40 @@ impl Store {
     /// # Errors
     /// Rejects an unknown thread.
     pub fn thread_reference(&self, thread: i64) -> Result<Reference> {
-        let link = self.thread_link(thread)?;
-        let pull = self
-            .db()?
-            .query_row(
-                "SELECT url FROM github_links WHERE thread=? AND url LIKE 'https://github.com/%/pull/%'
-                 ORDER BY rowid DESC LIMIT 1",
-                [thread],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let pull = self.thread_by_id(thread)?.pull;
+        let link = ThreadLink {
+            workspace: self.workspace_id()?,
+            thread,
+        };
         Ok(pull.map_or(Reference::Thread(link), Reference::Pull))
+    }
+
+    /// `text` with each bare link to a thread here written as a Markdown link that names
+    /// the thread, as the desktop sends a chip. Labelled links, links to other workspaces
+    /// and links to threads that are gone stay as they are.
+    #[must_use]
+    pub fn name_thread_links(&self, text: &str) -> String {
+        let Ok(workspace) = self.workspace_id() else {
+            return text.to_owned();
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut at = 0;
+        for found in find(text) {
+            if found.label.is_some() || found.link.workspace != workspace {
+                continue;
+            }
+            let (Some(before), Ok(thread)) = (
+                text.get(at..found.range.start),
+                self.thread_by_id(found.link.thread),
+            ) else {
+                continue;
+            };
+            out.push_str(before);
+            out.push_str(&found.link.markdown(&thread.title));
+            at = found.range.end;
+        }
+        out.push_str(text.get(at..).unwrap_or_default());
+        out
     }
 }
 
