@@ -25,7 +25,7 @@ comparison covers only the inputs below. The two pins still differ in
 | Shared Kern commit | Rust reference and frozen coverage | Extra cases per CPU |
 | --- | --- | --- |
 | ce2410c, rune/line | rune-taffy LayoutStore, 3000 lines with 13563 child sizes and origins, exact binary32 digest | 4 boundary rows, 14 malformed requests |
-| 4074c5e, rune/font | rune-text layout_rich, 32 runs with exact cluster ends, glyph IDs and binary32 advances, 286 greedy paragraphs | 7 synthetic runs, 37 invalid requests, 891 single glyphs, 88209 pairs and 88 labels |
+| 4074c5e, rune/font | rune-text layout_rich, 32 runs with exact cluster ends, glyph IDs and binary32 advances, 286 greedy paragraphs | 7 synthetic runs, 37 invalid requests, 891 single glyphs, 88209 pairs and 697 labels |
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
@@ -42,8 +42,9 @@ The private [pane table](reference/panes.kn) stores both binary32 fields for
 [grid.rs](../../desktop/src/grid.rs) grow shares, four parent widths, a
 six-point gap and synthetic bounds. The check also compares 17 x positions
 and widths against the existing Rust [scene boxes](../desktop/reference),
-rounded with the desktop's 1/64 point rule. It covers the workspace in all
-three scenes plus the title and quick actions rows in both wide scenes.
+rounded with the desktop's 1/64 point rule. It covers the workspace in
+`chat-black`, `chat-light` and `compact-black` plus the title and quick
+actions rows in both wide scenes.
 It derives the brand widths from [the asset dimensions](../../assets/brand.rs)
 and the row insets and gaps from [sidebar.rs](../../desktop/src/sidebar.rs).
 
@@ -67,12 +68,14 @@ using the locked rune-text and explicit font bytes with system discovery off.
 Every complete width matched bit for bit before applying the cutoff.
 The Rust replay used the P3_DESKTOP_DEPS override with the locked build.
 
-The three [scene references](../desktop/reference) have 88 single-line labels
+The 17 [scene references](../desktop/reference) have 697 single-line labels
 with wrapping disabled. The check compares all their text widths after Rune's
-1/64 point ceiling and thousandth rounding. Six truncate. For those labels
+1/64 point ceiling and thousandth rounding. Of these, 41 truncate. For those labels
 the adapter shapes shorter prefixes with trailing blanks removed and an
 ellipsis, using the half-pixel fit allowance in Rune's
-`runtime/commit/text_layout/elision/fitting.rs`. This exercises measurement
+`runtime/commit/text_layout/elision/fitting.rs`. Two provider labels in
+`clamped-light` have zero available width. Both keep the measured advance
+of the ellipsis even when completely clipped. This exercises measurement
 on the sample labels. General grapheme truncation and rich text remain open.
 
 ### Example for the desktop text pass

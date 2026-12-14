@@ -110,7 +110,9 @@ def check_labels(command, faces):
         width = widths[0]
         if len(widths) > 1 and width > fit:
             clipped += 1
-            width = next(w for w in widths[1:] if w <= fit)
+            # Rune still lays out the ellipsis in a zero-width box.
+            # The renderer clips it, but the reference keeps its advance.
+            width = widths[-1] if limit == 0 else next(w for w in widths[1:] if w <= fit)
         got = milli(max(0, ceil((width - .001)*64)))
         assert got == expected, (scene, ident, got, expected, limit)
     assert next(rows, None) is None
@@ -129,6 +131,6 @@ def check_fonts(folder, checkout, live):
         check_table(command, [*fonts, mono], rust)
         assert rust is None or next(rust, None) is None
         count, clipped = check_labels(command, [*fonts, mono])
-        assert (count, clipped) == (88, 6)
+        assert (count, clipped) == (697, 41), (count, clipped)
         print(arch, "32 Rune runs, 891 desktop glyphs, 88209 pairs and", count,
               "unwrapped desktop labels including", clipped, "ellipses", flush=True)
