@@ -18,7 +18,7 @@ no windows.
 The [replay](replay.py) ran on Linux x86-64 and ARM64 under QEMU. Public
 Kern pins Rune 6310d14246e7dc3955f74990ef5604388c18e086 and Taffy 0.15.0.
 The Rust desktop locks Rune 30b9bd61eef04f10d510a97c65446ed38aa895b8
-and Taffy 0.15.1. The six layout and font captures matched at both pins
+and Taffy 0.15.1. The seven layout and font captures matched at both pins
 on these inputs. Grapheme targets differ with the Unicode dependencies.
 The pins also differ in [other behaviors](../rune-needs.md).
 
@@ -28,6 +28,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 4074c5e, rune/font | rune-text layout_rich, 32 runs with exact cluster ends, glyph IDs and binary32 advances, 286 greedy paragraphs | 7 synthetic runs, 37 invalid requests, 1089 single glyphs, 107811 pairs and 697 labels |
 | eb958ce, rune/font/unicode.kn | 48 shaped runs across two family orders, 22 combining-mark wraps | 12 synthetic runs, 18 invalid requests and a missing fallback control |
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
+| a5c1fd5, rune/linebreak | 122867 scalar flags, 1044 wraps, 450 also measured from Inter | 8 boundary paragraphs, 26 rejections and 2 shaping errors |
 | 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
@@ -49,6 +50,60 @@ rounded with the desktop's 1/64 point rule. It covers the workspace in
 actions rows in both wide scenes.
 It derives the brand widths from [the asset dimensions](../../assets/brand.rs)
 and the row insets and gaps from [sidebar.rs](../../desktop/src/sidebar.rs).
+
+## Unicode line breaks
+
+Use the opt-in `rune/linebreak` path for paragraphs that currently pass
+through [shaped_span and wrap_lines](../desktop/src/text.kn). It leaves
+existing font and greedy records unchanged. Both Rust pins use strict
+Parley line analysis with the Chromium override. P3's icu_segmenter 2.4.0
+and the public pin's 2.3.0 returned identical V1 data, soft flags and
+wrapped ends on the checked inputs. Unlike caret motion, line analysis
+needs no Unicode version argument.
+
+1. Use the include order from `rune/linebreak/linebreak.kn`. The desktop
+   already includes greedy. Omit the stream driver and its two buffers.
+   For plain text, copy the complete paragraph from `ar[s,s+n)` into
+   `lb_text`. Preserve paragraph context across font and cache boundaries.
+2. After `shape`, set `lb_atoms[i].end = atoms[i].stop - s` and copy
+   `atoms[i].advance`. Keep whole graphemes, ligatures and CRLF together.
+   Use the same 16384 units per pixel as the current width limit.
+3. Call `lb_analyze(n)`. A negative result means the paragraph requires
+   dictionary segmentation. Otherwise pass its return value as the
+   second argument to `lb_project(n,scalar_count,atom_count)`. Copy
+   `lb_softs[i]` and `lb_kinds[i]` over the provisional atom flags.
+   This replaces the per-run space, hyphen and Han heuristics in the
+   plain-text path. Keep computed flags out of the reusable run cache.
+4. Keep the existing greedy loop and `note_line` for line extents. Use
+   mode 1 when the source requests emergency wrapping. If only byte ends
+   are needed, `lb_paragraph(n,atom_count,limit,mode)` runs all three
+   steps and returns a count. Add `s` to each `lb_ends[i].stop`.
+   Keep the current path for inline boxes and synthetic padding atoms
+   that have no distinct range in the original text.
+
+For example, `漢字、` with three equal advances and room for two atoms
+breaks at local bytes 3 and 9. The closing comma stays with the second
+ideograph. Run the shared `rune/linebreak/shape.kn` example for a single
+family or use separate shaped atoms for scripts the font path cannot
+measure.
+
+The checks use 58 inputs, nine widths and both modes. They cover CJK
+punctuation, ASCII punctuation, spaces, negative numbers, hyphens, marks,
+CRLF, explicit separators, zero width spaces, joiners, flags and emoji.
+The 450 native Inter layouts are a subset of the 1044 comparisons. They
+include missing Han using glyph zero. A marked Han base missing from
+Inter and emoji outside the supported shaper both reject. A separate
+`rune/linebreak/corpus.py` replay checked 533027 flags from local ICU
+test strings and seeded mixtures on both targets against both probes.
+Changing the space, hyphen-digit, U+2029 or combining-mark rule caused
+E34 on each CPU.
+
+Bound each request to 65536 UTF-8 bytes and at most that many atoms.
+Malformed records and splits inside a scalar, CRLF or mandatory line
+atom fail the task. The stream also rejects dictionary runs. The
+single-family shaping example accepts at most 4096 bytes. This work
+does not add font coverage, discretionary hyphen rendering, bidi,
+pretty wrapping, mixed wrapping policies or desktop wiring.
 
 ## Field editing
 
@@ -138,8 +193,8 @@ the byte count and the UTF-8 bytes. Mono inline code uses the original
 binary32 product of 14 and 0.9. Weights 670 and 700 select SemiBold here.
 Split hard lines for widest-line measurements and keep the desktop's own
 `run_width` rounding. Carry cluster byte offsets back into the arena.
-For wrapping, pass the last three cluster fields to greedy with the width
-in 16384ths of a pixel. Keep inline padding separate.
+For regular wrapping use the [paragraph adapter](#unicode-line-breaks)
+to derive the break flags across the whole text. Keep inline padding separate.
 
 ### Unicode and fallback
 
@@ -182,7 +237,7 @@ with E34 on both targets.
 
 This covers a bounded left-to-right subset. The host still needs system
 font discovery, full normalization, bidi, joining scripts, emoji sequences,
-Unicode break opportunities, font variation, wide mono cells, rasterization
+dictionary breaks, font variation, wide mono cells, rasterization
 and atlas upload. Kerning across uncomposed mark boundaries and per-script
 OpenType features remain open.
 
@@ -192,10 +247,9 @@ OpenType features remain open.
   to line_solve after subtracting parent insets. Lengths are in 64ths of a
   point, factors in 1024ths. One forward line accepts up to 4096 children.
   Keep cross-axis sizing, absolute positioning and alignment in the desktop.
-* Pass shaped atoms and real Unicode break opportunities from the desktop
-  text pass to greedy_mark and greedy_break. Preserve byte ranges and group
-  ligatures. The task handles up to 65536 atoms. Pretty wrapping, truncation,
-  selection and shaping remain separate.
+* Adopt the [Unicode line break path](#unicode-line-breaks) after comparing
+  wrapped heights and byte ranges in the desktop scenes. Keep the existing
+  layout for inline boxes until their boundaries are mapped.
 * Store field_shift per focused input. Pass the downstream cursor and a
   pixel-rounded stroke in 64ths of a device pixel. Apply field_reveal in
   128ths on each clipped scroll axis. Focus routing, preedit geometry,
