@@ -1,22 +1,36 @@
   # A hit is over display graphemes, even when Rune shaped several
   # together. Parley divides a ligature's advance evenly. Midpoint ties
   # select the leading edge. gb_text still holds the complete paragraph.
-  proc cluster_caret(first, stop, x: f32, origin: f32, advance: f32) {
+  proc grapheme_step(first, stop, advance: f32): f32 {
     var pieces = 0;
     var p = first;
     while p < stop {
       p = gb_scan(p, stop, 18, 1);
       pieces = pieces + 1;
     }
-    let step = advance / f32(pieces);
+    return advance / f32(pieces);
+  }
+
+  proc cluster_caret(first, stop, x: f32, origin: f32, advance: f32) {
+    let step = grapheme_step(first, stop, advance);
     var left = origin;
-    p = first;
+    var p = first;
     while p < stop {
       if x <= left + step / f32(2) { return p; }
       left = left + step;
       p = gb_scan(p, stop, 18, 1);
     }
     return stop;
+  }
+
+  proc group_advance(first, stop): f32 {
+    var i = first;
+    var advance = f32(0);
+    while i < stop {
+      advance = advance + f32(atom_width(i));
+      i = i + 1;
+    }
+    return advance;
   }
 
   # Include spaces that hang beyond the visible width. A click after a
@@ -29,11 +43,8 @@
     while i < stop {
       if atoms[i].kind == 2 { return p; }
       let next = wrap_stop(s, n, i);
-      var advance = f32(0);
-      while i < next {
-        advance = advance + f32(atom_width(i));
-        i = i + 1;
-      }
+      let advance = group_advance(i, next);
+      i = next;
       let end = atoms[i-1].stop - s;
       if x <= origin + advance { return cluster_caret(p, end, x, origin, advance); }
       p = end;
@@ -63,12 +74,19 @@
     return 1;
   }
 
+  proc field_shape(hit) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let analyzed = prepare_wrap(s, n, nface[hit]);
+    if analyzed == 0 && n <= len(lb_text) && n > 0 { return 0; }
+    return pointer_supported(s);
+  }
+
   proc field_caret(hit, target_line, x: f32) {
     let s = ntext_s[hit];
     let n = ntext_n[hit];
     if n == 0 { return 0; }
-    let analyzed = prepare_wrap(s, n, nface[hit]);
-    if (analyzed == 0 && n <= len(lb_text)) || pointer_supported(s) == 0 { return -1; }
+    if field_shape(hit) == 0 { return -1; }
     let limit = wrap_limit(nfw[hit] - npl[hit] - npr[hit]);
     var first = 0;
     var line = 0;
@@ -82,25 +100,61 @@
     return n;
   }
 
+  proc lesser(a, b) {
+    if a < b { return a; }
+    return b;
+  }
+
+  proc greater(a, b) {
+    if a > b { return a; }
+    return b;
+  }
+
+  # Both directions use the painted field origin. A detached document
+  # starts at the top. The composer and the search box center short text.
+  proc field_frame(hit, offset_y) {
+    if hit < 0 || nrole[hit] != 5 || ntext_n[hit] < 0 || nwrap[hit] != 1 ||
+       offset_y > 2147483647 || np[hit] < 0 { return 0; }
+    field_step = snap(nline[hit]);
+    field_view = snap(fmin(nfh[hit], nfh[np[hit]]));
+    let height_ = snap(nch[hit]);
+    if field_view <= 0 || field_step <= 0 || height_ <= 0 { return 0; }
+    field_scroll = lesser(offset_y, greater(0, height_ - field_view));
+    field_origin = -field_scroll;
+    if height_ < field_view && workspace_key(0, put(name, 0, "revision")) == 0 &&
+       workspace_key(0, put(name, 0, "project-drafts")) == 0 {
+      field_origin = (field_view - height_) / 2;
+    }
+    field_left = 0;
+    field_top = 0;
+    field_right = snap(nfw[hit]);
+    field_bottom = field_view;
+    let x = snap(nfx[hit]);
+    let y = snap(nfy[hit]);
+    var p = np[hit];
+    while p >= 0 {
+      if p == 0 || nclip[p] == 1 {
+        let dx = snap(nfx[p]) - x;
+        let dy = snap(nfy[p]) - y;
+        field_left = greater(field_left, dx);
+        field_top = greater(field_top, dy);
+        field_right = lesser(field_right, dx + snap(nfw[p]));
+        field_bottom = lesser(field_bottom, dy + snap(nfh[p]));
+      }
+      p = np[p];
+    }
+    if field_right <= field_left || field_bottom <= field_top { return 0; }
+    return 1;
+  }
+
   # Query 34 takes a positive scroll distance and a window point in
   # 64ths. Pick from the last frame before translating to field space.
   proc pointer_byte(offset_y, x, y) {
     if offset_y > 2147483647 || x >= snap(nfw[0]) || y >= snap(nfh[0]) { return -1; }
     let hit = pick(f32(x) / f32(64), f32(y) / f32(64));
-    if hit < 0 || nrole[hit] != 5 || ntext_n[hit] < 0 || nwrap[hit] != 1 { return -1; }
-    let view = snap(fmin(nfh[hit], nfh[np[hit]]));
-    let height_ = snap(nch[hit]);
-    let step = snap(nline[hit]);
-    if view <= 0 || step <= 0 { return -1; }
-    var shift = offset_y;
-    if height_ <= view {
-      shift = (height_ - view) / 2;
-    } else {
-      if shift > height_ - view { shift = height_ - view; }
-    }
-    var local = y - snap(nfy[hit]) + shift;
-    if local < 0 { local = 0; }
-    return field_caret(hit, local / step, f32(x - snap(nfx[hit])) / f32(64));
+    if field_frame(hit, offset_y) == 0 { return -1; }
+    let local = greater(0, y - snap(nfy[hit]) - field_origin);
+    return field_caret(hit, local / field_step, f32(x - snap(nfx[hit])) / f32(64));
   }
 
   proc pointer_query() {

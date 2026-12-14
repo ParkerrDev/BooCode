@@ -30,6 +30,7 @@ lines and compares the boxes with the reference.
 | `faces.kn` | Rune font | Loads the four faces and selects family, weight and size |
 | `text.kn` | rune-text `measure`, `text_width` | Shapes style runs, wraps clusters and measures elided labels |
 | `geometry.kn` | rune-text `cursor_from_point` | Maps a visible multiline field point to a grapheme boundary |
+| `caret.kn` | rune-text `TextFlow::caret`, `range_boxes` | Measures a directed range and the visible lines in the active field |
 | `measure.kn` | Offscreen tests | Reports widths, lines, raw advances, cluster counts and fallback counts |
 | `tree.kn` | `rune::El` builders | The element tree in preorder arrays, setters, text styles |
 | `flex.kn` | rune-taffy (Taffy 0.15 flexbox) | Four passes over the preorder arrays in place of recursive layout |
@@ -71,6 +72,7 @@ bin/guard kern/desktop/check
 | `SCENE.hits.kn` | Integer coordinates with the picked element index or -1 for a miss |
 | `split-black.edits.kn` | Input events and Rust snapshots after each step |
 | `geometry.kn` | Rust text and triples of x, y (64ths of a point) and UTF-8 byte offset |
+| `carets.kn` | Plain field text, directed range, scroll and exact reply bytes from the Rust capture |
 | `split-black.pointer.kn` | Rust presses in two prompts with the resulting pane, anchor and focus |
 | `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
 | `fonts.kn` | Rust advances and pair adjustments for the differential test only |
@@ -644,8 +646,10 @@ It returns `-1` outside a visible multiline editor, for scroll above
 scripts. Keep the host's existing hit test as a fallback. Truncated packets
 and nonempty payloads fail the protocol.
 
-Kern checks clipping before translating into the field, centers short
-content and clamps scroll to the available range. Layout and picking use
+Kern checks clipping before translating into the field and clamps scroll
+to the available range. Short text starts at the top on detached pages
+with root key `revision` or `project-drafts`. The main composer and sent
+search field center it vertically. Layout and picking use
 the same shaped advances and line breaks. Midpoint ties go to the leading
 edge. A hard line ends before its separator. The result carries no visual
 affinity at a soft wrap. Unicode 18 boundaries keep joined emoji and marks
@@ -658,10 +662,57 @@ offscreen. It compares 1,276 positions on 29 visual lines in ten pinned Rune
 layouts at 780 points, with kerning, marks, missing glyphs, trailing spaces,
 hard separators, empty lines, word wrapping and emergency breaks. Eight real Rust
 presses check both split prompts and forward and backward Shift selections.
-Additional cases cover scrolling, clipping, resize, a centered saved draft,
+Additional cases cover scrolling, clipping, resize, a top-aligned saved draft,
 multibyte replacement and undo, a 65,537-byte prompt and invalid requests.
 The [reference commands](#reference) regenerate both captures. These checks
 exclude Pango, rasterization and GUI input.
+
+## Native caret and selection geometry
+
+Query 36 is the inverse of [query 34](#native-pointer-geometry) for the
+active plain editor. Send `(36, scroll_y_64, anchor_byte, focus_byte, 0)`
+as five little-endian unsigned 32-bit words. The offsets are UTF-8 bytes
+in the current field. Both must be Unicode 18 grapheme boundaries. Use
+the frame's anchor and focus for the current selection, or supply another
+range to measure it without changing any editor state.
+
+Read a tab-separated line of signed decimal integers ending in LF.
+A lone `-1` means no visible field, an invalid range or scroll, or the
+same unsupported shaping as query 34. Otherwise read exactly `visible`
+more lines. There is no frame. Each rectangle below occupies four columns
+in x, y, width, height order. All distances use 64ths of a logical point
+relative to the field's top left, including the current scroll translation.
+
+| Record | Columns in wire order |
+| --- | --- |
+| Header | visible, total lines, content height, viewport height, clamped scroll, reveal target, focus line, focus rectangle, clipped focus rectangle |
+| Visible line | line index, start byte, exclusive end byte, top, baseline, height, full advance, measured width, clipped selection rectangle |
+
+Lines are zero-based. The full advance includes hanging spaces. The
+measured width follows the layout's hanging and rounding rules. A selected
+hard break adds Rune's newline highlight. An empty field keeps the font's
+line metrics with a zero-length source range. Empty intersections return
+four zeros. The focus rectangle uses Rune's 1.5 point logical stroke even
+for a range, so the host can reveal the directed end while hiding the caret.
+Soft wraps use downstream affinity. The reveal target is an absolute
+scroll position calculated by `field_reveal` with zero margin. To reveal,
+apply it in the host and query again for the translated boxes.
+
+The [Rust capture](../../desktop/src/samples/kern_reference/caret.rs)
+uses Rune `30b9bd6` and Parley 0.12.0 at scale one. It measures an Inter
+14 point field with 22 point lines, 780 points of width and an 84 point
+height cap. It adapts Rune's boxes to the clipped viewport and applies
+the pinned zero-margin reveal rule. [caret_test.py](caret_test.py)
+compares 369 complete replies byte for byte, including 1,022 visible
+lines, 294 nonempty ranges and 100 scroll adjustments. It also checks
+round trips with query 34, invalid grapheme interiors, page alignment,
+pane focus, malformed packets and a 32,769-line field. Run the
+[reference commands](#reference) to regenerate and compare the captures.
+
+Only visible lines are returned. Shaping still covers the whole field,
+with the same draft, script and long-input limits as query 34. One
+left-to-right selection interval per line is supported. Pixel snapping
+for painting, IME, bidi, multiple carets and host adoption remain separate.
 
 ## Shared Rune layout
 

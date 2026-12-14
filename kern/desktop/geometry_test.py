@@ -144,10 +144,13 @@ table shelf {
             window.send(32, 1)
             x, y, _, h, view = field(window, 1)
             assert h == view and h > 44*64
-            middle = y + view//2
+            assert window.tree[0].key == "project-drafts"
+            middle = y + 22*64
             assert caret(window, x, middle-1) == 0
             assert caret(window, x, middle) == 4
             assert caret(window, x, middle, 64) == 4
+            assert caret(window, x, y + view//2 - 1) == 4
+            assert caret(window, x, y + view//2) == 4
 
 
 def malformed():
