@@ -1,0 +1,41 @@
+drafts 1 list 0		ok	0
+drafts 1 list 3		ok	0
+drafts 1 list -1		Invalid draft cursor	0
+drafts 9999 list 0		ok	0
+drafts 1 edit 00000000000000000000000000000001	7374616c65	Draft changed elsewhere. Save a copy to keep this text.	0
+drafts 1 remove 00000000000000000000000000000002		ok	1
+drafts 1 undo 00000000000000000000000000000002		ok	1
+drafts 1 edit 00000000000000000000000000000005	73706c6974	ok	1
+drafts 1 remove 00000000000000000000000000000003		ok	1
+drafts 1 undo 00000000000000000000000000000005		Undo expired. Reopen project drafts.	0
+drafts 1 forget 00000000000000000000000000000003		ok	1
+drafts 1 undo 00000000000000000000000000000003		Undo expired. Reopen project drafts.	0
+drafts 1 save		Enter between 1 and 131072 bytes of text without NUL characters	0
+drafts 1 save	e3808009	Enter between 1 and 131072 bytes of text without NUL characters	0
+drafts 1 save	6e756c00	Enter between 1 and 131072 bytes of text without NUL characters	0
+drafts 9999 save	6e6f2070726f6a656374	FOREIGN KEY constraint failed	0
+drafts 1 save	20206e6f746520f09f98800a	ok	1
+drafts 1 save	20206e6f746520f09f98800a	ok	0
+drafts 2 save	20206e6f746520f09f98800a	ok	1
+drafts 2 edit 00000000000000000000000000000009	77726f6e672070726f6a656374	Draft changed elsewhere. Save a copy to keep this text.	0
+drafts 2 remove 00000000000000000000000000000009		Draft changed elsewhere. Save a copy to keep this text.	0
+drafts 1 edit 00000000000000000000000000000009	20206e6f746520f09f98800a	ok	0
+drafts 1 edit 00000000000000000000000000000009	20	Enter between 1 and 131072 bytes of text without NUL characters	0
+drafts 1 edit 00000000000000000000000000000009	7265706c6163656d656e74	ok	1
+drafts 1 edit 00000000000000000000000000000009	7374616c65	Draft changed elsewhere. Save a copy to keep this text.	0
+drafts 2 undo 00000000000000000000000000000009		Undo expired. Reopen project drafts.	0
+drafts 1 save	616e6f74686572	ok	1
+drafts 1 undo 00000000000000000000000000000009		ok	1
+drafts 1 undo 00000000000000000000000000000009		Undo expired. Reopen project drafts.	0
+drafts 1 remove 0000000000000000000000000000000c		Draft changed elsewhere. Save a copy to keep this text.	0
+drafts 1 remove 0000000000000000000000000000000f		ok	1
+drafts 1 remove 0000000000000000000000000000000f		Draft changed elsewhere. Save a copy to keep this text.	0
+drafts 2 remove 0000000000000000000000000000000a		ok	1
+drafts 1 undo 0000000000000000000000000000000f		ok	1
+drafts 2 undo 0000000000000000000000000000000a		ok	1
+drafts 1 edit 00000000000000000000000000000012	616e6f74686572	ok	1
+drafts 1 edit 00000000000000000000000000000015	616761696e	ok	1
+drafts 1 undo 00000000000000000000000000000012		Undo expired. Reopen project drafts.	0
+drafts 1 forget 00000000000000000000000000000015		ok	1
+drafts 1 forget 00000000000000000000000000000015		Undo expired. Reopen project drafts.	0
+drafts 1 list 0		ok	0
