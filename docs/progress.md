@@ -1021,6 +1021,47 @@ checkouts. Resume terminal Rewind, desktop startup measurement and
 mixed-direction editing from the existing work. Confirm real account
 behavior separately and preserve explicit approval for any credit use.
 
+### Terminal Rewind transaction and history timing, December 14
+
+At `e419691` the [terminal build](../kern/terminal/build.py) produces a separate
+[Rewind command](../kern/terminal/README.md#rewind-transaction). It
+checks the workspace identity and locks the 32 private send slots for
+the supplied directory before reusing the desktop branch transaction.
+The [test](../kern/terminal/rewind_test.py) on strixy used the Rust
+reference prompts for completed, stopped and failed text turns.
+Two competing confirmations published one branch and one replacement
+pane. The original messages and private draft snapshots survived.
+Locked sessions, paused queues, unresolved sends, a corrupt snapshot,
+a wrong identity, a shortened proof and cancelled acknowledgements
+all prevented publication.
+
+`bin/guard kern/terminal/check --rust` passed with the local Kern
+compiler SHA-256
+`c386ed49633f000330bfbfc04e52d252dfdef7a9861dcc49e58f752985fedc78`.
+The check also replayed terminal rendering, editing, queues, delivery,
+previews, Grok reviews and OpenCode against disposable terminals and
+synthetic children. ShellCheck and the file inventory passed. The
+inventory now counts 30,181 nonblank Kern lines and 5,177 Python host
+lines. The new transaction contributes to source size before UI adoption.
+
+**A1-T10 remains partial.** The terminal still needs a review screen,
+explicit keyboard confirmation, recovery of the original editor and
+a way to coordinate with its own delivery controller. The command
+currently refuses any open delivery slot in that private directory.
+Active turns, attachments and citations remain outside this path.
+
+At `c9c91ba`, the [history comparison](../kern/desktop/measure_history.py)
+ran the same desktop binary on both sides to test reproducibility.
+With `kern/env.sh` sourced and the desktop built, run
+`bin/guard python3 -B kern/desktop/measure_history.py kern/desktop/build/desktop --pairs 1 --rows 1000`.
+The executable had SHA-256
+`394d09c28f3876b35bc2589b1db33efa6fddd5444ca30773bb094a550de23cee`.
+The ASCII and mixed text pairs each produced identical frames, including
+the draft, selection and measured history. Across the four runs,
+opening took 2.20 to 2.37 seconds and resizing took 1.81 to 2.21 seconds.
+These observations exclude GTK and establish no speed advantage.
+Reduce cold measurement and reflow cost before comparing two revisions.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
