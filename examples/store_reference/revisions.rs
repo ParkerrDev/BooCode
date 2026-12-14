@@ -1,5 +1,8 @@
 //! Drive the Rust store on the edited and imported fixture. Only temporary
 //! checkpoints are SQLite. The frozen deltas are derived by the KTB1 importer.
+#[path = "panes.rs"]
+mod panes;
+
 use super::{connect, message_table};
 use anyhow::{Context, Result, ensure};
 use omarchycode::Store;
@@ -135,5 +138,7 @@ pub(super) fn freeze(store: &Store, out: &Path) -> Result<()> {
             message_table(&store.messages(id)?)?,
         )?;
     }
-    Ok(())
+    // Keep desktop writes independent of edit, import and fork history.
+    let desktop = super::fixture(&home.join("desktop"))?;
+    panes::freeze(&desktop, out)
 }

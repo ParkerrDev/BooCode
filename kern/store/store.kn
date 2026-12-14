@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | workspace [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR threads | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
@@ -25,6 +25,7 @@ task(1) {
   words table_op[64];
   words image_start[64];
   words image_size[64];
+  var prepared_threads;
   var recognized;
   var extra_bytes;
   var extra_cells;
@@ -271,6 +272,50 @@ task(1) {
     return t;
   }
 
+  proc write_threads() {
+    return layout(threads_table(),put(query,0,"id project parent title provider status source"),7);
+  }
+
+  proc write_messages() {
+    return layout(messages_table(),put(query,0,"id thread role body source"),3);
+  }
+
+  proc cell(t,c,r) { return col_cells[tab_first[t]+c]+r; }
+
+  proc integer_at(t,c,r) {
+    let a=cell(t,c,r);
+    if cl[a]<0 { fail("store: missing integer"); }
+    return cv[a];
+  }
+
+  proc lookup(t,id) { return find_key(t,tab_first[t],id); }
+
+  proc panes_table() {
+    return layout(side(put(want,0,"panes")),put(query,0,"position thread"),3);
+  }
+
+  proc check_position(position) {
+    if position<0 || position>3 { fail("store: invalid pane position"); }
+    return 0;
+  }
+
+  # Gaps are legal in imported layouts. Saves always number from zero.
+  proc check_panes(panes,threads) {
+    var i=0;
+    while i<tab_rows[panes] {
+      check_position(integer_at(panes,0,i));
+      let id=integer_at(panes,1,i);
+      if threads>=0 && lookup(threads,id)<0 { fail("store: unknown pane thread"); }
+      var j=0;
+      while j<i {
+        if integer_at(panes,1,j)==id { fail("store: repeated pane thread"); }
+        j=j+1;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
   # Compaction only replaces regular files in a stable store directory.
   proc regular(n) {
     try meta(path,n,0,info) else {
@@ -337,12 +382,23 @@ task(1) {
       }
       c=c+1;
     }
+    let panes=is(want,nn,"panes");
+    if panes { check_panes(t,-1); }
     o=0;
     while o<count {
       check_change(sel[o],tab_width[t],integers,nullable);
+      if panes { check_position(ocv[op_first[sel[o]]]); }
       o=o+1;
     }
     replay(t,nn,1);
+    if is(want,nn,"threads") { prepared_threads=t+1; }
+    if panes {
+      # Only changed tables have images. A layout-only log still needs
+      # the thread index to validate the final foreign keys.
+      var threads=prepared_threads-1;
+      if threads<0 { threads=write_threads(); }
+      check_panes(t,threads);
+    }
     table_op[t]=first;
     let start=encode_table(t);
     image_start[t]=start;
@@ -365,6 +421,7 @@ task(1) {
     prepare_table(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31,0);
     prepare_table(put(want,0,"handoff_revisions"),put(query,0,"rowid child message version"),15,0);
     prepare_table(put(want,0,"thread_speed"),put(query,0,"thread tier"),1,0);
+    prepare_table(put(want,0,"panes"),put(query,0,"position thread"),3,0);
     if recognized!=ops_used { fail("store: unsupported table in change log"); }
     if arena_used+extra_bytes>=len(arena) || cells_used+extra_cells>len(cv) {
       fail("store: insufficient capacity for compaction recovery");
@@ -422,7 +479,7 @@ task(1) {
     prepare_images();
     var t=0;
     while t<tabs_used {
-      install(directory,table_path(table_op[t]),image_start[t],image_size[t]);
+      if image_size[t]>0 { install(directory,table_path(table_op[t]),image_start[t],image_size[t]); }
       t=t+1;
     }
     let end=put(arena,0,"KTL1");
@@ -430,24 +487,6 @@ task(1) {
     close(directory);
     return 0;
   }
-
-  proc write_threads() {
-    return layout(threads_table(),put(query,0,"id project parent title provider status source"),7);
-  }
-
-  proc write_messages() {
-    return layout(messages_table(),put(query,0,"id thread role body source"),3);
-  }
-
-  proc cell(t,c,r) { return col_cells[tab_first[t]+c]+r; }
-
-  proc integer_at(t,c,r) {
-    let a=cell(t,c,r);
-    if cl[a]<0 { fail("store: missing integer"); }
-    return cv[a];
-  }
-
-  proc lookup(t,id) { return find_key(t,tab_first[t],id); }
 
   proc next_key(t) {
     if tab_rows[t]==0 { return 1; }
@@ -1103,6 +1142,57 @@ task(1) {
     return v;
   }
 
+  proc layout_cmd() {
+    read_lock();
+    log_load();
+    let panes=panes_table();
+    check_panes(panes,-1);
+    out_n=put(out,0,"id");
+    emit(10);
+    var i=0;
+    while i<tab_rows[panes] {
+      emit_int(integer_at(panes,1,i));
+      emit(10);
+      i=i+1;
+    }
+    return flush();
+  }
+
+  proc save_layout_cmd() {
+    let count=argc()-3;
+    if count>4 { fail("Choose at most four panes"); }
+    begin_write();
+    let panes=panes_table();
+    check_panes(panes,-1);
+    let threads=write_threads();
+    var i=0;
+    while i<count {
+      let id=number_arg(i+3);
+      if lookup(threads,id)<0 { fail("FOREIGN KEY constraint failed"); }
+      var j=0;
+      while j<i {
+        if picks[j]==id { fail("UNIQUE constraint failed: panes.thread"); }
+        j=j+1;
+      }
+      picks[i]=id;
+      i=i+1;
+    }
+    tx_begin();
+    let n=put(want,0,"panes");
+    i=0;
+    while i<tab_rows[panes] {
+      tx_row(n,0,integer_at(panes,0,i));
+      i=i+1;
+    }
+    i=0;
+    while i<count {
+      tx_row(n,2,i);
+      tx_integer(picks[i]);
+      i=i+1;
+    }
+    return tx_commit();
+  }
+
   # Project the open panes under a single read lock. The scene contains
   # only the selected conversations, never roots, credentials or attachments.
   proc scene_select(t,p) {
@@ -1110,7 +1200,7 @@ task(1) {
     var count=rows;
     var saved=-1;
     if rows==0 {
-      saved=layout(side(put(want,0,"panes")),put(query,0,"position thread"),3);
+      saved=panes_table();
       count=tab_rows[saved];
     }
     if count<1 { fail("store: no saved panes, specify a thread id"); }
@@ -1258,7 +1348,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | workspace [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR threads | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1267,6 +1357,8 @@ task(1) {
     try let c=arg(2,want) else { fail("store: unknown command"); }
     # Decide the command before anything reuses want.
     var cmd=0;
+    if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
+    if is(want,c,"save-layout") { return save_layout_cmd(); }
     if is(want,c,"workspace") { return workspace_cmd(); }
     if is(want,c,"threads") && argc()==3 { cmd=1; }
     if is(want,c,"messages") && argc()==4 { cmd=2; }
@@ -1309,7 +1401,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | workspace [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR threads | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
