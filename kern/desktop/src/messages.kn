@@ -55,9 +55,24 @@
     let last = r * 2048 + history_count[r] - 1;
     let t = thread_index(pane_thread(r));
     let c = column(st_threads, put(name, 0, "status"));
-    if t < 0 || same(text_s(st_threads, t, c), text_n(st_threads, t, c), put(name, 0, "idle")) != 1 ||
-       role_is(history_row[last], 1) != 1 || role_is(history_row[last-1], 0) != 1 { return -1; }
-    return last;
+    if t < 0 || role_is(history_row[last-1], 0) != 1 { return -1; }
+    # A stream replacement or append moves the body from the immutable
+    # scene into the live arena. Require a fresh saved snapshot in that case.
+    let body = msg_col(put(name, 0, "body"));
+    var pos = r * 2048;
+    while pos <= last {
+      if text_s(st_messages, history_row[pos], body) >= live_base {
+        return -1;
+      }
+      pos = pos + 1;
+    }
+    let s = text_s(st_threads, t, c);
+    let n = text_n(st_threads, t, c);
+    let reply = history_row[last];
+    if role_is(reply, 1) == 1 && same(s, n, put(name, 0, "idle")) == 1 { return last; }
+    if role_is(reply, 2) == 1 && (same(s, n, put(name, 0, "stopped")) == 1 ||
+       same(s, n, put(name, 0, "failed")) == 1) { return last; }
+    return -1;
   }
 
   # message_actions: ghost buttons 2 apart.
@@ -81,7 +96,7 @@
       tool_id(id, put(ar, ap, "reply-"));
     }
     if user == 0 {
-      if find_table(put(name, 0, "activation")) >= 0 && role_is(r, 1) == 1 {
+      if find_table(put(name, 0, "activation")) >= 0 {
         let thread = int_cell(st_messages, r, msg_col(put(name, 0, "thread")));
         let pane = row_of(st_panes, column(st_panes, put(name, 0, "thread")), thread);
         if pane >= 0 && history_count[pane] > 0 && history_row[pane*2048+history_count[pane]-1] == r &&

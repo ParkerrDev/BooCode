@@ -31,19 +31,56 @@
     return 0;
   }
 
+  # A recovery can leave a stopped thread with no reply. A role or a
+  # status alone never proves that the selected turn actually finished.
+  proc rewind_final(reply) {
+    let status=br_cell(br_threads,5,br_origin);
+    let role=br_cell(br_messages,2,reply);
+    let body=br_cell(br_messages,3,reply);
+    if cl[body]<1 || trimmed_start(cv[body],cv[body]+cl[body])==cv[body]+cl[body] { return 0; }
+    if br_is(status,put(br_literal,0,"idle"))==1 {
+      return br_is(role,put(br_literal,0,"assistant"));
+    }
+    if br_is(status,put(br_literal,0,"stopped"))==1 || br_is(status,put(br_literal,0,"failed"))==1 {
+      return br_is(role,put(br_literal,0,"error"));
+    }
+    return 0;
+  }
+
+  # Rust also keys turns by turn id, prompt and reply. Reject ambiguous
+  # imported work records even if the rowid key itself is valid.
+  proc rewind_unique(r,prompt_id,reply_id) {
+    let turn=br_cell(br_turns,1,r);
+    if cl[turn]<1 || cl[turn]>256 || br_int(br_turns,5,r)<0 || br_int(br_turns,6,r)<0 {
+      fail("Invalid saved turn.");
+    }
+    var i=0;
+    while i<tab_rows[br_turns] {
+      let reply=br_cell(br_turns,4,i);
+      if i!=r && (br_int(br_turns,3,i)==prompt_id || (cl[reply]>=0 && cv[reply]==reply_id) ||
+         br_equal(br_cell(br_turns,1,i),cv[turn],cl[turn])==1) { fail("Ambiguous saved turn."); }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[br_live] {
+      if br_equal(br_cell(br_live,1,i),cv[turn],cl[turn])==1 { fail("Wait for this turn to finish."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
   proc rewind_turn(thread) {
     br_select(thread);
-    if br_is(br_cell(br_threads,5,br_origin),put(br_literal,0,"idle"))!=1 || br_find(br_live,thread)>=0 {
-      fail("Wait for this turn to finish.");
-    }
+    if br_find(br_live,thread)>=0 || br_running()==1 { fail("Wait for this turn to finish."); }
     let r=br_current(thread);
     if r<0 || cl[br_cell(br_turns,4,r)]<0 { fail("No completed local turn to rewind."); }
     let prompt_id=br_id(br_messages,br_anchor);
     let reply_id=br_int(br_turns,4,r);
     let reply=br_find(br_messages,reply_id);
-    if reply<=br_anchor || br_prior(thread,reply,0)!=br_anchor ||
-       br_is(br_cell(br_messages,2,reply),put(br_literal,0,"assistant"))!=1 ||
-       cl[br_cell(br_messages,3,reply)]<1 { fail("Expected a completed text reply."); }
+    if reply<=br_anchor || br_prior(thread,reply,0)!=br_anchor || rewind_final(reply)!=1 {
+      fail("Expected a saved final text reply.");
+    }
+    rewind_unique(r,prompt_id,reply_id);
     if prompt_id!=number_arg(4) || br_version(br_versions,prompt_id)!=number_arg(5) ||
        reply_id!=number_arg(6) || br_version(br_versions,reply_id)!=number_arg(7) {
       fail("The conversation changed. Reload before rewinding.");
@@ -57,6 +94,54 @@
        utf8(arena,cv[a],cl[a])!=cv[a]+cl[a] { fail("Invalid or oversized rewind text."); }
     emit(32);
     return emit_text(cv[a],cl[a]);
+  }
+
+  proc rewind_setting(t,thread) {
+    let i=br_find(t,thread);
+    if i<0 { return tx_byte(0); }
+    tx_byte(1);
+    return br_suffix(t,1,i);
+  }
+
+  # Error edits need not bump context_versions. Bind the selected
+  # thread, final work row and the entire ordered transcript, including
+  # raw bodies and message versions. Other panes can finish independently.
+  # Use the native typed cell encoding in temporary arena space only.
+  proc rewind_snapshot(thread,r) {
+    let start=arena_used;
+    br_suffix(br_threads,0,br_origin);
+    br_suffix(br_turns,0,r);
+    rewind_setting(br_branches,thread);
+    rewind_setting(br_models,thread);
+    rewind_setting(br_effort,thread);
+    rewind_setting(br_speed,thread);
+    rewind_setting(br_folders,thread);
+    var i=0;
+    while i<tab_rows[br_messages] {
+      if br_int(br_messages,1,i)==thread {
+        br_suffix(br_messages,0,i);
+        tx_integer(br_version(br_versions,br_id(br_messages,i)));
+        if arena_used-start>2097152 { fail("Rewind history exceeds the desktop limit."); }
+      }
+      i=i+1;
+    }
+    # Each ordered 128 KiB block uses the sender's existing BLAKE3 bound.
+    let end=arena_used;
+    var at=start;
+    while at<end {
+      var n=end-at;
+      if n>131072 { n=131072; }
+      let hash=send_digest(at,n);
+      if hash<end { fail("Invalid rewind digest."); }
+      at=at+n;
+    }
+    room(1200);
+    out_n=put(out,out_n,"table rewind_snapshot {"); emit(10);
+    out_n=put(out,out_n,"status stamp"); emit(10);
+    scene_text(br_threads,5,br_origin); emit(32);
+    emit_text(end,arena_used-end); emit(10); emit(125); emit(10);
+    arena_used=start;
+    return 0;
   }
 
   proc rewind_table(slot_,count,thread,r) {
@@ -95,6 +180,7 @@
     let thread=picks[slot_-1];
     let r=rewind_turn(thread);
     rewind_table(slot_,count,thread,r);
+    rewind_snapshot(thread,r);
     if confirm==0 { return flush(); }
     if n!=out_n || cmpbytes(reviewed,0,out,0,n)!=0 { fail("Rewind changed. Review the latest turn again."); }
     out_n=0;

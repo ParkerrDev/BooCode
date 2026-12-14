@@ -91,7 +91,7 @@ class Rewind:
         if args is None:
             name, args = source.action(71)
             if name != "rewind":
-                raise ValueError("Select an idle thread with a completed text turn.")
+                raise ValueError("Select a thread with a saved final text reply.")
         command(self.scene, "review", args)
         if source.action(71, args[0]) != ("rewind", args):
             raise ValueError(CHANGED)

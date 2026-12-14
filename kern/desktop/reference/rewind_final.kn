@@ -1,0 +1,3 @@
+status role result prompt title original copied
+"stopped" "error" "Stopped" "stopmeta \"π\"\n" "New thread" 2 0
+"failed" "error" "Provider exited before confirming the response" "exit \"π\"\n" "New thread" 2 0
