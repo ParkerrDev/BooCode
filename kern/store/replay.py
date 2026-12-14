@@ -5,7 +5,10 @@ reference (forms/log.py).
 Copies the imported synthetic store, writes random change logs over some of
 its tables and over two extra tables with text, bytes and composite keys,
 then compares `store DIR table NAME` with forms.log.apply. Also checks torn
-tails, damage before committed data and that an empty log changes nothing.
+tails, damage before committed data, that an empty log changes nothing,
+that the store's own answers see logged changes, and the native writer
+(`store DIR append`): torn tails cut, damage and bad payloads refused, and
+concurrent writers serialized by the lock.
 Usage: replay.py STORE_BINARY KERN_TREE [SEEDS]
 """
 import json
@@ -102,8 +105,8 @@ def random_changes(rng, tables, names):
     return tuple(made)
 
 
-def run(store, *args):
-    return subprocess.run([STORE, store, *args], capture_output=True, timeout=60)
+def run(store, *args, data=None):
+    return subprocess.run([STORE, store, *args], input=data, capture_output=True, timeout=60)
 
 
 def compare(name, store, tables, transactions, touched):
@@ -150,6 +153,8 @@ def main():
                 break
         damaged(store, tables, log_path)
         unchanged(store, log_path)
+        answers(store, tables, log_path)
+        writer(store, tables, log_path)
     for f in failures:
         print("FAIL", f)
     print(f"replay: {len(failures)} failures")
@@ -199,6 +204,71 @@ def unchanged(store, log_path):
             if r.stdout != (HERE / "reference" / f"{name}.out").read_bytes():
                 failures.append(f"log {data[:8]!r} changed case {name}")
                 return
+
+
+def answers(store, tables, log_path):
+    thread = tables["threads"].rows[0]
+    message = next(r for r in tables["messages"].rows if r[1] == 13)
+    log_path.write_bytes(MAGIC + record((
+        Put("threads", 1, thread[:3] + ("zzlogged title",) + thread[4:]),
+        Put("messages", 1, message[:3] + ("zzlogged body",) + message[4:]))))
+    threads = run(store, "threads").stdout.decode()
+    found = run(store, "find", "ZZLOGGED").stdout.decode().split()
+    history = run(store, "messages", "13").stdout.decode()
+    if '"zzlogged title"' not in threads or str(thread[0]) not in found[1:]:
+        failures.append("threads and find do not see a logged title")
+    if '"zzlogged body"' not in history:
+        failures.append("messages do not see a logged body")
+
+
+def payload(transaction):
+    return record(transaction)[12:]
+
+
+def writer(store, tables, log_path):
+    rng = Random(99)
+    log_path.unlink()
+    done = []
+    for i in range(40):
+        transaction = random_changes(rng, tables, list(KEYS))
+        try:
+            apply(tables, done + [transaction], {n: KEYS[n] for n in tables})
+        except ValueError:
+            continue
+        if i % 5 == 3:
+            with open(log_path, "ab") as f:
+                f.write(rng.choice([bytes(7), record(transaction)[:-2], b"\0" * 30]))
+        r = run(store, "append", data=payload(transaction))
+        if r.returncode != 0:
+            failures.append(f"append {i}: {r.stderr.decode()}")
+            return
+        done.append(transaction)
+    result = read(log_path.read_bytes())
+    if (result.transactions, result.torn) != (tuple(done), False):
+        failures.append("appended log differs from the transactions")
+    compare("appended", store, tables, done, sorted(KEYS))
+    before = log_path.read_bytes()
+    for bad in (b"", b"\x01\x09", payload((Put("threads", 1, (1,)),))[:-1]):
+        r = run(store, "append", data=bad)
+        if r.returncode == 0 or b"invalid transaction" not in r.stderr:
+            failures.append(f"bad payload {bad!r} was accepted")
+    damaged_log = bytearray(before)
+    damaged_log[10] ^= 1
+    log_path.write_bytes(bytes(damaged_log))
+    r = run(store, "append", data=payload((Delete("threads", (1,)),)))
+    if r.returncode == 0 or log_path.read_bytes() != bytes(damaged_log):
+        failures.append("append after damage was not refused")
+    log_path.unlink()
+    one = payload((Put("message_versions", 1, (999999, 1)),))
+    procs = [subprocess.Popen([STORE, store, "append"], stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for _ in range(8)]
+    for p in procs:
+        p.stdin.write(one)
+        p.stdin.close()
+    codes = [p.wait(timeout=60) for p in procs]
+    result = read(log_path.read_bytes())
+    if codes != [0] * 8 or len(result.transactions) != 8 or result.torn:
+        failures.append(f"concurrent appends: {codes} {len(result.transactions)} {result.torn}")
 
 
 if __name__ == "__main__":

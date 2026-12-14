@@ -1,5 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
-# store directory. Usage: store DIR threads | messages ID | find TEXT
+# store directory, changed by the KTL1 log DIR/log.ktl. Usage:
+# store DIR threads | messages ID | find TEXT | table NAME KEYS | append
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 task(1) {
   # ---- Native KTB1 reader (general; see README) ----
@@ -55,6 +56,7 @@ task(1) {
   words sel[262144];
   words spare[262144];
   words seen[64];
+  buf head[16];
 
   proc crc_init() {
     var n=0;
@@ -615,6 +617,59 @@ task(1) {
     return size;
   }
 
+  # Check the log image at arena[start,start+size). hold=1 records its
+  # committed changes. Returns the byte length they span, the valid
+  # length: zero when even the magic is incomplete. Bytes after it are a
+  # torn tail. Damage before committed data stops the store.
+  proc log_check(start,size,hold) {
+    var i=0;
+    while i<size && i<4 {
+      var magic=75;
+      if i==1 { magic=84; }
+      if i==2 { magic=76; }
+      if i==3 { magic=49; }
+      if arena[start+i]!=magic { fail("ktl: not a KTL1 log"); }
+      i=i+1;
+    }
+    if size<4 { return 0; }
+    let stop=start+size;
+    var at=start+4;
+    var more=1;
+    while more==1 && at<stop {
+      let p=lframe(at,stop);
+      if p<0 {
+        more=0;
+      } else {
+        if hold==1 {
+          let kept=lpayload(at+12,p,1);
+          if kept!=1 { fail("ktl: record changed while reading"); }
+        }
+        at=at+12+p;
+      }
+    }
+    var q=at+1;
+    while q+12<=stop {
+      if lframe(q,stop)>=0 { fail("ktl: damaged record before committed data"); }
+      q=q+1;
+    }
+    return at-start;
+  }
+
+  # Read all of fd into the arena at arena_used. Returns the byte count.
+  proc slurp(fd) {
+    let start=arena_used;
+    var size=0;
+    var more=1;
+    while more==1 {
+      if start+size>=len(arena) { fail("store: change log exceeds memory"); }
+      let got=read(fd,arena,start+size,len(arena)-start-size);
+      if got==0 { more=0; }
+      size=size+got;
+    }
+    arena_used=start+size;
+    return size;
+  }
+
   # Read DIR/log.ktl when it exists and record its committed changes.
   # A torn tail is ignored. Damage before committed data stops the store.
   proc log_load() {
@@ -625,44 +680,51 @@ task(1) {
       return 2;
     }
     let start=arena_used;
-    var size=0;
-    var more=1;
-    while more==1 {
-      if start+size>=len(arena) { fail("store: change log exceeds memory"); }
-      let got=read(fd,arena,start+size,len(arena)-start-size);
-      if got==0 { more=0; }
-      size=size+got;
-    }
+    let size=slurp(fd);
     close(fd);
-    arena_used=start+size;
-    var i=0;
-    while i<size && i<4 {
-      var magic=75;
-      if i==1 { magic=84; }
-      if i==2 { magic=76; }
-      if i==3 { magic=49; }
-      if arena[start+i]!=magic { fail("ktl: not a KTL1 log"); }
-      i=i+1;
-    }
-    let stop=start+size;
-    var at=start+4;
-    more=1;
-    while more==1 && at<stop {
-      let p=lframe(at,stop);
-      if p<0 {
-        more=0;
-      } else {
-        let kept=lpayload(at+12,p,1);
-        if kept!=1 { fail("ktl: record changed while reading"); }
-        at=at+12+p;
-      }
-    }
-    var q=at+1;
-    while q+12<=stop {
-      if lframe(q,stop)>=0 { fail("ktl: damaged record before committed data"); }
-      q=q+1;
-    }
+    let valid=log_check(start,size,1);
+    if valid>size { fail("store: change log changed while reading"); }
     return 0;
+  }
+
+  # Append the transaction payload at arena[start,start+n) to DIR/log.ktl
+  # as one record. The 12 bytes before start take the header. Writers
+  # hold DIR/lock alone. A torn tail is cut first. The record is
+  # committed when sync returns.
+  proc log_append(start,n) {
+    if start<12 || lpayload(start,n,0)!=1 { fail("ktl: invalid transaction"); }
+    let ln=put(path,put(path,dir_n,"/"),"lock");
+    try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); return 2; }
+    try lock(lk,2) else { fail("store: cannot lock the store"); return 2; }
+    let gn=put(path,put(path,dir_n,"/"),"log.ktl");
+    try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); return 2; }
+    let image=arena_used;
+    let size=slurp(fd);
+    let valid=log_check(image,size,0);
+    if valid<size {
+      try resize(fd,valid) else { fail("store: cannot cut the torn log tail"); return 2; }
+      try sync(fd) else { fail("store: cannot sync the change log"); return 2; }
+    }
+    if valid==0 {
+      write(fd,head,0,put(head,0,"KTL1"));
+    }
+    store32(arena,start-12,n);
+    store32(arena,start-8,i64(crc(start,n)));
+    store32(arena,start-4,i64(crc(start-12,8)));
+    write(fd,arena,start-12,n+12);
+    try sync(fd) else { fail("store: the change did not reach storage"); return 2; }
+    try close(fd) else { fail("store: cannot close the change log"); return 2; }
+    try close(lk) else { fail("store: cannot release the store lock"); return 2; }
+    return 0;
+  }
+
+  # Append the transaction payload read from standard input.
+  proc append_cmd() {
+    let start=arena_used+12;
+    arena_used=start;
+    let n=slurp(0);
+    if n<1 { fail("ktl: invalid transaction"); }
+    return log_append(start,n);
   }
 
   proc rank(tag) {
@@ -1333,20 +1395,26 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT");
+      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); return 2; }
     if n+200>len(path) { fail("store: directory path too long"); }
     dir_n=n;
     try let c=arg(2,want) else { fail("store: unknown command"); return 2; }
+    # Decide the command before anything reuses want.
+    var cmd=0;
+    if is(want,c,"threads") && argc()==3 { cmd=1; }
+    if is(want,c,"messages") && argc()==4 { cmd=2; }
+    if is(want,c,"find") && argc()==4 { cmd=3; }
+    if is(want,c,"table") && argc()==5 { cmd=4; }
+    if is(want,c,"dump") && argc()==4 { cmd=5; }
+    if is(want,c,"append") && argc()==3 { cmd=6; }
+    if cmd>=1 && cmd<=4 { log_load(); }
     var status=64;
-    if is(want,c,"threads") { status=threads_cmd(); }
-    if is(want,c,"dump") && argc()==4 { status=dump_cmd(); }
-    if !is(want,c,"dump") { log_load(); }
-    if is(want,c,"table") && argc()==5 { status=table_cmd(number_arg(4)); }
-    if is(want,c,"messages") && argc()==4 { status=messages_cmd(number_arg(3)); }
-    if is(want,c,"find") && argc()==4 {
+    if cmd==1 { status=threads_cmd(); }
+    if cmd==2 { status=messages_cmd(number_arg(3)); }
+    if cmd==3 {
       try let qn=arg(3,query) else {
         warn("Shorten the search to 512 bytes");
         return 1;
@@ -1354,8 +1422,11 @@ task(1) {
       query_n=qn;
       status=find_cmd();
     }
+    if cmd==4 { status=table_cmd(number_arg(4)); }
+    if cmd==5 { status=dump_cmd(); }
+    if cmd==6 { status=append_cmd(); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT"); }
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append"); }
     return status;
   }
 }
