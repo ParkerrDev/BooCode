@@ -765,6 +765,8 @@ desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
 isolated terminal session, the integration checks and the Bend laws.
 It runs inside `bin/guard`: lower CPU and disk priority, and on Linux a
 20 GB memory ceiling, so a build or test cannot starve the desktop.
+With `P3_GUARD_SLOTS=2`, parallel agents take turns: at most two guarded
+commands run at once and the rest wait for a free slot.
 `bin/test --rust-on mac` sends the Rust half (format, Clippy, Rust tests,
 the desktop UI check) to another machine through `bin/offload` and runs
 the Linux checks here at the same time.
