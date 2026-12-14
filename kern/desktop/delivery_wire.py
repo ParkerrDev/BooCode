@@ -7,6 +7,7 @@ import re
 import subprocess
 from time import monotonic, monotonic_ns
 
+from delivery_preview import Preview
 from host import HERE, deadline
 from recovery import finish, line
 
@@ -189,15 +190,25 @@ class Watch:
     """The worker drains stdout on polls. Never wait for a provider on a tick."""
 
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
-                 timeout_ms: int, packet: bytes):
+                 timeout_ms: int, packet: bytes, *, preview=False):
         self.thread = thread
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
         self.turn = None
-        self.task = subprocess.Popen([BIN / "watch", BIN, directory, str(thread), provider,
-                                      executable, str(timeout_ms), "bound"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL)
+        self.preview = Preview()
+        args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), "bound"]
+        writer = self.preview.open() if preview else None
+        if writer is not None:
+            args.append("preview")
+        try:
+            self.task = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL if writer is None else writer)
+        except BaseException:
+            self.preview.close()
+            raise
+        finally:
+            if writer is not None:
+                os.close(writer)
         try:
             os.set_blocking(self.task.stdout.fileno(), False)
             with deadline(self.task):
@@ -208,6 +219,7 @@ class Watch:
             raise
 
     def stop(self):
+        self.preview.close()
         if self.task.poll() is not None or self.task.stdin.closed:
             return
         try:
@@ -217,6 +229,7 @@ class Watch:
             pass
 
     def close(self):
+        self.preview.close()
         if self.task.poll() is None:
             self.stop()
         with self.task:

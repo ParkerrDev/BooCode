@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from delivery import Delivery, Outcome, Phase, editors
+from delivery_preview import FRAME, Preview
 from host import Display, HERE
 from panes_test import fixture, store
 from recovery import Recovery
@@ -87,10 +88,10 @@ class Session:
 
 
 @contextmanager
-def session(scene, executable=CLIENT):
+def session(scene, executable=CLIENT, *, preview=False):
     with closing(Recovery(scene, private(scene), 1)) as rec, closing(Display(scene, recovery=rec)) as display:
         with closing(Delivery(scene, rec, executables={"Claude": executable}, timeout_ms=6000,
-                              clock=lambda: s.now)) as delivery:
+                              clock=lambda: s.now, preview=preview)) as delivery:
             s = Session(display.window, delivery, rec)
             yield s
 
@@ -374,9 +375,207 @@ def refusals(root):
     print("delivery: explicit opt-in, workspace identity, local commands and checkpoint refusal passed")
 
 
+def preview_child(root):
+    child = root / "delta"
+    child.write_text(r'''#!/usr/bin/python3 -I
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+
+def delta(text, kind="text_delta"):
+    event = dict(type="stream_event", event=dict(delta=dict(type=kind, text=text)))
+    return json.dumps(event, ensure_ascii=False).encode() + b"\n"
+
+
+def wait(name):
+    for _ in range(400):
+        if Path(name).exists():
+            return
+        time.sleep(.01)
+    sys.exit(9)
+
+
+case = sys.stdin.read()
+if case == "pressure":
+    wait("go")
+    sys.stdout.buffer.write(delta("x" * 200000))
+else:
+    raw = delta("hidden", "thinking_delta") + delta("π🦀") + delta("\n" + case)
+    cut = raw.index("🦀".encode()) + 2
+    os.write(1, raw[:cut])
+    time.sleep(.02)
+    os.write(1, raw[cut:])
+    wait(case)
+    os.write(1, delta("!"))
+    wait(case + "-end")
+print('{"type":"result","subtype":"success","result":"saved answer"}', flush=True)
+if case == "failure":
+    sys.exit(7)
+''')
+    child.chmod(0o700)
+    return child
+
+
+def live(s, accepted, expected, slot=1):
+    for _ in range(300):
+        update = s.step("poll", "accepted", slot)
+        assert update.turn == accepted.turn and update.pane.phase == Phase.ACTIVE
+        if update.preview is not None:
+            assert expected.startswith(update.preview) and "π🦀" not in repr(update)
+            if update.preview == expected:
+                return
+        time.sleep(.01)
+    raise AssertionError("missing live text")
+
+
+def previews(root):
+    child = preview_child(root)
+    project = root / "project"
+    scene = workspace(root, "live")
+    with session(scene, child, preview=True) as s:
+        launch(s, "one")
+        one = s.poll("accepted")
+        s.step("attach", "ready", 2)
+        s.type("two", 2)
+        s.step("submit", "held", 2)
+        s.step("now", "starting", 2)
+        two = s.poll("accepted", 2)
+        assert one.turn != two.turn and one.preview is two.preview is None
+        live(s, two, "π🦀\ntwo", 2)
+        live(s, one, "π🦀\none")
+        assert s.step("poll", "accepted").preview is None
+        s.type(TYPING)
+        draft = s.editor()
+        (project / "one").touch()
+        live(s, one, "π🦀\none!")
+        (project / "one-end").touch()
+        done = s.poll("completed")
+        assert done.turn == one.turn and done.preview is None and s.editor() == draft
+        assert s.step("stop", "stopping", 2).preview is None
+        stopped = s.poll("stopped", 2)
+        assert stopped.turn == two.turn and stopped.preview is None
+        assert [row[2:4] for row in rows(scene, "messages") if row[1] in (61, 62)] == [
+            ("user", "one"), ("user", "two"), ("assistant", "saved answer"), ("error", "Stopped")]
+    scene = workspace(root, "failed-preview")
+    with session(scene, child, preview=True) as s:
+        launch(s, "failure")
+        accepted = s.poll("accepted")
+        live(s, accepted, "π🦀\nfailure")
+        (project / "failure").touch()
+        (project / "failure-end").touch()
+        failed = s.poll("failed")
+        assert failed.turn == accepted.turn and failed.preview is None
+        assert failed.pane.retry and s.editor().text == "failure"
+        assert rows(scene, "messages")[-1][2:4] == ("error", "Provider exited before confirming the response")
+    print("delivery: grouped and split UTF-8, active turn isolation, final replacement, stop and failure passed")
+
+
+def preview_pressure(root):
+    import fcntl
+
+    child = preview_child(root)
+    go = root / "project/go"
+    for mode in ("absent", "slow", "off"):
+        scene = workspace(root, mode)
+        with session(scene, child, preview=mode != "off") as s:
+            launch(s, "pressure")
+            watcher = s.d._watch[61]
+            accepted = s.poll("accepted")
+            if mode == "off":
+                assert watcher.preview.reader is None and watcher.task.args[-1] == "bound"
+            elif mode == "absent":
+                watcher.preview.close()
+            else:
+                assert fcntl.fcntl(watcher.preview.reader, fcntl.F_SETPIPE_SZ, 8192) == 8192
+            go.touch()
+            assert watcher.task.wait(timeout=8) == 0
+            if mode == "slow":
+                assert watcher.preview.read(accepted.turn) == "x" * 4088
+            done = s.poll("completed")
+            assert done.turn == accepted.turn and done.preview is None
+            assert rows(scene, "messages")[-1][2:4] == ("assistant", "saved answer")
+            go.unlink()
+    print("delivery: closed, saturated and disabled preview pipes preserved the receipt")
+
+
+def preview_binding(root):
+    child = preview_child(root)
+    scene = workspace(root, "unconfirmed")
+    with session(scene, child, preview=True) as s:
+        launch(s, "unconfirmed")
+        watcher = s.d._watch[61]
+        with patch("delivery.store", return_value=b"x" * 160), patch.object(
+                watcher.preview, "read", side_effect=AssertionError("preview before proof")):
+            result = s.poll("uncertain")
+        assert result.preview is None and not s.d._watch and watcher.preview.reader is None
+        assert "disagree" in result.reason
+    scene = workspace(root, "foreign")
+    with session(scene, child, preview=True) as s:
+        launch(s, "foreign")
+        accepted = s.poll("accepted")
+        channel = s.d._watch[61].preview
+        channel.close()
+        writer = channel.open()
+        try:
+            os.write(writer, b"P3P1" + b"0"*32 + FRAME.pack(0, 5) + b"other")
+            assert s.step("poll", "accepted").preview is None and channel.reader is None
+        finally:
+            os.close(writer)
+        (root / "project/foreign").touch()
+        (root / "project/foreign-end").touch()
+        assert s.poll("completed").turn == accepted.turn
+        assert rows(scene, "messages")[-1][2:4] == ("assistant", "saved answer")
+    print("delivery: disputed proof withheld preview, wrong channel turn left completion intact")
+
+
+def preview_wire(root):
+    key = "a" * 32
+    header = b"P3P1" + key.encode()
+    body = "🦀".encode()
+    first = FRAME.pack(0, len(body)) + body
+    second = FRAME.pack(4, 2) + b"ok"
+    wire = header + first + second
+    for i in range(1, len(wire)):
+        with closing(Preview()) as preview:
+            writer = preview.open()
+            try:
+                os.write(writer, wire[:i])
+                assert preview.read(key) == ("🦀" if i >= len(wire)-len(second) else None)
+                os.write(writer, wire[i:])
+                assert preview.read(key) == "🦀ok"
+            finally:
+                os.close(writer)
+    for bad in (b"x" + wire[1:], b"P3P1" + b"b"*32 + first, header + second, header + first*2,
+                header + FRAME.pack(0, 0), header + FRAME.pack(0, 4089),
+                header + FRAME.pack(0, 1) + b"\xff", header + FRAME.pack(0, 1) + b"\0", wire[:-3]):
+        with closing(Preview()) as preview:
+            writer = preview.open()
+            os.write(writer, bad)
+            os.close(writer)
+            assert preview.read(key) == ("🦀" if bad == wire[:-3] else None)
+            assert preview.read(key) is None and preview.reader is None
+    for count, size in ((512, 1), (32, 2048)):
+        with closing(Preview()) as preview:
+            writer = preview.open()
+            try:
+                os.write(writer, header)
+                for i in range(count):
+                    os.write(writer, FRAME.pack(i*size, size) + b"x"*size)
+                    assert len(preview.read(key)) == (i+1)*size
+                os.write(writer, FRAME.pack(count*size, 1) + b"x")
+                assert preview.read(key) is None and preview.reader is None
+            finally:
+                os.close(writer)
+    print("delivery: all pipe splits, stale turn, duplicates, gaps, malformed input and limits passed")
+
+
 class OfflineDelivery(unittest.TestCase):
     def test_compiled_transport(self):
-        for case in (countdown, send, restart, queued, interrupted, cancel, stale, refusals):
+        for case in (countdown, send, restart, queued, interrupted, cancel, stale, refusals,
+                     previews, preview_pressure, preview_binding, preview_wire):
             with self.subTest(case=case.__name__), tempfile.TemporaryDirectory(
                     dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
                 case(Path(folder))

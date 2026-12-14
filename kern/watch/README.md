@@ -86,6 +86,42 @@ absence fails before the runner. Resolve any uncertain start through the
 store and pass the resulting receipt back to the controller. Never
 fall back to an unbound invocation for the same job.
 
+## Live assistant preview
+
+For the [delivery worker](../desktop/delivery.py), pass `preview=True`
+to `Delivery` to opt in. Keep polling as usual. After the watcher and
+`send-resolve` agree on a turn and the controller accepts it, a subsequent
+`ACCEPTED` poll can carry `Update.preview`. A string replaces the preview
+for that exact `(update.pane.thread, update.turn)` pair. It is the full
+prefix so far, including newlines. Render it as plain, untrusted text.
+`None` means no new text. A fast turn may finish without a preview.
+
+Clear the preview on stop, loss of the active binding, interruption or
+any terminal outcome. Read the saved reply from the store even when the
+preview looks complete. A provider can replace a draft, fail after writing
+it or stop without a reply. Never send a preview to the editor, recovery,
+queue or receipt reducer. Leaving out the option restores ordinary delivery.
+
+The worker runs `watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS bound preview`
+with a fresh, private, nonblocking pipe on stderr. Keep stdin and stdout
+exactly as for `bound`. The watcher writes `P3P1` followed by the same 32
+ASCII bytes of TURN it announced on stdout. Only the native runner then
+inherits this pipe. The provider executable has separate stderr handling.
+The runner writes records of two little-endian u32 fields (contiguous byte
+offset from zero, byte length) followed by 1 to 4088 complete UTF-8 bytes.
+Only assistant text deltas qualify. No labels, synthetic tool separators,
+review messages or final answers are copied into this stream.
+
+The first unwritable poll or write error ends the prefix. Each record
+fits in one atomic pipe write. The cap is 65536 text bytes or 512 records,
+whichever comes first. The [reader](../desktop/delivery_preview.py) reads
+at most 16 KiB per poll, buffers partial records and drops the channel on
+wrong binding, malformed data or EOF. No preview acknowledgement, replay
+or retry exists. If pipe creation fails, the worker uses ordinary bound
+delivery. Run `bin/guard kern/provider/check` for trace and limit comparisons
+and `bin/guard kern/desktop/check` for the offline two-pane, split UTF-8,
+closed reader, pipe pressure, stop and failure cases.
+
 ## Limits
 
 The runner and reducer retain their individual limits. The watcher drains
@@ -95,5 +131,4 @@ seconds for cleanup. Deadline enforcement starts after the host supplies
 the prompt. Hard termination can leave a saved running turn requiring
 explicit recovery. No power-loss or process-tree guarantee applies after
 a forced kill of the watcher itself. This command does not implement
-live preview, attachments, model overrides,
-custom profiles or the desktop send button.
+attachments, model overrides, custom profiles or the desktop send button.

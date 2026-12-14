@@ -94,6 +94,12 @@ The trace writes text as byte length, colon and UTF-8, preserving newlines.
 It ends with idle (exit 0), failed (1), timeout (124) or stopped (130).
 Bad arguments exit 64 and a launch failure exits 127.
 
+For [bound preview](../watch/README.md#live-assistant-preview) the watcher
+adds `--preview` after the deadline and supplies a private pipe on stderr.
+The runner mirrors only decoded assistant deltas as bounded binary records.
+The watcher owns the turn header. This option keeps the ordinary launch
+record, stdout trace and stop byte and cannot be combined with review.
+
 | Rust behavior | Cases |
 | --- | --- |
 | Claude preview and authoritative result, split UTF-8, CRLF, ignored thinking, EOF without newline | split |

@@ -134,7 +134,8 @@ def faults(work):
                 pack("<I", 1)+b" ", pack("<I", 1)+b"\xff"):
         result = subprocess.run(command(data), input=raw, timeout=5, capture_output=True)
         assert result.returncode and not result.stdout and image(data) == before
-    for args in (command(data, "codex"), command(data, limit=0)):
+    for args in (command(data, "codex"), command(data, limit=0),
+                 command(data) + ["preview"], command(data) + ["bound", "review"]):
         result = subprocess.run(args, input=frame("paired"), timeout=5, capture_output=True)
         assert result.returncode and not result.stdout and image(data) == before
     data, initial = setup(work, "broken")
@@ -164,7 +165,7 @@ def superseded(work):
         task.stdin.flush()
         key, _ = header(started(task))
         # Another owner commits and moves on before the first callback.
-        accepted(run(data, "finish", "61", key, "stopped", "1"))
+        accepted(run(data, "finish", "61", key, "stopped", "1", data=b""))
         thread, other, *_ = accepted(run(data, "begin", "61", "Claude", data=b"replacement"))
         before = image(data)
         out, err = task.communicate(b"!", timeout=6)

@@ -1,5 +1,5 @@
 """Opt-in desktop text delivery. Serialize calls with Recovery on one worker."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import os
 from pathlib import Path
@@ -36,6 +36,7 @@ class Update:
     turn: str | None = None
     change: Change | None = None
     reopen: bool = False
+    preview: str | None = field(default=None, repr=False)
 
 
 QUEUE = {"begin", "amend", "withdraw", "discard", "earlier", "later", "pause", "resume"}
@@ -51,7 +52,10 @@ class Delivery:
     """One desktop session. No profile discovery, background retry or GTK dependency."""
 
     def __init__(self, scene: Workspace, recovery: Recovery, *, executables: Mapping[str, Path],
-                 timeout_ms=60_000, clock=now_ms):
+                 timeout_ms=60_000, clock=now_ms, preview=False):
+        if type(preview) is not bool:
+            raise ValueError("Preview requires an explicit boolean.")
+        self._preview = preview
         if not isinstance(scene, Workspace) or not scene.editable or not isinstance(recovery, Recovery):
             raise ValueError("Delivery needs a writable workspace and private recovery.")
         if not isinstance(executables, Mapping):
@@ -247,7 +251,8 @@ class Delivery:
         packet = self._pipe.packet(pane, "dispatch")
         try:
             self._watch[pane.thread] = Watch(self.directory, pane.thread, destination.provider,
-                                             self.executables[destination.provider], self.timeout_ms, packet)
+                                             self.executables[destination.provider], self.timeout_ms,
+                                             packet, preview=self._preview)
         except ERRORS as error:
             return self._resolve(editor, pane, None, str(error))
         return self._publish(pane, Outcome.STARTING)
@@ -294,7 +299,10 @@ class Delivery:
             return self._publish(pane, Outcome.INTERRUPTED, str(error), watcher.turn)
         if status == "waiting":
             outcome = Outcome.ACCEPTED if watcher.turn else Outcome.STARTING
-            return self._publish(pane, outcome, turn=watcher.turn)
+            update = self._publish(pane, outcome, turn=watcher.turn)
+            if self._preview and watcher.turn and pane.phase == Phase.ACTIVE and not pane.stopping:
+                return replace(update, preview=watcher.preview.read(watcher.turn))
+            return update
         if status == "started":
             return self._resolve(editor, pane, watcher)
         self._watch.pop(pane.thread).close()
