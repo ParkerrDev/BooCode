@@ -62,21 +62,22 @@ Kern store, x86-64 Linux, 20 runs each including process start:
 `threads` 0.44 ms median, `messages 13` 1.06 ms, `find needle` 1.07 ms.
 
 The KTB1 encoder in `store_import` matches Kern's Python reference
-encoder byte for byte on the 86 tables it can read; the 87th uses the new
-bytes tag.
+encoder byte for byte on all 87 tables, including the bytes column that
+uses tag 6.
 
 ## Kern gaps
 
 | Gap | Status |
 | --- | --- |
-| KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | The importer writes tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits). store.kn reads both. Kern's spec and Python codec still need them |
+| KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | Closed by Kern c79db1f: tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits) in `forms/storage.md` and the Python codec. The importer writes both and store.kn reads both |
 | No native KTB1 reader: KTB1 was read only by the Python forms reader | store.kn carries a native reader (CRC, varints, all integer tags, text dictionary with duplicate detection, strict UTF-8, presence bitmaps). To move into Kern as a general utility with differential tests against the Python reader |
 | No source inclusion: a Kern task cannot share procedures with another file | The reader lives inside store.kn for now |
 | No file creation, fsync, rename, truncate or locking in tasks | Needed for durable writes; next Kern change |
+| One text representation shared with the language | Agreed with core's `docs/text.md` (Kern 31b2dc6): UTF-8 bytes in a `buf` arena, a value is a start and a byte length, null is length -1. store.kn uses it |
 | Task procedure calls used as statements must return 0, and `entries`, `utf8`, `bytes`, `in`, `fold` are reserved words | Learned while porting; not defects |
 
 ## Next
 
-1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader, plus tags 6 and 7 in the spec and Python codec.
+1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader.
 2. Add durable file operations to Kern tasks and a crash-safe table log for appends and updates.
 3. Port the writes (append a message, rename, delete), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.
