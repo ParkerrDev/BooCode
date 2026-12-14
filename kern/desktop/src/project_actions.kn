@@ -1,0 +1,36 @@
+  proc project_action() {
+    let key = load32(packet, 4);
+    if (key == 79 || key == 0) && workspace_key(0, put(name, 0, "workspace")) == 1 &&
+       find_table(put(name, 0, "activation")) >= 0 {
+      if key == 0 {
+        let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+        if hit < 0 || workspace_key(hit, put(name, 0, "project")) == 0 { return workspace_action(); }
+      }
+      if tb_rows[st_panes] == 4 { return workspace_reply(put(out, 0, "full")); }
+      op = put(out, 0, "new-project");
+      var r = 0;
+      while r < tb_rows[st_panes] {
+        op = putnum(out, put(out, op, " "), pane_thread(r));
+        r = r + 1;
+      }
+      return workspace_reply(op);
+    }
+    if workspace_key(0, put(name, 0, "new-project")) == 0 || key == 16 || key == 19 {
+      return workspace_action();
+    }
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 13 { return workspace_reply(put(out, 0, "open-project")); }
+    if key == 12 {
+      if cb[draft_cell(0)] != 0 || cb[draft_cell(1)] != 0 { return workspace_reply(put(out, 0, "draft")); }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 0 {
+      let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit >= 0 {
+        if workspace_key(hit, put(name, 0, "project-cancel")) == 1 { return workspace_reply(put(out, 0, "back")); }
+        if workspace_key(hit, put(name, 0, "project-open")) == 1 { return workspace_reply(put(out, 0, "open-project")); }
+        if nrole[hit] == 5 { return workspace_reply(put(out, 0, "pass")); }
+      }
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

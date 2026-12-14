@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-projects.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$here"
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  cargo run --offline --locked --example store_reference_projects | cmp - reference/projects.kn
+fi
+python3 -B build.py "$work/projects"
+"$KERN" build ../store/store.kn --include "$KERN_TREE" --files --io -o "$work/store"
+timeout 75s python3 -B test.py "$work"

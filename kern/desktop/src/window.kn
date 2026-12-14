@@ -52,7 +52,8 @@
       tl_node[r] = -1;
       r = r + 1;
     }
-    workspace();
+    let local = find_table(put(name, 0, "local_project"));
+    if local >= 0 { project_view(local); } else { workspace(); }
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
 

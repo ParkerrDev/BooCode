@@ -729,6 +729,44 @@ Custom profile launches, attachments, live incremental transcript updates
 and queue reordering in GTK remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
+### New local project
+
+This is the host interface for the detached native form. GTK bindings are
+pending. Keep the writable workspace display alive while the form is open.
+
+1. Route Ctrl+O to `main.window.action(79)` or pass a sidebar click through
+   `main.window.action(0, x, y)`. The existing `project` button produces
+   the same result. Handle `full` by asking the user to close a pane.
+   For `("new-project", threads)` construct
+   `dialog = project_form.ProjectForm(scene, threads)`. Display
+   `page = dialog.page()` with a fresh painter. The root key is
+   `new-project`. Keep the page out of autosave and private recovery.
+2. Use the regular text, pointer and scrolling events. Slot 1 is the
+   optional name. Slot 2 accepts one absolute local path per line, up to
+   32. Use `page.window.send(29, slot)` to switch fields on Tab or
+   Shift+Tab. Enter inserts a newline in the folder list. Use Ctrl+Enter
+   for `page.window.action(13)` and Escape for `page.window.action(15)`.
+   Dispatch clicks through action 0. A `pass` goes to the painter's
+   pointer event. The two buttons yield the same actions as the shortcuts.
+3. On `back`, close the detached display and restore the original. Action
+   12 reports `clean` or `draft` for a discard prompt. On `open-project`
+   pause further input, capture `request = project_form.fields(page.window)`
+   and `state = main.window.handover()` on the input thread. Run
+   `replacement = dialog.submit(state, request)` on the worker. It checks
+   the pane order, renders the replacement and acknowledges the native
+   preview. Swap displays and close both old displays only on success.
+   On error retain both and show the reason. Reload before retrying if
+   the commit outcome is uncertain.
+
+The [project writer](../projects/README.md) creates one idle thread and
+focuses it. Its folder records require the projects compactor. Turn
+delivery for these roots is pending. The desktop check builds
+`build/projects` and runs `project_test.py` offscreen. It covers three
+window sizes down to 320 by 240, button hits, keyboard actions, independent
+undo, scrolling, cancellation, invalid fields, a stale layout, a rejected
+renderer handover and reopening the committed workspace. It checks that
+a Reply quotation, its undo history and a selection in another draft
+survive the transition and stay out of the durable project record.
 
 ### Reply to a message
 

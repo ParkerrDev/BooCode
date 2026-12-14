@@ -1,0 +1,18 @@
+table local_project {
+  folders
+  32
+}
+table projects {
+  id name
+}
+table threads {
+  id project title provider model status
+}
+table panes {
+  number project thread provider draft scroll parent
+  1 1 ~ "" "" ~ ~
+  2 1 ~ "" "" ~ ~
+}
+table messages {
+  thread id role body
+}
