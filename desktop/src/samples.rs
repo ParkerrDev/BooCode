@@ -10,6 +10,8 @@ use rune::{
 use std::path::Path;
 use tempfile::TempDir;
 
+mod themes;
+
 const TASKS: [(&str, &str, &str); 8] = [
     ("Claude", "Restore the last workspace", "Sonnet 4.6"),
     ("Codex", "Review keyboard shortcuts", "GPT-5.4"),
@@ -153,7 +155,7 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         small.frame(0.);
         capture(&mut small, "compact-devices", 680, 640)?;
     }
-    Ok(())
+    themes::render(gpu, renderer, dir)
 }
 
 fn chat_samples(

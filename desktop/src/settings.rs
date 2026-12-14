@@ -547,13 +547,13 @@ impl Studio {
         let d = self.display;
         let c = self.data.colors;
         let mut themes = row().flex_wrap().gap(10.);
-        for (value, label) in [
-            ("black", "Pure black · Default"),
-            ("system", "System"),
-            ("dark", "Dark"),
-            ("light", "Light"),
+        for (value, name, note) in [
+            ("black", "Pure black", "Default"),
+            ("system", "System", "Follows Omarchy"),
+            ("dark", "Dark", ""),
+            ("light", "Light", ""),
         ] {
-            themes = themes.child(self.preview_theme(value, label, narrow));
+            themes = themes.child(self.preview_theme(value, (name, note), narrow));
         }
         list = list
             .child(text("Theme").font(TITLE).color(c.text))
@@ -592,7 +592,9 @@ impl Studio {
             ))
     }
 
-    fn preview_theme(&self, value: &str, label: &str, narrow: bool) -> El {
+    /// A theme card: a preview, the theme's name with a check when chosen, and an optional note
+    /// on its own line, so the name and check fit the narrowest card at every scale.
+    fn preview_theme(&self, value: &str, (name, note): (&str, &str), narrow: bool) -> El {
         let c = self.data.colors;
         let p = if value == "system" {
             self.system.colors
@@ -610,28 +612,61 @@ impl Studio {
         };
         let selected = self.data.settings.theme == value;
         let preview = Self::theme_sample(p);
-        let mut name = row()
-            .center_y()
-            .gap(5.)
-            .child(text(label).font(LABEL).color(c.text).grow(1.));
+        let mut title = row().center_y().gap(5.).child(
+            text(name)
+                .key(format!("theme-{value}-name"))
+                .font(LABEL)
+                .color(c.text)
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .truncate(),
+        );
         if selected {
-            name = name.child(Icon::Check.draw(16., c.signal));
+            title = title.child(
+                el().key(format!("theme-{value}-check"))
+                    .child(Icon::Check.draw(16., c.signal)),
+            );
         }
+        let mut label = col().gap(1.).child(title);
+        if !note.is_empty() {
+            label = label.child(
+                text(note)
+                    .key(format!("theme-{value}-note"))
+                    .font(CAPTION)
+                    .color(c.muted)
+                    .truncate(),
+            );
+        }
+        let spoken = if note.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name}, {note}")
+        };
         button(
             format!("theme-{value}"),
-            label,
+            spoken,
             c,
             Action::Preferences(choice),
         )
+        .checked(selected)
         .w(if narrow { 130. } else { 148. })
-        .h(111.)
+        .h(126.)
         .padding(6.)
         .radius(12.)
         .border(
             if selected { 2. } else { 1. },
             if selected { c.signal } else { c.line },
         )
-        .child(col().grow(1.).gap(7.).child(preview).child(name))
+        .child(
+            col()
+                .grow(1.)
+                .min_w(0.)
+                .h_full()
+                .gap(7.)
+                .child(preview)
+                .child(label),
+        )
     }
 
     fn theme_sample(p: Colors) -> El {

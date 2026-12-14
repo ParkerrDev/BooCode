@@ -112,6 +112,51 @@ fn usable(rt: &Runtime<Studio>, (w, h): (f32, f32), keys: &[&str]) -> Result<()>
     Ok(())
 }
 
+fn inside(inner: [f32; 4], outer: [f32; 4]) -> bool {
+    let [ix, iy, iw, ih] = inner;
+    let [ox, oy, ow, oh] = outer;
+    ix >= ox - 0.5 && iy >= oy - 0.5 && ix + iw <= ox + ow + 0.5 && iy + ih <= oy + oh + 0.5
+}
+
+/// Each theme card keeps its whole name, its note and the chosen theme's check inside its
+/// border, names sit at the same height on every card, and no card covers another.
+fn cards_hold(rt: &Runtime<Studio>) -> Result<()> {
+    let themes = ["black", "system", "dark", "light"];
+    let mut cards = Vec::new();
+    for theme in themes {
+        let card = rect(rt, &format!("theme-{theme}"))?;
+        for part in ["name", "note", "check"] {
+            let key = format!("theme-{theme}-{part}");
+            let Some(e) = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(&key))
+            else {
+                continue;
+            };
+            ensure!(
+                inside(e.rect, card),
+                "{key} {:?} leaves its card {card:?}",
+                e.rect
+            );
+            ensure!(!e.text_cut, "{key} is cut short");
+        }
+        let [_, name_y, _, _] = rect(rt, &format!("theme-{theme}-name"))?;
+        cards.push((theme, card, name_y - card[1]));
+    }
+    rect(rt, "theme-black-check").context("the chosen theme shows no check")?;
+    for (i, (a, ra, da)) in cards.iter().enumerate() {
+        for (b, rb, db) in cards.iter().skip(i.saturating_add(1)) {
+            ensure!(!overlaps(*ra, *rb), "the {a} card overlaps the {b} card");
+            ensure!(
+                (da - db).abs() < 0.5,
+                "the {a} name sits at {da}, {b} at {db}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn controls_fit_from_1x_to_2x_and_down_to_the_smallest_window() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -136,6 +181,7 @@ fn controls_fit_from_1x_to_2x_and_down_to_the_smallest_window() -> Result<()> {
             super::click(&mut rt, "category-appearance")?;
             usable(&rt, size, &["theme-black", "close-panel"])
                 .with_context(|| format!("appearance at {scale}x"))?;
+            cards_hold(&rt).with_context(|| format!("theme cards at {scale}x {size:?}"))?;
         }
     }
     Ok(())

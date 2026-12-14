@@ -109,6 +109,7 @@ impl Studio {
                 c,
                 Action::Look(look),
             )
+            .checked(active)
             .h(30.)
             .px(10.);
             if active {
