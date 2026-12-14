@@ -1,0 +1,33 @@
+# P3 Code in Kern
+
+This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev/kern). The Rust code remains the reference. It keeps building and running until the Kern replacement for a part passes the same checks.
+
+## Folders
+
+| Folder | What it ports | Rust reference |
+| --- | --- | --- |
+| [core](core) | Domain rules with no I/O: thread names, thread links, citations, drafts, send grace, branches, the model catalog | `src/names.rs`, `src/thread_link.rs`, `src/citation.rs`, `src/drafts*`, `src/send_grace.rs`, `src/branches.rs`, `src/model.rs` |
+| [provider](provider) | Provider runs: starting the agent command lines, reading their event streams and turning them into thread events | `src/provider*`, `src/run.rs`, `src/turn.rs`, `src/harness.rs` |
+| [store](store) | The thread store and history, reading and writing the same SQLite file as the Rust build | `src/store.rs`, `src/schema.sql`, `src/history*`, `src/recovery*` |
+| [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
+
+The TUI, the remote gateway and phone app, GitHub, the brain, the agent workspace and analysis come after these four.
+
+New language features, runtime pieces and Rune widgets belong in the Kern repository. Kern is public and this repository is private, so nothing about P3 goes into Kern: Kern changes are general capabilities with their own Kern tests and documentation.
+
+## Build and check
+
+Each folder has an executable `check` script. It builds the folder's Kern sources and compares their results with reference outputs frozen from the Rust code.
+
+```sh
+kern/check          # every folder
+kern/core/check     # one folder
+```
+
+[`env.sh`](env.sh) finds the compiler through `KERN`, then `kern` on `PATH`, then the local Kern checkout. It exports `KERN` (the compiler) and `KERN_TREE` (the checkout, for `native/` and `rune/`).
+
+## Rules
+
+- Reference outputs live in `<folder>/reference/`. A Rust program or test in this repository generates them, and they are committed. Regenerate them only when the Rust behavior changes on purpose.
+- A Kern piece counts as ported when its check passes every reference case and the negative cases.
+- Each folder's README lists the ported pieces, the Rust source each replaces and the check that proves it, plus the Kern gaps found and the Kern commit that closed each one.

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run every folder's check. Exit nonzero if any fails.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/env.sh"
+status=0
+for check in "$here"/*/check; do
+  [ -x "$check" ] || continue
+  name=$(basename "$(dirname "$check")")
+  if "$check"; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name"
+    status=1
+  fi
+done
+exit $status
