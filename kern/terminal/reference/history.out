@@ -62,13 +62,13 @@
 |de #2.1|
 |user   tabnewline|
 |carriagereturn #2.2|
+|      note.txt (3 bytes)|
 |assistant   control   and DEL  #2.3|
 |user   MiXeD CaSe NeEdLe #2.4|
 |assistant   percent % underscore _ star |
 |* #2.5|
 |error     padded with spaces   #2.6|
 |assistant   alpha beta gamma #2.7|
-|user   <b>markup</b> & entities &amp; #2|
 @ 8 13 resize
 |user   e|
 |moji 😀 |

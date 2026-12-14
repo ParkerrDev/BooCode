@@ -1,0 +1,205 @@
+# Only CSI literals below can introduce control sequences. All variable
+  # text passes through clipped(), including the picker and pane titles.
+
+  proc scalar(i) {
+    let b=page_text[i];
+    step_n=1;
+    if b<128 { return b; }
+    let tail=page_text[i+1]%64;
+    step_n=2;
+    if b<224 { return b%32*64+tail; }
+    let pair=tail*64+page_text[i+2]%64;
+    step_n=3;
+    if b<240 { return b%16*4096+pair; }
+    step_n=4;
+    return b%8*262144+pair*64+page_text[i+3]%64;
+  }
+
+  proc unsafe_char(c) {
+    if c<32 || (c>=127 && c<=159) || c==1564 || (c>=8206 && c<=8207) ||
+        (c>=8232 && c<=8238) || (c>=8294 && c<=8303) || c==65279 { return 1; }
+    return 0;
+  }
+
+  proc init_width() {
+    var i=0;
+    while i<256 {
+      thresholds[i]=width0_first[i]; advances[i]=width0_size[i];
+      thresholds[256+i]=width1_first[i]; advances[256+i]=width1_size[i];
+      thresholds[512+i]=width2_first[i]; advances[512+i]=width2_size[i];
+      thresholds[768+i]=width3_first[i]; advances[768+i]=width3_size[i];
+      if i<len(width4) {
+        thresholds[1024+i]=width4_first[i]; advances[1024+i]=width4_size[i];
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc width(c) {
+    if unsafe_char(c)==1 { return 0; }
+    if c<127 { return 1; }
+    var lo=0;
+    var hi=1024+len(width4);
+    while lo+1<hi {
+      let mid=(lo+hi)/2;
+      if thresholds[mid]<=c { lo=mid; } else { hi=mid; }
+    }
+    return advances[lo];
+  }
+
+  proc piece(a) {
+    let n=require_text(a);
+    if n>len(page_text)-page_n-128 { fail("terminal: page exceeds text budget"); }
+    copybytes(page_text,page_n,arena,cv[a],n);
+    page_n=page_n+n;
+    return 0;
+  }
+
+  proc csi() {
+    frame[used]=27; frame[used+1]=91;
+    used=used+2;
+    return 0;
+  }
+
+  proc move_to(x,y,style) {
+    csi();
+    used=putnum(frame,used,y+1);
+    used=putnum(frame,put(frame,used,";"),x+1);
+    used=put(frame,used,"H");
+    csi();
+    if style==1 { used=put(frame,used,"0;1;38;5;211m"); }
+    else {
+      if style==2 { used=put(frame,used,"0;38;5;245m"); }
+      else { used=put(frame,used,"0m"); }
+    }
+    return 0;
+  }
+
+  proc clipped(start,stop,limit) {
+    var i=start;
+    var left=limit;
+    let cap=used+limit*16+64;
+    while i<stop && used<cap {
+      let c=scalar(i);
+      if unsafe_char(c)==0 {
+        let n=width(c);
+        if n>left { return 0; }
+        copybytes(frame,used,page_text,i,step_n);
+        used=used+step_n;
+        left=left-n;
+      }
+      i=i+step_n;
+    }
+    return 0;
+  }
+
+  proc title(r) {
+    page_n=0;
+    piece(cell(thread_table,4,r));
+    page_n=putnum(page_text,put(page_text,page_n,"  /  "),integer_at(thread_table,0,r));
+    page_n=put(page_text,page_n,"   ");
+    return 0;
+  }
+
+  proc label(r) {
+    title(r);
+    piece(cell(thread_table,3,r));
+    if pull[r]>0 {
+      let a=pull[r]-1;
+      var end=cv[a]+cl[a];
+      var j=end;
+      while j>cv[a] && arena[j-1]>=48 && arena[j-1]<=57 { j=j-1; }
+      if j==end || j==cv[a] || arena[j-1]!=47 { page_n=put(page_text,page_n,"   Pull request"); }
+      else {
+        if end-j>len(page_text)-page_n-16 { fail("terminal: long link"); }
+        page_n=put(page_text,page_n,"   PR #");
+        copybytes(page_text,page_n,arena,j,end-j);
+        page_n=page_n+end-j;
+      }
+    }
+    return 0;
+  }
+
+  # Fold the label as a stream. Prefix lengths avoid rescanning long
+  # titles for every position of the search string.
+
+  proc folded(c) {
+    if c<128 {
+      if c>=65 && c<=90 { return c+32; }
+      return c;
+    }
+    return lower(c);
+  }
+
+  proc make_pattern() {
+    copybytes(page_text,0,needle,0,needle_n);
+    var i=0;
+    pattern_n=0;
+    while i<needle_n {
+      let c=folded(scalar(i));
+      if c<0 {
+        pattern[pattern_n]=lower_more_a[0-1-c];
+        pattern_n=pattern_n+1;
+        pattern[pattern_n]=lower_more_b[0-1-c];
+      } else { pattern[pattern_n]=c; }
+      pattern_n=pattern_n+1;
+      i=i+step_n;
+    }
+    i=1;
+    while i<pattern_n {
+      var j=fallback[i-1];
+      while j>0 && pattern[j]!=pattern[i] { j=fallback[j-1]; }
+      if pattern[j]==pattern[i] { j=j+1; }
+      fallback[i]=j;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc consume(c) {
+    while matched>0 && pattern[matched]!=c { matched=fallback[matched-1]; }
+    if pattern[matched]==c { matched=matched+1; }
+    return 0;
+  }
+
+  proc contains(r) {
+    if pattern_n==0 { return 1; }
+    label(r);
+    matched=0;
+    var i=0;
+    while i<page_n && matched<pattern_n {
+      let c=folded(scalar(i));
+      if c<0 {
+        consume(lower_more_a[0-1-c]);
+        if matched<pattern_n { consume(lower_more_b[0-1-c]); }
+      } else { consume(c); }
+      i=i+step_n;
+    }
+    if matched==pattern_n { return 1; }
+    return 0;
+  }
+
+  proc search() {
+    filter_dirty=0;
+    make_pattern();
+    matches_n=0; selection=0;
+    var i=tab_rows[thread_table]-1;
+    while i>=0 && i>=tab_rows[thread_table]-4096 {
+      if contains(i)==1 { matches[matches_n]=i; matches_n=matches_n+1; }
+      i=i-1;
+    }
+    # Include an older open thread exactly once.
+    var p=0;
+    while p<pane_count {
+      let r=lookup(thread_table,ids[p]);
+      if r<tab_rows[thread_table]-4096 && contains(r)==1 {
+        var j=matches_n;
+        while j>0 && matches[j-1]<r { matches[j]=matches[j-1]; j=j-1; }
+        matches[j]=r;
+        matches_n=matches_n+1;
+      }
+      p=p+1;
+    }
+    return 0;
+  }

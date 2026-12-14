@@ -1,4 +1,4 @@
-table cell_width {
+table width0 {
   first size
   0 0
   32 1
@@ -256,6 +256,9 @@ table cell_width {
   4227 1
   4229 0
   4231 1
+}
+table width1 {
+  first size
   4237 0
   4238 1
   4253 0
@@ -512,6 +515,9 @@ table cell_width {
   43389 1
   43392 0
   43395 1
+}
+table width2 {
+  first size
   43443 0
   43444 1
   43446 0
@@ -768,6 +774,9 @@ table cell_width {
   72249 1
   72251 0
   72255 1
+}
+table width3 {
+  first size
   72263 0
   72264 1
   72273 0
@@ -1024,6 +1033,9 @@ table cell_width {
   128765 1
   128986 2
   128987 1
+}
+table width4 {
+  first size
   128992 2
   129004 1
   129008 2

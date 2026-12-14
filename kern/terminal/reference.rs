@@ -81,22 +81,34 @@ fn geometry(out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
+mod sample {
+    use anyhow::{Context, Result};
+    use omarchycode::Store;
+    use rusqlite::{Connection, functions::FunctionFlags, params};
+    use std::path::Path;
+
+    // @store@
+
+    pub fn load(home: &Path) -> Result<Store> {
+        let store = Store::at(home)?;
+        let mut db = connect(home)?;
+        let tx = db.transaction()?;
+        projects(&tx)?;
+        threads(&tx)?;
+        messages(&tx)?;
+        thread_details(&tx)?;
+        message_details(&tx)?;
+        tx.commit()?;
+        Ok(store)
+    }
+}
+
 mod transcript {
     // @transcript@
 
     pub fn capture(path: &std::path::Path, out: &mut impl std::io::Write) -> Result<()> {
-        use std::io::Read;
-        let mut text = String::new();
-        std::io::stdin().take(262_144).read_to_string(&mut text)?;
-        let store = Store::at(&path.join("scratch"))?;
-        let mut history = Transcript {
-            at: Location::default(),
-            older: None,
-            last_prompt: None,
-            base: text.len(),
-            text,
-            rows: Rows::default(),
-        };
+        let store = super::sample::load(&path.join("scratch"))?;
+        let mut history = Transcript::load(&store, 2, Location::default())?;
         for (w, h, op) in [
             (40, 12, "tail"),
             (40, 12, "up"),
@@ -127,15 +139,23 @@ mod transcript {
 }
 
 fn widths(out: &mut impl Write) -> Result<()> {
-    writeln!(out, "table cell_width {{\n  first size")?;
+    let mut runs = 0_u32;
     let mut last = None;
     for c in (0..=0x10ffff).filter_map(char::from_u32) {
         let size = c.width().unwrap_or_default();
         if last != Some(size) {
+            if runs.is_multiple_of(256) {
+                if runs > 0 {
+                    writeln!(out, "}}")?;
+                }
+                writeln!(out, "table width{} {{\n  first size", runs / 256)?;
+            }
+            runs = runs.saturating_add(1);
             writeln!(out, "  {} {size}", u32::from(c))?;
             last = Some(size);
         }
     }
+    ensure!((1025..=1280).contains(&runs), "review width tables");
     writeln!(out, "}}")?;
     Ok(())
 }

@@ -1,0 +1,129 @@
+# Escape sequences may span reads. Ignore bracketed paste entirely.
+
+  proc open_list() {
+    snapshot(0);
+    picking=1; needle_n=0;
+    return search();
+  }
+
+  proc menu_key(code) {
+    if picking==1 && filter_dirty==1 && code!=127 && code!=8 { search(); }
+    if code==65+256 && selection>0 { selection=selection-1; }
+    if code==66+256 && selection+1<matches_n { selection=selection+1; }
+    if code==13 || code==10 {
+      if matches_n==0 { return 0; }
+      if picking==2 {
+        picking=0;
+        if selection==0 { return open_list(); }
+        if selection==1 && pane_count>0 { zoom=1-zoom; }
+        if selection==2 { snapshot(0); notice=3; }
+      } else {
+        open_thread(integer_at(thread_table,0,matches[selection]));
+        if notice!=1 { picking=0; }
+      }
+    }
+    if (code==127 || code==8) && picking==1 && needle_n>0 {
+      needle_n=needle_n-1;
+      while needle_n>0 && needle[needle_n]>=128 && needle[needle_n]<192 { needle_n=needle_n-1; }
+      filter_dirty=1;
+    }
+    return 0;
+  }
+
+  proc resize_split(code) {
+    if code==48 { columns=50; split_rows=50; }
+    if code==321 && split_rows>20 { split_rows=split_rows-5; }
+    if code==322 && split_rows<80 { split_rows=split_rows+5; }
+    if code==323 && columns<80 { columns=columns+5; }
+    if code==324 && columns>20 { columns=columns-5; }
+    notice=2;
+    return 0;
+  }
+
+  proc key(code) {
+    notice=0;
+    if code==17 || code==3 { quitting=1; return 0; }
+    if code==27 { picking=0; prefix=0; return 0; }
+    if too_small()==1 { return 0; }
+    if picking>0 { return menu_key(code); }
+    let leader=prefix;
+    prefix=0;
+    if leader==0 {
+      if code==11 { picking=2; selection=0; matches_n=3; needle_n=0; return 0; }
+      if code==15 { return open_list(); }
+      if code==18 { snapshot(0); notice=3; return 0; }
+      if code==2 { prefix=1; return 0; }
+    }
+    if pane_count==0 { return 0; }
+    if code==400 || code==401 {
+      geometry();
+      if code==400 { return scroll(active,1,leader); }
+      return scroll(active,0,leader);
+    }
+    if leader==1 {
+      if code>=49 && code<=52 && code-49<pane_count { active=code-49; }
+      if code==111 { active=(active+1)%pane_count; }
+      if code==122 { zoom=1-zoom; }
+      if (code>=321 && code<=324) || code==48 { resize_split(code); }
+      return 0;
+    }
+    if code==9 { active=(active+1)%pane_count; }
+    if code==26 { zoom=1-zoom; }
+    if code==23 { close_pane(); }
+    if code==328 { anchor[active]=0; }
+    if code==326 { latest_page(active); }
+    return 0;
+  }
+
+  proc timeout_escape() {
+    if escape==1 { key(27); }
+    escape=0; seq_n=0;
+    return 0;
+  }
+
+  proc escape_byte(b) {
+    if escape==1 {
+      if b==91 || b==79 { escape=2; return 0; }
+      timeout_escape();
+      if b==27 { escape=1; }
+      return 0;
+    }
+    if seq_n<len(sequence) { sequence[seq_n]=b; seq_n=seq_n+1; }
+    if b<64 || b>126 { return 0; }
+    escape=0;
+    if seq_n==1 { return key(b+256); }
+    if is(sequence,seq_n,"1~") || is(sequence,seq_n,"7~") { return key(328); }
+    if is(sequence,seq_n,"4~") || is(sequence,seq_n,"8~") { return key(326); }
+    if is(sequence,seq_n,"5~") { return key(400); }
+    if is(sequence,seq_n,"6~") { return key(401); }
+    if is(sequence,seq_n,"200~") { paste=1; paste_n=0; }
+    return 0;
+  }
+
+  proc input_byte(b) {
+    if paste==1 {
+      if b==paste_end[paste_n] { paste_n=paste_n+1; }
+      else { paste_n=0; if b==27 { paste_n=1; } }
+      if paste_n==6 { paste=0; paste_n=0; }
+      return 0;
+    }
+    if b==17 || b==3 { return key(b); }
+    if escape>0 { return escape_byte(b); }
+    if b<128 || b>=192 { pending_n=0; }
+    if b==27 { escape=1; seq_n=0; return 0; }
+    if picking!=1 || b<32 || b==127 || too_small()==1 { return key(b); }
+    if pending_n==0 && b>=128 && b<192 { return 0; }
+    pending[pending_n]=b; pending_n=pending_n+1;
+    if utf8(pending,0,pending_n)==pending_n {
+      notice=0;
+      if needle_n+pending_n>len(needle) { notice=4; }
+      else {
+        copybytes(needle,needle_n,pending,0,pending_n);
+        needle_n=needle_n+pending_n;
+        filter_dirty=1;
+      }
+      pending_n=0;
+    }
+    if pending_n==4 { pending_n=0; }
+    return 0;
+  }

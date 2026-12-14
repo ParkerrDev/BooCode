@@ -1,15 +1,12 @@
 """Build the Rust geometry and transcript methods outside the product."""
 from pathlib import Path
 import json
-import os
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK = Path(sys.argv[1]).absolute()
-sys.path.insert(0, os.environ["KERN_TREE"])
-from forms.table import parse
 
 
 def section(path, begin, end):
@@ -22,6 +19,7 @@ def section(path, begin, end):
 def build():
     source = (HERE / "reference.rs").read_text()
     for name, body in {
+        "store": section("../examples/store_reference.rs", "const THREADS:", "// A parent, three handoff"),
         "geometry": section("tui/grid.rs", "impl Desk {\n    pub(super) fn geometry", "\nimpl Desk {\n    pub fn restore"),
         "resize": section("tui/grid.rs", "    pub fn resize(", "\n}\n\nimpl Desk"),
         "clip": section("tui.rs", "fn clip(", "fn wrap("),
@@ -44,7 +42,7 @@ def build():
     exe = WORK / "oracle"
     args = ["bin/rustc-slot", "rustc", "--edition=2024", "-Funsafe_code", "-Dwarnings",
             "-Adead_code", "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
-    for name in ("anyhow", "omarchycode", "serde", "crossterm", "unicode_width"):
+    for name in ("anyhow", "omarchycode", "serde", "crossterm", "unicode_width", "rusqlite"):
         args += ["--extern", f"{name}={libs[name]}"]
     subprocess.run([*args, fixture, "-o", exe], check=True, cwd=ROOT)
     return exe
@@ -53,7 +51,4 @@ def build():
 if __name__ == "__main__":
     output = WORK / "reference"
     output.mkdir()
-    messages = HERE.parent / "store/reference/messages-2.out"
-    rows = parse(messages.read_text()).rows
-    transcript = "".join(f"{role}   {body}\n" for _, role, body, *_ in rows)
-    subprocess.run([build(), output], input=transcript.encode(), check=True, cwd=WORK, timeout=30)
+    subprocess.run([build(), output], stdin=subprocess.DEVNULL, check=True, cwd=WORK, timeout=30)
