@@ -1,0 +1,140 @@
+  # Core compares a mapped owner by number and nullable fields by exact
+  # bytes. Negative lengths represent absence even for a literal dash.
+  proc peer_count(f) { return peer_fs[f]; }
+  proc peer_absent(f) {
+    if peer_fl[f]<0 { return 1; }
+    return 0;
+  }
+
+  proc peer_take(n) {
+    let at=peer_at;
+    if n<0 || n>peer_end-at { fail("Invalid draft page"); }
+    peer_at=at+n;
+    return at;
+  }
+
+  proc peer_u32() { return load32(arena,peer_take(4)); }
+  proc peer_i64() { return bitcast_i64(load64(arena,peer_take(8))); }
+
+  proc peer_add(id,a) {
+    if peer_count_keys>=len(peer_keys) { fail("Too many projects for draft sync"); }
+    let n=cl[a];
+    if n<1 || n>1024 || len(arena)-arena_used<1088 { fail("Unsupported project name"); }
+    # The one-chunk BLAKE3 encoder pads its input and returns lowercase hex.
+    copybytes(arena,arena_used,arena,cv[a],n);
+    let key=incident_write_digest(arena_used,n);
+    var at=peer_count_keys;
+    while at>0 && cmpbytes(arena,peer_keys[at-1],arena,key,64)>0 {
+      peer_keys[at]=peer_keys[at-1];
+      peer_ids[at]=peer_ids[at-1];
+      at=at-1;
+    }
+    if at>0 && cmpbytes(arena,peer_keys[at-1],arena,key,64)==0 { fail("Ambiguous project key"); }
+    peer_keys[at]=key;
+    peer_ids[at]=id;
+    peer_count_keys=peer_count_keys+1;
+    return 0;
+  }
+
+  # Group exact names before applying the unique project limit. Borrow
+  # decoder scratch only until the next table load.
+  proc peer_catalog() {
+    let t=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let rows=tab_rows[t];
+    var slots=16;
+    while slots<rows*2 { slots=slots*2; }
+    if slots>len(hash_head) || rows>len(dict_next) { fail("Too many projects for draft sync"); }
+    var i=0;
+    while i<slots { hash_head[i]=0; i=i+1; }
+    i=0;
+    while i<rows {
+      let a=cell(t,1,i);
+      if cl[a]<1 || integer_at(t,0,i)<=0 { fail("Invalid local project"); }
+      let s=slot(cv[a],cl[a],slots);
+      var r=hash_head[s]-1;
+      while r>=0 && same_text(a,cell(t,1,r))==0 { r=dict_next[r]-1; }
+      if r>=0 { flags[r]=0; flags[i]=0; }
+      else {
+        flags[i]=1;
+        dict_next[i]=hash_head[s];
+        hash_head[s]=i+1;
+      }
+      i=i+1;
+    }
+    i=0;
+    while i<rows {
+      if flags[i]==1 { peer_add(integer_at(t,0,i),cell(t,1,i)); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc peer_manifest() {
+    out_n=put(out,out_n,"DSP1");
+    store32(out,out_n,peer_scope);
+    out_n=out_n+4;
+    var i=0;
+    while i<peer_scope {
+      copybytes(out,out_n,arena,peer_keys[peer_selected[i]],64);
+      out_n=out_n+64;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc peer_select(k) {
+    peer_selected[peer_scope]=k;
+    var posn=peer_scope;
+    while posn>0 && peer_ids[peer_order[posn-1]]>peer_ids[k] {
+      peer_order[posn]=peer_order[posn-1];
+      posn=posn-1;
+    }
+    peer_order[posn]=k;
+    peer_scope=peer_scope+1;
+    return 0;
+  }
+
+  proc peer_match(intersect) {
+    if !is(arena,peer_take(4)+4,"DSP1") { fail("Unexpected projects"); }
+    let num=peer_u32();
+    if num>2048 { fail("Too many shared projects"); }
+    var i=0;
+    var k=0;
+    while i<num {
+      let a=peer_take(64);
+      if i>0 && cmpbytes(arena,a-64,arena,a,64)>=0 { fail("Unexpected projects"); }
+      var j=a;
+      while j<a+64 {
+        let b=arena[j];
+        if !(b>=48 && b<=57) && !(b>=97 && b<=102) { fail("Unexpected projects"); }
+        j=j+1;
+      }
+      while k<peer_count_keys && cmpbytes(arena,peer_keys[k],arena,a,64)<0 { k=k+1; }
+      if k<peer_count_keys && cmpbytes(arena,peer_keys[k],arena,a,64)==0 { peer_select(k); }
+      else { if intersect==0 { fail("Project changed. Sync again."); } }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc peer_key(id) {
+    var lo=0;
+    var hi=peer_scope;
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      let k=peer_order[mid];
+      if peer_ids[k]==id { return peer_keys[k]; }
+      if peer_ids[k]<id { lo=mid+1; } else { hi=mid; }
+    }
+    return -1;
+  }
+
+  proc peer_owner(key) {
+    var i=0;
+    while i<peer_scope {
+      let k=peer_selected[i];
+      if cmpbytes(arena,peer_keys[k],arena,key,64)==0 { return peer_ids[k]; }
+      i=i+1;
+    }
+    fail("Unexpected draft project");
+  }
