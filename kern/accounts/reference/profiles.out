@@ -1,0 +1,54 @@
+@defaults
+1 5:Codex 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-write 1:-] - - -
+1 6:Claude 6:claude [2:-p] - - -
+1 8:OpenCode 8:opencode [3:run] - - -
+1 10:Brainshell 2:bs [5:--ask 7:--quiet] - - -
+1 7:ChatGPT 5:tasto [4:tool 4:chat 3:ask] - - -
+@added
+1 5:Codex 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-write 1:-] - - -
+1 6:Claude 6:claude [2:-p] - - -
+1 8:OpenCode 8:opencode [3:run] - - -
+1 10:Brainshell 2:bs [5:--ask 7:--quiet] - - -
+1 7:ChatGPT 5:tasto [4:tool 4:chat 3:ask] - - -
+1 5:Café 5:codex [4:exec 9:two words 0:] 12:/synthetic/a 16:/synthetic/count 12:sample label
+!Use a unique provider name of up to 48 characters
+!Use a unique provider name of up to 48 characters
+!Use a unique provider name of up to 48 characters
+!Use a unique provider name of up to 48 characters
+!Use a unique provider name of up to 48 characters
+!Check the provider command and arguments
+!Use an absolute account home for Codex, Claude or Grok
+!Use an absolute usage file path
+!Use the exact collector account ID, up to 128 characters
+!Unknown provider
+@hidden
+1 5:Codex 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-write 1:-] - - -
+1 6:Claude 6:claude [2:-p] - - -
+1 8:OpenCode 8:opencode [3:run] - - -
+1 10:Brainshell 2:bs [5:--ask 7:--quiet] - - -
+1 7:ChatGPT 5:tasto [4:tool 4:chat 3:ask] - - -
+0 5:Café 5:codex [4:exec 9:two words 0:] 12:/synthetic/a 16:/synthetic/count 12:sample label
+@updated
+1 5:Codex 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-write 1:-] - - -
+1 6:Claude 6:claude [2:-p] - - -
+1 8:OpenCode 8:opencode [3:run] - - -
+1 10:Brainshell 2:bs [5:--ask 7:--quiet] - - -
+1 7:ChatGPT 5:tasto [4:tool 4:chat 3:ask] - - -
+0 5:Café 6:claude [2:-p] 12:/synthetic/a - -
+!Provider changed. Reopen settings to see the latest values.
+!Create a separate profile to change its name
+@shown
+1 5:Codex 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-write 1:-] - - -
+1 6:Claude 6:claude [2:-p] - - -
+1 8:OpenCode 8:opencode [3:run] - - -
+1 10:Brainshell 2:bs [5:--ask 7:--quiet] - - -
+1 7:ChatGPT 5:tasto [4:tool 4:chat 3:ask] - - -
+1 5:Café 6:claude [2:-p] 12:/synthetic/a - -
+!Leave at least one provider enabled
+@last
+0 5:Codex 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-write 1:-] - - -
+0 6:Claude 6:claude [2:-p] - - -
+0 8:OpenCode 8:opencode [3:run] - - -
+0 10:Brainshell 2:bs [5:--ask 7:--quiet] - - -
+0 7:ChatGPT 5:tasto [4:tool 4:chat 3:ask] - - -
+1 5:Café 6:claude [2:-p] 12:/synthetic/a - -

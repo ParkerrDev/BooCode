@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Freeze only metadata. The Rust example always creates its own empty store.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here/../.."
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check ]]; then exit 64; fi
+export TMPDIR="${TMPDIR:-/var/tmp}"
+work=$(mktemp -d "$TMPDIR/metadata.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/home" "$work/project"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+[[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
+bin/guard cargo build --locked --example store_reference_accounts
+(cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+  "$CARGO_TARGET_DIR/debug/examples/store_reference_accounts") > "$work/profiles.out"
+if [[ ${1:-} == --check ]]; then
+  cmp "$here/reference/profiles.out" "$work/profiles.out"
+else
+  cp "$work/profiles.out" "$here/reference/profiles.out"
+fi
