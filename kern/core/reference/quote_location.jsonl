@@ -1,0 +1,53 @@
+{"case":0,"in":["1","message","1","0","-","0","1"],"out":"=ok"}
+{"case":1,"in":["1","message","1","0","-","-1","1"],"out":"-"}
+{"case":2,"in":["1","message","1","0","-","0","-2"],"out":"-"}
+{"case":3,"in":["x","message","1","0","-","0","1"],"out":"-"}
+{"case":4,"in":["1","message","1","","-","0","1"],"out":"-"}
+{"case":5,"in":["1","other","1","0","-","0","1"],"out":"-"}
+{"case":6,"in":["1","message","1","0","+","0","1"],"out":"-"}
+{"case":7,"in":["0","message","1","0","-","0","1"],"out":"=Invalid quote location"}
+{"case":8,"in":["-1","message","1","0","-","0","1"],"out":"=Invalid quote location"}
+{"case":9,"in":["9223372036854775807","message","1","0","-","0","1"],"out":"=ok"}
+{"case":10,"in":["1","message","0","0","-","0","1"],"out":"=Invalid quote location"}
+{"case":11,"in":["1","message","-5","0","-","0","1"],"out":"=Invalid quote location"}
+{"case":12,"in":["1","message","1","-1","-","0","1"],"out":"=Invalid quote location"}
+{"case":13,"in":["1","message","1","7","-","0","1"],"out":"=ok"}
+{"case":14,"in":["1","message","1","0","=","0","1"],"out":"=Invalid quote location"}
+{"case":15,"in":["1","message","1","0","=af","0","1"],"out":"=Invalid quote location"}
+{"case":16,"in":["1","message","1","0","-","1","1"],"out":"=Invalid quote location"}
+{"case":17,"in":["1","message","1","0","-","2","1"],"out":"=Invalid quote location"}
+{"case":18,"in":["1","message","1","0","-","0","0"],"out":"=Invalid quote location"}
+{"case":19,"in":["1","message","1","0","-","0","33554432"],"out":"=ok"}
+{"case":20,"in":["1","message","1","0","-","0","33554433"],"out":"=Invalid quote location"}
+{"case":21,"in":["1","message","1","0","-","33554431","1"],"out":"=Invalid quote location"}
+{"case":22,"in":["1","message","1","0","-","0","9223372036854775807"],"out":"=Invalid quote location"}
+{"case":23,"in":["1","message","1","0","=xyz","0","1"],"out":"=Invalid quote location"}
+{"case":24,"in":["1","stream","1","0","-","0","1"],"out":"=Invalid quote location"}
+{"case":25,"in":["1","message","0123456789abcdef0123456789abcdef","0","-","0","1"],"out":"-"}
+{"case":26,"in":["1","message","0123456789ABCDEF0123456789ABCDEF","0","-","0","1"],"out":"-"}
+{"case":27,"in":["1","message","","0","-","0","1"],"out":"-"}
+{"case":28,"in":["1","message","0123456789abcdef0123456789abcde","0","-","0","1"],"out":"-"}
+{"case":29,"in":["1","message","0123456789abcdef0123456789abcdefa","0","-","0","1"],"out":"-"}
+{"case":30,"in":["1","message","0123456789abcdeg0123456789abcdef","0","-","0","1"],"out":"-"}
+{"case":31,"in":["1","message","é","0","-","0","1"],"out":"-"}
+{"case":32,"in":["1","message","1","0","=-","0","1"],"out":"=Invalid quote location"}
+{"case":33,"in":["1","message","1","9223372036854775807","-","0","1"],"out":"=ok"}
+{"case":34,"in":["1","message","9223372036854775807","0","-","0","1"],"out":"=ok"}
+{"case":35,"in":["2","message","1","0","-","0","1"],"out":"=ok"}
+{"case":36,"in":["1","message","1","0","-","0","1"],"out":"=ok"}
+{"case":37,"in":["1","message","1","0","-","0","5"],"out":"=ok"}
+{"case":38,"in":["1","message","1","0","=0","0","1"],"out":"=Invalid quote location"}
+{"case":39,"in":["1","message","1","0","=g","0","1"],"out":"=Invalid quote location"}
+{"case":40,"in":["1","message","1","0","-","0","1"],"out":"=ok"}
+{"case":41,"in":["1","message","3","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262","0","1"],"out":"=ok"}
+{"case":42,"in":["1","message","3","0","=AF1349B9F5F9A1A6A0404DEA36DCC9499BCB25C9ADC112B7CC9A93CAE41F3262","0","1"],"out":"=ok"}
+{"case":43,"in":["1","message","3","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326","0","1"],"out":"=Invalid quote location"}
+{"case":44,"in":["1","message","3","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f32620","0","1"],"out":"=Invalid quote location"}
+{"case":45,"in":["1","message","3","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326g","0","1"],"out":"=Invalid quote location"}
+{"case":46,"in":["1","message","3","0","= af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326","0","1"],"out":"=Invalid quote location"}
+{"case":47,"in":["1","stream","0123456789abcdef0123456789abcdef","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262","0","1"],"out":"=ok"}
+{"case":48,"in":["1","stream","0123456789abcdef0123456789abcdef","0","=AF1349B9F5F9A1A6A0404DEA36DCC9499BCB25C9ADC112B7CC9A93CAE41F3262","0","1"],"out":"=ok"}
+{"case":49,"in":["1","stream","0123456789abcdef0123456789abcdef","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326","0","1"],"out":"=Invalid quote location"}
+{"case":50,"in":["1","stream","0123456789abcdef0123456789abcdef","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f32620","0","1"],"out":"=Invalid quote location"}
+{"case":51,"in":["1","stream","0123456789abcdef0123456789abcdef","0","=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326g","0","1"],"out":"=Invalid quote location"}
+{"case":52,"in":["1","stream","0123456789abcdef0123456789abcdef","0","= af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f326","0","1"],"out":"=Invalid quote location"}

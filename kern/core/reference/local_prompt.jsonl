@@ -1,0 +1,849 @@
+{"case":0,"in":["/brain"],"out":"=yes"}
+{"case":1,"in":["/github"],"out":"=yes"}
+{"case":2,"in":["/brain on"],"out":"=yes"}
+{"case":3,"in":["  /github pr"],"out":"=yes"}
+{"case":4,"in":["　/brain"],"out":"=yes"}
+{"case":5,"in":[" /brain x"],"out":"=yes"}
+{"case":6,"in":["/github"],"out":"=yes"}
+{"case":7,"in":["​/brain"],"out":"=no"}
+{"case":8,"in":["/brainx"],"out":"=no"}
+{"case":9,"in":["/Brain"],"out":"=no"}
+{"case":10,"in":["/brain/"],"out":"=no"}
+{"case":11,"in":["x /brain"],"out":"=no"}
+{"case":12,"in":[""],"out":"=no"}
+{"case":13,"in":["   "],"out":"=no"}
+{"case":14,"in":["/"],"out":"=no"}
+{"case":15,"in":["brain"],"out":"=no"}
+{"case":16,"in":["/github\n"],"out":"=yes"}
+{"case":17,"in":["/github\r\nmore"],"out":"=yes"}
+{"case":18,"in":["/brain "],"out":"=yes"}
+{"case":19,"in":["/brain᠎"],"out":"=no"}
+{"case":20,"in":["/b rain"],"out":"=no"}
+{"case":21,"in":["\t/brain\t"],"out":"=yes"}
+{"case":22,"in":[{"bytes":70006,"head":"                                                                "}],"out":"=yes"}
+{"case":23,"in":[{"hex":"ff"}],"out":"!"}
+{"case":24,"in":[{"hex":"fe"}],"out":"!"}
+{"case":25,"in":[{"hex":"80"}],"out":"!"}
+{"case":26,"in":[{"hex":"bf"}],"out":"!"}
+{"case":27,"in":[{"hex":"618062"}],"out":"!"}
+{"case":28,"in":[{"hex":"c080"}],"out":"!"}
+{"case":29,"in":[{"hex":"c1bf"}],"out":"!"}
+{"case":30,"in":[{"hex":"c2"}],"out":"!"}
+{"case":31,"in":[{"hex":"c27f"}],"out":"!"}
+{"case":32,"in":[{"hex":"e08080"}],"out":"!"}
+{"case":33,"in":[{"hex":"e09fbf"}],"out":"!"}
+{"case":34,"in":[{"hex":"eda080"}],"out":"!"}
+{"case":35,"in":[{"hex":"edbfbf"}],"out":"!"}
+{"case":36,"in":[{"hex":"e697"}],"out":"!"}
+{"case":37,"in":[{"hex":"f08fbfbf"}],"out":"!"}
+{"case":38,"in":[{"hex":"f09fa6"}],"out":"!"}
+{"case":39,"in":[{"hex":"f4908080"}],"out":"!"}
+{"case":40,"in":[{"hex":"f5808080"}],"out":"!"}
+{"case":41,"in":[{"hex":"f888808080"}],"out":"!"}
+{"case":42,"in":[{"hex":"782f3132ff"}],"out":"!"}
+{"case":43,"in":["߿"],"out":"=no"}
+{"case":44,"in":["ࠀ"],"out":"=no"}
+{"case":45,"in":["퟿"],"out":"=no"}
+{"case":46,"in":["￿"],"out":"=no"}
+{"case":47,"in":["𐀀"],"out":"=no"}
+{"case":48,"in":["􏿿"],"out":"=no"}
+{"case":49,"in":[""],"out":"=no"}
+{"case":50,"in":["  \t"],"out":"=no"}
+{"case":51,"in":["\n "],"out":"=no"}
+{"case":52,"in":[""],"out":"=no"}
+{"case":53,"in":[""],"out":"=no"}
+{"case":54,"in":["/brain/brain"],"out":"=no"}
+{"case":55,"in":[""],"out":"=no"}
+{"case":56,"in":["x/github"],"out":"=no"}
+{"case":57,"in":["\n"],"out":"=no"}
+{"case":58,"in":["x "],"out":"=no"}
+{"case":59,"in":["​  /"],"out":"=no"}
+{"case":60,"in":["  　 "],"out":"=no"}
+{"case":61,"in":["/github　\n"],"out":"=yes"}
+{"case":62,"in":[""],"out":"=no"}
+{"case":63,"in":["　 "],"out":"=no"}
+{"case":64,"in":[""],"out":"=no"}
+{"case":65,"in":["\t"],"out":"=no"}
+{"case":66,"in":["b"],"out":"=no"}
+{"case":67,"in":[" "],"out":"=no"}
+{"case":68,"in":[""],"out":"=no"}
+{"case":69,"in":["/​"],"out":"=no"}
+{"case":70,"in":["/brain\n"],"out":"=yes"}
+{"case":71,"in":[""],"out":"=no"}
+{"case":72,"in":["\nb"],"out":"=no"}
+{"case":73,"in":["/ \t​"],"out":"=no"}
+{"case":74,"in":["x b/"],"out":"=no"}
+{"case":75,"in":[""],"out":"=no"}
+{"case":76,"in":["/brain/github"],"out":"=no"}
+{"case":77,"in":[""],"out":"=no"}
+{"case":78,"in":[" \n"],"out":"=no"}
+{"case":79,"in":[" ​bb"],"out":"=no"}
+{"case":80,"in":["\t/\n"],"out":"=no"}
+{"case":81,"in":[" /brain ​"],"out":"=yes"}
+{"case":82,"in":[""],"out":"=no"}
+{"case":83,"in":[""],"out":"=no"}
+{"case":84,"in":["　\t\t"],"out":"=no"}
+{"case":85,"in":["x　/"],"out":"=no"}
+{"case":86,"in":["xb"],"out":"=no"}
+{"case":87,"in":["\n"],"out":"=no"}
+{"case":88,"in":[" ​x"],"out":"=no"}
+{"case":89,"in":[" /brain"],"out":"=yes"}
+{"case":90,"in":[" x"],"out":"=no"}
+{"case":91,"in":["/github　/github"],"out":"=yes"}
+{"case":92,"in":["/github/github"],"out":"=yes"}
+{"case":93,"in":["​\t "],"out":"=no"}
+{"case":94,"in":["/brain　b　"],"out":"=yes"}
+{"case":95,"in":[""],"out":"=no"}
+{"case":96,"in":["　"],"out":"=no"}
+{"case":97,"in":[" \n"],"out":"=no"}
+{"case":98,"in":["x​ "],"out":"=no"}
+{"case":99,"in":[" \t"],"out":"=no"}
+{"case":100,"in":[" \t　"],"out":"=no"}
+{"case":101,"in":["\t//github\n"],"out":"=no"}
+{"case":102,"in":["x \n"],"out":"=no"}
+{"case":103,"in":["b\t　"],"out":"=no"}
+{"case":104,"in":["​"],"out":"=no"}
+{"case":105,"in":[" /github"],"out":"=yes"}
+{"case":106,"in":["/github\t​"],"out":"=yes"}
+{"case":107,"in":["/\t/brain "],"out":"=no"}
+{"case":108,"in":[" /github "],"out":"=yes"}
+{"case":109,"in":[""],"out":"=no"}
+{"case":110,"in":[" \t"],"out":"=no"}
+{"case":111,"in":[""],"out":"=no"}
+{"case":112,"in":["​​"],"out":"=no"}
+{"case":113,"in":["\t\n\t"],"out":"=no"}
+{"case":114,"in":["/github"],"out":"=yes"}
+{"case":115,"in":[""],"out":"=no"}
+{"case":116,"in":["/github"],"out":"=yes"}
+{"case":117,"in":[""],"out":"=no"}
+{"case":118,"in":["bxb"],"out":"=no"}
+{"case":119,"in":["​"],"out":"=no"}
+{"case":120,"in":["b "],"out":"=no"}
+{"case":121,"in":["/x\t"],"out":"=no"}
+{"case":122,"in":["\n"],"out":"=no"}
+{"case":123,"in":["/brain\n/brain"],"out":"=yes"}
+{"case":124,"in":["b​​​"],"out":"=no"}
+{"case":125,"in":["​/"],"out":"=no"}
+{"case":126,"in":["　"],"out":"=no"}
+{"case":127,"in":["　/githubb"],"out":"=no"}
+{"case":128,"in":["/brain/brain /"],"out":"=no"}
+{"case":129,"in":["　"],"out":"=no"}
+{"case":130,"in":["/github"],"out":"=yes"}
+{"case":131,"in":["b "],"out":"=no"}
+{"case":132,"in":["​/brainx"],"out":"=no"}
+{"case":133,"in":["/b"],"out":"=no"}
+{"case":134,"in":["xx\t "],"out":"=no"}
+{"case":135,"in":["/github"],"out":"=yes"}
+{"case":136,"in":["\t ​"],"out":"=no"}
+{"case":137,"in":[""],"out":"=no"}
+{"case":138,"in":["​　 "],"out":"=no"}
+{"case":139,"in":["bx　\t"],"out":"=no"}
+{"case":140,"in":["​/\t"],"out":"=no"}
+{"case":141,"in":[" b "],"out":"=no"}
+{"case":142,"in":["​ 　"],"out":"=no"}
+{"case":143,"in":["\n "],"out":"=no"}
+{"case":144,"in":["\t\nb"],"out":"=no"}
+{"case":145,"in":["​/ "],"out":"=no"}
+{"case":146,"in":["b"],"out":"=no"}
+{"case":147,"in":["b　/brain"],"out":"=no"}
+{"case":148,"in":["b "],"out":"=no"}
+{"case":149,"in":["\n"],"out":"=no"}
+{"case":150,"in":[" ​\n\n"],"out":"=no"}
+{"case":151,"in":["\t\n "],"out":"=no"}
+{"case":152,"in":["\n/github/github"],"out":"=no"}
+{"case":153,"in":["/brain\t　"],"out":"=yes"}
+{"case":154,"in":["\t\n /github"],"out":"=yes"}
+{"case":155,"in":["x/github"],"out":"=no"}
+{"case":156,"in":["/github\t"],"out":"=yes"}
+{"case":157,"in":["\n//brain"],"out":"=no"}
+{"case":158,"in":["​b"],"out":"=no"}
+{"case":159,"in":["​"],"out":"=no"}
+{"case":160,"in":["　 x"],"out":"=no"}
+{"case":161,"in":[" "],"out":"=no"}
+{"case":162,"in":["xb/github"],"out":"=no"}
+{"case":163,"in":[" \n//brain"],"out":"=no"}
+{"case":164,"in":["\n"],"out":"=no"}
+{"case":165,"in":["//\n"],"out":"=no"}
+{"case":166,"in":[""],"out":"=no"}
+{"case":167,"in":["   "],"out":"=no"}
+{"case":168,"in":["/brain"],"out":"=yes"}
+{"case":169,"in":["/github​​/brain"],"out":"=no"}
+{"case":170,"in":["b\t\n"],"out":"=no"}
+{"case":171,"in":["　"],"out":"=no"}
+{"case":172,"in":[""],"out":"=no"}
+{"case":173,"in":[""],"out":"=no"}
+{"case":174,"in":[""],"out":"=no"}
+{"case":175,"in":["/githubx"],"out":"=no"}
+{"case":176,"in":["\t "],"out":"=no"}
+{"case":177,"in":["\n\tb\n"],"out":"=no"}
+{"case":178,"in":["/"],"out":"=no"}
+{"case":179,"in":["​"],"out":"=no"}
+{"case":180,"in":[" /github\t"],"out":"=yes"}
+{"case":181,"in":[" /github"],"out":"=yes"}
+{"case":182,"in":["/github"],"out":"=yes"}
+{"case":183,"in":["/brain\t/brain"],"out":"=yes"}
+{"case":184,"in":["//github　"],"out":"=no"}
+{"case":185,"in":[""],"out":"=no"}
+{"case":186,"in":[""],"out":"=no"}
+{"case":187,"in":["\t/github"],"out":"=yes"}
+{"case":188,"in":[""],"out":"=no"}
+{"case":189,"in":["　　　"],"out":"=no"}
+{"case":190,"in":["x"],"out":"=no"}
+{"case":191,"in":[""],"out":"=no"}
+{"case":192,"in":[" \t"],"out":"=no"}
+{"case":193,"in":["/github​"],"out":"=no"}
+{"case":194,"in":["​"],"out":"=no"}
+{"case":195,"in":["\t​"],"out":"=no"}
+{"case":196,"in":[""],"out":"=no"}
+{"case":197,"in":["  "],"out":"=no"}
+{"case":198,"in":["x​"],"out":"=no"}
+{"case":199,"in":["​ /brain"],"out":"=no"}
+{"case":200,"in":["​x/github"],"out":"=no"}
+{"case":201,"in":["\nb"],"out":"=no"}
+{"case":202,"in":["x​"],"out":"=no"}
+{"case":203,"in":["/brain/brain/github"],"out":"=no"}
+{"case":204,"in":["\tb /github"],"out":"=no"}
+{"case":205,"in":[" \nx"],"out":"=no"}
+{"case":206,"in":[" \n"],"out":"=no"}
+{"case":207,"in":["/brain "],"out":"=yes"}
+{"case":208,"in":[""],"out":"=no"}
+{"case":209,"in":["b/ /brain"],"out":"=no"}
+{"case":210,"in":[""],"out":"=no"}
+{"case":211,"in":[" /"],"out":"=no"}
+{"case":212,"in":["\t　"],"out":"=no"}
+{"case":213,"in":[""],"out":"=no"}
+{"case":214,"in":["\t/github"],"out":"=yes"}
+{"case":215,"in":[""],"out":"=no"}
+{"case":216,"in":[""],"out":"=no"}
+{"case":217,"in":[""],"out":"=no"}
+{"case":218,"in":[""],"out":"=no"}
+{"case":219,"in":["/"],"out":"=no"}
+{"case":220,"in":[" "],"out":"=no"}
+{"case":221,"in":["/brain/brain　"],"out":"=no"}
+{"case":222,"in":[""],"out":"=no"}
+{"case":223,"in":["b"],"out":"=no"}
+{"case":224,"in":["\t\n/brain"],"out":"=yes"}
+{"case":225,"in":["/brain/github"],"out":"=no"}
+{"case":226,"in":["x　/github\t"],"out":"=no"}
+{"case":227,"in":["\n/github\t"],"out":"=yes"}
+{"case":228,"in":[""],"out":"=no"}
+{"case":229,"in":["　x"],"out":"=no"}
+{"case":230,"in":[" /github"],"out":"=yes"}
+{"case":231,"in":["b/x "],"out":"=no"}
+{"case":232,"in":[" "],"out":"=no"}
+{"case":233,"in":["　"],"out":"=no"}
+{"case":234,"in":["​ "],"out":"=no"}
+{"case":235,"in":["b/brain"],"out":"=no"}
+{"case":236,"in":[" /brain　"],"out":"=yes"}
+{"case":237,"in":[""],"out":"=no"}
+{"case":238,"in":["​　"],"out":"=no"}
+{"case":239,"in":["x\n​"],"out":"=no"}
+{"case":240,"in":[""],"out":"=no"}
+{"case":241,"in":["/github\n/github​"],"out":"=yes"}
+{"case":242,"in":["　//brain\n"],"out":"=no"}
+{"case":243,"in":["x"],"out":"=no"}
+{"case":244,"in":["​b"],"out":"=no"}
+{"case":245,"in":["b "],"out":"=no"}
+{"case":246,"in":["　  "],"out":"=no"}
+{"case":247,"in":["　\n/brain"],"out":"=yes"}
+{"case":248,"in":["\t​/github"],"out":"=no"}
+{"case":249,"in":["x "],"out":"=no"}
+{"case":250,"in":["b​\n"],"out":"=no"}
+{"case":251,"in":[" "],"out":"=no"}
+{"case":252,"in":["​"],"out":"=no"}
+{"case":253,"in":[""],"out":"=no"}
+{"case":254,"in":["b"],"out":"=no"}
+{"case":255,"in":[""],"out":"=no"}
+{"case":256,"in":["/github/brain\tx"],"out":"=no"}
+{"case":257,"in":["\n"],"out":"=no"}
+{"case":258,"in":[""],"out":"=no"}
+{"case":259,"in":["\t/brain"],"out":"=yes"}
+{"case":260,"in":[""],"out":"=no"}
+{"case":261,"in":["​/brain/"],"out":"=no"}
+{"case":262,"in":["\n　\t"],"out":"=no"}
+{"case":263,"in":[""],"out":"=no"}
+{"case":264,"in":["　/　"],"out":"=no"}
+{"case":265,"in":["/github\n"],"out":"=yes"}
+{"case":266,"in":["/github \t"],"out":"=yes"}
+{"case":267,"in":[""],"out":"=no"}
+{"case":268,"in":[""],"out":"=no"}
+{"case":269,"in":[""],"out":"=no"}
+{"case":270,"in":[" "],"out":"=no"}
+{"case":271,"in":["/github\t"],"out":"=yes"}
+{"case":272,"in":[" 　​"],"out":"=no"}
+{"case":273,"in":["​"],"out":"=no"}
+{"case":274,"in":[" /github/brainb"],"out":"=no"}
+{"case":275,"in":[" "],"out":"=no"}
+{"case":276,"in":["\n\nx　"],"out":"=no"}
+{"case":277,"in":["/github"],"out":"=yes"}
+{"case":278,"in":[""],"out":"=no"}
+{"case":279,"in":[" \n\t　"],"out":"=no"}
+{"case":280,"in":[" \t\t　"],"out":"=no"}
+{"case":281,"in":["/githubx/brain"],"out":"=no"}
+{"case":282,"in":[""],"out":"=no"}
+{"case":283,"in":["　/github　"],"out":"=yes"}
+{"case":284,"in":["​\t "],"out":"=no"}
+{"case":285,"in":[""],"out":"=no"}
+{"case":286,"in":[" "],"out":"=no"}
+{"case":287,"in":["​　x"],"out":"=no"}
+{"case":288,"in":[" /github"],"out":"=yes"}
+{"case":289,"in":[""],"out":"=no"}
+{"case":290,"in":["/githubb "],"out":"=no"}
+{"case":291,"in":[""],"out":"=no"}
+{"case":292,"in":["b​b/github"],"out":"=no"}
+{"case":293,"in":[" /brainx\n"],"out":"=no"}
+{"case":294,"in":[""],"out":"=no"}
+{"case":295,"in":["​"],"out":"=no"}
+{"case":296,"in":[""],"out":"=no"}
+{"case":297,"in":["/brain/brain\t\t"],"out":"=no"}
+{"case":298,"in":[" \n"],"out":"=no"}
+{"case":299,"in":[""],"out":"=no"}
+{"case":300,"in":["b/brain/github"],"out":"=no"}
+{"case":301,"in":["/brain"],"out":"=yes"}
+{"case":302,"in":["/github"],"out":"=yes"}
+{"case":303,"in":[""],"out":"=no"}
+{"case":304,"in":["/githubxb"],"out":"=no"}
+{"case":305,"in":["b/github​​"],"out":"=no"}
+{"case":306,"in":["\nx"],"out":"=no"}
+{"case":307,"in":[" "],"out":"=no"}
+{"case":308,"in":[" /brain\t "],"out":"=yes"}
+{"case":309,"in":["  \t"],"out":"=no"}
+{"case":310,"in":["\n/　\t"],"out":"=no"}
+{"case":311,"in":["b​"],"out":"=no"}
+{"case":312,"in":[""],"out":"=no"}
+{"case":313,"in":["x"],"out":"=no"}
+{"case":314,"in":[""],"out":"=no"}
+{"case":315,"in":["/github/brain"],"out":"=no"}
+{"case":316,"in":["b　"],"out":"=no"}
+{"case":317,"in":[" "],"out":"=no"}
+{"case":318,"in":["　"],"out":"=no"}
+{"case":319,"in":[""],"out":"=no"}
+{"case":320,"in":["　"],"out":"=no"}
+{"case":321,"in":["\n/　 "],"out":"=no"}
+{"case":322,"in":[""],"out":"=no"}
+{"case":323,"in":[" 　"],"out":"=no"}
+{"case":324,"in":["/"],"out":"=no"}
+{"case":325,"in":["b"],"out":"=no"}
+{"case":326,"in":[""],"out":"=no"}
+{"case":327,"in":["x"],"out":"=no"}
+{"case":328,"in":[""],"out":"=no"}
+{"case":329,"in":["x"],"out":"=no"}
+{"case":330,"in":["　/brain　"],"out":"=yes"}
+{"case":331,"in":["　​"],"out":"=no"}
+{"case":332,"in":["/github"],"out":"=yes"}
+{"case":333,"in":["b　"],"out":"=no"}
+{"case":334,"in":["\n\n/\n"],"out":"=no"}
+{"case":335,"in":[""],"out":"=no"}
+{"case":336,"in":["x"],"out":"=no"}
+{"case":337,"in":[" "],"out":"=no"}
+{"case":338,"in":["/github /github"],"out":"=yes"}
+{"case":339,"in":["\t/github"],"out":"=yes"}
+{"case":340,"in":["\tx\n/brain"],"out":"=no"}
+{"case":341,"in":["\n​ ​"],"out":"=no"}
+{"case":342,"in":["x　"],"out":"=no"}
+{"case":343,"in":[""],"out":"=no"}
+{"case":344,"in":["\t/github "],"out":"=yes"}
+{"case":345,"in":[""],"out":"=no"}
+{"case":346,"in":["/xx/"],"out":"=no"}
+{"case":347,"in":["b"],"out":"=no"}
+{"case":348,"in":[""],"out":"=no"}
+{"case":349,"in":[""],"out":"=no"}
+{"case":350,"in":[""],"out":"=no"}
+{"case":351,"in":["b/brain/ "],"out":"=no"}
+{"case":352,"in":["b"],"out":"=no"}
+{"case":353,"in":["b\t　"],"out":"=no"}
+{"case":354,"in":["/github"],"out":"=yes"}
+{"case":355,"in":["/"],"out":"=no"}
+{"case":356,"in":[""],"out":"=no"}
+{"case":357,"in":["/b　"],"out":"=no"}
+{"case":358,"in":["  "],"out":"=no"}
+{"case":359,"in":["/ "],"out":"=no"}
+{"case":360,"in":["\n/ 　"],"out":"=no"}
+{"case":361,"in":["​\t/brainx"],"out":"=no"}
+{"case":362,"in":["　\t\t/brain"],"out":"=yes"}
+{"case":363,"in":["　"],"out":"=no"}
+{"case":364,"in":["　x "],"out":"=no"}
+{"case":365,"in":[""],"out":"=no"}
+{"case":366,"in":["b"],"out":"=no"}
+{"case":367,"in":["/"],"out":"=no"}
+{"case":368,"in":["x"],"out":"=no"}
+{"case":369,"in":["\t/  "],"out":"=no"}
+{"case":370,"in":["b /brain"],"out":"=no"}
+{"case":371,"in":["\n\n "],"out":"=no"}
+{"case":372,"in":["\n\t"],"out":"=no"}
+{"case":373,"in":["　/github\n "],"out":"=yes"}
+{"case":374,"in":[""],"out":"=no"}
+{"case":375,"in":["\tx　"],"out":"=no"}
+{"case":376,"in":["/ /"],"out":"=no"}
+{"case":377,"in":[""],"out":"=no"}
+{"case":378,"in":[""],"out":"=no"}
+{"case":379,"in":[" x\n/"],"out":"=no"}
+{"case":380,"in":[""],"out":"=no"}
+{"case":381,"in":["x/brain"],"out":"=no"}
+{"case":382,"in":[""],"out":"=no"}
+{"case":383,"in":["　xx\n"],"out":"=no"}
+{"case":384,"in":["　　​　"],"out":"=no"}
+{"case":385,"in":[""],"out":"=no"}
+{"case":386,"in":["bx"],"out":"=no"}
+{"case":387,"in":["/x/brain"],"out":"=no"}
+{"case":388,"in":[""],"out":"=no"}
+{"case":389,"in":["/​b"],"out":"=no"}
+{"case":390,"in":["\n　"],"out":"=no"}
+{"case":391,"in":[" /brain ​"],"out":"=yes"}
+{"case":392,"in":["　/brain"],"out":"=yes"}
+{"case":393,"in":["/"],"out":"=no"}
+{"case":394,"in":["​​　"],"out":"=no"}
+{"case":395,"in":[" "],"out":"=no"}
+{"case":396,"in":[""],"out":"=no"}
+{"case":397,"in":["/brainxx"],"out":"=no"}
+{"case":398,"in":[""],"out":"=no"}
+{"case":399,"in":[""],"out":"=no"}
+{"case":400,"in":["\t"],"out":"=no"}
+{"case":401,"in":[""],"out":"=no"}
+{"case":402,"in":[""],"out":"=no"}
+{"case":403,"in":["\n"],"out":"=no"}
+{"case":404,"in":["/github"],"out":"=yes"}
+{"case":405,"in":["/githubb/brain"],"out":"=no"}
+{"case":406,"in":["//githubx "],"out":"=no"}
+{"case":407,"in":["\t"],"out":"=no"}
+{"case":408,"in":["b　　　"],"out":"=no"}
+{"case":409,"in":[" b/brain"],"out":"=no"}
+{"case":410,"in":["\t\n　"],"out":"=no"}
+{"case":411,"in":[""],"out":"=no"}
+{"case":412,"in":["//github/brain\n"],"out":"=no"}
+{"case":413,"in":["​"],"out":"=no"}
+{"case":414,"in":[" \t"],"out":"=no"}
+{"case":415,"in":["​"],"out":"=no"}
+{"case":416,"in":["/brain/github"],"out":"=no"}
+{"case":417,"in":["b​\nb"],"out":"=no"}
+{"case":418,"in":["​"],"out":"=no"}
+{"case":419,"in":[""],"out":"=no"}
+{"case":420,"in":["/ "],"out":"=no"}
+{"case":421,"in":["\t​"],"out":"=no"}
+{"case":422,"in":["\nb\t "],"out":"=no"}
+{"case":423,"in":["　x"],"out":"=no"}
+{"case":424,"in":[" "],"out":"=no"}
+{"case":425,"in":[""],"out":"=no"}
+{"case":426,"in":["　/github\tb"],"out":"=yes"}
+{"case":427,"in":["  "],"out":"=no"}
+{"case":428,"in":[" \tb\t"],"out":"=no"}
+{"case":429,"in":[" "],"out":"=no"}
+{"case":430,"in":["/brainb"],"out":"=no"}
+{"case":431,"in":[" "],"out":"=no"}
+{"case":432,"in":["\t　"],"out":"=no"}
+{"case":433,"in":["xx/brain\t"],"out":"=no"}
+{"case":434,"in":[""],"out":"=no"}
+{"case":435,"in":["/brain 　/"],"out":"=yes"}
+{"case":436,"in":[""],"out":"=no"}
+{"case":437,"in":["b\t\t"],"out":"=no"}
+{"case":438,"in":["/github​"],"out":"=no"}
+{"case":439,"in":["\n 　"],"out":"=no"}
+{"case":440,"in":[" \nx"],"out":"=no"}
+{"case":441,"in":["/github"],"out":"=yes"}
+{"case":442,"in":[" x"],"out":"=no"}
+{"case":443,"in":["b　"],"out":"=no"}
+{"case":444,"in":["\n\n/"],"out":"=no"}
+{"case":445,"in":["\n"],"out":"=no"}
+{"case":446,"in":["b"],"out":"=no"}
+{"case":447,"in":["/githubb"],"out":"=no"}
+{"case":448,"in":["  \n "],"out":"=no"}
+{"case":449,"in":[""],"out":"=no"}
+{"case":450,"in":[" /b"],"out":"=no"}
+{"case":451,"in":["bx"],"out":"=no"}
+{"case":452,"in":[""],"out":"=no"}
+{"case":453,"in":["　"],"out":"=no"}
+{"case":454,"in":["/github/"],"out":"=no"}
+{"case":455,"in":[" \t\t"],"out":"=no"}
+{"case":456,"in":[""],"out":"=no"}
+{"case":457,"in":[" //github​"],"out":"=no"}
+{"case":458,"in":["/brain\t/b"],"out":"=yes"}
+{"case":459,"in":["b \n/brain"],"out":"=no"}
+{"case":460,"in":["\n/githubb​"],"out":"=no"}
+{"case":461,"in":["\n/"],"out":"=no"}
+{"case":462,"in":["bb​"],"out":"=no"}
+{"case":463,"in":["　\n/github"],"out":"=yes"}
+{"case":464,"in":["　　b"],"out":"=no"}
+{"case":465,"in":["​\n "],"out":"=no"}
+{"case":466,"in":["/github"],"out":"=yes"}
+{"case":467,"in":[""],"out":"=no"}
+{"case":468,"in":[" /github　"],"out":"=yes"}
+{"case":469,"in":["b\n\t/brain"],"out":"=no"}
+{"case":470,"in":["/brain​ /brain"],"out":"=no"}
+{"case":471,"in":["　/　"],"out":"=no"}
+{"case":472,"in":[""],"out":"=no"}
+{"case":473,"in":[""],"out":"=no"}
+{"case":474,"in":["x​　"],"out":"=no"}
+{"case":475,"in":["   "],"out":"=no"}
+{"case":476,"in":["　b "],"out":"=no"}
+{"case":477,"in":["\t"],"out":"=no"}
+{"case":478,"in":["\t /brain"],"out":"=yes"}
+{"case":479,"in":[" x"],"out":"=no"}
+{"case":480,"in":["x\n"],"out":"=no"}
+{"case":481,"in":["\t"],"out":"=no"}
+{"case":482,"in":["\t"],"out":"=no"}
+{"case":483,"in":[""],"out":"=no"}
+{"case":484,"in":["\t"],"out":"=no"}
+{"case":485,"in":["\t​"],"out":"=no"}
+{"case":486,"in":["/github/github/"],"out":"=no"}
+{"case":487,"in":["\t/ "],"out":"=no"}
+{"case":488,"in":["/"],"out":"=no"}
+{"case":489,"in":["\t"],"out":"=no"}
+{"case":490,"in":["x x"],"out":"=no"}
+{"case":491,"in":["/​​\t"],"out":"=no"}
+{"case":492,"in":[""],"out":"=no"}
+{"case":493,"in":[""],"out":"=no"}
+{"case":494,"in":["　/brain"],"out":"=yes"}
+{"case":495,"in":["\n/brain"],"out":"=yes"}
+{"case":496,"in":["​ "],"out":"=no"}
+{"case":497,"in":["​//"],"out":"=no"}
+{"case":498,"in":[""],"out":"=no"}
+{"case":499,"in":["/github/ "],"out":"=no"}
+{"case":500,"in":[""],"out":"=no"}
+{"case":501,"in":[" /github"],"out":"=yes"}
+{"case":502,"in":[""],"out":"=no"}
+{"case":503,"in":[" 　"],"out":"=no"}
+{"case":504,"in":["bx/brainb"],"out":"=no"}
+{"case":505,"in":["  "],"out":"=no"}
+{"case":506,"in":["/githubx​"],"out":"=no"}
+{"case":507,"in":["\n​　/brain"],"out":"=no"}
+{"case":508,"in":["x "],"out":"=no"}
+{"case":509,"in":["x\t"],"out":"=no"}
+{"case":510,"in":[""],"out":"=no"}
+{"case":511,"in":["\nx\tx"],"out":"=no"}
+{"case":512,"in":["/github　/"],"out":"=yes"}
+{"case":513,"in":["x/​"],"out":"=no"}
+{"case":514,"in":["\t"],"out":"=no"}
+{"case":515,"in":["/brain\tx/github"],"out":"=yes"}
+{"case":516,"in":["/github/\t\n"],"out":"=no"}
+{"case":517,"in":[""],"out":"=no"}
+{"case":518,"in":["bbb/github"],"out":"=no"}
+{"case":519,"in":["x　 "],"out":"=no"}
+{"case":520,"in":[" 　"],"out":"=no"}
+{"case":521,"in":[""],"out":"=no"}
+{"case":522,"in":["\n"],"out":"=no"}
+{"case":523,"in":["/\n"],"out":"=no"}
+{"case":524,"in":["/ /\n"],"out":"=no"}
+{"case":525,"in":["/brain"],"out":"=yes"}
+{"case":526,"in":["x/brain"],"out":"=no"}
+{"case":527,"in":["\n//github"],"out":"=no"}
+{"case":528,"in":["/b\t/github"],"out":"=no"}
+{"case":529,"in":[""],"out":"=no"}
+{"case":530,"in":[" "],"out":"=no"}
+{"case":531,"in":["　bb"],"out":"=no"}
+{"case":532,"in":[" "],"out":"=no"}
+{"case":533,"in":["/githubx"],"out":"=no"}
+{"case":534,"in":[""],"out":"=no"}
+{"case":535,"in":[""],"out":"=no"}
+{"case":536,"in":["x"],"out":"=no"}
+{"case":537,"in":["/"],"out":"=no"}
+{"case":538,"in":["b"],"out":"=no"}
+{"case":539,"in":[""],"out":"=no"}
+{"case":540,"in":["\nx "],"out":"=no"}
+{"case":541,"in":["b"],"out":"=no"}
+{"case":542,"in":["b\t"],"out":"=no"}
+{"case":543,"in":[" "],"out":"=no"}
+{"case":544,"in":["/​"],"out":"=no"}
+{"case":545,"in":[""],"out":"=no"}
+{"case":546,"in":["b"],"out":"=no"}
+{"case":547,"in":["\t \n"],"out":"=no"}
+{"case":548,"in":[""],"out":"=no"}
+{"case":549,"in":["/github \t"],"out":"=yes"}
+{"case":550,"in":["\n/"],"out":"=no"}
+{"case":551,"in":["/brain\n"],"out":"=yes"}
+{"case":552,"in":["\n"],"out":"=no"}
+{"case":553,"in":["\n"],"out":"=no"}
+{"case":554,"in":[" b\t"],"out":"=no"}
+{"case":555,"in":["　​​"],"out":"=no"}
+{"case":556,"in":[" "],"out":"=no"}
+{"case":557,"in":["　 ​"],"out":"=no"}
+{"case":558,"in":[""],"out":"=no"}
+{"case":559,"in":["　\n/github"],"out":"=yes"}
+{"case":560,"in":[""],"out":"=no"}
+{"case":561,"in":["/githubb　\n"],"out":"=no"}
+{"case":562,"in":[""],"out":"=no"}
+{"case":563,"in":[""],"out":"=no"}
+{"case":564,"in":["xx\n"],"out":"=no"}
+{"case":565,"in":[""],"out":"=no"}
+{"case":566,"in":["/github/x/brain"],"out":"=no"}
+{"case":567,"in":[""],"out":"=no"}
+{"case":568,"in":[""],"out":"=no"}
+{"case":569,"in":["bx"],"out":"=no"}
+{"case":570,"in":["//"],"out":"=no"}
+{"case":571,"in":[" /brainb"],"out":"=no"}
+{"case":572,"in":["bxxb"],"out":"=no"}
+{"case":573,"in":["/b"],"out":"=no"}
+{"case":574,"in":["\t"],"out":"=no"}
+{"case":575,"in":[" "],"out":"=no"}
+{"case":576,"in":["/brain"],"out":"=yes"}
+{"case":577,"in":[""],"out":"=no"}
+{"case":578,"in":["\t"],"out":"=no"}
+{"case":579,"in":[" "],"out":"=no"}
+{"case":580,"in":["　"],"out":"=no"}
+{"case":581,"in":["/githubb/brain/"],"out":"=no"}
+{"case":582,"in":["b\t\n/brain"],"out":"=no"}
+{"case":583,"in":[""],"out":"=no"}
+{"case":584,"in":["/brain​"],"out":"=yes"}
+{"case":585,"in":["​​\n"],"out":"=no"}
+{"case":586,"in":["\n  "],"out":"=no"}
+{"case":587,"in":["/github\tb/github"],"out":"=yes"}
+{"case":588,"in":[" "],"out":"=no"}
+{"case":589,"in":["/brain/brain"],"out":"=yes"}
+{"case":590,"in":[""],"out":"=no"}
+{"case":591,"in":["\t\n "],"out":"=no"}
+{"case":592,"in":["​​"],"out":"=no"}
+{"case":593,"in":[""],"out":"=no"}
+{"case":594,"in":["　"],"out":"=no"}
+{"case":595,"in":["/github"],"out":"=yes"}
+{"case":596,"in":[""],"out":"=no"}
+{"case":597,"in":["/ /\t"],"out":"=no"}
+{"case":598,"in":["/github\t/"],"out":"=yes"}
+{"case":599,"in":["　/github\n"],"out":"=yes"}
+{"case":600,"in":["\t　 "],"out":"=no"}
+{"case":601,"in":["\t\n​/github"],"out":"=no"}
+{"case":602,"in":["b\n\n/brain"],"out":"=no"}
+{"case":603,"in":["​"],"out":"=no"}
+{"case":604,"in":[" "],"out":"=no"}
+{"case":605,"in":["x"],"out":"=no"}
+{"case":606,"in":["　"],"out":"=no"}
+{"case":607,"in":["x​b "],"out":"=no"}
+{"case":608,"in":["\t"],"out":"=no"}
+{"case":609,"in":[""],"out":"=no"}
+{"case":610,"in":["//brain"],"out":"=no"}
+{"case":611,"in":["x\n　"],"out":"=no"}
+{"case":612,"in":["/\n​\n"],"out":"=no"}
+{"case":613,"in":["/githubb"],"out":"=no"}
+{"case":614,"in":["/githubx"],"out":"=no"}
+{"case":615,"in":["/brain​"],"out":"=no"}
+{"case":616,"in":["//brain　"],"out":"=no"}
+{"case":617,"in":[""],"out":"=no"}
+{"case":618,"in":["　\t​"],"out":"=no"}
+{"case":619,"in":["​"],"out":"=no"}
+{"case":620,"in":[""],"out":"=no"}
+{"case":621,"in":[" \n"],"out":"=no"}
+{"case":622,"in":[" \nx"],"out":"=no"}
+{"case":623,"in":[" x​"],"out":"=no"}
+{"case":624,"in":[""],"out":"=no"}
+{"case":625,"in":[" "],"out":"=no"}
+{"case":626,"in":[""],"out":"=no"}
+{"case":627,"in":[" \t/brain"],"out":"=yes"}
+{"case":628,"in":["x/brain"],"out":"=no"}
+{"case":629,"in":[""],"out":"=no"}
+{"case":630,"in":["/github /brain"],"out":"=yes"}
+{"case":631,"in":["\t/"],"out":"=no"}
+{"case":632,"in":["//githubb　"],"out":"=no"}
+{"case":633,"in":["/github  "],"out":"=yes"}
+{"case":634,"in":["\t "],"out":"=no"}
+{"case":635,"in":["　"],"out":"=no"}
+{"case":636,"in":["/b\t​"],"out":"=no"}
+{"case":637,"in":["\t"],"out":"=no"}
+{"case":638,"in":["　"],"out":"=no"}
+{"case":639,"in":[""],"out":"=no"}
+{"case":640,"in":["/brain/github"],"out":"=yes"}
+{"case":641,"in":[""],"out":"=no"}
+{"case":642,"in":["/\n​x"],"out":"=no"}
+{"case":643,"in":["　/brain"],"out":"=yes"}
+{"case":644,"in":[""],"out":"=no"}
+{"case":645,"in":["/brainb"],"out":"=no"}
+{"case":646,"in":["\n/github"],"out":"=yes"}
+{"case":647,"in":["b "],"out":"=no"}
+{"case":648,"in":["\n"],"out":"=no"}
+{"case":649,"in":["b"],"out":"=no"}
+{"case":650,"in":["​"],"out":"=no"}
+{"case":651,"in":["/brain/brain"],"out":"=no"}
+{"case":652,"in":["/"],"out":"=no"}
+{"case":653,"in":["/brain\nb"],"out":"=yes"}
+{"case":654,"in":["​\n"],"out":"=no"}
+{"case":655,"in":[""],"out":"=no"}
+{"case":656,"in":["\n"],"out":"=no"}
+{"case":657,"in":["x"],"out":"=no"}
+{"case":658,"in":[""],"out":"=no"}
+{"case":659,"in":["\n"],"out":"=no"}
+{"case":660,"in":[""],"out":"=no"}
+{"case":661,"in":[" "],"out":"=no"}
+{"case":662,"in":["\nb\t"],"out":"=no"}
+{"case":663,"in":["\t"],"out":"=no"}
+{"case":664,"in":["/github  "],"out":"=yes"}
+{"case":665,"in":["　/github"],"out":"=yes"}
+{"case":666,"in":["　b\n　"],"out":"=no"}
+{"case":667,"in":["　 "],"out":"=no"}
+{"case":668,"in":[""],"out":"=no"}
+{"case":669,"in":[" ​​"],"out":"=no"}
+{"case":670,"in":["/brain  　"],"out":"=yes"}
+{"case":671,"in":["x/brain\t"],"out":"=no"}
+{"case":672,"in":[""],"out":"=no"}
+{"case":673,"in":["/githubb/github"],"out":"=no"}
+{"case":674,"in":[" \t"],"out":"=no"}
+{"case":675,"in":["​ \n"],"out":"=no"}
+{"case":676,"in":["​"],"out":"=no"}
+{"case":677,"in":["/brain\t"],"out":"=yes"}
+{"case":678,"in":[""],"out":"=no"}
+{"case":679,"in":["　​/github"],"out":"=no"}
+{"case":680,"in":[""],"out":"=no"}
+{"case":681,"in":["\t\t"],"out":"=no"}
+{"case":682,"in":["　"],"out":"=no"}
+{"case":683,"in":["b "],"out":"=no"}
+{"case":684,"in":[" 　b"],"out":"=no"}
+{"case":685,"in":[""],"out":"=no"}
+{"case":686,"in":["\n\nx"],"out":"=no"}
+{"case":687,"in":["bx\t\t"],"out":"=no"}
+{"case":688,"in":["　\nb"],"out":"=no"}
+{"case":689,"in":["\n"],"out":"=no"}
+{"case":690,"in":[""],"out":"=no"}
+{"case":691,"in":[""],"out":"=no"}
+{"case":692,"in":["b"],"out":"=no"}
+{"case":693,"in":["/brain\n/"],"out":"=yes"}
+{"case":694,"in":[" /"],"out":"=no"}
+{"case":695,"in":["\t 　"],"out":"=no"}
+{"case":696,"in":["b\t/\t"],"out":"=no"}
+{"case":697,"in":["\n "],"out":"=no"}
+{"case":698,"in":[""],"out":"=no"}
+{"case":699,"in":["\n/githubx/github"],"out":"=no"}
+{"case":700,"in":["\n　"],"out":"=no"}
+{"case":701,"in":["/github"],"out":"=yes"}
+{"case":702,"in":["  \t/brain"],"out":"=yes"}
+{"case":703,"in":[" x/brain"],"out":"=no"}
+{"case":704,"in":["\n "],"out":"=no"}
+{"case":705,"in":["　/github　"],"out":"=yes"}
+{"case":706,"in":[""],"out":"=no"}
+{"case":707,"in":[""],"out":"=no"}
+{"case":708,"in":["\n "],"out":"=no"}
+{"case":709,"in":[""],"out":"=no"}
+{"case":710,"in":[""],"out":"=no"}
+{"case":711,"in":["b"],"out":"=no"}
+{"case":712,"in":[""],"out":"=no"}
+{"case":713,"in":["　"],"out":"=no"}
+{"case":714,"in":[" \n"],"out":"=no"}
+{"case":715,"in":["\t\n​"],"out":"=no"}
+{"case":716,"in":["/brain/​"],"out":"=no"}
+{"case":717,"in":[""],"out":"=no"}
+{"case":718,"in":[""],"out":"=no"}
+{"case":719,"in":[""],"out":"=no"}
+{"case":720,"in":["\n​/"],"out":"=no"}
+{"case":721,"in":["\t\t"],"out":"=no"}
+{"case":722,"in":["  x​"],"out":"=no"}
+{"case":723,"in":[""],"out":"=no"}
+{"case":724,"in":["\t"],"out":"=no"}
+{"case":725,"in":[" //brain"],"out":"=no"}
+{"case":726,"in":["x​"],"out":"=no"}
+{"case":727,"in":["x"],"out":"=no"}
+{"case":728,"in":["/"],"out":"=no"}
+{"case":729,"in":[" x\nx"],"out":"=no"}
+{"case":730,"in":["  "],"out":"=no"}
+{"case":731,"in":[""],"out":"=no"}
+{"case":732,"in":[""],"out":"=no"}
+{"case":733,"in":["\t\n"],"out":"=no"}
+{"case":734,"in":["b"],"out":"=no"}
+{"case":735,"in":["　"],"out":"=no"}
+{"case":736,"in":[""],"out":"=no"}
+{"case":737,"in":["/github/ "],"out":"=no"}
+{"case":738,"in":[""],"out":"=no"}
+{"case":739,"in":["xxb"],"out":"=no"}
+{"case":740,"in":["/brain\n"],"out":"=yes"}
+{"case":741,"in":[" "],"out":"=no"}
+{"case":742,"in":["b/"],"out":"=no"}
+{"case":743,"in":["b \n"],"out":"=no"}
+{"case":744,"in":["\t\n"],"out":"=no"}
+{"case":745,"in":["\t"],"out":"=no"}
+{"case":746,"in":["​/github"],"out":"=no"}
+{"case":747,"in":["bx\t"],"out":"=no"}
+{"case":748,"in":["x/"],"out":"=no"}
+{"case":749,"in":["/github/github"],"out":"=no"}
+{"case":750,"in":["xb"],"out":"=no"}
+{"case":751,"in":[""],"out":"=no"}
+{"case":752,"in":[""],"out":"=no"}
+{"case":753,"in":["　\t"],"out":"=no"}
+{"case":754,"in":["/github​　\t"],"out":"=no"}
+{"case":755,"in":[""],"out":"=no"}
+{"case":756,"in":["\t　 "],"out":"=no"}
+{"case":757,"in":[""],"out":"=no"}
+{"case":758,"in":["/github​　"],"out":"=no"}
+{"case":759,"in":["\n//b"],"out":"=no"}
+{"case":760,"in":[" /brainx"],"out":"=no"}
+{"case":761,"in":["　\n"],"out":"=no"}
+{"case":762,"in":["​\n"],"out":"=no"}
+{"case":763,"in":["/brainx　\n"],"out":"=no"}
+{"case":764,"in":["b/brain"],"out":"=no"}
+{"case":765,"in":["/brainx\n/brain"],"out":"=no"}
+{"case":766,"in":["/"],"out":"=no"}
+{"case":767,"in":["　/x"],"out":"=no"}
+{"case":768,"in":[" b  "],"out":"=no"}
+{"case":769,"in":[""],"out":"=no"}
+{"case":770,"in":["x/github"],"out":"=no"}
+{"case":771,"in":["\n​"],"out":"=no"}
+{"case":772,"in":[""],"out":"=no"}
+{"case":773,"in":["/github/brain"],"out":"=no"}
+{"case":774,"in":["/x/brain"],"out":"=no"}
+{"case":775,"in":["bxx/"],"out":"=no"}
+{"case":776,"in":[" 　bb"],"out":"=no"}
+{"case":777,"in":["x"],"out":"=no"}
+{"case":778,"in":[""],"out":"=no"}
+{"case":779,"in":["/brain　\tb"],"out":"=yes"}
+{"case":780,"in":[" ​"],"out":"=no"}
+{"case":781,"in":[" ​"],"out":"=no"}
+{"case":782,"in":["x\t"],"out":"=no"}
+{"case":783,"in":[""],"out":"=no"}
+{"case":784,"in":["x"],"out":"=no"}
+{"case":785,"in":["　　/brain"],"out":"=yes"}
+{"case":786,"in":["　 "],"out":"=no"}
+{"case":787,"in":["/brain"],"out":"=yes"}
+{"case":788,"in":["　  "],"out":"=no"}
+{"case":789,"in":["b"],"out":"=no"}
+{"case":790,"in":[""],"out":"=no"}
+{"case":791,"in":["\t　"],"out":"=no"}
+{"case":792,"in":[""],"out":"=no"}
+{"case":793,"in":["\n/github "],"out":"=yes"}
+{"case":794,"in":["x/​"],"out":"=no"}
+{"case":795,"in":["　"],"out":"=no"}
+{"case":796,"in":["/  "],"out":"=no"}
+{"case":797,"in":["/​　"],"out":"=no"}
+{"case":798,"in":["/github"],"out":"=yes"}
+{"case":799,"in":["　"],"out":"=no"}
+{"case":800,"in":["/github"],"out":"=yes"}
+{"case":801,"in":["\n\t"],"out":"=no"}
+{"case":802,"in":[" /brainxb"],"out":"=no"}
+{"case":803,"in":["/\tb"],"out":"=no"}
+{"case":804,"in":[" "],"out":"=no"}
+{"case":805,"in":["\t/​"],"out":"=no"}
+{"case":806,"in":["/brainx/brainx"],"out":"=no"}
+{"case":807,"in":["/github/brain"],"out":"=no"}
+{"case":808,"in":["\t/brain "],"out":"=yes"}
+{"case":809,"in":[""],"out":"=no"}
+{"case":810,"in":["​/github　/"],"out":"=no"}
+{"case":811,"in":["　"],"out":"=no"}
+{"case":812,"in":["/brain\t  "],"out":"=yes"}
+{"case":813,"in":[""],"out":"=no"}
+{"case":814,"in":["\t/brainx"],"out":"=no"}
+{"case":815,"in":["x\t \t"],"out":"=no"}
+{"case":816,"in":["x"],"out":"=no"}
+{"case":817,"in":["/brain/brain/github"],"out":"=no"}
+{"case":818,"in":["\n "],"out":"=no"}
+{"case":819,"in":["　"],"out":"=no"}
+{"case":820,"in":[""],"out":"=no"}
+{"case":821,"in":["​ "],"out":"=no"}
+{"case":822,"in":[" 　"],"out":"=no"}
+{"case":823,"in":["b/"],"out":"=no"}
+{"case":824,"in":["\nx"],"out":"=no"}
+{"case":825,"in":[" /githubb"],"out":"=no"}
+{"case":826,"in":["​ "],"out":"=no"}
+{"case":827,"in":["　/"],"out":"=no"}
+{"case":828,"in":["​　\t\t"],"out":"=no"}
+{"case":829,"in":["　  "],"out":"=no"}
+{"case":830,"in":["　/github /github"],"out":"=yes"}
+{"case":831,"in":["/"],"out":"=no"}
+{"case":832,"in":["\t​b"],"out":"=no"}
+{"case":833,"in":["  "],"out":"=no"}
+{"case":834,"in":["\t"],"out":"=no"}
+{"case":835,"in":["x　"],"out":"=no"}
+{"case":836,"in":["\n/brain "],"out":"=yes"}
+{"case":837,"in":["b"],"out":"=no"}
+{"case":838,"in":["/brainb"],"out":"=no"}
+{"case":839,"in":[""],"out":"=no"}
+{"case":840,"in":["x"],"out":"=no"}
+{"case":841,"in":["​　"],"out":"=no"}
+{"case":842,"in":[""],"out":"=no"}
+{"case":843,"in":[""],"out":"=no"}
+{"case":844,"in":[""],"out":"=no"}
+{"case":845,"in":["​"],"out":"=no"}
+{"case":846,"in":["b/brainx\n"],"out":"=no"}
+{"case":847,"in":["  "],"out":"=no"}
+{"case":848,"in":[""],"out":"=no"}

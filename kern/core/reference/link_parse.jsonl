@@ -1,0 +1,1569 @@
+{"case":0,"in":["p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":1,"in":["  p3code://thread/0123456789abcdef0011223344556677/42\n"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":2,"in":["　p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":3,"in":["﻿p3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":4,"in":["p3code://thread/0123456789abcdef0011223344556677/42​"],"out":"-"}
+{"case":5,"in":["p3code://thread/0123456789ABCDEF0011223344556677/42"],"out":"-"}
+{"case":6,"in":["p3code://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":7,"in":["p3code://thread/0123456789abcdef00112233445566778/42"],"out":"-"}
+{"case":8,"in":["p3code://thread/0123456789abcdef0011223344556677/042"],"out":"-"}
+{"case":9,"in":["p3code://thread/0123456789abcdef0011223344556677/0"],"out":"-"}
+{"case":10,"in":["p3code://thread/0123456789abcdef0011223344556677/"],"out":"-"}
+{"case":11,"in":["p3code://thread/0123456789abcdef0011223344556677"],"out":"-"}
+{"case":12,"in":["p3code://thread/0123456789abcdef0011223344556677/9223372036854775807"],"out":"=0123456789abcdef0011223344556677 9223372036854775807"}
+{"case":13,"in":["p3code://thread/0123456789abcdef0011223344556677/9223372036854775808"],"out":"-"}
+{"case":14,"in":["p3code://thread/0123456789abcdef0011223344556677/99999999999999999999"],"out":"-"}
+{"case":15,"in":["p3code://thread/0123456789abcdef0011223344556677/1234567890123456789012"],"out":"-"}
+{"case":16,"in":["p3code://thread/0123456789abcdef0011223344556677/-1"],"out":"-"}
+{"case":17,"in":["p3code://thread/0123456789abcdef0011223344556677/+1"],"out":"-"}
+{"case":18,"in":["p3code://thread/0123456789abcdef0011223344556677/42 x"],"out":"-"}
+{"case":19,"in":["p3code://thread/0123456789abcdef0011223344556677/42."],"out":"-"}
+{"case":20,"in":["p3code://thread/0123456789abcdef0011223344556677/42é"],"out":"-"}
+{"case":21,"in":["p3code://thread/0123456789abcdef0011223344556677/١"],"out":"-"}
+{"case":22,"in":["p3code://thread/g123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":23,"in":["p3code://thread/éé23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":24,"in":["P3CODE://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":25,"in":["p3code://pair#2~x"],"out":"-"}
+{"case":26,"in":["p3code://thread/"],"out":"-"}
+{"case":27,"in":[""],"out":"-"}
+{"case":28,"in":[" "],"out":"-"}
+{"case":29,"in":["p3code://thread/0123456789abcdef0011223344556677/42x"],"out":"-"}
+{"case":30,"in":["p3code://thread/0123456789abcdef0011223344556677/42/"],"out":"-"}
+{"case":31,"in":["p3code://thread/0123456789abcdef0011223344556677/42_"],"out":"-"}
+{"case":32,"in":["p3code://thread/0123456789abcdef0011223344556677/42-"],"out":"-"}
+{"case":33,"in":["p3code://thread/0123456789abcdef0011223344556677/42%"],"out":"-"}
+{"case":34,"in":["p3code://thread/0123456789abcdef0011223344556677/42Z"],"out":"-"}
+{"case":35,"in":["p3code://thread/0123456789abcdef0011223344556677/429"],"out":"=0123456789abcdef0011223344556677 429"}
+{"case":36,"in":["p3code://thread/0123456789abcdef0011223344556677/42."],"out":"-"}
+{"case":37,"in":["p3code://thread/0123456789abcdef0011223344556677/42)"],"out":"-"}
+{"case":38,"in":["p3code://thread/0123456789abcdef0011223344556677/42>"],"out":"-"}
+{"case":39,"in":["p3code://thread/0123456789abcdef0011223344556677/42]"],"out":"-"}
+{"case":40,"in":["p3code://thread/0123456789abcdef0011223344556677/42#"],"out":"-"}
+{"case":41,"in":["p3code://thread/0123456789abcdef0011223344556677/42?"],"out":"-"}
+{"case":42,"in":[{"bytes":5951,"head":"                                                                "}],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":43,"in":[{"hex":"ff"}],"out":"!"}
+{"case":44,"in":[{"hex":"fe"}],"out":"!"}
+{"case":45,"in":[{"hex":"80"}],"out":"!"}
+{"case":46,"in":[{"hex":"bf"}],"out":"!"}
+{"case":47,"in":[{"hex":"618062"}],"out":"!"}
+{"case":48,"in":[{"hex":"c080"}],"out":"!"}
+{"case":49,"in":[{"hex":"c1bf"}],"out":"!"}
+{"case":50,"in":[{"hex":"c2"}],"out":"!"}
+{"case":51,"in":[{"hex":"c27f"}],"out":"!"}
+{"case":52,"in":[{"hex":"e08080"}],"out":"!"}
+{"case":53,"in":[{"hex":"e09fbf"}],"out":"!"}
+{"case":54,"in":[{"hex":"eda080"}],"out":"!"}
+{"case":55,"in":[{"hex":"edbfbf"}],"out":"!"}
+{"case":56,"in":[{"hex":"e697"}],"out":"!"}
+{"case":57,"in":[{"hex":"f08fbfbf"}],"out":"!"}
+{"case":58,"in":[{"hex":"f09fa6"}],"out":"!"}
+{"case":59,"in":[{"hex":"f4908080"}],"out":"!"}
+{"case":60,"in":[{"hex":"f5808080"}],"out":"!"}
+{"case":61,"in":[{"hex":"f888808080"}],"out":"!"}
+{"case":62,"in":[{"hex":"782f3132ff"}],"out":"!"}
+{"case":63,"in":["߿"],"out":"-"}
+{"case":64,"in":["ࠀ"],"out":"-"}
+{"case":65,"in":["퟿"],"out":"-"}
+{"case":66,"in":["￿"],"out":"-"}
+{"case":67,"in":["𐀀"],"out":"-"}
+{"case":68,"in":["􏿿"],"out":"-"}
+{"case":69,"in":["p3code://threa/-0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":70,"in":["p3code:// hread/0123456789abcdef001122334455/677/42"],"out":"-"}
+{"case":71,"in":["p3code:0//thread/0123406989abcdef0011223344556677/42"],"out":"-"}
+{"case":72,"in":["p3code://thread/0123456789abcd\nf0011223344556677/42"],"out":"-"}
+{"case":73,"in":["p3céde://thread/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":74,"in":["pécode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":75,"in":["p3code://thread/0123456789abcdef001122334556677/é42"],"out":"-"}
+{"case":76,"in":["p3code://thread/01245789abdef0011223344556677/42"],"out":"-"}
+{"case":77,"in":["p3code://thead/0123456789abcdef00112233 4556677/42"],"out":"-"}
+{"case":78,"in":["p3code://th9ead/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":79,"in":["p3code://thread/x123456789abcdef-011223344556677/42"],"out":"-"}
+{"case":80,"in":["p3éode://thread0123456789afbcdef0011223344556677/42"],"out":"-"}
+{"case":81,"in":["p3cod://thread/0123é56789abcdef0011a23344556677/42"],"out":"-"}
+{"case":82,"in":["p3code:/ thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":83,"in":["p3code///thread0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":84,"in":["p3code://thread/0123456789abcdea001122334455677/42"],"out":"-"}
+{"case":85,"in":["p3code://thread/0123456789abcdef00112/23344556677/42"],"out":"-"}
+{"case":86,"in":["p3/cod/://thread/0123456789abcdef0011223344556x677/42"],"out":"-"}
+{"case":87,"in":["p3code://thr\nad/0123456789abcde0f0011223344556677/42"],"out":"-"}
+{"case":88,"in":["p3code://thread/012345689abcdef0 011223344556677/42"],"out":"-"}
+{"case":89,"in":["p3code://thread/01234567809abcdaef00/11223344556677/42"],"out":"-"}
+{"case":90,"in":["p3code://thread/0123456789abcdef00112239344556677/42"],"out":"-"}
+{"case":91,"in":["p3coéde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":92,"in":["p3code://thread/0123456789abcd9f001122334455667/42"],"out":"-"}
+{"case":93,"in":["p3code://threéad/012345678\n9abcdef0011223344556677/42"],"out":"-"}
+{"case":94,"in":["3code://thread/0123456789abcdef00112233f4556677/42"],"out":"-"}
+{"case":95,"in":["p3code://thread/0123456789abcdAef001122334455667é7/\n42"],"out":"-"}
+{"case":96,"in":["3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":97,"in":["p3code://hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":98,"in":["p3code://théread/0123456789abcdef0011223/344556677/42"],"out":"-"}
+{"case":99,"in":["p3code://thread/é0123456789abcdef0011223344556677/42f"],"out":"-"}
+{"case":100,"in":["p3code://threax/0123456789abcde00112233445\n6677/42"],"out":"-"}
+{"case":101,"in":["p3code://thread/0a123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":102,"in":["p3code://thread/0123456789abcadef001223344556677/4é2"],"out":"-"}
+{"case":103,"in":["p3cod e://thread/0123456789abcdef00\n1223344556677/42/"],"out":"-"}
+{"case":104,"in":["p3code://thread/0123456789abcdef00112233445566774\n"],"out":"-"}
+{"case":105,"in":["p3code://thrad/012345678a9abcdef0011223344556677/42"],"out":"-"}
+{"case":106,"in":["p3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":107,"in":["p3code://tfread/0123456789abcdef0011223344556A677/42"],"out":"-"}
+{"case":108,"in":["p3code://thread/0123456789a\ncdef00112234455677/42"],"out":"-"}
+{"case":109,"in":["p3code//thread/0123456789abcdef0a1123344556677/42"],"out":"-"}
+{"case":110,"in":["p3cod://thread/0123456789abcdef001122334455677/4"],"out":"-"}
+{"case":111,"in":["p3code://thread/0123456789abcdef01120334456677/42"],"out":"-"}
+{"case":112,"in":["p3code://thrad/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":113,"in":["p3code://threa/01234f56789abcdef001122334456677/42"],"out":"-"}
+{"case":114,"in":["a3c9de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":115,"in":["p3cod\n://thread/0123456789ab0def0011223344556677/42"],"out":"-"}
+{"case":116,"in":["p3code://thread/012345679abcdeéf001223344556677/42"],"out":"-"}
+{"case":117,"in":["p3code://thread/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":118,"in":["p3c\nde://th\nead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":119,"in":["p3code://thread/0123456789abcdef001122é334455677/42"],"out":"-"}
+{"case":120,"in":["p3cxde://thread/012346789abcdef00112233\n4556677/42"],"out":"-"}
+{"case":121,"in":["p3code://thrad/0123456789abcdef00122344556677/42"],"out":"-"}
+{"case":122,"in":["p3code:/thread/0A23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":123,"in":["p3code://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":124,"in":["p3code://thread/0123456789abcde0011203344556677/2"],"out":"-"}
+{"case":125,"in":["p3code://thread/012346a89abcdef00112/3344556677/42"],"out":"-"}
+{"case":126,"in":["p3code:/a/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":127,"in":["p3cde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":128,"in":["p3cde://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":129,"in":["p3code://hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":130,"in":["p3code://thread/0123 56789abcdef0019122é3344556677/42"],"out":"-"}
+{"case":131,"in":["p3code://th9ead/0123456789abcdef001122334456677/42a"],"out":"-"}
+{"case":132,"in":["\n3code://thread/0123456789abcdef0011223344556 7a/42"],"out":"-"}
+{"case":133,"in":["p3code://thread/0123456789abcdef0011223344556a7/42"],"out":"-"}
+{"case":134,"in":["p3code://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":135,"in":["p3code:/thread/0a123456789abcdef001223344556677/42"],"out":"-"}
+{"case":136,"in":["p3code://thread/01234567f89ab9cdef0011223344556677/42"],"out":"-"}
+{"case":137,"in":["p3code://thread/0123456789abcdef0011 23344556677/42 "],"out":"-"}
+{"case":138,"in":["p3coxde://thread/0123456789abcdef0é11223344556677/2"],"out":"-"}
+{"case":139,"in":["p3code://thread/013456789abcdef00191223 44556677/42"],"out":"-"}
+{"case":140,"in":["p3code://thread/0123456789abcdef01223344556677/42"],"out":"-"}
+{"case":141,"in":["p3code://thré0ad/0123456789abcdef0x011223344556677/42"],"out":"-"}
+{"case":142,"in":["p3code:/thread/012-456789abcdef001122344556677/42"],"out":"-"}
+{"case":143,"in":["pécode://thread/0123456789abcdef0011223a4455667\n/42"],"out":"-"}
+{"case":144,"in":["p3code://thread/0123456789abcdef0a112 334455667 7/42"],"out":"-"}
+{"case":145,"in":["p3code://thread/0123456789abcdef 011223344556677/42"],"out":"-"}
+{"case":146,"in":["p3code://th9ed/0123456789abcde0011223344556677/42"],"out":"-"}
+{"case":147,"in":["p3cod://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":148,"in":["p3code://thread/012346789abcdef0011922334455667é/42"],"out":"-"}
+{"case":149,"in":["-p3ode://thread/0123456789abcdefA0011223344556677/42"],"out":"-"}
+{"case":150,"in":["p3code://thread/0123456789abcdef001223344x556677/42"],"out":"-"}
+{"case":151,"in":["p3code://thread/0123456789abcdef00/1223344556677/42"],"out":"-"}
+{"case":152,"in":["p3code://hre9ad/012345678/abcdef0011223344556677/42"],"out":"-"}
+{"case":153,"in":["p3code:/0/thread/012345679abcdef001122334A4556677/42"],"out":"-"}
+{"case":154,"in":["p3codA://thread/0123456789abcdef0011223344556677/92"],"out":"-"}
+{"case":155,"in":["p3code://thread/01A23456789acdef0011223344556677/42"],"out":"-"}
+{"case":156,"in":["p3co e://t read/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":157,"in":["p3code://thread/01234a56789abcaef0011A223344556677/42"],"out":"-"}
+{"case":158,"in":["p3code://thread/123456789abcdef00122334556677/42"],"out":"-"}
+{"case":159,"in":["p3code://t9xead/0123456789abcdef00112233A44556677/42"],"out":"-"}
+{"case":160,"in":["p3code:é//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":161,"in":["p3code://thread/0123456789abcdeAf00112233445-66x77/42"],"out":"-"}
+{"case":162,"in":["pcode//thread/0123456789abcfef0011223344556677/42"],"out":"-"}
+{"case":163,"in":["p3code://threa/0123456789abcde0011223344556677/42"],"out":"-"}
+{"case":164,"in":["p3o de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":165,"in":["p3fode://thread/0123456789aAcdef001122334455 677/42"],"out":"-"}
+{"case":166,"in":["p3coée://thread/01-23456789abcde0011223344556677/42"],"out":"-"}
+{"case":167,"in":["p3code://thread/0123456789abcdef0011x23344556677/420"],"out":"-"}
+{"case":168,"in":["p3code://thread/012345679abcdef0011223344556677/42"],"out":"-"}
+{"case":169,"in":["p3code://thread/0123456789abcdef01122334455667742"],"out":"-"}
+{"case":170,"in":["p3code://thread/0123456789abcfef0011é23344556677/4é"],"out":"-"}
+{"case":171,"in":["p3code://thread/0123456789aacdef001122334456677/402"],"out":"-"}
+{"case":172,"in":["p3code:x//thread/0123456789\nabcdef0011223344556677/42"],"out":"-"}
+{"case":173,"in":["px3code://thread/0123456789a cdef0011223344556677/42"],"out":"-"}
+{"case":174,"in":["p3code://thread/0123456789abcdef001122334455-677/42"],"out":"-"}
+{"case":175,"in":["p3code://thread/0123456789abcdef0011223344556677/42é"],"out":"-"}
+{"case":176,"in":["p3code://thread/012356789abdef0011223344556677/42"],"out":"-"}
+{"case":177,"in":["p3code://threadé/012345é789abcdef0011223344556677/42"],"out":"-"}
+{"case":178,"in":["p3code://threadA0123456789abcdef00112233445566A77/42"],"out":"-"}
+{"case":179,"in":["p3code://tread/0123459789abcdef0011220344556677/42"],"out":"-"}
+{"case":180,"in":["p3code://thread/ 123456789abcdef0 11223344556677/42"],"out":"-"}
+{"case":181,"in":["p3od://thread/0123456789abcdef001 1223344556677/42"],"out":"-"}
+{"case":182,"in":["p3code://thread/01356x789abcdef0011223344556677/42"],"out":"-"}
+{"case":183,"in":["p3code://txread/x123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":184,"in":["p3code://thread/0123/56789abcdef001122334455667/42"],"out":"-"}
+{"case":185,"in":["p3code://thread/ 0123456789abde f0011223344556677/42"],"out":"-"}
+{"case":186,"in":["p3cde://thred/0123456789abcdef001122a3344556677/42"],"out":"-"}
+{"case":187,"in":["p3code://thread/0123456789abcd\nef0011223344556677/42"],"out":"-"}
+{"case":188,"in":["p3code://thread/0123456-89abcde f0011223344556677/42"],"out":"-"}
+{"case":189,"in":["p3codfe://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":190,"in":["p3code://tread/012346789abcdef0011223344556677/42"],"out":"-"}
+{"case":191,"in":["p3code://athread/0123456789axcdef0011223344556677/42"],"out":"-"}
+{"case":192,"in":["p3code://éhread/0123456789abcdef00112233\n44556677/42"],"out":"-"}
+{"case":193,"in":["xp3code://thread/0 123456789abcdef001122334556677/42"],"out":"-"}
+{"case":194,"in":["p3code://threA/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":195,"in":["p3code://tread/0123456789abcd ef001122334455é6677/42"],"out":"-"}
+{"case":196,"in":["p3ode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":197,"in":["p3code://thread/0123456789abcdef00112233445667/42"],"out":"-"}
+{"case":198,"in":["p3code://tread/0123456789abcdef0011223344556677/42a"],"out":"-"}
+{"case":199,"in":["p3code://threxd/123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":200,"in":["p3code://threaf/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":201,"in":["p3code://thread/012345 789abcdef0011223344556677/4xx"],"out":"-"}
+{"case":202,"in":["p3code://thred/0123456789abcdef00 11223344556677/42"],"out":"-"}
+{"case":203,"in":["p3code://thread/0123456789abcdef001122334\n4556677/42"],"out":"-"}
+{"case":204,"in":["p3coe://thread/0123456789abcde0011223344556677/\n42"],"out":"-"}
+{"case":205,"in":["p3code://thre\nd/0123456789abcdaef0011223344556677/4x"],"out":"-"}
+{"case":206,"in":["p3code://thread/01x3456789abcdef001122334455a677/429"],"out":"-"}
+{"case":207,"in":["p3code://thread/012345678abcdef0011223344556677/42"],"out":"-"}
+{"case":208,"in":["p3code://thread/012345 789abcdef0011223344556677/42"],"out":"-"}
+{"case":209,"in":["p3code://thread/0f123456789abcdef0011223344556677/4A"],"out":"-"}
+{"case":210,"in":["p3code:é/\nhread/0123456789abcdef001122x3344556677/42"],"out":"-"}
+{"case":211,"in":["p3code://tread/01234567890abcdef0011223344556677/42"],"out":"-"}
+{"case":212,"in":["p3code://xh ead/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":213,"in":["p3code://t0hread/0123456789abcdef00 122334455667\n/42"],"out":"-"}
+{"case":214,"in":["p3code://thread/0123456789abcdef00112233 4556677/42"],"out":"-"}
+{"case":215,"in":["p3code://thread/0123456789abcdef00011223344556677/42"],"out":"-"}
+{"case":216,"in":["p3code://thread/0x23456789abcdef0011223344556677/42/"],"out":"-"}
+{"case":217,"in":["p3code://thread/0123456789abcdef 0011223044556677/42"],"out":"-"}
+{"case":218,"in":["p3code://thread/0123456789abcd9ef0/011223344556677/42"],"out":"-"}
+{"case":219,"in":["p\n3code://thread 0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":220,"in":["p3code://thread/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":221,"in":["p3/code://thread/0123456789abcd9f00112233445566 77/42"],"out":"-"}
+{"case":222,"in":["p3cxde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":223,"in":["p3code://thread/0123456789abcdef00112233445566-7/42A"],"out":"-"}
+{"case":224,"in":["p3code://thread/0123456789abcdef00112233 4556677/42"],"out":"-"}
+{"case":225,"in":["p3code://thread/01é3456 89abcdef00110223344556677/42"],"out":"-"}
+{"case":226,"in":["p3code://thread/0123456789abcd0ef001223344556677/42"],"out":"=0123456789abcd0ef001223344556677 42"}
+{"case":227,"in":["p3éode/://thread/0123456789abdef0011223344556677/42"],"out":"-"}
+{"case":228,"in":["pAcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":229,"in":["p3code://thread/012é456789abcdef0011223344556677/02"],"out":"-"}
+{"case":230,"in":["p3code://thread/0123456789a cdef0011223344556677/42"],"out":"-"}
+{"case":231,"in":["p3code://thread/0102345678a9abcdef001223344556677/42"],"out":"-"}
+{"case":232,"in":["p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":233,"in":["p3code://threxd/0123456789abcef001122/3344556677/42"],"out":"-"}
+{"case":234,"in":["p3cde://th\nread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":235,"in":["p3code://thread/012345689abcdef001122334556677/2"],"out":"-"}
+{"case":236,"in":["p3code://thread/01 3456789abcdef00112233/4556677/x42"],"out":"-"}
+{"case":237,"in":["p3code://treadé/0123f456789abcdef0011223344556677/42"],"out":"-"}
+{"case":238,"in":["p3ode://thread0123é56789abcdef0011223344556677/42"],"out":"-"}
+{"case":239,"in":["p3codfe://h9ead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":240,"in":["p3code://thread/012456789abcdef001223344556677/42"],"out":"-"}
+{"case":241,"in":["p3code:é\n/thread/0123456789abcdef001122334455 6677/42"],"out":"-"}
+{"case":242,"in":["pcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":243,"in":["p-code://9hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":244,"in":["p3code://thread/012345689abcdef001122\n344556677/42"],"out":"-"}
+{"case":245,"in":["3code://thread/0123456789abécdef001122334455667/42"],"out":"-"}
+{"case":246,"in":["p3coe://thread/0123456789abcdef00112239344556677/42 "],"out":"-"}
+{"case":247,"in":["p3code://thread/0\n123456789abcdaf0011223344556677/42"],"out":"-"}
+{"case":248,"in":["p3code://thread/012345678 abcdef0011233445569677/42"],"out":"-"}
+{"case":249,"in":["p3code://threa-d/012345678a9abcdef0011220344556677/42"],"out":"-"}
+{"case":250,"in":["p3cfde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":251,"in":["p3code://thread/0123456789abcdef00f11223344556677/42"],"out":"-"}
+{"case":252,"in":["p3code://thread/0123456789abcdef0011223x44556677/42"],"out":"-"}
+{"case":253,"in":["p3code://thre9d/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":254,"in":["p3aode://thread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":255,"in":["p3code://thread/012345679abcdef0011223344556677/42"],"out":"-"}
+{"case":256,"in":["p3code://thread/01234567x89abcdef00112233445667/7/42"],"out":"-"}
+{"case":257,"in":["p3code://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":258,"in":["\np3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":259,"in":["/p3code://thread/0123456789acdef0011223344556677/42"],"out":"-"}
+{"case":260,"in":["p3éode://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":261,"in":["p3code9:/é/thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":262,"in":["p3code:/threa\n/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":263,"in":["pa39code://thread0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":264,"in":["p3code://t0hread/0123456x89abcdef001223344556677/42"],"out":"-"}
+{"case":265,"in":["p3code://thread123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":266,"in":["p3code://threaé//123456789abcdef001122334456677/42"],"out":"-"}
+{"case":267,"in":[" p3code://thread/0123456789abcdef00112233 4455667742"],"out":"-"}
+{"case":268,"in":["p3code://thread/0123456789abcdef001é122334556677/42"],"out":"-"}
+{"case":269,"in":["p3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":270,"in":["p3code://thread/012345678abcdef001122344556677/42"],"out":"-"}
+{"case":271,"in":["p3code://thread/0123456789abcde0011223344556677/42"],"out":"-"}
+{"case":272,"in":["p3coe://tahread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":273,"in":["p3code://thread/0123456789abcdef0011223344\n556677/42"],"out":"-"}
+{"case":274,"in":["pcod://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":275,"in":["p3code://thre0d/01234 6789abcdef0011223a44556677/42"],"out":"-"}
+{"case":276,"in":["p3code://thread/012345é789abcdef0011223344556677/42"],"out":"-"}
+{"case":277,"in":["p3code://thred/0123456789abdef0011223344556677/42"],"out":"-"}
+{"case":278,"in":["p3code://thread/012A3456789abcef00112233445566\n7/42"],"out":"-"}
+{"case":279,"in":["p3caode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":280,"in":["p3code://thread/012345689 bcdef001122334455677/42"],"out":"-"}
+{"case":281,"in":["p3code://thred/0123456789ab/cdef0011223344556677/42"],"out":"-"}
+{"case":282,"in":["p3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":283,"in":["p3code://thread/0123456789abcdef0012233455667\n7/42"],"out":"-"}
+{"case":284,"in":["p3code://thread/012345678/9abcdef0 011223344556677/42"],"out":"-"}
+{"case":285,"in":["p3cod://thead/0123456789abcdef001122334455667742"],"out":"-"}
+{"case":286,"in":["p3code://thrad/0123456789acdef0011a23344556677/42"],"out":"-"}
+{"case":287,"in":["p3code://thread/0123456789bcdef0011223344556677/2"],"out":"-"}
+{"case":288,"in":["p3code://thread/013456789abcdef0112233445 6677/42"],"out":"-"}
+{"case":289,"in":["p3code://téread/A0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":290,"in":["p3code://thread/0123456789abcdef001f1223344556677/42"],"out":"-"}
+{"case":291,"in":["p3cod://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":292,"in":["p3code://threa/0123456789abcdef0011223a44556677/42"],"out":"-"}
+{"case":293,"in":["p3code://thread/012 3456789abcdef0011223344556677/42"],"out":"-"}
+{"case":294,"in":["p3code://thread/0123456789/abcdef001223344556077/42"],"out":"-"}
+{"case":295,"in":["p3code://thre ad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":296,"in":["p3code://thead/012345689abcdxef0011223344556677/42"],"out":"-"}
+{"case":297,"in":["p3code:-//threfd/0123456789acdef0011223344556677/42"],"out":"-"}
+{"case":298,"in":["p3code://thread/0/1234567A9abcdef00112233404556677/42"],"out":"-"}
+{"case":299,"in":["p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":300,"in":["p3code://thread/012é3456789abcdef0011223344556677/42"],"out":"-"}
+{"case":301,"in":["p3code://t/hread/0123456A789abcdef0011223344556677/42"],"out":"-"}
+{"case":302,"in":["p3code://thread/0123456789abcdef00112233440556677-/42"],"out":"-"}
+{"case":303,"in":["p3code://thread/0123456789abcdef001123\n44556677/42"],"out":"-"}
+{"case":304,"in":["p3code:/xthread/012345689abcdef0011223344556677/42"],"out":"-"}
+{"case":305,"in":["p3code://thread/01234567f9abcdef00112233445é56677/42"],"out":"-"}
+{"case":306,"in":["p3code://thread0123456789abcdefé0011223344556677/42"],"out":"-"}
+{"case":307,"in":["p3code:// thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":308,"in":["p3code://thradA/0123456789abcdef0011223344556/677/42"],"out":"-"}
+{"case":309,"in":["p3code://thread/0123x56789abcdef001a22334455677/42"],"out":"-"}
+{"case":310,"in":["p3code://thread/ 123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":311,"in":["p3code://thread/0123456789abcdef001122334\n45f56677/42"],"out":"-"}
+{"case":312,"in":["écode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":313,"in":["pA3code://thxread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":314,"in":["p3cod/e://thread/012345/789abdef0011223344556677/42"],"out":"-"}
+{"case":315,"in":["p\ncode:/f/thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":316,"in":["p3code://Ahread/0123456789abcdef0\n01223344556677/42"],"out":"-"}
+{"case":317,"in":["p3code:A//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":318,"in":["p3code://thread/012345678fabcdef0011223344556677/42"],"out":"=012345678fabcdef0011223344556677 42"}
+{"case":319,"in":["p3code://thread/01345789abcdef0011223344556677/42"],"out":"-"}
+{"case":320,"in":["p3code://thread/0123456789afbcdexf0011223344556677/a42"],"out":"-"}
+{"case":321,"in":["p3code://thread/01-3456789abcdef001122334 556677/42"],"out":"-"}
+{"case":322,"in":["p3code://thread/01234567f89abcdef0011223344556677/42"],"out":"-"}
+{"case":323,"in":["p3code://thread/0123456789abdef0011223344556677/42"],"out":"-"}
+{"case":324,"in":["p3code://thread/123456789abcdef00112233445 56677/42"],"out":"-"}
+{"case":325,"in":["p3code://thread/01234567f89abcdef00112233445A6677/42"],"out":"-"}
+{"case":326,"in":["p3code://t0read/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":327,"in":["p3code:-//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":328,"in":["p3code:/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":329,"in":["p-code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":330,"in":["p3code://thread/0123456789abcdef001122334455 677/42"],"out":"-"}
+{"case":331,"in":["p3code://thread/012-456789abcdef0011223344556677/42"],"out":"-"}
+{"case":332,"in":["p3code:///thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":333,"in":["p3code://thread90123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":334,"in":["p3code:9//thread/09123456789abcdef0011223344559677/42"],"out":"-"}
+{"case":335,"in":["p3code://thread/0123456789ab cdef001122334455A-6677/42"],"out":"-"}
+{"case":336,"in":["p3code://thread/0123456789abcdef00é1223344556677/42"],"out":"-"}
+{"case":337,"in":["p3code://thread/0123456789abcdef00 1223344556677/42"],"out":"-"}
+{"case":338,"in":["p3c de://thred/0123456789abcdef0011223344556677/429"],"out":"-"}
+{"case":339,"in":["p3code://thread/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":340,"in":["p3code://thread/012456789abAdef0011223344556677/42"],"out":"-"}
+{"case":341,"in":["pA3code://thread/0123456789abc9def0011223344556677/42"],"out":"-"}
+{"case":342,"in":["p3code://thread/0123456789abcdef0011223é44556677/42"],"out":"-"}
+{"case":343,"in":["p3code://thread/0123456789abcdef00112233/4556677/42"],"out":"-"}
+{"case":344,"in":["p3c-de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":345,"in":["Ap3code://thrfad/9123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":346,"in":["p3code://threa\nd/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":347,"in":["p3code://thread/0123456789abcdef001223344556677x/42"],"out":"-"}
+{"case":348,"in":["p3code://thread/012345678-9abcdef0011223344556677/42"],"out":"-"}
+{"case":349,"in":["p3code://thread/0123 56789abcdef0011223344556677/42"],"out":"-"}
+{"case":350,"in":["3code://thread/012345678aabcdef0011223344é556677/42"],"out":"-"}
+{"case":351,"in":["p3code://threafd/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":352,"in":["p3code://thread/01 23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":353,"in":["p3code://thread/01234567é9abcdef0011223344556677x/42"],"out":"-"}
+{"case":354,"in":["p3code://thread/0123456789abcdef0011223344556677/942"],"out":"=0123456789abcdef0011223344556677 942"}
+{"case":355,"in":["p3code:/thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":356,"in":["p3cod\n://thread/0123456789abcdef0-11223344550677/42"],"out":"-"}
+{"case":357,"in":["p3code://thread/0123456789abc ef0011223344556677/42"],"out":"-"}
+{"case":358,"in":["p3code://thread/01A3456789abdef0011223344556677/A42"],"out":"-"}
+{"case":359,"in":["p3code://thread/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":360,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":361,"in":["p3code://thread/012356789abcdef001122334 556677/42"],"out":"-"}
+{"case":362,"in":["p3code://thread/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":363,"in":["p3code://tfhaead/0123456789abcdef\n011223344556677/42"],"out":"-"}
+{"case":364,"in":["p3coAde://thread/0103456789abcdef0011223344556677/42"],"out":"-"}
+{"case":365,"in":["p3code://thread/0123456x89abcdef00112 3344556677/42"],"out":"-"}
+{"case":366,"in":["p3codea://txread/012345689abcdef0011223344556677/42"],"out":"-"}
+{"case":367,"in":["p3code://thread/0123456789abcdef011223344 56677/42"],"out":"-"}
+{"case":368,"in":["p3code://thread/012345\n789abcdef0011223344556677/42"],"out":"-"}
+{"case":369,"in":["p3code://thread/0123x5678abcdef0011223344556677/42"],"out":"-"}
+{"case":370,"in":["p3code://thread/0123456789abc9def-011223344556677/42"],"out":"-"}
+{"case":371,"in":["p3cde://thread/0123456789abcdef0011223344559-677/42"],"out":"-"}
+{"case":372,"in":["p3code://thread/0123456789abcdef00\n12233445566 /42"],"out":"-"}
+{"case":373,"in":["p3code://thead/0123456789abcef0011223344556677/42"],"out":"-"}
+{"case":374,"in":["p3code://thread/012346789abcdex0011223344556677/42"],"out":"-"}
+{"case":375,"in":["p3code://thread/0123456789abcdef001122334\n556677/42"],"out":"-"}
+{"case":376,"in":["p3code://thread/0123456789abcdef001122a344556677/42"],"out":"=0123456789abcdef001122a344556677 42"}
+{"case":377,"in":["3c-ode://thread/0123456789abcdef0011223344556677/42 "],"out":"-"}
+{"case":378,"in":["p3code://thread/012 3456789abcdef001/22334455667/42"],"out":"-"}
+{"case":379,"in":["p3code://thread//0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":380,"in":["p3code://threa/0123456789abcdefé00112233f44556677/42"],"out":"-"}
+{"case":381,"in":["p3code://tread/0123456789abcdef001122334é45566770/42"],"out":"-"}
+{"case":382,"in":["p3code://thread/012 456789abcdef0011223344556677/42"],"out":"-"}
+{"case":383,"in":["p3cod://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":384,"in":["p3code://thread/00123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":385,"in":["p3co/de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":386,"in":["p3codea//thread/0123456789abcdef0011223344556677/x42"],"out":"-"}
+{"case":387,"in":["p3coxe://thread/0123456789 acdef0011223344556677/42"],"out":"-"}
+{"case":388,"in":["p3code:A/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":389,"in":["p3code://threaad/0123456789abcdaef0011223344556677/42"],"out":"-"}
+{"case":390,"in":["p3code://t\nhread/0123456789abcdef00112233é44556677/42"],"out":"-"}
+{"case":391,"in":["p3code://thread/012345678f9abcdef001123344556677/42"],"out":"=012345678f9abcdef001123344556677 42"}
+{"case":392,"in":["p3code://trea0d/0123456789abcdef0011223\n44556677/42"],"out":"-"}
+{"case":393,"in":["p3code:/threaéd/0123456789xabcdef0011223344556677/42"],"out":"-"}
+{"case":394,"in":["p3 ode://9thread/0123456789abcdef001122334A4556677/42"],"out":"-"}
+{"case":395,"in":["p3code://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":396,"in":["p3code://thread/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":397,"in":["p3code://téhread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":398,"in":["p3code://thread/0123456789abcdef001122A344556677/42"],"out":"-"}
+{"case":399,"in":["3code://thread/0123456789abcdef001122334455é677/42"],"out":"-"}
+{"case":400,"in":["p3code://thre d/012345x6789abcdef001122344556677/42"],"out":"-"}
+{"case":401,"in":["p3code:/thrfad/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":402,"in":["p3code://thread/0123456789abcdef0012233445566774 "],"out":"-"}
+{"case":403,"in":["p3code://thred/0123456789abcdef001122334455677/42a"],"out":"-"}
+{"case":404,"in":["p3code://threaxd/012345689/abcdef0011223344556677/42"],"out":"-"}
+{"case":405,"in":["p3code://thread/\n0103456789abcdef001122334456677/42"],"out":"-"}
+{"case":406,"in":["p3code:/ thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":407,"in":["p3code://thread/012345678abcdef001122344556677/42"],"out":"-"}
+{"case":408,"in":["p3code/://thread/0123456789abcdf0011223344556f77/42"],"out":"-"}
+{"case":409,"in":["p3code//thread/0123456789abcdef00122x344556677/42"],"out":"-"}
+{"case":410,"in":["p3code://thread/0123456789a/cdeff011223344556670/42"],"out":"-"}
+{"case":411,"in":["p3code://thread/0123456789xabcdef0011223344556677/42"],"out":"-"}
+{"case":412,"in":["p3cod://thread/0123456789abcdef0011223344556\n77/42"],"out":"-"}
+{"case":413,"in":["p3code://thread/0123456789aabcdef0011223344556677/42"],"out":"-"}
+{"case":414,"in":["p3ode://thread/0123456789abcdef0011223344556677942"],"out":"-"}
+{"case":415,"in":["p3code://thread/0123456789aAcdef001122334455a677/42"],"out":"-"}
+{"case":416,"in":["p3code://thread/ 0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":417,"in":["p3code://thread\n/0123456789abcdef0011223x344556677/42"],"out":"-"}
+{"case":418,"in":["p3code://thread/013456789abcdeaf00-1223344556677/42"],"out":"-"}
+{"case":419,"in":["p3code://thread/012345689ab def0011223344556677/42"],"out":"-"}
+{"case":420,"in":["p3code://thread/0123456799abcdef0011223344556677/42"],"out":"=0123456799abcdef0011223344556677 42"}
+{"case":421,"in":["p3code://threfad/0123456789abcdef01 223344556677/42"],"out":"-"}
+{"case":422,"in":["p3code://thread/0123456789abcdef001a1223344956677/42"],"out":"-"}
+{"case":423,"in":["p3code://threAad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":424,"in":["p3c9de://thread/012345f6789abcdef0011223344556677/42"],"out":"-"}
+{"case":425,"in":["p3code://thead/0123456789abcdef00122334\n556677/42"],"out":"-"}
+{"case":426,"in":["p3code://thread/x123456789abcdef0011223344596677/42"],"out":"-"}
+{"case":427,"in":["p3code://hrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":428,"in":["p3code://tread/0123456789abcdef0011 23344556677/42"],"out":"-"}
+{"case":429,"in":["p3code://thAread/0123456789ab0cdef0011223344556677/42"],"out":"-"}
+{"case":430,"in":["p3code:/thread//12345678é9abcdef0011223344556677/42"],"out":"-"}
+{"case":431,"in":["p3code://thread/0123456789abcdef00 1223344556 77/42"],"out":"-"}
+{"case":432,"in":["p3code://thr-ead/0123456789abcdef0011223344556/677/42"],"out":"-"}
+{"case":433,"in":["\np3code://thread/01293456789abcdef001122334556677/42"],"out":"=01293456789abcdef001122334556677 42"}
+{"case":434,"in":["p3c\nde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":435,"in":["p3codxe://thread/0123456789abcdef001122 34455667/42"],"out":"-"}
+{"case":436,"in":["p3code://thread/012345678x-bcdef0011223344556-77/42"],"out":"-"}
+{"case":437,"in":["p3code://thead/123456789abcdef00112233445566 77/42"],"out":"-"}
+{"case":438,"in":["p3code://thread/01234567809abcdef0011223344556677/\n42"],"out":"-"}
+{"case":439,"in":["p3code://thread/0123456789abcde-0011223344556677/42"],"out":"-"}
+{"case":440,"in":["p3code://thread/0123456789abcde0011223344556677/42"],"out":"-"}
+{"case":441,"in":["p3code://thread/0123456789abcdef00112\n23344556677/42"],"out":"-"}
+{"case":442,"in":["p3code://threa9/012345x789abcdef0011223344556677/42"],"out":"-"}
+{"case":443,"in":["p3c/de://thread/0123a56789abcdef0011223344556677/42"],"out":"-"}
+{"case":444,"in":["p3code://tread/0123456789abcdef001122334455/677/42"],"out":"-"}
+{"case":445,"in":["p3code://thread/0123456789abcdef0011223344556677/4"],"out":"=0123456789abcdef0011223344556677 4"}
+{"case":446,"in":["p3code://thread/0123456789abcdef00112344556677/42"],"out":"-"}
+{"case":447,"in":["p3code://thread/0123456789abcdef0011223344556A 67/42"],"out":"-"}
+{"case":448,"in":["p3ode://thread/0123456789abcdef00112233445566977/4"],"out":"-"}
+{"case":449,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":450,"in":["p3code://thread/0123456789abcdef0011223344556677/4/"],"out":"-"}
+{"case":451,"in":["p3code://thread/0123456789afbcdeff011223344556677/42"],"out":"-"}
+{"case":452,"in":["p3code://thread/0123456789abcdef00112234556677/42"],"out":"-"}
+{"case":453,"in":["p3code://thread/012-3456789abcdef001122334455\n677/42"],"out":"-"}
+{"case":454,"in":["p3code://thread/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":455,"in":["p3cde://thread/01023456789abcdef0011223344/556677/42"],"out":"-"}
+{"case":456,"in":["p3code://thread/01x23456789abcdef001122x334455667/42"],"out":"-"}
+{"case":457,"in":["p3code://thread/0123456789abcdff0011x22\n3344556677/42"],"out":"-"}
+{"case":458,"in":["pcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":459,"in":["p3code://thread/012345678a9abcdef001122334455677A/42"],"out":"-"}
+{"case":460,"in":["p3code: /thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":461,"in":["p3code://threada/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":462,"in":["p3code://thread/0é23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":463,"in":["p3cxde://thread/012345689abcdef0011223344556677/42"],"out":"-"}
+{"case":464,"in":["p3code:///thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":465,"in":["p3/ode://thread/0123456789abcdef0011223344556677/4"],"out":"-"}
+{"case":466,"in":["p3code://thread/0123456789abcdef/01122344556677/42"],"out":"-"}
+{"case":467,"in":["p\ncode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":468,"in":["p3code://threa/0123456789abcdef0a11223344556677/42"],"out":"-"}
+{"case":469,"in":["p3code://thread/023456789abcdef\n0011223344556677/42"],"out":"-"}
+{"case":470,"in":["p3code:0/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":471,"in":["p3code://thread/0123456789abcdef0011223344556677/402"],"out":"=0123456789abcdef0011223344556677 402"}
+{"case":472,"in":["p3code://thread/0123456789abc0ef0011223344556677/42"],"out":"=0123456789abc0ef0011223344556677 42"}
+{"case":473,"in":["p3code://txread/0123456789abcdef00é11223344556677/42"],"out":"-"}
+{"case":474,"in":[" p3code://thread/123456789abcdef001122334455667é7/42"],"out":"-"}
+{"case":475,"in":["p3code:\n/thread/0123456789abdef0011223344556677/42"],"out":"-"}
+{"case":476,"in":["p3code://thread/0123456789a/bcdef00112233449556677/42"],"out":"-"}
+{"case":477,"in":["p3code://téhrxad/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":478,"in":["p3code://thread/é1234789abcdef0011223344556677/42"],"out":"-"}
+{"case":479,"in":["p3cod://thread/0123456789abcdef01122334455677/42"],"out":"-"}
+{"case":480,"in":["p3code//thread/01234\n56789abcdef0011223344556677/42"],"out":"-"}
+{"case":481,"in":["p3code://thread/0123456789abcdAef0011223344556677/-2"],"out":"-"}
+{"case":482,"in":["p3code://thr0ead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":483,"in":["p3o de://thread/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":484,"in":["p3code:/thread0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":485,"in":["p3code://thread/01234 56789abcdef00f1223344556677/42A"],"out":"-"}
+{"case":486,"in":["p3code://thread/0123456789abcdefx0011223304556677/42"],"out":"-"}
+{"case":487,"in":["p3code://tred/01023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":488,"in":["p3code://thread/0234 56789abcdef0011223344556677/42"],"out":"-"}
+{"case":489,"in":["p3code///thread/012é3456789abcdef0011223344556677/42"],"out":"-"}
+{"case":490,"in":["p3code://thread/0123456789abdef0011223/44556677/42"],"out":"-"}
+{"case":491,"in":["p3code://thread/012945789abcdef00191223344556677/42"],"out":"=012945789abcdef00191223344556677 42"}
+{"case":492,"in":["p3code://thread/0123456789abcdef00112230344556677/42"],"out":"-"}
+{"case":493,"in":["p3code:/éthread/0123456789a9bcdef0011223344556677\n/42"],"out":"-"}
+{"case":494,"in":["p3code://thread/0123456789abcdef001122344556677/42/"],"out":"-"}
+{"case":495,"in":["p3c9de://thread/012345689abcdef001122334455667742"],"out":"-"}
+{"case":496,"in":["p3code://thread/0123456789abcdef00112233-4456677/42"],"out":"-"}
+{"case":497,"in":["p3code://thread/0123456789abcdef0011223344556677/A2"],"out":"-"}
+{"case":498,"in":["p3code:/A/thred/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":499,"in":["p3code://thread/0123456789/abcdef0011223344556677/42"],"out":"-"}
+{"case":500,"in":["p3f ode://9hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":501,"in":["p3code://thread\n0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":502,"in":["p3code://threa d/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":503,"in":["p3code://thred/0193456789abcdef0011223344556677/42"],"out":"-"}
+{"case":504,"in":["p3code://threa-0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":505,"in":["p3code://threa-/0123456x89abcdef0011223/44556677/42"],"out":"-"}
+{"case":506,"in":["p3code://thred/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":507,"in":["x3code:/thread/012345-789abcdef0011223344556677/42"],"out":"-"}
+{"case":508,"in":["p3code://thread/0123a56789abcdef001a1223344556677/42"],"out":"-"}
+{"case":509,"in":["p3code://thread/0123456789abcdef00112233445566\n7/42"],"out":"-"}
+{"case":510,"in":["p3code://threaéd/0123456789abcdef0\n0112233445566-77/42"],"out":"-"}
+{"case":511,"in":["p3code://thread/0123456789ab0def0011223344556677/42"],"out":"=0123456789ab0def0011223344556677 42"}
+{"case":512,"in":["p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":513,"in":["p3code://thread/01a23456789abcdef001122334556677/42"],"out":"=01a23456789abcdef001122334556677 42"}
+{"case":514,"in":["Ap 3code0://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":515,"in":["p3code://thread/012346789abcdf0011223344556677/42"],"out":"-"}
+{"case":516,"in":["/p3code ://thread 0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":517,"in":["p3code://thread/0123456789abcdef001122334455xA677/02"],"out":"-"}
+{"case":518,"in":["p3code://thread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":519,"in":["p3code:/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":520,"in":["p3code://thread/0123956789abcdef0011223344556677/4"],"out":"=0123956789abcdef0011223344556677 4"}
+{"case":521,"in":["p3code://threa0/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":522,"in":["p3cde://thread/0123456789abcdef00119223344556677/42"],"out":"-"}
+{"case":523,"in":["p3code://t hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":524,"in":["p3code://thread01234568\nabcdef0011223344556677/42"],"out":"-"}
+{"case":525,"in":["p3code://threa /0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":526,"in":["p3code://thread/012346789abcdef001122344556677/42 "],"out":"-"}
+{"case":527,"in":["p3code://thread/0123456789abcde001122334455677/42"],"out":"-"}
+{"case":528,"in":["p3code:0/thread/0123456789abcdef00112293f4556677/42"],"out":"-"}
+{"case":529,"in":["pf3code://thread/0123456789abcdef0011223344556677/2"],"out":"-"}
+{"case":530,"in":["p3code://thread/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":531,"in":["p3code:/thread/0123456789abc\ndef0011223344556677/42"],"out":"-"}
+{"case":532,"in":["p3code://thread/0123456789abcdef0011223344556a77/42"],"out":"=0123456789abcdef0011223344556a77 42"}
+{"case":533,"in":["p3cod\n://thread/0123456789abcdef0011223344556677/4/2"],"out":"-"}
+{"case":534,"in":["p3codex//thread/012345-789abcde0011223344556677/42"],"out":"-"}
+{"case":535,"in":["p3code://thread/012/456789a-cdef011223344556677/42"],"out":"-"}
+{"case":536,"in":["p3code://thread/0123456789afbcdef0011223344556677/42"],"out":"-"}
+{"case":537,"in":["p3code://thre\nd/01é2345678\nabcdef0011223344556677/42"],"out":"-"}
+{"case":538,"in":["p3code://thréad/0123456789abcdef0\n11223344556677/42"],"out":"-"}
+{"case":539,"in":["p3code://thread/0123456789abcdef0011223344a556677/42"],"out":"-"}
+{"case":540,"in":["p3code//thread/0123456789abcdef0011223é344556677/42"],"out":"-"}
+{"case":541,"in":["p3code://thread/0123456789abcdef00112233a4556677/4"],"out":"=0123456789abcdef00112233a4556677 4"}
+{"case":542,"in":["p3code://thread/0123456789abcdefa011223-34556677/42"],"out":"-"}
+{"case":543,"in":["p3code://thread/0123456789abcdef001122334455-6677/42"],"out":"-"}
+{"case":544,"in":["p3code://thread/012345678f9abcdef001122334455667f/42"],"out":"-"}
+{"case":545,"in":["p3code://thread/023456789abcdef00112234556677/42"],"out":"-"}
+{"case":546,"in":["3code://thread/0123456789abcdef001122344556677/42a"],"out":"-"}
+{"case":547,"in":["p3code://thread/01234567890bcdef0011223344556677/02"],"out":"-"}
+{"case":548,"in":["p3code://thread/0123456789abcdef0011223394556677/42"],"out":"=0123456789abcdef0011223394556677 42"}
+{"case":549,"in":["p3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":550,"in":["p3 code://thread/0123456789acdef0011223344556677/42"],"out":"-"}
+{"case":551,"in":["p3code://t-reéad/0123456789abcdef00112233 44556677/42"],"out":"-"}
+{"case":552,"in":["p3code://thread/123456789abcd0ef0011223344556677/942"],"out":"=123456789abcd0ef0011223344556677 942"}
+{"case":553,"in":["p3code://thread/012a3456789abcdef0011223344x556677/42"],"out":"-"}
+{"case":554,"in":["p3code://thread/0123456789abcdef001/1223344556677/42"],"out":"-"}
+{"case":555,"in":["p3code://thrxead/0123456789abcdef001 22334455667/42"],"out":"-"}
+{"case":556,"in":["p3code://thread0123456789abcdef0011223344556677/42 "],"out":"-"}
+{"case":557,"in":["p3cde:/x/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":558,"in":["p3code://thread/0123456789abcde-001122344556677/42"],"out":"-"}
+{"case":559,"in":["p3code://hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":560,"in":["93code://thread/0123456789abcxdef0011223344556677/42"],"out":"-"}
+{"case":561,"in":["p3code ://thread/012345A789abcdef0011223344556677/42"],"out":"-"}
+{"case":562,"in":["p3code://thread/0123456789abcdef0011223344556677/02"],"out":"-"}
+{"case":563,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":564,"in":["p3co9e://thread/012345678-abcdef001122334455677/42"],"out":"-"}
+{"case":565,"in":["p3cod://thread/023456789abcdef001122334556677/42"],"out":"-"}
+{"case":566,"in":["p3codae://thread/a123456789abcaef0011223344556677/42"],"out":"-"}
+{"case":567,"in":["p3cde://threa /0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":568,"in":["p3code://thread/0123456789abcdef00x1223344556677/42"],"out":"-"}
+{"case":569,"in":["p3code://thread/0123456789abc def00112203445f6677/42"],"out":"-"}
+{"case":570,"in":["p3code://thread/01923456789abdef011223344556677/42"],"out":"-"}
+{"case":571,"in":["p3code://thread/é123456789abcdef001123344556677/42"],"out":"-"}
+{"case":572,"in":["p3code://thread/0123456789abcdef001122334455667742"],"out":"-"}
+{"case":573,"in":["p3code://thread/01234567A89abcdef0011223344556677/42"],"out":"-"}
+{"case":574,"in":["p3code://thread/0123456789abcdef0011-233445 5667/42"],"out":"-"}
+{"case":575,"in":["p3code://thread/01234 56789abcdef0011223344556677/42"],"out":"-"}
+{"case":576,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":577,"in":["p3coe://thread/012345678abcdef0011223344556677/42"],"out":"-"}
+{"case":578,"in":["p3code://thread /0123456789abcdef0011223344556677/42a"],"out":"-"}
+{"case":579,"in":["p3code://threxd/0123456789/bcdef001123344556677/42"],"out":"-"}
+{"case":580,"in":["p3code://tread/0123456789ab-def0011223344556677/4-2"],"out":"-"}
+{"case":581,"in":["p3code://thread/01\n3456789bcdef0011223344556677/42"],"out":"-"}
+{"case":582,"in":["p3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":583,"in":["p3code://thread/0123456/89abcdef0011223344556677/42"],"out":"-"}
+{"case":584,"in":["p3codfe://thread0123456789abcdef0011a23344556677/42"],"out":"-"}
+{"case":585,"in":["p 3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":586,"in":["p3code://tfread/0123456789abcdf0011223344556x77/42"],"out":"-"}
+{"case":587,"in":["03code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":588,"in":["p3code://thread/012345-789abcdef0011223344556677/42"],"out":"-"}
+{"case":589,"in":["p3code://th\ne0ad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":590,"in":["p3c\node://thread/013456789abcdef0011223344556677/42-"],"out":"-"}
+{"case":591,"in":["p3code://thread/012345679abcdef001122334455967/42"],"out":"-"}
+{"case":592,"in":["p3code://thread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":593,"in":["p3code://thread/01 2345678éa-bcdef0011223344556677/42"],"out":"-"}
+{"case":594,"in":["p3code://thread/012345679aabacdef0011223344556677/42"],"out":"-"}
+{"case":595,"in":["p3code:/a/tread/0123456789abcdef001\n1223344556677/42"],"out":"-"}
+{"case":596,"in":["p3code://thread/012345 679abcfef0011223344556677/42"],"out":"-"}
+{"case":597,"in":["p3code://thread/0123456789abcdefx0112233445 6677/42"],"out":"-"}
+{"case":598,"in":["p3code://thread/012345679abcdef0011223344556677/42"],"out":"-"}
+{"case":599,"in":["p3code://thread/01 23456789abcdef0011223344556677/42é"],"out":"-"}
+{"case":600,"in":["p3code://thread/012346789abcdef0011223344556677/42"],"out":"-"}
+{"case":601,"in":["p3code://thread/01234567A9abcdef001122334455667/42"],"out":"-"}
+{"case":602,"in":["pacode://thread/01-23456789abcdef011223344556677/42"],"out":"-"}
+{"case":603,"in":["p3code://thread/0123456789abcdef00112 3344556677/42"],"out":"-"}
+{"case":604,"in":["p3code://fhreaa/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":605,"in":["p3code://thrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":606,"in":["p3code://thread/01234506789abcdef001122334556677/42"],"out":"=01234506789abcdef001122334556677 42"}
+{"case":607,"in":["p3code:/thread/012345678abcdef0011223344556677/42"],"out":"-"}
+{"case":608,"in":["p3code://thread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":609,"in":["p3code://thread/0123456789ab0cdef0011223344556677/4/"],"out":"-"}
+{"case":610,"in":["p3code://threa/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":611,"in":["p3code:/xthread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":612,"in":["p3code : /thread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":613,"in":["p3code://thread/0123496789abcdef0011220344556677/42"],"out":"=0123496789abcdef0011220344556677 42"}
+{"case":614,"in":["p3code://thread/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":615,"in":["p3code://thread/0193456789abcdef0011223344-556677/42"],"out":"-"}
+{"case":616,"in":["p3code://thread/0a23456789abcAdef0011223344556677/42"],"out":"-"}
+{"case":617,"in":["p3code://thread/0123456789abcdef001122034556-677/42"],"out":"-"}
+{"case":618,"in":["p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":619,"in":["p3code://thread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":620,"in":["p3code://thread/1234567x9abcdef0011223344556677/42"],"out":"-"}
+{"case":621,"in":["p3code://thread/0123456789abcdef0011223344f56677/42"],"out":"=0123456789abcdef0011223344f56677 42"}
+{"case":622,"in":["p3coae://thread/0123456x789abcdef0011/223344556677/42"],"out":"-"}
+{"case":623,"in":["p3code://thread/012/456789abcdef0011223344556677/42"],"out":"-"}
+{"case":624,"in":["p3code://thread/0123456789abcdef0010223344556677/42"],"out":"=0123456789abcdef0010223344556677 42"}
+{"case":625,"in":["p3code://thread/0123456789abcdef0011223344 56677/42"],"out":"-"}
+{"case":626,"in":["p3code://thread/0123456789abdef001122334455667/4"],"out":"-"}
+{"case":627,"in":["p3co\nde://thread/0123456789abcdef00a1223344556677/42"],"out":"-"}
+{"case":628,"in":["p3code://thread/012345678ab cdef0011/223344556677/42"],"out":"-"}
+{"case":629,"in":["p3c ode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":630,"in":["p3code://thread/0123456789abcdfef00112233/4556677 /42"],"out":"-"}
+{"case":631,"in":["pa3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":632,"in":["p3code://thread/01234567 89abcdef001122334455A677/42"],"out":"-"}
+{"case":633,"in":["p3code://hread/0923456789abcdef00112233445x56677/42"],"out":"-"}
+{"case":634,"in":["p3code://thread/0123456789abcd0ef00112233\n4556677/42"],"out":"-"}
+{"case":635,"in":["p3code://thr ad/012345f789abcdef0011223344556677/2"],"out":"-"}
+{"case":636,"in":["pcde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":637,"in":["p3xco/de:// hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":638,"in":["p3coe://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":639,"in":["p3code://thread/0123456789abcdef0011223344556-677/42"],"out":"-"}
+{"case":640,"in":["p3code://thread/0123456789ab/cdef0011223344556677/42"],"out":"-"}
+{"case":641,"in":["p3code://tread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":642,"in":["p3code://t read/0123456789ab cdef0011223344556677/42"],"out":"-"}
+{"case":643,"in":["p3code/thread/0123456789abcdef0011223344556677/2"],"out":"-"}
+{"case":644,"in":["p3code://thread/01/23456789abcdef00112233445506977/42"],"out":"-"}
+{"case":645,"in":["p3\ncode://thread/0123456789abcdef0011223344556670/42"],"out":"-"}
+{"case":646,"in":["p3code://th\nréad/0123\n456789abcdef0011223344556677/42"],"out":"-"}
+{"case":647,"in":["p3code://thread/012345678abcdef0011223344556677/42"],"out":"-"}
+{"case":648,"in":["p3code:/thr0ad/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":649,"in":["p3code://tAhread/012-3456789abcdef0011223344556677/42"],"out":"-"}
+{"case":650,"in":["p3code://thread/012456789abcdef001122334-556677/42"],"out":"-"}
+{"case":651,"in":["p3code//thread/0123456789abc def0011223344556677/ 42"],"out":"-"}
+{"case":652,"in":["p3code://thread/0123456789abcdef0011223344556677/a2"],"out":"-"}
+{"case":653,"in":["p3code:/ thread/0123456789abcdef0011223\n344556677/42"],"out":"-"}
+{"case":654,"in":["p3code://9thread/0123456789a/bcdef0011223344556677/42"],"out":"-"}
+{"case":655,"in":["p3code://thread/0123456789abcdef001122334455667742"],"out":"-"}
+{"case":656,"in":["p3codAe://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":657,"in":["p3code://thread/012345678abcdef0011223344556677/42"],"out":"-"}
+{"case":658,"in":["p3code://thread/0193456789abcdef0011223344556677/42"],"out":"=0193456789abcdef0011223344556677 42"}
+{"case":659,"in":["p3code://thread/0123456789abcdef001122334455667742"],"out":"-"}
+{"case":660,"in":["p3code ://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":661,"in":["p3code://thread/0123456789a/cdef00112\n3344556677/42"],"out":"-"}
+{"case":662,"in":["p3code://thread/013456789abcdef0011A23344556677/42"],"out":"-"}
+{"case":663,"in":["p3code://thread/0123456789abcfef0011223344556677/42"],"out":"=0123456789abcfef0011223344556677 42"}
+{"case":664,"in":["p3code://thread/0123456789abcdef0011223044556677/42"],"out":"=0123456789abcdef0011223044556677 42"}
+{"case":665,"in":["p3code://thr ad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":666,"in":["p3code://thread/01ax23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":667,"in":["p3code://tread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":668,"in":["p3code://thread/0023456789abcdef001122334455667742"],"out":"-"}
+{"case":669,"in":["p3code://thread/0123456789abcdef\n0011223344556677/42"],"out":"-"}
+{"case":670,"in":["p3cod//thread/012\n456789abcdef0011223344556677/42"],"out":"-"}
+{"case":671,"in":["p3code://thread0/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":672,"in":["p3code://thread/0123456789abcdef001122f3445566 7/42"],"out":"-"}
+{"case":673,"in":["p3code://thread/0123456789abcdef0011/233445-56677/42"],"out":"-"}
+{"case":674,"in":["p3Acode0//thread/0123456789a\nbcdef0011223344556677/42"],"out":"-"}
+{"case":675,"in":["p3code://thread/01A23456789abcde-001122334/4556677/42"],"out":"-"}
+{"case":676,"in":["p3code://thread/0123A56789abcdef001223344556677/42"],"out":"-"}
+{"case":677,"in":["p3code://thread0123945\n6789abcdef0011223344556677/42"],"out":"-"}
+{"case":678,"in":["p3 ode://thread/012345 789abcdef001122334456677/42"],"out":"-"}
+{"case":679,"in":["p3code://tread/01234567890bcdef001123344556677/42"],"out":"-"}
+{"case":680,"in":["p3code://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":681,"in":["p3c ode://thread/0123456789abcdef0011223344556679/42"],"out":"-"}
+{"case":682,"in":["p3code://thread/012345678 abcdef0011223344556677/42"],"out":"-"}
+{"case":683,"in":["p3code://thread/0123456789abcdef0011223344556a677/42"],"out":"-"}
+{"case":684,"in":["p3code:/ /thread/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":685,"in":["p3code://thread 0123456789abcdef0011223344596677/42x"],"out":"-"}
+{"case":686,"in":["p3code://thread/0123456789abcdef00112334455667742"],"out":"-"}
+{"case":687,"in":["p3code://thread/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":688,"in":["p3code://thread/0123456789abcdef00112233ax4556677/42"],"out":"-"}
+{"case":689,"in":["pcode://thread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":690,"in":["p3code://thread/0-123456789ab/cdef001122334456677/42"],"out":"-"}
+{"case":691,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":692,"in":["p3code://thxread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":693,"in":["p3co\ne://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":694,"in":["p3code://thraad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":695,"in":["p3ode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":696,"in":["p3code://thrad/0123456789abcdef0011223344556677/2"],"out":"-"}
+{"case":697,"in":["p3code://thread/0123456789abcdef0011223344556677//2"],"out":"-"}
+{"case":698,"in":["p3code://thread/0123456789abcdef0011é23344556677/42"],"out":"-"}
+{"case":699,"in":["p3code://th read/0120456789abcdef0011223344556677/42"],"out":"-"}
+{"case":700,"in":["p3code://thread/0123456789abédef0011223344556677/42"],"out":"-"}
+{"case":701,"in":["p3code://thread/0123456f8é9abcdef0011223344556677/4"],"out":"-"}
+{"case":702,"in":["p3coe://thread/0123456789abcdef009122334455677/42"],"out":"-"}
+{"case":703,"in":["p3code://threa\n/0123456789abcdef0011A223344556677/42"],"out":"-"}
+{"case":704,"in":["p3code://threa/0123456789abdef001122334455667742"],"out":"-"}
+{"case":705,"in":["p3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":706,"in":["p3code:///hread/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":707,"in":["p3code://thread/f123456789abcdef00A11223344556677/42"],"out":"-"}
+{"case":708,"in":["p3code://thread/0123456789abcdef0011223-344566A77/42"],"out":"-"}
+{"case":709,"in":["p3code://thread/012f3456789abcdef0011223344556677/42"],"out":"-"}
+{"case":710,"in":["p3code://xhread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":711,"in":["p3code //thread/0123456789abcdef00112233 4556677/42"],"out":"-"}
+{"case":712,"in":["p3code://thread/0123456789abcdef001f1223344\n56677/42"],"out":"-"}
+{"case":713,"in":["p3code:x//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":714,"in":["p3code://thread/0123456789abcdef001122/3344556677/4"],"out":"-"}
+{"case":715,"in":["p3c9de://thread/012345678 9abcdef001122334456677/42"],"out":"-"}
+{"case":716,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":717,"in":["p3code://thead/0x23456789abcd9ef0011223344556677/42"],"out":"-"}
+{"case":718,"in":["p3code://thread/01234\n6789abcdef0011223344556677/42"],"out":"-"}
+{"case":719,"in":["p3code://thread/0123456789abcde f0011223344556677/42"],"out":"-"}
+{"case":720,"in":["p3code://thread/0123456789abcdef0011223344556677/42-"],"out":"-"}
+{"case":721,"in":["p3code://thread /0123456789abcdff0011223344556677/42"],"out":"-"}
+{"case":722,"in":["p3xcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":723,"in":["p3code://th\nr9ead/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":724,"in":["p3code://thread/123456789abcdef0011x23344556 677/42"],"out":"-"}
+{"case":725,"in":["p3code://thread/01234é56789abcdef0011223344556677/42"],"out":"-"}
+{"case":726,"in":["p3code://thread012345679abcdef0011223 44556677/42"],"out":"-"}
+{"case":727,"in":["p3code://thread/0123456789abcdef00-123344556677/42"],"out":"-"}
+{"case":728,"in":["p3code://thread/01234567899bcdef0011223344556677/42"],"out":"=01234567899bcdef0011223344556677 42"}
+{"case":729,"in":["p3code://thread/90123f456789abcdef0011223344556677/42"],"out":"-"}
+{"case":730,"in":["p3code://thread/0123456789abcde00112A3é44556677/42"],"out":"-"}
+{"case":731,"in":["p3code:/x/thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":732,"in":["p3cde://thread /0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":733,"in":["p3code://threafd/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":734,"in":["p3code://thread00123456789abcdef00a11223344556677/f42"],"out":"-"}
+{"case":735,"in":["p3code://thread/012345/6789abcdef00112233445/6677/42"],"out":"-"}
+{"case":736,"in":["p3code://thrxeadx/0123456\n89abcdef0011223344556677/42"],"out":"-"}
+{"case":737,"in":["p3code://thrad/013456789abcdef001122334é556677/42"],"out":"-"}
+{"case":738,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":739,"in":["p3éode://thread/01234567 9abcdef00 1223344556677/42"],"out":"-"}
+{"case":740,"in":["p3code://thread/0123456789abcdAf00a11223344556677/42"],"out":"-"}
+{"case":741,"in":["p3code\n//thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":742,"in":["p3code://tahred/0\n23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":743,"in":["p3code://thread/0\n123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":744,"in":["p3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":745,"in":["p3code://thread/0123456789abcxdef0011223344556677/42"],"out":"-"}
+{"case":746,"in":["p3code://thread/0123456789a9cdef00112233445566707/42"],"out":"-"}
+{"case":747,"in":["p3code:/thread/0123456789abcdef9011223344556677/42"],"out":"-"}
+{"case":748,"in":["p3code:\n/thred/0123456789abcdef0x011223344556677/42"],"out":"-"}
+{"case":749,"in":["p3code://thread/0123456789éabcdef0011223344556677/42"],"out":"-"}
+{"case":750,"in":["p3codex//thread/0123456789abcdef0011223344556677a/42"],"out":"-"}
+{"case":751,"in":["p3céde://thread/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":752,"in":["p3cod9://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":753,"in":["p3cod://thread/01023456789abcdef00112233445566/77/42"],"out":"-"}
+{"case":754,"in":["p3c de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":755,"in":["p3code://thread/0123456789abcdef0011223344556677/2"],"out":"=0123456789abcdef0011223344556677 2"}
+{"case":756,"in":["p3cod ://thread/f01234 6789abcdef0011223344556677/42"],"out":"-"}
+{"case":757,"in":["ap3code://thread/0123456789abcdef001122334 4556677/42"],"out":"-"}
+{"case":758,"in":["p3code://thread/0123456789a9cdef001f1223344556677/42"],"out":"-"}
+{"case":759,"in":["p3code://thread/01234f6789abcdef0011223344556677/42"],"out":"=01234f6789abcdef0011223344556677 42"}
+{"case":760,"in":["p3/ ode://thread/0123456789abcdef0011223344596677/42"],"out":"-"}
+{"case":761,"in":["p3code://thread/0123456789abcdef00112233445566077/42"],"out":"-"}
+{"case":762,"in":["p3code://thread/0123456789 abc def0011223344556677/42"],"out":"-"}
+{"case":763,"in":["p3code://thread/012345689abcdef0011223344556677/42"],"out":"-"}
+{"case":764,"in":["p3code://thread/012345678/abc9def00112293344556677/42"],"out":"-"}
+{"case":765,"in":["p3code://thread/01234567é89abcdef0011223344556677/42"],"out":"-"}
+{"case":766,"in":["p3code://thread/0123456789abcdef00112-23344556677942"],"out":"-"}
+{"case":767,"in":["p3code://thread/012345678xabcdef00 11223344556677/2"],"out":"-"}
+{"case":768,"in":["p3code://thread/0123456789abcdef001223344556677/4f"],"out":"-"}
+{"case":769,"in":["p3code://thread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":770,"in":["p3code://thread/0123456789abcfef0011223344556677/42"],"out":"=0123456789abcfef0011223344556677 42"}
+{"case":771,"in":["p3code:\n/thread/0123456789abcdff0\n11223344556677/42"],"out":"-"}
+{"case":772,"in":["p3code://thread/0123456789abcd\nef0011223344556677/42"],"out":"-"}
+{"case":773,"in":["p3code://hread/0123456789abcdef001122334455667é7/42"],"out":"-"}
+{"case":774,"in":["p3code://thread/01230456789abcdef001122334455667/42"],"out":"=01230456789abcdef001122334455667 42"}
+{"case":775,"in":["a3codxe://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":776,"in":["p3code: //thread/0123456789abcdaf001122/344556677/42"],"out":"-"}
+{"case":777,"in":["p3code://thread/0123456789abcdf0011223344556677/42"],"out":"-"}
+{"case":778,"in":["p3code://thread/0123456789abcdef0011223344/56677/42"],"out":"-"}
+{"case":779,"in":["p3code:/ /thread/012é3456789a/cdef0011223344556677/42"],"out":"-"}
+{"case":780,"in":["p3code://tread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":781,"in":["p3code://thread/012456989abcdef0011223344556677/42"],"out":"-"}
+{"case":782,"in":["p3code://thread/0123456789abcdf 011223344556677/42"],"out":"-"}
+{"case":783,"in":["p3code://thread/0123456789abc/def0011223344556677/42"],"out":"-"}
+{"case":784,"in":["p3coe://thread/0123456789abcdef00112233445566 7/42"],"out":"-"}
+{"case":785,"in":["p3code://tharead/0123456789abcdefA011223344556677/42"],"out":"-"}
+{"case":786,"in":["p3code:0/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":787,"in":["p3code://thread/012345789abcdef001122334\n556677/42"],"out":"-"}
+{"case":788,"in":["3code://thread/012346789abcdef0011223344556677/42"],"out":"-"}
+{"case":789,"in":["p3code://thread/0f23456789abcdef0011223344556677/42"],"out":"=0f23456789abcdef0011223344556677 42"}
+{"case":790,"in":["p3code://hreAd/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":791,"in":["p3code://hread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":792,"in":["p3codex://thead/0123456789abcdxf0011223344556677/42"],"out":"-"}
+{"case":793,"in":["px3code://thread/01234567f89abcdef0011223344556677/4 "],"out":"-"}
+{"case":794,"in":["p3code:///thread/0123456789abcdef0011223344556A77/42"],"out":"-"}
+{"case":795,"in":["p3code://thread/01234567890abcdef0011223344556677/42"],"out":"-"}
+{"case":796,"in":["p3cde:/\nthread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":797,"in":["p3code://thread/123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":798,"in":["p3code://thread/0123456 89abcdef0011223344556677/42"],"out":"-"}
+{"case":799,"in":["p3code://thread00123\n56789bcdef0011223344556677/42"],"out":"-"}
+{"case":800,"in":["p3code://thread/01\n23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":801,"in":["p3code://hread/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":802,"in":["p3code://thread/0123456789abcdeaf0011223344556677/2"],"out":"-"}
+{"case":803,"in":["p3code://t/hread/123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":804,"in":["p3code://thread/0A2345679abc-def0011223344556677/42"],"out":"-"}
+{"case":805,"in":["3c ode://thread/0123456789abcdef001122334455-677/42"],"out":"-"}
+{"case":806,"in":["p3code:/-thread/0123456789abcdef0011223344556677//2"],"out":"-"}
+{"case":807,"in":["p3code://thread/0123456789abcdef0011223344556677a42"],"out":"-"}
+{"case":808,"in":["p3code://thread/012345x789abcdef001122334455667742"],"out":"-"}
+{"case":809,"in":["x3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":810,"in":["p3code:x/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":811,"in":["p3code://thread/0123456789abcdef0 011223344556677/42"],"out":"-"}
+{"case":812,"in":["p3code://thread/0123456789abdef0011223344556677/42"],"out":"-"}
+{"case":813,"in":["p3code://thread/0123456789abcdef00112\n23344556677/42"],"out":"-"}
+{"case":814,"in":["p3code://thread/0123456789abcdef00112233445566 77/92"],"out":"-"}
+{"case":815,"in":["p3cod://thread/0123456789abcdef0 1122334-556677/42"],"out":"-"}
+{"case":816,"in":["p3code://thread0123456789abcdef01122334556677/42"],"out":"-"}
+{"case":817,"in":["p3code://thread/0123456789abcdef001122334A556677/42"],"out":"-"}
+{"case":818,"in":["p3code://thread/0123456989abcdef0011223344éf56677/42"],"out":"-"}
+{"case":819,"in":["p3code://threadA01234567A9abcdef0011223344556677/42"],"out":"-"}
+{"case":820,"in":["p3code://tahread/012345689abcdef0011223344556677/42"],"out":"-"}
+{"case":821,"in":["p3code//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":822,"in":["p3code://thread/0123456é89abcdef0011223344a556677/42"],"out":"-"}
+{"case":823,"in":["p3code://thread/012é3456789abcédef0011223344556677/42"],"out":"-"}
+{"case":824,"in":["p3code://thread/1é23456789abcdef0011223344556677/42\n"],"out":"-"}
+{"case":825,"in":["p3code://thread/0123456789abcdef001123345566a77/42"],"out":"-"}
+{"case":826,"in":["p3code://threa-d/0123456789abcdefA0112233 44556677/42"],"out":"-"}
+{"case":827,"in":["p3code://thrad/0123456789abcde/f001122334455\n6677/42"],"out":"-"}
+{"case":828,"in":["p3code://thread/0123456789abcdef001f223344556677/42"],"out":"=0123456789abcdef001f223344556677 42"}
+{"case":829,"in":["pa3code://thread/0123456789abcdef00112233f40556677/42"],"out":"-"}
+{"case":830,"in":["p3code:x//thread/01a23456789abcdef0011223344556677/42/"],"out":"-"}
+{"case":831,"in":["p3code://thread/0 23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":832,"in":["p3cd9e://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":833,"in":["p/3code://thread/01234567/89acdef0011223344556677/42"],"out":"-"}
+{"case":834,"in":["p3codea//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":835,"in":["pcode://thread/0a123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":836,"in":["p3code://thread/0123456789acdef0011223344556677/42"],"out":"-"}
+{"case":837,"in":["p3code: /thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":838,"in":["é3code://thread/0123456789abcdef00112a23344556677/42f"],"out":"-"}
+{"case":839,"in":["x3code://thread/0123456789abcdef001122334455667/4A2"],"out":"-"}
+{"case":840,"in":["p3code://thread/012345679abcdfe-f0011223344556677/42"],"out":"-"}
+{"case":841,"in":["p3code://thre-d/012356789abcdef001122334455667/42"],"out":"-"}
+{"case":842,"in":["p3code:/0thread/0123456789abcdef0011223344556677402"],"out":"-"}
+{"case":843,"in":["p3code://head/012f456789abcdef0011223344556677/42"],"out":"-"}
+{"case":844,"in":["p3code://thread/01234f6789abcd f0011223344556677/42"],"out":"-"}
+{"case":845,"in":["p3code://thread/0123456789abcdef0011223344556677/42 "],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":846,"in":["p3code://thread/0123456789a-/cdef0011223344556677/42"],"out":"-"}
+{"case":847,"in":["p3c de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":848,"in":["p3code://thread/01-3456789abcdef001123344556677/42"],"out":"-"}
+{"case":849,"in":["p3code://thread/023456789abc0def0011223344556677/42"],"out":"=023456789abc0def0011223344556677 42"}
+{"case":850,"in":["p3code://thread/0123456789abcdef0011223445566/42"],"out":"-"}
+{"case":851,"in":["p3code:/A/thread/0123456789abcdef00112233445 6677/42A"],"out":"-"}
+{"case":852,"in":["p3code\n://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":853,"in":["3Aode://thrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":854,"in":["f3code://thread/0123456a789abcdef001123344556677/42"],"out":"-"}
+{"case":855,"in":["p3co de://tread/0123456789abcdef0011223344556677/ 42"],"out":"-"}
+{"case":856,"in":["p3code://thread/012a-456789abcdef001122334455é6677/42"],"out":"-"}
+{"case":857,"in":["p3code://thread0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":858,"in":["pcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":859,"in":["p3code://thread/0123456789abcef0011223344556677x42"],"out":"-"}
+{"case":860,"in":["p3code://thread/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":861,"in":["p3code://thread/01 23456789abcdef00112233455677/42"],"out":"-"}
+{"case":862,"in":["p3xcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":863,"in":["p3cod/://thr0ad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":864,"in":["p3code://thr0ead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":865,"in":["p3code://thread/0123456789abcdf\n9f0011223344556677/42"],"out":"-"}
+{"case":866,"in":["p3code://thread/0123456789ébcdef0011223344556677/42"],"out":"-"}
+{"case":867,"in":["p3code://thread/f123456789abcdef0011223344556677/42"],"out":"=f123456789abcdef0011223344556677 42"}
+{"case":868,"in":["p3code://th9read/012356789abcdef001122334455 677/42"],"out":"-"}
+{"case":869,"in":["p3code://t read/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":870,"in":["p3cod://thread/0123456789abcde 0011223344556677/42"],"out":"-"}
+{"case":871,"in":["p3code://thread 012456789abcdef0011223344556677/42\n"],"out":"-"}
+{"case":872,"in":["p3code://thread/012345789abcdef001123344556677/42"],"out":"-"}
+{"case":873,"in":["p3code://thr/ead/0123456789abcdAé0011223344556677/42"],"out":"-"}
+{"case":874,"in":["p3code://thread/0123456789abcdef00112230344Af56677/42"],"out":"-"}
+{"case":875,"in":["p3code://thread/012345689abcdef0011223394556677/42"],"out":"-"}
+{"case":876,"in":["p3code://thread/0123456789abcdef00112a23344556677/42"],"out":"-"}
+{"case":877,"in":["p3code://threa/0123456789abcédef0011223344556677/42"],"out":"-"}
+{"case":878,"in":["p3code://thread/012345679abcdef0011223344556677/20"],"out":"-"}
+{"case":879,"in":["p3code://threa/0123456789abcd/ef00112233a44556677/42"],"out":"-"}
+{"case":880,"in":["p3code://thread/0123456789abcdef001122334456677/42é"],"out":"-"}
+{"case":881,"in":["p3code://thread/012345689acdef001223344556677/42"],"out":"-"}
+{"case":882,"in":["p3code://thread/01234567a89abcdAf0011223344556677/ 2"],"out":"-"}
+{"case":883,"in":["p3code:/thead/0123456789abcdef 0011223344556677/42"],"out":"-"}
+{"case":884,"in":["p3code://thread/0123456789abcdef0011223344556677 42"],"out":"-"}
+{"case":885,"in":["p3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":886,"in":["p3ode://thread/013456789abcdef0011223344556677/42é"],"out":"-"}
+{"case":887,"in":["p3code://thread/0123456789abcdef\n011223344556677/42"],"out":"-"}
+{"case":888,"in":["p3code://thread/0123456789abcdef0011223344556677\n42"],"out":"-"}
+{"case":889,"in":["p3code://thread/0123456789abcdef0011223344556\n77/2"],"out":"-"}
+{"case":890,"in":["p3code://thread023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":891,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":892,"in":["p3code://thread/01f3456789abcdef0011223344556677/42"],"out":"=01f3456789abcdef0011223344556677 42"}
+{"case":893,"in":["p3code://thread/0123456789a cdef01a223344556677/42"],"out":"-"}
+{"case":894,"in":["p3code://thread/0123456789abcdef0011223344556677x/42"],"out":"-"}
+{"case":895,"in":["p3c ode://thfread/0123456789abcdef\n011223344556677/42"],"out":"-"}
+{"case":896,"in":["p3code://thread/0123456789-abcdef0011223344556677/42"],"out":"-"}
+{"case":897,"in":["p3code://thread/0123456789abcdef00112233445566x77/42"],"out":"-"}
+{"case":898,"in":["p3code://thread/012345689abcdf0011223344556677/42"],"out":"-"}
+{"case":899,"in":["p3code://thread/0123456789abcdef0011223344556677/ 42"],"out":"-"}
+{"case":900,"in":["p3cod://thread/0123456789abcdef0011223344556a677/42"],"out":"-"}
+{"case":901,"in":["p3code://thread/01234 6789abcdef\n011223344556677/42"],"out":"-"}
+{"case":902,"in":["p3code://thread/0123456789abcdef00112233445566 77/42"],"out":"-"}
+{"case":903,"in":["p3code://thread/0123456789abcde-001122334455667/42"],"out":"-"}
+{"case":904,"in":["p3code://thread/0123456789abdef 0011223344556677/42"],"out":"-"}
+{"case":905,"in":["p3code://thread/0123456789abcdef001122é344556677/42"],"out":"-"}
+{"case":906,"in":["pcode://thread/0123456789abAcdef0011223344556677/42"],"out":"-"}
+{"case":907,"in":["p3code://thread/012345678abcdef0011223344556677/42"],"out":"-"}
+{"case":908,"in":["p3code://thr/ead/0123456789abcd ef0011223344556677/42"],"out":"-"}
+{"case":909,"in":["p3xcode://thread/0123456789abcdef001122334556677/49"],"out":"-"}
+{"case":910,"in":["p3code://thread/0x123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":911,"in":["pfcode://t read/01234567é89abcdef0011223344556677/42"],"out":"-"}
+{"case":912,"in":["p3code://thread/012345689abcdef001122334/556677é42"],"out":"-"}
+{"case":913,"in":["p3code://thread/012A456789abcdef0011223344556697/42"],"out":"-"}
+{"case":914,"in":["3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":915,"in":["p3code://thread/0123456789abcdeA00112233404556677/42"],"out":"-"}
+{"case":916,"in":["p3code://thread/0123456789abcdef0011223344556677/4x"],"out":"-"}
+{"case":917,"in":["p3code://thread/0123 456789abcdef0011223344556677/ 42"],"out":"-"}
+{"case":918,"in":["p3code://thread/01\n3456789abcdef00112233445567x7/42"],"out":"-"}
+{"case":919,"in":["p3code://thread/0123456789abcdf0011223344556677/42 "],"out":"-"}
+{"case":920,"in":["p3code://thread/0123456789abcdxef001122334556677/02"],"out":"-"}
+{"case":921,"in":["p3code://thread/012345a789abcdef0011223344556677/42"],"out":"=012345a789abcdef0011223344556677 42"}
+{"case":922,"in":["p3cfde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":923,"in":["p3cxode://thread/0123456789abcde00112 23344556677/42"],"out":"-"}
+{"case":924,"in":["p3code://thAead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":925,"in":["p3code://thread/0123456789abécdef001223344556677/42"],"out":"-"}
+{"case":926,"in":["a3code://thread/0123456 89abcdef00112233445056677/42"],"out":"-"}
+{"case":927,"in":["p3code://thread/0123456789abcde f001122344556677/42"],"out":"-"}
+{"case":928,"in":["p3cod://thread/0123456789 bcdef001122334x4556677/42"],"out":"-"}
+{"case":929,"in":["p3code//thread/012345689abc-def0011223344556677/42"],"out":"-"}
+{"case":930,"in":["p3code://thread /0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":931,"in":["/p3code://thread/123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":932,"in":["p3code://thread/0123456789abcdef0011223344556677/420"],"out":"=0123456789abcdef0011223344556677 420"}
+{"case":933,"in":["a3code://thre/d/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":934,"in":["p3code://thread/0123456789abcdef00112233944556677/42"],"out":"-"}
+{"case":935,"in":["p3code://thread/01923456789abcdef001122334456677/42"],"out":"=01923456789abcdef001122334456677 42"}
+{"case":936,"in":["p3code://thread/0123f56789abcdef0011223344556677/42"],"out":"=0123f56789abcdef0011223344556677 42"}
+{"case":937,"in":["p3code://thread/0123456789abcaef0011223344é56677/42"],"out":"-"}
+{"case":938,"in":["p3code //thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":939,"in":["x3code://thread/0123456789abcdef-001122344556677/42"],"out":"-"}
+{"case":940,"in":["p3code://thread/01293456789abcdef001223344556677/42 "],"out":"=01293456789abcdef001223344556677 42"}
+{"case":941,"in":["p3coe://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":942,"in":["p3fcode://thr ead/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":943,"in":["p3code://hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":944,"in":["3cfode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":945,"in":["a3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":946,"in":["p3code://thread/01/23456789abcdef0011223f344556677/42"],"out":"-"}
+{"case":947,"in":["p3code://thread/0123456789abcdef\n0011223344556677/42"],"out":"-"}
+{"case":948,"in":["p3code//thread/0123-456789abcdef0011223344556677/42"],"out":"-"}
+{"case":949,"in":["p30code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":950,"in":["p3code://thread/0123456789ab cdef0011223349556677/42\n"],"out":"-"}
+{"case":951,"in":["p3code://taread/01234567\n89abcdef0011223344556677/42"],"out":"-"}
+{"case":952,"in":["p3code://thread/0123456789abcdefé0011223344556677/42"],"out":"-"}
+{"case":953,"in":["p3code://thread/0123456789abxdef00112233 4556677/42"],"out":"-"}
+{"case":954,"in":["p code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":955,"in":["p3code://thre\nd/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":956,"in":["p3code: //thread/0123456789abdef0011223344556677/42"],"out":"-"}
+{"case":957,"in":["p3cod0://thre\nad/0123456789abcdef00112233 44556677/42"],"out":"-"}
+{"case":958,"in":["p3code://thread0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":959,"in":["p3code://thread/0123456789abcdef001122334455667742"],"out":"-"}
+{"case":960,"in":["p3code://thAread/0123456789ab0def0011223344556677/42"],"out":"-"}
+{"case":961,"in":["p3co-e://thread/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":962,"in":["p3code:/x/thread/0123456789abcdef001122x3344556677/42"],"out":"-"}
+{"case":963,"in":["p3cod://thread/0123456789abcdef0091122334455667é7/42"],"out":"-"}
+{"case":964,"in":["éA3code://thread/0123456789abcdef001122334455é6677/42"],"out":"-"}
+{"case":965,"in":["p3code://thread/0\n23456789ab-def001122334556677/42"],"out":"-"}
+{"case":966,"in":["p3code://thrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":967,"in":["p3code://thread/0123456789abcdef001-1223344556677/42"],"out":"-"}
+{"case":968,"in":["p3code://tahread/0123456789abcdef001122334455667A/4A2"],"out":"-"}
+{"case":969,"in":["p3code://thread/0123456789abcdef000122334455 67742"],"out":"-"}
+{"case":970,"in":["p3code://thread/01239456789abcdef0011223344556677/42"],"out":"-"}
+{"case":971,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":972,"in":["3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":973,"in":["p3od0e://thread/0123456789abcde00011223344556677/42"],"out":"-"}
+{"case":974,"in":["p3code://thread00123456789abcdef00112233445566é77/42"],"out":"-"}
+{"case":975,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":976,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":977,"in":["p3coae://thread/0123456789abcd\nf00112 23344556677/42"],"out":"-"}
+{"case":978,"in":["p3code://thread/0123456789abcdef00112A334/455667742"],"out":"-"}
+{"case":979,"in":["p3code://thread/0123a56789abcdef00112\n334455667 /42"],"out":"-"}
+{"case":980,"in":["p3code://thread/0-123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":981,"in":["pcode://thred0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":982,"in":["p3code://thread/0123456789aécdef001122334455667742"],"out":"-"}
+{"case":983,"in":["p3code://hread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":984,"in":["p3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":985,"in":["p3code://thread/023456789abcdef00112233445566 7/42"],"out":"-"}
+{"case":986,"in":["p3code://thread/0123456f789abcdef0011223340556677/42"],"out":"-"}
+{"case":987,"in":["p3code://th read/012345 789abcdef00112233 4556677/42"],"out":"-"}
+{"case":988,"in":["p3code://thread/01\n23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":989,"in":["p 3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":990,"in":["p3ode://thread/012345é789abcdef00112a3344556677/42"],"out":"-"}
+{"case":991,"in":["p3code://thread/0123456A89abcadef0011223344556677/42"],"out":"-"}
+{"case":992,"in":["p3code://thread/1234-56789abcdef0011223344556677/42"],"out":"-"}
+{"case":993,"in":["p3code://thread/0123456789abcdef09011223344556677/42"],"out":"-"}
+{"case":994,"in":["p3code://thread/ -23456789abcdef011223344556677/42"],"out":"-"}
+{"case":995,"in":["p3code:/9/thread/0123456789abcdef0011223a344556677/42"],"out":"-"}
+{"case":996,"in":["p3code://threadA/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":997,"in":["p3code://thread/0-23456789abcdef00112233é456677/42"],"out":"-"}
+{"case":998,"in":["p3code://thread/012345é6789abcdef0011223344556677/42"],"out":"-"}
+{"case":999,"in":["p3code://thread/0123456789abcdef00112233445a6677/42"],"out":"=0123456789abcdef00112233445a6677 42"}
+{"case":1000,"in":["p3code:-//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1001,"in":["p3code://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":1002,"in":["p3code://thread/013456789abcdef00f1223344556677/42"],"out":"-"}
+{"case":1003,"in":["p3code://thread/0123456789abcdef0011223344556677/\n42"],"out":"-"}
+{"case":1004,"in":["p3code://thread/0123456789abcdef00191223344556677/42"],"out":"-"}
+{"case":1005,"in":["p3code://thread/01234589abcdef-011223344556677/42"],"out":"-"}
+{"case":1006,"in":["p3code://thread/0123456789abcdef00112233455667é7/42"],"out":"-"}
+{"case":1007,"in":["p3code://threa/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1008,"in":["p3code://thread/0123456789abcdef0 01 2233 44556677/42"],"out":"-"}
+{"case":1009,"in":["p3code://threa/ 0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1010,"in":["p3code://thead/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":1011,"in":["p3code://thread/0123 456789abcdef0011223344556 77/42"],"out":"-"}
+{"case":1012,"in":["p3code://thrad/ 123056789abcdef0011223344556677/42"],"out":"-"}
+{"case":1013,"in":["p3code://thre/d/0123456789abcdef00112é3344556677/92"],"out":"-"}
+{"case":1014,"in":["p3code://thread/0/23456789abcdef001122334455667a\n42"],"out":"-"}
+{"case":1015,"in":["p3code://thread/0123456789abcdefé001122334x4556677/42"],"out":"-"}
+{"case":1016,"in":["pA3code://thread/0123456789abcdef0011223344556677042"],"out":"-"}
+{"case":1017,"in":["p3code://thread/0123456799abcdef0011223344556677/42"],"out":"=0123456799abcdef0011223344556677 42"}
+{"case":1018,"in":["p3code://thead/0123456789abcef00f11223344556677/42"],"out":"-"}
+{"case":1019,"in":["p3code://threaxd/0123456789abcdef0011223\n44556677/42"],"out":"-"}
+{"case":1020,"in":["p3codx://thread/0123456789abcdef0 011223344-56677/42"],"out":"-"}
+{"case":1021,"in":["p3/ode://thread/A0123456789acdef0011223344556677/42"],"out":"-"}
+{"case":1022,"in":["3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1023,"in":["p3fode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1024,"in":["p3code://9hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1025,"in":["p3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":1026,"in":["p3code://thread/0123/456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1027,"in":["p3code://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1028,"in":["p3code://thread/0123456789abcdéef0011223344556677/42"],"out":"-"}
+{"case":1029,"in":["p3code://thread/0123456789abcdef001122334 556677/42"],"out":"-"}
+{"case":1030,"in":["p3code://thead/0123456789abcdf0011223344556677/42"],"out":"-"}
+{"case":1031,"in":["ép3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1032,"in":["p3code://thread/01234689abcdef0011223344556677/42"],"out":"-"}
+{"case":1033,"in":["p3code://thread/0123456789abcdef00112233445056677/42"],"out":"-"}
+{"case":1034,"in":["p3code\n//threéd/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":1035,"in":["p3code:///thread/023456789ab/cdef0011223344556677/42"],"out":"-"}
+{"case":1036,"in":["p3code://threéad0123456789abAcdef0011223344556677/42"],"out":"-"}
+{"case":1037,"in":["p3code://thrad/0123456789abcdef0011223344556-677/42"],"out":"-"}
+{"case":1038,"in":["p3code://thread/0123456789abcdef00112233445566 /42"],"out":"-"}
+{"case":1039,"in":[" 3coe://threa//0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1040,"in":["p3cde://threa9d/0123456789abcdef001122A3344556677/42"],"out":"-"}
+{"case":1041,"in":["p3code://thread/0193456789abcdef00112233445566f7 7/42"],"out":"-"}
+{"case":1042,"in":["p3code: /thread/012345f789abxdef0011223344556677/42"],"out":"-"}
+{"case":1043,"in":["p3code://thread/01 23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1044,"in":["p3code:/x/thread/0123456 89abcdef00112233445566707/42"],"out":"-"}
+{"case":1045,"in":["p3code://threax/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1046,"in":["p3code://thread/0123456789 bcdef0019223344556677/42"],"out":"-"}
+{"case":1047,"in":["p3code://9hread/0123456789abcd0ef001122334455667 7/42"],"out":"-"}
+{"case":1048,"in":["p3codxe ://thraad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1049,"in":["p3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1050,"in":["p3code://thread/01234/5678 9abcdef00112a3344556677/42"],"out":"-"}
+{"case":1051,"in":["p3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1052,"in":["p3code:/é/thread/0123496789abcdef0011223344556677/42"],"out":"-"}
+{"case":1053,"in":["p3code://thread/0123456789abcdef0011223344556677/420"],"out":"=0123456789abcdef0011223344556677 420"}
+{"case":1054,"in":["p3c\node:/9thread/0123456789abcdef00112233A4556677/42"],"out":"-"}
+{"case":1055,"in":["p3code://theaé/0123456789abcdefé011223344556677/42"],"out":"-"}
+{"case":1056,"in":["p3cde\n//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1057,"in":["p3code://thread/0123456789acdef001122334455 677/42"],"out":"-"}
+{"case":1058,"in":["p3code://thread/0123456789abcdef0011223344556677/42/"],"out":"-"}
+{"case":1059,"in":["p3co-de://thr\nead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1060,"in":["p3code://thread0123456789abcdef001122334 556677/42"],"out":"-"}
+{"case":1061,"in":["p3code0://thfread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1062,"in":["p3code://thread/0123456789abcdef00112233445f6677/42"],"out":"=0123456789abcdef00112233445f6677 42"}
+{"case":1063,"in":["p3code://thread/0123456789abcd/f0011223344556677/42"],"out":"-"}
+{"case":1064,"in":["p3code://thread/013456789abcdef001122334556677/42x"],"out":"-"}
+{"case":1065,"in":["p3code://thea/01234567\n89abcdef0011223344556677/42"],"out":"-"}
+{"case":1066,"in":["p3code://thread/0123456789abcdef0 0112233944556677/42"],"out":"-"}
+{"case":1067,"in":["p3code://thread/0123456789abfdef0 0\n11223344556677/42"],"out":"-"}
+{"case":1068,"in":["p3code:/9/0hread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":1069,"in":["p3cod://thread/0123456789abcdef 0112233445566-77/42"],"out":"-"}
+{"case":1070,"in":["px3code://thread/0123x56789abcde/f0011223344556677/42"],"out":"-"}
+{"case":1071,"in":["p3code://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":1072,"in":["p3code://thread/x0123456789abcdef0011223\n4455-6677/42"],"out":"-"}
+{"case":1073,"in":["p3code://tread/0123456789abcdef001f1223344a56677/42"],"out":"-"}
+{"case":1074,"in":["p3codée://thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":1075,"in":["p3code://thread/012345678\n9abcdef0011223344556977/42 "],"out":"-"}
+{"case":1076,"in":["p3cod0e:/9thread/0123456789abcdef0011223344556677/x42"],"out":"-"}
+{"case":1077,"in":["p 3code://t\nread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1078,"in":["p3code://thread/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":1079,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1080,"in":["p3code://thred/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1081,"in":["p3code://thread/01234 6789abcdef011223344556677-42"],"out":"-"}
+{"case":1082,"in":["p3ode://thread/0123456789abcdef0011223344556677/4 "],"out":"-"}
+{"case":1083,"in":["p3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1084,"in":["p3coe://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1085,"in":["-3code://thread/012356789abcdef0011223349556677/42"],"out":"-"}
+{"case":1086,"in":["p3code://thread/01345679abcdef0011223344556677/42"],"out":"-"}
+{"case":1087,"in":["p3code://t-read/0123456789abcdef09011223344556677/42"],"out":"-"}
+{"case":1088,"in":["\np3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":1089,"in":["p3code:\n/thread/0123456789abcdef0011223344556677/42 "],"out":"-"}
+{"case":1090,"in":["p3code://threada0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1091,"in":["p3code://thread/0123456789abcdef0011223344556677f/42"],"out":"-"}
+{"case":1092,"in":["p3code://thread/0123456789abcédef0011223344556677/42"],"out":"-"}
+{"case":1093,"in":["p3code://thread/013456789abcdef0011223344556x77/42"],"out":"-"}
+{"case":1094,"in":["p3code://thread/0123456789abcdaef 011223344556677/42"],"out":"-"}
+{"case":1095,"in":["p3code://thread/0123456789abcdef00112034455667a7/42"],"out":"=0123456789abcdef00112034455667a7 42"}
+{"case":1096,"in":["p3code://thread/012345789abcdef0011223344556677/42/"],"out":"-"}
+{"case":1097,"in":["p3code://tread/0123456789abcdaf0011223344556a77/42"],"out":"-"}
+{"case":1098,"in":["p3code:\n/thread/0123456789abcdef0011223344596677/42"],"out":"-"}
+{"case":1099,"in":["p3code://thread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1100,"in":["p3code://thread/0123456789abcdef0-011223344556677/42"],"out":"-"}
+{"case":1101,"in":["p3code\n//thread/0123456789abc def011223344556677/42"],"out":"-"}
+{"case":1102,"in":["p3ode:x/thread/0123456789abcdef0011223340556677/42"],"out":"-"}
+{"case":1103,"in":["p3code://thread0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1104,"in":["p3code://thread/0123456789abcdef0é01122334455677/4a2"],"out":"-"}
+{"case":1105,"in":["0p3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1106,"in":["p3code://thrad/0123456789a0bcdef0011223344556677/4"],"out":"-"}
+{"case":1107,"in":["p3cde://thread/0123456789a bdef0011223344556677/42"],"out":"-"}
+{"case":1108,"in":["p3code/://thread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1109,"in":["p3cde://thread/01234567 9abcdef0011223344556677/42"],"out":"-"}
+{"case":1110,"in":["p3code://thread/0123456789abcdef00112233445 6677/42"],"out":"-"}
+{"case":1111,"in":["p3code://thread/0123456789abcdef0012-3344556677/42"],"out":"-"}
+{"case":1112,"in":["pf3code://thread/0123456789abcdef0011203344556677/42"],"out":"-"}
+{"case":1113,"in":["p3code://thread/012é5678abcdef0011223344556677/42"],"out":"-"}
+{"case":1114,"in":["p3code://thread/0123a56789abcde0011223344556677/42"],"out":"-"}
+{"case":1115,"in":["p3code:/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1116,"in":["p3c-de://thr/ead/01234596789abcdef0011223344556677/42"],"out":"-"}
+{"case":1117,"in":["p3codef//thread/0123456789abcdef001122334455-6677/42"],"out":"-"}
+{"case":1118,"in":["p3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1119,"in":["p3code://thread/0123456789abcd0ef0011223344556677/42"],"out":"-"}
+{"case":1120,"in":["p3code://thread/0123x456789abcdef0011223344556677A/42"],"out":"-"}
+{"case":1121,"in":["3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1122,"in":["p3code://thr ead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1123,"in":["p3cod://thread/012345678abcdef0011223344556677é42"],"out":"-"}
+{"case":1124,"in":["p3code://thread/0123456a789abdef0011223344556677/42"],"out":"=0123456a789abdef0011223344556677 42"}
+{"case":1125,"in":["p3code://thrxead/f123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1126,"in":["p3code://thread/0123456789abcdef00112f33/44556677/42"],"out":"-"}
+{"case":1127,"in":["p3code:f/thread/0123456789abcdef0011223344556677/42 "],"out":"-"}
+{"case":1128,"in":["p3code://thread/013456789abcadef001122334455 6677/42"],"out":"-"}
+{"case":1129,"in":["p3code://thread/0123456789ab cdef00é122334455677/42"],"out":"-"}
+{"case":1130,"in":["p3code://thread/0123456789abdef\n0011223344556677/40"],"out":"-"}
+{"case":1131,"in":["p3code://thread/012345678/abcdef0011223344556677/42"],"out":"-"}
+{"case":1132,"in":["p3code://thread/0123456789abcdef 011223344556677/42"],"out":"-"}
+{"case":1133,"in":["xp3code://thr ead/0123456789abcdef0011223-44556677/42"],"out":"-"}
+{"case":1134,"in":["p3code://tAhread/0193456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1135,"in":["p3codea://thread/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":1136,"in":["p3code://threada0123456789abcef0011223344556677/042"],"out":"-"}
+{"case":1137,"in":["p3codAe://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1138,"in":["p3code://th read/01245679abcdef0011223344556677/42"],"out":"-"}
+{"case":1139,"in":["p3 ode://thread/0123456789abfdef0011223344556677/42"],"out":"-"}
+{"case":1140,"in":["p3code://thread/0123456789abcdef0011223344-56677/42"],"out":"-"}
+{"case":1141,"in":["p3code://thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":1142,"in":["p3code:f/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1143,"in":["p3\node://thread/01234567f89abcdef001122334455 677/42"],"out":"-"}
+{"case":1144,"in":["p3code://thread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1145,"in":["3c/de://thread/012345 6789abcdef0011223344556677/42"],"out":"-"}
+{"case":1146,"in":["p3code://threéaf/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1147,"in":["p3code://threAad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1148,"in":["p3code://thread/0123é56789abcdef0011223344556677/42"],"out":"-"}
+{"case":1149,"in":["p3code://thread/0123456789ab\ndef001122A334455 6677/42"],"out":"-"}
+{"case":1150,"in":["p3code://thread/0123456 7\n9abcdef0011223344556677/42"],"out":"-"}
+{"case":1151,"in":["p3code://thread/0123456789abcdef001122334a/56677/42"],"out":"-"}
+{"case":1152,"in":["p3code://thread/0123456789abcdef00x1223344556677/42"],"out":"-"}
+{"case":1153,"in":["p3code://thread/012345a789abcdeff001f1223344556677/42"],"out":"-"}
+{"case":1154,"in":["p3code://athread/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":1155,"in":["p3code//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1156,"in":[" 3code://thread/012345679a cdef0011223344556677/42"],"out":"-"}
+{"case":1157,"in":["p/code:x/th ead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1158,"in":["p3code://thread/0123456789abcdef0011 223344556677/42"],"out":"-"}
+{"case":1159,"in":["3code:f//thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1160,"in":["p3code://thread/0123456789abcd f00112233445/6677/42"],"out":"-"}
+{"case":1161,"in":["p3code://thread/012346789abcéef001122334455667/42"],"out":"-"}
+{"case":1162,"in":["p3ode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1163,"in":["p3code://thread/01234567/89abcef001122\n344556677/42"],"out":"-"}
+{"case":1164,"in":["p3code://thread/01234f56789abcdef0 1122344556677/42"],"out":"-"}
+{"case":1165,"in":["p3code://threa\n/0123456789abcdef00112233445é6677/42"],"out":"-"}
+{"case":1166,"in":["p3/ode://thread/01203456789abcdef0011223f44556677/42"],"out":"-"}
+{"case":1167,"in":["p3cxde://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1168,"in":["p3code://thred/0123456789abcdxf0011223344556677/42"],"out":"-"}
+{"case":1169,"in":["p3code://thréead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1170,"in":["p3code:/thread/0123456789abcdef001/223344556677/42"],"out":"-"}
+{"case":1171,"in":["p3code://thread\n/0123456789abcdef00112233  44556677/42"],"out":"-"}
+{"case":1172,"in":["p3code://thread/0123456789ab9def0011223344556677/4"],"out":"=0123456789ab9def0011223344556677 4"}
+{"case":1173,"in":["p3code://thrAead/0123456789abcdef0011223f344556677/42"],"out":"-"}
+{"case":1174,"in":["p3cod/://thread/0123456789abcdef00112x23344556677/42"],"out":"-"}
+{"case":1175,"in":["p3code://thread/0123456789abcdef0011-23344556677/42"],"out":"-"}
+{"case":1176,"in":["p3code:A/thre-d/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1177,"in":["p3code://thead/0923456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1178,"in":["p3code://thread/01234567a89abcdef01123344556677/42"],"out":"-"}
+{"case":1179,"in":["p3code://th\nead/0123456789abcdef00-122x3344556677/42"],"out":"-"}
+{"case":1180,"in":["p3code://thread/0x123456 789abcdeA0011223344556677/42"],"out":"-"}
+{"case":1181,"in":["p3code://thread/0123456789abcdeff-0011223344556677/42"],"out":"-"}
+{"case":1182,"in":["p3code:\n/thread/01293456789abcdef0011223344\n556677/42"],"out":"-"}
+{"case":1183,"in":["p3c\ndea//thred/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1184,"in":["p3code://thread/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":1185,"in":["/p3coae://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1186,"in":["p3code://thread/012345A6789abcdef00112233445956 77/42"],"out":"-"}
+{"case":1187,"in":["p3code://thread/0123456789abcdef001223344556677f/-2"],"out":"-"}
+{"case":1188,"in":["é3code:/thred/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1189,"in":["p3code://thread/012345789abcdf0011223344556677/42"],"out":"-"}
+{"case":1190,"in":["p3code://thr9ead/-1234a56789abcdef0011223344556677/42"],"out":"-"}
+{"case":1191,"in":["p3code://thread/012345679abcdef0011223344556677/42"],"out":"-"}
+{"case":1192,"in":["p3code:/\n/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1193,"in":["p3code://-thread/0123456789abcdef001122334455 677/42"],"out":"-"}
+{"case":1194,"in":["p3code://threa/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1195,"in":["p3code://txhread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1196,"in":["p3\node://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1197,"in":["p3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":1198,"in":["p3code://thread/0\n23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1199,"in":["-3code://tr ead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1200,"in":["p3cod e://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1201,"in":["p3c0ode://thread/0123456789abcdef0011223344556677/42-"],"out":"-"}
+{"case":1202,"in":["p3code://thread/01345679abcdef0011223344556677/42"],"out":"-"}
+{"case":1203,"in":["p3code://thread/0123456789-abcdef0011223344556677/42"],"out":"-"}
+{"case":1204,"in":["p3code://tread/0123456789abcdef001-1223344556/677/42"],"out":"-"}
+{"case":1205,"in":["p3code://thread/0123456789abcdef0011233556677/42"],"out":"-"}
+{"case":1206,"in":["p3code:/ thread/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":1207,"in":["p3code://thread/0123456789a\ncdea0011223344556677/42"],"out":"-"}
+{"case":1208,"in":["p3code://thread/0123456789abcdef0011223344556677A/42"],"out":"-"}
+{"case":1209,"in":["p3code://thread/0123456789abcdef0011223344A556677/42"],"out":"-"}
+{"case":1210,"in":["p3code://thread /0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1211,"in":["p3code://thread/0123456789abcdef0011233 445x6677/42"],"out":"-"}
+{"case":1212,"in":["p3c de://thread/0123456789abcdef001122334455667/2"],"out":"-"}
+{"case":1213,"in":["p3code9//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1214,"in":["3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1215,"in":["p3code://hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1216,"in":["p3code://thread/012345/789abcdef001122334455667/42"],"out":"-"}
+{"case":1217,"in":["p3-code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1218,"in":["p3code:///thread/0123456789abcdef0011223344556f77/42"],"out":"-"}
+{"case":1219,"in":["/p3c ode://thread/0123456789xabcdef0011223344556677/42"],"out":"-"}
+{"case":1220,"in":["p3code://thread/0123é56789abcdef001223344556677/42"],"out":"-"}
+{"case":1221,"in":["p3code://thread/01234567890abcdef0011223344556677/42"],"out":"-"}
+{"case":1222,"in":["p3code://thread/0123456789a/bcdef-0112233\n4556677/42"],"out":"-"}
+{"case":1223,"in":["p3code://thread/012345679abcdef001122334456677/42"],"out":"-"}
+{"case":1224,"in":["p3cod://thread/0123456789abcdef001122-3344556677/42"],"out":"-"}
+{"case":1225,"in":["p3code://thread/0123456789abcdef0011223445a6677/42"],"out":"-"}
+{"case":1226,"in":["p3code://t\nread/0123456789abcdef00112233445A677/42"],"out":"-"}
+{"case":1227,"in":["p3co e://thread/012345678 abcdef0011223344556677/42"],"out":"-"}
+{"case":1228,"in":["p3code://thread/0123456789abcdef0011223344556677a42"],"out":"-"}
+{"case":1229,"in":["p3code://thread-\n/012a456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1230,"in":["p3code:/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1231,"in":["p3code://thread/0123456789bcdef001f23344556677/42"],"out":"-"}
+{"case":1232,"in":["p3code://thread/012345678xabcdef0011223344556677/42"],"out":"-"}
+{"case":1233,"in":["p3code://thread/00123456789abcdeAf0011223344556677/42"],"out":"-"}
+{"case":1234,"in":["p3code://thread/0123456789abcdef00112 334459x677/42"],"out":"-"}
+{"case":1235,"in":["p3code://thred/0123456789ab9cdef0011223344556677/42"],"out":"-"}
+{"case":1236,"in":["p3code://thre a/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1237,"in":["é3code://thread/012345\n789abcdef0A011223344556677/42"],"out":"-"}
+{"case":1238,"in":["p3code://thread/013456789abcde f011223344556677/42"],"out":"-"}
+{"case":1239,"in":["p-3code://thread/0123/456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1240,"in":["p3co9/://thread/01234567899abcdef0011223344556677/42"],"out":"-"}
+{"case":1241,"in":["p3code://thread/0123456789abcdef001122334556677/4a"],"out":"-"}
+{"case":1242,"in":["p3code://thread/0123456789abcdef001122334455667a7/42"],"out":"-"}
+{"case":1243,"in":["pcode://thread/012345689abcdef00112233445 56677/42"],"out":"-"}
+{"case":1244,"in":["p3code://thread/0x123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1245,"in":["p3code://thread/0123456789abcdef-011223344556677/42"],"out":"-"}
+{"case":1246,"in":["p3code://thread/0123456789abcdef00112334455677/42"],"out":"-"}
+{"case":1247,"in":["p3code://thread/0123456789ab9def0011223344556677042"],"out":"-"}
+{"case":1248,"in":["p3code://thread/0123456789abcdef0A11223344556677/42"],"out":"-"}
+{"case":1249,"in":["p3code://thread90123456789abcdef001122334455667f7/42"],"out":"-"}
+{"case":1250,"in":["p3code://thread/0123456789abcdef0a11223344556677/42"],"out":"=0123456789abcdef0a11223344556677 42"}
+{"case":1251,"in":["0p3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1252,"in":["p3code:/-thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1253,"in":["p3code://thread0/012345678-abcdef0011223344556677/42"],"out":"-"}
+{"case":1254,"in":["p3code://threAd/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":1255,"in":["fp3code://thread/0123456789abcdef001 f1223344556677/42"],"out":"-"}
+{"case":1256,"in":["p code://thread/012 456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1257,"in":["p3code:/thxead/0123456789abcdef00112f23344556677/42"],"out":"-"}
+{"case":1258,"in":["p3code://thread/0123456789abcdef001122x3344556677 /42"],"out":"-"}
+{"case":1259,"in":["p3code://thread/0123456789abcdef0011293344556677/42"],"out":"=0123456789abcdef0011293344556677 42"}
+{"case":1260,"in":["p3code://thread/0123456789abcdef00a11223344556677/4/"],"out":"-"}
+{"case":1261,"in":["p3code://t hread /0123456f89abcdef0011223344556677/42"],"out":"-"}
+{"case":1262,"in":["é3co-de://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1263,"in":["p3code://thread/0123456789abcdef9011223344556677/42"],"out":"=0123456789abcdef9011223344556677 42"}
+{"case":1264,"in":["p3code://thread/é012345x789abcdef001122334455667/42"],"out":"-"}
+{"case":1265,"in":["p3code://thread/0123456789abcxef0011223344556677/ a2"],"out":"-"}
+{"case":1266,"in":["p3code://thread/0123456789abcdef00112A23344556677/42"],"out":"-"}
+{"case":1267,"in":["p3code://thradA0123456789abcdf0011223344556677/42"],"out":"-"}
+{"case":1268,"in":["p3code://thread /0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1269,"in":["p3code://thrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1270,"in":["p3code://thread/0123456789abcdef00112233445566 77/42"],"out":"-"}
+{"case":1271,"in":["p3code://thread/01234A6789abcdef0011223344556677/42"],"out":"-"}
+{"case":1272,"in":["p3code://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1273,"in":["p3code://threAd/0123-456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1274,"in":["p3code://th\nread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1275,"in":["p3co/de://thread/0123456789\nabcdef0011223344556677/42"],"out":"-"}
+{"case":1276,"in":["pcéode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1277,"in":["p3code://thread/0123456789abc-ef0011223344556677/42"],"out":"-"}
+{"case":1278,"in":["p3code://thread/0123456789abcdef0112233445566770/42"],"out":"=0123456789abcdef0112233445566770 42"}
+{"case":1279,"in":["p3code://thread/0123456789abcdef00112233445566a77/42"],"out":"-"}
+{"case":1280,"in":["f3code://th read/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1281,"in":["p3code://thread/0123456789abcdef00112233\n4556677/42"],"out":"-"}
+{"case":1282,"in":["p3code://thread/0123456789abcde0011223344556677/4é2"],"out":"-"}
+{"case":1283,"in":["p3code://thread/0123456789\nbcdef001122334455667a7/42"],"out":"-"}
+{"case":1284,"in":["p3code://thr ead/0123/456789abcdef001122334f556677/42"],"out":"-"}
+{"case":1285,"in":["p\ncode://thread/0f123456789abcdef0\n11223344556677/42"],"out":"-"}
+{"case":1286,"in":["p3code://t read/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1287,"in":["p3code://thrAad/é0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1288,"in":["p3code://thread/0123456789a9cdef0011223344556677/42"],"out":"=0123456789a9cdef0011223344556677 42"}
+{"case":1289,"in":["p3code://threa0d/0123456789abcdf0011223344556677/42"],"out":"-"}
+{"case":1290,"in":["93code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1291,"in":["p3code://thread/01234567899abcef00112233\n4556677/42"],"out":"-"}
+{"case":1292,"in":["x3code://thread/0123456789abcdef00112é23344556677/42"],"out":"-"}
+{"case":1293,"in":["p3code://threa/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":1294,"in":["p3coe://thread/0123456789abcdef001122/44556677/42"],"out":"-"}
+{"case":1295,"in":["p3code://thread/012345678abcdef001223344556677/42"],"out":"-"}
+{"case":1296,"in":["p3coe://t9read/012346789abcdef0011223344556677/42"],"out":"-"}
+{"case":1297,"in":["p3code://tread/0123456789abcdef001122334455-677/42"],"out":"-"}
+{"case":1298,"in":["p3code://thread/0123457x89abcdefx011223344556677/42"],"out":"-"}
+{"case":1299,"in":["p3code://thread/0123456789abcdef0011223344556677/4f"],"out":"-"}
+{"case":1300,"in":["p3code:0/thread/0123456789abcdef011223344556677/42"],"out":"-"}
+{"case":1301,"in":["p3codea://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1302,"in":["p3code://thread/0A2345789bcdef0011223344556677/42"],"out":"-"}
+{"case":1303,"in":["p3code://thread/012356789abcdef0011223A344556677/42"],"out":"-"}
+{"case":1304,"in":["p3code://thread/123456789abcd f0011223344556677/42"],"out":"-"}
+{"case":1305,"in":["p3ode://thread/0123456789abcdef0A0112233445566707/42"],"out":"-"}
+{"case":1306,"in":["p3code://thread/0123456789abcdef0a011223344556677/x2"],"out":"-"}
+{"case":1307,"in":["p3code://thread012345678-abcdef0011223344556677/42"],"out":"-"}
+{"case":1308,"in":["p3code://thread/0123456789abcdef001123344556677f/42"],"out":"=0123456789abcdef001123344556677f 42"}
+{"case":1309,"in":["p3codeA://thread/0123456789abdef0011223344556679/42"],"out":"-"}
+{"case":1310,"in":["p3code://thread/0123/456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1311,"in":["p3code://thread/0123456789abcdef00112233445é6677/2/"],"out":"-"}
+{"case":1312,"in":["p3ode://thread/0123456789abcdf001123344556677/42"],"out":"-"}
+{"case":1313,"in":["p3code://thread/0123456789abcdef0 11223344556677/42"],"out":"-"}
+{"case":1314,"in":["pode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1315,"in":["p9code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1316,"in":["p3coe://thread/0123456789abcdef0 011223344556677/42"],"out":"-"}
+{"case":1317,"in":["p3code://thread/0123456789abcdef00112233 4556677/42"],"out":"-"}
+{"case":1318,"in":["p3code://thread/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":1319,"in":["p3code://thread/012345689abcdef0011223344556677/42"],"out":"-"}
+{"case":1320,"in":["p3code://thread/0123456789abcdef9001122334455677/42"],"out":"=0123456789abcdef9001122334455677 42"}
+{"case":1321,"in":["p3code://thread/0123456789a bcdef0011223344556677/42"],"out":"-"}
+{"case":1322,"in":["p3code// thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1323,"in":["pcode://thread/0123456789abcdef00112233 4556677/42"],"out":"-"}
+{"case":1324,"in":["p3code://thread-01234056789abcdef0011223344556677/42"],"out":"-"}
+{"case":1325,"in":["p3code://thread/01234-6789abcdef00-1223344556677/42"],"out":"-"}
+{"case":1326,"in":["p3code://thread/01239456789abcdef001223344556677/42/"],"out":"-"}
+{"case":1327,"in":["p3code://thread/123456789bcdef001122334455677/42"],"out":"-"}
+{"case":1328,"in":["p3code://thread/0123456789abcdef001122334x556677/42"],"out":"-"}
+{"case":1329,"in":["p3ode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1330,"in":["p3code://thread/0123456789abcdef001122334455 677/42"],"out":"-"}
+{"case":1331,"in":["xp3code://thread/01923456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1332,"in":["p3code://thread/0123456789abcde 001é1223344556677/42"],"out":"-"}
+{"case":1333,"in":["p3code://thread/0123456789abcdef001122344556677/é2"],"out":"-"}
+{"case":1334,"in":["p3code:f/thread/0123456789aadef0011223344556677/42"],"out":"-"}
+{"case":1335,"in":["p3code://th ead/0123456789-bcdef0011223344556677/42"],"out":"-"}
+{"case":1336,"in":["p3code://thrad/01234\n56789abcdef001122334455667/7/42"],"out":"-"}
+{"case":1337,"in":["p3code:///thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1338,"in":["p3code://thread/0123406789abcdef0011223344556677/42"],"out":"=0123406789abcdef0011223344556677 42"}
+{"case":1339,"in":["p3code://thread/012345f679abcdef0011223344556677/42"],"out":"=012345f679abcdef0011223344556677 42"}
+{"case":1340,"in":["p3céde://thr ead/0123456789abcdef0011223344a56677/42"],"out":"-"}
+{"case":1341,"in":["p3code://threa d/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1342,"in":["p\n3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1343,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":1344,"in":["p3code://thread/0123456789abcde 0011223344 56677/42"],"out":"-"}
+{"case":1345,"in":["p3code://thread/0123456989abcdef001223344556677/42"],"out":"-"}
+{"case":1346,"in":[" p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":1347,"in":["p3code://thread/0123456789abcdef001122/3344556677/42"],"out":"-"}
+{"case":1348,"in":["p3code:/tharead/0123456789abcdef0011223344 56677/42"],"out":"-"}
+{"case":1349,"in":["p3code://thred/01234/56789abcdef0011223344556677/42/"],"out":"-"}
+{"case":1350,"in":["p3code\n/f/thread/ 0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1351,"in":["p3cod0e9//thread/0123456789abcdef0011223/44556677/42"],"out":"-"}
+{"case":1352,"in":["p3code://thread/01234567-9abcdef0011223344556677/42"],"out":"-"}
+{"case":1353,"in":["p3code://thread/0123456789abcdef001122344556677/42\n"],"out":"-"}
+{"case":1354,"in":["p3code://thread/0123456789abc-def0011223344556677/42"],"out":"-"}
+{"case":1355,"in":["p3cod://hread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1356,"in":["p3code://thread/01 23456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1357,"in":["3code://t read/0123456789abcdef001122334455é6677/42"],"out":"-"}
+{"case":1358,"in":[" p3code://thread/0123456789abcdef0011233445f6677/42"],"out":"-"}
+{"case":1359,"in":["p3code://thread/0123456789abcdéf-011223344556677/42"],"out":"-"}
+{"case":1360,"in":["ap3code://thread/0123456789abcdef00112 23344556677/42"],"out":"-"}
+{"case":1361,"in":["p3co/de://thread/0123456789abcdéf0011223344556677/42"],"out":"-"}
+{"case":1362,"in":["p3code://thread/0123456789abcdef00112233a4556677/42"],"out":"=0123456789abcdef00112233a4556677 42"}
+{"case":1363,"in":["p3code://thread/0123456789abcdef00011223344é56677/42"],"out":"-"}
+{"case":1364,"in":["p3code://thread/0123456789abcdef00122334556677/42"],"out":"-"}
+{"case":1365,"in":["p3code//thread/0123456789abcdef00112233445569\n7/42"],"out":"-"}
+{"case":1366,"in":["p3co de://thread/0123456789abcdef001f122334455 677/42"],"out":"-"}
+{"case":1367,"in":["p3code://thread/012 456789abcdef001122334456677/42"],"out":"-"}
+{"case":1368,"in":["p3/code:/thread/0123456789abcdef0011 23344556677/42"],"out":"-"}
+{"case":1369,"in":["p3caode\n//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1370,"in":["p3code://thread/0123456789abcdef001/122334455667-7/42"],"out":"-"}
+{"case":1371,"in":["p3code://thread/0123456 89abcdef0011A23344556677/42"],"out":"-"}
+{"case":1372,"in":["p3code://thrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1373,"in":["p3code:/9thread/0123456789abcdef001122334a556677/42"],"out":"-"}
+{"case":1374,"in":["p3code//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1375,"in":["pfcode://thrad/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":1376,"in":["p3code://thread/0123456789abcdef001\n2233445566779/42"],"out":"-"}
+{"case":1377,"in":["p3code://thread/01245678a9abcdef0011223344556677/42"],"out":"=01245678a9abcdef0011223344556677 42"}
+{"case":1378,"in":["p3code://thrad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1379,"in":["p3code://thead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1380,"in":["p3code://thread/0123456789abcdef00112233445é5677/42"],"out":"-"}
+{"case":1381,"in":["p3code://fthreaéd/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":1382,"in":["p3ode://thread/0123456789abcdef00/1223344556677/42"],"out":"-"}
+{"case":1383,"in":["p3code://thread0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1384,"in":["p3code://ahread/012356789abcdef0\n011223344556677/42"],"out":"-"}
+{"case":1385,"in":["p3code://thread/012346789abc9def0011223344556677/42"],"out":"=012346789abc9def0011223344556677 42"}
+{"case":1386,"in":["p3code://thread/0a23456789abcdef0011223344556677/42"],"out":"=0a23456789abcdef0011223344556677 42"}
+{"case":1387,"in":["p3code:\n/thre0ad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1388,"in":["p3code://thre\nd/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1389,"in":["p3cod://thread/0123456989abcdef001122334456677/42"],"out":"-"}
+{"case":1390,"in":["pcode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1391,"in":["pa3code://thread/0123456789abcde/f0011223344556x677/42"],"out":"-"}
+{"case":1392,"in":["p3code:-//thread/01234/6789abcdef0/011223344556677/42"],"out":"-"}
+{"case":1393,"in":["xa3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1394,"in":["p3code://thread/0123456789abcdef0011é23344056677/42"],"out":"-"}
+{"case":1395,"in":["p/code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1396,"in":["p3ode://thread/0123456789abcdef001122334455667 /42"],"out":"-"}
+{"case":1397,"in":["p3code://thread/0123456789abcdeé00112233 4556677/42"],"out":"-"}
+{"case":1398,"in":["p3code://threa/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1399,"in":["p3code://thread/01234 56789abcdef011223344556677/42"],"out":"-"}
+{"case":1400,"in":["p3code://thread/01-2 3456789abcdef001122334455677/42"],"out":"-"}
+{"case":1401,"in":["p3code //thread/0123456789abcdef00112233\n44556677/42"],"out":"-"}
+{"case":1402,"in":["p3code://9thread/01234567\n89acdef0011223344556677/42"],"out":"-"}
+{"case":1403,"in":["p3coAAde://thread/013456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1404,"in":["p3code://thread/0123456789abcdef0011223344556677/42"],"out":"=0123456789abcdef0011223344556677 42"}
+{"case":1405,"in":["p3code://thread/0123456789abcdef0011223344596677/42"],"out":"=0123456789abcdef0011223344596677 42"}
+{"case":1406,"in":["ap3code://thread/0123456789abcd/f0011223344556677/42"],"out":"-"}
+{"case":1407,"in":["p3code://thread/012345678a9abcdef-0011223344556677/42"],"out":"-"}
+{"case":1408,"in":["p3code://thread/0123456789abcdefA011223344556677/42"],"out":"-"}
+{"case":1409,"in":["p3code://thread/ 123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":1410,"in":["p3code9//thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1411,"in":["p3code://thread/0123456789abcde0011223344556677\n42"],"out":"-"}
+{"case":1412,"in":["p3code://thread/0123456789abcdef00112233445566 77/42"],"out":"-"}
+{"case":1413,"in":["p3code:/thread/0123456789abcdef0011223344556677/4"],"out":"-"}
+{"case":1414,"in":["p3code://thread/0123456f789abcdef001a2 23344556677/42"],"out":"-"}
+{"case":1415,"in":["p3cod://thead/0123456789abcdef001122334456677/42"],"out":"-"}
+{"case":1416,"in":["p3code://téhread/0123456789 abcdef00112233445566a77/42"],"out":"-"}
+{"case":1417,"in":["p3code://thread/0123456789abcdef0011223344/556677/42"],"out":"-"}
+{"case":1418,"in":["p3code://thred/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1419,"in":["p3code://t\nhread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":1420,"in":["p3code://thread/0123456789abcdef 00112233445/6677/42"],"out":"-"}
+{"case":1421,"in":["p3code:// thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1422,"in":["p3code://thread/0123456789abcdef0001223344556677/42"],"out":"=0123456789abcdef0001223344556677 42"}
+{"case":1423,"in":["p3code://thread/012356789abcdef0011223344556677/42"],"out":"-"}
+{"case":1424,"in":["p3code://thread/0123456789abcdef0f1122334456677/42"],"out":"-"}
+{"case":1425,"in":["p3cod9://thread/01234567f89\nabcdef0011223344556677/42"],"out":"-"}
+{"case":1426,"in":["p3code0://thread/01293456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1427,"in":["pacode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1428,"in":["p3code://thread/0123456789abcef0011223344A556677/42"],"out":"-"}
+{"case":1429,"in":["p3code://thread/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1430,"in":["p3code://threadx0123456789abcdef00112233445 6677/42"],"out":"-"}
+{"case":1431,"in":["p3code //thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1432,"in":["p3cfode://thread/0123456789abcdef00112233445066A77/42"],"out":"-"}
+{"case":1433,"in":[" p3code://thread/0123456789abcdef001\n223344556677/42"],"out":"-"}
+{"case":1434,"in":["p3code://threadA/0123956789abcdef0011223344556677/42"],"out":"-"}
+{"case":1435,"in":["p3code://thread/012a456789abcdf00112233404556677/42"],"out":"=012a456789abcdf00112233404556677 42"}
+{"case":1436,"in":["p3code://thread/1234567089abcdef0011223344556677/42"],"out":"=1234567089abcdef0011223344556677 42"}
+{"case":1437,"in":["p3code:f/thread/01923456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1438,"in":["p3code://thread/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1439,"in":["p3code://thread/012 3456789abcdef0011223344556677429"],"out":"-"}
+{"case":1440,"in":["pcode://thread/01234956789abcdef0011223-44556677/42"],"out":"-"}
+{"case":1441,"in":["p3code://thread/ 123456789aécdef0011223344556677/42"],"out":"-"}
+{"case":1442,"in":["p3code://thread/012346789abcdef00112239344556677/2"],"out":"=012346789abcdef00112239344556677 2"}
+{"case":1443,"in":["p3code://thread/0123456789abcdef00112334455667A7/ 42"],"out":"-"}
+{"case":1444,"in":["p3code://thread012/3456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1445,"in":["p3code://threfd/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1446,"in":["p3code://thread/0123456789abcéef0011223344556677/42"],"out":"-"}
+{"case":1447,"in":["p3code://thréead/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1448,"in":["p3code://thread/-0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1449,"in":["p3code://thread/0f23456789abcdef0011223344556677/42"],"out":"=0f23456789abcdef0011223344556677 42"}
+{"case":1450,"in":["p3code://thread/12f456789abcdef00 11223344556677/42"],"out":"-"}
+{"case":1451,"in":["p3code://thread/01234f56789abcdef0011223344556677/42"],"out":"-"}
+{"case":1452,"in":["p3code://threfad/0123456789abcdef0011A2233445566\n77/42"],"out":"-"}
+{"case":1453,"in":["p3ode://thread/0123456789abcdef00112233-4556677/42"],"out":"-"}
+{"case":1454,"in":["p3code://thread/012356789abcdef00112203 344556677/42"],"out":"-"}
+{"case":1455,"in":["p3code://threaé/012345689abcdef00\n1223344556677/42"],"out":"-"}
+{"case":1456,"in":["p3code://thread/0123456789abcdef001122334A556677/42"],"out":"-"}
+{"case":1457,"in":["p3code://thread/01234567f9abcdef0011223344556677/42"],"out":"=01234567f9abcdef0011223344556677 42"}
+{"case":1458,"in":["p3code://thread/0 12345689abcdef0011223344556677 42"],"out":"-"}
+{"case":1459,"in":["p3code://Athread/0123456789abcdef001123344556677/42"],"out":"-"}
+{"case":1460,"in":["p3fode://thread/013456789abdef0011223344556677/42"],"out":"-"}
+{"case":1461,"in":["p3code://thread/0123456789abcdef0011223344/56677/42"],"out":"-"}
+{"case":1462,"in":["p3code://thread/01234567-89abcdef0011223344 556677/42"],"out":"-"}
+{"case":1463,"in":["p3code://thread/0123456789abcdef0011223344556977/4 "],"out":"=0123456789abcdef0011223344556977 4"}
+{"case":1464,"in":["p3co e://thread/012-456789abcdef001122334556677/42"],"out":"-"}
+{"case":1465,"in":["p30ode://thread/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":1466,"in":["p3code://thread/0123456789bcdef0011223344556677/42"],"out":"-"}
+{"case":1467,"in":["p3coe://thread/0123456789aabcdef001122334455677/42"],"out":"-"}
+{"case":1468,"in":["p3code://thread/0123456789abcdef00112233é45-6677/42"],"out":"-"}
+{"case":1469,"in":["p3 code://thread/0123456789abcdef00112x3344556677/42"],"out":"-"}
+{"case":1470,"in":["p3code://athread/0123456789abcdef001122334455667f7/42"],"out":"-"}
+{"case":1471,"in":["p3code:-/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1472,"in":["p3code://thread/0123456789a\ncdef00112233445/667/42"],"out":"-"}
+{"case":1473,"in":["p3code//thread/01203456789abcdef001122344556677/42"],"out":"-"}
+{"case":1474,"in":["p3code:/ thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1475,"in":["pcode://threa/d/0123456789abcdef00112é3344556677/42"],"out":"-"}
+{"case":1476,"in":["p3code://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1477,"in":["p3cAode://thread/0123456789abcdef01122334455a677/42"],"out":"-"}
+{"case":1478,"in":["p3code://thred/0123456789abcdef0011223344556677\n42"],"out":"-"}
+{"case":1479,"in":["\np3code://thrad/023456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1480,"in":["p3code://thread/012345789abcdef001122 34455667742"],"out":"-"}
+{"case":1481,"in":["p3code://téhread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1482,"in":["p3code://thread/01234567-9abcdef0011223344556677/42"],"out":"-"}
+{"case":1483,"in":["p3code://thread/0123456789abc de0f0011223344556677/42"],"out":"-"}
+{"case":1484,"in":["p3code ://thread/0123456789abcde f0011223344556677/42"],"out":"-"}
+{"case":1485,"in":["p3code://thread/0123456789abcdxf0011223344556677/42"],"out":"-"}
+{"case":1486,"in":["p3code://thread/0123456789ab def001x1223344556677/42"],"out":"-"}
+{"case":1487,"in":["p3code://tread/012456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1488,"in":["p3code://thread/0123456789abcdef0011233445506x677/42"],"out":"-"}
+{"case":1489,"in":["p3fcode://thread/012345689abcdef0011223344556077/42"],"out":"-"}
+{"case":1490,"in":["p3code://tread/012345 789abcde/f0011223344556677/42"],"out":"-"}
+{"case":1491,"in":["p3code://thread/0-12345789abcdef011223344556677/42"],"out":"-"}
+{"case":1492,"in":["p3code://thread/012456789abcdef001/1223344556677/4-"],"out":"-"}
+{"case":1493,"in":["p3code://thread/0123456789abcdef0011223344556677/4/2"],"out":"-"}
+{"case":1494,"in":["p3code://thread/0123456789abcdef001122334455a6677/4é2"],"out":"-"}
+{"case":1495,"in":["p3code://thread/013456789abcdéef00112233445x6677/42"],"out":"-"}
+{"case":1496,"in":["p3code://thread/0123456789abcdef001122334x4556677/42"],"out":"-"}
+{"case":1497,"in":["p3code://thread/012346789abcdef0011223344556677/42"],"out":"-"}
+{"case":1498,"in":["-3code://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1499,"in":["p3code://hread/0123456789abcdef00112334455667/42"],"out":"-"}
+{"case":1500,"in":["p3code://hread/012345679abcdef0011223344556677/42"],"out":"-"}
+{"case":1501,"in":["p3code://thread/0123456789abcdef001122334556677/42"],"out":"-"}
+{"case":1502,"in":["3code://tfhread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1503,"in":["p3code-://thread/0123456789abcd-ef00112233445566a77/42"],"out":"-"}
+{"case":1504,"in":["p3code://thread/0123456789abcdef00112233445569677/42A"],"out":"-"}
+{"case":1505,"in":["A3code://thead/012346789abcdef0011223344556677/42"],"out":"-"}
+{"case":1506,"in":["p3codAe://thread/01234569789abdef0011223344556677/42"],"out":"-"}
+{"case":1507,"in":["p3code://t\nread/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":1508,"in":["p3code://thread/0123456789abcdef001122334455667a/42"],"out":"=0123456789abcdef001122334455667a 42"}
+{"case":1509,"in":["p3code://thread/0123456789abcdef0011223344556677/4 "],"out":"=0123456789abcdef0011223344556677 4"}
+{"case":1510,"in":["p3code://thread/01 3456789abcdeAf00a1223344556677/42"],"out":"-"}
+{"case":1511,"in":["p3code://thread/0123456789abcde0001122334455667é7/42"],"out":"-"}
+{"case":1512,"in":["p3code://thread/012345679abcdef0011223344556677/42"],"out":"-"}
+{"case":1513,"in":["p3code:///thread/9123456789abcdef0011223344556677/429"],"out":"-"}
+{"case":1514,"in":["p3code://thread/0923456789abcdef00x1223344556677/42"],"out":"-"}
+{"case":1515,"in":["p3code://thread/012345678\n9abcdef0011223344556677/42"],"out":"-"}
+{"case":1516,"in":["p3code://thread/0123456789abcdef001122/344556677/42"],"out":"-"}
+{"case":1517,"in":["p3code://thread/012345789abcdef0011223344556677/42"],"out":"-"}
+{"case":1518,"in":["3code://thread/012345\n789abcdef0011223344556677/42\n"],"out":"-"}
+{"case":1519,"in":["p3code://thre0d/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1520,"in":["3code://thread/0123456789abcdef001223344556677/42"],"out":"-"}
+{"case":1521,"in":["p3code://thread/0123456789abcdef0011223344\n556677/42"],"out":"-"}
+{"case":1522,"in":["p3céde:/A/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1523,"in":["p3xode://thread/0123456789abcdef90011223344556677/42"],"out":"-"}
+{"case":1524,"in":["p3code://thead/0123456789abcdef0011223344556677/42x"],"out":"-"}
+{"case":1525,"in":["p3code://thread/0123456789abcdef0011 23344556677/42"],"out":"-"}
+{"case":1526,"in":["p3code://thread/0123456789abcde0011223344556677/42"],"out":"-"}
+{"case":1527,"in":["p3code://threa\nd/023456789abfcdef0011223344556677/42"],"out":"-"}
+{"case":1528,"in":["p3code://thread/0123456789abcdef001122334455667/7/42"],"out":"-"}
+{"case":1529,"in":["p3codef://thread/012345é6789abcédef0011223344556677/42"],"out":"-"}
+{"case":1530,"in":["p3cade://threadx0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1531,"in":["p3cod://thread/0123456789abcdef001122334f556677/42"],"out":"-"}
+{"case":1532,"in":["p3code://thread/012346789abcdeA0011223344556677/42"],"out":"-"}
+{"case":1533,"in":["pécode://thread/0123456789abcdef001122334456677/42-"],"out":"-"}
+{"case":1534,"in":["p3code://thread/012345689abcdef0011223344556077/42"],"out":"-"}
+{"case":1535,"in":["p3code://threa/012x456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1536,"in":["p3cod0e://thread/0123456789abcdef00\n11223344556677/42"],"out":"-"}
+{"case":1537,"in":["p3code://thr9ead/0/23456789abcdef00101223344556677/42"],"out":"-"}
+{"case":1538,"in":["p3code://thread/01f34 6789abcdef0011223344556677/42"],"out":"-"}
+{"case":1539,"in":["p3code://thread/0123456789abcdef00\n122334456677/42"],"out":"-"}
+{"case":1540,"in":["p3code://thread/01a3456789abcdef001122334455677/42"],"out":"-"}
+{"case":1541,"in":["3code://thread/0123456789abcdef0019223344556677/42"],"out":"-"}
+{"case":1542,"in":["p3code://thread/0123\n56789abcdef0011223344556677/42"],"out":"-"}
+{"case":1543,"in":["p3code://thread/0123456789fabcdef001122334455677/42"],"out":"=0123456789fabcdef001122334455677 42"}
+{"case":1544,"in":["p3code://thread/0123456789abcdef0011A23344556677/42"],"out":"-"}
+{"case":1545,"in":["p3code://thread/0A123456789abcdef0011223445/56677/42"],"out":"-"}
+{"case":1546,"in":["p3code//thread/01/3456789abcdef0011223344556677/42x"],"out":"-"}
+{"case":1547,"in":["p3code://thread/012346789xabcdef0011223344/556677/42"],"out":"-"}
+{"case":1548,"in":["p3codAe:/9/thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1549,"in":["p3code://thread/0123456789abcdef001122334455677/42"],"out":"-"}
+{"case":1550,"in":["p3co e://threa9d/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1551,"in":["p3code://thread/0123456789ab9cdef0011223344556677/4f2"],"out":"-"}
+{"case":1552,"in":["p3code://threax/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1553,"in":["p3code://thread/0123456789abcdef001122344556677/42"],"out":"-"}
+{"case":1554,"in":["p3code://thread/0123456789abcdef0011223944556677/42"],"out":"=0123456789abcdef0011223944556677 42"}
+{"case":1555,"in":["p3code://thread/0123456789abcdef0\n1122334556677/42"],"out":"-"}
+{"case":1556,"in":["p3code://thread/0123456789ab-def0011223344556677/42f"],"out":"-"}
+{"case":1557,"in":["p3code://thread/0123456789abc ef001122334455667-/42"],"out":"-"}
+{"case":1558,"in":["p3code://thread/a123456789abcdef0011223344556677/42"],"out":"=a123456789abcdef0011223344556677 42"}
+{"case":1559,"in":["p3code://thread/123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1560,"in":["p3code://thread/0123456789-bcdef0011223344556677/42"],"out":"-"}
+{"case":1561,"in":["p3code://threaad/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1562,"in":["p3code://tAread/x12345689abcdef0011223344556677/42"],"out":"-"}
+{"case":1563,"in":["p3code://thr ea-d/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1564,"in":["p3code://thread/0123456789a9cdef0011223-4456677/42"],"out":"-"}
+{"case":1565,"in":["p3c ode://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1566,"in":["p3code/://thread/0123456789abcdef0011223344556677/42"],"out":"-"}
+{"case":1567,"in":["p3code://thread/0123456789abcdef001122334455667/42"],"out":"-"}
+{"case":1568,"in":["p3code://thread/0123456789abcdef00112233445A6977/42"],"out":"-"}

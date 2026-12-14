@@ -1,0 +1,1327 @@
+# P3 Code's core rules over UTF-8 byte slices. `core RULE` reads framed
+# cases on standard input and writes one framed result per case: a
+# little-endian u32 length, then a tag (= value, - none, ! not UTF-8) and
+# the value. Fields live in inp and are named by start and byte length.
+# The built-in palettes of src/appearance.rs: black, dark and light.
+table palettes {
+  background rail surface text muted line accent error
+  0 789516 1579032 16777215 11776947 3355443 15870336 16777215  # black
+  1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742  # dark
+  16777215 16119285 15461355 1381653 5592405 13421772 2580653 12334389  # light
+}
+
+task {
+  buf inp[16777216];
+  buf out[16777216];
+  buf name[64];
+  buf pre[16];
+  words fs[40];
+  words fl[40];
+  buf lit[64];
+  words ps[32];
+  words pe[32];
+  buf vars[256];
+  var nvars;
+  buf word[16];
+  words pal[8];
+  var o;
+
+  # Found thread links: range, workspace hex offset, thread and label.
+  words lstart[64];
+  words lend[64];
+  words lhex[64];
+  words lid[64];
+  words llab[64];
+  words llabend[64];
+  var nlinks;
+  var athex;
+  var atid;
+  var labs;
+  var labe;
+
+  # Text helpers. Offsets index inp, which holds valid UTF-8.
+
+  # Byte length of the character starting at i.
+  proc clen(i) {
+    let c=inp[i];
+    if c<128 { return 1; }
+    if c<224 { return 2; }
+    if c<240 { return 3; }
+    return 4;
+  }
+
+  # Code point of the character starting at i.
+  proc cp(i) {
+    let c=inp[i];
+    if c<128 { return c; }
+    if c<224 { return (c-192)*64+inp[i+1]-128; }
+    if c<240 { return ((c-224)*64+inp[i+1]-128)*64+inp[i+2]-128; }
+    return (((c-240)*64+inp[i+1]-128)*64+inp[i+2]-128)*64+inp[i+3]-128;
+  }
+
+  # Start of the character that ends just before e.
+  proc back(e) {
+    var i=e-1;
+    while inp[i]>=128 && inp[i]<192 { i=i-1; }
+    return i;
+  }
+
+  # Unicode White_Space, as Rust's char::is_whitespace.
+  proc space(c) {
+    if is_white_space(c) { return 1; }
+    return 0;
+  }
+
+  # General category Cc, as Rust's char::is_control.
+  proc control(c) {
+    if c<32 || (c>=127 && c<160) { return 1; }
+    return 0;
+  }
+
+  # First offset in [s,e) after leading white space.
+  proc lstrip(s,e) {
+    var i=s;
+    while i<e && space(cp(i))==1 { i=i+clen(i); }
+    return i;
+  }
+
+  # End of [s,e) before trailing white space.
+  proc rstrip(s,e) {
+    var i=e;
+    while i>s && space(cp(back(i)))==1 { i=back(i); }
+    return i;
+  }
+
+  proc emit(s,n) {
+    copybytes(out,o,inp,s,n);
+    o=o+n;
+    return 0;
+  }
+
+  proc chr(b) {
+    out[o]=b;
+    o=o+1;
+    return 0;
+  }
+
+  proc digit(c) {
+    if c>=48 && c<=57 { return 1; }
+    return 0;
+  }
+
+  # pull_label: the last /-separated part as PR #N when it is all digits.
+  proc pull_label(s,n) {
+    let slash=rfindbyte(inp,s,n,47);
+    var t=s;
+    if slash<s+n { t=slash+1; }
+    if t==s+n {
+      o=put(out,o,"Pull request");
+      return 1;
+    }
+    var i=t;
+    while i<s+n {
+      if digit(inp[i])==0 {
+        o=put(out,o,"Pull request");
+        return 1;
+      }
+      i=i+1;
+    }
+    o=put(out,o,"PR #");
+    emit(t,s+n-t);
+    return 1;
+  }
+
+  # A byte that would continue a link past its thread number.
+  proc joins(b) {
+    if digit(b)==1 || (b>=65 && b<=90) || (b>=97 && b<=122) { return 1; }
+    if b==47 || b==95 || b==45 || b==37 { return 1; }
+    return 0;
+  }
+
+  # Length of the thread link that starts at s within [s,e), or -1.
+  # Sets athex (the 32 hex digits) and atid (the thread).
+  proc link_at(s,e) {
+    if e-s<49 { return -1; }
+    if cmpbytes(inp,s,pre,0,16)!=0 { return -1; }
+    var i=s+16;
+    while i<s+48 {
+      let c=inp[i];
+      if digit(c)==0 && (c<97 || c>102) { return -1; }
+      i=i+1;
+    }
+    if inp[s+48]!=47 { return -1; }
+    let d=s+49;
+    var k=d;
+    while k<e && k<d+20 && digit(inp[k])==1 { k=k+1; }
+    if k==d || inp[d]==48 { return -1; }
+    if k<e && joins(inp[k])==1 { return -1; }
+    try let id=parse64(inp,d,k-d) else { return -1; }
+    athex=s+16;
+    atid=id;
+    return k-s;
+  }
+
+  proc emit_link() {
+    emit(athex,32);
+    chr(32);
+    o=putnum(out,o,atid);
+    return 0;
+  }
+
+  proc link_parse(s,n) {
+    let a=lstrip(s,s+n);
+    let b=rstrip(a,s+n);
+    let size=link_at(a,b);
+    if size<0 || size!=b-a { return 0; }
+    emit_link();
+    return 1;
+  }
+
+  # Character that a label keeps out: escapes and white space or controls
+  # at either end. Rust trims after replacing controls with spaces, so a
+  # control at an end trims like white space.
+  proc blank(i) {
+    let c=cp(i);
+    if space(c)==1 || control(c)==1 { return 1; }
+    return 0;
+  }
+
+  # link_markdown: [label](url) for the link in the first field and the
+  # title in the second. The label keeps the first 512 characters.
+  proc link_markdown(hs,hn,ts,tn) {
+    let sp=findbyte(inp,hs,hn,32);
+    try let id=parse64(inp,sp+1,hs+hn-sp-1) else { return 0; }
+    var w=ts;
+    var count=0;
+    while w<ts+tn && count<512 {
+      w=w+clen(w);
+      count=count+1;
+    }
+    var a=ts;
+    while a<w && blank(a)==1 { a=a+clen(a); }
+    var b=w;
+    while b>a && blank(back(b))==1 { b=back(b); }
+    chr(91);
+    var i=a;
+    while i<b {
+      let c=inp[i];
+      let k=clen(i);
+      if c==92 || c==91 || c==93 {
+        chr(92);
+        chr(c);
+      } else {
+        if control(cp(i))==1 { chr(32); } else { emit(i,k); }
+      }
+      i=i+k;
+    }
+    o=put(out,o,"](p3code://thread/");
+    emit(hs,sp-hs);
+    chr(47);
+    o=putnum(out,o,id);
+    chr(41);
+    return 1;
+  }
+
+  # The opening bracket of a Markdown label whose text ends just before
+  # the "](" at close, within the line, or -1. Sets labs and labe to the
+  # escaped label.
+  proc labelled(s,rb) {
+    let nl=rfindbyte(inp,s,rb-s,10);
+    var line=s;
+    if nl<rb { line=nl+1; }
+    if rb-line>2048 { return -1; }
+    var lb=-1;
+    var i=line;
+    while i<rb {
+      let c=inp[i];
+      if c==92 {
+        i=i+2;
+      } else {
+        if c==91 { lb=i; }
+        if c==93 { lb=-1; }
+        i=i+1;
+      }
+    }
+    if lb<0 { return -1; }
+    i=lb+1;
+    while i<rb {
+      if inp[i]==92 {
+        if i+1>=rb { return -1; }
+        i=i+2;
+      } else {
+        i=i+1;
+      }
+    }
+    labs=lb+1;
+    labe=rb;
+    return lb;
+  }
+
+  proc remember(lb,end,labelled_link) {
+    while nlinks>0 && lend[nlinks-1]>lb { nlinks=nlinks-1; }
+    lstart[nlinks]=lb;
+    lend[nlinks]=end;
+    lhex[nlinks]=athex;
+    lid[nlinks]=atid;
+    llab[nlinks]=-1;
+    if labelled_link==1 {
+      llab[nlinks]=labs;
+      llabend[nlinks]=labe;
+    }
+    nlinks=nlinks+1;
+    return 0;
+  }
+
+  # Consider the occurrence of the link prefix at p in the text [s,e).
+  proc consider(s,e,p) {
+    if p>s && joins(inp[p-1])==1 { return 0; }
+    if nlinks>0 && lend[nlinks-1]>p { return 0; }
+    let size=link_at(p,e);
+    if size<0 { return 0; }
+    let end=p+size;
+    if end<e && inp[end]==41 && p-s>=2 && inp[p-2]==93 && inp[p-1]==40 {
+      let lb=labelled(s,p-2);
+      if lb>=0 {
+        remember(lb,end+1,1);
+        return 0;
+      }
+    } else {
+      if end<e && inp[end]==62 && p>s && inp[p-1]==60 {
+        remember(p-1,end+1,0);
+        return 0;
+      }
+    }
+    remember(p,end,0);
+    return 0;
+  }
+
+  # link_find: every thread link in order, at most 64, from at most 256
+  # occurrences of the prefix.
+  proc link_find(s,n) {
+    nlinks=0;
+    let e=s+n;
+    var at=s;
+    var seen=0;
+    while seen<256 && nlinks<64 {
+      let p=findbytes(inp,at,e-at,pre,0,16);
+      if p>=e { seen=256; } else {
+        consider(s,e,p);
+        at=p+16;
+        seen=seen+1;
+      }
+    }
+    var j=0;
+    while j<nlinks {
+      o=putnum(out,o,lstart[j]-s);
+      chr(32);
+      o=putnum(out,o,lend[j]-s);
+      chr(32);
+      athex=lhex[j];
+      atid=lid[j];
+      emit_link();
+      chr(32);
+      if llab[j]<0 { chr(45); } else {
+        chr(61);
+        var i=llab[j];
+        while i<llabend[j] {
+          if inp[i]==92 { i=i+1; }
+          chr(inp[i]);
+          i=i+1;
+        }
+      }
+      chr(10);
+      j=j+1;
+    }
+    return 1;
+  }
+
+  # Case mapping from Kern's text/case.kn tables, prepended by check.
+  # Uppercase of c: a code point, or -1-row for a row of upper_more.
+  proc upper(c) {
+    var lo=0;
+    var hi=len(upper_more);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if upper_more_code[mid]<c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo<len(upper_more) && upper_more_code[lo]==c { return -1-lo; }
+    lo=0;
+    hi=len(upper_runs);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if upper_runs_first[mid]<=c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo==0 { return c; }
+    let r=lo-1;
+    if c<=upper_runs_last[r] && (c-upper_runs_first[r])%upper_runs_step[r]==0 {
+      return c+upper_runs_delta[r];
+    }
+    return c;
+  }
+
+  # Lowercase of c: a code point, or -1-row for a row of lower_more.
+  proc lower(c) {
+    var lo=0;
+    var hi=len(lower_more);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if lower_more_code[mid]<c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo<len(lower_more) && lower_more_code[lo]==c { return -1-lo; }
+    lo=0;
+    hi=len(lower_runs);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if lower_runs_first[mid]<=c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo==0 { return c; }
+    let r=lo-1;
+    if c<=lower_runs_last[r] && (c-lower_runs_first[r])%lower_runs_step[r]==0 {
+      return c+lower_runs_delta[r];
+    }
+    return c;
+  }
+
+  # Write code point c as UTF-8.
+  proc enc(c) {
+    if c<128 { chr(c); return 0; }
+    if c<2048 {
+      chr(192+c/64);
+      chr(128+c%64);
+      return 0;
+    }
+    if c<65536 {
+      chr(224+c/4096);
+      chr(128+c/64%64);
+      chr(128+c%64);
+      return 0;
+    }
+    chr(240+c/262144);
+    chr(128+c/4096%64);
+    chr(128+c/64%64);
+    chr(128+c%64);
+    return 0;
+  }
+
+  proc nums(a,b,c) {
+    o=putnum(out,o,a);
+    if b!=0 { chr(32); o=putnum(out,o,b); }
+    if c!=0 { chr(32); o=putnum(out,o,c); }
+    return 0;
+  }
+
+  # case_table: every code point that case mapping changes.
+  proc case_table() {
+    var c=0;
+    while c<1114112 {
+      if c<55296 || c>57343 {
+        let u=upper(c);
+        let l=lower(c);
+        if u!=c || l!=c {
+          o=putnum(out,o,c);
+          chr(58);
+          if u<0 { nums(upper_more_a[-1-u],upper_more_b[-1-u],upper_more_c[-1-u]); } else { o=putnum(out,o,u); }
+          chr(47);
+          if l<0 { nums(lower_more_a[-1-l],lower_more_b[-1-l],lower_more_c[-1-l]); } else { o=putnum(out,o,l); }
+          chr(10);
+        }
+      }
+      c=c+1;
+    }
+    return 1;
+  }
+
+  # Write the character at i uppercased, as Rust's char::to_uppercase.
+  proc upchar(i) {
+    let u=upper(cp(i));
+    if u>=0 { enc(u); return 0; }
+    enc(upper_more_a[-1-u]);
+    if upper_more_b[-1-u]!=0 { enc(upper_more_b[-1-u]); }
+    if upper_more_c[-1-u]!=0 { enc(upper_more_c[-1-u]); }
+    return 0;
+  }
+
+  proc alower(c) {
+    if c>=65 && c<=90 { return c+32; }
+    return c;
+  }
+
+  # [s,e) equals the k bytes of lit, ignoring ASCII case in the slice.
+  proc ieq(s,e,k) {
+    if e-s!=k { return 0; }
+    var i=0;
+    while i<k {
+      if alower(inp[s+i])!=lit[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # [s,e) starts with the k bytes of lit, ignoring ASCII case, followed by
+  # an ASCII digit.
+  proc family(s,e,k) {
+    if e-s<=k { return 0; }
+    if ieq(s,s+k,k)==0 { return 0; }
+    return digit(inp[s+k]);
+  }
+
+  # [s,e) equals the k bytes of lit exactly.
+  proc same(s,e,k) {
+    if e-s!=k { return 0; }
+    if cmpbytes(inp,s,lit,0,k)==0 { return 1; }
+    return 0;
+  }
+
+  proc alias(s,e) {
+    if same(s,e,put(lit,0,"opus"))==1 { o=put(out,o,"Claude Opus"); return 1; }
+    if same(s,e,put(lit,0,"sonnet"))==1 { o=put(out,o,"Claude Sonnet"); return 1; }
+    if same(s,e,put(lit,0,"haiku"))==1 { o=put(out,o,"Claude Haiku"); return 1; }
+    if same(s,e,put(lit,0,"fable"))==1 { o=put(out,o,"Claude Fable"); return 1; }
+    return 0;
+  }
+
+  # gpt-6.3-astra as GPT-6.3-Astra: dashes stay, words are capitalized.
+  proc gpt_name(s,e) {
+    o=put(out,o,"GPT");
+    var i=s+3;
+    var count=0;
+    var dash=0;
+    while i<e && count<96 {
+      let c=inp[i];
+      let k=clen(i);
+      if dash==1 && c>=97 && c<=122 { chr(c-32); } else { emit(i,k); }
+      dash=0;
+      if c==45 { dash=1; }
+      i=i+k;
+      count=count+1;
+    }
+    return 0;
+  }
+
+  proc capitalized(s,e) {
+    if s<e {
+      upchar(s);
+      let k=clen(s);
+      emit(s+k,e-s-k);
+    }
+    return 0;
+  }
+
+  proc all_alpha(s,e) {
+    if s==e { return 0; }
+    var i=s;
+    while i<e {
+      let c=alower(inp[i]);
+      if c<97 || c>122 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc all_digits(s,e) {
+    if s==e { return 0; }
+    var i=s;
+    while i<e {
+      if digit(inp[i])==0 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # One or two digits, alone or followed by a bracketed suffix.
+  proc minor(s,e) {
+    var i=s;
+    while i<e && digit(inp[i])==1 { i=i+1; }
+    let d=i-s;
+    if d<1 || d>2 { return 0; }
+    if i==e || inp[i]==91 { return 1; }
+    return 0;
+  }
+
+  # claude-opus-5-5 as Claude Opus 5.5; other parts are capitalized words.
+  proc worded_name(s,e) {
+    var count=0;
+    var at=s;
+    var more=1;
+    while more==1 && count<32 {
+      let dash=findbyte(inp,at,e-at,45);
+      ps[count]=at;
+      pe[count]=dash;
+      count=count+1;
+      if dash>=e { more=0; } else { at=dash+1; }
+    }
+    var first=0;
+    if count>=4 && ieq(ps[0],pe[0],put(lit,0,"claude"))==1 && all_alpha(ps[1],pe[1])==1 {
+      if all_digits(ps[2],pe[2])==1 && minor(ps[3],pe[3])==1 {
+        capitalized(ps[0],pe[0]);
+        chr(32);
+        capitalized(ps[1],pe[1]);
+        chr(32);
+        emit(ps[2],pe[2]-ps[2]);
+        chr(46);
+        emit(ps[3],pe[3]-ps[3]);
+        first=4;
+        if count>4 { chr(32); }
+      }
+    }
+    var j=first;
+    while j<count {
+      if j>first { chr(32); }
+      capitalized(ps[j],pe[j]);
+      j=j+1;
+    }
+    return 0;
+  }
+
+  proc known(s,e) {
+    if family(s,e,put(lit,0,"claude-opus-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"claude-sonnet-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"claude-haiku-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"claude-fable-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"gemini-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"grok-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"composer-"))==1 { return 1; }
+    return 0;
+  }
+
+  # model_name: a readable name for a model slug.
+  proc model_name(s,n) {
+    let e=s+n;
+    if alias(s,e)==1 { return 1; }
+    let slash=rfindbyte(inp,s,n,47);
+    var ns=s;
+    if slash<e { ns=slash+1; }
+    if family(ns,e,put(lit,0,"gpt-"))==1 {
+      emit(s,ns-s);
+      gpt_name(ns,e);
+      return 1;
+    }
+    if known(ns,e)==1 {
+      emit(s,ns-s);
+      worded_name(ns,e);
+      return 1;
+    }
+    emit(s,n);
+    return 1;
+  }
+
+  # [s,e) begins with the k bytes of lit.
+  proc starts(s,e,k) {
+    if e-s<k { return 0; }
+    if cmpbytes(inp,s,lit,0,k)==0 { return 1; }
+    return 0;
+  }
+
+  # Drops a leading vendor such as "Anthropic: ": the start of the rest.
+  proc without_vendor(s,e) {
+    let c=findbytes(inp,s,e-s,lit,0,put(lit,0,": "));
+    if c>=e { return s; }
+    if c==s || c-s>25 || inp[s]<65 || inp[s]>90 { return s; }
+    var i=s+1;
+    while i<c {
+      let b=alower(inp[i]);
+      if digit(b)==0 && (b<97 || b>122) && b!=95 && b!=46 && b!=38 && b!=45 && b!=32 {
+        return s;
+      }
+      i=i+1;
+    }
+    if c+2>=e || space(cp(c+2))==1 { return s; }
+    return c+2;
+  }
+
+  # v4, 5.5, 4o: an optional v, dotted numbers, at most one trailing letter.
+  # Only the first 32 dotted parts are read.
+  proc version(s,e) {
+    var i=s;
+    if alower(inp[i])==118 { i=i+1; }
+    var j=e;
+    if j>i && alower(inp[j-1])>=97 && alower(inp[j-1])<=122 { j=j-1; }
+    if i==j { return 0; }
+    var at=i;
+    var parts=0;
+    while at<j {
+      let b=inp[at];
+      if b==46 {
+        if at==i { return 0; }
+        parts=parts+1;
+        if parts==32 { return 1; }
+        i=at+1;
+      } else {
+        if digit(b)==0 { return 0; }
+      }
+      at=at+1;
+    }
+    if i==j { return 0; }
+    return 1;
+  }
+
+  # The word [s,e), ASCII case ignored, is one of the variant words.
+  proc variant(s,e) {
+    let k=e-s;
+    if k>12 { return 0; }
+    word[0]=32;
+    var i=0;
+    while i<k {
+      word[i+1]=alower(inp[s+i]);
+      i=i+1;
+    }
+    word[k+1]=32;
+    if findbytes(vars,0,nvars,word,0,k+2)<nvars { return 1; }
+    return 0;
+  }
+
+  # A piece [s,e) of a name counts when it is a word and not a version,
+  # and with model set, when it is not a variant either.
+  proc counts(s,e,model) {
+    if s==e || version(s,e)==1 { return 0; }
+    if model==1 && variant(s,e)==1 { return 0; }
+    return 1;
+  }
+
+  # Some word of [s,e) counts. Words split at white space, dashes and
+  # anything in brackets; only the first 32 pieces are read.
+  proc any_word(s,e,model) {
+    var depth=0;
+    var piece=s;
+    var pieces=0;
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      if c==40 { depth=depth+1; }
+      var cut=0;
+      if depth>0 || space(c)==1 || c==45 { cut=1; }
+      if c==41 && depth>0 { depth=depth-1; }
+      if cut==1 {
+        if counts(piece,i,model)==1 { return 1; }
+        pieces=pieces+1;
+        if pieces==32 { return 0; }
+        piece=i+clen(i);
+      }
+      i=i+clen(i);
+    }
+    return counts(piece,e,model);
+  }
+
+  # The prefix of the family that begins [s,e), left in lit: its length or 0.
+  proc family_prefix(s,e) {
+    if starts(s,e,put(lit,0,"Claude "))==1 { return 7; }
+    if starts(s,e,put(lit,0,"GPT-"))==1 { return 4; }
+    if starts(s,e,put(lit,0,"GPT "))==1 { return 4; }
+    if starts(s,e,put(lit,0,"Gemini "))==1 { return 7; }
+    if starts(s,e,put(lit,0,"Muse "))==1 { return 5; }
+    if starts(s,e,put(lit,0,"Grok "))==1 { return 5; }
+    return 0;
+  }
+
+  # The |-separated list [s,e) holds the k bytes of lit as one item.
+  proc listed(s,e,k) {
+    var a=s;
+    while a<e {
+      let bar=findbyte(inp,a,e-a,124);
+      if bar-a==k && cmpbytes(inp,a,lit,0,k)==0 { return 1; }
+      a=bar+1;
+    }
+    return 0;
+  }
+
+  # Writes [s,e) without its family prefix when what is left names a
+  # model; returns 0, writing nothing, when it does not.
+  proc without_family(s,e,ns,ne) {
+    let k=family_prefix(s,e);
+    if k==0 { return 0; }
+    let rs=lstrip(s+k,e);
+    let re=rstrip(rs,e);
+    var model=1;
+    if listed(ns,ne,k)==1 { model=0; }
+    if any_word(rs,re,model)==0 { return 0; }
+    var spaced=0;
+    var i=rs;
+    while i<re && spaced==0 {
+      if space(cp(i))==1 { spaced=1; }
+      i=i+clen(i);
+    }
+    let from=o;
+    emit(rs,re-rs);
+    if spaced==0 {
+      i=from;
+      while i<o {
+        if out[i]==45 { out[i]=32; }
+        i=i+1;
+      }
+    }
+    return 1;
+  }
+
+  # short_name: the name without the family its provider's mark shows,
+  # or none when that leaves it unchanged.
+  proc short_name(s,n,ns,nn) {
+    let e=s+n;
+    let u=without_vendor(s,e);
+    let from=o;
+    if without_family(u,e,ns,ns+nn)==0 {
+      if any_word(u,e,1)==1 { emit(u,e-u); } else { emit(s,n); }
+    }
+    if o-from==n && cmpbytes(out,from,inp,s,n)==0 { return 0; }
+    return 1;
+  }
+
+  proc yes(v) {
+    if v==1 { o=put(out,o,"yes"); } else { o=put(out,o,"no"); }
+    return 1;
+  }
+
+  # local_prompt: the first white-space separated word is /brain or /github.
+  proc local_prompt(s,n) {
+    let e=s+n;
+    let a=lstrip(s,e);
+    var b=a;
+    while b<e && space(cp(b))==0 { b=b+clen(b); }
+    if same(a,b,put(lit,0,"/brain"))==1 || same(a,b,put(lit,0,"/github"))==1 { return yes(1); }
+    return yes(0);
+  }
+
+  # body_valid: some text that is not white space, at most 131072 bytes,
+  # no NUL.
+  proc body_valid(s,n) {
+    let e=s+n;
+    if lstrip(s,e)<e && n<=131072 && findbyte(inp,s,n,0)==e {
+      o=put(out,o,"ok");
+      return 1;
+    }
+    o=put(out,o,"Enter between 1 and 131072 bytes of text without NUL characters");
+    return 1;
+  }
+
+  # [s,e) begins with the k bytes of lit at offset i.
+  proc starts_at(s,e,i,k) {
+    return starts(s+i,e,k);
+  }
+
+  # image_type: the image format a file's first bytes announce, or none.
+  proc image_type(s,n) {
+    let e=s+n;
+    if n>=8 && inp[s]==137 && starts_at(s,e,1,put(lit,0,"PNG"))==1 && inp[s+4]==13 && inp[s+5]==10 && inp[s+6]==26 && inp[s+7]==10 {
+      o=put(out,o,"image/png");
+      return 1;
+    }
+    if n>=3 && inp[s]==255 && inp[s+1]==216 && inp[s+2]==255 {
+      o=put(out,o,"image/jpeg");
+      return 1;
+    }
+    if starts(s,e,put(lit,0,"GIF87a"))==1 || starts(s,e,put(lit,0,"GIF89a"))==1 {
+      o=put(out,o,"image/gif");
+      return 1;
+    }
+    if n>=12 && starts(s,e,put(lit,0,"RIFF"))==1 && starts_at(s,e,8,put(lit,0,"WEBP"))==1 {
+      o=put(out,o,"image/webp");
+      return 1;
+    }
+    if n<12 || starts_at(s,e,4,put(lit,0,"ftyp"))==0 { return 0; }
+    let b=s+8;
+    if same(b,b+4,put(lit,0,"heic"))==1 || same(b,b+4,put(lit,0,"heix"))==1 || same(b,b+4,put(lit,0,"hevc"))==1 || same(b,b+4,put(lit,0,"hevx"))==1 {
+      o=put(out,o,"image/heic");
+      return 1;
+    }
+    if same(b,b+4,put(lit,0,"mif1"))==1 || same(b,b+4,put(lit,0,"msf1"))==1 {
+      o=put(out,o,"image/heif");
+      return 1;
+    }
+    if same(b,b+4,put(lit,0,"avif"))==1 || same(b,b+4,put(lit,0,"avis"))==1 {
+      o=put(out,o,"image/avif");
+      return 1;
+    }
+    return 0;
+  }
+
+  proc quote(b) {
+    if b==34 || b==39 { return 1; }
+    return 0;
+  }
+
+  proc ascii_space(b) {
+    if b==9 || b==10 || b==12 || b==13 || b==32 { return 1; }
+    return 0;
+  }
+
+  proc hexval(b) {
+    if digit(b)==1 { return b-48; }
+    let c=alower(b);
+    if c>=97 && c<=102 { return c-87; }
+    return -1;
+  }
+
+  # A line holds mode = light, white space and quotes around the value aside.
+  proc light_line(s,e) {
+    let eq=findbyte(inp,s,e-s,61);
+    if eq>=e { return 0; }
+    let ks=lstrip(s,eq);
+    if same(ks,rstrip(ks,eq),put(lit,0,"mode"))==0 { return 0; }
+    var vs=lstrip(eq+1,e);
+    var ve=rstrip(vs,e);
+    while vs<ve && quote(inp[vs])==1 { vs=vs+1; }
+    while ve>vs && quote(inp[ve-1])==1 { ve=ve-1; }
+    return same(vs,ve,put(lit,0,"light"));
+  }
+
+  # The palette slot a theme key sets, or -1.
+  proc slot(s,e) {
+    if same(s,e,put(lit,0,"background"))==1 { return 0; }
+    if same(s,e,put(lit,0,"foreground"))==1 { return 3; }
+    if same(s,e,put(lit,0,"accent"))==1 { return 6; }
+    if same(s,e,put(lit,0,"red"))==1 { return 7; }
+    if same(s,e,put(lit,0,"dark_background"))==1 { return 1; }
+    if same(s,e,put(lit,0,"lighter_background"))==1 { return 2; }
+    if same(s,e,put(lit,0,"dark_foreground"))==1 { return 4; }
+    if same(s,e,put(lit,0,"selection"))==1 { return 5; }
+    return -1;
+  }
+
+  # A line key = "#rrggbb" or "#rgb" sets the key's palette slot.
+  proc color_line(s,e) {
+    let eq=findbyte(inp,s,e-s,61);
+    if eq>=e { return 0; }
+    var ts=eq+1;
+    while ts<e && ascii_space(inp[ts])==1 { ts=ts+1; }
+    if ts==e { return 0; }
+    var te=ts;
+    while te<e && ascii_space(inp[te])==0 { te=te+1; }
+    while ts<te && quote(inp[ts])==1 { ts=ts+1; }
+    while te>ts && quote(inp[te-1])==1 { te=te-1; }
+    if ts==te || inp[ts]!=35 { return 0; }
+    ts=ts+1;
+    let k=te-ts;
+    if k!=3 && k!=6 { return 0; }
+    var color=0;
+    var i=ts;
+    while i<te {
+      let h=hexval(inp[i]);
+      if h<0 { return 0; }
+      color=color*16+h;
+      if k==3 { color=color*16+h; }
+      i=i+1;
+    }
+    let ks=lstrip(s,eq);
+    let at=slot(ks,rstrip(ks,eq));
+    if at>=0 { pal[at]=color; }
+    return 0;
+  }
+
+  proc hex6(v) {
+    var shift=20;
+    while shift>=0 {
+      let h=bit(shr(v,shift),15);
+      if h<10 { chr(48+h); } else { chr(87+h); }
+      shift=shift-4;
+    }
+    return 0;
+  }
+
+  # palette: a built-in palette by name, otherwise the theme file's colors
+  # over the dark or light palette its mode names. A theme file is read up
+  # to 64 KiB and must be UTF-8 there.
+  proc palette(cs,cn,s,n) {
+    var row=1;
+    if same(cs,cs+cn,put(lit,0,"black"))==1 { row=0; }
+    if same(cs,cs+cn,put(lit,0,"light"))==1 { row=2; }
+    var parse=1;
+    if row!=1 || same(cs,cs+cn,put(lit,0,"dark"))==1 { parse=0; }
+    var e=s+n;
+    if e-s>65536 { e=s+65536; }
+    if parse==1 && utf8(inp,s,e-s)!=e { parse=0; }
+    var a=s;
+    var lines=0;
+    while parse==1 && a<e && lines<512 && row==1 {
+      let nl=findbyte(inp,a,e-a,10);
+      if light_line(a,nl)==1 { row=2; }
+      a=nl+1;
+      lines=lines+1;
+    }
+    pal[0]=palettes_background[row];
+    pal[1]=palettes_rail[row];
+    pal[2]=palettes_surface[row];
+    pal[3]=palettes_text[row];
+    pal[4]=palettes_muted[row];
+    pal[5]=palettes_line[row];
+    pal[6]=palettes_accent[row];
+    pal[7]=palettes_error[row];
+    a=s;
+    lines=0;
+    while parse==1 && a<e && lines<512 {
+      let nl=findbyte(inp,a,e-a,10);
+      color_line(a,nl);
+      a=nl+1;
+      lines=lines+1;
+    }
+    var i=0;
+    while i<8 {
+      if i>0 { chr(32); }
+      hex6(pal[i]);
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # char_props: every run of code points with each property, as
+  # NAME FIRST LAST lines. Surrogates have none.
+  proc prop(id,c) {
+    if c>=55296 && c<=57343 { return 0; }
+    if id==0 && is_alphabetic(c) { return 1; }
+    if id==1 && is_lowercase(c) { return 1; }
+    if id==2 && is_uppercase(c) { return 1; }
+    if id==3 && is_white_space(c) { return 1; }
+    if id==4 && is_numeric(c) { return 1; }
+    return 0;
+  }
+
+  proc prop_name(id) {
+    if id==0 { o=put(out,o,"alphabetic"); }
+    if id==1 { o=put(out,o,"lowercase"); }
+    if id==2 { o=put(out,o,"uppercase"); }
+    if id==3 { o=put(out,o,"white_space"); }
+    if id==4 { o=put(out,o,"numeric"); }
+    return 0;
+  }
+
+  proc char_props() {
+    var id=0;
+    while id<5 {
+      var first=-1;
+      var c=0;
+      while c<=1114112 {
+        var now=0;
+        if c<1114112 { now=prop(id,c); }
+        if now==1 && first<0 { first=c; }
+        if now==0 && first>=0 {
+          prop_name(id);
+          chr(32);
+          o=putnum(out,o,first);
+          chr(32);
+          o=putnum(out,o,c-1);
+          chr(10);
+          first=-1;
+        }
+        c=c+1;
+      }
+      id=id+1;
+    }
+    return 1;
+  }
+
+  proc ascii_alnum(b) {
+    if digit(b)==1 || (alower(b)>=97 && alower(b)<=122) { return 1; }
+    return 0;
+  }
+
+  # A provider name: not blank, at most 48 bytes, letters, numbers and
+  # " ._()-" only.
+  proc valid_name(s,e) {
+    if lstrip(s,e)==e || e-s>48 { return 0; }
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      let mark=c==32 || c==46 || c==95 || c==40 || c==41 || c==45;
+      if !mark && !is_alphabetic(c) && !is_numeric(c) { return 0; }
+      i=i+clen(i);
+    }
+    return 1;
+  }
+
+  # A model ID: at most 192 bytes, an ASCII letter or digit first, then
+  # ASCII letters, digits and "._-:/#@+", never "..".
+  proc valid_model_id(s,e) {
+    if e-s>192 || s==e || ascii_alnum(inp[s])==0 { return 0; }
+    var i=s;
+    while i<e {
+      let b=inp[i];
+      let mark=b==46 || b==95 || b==45 || b==58 || b==47 || b==35 || b==64 || b==43;
+      if !mark && ascii_alnum(b)==0 { return 0; }
+      i=i+1;
+    }
+    if findbytes(inp,s,e-s,lit,0,put(lit,0,".."))<e { return 0; }
+    return 1;
+  }
+
+  proc valid_key(a,ae,b,be) {
+    if valid_name(a,ae)==0 || valid_model_id(b,be)==0 { return 0; }
+    if findbytes(inp,b,be-b,lit,0,put(lit,0,":/"))<be { return 0; }
+    return 1;
+  }
+
+  # An effort level: 1 to 16 ASCII lowercase letters.
+  proc valid_effort(s,e) {
+    if e-s<1 || e-s>16 { return 0; }
+    var i=s;
+    while i<e {
+      if inp[i]<97 || inp[i]>122 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # model_key: Interface::validate with one ordered key.
+  proc model_key(a,an,b,bn) {
+    if valid_key(a,a+an,b,b+bn)==1 { o=put(out,o,"ok"); return 1; }
+    o=put(out,o,"Invalid provider name or model ID in preferences");
+    return 1;
+  }
+
+  # preset: Interface::validate with one preset; effort is - or =LEVEL.
+  proc preset(a,an,b,bn,es,en) {
+    var ok=valid_key(a,a+an,b,b+bn);
+    if en>=1 && inp[es]==61 {
+      if valid_effort(es+1,es+en)==0 { ok=0; }
+    } else {
+      if en!=1 || inp[es]!=45 { return 0; }
+    }
+    if ok==1 { o=put(out,o,"ok"); return 1; }
+    o=put(out,o,"Invalid model preset");
+    return 1;
+  }
+
+  # The count in field f, or -1 when it is not one.
+  proc count(f) {
+    try let n=parse64(inp,fs[f],fl[f]) else { return -1; }
+    if n<0 { return -1; }
+    return n;
+  }
+
+  # pref_limits: Interface::validate with that many valid entries.
+  proc pref_limits() {
+    if count(0)<0 || count(1)<0 || count(2)<0 || count(3)<0 || count(4)<0 { return 0; }
+    if count(0)>1024 || count(1)>1024 || count(2)>256 || count(3)>256 {
+      o=put(out,o,"Too many model preferences");
+      return 1;
+    }
+    if count(4)>8 {
+      o=put(out,o,"Too many model presets");
+      return 1;
+    }
+    o=put(out,o,"ok");
+    return 1;
+  }
+
+  # The non-negative number in field f, or -1 when it is not one.
+  proc place(f) {
+    try let n=parse64(inp,fs[f],fl[f]) else { return -1; }
+    if n<0 { return -1; }
+    return n;
+  }
+
+  # Field f is n hexadecimal digits of either case.
+  proc hex_field(f,n) {
+    if fl[f]!=n { return 0; }
+    var i=fs[f];
+    while i<fs[f]+n {
+      if hexval(inp[i])<0 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # quote_location: Citation::validate on a location. Fields: thread,
+  # message or stream, message id or turn, version, - or =hash, span
+  # start, span end. A field that does not parse gives none.
+  proc quote_location() {
+    try let thread=parse64(inp,fs[0],fl[0]) else { return 0; }
+    var ok=1;
+    if thread<=0 { ok=0; }
+    if same(fs[1],fs[1]+fl[1],put(lit,0,"message"))==1 {
+      try let id=parse64(inp,fs[2],fl[2]) else { return 0; }
+      try let edit=parse64(inp,fs[3],fl[3]) else { return 0; }
+      if id<=0 || edit<0 { ok=0; }
+    } else {
+      if same(fs[1],fs[1]+fl[1],put(lit,0,"stream"))==0 { return 0; }
+      if hex_field(2,32)==0 { ok=0; }
+    }
+    if fl[4]<1 { return 0; }
+    if inp[fs[4]]==61 {
+      fs[4]=fs[4]+1;
+      fl[4]=fl[4]-1;
+      if hex_field(4,64)==0 { ok=0; }
+    } else {
+      if fl[4]!=1 || inp[fs[4]]!=45 { return 0; }
+    }
+    let start=place(5);
+    let end=place(6);
+    if start<0 || end<0 { return 0; }
+    if start>=end || end>33554432 { ok=0; }
+    if ok==1 { o=put(out,o,"ok"); } else { o=put(out,o,"Invalid quote location"); }
+    return 1;
+  }
+
+  # UTF-16 code units in [s,e).
+  proc utf16(s,e) {
+    var units=0;
+    var i=s;
+    while i<e {
+      let b=inp[i];
+      if b<128 || b>=192 { units=units+1; }
+      if b>=240 { units=units+1; }
+      i=i+1;
+    }
+    return units;
+  }
+
+  # A quote's text and comment pass Citation::validate.
+  proc quote_ok(ts,te,cs,ce) {
+    if lstrip(ts,te)==te { return 0; }
+    if findbyte(inp,ts,te-ts,0)<te || findbyte(inp,cs,ce-cs,0)<ce { return 0; }
+    if utf16(ts,te)>8000 || utf16(cs,ce)>8000 { return 0; }
+    return 1;
+  }
+
+  # Writes the text with "> " before every line.
+  proc quoted(s,e) {
+    o=put(out,o,"> ");
+    var a=s;
+    while a<e {
+      let nl=findbyte(inp,a,e-a,10);
+      emit(a,nl-a);
+      if nl<e {
+        chr(10);
+        o=put(out,o,"> ");
+      }
+      a=nl+1;
+    }
+    chr(10);
+    return 0;
+  }
+
+  proc quote_error(head) {
+    o=put(out,head,"error");
+    chr(10);
+    return 0;
+  }
+
+  # quote_prefix: Citation::prefix. Fields: the quote count, then text and
+  # comment for 17 quotes. "ok" and the prefix, or "error" and why.
+  proc quote_prefix() {
+    let quotes=place(0);
+    if quotes<0 || quotes>17 { return 0; }
+    let head=o;
+    if quotes>16 {
+      quote_error(head);
+      o=put(out,o,"Keep up to 16 quotes in a draft");
+      return 1;
+    }
+    o=put(out,o,"ok");
+    chr(10);
+    let body=o;
+    var q=0;
+    while q<quotes {
+      let ts=fs[1+2*q];
+      let te=ts+fl[1+2*q];
+      let cs=fs[2+2*q];
+      let ce=cs+fl[2+2*q];
+      if quote_ok(ts,te,cs,ce)==0 {
+        quote_error(head);
+        o=put(out,o,"Keep each quote and comment within 8,000 characters");
+        return 1;
+      }
+      quoted(ts,te);
+      let ca=lstrip(cs,ce);
+      if ca<ce {
+        emit(ca,rstrip(ca,ce)-ca);
+        chr(10);
+      }
+      chr(10);
+      if o-body>131072 {
+        quote_error(head);
+        o=put(out,o,"Shorten the quoted text or comments");
+        return 1;
+      }
+      q=q+1;
+    }
+    return 1;
+  }
+
+  proc rule(id) {
+    if id==1 { return pull_label(fs[0],fl[0]); }
+    if id==2 { return link_parse(fs[0],fl[0]); }
+    if id==3 { return link_markdown(fs[0],fl[0],fs[1],fl[1]); }
+    if id==4 { return link_find(fs[0],fl[0]); }
+    if id==5 { return case_table(); }
+    if id==6 { return model_name(fs[0],fl[0]); }
+    if id==7 { return short_name(fs[0],fl[0],fs[1],fl[1]); }
+    if id==8 { return local_prompt(fs[0],fl[0]); }
+    if id==9 { return body_valid(fs[0],fl[0]); }
+    if id==10 { return image_type(fs[0],fl[0]); }
+    if id==11 { return palette(fs[0],fl[0],fs[1],fl[1]); }
+    if id==12 { return char_props(); }
+    if id==13 { return model_key(fs[0],fl[0],fs[1],fl[1]); }
+    if id==14 { return preset(fs[0],fl[0],fs[1],fl[1],fs[2],fl[2]); }
+    if id==15 { return pref_limits(); }
+    if id==16 { return quote_location(); }
+    return quote_prefix();
+  }
+
+  proc main() {
+    if argc()!=2 { fail("usage: core RULE"); }
+    let m=arg(1,name);
+    var id=0;
+    var fields=1;
+    if is(name,m,"pull_label") { id=1; }
+    if is(name,m,"link_parse") { id=2; }
+    if is(name,m,"link_markdown") { id=3; fields=2; }
+    if is(name,m,"link_find") { id=4; }
+    if is(name,m,"case_table") { id=5; }
+    if is(name,m,"model_name") { id=6; }
+    if is(name,m,"short_name") { id=7; fields=2; }
+    if is(name,m,"local_prompt") { id=8; }
+    if is(name,m,"body_valid") { id=9; }
+    var text=1;
+    if is(name,m,"image_type") { id=10; text=0; }
+    if is(name,m,"palette") { id=11; fields=2; text=0; }
+    if is(name,m,"char_props") { id=12; }
+    if is(name,m,"model_key") { id=13; fields=2; }
+    if is(name,m,"preset") { id=14; fields=3; }
+    if is(name,m,"pref_limits") { id=15; fields=5; }
+    if is(name,m,"quote_location") { id=16; fields=7; }
+    if is(name,m,"quote_prefix") { id=17; fields=35; }
+    if id==0 { fail("unknown rule"); }
+    if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
+    nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
+    nvars=put(vars,nvars,"thinking reasoning build code image vision audio live custom tools ");
+    nvars=put(vars,nvars,"exp experimental chat tts stt non transcribe ");
+    var used=0;
+    var n=read(0,inp,0,len(inp));
+    while n>0 {
+      used=used+n;
+      if used==len(inp) { fail("input over 16 MiB"); }
+      n=read(0,inp,used,len(inp)-used);
+    }
+    var at=0;
+    while at<used {
+      var valid=1;
+      var f=0;
+      while f<fields {
+        if at+4>used { fail("truncated case"); }
+        let k=load32(inp,at);
+        if k>used-at-4 { fail("truncated field"); }
+        fs[f]=at+4;
+        fl[f]=k;
+        if text==1 && utf8(inp,at+4,k)!=at+4+k { valid=0; }
+        at=at+4+k;
+        f=f+1;
+      }
+      if o>len(out)-8388608 {
+        write(1,out,0,o);
+        o=0;
+      }
+      let head=o;
+      o=o+5;
+      if valid==0 {
+        out[head+4]=33;
+      } else {
+        out[head+4]=61;
+        if rule(id)==0 {
+          out[head+4]=45;
+          o=head+5;
+        }
+      }
+      store32(out,head,o-head-4);
+    }
+    write(1,out,0,o);
+    return 0;
+  }
+}

@@ -1,0 +1,1315 @@
+{"case":0,"in":["black","mode = light"],"out":"=000000 0c0c0c 181818 ffffff b3b3b3 333333 f22980 ffffff"}
+{"case":1,"in":["black",""],"out":"=000000 0c0c0c 181818 ffffff b3b3b3 333333 f22980 ffffff"}
+{"case":2,"in":["black","accent = #123456"],"out":"=000000 0c0c0c 181818 ffffff b3b3b3 333333 f22980 ffffff"}
+{"case":3,"in":["light","mode = light"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":4,"in":["light",""],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":5,"in":["light","accent = #123456"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":6,"in":["dark","mode = light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":7,"in":["dark",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":8,"in":["dark","accent = #123456"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":9,"in":["Dark","mode = light"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":10,"in":["Dark",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":11,"in":["Dark","accent = #123456"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":12,"in":["","mode = light"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":13,"in":["",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":14,"in":["","accent = #123456"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":15,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":16,"in":["system","mode = light"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":17,"in":["system","mode=\"light\""],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":18,"in":["system","mode = 'light'"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":19,"in":["system","  mode  =  light  "],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":20,"in":["system","mode = Light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":21,"in":["system","mode = light extra"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":22,"in":["system","mode = \"\"light''"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":23,"in":["system","mode = \"light"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":24,"in":["system","mode　= light "],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":25,"in":["system","Mode = light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":26,"in":["system","mode = light = dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":27,"in":["system","x = 1\nmode = light\n"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":28,"in":["system","background = \"#1a1b26\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":29,"in":["system","background = #abc"],"out":"=aabbcc 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":30,"in":["system","background = '#ABC'"],"out":"=aabbcc 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":31,"in":["system","background=#12345"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":32,"in":["system","background=#1234567"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":33,"in":["system","background=#ggg"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":34,"in":["system","background = \"#123456\" # note"],"out":"=123456 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":35,"in":["system","background = \"#123456\"x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":36,"in":["system","background=\t#123456"],"out":"=123456 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":37,"in":["system","background = # 123456"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":38,"in":["system","background = \"\"#fff\"\""],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":39,"in":["system","background = \"#fff'"],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":40,"in":["system","background = #fff"],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":41,"in":["system","background =  #fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":42,"in":["system","background = #fff\nbackground = #000"],"out":"=000000 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":43,"in":["system","background = #fff\r\n"],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":44,"in":["system","background = #fff\r"],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":45,"in":["system","background = #fff\r\rx"],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":46,"in":["system","[colors]\nbackground = \"#ff0000\"\nforeground = \"#00ff00\""],"out":"=ff0000 13141c 24283b 00ff00 9098b9 363b54 7aa2f7 f7768e"}
+{"case":47,"in":["system","foreground=#010203\naccent=#040506\nred=#070809\ndark_background=#0a0b0c"],"out":"=1a1b26 0a0b0c 24283b 010203 9098b9 363b54 040506 070809"}
+{"case":48,"in":["system","lighter_background=#0d0e0f\ndark_foreground=#101112\nselection=#131415"],"out":"=1a1b26 13141c 0d0e0f c0caf5 101112 131415 7aa2f7 f7768e"}
+{"case":49,"in":["system","mode = light\nselection = #fff"],"out":"=ffffff f5f5f5 ebebeb 151515 555555 ffffff 2760ad bc3535"}
+{"case":50,"in":["system","Background = #fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":51,"in":["system","background = #fff\u000bx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":52,"in":["system","background = #fff\fx"],"out":"=ffffff 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":53,"in":["system","background = #féf"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":54,"in":["system","accent = #-12"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":55,"in":["system","  accent = #123456"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":56,"in":["system","　red\t= #fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 ffffff"}
+{"case":57,"in":["system",{"bytes":3073,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":58,"in":["system",{"bytes":3077,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":59,"in":["system",{"bytes":527,"head":"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":60,"in":["system",{"bytes":3079,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535"}
+{"case":61,"in":["system",{"bytes":3083,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":62,"in":["system",{"bytes":528,"head":"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":63,"in":["system",{"bytes":3085,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":64,"in":["system",{"bytes":3089,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":65,"in":["system",{"bytes":529,"head":"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":66,"in":["system",{"bytes":3091,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":67,"in":["system",{"bytes":3095,"head":"x = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = "}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":68,"in":["system",{"bytes":530,"head":"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":69,"in":["system",{"bytes":65548,"head":"################################################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":70,"in":["system",{"bytes":65533,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":71,"in":["system",{"bytes":65535,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":72,"in":["system",{"bytes":65549,"head":"################################################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":73,"in":["system",{"bytes":65534,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":74,"in":["system",{"bytes":65536,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":75,"in":["system",{"bytes":65550,"head":"################################################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":76,"in":["system",{"bytes":65535,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":77,"in":["system",{"bytes":65537,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":78,"in":["system",{"bytes":65551,"head":"################################################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":79,"in":["system",{"bytes":65536,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":80,"in":["system",{"bytes":65538,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":81,"in":["system",{"bytes":65552,"head":"################################################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":82,"in":["system",{"bytes":65537,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":83,"in":["system",{"bytes":65539,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":84,"in":["system",{"bytes":65553,"head":"################################################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":85,"in":["system",{"bytes":65538,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":86,"in":["system",{"bytes":65540,"head":"accent = #123456\n###############################################"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 123456 f7768e"}
+{"case":87,"in":["system",{"hex":"616363656e74203d20233132333435360aff"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":88,"in":["system",{"hex":"c3616363656e74203d2023313233343536"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":89,"in":["system",{"hex":"ff"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":90,"in":["system",{"hex":"fe"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":91,"in":["system",{"hex":"80"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":92,"in":["system",{"hex":"bf"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":93,"in":["system",{"hex":"618062"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":94,"in":["system",{"hex":"c080"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":95,"in":["system",{"hex":"c1bf"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":96,"in":["system",{"hex":"c2"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":97,"in":["system",{"hex":"c27f"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":98,"in":["system",{"hex":"e08080"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":99,"in":["system",{"hex":"e09fbf"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":100,"in":["system",{"hex":"eda080"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":101,"in":["system",{"hex":"edbfbf"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":102,"in":["system",{"hex":"e697"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":103,"in":["system",{"hex":"f08fbfbf"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":104,"in":["system",{"hex":"f09fa6"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":105,"in":["system",{"hex":"f4908080"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":106,"in":["system",{"hex":"f5808080"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":107,"in":["system",{"hex":"f888808080"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":108,"in":["system",{"hex":"782f3132ff"}],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":109,"in":["system","߿"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":110,"in":["system","ࠀ"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":111,"in":["system","퟿"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":112,"in":["system","￿"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":113,"in":["system","𐀀"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":114,"in":["system","􏿿"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":115,"in":["system","#a1b2c3\"mode\r\nmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":116,"in":["system","\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":117,"in":["system","foregrounda1b2c3redforeground\"backgrounda1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":118,"in":["system","xreddark 　\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":119,"in":["system","redfff\"'\taccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":120,"in":["system","red\r\ndark "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":121,"in":["system","mode'\"\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":122,"in":["system","x'\rselectionaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":123,"in":["system","　a1b2c3 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":124,"in":["system","\"fffaccent\r\n "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":125,"in":["system"," '  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":126,"in":["system","foreground#accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":127,"in":["system","background="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":128,"in":["system","redlight\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":129,"in":["system","　foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":130,"in":["system"," \tmode  ="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":131,"in":["system","　accentaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":132,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":133,"in":["system","\n\n'  lightfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":134,"in":["system","\nmodeselectionselectiona1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":135,"in":["system","\"   \tdarklight#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":136,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":137,"in":["system","red\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":138,"in":["system","backgroundred\r#fff\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":139,"in":["system"," \r'lightselection\r　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":140,"in":["system","#\rredforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":141,"in":["system","\t\"accent\r\n\raccent\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":142,"in":["system","accentaccentmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":143,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":144,"in":["system","darkx\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":145,"in":["system","redmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":146,"in":["system","\r\r\n=modeaccentfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":147,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":148,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":149,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":150,"in":["system","\r\n "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":151,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":152,"in":["system","x　'foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":153,"in":["system","#modemode#fff\"background\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":154,"in":["system","=background\"red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":155,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":156,"in":["system"," x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":157,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":158,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":159,"in":["system","#'\nmodeselectiona1b2c3selection　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":160,"in":["system","selection\"\ndark\n\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":161,"in":["system","ffflight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":162,"in":["system","=\r\nselectiondark=\nffflight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":163,"in":["system","\naccent "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":164,"in":["system","selection=\tred\r\r\n \r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":165,"in":["system","\"\tdark\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":166,"in":["system","xmode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":167,"in":["system","backgroundforeground \r\nforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":168,"in":["system","a1b2c3=　light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":169,"in":["system","xaccent\r\nx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":170,"in":["system"," background\t\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":171,"in":["system","xmode\r\nselection\"= "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":172,"in":["system","\ra1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":173,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":174,"in":["system","xselectionfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":175,"in":["system","\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":176,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":177,"in":["system","#light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":178,"in":["system","\"fff\t# a1b2c3selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":179,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":180,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":181,"in":["system","selection\" redbackgroundselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":182,"in":["system","\n#foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":183,"in":["system","\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":184,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":185,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":186,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":187,"in":["system","\"'\r\tmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":188,"in":["system","\r\nforegroundbackground　x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":189,"in":["system"," 　 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":190,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":191,"in":["system","dark\r'a1b2c3mode mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":192,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":193,"in":["system","　   "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":194,"in":["system","\"modexselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":195,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":196,"in":["system","\"\"background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":197,"in":["system","fffred''ffffff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":198,"in":["system","'#fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":199,"in":["system","a1b2c3'　\r\naccentlight\ra1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":200,"in":["system","dark\rdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":201,"in":["system","#\n\rx\n\" \n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":202,"in":["system","red redreda1b2c3=\r\n\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":203,"in":["system","\txaccent selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":204,"in":["system","dark\rmode=="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":205,"in":["system","'a1b2c3 \"selection "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":206,"in":["system","foregroundselectionselectiondarkdarkx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":207,"in":["system","x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":208,"in":["system","light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":209,"in":["system","mode darkfff'="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":210,"in":["system","dark\r\nforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":211,"in":["system"," xdarkforegroundfffx#background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":212,"in":["system","a1b2c3selectionaccentaccenta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":213,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":214,"in":["system","modex\tselection#accentmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":215,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":216,"in":["system","\"\"background'mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":217,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":218,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":219,"in":["system","modeffflight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":220,"in":["system","selection =\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":221,"in":["system","x darkx\"background\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":222,"in":["system","selectionlight=　xmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":223,"in":["system","fff　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":224,"in":["system","fffaccentforeground \n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":225,"in":["system","　dark　red\r \r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":226,"in":["system","\r\n\" xx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":227,"in":["system","accent\r\n \tmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":228,"in":["system","'\t#\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":229,"in":["system","　a1b2c3light\"lightaccentmodeforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":230,"in":["system","lightfff\" accentaccentx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":231,"in":["system","a1b2c3red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":232,"in":["system","xdark\rbackground light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":233,"in":["system","\nforeground　redmode　="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":234,"in":["system","background dark'accent\n "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":235,"in":["system","\r\n\r darkmodebackgrounddark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":236,"in":["system","background\r\nforegroundmodeselectionfffdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":237,"in":["system","=　redlight\t red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":238,"in":["system","##"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":239,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":240,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":241,"in":["system","'selection\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":242,"in":["system","'background\rforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":243,"in":["system"," \n#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":244,"in":["system","accent \nmode light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":245,"in":["system","  lightmodeforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":246,"in":["system","\"\r =\t\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":247,"in":["system"," #'xa1b2c3a1b2c3 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":248,"in":["system","\r\r\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":249,"in":["system","\"#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":250,"in":["system","\r\r#'light\r\nbackground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":251,"in":["system","=fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":252,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":253,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":254,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":255,"in":["system","accenta1b2c3background\nxselectionfff#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":256,"in":["system","lightfffmodedark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":257,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":258,"in":["system","darkmodeselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":259,"in":["system","backgroundredred# mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":260,"in":["system","  \rfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":261,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":262,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":263,"in":["system","\rselection =selectionbackground a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":264,"in":["system","\r \t darklight\tselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":265,"in":["system"," =mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":266,"in":["system","　modebackgroundaccentdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":267,"in":["system","selectiona1b2c3dark fffxbackgroundred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":268,"in":["system","　dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":269,"in":["system","\r\n\r\nlight　 x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":270,"in":["system","dark'\r\n\r\r'background="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":271,"in":["system","accent　selection \t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":272,"in":["system","\r\nbackground=\r\nbackground　accentforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":273,"in":["system"," selection\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":274,"in":["system","= "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":275,"in":["system","foregroundfff'darklight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":276,"in":["system","\"\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":277,"in":["system","#selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":278,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":279,"in":["system","\"selectionforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":280,"in":["system","a1b2c3 '\r\n　x="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":281,"in":["system","\"dark\n\rbackgrounddark'="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":282,"in":["system","selection=dark\t\tbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":283,"in":["system","background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":284,"in":["system","\r\n\ta1b2c3redaccent\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":285,"in":["system","\na1b2c3#\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":286,"in":["system","fff=xx "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":287,"in":["system","\nselectionbackgroundaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":288,"in":["system","\ra1b2c3light　'red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":289,"in":["system","accent#selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":290,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":291,"in":["system","'\rx'red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":292,"in":["system","accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":293,"in":["system","　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":294,"in":["system","accent\tbackground=reddark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":295,"in":["system","\n''a1b2c3\"foregrounddark\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":296,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":297,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":298,"in":["system","accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":299,"in":["system","\r\n backgroundaccentdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":300,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":301,"in":["system","  　selectionx\nmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":302,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":303,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":304,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":305,"in":["system","\r\n\n\n\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":306,"in":["system","lighta1b2c3a1b2c3#accentmodedark\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":307,"in":["system","darkforegroundaccent\t　accent#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":308,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":309,"in":["system","selection\r\nredlightredforeground\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":310,"in":["system","foregroundbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":311,"in":["system","#fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":312,"in":["system","=dark\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":313,"in":["system"," selection\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":314,"in":["system","#accent\"\r\ndarkdark \r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":315,"in":["system","foregroundbackground=x'background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":316,"in":["system","　'\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":317,"in":["system","dark\n\r'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":318,"in":["system","\r="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":319,"in":["system"," ="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":320,"in":["system","\"xfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":321,"in":["system","\r\naccentforeground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":322,"in":["system","background\nfff #"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":323,"in":["system","redaccent\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":324,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":325,"in":["system","a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":326,"in":["system","background modeforeground\nred "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":327,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":328,"in":["system","=  ="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":329,"in":["system","\t\r\nredaccent fff　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":330,"in":["system","selectionaccent　 accentfffmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":331,"in":["system","\tdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":332,"in":["system","accentbackground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":333,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":334,"in":["system","#selectionbackgroundmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":335,"in":["system","　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":336,"in":["system"," 　fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":337,"in":["system","=a1b2c3\r\n\r\nmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":338,"in":["system","\r#x\r\nxdarkred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":339,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":340,"in":["system","reda1b2c3\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":341,"in":["system","'fff\r\n=dark xdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":342,"in":["system","#a1b2c3　'fff "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":343,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":344,"in":["system","reddark\t\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":345,"in":["system","foregroundlight\n##foregroundbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":346,"in":["system","mode\t\r\nbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":347,"in":["system","\t\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":348,"in":["system"," a1b2c3#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":349,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":350,"in":["system","selection'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":351,"in":["system","redlight foregrounda1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":352,"in":["system","dark\ta1b2c3light　\rforeground "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":353,"in":["system","'accentmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":354,"in":["system","\r\r\"\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":355,"in":["system","selectionforeground\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":356,"in":["system","modereddark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":357,"in":["system","　xreddark\rredlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":358,"in":["system","selection\"\"red\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":359,"in":["system","fffredlightaccent\r\nlightbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":360,"in":["system","'darkaccent#light\r\ndark\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":361,"in":["system","selection#a1b2c3 lighta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":362,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":363,"in":["system","#=\nffflight x\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":364,"in":["system","accentforeground\r\nselection\tforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":365,"in":["system","accent\r\n\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":366,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":367,"in":["system","foreground\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":368,"in":["system","\r\na1b2c3　\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":369,"in":["system","selectionbackground\"\"fff\"\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":370,"in":["system","foregroundfff#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":371,"in":["system","=selectionfffxaccentselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":372,"in":["system","' selection foreground redred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":373,"in":["system","\r\ndarkselection\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":374,"in":["system","backgrounddarkred\n\"fffforegroundbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":375,"in":["system","'accent=backgroundred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":376,"in":["system","\r\nred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":377,"in":["system","redfff darkbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":378,"in":["system","\t\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":379,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":380,"in":["system","background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":381,"in":["system","selection#\rlightdark\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":382,"in":["system","backgroundmode#x\"\raccentlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":383,"in":["system","accent# "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":384,"in":["system","modedark　dark\"foregroundbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":385,"in":["system","modeaccent "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":386,"in":["system","#light\t\n\nlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":387,"in":["system","=\tselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":388,"in":["system","\r\n=selection#\ta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":389,"in":["system","'　mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":390,"in":["system","a1b2c3\"accentlightmode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":391,"in":["system","mode\"selection#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":392,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":393,"in":["system","\rfff　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":394,"in":["system","xlightlight\r=modebackground\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":395,"in":["system","light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":396,"in":["system","\n\t\r\nselection red\r\n'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":397,"in":["system","a1b2c3#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":398,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":399,"in":["system","fff\"light\r#dark　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":400,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":401,"in":["system","=selection'x\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":402,"in":["system","selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":403,"in":["system","\t=backgroundlightaccentaccent\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":404,"in":["system","　\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":405,"in":["system","''\t\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":406,"in":["system","x x\" "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":407,"in":["system","darkdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":408,"in":["system","foregrounddark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":409,"in":["system","\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":410,"in":["system","x#\t\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":411,"in":["system","foregroundaccent'xforeground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":412,"in":["system","\rselection\r\nx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":413,"in":["system"," redfff#\rx\r\nselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":414,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":415,"in":["system","darkmodefff accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":416,"in":["system","\"background\t' "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":417,"in":["system","\r\n\nred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":418,"in":["system"," 　\r\nlightbackground\"foregroundforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":419,"in":["system","\r#light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":420,"in":["system","　\r\nmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":421,"in":["system","accent\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":422,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":423,"in":["system","'selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":424,"in":["system"," lightlightbackground\tdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":425,"in":["system"," 'light\t'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":426,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":427,"in":["system","a1b2c3red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":428,"in":["system","\r\n\r\naccentaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":429,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":430,"in":["system","\na1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":431,"in":["system","dark\t\t  fff　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":432,"in":["system","\r\n'　=backgroundx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":433,"in":["system","　　\r\ndark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":434,"in":["system","　\r\nxmode=red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":435,"in":["system","\n\r　='x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":436,"in":["system","selection\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":437,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":438,"in":["system","'\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":439,"in":["system","lightdark=x#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":440,"in":["system","darkfff\r=x "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":441,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":442,"in":["system","light　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":443,"in":["system","　modea1b2c3="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":444,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":445,"in":["system","#foregroundaccentmode'a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":446,"in":["system","#\r\na1b2c3 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":447,"in":["system","fff　\n \n\tdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":448,"in":["system","　 mode#background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":449,"in":["system","light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":450,"in":["system","\rfff'　\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":451,"in":["system","backgrounda1b2c3mode\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":452,"in":["system","foregroundselectiondarka1b2c3selection background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":453,"in":["system","foregroundred'\r=mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":454,"in":["system"," selectionred\r\nlightxmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":455,"in":["system","xaccent=="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":456,"in":["system","　reddarkfffforeground\t "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":457,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":458,"in":["system","=\raccent="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":459,"in":["system","\r\na1b2c3xforeground　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":460,"in":["system","fffforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":461,"in":["system","fff'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":462,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":463,"in":["system","darkaccentlightlightforegroundredbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":464,"in":["system","\rmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":465,"in":["system","' "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":466,"in":["system","=　accent'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":467,"in":["system","accentfff\r\n=\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":468,"in":["system","=\tforegroundselection\r x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":469,"in":["system","redmode\" 　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":470,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":471,"in":["system"," fffdark\rdarkreda1b2c3 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":472,"in":["system","a1b2c3##foregroundfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":473,"in":["system","red\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":474,"in":["system","'foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":475,"in":["system","lightlight　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":476,"in":["system","dark\r\ndarklight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":477,"in":["system"," 　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":478,"in":["system","dark\rselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":479,"in":["system","backgroundselectionselection　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":480,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":481,"in":["system","fff="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":482,"in":["system","\t'\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":483,"in":["system","#\nlight\nforegroundselection\"a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":484,"in":["system","accent\r\n\r \r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":485,"in":["system","\t\tlight\"light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":486,"in":["system","selectionx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":487,"in":["system"," \r\n　\n\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":488,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":489,"in":["system","backgroundforegroundmodeselectionforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":490,"in":["system","fff\r\n backgroundaccentbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":491,"in":["system","dark\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":492,"in":["system","modered x'mode\tlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":493,"in":["system","background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":494,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":495,"in":["system","\n'　　\n xlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":496,"in":["system","foreground　dark\tredred\nred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":497,"in":["system","\r\n##"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":498,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":499,"in":["system","red darkredx\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":500,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":501,"in":["system","red\r  modex\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":502,"in":["system","\rselection\"\nselectionred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":503,"in":["system","\nforegroundselection'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":504,"in":["system","x\"\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":505,"in":["system","'\"\"mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":506,"in":["system","#xforeground　backgroundred "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":507,"in":["system","lightfff \rfff'\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":508,"in":["system","\t=light\ra1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":509,"in":["system","backgrounda1b2c3foregroundx#=\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":510,"in":["system","'darkred accent\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":511,"in":["system","darkaccent　=lightfffbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":512,"in":["system","\nredaccentxselectionmodefffa1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":513,"in":["system"," selectiondark'red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":514,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":515,"in":["system","selectionx#redselection\t\"'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":516,"in":["system","=\r　　\r\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":517,"in":["system","\ndarkmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":518,"in":["system","x'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":519,"in":["system","\tselection\r\nselectionreda1b2c3=light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":520,"in":["system","dark　a1b2c3a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":521,"in":["system"," a1b2c3foreground "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":522,"in":["system","=fffx\r\n\r\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":523,"in":["system"," foreground\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":524,"in":["system","dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":525,"in":["system","\n'backgroundlight\t#red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":526,"in":["system"," \rbackgrounddark\t\nred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":527,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":528,"in":["system","\r\naccentlightxa1b2c3 dark\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":529,"in":["system","selection\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":530,"in":["system","'\r　backgroundxxxdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":531,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":532,"in":["system","modebackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":533,"in":["system","selectionbackground\na1b2c3\tforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":534,"in":["system","accent \r\nmode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":535,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":536,"in":["system","#\n  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":537,"in":["system","light\n =\t=redred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":538,"in":["system","fff "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":539,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":540,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":541,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":542,"in":["system","selection　\taccentfffa1b2c3background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":543,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":544,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":545,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":546,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":547,"in":["system","fffa1b2c3\"\r\n\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":548,"in":["system","modefff\rfffselectionbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":549,"in":["system","red\n'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":550,"in":["system","red red 'dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":551,"in":["system","　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":552,"in":["system","selectionred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":553,"in":["system"," xbackgroundaccent#selectionlight\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":554,"in":["system","#=light\r\n\n\t "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":555,"in":["system"," #a1b2c3accent##"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":556,"in":["system","\n\ndark xforeground\t="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":557,"in":["system","\"accent\r\n\r\ndark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":558,"in":["system","\r\n　\"\tbackgroundred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":559,"in":["system","dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":560,"in":["system","'backgroundbackgroundselection'=xbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":561,"in":["system","a1b2c3\r\n\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":562,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":563,"in":["system","fffselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":564,"in":["system","\naccent\" foreground="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":565,"in":["system","accentmode\t\r  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":566,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":567,"in":["system","selectiona1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":568,"in":["system","\t\r\"\n\r'background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":569,"in":["system","accenta1b2c3accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":570,"in":["system","mode accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":571,"in":["system","\r\n\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":572,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":573,"in":["system","x\rlighta1b2c3\r\nselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":574,"in":["system","background'foregroundfff\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":575,"in":["system","dark backgroundselection'\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":576,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":577,"in":["system"," foreground#accent\nreddark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":578,"in":["system","selection　  　lightlight　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":579,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":580,"in":["system","#xxred\r\r\nselection "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":581,"in":["system","\t foregrounddarkred\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":582,"in":["system","　fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":583,"in":["system","\t\raccentbackground　\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":584,"in":["system","mode=\r\n=ffflight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":585,"in":["system","accentbackgroundredaccentfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":586,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":587,"in":["system","　 red fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":588,"in":["system"," accentred \t\"x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":589,"in":["system","mode accentlight\nbackgroundselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":590,"in":["system","\r\n\"　fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":591,"in":["system"," background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":592,"in":["system"," fff\r\n\na1b2c3accentredbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":593,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":594,"in":["system","\r\n##"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":595,"in":["system","\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":596,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":597,"in":["system","a1b2c3#red accenta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":598,"in":["system","　light　\r\n　background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":599,"in":["system","a1b2c3'darkforegroundfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":600,"in":["system","=\n'light 　foregroundmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":601,"in":["system","lightx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":602,"in":["system","\t\r=light\r\n#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":603,"in":["system","\rffflight dark\tbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":604,"in":["system","lighta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":605,"in":["system"," foregrounda1b2c3darka1b2c3modelightforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":606,"in":["system","　mode'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":607,"in":["system","modebackgroundbackgroundselectionbackground "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":608,"in":["system","light　  selection　selectionforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":609,"in":["system","x\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":610,"in":["system","light'　accent\"#red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":611,"in":["system","fff\n　selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":612,"in":["system","background#x　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":613,"in":["system","accentmode mode '"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":614,"in":["system","\" "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":615,"in":["system"," background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":616,"in":["system","　foregroundbackgroundforegroundforeground \""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":617,"in":["system"," #selection\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":618,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":619,"in":["system","\r'#\t\n=a1b2c3mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":620,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":621,"in":["system","foregroundselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":622,"in":["system","modebackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":623,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":624,"in":["system","\tbackgroundbackground　x　\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":625,"in":["system","#xselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":626,"in":["system","accent\"\n red '"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":627,"in":["system","fff=\rmode\nbackgroundfff'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":628,"in":["system","\r\n \nred　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":629,"in":["system","=red #fffx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":630,"in":["system","\r\naccent\r\n backgroundselectiondark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":631,"in":["system","accentselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":632,"in":["system","\t\r\rredaccentforegroundlighta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":633,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":634,"in":["system","accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":635,"in":["system","　darkdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":636,"in":["system","foreground \" "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":637,"in":["system","'x\t\tdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":638,"in":["system","fff##"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":639,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":640,"in":["system","selectionred'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":641,"in":["system","foregroundforeground'redselectionred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":642,"in":["system","=\nfff\"dark#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":643,"in":["system","accent\"selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":644,"in":["system","xa1b2c3　lightdarka1b2c3selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":645,"in":["system","  modea1b2c3light　light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":646,"in":["system","fff　background\t=red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":647,"in":["system","\t\t'#=　selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":648,"in":["system","light=selection="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":649,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":650,"in":["system","darkforeground "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":651,"in":["system","  \r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":652,"in":["system","modeforegroundfffred#foregroundx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":653,"in":["system","\r\r\n　#\"redbackground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":654,"in":["system","'\t　=\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":655,"in":["system","xselection'\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":656,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":657,"in":["system","\rdark\nredlight=selectionlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":658,"in":["system","background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":659,"in":["system","modemodea1b2c3xforegroundbackgroundforeground\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":660,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":661,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":662,"in":["system","redaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":663,"in":["system","accent\r\nselection\r=ffffff#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":664,"in":["system","\nfffselectiona1b2c3darkselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":665,"in":["system","darkforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":666,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":667,"in":["system","\r\nxlight\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":668,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":669,"in":["system","\rredforeground darkaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":670,"in":["system","accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":671,"in":["system","a1b2c3'selectionred "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":672,"in":["system","\"'modeforegroundaccentforeground'="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":673,"in":["system","#red \r\n　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":674,"in":["system","\r\nselection\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":675,"in":["system","=fffmodexlightlightmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":676,"in":["system","xdarklight ="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":677,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":678,"in":["system","dark\n=#red\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":679,"in":["system","\r\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":680,"in":["system","selection \""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":681,"in":["system","darkfff\r\nxx#mode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":682,"in":["system","\t=dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":683,"in":["system","selectionforegroundaccentfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":684,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":685,"in":["system","\n　lighta1b2c3\t\r\n\"\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":686,"in":["system","=foreground　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":687,"in":["system","backgroundx　selectionlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":688,"in":["system","'light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":689,"in":["system","backgroundmode\tfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":690,"in":["system","light'\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":691,"in":["system","selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":692,"in":["system","\rdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":693,"in":["system","foreground\n\n#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":694,"in":["system","background\t'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":695,"in":["system","'\rxfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":696,"in":["system","light\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":697,"in":["system","\t red selectionfff \t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":698,"in":["system","selection accent\r\n="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":699,"in":["system","mode\treda1b2c3="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":700,"in":["system","backgroundfffforegroundforeground\tmode='"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":701,"in":["system","fffffffffdark=selection "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":702,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":703,"in":["system","backgroundlightredfff  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":704,"in":["system","a1b2c3red\"\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":705,"in":["system","x\t\r\nlight#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":706,"in":["system","mode \na1b2c3 darkbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":707,"in":["system","\r \tred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":708,"in":["system","\r\n　\rbackground\"red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":709,"in":["system"," 　a1b2c3\r\n "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":710,"in":["system","fff\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":711,"in":["system","lightfffmodemode\"foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":712,"in":["system","selection\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":713,"in":["system","　　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":714,"in":["system","red　\r　lightmodered"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":715,"in":["system","selection\naccent　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":716,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":717,"in":["system","\"red\r\n\"\raccentbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":718,"in":["system","\r\"foreground=#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":719,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":720,"in":["system","backgrounddarklight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":721,"in":["system","#\ra1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":722,"in":["system","accent\n\n=a1b2c3\n'mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":723,"in":["system","xx　modeaccent\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":724,"in":["system","'accent##foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":725,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":726,"in":["system","redselectionred a1b2c3#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":727,"in":["system","foregroundfff#foregroundaccentmode \t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":728,"in":["system","==light\t\r\nforeground\r\nselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":729,"in":["system","xdark\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":730,"in":["system","mode\t= "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":731,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":732,"in":["system","foregroundforegroundxlight\" a1b2c3mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":733,"in":["system","\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":734,"in":["system","\rlightredlight=#=\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":735,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":736,"in":["system","\r\naccentredfff\r\r#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":737,"in":["system","\"#\r\r\nmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":738,"in":["system","\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":739,"in":["system"," =foreground=\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":740,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":741,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":742,"in":["system","fff\tselectionaccent=fff\r\n\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":743,"in":["system","background#=a1b2c3\"selection\tfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":744,"in":["system","accent=　 accentbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":745,"in":["system"," \raccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":746,"in":["system","\"\t\n 'accent\t　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":747,"in":["system","a1b2c3a1b2c3darkred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":748,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":749,"in":["system","redx dark\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":750,"in":["system","modebackgroundaccent\r\na1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":751,"in":["system","　'red\tredred\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":752,"in":["system","redselectionfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":753,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":754,"in":["system","a1b2c3accent \""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":755,"in":["system","foreground\nmodebackground'modeselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":756,"in":["system","lightfffselection\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":757,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":758,"in":["system","accentlight\r\na1b2c3a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":759,"in":["system","'foregroundbackgrounddark\n\rx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":760,"in":["system","mode\t'\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":761,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":762,"in":["system","red\r=background\r ='"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":763,"in":["system","\tbackground\ndark\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":764,"in":["system","=background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":765,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":766,"in":["system","\r\" modemode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":767,"in":["system","'lightfffaccentmode 　　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":768,"in":["system","\"a1b2c3=dark \nlightfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":769,"in":["system","accentforegrounddark' \r\naccentforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":770,"in":["system","accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":771,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":772,"in":["system","\rfffaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":773,"in":["system","selection'#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":774,"in":["system","　xredselectionfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":775,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":776,"in":["system","a1b2c3\r\nlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":777,"in":["system","\tlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":778,"in":["system","\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":779,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":780,"in":["system","redforeground\tbackgroundmodedark\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":781,"in":["system","accent#light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":782,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":783,"in":["system","\"fff\"' a1b2c3xa1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":784,"in":["system","foregroundmodefffforeground\tlightmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":785,"in":["system","moderedxforeground selection \n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":786,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":787,"in":["system","\"=lightlightred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":788,"in":["system","\r\ndark\rfffaccent\t= "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":789,"in":["system","mode#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":790,"in":["system","\r\nlightselection'selectionx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":791,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":792,"in":["system","　x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":793,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":794,"in":["system","xlight "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":795,"in":["system","accentbackgroundmodeaccent\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":796,"in":["system","\rbackground\nfffforeground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":797,"in":["system","redselectiondarkmode\tselection'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":798,"in":["system","modeforeground\"'　selection\rforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":799,"in":["system","=\ra1b2c3#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":800,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":801,"in":["system","foreground red\t\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":802,"in":["system","accentselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":803,"in":["system","accent\"accent'light'\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":804,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":805,"in":["system","=modefff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":806,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":807,"in":["system","\r\nred= \" \r\n　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":808,"in":["system","selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":809,"in":["system","#\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":810,"in":["system","\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":811,"in":["system","\t'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":812,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":813,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":814,"in":["system","accent 'a1b2c3foreground="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":815,"in":["system","fff backgroundselectiondark\taccentbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":816,"in":["system"," =red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":817,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":818,"in":["system","mode=a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":819,"in":["system","mode#\"a1b2c3a1b2c3background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":820,"in":["system","background\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":821,"in":["system","\nx#\nforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":822,"in":["system","\tbackground=\" "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":823,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":824,"in":["system","mode\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":825,"in":["system","background="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":826,"in":["system","x\"modeselection'fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":827,"in":["system","\r\n=a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":828,"in":["system","　 xa1b2c3\"light\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":829,"in":["system","a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":830,"in":["system","lightdarkbackgroundmode#light　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":831,"in":["system","a1b2c3darklightforeground\r\nx foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":832,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":833,"in":["system","'\n\tdarkred=accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":834,"in":["system"," \r\n="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":835,"in":["system","\n '"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":836,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":837,"in":["system","modebackground\tredbackground#red#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":838,"in":["system","background \n \r\n'dark'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":839,"in":["system","dark\"'\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":840,"in":["system","redxselection\"\r\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":841,"in":["system"," #'fffa1b2c3\n'background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":842,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":843,"in":["system","a1b2c3red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":844,"in":["system","  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":845,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":846,"in":["system","\"mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":847,"in":["system"," foreground x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":848,"in":["system","\nmodelightaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":849,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":850,"in":["system"," \n=\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":851,"in":["system","\r accent\rbackground　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":852,"in":["system","'=x'\t\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":853,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":854,"in":["system","\tbackgroundred ffflightbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":855,"in":["system","　=\"darkmodexxx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":856,"in":["system","\nfffxxbackground\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":857,"in":["system","a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":858,"in":["system","darkaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":859,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":860,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":861,"in":["system"," a1b2c3accentdarkselection　dark'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":862,"in":["system","accent#\r\n' "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":863,"in":["system","a1b2c3\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":864,"in":["system","fffaccentdark'\r\t\"\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":865,"in":["system","　x\r\n\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":866,"in":["system","\"accentbackground'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":867,"in":["system","foregroundlight\n\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":868,"in":["system","　red mode#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":869,"in":["system","=background \tdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":870,"in":["system","a1b2c3fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":871,"in":["system","a1b2c3'red=mode = "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":872,"in":["system","\rlightredaccent\"background light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":873,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":874,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":875,"in":["system","accent modelight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":876,"in":["system","a1b2c3　\nbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":877,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":878,"in":["system","\r'modered "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":879,"in":["system","accentforegrounda1b2c3background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":880,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":881,"in":["system","　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":882,"in":["system","selectionselection #"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":883,"in":["system","dark　selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":884,"in":["system","\r\nselectionaccent\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":885,"in":["system","\"a1b2c3backgroundselection reda1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":886,"in":["system","a1b2c3\r\n\t#　\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":887,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":888,"in":["system","\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":889,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":890,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":891,"in":["system","fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":892,"in":["system","#'　selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":893,"in":["system","foregroundselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":894,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":895,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":896,"in":["system","light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":897,"in":["system","= darkdark="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":898,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":899,"in":["system","redselectionbackgroundbackgroundforegroundffflight　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":900,"in":["system","\rfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":901,"in":["system","=selectionlightdarkmodeselection red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":902,"in":["system","\n\r\n\nmodea1b2c3'selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":903,"in":["system","fffdarkdarkaccentred\"redx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":904,"in":["system","'foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":905,"in":["system","\r\"mode　　 fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":906,"in":["system","\n\r\nselection=selection==a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":907,"in":["system","# accentaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":908,"in":["system","x\"=ffffff　a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":909,"in":["system","=fff\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":910,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":911,"in":["system","fffselection\t\n\nlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":912,"in":["system","darkaccent\r\n\ra1b2c3'x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":913,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":914,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":915,"in":["system","xa1b2c3foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":916,"in":["system"," 'background\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":917,"in":["system","　xlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":918,"in":["system","accent\"\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":919,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":920,"in":["system","\tred mode#\n\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":921,"in":["system"," foregroundmodedarka1b2c3light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":922,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":923,"in":["system","=　 light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":924,"in":["system","foregroundredaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":925,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":926,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":927,"in":["system","selection　a1b2c3=xfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":928,"in":["system","fffmodered"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":929,"in":["system","#light a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":930,"in":["system","foreground　\r\n\r\n\tx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":931,"in":["system","accentx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":932,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":933,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":934,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":935,"in":["system","backgroundmodered"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":936,"in":["system","'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":937,"in":["system","redx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":938,"in":["system","#fff\n\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":939,"in":["system","\rred  fff#\r\n\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":940,"in":["system","\tfff \tlightdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":941,"in":["system","fff\tbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":942,"in":["system","light\r\n'red\rforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":943,"in":["system"," 'a1b2c3foreground\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":944,"in":["system","light　accent\ra1b2c3foreground　\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":945,"in":["system","=　 \t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":946,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":947,"in":["system","#\r\n\t lightselectionaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":948,"in":["system","\"="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":949,"in":["system"," red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":950,"in":["system","dark modelightselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":951,"in":["system","='='"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":952,"in":["system","'redaccentforeground light　="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":953,"in":["system","dark\tredforegroundselection'　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":954,"in":["system","　\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":955,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":956,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":957,"in":["system","#= ="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":958,"in":["system","selection\n\txforegroundlightmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":959,"in":["system","xlightdarkbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":960,"in":["system","x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":961,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":962,"in":["system","=a1b2c3\r\n=selection\rred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":963,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":964,"in":["system","\t=light\t' "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":965,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":966,"in":["system","x#dark　\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":967,"in":["system","\r\raccentred "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":968,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":969,"in":["system","#\t'　=　\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":970,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":971,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":972,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":973,"in":["system","x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":974,"in":["system"," a1b2c3x#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":975,"in":["system","accent=a1b2c3\r\n\"　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":976,"in":["system","\r\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":977,"in":["system","backgroundx#\ra1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":978,"in":["system","accentlighta1b2c3dark\txlight　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":979,"in":["system","  　\t="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":980,"in":["system","darka1b2c3 background\r\nred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":981,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":982,"in":["system","\n　background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":983,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":984,"in":["system","selection\tforeground\t　\" "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":985,"in":["system","reda1b2c3x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":986,"in":["system","backgrounddarkffffff　'accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":987,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":988,"in":["system"," fff\"lightx\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":989,"in":["system","background\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":990,"in":["system","\r\n\r\naccent\n\r a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":991,"in":["system","a1b2c3selectionaccent#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":992,"in":["system","　x 'selectionaccentreda1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":993,"in":["system","darkbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":994,"in":["system","foregrounddark=mode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":995,"in":["system","　modeaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":996,"in":["system"," foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":997,"in":["system","\rxxaccent\nbackground\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":998,"in":["system","=\rselection="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":999,"in":["system","accentselectionselection　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1000,"in":["system","selection\txred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1001,"in":["system"," \na1b2c3 \nmode　light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1002,"in":["system","#foreground \n#foreground\n　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1003,"in":["system","dark light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1004,"in":["system","dark\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1005,"in":["system","foregroundxlightaccent'foregroundlight　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1006,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1007,"in":["system","red\"light\rfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1008,"in":["system","backgroundx\r="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1009,"in":["system","background\"light\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1010,"in":["system","\r\n\r\n'="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1011,"in":["system","darkmode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1012,"in":["system","'\nmode'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1013,"in":["system","\r\nreddark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1014,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1015,"in":["system","background'\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1016,"in":["system","# \nforeground fff\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1017,"in":["system","background foreground= \t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1018,"in":["system","lightaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1019,"in":["system","　backgroundforeground "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1020,"in":["system","=dark\rbackground#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1021,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1022,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1023,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1024,"in":["system","=accentbackground=ffflight=light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1025,"in":["system","\rlightselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1026,"in":["system","\r\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1027,"in":["system","\n background\r\n\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1028,"in":["system","\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1029,"in":["system","redxmode="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1030,"in":["system","dark \"\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1031,"in":["system","background red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1032,"in":["system","\tlight#x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1033,"in":["system","accent\r\r\n\r\"foreground=accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1034,"in":["system","\r\n'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1035,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1036,"in":["system","fff#\rred\na1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1037,"in":["system","\r\n\"mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1038,"in":["system","dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1039,"in":["system","\raccentselectionmodemode "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1040,"in":["system","\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1041,"in":["system"," #selection=selectiona1b2c3# "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1042,"in":["system","a1b2c3ffffffx　selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1043,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1044,"in":["system","fff\r\nfff　#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1045,"in":["system","=selectionfff\r\n\r#foregroundselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1046,"in":["system","\n#xmode\n'　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1047,"in":["system","accentselectionbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1048,"in":["system","a1b2c3foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1049,"in":["system","\r\nred\rforeground#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1050,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1051,"in":["system","accent\" =backgroundfff'accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1052,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1053,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1054,"in":["system","x# x\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1055,"in":["system","\r\nforeground=　 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1056,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1057,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1058,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1059,"in":["system","foreground\"lightfff\"foreground background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1060,"in":["system","\"a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1061,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1062,"in":["system","#modelighta1b2c3selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1063,"in":["system","# =\r\n\n\t 　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1064,"in":["system","\r\n\"foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1065,"in":["system","　\tlightdarkselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1066,"in":["system","\nlightbackgroundmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1067,"in":["system","a1b2c3=fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1068,"in":["system","\ta1b2c3accent\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1069,"in":["system","dark\r\nbackground'\"\"　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1070,"in":["system","\na1b2c3#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1071,"in":["system","\r\n\tmodea1b2c3 selection\n\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1072,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1073,"in":["system","'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1074,"in":["system","fff\ta1b2c3\rxlightmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1075,"in":["system","\n\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1076,"in":["system","foregroundfffforegroundred'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1077,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1078,"in":["system"," foregroundselection\rred=\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1079,"in":["system","foregrounda1b2c3\r#\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1080,"in":["system","fff foreground'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1081,"in":["system","red\n dark#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1082,"in":["system","\"'accent="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1083,"in":["system","a1b2c3red  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1084,"in":["system","light'dark\rbackground\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1085,"in":["system","  fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1086,"in":["system","ffffff　darkbackgroundforegroundlight\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1087,"in":["system","　\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1088,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1089,"in":["system","a1b2c3background#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1090,"in":["system","\n# "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1091,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1092,"in":["system","\nlight　background\r\nmodefff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1093,"in":["system","' selection ' darkx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1094,"in":["system","'background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1095,"in":["system","\r\nx\r\ndarkforegroundaccent　foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1096,"in":["system","\"accent　fff=a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1097,"in":["system","background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1098,"in":["system","\r\nforeground =\r\nx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1099,"in":["system","x xfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1100,"in":["system","selectionredlight#foreground\tbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1101,"in":["system","\"\t accentred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1102,"in":["system","accentselectionselectionbackgroundaccentforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1103,"in":["system","#\ndark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1104,"in":["system","lightdark\r\nmodefff#\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1105,"in":["system"," xfffred#\r\na1b2c3x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1106,"in":["system","accentselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1107,"in":["system","mode fff=\ra1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1108,"in":["system","foregroundselectionx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1109,"in":["system","x#mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1110,"in":["system","=\r\n#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1111,"in":["system","accentfffxbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1112,"in":["system"," \n\"background#selectionred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1113,"in":["system","foreground#=x\r\n darka1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1114,"in":["system","\nredfff light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1115,"in":["system","ffflight\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1116,"in":["system","backgroundmode \"\r\nmodea1b2c3accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1117,"in":["system","mode\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1118,"in":["system","\"\r\n'xdark　selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1119,"in":["system","lightbackgroundaccent　fffforegroundlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1120,"in":["system","mode  \"'\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1121,"in":["system","\n\"=# fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1122,"in":["system","\t=' =selectiondark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1123,"in":["system","selection\r#' "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1124,"in":["system","x 'fff\"\tlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1125,"in":["system","lightfffxx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1126,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1127,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1128,"in":["system","\rmode\r\nmode\n "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1129,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1130,"in":["system","'accent\r\ndarkdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1131,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1132,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1133,"in":["system","background　darkx selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1134,"in":["system","　\nfff 　\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1135,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1136,"in":["system","'x\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1137,"in":["system","==　accentxmodex"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1138,"in":["system","\"foregroundfff\"'selectionred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1139,"in":["system","\r\n\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1140,"in":["system","fff　light  \n\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1141,"in":["system","redfff'redselection "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1142,"in":["system","'\r\n\nxaccent'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1143,"in":["system","lightaccent　light'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1144,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1145,"in":["system","darka1b2c3selectionforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1146,"in":["system","\" selection　fffxdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1147,"in":["system","redbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1148,"in":["system","\"'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1149,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1150,"in":["system","fffx　lightlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1151,"in":["system"," 　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1152,"in":["system","\r\n\"foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1153,"in":["system","darkforegroundlightmode\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1154,"in":["system","\r　accentfff　 "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1155,"in":["system","redmodeaccentbackgroundx\r\n\t\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1156,"in":["system","dark#'\"#redforeground'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1157,"in":["system","redlight' redlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1158,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1159,"in":["system","accentdark\rlightforegroundfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1160,"in":["system","mode'=x#x\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1161,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1162,"in":["system","\nlight#lighta1b2c3fff'a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1163,"in":["system","dark=# "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1164,"in":["system","redredselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1165,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1166,"in":["system","= fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1167,"in":["system","　reda1b2c3\"lightaccent "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1168,"in":["system"," #accent "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1169,"in":["system","\nlight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1170,"in":["system","a1b2c3dark#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1171,"in":["system","\"#\r\naccentbackground\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1172,"in":["system","background#mode\r=mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1173,"in":["system","#="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1174,"in":["system","foreground#reddarkforegroundmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1175,"in":["system","\"fffselection a1b2c3#fff\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1176,"in":["system","selection background= "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1177,"in":["system","accent#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1178,"in":["system","selection="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1179,"in":["system","light "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1180,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1181,"in":["system","#selectiona1b2c3\" 　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1182,"in":["system","accent#="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1183,"in":["system","light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1184,"in":["system","red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1185,"in":["system","redlightfff\"background #selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1186,"in":["system","modelight\rmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1187,"in":["system","\r\n=background　redbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1188,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1189,"in":["system","\r\nfffa1b2c3foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1190,"in":["system","a1b2c3fffredxredlight　'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1191,"in":["system","  \"#a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1192,"in":["system","selection #foregrounda1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1193,"in":["system","foregroundmode\r\nforegrounda1b2c3　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1194,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1195,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1196,"in":["system"," xlight'reda1b2c3=red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1197,"in":["system","accenta1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1198,"in":["system","backgrounddark'red\r\ndark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1199,"in":["system","fffselectionbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1200,"in":["system","\t mode\raccent "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1201,"in":["system","light\nforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1202,"in":["system"," ="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1203,"in":["system","'modemodea1b2c3=  x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1204,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1205,"in":["system","mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1206,"in":["system","="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1207,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1208,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1209,"in":["system"," '"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1210,"in":["system","=  modea1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1211,"in":["system","\"accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1212,"in":["system","　fff#foreground\rdark\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1213,"in":["system","'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1214,"in":["system","selection="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1215,"in":["system","'redforegroundfff#x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1216,"in":["system","background '\r\n\"xdarkx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1217,"in":["system","fff \rmode\tred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1218,"in":["system","'selection\"=xx\r'"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1219,"in":["system","'foreground "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1220,"in":["system","background\rmode=#red "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1221,"in":["system","=red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1222,"in":["system","foreground\"\tmodedarkfffx\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1223,"in":["system","\t\nred\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1224,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1225,"in":["system","\tdarklightforeground'foreground  "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1226,"in":["system","'selection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1227,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1228,"in":["system","#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1229,"in":["system","xredlightforegrounddark\t\t\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1230,"in":["system","background\r\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1231,"in":["system","\r\naccentforeground\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1232,"in":["system","darklight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1233,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1234,"in":["system","mode\tfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1235,"in":["system","\r\n\"　x "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1236,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1237,"in":["system","\r="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1238,"in":["system"," fff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1239,"in":["system","\r\nselectionfffforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1240,"in":["system"," dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1241,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1242,"in":["system"," mode dark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1243,"in":["system","\n=#modex"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1244,"in":["system","\rlightred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1245,"in":["system","\"　accent\"\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1246,"in":["system","background''\nlightbackgrounda1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1247,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1248,"in":["system","foreground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1249,"in":["system","\rforeground\r background"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1250,"in":["system","a1b2c3"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1251,"in":["system","foreground= light  　\t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1252,"in":["system","'darkbackground\r\n \t"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1253,"in":["system","light"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1254,"in":["system","=moderedred\ra1b2c3'\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1255,"in":["system","selection　\r'\rlight "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1256,"in":["system","darkforeground  x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1257,"in":["system","\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1258,"in":["system","\"\t \tforeground#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1259,"in":["system","darklight　selectionx"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1260,"in":["system","redforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1261,"in":["system","dark'ffflight"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1262,"in":["system"," \r\r\n　red\"dark\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1263,"in":["system","=　selection="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1264,"in":["system","red'accent\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1265,"in":["system","accent\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1266,"in":["system","\t　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1267,"in":["system","selectionlightdark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1268,"in":["system","a1b2c3 \n backgroundlightred"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1269,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1270,"in":["system","foregrounddarka1b2c3fffaccentfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1271,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1272,"in":["system"," 　　 　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1273,"in":["system","foregroundselectionforegroundbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1274,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1275,"in":["system","accent\nxfff\t="],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1276,"in":["system","selection\r\t \r mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1277,"in":["system","accenta1b2c3a1b2c3#accentx#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1278,"in":["system","\r\nlight\r\n\r\n "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1279,"in":["system","=dark\nselection\"\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1280,"in":["system","accent=\r\"redforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1281,"in":["system","darkaccent#accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1282,"in":["system","selection  '\""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1283,"in":["system","selectionaccent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1284,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1285,"in":["system","#background\"dark=selectionforeground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1286,"in":["system"," accent\"foreground \r\nbackground"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1287,"in":["system","\r\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1288,"in":["system","#\r#"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1289,"in":["system","\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1290,"in":["system","dark\taccentlight #"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1291,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1292,"in":["system","#\n　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1293,"in":["system","accentxselection\r\n\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1294,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1295,"in":["system","\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1296,"in":["system","　red\"\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1297,"in":["system","redmode= "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1298,"in":["system","mode\rlightfff"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1299,"in":["system","background'accent　 mode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1300,"in":["system","'accent\n\r\nforegroundredmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1301,"in":["system","fffmode\ta1b2c3x"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1302,"in":["system","#==\nmode"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1303,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1304,"in":["system","\n"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1305,"in":["system","fffbackground\r"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1306,"in":["system","a1b2c3fffmode'red"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1307,"in":["system","lightx'\r\ndark"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1308,"in":["system","modexaccent　"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1309,"in":["system"," "],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1310,"in":["system","accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1311,"in":["system"," \r\nselection"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1312,"in":["system","xmoderedaccent \"accent"],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1313,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}
+{"case":1314,"in":["system",""],"out":"=1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e"}

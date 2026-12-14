@@ -1,0 +1,137 @@
+# Core domain rules in Kern
+
+The pure rules of P3 Code (no I/O): thread links, model names, citations,
+send grace, drafts, branches and the model catalog. They live in one Kern
+program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
+cases on standard input and writes framed results, so one build checks
+thousands of cases.
+
+## Pieces
+
+| Rule | Rust source | Cases |
+| --- | --- | --- |
+| `pull_label` | `src/thread_link.rs` `pull_label` | 654 |
+| `link_parse` | `src/thread_link.rs` `ThreadLink::parse`, `at_start` | 1,569 |
+| `link_markdown` | `src/thread_link.rs` `ThreadLink::markdown`, `url` | 444 |
+| `link_find` | `src/thread_link.rs` `find`, `labelled` | 3,045 |
+| `case_table` | Rust's `char::to_uppercase` and `to_lowercase` for every code point | 1 (the whole table) |
+| `model_name` | `src/names.rs` `model_name` | 2,670 |
+| `short_name` | `src/names.rs` `short_name` | 5,524 |
+| `local_prompt` | `src/send_grace.rs` `local_prompt` | 849 |
+| `body_valid` | `src/store.rs` `validate` | 350 |
+| `image_type` | `src/attachment_type.rs` `image_type` (raw bytes) | 906 |
+| `palette` | `src/appearance.rs` `palette`, `parse` (raw theme file bytes) | 1,315 |
+| `char_props` | Rust's `char::is_alphabetic`, `is_lowercase`, `is_uppercase`, `is_whitespace`, `is_numeric` for every code point | 1 (every run) |
+| `model_key` | `src/interface.rs` `Interface::validate`, `valid_key`; `src/accounts.rs` `valid_name`; `src/model.rs` `valid_model_id` | 525 |
+| `preset` | `src/interface.rs` `Interface::validate` presets, `valid_effort` | 21 |
+| `pref_limits` | `src/interface.rs` `Interface::validate` collection limits | 12 |
+| `quote_location` | `src/citation.rs` `Citation::validate` (location, hash and span; `src/work.rs` `valid_turn`) | 53 |
+| `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
+
+`kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
+and the five `text/props/*.kn` property functions, found through
+`KERN_TREE`, followed by `core.kn`, then compares every rule. Build errors
+name lines of that joined file, so subtract the length of the Kern files to
+find the line in `core.kn`.
+
+A piece counts as ported when `check` passes every frozen case, including
+malformed UTF-8, empty and oversized inputs.
+
+## Reference cases
+
+`examples/kern_core_reference` (a Rust example in this repository) freezes
+the reference. For each piece it writes `reference/NAME.in`, `NAME.out` and
+`NAME.jsonl` (the same pairs, readable). Regenerate only when the Rust rule
+changes on purpose:
+
+```sh
+cargo run --example kern_core_reference -- kern/core/reference
+```
+
+Most rules take text. `image_type` and `palette` take raw bytes, as the Rust
+code does, so their fields are never tagged `!`; `palette` checks UTF-8
+itself, as Rust's `read_to_string` does. The example compiles
+`src/attachment_type.rs` itself through `#[path]`, since the module is
+private, and runs again with a private, empty `XDG_STATE_HOME` so the palette
+cases write their own theme file and never read the user's.
+
+Framing: a case is a fixed number of fields, each a little-endian u32 length
+and its bytes. A result is one field whose first byte is a tag: `=` a value,
+`-` none, `!` a field that is not UTF-8. Rust rejects such a field at the
+`&str` boundary before the rule runs, so the Kern piece must reject it too.
+
+## Text in Kern: findings
+
+First experiment: `pull_label` written as task code over byte buffers. It
+passed all 654 cases on its first build, and two mutants (a narrowed digit
+range, a missing surrogate check) each fail the check.
+
+- Decision: text in Kern is task code over UTF-8 byte slices, with
+  general byte operations as built-ins. No separate text type is needed
+  for these rules. The missing piece was validation, now the `utf8`
+  built-in. Kern's `docs/text.md` describes the shared form, which also
+  serves table text cells and decoded JSON strings (arena bytes, start and
+  length words, null as length -1).
+- Task code over byte buffers is enough for the rule itself: `rfindbyte`,
+  byte loops, `put` and `copybytes` cover it in 25 lines.
+- About 70 of its 100 lines are not the rule: reading the stream, framing and
+  UTF-8 validation. Every piece repeats them because Kern has no way to share
+  code between files.
+- Procedures take only numbers, so text helpers name their buffer directly.
+  One input arena plus slices (offset, length) works for read-only text.
+- `is(b,n,"literal")` compares only at offset 0. Rules that compare a slice
+  in the middle of a buffer with a literal (aliases, prefixes) need a copy
+  first: `cmpbytes(inp,s,lit,0,put(lit,0,"claude-"))` writes the literal to
+  a scratch buffer and uses its length in one expression.
+- Model names capitalize with Rust's full Unicode uppercase, where one
+  character can become two or three. `case_table` pins Kern's tables
+  against Rust's own mapping for all 1,114,112 code points, byte for byte;
+  `model_name` adds slugs whose first letter uppercases to one, two or
+  three characters of every UTF-8 length.
+- Word lists (the 29 variant words of `short_name`) are one buffer of
+  space-separated words; a word is a member when `findbytes` finds it with a
+  space on each side. That works because words never hold spaces.
+- Provider names accept any Unicode letter or number (`is_alphanumeric`),
+  so Kern gained the Unicode 17 properties Rust's `char` methods use.
+  `char_props` pins all five against Rust for every code point, and
+  White_Space in `core.kn` now comes from Kern's `is_white_space`.
+- The preference rules are the pure half of P3's interface settings. The
+  settings live as JSON in the store (`interface.body`, with a legacy
+  window form); porting them to Kern records waits on Kern's JSON
+  decoding, after which a reader for the old JSON keeps users' settings.
+- Quotes are the first rule that builds a long prompt: `quote_prefix`
+  writes the prefix straight into the output and rolls back to an error
+  on the budget check, as Rust drops its partial `String`. UTF-16 lengths
+  are a byte count: every lead byte is one unit and a four-byte lead is
+  two.
+- Rust parses quote numbers as `i64` and spans as `usize`. The cases stay
+  within `i64`; a span above that is a parse failure in Kern and a
+  validation failure in Rust, and both reject it.
+- Two Kern rules cost debugging time: strings have no escapes (`"\n"` is a
+  backslash and an `n`; use `chr(10)`), and a procedure called as a
+  statement must return 0, or the task stops with only "task failed (I/O,
+  range or overflow)".
+- The three built-in palettes are a native Kern `table` converted from the
+  constants in `src/appearance.rs`, so a palette is a row number.
+- Theme files are read line by line with `findbyte`; Unicode `trim` on keys
+  and ASCII white space splitting on values are separate helpers, as in
+  Rust, and the references tell them apart.
+- Mutants: every limit (32 parts, 32 pieces, 32 dotted parts, 96
+  characters, 25-byte vendors, 12-byte variant words), each family and
+  alias, and the third uppercase character fails the check when changed.
+  Two surviving mutants are equivalent: a single trailing letter is never a
+  version whether stripped or not, and no uppercase is U+07FF or U+FFFF.
+
+## Kern gaps
+
+| Gap | Status |
+| --- | --- |
+| No UTF-8 validation primitive; each program carried a hand-written decoder | closed by Kern `31b2dc6` (`utf8`, docs/text.md) |
+| No Unicode case mapping | closed by Kern `639c03f` (`text/case.kn`, Unicode 17, the version Rust 1.99 uses) |
+| No Unicode character properties (alphabetic, numeric, case, white space) | closed by Kern `f503df4` (`text/props`, Unicode 17) |
+| Every pure helper must be called from the task (E16), so a file of helpers cannot be shared unless a program uses all of them | open: one property per file |
+| A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
+| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
+| Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
+| A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
+| `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |

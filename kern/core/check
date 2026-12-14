@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build core.kn and compare each rule's results with the outputs frozen
+# from the Rust code: `core NAME < reference/NAME.in` must equal NAME.out.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/tmp}/kern-core.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+# The rules use Kern's Unicode case tables and character properties, so
+# the program is those files followed by core.kn.
+parts=()
+for part in case.kn props/alphabetic.kn props/lowercase.kn props/uppercase.kn \
+  props/numeric.kn props/white_space.kn; do
+  if [ ! -f "$KERN_TREE/text/$part" ]; then
+    echo "FAIL core.kn: $KERN_TREE/text/$part not found; set KERN_TREE to a Kern checkout"; exit 1
+  fi
+  parts+=("$KERN_TREE/text/$part")
+done
+cat "${parts[@]}" "$here/core.kn" >"$work/core.kn"
+if ! "$KERN" --json build "$work/core.kn" --io -o "$work/core" 2>"$work/build.err"; then
+  echo "FAIL core.kn: build"; cat "$work/build.err"; exit 1
+fi
+status=0
+for cases in "$here"/reference/*.in; do
+  name=$(basename "$cases" .in)
+  if ! "$work/core" "$name" <"$cases" >"$work/$name.got" 2>"$work/$name.err"; then
+    echo "FAIL $name: exit status"; cat "$work/$name.err"; status=1; continue
+  fi
+  if cmp -s "$work/$name.got" "$here/reference/$name.out"; then
+    echo "ok   $name ($(python3 "$here/compare.py" --count "$here/reference/$name.out") cases)"
+  else
+    echo "FAIL $name"
+    python3 "$here/compare.py" "$here/reference/$name.out" "$work/$name.got" "$here/reference/$name.jsonl" || true
+    status=1
+  fi
+done
+exit $status
