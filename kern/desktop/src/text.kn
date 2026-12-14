@@ -423,14 +423,13 @@
     return end;
   }
 
-  proc note_line(s, first, stop, f, record_, limit: f32) {
+  proc measured_stop(first, stop) {
     var last = stop;
     while last > first && atoms[last-1].kind != 0 { last = last - 1; }
-    var p = s;
-    if first > 0 { p = atoms[first-1].stop; }
-    var q = p;
-    if last > first { q = atoms[last-1].stop; }
-    tall = tall + line_h(p, q - p, f);
+    return last;
+  }
+
+  proc measured_width(first, last, stop, limit: f32): f32 {
     var total = f64(0);
     var i = first;
     while i < last {
@@ -446,7 +445,17 @@
         i = i + 1;
       }
     }
-    let width_ = run_width(total);
+    return run_width(total);
+  }
+
+  proc note_line(s, first, stop, f, record_, limit: f32) {
+    let last = measured_stop(first, stop);
+    var p = s;
+    if first > 0 { p = atoms[first-1].stop; }
+    var q = p;
+    if last > first { q = atoms[last-1].stop; }
+    tall = tall + line_h(p, q - p, f);
+    let width_ = measured_width(first, last, stop, limit);
     widest = fmax(widest, width_);
     if record_ == 1 {
       var end = 0;

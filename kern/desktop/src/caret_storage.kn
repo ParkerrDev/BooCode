@@ -1,0 +1,11 @@
+  # Scratch for the current field query, in 64ths relative to the field.
+  var field_left;
+  var field_right;
+  var field_top;
+  var field_bottom;
+  var field_view;
+  var field_step;
+  var field_scroll;
+  var field_origin;
+  var field_baseline;
+  var newline_width:f32;

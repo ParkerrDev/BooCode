@@ -304,7 +304,8 @@
       if key == 30 { export_editors(); }
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
-      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 {
+      if key == 36 { caret_query(); }
+      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 {
         let before_ = base_ap;
         if live_event() == 1 {
           if base_ap != before_ {

@@ -1,0 +1,189 @@
+  # Inverse of pointer_byte for the active plain field. The caller owns
+  # scroll and supplies a directed range in the last frame's source bytes.
+  proc active_field() {
+    let pane = win(put(name, 0, "pane"));
+    var i = nodes;
+    while i > 0 {
+      i = i - 1;
+      if nrole[i] == 5 && focus_pane[i] == pane { return i; }
+    }
+    return -1;
+  }
+
+  # Check the two endpoints together, starting with complete prefix
+  # context. A scalar boundary inside a joined sequence is insufficient.
+  proc field_range(n, a, b) {
+    var p = 0;
+    while p < a { p = gb_scan(p, n, 18, 1); }
+    if p != a { return 0; }
+    while p < b { p = gb_scan(p, n, 18, 1); }
+    if p != b { return 0; }
+    return 1;
+  }
+
+  # Parley rounds the ascender and descender separately before dividing
+  # line leading. Rune highlights a newline with a quarter of their raw sum.
+  proc field_metrics(f) {
+    set_style(f);
+    let scale = from_bits32(u64(text_pixels[f])) / f32(font_metrics[0].units);
+    let up_ = f32(font_metrics[0].ascent) * scale;
+    let down_ = f32(-font_metrics[0].descent) * scale;
+    newline_width = (up_ + down_) / f32(4);
+    let half = f64(1) / f64(2);
+    let asc = i64(floor64(f64(up_) + half));
+    let desc = i64(floor64(f64(down_) + half));
+    field_baseline = (field_step / 64 + asc - desc) / 2 * 64;
+    return 0;
+  }
+
+  proc source_byte(s, at) {
+    if at == 0 { return 0; }
+    return atoms[at-1].stop - s;
+  }
+
+  proc field_x(s, n, first, stop, at): f32 {
+    var i = first;
+    var p = source_byte(s, first);
+    var x = f32(0);
+    while i < stop && p < at {
+      if atoms[i].kind == 2 { return x; }
+      let next = wrap_stop(s, n, i);
+      let end = source_byte(s, next);
+      let advance = group_advance(i, next);
+      if at < end {
+        let step = grapheme_step(p, end, advance);
+        while p < at {
+          p = gb_scan(p, end, 18, 1);
+          x = x + step;
+        }
+        return x;
+      }
+      x = x + advance;
+      p = end;
+      i = next;
+    }
+    return x;
+  }
+
+  proc metric(value) {
+    tab();
+    op = putnum(out, op, value);
+    return 0;
+  }
+
+  proc field_rect(x, y, w, h) {
+    metric(x);
+    metric(y);
+    metric(w);
+    return metric(h);
+  }
+
+  proc clipped_rect(x, y, w, h) {
+    let left = greater(x, field_left);
+    let top = greater(y, field_top);
+    let right = lesser(x+w, field_right);
+    let bottom = lesser(y+h, field_bottom);
+    if left >= right || top >= bottom { return field_rect(0, 0, 0, 0); }
+    return field_rect(left, top, right-left, bottom-top);
+  }
+
+  # A wrap belongs to the next line. An explicit final separator
+  # contributes one more (empty) line at the end of the source.
+  proc focus_header(hit, focus, visible, total, limit) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    var first = 0;
+    var line = 0;
+    var stop = next_break(s, n, first, limit, 1);
+    while stop > 0 && source_byte(s, stop) <= focus {
+      first = stop;
+      line = line + 1;
+      stop = next_break(s, n, first, limit, 1);
+    }
+    if stop == 0 { stop = atom_count; }
+    let x = snap(field_x(s, n, first, stop, focus));
+    let y = field_origin + line * field_step;
+    let delta = field_reveal(y, field_step, field_view, 0) / 2;
+    let reveal_y = lesser(greater(0, total - field_view), greater(0, field_scroll + delta));
+    op = putnum(out, op, visible);
+    metric(total / field_step);
+    metric(total);
+    metric(field_view);
+    metric(field_scroll);
+    metric(reveal_y);
+    metric(line);
+    # Rune's default logical stroke is 1.5 points before rasterization.
+    field_rect(x, y, 96, field_step);
+    clipped_rect(x, y, 96, field_step);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  proc field_line(hit, line, first, stop, a, b) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let start = source_byte(s, first);
+    let end = source_byte(s, stop);
+    let top = field_origin + line * field_step;
+    let advance = group_advance(first, stop);
+    let limit = nfw[hit] - npl[hit] - npr[hit];
+    let width_ = measured_width(first, measured_stop(first, stop), stop, limit);
+    if op > len(out) - 320 { flush(); }
+    op = putnum(out, op, line);
+    metric(start);
+    metric(end);
+    metric(top);
+    metric(top + field_baseline);
+    metric(field_step);
+    metric(snap(advance));
+    metric(snap(width_));
+    if a < b && a < end && b > start {
+      let left = field_x(s, n, first, stop, a);
+      var right = field_x(s, n, first, stop, b);
+      if b >= end && stop > first && atoms[stop-1].kind == 2 {
+        right = advance + newline_width;
+      }
+      clipped_rect(snap(left), top, snap(right - left), field_step);
+    } else {
+      field_rect(0, 0, 0, 0);
+    }
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  proc field_geometry(hit, offset_y, anchor, focus) {
+    if field_frame(hit, offset_y) == 0 { return 0; }
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let a = lesser(anchor, focus);
+    let b = greater(anchor, focus);
+    if b > n || field_shape(hit) == 0 || field_range(n, a, b) == 0 { return 0; }
+    field_metrics(nface[hit]);
+    let total = snap(nch[hit]);
+    let limit = wrap_limit(nfw[hit] - npl[hit] - npr[hit]);
+    let from_ = greater(0, field_top - field_origin) / field_step;
+    let line_end_ = lesser(total / field_step, (field_bottom - field_origin + field_step-1) / field_step);
+    if line_end_ <= from_ { return 0; }
+    focus_header(hit, focus, line_end_-from_, total, limit);
+    var first = 0;
+    var line = 0;
+    while line < line_end_ {
+      var stop = next_break(s, n, first, limit, 1);
+      if stop == 0 { stop = atom_count; }
+      if line >= from_ { field_line(hit, line, first, stop, a, b); }
+      first = stop;
+      line = line + 1;
+    }
+    return 1;
+  }
+
+  proc caret_query() {
+    if field_geometry(active_field(), load32(packet, 4), load32(packet, 8), load32(packet, 12)) == 0 {
+      op = put(out, op, "-1");
+      out[op] = 10;
+      op = op + 1;
+    }
+    return flush();
+  }

@@ -13,6 +13,8 @@ use rune::Runtime;
 use std::fmt::Write as _;
 use std::path::Path;
 
+mod caret;
+
 /// One cell of a Kern table: text in JSON string syntax, `~` for none.
 fn cell(text: Option<&str>) -> Result<String> {
     Ok(match text {
