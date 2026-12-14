@@ -2,8 +2,8 @@
 
 Run `bin/guard kern/provider/check` from the repository root on x86-64 Linux.
 The check builds `provider.kn` with `--include kern/provider --io --spawn`
-and compares stdout, stderr and status against 42 frozen Rust stream traces
-and 38 Rust launch traces.
+and compares stdout, stderr and status against 79 frozen Rust stream traces
+and 57 Rust launch traces.
 Eight additional launch checks reject unknown protocols, relative paths,
 invalid timeouts, non-UTF-8 prompts and missing executables or directories.
 The launch suite checks 37 invalid or stalled inputs before spawn, the
@@ -32,13 +32,13 @@ diff -ru kern/provider/reference "$work/reference"
 ```
 
 The launch suite in `src/provider/kern_reference/launch.rs` uses the
-locked Rust code at `1eb10d6`. It stages synthetic files through
+locked Rust code at `2fed4a8`. It stages synthetic files through
 `TurnFiles::save`, selects options through `Store::turn_profile` and
 executes the resulting request. The child reports argv, cwd, selected
 environment entries, the Claude input bytes and the decoded Codex
 requests. Object keys are sorted, duplicate keys rejected and list order
 preserved. Only the random fixture and staging directories become
-`$BASE` and `$FILES`. The 38 resulting traces live under `reference/launch`.
+`$BASE` and `$FILES`. The 57 resulting traces live under `reference/launch`.
 
 The original stream reference revision is `bf27a81`. Kern
 `8d2f2f0` added child processes, `0219c46` added JSON record I/O and
@@ -50,7 +50,7 @@ name, including the attachment manifest's `bytes` member.
 
 ## Boundary
 
-The first three arguments are `claude` or `codex`, an absolute executable
+The first three arguments are `claude`, `codex` or `grok`, an absolute executable
 path and a deadline in milliseconds (1 to 3,600,000). Two more arguments,
 a UTF-8 prompt (up to 131,071 bytes on Linux) and an absolute working
 directory, select the original stream runner with no environment entries.
@@ -69,7 +69,7 @@ Text is UTF-8 without a terminator or embedded NUL.
 
 Flag 1 enables lean mode and flag 2 requests Codex fast service.
 Other bits are invalid. The model ID follows `src/model.rs` (192 bytes).
-Effort requires a model. Both providers accept `low`, `medium`, `high`,
+Effort requires a model. All three providers accept `low`, `medium`, `high`,
 `max` and `xhigh`. Codex also accepts `none`, `minimal`, `ultra` and
 `persistent`. The record reader caps each option at 4 KiB before validation.
 The runner constructs arguments directly and accepts no arbitrary flags.
@@ -112,19 +112,59 @@ The timeout trace normalizes Rust's unwatched 20-second timeout to the
 same event as Kern's 500 ms test deadline. The other cases use watched
 Rust turns and a 5-second Kern deadline. The runner caps the stream at
 32 MiB, diagnostics at 8 MiB, Claude previews and individual replies at
-2 MiB each and accepts fewer than 262,144 lines. The cancellation test
-waits for a live preview before sending a byte. The Claude fixture forks
-a second process holding a lock so the check can detect a surviving child.
-A completed Codex turn gets up to two seconds to shut down. An additional
-Kern test closes the Codex input pipe before a required RPC response and
-checks the error and release of a child-held lock.
+2 MiB each. Claude and Codex accept fewer than 262,144 lines per turn.
+The cancellation test waits for a live preview before sending a byte.
+The Claude and Grok fixtures fork a second process holding a lock so
+the check can detect a surviving child. A completed Codex or Grok turn
+gets up to two seconds to shut down. Additional Kern tests close the
+child input pipe before a required RPC response and check the error
+and release of a child-held lock. The Grok child also sends a plausible
+answer and `end_turn` in the same write as the unanswered request.
+
+## Grok stdio
+
+The isolated Rust test adds the desktop Grok preset to its temporary
+store. A watched `grok --prompt-file /dev/stdin` request becomes
+`grok agent --no-leader [--model ID [--reasoning-effort LEVEL]] stdio`.
+The runner sends JSON-RPC 2.0 calls for `initialize`, `session/new` and
+`session/prompt`. The first root is the cwd. Extra roots and the file
+manifest travel in the text and explicit environment, with one optional
+`GROK_HOME`. The child checks the actual calls including protocol version
+1, empty capabilities and MCP server list, session ID and prompt.
+
+`grok.kn` follows `src/provider/grok.rs` and `grok/reply.rs`. A text chunk
+is a preview. A new tool ID or a matching permission request separates
+progress from a possible answer. Late metadata and completions for known
+IDs preserve subsequent text. Only `end_turn` with no running tools and a
+nonblank answer after the last boundary can confirm. A failed tool can
+still be followed by a valid explanation. A valid reply survives a
+nonzero child exit and the two-second shutdown grace period.
+
+| Grok behavior | Stream cases |
+| --- | --- |
+| Progress, metadata, duplicate completions, out-of-order parallel tools and a failed tool followed by text | complete, duplicate, parallel, failedreply |
+| Stale progress, failed or pending tools, a second boundary and disconnect with plausible text | preamble, failed, pending, twice, disconnected |
+| Early stop labels, server cancellation and live cancellation with a descendant holding a lock | limit, stopped, reason, cancel |
+| Missing, empty and whitespace answers, reply byte limit including progress | none, blank, empty, big, cumulative |
+| Reject once, unusable or late options, progress before review and missing details | permission, longchoice, nochoice, emptyreview, nodetails |
+| Stale sessions, unsupported methods, hidden content and malformed updates | foreign, badtool, badupdate |
+| Incompatible protocol, missing session and errors in each call | incompatible, nosession, initerror, newerror, error |
+| Wrong ID, missing result or stop reason, EOF without newline and shutdown | wrongid, missing, nostop, partial, exit, shutdown |
+
+Kern considers the first `reject_once` within the first 32 options.
+It cancels if that choice is absent or its ID falls outside 1 to 256
+bytes. Foreign or unsupported calls get error -32601. Rust can
+ask a user about `allow_once`. Kern stays closed even when the child offers
+it. An additional Kern test verifies that difference. No permission ticket
+is created. The launch suite compares each of the 19 option cases across
+all three providers, including a multi-root turn with seven staged files.
 
 ## Scope
 
 `wire.kn` defines the JSON layouts. `claude.kn` follows
 `src/provider/native.rs` and `src/statistics/parse.rs`. `codex.kn` follows
 `src/provider/codex.rs` and its activity module. `launch.kn` builds the
-prompt, Claude arguments and the explicit environment for roots, thread,
+prompt, Claude and Grok arguments and the explicit environment for roots, thread,
 optional home and attachments. Codex gets the requested model, effort,
 service tier, lean overrides, writable roots and supported local images.
 The sandbox stays `workspace-write` with approval policy `never`.
@@ -141,8 +181,13 @@ in fixed-point notation with at most six decimal places. Its decoded
 arena is 32 MiB including nested values. The Rust product still handles
 profile storage, model catalogs, persistence, file staging, notices,
 steering, hooks, other providers and interactive permission tickets.
-This runner covers the built-in watched profiles only. It does not
-inspect file contents, pin paths against later changes or inherit
-account credentials. Open differences include malformed
-Codex diagnostics, lossy UTF-8 handling in stderr refusals, long model
-names and record limits.
+This runner covers watched stock profiles only. Unwatched Grok and
+custom argument lists use a different path in Rust. Grok counts up to
+262,144 lines per call and 2 MiB across all text previews. Its session
+ID shares the 4 KiB bound. The shared tool registry holds fewer IDs
+than Rust's 262,144 and can retain more visible rows than Rust's 1,024.
+Malformed JSON and exhausted record or stream buffers can produce
+different diagnostics. Other open differences include malformed Codex
+diagnostics, lossy UTF-8 handling in stderr refusals and long model names.
+The runner does not inspect file contents, pin paths against later
+changes or inherit account credentials.

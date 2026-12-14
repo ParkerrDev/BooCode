@@ -1,0 +1,61 @@
+preview 778:cwd '$BASE/work area'
+argv[0] 'agent'
+argv[1] '--no-leader'
+argv[2] '--model'
+argv[3] 'team/v1.2:abc_3-4#x@y+z'
+argv[4] 'stdio'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+GROK_HOME None
+init.id 1
+init.jsonrpc '2.0'
+init.method 'initialize'
+init.params.clientCapabilities {}
+init.params.clientInfo.name 'p3code'
+init.params.clientInfo.version '0.1.0'
+init.params.protocolVersion 1
+new.id 2
+new.jsonrpc '2.0'
+new.method 'session/new'
+new.params.cwd '$BASE/work area'
+new.params.mcpServers []
+prompt.id 3
+prompt.jsonrpc '2.0'
+prompt.method 'session/prompt'
+prompt.params.prompt[0].text 'Test "π" \\path\r\nnext\t🦀'
+prompt.params.prompt[0].type 'text'
+prompt.params.sessionId 'test"π\\id'
+confirmed 778:cwd '$BASE/work area'
+argv[0] 'agent'
+argv[1] '--no-leader'
+argv[2] '--model'
+argv[3] 'team/v1.2:abc_3-4#x@y+z'
+argv[4] 'stdio'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+GROK_HOME None
+init.id 1
+init.jsonrpc '2.0'
+init.method 'initialize'
+init.params.clientCapabilities {}
+init.params.clientInfo.name 'p3code'
+init.params.clientInfo.version '0.1.0'
+init.params.protocolVersion 1
+new.id 2
+new.jsonrpc '2.0'
+new.method 'session/new'
+new.params.cwd '$BASE/work area'
+new.params.mcpServers []
+prompt.id 3
+prompt.jsonrpc '2.0'
+prompt.method 'session/prompt'
+prompt.params.prompt[0].text 'Test "π" \\path\r\nnext\t🦀'
+prompt.params.prompt[0].type 'text'
+prompt.params.sessionId 'test"π\\id'
+idle

@@ -97,13 +97,13 @@ pub(super) fn record(dest: &Path) -> Result<()> {
     let root = env::current_dir()?;
     ensure!(env::var_os("PATH").as_deref() == Some(root.as_os_str()));
     ensure!(env::var_os("TMPDIR").as_deref() == Some(root.as_os_str()));
-    let store = Store::at(root.join("state"))?;
+    let store = super::fixture_store(&root)?;
     let folder = dest.join("launch");
     fs::create_dir(&folder)?;
     for name in ["work area", SECOND, "third", "home π"] {
         fs::create_dir(root.join(name))?;
     }
-    for provider in ["Claude", "Codex"] {
+    for provider in ["Claude", "Codex", "Grok"] {
         let command = provider.to_ascii_lowercase();
         ensure!(fs::read(root.join(&command))? == FIXTURE);
         for case in [

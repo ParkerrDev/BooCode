@@ -44,6 +44,7 @@ task {
   var pending;
   var sent;
   var kept;
+  var buffered;
   var events;
   var total;
   var diagnostics;
@@ -67,7 +68,17 @@ task {
   var measured;
   buf model[4096];
   var modelSize;
+  # 0 Claude stream, 1 Codex app-server, 2 Grok stdio.
   var rpc;
+  buf grokEvent: GrokEvent[1];
+  buf grokUpdate: GrokUpdate[1];
+  buf grokOptions: GrokOptions[32];
+  buf grokResult: GrokResult[1];
+  buf grokRequest: GrokRequest[1];
+  buf grokResponse: GrokResponse[1];
+  buf grokFailure[2048];
+  var grokFailureLen;
+  var requested;
   var stage;
   buf notices: Notice[1];
   buf actions: Action[1];
@@ -154,14 +165,33 @@ task {
     return 0;
   }
 
+  # Both RPC protocols start with one JSON text item. The caller adds
+  # any remaining inputs and closes the array.
+  proc promptItem() {
+    promptRow[0].type.length=put(wire,0,"text");
+    promptRow[0].text.start=32;
+    promptRow[0].text.length=promptLen;
+    copybytes(wire,32,promptText,0,promptLen);
+    nested[0]=91;
+    try let first=jsonwrite(nested,1,promptRow,0,wire) else { return -1; }
+    return first;
+  }
+
   include "labels.kn"
   include "launch.kn"
   include "activity.kn"
   include "claude.kn"
   include "codex.kn"
+  include "grok.kn"
 
   proc handle(at,n) {
     events=events+1;
+    if rpc==2 {
+      cursor[0]=0;
+      let code=grok(at,n);
+      if events>=262144 && code==0 && finished==0 { return 30; }
+      return code;
+    }
     if events>=262144 { return 16; }
     var i=at;
     while i<at+n && (line[i]==32 || line[i]==9 || line[i]==13) { i=i+1; }
@@ -181,6 +211,29 @@ task {
     return 0;
   }
 
+  proc consume(used) {
+    var at=0;
+    var end=findbyte(line,at,used,10);
+    while end<used {
+      let code=handle(at,end-at);
+      if code!=0 { return code; }
+      if rpc!=0 && finished==1 { return 0; }
+      at=end+1;
+      # A required Grok reply must reach the pipe before a later response
+      # in the same read can complete the turn.
+      if rpc==2 && pending>0 {
+        kept=used-at;
+        copybytes(line,0,line,at,kept);
+        buffered=kept;
+        return 0;
+      }
+      end=findbyte(line,at,used-at,10);
+    }
+    kept=used-at;
+    copybytes(line,0,line,at,kept);
+    return 0;
+  }
+
   proc receive() {
     try let n=read(fds[1],line,kept,len(line)-kept) else { return 1; }
     total=total+n;
@@ -190,19 +243,7 @@ task {
       if kept>0 { return handle(0,kept); }
       return 0;
     }
-    let used=kept+n;
-    var at=0;
-    var end=findbyte(line,at,used,10);
-    while end<used {
-      let code=handle(at,end-at);
-      if code!=0 { return code; }
-      if rpc==1 && finished==1 { return 0; }
-      at=end+1;
-      end=findbyte(line,at,used-at,10);
-    }
-    kept=used-at;
-    copybytes(line,0,line,at,kept);
-    return 0;
+    return consume(kept+n);
   }
 
   proc drain() {
@@ -226,6 +267,10 @@ task {
       pending=0;
       sent=0;
       fds[0]=-1;
+      if buffered>0 {
+        buffered=0;
+        return consume(kept);
+      }
     }
     return 0;
   }
@@ -242,12 +287,13 @@ task {
   proc run(pid,deadline) {
     while 1==1 {
       try let now=monotonic() else { return 1; }
-      if rpc==1 && finished==1 && shutdown==0 {
+      if rpc!=0 && finished==1 && shutdown==0 {
         shutdown=now+2000000000;
         fds[0]=ids[1];
         if shut(0)!=0 || shut(1)!=0 { return 1; }
       }
       if shutdown!=0 && now>=shutdown { return 28; }
+      if rpc==2 && finished==0 && fds[1]<0 { return 31; }
       if rpc==1 && finished==0 && fds[1]<0 { return 20; }
       if now>=deadline { return 2; }
       var wait=(deadline-now)/1000000+1;
@@ -257,7 +303,10 @@ task {
         if exit< -1 { return 1; }
         if wait>10 { wait=10; }
       }
+      let outputFd=fds[1];
+      if rpc==2 && pending>0 { fds[1]=-1; }
       try let ready=waitfds(fds,4,1,wait) else { return 1; }
+      fds[1]=outputFd;
       if bit(ready,8)!=0 {
         try let n=read(0,scratch,0,1) else { return 1; }
         if n>0 { return 3; }
@@ -331,6 +380,7 @@ task {
     if code==25 { say("failed Mismatched Codex turn"); return 1; }
     if code==26 { say("failed Codex stopped before completing the turn"); return 1; }
     if code==27 { say("failed Missing Codex final reply"); return 1; }
+    if code>=29 && code<256 { return grokError(code); }
     if code<256 && code!=28 { say("failed Provider pipe unavailable"); return 1; }
     if finished==0 || (rpc==0 && (blankReply()==1 || countbyte(answer,0,size,0)>0)) {
       say("failed Provider ended without a complete reply");
@@ -364,6 +414,7 @@ task {
     if argc()!=6 && argc()!=4 { return 64; }
     try let provider=arg(1,lit) else { return 64; }
     if is(lit,provider,"codex") { rpc=1; }
+    if is(lit,provider,"grok") { rpc=2; }
     if rpc==0 && !is(lit,provider,"claude") { return 64; }
     modelSize=-1;
     try let path=arg(2,spec) else { return 64; }
@@ -381,10 +432,17 @@ task {
     }
     var mode=192;
     var end=path;
-    if rpc==1 {
-      end=put(spec,end+1,"app-server");
+    if rpc!=0 {
       mode=208;
-      if initialize()!=0 { return 1; }
+      if rpc==1 {
+        end=put(spec,end+1,"app-server");
+        if initialize()!=0 { return 1; }
+      } else {
+        end=put(spec,end+1,"agent");
+        end=modelArgs(put(spec,end+1,"--no-leader"));
+        end=put(spec,end+1,"stdio");
+        if grokCall(1)!=0 { return 1; }
+      }
     } else {
       pending=promptLen;
       copybytes(input,0,promptText,0,promptLen);

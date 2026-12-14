@@ -56,7 +56,18 @@ for name in ("OMARCHYCODE_ROOTS", "OMARCHYCODE_THREAD", "OMARCHYCODE_ATTACHMENTS
              "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
     observe(name, os.getenv(name))
 
-if sys.argv[1:] == ["app-server"]:
+if sys.argv[1:3] == ["agent", "--no-leader"]:
+    observe("GROK_HOME", os.getenv("GROK_HOME"))
+    request("init")
+    send(id=1, result=dict(protocolVersion=1))
+    request("new")
+    sid = 'test"π\\id'
+    send(id=2, result=dict(sessionId=sid))
+    request("prompt")
+    send(method="session/update", params=dict(sessionId=sid, update=dict(
+        sessionUpdate="agent_message_chunk", content=dict(type="text", text="\n".join(trace)))))
+    send(id=3, result=dict(stopReason="end_turn"))
+elif sys.argv[1:] == ["app-server"]:
     request("init")
     send(id=1, result={})
     request("ready")

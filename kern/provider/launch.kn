@@ -133,7 +133,7 @@
       say("failed This profile already sets reasoning effort");
       return 1;
     }
-    if rpc==0 && bit(launch[0].flags,2)!=0 {
+    if rpc!=1 && bit(launch[0].flags,2)!=0 {
       say("failed This provider has no faster service tier");
       return 1;
     }
@@ -279,8 +279,8 @@
     return 0;
   }
 
-  proc claudeArgs(path) {
-    var end=put(spec,path+1,"-p");
+  proc modelArgs(at) {
+    var end=at;
     let m=launch[0].modelBytes;
     let e=launch[0].effortBytes;
     if m>0 {
@@ -289,10 +289,19 @@
       end=end+1+m;
     }
     if e>0 {
-      end=put(spec,end+1,"--effort");
+      if rpc==2 {
+        end=put(spec,end+1,"--reasoning-effort");
+      } else {
+        end=put(spec,end+1,"--effort");
+      }
       copybytes(spec,end+1,fields,m,e);
       end=end+1+e;
     }
+    return end;
+  }
+
+  proc claudeArgs(path) {
+    var end=modelArgs(put(spec,path+1,"-p"));
     end=put(spec,end+1,"--output-format");
     end=put(spec,end+1,"stream-json");
     end=put(spec,end+1,"--verbose");
@@ -327,7 +336,11 @@
         if rpc==1 {
           end=put(spec,end+1,"CODEX_HOME=");
         } else {
-          end=put(spec,end+1,"CLAUDE_CONFIG_DIR=");
+          if rpc==2 {
+            end=put(spec,end+1,"GROK_HOME=");
+          } else {
+            end=put(spec,end+1,"CLAUDE_CONFIG_DIR=");
+          }
         }
         copybytes(spec,end,fields,launch[0].modelBytes+launch[0].effortBytes,launch[0].homeBytes);
         end=end+launch[0].homeBytes;
