@@ -1,0 +1,100 @@
+# pull_label: the name a thread list gives a pull request URL.
+# Reads framed cases on stdin, writes framed results on stdout.
+task {
+  buf inp[16777216];
+  buf out[16777216];
+  var o;
+
+  proc utf8(s,n) {
+    var i=s;
+    let e=s+n;
+    while i<e {
+      let c=inp[i];
+      if c<128 {
+        i=i+1;
+      } else {
+        var need=0;
+        var lo=128;
+        var hi=191;
+        if c>=194 && c<=223 { need=1; }
+        if c==224 { need=2; lo=160; }
+        if (c>=225 && c<=236) || c==238 || c==239 { need=2; }
+        if c==237 { need=2; hi=159; }
+        if c==240 { need=3; lo=144; }
+        if c>=241 && c<=243 { need=3; }
+        if c==244 { need=3; hi=143; }
+        if need==0 { return 0; }
+        if i+need>=e { return 0; }
+        let b=inp[i+1];
+        if b<lo || b>hi { return 0; }
+        var k=2;
+        while k<=need {
+          let d=inp[i+k];
+          if d<128 || d>191 { return 0; }
+          k=k+1;
+        }
+        i=i+need+1;
+      }
+    }
+    return 1;
+  }
+
+  proc label(s,n) {
+    let slash=rfindbyte(inp,s,n,47);
+    var t=s;
+    if slash<s+n { t=slash+1; }
+    let m=s+n-t;
+    if m==0 {
+      o=put(out,o,"Pull request");
+      return 0;
+    }
+    var i=t;
+    while i<s+n {
+      let c=inp[i];
+      if c<48 || c>57 {
+        o=put(out,o,"Pull request");
+        return 0;
+      }
+      i=i+1;
+    }
+    o=put(out,o,"PR #");
+    copybytes(out,o,inp,t,m);
+    o=o+m;
+    return 0;
+  }
+
+  proc main() {
+    var used=0;
+    var n=read(0,inp,0,len(inp));
+    while n>0 {
+      used=used+n;
+      if used==len(inp) { fail("input over 16 MiB"); }
+      n=read(0,inp,used,len(inp)-used);
+    }
+    var at=0;
+    while at<used {
+      if at+4>used { fail("truncated case"); }
+      let f=load32(inp,at);
+      if f>used-at-4 { fail("truncated field"); }
+      let s=at+4;
+      at=s+f;
+      if o>len(out)-8388608 {
+        write(1,out,0,o);
+        o=0;
+      }
+      let head=o;
+      o=o+4;
+      if utf8(s,f)==0 {
+        out[o]=33;
+        o=o+1;
+      } else {
+        out[o]=61;
+        o=o+1;
+        label(s,f);
+      }
+      store32(out,head,o-head-4);
+    }
+    write(1,out,0,o);
+    return 0;
+  }
+}

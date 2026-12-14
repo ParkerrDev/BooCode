@@ -1,0 +1,91 @@
+//! Freezes reference outputs of the core text rules for the Kern port in
+//! `kern/core`. Each piece gets three files in the output folder:
+//! `NAME.in` (cases), `NAME.out` (expected results) and `NAME.jsonl` (the
+//! same pairs for review). A case is a fixed number of fields, each a
+//! little-endian u32 length followed by its bytes. A result is one such
+//! field: a tag byte and a payload. The tag is `=` for a value, `-` for none
+//! and `!` when a field is not UTF-8, which Rust rejects at the `&str`
+//! boundary before the rule runs.
+//!
+//! `cargo run --example kern_core_reference -- kern/core/reference`
+
+use anyhow::{Context, Result};
+use omarchycode::thread_link;
+use std::{fs, path::Path};
+
+mod cases;
+use cases::{Cases, Rule, malformed, sample};
+
+/// `thread_link::pull_label`: one field, always a value.
+fn pull_label(fields: &[&str]) -> Option<Vec<u8>> {
+    let url = fields.first()?;
+    Some(thread_link::pull_label(url).into_bytes())
+}
+
+fn pull_inputs() -> Vec<Vec<Vec<u8>>> {
+    let mut list: Vec<Vec<u8>> = [
+        "",
+        "/",
+        "//",
+        "42",
+        "0",
+        "007",
+        "https://github.com/o/r/pull/42",
+        "https://github.com/o/r/pull/42/",
+        "https://github.com/o/r/pull/",
+        "https://github.com/o/r/pull/4x2",
+        "https://github.com/o/r/pull/-1",
+        "https://github.com/o/r/pull/+1",
+        "https://github.com/o/r/pull/ 7",
+        "https://github.com/o/r/pull/7 ",
+        "https://github.com/o/r/pull/\u{661}\u{662}",
+        "https://github.com/o/r/pull/\u{ff11}",
+        "https://github.com/o/r/issues/9",
+        "日本/123",
+        "🦀/🦀",
+        "a/b/c/99999999999999999999999999999999",
+        "no slash at all",
+        "x\0/5",
+        "x/5\0",
+        "x/\n5",
+        "pull\\42",
+    ]
+    .iter()
+    .map(|s| s.as_bytes().to_vec())
+    .collect();
+    list.push(format!("https://github.com/o/r/pull/{}", "9".repeat(100_000)).into_bytes());
+    list.push("/".repeat(70_000).into_bytes());
+    list.push(format!("{}/1", "é".repeat(40_000)).into_bytes());
+    list.extend(malformed());
+    list.extend(sample(0x5eed_0001, 600, 40, b"/0123456789ax"));
+    list.into_iter().map(|f| vec![f]).collect()
+}
+
+fn write(dir: &Path, rule: &Rule, inputs: &[Vec<Vec<u8>>]) -> Result<usize> {
+    let mut cases = Cases::default();
+    for fields in inputs {
+        cases.push(rule, fields)?;
+    }
+    cases.save(dir, rule.name)
+}
+
+fn main() -> Result<()> {
+    let dir = std::env::args_os()
+        .nth(1)
+        .context("usage: kern_core_reference OUTDIR")?;
+    let dir = Path::new(&dir);
+    fs::create_dir_all(dir)?;
+    let pieces: [(Rule, Vec<Vec<Vec<u8>>>); 1] = [(
+        Rule {
+            name: "pull_label",
+            fields: 1,
+            run: pull_label,
+        },
+        pull_inputs(),
+    )];
+    for (rule, inputs) in &pieces {
+        let count = write(dir, rule, inputs)?;
+        anyhow::ensure!(count > 0, "no cases for {}", rule.name);
+    }
+    Ok(())
+}

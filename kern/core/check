@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Build every core piece and compare its results with the outputs frozen
+# from the Rust code in reference/. A piece is NAME.kn with reference/NAME.in.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/tmp}/kern-core.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+status=0
+for source in "$here"/*.kn; do
+  name=$(basename "$source" .kn)
+  cases="$here/reference/$name.in"
+  [ -f "$cases" ] || continue
+  if ! "$KERN" --json build "$source" --io -o "$work/$name" 2>"$work/$name.err"; then
+    echo "FAIL $name: build"; cat "$work/$name.err"; status=1; continue
+  fi
+  if ! "$work/$name" <"$cases" >"$work/$name.got" 2>"$work/$name.err"; then
+    echo "FAIL $name: exit $?"; cat "$work/$name.err"; status=1; continue
+  fi
+  if cmp -s "$work/$name.got" "$here/reference/$name.out"; then
+    echo "ok   $name ($(python3 "$here/compare.py" --count "$here/reference/$name.out") cases)"
+  else
+    echo "FAIL $name"
+    python3 "$here/compare.py" "$here/reference/$name.out" "$work/$name.got" "$here/reference/$name.jsonl"
+    status=1
+  fi
+done
+exit $status
