@@ -57,11 +57,10 @@ thread.
 
 ## Compaction and limits
 
-At P3 revision `869fa1d`, eight of the eighteen tables changed in this
-trace can be compacted. They are `threads`, `messages`, `prompts`,
-`revisions`, `message_versions`, `context_versions`,
-`conversation_branches` and `thread_speed`. The other ten need the
-following schemas in the store compactor. Each uses its first integer
+The store can compact all 18 tables changed by these operations. The
+original eight are `threads`, `messages`, `prompts`, `revisions`,
+`message_versions`, `context_versions`, `conversation_branches` and
+`thread_speed`. The other ten appear below. Each uses its first integer
 column as the key. A question mark marks a nullable value.
 
 | Table | Columns after the key |
@@ -77,12 +76,16 @@ column as the key. A question mark marks a nullable value.
 | `attachments` | `message integer`, `source text`, `name text`, `mime text`, `bytes integer`, `content bytes?` |
 | `live_turns` | `turn text`, `openair_stop integer`, `stopping integer` |
 
+Attachment content has a distinct binary type. The store checks the
+original column and each logged change, even a put that a later operation
+overwrites. A missing attachment body is allowed. Text in a binary column
+is refused before any replacement.
+
 When even one unsupported table occurs in the log, `compact` exits 2
 with `store: unsupported table in change log` before replacing files.
 Keep the entire log. Reads and further appends still replay it.
-The check reports the actual refusal list for the compiled store.
-Until these schemas are supported, long histories can reach native
-capacity limits. The planner shares a 160 MiB arena with the store.
+Long histories can reach native capacity limits. The planner shares
+a 160 MiB arena with the store.
 KTL1 limits each transaction to 16 MiB and 65,536 changes. The reader
 retains at most 262,144 changes and 2,097,152 logged cells.
 
@@ -105,10 +108,16 @@ compares the result, one complete new record, every affected table and
 both reopened views. For 37 rejections it requires the Rust error, empty
 stdout and unchanged table and log bytes.
 
-Four successful compactions must match the Rust checkpoints. The full
-history must survive a refused compaction. Each changed schema is checked
-separately for exact replacement or byte-preserving refusal. Two writers
-compete on each of a snapshot, a two-source merge and a checked live
+Four early compactions and a fifth after the full history must reproduce
+the Rust checkpoints. Each changed schema is also compacted separately.
+The check interrupts all 18 table replacements and the final log replacement
+after each write, file sync, rename and directory sync. At all 76 stops,
+readers must recover messages, attachment bytes and live turn state.
+Retrying must reproduce every expected table byte and retire the log.
+Malformed tables, hidden invalid changes and unknown schemas must leave
+the files unchanged.
+
+Two writers compete on each of a snapshot, a two-source merge and a checked live
 rewind. They must wait for exclusive and shared locks and observe history
 installed while waiting. Only one live stop can succeed.
 
@@ -129,5 +138,5 @@ passed, including the existing 25 store queries on both builds.
 A separate compatibility run staged the committed store sources and
 fixtures from `7c7d0a3` in a temporary directory. The branch suite and
 that revision's layout and thread creation suites passed on the same
-binary. That revision adds compaction for `thread_folders`, leaving
-the other nine schemas in the table above unsupported.
+binary. That revision added compaction for `thread_folders`. The combined
+store now supports the other nine schemas as well.

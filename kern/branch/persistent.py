@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import select
 import shutil
+import signal
 from struct import unpack_from
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "store"), str(HERE.parent / "core")]
 from branches import REF, compare, fields, rejected
+from recovery import instrument, pause, process
 from replay import MAGIC, STORE, Put, Table, apply, decode, encode, read, record, render
 
 BASE = {p.stem: decode(p.read_bytes()) for p in REF.glob("*.ktb")}
@@ -154,7 +156,6 @@ def compact(path, expected):
     assert log_bytes(path) == MAGIC
     for name, table in expected.items():
         assert (path / f"{name}.ktb").read_bytes() == encode(table), name
-    reopened(path, expected, expected)
 
 
 def history(work, calls):
@@ -164,11 +165,10 @@ def history(work, calls):
         current = step(path, current, call)
         if i < 4:
             compact(path, current)
-    before = image(path)
-    rejected(invoke(path, "compact"), b"store: unsupported table in change log")
-    assert image(path) == before
+            reopened(path, current, current)
+    compact(path, current)
     reopened(path, current, current)
-    print(f"ok   {len(calls)} persistent branch calls, 4 compactions and safe refusal")
+    print(f"ok   {len(calls)} persistent branch calls and 5 compactions")
 
 
 def race(work, name, calls, at):
@@ -282,29 +282,60 @@ def failures(work, calls):
 
 
 def schemas(work, calls):
-    # Isolate each family of writes from the Rust log. A compactor can
-    # gain a schema without weakening the checks for unsupported tables.
+    # Each family must compact independently and with the other writes.
     changes = {}
     for call in calls:
         for change in call.changes:
             changes.setdefault(change.table, []).append(change)
-    unsupported = []
+    assert len(changes) == 18
     for name, ops in sorted(changes.items()):
         path = fixture(work, name)
         (path / "log.ktl").write_bytes(MAGIC + record(ops))
-        before = image(path)
-        result = invoke(path, "compact")
-        if result.returncode:
-            rejected(result, b"store: unsupported table in change log")
-            assert image(path) == before
-            unsupported.append(name)
-        else:
-            check_response(result, b"")
-            assert log_bytes(path) == MAGIC
-            expected = apply(BASE, [ops], KEYS)
-            for table, rows in expected.items():
-                assert (path / f"{table}.ktb").read_bytes() == encode(rows), table
-    print(f"ok   {len(changes)} branch schemas, safely refused {', '.join(unsupported)}")
+        compact(path, apply(BASE, [ops], KEYS))
+    print(f"ok   {len(changes)} branch schemas compact independently")
+
+
+def malformed(work):
+    path = fixture(work, "invalid")
+    data = (REF / "expected.ktl").read_bytes()
+    row = BASE["attachments"].rows[0]
+    valid = Put("attachments", 1, row)
+    for bad, reason in [
+        (Put("attachments", 1, (*row[:-1], "text")), b"unexpected change type"),
+        (Put("attachments", 1, (*row[:2], None, *row[3:])), b"unexpected null in change"),
+        (Put("transfer_details", 1, (1, None, None, "1", None)), b"unexpected change type"),
+        (Put("prompt_models", 1, (1, None, None, None)), b"unexpected null in change"),
+        (Put("live_turns", 1, (1, "stop", 0, None)), b"unexpected null in change"),
+        (Put("other", 1, (1,)), b"unsupported table in change log"),
+    ]:
+        (path / "log.ktl").write_bytes(data + record([bad, valid]))
+        refused(path, ("compact",), error=b"store: " + reason)
+    (path / "log.ktl").write_bytes(data)
+    table = Table(BASE["attachments"].columns, ((*row[:-1], "text"),))
+    (path / "attachments.ktb").write_bytes(encode(table))
+    refused(path, ("compact",), error=b"store: unexpected column type")
+    print("ok   malformed branch tables and hidden changes preserve all files")
+
+
+def interrupted(work):
+    tool = instrument(work)
+    log = (REF / "expected.ktl").read_bytes()
+    transactions = read(log).transactions
+    names = {op.table for changes in transactions for op in changes}
+    expected = apply(BASE, transactions, KEYS)
+    stops = 4 * (len(names) + 1)
+    for step_index in range(stops):
+        with tempfile.TemporaryDirectory(dir=work) as folder:
+            path = fixture(Path(folder), "interrupted")
+            (path / "log.ktl").write_bytes(log)
+            with process(tool, path, "compact") as child:
+                pause(child, step_index)
+                child.kill()
+                assert child.wait(timeout=10) == -signal.SIGKILL
+            assert log_bytes(path) == (log if step_index < stops - 2 else MAGIC)
+            reopened(path, expected, ("messages", "attachments", "live_turns"))
+            compact(path, expected)
+    print(f"ok   {stops} interrupted branch table and log replacements")
 
 
 def excessive_copy(work):
@@ -332,6 +363,8 @@ def main(work):
     short_write(work, calls, 4)
     short_write(work, calls, len(calls) - 3)
     schemas(work, calls)
+    malformed(work)
+    interrupted(work)
     excessive_copy(work)
     print("ok   refused writes, short append, reader recovery and retry")
 

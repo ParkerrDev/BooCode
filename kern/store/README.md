@@ -248,9 +248,11 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. The supported tables are the eight
+change, including overwritten puts and deletes. The 23 supported tables are the eight
 changed by edits plus `conversation_branches`, `handoff_revisions`,
-`thread_speed`, `thread_folders`, `handoffs` and `panes`. All use a single leading integer key,
+`thread_speed`, `thread_folders`, `handoffs`, `panes` and nine more for
+[branch metadata and attachments](../branch/README.md#compaction-and-limits).
+All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
 column order, types, nullability and keys. They do not enforce all SQL
 constraints or foreign keys for raw `append` calls.
@@ -317,6 +319,7 @@ bin/guard cargo clippy --locked --example store_reference --example store_import
 bin/guard python3 -B tests/boundaries.py
 bin/guard kern/store/refresh --check
 bin/guard kern/store/check
+bin/guard kern/branch/check
 ```
 
 ## Earlier read-only measurements
