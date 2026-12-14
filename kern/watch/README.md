@@ -126,6 +126,10 @@ closed reader, pipe pressure, stop and failure cases.
 
 ## Bound Grok review
 
+The [GTK review control](../desktop/README.md#grok-permission-requests)
+uses this interface only with explicit `--review-grok` and a configured
+Grok executable. It keeps the ordinary 60-second turn deadline.
+
 The [worker](../desktop/delivery.py) accepts `review_ms=120_000` for
 explicit review. The default `None` keeps the closed policy. Positive
 integer waits through 120000 ms apply only to Grok. The overall turn

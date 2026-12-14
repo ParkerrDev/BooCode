@@ -510,6 +510,105 @@ harness and Reply tests passed again. Older font maps still need
 separate verification. The goal counts and the nine unavailable
 benchmark groups below are unchanged.
 
+### First launch, live replies and private typing, December 14
+
+At `4422e8a` all 14 suites in `bin/guard kern/verify` passed with
+the same compiler as `5223267`. The additional send and incident
+comparisons, three catalog tests, the crash notification route,
+14 activation checks, ShellCheck, formatting and strict Clippy also
+passed. Later checks used the same compiler and added the shared
+`bidi_hit`, `rtl` and `rtl_wrap` sources from `7b08811` for Rune.
+These are partial Linux results. The desktop trials used isolated
+Wayland desks, disposable directories and offline provider children.
+
+* **First launch.** `84bb8e0` and `0bc14e6` connect
+  [native initialization](../kern/projects/README.md#first-workspace)
+  to the [desktop](../kern/desktop/README.md#local-workspace).
+  The project check compared 87 empty schemas to a new Rust import.
+  It exercised simultaneous creators, interrupted publication, rejected
+  previews, path changes, restart and compaction. In GTK, start with
+  `--new-workspace`, a separate recovery directory and a new slot.
+  Enter a name and an existing absolute folder and press Ctrl+Enter.
+  The first pane opened on an idle Codex thread without a Rust database.
+  A crash after acknowledgement can reserve an incomplete directory.
+  Inspect it before trying another path. Existing paths are never reused.
+* **B1, concurrent replies.** `3fdec09` and `82a5c22` connect the
+  [watcher](../kern/watch/README.md#live-assistant-preview) to the
+  [sending pane](../kern/desktop/README.md#in-progress-assistant-text).
+  In the fresh workspace choose Claude, send `first` to a synthetic child,
+  type a private draft during the run and reload. The GTK preview included
+  a kiwi emoji. The child's different final answer replaced it. The
+  workspace contained only the prompt and final answer, with one release
+  ticket, one reply and no live turn. The draft was in private recovery.
+  Seven inspected tables matched after compaction. At `6df06ab`
+  [the replay](../kern/desktop/preview_test.py) ran four concurrent
+  children, stopped the second, checked the other three prefixes and
+  replies, and retained all four editor snapshots. Real concurrent
+  providers, tool activity and physical power loss remain unverified.
+* **Composition.** `44e370e` and `14d6043` connect
+  [input method composition](../kern/desktop/README.md#input-method-composition)
+  to GTK. In the reopened workspace split with Ctrl+T. Use the acute dead
+  key then e in one pane and the circumflex dead key then o in the other.
+  Start another mark, press Enter and Escape, reload and close. The
+  private table held `é` and `ô` with no new ticket or turn. The automated
+  check covers 33 pinned Rune states, preedit end before commit, late
+  callbacks, focus loss, rejected marks, empty marks, Undo and candidate
+  positioning. External candidate services and detached forms remain open.
+* **Right-to-left geometry.** At `cea2dbf` the ordinary
+  [multiline replay](../kern/rune-needs/README.md#multiline-comparison)
+  matched 260 layouts including 212 multiline, 4,552 carets, 37,177 hits
+  and 22,236 selections per pin and CPU on x86-64 and emulated ARM64.
+  The separate stress run reports 560 layouts total per pin and CPU.
+  Desktop adoption, mixed Latin and Arabic letters and additional faces
+  remain open.
+* **Terminal.** `099ead6` and `940d4bb` add
+  [direct delivery](../kern/terminal/README.md#opt-in-direct-text-turns)
+  and [queued follow-ups](../kern/terminal/README.md#queued-follow-ups).
+  Disposable PTYs exercised private typing, eight queued prompts,
+  reordering, explicit resume, rejected stale destinations, Stop and
+  interrupted acknowledgements without duplicate sends. The Claude
+  fixture covered the queue. Codex and Grok each completed one direct
+  offline turn. The default viewer remains read-only. Physical terminals,
+  attachments and incremental replies in the terminal remain open.
+* **Grok review.** `44100fb` and `dd7a6d0` add the opt-in
+  [review dialog](../kern/desktop/README.md#grok-permission-requests).
+  In two GTK trials with the synthetic `repeat` child, choose Allow once
+  for the first request and Deny for the second. The second trial used
+  pane 2, closed the first dialog with Escape, reopened it with Ctrl+G
+  and used Enter on the initially focused Deny button for the next
+  request. Both final replies were `denied`. The fixture's input wait
+  was extended from six to forty seconds for manual interaction.
+  No live account or real permission was used. Default delivery still
+  denies requests.
+
+After integrating the queue and review controls, the guarded desktop,
+watcher, provider, send, terminal and Rune checks passed again. The
+provider, terminal and Rune checks used `--rust`. The desktop check used
+`P3_VERIFY_GUARDED=1` inside `bin/guard`. ShellCheck and the 1,740-file
+inventory passed. `bin/goal` still reports four verified, 37 partial and
+one stale. These checks provide no overall completion percentage.
+
+### Direct input method commits
+
+After the desktop check run
+`TMPDIR=/var/tmp bin/guard python3 -B kern/desktop/measure_composition.py`
+twice. [The comparison](../kern/desktop/measure_composition.py) alternates
+ordinary key insertion with a native input method begin and commit on two
+identical renderers. Each pair must produce the same tree, private editors
+and handover bytes. The two-pane runs used four warmups and 40 measured
+pairs per draft on strixy. Each cell is median / p95 milliseconds.
+
+| Draft | Key, first | Commit, first | Key, repeat | Commit, repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 0.747 / 1.149 | 0.725 / 1.101 | 0.712 / 0.770 | 0.732 / 0.816 |
+| 128 mixed-script lines | 4.417 / 9.368 | 4.296 / 9.814 | 4.044 / 8.883 | 4.472 / 8.722 |
+
+Both commit medians lost on the repeat. The longer draft's p95 was
+0.446 ms slower on the first run and 0.161 ms faster on the repeat.
+The timings include the native pipes and frame decoding. They exclude
+keyboard filtering, candidate selection, painting and disk writes.
+They do not establish a lead over other clients.
+
 ### Clearing a submitted draft
 
 After the desktop check, run
@@ -655,11 +754,11 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, connect provider review events and partial replies to the desktop.
-Check first launch without an imported store and terminal delivery with
-private recovery. Then repeat transcript edits and catalog synchronization
-across peers. Verify live accounts and credits separately from offline
-readings. Retain the originals until recovery is verified.
+Next, check project draft synchronization between disposable peers,
+workspace search, OpenCode launches, mixed-direction editing and terminal
+previews. Repeat transcript edits and catalog synchronization across peers.
+Verify live accounts and credits separately from offline readings.
+Retain the originals until recovery is verified.
 
 ## Daily workflow audit
 

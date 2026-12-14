@@ -939,6 +939,30 @@ attachments, tool activity and queue reordering in GTK remain open. The private 
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
 
+### Grok permission requests
+
+Grok denies permission requests by default. To review them during an
+explicitly enabled run, supply `--review-grok` together with
+`--delivery Grok=/absolute/path` and a private recovery directory.
+Use a trusted executable. An approval can let it act on your files.
+
+Click **Review Grok request** or press Ctrl+G. The button shows the
+pane and remaining time. The dialog identifies the thread and shows
+the full request as plain text. **Deny** has initial focus. **Allow once**
+applies to this request only. Escape closes the dialog without choosing.
+You can reopen it until the request expires. Stop cancels the turn.
+
+The [host](grok_review.py) keeps the displayed request fixed when
+another pane asks. It discards the dialog on expiry, replacement or a
+change of pane number. The [worker](../watch/README.md#bound-grok-review)
+checks the original request against the current active turn before
+writing one decision. The 60-second deadline for the whole turn can
+shorten the review. No decision is retried. The desktop never restores
+a review after restart. Text in the conversation cannot approve a request.
+
+Run `bin/guard kern/desktop/check` for the two-request offline fixture,
+stale panes, single-use decisions, blocked writes, expiry and cancellation.
+
 ### New local project
 
 In a writable workspace, press **Ctrl+O** or click the plus beside Projects.
