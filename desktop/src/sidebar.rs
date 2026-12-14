@@ -85,7 +85,7 @@ impl Studio {
                 "Model scores",
                 Icon::Models,
                 c,
-                Action::Show(Panel::Models),
+                Action::Page(Panel::Models),
             ))
     }
 

@@ -1360,7 +1360,8 @@ impl Studio {
 impl Studio {
     pub fn popup(&self, panel: Panel) -> bool {
         !matches!(panel, Panel::Welcome | Panel::Settings | Panel::Navigation)
-            && (!matches!(panel, Panel::Actions | Panel::Catalog) || !self.library_ui.page_mode)
+            && (!matches!(panel, Panel::Actions | Panel::Catalog | Panel::Models)
+                || !self.library_ui.page_mode)
     }
 
     fn with_popup(&self, layout: El, width: f32, height: f32) -> El {

@@ -447,7 +447,7 @@ impl Studio {
             text(label)
                 .key(format!("index-{}", m.row_key()))
                 .font(CAPTION)
-                .color(c.accent.mix(c.text, 0.42))
+                .color(c.muted)
                 .help(help),
         )
     }
@@ -553,7 +553,7 @@ impl Studio {
                 text(score)
                     .key(format!("effort-score-{i}"))
                     .font(CAPTION)
-                    .color(c.accent.mix(c.text, 0.42)),
+                    .color(c.muted),
             );
         }
 

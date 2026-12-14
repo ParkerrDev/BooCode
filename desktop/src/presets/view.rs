@@ -592,7 +592,7 @@ impl Studio {
                 .preset_option(key, name.clone(), on, Input::Effort(i, level))
                 .child(label(c, name).grow(1.));
             if let Some(value) = score {
-                option = option.child(text(value).font(crate::controls::CAPTION).color(soft(c)));
+                option = option.child(text(value).font(crate::controls::CAPTION).color(c.muted));
             }
             items = items.child(option);
         }

@@ -702,6 +702,15 @@ fn preset_samples(
     click(rt, "map-2")?;
     capture(rt, "benchmark-detail", 1420, 900)?;
     click(rt, "view-ranked")?;
+    rt.update(Studio::dismiss);
+    click(rt, "models")?;
+    rt.update(|s, tx| {
+        s.pending.benchmark = None;
+        s.models = Some(sample_board());
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "benchmarks-page", 1420, 900)?;
     rt.update(|s, tx| {
         s.dismiss(tx);
         s.prefs.presets = previous;
