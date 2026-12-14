@@ -30,8 +30,10 @@ def store_source(source):
         ('  var dir_n;', '  var watch_packet;\n  buf launch_record: Launch[1];'),
         ('    out_n=put(out,0,"thread turn prompt provider root lean request");', '    include "watch_start.kn"'),
         ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
-        ('  proc main() {', '  include "branch.kn"\n  include "commands.kn"\n  include "panes.kn"\n  include "reading.kn"'),
+        ('  proc main() {', '  include "branch.kn"\n  include "commands.kn"\n  include "panes.kn"\n  include "reading.kn"\n  include "diagnosis.kn"'),
         ('    var cmd=0;', '''    if is(want,c,"pane-change") { return pane_change(); }
+    if is(want,c,"crash-report") && argc()==4 { return crash_report(number_arg(3)); }
+    if is(want,c,"diagnose") && argc()==5 { return crash_prompt(number_arg(3),number_arg(4)); }
     if is(want,c,"revision") && argc()==7 { return revision_page(); }
     if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
     if is(want,c,"watch-start") && argc()==5 {
@@ -57,6 +59,7 @@ def build(root, output, planner=False):
         shutil.copyfile(HERE.parent / "provider/launch_wire.kn", root / "launch_wire.kn")
         shutil.copyfile(HERE / "commands.kn", root / "commands.kn")
         shutil.copyfile(HERE / "panes.kn", root / "panes.kn")
+        shutil.copyfile(HERE / "diagnosis.kn", root / "diagnosis.kn")
         shutil.copyfile(HERE / "reading.kn", root / "reading.kn")
         shutil.copyfile(HERE / "watch_start.kn", root / "watch_start.kn")
         task = root / "store.kn"

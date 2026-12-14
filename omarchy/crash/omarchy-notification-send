@@ -10,6 +10,11 @@ if (( $# >= 6 )) && [[ ${*: -6:1} == --exec && ${*: -5:1} == omarchy-agent-crash
   "$app" inbox capture "${*: -4:1}" "$exe" "${*: -1:1}" >/dev/null 2>&1 || true
   # Same four facts omarchy-agent-crash gets: P3 Code puts Omarchy's prompt and
   # the core dump's logs in the composer, unsent.
-  exec /usr/bin/omarchy-notification-send "${@:1:$#-6}" --exec "$app" diagnose "${@: -4}"
+  action=("$app" diagnose)
+  if [[ ${P3_KERN_DESKTOP:-} == /* && -f $P3_KERN_DESKTOP && -x $P3_KERN_DESKTOP &&
+        ${P3_KERN_WORKSPACE:-} == /* && -d $P3_KERN_WORKSPACE ]]; then
+    action=("$P3_KERN_DESKTOP" --workspace "$P3_KERN_WORKSPACE" --diagnose)
+  fi
+  exec /usr/bin/omarchy-notification-send "${@:1:$#-6}" --exec "${action[@]}" "${@: -4}"
 fi
 exec /usr/bin/omarchy-notification-send "$@"

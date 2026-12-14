@@ -9,6 +9,7 @@ import subprocess
 
 from host import HERE, Display, Workspace
 from catalog import Catalog
+from diagnose import open_draft, prompt
 from harness import Harness
 from revision import Revision
 from usage import usage_page
@@ -16,7 +17,7 @@ from paint import Painter
 from recovery import Autosave, Recovery
 
 
-def run(scene, recovery=None):
+def run(scene, recovery=None, initial=None):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -543,9 +544,11 @@ def run(scene, recovery=None):
         area.grab_focus()
 
     with ThreadPoolExecutor(max_workers=1) as worker:
-        display = Display(scene, recovery=recovery)
+        display = Display(scene, recovery=recovery) if initial is None else open_draft(scene, recovery, initial)
         window = display.window
         autosave = Autosave(recovery, worker, GLib, lambda: display.window.editors(), notify) if recovery else None
+        if autosave and initial is not None:
+            autosave.changed()
         area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
         area.connect("resize", resize)
         press = Gtk.GestureClick()
@@ -591,6 +594,10 @@ if __name__ == "__main__":
     parser.add_argument("--slot", type=int, choices=range(1, 17), help="Reopen a specific private session")
     parser.add_argument("--thread", type=int, action="append", default=[],
                         help="Choose a thread instead of the saved layout. Repeat for up to four panes.")
+    crash = parser.add_mutually_exclusive_group()
+    crash.add_argument("--diagnose-report", metavar="ID", help="Draft a diagnosis for a local crash report")
+    crash.add_argument("--diagnose", nargs=argparse.REMAINDER, metavar="FACT",
+                       help="Draft a diagnosis from PID [PROCESS BINARY SIGNAL]. Put this option last.")
     args = parser.parse_args()
     if not (HERE / "build/desktop").is_file():
         parser.error("build the Kern task with kern/desktop/check first")
@@ -601,6 +608,9 @@ if __name__ == "__main__":
         parser.error("--thread requires --store")
     if args.recovery and not args.workspace:
         parser.error("--recovery requires --workspace")
+    diagnose = args.diagnose is not None or args.diagnose_report is not None
+    if diagnose and not args.workspace:
+        parser.error("diagnosis requires --workspace")
     if args.slot and not args.recovery:
         parser.error("--slot requires --recovery")
     if directory and not (HERE / "build/store").is_file():
@@ -608,9 +618,10 @@ if __name__ == "__main__":
     scene = (Workspace(directory, tuple(args.thread), bool(args.workspace))
              if directory else args.scene or "split-black")
     try:
+        initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
         if args.recovery:
             with closing(Recovery(scene, args.recovery, args.slot or 0)) as session:
-                raise SystemExit(run(scene, session))
-        raise SystemExit(run(scene))
+                raise SystemExit(run(scene, session, initial))
+        raise SystemExit(run(scene, initial=initial))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))

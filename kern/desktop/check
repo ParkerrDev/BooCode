@@ -33,6 +33,15 @@ timeout 55s python3 -B catalog_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1
 timeout 60s python3 -B sent_test.py || status=1
 timeout 60s python3 -B statistics_test.py || status=1
+(
+  cd ../..
+  rust=()
+  if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+    cargo build --locked --offline --bin omarchycode || exit 1
+    rust+=("${CARGO_TARGET_DIR:-target}/debug/omarchycode")
+  fi
+  timeout 120s python3 -B kern/desktop/diagnose_test.py "${rust[@]}"
+) || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status

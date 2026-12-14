@@ -451,6 +451,49 @@ the first window retains its snapshot. It creates a parent and child,
 saves the child first, compacts the store and checks both messages appear
 in the correct panes after reopening.
 
+### Crash diagnosis
+
+Use a disposable [local workspace](#local-workspace) with a saved layout.
+The direct path takes the same four facts as Omarchy's crash notification.
+The second path reads the PID and recorded signal from an imported report.
+
+```sh
+kern/desktop/window.py --workspace DIR --diagnose PID PROCESS BINARY SIGNAL
+kern/desktop/window.py --workspace DIR --diagnose-report ID
+```
+
+Put `--diagnose` last. The PID is required. Omitted process, executable
+and signal fields come from `coredumpctl info`. The [Kern formatter](../branch/diagnosis.kn)
+uses the last `coredumpctl list` row for the time and Omarchy's prompt
+from [the Rust reference](../../src/incidents/crash.rs). It keeps the
+first 120 complete log lines within 16 KiB and omits an empty log section.
+Journal output travels through pipes. Each command has a three-second
+deadline and a 1 MiB capture limit. Unavailable output leaves facts
+unknown. Check the process and time in the draft because PIDs can recur.
+
+The [host](diagnose.py) opens a new pane, or replaces the active pane
+if all four are open and that editor is empty. It verifies the full text
+before acknowledging the new thread and layout. A failed preview leaves
+the original layout intact. The crash text stays in the private editor
+and, if selected, [private recovery](#private-recovery). Nothing goes to
+a provider, the shared transcript or the prompt catalog.
+
+For notification clicks the [adapter](../../omarchy/crash/omarchy-notification-send)
+accepts two optional variables in the watcher's environment.
+`P3_KERN_DESKTOP` names the absolute path to this built checkout's
+executable `window.py`. `P3_KERN_WORKSPACE` names an absolute store
+directory. Missing paths keep the existing Rust click action. Rust still
+captures the report. The Kern desktop reads imported reports by ID.
+The native inbox list and automatic report exchange remain open.
+
+[diagnose_test.py](diagnose_test.py) checks 15 frozen Rust prompt hashes,
+including supplied fields, absent and damaged input, Unicode limits,
+line boundaries and a rotated journal. It exercises report lookup,
+private recovery and a rejected replacement with a full workspace.
+`kern/verify` also runs the actual Rust CLI against the same synthetic
+journal and compares all bytes. Run the adapter check separately with
+`python3 -B tests/crash_route.py target/debug/omarchycode`.
+
 ### Local workspace
 
 Use `kern/desktop/window.py --workspace DIR` for local pane changes.

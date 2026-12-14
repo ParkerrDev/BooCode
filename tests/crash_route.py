@@ -60,4 +60,15 @@ with tempfile.TemporaryDirectory() as folder:
     env['PBRAINCODE_HOME'] = str(failed)
     unsaved = alert(732, '/opt/example/not captured')
     assert 'PID:      732' in call(*unsaved)[1], 'a failed record must not block the draft'
+    env['P3_KERN_DESKTOP'] = str(desktop)
+    alert(843, '/opt/example/without store')
+    workspace = home / 'store with spaces'
+    workspace.mkdir()
+    env['P3_KERN_WORKSPACE'] = str(workspace)
+    facts = ['843', 'app --test', '/opt/example/file name', 'SIGABRT']
+    routed = call(route, 'Crash', '--exec', 'omarchy-agent-crash', *facts)
+    assert routed == ['Crash', '--exec', str(desktop), '--workspace', str(workspace), '--diagnose', *facts]
+    assert call(route, 'other', '--exec', 'keep') == ['other', '--exec', 'keep']
+    env['P3_KERN_DESKTOP'] = 'missing'
+    alert(843, '/opt/example/bad executable')
     print('PASS the click puts Omarchy\'s crash prompt and its logs in a draft, records stay local')
