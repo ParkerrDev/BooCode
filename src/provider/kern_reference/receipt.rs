@@ -1,4 +1,4 @@
-//! Freeze the rows written by run::finish, including unsuccessful turns.
+//! Freeze the rows written by `Store::finish`, including unsuccessful turns.
 use super::{AtomicBool, Error, FIXTURE, Ordering, Output, Path, Result, Store, ensure, env, fs};
 use rusqlite::{Connection, types::ValueRef};
 use std::io::Write;
@@ -45,8 +45,15 @@ fn rows(db: &Connection, thread: i64, sql: &str, out: &mut fs::File) -> Result<u
 
 fn turn(store: &Store, dest: &Path, profile: &str, case: &str, lean: bool) -> Result<()> {
     let command = profile.to_ascii_lowercase();
-    store.set_harness_lean(&command, lean)?;
-    let thread = store.thread(1, profile, None)?;
+    let project = if profile == "Grok" {
+        let folder = env::current_dir()?.join(case);
+        fs::create_dir(&folder)?;
+        store.project(case, &[folder.display().to_string()])?
+    } else {
+        store.set_harness_lean(&command, lean)?;
+        1
+    };
+    let thread = store.thread(project, profile, None)?;
     let prompt = format!("{case} \"π\"\n");
     let cancel = AtomicBool::new(false);
     let result = store.run_notified(
@@ -64,7 +71,9 @@ fn turn(store: &Store, dest: &Path, profile: &str, case: &str, lean: bool) -> Re
     );
     match case {
         "stopmeta" => ensure!(matches!(result, Err(Error::Stopped)), "{result:?}"),
-        "laterefusal" | "malformed" | "exit" => ensure!(matches!(result, Err(Error::Invalid(_)))),
+        "laterefusal" | "malformed" | "exit" | "pending" => {
+            ensure!(matches!(result, Err(Error::Invalid(_))));
+        }
         _ => result?,
     }
     let mode = if lean { "lean" } else { "default" };
@@ -79,7 +88,8 @@ fn turn(store: &Store, dest: &Path, profile: &str, case: &str, lean: bool) -> Re
 pub(super) fn record(dest: &Path) -> Result<()> {
     let root = env::current_dir()?;
     ensure!(env::var_os("PATH").as_deref() == Some(root.as_os_str()));
-    let store = Store::at(root.join("state"))?;
+    ensure!(fs::read(root.join("grok"))? == super::GROK);
+    let store = super::fixture_store(&root)?;
     let dest = dest.join("receipt");
     fs::create_dir(&dest)?;
     for profile in ["Claude", "Codex"] {
@@ -98,5 +108,9 @@ pub(super) fn record(dest: &Path) -> Result<()> {
     ] {
         turn(&store, &dest, "Claude", case, false)?;
     }
-    turn(&store, &dest, "Codex", "emptyusage", false)
+    turn(&store, &dest, "Codex", "emptyusage", false)?;
+    for case in ["parallel", "pending", "duplicate"] {
+        turn(&store, &dest, "Grok", case, false)?;
+    }
+    Ok(())
 }

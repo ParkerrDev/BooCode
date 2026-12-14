@@ -47,7 +47,7 @@ fn isolated(dest: &Path, suite: &str, fixture: &[u8]) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?;
     for name in ["claude", "codex", "grok"] {
-        let fixture = if name == "grok" && suite == "stream" {
+        let fixture = if name == "grok" && matches!(suite, "stream" | "receipt") {
             GROK
         } else {
             fixture
