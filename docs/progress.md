@@ -1705,6 +1705,92 @@ Both targets matched 17 desktop and 36 pane layouts. The extra 14,001
 punctuation cases still include 16 explicit ligature fallbacks. Broader
 script coverage and real hardware checks remain open.
 
+### Terminal first requests and launch settings, December 14
+
+At `a685216`, the [Slop terminal](../kern/terminal/README.md#first-request-and-launch-settings)
+shows the first measured request beneath its saved reply. Zero stays
+visible. Missing values stay blank. Ctrl+B then h selects the last
+visible measurement. Ctrl+K lists Launch settings for the workspace.
+An editor can set Codex and Claude Code separately. Enter confirms
+the displayed choice for future turns. From a reply, the store also
+checks its owner, revision, measurement and resolved profile under the
+write lock. The viewer remains read-only.
+
+I tested on strixy with the published Slop revision
+`78561c04dc146bdb7d0bfef77874c441f4d3a380`. I exported that revision
+without local changes, built with two jobs and checked the package
+manifest. The `slop` and `kern` commands produced eight identical
+executables. I ran the following offline with `bin/guard` and large
+temporary files under `/var/tmp`.
+
+- `kern/store/refresh --check-harness`, `kern/provider/check --rust`
+  and `kern/terminal/check --rust` passed. The terminal reproduced the
+  six saved Rust measurements and the four synthetic launches
+  described below. I isolated the launch fixtures after a directory name collided
+  with the delivery tests. The full rerun passed, including Rewind,
+  draft recovery, queues, streaming, tool activity and Grok reviews.
+- The [new checks](../kern/terminal/launch_test.py) cover 300 messages,
+  stale versions and modes, 11 invalid bindings, changed measurements,
+  competing editors, hidden profiles, control filtering, paste, resize
+  and a lost acknowledgement. A lost response required a reload and
+  left exactly one change on disk.
+- `kern/store/check`, `kern/watch/check`, `kern/send/check --rust`,
+  six Rust terminal tests, ShellCheck, rustfmt and the boundary inventory
+  passed. The goal audit still lists four verified, 37 partial and one
+  stale check. There is no verified completion percentage.
+
+Four disposable terminals sent the same prompt to synthetic programs
+that check the arguments and supply known token counts. Codex reported
+10 for default and 3 for lean. Claude Code reported 23 and 0. The counts
+survived a setting change, compaction and restart. The differences of
+7 and 23 test reporting only. Real token savings and installed provider
+behavior remain unverified.
+
+I rebuilt `f6873ca` with the same compiler and ran
+[paired history tests](../kern/terminal/measure_history.py) in both
+startup orders. All 800 pairs of ordinary screens matched. Medians
+below are milliseconds per decoded frame, including pipe transport.
+The second pair of columns reverses startup order.
+
+| Messages | Action | Before | After | Before, reversed | After, reversed |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 128 | Reload | 0.214 | 0.217 | 0.264 | 0.266 |
+| 128 | Scroll | 0.185 | 0.190 | 0.171 | 0.172 |
+| 8,192 | Reload | 1.838 | 1.887 | 1.940 | 1.979 |
+| 8,192 | Scroll | 0.151 | 0.138 | 0.189 | 0.188 |
+
+Reload was slower in both orders. The terminal grew from 240,419
+to 264,867 bytes and its write helper from 352,819 to 355,531.
+With `--captions`, 100 panel opens took a median 0.091 ms for
+64 measured replies and 2.228 ms for 4,096. Previous and next took
+0.033 and 0.029 ms at 4,096. The benchmark excludes emulator painting,
+startup and other products. The next comparison needs independent
+provider measurements on matched prompts. Terminal provider selection,
+attachments and custom execution remain open.
+
+### Directory runtime integration, December 14
+
+I rebuilt private `a685216` with published Slop
+`84811cb1a71003702d7f8673311206bbe4f4555f`. Both compiler names
+produced the same eight executables. Six changed from the previous
+compiler. The terminal grew by 40 bytes. The package manifest matched.
+
+The terminal viewer, Saved tools, Rewind, launch controls and all
+28 watcher outcomes passed. For the desktop I exported the private
+code, controls and assets at that revision and ran the scene, font,
+geometry, caret, navigation, mixed text, hit and harness checks from
+`kern/desktop/check`. All 17 scenes matched 7,079 boxes, 985 widths and
+5,010 hits. The 955 navigation steps, 1,276 pointer positions, 369
+caret replies and setting changes across restarts passed offscreen.
+
+The same terminal sources on both compilers matched all 800 paired
+history screens. At 8,192 messages, median reload went from 2.084 to
+2.205 ms, then from 1.543 to 1.556 ms with startup order reversed.
+Scroll went from 0.220 to 0.224 ms and from 0.110 to 0.118 ms.
+The new compiler did not improve this workload consistently. These
+were targeted checks after the runtime change. The full terminal
+suite above used `78561c0`.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
