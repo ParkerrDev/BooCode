@@ -1,0 +1,360 @@
+# Explicit offline report files only. The native desktop consumes the two
+# output tables. Nothing is written until all arguments have been checked.
+include "records.kn"
+layout Text { start: i64, length: i64 }
+layout Raw { start: i64, length: i64, kind: u8 }
+layout Bank { available: u64, nextExpiresAt: Text, present: u64 }
+layout Reading {
+  limitsFetchedAt: Raw, fetchedAt: u64, offline: Raw, ready: Raw,
+  stale: Raw, limitsStale: Raw, tierLabel: Text, limits: Raw, resetCredits: Bank,
+  accounts: Raw, id: Text, active: Raw, present: u64
+}
+layout Quota { label: Text, percent: Raw, minutes: u64, resetsAt: Text }
+layout Source { major: i64, minor: i64, inode: i64, row: i64 }
+
+task {
+  buf input[262145];
+  buf arena[524288];
+  words cursor[1];
+  buf rows: Reading[64];
+  buf quotas: Quota[8];
+  buf people: LimitAccount[32];
+  buf windows: LimitWindow[256];
+  buf sources: Source[32];
+  buf strings[49152];
+  buf path[4096];
+  buf selector[132];
+  buf lit[128];
+  words info[10];
+  words after[10];
+  buf out[131072];
+  var op;
+  var used;
+  var now;
+  var count;
+  var picked;
+  var selector_n;
+
+  proc matches(s, n, k) {
+    if n == k && cmpbytes(arena, s, lit, 0, n) == 0 { return 1; }
+    return 0;
+  }
+
+  # JSON strings and argument bytes have already passed UTF-8 validation.
+  proc clean(s, n, bound) {
+    if n < 1 || n > bound { return 0; }
+    var i = s;
+    while i < s + n {
+      let b = arena[i];
+      if b < 32 || b == 127 || (b == 194 && arena[i + 1] < 160) { return 0; }
+      if b == 226 && arena[i + 1] == 128 && (arena[i + 2] == 168 || arena[i + 2] == 169) { return 0; }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  include "report_time.kn"
+
+  proc saved(s, n) {
+    let at = used;
+    strings[at] = n;
+    copybytes(strings, at + 1, arena, s, n);
+    used = at + n + 1;
+    return at;
+  }
+
+  proc literal(n) {
+    let at = used;
+    strings[at] = n;
+    copybytes(strings, at + 1, lit, 0, n);
+    used = at + n + 1;
+    return at;
+  }
+
+  proc plan(s, n) {
+    if clean(s, n, 64) == 0 { return -1; }
+    if matches(s, n, put(lit, 0, "prolite")) == 1 { return literal(put(lit, 0, "Pro Lite")); }
+    if matches(s, n, put(lit, 0, "pro")) == 1 { return literal(put(lit, 0, "Pro")); }
+    if matches(s, n, put(lit, 0, "plus")) == 1 { return literal(put(lit, 0, "Plus")); }
+    if matches(s, n, put(lit, 0, "free")) == 1 { return literal(put(lit, 0, "Free")); }
+    if matches(s, n, put(lit, 0, "team")) == 1 { return literal(put(lit, 0, "Team")); }
+    if matches(s, n, put(lit, 0, "business")) == 1 { return literal(put(lit, 0, "Business")); }
+    if matches(s, n, put(lit, 0, "enterprise")) == 1 { return literal(put(lit, 0, "Enterprise")); }
+    if matches(s, n, put(lit, 0, "edu")) == 1 { return literal(put(lit, 0, "Edu")); }
+    let at = saved(s, n);
+    var i = at + 1;
+    while i < used {
+      if strings[i] == 95 { strings[i] = 32; }
+      i = i + 1;
+    }
+    return at;
+  }
+
+  proc trim_space(s, end) {
+    let b = arena[s];
+    if b == 32 || (b == 194 && arena[s + 1] == 160) { return 1; }
+    if s + 3 > end { return 0; }
+    if b < 224 || b >= 240 { return 0; }
+    let cp = (b - 224) * 4096 + (arena[s + 1] - 128) * 64 + arena[s + 2] - 128;
+    if cp == 5760 || (cp >= 8192 && cp <= 8202) || cp == 8239 ||
+       cp == 8287 || cp == 12288 { return 1; }
+    return 0;
+  }
+
+  proc valid_label(s, n) {
+    if clean(s, n, 128) == 0 || trim_space(s, s + n) == 1 { return 0; }
+    var last = s + n - 1;
+    while last > s && arena[last] >= 128 && arena[last] < 192 { last = last - 1; }
+    return 1 - trim_space(last, s + n);
+  }
+
+  # status: 0 current, 1 no reading, 2 invalid, 3 offline, 4 not connected,
+  # 5 stale, 6 select an account, 7 unavailable, 8 signed out.
+  proc select_account(n, mode) {
+    var i = 0;
+    while i < n {
+      let s = rows[i].id.start;
+      let size = rows[i].id.length;
+      if valid_label(s, size) == 0 { return 2; }
+      var j = 0;
+      while j < i {
+        if rows[j].id.length == size && cmpbytes(arena, s, arena, rows[j].id.start, size) == 0 {
+          return 2;
+        }
+        j = j + 1;
+      }
+      if (mode == 1 && size == selector_n - 3 && cmpbytes(arena, s, selector, 3, size) == 0) ||
+         (mode == 2 && rows[i].active.kind == 3) {
+        if picked >= 0 { return 2; }
+        picked = i;
+      }
+      i = i + 1;
+    }
+    if mode == 0 { return 6; }
+    if picked < 0 { return 7; }
+    return 0;
+  }
+
+  proc select_reading(n, mode) {
+    var at = 0;
+    while at < n && (input[at] == 32 || input[at] == 9 || input[at] == 10 || input[at] == 13) {
+      at = at + 1;
+    }
+    if at == n || input[at] != 123 { return 2; }
+    cursor[0] = 0;
+    try let size = json(rows, arena, cursor, input, 0, n) else { return 2; }
+    if size != 1 { return 2; }
+    if rows[0].offline.kind == 3 { return 3; }
+    if mode != 1 && rows[0].ready.kind == 4 { return 4; }
+    picked = 0;
+    if bit(rows[0].present, 512u) == 0u {
+      if mode != 0 { return 7; }
+      return 0;
+    }
+    if rows[0].accounts.kind != 6 { return 2; }
+    let bytes_ = rows[0].accounts.length;
+    copybytes(input, 0, arena, rows[0].accounts.start, bytes_);
+    # Preserve the root only for an empty accounts array with no selector.
+    var j = 1;
+    while j < bytes_ && input[j] <= 32 { j = j + 1; }
+    if mode == 0 && j == bytes_ - 1 { return 0; }
+    cursor[0] = 0;
+    try let entries_ = json(rows, arena, cursor, input, 0, bytes_) else { return 2; }
+    if entries_ > 64 { return 2; }
+    picked = -1;
+    return select_account(entries_, mode);
+  }
+
+  proc clock_status(r, modified, stamp) {
+    if rows[r].stale.kind == 3 || rows[r].limitsStale.kind == 3 ||
+       modified <= now - 3600 || stamp <= now - 3600 ||
+       modified > now + 60 || stamp > now + 60 { return 5; }
+    return 0;
+  }
+
+  # A present limitsFetchedAt, even null, shadows fetchedAt. Decode
+  # its unsigned integer separately so a malformed value can fall back
+  # to mtime while a valid date above signed i64 is correctly stale.
+  proc fetched_ms(s, n): u64 {
+    if n <= 0 || n > 20 { return 0u; }
+    var i = s;
+    var v = 0u;
+    while i < s + n {
+      if arena[i] < 48 || arena[i] > 57 { return 0u; }
+      let d = u64(arena[i] - 48);
+      if v > (18446744073709551615u - d) / 10u { return 0u; }
+      v = v * 10u + d;
+      i = i + 1;
+    }
+    return v;
+  }
+
+  proc freshness(r, modified) {
+    if rows[r].offline.kind == 3 { return 3; }
+    if rows[r].ready.kind == 4 { return 4; }
+    var fetched = rows[r].fetchedAt;
+    if bit(rows[r].present, 1u) != 0u {
+      fetched = 0u;
+      if rows[r].limitsFetchedAt.kind == 2 {
+        fetched = fetched_ms(rows[r].limitsFetchedAt.start, rows[r].limitsFetchedAt.length);
+      }
+    }
+    if fetched == 0u { return clock_status(r, modified, modified); }
+    return clock_status(r, modified, i64(fetched / 1000u));
+  }
+
+  proc window(a, i) {
+    if quotas[i].percent.kind != 2 { return 0; }
+    let value = percent(quotas[i].percent.start, quotas[i].percent.length);
+    if value < 0 { return 0; }
+    let stamp = timestamp(quotas[i].resetsAt.start, quotas[i].resetsAt.length);
+    if stamp != -1 && stamp <= now { return 0; }
+    let s = quotas[i].label.start;
+    let n = quotas[i].label.length;
+    if clean(s, n, 64) == 1 { windows[count].label = saved(s, n); }
+    else { windows[count].label = literal(put(lit, 0, "Limit")); }
+    windows[count].owner = a + 1;
+    windows[count].used = value;
+    windows[count].reset = stamp;
+    let m = quotas[i].minutes;
+    windows[count].minutes = -1;
+    if m > 0u && m <= 525600u { windows[count].minutes = i64(m); }
+    count = count + 1;
+    return 0;
+  }
+
+  proc project(a, r) {
+    var n = 0;
+    if rows[r].limits.kind == 6 {
+      let width = rows[r].limits.length;
+      copybytes(input, 0, arena, rows[r].limits.start, width);
+      try let size = json(quotas, arena, cursor, input, 0, width) else { return 2; }
+      n = size;
+    }
+    if bit(rows[r].resetCredits.present, 1u) != 0u {
+      if rows[r].resetCredits.available > 9223372036854775807u { return 2; }
+      people[a].credits = i64(rows[r].resetCredits.available);
+    }
+    people[a].expires = timestamp(rows[r].resetCredits.nextExpiresAt.start,
+                                  rows[r].resetCredits.nextExpiresAt.length);
+    people[a].plan = plan(rows[r].tierLabel.start, rows[r].tierLabel.length);
+    var i = 0;
+    while i < n && i < len(quotas) {
+      window(a, i);
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # A second alias for the same file and selected account would inflate
+  # the pool, even if one selection used an id and the other used active.
+  proc remember(a) {
+    var i = 0;
+    while i < a {
+      if sources[i].inode == info[6] && sources[i].major == info[7] &&
+         sources[i].minor == info[8] && sources[i].row == picked {
+        fail("duplicate report account");
+      }
+      i = i + 1;
+    }
+    sources[a].inode = info[6];
+    sources[a].major = info[7];
+    sources[a].minor = info[8];
+    sources[a].row = picked;
+    return 0;
+  }
+
+  proc reading(a, index, mode) {
+    try let size = arg(index, path) else { fail("invalid report path"); }
+    if is(path, size, "-") {
+      if mode != 0 { fail("missing selected report"); }
+      return 1;
+    }
+    try meta(path, size, 0, info) else { fail("cannot inspect report"); }
+    if bit(info[0], 61440) != 32768 || info[4] < 0 || info[4] > 262144 || info[5] < 0 {
+      fail("expected a regular report of at most 256 KiB");
+    }
+    try let fd = open(path, size) else { fail("cannot open report"); }
+    var n = 0;
+    var got = read(fd, input, 0, len(input));
+    while got > 0 {
+      n = n + got;
+      if n == len(input) { fail("oversized report"); }
+      got = read(fd, input, n, len(input) - n);
+    }
+    close(fd);
+    try meta(path, size, 0, after) else { fail("report disappeared"); }
+    var i = 4;
+    while i < 10 {
+      if info[i] != after[i] || n != info[4] { fail("report changed while reading"); }
+      i = i + 1;
+    }
+    let status = select_reading(n, mode);
+    if status != 0 { return status; }
+    remember(a);
+    let fresh = freshness(picked, info[5]);
+    if fresh != 0 { return fresh; }
+    return project(a, picked);
+  }
+
+  proc flag(index) {
+    try let n = arg(index, lit) else { fail("expected a bit"); }
+    if is(lit, n, "0") { return 0; }
+    if is(lit, n, "1") { return 1; }
+    fail("expected 0 or 1");
+  }
+
+  proc selection(index) {
+    try let n = arg(index, selector) else { fail("invalid selector"); }
+    selector_n = n;
+    if is(selector, n, "-") { return 0; }
+    if is(selector, n, "active") { return 2; }
+    if n <= 3 || n > 131 || cmpbytes(selector, 0, lit, 0, put(lit, 0, "id:")) != 0 {
+      fail("expected -, active or id:LABEL");
+    }
+    copybytes(arena, 0, selector, 3, n - 3);
+    if utf8(arena, 0, n - 3) != n - 3 || valid_label(0, n - 3) == 0 { fail("invalid account label"); }
+    return 1;
+  }
+
+  proc account(a) {
+    let index = 2 + 5 * a;
+    try let n = arg(index, arena) else { fail("invalid display name"); }
+    if utf8(arena, 0, n) != n || valid_label(0, n) == 0 || n > 48 { fail("invalid display name"); }
+    var j = 0;
+    while j < a {
+      let s = people[j].title;
+      if strings[s] == n && cmpbytes(strings, s + 1, arena, 0, n) == 0 { fail("duplicate display name"); }
+      j = j + 1;
+    }
+    people[a].title = saved(0, n);
+    people[a].enabled = flag(index + 1);
+    people[a].signed = flag(index + 2);
+    people[a].credits = -1;
+    people[a].expires = -1;
+    people[a].plan = -1;
+    let mode = selection(index + 3);
+    people[a].status = reading(a, index + 4, mode);
+    if people[a].signed == 0 { people[a].status = 8; }
+    return 0;
+  }
+
+  include "report_output.kn"
+
+  proc main() {
+    if argc() < 7 || argc() > 162 || (argc() - 2) % 5 != 0 {
+      fail("usage: snapshot NOW NAME ENABLED SIGNED_IN SELECTOR FILE [...]");
+    }
+    try let size = arg(1, lit) else { fail("invalid clock"); }
+    try let stamp = parse64(lit, 0, size) else { fail("invalid clock"); }
+    if stamp < 0 || stamp > 4294967295 { fail("invalid clock"); }
+    now = stamp;
+    let total = (argc() - 2) / 5;
+    var a = 0;
+    while a < total {
+      account(a);
+      a = a + 1;
+    }
+    return render(total);
+  }
+}

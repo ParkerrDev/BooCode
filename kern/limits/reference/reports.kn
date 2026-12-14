@@ -1,0 +1,36 @@
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café" 1 1 "Pro Lite" "Current" 0 ~
+  0 "Hidden" 0 1 "Team" "Current" 2 1893888000
+  0 "Other" 1 0 "custom plan" "Signed out" ~ ~
+  0 "Ambiguous" 1 1 ~ "Select an account" ~ ~
+  0 "Missing" 1 1 ~ "Account unavailable" ~ ~
+  0 "Expired" 1 1 ~ "Stale" ~ ~
+  0 "Offline" 1 1 ~ "Offline" ~ ~
+  0 "Disconnected" 1 1 ~ "Not connected" ~ ~
+  0 "Absent" 1 1 ~ "No reading" ~ ~
+  0 "Signed out" 1 0 ~ "Signed out" ~ ~
+  0 "Duplicate" 1 1 ~ "Invalid reading" ~ ~
+  0 "Invalid" 1 1 ~ "Invalid reading" ~ ~
+  0 "Too old" 1 1 ~ "Stale" ~ ~
+  0 "Fresh" 1 1 "Enterprise" "Current" 1 1861920000
+  0 "Ahead" 1 1 ~ "Stale" ~ ~
+  0 "Allowed" 1 1 ~ "Current" ~ ~
+  0 "Old fetch" 1 1 ~ "Stale" ~ ~
+  0 "Future fetch" 1 1 ~ "Stale" ~ ~
+  0 "Flag" 1 1 ~ "Stale" ~ ~
+  0 "Fallback" 1 1 "Pro" "Current" ~ ~
+  0 "No credits" 1 1 "Business" "Current" ~ ~
+  0 "Unknown" 1 1 ~ "Current" ~ ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "5h" 33 300 1893463800 0
+  1 "Weekly" 100 10080 1893888000 0
+  1 "Limit" 0 ~ ~ 0
+  1 "A \"quote\" and \\ slash" 43 525600 ~ 0
+  1 "雪" 14 ~ 1961625600 0
+  2 "5h" 50 300 1893463800 0
+  3 "Weekly" 0 10080 ~ 0
+  16 "Limit" 100 ~ ~ 0
+}

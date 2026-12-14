@@ -52,6 +52,132 @@ snapshot. A refresh failure after a successful write is reported separately.
 The name field uses the limits renderer's private editor. The workspace
 prompt, selection and undo history remain in the parked renderer.
 
+## Convert offline Codex reports
+
+[The converter](report.kn) reads explicitly named nonsecret collector
+reports on Linux x86-64. It writes the two [Usage limits tables](#snapshot-contract-for-the-account-workstream)
+to standard output. It never opens a workspace, profile directory, CLI
+session or network connection. It cannot discover accounts, authenticate,
+refresh a report, redeem a credit or set a picker preference.
+
+### Try it on a disposable copy
+
+Run from the repository root. The examples use a synthetic clock at
+2030-01-01 00:00 UTC. Set modification times on **copies** so the input
+files and clock agree regardless of when the checkout was created.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+. kern/env.sh
+work=$(mktemp -d /var/tmp/limits.XXXXXXXX)
+bin/guard "$KERN" build kern/limits/report.kn --io --include kern/limits -o "$work/snapshot"
+cp kern/limits/reference/{direct,shared}.json "$work/"
+touch -d @1893456000 "$work/direct.json" "$work/shared.json"
+bin/guard "$work/snapshot" 1893456000 \
+  Café 1 1 - "$work/direct.json" \
+  Hidden 0 1 id:north "$work/shared.json" \
+  Other 1 0 active "$work/shared.json" \
+  Absent 1 1 - - > "$work/new.kn" &&
+  mv "$work/new.kn" "$work/limits.kn"
+```
+
+To inspect the output in the writable desktop, first run
+`bin/guard kern/limits/check` to build its dependencies. Use an isolated
+copy of the synthetic workspace and open the page with Ctrl+L.
+
+```sh
+cp -r kern/store/reference/store "$work/workspace"
+kern/desktop/window.py --workspace "$work/workspace" --limits-snapshot "$work/limits.kn"
+```
+
+The desktop uses its own wall clock for countdowns. A snapshot contains
+a point-in-time reading. Regenerate it and use Ctrl+R to load a replacement.
+For contemporary synthetic data pass `"$(date +%s)"` as the clock. Keep
+the temporary output and the destination on the same filesystem and
+replace the destination only on success.
+
+### Input and selection
+
+Pass a Unix clock in seconds from 0 through 4294967295 followed by one
+to 32 groups of five arguments in display order.
+
+| Argument | Meaning |
+| --- | --- |
+| `NAME` | Unique display name, up to 48 UTF-8 bytes |
+| `ENABLED` | Reported picker bit, 0 or 1 |
+| `SIGNED_IN` | Explicit reported sign-in bit, 0 or 1 |
+| `SELECTOR` | `-` for a direct report, `id:LABEL` for an exact collector label or `active` to require one active row |
+| `FILE` | Stable regular file of at most 256 KiB, or `-` with no selector for an absent reading |
+
+Use only synthetic, nonsecret display names and collector labels. Arguments
+are visible in the process list. Use separate files for direct readings.
+An explicit shared selector reads only the selected object. The container
+cannot fill in a missing window or credit. A nonempty shared list with
+no selector reports **Select an account**. All entries must have distinct
+nonempty IDs up to 128 bytes with no leading or trailing whitespace.
+At most 64 are accepted. A missing selection reports **Account unavailable**.
+The converter emits no IDs or paths. Matching a profile name in the desktop
+is for display only. Local picker writes still use versioned store metadata.
+
+See [direct.json](reference/direct.json) and [shared.json](reference/shared.json)
+for the external JSON format. Never supply raw provider sessions. The command
+expects collector fields such as `tierLabel`, `limits` and `resetCredits`.
+The raw app-server response uses a different schema.
+
+### Validation and differences
+
+- A missing file argument, unreadable path, directory, final symlink,
+  oversized input, invalid argument, duplicate display name or repeat of
+  the same selected file row fails the batch before any output. A literal
+  `-` file is the only request for **No reading**. The converter checks
+  file identity, size and modification time before and after each read.
+  Supply stable local files. These checks do not guarantee a filesystem
+  snapshot or prevent concurrent path replacement.
+- A malformed report or ambiguous account list produces **Invalid reading**
+  on that card. Offline, disconnected and stale cards retain no measurements.
+  A reported signed-out account keeps the Rust **Signed out** status even
+  when an otherwise valid reading has windows. No sign-in is inferred.
+- The chosen record uses `limitsFetchedAt` before `fetchedAt`, in Unix
+  milliseconds. Missing or invalid fetch time falls back to the file's
+  modification time. Either clock one hour old or more than 60 seconds
+  ahead, or a true `stale` or `limitsStale`, makes the reading stale.
+  For shared reports these fields come from the selected row. A top-level
+  `offline` flag applies to all rows. A top-level `ready: false` blocks
+  direct and active selection. An explicit ID uses that row's readiness.
+  **Current** describes freshness, even when there are no measured limits.
+- Among the first eight limits, only numeric fractions from 0 through 1
+  count. A missing measurement is skipped. Zero usage and zero credits
+  survive. Valid durations are 1 through 525600 minutes. RFC 3339 resets
+  at or before the supplied clock are omitted with their windows. Unknown
+  timestamps become null. Credit counts and expiry are independent, as in
+  the linked Codex account model. A past expiry never implies redemption.
+- The linked Rust reader takes direct reports. This tool also applies the
+  Rust shared collector selector before the linked account projection.
+  Explicit `active` never falls back to an aggregate if the array is absent
+  or empty. The converter rejects duplicate file selections to avoid double
+  counting. It accepts no more than 32 groups instead of silently truncating.
+  Credits above signed i64 invalidate the card. UTC timestamps outside the
+  snapshot range cannot be displayed. As in the pinned Rust time parser,
+  month-end UTC leap seconds map to the preceding second and a single
+  printable ASCII separator may stand between the date and time.
+  The snapshot format excludes Unicode line and paragraph separators.
+  Decimal percentages use a bounded significand and binary64 arithmetic.
+
+### Evidence
+
+`bin/guard kern/limits/check` builds a disposable converter, checks
+[the frozen tables](reference/reports.kn) and [edge cases](reference/report_edges.kn),
+exercises refusals and opens the result in the real offscreen renderer at
+480 and 1420 pixels.
+`bin/guard kern/limits/check --rust` also compares against a freshly built
+[probe](report_reference.rs). Its [builder](report_oracle.py) takes the
+private report, selection, freshness and window functions from
+[usage.rs](../../src/accounts/usage.rs) and
+[codex.rs](../../src/accounts/usage/codex.rs) at the checked-out revision.
+It substitutes a fixed clock and caller-supplied sign-in in a disposable
+source file and composes the selector with the account reader. The original
+Rust product stays unchanged. The tests use no installed settings.
+
 ## Snapshot contract for the account workstream
 
 The optional `--limits-snapshot FILE` argument to the writable

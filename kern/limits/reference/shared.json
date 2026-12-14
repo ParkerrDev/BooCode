@@ -1,0 +1,15 @@
+{
+  "tierLabel":"unused",
+  "limits":[{"label":"aggregate","percent":1}],
+  "resetCredits":{"available":99},
+  "accounts":[
+    {"id":"north","tierLabel":"team",
+     "limits":[{"label":"5h","percent":0.5,"minutes":300,"resetsAt":"2030-01-01T02:10:00Z"}],
+     "resetCredits":{"available":2,"nextExpiresAt":"2030-01-06T00:00:00Z"}},
+    {"id":"south","active":true,"tierLabel":"custom_plan",
+     "limits":[{"label":"Weekly","percent":0,"minutes":10080}]},
+    {"id":"old","stale":true,"limits":[{"percent":1}],"resetCredits":{"available":5}},
+    {"id":"gone","offline":true},
+    {"id":"later","ready":false}
+  ]
+}

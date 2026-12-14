@@ -1,0 +1,83 @@
+  proc emit(b) {
+    out[op] = b;
+    op = op + 1;
+    return 0;
+  }
+
+  proc number_cell(v) {
+    emit(32);
+    if v < 0 { return emit(126); }
+    op = putnum(out, op, v);
+    return 0;
+  }
+
+  proc text_cell(at) {
+    emit(32);
+    if at < 0 { return emit(126); }
+    emit(34);
+    var i = at + 1;
+    while i <= at + strings[at] {
+      let b = strings[i];
+      if b == 34 || b == 92 { emit(92); }
+      emit(b);
+      i = i + 1;
+    }
+    return emit(34);
+  }
+
+  proc status_text(v) {
+    if v == 0 { return put(out, op, "Current"); }
+    if v == 1 { return put(out, op, "No reading"); }
+    if v == 2 { return put(out, op, "Invalid reading"); }
+    if v == 3 { return put(out, op, "Offline"); }
+    if v == 4 { return put(out, op, "Not connected"); }
+    if v == 5 { return put(out, op, "Stale"); }
+    if v == 6 { return put(out, op, "Select an account"); }
+    if v == 7 { return put(out, op, "Account unavailable"); }
+    return put(out, op, "Signed out");
+  }
+
+  proc render(total) {
+    op = put(out, 0, "table limit_accounts {");
+    emit(10);
+    op = put(out, op, "  kind name enabled signed_in plan status credits expires");
+    emit(10);
+    var i = 0;
+    while i < total {
+      op = put(out, op, "  0");
+      text_cell(people[i].title);
+      number_cell(people[i].enabled);
+      number_cell(people[i].signed);
+      text_cell(people[i].plan);
+      emit(32);
+      emit(34);
+      op = status_text(people[i].status);
+      emit(34);
+      number_cell(people[i].credits);
+      number_cell(people[i].expires);
+      emit(10);
+      i = i + 1;
+    }
+    emit(125);
+    emit(10);
+    op = put(out, op, "table limit_windows {");
+    emit(10);
+    op = put(out, op, "  owner label used minutes reset credit");
+    emit(10);
+    i = 0;
+    while i < count {
+      emit(32);
+      number_cell(windows[i].owner);
+      text_cell(windows[i].label);
+      number_cell(windows[i].used);
+      number_cell(windows[i].minutes);
+      number_cell(windows[i].reset);
+      number_cell(0);
+      emit(10);
+      i = i + 1;
+    }
+    emit(125);
+    emit(10);
+    write(1, out, 0, op);
+    return 0;
+  }
