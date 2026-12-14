@@ -15,8 +15,8 @@ task {
   buf out[16777216];
   buf name[64];
   buf pre[16];
-  words fs[4];
-  words fl[4];
+  words fs[8];
+  words fl[8];
   buf lit[64];
   words ps[32];
   words pe[32];
@@ -68,9 +68,7 @@ task {
 
   # Unicode White_Space, as Rust's char::is_whitespace.
   proc space(c) {
-    if (c>=9 && c<=13) || c==32 || c==133 || c==160 || c==5760 { return 1; }
-    if (c>=8192 && c<=8202) || c==8232 || c==8233 || c==8239 { return 1; }
-    if c==8287 || c==12288 { return 1; }
+    if is_white_space(c) { return 1; }
     return 0;
   }
 
@@ -963,6 +961,145 @@ task {
     return 1;
   }
 
+  # char_props: every run of code points with each property, as
+  # NAME FIRST LAST lines. Surrogates have none.
+  proc prop(id,c) {
+    if c>=55296 && c<=57343 { return 0; }
+    if id==0 && is_alphabetic(c) { return 1; }
+    if id==1 && is_lowercase(c) { return 1; }
+    if id==2 && is_uppercase(c) { return 1; }
+    if id==3 && is_white_space(c) { return 1; }
+    if id==4 && is_numeric(c) { return 1; }
+    return 0;
+  }
+
+  proc prop_name(id) {
+    if id==0 { o=put(out,o,"alphabetic"); }
+    if id==1 { o=put(out,o,"lowercase"); }
+    if id==2 { o=put(out,o,"uppercase"); }
+    if id==3 { o=put(out,o,"white_space"); }
+    if id==4 { o=put(out,o,"numeric"); }
+    return 0;
+  }
+
+  proc char_props() {
+    var id=0;
+    while id<5 {
+      var first=-1;
+      var c=0;
+      while c<=1114112 {
+        var now=0;
+        if c<1114112 { now=prop(id,c); }
+        if now==1 && first<0 { first=c; }
+        if now==0 && first>=0 {
+          prop_name(id);
+          chr(32);
+          o=putnum(out,o,first);
+          chr(32);
+          o=putnum(out,o,c-1);
+          chr(10);
+          first=-1;
+        }
+        c=c+1;
+      }
+      id=id+1;
+    }
+    return 1;
+  }
+
+  proc ascii_alnum(b) {
+    if digit(b)==1 || (alower(b)>=97 && alower(b)<=122) { return 1; }
+    return 0;
+  }
+
+  # A provider name: not blank, at most 48 bytes, letters, numbers and
+  # " ._()-" only.
+  proc valid_name(s,e) {
+    if lstrip(s,e)==e || e-s>48 { return 0; }
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      let mark=c==32 || c==46 || c==95 || c==40 || c==41 || c==45;
+      if !mark && !is_alphabetic(c) && !is_numeric(c) { return 0; }
+      i=i+clen(i);
+    }
+    return 1;
+  }
+
+  # A model ID: at most 192 bytes, an ASCII letter or digit first, then
+  # ASCII letters, digits and "._-:/#@+", never "..".
+  proc valid_model_id(s,e) {
+    if e-s>192 || s==e || ascii_alnum(inp[s])==0 { return 0; }
+    var i=s;
+    while i<e {
+      let b=inp[i];
+      let mark=b==46 || b==95 || b==45 || b==58 || b==47 || b==35 || b==64 || b==43;
+      if !mark && ascii_alnum(b)==0 { return 0; }
+      i=i+1;
+    }
+    if findbytes(inp,s,e-s,lit,0,put(lit,0,".."))<e { return 0; }
+    return 1;
+  }
+
+  proc valid_key(a,ae,b,be) {
+    if valid_name(a,ae)==0 || valid_model_id(b,be)==0 { return 0; }
+    if findbytes(inp,b,be-b,lit,0,put(lit,0,":/"))<be { return 0; }
+    return 1;
+  }
+
+  # An effort level: 1 to 16 ASCII lowercase letters.
+  proc valid_effort(s,e) {
+    if e-s<1 || e-s>16 { return 0; }
+    var i=s;
+    while i<e {
+      if inp[i]<97 || inp[i]>122 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # model_key: Interface::validate with one ordered key.
+  proc model_key(a,an,b,bn) {
+    if valid_key(a,a+an,b,b+bn)==1 { o=put(out,o,"ok"); return 1; }
+    o=put(out,o,"Invalid provider name or model ID in preferences");
+    return 1;
+  }
+
+  # preset: Interface::validate with one preset; effort is - or =LEVEL.
+  proc preset(a,an,b,bn,es,en) {
+    var ok=valid_key(a,a+an,b,b+bn);
+    if en>=1 && inp[es]==61 {
+      if valid_effort(es+1,es+en)==0 { ok=0; }
+    } else {
+      if en!=1 || inp[es]!=45 { return 0; }
+    }
+    if ok==1 { o=put(out,o,"ok"); return 1; }
+    o=put(out,o,"Invalid model preset");
+    return 1;
+  }
+
+  # The count in field f, or -1 when it is not one.
+  proc count(f) {
+    try let n=parse64(inp,fs[f],fl[f]) else { return -1; }
+    if n<0 { return -1; }
+    return n;
+  }
+
+  # pref_limits: Interface::validate with that many valid entries.
+  proc pref_limits() {
+    if count(0)<0 || count(1)<0 || count(2)<0 || count(3)<0 || count(4)<0 { return 0; }
+    if count(0)>1024 || count(1)>1024 || count(2)>256 || count(3)>256 {
+      o=put(out,o,"Too many model preferences");
+      return 1;
+    }
+    if count(4)>8 {
+      o=put(out,o,"Too many model presets");
+      return 1;
+    }
+    o=put(out,o,"ok");
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -974,7 +1111,11 @@ task {
     if id==8 { return local_prompt(fs[0],fl[0]); }
     if id==9 { return body_valid(fs[0],fl[0]); }
     if id==10 { return image_type(fs[0],fl[0]); }
-    return palette(fs[0],fl[0],fs[1],fl[1]);
+    if id==11 { return palette(fs[0],fl[0],fs[1],fl[1]); }
+    if id==12 { return char_props(); }
+    if id==13 { return model_key(fs[0],fl[0],fs[1],fl[1]); }
+    if id==14 { return preset(fs[0],fl[0],fs[1],fl[1],fs[2],fl[2]); }
+    return pref_limits();
   }
 
   proc main() {
@@ -994,6 +1135,10 @@ task {
     var text=1;
     if is(name,m,"image_type") { id=10; text=0; }
     if is(name,m,"palette") { id=11; fields=2; text=0; }
+    if is(name,m,"char_props") { id=12; }
+    if is(name,m,"model_key") { id=13; fields=2; }
+    if is(name,m,"preset") { id=14; fields=3; }
+    if is(name,m,"pref_limits") { id=15; fields=5; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

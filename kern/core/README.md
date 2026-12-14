@@ -21,11 +21,16 @@ thousands of cases.
 | `body_valid` | `src/store.rs` `validate` | 350 |
 | `image_type` | `src/attachment_type.rs` `image_type` (raw bytes) | 906 |
 | `palette` | `src/appearance.rs` `palette`, `parse` (raw theme file bytes) | 1,315 |
+| `char_props` | Rust's `char::is_alphabetic`, `is_lowercase`, `is_uppercase`, `is_whitespace`, `is_numeric` for every code point | 1 (every run) |
+| `model_key` | `src/interface.rs` `Interface::validate`, `valid_key`; `src/accounts.rs` `valid_name`; `src/model.rs` `valid_model_id` | 525 |
+| `preset` | `src/interface.rs` `Interface::validate` presets, `valid_effort` | 21 |
+| `pref_limits` | `src/interface.rs` `Interface::validate` collection limits | 12 |
 
-`kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables,
-found through `KERN_TREE`) followed by `core.kn`, then compares every rule.
-Build errors name lines of that joined file, so subtract the length of
-`case.kn` to find the line in `core.kn`.
+`kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
+and the five `text/props/*.kn` property functions, found through
+`KERN_TREE`, followed by `core.kn`, then compares every rule. Build errors
+name lines of that joined file, so subtract the length of the Kern files to
+find the line in `core.kn`.
 
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
@@ -84,6 +89,14 @@ range, a missing surrogate check) each fail the check.
 - Word lists (the 29 variant words of `short_name`) are one buffer of
   space-separated words; a word is a member when `findbytes` finds it with a
   space on each side. That works because words never hold spaces.
+- Provider names accept any Unicode letter or number (`is_alphanumeric`),
+  so Kern gained the Unicode 17 properties Rust's `char` methods use.
+  `char_props` pins all five against Rust for every code point, and
+  White_Space in `core.kn` now comes from Kern's `is_white_space`.
+- The preference rules are the pure half of P3's interface settings. The
+  settings live as JSON in the store (`interface.body`, with a legacy
+  window form); porting them to Kern records waits on Kern's JSON
+  decoding, after which a reader for the old JSON keeps users' settings.
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys
@@ -101,6 +114,9 @@ range, a missing surrogate check) each fail the check.
 | --- | --- |
 | No UTF-8 validation primitive; each program carried a hand-written decoder | closed by Kern `31b2dc6` (`utf8`, docs/text.md) |
 | No Unicode case mapping | closed by Kern `639c03f` (`text/case.kn`, Unicode 17, the version Rust 1.99 uses) |
-| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's case tables |
+| No Unicode character properties (alphabetic, numeric, case, white space) | closed by Kern `f503df4` (`text/props`, Unicode 17) |
+| Every pure helper must be called from the task (E16), so a file of helpers cannot be shared unless a program uses all of them | open: one property per file |
+| A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
+| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
