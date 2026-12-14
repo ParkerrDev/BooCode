@@ -1,0 +1,19 @@
+save-layout 11 2	ok	id 11 2
+save-layout 2 11 2	UNIQUE constraint failed: panes.thread	id 11 2
+save-layout 2 11 9999	FOREIGN KEY constraint failed	id 11 2
+save-layout 0	FOREIGN KEY constraint failed	id 11 2
+save-layout -1	FOREIGN KEY constraint failed	id 11 2
+save-layout -9223372036854775808	FOREIGN KEY constraint failed	id 11 2
+save-layout 9223372036854775807	FOREIGN KEY constraint failed	id 11 2
+save-layout 2 2 9999	UNIQUE constraint failed: panes.thread	id 11 2
+save-layout 9999 2 2	FOREIGN KEY constraint failed	id 11 2
+save-layout 9999 2 2 3 4	Choose at most four panes	id 11 2
+save-layout 1 2 3 4 5	Choose at most four panes	id 11 2
+save-layout 13 21 5 2	ok	id 13 21 5 2
+save-layout 2 5 21 13	ok	id 2 5 21 13
+save-layout 5	ok	id 5
+save-layout 5	ok	id 5
+save-layout	ok	id
+save-layout	ok	id
+save-layout 9999	FOREIGN KEY constraint failed	id
+save-layout 2 11	ok	id 2 11

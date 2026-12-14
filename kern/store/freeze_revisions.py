@@ -37,15 +37,18 @@ def delta(before, after):
                 yield Put(name, 1, row)
 
 
-def main(work, importer):
+def freeze(work, importer, name_prefix):
     reference = work / "reference"
+    data = work / "data"
+    if name_prefix == "creation":
+        data = data / "desktop"
     before = snapshot(reference / "store")
-    calls = (reference / "revisions.txt").read_text().splitlines()
+    calls = (reference / f"{name_prefix}s.txt").read_text().splitlines()
     steps = [0] + [i for i, line in enumerate(calls, 1) if line.endswith("\tok")]
-    with (reference / "revisions.ktl").open("xb") as log:
+    with (reference / f"{name_prefix}s.ktl").open("xb") as log:
         log.write(MAGIC)
         for i in steps:
-            db = work / "data" / f"revision-{i:02}.db"
+            db = data / f"{name_prefix}-{i:02}.db"
             directory = work / db.stem
             subprocess.run([importer, db, directory], check=True, timeout=60)
             after = snapshot(directory)
@@ -63,4 +66,5 @@ def main(work, importer):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2])
+    for prefix in ("revision", "creation"):
+        freeze(Path(sys.argv[1]), sys.argv[2], prefix)

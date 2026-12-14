@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py and recovery.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py and creation.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -62,10 +62,10 @@ rusqlite code the Rust build uses.
 
 | Piece | Rust source | Check | Cases |
 | --- | --- | --- | --- |
+| Saved and explicit desktop workspace | `Store::layout`, `Store::snapshot` and `Store::messages` | `workspace`, `workspace-grid` | 2 |
 | Thread list (snapshot threads: newest 4096 plus panes, model, folder, effort, fast tier, newest pull link) | `Store::snapshot` in `src/store.rs` | `check` case `threads` | 1 |
 | One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
 | Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
-| Saved and selected panes with project names, thread summaries and messages | `Store::layout`, `Store::snapshot`, `Store::messages` | `workspace` and `workspace-grid` | 2 |
 | One-time import of every table | none (new) | the 25 cases above run on the imported tables | |
 | Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, all 24 successful answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
 | Queries hold a shared lock on `DIR/lock` until exit | none (Kern's data layer) | `replay.py`: readers wait for an exclusive lock with file modes 0600 and 0400, reject an invalid lock path, and read an immutable snapshot without a lock file | 4 |
@@ -75,6 +75,67 @@ If a reader lacks write access, it opens the existing lock file read-only
 and takes a shared lock. If permissions or a read-only filesystem prevent
 creation and the lock file is absent, the reader assumes the snapshot is
 immutable. Other errors stop the query. Writers always require the lock.
+
+### Layout and desktop workspace
+
+`store DIR layout` returns an `id` column with one thread per row in
+saved position order. An empty layout returns just the header.
+`store DIR save-layout [ID ...]` replaces the saved panes, in order,
+and returns no output. Omit all IDs to clear the layout. The exclusive
+lock covers reading the current panes and thread index, checking the
+requested IDs and appending one KTL1 transaction with the deletes and
+puts. Clearing an already empty layout needs no record.
+
+As in `Store::save_layout`, the four-pane limit comes first. Missing
+threads and duplicates fail in argument order. A thread removed before
+the writer acquires its lock is missing. There is no layout version in
+Rust. Two valid saves serialize and the last one wins. An invalid call
+leaves the previous order and log untouched.
+
+`store DIR workspace` still returns the selected projects, threads,
+panes and messages under one shared lock. Without IDs it uses the saved
+layout and refuses an empty selection. Explicit IDs override the saved
+layout for that query only. The original `workspace` and `workspace-grid`
+cases compare both forms with Rust.
+
+[The Rust fixture](../../examples/store_reference/panes.rs) freezes 19
+calls to `save_layout` with the error and `layout` result after each.
+[layouts.py](layouts.py) checks the sequence with continuous replay and
+again with compaction between saves, including reorder, replace, repeated
+clear, signed limits, duplicates, missing and excessive IDs. It exercises
+every prefix of a four-pane write, malformed arguments, concurrent readers,
+a stale writer, gaps in imported positions, malformed changes and eight
+forced stops during replacement of the panes table and log. Compaction
+requires valid positions, distinct final threads and a matching thread
+for each pane. It reads the replayed thread index under the same lock.
+
+### Creating a thread
+
+`store DIR thread PROJECT PROVIDER [PARENT]` returns a one-row `id`
+table. This implements `Store::thread` for an existing project with the
+built-in Rust profile set. Names are case sensitive. The command checks
+the imported `disabled` table and rejects unknown or disabled names. It
+does not read account files or launch a provider. Custom profile import
+and the model override in `thread_with_model` are still open.
+
+Creation holds the exclusive lock across replay, validation, allocation
+of the next integer ID and the synced transaction. New threads start idle
+with the title `New thread`. A parent must belong to the same project.
+Children inherit the parent folder when present. The handoff cutoff is
+the latest parent message ID including errors, or zero for an empty
+history. The snapshot records versions from the newest 32 non-error
+messages, skipping unversioned rows only after applying that limit.
+The thread, folder, handoff and revision rows commit together.
+
+[The Rust fixture](../../examples/store_reference/creation.rs) exercises
+eight creations and seven refusals on a separate synthetic store. Its
+first checkpoint disables a built-in name and versions a long history.
+The freezer compares all 87 tables after every accepted call. The
+[creation check](creation.py) replays the frozen changes and compares
+returned IDs, errors, tables, the sidebar and a saved four-pane workspace.
+It repeats with compaction between calls, retries nine interrupted writes
+and races four children of the same parent. Coverage includes an empty
+history, a final error row and a grandchild with an inherited folder.
 
 ### Editing
 
@@ -187,9 +248,9 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. Only the eight tables
-changed by edits plus `conversation_branches`, `handoff_revisions` and
-`thread_speed` are supported. All use a single leading integer key,
+change, including overwritten puts and deletes. The supported tables are the eight
+changed by edits plus `conversation_branches`, `handoff_revisions`,
+`thread_speed`, `thread_folders`, `handoffs` and `panes`. All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
 column order, types, nullability and keys. They do not enforce all SQL
 constraints or foreign keys for raw `append` calls.
@@ -241,13 +302,14 @@ changes to the directory.
 
 ### Reproducing the checks
 
-The Rust baseline is `e293f08` with its locked dependencies. Run on x86-64
+The Rust baseline is `40e3f3f` with its locked dependencies. Run on x86-64
 Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task needs only its directory and the native tables and log.
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard cargo test --locked --test workspace layouts_are_atomic_and_local -- --exact
 bin/guard cargo test --locked --test workspace edit_undo_and_catalog_survive_restart -- --exact
 bin/guard cargo test --locked --test workspace t3_import_preserves_local_edits_and_skips_incomplete_rows -- --exact
 bin/guard cargo test --locked --test workspace -- a_stale_editor_cannot_undo_or_overwrite_another_clients_change redo_is_persistent_ordered_and_rejects_a_stale_or_diverged_editor
