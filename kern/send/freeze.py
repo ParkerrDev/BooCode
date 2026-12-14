@@ -25,6 +25,10 @@ def splice(tag, path, begin, end):
     template = template.replace(marker, body)
 
 
+recovery = (ROOT / "examples/kern_core_reference/send_recovery.rs").read_text()
+template = template.replace("    // @queue@", "    // @queue@\n" + recovery)
+template = template.replace('trace.finish(root, "desktop")', 'recovery::freeze(root)?; trace.finish(root, "desktop")')
+splice("snapshot", "desktop/src/session.rs", "    fn snapshot(app:", "    fn restore(self,")
 desktop = "desktop/src/outbox.rs"
 edit = "desktop/src/outbox/edit.rs"
 hold = "desktop/src/unsend.rs"
@@ -62,7 +66,7 @@ exe = WORK / "freeze"
 compiler = "clippy-driver" if sys.argv[2:] == ["--lint"] else "rustc"
 args = ["bin/rustc-slot", compiler, "--edition=2024", "-Funsafe_code", "-Dwarnings", source, "-o", exe,
         "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
-for name in ("omarchycode", "anyhow", "serde"):
+for name in ("omarchycode", "anyhow", "serde", "tempfile"):
     args.extend(["--extern", f"{name}={libs[name]}"])
 subprocess.run(args, cwd=ROOT, check=True)
 subprocess.run([exe, WORK / "reference"], check=True)

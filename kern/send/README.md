@@ -3,8 +3,9 @@
 [controller.kn](controller.kn) runs on two pipes, one child per window and
 workspace. The desktop supplies events and a monotonic clock. It can keep
 editing while a send is held, inspect the queue, undo a send and reject a
-stale timer without opening the store. The child has no file, network,
-worker or provider capability.
+stale timer without opening the store. This build has no file, network,
+worker or provider capability. Use the [durable build](#durable-window-api)
+for private restart recovery. Both builds run the same event rules.
 
 ## Try a countdown
 
@@ -204,11 +205,201 @@ invocation checks the assembled fixture with Clippy and warnings denied.
   must produce specific wrong answers for token, time, route and sibling
   checks. The existing core suite retains all 21,226 frozen cases.
 
-This is a volatile text controller. The host owns real clock scheduling,
-focus, visibility and quit policy, selection, checkpoint I/O and error
-messages. Gate the pane before a modal or quit can prevent a send.
-At restart restore private text only, with no inherited timer, worker
-identity or permission to release. Queue persistence and import, rich
-text, attachments, quotes, organizer workflows, desktop wiring and
-atomic turn acceptance remain outside this layer. No real provider,
-store operation, GUI or other platform was exercised by the send suite.
+## Durable window API
+
+Use the same checkout and environment as above. Build a separate binary
+with file access. For a new synthetic workspace, start it with
+
+```sh
+bin/guard python3 -B kern/send/build.py "$work/durable"
+workspace=0123456789abcdef0123456789abcdef
+bin/guard "$work/durable" "$work/private" "$workspace" desktop 1
+```
+
+[build.py](build.py) assembles the native task from the file-free
+controller, [private session helpers](../recovery/session.kn) and
+[state](state.kn), [snapshot](snapshot.kn) and [release](durable.kn)
+procedures. It checks the source boundaries and qualifies conflicting
+field names for the table codec. Python is only needed at build and
+test time. The resulting program uses files and pipes directly.
+
+### Connecting a desktop window
+
+1. Run `durable DIR WORKSPACE CLIENT SLOT` with separate stdin, stdout
+   and stderr pipes. Use a stable, trusted local parent for DIR. WORKSPACE
+   is 32 lowercase hex digits. CLIENT is `desktop` or `terminal`. Match the
+   private editor window's slot 1 through 16 if already assigned. Slot 0
+   takes the first free slot. An occupied explicit slot fails immediately.
+2. Read `ready SLOT T1 T2 T3 T4`. Each T is a thread ID or zero for an
+   empty pane. Request `view` on every bound pane. Bind empty panes with
+   `open`. The saved pane numbers may differ from today's layout. Match
+   the thread first, then use `move` with both expected identities.
+3. Use the [pipe contract](#pipe-contract) for all events. Every accepted
+   change to restartable state is published before the reply. Keep the
+   user's edit locally until the reply, including when changing a queue
+   entry. Read-only requests and ticks need no checkpoint. After `save`,
+   send `saved` with a fresh NOW to begin the grace interval. The client
+   may finish its other editor checkpoint first. Use `failed` if it cannot.
+4. Treat this child as the owner of text for its bound thread while
+   connected. The separate editor session owns selection and may have
+   another copy of the text. Compare copies on reconnect and keep any
+   differing draft available for review. Never overwrite newer typing
+   or reconstruct a send from the editor file. On a broken pipe or exit
+   discard callbacks and handles from that process, reopen the **same**
+   slot, and inspect it before retrying any change.
+
+Each identity command uses the ordinary event header, with unused fields
+zero, a valid pane and the body length in N. It has a single-line reply
+instead of the normal state header.
+
+| VERB | Input | Reply |
+| --- | --- | --- |
+| `intern` | 64 lowercase hexadecimal bytes of a full 32-byte digest as the body | `handle ID` or `handle -1` if invalid or full |
+| `digest` | KEY is a handle | `digest HEX` or `digest -` if absent |
+| `ticket` | PANE, THREAD and KEY identify the phase 4 job and its TOKEN | `ticket HEX` or `ticket -` if unmatched |
+
+Intern the full resolved route and previous turn digest before supplying
+ROUTE and AFTER. Use AFTER zero only for no predecessor. Handles range
+from 1 to 4096 per child. Equal digests share a handle. Handles do not
+survive restart. Resolve recovered handles with `digest`. The desktop must
+derive these identities from the same canonical data as the transaction
+owner. A positive handle or a thread number alone cannot prove a match.
+
+### Handoff and reconciliation
+
+The durable controller replaces the volatile `ack` and `reject` events.
+Both old verbs return `receipt` without changing the job. The new events
+use normal state replies.
+
+1. At `ready` (phase 3), refresh the destination, then call `release`
+   with KEY equal to TOKEN and the current ROUTE and AFTER. Keep private
+   text until this succeeds. A changed route or intervening turn restores
+   the text or pauses the queue. `conflict` keeps the hold intact. Another
+   window has the thread lock or an unresolved release for this thread.
+   Wait for reconciliation, refresh the target and require another
+   explicit decision. Do not bypass a conflict by changing slots.
+2. Only a **new** `released` response permits one attempted handoff.
+   Read `ticket` and `view` before proceeding. Use the full scope
+   (workspace, client, window slot, thread, TOKEN, 32-hex ticket), the
+   exact job bytes, route and predecessor to identify this attempt.
+   The ticket is a random local correlation ID. It is separate from
+   the store's turn ID. The host must arrange an authoritative association
+   with the store result and verify the target atomically at acceptance.
+   Neither the controller nor its ticket calls a provider or the store.
+3. For a confirmed acceptance, intern the new turn digest. Send
+   `confirm NOW PANE THREAD TOKEN NEW ROUTE AFTER 32` followed by the
+   32 ASCII ticket bytes. ROUTE and AFTER are the **original** job
+   handles in this child. NEW must be positive and different from AFTER.
+   In a live window `active` permits subsequent `done`, `error` or `stop`.
+   After a restart `reconciled` consumes the release, advances only the
+   eligible siblings and keeps the queue paused. There is no running job.
+4. Only if the owner proves that acceptance did not happen and cannot
+   still happen, send `absent NOW PANE THREAD TOKEN 0 ROUTE AFTER 32`
+   and the ticket. `recovered` returns the unsent text to the composer or
+   a paused queue without replacing newer typing. A stale ticket, token,
+   route or predecessor cannot complete a different release.
+5. An uncertain result stays in phase 4. This includes a lost reply to
+   `release` or a crash after handoff. On reconnect phase 4 permits
+   inspection, draft editing and receipt reconciliation. It returns
+   `uncertain` for send and queue actions. **Never hand off from a
+   recovered phase 4 row.** Missing evidence is insufficient for
+   `absent`. After losing the reply to a receipt, reopen and inspect the
+   same ticket. If it remains, repeat only the authoritative receipt.
+   If it is gone, do not send again.
+
+`discard` takes the current queue VERSION as KEY and zero-based index
+as ARG. It removes just that item, pauses the queue and returns
+`discarded`. This differs from `withdraw`, which restores editable text.
+An armed desktop follow-up is a separate job. Cancel it explicitly.
+
+### Restart image and ownership
+
+A window holds an exclusive advisory lock on
+`send.WORKSPACE.CLIENT.SLOT.lock`. Each complete replacement writes a
+KTB1 table to a fresh `.pending` sibling, syncs and closes it, renames
+it over `.ktb` and syncs the directory. The child checks the previous
+committed bytes before replacement. An abandoned stage is ignored on
+read and removed only after validation on the next write. All final
+files must be regular, single-link, owner-only 0600 under a 0700
+directory with matching owner. These are local permissions, without
+encryption or protection from a process acting as the same user.
+
+Before release the controller locks `send.WORKSPACE.thread.THREAD.lock`
+and checks up to 31 other window snapshots across both clients for
+unresolved releases. The lock spans the live turn until completion or
+rejection. After a crash the pending row protects the thread. A valid
+workspace directory must be shared by every participating window.
+Writers on another device require the store's own concurrency checks.
+A malformed snapshot or I/O error can stop the process with status 2.
+Preserve its files and in-memory edits. Never interpret corruption as
+an empty queue. Use a trusted local filesystem with stable parents,
+advisory locks, atomic rename and directory sync.
+
+The column order is
+
+```text
+format workspace client window serial pane thread kind position route predecessor ticket follow waiting text
+```
+
+The scope and serial high-water mark repeat on every row. Workspace,
+client, route, predecessor, ticket and text are UTF-8, with empty
+strings denoting absent identities. All other cells are signed integers.
+The format is 1. A kind 0 header precedes bound panes in ascending
+order. Each starts with a kind 1 draft, then an optional kind 2 release
+and up to nine kind 3 queue rows in one-based order. Position holds
+the released TOKEN for kind 2. FOLLOW records a released follow-up.
+WAITING links an early queue entry to that release until receipt.
+The table is checksummed and limited to 16 MiB.
+
+Like Rust, a direct countdown returns to an unbound editable draft.
+When occupied, the first prompt goes to the paused queue head without
+authority to resume. A held follow-up retains its full target at the
+head. No countdown, active worker, automatic continuation or retry
+permission survives. The projection is private to at most four bound
+panes. Rich text, attachments, parked panes, legacy session import,
+real store receipts, desktop wiring and provider execution remain
+outside this build.
+
+### Durable replay checks
+
+The recovery baseline is P3 `56214cb` with locked Rust dependencies.
+[The new fixture](../../examples/kern_core_reference/send_recovery.rs)
+uses [SavedPane::snapshot](../../desktop/src/session.rs) and real private
+[Session](../../src/session.rs) reserve, save, drop and load operations
+inside a temporary Rust store. The five frozen projections at `000884a`
+cover the first hold, overlapping typing, acceptance, a held follow-up
+and queue amendment. They retain the exact UTF-8 bytes and Rust target
+digests. Rust's session serializer is confined to this fixture. The
+terminal cases also check its separate held-draft and queue behavior.
+
+Run the [checks above](#evidence-and-limits) with these additional
+commands. The existing `bin/guard kern/send/check --rust` regenerates
+the projections and runs [replay.py](replay.py) with fresh processes.
+
+```sh
+bin/guard cargo test --locked --offline --test workspace -- simultaneous_sessions_and_a_failed_save_preserve_the_first_draft
+bin/guard rustfmt --edition 2024 --check examples/kern_core_reference/send_recovery.rs
+```
+
+The tests reopen each Rust case twice, check active and abandoned
+thread claims across slots and clients, and verify that delayed,
+duplicate, wrong-scope and mismatched receipts cannot consume a
+replacement. They cover pane swaps, queue cancellation and replacement,
+a collision at eight pending items, all four panes with their own
+release, 36 recovered queue entries, duplicate tickets and tokens,
+CRLF and multibyte text at both byte ceilings. The corruption tests
+reject 26 damaged images and three scope swaps. Privacy checks include
+file modes, links, a pre-existing stage, external replacement and a
+45-byte write limit. A disposable instrumented build stops after write,
+file sync, close, rename and directory sync for both release and
+confirmation. All ten deaths must recover either the full prior state or
+the full replacement, without issuing a delivery.
+
+The durable run used x86-64 Linux and shared Kern `6934ee7` with local
+changes. The compiler SHA-256 was
+`2a73b6be262e979906496ecbee407df751ea2e681c18dbb45cf902a19e6d3cf1`.
+No public Kern changes were needed. Receipt reconciliation and the
+cross-window thread claim are native extensions tested with synthetic
+outcomes. These checks do not establish end-to-end delivery guarantees
+with an external store or provider. Physical power loss, other platforms
+and live desktop integration have not been tested.
