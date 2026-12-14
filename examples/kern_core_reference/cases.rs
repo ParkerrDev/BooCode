@@ -122,15 +122,34 @@ impl Cases {
             rule.name,
             rule.fields
         );
-        let result = rule.result(fields);
+        self.record(fields, &rule.result(fields))
+    }
+
+    /// Record a fallible operation after observing it in an isolated workspace.
+    pub fn observed<const N: usize>(&mut self, fields: [&str; N], value: &str) -> Result<()> {
+        let input = fields.map(|s| s.as_bytes().to_vec());
+        self.record(&input, &[b"=".as_slice(), value.as_bytes()].concat())
+    }
+
+    /// Invalid text must be rejected before any operation runs.
+    pub fn invalid<const N: usize>(&mut self, fields: [&str; N]) -> Result<()> {
+        for index in 0..N {
+            let mut input = fields.map(|s| s.as_bytes().to_vec());
+            input.get_mut(index).context("fixture index")?.push(0xff);
+            self.record(&input, b"!")?;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, fields: &[Vec<u8>], result: &[u8]) -> Result<()> {
         for field in fields {
             frame(&mut self.input, field)?;
         }
-        frame(&mut self.output, &result)?;
+        frame(&mut self.output, result)?;
         let line = serde_json::json!({
             "case": self.count,
             "in": fields.iter().map(|f| review_field(f)).collect::<Vec<_>>(),
-            "out": review_field(&result),
+            "out": review_field(result),
         });
         self.review.push_str(&line.to_string());
         self.review.push('\n');

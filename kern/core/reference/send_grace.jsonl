@@ -1,0 +1,326 @@
+{"case":0,"in":["","0","tick","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":1,"in":["","0","tick","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":2,"in":["","0","tick","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":3,"in":["","0","tick","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":4,"in":["","0","tick","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":5,"in":["","0","escape","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":6,"in":["","0","escape","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":7,"in":["","0","escape","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":8,"in":["","0","escape","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":9,"in":["","0","escape","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":10,"in":["","0","submit","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":11,"in":["","0","submit","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":12,"in":["","0","submit","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":13,"in":["","0","submit","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":14,"in":["","0","submit","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":15,"in":["","0","closed","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":16,"in":["","0","closed","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":17,"in":["","0","closed","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":18,"in":["","0","closed","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":19,"in":["","0","closed","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":20,"in":["","1","tick","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":21,"in":["","1","tick","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":22,"in":["","1","tick","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":23,"in":["","1","tick","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":24,"in":["","1","tick","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":25,"in":["","1","escape","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":26,"in":["","1","escape","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":27,"in":["","1","escape","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":28,"in":["","1","escape","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":29,"in":["","1","escape","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":30,"in":["","1","submit","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":31,"in":["","1","submit","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":32,"in":["","1","submit","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":33,"in":["","1","submit","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":34,"in":["","1","submit","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":35,"in":["","1","closed","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":36,"in":["","1","closed","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":37,"in":["","1","closed","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":38,"in":["","1","closed","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":39,"in":["","1","closed","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":40,"in":["　","0","tick","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":41,"in":["　","0","tick","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":42,"in":["　","0","tick","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":43,"in":["　","0","tick","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":44,"in":["　","0","tick","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":45,"in":["　","0","escape","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":46,"in":["　","0","escape","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":47,"in":["　","0","escape","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":48,"in":["　","0","escape","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":49,"in":["　","0","escape","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":50,"in":["　","0","submit","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":51,"in":["　","0","submit","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":52,"in":["　","0","submit","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":53,"in":["　","0","submit","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":54,"in":["　","0","submit","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":55,"in":["　","0","closed","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":56,"in":["　","0","closed","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":57,"in":["　","0","closed","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":58,"in":["　","0","closed","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":59,"in":["　","0","closed","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":60,"in":["　","1","tick","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":61,"in":["　","1","tick","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":62,"in":["　","1","tick","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":63,"in":["　","1","tick","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":64,"in":["　","1","tick","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":65,"in":["　","1","escape","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":66,"in":["　","1","escape","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":67,"in":["　","1","escape","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":68,"in":["　","1","escape","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":69,"in":["　","1","escape","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":70,"in":["　","1","submit","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":71,"in":["　","1","submit","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":72,"in":["　","1","submit","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":73,"in":["　","1","submit","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":74,"in":["　","1","submit","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":75,"in":["　","1","closed","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":76,"in":["　","1","closed","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":77,"in":["　","1","closed","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":78,"in":["　","1","closed","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":79,"in":["　","1","closed","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":80,"in":["a\u0000b","0","tick","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":81,"in":["a\u0000b","0","tick","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":82,"in":["a\u0000b","0","tick","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":83,"in":["a\u0000b","0","tick","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":84,"in":["a\u0000b","0","tick","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":85,"in":["a\u0000b","0","escape","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":86,"in":["a\u0000b","0","escape","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":87,"in":["a\u0000b","0","escape","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":88,"in":["a\u0000b","0","escape","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":89,"in":["a\u0000b","0","escape","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":90,"in":["a\u0000b","0","submit","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":91,"in":["a\u0000b","0","submit","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":92,"in":["a\u0000b","0","submit","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":93,"in":["a\u0000b","0","submit","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":94,"in":["a\u0000b","0","submit","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":95,"in":["a\u0000b","0","closed","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":96,"in":["a\u0000b","0","closed","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":97,"in":["a\u0000b","0","closed","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":98,"in":["a\u0000b","0","closed","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":99,"in":["a\u0000b","0","closed","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":100,"in":["a\u0000b","1","tick","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":101,"in":["a\u0000b","1","tick","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":102,"in":["a\u0000b","1","tick","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":103,"in":["a\u0000b","1","tick","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":104,"in":["a\u0000b","1","tick","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":105,"in":["a\u0000b","1","escape","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":106,"in":["a\u0000b","1","escape","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":107,"in":["a\u0000b","1","escape","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":108,"in":["a\u0000b","1","escape","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":109,"in":["a\u0000b","1","escape","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":110,"in":["a\u0000b","1","submit","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":111,"in":["a\u0000b","1","submit","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":112,"in":["a\u0000b","1","submit","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":113,"in":["a\u0000b","1","submit","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":114,"in":["a\u0000b","1","submit","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":115,"in":["a\u0000b","1","closed","0"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":116,"in":["a\u0000b","1","closed","2999"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":117,"in":["a\u0000b","1","closed","3000"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":118,"in":["a\u0000b","1","closed","3001"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":119,"in":["a\u0000b","1","closed","18446744073709551615"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":120,"in":["go","0","tick","0"],"out":"=hold 3000"}
+{"case":121,"in":["go","0","tick","2999"],"out":"=hold 1"}
+{"case":122,"in":["go","0","tick","3000"],"out":"=dispatch"}
+{"case":123,"in":["go","0","tick","3001"],"out":"=dispatch"}
+{"case":124,"in":["go","0","tick","18446744073709551615"],"out":"=dispatch"}
+{"case":125,"in":["go","0","escape","0"],"out":"=restore"}
+{"case":126,"in":["go","0","escape","2999"],"out":"=restore"}
+{"case":127,"in":["go","0","escape","3000"],"out":"=restore"}
+{"case":128,"in":["go","0","escape","3001"],"out":"=restore"}
+{"case":129,"in":["go","0","escape","18446744073709551615"],"out":"=restore"}
+{"case":130,"in":["go","0","submit","0"],"out":"=dispatch"}
+{"case":131,"in":["go","0","submit","2999"],"out":"=dispatch"}
+{"case":132,"in":["go","0","submit","3000"],"out":"=dispatch"}
+{"case":133,"in":["go","0","submit","3001"],"out":"=dispatch"}
+{"case":134,"in":["go","0","submit","18446744073709551615"],"out":"=dispatch"}
+{"case":135,"in":["go","0","closed","0"],"out":"=paused"}
+{"case":136,"in":["go","0","closed","2999"],"out":"=paused"}
+{"case":137,"in":["go","0","closed","3000"],"out":"=paused"}
+{"case":138,"in":["go","0","closed","3001"],"out":"=paused"}
+{"case":139,"in":["go","0","closed","18446744073709551615"],"out":"=paused"}
+{"case":140,"in":["go","1","tick","0"],"out":"=hold 3000"}
+{"case":141,"in":["go","1","tick","2999"],"out":"=hold 1"}
+{"case":142,"in":["go","1","tick","3000"],"out":"=dispatch"}
+{"case":143,"in":["go","1","tick","3001"],"out":"=dispatch"}
+{"case":144,"in":["go","1","tick","18446744073709551615"],"out":"=dispatch"}
+{"case":145,"in":["go","1","escape","0"],"out":"=restore"}
+{"case":146,"in":["go","1","escape","2999"],"out":"=restore"}
+{"case":147,"in":["go","1","escape","3000"],"out":"=restore"}
+{"case":148,"in":["go","1","escape","3001"],"out":"=restore"}
+{"case":149,"in":["go","1","escape","18446744073709551615"],"out":"=restore"}
+{"case":150,"in":["go","1","submit","0"],"out":"=dispatch"}
+{"case":151,"in":["go","1","submit","2999"],"out":"=dispatch"}
+{"case":152,"in":["go","1","submit","3000"],"out":"=dispatch"}
+{"case":153,"in":["go","1","submit","3001"],"out":"=dispatch"}
+{"case":154,"in":["go","1","submit","18446744073709551615"],"out":"=dispatch"}
+{"case":155,"in":["go","1","closed","0"],"out":"=paused"}
+{"case":156,"in":["go","1","closed","2999"],"out":"=paused"}
+{"case":157,"in":["go","1","closed","3000"],"out":"=paused"}
+{"case":158,"in":["go","1","closed","3001"],"out":"=paused"}
+{"case":159,"in":["go","1","closed","18446744073709551615"],"out":"=paused"}
+{"case":160,"in":[" /brain\tgo","0","tick","0"],"out":"=local"}
+{"case":161,"in":[" /brain\tgo","0","tick","2999"],"out":"=local"}
+{"case":162,"in":[" /brain\tgo","0","tick","3000"],"out":"=local"}
+{"case":163,"in":[" /brain\tgo","0","tick","3001"],"out":"=local"}
+{"case":164,"in":[" /brain\tgo","0","tick","18446744073709551615"],"out":"=local"}
+{"case":165,"in":[" /brain\tgo","0","escape","0"],"out":"=local"}
+{"case":166,"in":[" /brain\tgo","0","escape","2999"],"out":"=local"}
+{"case":167,"in":[" /brain\tgo","0","escape","3000"],"out":"=local"}
+{"case":168,"in":[" /brain\tgo","0","escape","3001"],"out":"=local"}
+{"case":169,"in":[" /brain\tgo","0","escape","18446744073709551615"],"out":"=local"}
+{"case":170,"in":[" /brain\tgo","0","submit","0"],"out":"=local"}
+{"case":171,"in":[" /brain\tgo","0","submit","2999"],"out":"=local"}
+{"case":172,"in":[" /brain\tgo","0","submit","3000"],"out":"=local"}
+{"case":173,"in":[" /brain\tgo","0","submit","3001"],"out":"=local"}
+{"case":174,"in":[" /brain\tgo","0","submit","18446744073709551615"],"out":"=local"}
+{"case":175,"in":[" /brain\tgo","0","closed","0"],"out":"=local"}
+{"case":176,"in":[" /brain\tgo","0","closed","2999"],"out":"=local"}
+{"case":177,"in":[" /brain\tgo","0","closed","3000"],"out":"=local"}
+{"case":178,"in":[" /brain\tgo","0","closed","3001"],"out":"=local"}
+{"case":179,"in":[" /brain\tgo","0","closed","18446744073709551615"],"out":"=local"}
+{"case":180,"in":[" /brain\tgo","1","tick","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":181,"in":[" /brain\tgo","1","tick","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":182,"in":[" /brain\tgo","1","tick","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":183,"in":[" /brain\tgo","1","tick","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":184,"in":[" /brain\tgo","1","tick","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":185,"in":[" /brain\tgo","1","escape","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":186,"in":[" /brain\tgo","1","escape","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":187,"in":[" /brain\tgo","1","escape","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":188,"in":[" /brain\tgo","1","escape","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":189,"in":[" /brain\tgo","1","escape","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":190,"in":[" /brain\tgo","1","submit","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":191,"in":[" /brain\tgo","1","submit","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":192,"in":[" /brain\tgo","1","submit","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":193,"in":[" /brain\tgo","1","submit","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":194,"in":[" /brain\tgo","1","submit","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":195,"in":[" /brain\tgo","1","closed","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":196,"in":[" /brain\tgo","1","closed","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":197,"in":[" /brain\tgo","1","closed","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":198,"in":[" /brain\tgo","1","closed","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":199,"in":[" /brain\tgo","1","closed","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":200,"in":["/github","0","tick","0"],"out":"=local"}
+{"case":201,"in":["/github","0","tick","2999"],"out":"=local"}
+{"case":202,"in":["/github","0","tick","3000"],"out":"=local"}
+{"case":203,"in":["/github","0","tick","3001"],"out":"=local"}
+{"case":204,"in":["/github","0","tick","18446744073709551615"],"out":"=local"}
+{"case":205,"in":["/github","0","escape","0"],"out":"=local"}
+{"case":206,"in":["/github","0","escape","2999"],"out":"=local"}
+{"case":207,"in":["/github","0","escape","3000"],"out":"=local"}
+{"case":208,"in":["/github","0","escape","3001"],"out":"=local"}
+{"case":209,"in":["/github","0","escape","18446744073709551615"],"out":"=local"}
+{"case":210,"in":["/github","0","submit","0"],"out":"=local"}
+{"case":211,"in":["/github","0","submit","2999"],"out":"=local"}
+{"case":212,"in":["/github","0","submit","3000"],"out":"=local"}
+{"case":213,"in":["/github","0","submit","3001"],"out":"=local"}
+{"case":214,"in":["/github","0","submit","18446744073709551615"],"out":"=local"}
+{"case":215,"in":["/github","0","closed","0"],"out":"=local"}
+{"case":216,"in":["/github","0","closed","2999"],"out":"=local"}
+{"case":217,"in":["/github","0","closed","3000"],"out":"=local"}
+{"case":218,"in":["/github","0","closed","3001"],"out":"=local"}
+{"case":219,"in":["/github","0","closed","18446744073709551615"],"out":"=local"}
+{"case":220,"in":["/github","1","tick","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":221,"in":["/github","1","tick","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":222,"in":["/github","1","tick","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":223,"in":["/github","1","tick","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":224,"in":["/github","1","tick","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":225,"in":["/github","1","escape","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":226,"in":["/github","1","escape","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":227,"in":["/github","1","escape","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":228,"in":["/github","1","escape","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":229,"in":["/github","1","escape","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":230,"in":["/github","1","submit","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":231,"in":["/github","1","submit","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":232,"in":["/github","1","submit","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":233,"in":["/github","1","submit","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":234,"in":["/github","1","submit","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":235,"in":["/github","1","closed","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":236,"in":["/github","1","closed","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":237,"in":["/github","1","closed","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":238,"in":["/github","1","closed","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":239,"in":["/github","1","closed","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":240,"in":["/githubx","0","tick","0"],"out":"=hold 3000"}
+{"case":241,"in":["/githubx","0","tick","2999"],"out":"=hold 1"}
+{"case":242,"in":["/githubx","0","tick","3000"],"out":"=dispatch"}
+{"case":243,"in":["/githubx","0","tick","3001"],"out":"=dispatch"}
+{"case":244,"in":["/githubx","0","tick","18446744073709551615"],"out":"=dispatch"}
+{"case":245,"in":["/githubx","0","escape","0"],"out":"=restore"}
+{"case":246,"in":["/githubx","0","escape","2999"],"out":"=restore"}
+{"case":247,"in":["/githubx","0","escape","3000"],"out":"=restore"}
+{"case":248,"in":["/githubx","0","escape","3001"],"out":"=restore"}
+{"case":249,"in":["/githubx","0","escape","18446744073709551615"],"out":"=restore"}
+{"case":250,"in":["/githubx","0","submit","0"],"out":"=dispatch"}
+{"case":251,"in":["/githubx","0","submit","2999"],"out":"=dispatch"}
+{"case":252,"in":["/githubx","0","submit","3000"],"out":"=dispatch"}
+{"case":253,"in":["/githubx","0","submit","3001"],"out":"=dispatch"}
+{"case":254,"in":["/githubx","0","submit","18446744073709551615"],"out":"=dispatch"}
+{"case":255,"in":["/githubx","0","closed","0"],"out":"=paused"}
+{"case":256,"in":["/githubx","0","closed","2999"],"out":"=paused"}
+{"case":257,"in":["/githubx","0","closed","3000"],"out":"=paused"}
+{"case":258,"in":["/githubx","0","closed","3001"],"out":"=paused"}
+{"case":259,"in":["/githubx","0","closed","18446744073709551615"],"out":"=paused"}
+{"case":260,"in":["/githubx","1","tick","0"],"out":"=hold 3000"}
+{"case":261,"in":["/githubx","1","tick","2999"],"out":"=hold 1"}
+{"case":262,"in":["/githubx","1","tick","3000"],"out":"=dispatch"}
+{"case":263,"in":["/githubx","1","tick","3001"],"out":"=dispatch"}
+{"case":264,"in":["/githubx","1","tick","18446744073709551615"],"out":"=dispatch"}
+{"case":265,"in":["/githubx","1","escape","0"],"out":"=restore"}
+{"case":266,"in":["/githubx","1","escape","2999"],"out":"=restore"}
+{"case":267,"in":["/githubx","1","escape","3000"],"out":"=restore"}
+{"case":268,"in":["/githubx","1","escape","3001"],"out":"=restore"}
+{"case":269,"in":["/githubx","1","escape","18446744073709551615"],"out":"=restore"}
+{"case":270,"in":["/githubx","1","submit","0"],"out":"=dispatch"}
+{"case":271,"in":["/githubx","1","submit","2999"],"out":"=dispatch"}
+{"case":272,"in":["/githubx","1","submit","3000"],"out":"=dispatch"}
+{"case":273,"in":["/githubx","1","submit","3001"],"out":"=dispatch"}
+{"case":274,"in":["/githubx","1","submit","18446744073709551615"],"out":"=dispatch"}
+{"case":275,"in":["/githubx","1","closed","0"],"out":"=paused"}
+{"case":276,"in":["/githubx","1","closed","2999"],"out":"=paused"}
+{"case":277,"in":["/githubx","1","closed","3000"],"out":"=paused"}
+{"case":278,"in":["/githubx","1","closed","3001"],"out":"=paused"}
+{"case":279,"in":["/githubx","1","closed","18446744073709551615"],"out":"=paused"}
+{"case":280,"in":[" /brainok","0","tick","0"],"out":"=local"}
+{"case":281,"in":[" /brainok","0","tick","2999"],"out":"=local"}
+{"case":282,"in":[" /brainok","0","tick","3000"],"out":"=local"}
+{"case":283,"in":[" /brainok","0","tick","3001"],"out":"=local"}
+{"case":284,"in":[" /brainok","0","tick","18446744073709551615"],"out":"=local"}
+{"case":285,"in":[" /brainok","0","escape","0"],"out":"=local"}
+{"case":286,"in":[" /brainok","0","escape","2999"],"out":"=local"}
+{"case":287,"in":[" /brainok","0","escape","3000"],"out":"=local"}
+{"case":288,"in":[" /brainok","0","escape","3001"],"out":"=local"}
+{"case":289,"in":[" /brainok","0","escape","18446744073709551615"],"out":"=local"}
+{"case":290,"in":[" /brainok","0","submit","0"],"out":"=local"}
+{"case":291,"in":[" /brainok","0","submit","2999"],"out":"=local"}
+{"case":292,"in":[" /brainok","0","submit","3000"],"out":"=local"}
+{"case":293,"in":[" /brainok","0","submit","3001"],"out":"=local"}
+{"case":294,"in":[" /brainok","0","submit","18446744073709551615"],"out":"=local"}
+{"case":295,"in":[" /brainok","0","closed","0"],"out":"=local"}
+{"case":296,"in":[" /brainok","0","closed","2999"],"out":"=local"}
+{"case":297,"in":[" /brainok","0","closed","3000"],"out":"=local"}
+{"case":298,"in":[" /brainok","0","closed","3001"],"out":"=local"}
+{"case":299,"in":[" /brainok","0","closed","18446744073709551615"],"out":"=local"}
+{"case":300,"in":[" /brainok","1","tick","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":301,"in":[" /brainok","1","tick","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":302,"in":[" /brainok","1","tick","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":303,"in":[" /brainok","1","tick","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":304,"in":[" /brainok","1","tick","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":305,"in":[" /brainok","1","escape","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":306,"in":[" /brainok","1","escape","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":307,"in":[" /brainok","1","escape","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":308,"in":[" /brainok","1","escape","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":309,"in":[" /brainok","1","escape","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":310,"in":[" /brainok","1","submit","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":311,"in":[" /brainok","1","submit","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":312,"in":[" /brainok","1","submit","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":313,"in":[" /brainok","1","submit","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":314,"in":[" /brainok","1","submit","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":315,"in":[" /brainok","1","closed","0"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":316,"in":[" /brainok","1","closed","2999"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":317,"in":[" /brainok","1","closed","3000"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":318,"in":[" /brainok","1","closed","3001"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":319,"in":[" /brainok","1","closed","18446744073709551615"],"out":"=Clear attachments with Ctrl+C first"}
+{"case":320,"in":[{"hex":"676fff"},"0","tick","2999"],"out":"!"}
+{"case":321,"in":["go",{"hex":"30ff"},"tick","2999"],"out":"!"}
+{"case":322,"in":["go","0",{"hex":"7469636bff"},"2999"],"out":"!"}
+{"case":323,"in":["go","0","tick",{"hex":"32393939ff"}],"out":"!"}
+{"case":324,"in":[{"bytes":131072,"head":"日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"},"0","tick","0"],"out":"=hold 3000"}
+{"case":325,"in":[{"bytes":131073,"head":"日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"},"0","tick","0"],"out":"=Shorten the recovered draft to 128 KiB before sending"}

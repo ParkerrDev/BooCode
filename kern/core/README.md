@@ -3,8 +3,8 @@
 The pure rules of P3 Code (no I/O): thread links, model names, citations,
 send grace, drafts, branches and the model catalog. They live in one Kern
 program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
-cases on standard input and writes framed results, so one build checks
-thousands of cases.
+cases on standard input and writes framed results. The suite checks
+29 rules against 21,226 frozen cases and 55 negative controls.
 
 ## Pieces
 
@@ -15,8 +15,8 @@ thousands of cases.
 | `link_markdown` | `src/thread_link.rs` `ThreadLink::markdown`, `url` | 444 |
 | `link_find` | `src/thread_link.rs` `find`, `labelled` | 3,045 |
 | `case_table` | Rust's `char::to_uppercase` and `to_lowercase` for every code point | 1 (the whole table) |
-| `model_name` | `src/names.rs` `model_name` | 2,670 |
-| `short_name` | `src/names.rs` `short_name` | 5,524 |
+| `model_name` | `src/names.rs` `model_name` | 2,698 |
+| `short_name` | `src/names.rs` `short_name` | 5,584 |
 | `local_prompt` | `src/send_grace.rs` `local_prompt` | 849 |
 | `body_valid` | `src/store.rs` `validate` | 350 |
 | `image_type` | `src/attachment_type.rs` `image_type` (raw bytes) | 906 |
@@ -28,6 +28,17 @@ thousands of cases.
 | `quote_location` | `src/citation.rs` `Citation::validate` (location, hash and span; `src/work.rs` `valid_turn`) | 53 |
 | `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 535 |
+| `message_action` | `src/branches.rs` point, revise, branch and retry, `src/store.rs` title | 486 |
+| `edit_trace` | `src/branches.rs` revise, undo and redo sequences | 69 |
+| `snapshot_title` | `src/branches.rs` snapshot_branch | 52 |
+| `send_grace` | `src/send_grace.rs` and the countdown decisions in `src/tui/hold.rs` | 326 |
+| `draft_op` | `src/drafts/edit.rs` manage_drafts | 344 |
+| `draft_sync` | `src/drafts.rs` import_drafts and merge | 386 |
+| `draft_pages` | `src/drafts/edit.rs` list and `src/drafts.rs` draft_changes | 56 |
+| `interface_import` | `src/interface.rs` read, Legacy and Store::interface | 68 |
+| `interface_save` | `src/interface.rs` Interface::validate and Store::save_interface | 105 |
+| `rewind` | `src/branches.rs` rewind_preview and rewind_checked | 154 |
+| `interface_seed` | `src/interface.rs` Interface::import and Store::interface | 24 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -38,6 +49,98 @@ find the line in `core.kn`.
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
 
+## Conversation decisions
+
+Rust at `bf27a81` supplies the reference. The generator creates its own
+temporary workspace, seeds synthetic rows, invokes public Rust operations
+and stops on unexpected storage errors. The product code stays in Rust.
+No provider runs. The Kern task returns decisions and has no database.
+
+- `message_action` receives the action, status, role, expected revision,
+  prior prompt, old text, optional replacement, undo and redo heads,
+  current revision and title. A dash stands for a missing prior prompt
+  or revision. A replacement starts with `=`. Empty stack heads mean
+  exhausted. The result records the new revision, redo flag and title
+  or the fork action, prefix count, title and exact retry text. Cases
+  cover live snapshots, stale editors, unchanged branches, 128 KiB
+  prompts, 2 MiB replies and the first user's 72-scalar title. The
+  transcript has at most one prior user message. Stack persistence,
+  attachments and full transcript copies remain outside this rule.
+- `edit_trace` follows one message through 16 actions. The Rust
+  generator reads back the revision, edited and redo flags, body and
+  title after each attempt. The commands `undo`, `redo` and `stale` are
+  reserved in this fixture. Other fields are proposed text. The 51
+  complete traces exercise all three roles. Another 18 cases corrupt
+  one UTF-8 field at a time.
+- `rewind` compares the latest local request's 96-scalar preview,
+  retained prefix count and title or exact rejection, and both stop
+  flags afterward. It checks prompt, turn and revision independently.
+  The tail can be the prompt, its saved reply, an unrelated error or
+  a later user message. The fixture varies live turn identity, permission
+  and stopping state without running an agent.
+- `snapshot_title` checks empty sources and folder, project and identity
+  constraints. Combined titles stop at 96 scalars even inside the separator.
+- `send_grace` takes text, attachment count, event and elapsed milliseconds.
+  The generator uses Rust validation, local command detection and
+  `SEND_GRACE` with a simulated clock. It projects one event on a pending
+  send, including escape, second submit, closed desk and deadline ticks.
+  It also checks recovered drafts at 131,072 and 131,073 bytes.
+  It does not run the TUI, save a session, arm a real timer or dispatch.
+
+## Draft decisions
+
+- `draft_op` projects one operation with zero or one live save and an
+  optional undo. The inputs describe current text, undo kind, prior
+  text, seconds until expiry, target, replacement and list cursor.
+  The ids `live` and `retired` stand in for random keys. Outputs include
+  undo availability, sequence numbers and byte-exact visible text.
+  Tests distinguish expiry at zero, repeated saves, stale targets,
+  invalid edits, forgetting and undoing edits versus removals.
+- `draft_sync` starts with at most one known row and two mapped projects.
+  Its header and up to 33 groups each use five fields (cursor or
+  sequence, project, id, tagged body and family). An empty sequence ends
+  the page. Each new Kern record points into this input. Rejecting a page
+  discards all pending records. The check compares the returned cursor
+  or error and all committed rows, including tombstones, after each case.
+  It covers 32 changes, 384 KiB of text, malformed hex, replay,
+  family upgrades, conflicting parents, ownership, deletion and rollback.
+  The Rust wire decoder constructs private Change fields in the fixture.
+  Project hashing, project discovery and persistent undo are host work.
+- `draft_pages` compares selected sequence numbers for up to 34 rows.
+  A local page lists 16 live saves newest first. A peer batch includes
+  removals, takes 32 changes oldest first and stops at 384 KiB. A live
+  sibling on a different page still sets the parallel flag.
+
+## Interface preferences
+
+`Interface` holds the revision and six display flags. `ModelChoice`
+holds provider, model and optional effort slices. An index keeps
+favorites, hidden and custom keys in Rust tuple order without repeats.
+Order and preset rows preserve duplicates. Each collection has room for
+its largest valid size plus at least one excess row to detect overflow.
+
+- `interface_import` takes a window marker or a stored revision plus the
+  old JSON body. It checks required and duplicate members, ignored
+  window state, boolean and width types, string pairs and preset fields.
+  Serde decoding errors become `Invalid JSON`. Validation errors retain
+  their original text. This covers named objects up to 1 MiB and an
+  empty window array. Positional struct encodings and larger window
+  files (Rust allows 16 MiB) remain outside the reader.
+- `interface_seed` projects one initial import into an existing window
+  configuration. It takes the old window, three optional display flags
+  and four lists of pairs from already decoded T3 preferences. The sets
+  inspect their first 256 inputs. Order takes its first 256 valid keys.
+  Tests cover existing favorites, hidden precedence, retained display
+  flags and the marker that prevents a second import.
+- `interface_save` takes current and expected revisions and two canonical
+  fixture values. The fixture adapter renders six bits followed by
+  tagged rows with byte-counted fields. It exists only for comparison.
+  The rule checks stale edits before accepting the proposal, handles
+  no-op saves and rejects revision overflow. The Rust generator reads
+  the result back after both accepted and rejected writes. Kern runs
+  in memory. Persistent settings, sync receipts and concurrent database
+  access remain outside the core task.
+
 ## Reference cases
 
 `examples/kern_core_reference` (a Rust example in this repository) freezes
@@ -46,8 +149,31 @@ the reference. For each piece it writes `reference/NAME.in`, `NAME.out` and
 changes on purpose:
 
 ```sh
-cargo run --example kern_core_reference -- kern/core/reference
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
+work=$(mktemp -d /var/tmp/p3-core.XXXXXXXX)
+rustfmt --edition 2024 --check examples/kern_core_reference/main.rs
+bin/guard cargo test --locked --offline --test drafts --test interface
+bin/guard cargo test --locked --offline --test workspace -- branches_survive redo_is_persistent rewind_keeps_the_original rewind_preview_expires
+bin/guard cargo clippy --locked --offline --example kern_core_reference -- -D warnings
+bin/guard cargo run --locked --offline --example kern_core_reference -- "$work/core"
+diff -qr kern/core/reference "$work/core"
+bin/guard kern/core/check
 ```
+
+The task accepts less than 16 MiB of framed input per invocation.
+The final x86-64 Linux run used Rust 1.99.0 with the locked dependencies.
+All 15 selected Rust tests passed and fresh outputs matched every fixture.
+The shared Kern tree moved from `c3d805a` to `3e52ac7` with concurrent
+changes. The compiler SHA-256 before and after the final run was
+`1a28153e91a17e522ae7811e65faf1f0ebd81e519e5c9b5324b5e8f7081c03d9`.
+The check compares exact output, exit status and stderr.
+`controls.py` then builds deliberate mistakes.
+Each must run normally and change at least one framed answer. Controls
+cover title length, CRLF, stale and running edits, revision stacks, reply
+size, retry restrictions, merged titles, withdrawal and deadline equality.
+They also test redo truncation, rewind flags, draft expiry, page size,
+rollback, family conflict, set order, import precedence and revision checks.
 
 Most rules take text. `image_type` and `palette` take raw bytes, as the Rust
 code does, so their fields are never tagged `!`; `palette` checks UTF-8
@@ -76,8 +202,7 @@ range, a missing surrogate check) each fail the check.
 - Task code over byte buffers is enough for the rule itself: `rfindbyte`,
   byte loops, `put` and `copybytes` cover it in 25 lines.
 - About 70 of its 100 lines are not the rule: reading the stream, framing and
-  UTF-8 validation. Every piece repeats them because Kern has no way to share
-  code between files.
+  UTF-8 validation. The combined task shares this code across rules.
 - Procedures take only numbers, so text helpers name their buffer directly.
   One input arena plus slices (offset, length) works for read-only text.
 - `is(b,n,"literal")` compares only at offset 0. Rules that compare a slice
@@ -110,8 +235,8 @@ range, a missing surrogate check) each fail the check.
   `4029d34`).
 - The preference rules are the pure half of P3's interface settings,
   which live as JSON in the store (`interface.body`, with a legacy window
-  form). Reading those needs arrays of pairs of strings, which Kern's
-  `json` cannot decode yet.
+  form). The legacy reader checks the outer document with `json` and
+  decodes each pair using the same string helper as `providers_file`.
 - Quotes are the first rule that builds a long prompt: `quote_prefix`
   writes the prefix straight into the output and rolls back to an error
   on the budget check, as Rust drops its partial `String`. UTF-16 lengths
@@ -146,7 +271,7 @@ range, a missing surrogate check) each fail the check.
 | A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
 | JSON into records cannot reject unknown or duplicate members, tell null from absent for arrays, or decode arrays of strings (Kern's `json`, owned by the provider agent) | open: worked around with a scanner in `providers_file` |
 | JSON operations build only for x86-64 (AArch64 gives E09) | open |
-| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
+| No code sharing between Kern files | closed by Kern `364b3e3` (store agent). This check still joins text helpers with `cat` |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
-| `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
+| `len`, `open`, `close`, `ordered` and `bytes` are reserved in tasks and report only "E03 expected a name" | open |

@@ -5522,3 +5522,63 @@
 {"case":5521,"in":["-　","Gemini "],"out":"-"}
 {"case":5522,"in":["","Claude "],"out":"-"}
 {"case":5523,"in":["","Muse "],"out":"-"}
+{"case":5524,"in":["Brand: GPT-a-b",""],"out":"=a b"}
+{"case":5525,"in":["Brand: GPT-a-b","GPT-"],"out":"=a b"}
+{"case":5526,"in":["Brand: GPT-4o",""],"out":"=GPT-4o"}
+{"case":5527,"in":["Brand: GPT-4o","GPT-"],"out":"=GPT-4o"}
+{"case":5528,"in":["Brand: GPT-pro",""],"out":"=GPT-pro"}
+{"case":5529,"in":["Brand: GPT-pro","GPT-"],"out":"=pro"}
+{"case":5530,"in":["Brand: GPT-v5.0",""],"out":"=GPT-v5.0"}
+{"case":5531,"in":["Brand: GPT-v5.0","GPT-"],"out":"=GPT-v5.0"}
+{"case":5532,"in":["Brand: GPT-🦀-日",""],"out":"=🦀 日"}
+{"case":5533,"in":["Brand: GPT-🦀-日","GPT-"],"out":"=🦀 日"}
+{"case":5534,"in":["Brand: GPT- a-b",""],"out":"=a b"}
+{"case":5535,"in":["Brand: GPT- a-b","GPT-"],"out":"=a b"}
+{"case":5536,"in":["Brand: GPT- 4o",""],"out":"=GPT- 4o"}
+{"case":5537,"in":["Brand: GPT- 4o","GPT-"],"out":"=GPT- 4o"}
+{"case":5538,"in":["Brand: GPT- pro",""],"out":"=GPT- pro"}
+{"case":5539,"in":["Brand: GPT- pro","GPT-"],"out":"=pro"}
+{"case":5540,"in":["Brand: GPT- v5.0",""],"out":"=GPT- v5.0"}
+{"case":5541,"in":["Brand: GPT- v5.0","GPT-"],"out":"=GPT- v5.0"}
+{"case":5542,"in":["Brand: GPT- 🦀-日",""],"out":"=🦀 日"}
+{"case":5543,"in":["Brand: GPT- 🦀-日","GPT-"],"out":"=🦀 日"}
+{"case":5544,"in":["Brand: GPT-​a-b",""],"out":"=​a b"}
+{"case":5545,"in":["Brand: GPT-​a-b","GPT-"],"out":"=​a b"}
+{"case":5546,"in":["Brand: GPT-​4o",""],"out":"=​4o"}
+{"case":5547,"in":["Brand: GPT-​4o","GPT-"],"out":"=​4o"}
+{"case":5548,"in":["Brand: GPT-​pro",""],"out":"=​pro"}
+{"case":5549,"in":["Brand: GPT-​pro","GPT-"],"out":"=​pro"}
+{"case":5550,"in":["Brand: GPT-​v5.0",""],"out":"=​v5.0"}
+{"case":5551,"in":["Brand: GPT-​v5.0","GPT-"],"out":"=​v5.0"}
+{"case":5552,"in":["Brand: GPT-​🦀-日",""],"out":"=​🦀 日"}
+{"case":5553,"in":["Brand: GPT-​🦀-日","GPT-"],"out":"=​🦀 日"}
+{"case":5554,"in":["Brand: GPT- a-b",""],"out":"=a b"}
+{"case":5555,"in":["Brand: GPT- a-b","GPT-"],"out":"=a b"}
+{"case":5556,"in":["Brand: GPT- 4o",""],"out":"=GPT- 4o"}
+{"case":5557,"in":["Brand: GPT- 4o","GPT-"],"out":"=GPT- 4o"}
+{"case":5558,"in":["Brand: GPT- pro",""],"out":"=GPT- pro"}
+{"case":5559,"in":["Brand: GPT- pro","GPT-"],"out":"=pro"}
+{"case":5560,"in":["Brand: GPT- v5.0",""],"out":"=GPT- v5.0"}
+{"case":5561,"in":["Brand: GPT- v5.0","GPT-"],"out":"=GPT- v5.0"}
+{"case":5562,"in":["Brand: GPT- 🦀-日",""],"out":"=🦀 日"}
+{"case":5563,"in":["Brand: GPT- 🦀-日","GPT-"],"out":"=🦀 日"}
+{"case":5564,"in":["Brand: GPT- a-b",""],"out":"=a b"}
+{"case":5565,"in":["Brand: GPT- a-b","GPT-"],"out":"=a b"}
+{"case":5566,"in":["Brand: GPT- 4o",""],"out":"=GPT- 4o"}
+{"case":5567,"in":["Brand: GPT- 4o","GPT-"],"out":"=GPT- 4o"}
+{"case":5568,"in":["Brand: GPT- pro",""],"out":"=GPT- pro"}
+{"case":5569,"in":["Brand: GPT- pro","GPT-"],"out":"=pro"}
+{"case":5570,"in":["Brand: GPT- v5.0",""],"out":"=GPT- v5.0"}
+{"case":5571,"in":["Brand: GPT- v5.0","GPT-"],"out":"=GPT- v5.0"}
+{"case":5572,"in":["Brand: GPT- 🦀-日",""],"out":"=🦀 日"}
+{"case":5573,"in":["Brand: GPT- 🦀-日","GPT-"],"out":"=🦀 日"}
+{"case":5574,"in":["Brand: GPT-　a-b",""],"out":"=a b"}
+{"case":5575,"in":["Brand: GPT-　a-b","GPT-"],"out":"=a b"}
+{"case":5576,"in":["Brand: GPT-　4o",""],"out":"=GPT-　4o"}
+{"case":5577,"in":["Brand: GPT-　4o","GPT-"],"out":"=GPT-　4o"}
+{"case":5578,"in":["Brand: GPT-　pro",""],"out":"=GPT-　pro"}
+{"case":5579,"in":["Brand: GPT-　pro","GPT-"],"out":"=pro"}
+{"case":5580,"in":["Brand: GPT-　v5.0",""],"out":"=GPT-　v5.0"}
+{"case":5581,"in":["Brand: GPT-　v5.0","GPT-"],"out":"=GPT-　v5.0"}
+{"case":5582,"in":["Brand: GPT-　🦀-日",""],"out":"=🦀 日"}
+{"case":5583,"in":["Brand: GPT-　🦀-日","GPT-"],"out":"=🦀 日"}

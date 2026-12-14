@@ -4,7 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/kern-core.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/kern-core.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 # The rules use Kern's Unicode case tables and character properties, so
 # the program is those files followed by core.kn.
@@ -26,6 +26,9 @@ for cases in "$here"/reference/*.in; do
   if ! "$work/core" "$name" <"$cases" >"$work/$name.got" 2>"$work/$name.err"; then
     echo "FAIL $name: exit status"; cat "$work/$name.err"; status=1; continue
   fi
+  if [[ -s "$work/$name.err" ]]; then
+    echo "FAIL $name: unexpected stderr"; cat "$work/$name.err"; status=1; continue
+  fi
   if cmp -s "$work/$name.got" "$here/reference/$name.out"; then
     echo "ok   $name ($(python3 "$here/compare.py" --count "$here/reference/$name.out") cases)"
   else
@@ -34,4 +37,7 @@ for cases in "$here"/reference/*.in; do
     status=1
   fi
 done
+if [[ $status == 0 ]]; then
+  python3 -B "$here/controls.py" "$KERN" "$work"
+fi
 exit $status

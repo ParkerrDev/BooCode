@@ -18,13 +18,27 @@ layout Any { start: i64, length: i64, kind: u8 }
 layout Profile { name: Text, command: Text, args: Any, home: Any, usage_file: Any, usage_account: Any }
 layout Wrapped { v: Text }
 
+layout Interface { revision: i64, large: u8, command_send: u8, plain: u8, wide: u8, compact: u8, recent: u8 }
+layout ModelChoice { provider: Text, model: Text, effort: Text }
+layout DraftChange { base: i64, live: u8 }
+
 task {
   buf inp[16777216];
   buf out[16777216];
   buf name[64];
   buf pre[16];
-  words fs[40];
-  words fl[40];
+  words fs[170];
+  words fl[170];
+  words history[17];
+  buf changes: DraftChange[33];
+  var nchanges;
+  buf settings: Interface[1];
+  buf choices: ModelChoice[5125];
+  words choice_index[5125];
+  words sizes[5];
+  buf tags[5];
+  words pref_start[18];
+  words pref_end[18];
   buf lit[64];
   words ps[32];
   words pe[32];
@@ -798,20 +812,25 @@ task {
   }
 
   # local_prompt: the first white-space separated word is /brain or /github.
-  proc local_prompt(s,n) {
+  proc local_command(s,n) {
     let e=s+n;
     let a=lstrip(s,e);
     var b=a;
     while b<e && space(cp(b))==0 { b=b+clen(b); }
-    if same(a,b,put(lit,0,"/brain"))==1 || same(a,b,put(lit,0,"/github"))==1 { return yes(1); }
-    return yes(0);
+    if same(a,b,put(lit,0,"/brain"))==1 || same(a,b,put(lit,0,"/github"))==1 { return 1; }
+    return 0;
+  }
+
+  proc fits_text(s,n,limit) {
+    let e=s+n;
+    if n<=limit && lstrip(s,e)<e && findbyte(inp,s,n,0)==e { return 1; }
+    return 0;
   }
 
   # body_valid: some text that is not white space, at most 131072 bytes,
   # no NUL.
   proc body_valid(s,n) {
-    let e=s+n;
-    if lstrip(s,e)<e && n<=131072 && findbyte(inp,s,n,0)==e {
+    if fits_text(s,n,131072)==1 {
       o=put(out,o,"ok");
       return 1;
     }
@@ -1669,6 +1688,841 @@ task {
     return 1;
   }
 
+  proc field_is(f,k) {
+    return same(fs[f],fs[f]+fl[f],k);
+  }
+
+  proc equals_field(s,n,f) {
+    if n==fl[f] && cmpbytes(inp,s,inp,fs[f],n)==0 { return 1; }
+    return 0;
+  }
+
+  proc absent(f) {
+    return field_is(f,put(lit,0,"-"));
+  }
+
+  # End offset after at most limit whole UTF-8 scalars.
+  proc char_end(s,e,limit) {
+    var i=s;
+    var left=limit;
+    while i<e && left>0 { i=i+clen(i); left=left-1; }
+    return i;
+  }
+
+  proc title_end(a,e) {
+    let b=rstrip(a,e);
+    var end=findbyte(inp,a,b-a,10);
+    if end<b && end>a && inp[end-1]==13 { end=end-1; }
+    return char_end(a,end,72);
+  }
+
+  proc thread_title(s,n) {
+    let a=lstrip(s,s+n);
+    emit(a,title_end(a,s+n)-a);
+    return 0;
+  }
+
+  proc snapshot_title() {
+    if field_is(0,put(lit,0,"empty"))==1 || field_is(0,put(lit,0,"missing"))==1 {
+      o=put(out,o,"No saved messages to fork");
+      return 1;
+    }
+    if field_is(0,put(lit,0,"single"))==1 { emit(fs[1],fl[1]); return 1; }
+    if field_is(0,put(lit,0,"other"))==0 {
+      o=put(out,o,"Choose another conversation in the same folder");
+      return 1;
+    }
+    var left=96;
+    var i=fs[1];
+    while i<fs[1]+fl[1] && left>0 { i=i+clen(i); left=left-1; }
+    emit(fs[1],i-fs[1]);
+    if left>0 { sp(); }
+    if left>1 { chr(43); }
+    if left>2 { sp(); }
+    if left>3 { emit(fs[2],char_end(fs[2],fs[2]+fl[2],left-3)-fs[2]); }
+    return 1;
+  }
+
+  # The prior prompt is absent for the first user message.
+  proc retry_prompt(user,prior,replaced,s,n) {
+    var a=s;
+    var size=n;
+    if user==0 {
+      if replaced==1 && equals_field(s,n,5)==0 {
+        o=put(out,o,"Save the edited reply as a branch first");
+        return 1;
+      }
+      if prior==0 { o=put(out,o,"This reply has no preceding prompt"); return 1; }
+      a=fs[4];
+      size=fl[4];
+    }
+    if fits_text(a,size,131072)==0 { return body_valid(a,size); }
+    if local_command(a,size)==1 {
+      o=put(out,o,"Review local commands in the composer before running them again");
+      return 1;
+    }
+    if user==1 { o=put(out,o,"resend "); o=putnum(out,o,prior); }
+    else { o=put(out,o,"regenerate 0"); }
+    sp(); emit(fs[10],fl[10]); chr(10); emit(a,size);
+    return 1;
+  }
+
+  proc edit_ok(role,s,n,changed) {
+    if field_is(role,put(lit,0,"assistant"))==1 {
+      if fits_text(s,n,2097152)==0 {
+        o=put(out,o,"Enter a reply up to 2 MiB without NUL characters");
+        return 0;
+      }
+    } else {
+      if fits_text(s,n,131072)==0 { return 1-body_valid(s,n); }
+    }
+    if changed==0 { o=put(out,o,"Message is unchanged"); return 0; }
+    return 1;
+  }
+
+  # Role, version and running checks precede all body checks. A fork with
+  # identical replacement skips revision, but still requires an idle turn.
+  proc message_action() {
+    let branch=field_is(0,put(lit,0,"branch"));
+    let replaced=1-absent(6);
+    if (branch==0 || replaced==1) && field_is(1,put(lit,0,"running"))==1 {
+      o=put(out,o,"Stop the agent before editing this conversation");
+      return 1;
+    }
+    let revision=count(9);
+    if absent(3)==0 && count(3)!=revision {
+      o=put(out,o,"Message changed on another client. Reopen it before saving");
+      return 1;
+    }
+    let user=field_is(2,put(lit,0,"user"));
+    let prior=1-absent(4);
+    var s=fs[5];
+    var n=fl[5];
+    if replaced==1 { s=fs[6]+1; n=fl[6]-1; }
+    if field_is(0,put(lit,0,"retry"))==1 { return retry_prompt(user,prior,replaced,s,n); }
+    let undo=field_is(0,put(lit,0,"undo"));
+    var changed=1-equals_field(s,n,5);
+    if branch==0 && replaced==0 {
+      let stack=8-undo;
+      if fl[stack]==0 { o=put(out,o,"No further revisions"); return 1; }
+      s=fs[stack]; n=fl[stack]; changed=1;
+    } else {
+      if branch==0 || changed==1 {
+        if edit_ok(2,s,n,changed)==0 { return 1; }
+      }
+    }
+    if branch==1 { o=put(out,o,"branch "); o=putnum(out,o,prior+1); }
+    else { o=putnum(out,o,revision+1); sp(); o=putnum(out,o,undo); }
+    sp();
+    if changed==1 && prior==0 && user==1 { thread_title(s,n); }
+    else { emit(fs[10],fl[10]); }
+    if branch==1 { chr(10); }
+    return 1;
+  }
+
+  # Only the time remaining before dispatch matters. Saturate as digits
+  # arrive so a full unsigned millisecond count cannot overflow a word.
+  proc send_grace() {
+    let s=fs[0];
+    let n=fl[0];
+    if n>131072 { o=put(out,o,"Shorten the recovered draft to 128 KiB before sending"); return 1; }
+    if fits_text(s,n,131072)==0 { return body_valid(s,n); }
+    if local_command(s,n)==1 {
+      if count(1)==0 { o=put(out,o,"local"); }
+      else { o=put(out,o,"Clear attachments with Ctrl+C first"); }
+      return 1;
+    }
+    if field_is(2,put(lit,0,"escape"))==1 { o=put(out,o,"restore"); return 1; }
+    if field_is(2,put(lit,0,"closed"))==1 { o=put(out,o,"paused"); return 1; }
+    var elapsed=0;
+    var i=fs[3];
+    while i<fs[3]+fl[3] {
+      if digit(inp[i])==0 { return 0; }
+      if elapsed<3000 { elapsed=elapsed*10+inp[i]-48; }
+      i=i+1;
+    }
+    if elapsed>=3000 || field_is(2,put(lit,0,"submit"))==1 { o=put(out,o,"dispatch"); }
+    else { o=put(out,o,"hold "); o=putnum(out,o,3000-elapsed); }
+    return 1;
+  }
+
+  proc draft_row(seq,f) {
+    chr(10); o=putnum(out,o,seq); chr(58); piece(fs[f],fl[f]);
+    return 0;
+  }
+
+  # One project with at most one prior live save. A replacement consumes
+  # one sequence for the tombstone and a second for the new body.
+  proc draft_op() {
+    let live=fl[1];
+    let held=field_is(2,put(lit,0,"edit"));
+    var active=0;
+    if count(4)>0 && field_is(2,put(lit,0,"none"))==0 { active=1; }
+    let restore=field_is(0,put(lit,0,"undo"));
+    if restore==1 || field_is(0,put(lit,0,"forget"))==1 {
+      if active==0 || field_is(5,put(lit,0,"retired"))==0 {
+        o=put(out,o,"Undo expired. Reopen project drafts.");
+        return 1;
+      }
+      active=0;
+      if restore==1 {
+        o=put(out,o,"none");
+        draft_row(1+2*held,3);
+        return 1;
+      }
+    }
+    let edit=field_is(0,put(lit,0,"edit"));
+    let save=field_is(0,put(lit,0,"save"));
+    let remove=field_is(0,put(lit,0,"remove"));
+    if edit==1 || remove==1 {
+      if live==0 || field_is(5,put(lit,0,"live"))==0 {
+        o=put(out,o,"Draft changed elsewhere. Save a copy to keep this text.");
+        return 1;
+      }
+    }
+    if (save==1 || edit==1) && fits_text(fs[6],fl[6],131072)==0 { return body_valid(fs[6],fl[6]); }
+    let changed=1-equals_field(fs[6],fl[6],1);
+    if remove==1 || (edit==1 && changed==1) {
+      emit(fs[5],fl[5]); sp(); o=putnum(out,o,edit);
+      if edit==1 { draft_row(3,6); }
+      return 1;
+    }
+    let before=count(7);
+    if before<0 { o=put(out,o,"Invalid draft cursor"); return 1; }
+    if active==1 { o=put(out,o,"retired "); o=putnum(out,o,held); }
+    else { o=put(out,o,"none"); }
+    if save==1 && changed==1 {
+      if live==0 { draft_row(1,6); } else { draft_row(2,6); }
+    }
+    if live>0 && before!=1 { draft_row(1,1); }
+    return 1;
+  }
+
+  # Each group is (sequence, mapped project, id, optional body, family).
+  # Buffer tentative changes until the entire page passes. Pointers are
+  # field indices, including the original row at offset zero.
+  proc remember_draft(base) {
+    borrow var log = changes {
+      log[nchanges].base=base;
+      log[nchanges].live=1;
+    }
+    nchanges=nchanges+1;
+    return 0;
+  }
+
+  proc prior_draft(id) {
+    var i=0;
+    borrow log = changes {
+      while i<nchanges {
+        let key=log[i].base+2;
+        if log[i].live==1 && equals_field(fs[key],fl[key],id)==1 { return i; }
+        i=i+1;
+      }
+    }
+    return -1;
+  }
+
+  proc merge_draft(base) {
+    let id=base+2;
+    let body=base+3;
+    let parent=base+4;
+    if absent(parent)==0 {
+      if absent(body)==1 || hex_field(parent,32)==0 || equals_field(fs[parent],fl[parent],id)==1 {
+        o=put(out,o,"Invalid draft family"); return 0;
+      }
+    }
+    let i=prior_draft(id);
+    if i>=0 {
+      var old=0;
+      borrow log = changes { old=log[i].base; }
+      if count(old+1)!=count(base+1) { o=put(out,o,"Saved draft belongs to another project"); return 0; }
+      if absent(old+3)==1 { return 1; }
+      if equals_field(fs[body],fl[body],old+3)==1 {
+        if absent(parent)==1 || equals_field(fs[parent],fl[parent],old+4)==1 { return 1; }
+        if absent(old+4)==0 { o=put(out,o,"Conflicting draft family"); return 0; }
+      } else {
+        if absent(body)==0 { o=put(out,o,"Conflicting draft contents"); return 0; }
+      }
+      borrow var log = changes { log[i].live=0; }
+    }
+    remember_draft(base);
+    return 1;
+  }
+
+  proc import_page() {
+    var next=count(0);
+    if next<0 || fl[165]>0 { o=put(out,o,"Invalid draft page"); return 0; }
+    var total=0;
+    var b=5;
+    while b<165 && fl[b]>0 {
+      if count(b)<=next || hex_field(b+2,32)==0 { o=put(out,o,"Invalid draft change"); return 0; }
+      if count(b+1)<1 || count(b+1)>2 { o=put(out,o,"Unexpected draft project"); return 0; }
+      if absent(b+3)==0 {
+        let s=fs[b+3]+1;
+        let n=fl[b+3]-1;
+        if fits_text(s,n,131072)==0 {
+          return 1-body_valid(s,n);
+        }
+        total=total+n;
+        if total>393216 { o=put(out,o,"Draft page too large"); return 0; }
+      }
+      if merge_draft(b)==0 { return 0; }
+      next=count(b);
+      b=b+5;
+    }
+    o=putnum(out,o,next);
+    return 1;
+  }
+
+  proc draft_sync() {
+    nchanges=0;
+    if count(1)>0 { remember_draft(0); }
+    if import_page()==0 {
+      nchanges=0;
+      if count(1)>0 { remember_draft(0); }
+    }
+    var i=0;
+    borrow log = changes {
+      while i<nchanges {
+        if log[i].live==1 {
+          let b=log[i].base;
+          chr(10); o=putnum(out,o,i+1); sp();
+          emit(fs[b+1],fl[b+1]); sp(); emit(fs[b+2],fl[b+2]); sp();
+          emit(fs[b+4],fl[b+4]); sp();
+          if absent(b+3)==1 { chr(45); } else { piece(fs[b+3]+1,fl[b+3]-1); }
+        }
+        i=i+1;
+      }
+    }
+    return 1;
+  }
+
+  # Siblings can be outside the visible page. Only a live version in the
+  # same project sharing an explicit family marks the row as parallel.
+  proc sibling(b,end) {
+    if absent(b+2)==1 { return 0; }
+    var j=2;
+    while j<end {
+      if j!=b && count(j)==1 && absent(j+1)==0 && equals_field(fs[j+2],fl[j+2],b+2)==1 { return 1; }
+      j=j+3;
+    }
+    return 0;
+  }
+
+  proc draft_pages() {
+    let mark=count(1);
+    if mark<0 { o=put(out,o,"Invalid draft cursor"); return 1; }
+    var end=2;
+    while end<104 && fl[end]>0 { end=end+3; }
+    var emitted=0;
+    if field_is(0,put(lit,0,"list"))==1 {
+      var i=end;
+      while i>2 && emitted<16 {
+        i=i-3;
+        let seq=(i-2)/3+1;
+        if (mark==0 || seq<mark) && count(i)==1 && absent(i+1)==0 {
+          o=putnum(out,o,seq); sp(); o=putnum(out,o,sibling(i,end)); chr(10);
+          emitted=emitted+1;
+        }
+      }
+    } else {
+      var i=2;
+      var size=0;
+      while i<end && emitted<32 {
+        let seq=(i-2)/3+1;
+        if seq>mark && count(i)==1 {
+          if absent(i+1)==0 { size=size+fl[i+1]-1; }
+          if size>393216 { return 1; }
+          o=putnum(out,o,seq); chr(10);
+          emitted=emitted+1;
+        }
+        i=i+3;
+      }
+    }
+    return 1;
+  }
+
+  # Interface and model rows use the same arena for imported and edited
+  # values. Only the reference adapter needs a byte representation.
+  proc init_prefs(rev) {
+    var i=0;
+    while i<5 { sizes[i]=0; i=i+1; }
+    borrow var ui = settings {
+      ui[0].revision=rev;
+      ui[0].large=0; ui[0].command_send=0; ui[0].plain=0;
+      ui[0].wide=0; ui[0].compact=0; ui[0].recent=0;
+    }
+    return 0;
+  }
+
+  proc text_order(a,n,b,m) {
+    var size=n;
+    if m<size { size=m; }
+    let order=cmpbytes(inp,a,inp,b,size);
+    if order!=0 { return order; }
+    return n-m;
+  }
+
+  proc compare_choice(rowid,a,n,b,m) {
+    borrow c = choices {
+      let cmp=text_order(a,n,c[rowid].provider.start,c[rowid].provider.length);
+      if cmp!=0 { return cmp; }
+      return text_order(b,m,c[rowid].model.start,c[rowid].model.length);
+    }
+  }
+
+  # Index the three sets in Rust tuple order. Order and presets are
+  # sequences, including duplicates. One excess entry proves overflow.
+  proc add_choice(group,a,n,b,m,eff,en) {
+    let base=group*1025;
+    let size=sizes[group];
+    if size>=1025 { return 0; }
+    var at=size;
+    if group<3 {
+      var lo=0;
+      while lo<at {
+        let mid=(lo+at)/2;
+        let cmp=compare_choice(choice_index[base+mid],a,n,b,m);
+        if cmp==0 { return 0; }
+        if cmp<0 { at=mid; } else { lo=mid+1; }
+      }
+      var i=size;
+      while i>at { choice_index[base+i]=choice_index[base+i-1]; i=i-1; }
+    }
+    let index=base+size;
+    choice_index[base+at]=index;
+    sizes[group]=size+1;
+    borrow var c = choices {
+      c[index].provider.start=a; c[index].provider.length=n;
+      c[index].model.start=b; c[index].model.length=m;
+      c[index].effort.start=eff; c[index].effort.length=en;
+    }
+    return 0;
+  }
+
+  proc group_ok(group) {
+    var i=0;
+    borrow c = choices {
+      while i<sizes[group] {
+        let k=group*1025+i;
+        let a=c[k].provider.start;
+        let b=c[k].model.start;
+        if valid_key(a,a+c[k].provider.length,b,b+c[k].model.length)==0 { return 0; }
+        let eff=c[k].effort.start;
+        let n=c[k].effort.length;
+        if n>=0 && valid_effort(eff,eff+n)==0 { return 0; }
+        i=i+1;
+      }
+    }
+    return 1;
+  }
+
+  proc interface_valid() {
+    if sizes[0]>1024 || sizes[1]>1024 || sizes[2]>256 || sizes[3]>256 {
+      o=put(out,o,"Too many model preferences"); return 0;
+    }
+    var i=0;
+    while i<4 {
+      if group_ok(i)==0 { o=put(out,o,"Invalid provider name or model ID in preferences"); return 0; }
+      i=i+1;
+    }
+    if sizes[4]>8 { o=put(out,o,"Too many model presets"); return 0; }
+    if group_ok(4)==0 { o=put(out,o,"Invalid model preset"); return 0; }
+    return 1;
+  }
+
+  proc show_interface() {
+    borrow ui = settings {
+      chr(48+ui[0].large); chr(48+ui[0].command_send); chr(48+ui[0].plain);
+      chr(48+ui[0].wide); chr(48+ui[0].compact); chr(48+ui[0].recent);
+    }
+    var g=0;
+    borrow c = choices {
+      while g<5 {
+        var i=0;
+        while i<sizes[g] {
+          let k=choice_index[g*1025+i];
+          chr(tags[g]);
+          piece(c[k].provider.start,c[k].provider.length);
+          piece(c[k].model.start,c[k].model.length);
+          if g==4 {
+            if c[k].effort.length<0 { chr(45); }
+            else { piece(c[k].effort.start,c[k].effort.length); }
+          }
+          i=i+1;
+        }
+        g=g+1;
+      }
+    }
+    return 0;
+  }
+
+  # Reference fields are byte counted so delimiters in a value are inert.
+  proc pref_piece(i,e) {
+    let colon=findbyte(inp,i,e-i,58);
+    if colon==e { return 0; }
+    try let n=parse64(inp,i,colon-i) else { return 0; }
+    if n<0 || n>e-colon-1 { return 0; }
+    dstart=colon+1;
+    dlen=n;
+    if utf8(inp,dstart,n)!=dstart+n { return 0; }
+    return 1;
+  }
+
+  proc load_interface(s,n) {
+    if n<6 { return 0; }
+    var i=s;
+    while i<s+6 {
+      if inp[i]!=48 && inp[i]!=49 { return 0; }
+      i=i+1;
+    }
+    borrow var ui = settings {
+      ui[0].large=inp[s]-48; ui[0].command_send=inp[s+1]-48; ui[0].plain=inp[s+2]-48;
+      ui[0].wide=inp[s+3]-48; ui[0].compact=inp[s+4]-48; ui[0].recent=inp[s+5]-48;
+    }
+    let e=s+n;
+    while i<e {
+      let g=findbyte(tags,0,5,inp[i]);
+      if g==5 || pref_piece(i+1,e)==0 { return 0; }
+      let a=dstart; let an=dlen;
+      if pref_piece(a+an,e)==0 { return 0; }
+      let b=dstart; let bn=dlen;
+      i=b+bn;
+      var eff=0; var en=-1;
+      if g==4 {
+        if i==e { return 0; }
+        if inp[i]==45 { i=i+1; } else {
+          if pref_piece(i,e)==0 { return 0; }
+          eff=dstart; en=dlen; i=eff+en;
+        }
+      }
+      add_choice(g,a,an,b,bn,eff,en);
+    }
+    return 1;
+  }
+
+  proc interface_save() {
+    let rev=count(0);
+    if rev==0 { o=put(out,o,"Open preferences first"); return 1; }
+    if rev!=count(1) {
+      o=put(out,o,"Preferences changed on another device or window. Review and retry.");
+      return 1;
+    }
+    init_prefs(rev);
+    if load_interface(fs[3],fl[3])==0 { return 0; }
+    if interface_valid()==0 { return 1; }
+    let start=o;
+    show_interface();
+    let changed=o-start!=fl[2] || cmpbytes(out,start,inp,fs[2],fl[2])!=0;
+    o=start;
+    borrow var ui = settings {
+      if changed {
+        if rev==9223372036854775807 { o=put(out,o,"Preference revision limit"); return 1; }
+        ui[0].revision=rev+1;
+      }
+      o=putnum(out,o,ui[0].revision);
+    }
+    return 1;
+  }
+
+  # Member slots are disjoint so a nested object can be read without
+  # discarding its parent's slices. Only the legacy reader uses JSON.
+  proc pref_member() {
+    let s=dstart;
+    let e=s+dlen;
+    if same(s,e,put(lit,0,"models"))==1 { return 0; }
+    if same(s,e,put(lit,0,"display"))==1 { return 1; }
+    if same(s,e,put(lit,0,"chat"))==1 { return 2; }
+    if same(s,e,put(lit,0,"wide"))==1 { return 3; }
+    if same(s,e,put(lit,0,"compact"))==1 { return 4; }
+    if same(s,e,put(lit,0,"recent"))==1 { return 5; }
+    if same(s,e,put(lit,0,"large"))==1 { return 6; }
+    if same(s,e,put(lit,0,"command_send"))==1 { return 7; }
+    if same(s,e,put(lit,0,"plain"))==1 { return 8; }
+    if same(s,e,put(lit,0,"favorites"))==1 { return 9; }
+    if same(s,e,put(lit,0,"hidden"))==1 { return 10; }
+    if same(s,e,put(lit,0,"custom"))==1 { return 11; }
+    if same(s,e,put(lit,0,"order"))==1 { return 12; }
+    if same(s,e,put(lit,0,"presets"))==1 { return 13; }
+    if same(s,e,put(lit,0,"imported_t3"))==1 { return 14; }
+    if same(s,e,put(lit,0,"provider"))==1 { return 15; }
+    if same(s,e,put(lit,0,"model"))==1 { return 16; }
+    if same(s,e,put(lit,0,"effort"))==1 { return 17; }
+    return -1;
+  }
+
+  # Rust ignores unrelated window state. Stored settings, chat and
+  # presets reject unknown members. Both reject duplicate known keys.
+  proc pref_object(s,e,lo,hi,loose) {
+    if src[s]!=123 { return 0; }
+    var i=jws(s+1,e);
+    while i<e && src[i]!=125 {
+      let end=jstr(i,e);
+      if jtext(i,end)==0 { return 0; }
+      let key=pref_member();
+      let v=jws(jws(end,e)+1,e);
+      let past=jskip(v,e);
+      if key<lo || key>hi || (lo==0 && hi==5 && key==1) {
+        if loose==0 { return 0; }
+      } else {
+        if pref_start[key]>=0 { return 0; }
+        pref_start[key]=v;
+        pref_end[key]=past;
+      }
+      i=jws(past,e);
+      if i<e && src[i]==44 { i=jws(i+1,e); }
+    }
+    return 1;
+  }
+
+  proc pref_flag(k) {
+    if pref_start[k]<0 || src[pref_start[k]]==102 { return 0; }
+    if src[pref_start[k]]==116 { return 1; }
+    return -1;
+  }
+
+  proc display_flags() {
+    if pref_start[2]>=0 && pref_object(pref_start[2],pref_end[2],6,8,0)==0 { return 0; }
+    var wide=0;
+    if pref_start[3]>=0 {
+      if src[pref_start[3]]!=34 || jtext(pref_start[3],pref_end[3])==0 { return 0; }
+      wide=same(dstart,dstart+dlen,put(lit,0,"Full"));
+      if wide==0 && same(dstart,dstart+dlen,put(lit,0,"Reading"))==0 { return 0; }
+    }
+    var i=4;
+    while i<=8 {
+      if pref_flag(i)<0 { return 0; }
+      i=i+1;
+    }
+    borrow var ui = settings {
+      ui[0].large=pref_flag(6); ui[0].command_send=pref_flag(7); ui[0].plain=pref_flag(8);
+      ui[0].wide=wide; ui[0].compact=pref_flag(4); ui[0].recent=pref_flag(5);
+    }
+    return 1;
+  }
+
+  proc import_key(g,s,e) {
+    if src[s]!=91 { return 0; }
+    let a=jws(s+1,e);
+    if src[a]!=34 { return 0; }
+    let ae=jstr(a,e);
+    if jtext(a,ae)==0 { return 0; }
+    let p=dstart; let pn=dlen;
+    let comma=jws(ae,e);
+    if src[comma]!=44 { return 0; }
+    let b=jws(comma+1,e);
+    if src[b]!=34 { return 0; }
+    let be=jstr(b,e);
+    if jws(be,e)!=e-1 || jtext(b,be)==0 { return 0; }
+    add_choice(g,p,pn,dstart,dlen,0,-1);
+    return 1;
+  }
+
+  proc import_preset(s,e) {
+    pref_start[15]=-1; pref_start[16]=-1; pref_start[17]=-1;
+    if pref_object(s,e,15,17,0)==0 { return 0; }
+    if pref_start[15]<0 || pref_start[16]<0 { return 0; }
+    if src[pref_start[15]]!=34 || jtext(pref_start[15],pref_end[15])==0 { return 0; }
+    let a=dstart; let an=dlen;
+    if src[pref_start[16]]!=34 || jtext(pref_start[16],pref_end[16])==0 { return 0; }
+    let b=dstart; let bn=dlen;
+    var en=-1;
+    if pref_start[17]>=0 && src[pref_start[17]]!=110 {
+      if src[pref_start[17]]!=34 || jtext(pref_start[17],pref_end[17])==0 { return 0; }
+      en=dlen;
+    }
+    add_choice(4,a,an,b,bn,dstart,en);
+    return 1;
+  }
+
+  proc import_models(window) {
+    if pref_start[0]<0 { return 1; }
+    if pref_object(pref_start[0],pref_end[0],9,13+window,window)==0 || pref_flag(14)<0 { return 0; }
+    var k=9;
+    while k<=13 {
+      if pref_start[k]>=0 {
+        if src[pref_start[k]]!=91 { return 0; }
+        let e=pref_end[k];
+        var i=jws(pref_start[k]+1,e);
+        while i<e && src[i]!=93 {
+          let end=jskip(i,e);
+          if k==13 {
+            if import_preset(i,end)==0 { return 0; }
+          } else {
+            if import_key(k-9,i,end)==0 { return 0; }
+          }
+          i=jws(end,e);
+          if i<e && src[i]==44 { i=jws(i+1,e); }
+        }
+      }
+      k=k+1;
+    }
+    return 1;
+  }
+
+  proc read_legacy(f,window) {
+    let n=fl[f];
+    if n>1048576 { fail("legacy interface over 1 MiB"); }
+    copybytes(src,0,inp,fs[f],n);
+    cursor[0]=used;
+    try let nr=json(one,inp,cursor,src,0,n) else { return 0; }
+    let start=jws(0,n);
+    var k=0;
+    while k<18 { pref_start[k]=-1; k=k+1; }
+    if window==1 {
+      init_prefs(1);
+      if src[start]==91 {
+        if nr!=0 { return 0; }
+      } else {
+        if pref_object(start,n,0,1,1)==0 { return 0; }
+        if pref_start[1]>=0 && pref_object(pref_start[1],pref_end[1],2,5,1)==0 { return 0; }
+      }
+    } else {
+      if count(0)<1 { return 0; }
+      init_prefs(count(0));
+      if pref_object(start,n,0,5,0)==0 { return 0; }
+      if pref_start[0]<0 || pref_start[2]<0 || pref_start[3]<0 || pref_start[4]<0 || pref_start[5]<0 { return 0; }
+    }
+    if display_flags()==0 || import_models(window)==0 { return 0; }
+    return 1;
+  }
+
+  proc interface_import() {
+    let window=field_is(0,put(lit,0,"window"));
+    if read_legacy(1,window)==0 { return invalid_json(); }
+    if interface_valid()==0 { return 1; }
+    borrow ui = settings { o=putnum(out,o,ui[0].revision); }
+    sp(); show_interface();
+    return 1;
+  }
+
+  proc choice_present(group,a,n,b,m) {
+    var i=0;
+    while i<sizes[group] {
+      if compare_choice(group*1025+i,a,n,b,m)==0 { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Order takes 256 valid pairs. For sets Rust filters only the first
+  # 256 inputs. Hidden keys take priority over arriving favorites.
+  proc seed_group(f,g) {
+    var i=fs[f];
+    let e=i+fl[f];
+    var seen=0;
+    while i<e && seen<256 {
+      if pref_piece(i,e)==0 { return 0; }
+      let a=dstart; let n=dlen;
+      if pref_piece(a+n,e)==0 { return 0; }
+      let b=dstart; let m=dlen;
+      i=b+m;
+      if g!=3 { seen=seen+1; }
+      if valid_key(a,a+n,b,b+m)==1 {
+        if g==3 { seen=seen+1; }
+        if g>=2 || choice_present(1-g,a,n,b,m)==0 {
+          add_choice(g,a,n,b,m,0,-1);
+        }
+      }
+    }
+    return 1;
+  }
+
+  proc interface_seed() {
+    if read_legacy(0,1)==0 { return invalid_json(); }
+    if pref_flag(14)==0 {
+      if fl[1]!=3 { return 0; }
+      let s=fs[1];
+      borrow var ui = settings {
+        if inp[s]!=45 { ui[0].large=inp[s]-48; }
+        if inp[s+1]!=45 { ui[0].command_send=inp[s+1]-48; }
+        if inp[s+2]!=45 { ui[0].wide=inp[s+2]-48; }
+      }
+      sizes[3]=0;
+      if seed_group(5,3)==0 || seed_group(2,1)==0 || seed_group(3,0)==0 || seed_group(4,2)==0 { return 0; }
+    }
+    if interface_valid()==1 { show_interface(); }
+    return 1;
+  }
+
+  # Preview is available only when the latest message is the request
+  # itself or its recorded reply. Do all checks before changing stop flags.
+  proc rewind() {
+    let current=field_is(1,put(lit,0,"prompt"))==1 || field_is(1,put(lit,0,"reply"))==1;
+    let running=field_is(2,put(lit,0,"running"));
+    var stopping=count(4);
+    var remote=1-absent(3);
+    if current {
+      emit(fs[6],char_end(fs[6],fs[6]+fl[6],96)-fs[6]);
+    } else { chr(45); }
+    chr(10);
+    if !current {
+      o=put(out,o,"No current local turn to rewind");
+    } else {
+      if count(8)!=count(9) || equals_field(fs[10],fl[10],11)==0 || count(12)!=count(13) {
+        o=put(out,o,"The conversation changed. Review the latest turn.");
+      } else {
+        if running==1 && (count(5)==0 || stopping==1 || field_is(3,put(lit,0,"match"))==0) {
+          o=put(out,o,"Turn unavailable or cancellation not permitted");
+        } else {
+          if running==1 { stopping=1; remote=0; }
+          o=putnum(out,o,count(0)); sp();
+          if count(0)==0 { o=put(out,o,"New thread"); } else { emit(fs[7],fl[7]); }
+        }
+      }
+    }
+    chr(10); o=putnum(out,o,stopping); sp(); o=putnum(out,o,remote);
+    return 1;
+  }
+
+  # Keep both stacks as a timeline. Only a successful new edit drops
+  # the redo tail. A rejection preserves the entire state.
+  proc edit_trace() {
+    let user=field_is(0,put(lit,0,"user"));
+    var pos=0;
+    var last=0;
+    var rev=0;
+    history[0]=1;
+    var f=2;
+    while f<18 {
+      let prev=pos;
+      let undo=field_is(f,put(lit,0,"undo"));
+      let redo=field_is(f,put(lit,0,"redo"));
+      if undo==1 || redo==1 {
+        if (undo==1 && pos==0) || (redo==1 && pos==last) {
+          o=put(out,o,"No further revisions");
+        } else { pos=pos+redo-undo; }
+      } else {
+        if field_is(f,put(lit,0,"stale"))==1 {
+          o=put(out,o,"Message changed on another client. Reopen it before saving");
+        } else {
+          if edit_ok(0,fs[f],fl[f],1-equals_field(fs[f],fl[f],history[pos]))==1 {
+            pos=pos+1;
+            history[pos]=f;
+            last=pos;
+          }
+        }
+      }
+      if pos!=prev { rev=rev+1; o=put(out,o,"ok"); }
+      chr(10); o=putnum(out,o,rev); sp();
+      if pos>0 { chr(49); } else { chr(48); }
+      sp();
+      if pos<last { chr(49); } else { chr(48); }
+      sp();
+      let current=history[pos];
+      let s=fs[current];
+      let n=fl[current];
+      piece(s,n); sp();
+      if user==1 {
+        let a=lstrip(s,s+n);
+        piece(a,title_end(a,s+n)-a);
+      } else { piece(fs[1],fl[1]); }
+      chr(10);
+      f=f+1;
+    }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -1677,7 +2531,7 @@ task {
     if id==5 { return case_table(); }
     if id==6 { return model_name(fs[0],fl[0]); }
     if id==7 { return short_name(fs[0],fl[0],fs[1],fl[1]); }
-    if id==8 { return local_prompt(fs[0],fl[0]); }
+    if id==8 { return yes(local_command(fs[0],fl[0])); }
     if id==9 { return body_valid(fs[0],fl[0]); }
     if id==10 { return image_type(fs[0],fl[0]); }
     if id==11 { return palette(fs[0],fl[0],fs[1],fl[1]); }
@@ -1687,7 +2541,19 @@ task {
     if id==15 { return pref_limits(); }
     if id==16 { return quote_location(); }
     if id==17 { return quote_prefix(); }
-    return providers_file(fs[0],fl[0],fs[1],fl[1]);
+    if id==18 { return providers_file(fs[0],fl[0],fs[1],fl[1]); }
+    if id==19 { return message_action(); }
+    if id==20 { return snapshot_title(); }
+    if id==21 { return send_grace(); }
+    if id==22 { return draft_op(); }
+    if id==23 { return draft_sync(); }
+    if id==24 { return draft_pages(); }
+    if id==25 { return interface_save(); }
+    if id==26 { return interface_import(); }
+    if id==27 { return interface_seed(); }
+    if id==28 { return rewind(); }
+    if id==29 { return edit_trace(); }
+    return 0;
   }
 
   proc main() {
@@ -1714,8 +2580,20 @@ task {
     if is(name,m,"quote_location") { id=16; fields=7; }
     if is(name,m,"quote_prefix") { id=17; fields=35; }
     if is(name,m,"providers_file") { id=18; fields=2; text=0; }
+    if is(name,m,"message_action") { id=19; fields=11; }
+    if is(name,m,"snapshot_title") { id=20; fields=3; }
+    if is(name,m,"send_grace") { id=21; fields=4; }
+    if is(name,m,"draft_op") { id=22; fields=8; }
+    if is(name,m,"draft_sync") { id=23; fields=170; }
+    if is(name,m,"draft_pages") { id=24; fields=104; }
+    if is(name,m,"interface_save") { id=25; fields=4; }
+    if is(name,m,"interface_import") { id=26; fields=2; }
+    if is(name,m,"interface_seed") { id=27; fields=6; }
+    if is(name,m,"rewind") { id=28; fields=14; }
+    if is(name,m,"edit_trace") { id=29; fields=18; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
+    if put(tags,0,"fhcop")!=5 { fail("model tags"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
     nvars=put(vars,nvars,"thinking reasoning build code image vision audio live custom tools ");
     nvars=put(vars,nvars,"exp experimental chat tts stt non transcribe ");

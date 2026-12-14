@@ -264,6 +264,11 @@ fn slug_inputs() -> Inputs {
     list.push(format!("gemini-2{}", "-\u{e9}".repeat(40)).into_bytes());
     list.extend(malformed());
     list.extend(compose(0x5eed_0005, 2500, 10, &SLUG_PIECES));
+    for width in 91..=97 {
+        for c in ["é", "日", "🦀", "e\u{301}"] {
+            list.push(format!("team/gpt-7-{}-z", c.repeat(width)).into_bytes());
+        }
+    }
     list.into_iter().map(|f| vec![f]).collect()
 }
 
@@ -341,6 +346,16 @@ fn name_inputs() -> Inputs {
             let pick = i.checked_add(k).and_then(|n| n.checked_rem(NATIVE.len()));
             let native = pick.and_then(|n| NATIVE.get(n)).copied().unwrap_or("");
             out.push(vec![name.clone(), native.as_bytes().to_vec()]);
+        }
+    }
+    for separator in [
+        "\u{85}", "\u{a0}", "\u{200b}", "\u{2003}", "\u{2028}", "\u{3000}",
+    ] {
+        for tail in ["a-b", "4o", "pro", "v5.0", "🦀-日"] {
+            for native in ["", "GPT-"] {
+                let name = format!("Brand: GPT-{separator}{tail}");
+                out.push(vec![name.into_bytes(), native.as_bytes().to_vec()]);
+            }
         }
     }
     out
