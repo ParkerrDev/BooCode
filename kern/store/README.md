@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py and receipts.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py, receipts.py and harness.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -314,6 +314,66 @@ labels and eight 200-byte model names. The test checks all 87 table
 images after compaction. No desktop, live runner or real profile is
 needed for the receipt checks.
 
+### First requests and launch settings
+
+Use these commands with empty stdin. They leave the existing `desktop-view`,
+`begin`, `finish` and `finish-receipt` tables unchanged.
+
+| Command after `store DIR` | Result |
+| --- | --- |
+| `harness` | `command lean` for `claude` then `codex`, including defaults |
+| `harness-lean COMMAND` | One `supported lean` row, both zero for unsupported commands |
+| `harness COMMAND MODE [EXPECTED]` | Save a choice from Settings or Providers and return both choices |
+| `first-requests THREAD` | Measured replies, keyed by message, in ascending order |
+| `first-request THREAD MESSAGE [VERSION]` | One saved assistant or error reply, even outside the batch |
+| `harness COMMAND MODE EXPECTED THREAD MESSAGE VERSION` | Switch from a measured reply and return both choices |
+
+`MODE` and `EXPECTED` are `default` (Harness default, 0) or `lean` (P3 Code
+lean, 1). Rust keys the setting by the exact executable name `claude` or
+`codex`. Display names, paths, case variants and other aliases are invalid
+settings keys. A caller with an already resolved profile can supply its
+command. The store reads no profile files. For reply switches and starts
+it recognizes the enabled built-in names `Claude` and `Codex`. A disabled
+provider, custom name or unsupported harness has no reply switch.
+
+Both first-request queries return
+`thread message version tokens lean command current`. Read `tokens` and
+`lean` together for the caption. They describe the saved first request,
+including a reported zero. A reply without a measurement has `~ ~` in
+these columns in the point query and no row in the batch. As in
+`Store::first_requests`, the batch joins measurements to this thread's
+messages before taking the newest 4096, and a missing thread yields only
+the header. Edits change the message version and preserve the measurement.
+`command current` gives the switch target and its current choice under the
+same shared lock, or `~ ~` when unavailable.
+
+For example, if `first-request 61 88 2` returns
+`61 88 2 0 1 "claude" 0`, the reply used lean and reported zero tokens.
+The next launch uses the default. To switch it back to lean, call
+`harness claude lean default 61 88 2`. The exclusive lock covers replay,
+checking the current choice, membership, reply version, measurement and
+provider, and syncing the one-row KTL1 transaction. Omit the optional
+guards for Rust's unconditional settings write. An explicit first
+`default` creates a row. Later changes preserve its rowid and repeating
+the same choice adds no frame. A stale guard exits 2 with empty stdout
+and leaves the log intact. Reload before retrying. The choice guard
+compares the effective value, so it cannot detect a change away and back.
+
+`begin` reads the choice while committing the prompt. Keep the returned
+lean bit for that turn through receipt reduction and finish. Changing
+settings while a turn is running affects subsequent starts only.
+
+[The offline check](harness.py) compares five writes, nine rejected
+aliases and measurements across five thread queries with the
+[Rust fixture](../../examples/store_reference_harness.rs). It checks
+all 87 table images after compaction, a 4096-row page with gaps, stale
+and mismatched captions, missing and zero values, invalid rows, a
+concurrent reader and four writers, all 42 incomplete prefixes of an
+update, a damaged frame and eight interrupted compaction steps. Paired
+synthetic receipts exercise each mode of both harnesses. Their counts
+are test inputs and give no estimate of live token savings. Rendering,
+profile resolution and launching providers remain outside the store.
+
 ### Explicit project drafts
 
 These commands operate on text the user explicitly saves. They never
@@ -540,7 +600,7 @@ changes to the directory.
 
 ### Reproducing the checks
 
-The Rust baseline is `58b6f65` with its locked dependencies. Run on x86-64
+The Rust baseline is `31fa097` with its locked dependencies. Run on x86-64
 Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task uses its directory, native tables and log, plus
@@ -558,6 +618,8 @@ bin/guard cargo test --locked --test workspace -- a_stale_editor_cannot_undo_or_
 bin/guard cargo test --locked --lib -- statistics::tests:: work::tests:: harness::tests::
 bin/guard cargo clippy --locked --example store_reference --example store_reference_receipts --example store_import -- -D warnings
 bin/guard kern/store/refresh --check-receipts
+bin/guard cargo clippy --locked --example store_reference_harness -- -D warnings
+bin/guard kern/store/refresh --check-harness
 bin/guard python3 -B tests/boundaries.py
 bin/guard kern/store/refresh --check
 bin/guard kern/store/check
