@@ -315,6 +315,7 @@ def capacity(p):
     print("pairs: full 4096-row checkpoint, preflight refusal before excess receiver append")
 
 
-for test in (identities, binding, damage, interrupted, pages, capacity):
-    with tempfile.TemporaryDirectory(dir=WORK) as folder:
-        test(Pair(Path(folder)))
+if __name__ == "__main__":
+    for test in (identities, binding, damage, interrupted, pages, capacity):
+        with tempfile.TemporaryDirectory(dir=WORK) as folder:
+            test(Pair(Path(folder)))
