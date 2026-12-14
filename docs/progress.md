@@ -30,6 +30,33 @@ overlap the product rows. Keep them separate when counting outcomes.
 | Actions | Partial | [Count operations](action-learning-checks.json), [164 requests](request-checks.json) and [three naming conventions](naming-checks.json) support checked reuse. [Branch rules](branch-actions.md) and [release titles](release-titles.md) passed in two projects each with one local model. [Scripted choices](action-language.md#how-quickly-the-estimate-changes) test five patterns. [Failure recovery](action-language.md#fix-a-failed-count) covers all seven counts. [Skill transfer](project-skills.md#what-changed-on-december-13) covers six projects, complete rules and partial updates. [Revision replay](skill-output-replay.json) checks one conflicting instruction. Investigate incorrect responses and test independent models. |
 | Website | Partial | Interactive checks cover Boo, the brain fallback, [Undo send](../website/index.html#undo-example), keyboard controls, learning and benchmark charts. Finish the physical phone review, parrot realism and missing comparisons. |
 
+## A3. Runtime boundaries, December 13
+
+Every tracked file outside Rust now has a class and a reason in
+[boundaries](boundaries.md). Run `python3 -B tests/boundaries.py` to check
+that the list is complete. It fails when a file has no row or a row decides
+nothing. The list covers 871 files: 78 packaging, 15 platform bindings,
+17 extension glue, 13 proofs, 146 dev tools and 591 documentation. Eleven
+files still hold run-time logic that belongs in Rust.
+
+The watcher refresh moved from Python into [the CLI](../src/services.rs) as
+`omarchycode refresh-watchers`. The installed helper is now three lines that
+call it, so both installers keep their path. Unit tests check every rule and
+restart an idle watcher on a replaced binary under a stand-in service
+manager. `tests/watchers.py` now runs in `bin/test` against the debug CLI
+and passed. The Omarchy theme hook now runs `tasto icon install`.
+
+pBrain worked with pBrainShell absent. With only the CLI and
+`pbraincode-engine` on the search path, `tests/brain.py APP --live --bundled`
+passed, with zero inference on replay and a working undo. Without `bs`, a
+Brainshell thread now fails with a message that names the missing command.
+`P3_GUARD_SLOTS=2 bin/test` passed at `ce6aa6e`.
+
+The bundled agent-sync (Python) and agent-workspace (Bash) remain open.
+Porting agent-sync needs its tests carried over first, or P3 Code can call
+an installed agent-sync instead. Testing a port of agent-workspace needs a
+seat separate from the user's session.
+
 ## G13-tests. Test purge and build guard, December 13
 
 A debug build on December 13 starved the desktop until strixy had to be
@@ -4579,7 +4606,7 @@ the disposable workspace. Counts change as the source evolves.
 | --- | --- | --- |
 | A1 | Partial | [GitHub GH1 to GH11](github.md) and [Hermes H1 to H7](delegation.md) extend the installed and upstream inventory. Verify each workflow with T3 unavailable. |
 | A2 | Partial | [Import](../src/history.rs). History, files, plan and agent records, model choices and supported preferences exercised. Remaining work includes unsupported settings, outstanding jobs, session state and recovery. |
-| A3 | Partial | [Manifest](../Cargo.toml). Rust core and Rune clients. Replace remaining service scripts and audit each platform boundary. |
+| A3 | Partial | [Boundaries](boundaries.md) list all 871 tracked files outside Rust by class, and `tests/boundaries.py` keeps the list complete. The watcher refresh and themed icon now run in the Rust CLI behind one-line entry points. pBrain passed `tests/brain.py --live --bundled` with pBrainShell absent. Port or replace the bundled agent-sync (Python) and agent-workspace (Bash). |
 | B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures during [long history searches](history-search.md). Exercise authenticated models, focus and narrow windows on both displays. |
 | B1-T | Partial | [Foot test](../bin/check-agent-terminal) passed four streaming CLI processes, resize and independent cancellation. Verify real provider streams and long-history scrolling on both desktops. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
