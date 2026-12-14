@@ -101,11 +101,32 @@
     return apply_receipt(0);
   }
 
+  # A restored hold and a newer editor checkpoint can both be present.
+  # Park the old text for explicit review, without a delivery target.
+  proc shelve() {
+    if key!=draft_version[p] || arg1!=version[p] { return put(response,0,"stale"); }
+    if phase[p]!=0 || count[p]>=9 || classify(base)!=1 { return put(response,0,"blocked"); }
+    copy_row(base+1,base);
+    put_back(0);
+    idle();
+    clear_draft();
+    return put(response,0,"paused");
+  }
+
   proc durable_event() {
     if now<clock_ms { return put(response,0,"clock"); }
     clock_ms=now;
     if is(header,verb,"open") { return event(); }
     if thread==0 || thread!=identity[p] { return put(response,0,"scope"); }
+    if bound_mode==1 && is(header,verb,"interrupted") {
+      # A committed launch with no verified terminal row must neither
+      # advance the queue nor put an accepted prompt back in the editor.
+      if phase[p]!=5 || key!=token[p] { return put(response,0,"stale"); }
+      idle();
+      pause();
+      return put(response,0,"interrupted");
+    }
+    if bound_mode==1 && is(header,verb,"shelve") { return shelve(); }
     if bound_mode==1 && is(header,verb,"settle") { return settle(); }
     if is(header,verb,"confirm") || is(header,verb,"absent") {
       if bound_mode==1 { return put(response,0,"receipt"); }
