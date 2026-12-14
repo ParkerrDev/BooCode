@@ -99,6 +99,10 @@ task(1) {
     if log_valid==0 {
       write(fd,head,0,put(head,0,"KTL1"));
       try sync(fd) else { fail("store: cannot sync the change log"); }
+    }
+    # A previous process may have stopped just after renaming a fresh
+    # log. Make its name durable before the first append can commit.
+    if log_valid<=4 {
       let directory=open(path,dir_n);
       try sync(directory) else { fail("store: cannot sync the directory"); }
       close(directory);
@@ -402,7 +406,6 @@ task(1) {
     let n=put(path,dir_n,"/log.ktl");
     if regular(n)==0 { return 0; }
     log_load();
-    if log_size==4 { return 0; }
     # Readers ignore a damaged final frame. Refuse to discard one that
     # has a full but invalid header, or all its declared payload bytes.
     if log_size-log_valid>=12 {
@@ -415,6 +418,7 @@ task(1) {
     try sync(log_fd) else { fail("store: cannot sync the original log"); }
     close(log_fd);
     try sync(directory) else { fail("store: cannot sync the original directory"); }
+    if log_size==4 { close(directory); return 0; }
     prepare_images();
     var t=0;
     while t<tabs_used {
