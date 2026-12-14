@@ -1,7 +1,36 @@
 include "wire.kn"
 
+# Launch input is a sequence of little-endian Kern records and text.
+layout Launch {
+  version: u32, flags: u32, thread: i64, roots: u32, files: u32,
+  modelBytes: u32, effortBytes: u32, homeBytes: u32, promptBytes: u32
+}
+layout RootField { length: u32 }
+layout FileField { nameBytes: u32, mimeBytes: u32, pathBytes: u32, bytes: u32 }
+
 task {
-  buf spec[16384];
+  buf launch: Launch[1];
+  buf rootField: RootField[1];
+  buf fileField: FileField[1];
+  buf roots: Text[32];
+  buf files: Attachment[100];
+  buf localImages[100];
+  buf quoted: Quoted[1];
+  buf imageRow: LocalImage[1];
+  buf fields[1048576];
+  buf scratchJson[32768];
+  buf rootList[131072];
+  buf manifest[98304];
+  words stat[10];
+  words control[1];
+  var inputDeadline;
+  var fieldEnd;
+  var fileTotal;
+  var imageTotal;
+  var rootBytes;
+  var manifestBytes;
+  # 32 paths, executable, flags, roots and file environment, home and cwd.
+  buf spec[393216];
   buf input[2097152];
   buf line[33554433];
   buf text[33554433];
@@ -54,7 +83,7 @@ task {
   buf startTurn: StartTurn[1];
   buf reject: Reject[1];
   buf wire[2097152];
-  buf promptText[131072];
+  buf promptText[393216];
   var promptLen;
   var shutdown;
 
@@ -126,6 +155,7 @@ task {
   }
 
   include "labels.kn"
+  include "launch.kn"
   include "activity.kn"
   include "claude.kn"
   include "codex.kn"
@@ -320,8 +350,18 @@ task {
     return 0;
   }
 
+  proc legacy() {
+    try let prompt=arg(4,promptText) else { return 64; }
+    if utf8(promptText,0,prompt)!=prompt { return 64; }
+    promptLen=prompt;
+    try let cwd=arg(5,fields) else { return 64; }
+    if cwd<1 || cwd>4095 || fields[0]!=47 { return 64; }
+    roots[0].length=cwd;
+    return 0;
+  }
+
   proc main() {
-    if argc()!=6 { return 64; }
+    if argc()!=6 && argc()!=4 { return 64; }
     try let provider=arg(1,lit) else { return 64; }
     if is(lit,provider,"codex") { rpc=1; }
     if rpc==0 && !is(lit,provider,"claude") { return 64; }
@@ -331,9 +371,14 @@ task {
     try let digits=arg(3,lit) else { return 64; }
     try let ms=parse64(lit,0,digits) else { return 64; }
     if ms<1 || ms>3600000 { return 64; }
-    try let prompt=arg(4,promptText) else { return 64; }
-    if utf8(promptText,0,prompt)!=prompt { return 64; }
-    promptLen=prompt;
+    try let now=monotonic() else { return 1; }
+    inputDeadline=now+ms*1000000;
+    if argc()==4 {
+      let code=request();
+      if code!=0 { return code; }
+    } else {
+      if legacy()!=0 { return 64; }
+    }
     var mode=192;
     var end=path;
     if rpc==1 {
@@ -341,25 +386,17 @@ task {
       mode=208;
       if initialize()!=0 { return 1; }
     } else {
-      pending=prompt;
-      copybytes(input,0,promptText,0,prompt);
-      end=put(spec,end+1,"-p");
-      end=put(spec,end+1,"--output-format");
-      end=put(spec,end+1,"stream-json");
-      end=put(spec,end+1,"--verbose");
-      end=put(spec,end+1,"--include-partial-messages");
+      pending=promptLen;
+      copybytes(input,0,promptText,0,promptLen);
+      end=claudeArgs(path);
     }
-    try let cwd=arg(5,scratch) else { return 64; }
-    if cwd<1 || cwd>4095 || scratch[0]!=47 { return 64; }
-    copybytes(spec,end+3,scratch,0,cwd);
-    end=end+3+cwd;
-    try let now=monotonic() else { return 1; }
-    try let pid=spawn(spec,end+1,mode,ids) else { return 127; }
+    let specBytes=environment(end);
+    try let pid=spawn(spec,specBytes,mode,ids) else { return 127; }
     fds[0]=ids[1];
     fds[1]=ids[2];
     fds[2]=ids[3];
     fds[3]=0;
-    let result=run(pid,now+ms*1000000);
+    let result=run(pid,inputDeadline);
     if result<256 && stop(pid)!=0 { return 1; }
     return report(result);
   }

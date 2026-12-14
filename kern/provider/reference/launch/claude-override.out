@@ -1,0 +1,17 @@
+usage 1
+8:reported 1 0 0 2 0 ?
+confirmed 348:cwd '$BASE/work area'
+argv[0] '-p'
+argv[1] '--model'
+argv[2] 'override'
+argv[3] '--output-format'
+argv[4] 'stream-json'
+argv[5] '--verbose'
+argv[6] '--include-partial-messages'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Test "π" \\path\r\nnext\t🦀'
+idle

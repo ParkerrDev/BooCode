@@ -73,7 +73,7 @@ def invalid_arguments():
 
 cases = (HERE / "reference" / "cases.txt").read_text().splitlines()
 files = {f"{name.replace(' ', '-')}.out" for name in cases}
-if not files or len(files) != len(cases) or files | {"cases.txt"} != {p.name for p in (HERE / "reference").iterdir()}:
+if not files or len(files) != len(cases) or files | {"cases.txt", "launch"} != {p.name for p in (HERE / "reference").iterdir()}:
     raise SystemExit("provider cases and reference files disagree")
 for line in cases:
     provider, case = line.split()

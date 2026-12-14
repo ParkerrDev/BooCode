@@ -1,0 +1,34 @@
+usage 1
+? ? ?
+confirmed 895:cwd '$BASE/work area'
+argv[0] 'app-server'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+init.id 1
+init.method 'initialize'
+init.params.clientInfo.name 'tasto'
+init.params.clientInfo.title 'P3 Code'
+init.params.clientInfo.version '0.1.0'
+ready.method 'initialized'
+thread.id 2
+thread.method 'thread/start'
+thread.params.approvalPolicy 'never'
+thread.params.config None
+thread.params.cwd '$BASE/work area'
+thread.params.ephemeral True
+thread.params.model None
+thread.params.sandbox 'workspace-write'
+turn.id 3
+turn.method 'turn/start'
+turn.params.effort None
+turn.params.input[0].text 'Test "π" \\path\r\nnext\t🦀'
+turn.params.input[0].type 'text'
+turn.params.serviceTier 'priority'
+turn.params.threadId 'test"π\\id'
+approval.error.code -32601
+approval.error.message 'Request not authorized'
+approval.id 77
+idle

@@ -45,7 +45,10 @@ layout Ready { method: Text }
 layout ThreadArgs { cwd: Text, ephemeral: Value, sandbox: Text, approvalPolicy: Text, model: Value, config: Value }
 layout StartThread { id: i64, method: Text, params: ThreadArgs }
 layout Prompt { type: Text, text: Text }
-layout TurnArgs { threadId: Text, input: Value, effort: Value }
+layout TurnArgs { threadId: Text, input: Value, effort: Value, serviceTier: Text, present: u64 }
+layout LocalImage { type: Text, path: Text }
+layout Quoted { v: Text }
+layout Attachment { bytes: u32, mime: Text, name: Text, path: Text }
 layout StartTurn { id: i64, method: Text, params: TurnArgs }
 layout Denial { code: i64, message: Text }
 layout Reject { id: Value, error: Denial }

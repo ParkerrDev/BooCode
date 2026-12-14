@@ -11,6 +11,8 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+mod launch;
+
 const CASES: &str = include_str!("../../kern/provider/reference/cases.txt");
 const FIXTURE: &[u8] = include_bytes!("../../kern/provider/fixture.py");
 
@@ -18,15 +20,24 @@ const FIXTURE: &[u8] = include_bytes!("../../kern/provider/fixture.py");
 #[ignore = "writes frozen provider traces into a new P3_PROVIDER_REFERENCE directory"]
 fn freeze() -> Result<()> {
     let dest = env::var_os("P3_PROVIDER_REFERENCE").context("set P3_PROVIDER_REFERENCE")?;
+    if env::var("P3_PROVIDER_CHILD").as_deref() == Ok("launch") {
+        return launch::record(Path::new(&dest));
+    }
     if env::var_os("P3_PROVIDER_CHILD").is_some() {
         return record(Path::new(&dest));
     }
     fs::create_dir(&dest)?;
+    let path = Path::new(&dest).canonicalize()?;
+    isolated(&path, "stream", FIXTURE)?;
+    isolated(&path, "launch", launch::FIXTURE)
+}
+
+fn isolated(dest: &Path, suite: &str, fixture: &[u8]) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?;
     for name in ["claude", "codex"] {
         let path = root.join(name);
-        fs::write(&path, FIXTURE)?;
+        fs::write(&path, fixture)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     }
     let status = Command::new(env::current_exe()?)
@@ -35,8 +46,9 @@ fn freeze() -> Result<()> {
         .current_dir(&root)
         .env("PATH", &root)
         .env("HOME", &root)
-        .env("P3_PROVIDER_CHILD", "1")
-        .env("P3_PROVIDER_REFERENCE", Path::new(&dest).canonicalize()?)
+        .env("TMPDIR", &root)
+        .env("P3_PROVIDER_CHILD", suite)
+        .env("P3_PROVIDER_REFERENCE", dest)
         .status()?;
     ensure!(status.success(), "fixture runner failed");
     Ok(())

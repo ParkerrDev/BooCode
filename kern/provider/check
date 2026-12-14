@@ -16,3 +16,4 @@ elif (( $# )); then
 fi
 "$KERN" --json build "$here/provider.kn" --include "$here" --io --spawn -o "$work/run"
 python3 -I "$here/compare.py" "$work/run"
+python3 -I "$here/launch.py" "$work/run"

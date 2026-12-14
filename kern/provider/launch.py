@@ -1,0 +1,185 @@
+"""Send native launch records and compare the child's observations to Rust."""
+from difflib import unified_diff
+from pathlib import Path
+from struct import pack
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+RUN = Path(sys.argv[1]).resolve()
+BASE = RUN.parent / "launch"
+ROOTS = [BASE / "work area", BASE / 'other "π" \\dir', BASE / "third"]
+HOME = BASE / "home π"
+STAGED = BASE / "tasto-files-fixture"
+PROMPT = 'Test "π" \\path\r\nnext\t🦀'
+MODEL = "team/v1.2:abc_3-4#x@y+z"
+CASES = ("plain", "model", "multi", "lean", "fast", "full", "minimal", "override",
+         "files", "effortconflict", "tierconflict", "space", "persistent",
+         "nomodel", "invalid", "traversal", "unsupported", "missinghome", "blank")
+
+
+def stage():
+    files = []
+    for i, (name, mime, data) in enumerate([
+        ('note "π".txt', "text/plain", b"draft"),
+        ("example.png", "image/png", b"\x89PNG\r\n\x1a\n"),
+        ("frame.avif", "image/avif", b"0000ftypavif"),
+        ("photo.jpg", "image/jpeg", b"\xff\xd8\xff"),
+        ("raw.bin", "application/octet-stream", b"\0"),
+        ("icon.gif", "image/gif", b"GIF89a"),
+        ("last.webp", "image/webp", b"RIFF0000WEBP"),
+    ]):
+        path = STAGED / f"file-{i}{Path(name).suffix}"
+        path.write_bytes(data)
+        files.append((name, mime, path, len(data)))
+    return files
+
+
+def raw(value):
+    return value if isinstance(value, bytes) else str(value).encode()
+
+
+def packet(*, version=1, flags=0, thread=17, roots=ROOTS[:1], files=(),
+           model="", effort="", home="", prompt=PROMPT):
+    fields = list(map(raw, (model, effort, home, prompt)))
+    parts = [pack("<IIqIIIIII", version, flags, thread, len(roots), len(files),
+                  *map(len, fields)), *fields]
+    for root in map(raw, roots):
+        parts.extend([pack("<I", len(root)), root])
+    for name, mime, path, size in files:
+        body = list(map(raw, (name, mime, path)))
+        parts.extend([pack("<IIII", *map(len, body), size), *body])
+    return b"".join(parts)
+
+
+def launch(provider, data, child=HERE / "launch_fixture.py"):
+    # Sentinels detect accidental inheritance, including another provider's home.
+    env = dict(CODEX_HOME="unused", CLAUDE_CONFIG_DIR="unused", OMARCHYCODE_ATTACHMENTS="unused")
+    return subprocess.run([RUN, provider, child, "5000"], input=data, env=env,
+                          cwd=BASE, capture_output=True, timeout=8)
+
+
+def compare(provider, case, files, reference):
+    model = {"model": MODEL, "full": MODEL, "minimal": MODEL, "override": "override",
+             "effortconflict": "x/model_reasoning_effort-v", "tierconflict": "x/service_tier-v",
+             "space": "one two", "persistent": MODEL,
+             "invalid": "--bad", "traversal": "m..v", "unsupported": MODEL}.get(case, "")
+    effort = {"full": "xhigh", "minimal": "minimal", "nomodel": "high",
+              "effortconflict": "high", "persistent": "persistent", "unsupported": "unknown"}.get(case, "")
+    home = {"full": HOME, "missinghome": BASE / "absent"}.get(case, "")
+    lean = case in ("full", "lean")
+    fast = case in ("fast", "tierconflict") or (case == "full" and provider == "codex")
+    data = packet(flags=lean + 2 * fast, model=model, effort=effort, home=home,
+                  roots=ROOTS if case in ("full", "multi") else ROOTS[:1],
+                  files=files if case in ("full", "files") else (),
+                  prompt=" \t" if case == "blank" else PROMPT)
+    result = launch(provider, data)
+    expected = reference.read_bytes()
+    code = 1 if expected.startswith(b"failed ") else 0
+    if (result.stdout, result.stderr, result.returncode) != (expected, b"", code):
+        diff = unified_diff(expected.decode().splitlines(True),
+                            result.stdout.decode(errors="replace").splitlines(True), "Rust", "Kern")
+        raise AssertionError(f"{reference.name} expected exit {code}, got {result.returncode} "
+                             f"{result.stderr[:500]!r}\n{''.join(diff)[:3000]}")
+
+
+def sparse(name, mime, size):
+    path = STAGED / name
+    with path.open("xb") as f:
+        f.truncate(size)
+    return name, mime, path, size
+
+
+def malformed(files):
+    link = BASE / "link"
+    link.symlink_to(BASE)
+    name, mime, path, size = files[0]
+    one = packet(files=files[:1])
+    image = sparse("image.jpg", "image/jpeg", 10 << 20)
+    blob = sparse("blob.bin", "application/octet-stream", 50 << 20)
+    large = sparse("large.png", "image/png", (10 << 20) + 1)
+    huge = sparse("huge.bin", "application/octet-stream", (50 << 20) + 1)
+    return {
+        "header": one[:39], "version": packet(version=2), "flags": packet(flags=4),
+        "thread": packet(thread=0), "negative": packet(thread=-1),
+        "empty": packet(roots=[]), "too many roots": packet(roots=ROOTS * 11),
+        "duplicate": packet(roots=ROOTS + ROOTS[:1]), "missing": packet(roots=[BASE / "absent"]),
+        "relative": packet(roots=["work area"]), "file root": packet(roots=[path]),
+        "symlink": packet(roots=[link / "work area"]), "dot": packet(roots=[f"{BASE}/./third"]),
+        "nul root": packet(roots=[raw(BASE) + b"\0"]), "root length": packet()[:-len(raw(ROOTS[0]))-1],
+        "root text": packet()[:-1], "nul": packet(prompt="a\0b"), "utf8": packet(prompt=b"\xff"),
+        "oversize": packet(prompt="x" * 131073), "bad model": packet(model=b"\xff"),
+        "long field": packet(effort="x" * 4097), "too many files": packet(files=files[:1] * 101),
+        "file header": one[:len(packet()) + 15], "file text": one[:-1],
+        "name": packet(files=[("../a", mime, path, size)]),
+        "control": packet(files=[("a\nb", mime, path, size)]),
+        "mime": packet(files=[(name, "bogus", path, size)]),
+        "suffix": packet(files=[(name, "image/png", path, size)]),
+        "large image": packet(files=[large]), "large file": packet(files=[huge]),
+        "image total": packet(files=[image] * 9), "file total": packet(files=[blob] * 11),
+        "size": packet(files=[(name, mime, path, size + 1)]),
+        "directory": packet(files=[(name, mime, BASE, size)]),
+        "file symlink": packet(files=[(name, mime, link / STAGED.name / path.name, size)]),
+    }
+
+
+def boundaries():
+    roots = [ROOTS[0]]
+    for i in range(1, 32):
+        root = BASE / f"folder {i}"
+        root.mkdir()
+        roots.append(root)
+    files = []
+    for i in range(100):
+        path = STAGED / f"limit-{i}.txt"
+        path.touch()
+        files.append(("π" * 125 + '"' + ".txt", "text/plain", path, 0))
+    data = packet(model="x" * 192, effort="max", roots=roots, files=files, prompt="\x01" * 131072)
+    for provider in ("claude", "codex"):
+        result = launch(provider, data)
+        if result.returncode or result.stderr or not result.stdout.endswith(b"idle\n"):
+            raise AssertionError(f"{provider} limits: {result.returncode} {result.stdout[:500]!r} {result.stderr!r}")
+        for token in [b"folder 31", b"limit-99.txt", b"x" * 192, b"max", b"\\x01" * 131072]:
+            if token not in result.stdout:
+                raise AssertionError(f"{provider} truncated {token[:16]!r}")
+        cancelled = launch(provider, packet(roots=ROOTS, files=files[:1]) + b"!")
+        if (cancelled.returncode, cancelled.stdout, cancelled.stderr) != (130, b"stopped\n", b""):
+            raise AssertionError(cancelled)
+
+
+def invalid(files):
+    marker = BASE / "started"
+    child = BASE / "sentinel"
+    child.write_text(f"#!/usr/bin/python3 -I\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n")
+    child.chmod(0o700)
+    cases = malformed(files)
+    for case, data in cases.items():
+        result = launch("codex", data, child)
+        if (result.returncode, result.stdout, result.stderr) != (64, b"", b"") or marker.exists():
+            raise AssertionError(f"{case} launched={marker.exists()} {result}")
+    long_model = launch("claude", packet(model="x" * 193), child)
+    if (long_model.returncode, long_model.stdout, long_model.stderr) != (
+            1, b"failed Enter a single provider model ID\n", b"") or marker.exists():
+        raise AssertionError(long_model)
+    # A stalled writer cannot keep the launch blocked indefinitely.
+    with subprocess.Popen([RUN, "claude", child, "100"], env={}, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        proc.stdin.write(packet()[:10])
+        proc.stdin.flush()
+        if proc.wait(timeout=3) != 64 or proc.stdout.read() or proc.stderr.read() or marker.exists():
+            raise AssertionError("stalled launch")
+    return len(cases) + 2
+
+
+BASE.mkdir()
+for folder in [*ROOTS, HOME, STAGED]:
+    folder.mkdir()
+files = stage()
+folder = HERE / "reference" / "launch"
+references = {(p, case): folder / f"{p}-{case}.out" for p in ("claude", "codex") for case in CASES}
+if set(references.values()) != set(folder.iterdir()):
+    raise SystemExit("launch cases and reference files disagree")
+for (provider, case), reference in references.items():
+    compare(provider, case, files, reference)
+boundaries()
+print(f"ok   launch ({len(references)} Rust traces, {invalid(files)} invalid records, limits, cancellation)")
