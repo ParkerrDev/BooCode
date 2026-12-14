@@ -27,6 +27,7 @@ FRAGMENTS = (
     "harness",
     "messages",
     "minimap",
+    "preview",
     "history",
     "outbox",
     "pane",
@@ -117,7 +118,8 @@ def source():
     line_atoms = (rune / "linebreak/paragraph_storage.kn").read_text()
     line_atoms = line_atoms[:line_atoms.index("  buf lb_ends:")]
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    imports = [(HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),
+    imports = [(HERE / "src/preview_storage.kn").read_text(),
+               (HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),
                storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
                'include "rune/linebreak/storage.kn"', line_atoms,
                "  buf gb_text[1048576];", "  buf gb_stops: GraphemeStops[1];",

@@ -1,0 +1,363 @@
+"""Offscreen live replies. Exercise real acceptance and offline native renderer packets."""
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+
+from harness_test import draw
+from host import Display, HERE, connect
+from outbox import refreshed
+from outbox_test import screen, workspace
+from panes_test import click, image, point, store
+from preview import Preview
+from forms.table import parse
+
+FROZEN = parse((HERE / "reference/preview/live.kn").read_text().split("{", 1)[1].rsplit("}", 1)[0]).rows
+TURN = "0123456789abcdef" * 2
+OTHER = "fedcba9876543210" * 2
+SECRET = "Only live 🦀 雪"
+
+
+def find(w, key):
+    return next(n for n in w.tree if n.key == key)
+
+
+def body(w, thread=61):
+    inside = set()
+    runs = []
+    for i, node in enumerate(w.tree):
+        if node.key == f"live-reply-{thread}" or node.parent in inside:
+            inside.add(i)
+            assert node.role in (0, 2, 7), node
+            if node.role == 2:
+                runs.append(node.text)
+    return "".join(runs)
+
+
+def poll(view, goal):
+    for _ in range(600):
+        update = view.advance(125, "poll")
+        if update.outcome == goal:
+            return update
+        assert update.outcome in ("starting", "accepted"), update
+        time.sleep(.005)
+    raise AssertionError("fixture timed out")
+
+
+def accepted(root):
+    scene = workspace(root, "accept")
+    with screen(scene) as view:
+        view.type('stopmeta "π"\n')
+        held = view.press("submit")
+        assert Preview.accept(view.outbox, view.editor(1), held) is None
+        starting = view.press("now")
+        assert Preview.accept(view.outbox, view.editor(1), starting) is None
+        update = poll(view, "accepted")
+        editor = view.editor(1)
+        assert Preview.accept(view.outbox, view.editor(2), update) is None
+        assert Preview.accept(view.outbox, replace(editor, pane=2), update) is None
+        assert Preview.accept(view.outbox, editor, replace(update, turn=OTHER)) is None
+        fresh = poll(view, "accepted")
+        assert Preview.accept(view.outbox, editor, update) is None
+        preview = Preview.accept(view.outbox, editor, fresh)
+        assert preview and preview.turn == fresh.turn
+        store(scene, "save-layout", 62, 61)
+        assert Preview.accept(view.outbox, editor, fresh) is None
+        store(scene, "save-layout", 61, 62)
+        assert not replace(preview).bind(view.window)
+        view.type("active draft", 2)
+        old = view.window
+        with closing(refreshed(scene, old.handover(), old.editors())) as page:
+            w = page.window
+            view.window = w
+            assert not replace(preview).bind(w)
+            view.schedule.paint(w, reset=True)
+            assert preview.bind(w)
+            assert not preview.bind(w) and not replace(preview).bind(w)
+            before = image(scene)
+            assert preview.append(w, 0, SECRET.encode())
+            assert body(w) == SECRET and w.active == 2
+            assert w.record()[1] == b"active draft" and w.editors() == old.editors()
+            assert SECRET.encode() not in w.handover() and SECRET.encode() not in w.editors()
+            assert click(w, "pane-1/delivery-3") == ("delivery", (3, 1))
+            assert image(scene) == before
+            view.type("later", 1)
+            view.press("submit")
+            view.press("pause")
+            assert body(w) == SECRET and click(w, "pane-1/delivery-5") == ("delivery", (5, 1))
+            stopped = view.press("stop")
+            assert not body(w) and not preview.append(w, len(SECRET.encode()), b"late")
+            assert not preview.clear(w) and Preview.accept(view.outbox, editor, stopped) is None
+            poll(view, "stopped")
+            with closing(refreshed(scene, w.handover(), w.editors())) as final:
+                assert not body(final.window) and final.window.editors() == w.editors()
+                assert not preview.append(final.window, 0, b"late")
+                assert not replace(preview).bind(final.window)
+                assert any(n.key.startswith("message-") and n.role == 0 for n in final.window.tree)
+            assert all(SECRET.encode() not in data for data in image(scene).values())
+    print("preview: accepted native turn, current worker, queue, stop, drafts, terminal refresh")
+
+
+def completed(root):
+    # Exercise the real final store transaction independently of stop.
+    scene = workspace(root, "complete")
+    answer = b"Final answer"
+    start, = parse(store(scene, "begin", 61, data=b"ask").decode()).rows
+    turn = start[1]
+    with connect(scene) as w:
+        w.send(14, value="unsent")
+        private = w.editors()
+        p = bind(w, turn=turn)
+        assert p.append(w, 0, SECRET.encode())
+        before = w.handover()
+        result, = parse(store(scene, "finish", 61, turn, "assistant", 37, data=answer).decode()).rows
+        assert result[1] == turn and result[3] == "idle"
+        assert p.clear(w) and not body(w)
+        with closing(refreshed(scene, before, private)) as page:
+            final = page.window
+            final.send(44, 1, 5)
+            assert not replace(p).bind(final) and not p.append(final, len(SECRET.encode()), b"late")
+            assert final.record(20)[1] == answer and final.editors() == private
+            assert find(final, f"reply-{result[2]}") and find(final, f"copy-{result[2]}")
+            assert not any(SECRET in n.text for n in final.tree)
+        assert all(SECRET.encode() not in data for data in image(scene).values())
+    print("preview: final native assistant message replaces the preview and owns its actions")
+
+
+def snapshot(count=1, first=61):
+    header = f'''table activation {{
+  thread
+  0
+}}
+table projects {{
+  id name
+  1 "Project"
+}}
+table threads {{
+  id project title provider model status
+  {first} 1 "First" "Claude" ~ "running"
+  62 1 "Second" "Codex" ~ "running"
+}}
+table panes {{
+  number project thread provider draft scroll parent
+  1 1 {first} "Claude" "left" ~ ~
+  2 1 62 "Codex" "right" ~ ~
+}}
+table messages {{
+  thread id role body version
+'''
+    messages = [f'  {first} {i} "user" "Prompt {i}" 0' for i in range(1, count+1)]
+    return (header + "\n".join(messages) + '\n  62 4001 "user" "Question" 0\n}\n').encode()
+
+
+def bind(w, pane=1, thread=61, turn=TURN):
+    w.send(44, pane, 5)
+    preview = Preview(pane, thread, 42, turn)
+    assert preview.bind(w)
+    return preview
+
+
+def replay(scene):
+    with closing(Display(scene, page=snapshot())) as display:
+        w = display.window
+        p = bind(w)
+        original = w.editors(), w.handover()
+        offset = 0
+        for changed, keys, delta, expected in FROZEN[:-1]:
+            if not keys:
+                assert p.clear(w)
+            if changed:
+                for b in delta.encode():
+                    assert p.append(w, offset, bytes([b]))
+                    offset += 1
+            assert body(w) == expected
+            for key in ("running-61", "live-reply-61"):
+                assert any(n.key == key for n in w.tree) == (key in keys)
+            assert (w.editors(), w.handover()) == original
+        assert not p.append(w, offset, b"late") and not p.clear(w)
+        assert not replace(p).bind(w)
+    print("preview: frozen live_messages, byte-split UTF-8, no editor history or handover text")
+
+
+def bottom(w):
+    block = find(w, "running-61")
+    parent = w.tree[block.parent]
+    return block.rect[1] + block.rect[3] - parent.rect[1] - parent.rect[3]
+
+
+def scrolling(scene, count):
+    with closing(Display(scene, page=snapshot(count))) as display:
+        w = display.window
+        w.send(16, x=1600, y=800)
+        w.send(44, 1, 5)
+        base_scroll = w.scroll[0]
+        left = bind(w)
+        right = bind(w, 2, 62, OTHER)
+        assert right.append(w, 0, b"independent")
+        w.send(29, 2)
+        w.send(14, value=" independent draft")
+        w.send(0, 1)
+        selection = w.anchor, w.focus
+        other = w.scroll[1]
+        before = w.scroll[0]
+        text = ("A long paragraph " * 20 + "\n") * 16
+        assert left.append(w, 0, text.encode())
+        assert w.scroll[0] > before and abs(bottom(w)) < .1, (count, bottom(w))
+        if count > 32:
+            assert not any(n.key.startswith("message-") and n.key != "message-4001" for n in w.tree)
+        assert w.scroll[1] == other and body(w, 62) == "independent"
+        assert w.active == 2 and (w.anchor, w.focus) == selection
+        x, y = point(w, "timeline-61")
+        for _ in range(3):
+            w.send(17, 1, x, y)
+        away = w.scroll[:]
+        assert find(w, "scroll-end")
+        assert left.append(w, len(text), b"\nnext\n")
+        assert w.scroll == away, (count, w.scroll, away)
+        w.send(13, 0, *point(w, "scroll-end"))
+        assert w.scroll[0] > away[0] and abs(bottom(w)) < .1
+        h = find(w, "live-reply-61").rect[3]
+        w.send(16, x=1040, y=700)
+        assert find(w, "live-reply-61").rect[3] > h and abs(bottom(w)) < .1
+        w.send(16, x=470, y=680)
+        w.send(29, 2)
+        assert body(w, 62) == "independent" and not body(w, 61)
+        assert left.append(w, len(text) + 6, b"hidden")
+        w.send(29, 1)
+        assert body(w) == text + "\nnext\nhidden" and abs(bottom(w)) < .1
+        w.send(16, x=1600, y=800)
+        assert left.clear(w)
+        assert not body(w) and body(w, 62) == "independent"
+        assert w.scroll[0] == base_scroll, (base_scroll, w.scroll[0])
+        assert len([n for n in w.tree if n.key.startswith("message-")]) < 20
+        w.send(29, 2)
+        assert (w.anchor, w.focus) == selection
+        w.send(11, 2, value="z")
+        assert w.record()[1] == b"right"
+        assert right.clear(w)
+    print(f"preview: {count} saved rows, follow, wheel, rewrap, tab switches, selection and undo")
+
+
+def bad_packet(w, key, slot, data, x=0, y=0):
+    w.task.stdin.write(struct.pack("<5I", key, slot, x, y, len(data)) + data)
+    w.task.stdin.flush()
+    assert w.task.stdout.read(4) == bytes(4), (key, slot, x, y, len(data))
+
+
+def refusals(scene, root):
+    key = struct.pack("<qq32s", 61, 42, TURN.encode())
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        bad_packet(w, 46, 1, key)
+        w.send(44, 1, 4)
+        bad_packet(w, 46, 1, key)
+        w.send(44, 1, 5)
+        w.send(44, 2, 5)
+        for data in (b"", key[:-1], key + b"x", key[:16] + b"Z" * 32,
+                     key[:8] + bytes(8) + key[16:], bytes(8) + key[8:]):
+            bad_packet(w, 46, 1, data)
+        for slot in (0, 2, 3, 5):
+            bad_packet(w, 46, slot, key)
+        bad_packet(w, 46, 1, key, y=1)
+        bad_packet(w, 47, 1, key + b"x")
+        p = bind(w)
+        before = w.tree, w.handover()
+        for forged in (key[:16] + OTHER.encode(), key[:8] + bytes(8) + key[16:],
+                       struct.pack("<q", 62) + key[8:]):
+            bad_packet(w, 47, 1, forged + b"x")
+            bad_packet(w, 48, 1, forged)
+        bad_packet(w, 47, 2, key + b"x")
+        bad_packet(w, 47, 1, key)
+        bad_packet(w, 48, 1, key + b"x")
+        bad_packet(w, 48, 1, key, x=1)
+        for bad in (b"\0", b"\xc0", b"\xcfX", b"\xed\xa0", b"\xff", b"\x88", b"\xf4\x90", b"\xe0\x9f"):
+            assert not p.append(w, 0, bad), bad
+        assert not p.append(w, 2, b"gap") and not p.append(w, 0, bytes(16385))
+        assert before == (w.tree, w.handover())
+        assert p.append(w, 0, b"\xf0") and not body(w)
+        assert not p.append(w, 1, b"\x80")
+        assert p.append(w, 1, "🦀".encode()[1:]) and body(w) == "🦀"
+        assert not p.append(w, 0, b"repeated")
+        w.send(11, 2, value="a")
+        w.send(6)
+        assert w.record()[1] == b"" and body(w) == "🦀"
+        with closing(Display(scene, w.handover(), page=snapshot(first=63))) as switched:
+            assert not p.append(switched.window, 4, b"late")
+            switched.window.send(44, 1, 5)
+            assert not replace(p).bind(switched.window)
+            assert not body(switched.window)
+        assert p.clear(w)
+        assert not p.append(w, 4, b"late")
+        w.send(44, 1, 0)
+        w.send(44, 1, 5)
+        assert not replace(p, turn=OTHER, token=43).bind(w)
+    for page_data in (snapshot().replace(b'"running"', b'"idle"'),
+                      snapshot().replace(b'"user"', b'"assistant"')):
+        with closing(Display(scene, page=page_data)) as page:
+            page.window.send(44, 1, 5)
+            bad_packet(page.window, 46, 1, key)
+    with connect("split-black") as sample:
+        bad_packet(sample, 46, 1, key)
+    path = root / "bad.kn"
+    path.write_bytes((HERE / "workspace.kn").read_bytes() + snapshot())
+    for size, value in ((16433, b""), (48, key[:-1])):
+        bad = struct.pack("<5I", 46, 1, 0, 0, size) + value
+        result = subprocess.run([HERE / "build/desktop", path, "--live"], input=bad,
+                                capture_output=True, timeout=5)
+        assert result.returncode == 2 and b"preview packet" in result.stderr, result.stderr
+    print("preview: wrong thread, pane, turn, ticket, offset, inactive states and malformed packet refusals")
+
+
+def privacy(scene):
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        w.send(44, 2, 3)
+        p = bind(w)
+        assert click(w, "pane-2/delivery-1") == ("delivery", (1, 2))
+        actions = [n.key for n in w.tree if n.role == 1]
+        data = "**Only live**\n\n```\ncode\n```"
+        assert p.append(w, 0, data.encode())
+        assert click(w, "pane-2/delivery-2") == ("delivery", (2, 2))
+        assert body(w) == "Only livecode", body(w)
+        assert [n.key for n in w.tree if n.role == 1] == actions
+        x, y = point(w, "live-reply-61")
+        assert w.action(40, x, y) == ("pass", ()) and w.action(0, x, y) == ("pass", ())
+        assert w.record(19)[1] == b"Prompt 1" and w.record(20)[1] == b"Question"
+        assert w.record()[1] == b"left"
+        assert b"Only live" not in w.handover() and b"Only live" not in w.editors()
+        draw(scene, w)
+        assert p.clear(w)
+        assert not any("Only live" in n.text for n in w.tree)
+    print("preview: Markdown, offscreen paint, no quote, clipboard, transcript or draft actions")
+
+
+def limits(scene):
+    with closing(Display(scene, page=snapshot(first=2**40))) as page:
+        w = page.window
+        p = bind(w, thread=2**40)
+        _, _, delta, kept = FROZEN[-1]
+        prefix = b"a " * 32767
+        for offset in range(0, len(prefix), 16384):
+            assert p.append(w, offset, prefix[offset:offset+16384])
+        assert p.append(w, len(prefix), delta.encode()) and p.full
+        assert body(w, 2**40).encode() == prefix + kept.encode()
+        assert not p.append(w, 65536, b"excess")
+        assert p.clear(w)
+    print("preview: full signed thread identity, bounded prefix and Rust scalar clipping")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        replay(workspace(root, "replay"))
+        accepted(root)
+        completed(root)
+        scene = workspace(root, "tests")
+        privacy(scene)
+        refusals(scene, root)
+        scrolling(scene, 1)
+        scrolling(scene, 2048)
+        limits(scene)

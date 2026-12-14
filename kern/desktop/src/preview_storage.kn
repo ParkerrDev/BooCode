@@ -1,0 +1,10 @@
+  # Per renderer and pane. A binding has one lifetime and is never
+  # included in session, editor, message or recovery records.
+  words preview_state[4];
+  words preview_size[4];
+  words preview_good[4];
+  words preview_node[4];
+  buf preview_key[192];
+  buf preview_input[16432];
+  buf preview_utf[16387];
+  buf preview_body[262144];
