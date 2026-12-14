@@ -947,3 +947,60 @@ fn kern_text_metrics() -> Result<()> {
     std::fs::write(std::path::Path::new(&dir).join("fonts.kn"), out + &table)?;
     Ok(())
 }
+
+/// Real Rune text elements with labels beyond the old sample alphabet.
+/// Keep the line height fixed so each additional line is observable.
+fn label_size(
+    label: &'static str,
+    style: rune::TextStyle,
+    width: f32,
+    wrap: bool,
+) -> Result<[f32; 2]> {
+    let mut rt = Runtime::new(
+        (label, style, width, wrap),
+        |&(label, style, width, wrap), _| {
+            let run = rune::text(label).font(style.lh(40.)).w(width);
+            rune::col().child(if wrap { run.wrap() } else { run.truncate() })
+        },
+        (400., 600.),
+        rune::Env::new(true, 1.),
+    );
+    rt.set_font_families(crate::typography::FAMILIES.0, crate::typography::FAMILIES.1);
+    rt.frame(0.);
+    rt.elements()
+        .iter()
+        .find_map(|e| e.text_size.filter(|_| e.role == "text"))
+        .context("the font probe laid out no label")
+}
+
+#[test]
+#[ignore = "writes offscreen label measurements; set P3_KERN_REFERENCE"]
+fn kern_font_labels() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let mut out = String::from("table labels {\n  style width wrap text tw th\n");
+    let cases = [
+        (380_u16, false, "Café Noël • office AV"),
+        (84, false, "Été   à Zürich, édition 3"),
+        (4, false, "Öffnen"),
+        (4, false, "Ö"),
+        (82, true, "fi café naïve   AV file"),
+        (95, true, "Vérité\nclé à clé\n"),
+        (120, true, "co-op résumé • fête"),
+    ];
+    for (n, face) in FACES.iter().enumerate() {
+        for (width, wrap, label) in cases {
+            let [w, h] = label_size(label, face_style(*face), f32::from(width), wrap)?;
+            writeln!(
+                out,
+                "  {n} {width} {} {} {} {}",
+                i64::from(wrap),
+                cell(Some(label))?,
+                milli(w),
+                milli(h)
+            )?;
+        }
+    }
+    out.push_str("}\n");
+    std::fs::write(Path::new(&dir).join("labels.kn"), out)?;
+    Ok(())
+}

@@ -68,16 +68,68 @@
     return f32(x / f64(64));
   }
 
+  # A hash selects a slot only. Recheck the style and every byte,
+  # including an elision suffix, before reusing a measured run.
+  proc run_slot(f, n) {
+    if n > 256 { return -1; }
+    var slot_ = f;
+    var i = 0;
+    while i < n {
+      slot_ = (slot_ * 31 + font_text[i]) % 509;
+      i = i + 1;
+    }
+    return slot_;
+  }
+
+  proc reuse_run(slot_, f, n, s) {
+    if run_count[slot_] == 0 || run_size[slot_] != n || run_style[slot_] != f { return 0; }
+    let base = slot_ * 256;
+    if cmpbytes(run_bytes, base, font_text, 0, n) != 0 { return 0; }
+    var i = 0;
+    while i < run_count[slot_] {
+      let a = atom_count + i;
+      atoms[a].stop = s + run_clusters[base+i].stop;
+      atoms[a].width = run_clusters[base+i].width;
+      atoms[a].advance = run_clusters[base+i].advance;
+      atoms[a].kind = run_clusters[base+i].kind;
+      atoms[a].soft = run_clusters[base+i].soft;
+      i = i + 1;
+    }
+    atom_count = atom_count + i;
+    return 1;
+  }
+
+  proc save_run(slot_, f, n, count) {
+    let base = slot_ * 256;
+    copybytes(run_bytes, base, font_text, 0, n);
+    run_size[slot_] = n;
+    run_style[slot_] = f;
+    run_count[slot_] = count;
+    var i = 0;
+    while i < count {
+      run_clusters[base+i].stop = font_clusters[i].stop;
+      run_clusters[base+i].width = font_clusters[i].width;
+      run_clusters[base+i].advance = font_clusters[i].advance;
+      run_clusters[base+i].kind = font_clusters[i].kind;
+      run_clusters[base+i].soft = font_clusters[i].soft;
+      i = i + 1;
+    }
+    return 0;
+  }
+
   # Rune shapes each contiguous style. Keep byte positions in the
   # original arena even when several characters become one cluster.
   proc shape_run(s, n, f, dots) {
-    set_style(f);
     copybytes(font_text, 0, ar, s, n);
     var length_ = n;
     if dots == 1 { length_ = put(font_text, n, "…"); }
+    let slot_ = run_slot(f, length_);
+    if slot_ >= 0 && reuse_run(slot_, f, length_, s) == 1 { return 0; }
+    set_style(f);
     font_request[0].length = length_;
     font_measure(4);
     let count = font_metrics[0].count;
+    if slot_ >= 0 { save_run(slot_, f, length_, count); }
     var i = 0;
     while i < count {
       let a = atom_count + i;
@@ -95,7 +147,7 @@
   # Inline code uses two narrow spaces on each side for 3.5pt padding.
   # Outside Rune's repertoire reserve one em per scalar. Combining
   # marks, joiners and variation selectors attach without extra width.
-  proc special(p, stop, f, c) {
+  proc special(stop, f, c) {
     var width_ = f32(7) / f32(4);
     if f != 15 {
       fallback = fallback + 1;
@@ -109,7 +161,7 @@
     atoms[atom_count].advance = font_round(f64(width_) * f64(16384));
     atoms[atom_count].kind = 0;
     atoms[atom_count].soft = 0;
-    if f != 15 && width_ > f32(0) && p > 0 { atoms[atom_count].soft = 1; }
+    if f != 15 && width_ > f32(0) && atom_count > 0 { atoms[atom_count].soft = 1; }
     atom_count = atom_count + 1;
     return 0;
   }
@@ -126,7 +178,7 @@
       if f < 0 { face = rf[p]; }
       let next = decode(p);
       if face == 15 || latin(cp) == 0 {
-        special(p, next, face, cp);
+        special(next, face, cp);
         p = next;
       } else {
         var q = next;
@@ -262,12 +314,11 @@
     var lo = s;
     var hi = s + n;
     var best = f64(0);
-    while lo + 1 < hi {
+    while lo < hi && decode(lo) < hi {
       var p = (lo + hi) / 2;
       while p > lo && ar[p] >= 128 && ar[p] < 192 { p = p - 1; }
       if p == lo {
         p = decode(lo);
-        if p >= hi { return run_width(clipped(s, lo - s, f)); }
       }
       var q = p;
       while q > s && ar[q-1] == 32 { q = q - 1; }
