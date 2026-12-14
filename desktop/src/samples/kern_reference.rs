@@ -174,6 +174,13 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         i64::from(s.expanded),
         i64::from(s.panel == Some(crate::Panel::Welcome)),
     )?;
+    let (columns, rows) = split_bits(s)?;
+    if (columns, rows) != (0.5_f32.to_bits(), 0.5_f32.to_bits()) {
+        writeln!(
+            out,
+            "table splits {{\n  columns rows\n  {columns} {rows}\n}}\n"
+        )?;
+    }
     out.push_str("table palette {\n  background rail surface text muted line accent error\n");
     writeln!(
         out,
@@ -510,6 +517,121 @@ fn navigate(rt: &mut Runtime<Studio>, dir: &Path, size: (u32, u32)) -> Result<()
     Ok(())
 }
 
+// The legacy Rust layout exposes its private split ratios through Serialize.
+// Store binary32 bits in the fixture so the original grow factors survive.
+fn split_bits(s: &Studio) -> Result<(u32, u32)> {
+    let layout = serde_json::to_value(s.splits)?;
+    let bits = |key: &str| {
+        layout
+            .get(key)
+            .and_then(serde_json::Value::as_f64)
+            .and_then(|v| v.to_f32())
+            .map(f32::to_bits)
+            .context("split ratio")
+    };
+    Ok((bits("columns")?, bits("rows")?))
+}
+
+fn drag_step(rt: &mut Runtime<Studio>, out: &mut String, event: (u8, u8, i32, i32)) -> Result<()> {
+    let (key, count, x, y) = event;
+    let px = x.to_f32().context("x")?;
+    let py = y.to_f32().context("y")?;
+    match key {
+        21 => rt.pointer_down(px, py),
+        22 => rt.pointer_move(px, py),
+        23 => rt.pointer_up(px, py),
+        24 => rt.cancel_pointer(),
+        16 => rt.set_viewport((px, py), 1.),
+        13 => {
+            rt.pointer_down(px, py);
+            rt.pointer_up(px, py);
+        }
+        _ => anyhow::bail!("unexpected drag event"),
+    }
+    rt.frame(0.);
+    rt.settle_all();
+    rt.frame(0.);
+    let elements = rt.elements();
+    let coordinate = |key: &str, vertical| {
+        elements
+            .iter()
+            .take(4096)
+            .find(|e| e.key.as_deref() == Some(key))
+            .map_or(-1, |e| {
+                let [left, top, _, _] = e.rect;
+                milli(if vertical { top } else { left })
+            })
+    };
+    writeln!(
+        out,
+        "  {key} {count} {x} {y} {} {} {} {} {}",
+        rt.state.active.number,
+        coordinate("columns-top", false),
+        coordinate("columns-bottom", false),
+        coordinate("rows", true),
+        coordinate("size-navigation", false)
+    )?;
+    Ok(())
+}
+
+fn grid_drags(rt: &mut Runtime<Studio>, dir: &Path, size: (u32, u32)) -> Result<()> {
+    let mut out = String::from("table drags {\n  key clicks x y active top bottom rows rail\n");
+    for event in [
+        (21, 1, 878, 62),
+        (22, 0, 944, 686),
+        (23, 0, 1001, 785),
+        (21, 1, 1280, 530),
+        (22, 0, 140, 465),
+        (23, 0, 140, 442),
+    ] {
+        drag_step(rt, &mut out, event)?;
+    }
+    save(rt, dir, "unequal-light", "light", size)?;
+    for control in ["pane-2/maximize", "pane-2/maximize"] {
+        let (x, y) = rt.find(control).context("zoom")?;
+        drag_step(
+            rt,
+            &mut out,
+            (
+                13,
+                0,
+                x.floor().to_i32().context("x")?,
+                y.floor().to_i32().context("y")?,
+            ),
+        )?;
+    }
+    for event in [
+        (16, 0, 620, 700),
+        (16, 0, 970, 600),
+        (16, 0, 1500, 1000),
+        (21, 1, 1005, 880),
+        (22, 0, -40, 280),
+        (24, 0, 0, 0),
+        (23, 0, 1320, 800),
+        (21, 1, 700, 437),
+        (23, 0, 500, 1280),
+    ] {
+        drag_step(rt, &mut out, event)?;
+    }
+    save(rt, dir, "clamped-light", "light", size)?;
+    for event in [
+        (21, 1, 584, 160),
+        (23, 0, 584, 160),
+        (21, 2, 584, 160),
+        (23, 0, 584, 160),
+        (21, 1, 264, 800),
+        (22, 0, 1450, 900),
+        (23, 0, 1480, 950),
+        (21, 1, 382, 700),
+        (23, 0, -30, 510),
+    ] {
+        drag_step(rt, &mut out, event)?;
+    }
+    out.push_str("}\n");
+    std::fs::write(dir.join("grid-light.drags.kn"), out)?;
+    Ok(())
+}
+
 fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, ids) = fixture(&root, theme)?;
@@ -520,6 +642,9 @@ fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> R
     rt.settle_all();
     rt.frame(0.);
     save(&mut rt, dir, name, theme, size)?;
+    if view == View::Grid {
+        grid_drags(&mut rt, dir, size)?;
+    }
     if view == View::Split {
         std::fs::write(dir.join(format!("{name}.edits.kn")), edits(&mut rt)?)?;
         save(&mut rt, dir, "edited-black", theme, size)?;

@@ -139,3 +139,12 @@
 
   buf out[1048576];
   var op;
+
+  # Grid dividers share a column ratio across both rows.
+  words shares:f32[3];
+  words spans:f32[3];
+  words divider_axis[4096];
+  var drag_axis;
+  var drag_start;
+  var drag_value:f32;
+  var drag_clicks;

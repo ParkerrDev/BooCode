@@ -44,6 +44,7 @@
     nhit[n] = 0;
     focus_pane[n] = 0;
     jump_turn[n] = 0;
+    divider_axis[n] = 0;
     if role == 1 || role == 4 || role == 5 || role == 6 {
       nhit[n] = 1;
     }

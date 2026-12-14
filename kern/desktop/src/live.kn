@@ -149,7 +149,11 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
+    if key >= 21 && key <= 24 {
+      return divider_event(key, mods, signed_point(x), signed_point(y));
+    }
     if key == 16 {
+      drag_axis = 0;
       if x < 320 || y < 240 || x > 16384 || y > 16384 {
         fail("invalid window size");
       }
@@ -216,6 +220,7 @@
     read_file(1);
     state_tables();
     read_panes();
+    init_splits();
     base_ap = ap;
     refresh();
     if argc() > 2 {

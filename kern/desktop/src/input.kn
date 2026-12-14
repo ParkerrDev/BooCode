@@ -214,3 +214,68 @@
     }
     return flush();
   }
+
+  proc signed_point(v) {
+    var x = v;
+    if x >= 2147483648 {
+      x = x - 4294967296;
+    }
+    if x < -65536 || x > 65536 {
+      fail("invalid divider coordinate");
+    }
+    return x;
+  }
+
+  # Capture the axis and starting value, never a transient node index.
+  # Rune cancellation ends the drag at the last reported pointer position.
+  proc divider_event(key, clicks, x, y) {
+    if key == 21 {
+      if clicks < 1 || clicks > 3 || drag_axis != 0 {
+        fail("invalid divider press");
+      }
+      let hit = pick(f32(x), f32(y));
+      if hit < 0 || divider_axis[hit] == 0 {
+        return 0;
+      }
+      drag_axis = divider_axis[hit];
+      drag_clicks = clicks;
+      drag_start = x;
+      if drag_axis == 2 {
+        drag_start = y;
+      }
+      if drag_axis == 3 {
+        drag_value = win_points(put(name, 0, "rail"));
+      } else {
+        drag_value = split_ratio(drag_axis, shares[drag_axis]);
+      }
+    } else {
+      if clicks != 0 || (key == 24 && (x != 0 || y != 0)) {
+        fail("invalid divider motion");
+      }
+      if key == 24 || drag_axis == 0 {
+        drag_axis = 0;
+        return 0;
+      }
+    }
+    var delta = x - drag_start;
+    if drag_axis == 2 {
+      delta = y - drag_start;
+    }
+    if drag_axis == 3 {
+      var rail = fmin(f32(384), fmax(f32(210), round_pt(drag_value + f32(delta))));
+      if drag_clicks == 2 {
+        rail = f32(266);
+      }
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "rail")))] = i64(rail) * 1000;
+    } else {
+      var next = drag_value + f32(delta) / spans[drag_axis];
+      if drag_clicks == 2 {
+        next = f32(1) / f32(2);
+      }
+      shares[drag_axis] = split_ratio(drag_axis, next);
+    }
+    if key == 23 {
+      drag_axis = 0;
+    }
+    return 1;
+  }

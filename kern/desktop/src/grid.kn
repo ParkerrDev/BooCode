@@ -22,10 +22,44 @@
     return up();
   }
 
+  proc split_value(t, c): f32 {
+    let bits = int_cell(t, 0, column(t, c));
+    if bits < 1041865114 || bits > 1062836634 {
+      fail("invalid split share");
+    }
+    return from_bits32(u64(bits));
+  }
+
+  proc init_splits() {
+    shares[1] = f32(1) / f32(2);
+    shares[2] = shares[1];
+    let t = find_table(put(name, 0, "splits"));
+    if t >= 0 {
+      if tb_rows[t] != 1 || tb_cols[t] != 2 {
+        fail("invalid split table");
+      }
+      shares[1] = split_value(t, put(name, 0, "columns"));
+      shares[2] = split_value(t, put(name, 0, "rows"));
+    }
+    return 0;
+  }
+
+  # Clamp for the current viewport without changing the saved ratio.
+  proc split_ratio(axis, v: f32): f32 {
+    var minimum = f32(305);
+    if axis == 2 {
+      minimum = f32(232);
+    }
+    let edge_ = fmin(f32(1) / f32(2), fmax(f32(15) / f32(100), minimum / spans[axis]));
+    return fmin(f32(1) - edge_, fmax(edge_, v));
+  }
+
   proc divider(index) {
     node(4);
+    divider_axis[cur] = 1;
     center(cur);
     if index < 0 {
+      divider_axis[cur] = 2;
       keyed(cur, put(ar, ap, "rows"));
       height(cur, 10);
       full_w(cur);
@@ -54,10 +88,11 @@
     ngrow[cur] = share;
     pane_view(first, multiple);
     if count > 1 {
-      ngrow[made] = f32(50);
+      let ratio = split_ratio(1, shares[1]);
+      ngrow[made] = ratio * f32(100);
       divider(index);
       pane_view(first + 1, multiple);
-      ngrow[made] = f32(50);
+      ngrow[made] = (f32(1) - ratio) * f32(100);
     }
     return up();
   }
@@ -70,8 +105,9 @@
     min_h0(cur);
     pad(cur, 10, 9, 10, 9);
     let count = tb_rows[st_panes];
-    let tabs = available - f32(30) < f32(610) ||
-      (count > 2 && win_points(put(name, 0, "height")) - f32(80) < f32(464));
+    spans[1] = fmax(f32(1), available - f32(30));
+    spans[2] = fmax(f32(1), win_points(put(name, 0, "height")) - f32(80));
+    let tabs = spans[1] < f32(610) || (count > 2 && spans[2] < f32(464));
     if tabs && count > 1 {
       tab_strip();
     }
@@ -81,9 +117,10 @@
       if count == 2 {
         pane_row(0, 0, 2, 1, f32(100));
       } else {
-        pane_row(0, 0, 2, 1, f32(50));
+        let ratio = split_ratio(2, shares[2]);
+        pane_row(0, 0, 2, 1, ratio * f32(100));
         divider(-1);
-        pane_row(1, 2, count - 2, 1, f32(50));
+        pane_row(1, 2, count - 2, 1, (f32(1) - ratio) * f32(100));
       }
     }
     return up();

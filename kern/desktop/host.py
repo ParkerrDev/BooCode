@@ -52,8 +52,20 @@ class Window:
         self.request(18, round(top * 64) + 2147483647, round(extent * 64), round(view * 64), "")
         return int(self.task.stdout.readline()) / 128
 
+    def divider(self, x, y):
+        for n in reversed(self.tree):
+            if n.role == 4:
+                left, top, w, h = n.rect
+                if left <= x < left + w and top <= y < top + h:
+                    return "row-resize" if n.key == "rows" else "col-resize"
+        return None
+
     def request(self, key, mods, x, y, value):
         data = value.encode()
+        if 21 <= key <= 24:
+            if not -65536 <= x <= 65536 or not -65536 <= y <= 65536:
+                raise ValueError("divider coordinate outside supported range")
+            x, y = x & 0xffffffff, y & 0xffffffff
         self.task.stdin.write(struct.pack("<5I", key, mods, x, y, len(data)) + data)
         self.task.stdin.flush()
 

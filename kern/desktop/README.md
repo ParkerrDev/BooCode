@@ -6,7 +6,7 @@ out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
-role, box, tree order and every measured text width in all fourteen scenes.
+role, box, tree order and every measured text width in all sixteen scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
@@ -75,6 +75,7 @@ use temporary stores, synthetic conversations and the offscreen renderer.
 | `split-black` | 2240 by 550 | Two drafts and maps, first timeline at 41 points, second following |
 | `edited-black` | 2240 by 550 | Both drafts after an editing replay |
 | `tail-black`, `previous-black`, `next-black` | 2240 by 550 | Return to end and turn arrows in the left pane after editing both drafts |
+| `unequal-light`, `clamped-light` | 1500 by 1000 | Four panes after real pointer drags, including both axis limits |
 | `grid-light` | 1500 by 1000 | Four headers, three histories, one blank pane, both divider axes |
 | `tabs-black` | 620 by 700 | Two tabs with pane two active |
 | `zoom-black` | 1420 by 900 | Pane two maximized |
@@ -97,36 +98,64 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 3,860 boxes and 596 text widths across fourteen complete scenes |
+| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 4,912 boxes and 748 text widths across sixteen complete scenes |
 
 The pane table holds the draft, optional parent and vertical offset per slot.
 An absent offset means follow the tail. Rune `stick_settle` and `stick_far`
 (Kern `32937f8`) resolve offsets and the return button in 64ths of a point.
 The next pass reads each viewport's size and the intersection of its own
 messages. Mutations check that changing a draft or offset leaves the other
-pane unchanged. The check also exercises 17 input refusals, the 128-message
+pane unchanged. The check also exercises 22 state refusals, the 128-message
 boundary, equivalent escapes, malformed reference rows and duplicate paths.
 
 The layout task accepts one to four ordered slots, up to 128 messages
 per visible timeline and 4,096 elements across the window. It rejects longer histories before emitting any layout.
 The state file, decoded strings and labels share a 1 MiB arena. The font
 metrics cover the sample characters and elision fits one scalar at a time.
-Split shares are equal. Starter buttons fit one row. Histories are idle,
+Starter buttons fit one row. Histories are idle,
 unpaged and free of live jobs. The comparisons cover geometry, text widths,
 picks and editor snapshots. They do not establish parity for color, opacity,
-rich text, glyph placement or every label. Divider drags, edit history,
+rich text, glyph placement or every label. Edit history,
 attachments, quotes, inspector, other pages and popups remain open.
 
 ## Pointer checks
 
 `hit_test.py` passes just the coordinates from the frozen hit table to the
-Kern task as `table probes` with columns `x y`. It compares all 2,808 hits
+Kern task as `table probes` with columns `x y`. It compares all 3,556 hits
 and misses against Rune, including controls covered by a scroll clip,
 draggable header backgrounds and out-of-window points. Each scene includes
 the floored center of every element with repeated coordinates removed and
 four boundary probes. The picker walks the tree backwards and checks parent
 clips. It assumes rectangular targets in normal paint order. Rounded corners,
-overlays, hover changes, pointer capture and drag gestures remain open.
+overlays, hover changes and dragging outside the dividers remain open.
+
+## Grid dividers
+
+`grid.rs` keeps one column share for both rows and a separate row share.
+The optional single-row `splits` table stores their binary32 bits. Absent
+shares default to half. The usable width excludes the rail, 20 points of
+padding and a 10-point gutter. Height excludes the 52-point toolbar, 18
+points of padding and the gutter. Clamp the nearer edge to 305 points
+horizontally or 232 vertically, within 15 to 50 percent of the available
+axis. A smaller viewport clamps the display without changing either saved
+share. Finer grow weights use the local float path.
+
+The host routes a press anywhere on a 10-point grid separator or the
+5-point rail edge. Events 21 through 24 are down, move, up and cancel.
+The second word carries the click count on down. Coordinates are signed
+32-bit logical points with a limit of 65,536 either way. Motion is relative
+to the original press. Cancellation retains the last value and releases
+capture. A double click resets that axis. The rail ranges from 210 to 384
+points and resets to 266. GTK handles Escape, gesture cancellation, focus
+loss and resize. Native drag delivery still needs a separate desk check.
+
+`drag_test.py` replays the 26 events in `grid-light.drags.kn` from Rust.
+It compares the active pane and all four divider positions at each step
+and the complete trees after the unequal and clamped drags. The trace
+includes zoom, tabs, viewport clamping, an outside release, cancellation,
+a stale release, double click and rail limits. Extra cases cover five
+misses, switching tabs mid-resize, five invalid packets and five invalid
+split tables. Inspector resizing and keyboard shortcuts remain open.
 
 ## Editor replay
 
