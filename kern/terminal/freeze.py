@@ -22,6 +22,11 @@ def build():
         "store": section("../examples/store_reference.rs", "const THREADS:", "// A parent, three handoff"),
         "geometry": section("tui/grid.rs", "impl Desk {\n    pub(super) fn geometry", "\nimpl Desk {\n    pub fn restore"),
         "resize": section("tui/grid.rs", "    pub fn resize(", "\n}\n\nimpl Desk"),
+        "next": section("tui.rs", "    fn next_pane(", "    fn handle("),
+        "typing": section("tui.rs", "            KeyCode::Backspace => {", "            KeyCode::Enter if"),
+        "paste": section("tui.rs", "        let text = self.store.name_thread_links(text);", "    /// Writes what Copy").split("        Ok(())")[0],
+        "clear": section("tui/outbox.rs", "fn clear_draft(", "        let files = std::mem::take").split("{", 1)[1],
+        "draft": section("tui.rs", "fn draft_rows(", "fn rgb(") + section("tui.rs", "fn wrap(", "#[cfg(test)]"),
         "clip": section("tui.rs", "fn clip(", "fn wrap("),
         "transcript": (ROOT / "src/tui/transcript.rs").read_text().split("#[cfg(test)]")[0],
     }.items():
