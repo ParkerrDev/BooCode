@@ -909,11 +909,11 @@ task {
   }
 
   proc hex6(v) {
-    var d=1048576;
-    while d>0 {
-      let h=v/d%16;
+    var shift=20;
+    while shift>=0 {
+      let h=bit(shr(v,shift),15);
       if h<10 { chr(48+h); } else { chr(87+h); }
-      d=d/16;
+      shift=shift-4;
     }
     return 0;
   }

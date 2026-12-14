@@ -103,5 +103,4 @@ range, a missing surrogate check) each fail the check.
 | No Unicode case mapping | closed by Kern `639c03f` (`text/case.kn`, Unicode 17, the version Rust 1.99 uses) |
 | No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's case tables |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
-| Task expressions have no shift or bit operators (`>>`, `&` give E71) | open: worked around with division and remainder |
 | `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
