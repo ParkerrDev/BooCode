@@ -110,7 +110,22 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   against the Unicode 18 Rust capture. Shared Rune uses Unicode 17 by
   default. [Both sets of boundaries](../kern/rune-needs/README.md#field-editing)
   passed on x86-64 and emulated ARM64 with Kern `8e85897`. Visual bidi
-  movement, IME, soft-line navigation and undo remain open.
+  movement, IME and soft-line navigation remain open.
+* **B1 and B3, editor history.** At `ebb2d38` the
+  [per-thread stack](../kern/desktop/README.md#undo-and-redo) follows
+  surviving threads across pane changes. All 60 Rust fixtures regenerated
+  byte for byte. `kern/desktop/check` matched 86 undo snapshots, rejected
+  damaged handovers and isolated identical edits in separate catalog rows.
+  Desktop Clippy, formatting, ShellCheck and inventory passed.
+  On an isolated GTK desk, type
+  a phrase, undo and redo it, split and type in the third pane. Return
+  with Ctrl+1 and undo the first phrase. The third pane retained its
+  text. Ctrl+Shift+Z restored the phrase. Editing the saved project copy
+  used a separate stack. After quit the private checkpoint contained
+  the two original drafts and the project store held the edited copy.
+  History is limited to 128 changes and 1 MiB per editor. A closed pane
+  or a process restart discards that history. Real concurrent agent
+  streams and the other clients still need equivalent checks.
 
 ### Kern workspace timings
 
@@ -138,6 +153,13 @@ After adding the native draft browser, the same workload measured
 3.722 / 6.986 ms median / p95 for one letter and 3.785 / 6.640 ms with
 the timer. Checkpoint was 1.552 / 2.259 ms, split 26.419 / 32.133 ms
 and close 24.272 / 27.269 ms. The variation between runs remains open.
+
+At `ebb2d38` the same 40 samples with editor history enabled measured
+4.298 / 7.474 ms for one letter, 4.282 / 7.749 ms with the timer,
+2.014 / 18.216 ms for checkpoints, 31.719 / 58.332 ms for splits and
+27.000 / 57.380 ms for closes. All five p95 values were higher than
+in the previous run. These sequential samples cannot isolate the cost
+of editor history from changes in machine load.
 
 ### Other verification and next work
 

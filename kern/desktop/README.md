@@ -311,6 +311,14 @@ and retries. Closed threads and process restarts discard history. Private
 autosave exports only the current text and selection. Applying a recovered
 draft starts a fresh stack.
 
+The catalog has its own editor. Opening another saved draft or cancelling
+an edit resets that editor's history. The conversation keeps its stack,
+including an insertion from the catalog as one undoable operation.
+`catalog_test.py` opens a second draft with the same bytes as the first
+editor's final text and verifies that Ctrl+Z cannot leak the earlier draft.
+If typing continues while a project edit is saved, the list stays closed
+and the new text remains available for Save a copy.
+
 ## Offline window
 
 `src/live.kn` keeps the task alive across input events. `host.py` exchanges
