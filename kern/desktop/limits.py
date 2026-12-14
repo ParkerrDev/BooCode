@@ -1,4 +1,5 @@
 """Carry store metadata and optional usage readings in separate native tables."""
+from dataclasses import dataclass, field
 from pathlib import Path
 import subprocess
 import time
@@ -14,11 +15,36 @@ owner label used minutes reset credit
 """
 
 
+@dataclass(frozen=True)
+class Reports:
+    groups: tuple = field(repr=False)
+
+    def __post_init__(self):
+        if not 1 <= len(self.groups) <= 32 or any(len(group) != 5 for group in self.groups):
+            raise ValueError("Supply one to 32 usage reports with five arguments each.")
+
+    def read(self, stamp):
+        # The converter checks identity, duplicate selections and freshness
+        # for the whole batch. Keep the resulting snapshot on the pipe.
+        args = [item for group in self.groups for item in group]
+        result = subprocess.run([HERE / "build/limits-report", str(stamp), *args],
+                                input=b"", capture_output=True, timeout=15)
+        if result.returncode or result.stderr or not 0 < len(result.stdout) <= 262144:
+            reason = result.stderr[:256].decode(errors="replace").strip()
+            raise ValueError(reason or "Could not load the supplied usage reports.")
+        return result.stdout
+
+
 def limits_page(scene, path=None, *, now=None):
     if not isinstance(scene, Workspace) or not scene.editable:
         raise ValueError("Usage limits require a writable workspace.")
+    stamp = int(time.time()) if now is None else now
+    if type(stamp) is not int or not 0 <= stamp <= 4294967295:
+        raise ValueError("Invalid limits clock.")
     data = EMPTY
-    if path is not None:
+    if isinstance(path, Reports):
+        data = path.read(stamp)
+    elif path is not None:
         source = Path(path)
         if not source.is_file():
             raise ValueError("Limits snapshot must be a regular file.")
@@ -26,9 +52,6 @@ def limits_page(scene, path=None, *, now=None):
             data = stream.read(262145)
         if not data or len(data) > 262144:
             raise ValueError("Empty or oversized limits snapshot.")
-    stamp = int(time.time()) if now is None else now
-    if type(stamp) is not int or not 0 <= stamp <= 4294967295:
-        raise ValueError("Invalid limits clock.")
     return LimitsPage(scene, data, path is not None, stamp)
 
 

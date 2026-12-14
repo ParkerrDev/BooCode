@@ -16,6 +16,7 @@ python3 -B ../projects/build.py build/projects
 ../watch/build.sh "$here/build"
 python3 -B ../send/build.py build/durable
 python3 -B ../accounts/build.py build/accounts
+"$KERN" build ../limits/report.kn --io --include ../limits -o build/limits-report
 python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0

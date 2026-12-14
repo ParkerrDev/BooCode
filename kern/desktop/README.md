@@ -554,8 +554,10 @@ Ctrl+L opens [Usage limits](../limits/README.md). In Accounts, choose
 or **Hide** to change its availability in the picker. A concurrent change
 requires a reload. Ctrl+R refreshes the list outside the name editor.
 
-Supply an explicit `--limits-snapshot FILE` to see account windows and
-credit readings. A missing reading leaves usage unknown. Local visibility
+Supply `--limits-snapshot FILE` for native tables or repeat
+[`--limits-report NAME ENABLED SIGNED_IN SELECTOR FILE`](../limits/README.md#read-reports-in-the-desktop)
+for offline collector reports. Ctrl+R rereads those files and recomputes
+freshness. A missing reading leaves usage unknown. Local visibility
 and the snapshot's sign-in status come from separate sources. Adding a
 profile does not sign in. Live collection and redemption remain open.
 

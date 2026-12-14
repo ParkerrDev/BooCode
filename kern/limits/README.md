@@ -96,6 +96,30 @@ For contemporary synthetic data pass `"$(date +%s)"` as the clock. Keep
 the temporary output and the destination on the same filesystem and
 replace the destination only on success.
 
+### Read reports in the desktop
+
+The writable desktop can convert the reports on the worker when you open
+**Usage limits** with Ctrl+L or refresh it with Ctrl+R. No intermediate
+snapshot file is needed. Use one `--limits-report` per account, up to 32.
+Choose this option or `--limits-snapshot` for the whole window.
+
+After building with `bin/guard kern/desktop/check`, try the following
+with the disposable workspace above. Use fresh copies of the examples
+so their file dates match the desktop clock.
+
+```sh
+cp kern/limits/reference/{direct,shared}.json "$work/"
+kern/desktop/window.py --workspace "$work/workspace" \
+  --limits-report Café 1 1 - "$work/direct.json" \
+  --limits-report Hidden 0 1 id:north "$work/shared.json" \
+  --limits-report Other 1 0 active "$work/shared.json"
+```
+
+The desktop sends the same timestamp to the reader and the view.
+An unreadable file cancels a refresh and keeps the previous page open.
+Changing local picker visibility reuses the displayed snapshot. It does
+not modify the report. Credit use and sign-in remain unavailable here.
+
 ### Input and selection
 
 Pass a Unix clock in seconds from 0 through 4294967295 followed by one

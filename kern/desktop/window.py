@@ -816,7 +816,11 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
     modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
-    parser.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
+    readings = parser.add_mutually_exclusive_group()
+    readings.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
+    readings.add_argument("--limits-report", nargs=5, action="append",
+                          metavar=("NAME", "ENABLED", "SIGNED_IN", "SELECTOR", "FILE"),
+                          help="Read one nonsecret offline report on Ctrl+L or reload. Repeat for each account.")
     parser.add_argument("--delivery", action="append", default=[], metavar="NAME=/PATH",
                         help="Enable text delivery via this explicit Claude, Codex or Grok executable")
     parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")
@@ -835,8 +839,8 @@ if __name__ == "__main__":
         parser.error("choose either a sample scene or a store")
     if args.thread and not args.store:
         parser.error("--thread requires --store")
-    if args.limits_snapshot and not args.workspace:
-        parser.error("--limits-snapshot requires --workspace")
+    if (args.limits_snapshot or args.limits_report) and not args.workspace:
+        parser.error("usage readings require --workspace")
     if args.recovery and not args.workspace:
         parser.error("--recovery requires --workspace")
     if args.delivery and not args.recovery:
@@ -851,11 +855,13 @@ if __name__ == "__main__":
     scene = (Workspace(directory, tuple(args.thread), bool(args.workspace))
              if directory else args.scene or "split-black")
     try:
+        readings = (limits.Reports(tuple(map(tuple, args.limits_report)))
+                    if args.limits_report else args.limits_snapshot)
         enabled = programs(args.delivery)
         initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
         if args.recovery:
             with closing(Recovery(scene, args.recovery, args.slot or 0)) as session:
-                raise SystemExit(run(scene, session, initial, limits_snapshot=args.limits_snapshot, executables=enabled))
-        raise SystemExit(run(scene, initial=initial, limits_snapshot=args.limits_snapshot))
+                raise SystemExit(run(scene, session, initial, limits_snapshot=readings, executables=enabled))
+        raise SystemExit(run(scene, initial=initial, limits_snapshot=readings))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))

@@ -162,9 +162,9 @@ def maximum(cmd, work):
     assert b'"Invalid reading" ~ ~' in invoke(cmd, group("A", overflow), work)
 
 
-def desktop(work, result):
+def desktop(work, result, args):
     sys.path.insert(0, str(HERE.parent / "desktop"))
-    from limits import limits_page
+    from limits import Reports, limits_page
     from limits_test import frame, has
     from panes_test import fixture, image
     from statistics_test import labels, redraw
@@ -172,6 +172,23 @@ def desktop(work, result):
     scene = fixture(work, "ktb")
     before = image(scene)
     path = save(work, "snapshot.kn", result)
+    source = Reports(tuple(tuple(args[i:i+5]) for i in range(0, len(args), 5)))
+    with closing(limits_page(scene, source, now=NOW)) as page:
+        assert page.snapshot == result and page.window.action(7) == ("limits", ())
+        assert "Codex · 5h" in labels(page.window)
+        # A later refresh recalculates freshness. It cannot mutate a page already open.
+        with closing(limits_page(scene, source, now=NOW + 3600)) as fresh:
+            assert b'"Caf\xc3\xa9" 1 1 ~ "Stale" ~ ~' in fresh.snapshot
+            assert "Codex · 5h" not in labels(fresh.window)
+        (work / "direct").unlink()
+        try:
+            limits_page(scene, source, now=NOW)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("A missing report must fail the refresh")
+        assert page.snapshot == result and "Codex · 5h" in labels(page.window)
+        assert path.read_bytes() == result
     for size in ((480, 360), (1420, 900)):
         with closing(limits_page(scene, path, now=NOW)) as page:
             w = page.window
@@ -196,11 +213,12 @@ def main():
         work = Path(folder)
         cmd = [Path(sys.argv[1]).resolve(), str(NOW)]
         oracle = build(work) if "--rust" in sys.argv else None
-        result = compare(cmd, work, oracle, cases(work), "reports.kn")
+        args = cases(work)
+        result = compare(cmd, work, oracle, args, "reports.kn")
         compare(cmd, work, oracle, edges(work), "report_edges.kn")
         rejection(cmd, work)
         maximum(cmd, work)
-        desktop(work, result)
+        desktop(work, result, args)
     print("limits reports: selection, freshness, credits, resets, bounds and Ctrl+L passed")
 
 

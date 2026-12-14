@@ -9,13 +9,11 @@ elif (( $# )); then
   echo "usage: kern/limits/check [--rust]" >&2
   exit 64
 fi
-work=$(mktemp -d "$TMPDIR/limits.XXXXXXXX")
-trap 'rm -r "$work"' EXIT
-"$KERN" build kern/limits/report.kn --io --include kern/limits -o "$work/snapshot"
 cd kern/desktop
 python3 -B build.py
+"$KERN" build ../limits/report.kn --io --include ../limits -o build/limits-report
 python3 -B ../branch/build.py build/store
 python3 -B ../accounts/build.py build/accounts
 timeout 60s python3 -B limits_test.py
 timeout 60s python3 -B limits_profiles_test.py
-python3 -B ../limits/report_test.py "$work/snapshot" "$@"
+python3 -B ../limits/report_test.py "$PWD/build/limits-report" "$@"
