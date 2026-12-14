@@ -47,11 +47,10 @@ decides, so specific rows come before general ones.
 | `skills/*/SKILL.md` | Extension glue | Agent skills are Markdown that providers read. Installed under `share/omarchycode/skills`. Organize threads is also compiled into the CLI. |
 | `openair/adapter/activity` | Extension glue | OpenAir runs an adapter executable by path. It runs `tasto openair-plugin`, which is Rust. |
 | `openair/adapter/*` | Extension glue | OpenAir's plugin manifest and the skill it shows agents. |
-| `integrations/run` | Extension glue | `p3code tool` hands its arguments here. A command table that runs the bundled Rust binaries or another installed product (Elevate, OpenAir, chatgpt-agent, Brainshell) and allows only their supported modes. It keeps no P3 state. The bundle's own tests run it without an installed CLI. |
+| `integrations/run` | Extension glue | `p3code tool` hands its arguments here, except `workspace`, which the CLI runs itself. A command table that runs the bundled Rust binaries or another installed product (Elevate, OpenAir, chatgpt-agent, Brainshell) and allows only their supported modes. It keeps no P3 state. The bundle's own tests run it without an installed CLI. |
 | `integrations/browser/extension/*` | Extension glue | Chromium extensions run JavaScript and HTML. The native host they talk to is Rust. |
 | `integrations/sync/agent-sync`, `integrations/sync/lib/*` | Belongs in Rust | Bundled copy of agent-sync in Python, run by `p3code tool sync`. It commits, fetches and merges the trusted Git hub, links skills and writes each provider's MCP and rule files. Open: port it to Rust or call an installed agent-sync. |
-| `integrations/workspace/bin/agent-ws` | Belongs in Rust | Bundled copy of agent-workspace in Bash over `hyprctl`, run by `p3code tool workspace`. It places agent windows and runs desks. Open: port it to Rust or call an installed agent-workspace. |
-| `integrations/workspace/hypr/desk.lua` | Platform binding | The Hyprland configuration for an agent desk. |
+| `integrations/workspace/hypr/desk.lua` | Platform binding | The Hyprland configuration for an agent desk. `p3code tool workspace new` starts each desk's Hyprland with it. |
 | `integrations/shared/hypr/*`, `integrations/shared/examples/config.lua` | Platform binding | Shared workspace layout and keys in Hyprland's Lua. |
 | `integrations/shared/install.sh`, `integrations/shared/uninstall.sh`, `integrations/shared/lib.py` | Packaging | Explicit, reversible activation of the shared layout. Links the Lua files and adds or removes marked blocks in `hyprland.lua`. Runs only when someone asks for it. |
 | `bin/port-ci` | Dev tool | Compiled into the CLI. When the upstream feature implements a port, it runs P3 Code's own `bin/test` on that port inside Bubblewrap without network access. It is local CI for this repository, not application logic. |
@@ -110,14 +109,24 @@ decides, so specific rows come before general ones.
   refreshed GTK's cache in shell. `tasto icon install` in
   [`src/icon.rs`](../src/icon.rs) now does that, and the hook only calls it.
   `tasto icon` still prints the SVG for hooks installed by older versions.
+- **Agent workspace.** `integrations/workspace/bin/agent-ws` was 466 lines
+  of Bash over `hyprctl` and `jq`. It placed agent windows on the agents'
+  workspace, moved windows of other programs there, listed the running
+  coding agents and ran desks: a Hyprland of an agent's own with its own
+  pointer, keys and screenshots. [`src/agent_workspace.rs`](../src/agent_workspace.rs)
+  now holds every command with the same output and exit statuses, and
+  `p3code tool workspace` runs it without the bundle's Bash. Every program
+  it starts goes through one host trait and every `hyprctl` call through one
+  function, so its tests answer with a fake and never touch a real Hyprland
+  session. Two things changed on purpose. When `hyprctl` itself fails, desk
+  records are kept and the command exits with `hyprctl`'s status, where the
+  script deleted them. `watch-window` starts `p3code tool workspace watch`.
 
 ## Open
 
 - **agent-sync.** The Python sync adapter is the largest piece of run-time
   logic outside Rust. It writes provider configuration and talks to a Git
   hub, so a port needs the existing sync tests carried over first.
-- **agent-workspace.** The Bash desk and window controls depend on a live
-  Hyprland. A port needs a test seat that never touches the user's session.
 - **Bar widget rows.** `Usage.js` groups scoped limits under their parent
   window and totals today's tokens. `tasto panel` could send ready rows.
 

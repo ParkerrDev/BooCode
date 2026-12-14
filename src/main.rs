@@ -5,6 +5,7 @@ mod knowledge;
 mod openair;
 mod ports;
 mod tui;
+mod workspace_cli;
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::{Profile, Settings, Store};
 use serde_json::{Value, json};
@@ -156,6 +157,9 @@ fn run() -> Result<()> {
         "open" => return open(rest.join(" ")),
         "remote" => return launch(&sibling("omarchycode-remote")?, rest),
         "t3" => return launch(Path::new("t3"), rest),
+        "tool" if rest.first().is_some_and(|name| name == "workspace") => {
+            return workspace_cli::run(rest.get(1..).unwrap_or_default());
+        }
         "tool" => return inbox::integration(rest),
         "inbox" => return inbox::run(rest),
         "diagnose" => return inbox::diagnose(rest),

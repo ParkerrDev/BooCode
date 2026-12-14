@@ -30,10 +30,7 @@ case "$name" in
     exec python3 -B "$here/sync/agent-sync" "$@" ;;
   lazy) built mcp-lazy "$@" ;;
   browser) built omarchycode-browser "$@" ;;
-  workspace)
-    export AGENT_WS_DESK_CONFIG="$here/workspace/hypr/desk.lua"
-    export PATH="$here/workspace/bin:$PATH"
-    exec "$here/workspace/bin/agent-ws" "$@" ;;
+  workspace) fail 'the CLI runs the workspace itself. Run tasto tool workspace' ;;
   shared)
     case "${1:-}" in
       install|uninstall) exec "$here/shared/$1.sh" ;;

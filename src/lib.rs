@@ -1,5 +1,6 @@
 //! Shared local state and provider execution for `P3 Code`.
 mod accounts;
+pub mod agent_workspace;
 pub mod alerts;
 mod brain;
 mod branches;
