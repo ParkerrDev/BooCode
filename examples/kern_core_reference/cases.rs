@@ -167,3 +167,71 @@ pub fn sample(seed: u64, count: usize, longest: u64, alphabet: &[u8]) -> Vec<Vec
     }
     out
 }
+
+/// A seeded xorshift generator for case inputs.
+pub struct Rng(u64);
+
+impl Rng {
+    #[must_use]
+    pub fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
+    pub fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    /// A number in `0..n`, or 0 when `n` is 0.
+    pub fn below(&mut self, n: usize) -> usize {
+        let n = u64::try_from(n).unwrap_or(u64::MAX).max(1);
+        usize::try_from(self.next().checked_rem(n).unwrap_or(0)).unwrap_or(0)
+    }
+
+    /// One of `pieces`, or the empty string when there are none.
+    pub fn pick<'a>(&mut self, pieces: &[&'a str]) -> &'a str {
+        pieces.get(self.below(pieces.len())).copied().unwrap_or("")
+    }
+}
+
+/// `count` strings, each a seeded run of at most `longest` of `pieces`.
+#[must_use]
+pub fn compose(seed: u64, count: usize, longest: usize, pieces: &[&str]) -> Vec<Vec<u8>> {
+    let mut rng = Rng::new(seed);
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let len = rng.below(longest.saturating_add(1));
+        let text: String = (0..len).map(|_| rng.pick(pieces)).collect();
+        out.push(text.into_bytes());
+    }
+    out
+}
+
+/// `count` seeded edits of `base`: each deletes, inserts or replaces one to
+/// three characters, inserting characters drawn from `pieces`.
+#[must_use]
+pub fn mutate(seed: u64, count: usize, base: &str, pieces: &[&str]) -> Vec<Vec<u8>> {
+    let mut rng = Rng::new(seed);
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut chars: Vec<String> = base.chars().map(String::from).collect();
+        for _ in 0..rng.below(3).saturating_add(1) {
+            let at = rng.below(chars.len().saturating_add(1));
+            match rng.below(3) {
+                0 if at < chars.len() => {
+                    chars.remove(at);
+                }
+                1 if at < chars.len() => {
+                    if let Some(slot) = chars.get_mut(at) {
+                        rng.pick(pieces).clone_into(slot);
+                    }
+                }
+                _ => chars.insert(at, rng.pick(pieces).to_owned()),
+            }
+        }
+        out.push(chars.concat().into_bytes());
+    }
+    out
+}

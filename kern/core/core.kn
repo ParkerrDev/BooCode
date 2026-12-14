@@ -1,0 +1,384 @@
+# P3 Code's core rules over UTF-8 byte slices. `core RULE` reads framed
+# cases on standard input and writes one framed result per case: a
+# little-endian u32 length, then a tag (= value, - none, ! not UTF-8) and
+# the value. Fields live in inp and are named by start and byte length.
+task {
+  buf inp[16777216];
+  buf out[16777216];
+  buf name[64];
+  buf pre[16];
+  words fs[4];
+  words fl[4];
+  var o;
+
+  # Found thread links: range, workspace hex offset, thread and label.
+  words lstart[64];
+  words lend[64];
+  words lhex[64];
+  words lid[64];
+  words llab[64];
+  words llabend[64];
+  var nlinks;
+  var athex;
+  var atid;
+  var labs;
+  var labe;
+
+  # Text helpers. Offsets index inp, which holds valid UTF-8.
+
+  # Byte length of the character starting at i.
+  proc clen(i) {
+    let c=inp[i];
+    if c<128 { return 1; }
+    if c<224 { return 2; }
+    if c<240 { return 3; }
+    return 4;
+  }
+
+  # Code point of the character starting at i.
+  proc cp(i) {
+    let c=inp[i];
+    if c<128 { return c; }
+    if c<224 { return (c-192)*64+inp[i+1]-128; }
+    if c<240 { return ((c-224)*64+inp[i+1]-128)*64+inp[i+2]-128; }
+    return (((c-240)*64+inp[i+1]-128)*64+inp[i+2]-128)*64+inp[i+3]-128;
+  }
+
+  # Start of the character that ends just before e.
+  proc back(e) {
+    var i=e-1;
+    while inp[i]>=128 && inp[i]<192 { i=i-1; }
+    return i;
+  }
+
+  # Unicode White_Space, as Rust's char::is_whitespace.
+  proc space(c) {
+    if (c>=9 && c<=13) || c==32 || c==133 || c==160 || c==5760 { return 1; }
+    if (c>=8192 && c<=8202) || c==8232 || c==8233 || c==8239 { return 1; }
+    if c==8287 || c==12288 { return 1; }
+    return 0;
+  }
+
+  # General category Cc, as Rust's char::is_control.
+  proc control(c) {
+    if c<32 || (c>=127 && c<160) { return 1; }
+    return 0;
+  }
+
+  # First offset in [s,e) after leading white space.
+  proc lstrip(s,e) {
+    var i=s;
+    while i<e && space(cp(i))==1 { i=i+clen(i); }
+    return i;
+  }
+
+  # End of [s,e) before trailing white space.
+  proc rstrip(s,e) {
+    var i=e;
+    while i>s && space(cp(back(i)))==1 { i=back(i); }
+    return i;
+  }
+
+  proc emit(s,n) {
+    copybytes(out,o,inp,s,n);
+    o=o+n;
+    return 0;
+  }
+
+  proc chr(b) {
+    out[o]=b;
+    o=o+1;
+    return 0;
+  }
+
+  proc digit(c) {
+    if c>=48 && c<=57 { return 1; }
+    return 0;
+  }
+
+  # pull_label: the last /-separated part as PR #N when it is all digits.
+  proc pull_label(s,n) {
+    let slash=rfindbyte(inp,s,n,47);
+    var t=s;
+    if slash<s+n { t=slash+1; }
+    if t==s+n {
+      o=put(out,o,"Pull request");
+      return 1;
+    }
+    var i=t;
+    while i<s+n {
+      if digit(inp[i])==0 {
+        o=put(out,o,"Pull request");
+        return 1;
+      }
+      i=i+1;
+    }
+    o=put(out,o,"PR #");
+    emit(t,s+n-t);
+    return 1;
+  }
+
+  # A byte that would continue a link past its thread number.
+  proc joins(b) {
+    if digit(b)==1 || (b>=65 && b<=90) || (b>=97 && b<=122) { return 1; }
+    if b==47 || b==95 || b==45 || b==37 { return 1; }
+    return 0;
+  }
+
+  # Length of the thread link that starts at s within [s,e), or -1.
+  # Sets athex (the 32 hex digits) and atid (the thread).
+  proc link_at(s,e) {
+    if e-s<49 { return -1; }
+    if cmpbytes(inp,s,pre,0,16)!=0 { return -1; }
+    var i=s+16;
+    while i<s+48 {
+      let c=inp[i];
+      if digit(c)==0 && (c<97 || c>102) { return -1; }
+      i=i+1;
+    }
+    if inp[s+48]!=47 { return -1; }
+    let d=s+49;
+    var k=d;
+    while k<e && k<d+20 && digit(inp[k])==1 { k=k+1; }
+    if k==d || inp[d]==48 { return -1; }
+    if k<e && joins(inp[k])==1 { return -1; }
+    try let id=parse64(inp,d,k-d) else { return -1; }
+    athex=s+16;
+    atid=id;
+    return k-s;
+  }
+
+  proc emit_link() {
+    emit(athex,32);
+    chr(32);
+    o=putnum(out,o,atid);
+    return 0;
+  }
+
+  proc link_parse(s,n) {
+    let a=lstrip(s,s+n);
+    let b=rstrip(a,s+n);
+    let size=link_at(a,b);
+    if size<0 || size!=b-a { return 0; }
+    emit_link();
+    return 1;
+  }
+
+  # Character that a label keeps out: escapes and white space or controls
+  # at either end. Rust trims after replacing controls with spaces, so a
+  # control at an end trims like white space.
+  proc blank(i) {
+    let c=cp(i);
+    if space(c)==1 || control(c)==1 { return 1; }
+    return 0;
+  }
+
+  # link_markdown: [label](url) for the link in the first field and the
+  # title in the second. The label keeps the first 512 characters.
+  proc link_markdown(hs,hn,ts,tn) {
+    let sp=findbyte(inp,hs,hn,32);
+    try let id=parse64(inp,sp+1,hs+hn-sp-1) else { return 0; }
+    var w=ts;
+    var count=0;
+    while w<ts+tn && count<512 {
+      w=w+clen(w);
+      count=count+1;
+    }
+    var a=ts;
+    while a<w && blank(a)==1 { a=a+clen(a); }
+    var b=w;
+    while b>a && blank(back(b))==1 { b=back(b); }
+    chr(91);
+    var i=a;
+    while i<b {
+      let c=inp[i];
+      let k=clen(i);
+      if c==92 || c==91 || c==93 {
+        chr(92);
+        chr(c);
+      } else {
+        if control(cp(i))==1 { chr(32); } else { emit(i,k); }
+      }
+      i=i+k;
+    }
+    o=put(out,o,"](p3code://thread/");
+    emit(hs,sp-hs);
+    chr(47);
+    o=putnum(out,o,id);
+    chr(41);
+    return 1;
+  }
+
+  # The opening bracket of a Markdown label whose text ends just before
+  # the "](" at close, within the line, or -1. Sets labs and labe to the
+  # escaped label.
+  proc labelled(s,rb) {
+    let nl=rfindbyte(inp,s,rb-s,10);
+    var line=s;
+    if nl<rb { line=nl+1; }
+    if rb-line>2048 { return -1; }
+    var lb=-1;
+    var i=line;
+    while i<rb {
+      let c=inp[i];
+      if c==92 {
+        i=i+2;
+      } else {
+        if c==91 { lb=i; }
+        if c==93 { lb=-1; }
+        i=i+1;
+      }
+    }
+    if lb<0 { return -1; }
+    i=lb+1;
+    while i<rb {
+      if inp[i]==92 {
+        if i+1>=rb { return -1; }
+        i=i+2;
+      } else {
+        i=i+1;
+      }
+    }
+    labs=lb+1;
+    labe=rb;
+    return lb;
+  }
+
+  proc remember(lb,end,labelled_link) {
+    while nlinks>0 && lend[nlinks-1]>lb { nlinks=nlinks-1; }
+    lstart[nlinks]=lb;
+    lend[nlinks]=end;
+    lhex[nlinks]=athex;
+    lid[nlinks]=atid;
+    llab[nlinks]=-1;
+    if labelled_link==1 {
+      llab[nlinks]=labs;
+      llabend[nlinks]=labe;
+    }
+    nlinks=nlinks+1;
+    return 0;
+  }
+
+  # Consider the occurrence of the link prefix at p in the text [s,e).
+  proc consider(s,e,p) {
+    if p>s && joins(inp[p-1])==1 { return 0; }
+    if nlinks>0 && lend[nlinks-1]>p { return 0; }
+    let size=link_at(p,e);
+    if size<0 { return 0; }
+    let end=p+size;
+    if end<e && inp[end]==41 && p-s>=2 && inp[p-2]==93 && inp[p-1]==40 {
+      let lb=labelled(s,p-2);
+      if lb>=0 {
+        remember(lb,end+1,1);
+        return 0;
+      }
+    } else {
+      if end<e && inp[end]==62 && p>s && inp[p-1]==60 {
+        remember(p-1,end+1,0);
+        return 0;
+      }
+    }
+    remember(p,end,0);
+    return 0;
+  }
+
+  # link_find: every thread link in order, at most 64, from at most 256
+  # occurrences of the prefix.
+  proc link_find(s,n) {
+    nlinks=0;
+    let e=s+n;
+    var at=s;
+    var seen=0;
+    while seen<256 && nlinks<64 {
+      let p=findbytes(inp,at,e-at,pre,0,16);
+      if p>=e { seen=256; } else {
+        consider(s,e,p);
+        at=p+16;
+        seen=seen+1;
+      }
+    }
+    var j=0;
+    while j<nlinks {
+      o=putnum(out,o,lstart[j]-s);
+      chr(32);
+      o=putnum(out,o,lend[j]-s);
+      chr(32);
+      athex=lhex[j];
+      atid=lid[j];
+      emit_link();
+      chr(32);
+      if llab[j]<0 { chr(45); } else {
+        chr(61);
+        var i=llab[j];
+        while i<llabend[j] {
+          if inp[i]==92 { i=i+1; }
+          chr(inp[i]);
+          i=i+1;
+        }
+      }
+      chr(10);
+      j=j+1;
+    }
+    return 1;
+  }
+
+  proc rule(id) {
+    if id==1 { return pull_label(fs[0],fl[0]); }
+    if id==2 { return link_parse(fs[0],fl[0]); }
+    if id==3 { return link_markdown(fs[0],fl[0],fs[1],fl[1]); }
+    return link_find(fs[0],fl[0]);
+  }
+
+  proc main() {
+    if argc()!=2 { fail("usage: core RULE"); }
+    let m=arg(1,name);
+    var id=0;
+    var fields=1;
+    if is(name,m,"pull_label") { id=1; }
+    if is(name,m,"link_parse") { id=2; }
+    if is(name,m,"link_markdown") { id=3; fields=2; }
+    if is(name,m,"link_find") { id=4; }
+    if id==0 { fail("unknown rule"); }
+    if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
+    var used=0;
+    var n=read(0,inp,0,len(inp));
+    while n>0 {
+      used=used+n;
+      if used==len(inp) { fail("input over 16 MiB"); }
+      n=read(0,inp,used,len(inp)-used);
+    }
+    var at=0;
+    while at<used {
+      var valid=1;
+      var f=0;
+      while f<fields {
+        if at+4>used { fail("truncated case"); }
+        let k=load32(inp,at);
+        if k>used-at-4 { fail("truncated field"); }
+        fs[f]=at+4;
+        fl[f]=k;
+        if utf8(inp,at+4,k)!=at+4+k { valid=0; }
+        at=at+4+k;
+        f=f+1;
+      }
+      if o>len(out)-8388608 {
+        write(1,out,0,o);
+        o=0;
+      }
+      let head=o;
+      o=o+5;
+      if valid==0 {
+        out[head+4]=33;
+      } else {
+        out[head+4]=61;
+        if rule(id)==0 {
+          out[head+4]=45;
+          o=head+5;
+        }
+      }
+      store32(out,head,o-head-4);
+    }
+    write(1,out,0,o);
+    return 0;
+  }
+}

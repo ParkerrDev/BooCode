@@ -14,6 +14,7 @@ use omarchycode::thread_link;
 use std::{fs, path::Path};
 
 mod cases;
+mod links;
 use cases::{Cases, Rule, malformed, sample};
 
 /// `thread_link::pull_label`: one field, always a value.
@@ -75,7 +76,7 @@ fn main() -> Result<()> {
         .context("usage: kern_core_reference OUTDIR")?;
     let dir = Path::new(&dir);
     fs::create_dir_all(dir)?;
-    let pieces: [(Rule, Vec<Vec<Vec<u8>>>); 1] = [(
+    let mut pieces = vec![(
         Rule {
             name: "pull_label",
             fields: 1,
@@ -83,6 +84,7 @@ fn main() -> Result<()> {
         },
         pull_inputs(),
     )];
+    pieces.extend(links::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

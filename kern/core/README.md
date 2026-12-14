@@ -1,15 +1,21 @@
 # Core domain rules in Kern
 
 The pure rules of P3 Code (no I/O): thread links, model names, citations,
-send grace, drafts, branches and the model catalog. Each piece is a Kern task
-that reads framed cases on standard input and writes framed results, so one
-build checks hundreds of cases.
+send grace, drafts, branches and the model catalog. They live in one Kern
+program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
+cases on standard input and writes framed results, so one build checks
+thousands of cases.
 
 ## Pieces
 
-| Piece | Rust source | Check | Cases |
-| --- | --- | --- | --- |
-| `pull_label.kn` | `src/thread_link.rs` `pull_label` | `kern/core/check` | 654 |
+| Rule | Rust source | Cases |
+| --- | --- | --- |
+| `pull_label` | `src/thread_link.rs` `pull_label` | 654 |
+| `link_parse` | `src/thread_link.rs` `ThreadLink::parse`, `at_start` | 1,569 |
+| `link_markdown` | `src/thread_link.rs` `ThreadLink::markdown`, `url` | 444 |
+| `link_find` | `src/thread_link.rs` `find`, `labelled` | 3,045 |
+
+`kern/core/check` builds `core.kn` and compares every rule.
 
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
@@ -36,6 +42,12 @@ First experiment: `pull_label` written as task code over byte buffers. It
 passed all 654 cases on its first build, and two mutants (a narrowed digit
 range, a missing surrogate check) each fail the check.
 
+- Decision: text in Kern is task code over UTF-8 byte slices, with
+  general byte operations as built-ins. No separate text type is needed
+  for these rules. The missing piece was validation, now the `utf8`
+  built-in. Kern's `docs/text.md` describes the shared form, which also
+  serves table text cells and decoded JSON strings (arena bytes, start and
+  length words, null as length -1).
 - Task code over byte buffers is enough for the rule itself: `rfindbyte`,
   byte loops, `put` and `copybytes` cover it in 25 lines.
 - About 70 of its 100 lines are not the rule: reading the stream, framing and
@@ -51,6 +63,7 @@ range, a missing surrogate check) each fail the check.
 
 | Gap | Status |
 | --- | --- |
-| No UTF-8 validation primitive; each program carries a hand-written decoder | open |
-| No code sharing between Kern files | open |
-| Literal comparison only at offset 0 | open |
+| No UTF-8 validation primitive; each program carried a hand-written decoder | closed by Kern `31b2dc6` (`utf8`, docs/text.md) |
+| No code sharing between Kern files | open: worked around with one program for all rules |
+| Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
+| `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
