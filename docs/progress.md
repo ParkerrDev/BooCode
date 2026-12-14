@@ -1416,6 +1416,52 @@ measure again. Live tool updates, timings for native calls and GTK
 interaction remain open. The Python host still carries events. Overall
 feature completion remains unknown.
 
+### Saved history performance and GTK, December 14
+
+At `fbd56265479ce4ea741097f7afb02144d6976310` the reader copies already
+validated roles and hexadecimal turn keys. It checks a candidate row
+before falling back to ordered lookup for sparse message IDs. Ordinary
+text still uses JSON escaping. The store replay now covers out-of-order
+turns, gaps within the predicted range, missing replies, the largest
+signed ID, malformed roles and quoted multiline text.
+
+On strixy with Slop `8bcecea364aaa914cb34c48eae6e9ef7f671145b` the
+[paired comparison](../kern/desktop/README.md#saved-tool-activity) produced
+the following median times. Each run includes startup and pipes. Compare
+within each row. A separate exploratory run had different absolute
+timings. These are local measurements of the reader alone.
+
+| Workspace with 8,192 messages | Pairs | Earlier reader | New reader |
+| --- | ---: | ---: | ---: |
+| No issues, identical bytes against `e319787` | 100 | 6.011 ms | 4.811 ms |
+| Issues on one in five replies, identical bytes against `e319787` | 100 | 5.824 ms | 4.913 ms |
+| Before saved activity at `5ac2772`, equal outside the new table | 20 | 4.147 ms | 5.612 ms |
+
+Both current snapshots still use 533,850 bytes. The cost over the old
+reader without activity was 1.465 ms and 219,587 bytes in the final
+comparison. The 1 MiB window limit still applies. Next measure paging
+larger histories and the cost of live tool updates. No comparison with
+another application has been made here.
+
+The guarded store, branch and desktop suites passed on this revision
+including the 17 scenes, 7,079 boxes, 985 widths and 5,010 picks.
+Six expansions took 3.70 ms median. The `kern` alias built the same
+standalone store and desktop bytes as `slop`. The 12 Rust activity
+comparisons, terminal rebuild, terminal Rewind, 96 terminal rectangles,
+11 transcript views and the 1,897-file boundary inventory passed.
+The full terminal run preceded this snapshot optimization.
+
+I opened the GTK workspace on an isolated 1,600 by 1,000 agent desk
+using the two-pane synthetic history and private recovery. I typed an
+unsent draft, opened both lists, paged to older calls and back, then
+collapsed both and undid the draft. The unchanged second list, restored
+first page and emptied editor each matched the corresponding screen
+region pixel for pixel. Changing the saved reply version while the window
+was open produced the refresh notice. Reload restored the correct list.
+The test desk is closed. Delivery was disabled. This verifies saved
+history on Linux. Running calls, native per-call timing, accessibility
+and other platforms remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
