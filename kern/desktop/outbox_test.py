@@ -1,5 +1,6 @@
 """Exercise the GTK host's send schedule with a compiled desktop and offline provider."""
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import time
@@ -7,6 +8,7 @@ import unittest
 
 from delivery_test import CLIENT, FIRST, NEXT, TYPING, private, rows, workspace
 from delivery_editor import Change
+from grok_review import Decision, DecisionResult, Requests, decide
 from host import Display
 from outbox import BUTTONS, Outbox, Schedule, controls, editors, message, programs, refreshed, status
 from panes_test import click, store
@@ -58,12 +60,12 @@ class Screen:
 
 
 @contextmanager
-def screen(scene, *, client=CLIENT, preview=False):
+def screen(scene, *, client=CLIENT, preview=False, provider="Claude", review_ms=None):
     clock = [100]
     with closing(Recovery(scene, private(scene), 1)) as recovery, \
             closing(Display(scene, recovery=recovery)) as display, \
-            closing(Outbox(scene, recovery, {"Claude": client}, clock=lambda: clock[0],
-                           timeout_ms=6000, preview=preview)) as box:
+            closing(Outbox(scene, recovery, {provider: client}, clock=lambda: clock[0],
+                           timeout_ms=6000, preview=preview, review_ms=review_ms)) as box:
         yield Screen(scene, display.window, box, clock)
 
 
@@ -78,6 +80,63 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(programs([f"Claude={CLIENT}"]), {"Claude": CLIENT})
         for args in (["Claude"], ["Codex=cli"], ["Other=/a"], ["Grok=/a", "Grok=/b"]):
             self.assertRaises(ValueError, programs, args)
+
+    def test_review_requires_original_displayed_choice(self):
+        scene = workspace(self.scene.directory.parent, "reviews", provider="Grok", folder="repeat")
+        with screen(scene, client=CLIENT.with_name("review_fixture.py"), provider="Grok",
+                    review_ms=4000, preview=True) as view:
+            results = []
+            def submit(item, choice):
+                results.append(decide(view.outbox, item, choice))
+            requests = Requests(view.schedule, submit)
+
+            def offered():
+                for _ in range(300):
+                    update = view.advance(125, "poll")
+                    item = requests.current()
+                    if item:
+                        self.assertIs(item, update.review)
+                        return item
+                    time.sleep(.005)
+                self.fail("missing Grok request")
+
+            view.type("review")
+            view.press("submit")
+            view.press("now")
+            view.type(TYPING, 2)
+            first = offered()
+            self.assertEqual(first.description, "Grok · Read 1 ")
+            self.assertIsNone(requests.current(False))
+            self.assertFalse(requests.answer(first, 1, Decision.ALLOW_ONCE))
+            self.assertIs(requests.current(), first)
+            self.assertFalse(requests.answer(first, 2, Decision.ALLOW_ONCE))
+            self.assertFalse(requests.answer(replace(first), 1, Decision.ALLOW_ONCE))
+            self.assertFalse(requests.answer(first, 1, "ALLOW_ONCE"))
+            late = Requests(view.schedule, submit, lambda: first.expires_ns)
+            self.assertIsNone(late.current())
+            self.assertFalse(results)
+            view.advance(125, "poll")
+            self.assertTrue(requests.answer(first, 1, Decision.ALLOW_ONCE))
+            self.assertIsNone(requests.current())
+            second = offered()
+            self.assertFalse(requests.answer(first, 1, Decision.ALLOW_ONCE))
+            self.assertEqual(decide(view.outbox, first, Decision.ALLOW_ONCE), DecisionResult.STALE)
+            self.assertEqual(second.description, "Grok · Read 2 ")
+            self.assertTrue(requests.answer(second, 1, Decision.DENY))
+            self.assertFalse(requests.answer(second, 1, Decision.ALLOW_ONCE))
+            self.assertEqual(results, [DecisionResult.SENT, DecisionResult.SENT])
+            for _ in range(300):
+                result = view.advance(125, "poll")
+                self.assertIsNone(result.review)
+                if result.outcome == "completed":
+                    break
+                self.assertEqual(result.outcome, "accepted")
+                time.sleep(.005)
+            else:
+                self.fail("Grok review failed to finish")
+            self.assertIsNone(requests.current())
+            self.assertEqual(view.editor(2).text, TYPING)
+            self.assertEqual(rows(scene, "messages")[-1][3], "denied")
 
     def test_clear_matches_keyboard_and_refuses_stale_text(self):
         for draft in (FIRST, "z" * 131072):

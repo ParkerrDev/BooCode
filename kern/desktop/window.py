@@ -12,6 +12,7 @@ from catalog import Catalog
 from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
 from gtk_ime import InputMethod
+from grok_review import DecisionResult, Requests, ReviewButton, decide
 from picker import Picker
 from revision import Revision
 from usage import usage_page
@@ -23,7 +24,8 @@ from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refres
 from project_form import ProjectForm, ProjectPage, fields
 
 
-def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None, create=None):
+def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None, create=None,
+        grok_review=False):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -36,6 +38,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     editable = isinstance(scene, Workspace) and scene.editable
     busy = False
     schedule = Schedule()
+    reviews = None
+    send_options = dict(preview=True, review_ms=60_000 if grok_review else None)
     disabled = False
     pending = deque()
     page = catalog = revision = held_edit = None
@@ -235,7 +239,22 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         autosave.flush(start)
         return True
 
+    def submitted(future):
+        try:
+            result = future.result()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            result = DecisionResult.CLOSED
+        if result != DecisionResult.SENT:
+            notify("This request is no longer available. No permission was granted.")
+        return False
+
+    def decide_request(item, choice):
+        future = worker.submit(decide, outbox, item, choice)
+        future.add_done_callback(lambda f: GLib.idle_add(submitted, f))
+
     def delivery_tick():
+        if reviews:
+            reviews.refresh(outbox is not None and not disabled and not page)
         if not outbox or busy or captured or disabled:
             return True
         # Several simultaneous watches can keep a poll due on every tick.
@@ -260,7 +279,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         session = None
         try:
             session = create()
-            box = Outbox(scene, session, executables, preview=True) if executables else None
+            box = Outbox(scene, session, executables, **send_options) if executables else None
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return replacement, session, None, str(error)
         return replacement, session, box, None
@@ -809,6 +828,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if keyval == Gdk.KEY_a:
                 return dispatch(11, 2, 0, 0, "a")
             if editable and not captured:
+                if reviews and not page and not shift and keyval == Gdk.KEY_g:
+                    reviews.open()
+                    return True
                 if shift:
                     return keyval == Gdk.KEY_T and action(2)
                 if keyval == Gdk.KEY_q:
@@ -849,6 +871,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         return True
 
     def activate(app):
+        nonlocal reviews
         title = "P3 Code (read-only snapshot)" if isinstance(scene, Workspace) else "P3 Code (offline)"
         if editable:
             title = "P3 Code (local workspace)"
@@ -861,6 +884,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         overlay = Gtk.Overlay()
         overlay.set_child(area)
         overlay.add_overlay(notice)
+        if grok_review:
+            reviews = ReviewButton(overlay, Requests(schedule, decide_request))
         shell.set_child(overlay)
         shell.present()
         area.grab_focus()
@@ -876,7 +901,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         outbox = None
         if executables and display:
             try:
-                outbox = worker.submit(Outbox, scene, recovery, executables, preview=True).result()
+                outbox = worker.submit(Outbox, scene, recovery, executables, **send_options).result()
             except (ValueError, OSError, subprocess.SubprocessError):
                 display.close()
                 raise
@@ -917,6 +942,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return app.run([])
         finally:
             ime.focus(None)
+            if reviews:
+                reviews.close()
             GLib.source_remove(clock_id)
             if delivery_id:
                 GLib.source_remove(delivery_id)
@@ -947,6 +974,8 @@ if __name__ == "__main__":
                           help="Read one nonsecret offline report on Ctrl+L or reload. Repeat for each account.")
     parser.add_argument("--delivery", action="append", default=[], metavar="NAME=/PATH",
                         help="Enable text delivery via this explicit Claude, Codex or Grok executable")
+    parser.add_argument("--review-grok", action="store_true",
+                        help="Offer single-use Grok permission reviews during explicitly enabled delivery")
     parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")
     parser.add_argument("--slot", type=int, choices=range(1, 17), help="Reopen a specific private session")
     parser.add_argument("--thread", type=int, action="append", default=[],
@@ -981,6 +1010,8 @@ if __name__ == "__main__":
         readings = (limits.Reports(tuple(map(tuple, args.limits_report)))
                     if args.limits_report else args.limits_snapshot)
         enabled = programs(args.delivery)
+        if args.review_grok and "Grok" not in enabled:
+            parser.error("--review-grok requires --delivery Grok=/absolute/path")
         initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
         with ExitStack() as leases:
             def open_session():
@@ -991,6 +1022,6 @@ if __name__ == "__main__":
             create = open_session if args.new_workspace else None
             session = None if create else open_session()
             raise SystemExit(run(scene, session, initial, limits_snapshot=readings,
-                                 executables=enabled, create=create))
+                                 executables=enabled, create=create, grok_review=args.review_grok))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))

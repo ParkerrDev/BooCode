@@ -162,6 +162,7 @@ class Schedule:
         self.current = {}
         self.due = {}
         self.last = {}
+        self.slots = {}
         self.replies = {}
         self.refresh = False
 
@@ -233,6 +234,7 @@ class Schedule:
 
     def paint(self, window, reset=False):
         visible = editors(window.editors())
+        self.slots = {editor.thread: editor.pane for editor in visible}
         if reset:
             self.last.clear()
             self.current = {e.thread: self.current[e.thread] for e in visible if e.thread in self.current}
