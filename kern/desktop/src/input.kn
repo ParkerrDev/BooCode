@@ -100,18 +100,50 @@
     fail("unsupported editor action");
   }
 
+  # Strip::index and select_turn. The track extends five points beyond
+  # the first and last marks. Place the chosen prompt 24 points from the top.
+  proc choose_turn(r, hit, y) {
+    let count = turn_counts[r];
+    var index = jump_turn[hit] - 1;
+    if jump_turn[hit] == -1 {
+      let at = (f32(y) - nfy[hit] - f32(5)) / (nfh[hit] - f32(10));
+      let progress = fmax(f32(0), fmin(f32(1), at));
+      index = i64(round_pt(progress * f32(count - 1)));
+    }
+    if index < 0 || index >= count {
+      fail("missing turn");
+    }
+    let base = 128 * r;
+    let message = mnode[base + turn_index[base + index]];
+    let delta = nfy[message] - nfy[stream_node[r]] - f32(24);
+    let next = scroll_y[r] + snap(delta);
+    offsets[r] = next;
+    if next < 0 {
+      offsets[r] = 0;
+    }
+    if next >= scroll_max[r] {
+      offsets[r] = -1;
+    }
+    return 0;
+  }
+
   proc pane_click(x, y) {
     let hit = pick(f32(x), f32(y));
-    if hit < 0 || focus_pane[hit] == 0 {
+    var owner = hit;
+    while owner >= 0 && focus_pane[owner] == 0 {
+      owner = np[owner];
+    }
+    if owner < 0 || contains(owner, f32(x), f32(y)) == 0 {
       return 0;
     }
-    if paint_kind[hit] == 8 {
-      let r = row_of(st_panes, column(st_panes, put(name, 0, "number")), focus_pane[hit]);
-      offsets[r] = -1;
-      return 1;
-    }
     let active = cell_at(st_window, 0, column(st_window, put(name, 0, "pane")));
-    ca[active] = focus_pane[hit];
+    ca[active] = focus_pane[owner];
+    if paint_kind[hit] == 8 {
+      offsets[active_row()] = -1;
+    }
+    if jump_turn[hit] != 0 {
+      choose_turn(active_row(), hit, y);
+    }
     if paint_kind[hit] == 7 {
       let expanded = cell_at(st_window, 0, column(st_window, put(name, 0, "expanded")));
       ca[expanded] = 1 - ca[expanded];

@@ -243,7 +243,9 @@ fn hits(rt: &Runtime<Studio>, size: (f32, f32)) -> Result<String> {
 fn input(rt: &mut Runtime<Studio>, key: u8, mods: u8, value: &str) -> Result<(i32, i32)> {
     use rune::{Key, Mods};
     let at = if key == 13 {
-        let (x, y) = rt.find(value).context("missing title button")?;
+        let (x, y) = rt
+            .find(value)
+            .with_context(|| format!("missing control {value}"))?;
         rt.pointer_down(x.floor(), y.floor());
         rt.pointer_up(x.floor(), y.floor());
         (
@@ -411,6 +413,11 @@ impl View {
                 let Some(id) = pane.target.thread else {
                     continue;
                 };
+                // The replacement rows get new ids. A removed row cannot
+                // report its exit to the old intersection observer.
+                if let Some(read) = s.reading.get_mut(&id) {
+                    read.map.visible.clear();
+                }
                 if let Some(h) = s.data.histories.get_mut(&id) {
                     h.messages = super::dialogue();
                     let base = i64::from(n).saturating_mul(100);
@@ -482,6 +489,27 @@ fn save(
     Ok(())
 }
 
+/// The first click activates the left pane and leaves the other draft intact.
+fn navigate(rt: &mut Runtime<Studio>, dir: &Path, size: (u32, u32)) -> Result<()> {
+    let mut out = String::from("table navigation {\n  x y scene\n");
+    for (button, name) in [
+        ("scroll-end", "tail-black"),
+        ("turn-previous", "previous-black"),
+        ("turn-next", "next-black"),
+    ] {
+        let (x, y) = input(rt, 13, 0, button)?;
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        anyhow::ensure!(rt.state.active.number == 1);
+        writeln!(out, "  {x} {y} \"{name}\"")?;
+        save(rt, dir, name, "black", size)?;
+    }
+    out.push_str("}\n");
+    std::fs::write(dir.join("edited-black.navigation.kn"), out)?;
+    Ok(())
+}
+
 fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, ids) = fixture(&root, theme)?;
@@ -495,6 +523,7 @@ fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> R
     if view == View::Split {
         std::fs::write(dir.join(format!("{name}.edits.kn")), edits(&mut rt)?)?;
         save(&mut rt, dir, "edited-black", theme, size)?;
+        navigate(&mut rt, dir, size)?;
     }
     Ok(())
 }

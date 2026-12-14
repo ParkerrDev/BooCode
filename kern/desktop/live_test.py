@@ -64,10 +64,27 @@ with connect("split-black") as window:
     if node(window, "pane-2/prompt").text != "Review both panes\n":
         raise SystemExit("draft lost after returning from tabs")
 
+with connect("edited-black") as window:
+    right = right_pane(window)
+    rows = Path("reference/edited-black.navigation.kn").read_text().splitlines()
+    if rows[:2] != ["table navigation {", "  x y scene"] or len(rows) != 6 or rows[-1] != "}":
+        raise ValueError("invalid navigation table")
+    for row in rows[2:-1]:
+        x, y, scene = row.split()
+        window.send(13, 0, int(x), int(y))
+        compare(window, json.loads(scene))
+        if window.active != 1 or right_pane(window) != right:
+            raise SystemExit(f"map click changed the neighboring pane at {row}")
+    # The first and last marks select the same prompts as the arrows.
+    x, y, w, h = node(window, "turns").rect
+    for pos, scene in [(y, "previous-black"), (y + h - 1, "next-black")]:
+        window.send(13, 0, int(x + w / 2), int(pos))
+        compare(window, scene)
+
 for packet in (b"short", struct.pack("<5I", 14, 0, 0, 0, 4) + b"one",
                struct.pack("<5I", 14, 0, 0, 0, 1) + b"\xff"):
     result = subprocess.run(["build/desktop", "reference/compact-black.kn", "--live"],
                             input=packet, capture_output=True, timeout=5)
     if result.returncode != 2 or not result.stderr:
         raise SystemExit("accepted invalid live packet")
-print("desktop live: editor, scroll, zoom, resize, tabs and packet refusals passed")
+print("desktop live: editor, scroll, turn maps, zoom, resize, tabs and packet refusals passed")

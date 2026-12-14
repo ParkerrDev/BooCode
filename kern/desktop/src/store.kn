@@ -112,13 +112,16 @@
   words tl_h:f32[4];
   words offsets[4];
   words away[4];
-  # The messages of the shown stream: node, id, whether a prompt, and
+  # The messages of the shown stream: node, id, prompt indices and
   # whether the first layout showed it.
   words stream_node[4];
   words stream_count[4];
   words mnode[512];
   words mid[128];
-  words muser[128];
+  words turn_index[512];
+  words turn_counts[4];
+  # Zero for ordinary nodes, -1 for a track, turn number plus one for an arrow.
+  words jump_turn[4096];
   words mvis[512];
   var mbase;
   var mcount;

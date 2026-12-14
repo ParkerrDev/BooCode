@@ -6,7 +6,7 @@ what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
-role, box, tree order and every measured text width in all eleven scenes.
+role, box, tree order and every measured text width in all fourteen scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
@@ -62,6 +62,7 @@ bin/guard kern/desktop/check
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
 | `SCENE.hits.kn` | Integer coordinates with the picked element index or -1 for a miss |
 | `split-black.edits.kn` | Input events and Rust snapshots after each step |
+| `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, and the faces table |
 
 The Rust product at `bf27a81` uses Rune `30b9bd6`. On Linux the ignored tests
@@ -73,6 +74,7 @@ use temporary stores, synthetic conversations and the offscreen renderer.
 | `compact-black` | 680 by 640 | No sidebar, shortened folder and title |
 | `split-black` | 2240 by 550 | Two drafts and maps, first timeline at 41 points, second following |
 | `edited-black` | 2240 by 550 | Both drafts after an editing replay |
+| `tail-black`, `previous-black`, `next-black` | 2240 by 550 | Return to end and turn arrows in the left pane after editing both drafts |
 | `grid-light` | 1500 by 1000 | Four headers, three histories, one blank pane, both divider axes |
 | `tabs-black` | 620 by 700 | Two tabs with pane two active |
 | `zoom-black` | 1420 by 900 | Pane two maximized |
@@ -95,7 +97,7 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 2,702 boxes and 423 text widths across eleven complete scenes |
+| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 3,860 boxes and 596 text widths across fourteen complete scenes |
 
 The pane table holds the draft, optional parent and vertical offset per slot.
 An absent offset means follow the tail. Rune `stick_settle` and `stick_far`
@@ -118,7 +120,7 @@ attachments, quotes, inspector, other pages and popups remain open.
 ## Pointer checks
 
 `hit_test.py` passes just the coordinates from the frozen hit table to the
-Kern task as `table probes` with columns `x y`. It compares all 1,974 hits
+Kern task as `table probes` with columns `x y`. It compares all 2,808 hits
 and misses against Rune, including controls covered by a scroll clip,
 draggable header backgrounds and out-of-window points. Each scene includes
 the floored center of every element with repeated coordinates removed and
@@ -158,7 +160,7 @@ After building, `kern/desktop/window.py split-black` starts the optional
 native window. The checks never launch it. It runs only synthetic scenes.
 Click a title, prompt or tab to focus a pane. Type ASCII, select with Shift
 and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
-restore, or scroll a conversation and return to its end. Prompt clicks
+restore, scroll a conversation, return to its end or pick a turn from the map. Prompt clicks
 retain the existing caret. Wheel events move 48 points per step. Other
 controls are visual only. There is no store, provider, send or OS clipboard
 connection. Closing the process discards the drafts.
@@ -166,6 +168,11 @@ connection. Closing the process discards the drafts.
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
 zoom, tab activation, restoration after resize and three bad packets.
+It replays three clicks captured by Rust, checks every resulting tree and
+compares clicks at the ends of the track with the arrow destinations.
+A click inside a pane activates it, including a press on a nested button.
+Navigation puts the prompt 24 points from the top where the range permits.
+Map previews, dragging, keyboard navigation and paged history remain open.
 A live request carries five little-endian unsigned words (key, modifiers,
 x, y and payload length) followed by up to 65,536 bytes of UTF-8. Event
 16 sets window dimensions and 17 scrolls the viewport at the pointer.

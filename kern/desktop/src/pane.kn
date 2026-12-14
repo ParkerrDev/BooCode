@@ -31,6 +31,7 @@
     let tc = column(st_messages, put(name, 0, "thread"));
     let ic = column(st_messages, put(name, 0, "id"));
     mcount = 0;
+    turn_counts[pane] = 0;
     var r = 0;
     while r < tb_rows[st_messages] {
       if int_cell(st_messages, r, tc) == thread {
@@ -40,7 +41,10 @@
         bubble(r, ps, pn);
         mnode[mbase + mcount] = made;
         mid[mcount] = int_cell(st_messages, r, ic);
-        muser[mcount] = role_is(r, 0);
+        if role_is(r, 0) == 1 {
+          turn_index[mbase + turn_counts[pane]] = mcount;
+          turn_counts[pane] = turn_counts[pane] + 1;
+        }
         mcount = mcount + 1;
       }
       r = r + 1;

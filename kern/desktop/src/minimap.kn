@@ -15,33 +15,6 @@
     return f32(floor64(f64(v)));
   }
 
-  # The turns are the prompts among the shown messages.
-  proc turn_count() {
-    var count = 0;
-    var k = 0;
-    while k < mcount {
-      count = count + muser[k];
-      k = k + 1;
-    }
-    return count;
-  }
-
-  # The message index of turn i.
-  proc turn_at(i) {
-    var seen = 0;
-    var k = 0;
-    while k < mcount {
-      if muser[k] == 1 {
-        if seen == i {
-          return k;
-        }
-        seen = seen + 1;
-      }
-      k = k + 1;
-    }
-    return -1;
-  }
-
   # State::current: the turn holding the first message shown, or -1.
   proc current_turn(count) {
     var top = -1;
@@ -56,10 +29,10 @@
       return -1;
     }
     var first = 0;
-    while first < count && mid[turn_at(first)] < top {
+    while first < count && mid[turn_index[mbase + first]] < top {
       first = first + 1;
     }
-    if first < count && mvis[mbase + turn_at(first)] == 1 {
+    if first < count && mvis[mbase + turn_index[mbase + first]] == 1 {
       return first;
     }
     return first - 1;
@@ -105,8 +78,9 @@
     return up();
   }
 
-  proc turn_arrow(down, y: f32) {
+  proc turn_arrow(down, y: f32, index) {
     placed(1, f32(-7), y, f32(22), f32(22));
+    jump_turn[cur] = index + 1;
     if down == 1 {
       keyed(cur, put(ar, ap, "turn-next"));
     } else {
@@ -132,7 +106,7 @@
       text(0, put(ar, ap, "Scroll to end"));
       up();
     }
-    let count = turn_count();
+    let count = turn_counts[r];
     if count < 2 || high < f32(44) || wide_ < f32(64) {
       return 0;
     }
@@ -148,6 +122,7 @@
     placed(0, left, top - f32(5), wide, tall_ + f32(10));
     keyed(cur, putnum(ar, put(ar, ap, "turn-map-"), thread));
     node(6);
+    jump_turn[cur] = -1;
     keyed(cur, put(ar, ap, "turns"));
     nw[cur] = wide;
     nh[cur] = tall_ + f32(10);
@@ -158,10 +133,10 @@
     let current = current_turn(count);
     if wide >= f32(14) && top >= f32(34) && current >= 0 {
       if current >= 1 {
-        turn_arrow(0, f32(-27));
+        turn_arrow(0, f32(-27), current - 1);
       }
       if current + 1 < count && mvis[mbase + mcount - 1] == 0 {
-        turn_arrow(1, tall_ + f32(13));
+        turn_arrow(1, tall_ + f32(13), current + 1);
       }
     }
     return up();
