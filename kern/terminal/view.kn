@@ -58,20 +58,22 @@
       p=p+1;
     }
     if pane_count>=4 { notice=1; return 0; }
-    if lookup(thread_table,id)<0 { fail("terminal: unknown thread"); }
+    let row=lookup(thread_table,id);
+    if row<0 { fail("terminal: unknown thread"); }
     ids[p]=id;
+    recover(p,row);
     anchor[p]=-1; before[p]=0; older[p]=0; depth[p]=0;
     active=p; pane_count=p+1; zoom=0;
     return 0;
   }
 
   proc restore(layout_id) {
-    if argc()>2 {
-      var i=2;
+    if argc()>first_id {
+      var i=first_id;
       while i<argc() {
         let id=number_arg(i);
         open_thread(id);
-        if pane_count!=i-1 { fail("terminal: duplicate thread"); }
+        if pane_count!=i-first_id+1 { fail("terminal: duplicate thread"); }
         i=i+1;
       }
     } else {
@@ -90,6 +92,7 @@
     read_lock();
     arena_used=0; cols_used=0; cells_used=0; tabs_used=0;
     ops_used=0; ocells_used=0;
+    verify_workspace();
     log_load();
     thread_table=write_threads();
     messages=write_messages();
@@ -101,7 +104,11 @@
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;
     while p<pane_count {
-      if lookup(thread_table,ids[p])<0 { fail("terminal: open thread disappeared"); }
+      let r=lookup(thread_table,ids[p]);
+      if r<0 { fail("terminal: open thread disappeared"); }
+      if editing==1 && (projects[p]!=integer_at(thread_table,1,r) || parents[p]!=parent_id(r)) {
+        fail("terminal: editor identity changed");
+      }
       p=p+1;
     }
     return 0;
@@ -111,6 +118,7 @@
     if pane_count<=1 { quitting=1; return 0; }
     var i=active;
     while i+1<pane_count {
+      shift_editor(i);
       ids[i]=ids[i+1]; anchor[i]=anchor[i+1]; before[i]=before[i+1];
       older[i]=older[i+1]; depth[i]=depth[i+1];
       var j=0;

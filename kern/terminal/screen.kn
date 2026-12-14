@@ -39,7 +39,7 @@
     if active==p { style=1; }
     reflow(p);
     var j=0;
-    while j<ph[p]-2 && first_line+j<rows_n {
+    while j<ph[p]-1-draft_height && first_line+j<rows_n {
       move_to(px[p],py[p]+1+j,0);
       clipped(starts[first_line+j],starts[first_line+j+1],pw[p]);
       j=j+1;
@@ -51,6 +51,7 @@
     if before[p]>0 { page_n=put(page_text,page_n,"   History · End for latest"); }
     else { if older[p]>0 { page_n=put(page_text,page_n,"   Ctrl+B PgUp older"); } }
     clipped(0,page_n,pw[p]-1);
+    if editing==1 { return composer(p,style); }
     move_to(px[p],py[p]+ph[p]-1,style);
     page_n=putnum(page_text,0,p+1);
     page_n=put(page_text,page_n,"  ");
@@ -109,6 +110,9 @@
   }
 
   proc hint() {
+    if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
+    if notice==5 { return put(page_text,0,"Draft limit is 128 KiB"); }
+    if notice==6 { return put(page_text,0,"Paste ignored. Use UTF-8 without NUL"); }
     if notice==1 { return put(page_text,0,"Close a pane first"); }
     if notice==2 {
       let end=putnum(page_text,put(page_text,0,"Columns "),columns);
@@ -120,6 +124,10 @@
     if picking==1 { return put(page_text,0," ↑↓ Select   Enter open   Esc back   Type to filter"); }
     if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
     if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if editing==1 {
+      let end=putnum(page_text,put(page_text,0," Draft only   Slot "),slot_id);
+      return put(page_text,end,"   ^Q quit   Tab switch   Enter newline   Shift+arrows select   ^O threads   ^B panes   ^U clear");
+    }
     return put(page_text,0," ^Q quit   ^O threads   Tab switch   PgUp/PgDn scroll   ^B panes   ^K commands   ^Z zoom   ^W close   ^R reload   Read only");
   }
 

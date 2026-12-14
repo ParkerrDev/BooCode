@@ -5,6 +5,32 @@ task {
   var dir_n;
   buf query[1024];
   var view_fd;
+  var editing;
+  var first_id;
+  var slot_id;
+  var revision;
+  var tx;
+  var rx;
+  buf workspace[32];
+  buf wire[384];
+  var wire_n;
+  var reply_n;
+  var token_at;
+  var dirty;
+  var blocked;
+  words projects[4];
+  words parents[4];
+  words sizes[4];
+  words marks[4];
+  words carets[4];
+  buf drafts[524288];
+  buf inserted[131072];
+  var insert_n;
+  var draft_height;
+  var draft_top;
+  var caret_row;
+  var draft_count;
+  words breaks[131074];
 
   var thread_table;
   var messages;
@@ -23,6 +49,8 @@ task {
   var notice;
   var quitting;
   var escape;
+  var late_escape;
+  var warned;
   var paste;
   var filter_dirty;
   var needle_n;
@@ -73,8 +101,10 @@ task {
   include "forms/native/log.kn"
   include "forms/native/keys.kn"
 # @readers@
+# @private@
 # @view@
 # @text@
+# @editor@
 # @history@
 # @screen@
 # @keys@
@@ -93,7 +123,7 @@ task {
   }
 
   proc main() {
-    if argc()<2 || argc()>6 { fail("terminal: choose a store and up to four threads"); }
+    if argc()<2 || argc()>10 { fail("terminal: choose a store and up to four threads"); }
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
@@ -103,6 +133,7 @@ task {
     let stop_n=put(paste_end,1,"[201~");
     let digit_n=put(digits,0,"0123456789abcdef");
     if stop_n!=6 || digit_n!=16 { fail("terminal: invalid constants"); }
+    session_args();
     init_width();
     crc_init();
     snapshot(1);
@@ -120,10 +151,12 @@ task {
         while i<12+events && quitting==0 { input_byte(packet[i]); i=i+1; }
       }
       if picking==1 && filter_dirty==1 { search(); }
+      preserve();
+      warned=blocked;
       used=8;
       if quitting==0 { paint(); }
       store32(frame,0,used-8);
-      store32(frame,4,escape);
+      store32(frame,4,escape%2);
       write(1,frame,0,used);
       if quitting==1 { return 0; }
     }

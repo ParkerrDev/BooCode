@@ -75,6 +75,7 @@
   }
 
   proc reflow(p) {
+    draft_layout(p);
     page(p);
     starts[0]=0;
     rows_n=1;
@@ -93,7 +94,7 @@
       i=i+step_n;
     }
     starts[rows_n]=page_n;
-    bottom=rows_n-(ph[p]-2);
+    bottom=rows_n-(ph[p]-1-draft_height);
     if bottom<0 { bottom=0; }
     first_line=bottom;
     while first_line>0 && anchor[p]>=0 && starts[first_line]>anchor[p] { first_line=first_line-1; }

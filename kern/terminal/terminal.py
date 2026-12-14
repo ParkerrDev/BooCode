@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import select
 import signal
 from struct import pack, unpack
@@ -91,26 +92,78 @@ def interact(task):
         size = current
 
 
+def options(args):
+    private, slot = None, "0"
+    if len(args) >= 3 and args[0] == "--edit":
+        private, args = Path(args[1]).absolute(), args[2:]
+        if len(args) >= 3 and args[0] == "--slot":
+            slot, args = args[1], args[2:]
+            if not re.fullmatch(r"[1-9]|1[0-6]", slot):
+                raise ValueError
+    if not 1 <= len(args) <= 5 or any(a.startswith("--") for a in args):
+        raise ValueError
+    return private, slot, args
+
+
+@contextmanager
+def connection(private, slot, store):
+    if private is None:
+        yield [], ()
+        return
+    if (private.resolve().is_relative_to(Path(store).resolve()) or private.is_symlink()
+            or (private.exists() and private.stat().st_uid != os.getuid())):
+        raise ValueError
+    identity = subprocess.run([TASK.with_name("store"), store, "workspace-id"],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
+    if not re.fullmatch(rb"[0-9a-f]{32}\n", identity.stdout):
+        raise ValueError
+    workspace = identity.stdout[:-1].decode("ascii")
+    with subprocess.Popen([TASK.with_name("session"), private, workspace, "terminal", slot],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
+        try:
+            pipes = worker.stdin.fileno(), worker.stdout.fileno()
+            yield ["--edit", *map(str, pipes), workspace], pipes
+        finally:
+            worker.stdin.close()
+            worker.stdout.close()
+            try:
+                worker.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+
+
+@contextmanager
+def launch(private, slot, args):
+    with connection(private, slot, args[0]) as (extra, pipes):
+        command = [TASK, args[0], *extra, *args[1:]]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, pass_fds=pipes, restore_signals=False) as task:
+            try:
+                yield task
+            finally:
+                if task.poll() is None:
+                    task.kill()
+
+
 def main(args):
-    if not 1 <= len(args) <= 5:
-        print("usage: terminal.py STORE [THREAD ...]", file=sys.stderr)
+    try:
+        private, slot, args = options(args)
+    except ValueError:
+        print("usage: terminal.py [--edit PRIVATE [--slot N]] STORE [THREAD ...]", file=sys.stderr)
         return 64
     if not os.isatty(0) or not os.isatty(1) or os.fstat(0).st_rdev != os.fstat(1).st_rdev:
         print("Use one terminal for input and output.", file=sys.stderr)
         return 64
     try:
-        with subprocess.Popen([TASK, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL) as task:
-            try:
-                with session():
-                    interact(task)
-                return task.wait(timeout=2)
-            finally:
-                if task.poll() is None:
-                    task.kill()
+        with session(), launch(private, slot, args) as task:
+            interact(task)
+            return task.wait(timeout=2)
     except Interrupted as error:
         return 128 + error.args[0]
-    except (OSError, termios.error, subprocess.SubprocessError):
+    except (OSError, ValueError, termios.error, subprocess.SubprocessError):
+        if private is not None:
+            print("Cannot edit. Check the workspace, thread IDs, private directory and session slot.", file=sys.stderr)
+            return 2
         print("Cannot display the workspace. Check the terminal build, store and thread IDs.", file=sys.stderr)
         return 2
 

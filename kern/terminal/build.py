@@ -43,7 +43,7 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("view", "text", "history", "screen", "keys"):
+    for part in ("private", "view", "text", "editor", "history", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -58,5 +58,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         task = Path(folder) / "viewer.kn"
         task.write_text(program())
-        subprocess.run([os.environ["KERN"], "--json", "build", task, "--include", os.environ["KERN_TREE"],
-                        "--io", "--files", "-o", target], check=True)
+        for source, binary in ((HERE.parent / "store/store.kn", target.with_name("store")),
+                               (HERE.parent / "recovery/session.kn", target.with_name("session")),
+                               (task, target)):
+            subprocess.run([os.environ["KERN"], "--json", "build", source, "--include", os.environ["KERN_TREE"],
+                            "--io", "--files", "-o", binary], check=True)

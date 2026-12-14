@@ -1,0 +1,281 @@
+"""Compare the compiled terminal against Rust rows and on-disk session bytes."""
+from contextlib import contextmanager
+from pathlib import Path
+import re
+import shutil
+import signal
+from struct import pack, unpack
+import subprocess
+import sys
+
+from compare import MAGIC, Put, record, B, DOWN, HERE, LEFT, ORACLE, PINK, QUIT, RIGHT, TAB, UP, frame, synthetic
+from forms.storage import decode
+from pty_test import window
+import terminal
+
+BEGIN, END = b"\x1b[200~", b"\x1b[201~"
+ALL, CLEAR, CLOSE, OPEN, RELOAD = b"\x01", b"\x15", b"\x17", b"\x0f", b"\x12"
+DELETE, BACK = b"\x1b[3~", b"\x7f"
+SHIFT_LEFT, SHIFT_RIGHT = b"\x1b[1;2D", b"\x1b[1;2C"
+START, FINISH = b"\x1b[1;5H", b"\x1b[1;5F"
+HIGHLIGHT = re.compile(rb"\x1b\[7m([^\x1b]*)\x1b\[27m")
+
+
+def identity(store):
+    return (store / "sync-id").read_bytes().hex()
+
+
+def image(private, store, slot=1):
+    return private / f"{identity(store)}.terminal.{slot}.ktb"
+
+
+def saved(private, store, slot=1):
+    rows = decode(image(private, store, slot).read_bytes()).rows
+    assert rows[0][:4] == (1, identity(store), "terminal", slot)
+    assert len({row[:5] for row in rows}) == 1
+    return {row[6]: row[5:] for row in rows[1:]}
+
+
+@contextmanager
+def editor(private, store, *threads):
+    with terminal.launch(private, "0", [store, *map(str, threads)]) as task:
+        def send(data=b"", w=120, h=22, selected=()):
+            assert data is None or len(data) <= 4096
+            packet = pack("<III", w, h, 4097 if data is None else len(data)) + (data or b"")
+            task.stdin.write(packet)
+            task.stdin.flush()
+            n, pending = unpack("<II", task.stdout.read(8))
+            assert 0 < n <= 4194304 and pending <= 2
+            body = task.stdout.read(n)
+            assert len(body) == n
+            assert HIGHLIGHT.findall(body) == [part.encode() for part in selected], body[-350:]
+            return frame(HIGHLIGHT.sub(rb"\1", body))
+        yield send
+        task.stdin.close()
+        assert task.wait(timeout=5) == 0
+
+
+def snapshots(root):
+    store = synthetic(root, "rows")
+    ops = {"start": b"", "resize": b"", "type": "墨😀é".encode(), "back": BACK, "tab": TAB,
+           "paste": BEGIN + " 😀\twide\nline 2\nthree\nfour\nfive 321 café  ".encode() + END,
+           "zoom": b"\x1a", "lf": b"\r", "split": B+LEFT, "clear": CLEAR}
+    cases = (ORACLE / "editor.out").read_text().split("@ ")[1:]
+    with editor(root / "row-saves", store) as send:
+        for case in cases:
+            header, *lines = case.splitlines()
+            op, w, h = header.split()
+            rows = send(ops[op], int(w), int(h))
+            expected = {}
+            for line in lines:
+                x, y, body = line.split(" ", 2)
+                expected[int(x), int(y)] = body[1:-1]
+            actual = {key: text for key, (_, text) in rows.items() if text.startswith(("> ", "│ ", "… "))}
+            assert actual == expected, (header, actual, expected)
+            for key, text in expected.items():
+                assert (rows[key][0] == PINK) == any(
+                    x == key[0] and "▏" in s and y >= key[1] and
+                    all((x, i) in expected for i in range(key[1], y+1))
+                    for (x, y), s in expected.items())
+    print(f"terminal editor: {len(cases)} rust snapshots for typing, pasted lines, zoom, resize and focus")
+
+
+def selections(root):
+    store = synthetic(root, "edits")
+    private = root / "selections"
+    text = "a猫é😀"
+    with editor(private, store, 21) as send:
+        for b in text.encode():
+            send(bytes([b]))
+        assert send(LEFT)[0, 20][1] == "> a猫é▏😀"
+        assert send(SHIFT_LEFT*3, selected=["猫é"])[0, 20][1] == "> a▏猫é😀"
+        assert saved(private, store)[21] == (2, 21, 2, 1, 7, 1, text)
+    with editor(private, store, 2, 21) as send:
+        send(selected=["猫é"])
+        assert send("界".encode())[60, 20][1] == "> a界▏😀"
+        assert send(DELETE + LEFT + BACK)[60, 20][1] == "> ▏界"
+        assert send(SHIFT_RIGHT, selected=["界"])[60, 20][1] == "> 界▏"
+        send(b"\x1b", selected=["界"])
+        assert send(None)[60, 20][1] == "> 界▏"
+        assert send(START + SHIFT_RIGHT + LEFT)[60, 20][1] == "> ▏界"
+        assert send(SHIFT_RIGHT + RIGHT)[60, 20][1] == "> 界▏"
+        send(b"\rABcd" + LEFT*2)
+        assert send(UP)[60, 19][1] == "│ 界▏"
+        assert send(DOWN)[60, 20][1] == "> AB▏cd"
+        send(b"\x1b[1;2H", selected=["界", "AB"])
+        assert send(DELETE + FINISH)[60, 20][1] == "> cd▏"
+        send(ALL + BACK)
+        assert not saved(private, store)
+        send(b"one"+TAB+b"two"+TAB+RELOAD)
+        assert saved(private, store) == {21: (2, 21, 2, 2, 3, 3, "one"), 2: (1, 2, 0, 1, 3, 3, "two")}
+        send(b"\x03")
+        assert set(saved(private, store)) == {2}
+    print("terminal editor: split UTF-8, scalar motion, directional selections, delete, clear and restart")
+
+
+def paste(root):
+    store = synthetic(root, "controls")
+    private = root / "literal"
+    raw = "λ\x1b]52;c;hi\x07\x11\x03\x15\x17\t\r\n\x1b[20X\x1b\x1b[2J\x9b\u202e😃"
+    with editor(private, store, 2, 11) as send:
+        send(b"kept")
+        old = image(private, store).read_bytes()
+        send(BEGIN[:1])
+        send(None)
+        send(BEGIN[1:4])
+        send(None)
+        send(BEGIN[4:])
+        for b in raw.encode()+END[:-1]:
+            send(bytes([b]))
+        assert image(private, store).read_bytes() == old
+        rows = send(END[-1:])
+        assert rows[60, 19][1] == "│ keptλ]52;c;hi"
+        assert rows[60, 20][1] == "> [20X[2J😃▏"
+        assert saved(private, store)[11][-1] == "kept"+raw
+        for invalid in (b"\0", b"\xc0\x80", b"\xed\xa0\x80", b"\xf0\x90"):
+            assert "Paste ignored" in send(BEGIN+invalid+END)[0, 21][1]
+        selection = ["keptλ]52;c;hi", "[20X[2J😃"]
+        send(ALL+BEGIN, selected=selection)
+        for _ in range(32):
+            send(b"x"*4096, selected=selection)
+        send(END)
+        assert saved(private, store)[11][-1] == "x"*131072
+        assert "limit" in send(b"x")[0, 21][1]
+        send(CLEAR+b"safe"+BEGIN)
+        for _ in range(32):
+            send(b"y"*4096)
+        assert "limit" in send(QUIT+END)[0, 21][1]
+        send(BEGIN+b"discarded"+QUIT)
+    assert saved(private, store)[11][-1] == "safe"
+    print("terminal editor: inert fragmented paste, controls, invalid text, 128 KiB limit and incomplete EOF")
+
+
+
+def workspace_files(store):
+    return {p.name: p.read_bytes() for p in store.iterdir() if p.name not in ("sync-id", "lock")}
+
+
+def windows(root):
+    store = synthetic(root, "pty-store")
+    private = root / "local"
+    before = workspace_files(store)
+    with window(root, store, "2") as view:
+        initial = view.screen()
+        assert view.screen(b"text\r"+BEGIN+QUIT+END) == initial
+        view.finish(0, QUIT)
+    assert not private.exists() and not (store / "sync-id").exists()
+    args = "--edit", private
+    with window(root, *args, store, "2", "11", "21") as first:
+        assert "Slot 1" in first.screen()[0, 21][1]
+        first.screen(b"parent"+TAB+b"first"+TAB+b"other")
+        with window(root, *args, "--slot", "1", store) as busy:
+            busy.finish(2)
+        with window(root, *args, store, "2") as second:
+            rows = second.screen()
+            assert "Slot 2" in rows[0, 21][1] and rows[0, 20][1] == "> ▏"
+            second.screen(b"second")
+            second.finish(128+signal.SIGTERM, sig=signal.SIGTERM)
+        rows = first.screen(b"!"+CLOSE)
+        assert rows[0, 20][1] == "> first▏" and rows[60, 20][1] == "> parent"
+        assert first.screen(OPEN+b" /  11  \r")[0, 20][1] == "> other!▏"
+        first.screen(TAB + " 猫".encode() + b"\rrest")
+        rows = first.screen(resize=(16, 80))
+        assert rows[0, 3][1] == "│ first 猫" and rows[0, 4][1] == "> rest▏"
+        first.finish(0, b"!"+QUIT)
+    assert {k: v[-1] for k, v in saved(private, store).items()} == {
+        2: "first 猫\nrest!", 11: "other!", 21: "parent"}
+    assert saved(private, store, 2)[2][-1] == "second"
+    assert private.stat().st_mode & 0o777 == 0o700
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in private.iterdir())
+    with window(root, *args, "--slot", "2", store, "2") as w:
+        assert w.screen()[0, 20][1] == "> second▏"
+        w.finish(0, CLEAR+CLOSE)
+    assert saved(private, store, 2) == {}
+    with window(root, *args, store, "2") as w:
+        assert w.screen()[0, 20][1] == "> rest!▏"
+        w.finish(0, CLOSE)
+    other = synthetic(root, "elsewhere")
+    with window(root, *args, other, "2") as w:
+        assert w.screen()[0, 20][1] == "> ▏"
+        w.finish(0, b"different"+QUIT)
+    assert saved(private, other)[2][-1] == "different"
+    assert saved(private, store)[2][-1] == "first 猫\nrest!"
+    assert before == workspace_files(store)
+    print("terminal PTY: viewer isolation, close and reopen, changed order, competing slots and workspace isolation")
+
+
+def refusal(root):
+    store = synthetic(root, "failure")
+    private = root / "private"
+    for folder in (store / "wrong", root / "unsafe", root / "alias"):
+        if folder.name == "unsafe":
+            folder.mkdir()
+            folder.chmod(0o755)
+        if folder.name == "alias":
+            folder.symlink_to(root)
+        with window(root, "--edit", folder, store) as w:
+            w.finish(2)
+    assert not (store / "wrong").exists()
+    args = "--edit", private, store, "21"
+    with window(root, *args) as w:
+        w.screen()
+        w.screen(b"saved")
+        path = image(private, store)
+        first = path.read_bytes()
+        w.screen(b" later")
+        path.write_bytes(first)
+        rows = w.screen(b" visible"+QUIT, marker=b"Save unconfirmed")
+        assert rows[0, 20][1] == "> saved later visible▏"
+        assert w.screen(CLOSE+RELOAD+CLEAR+b"ignored", marker=b"Save unconfirmed") == rows
+        w.finish(0, QUIT)
+        assert path.read_bytes() == first
+    with window(root, *args) as w:
+        assert w.screen()[0, 20][1] == "> saved▏"
+        path.write_bytes(b"broken")
+        assert w.screen(b" local", marker=b"Save unconfirmed")[0, 20][1] == "> saved local▏"
+        w.finish(0, QUIT)
+    with window(root, *args) as w:
+        w.finish(2)
+    assert path.read_bytes() == b"broken"
+    path.write_bytes(first)
+    with window(root, *args) as w:
+        w.screen()
+        (store / "log.ktl").write_bytes(MAGIC + record([
+            Put("threads", 1, (21, 2, None, "changed parent", "Claude", "idle", None))]))
+        w.finish(2, RELOAD)
+    with window(root, *args) as w:
+        assert w.screen()[0, 20][1] == "> ▏"
+        w.screen(b"separate")
+        (store / "sync-id").write_bytes(bytes(16))
+        w.finish(2, RELOAD)
+    assert {r[7]: r[-1] for r in decode(path.read_bytes()).rows[1:]} == {2: "saved", 0: "separate"}
+    print("terminal PTY: unsafe paths, stale save, interrupted worker, corruption, changed parent and sync id")
+
+
+def oversized(root):
+    store = synthetic(root, "large-draft")
+    private = root / "large-session"
+    with editor(private, store, 2) as send:
+        send()
+    result = subprocess.run([root / ".build/session", private, identity(store), "terminal", "1"],
+                            input=b"put 0 1 2 0 1 -1 -1 131073\n"+b"x"*131073,
+                            capture_output=True, check=True, timeout=5)
+    assert b"ok 1 1" in result.stdout
+    path = image(private, store)
+    previous = path.read_bytes()
+    with window(root, "--edit", private, store, "2") as w:
+        w.finish(2)
+    assert path.read_bytes() == previous
+    print("terminal PTY: oversized preexisting private draft refused without truncation")
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1])
+    terminal.TASK = root / ".build/terminal"
+    snapshots(root)
+    selections(root)
+    paste(root)
+    shutil.copyfile(HERE / "terminal.py", root / "terminal.py")
+    windows(root)
+    refusal(root)
+    oversized(root)
