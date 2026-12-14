@@ -21,7 +21,7 @@ EVENTS = QUEUE | {"edit", "start", "saved", "tick", "cancel", "release", "stop",
 
 
 class Transport:
-    def __init__(self, directory, private, workspace, provider, executable):
+    def __init__(self, directory, private, workspace, provider, executable, preview=False):
         self.store = Path(directory).absolute()
         self.args = (private, workspace, "terminal")
         self.provider = provider
@@ -30,6 +30,8 @@ class Transport:
         self.slot = None
         self.panes = {}
         self.watches = {}
+        self.preview = preview
+        self.confirmed = {}
 
     def close(self):
         try:
@@ -62,7 +64,31 @@ class Transport:
             return "uncertain"
         if len(proof) != 160 or (watch and proof[64:96] != watch.turn.encode()):
             return "uncertain"
-        return self.event(pane, "settle", key=pane.token, data=proof)
+        result = self.event(pane, "settle", key=pane.token, data=proof)
+        if result == "active" and watch and watch.preview.reader is not None:
+            self.confirmed[pane.thread] = (watch, pane.token, proof[:96])
+        return result
+
+    def live(self, pane, result):
+        """Authenticate before reading. Never wait for a prefix or its continuation."""
+        binding = self.confirmed.get(self.thread)
+        if not binding:
+            return b""
+        watch, token, receipt = binding
+        if (self.watches.get(self.thread) is not watch or watch.thread != self.thread
+                or watch.turn.encode() != receipt[64:] or not pane or pane.token != token
+                or pane.phase != wire.Phase.ACTIVE or pane.stopping):
+            self.confirmed.pop(self.thread)
+            return b"!"
+        if result == "active":
+            return receipt
+        if result != "waiting":
+            return b""
+        prefix = watch.preview.read(watch.turn)
+        if watch.preview.reader is None:
+            self.confirmed.pop(self.thread)
+            return b"!"
+        return receipt + prefix.encode() if prefix else b""
 
     def request(self, verb, key, version, index, data):
         thread = self.thread
@@ -87,8 +113,9 @@ class Transport:
         if verb == "dispatch":
             packet = pipe.packet(pane, "dispatch")
             try:
+                options = {"preview": True} if self.preview else {}
                 self.watches[thread] = wire.Watch(self.store, thread, self.provider,
-                                                  self.executable, 60_000, packet)
+                                                  self.executable, 60_000, packet, **options)
             except wire.ERRORS:
                 return "lost"
             return "watching"
@@ -145,6 +172,7 @@ class Transport:
         text = pane.draft.text.encode() if pane and result in ("view", "recovered", "withdrawn", "reconciled") else b""
         if max(len(text), len(preview)) > 131072:
             raise ValueError("Oversized durable text")
-        response = " ".join(map(str, (result, *state, len(text), len(preview)))) + "\n"
-        task.stdin.write(response.encode("ascii") + text + preview)
+        live = self.live(pane, result)
+        response = " ".join(map(str, (result, *state, len(text), len(preview), len(live)))) + "\n"
+        task.stdin.write(response.encode("ascii") + text + preview + live)
         task.stdin.flush()

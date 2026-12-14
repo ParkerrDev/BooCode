@@ -22,7 +22,7 @@ Choose one invocation of the POSIX entry point.
 ```text
 kern/terminal/terminal.py STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] STORE [THREAD ...]
-kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable STORE [THREAD ...]
+kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] STORE [THREAD ...]
 ```
 
 Choose a dedicated local directory outside the store for PRIVATE, under
@@ -197,8 +197,46 @@ and reopening the slot to recover the other copy. There is no automatic
 merge, retry or watcher reattachment. Each private send slot can bind up
 to four threads, including closed panes with pending work.
 
-Attachments, provider prompts for approval, streaming previews, account
-selection and project creation remain outside this terminal.
+Attachments, provider approval prompts, account selection and project
+creation remain outside this terminal.
+
+### Live assistant text
+
+Add `--preview` immediately after the executable to display provisional
+assistant text for this process's direct turns and queued follow-ups.
+Leaving it out keeps ordinary bound delivery. Viewer and editor-only
+invocations reject the flag. Each launch requests a fresh channel.
+A fast turn may go straight to its saved result.
+
+The adapter uses the [bound preview pipe](../watch/README.md#live-assistant-preview).
+It reads only after the watcher, store proof and native controller agree
+on acceptance. The existing nonblocking reader consumes up to 16 KiB
+once per waiting poll. The producer can drop the stream when the pipe
+fills. Each prefix is capped at 65,536 bytes or 512 records. There is no
+acknowledgement or retry for previews. A missing, closed or malformed
+channel leaves the delivery result on its independent receipt path.
+
+[live.kn](live.kn) binds the prefix to the current thread, job token,
+query digest and turn. On the first prefix and every subsequent snapshot,
+it checks the live turn and ticket against the workspace, client, slot,
+provider and latest user message under the same shared lock as history.
+Losing the binding drops the prefix for the rest of that job. The
+additional tables share the reader's memory and validation limits.
+An invalid store image still fails closed.
+
+On the latest page, [history.kn](history.kn) displays the accepted
+prompt once as `You`, followed by the provider and its growing text.
+The same control filter, cell widths and byte anchors apply to ordinary
+history and previews. PgUp holds the passage through growth and resize.
+End follows the tail again. Older pages omit previews. A prefix that
+would exceed the formatted page budget is omitted. Only assistant text
+is shown. Tool, reasoning and permission events have no preview here.
+
+Stop, failure, loss of the reader, completion and exit discard live text.
+The saved transcript supplies the final reply or error, even when it
+differs from the last prefix. Previews never enter the ordinary draft,
+temporary queue edit, private checkpoint, queue, ticket or store. Reopening
+a window cannot replay them or attach to a previous watcher.
 
 ### Queued follow-ups
 
@@ -311,10 +349,18 @@ field requests another event after 150 ms of inactivity. Between input
 and screen the task can emit a length of 0xffffffff, followed by a u32
 header length, ASCII fields `verb slot thread token version index byte-count`
 and exact draft bytes. The adapter returns `result phase token seconds
-count version selected running following draft-bytes preview-bytes`
-plus LF, any recovered draft and the selected queued text. Both lengths
-are UTF-8 byte counts. The host consumes these control records privately.
+count version selected running following draft-bytes queue-bytes live-bytes`
+plus LF, any recovered draft, the selected queued text and the live
+payload, in that order. The lengths count bytes. The host consumes these
+control records privately. Rebuild the task alongside the adapter.
 The viewer and editor retain their original frame contract.
+
+For `active` the optional live payload is the 64-byte query digest and
+32-byte turn ID from the verified receipt. A subsequent `waiting` update
+repeats that binding followed by the entire UTF-8 prefix. Kern verifies
+that each update extends the preceding bytes exactly. Zero bytes carry
+no update. A single `!` retires the binding. No provider input is parsed
+as a command or written directly to the terminal.
 
 The host saves the slave's exact termios state. Its cleanup path restores
 that state, resets styling, shows the cursor, disables bracketed paste
@@ -329,8 +375,7 @@ From the P3 root with the exports above, run
 
 ```sh
 export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
-bin/guard cargo test --locked --offline --bin omarchycode -- tui::grid::tests::splits_tile tui::transcript::tests::multibyte_text
-bin/guard cargo test --locked --offline --bin omarchycode -- tui::outbox::tests
+bin/guard cargo test --locked --offline --bin omarchycode -- tui::grid::tests::splits_tile tui::transcript::tests tui::outbox::tests
 bin/guard kern/send/check --rust
 bin/guard kern/terminal/check --rust
 bin/guard rustfmt --edition 2024 --check kern/terminal/reference.rs
@@ -338,9 +383,9 @@ bin/guard shellcheck -x -P SCRIPTDIR kern/terminal/check
 bin/guard python3 -B tests/boundaries.py
 ```
 
-The two geometry and transcript tests and both Rust outbox tests passed.
+The geometry test, all three Rust transcript tests and both outbox tests passed.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and
-locked dev dependencies at P3 `07e307e`,
+locked dev dependencies at P3 `90fc9e7`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -402,7 +447,7 @@ or real terminal was used.
 - Removing the watcher in a disposable build sealed absence, left no
   shared prompt and recovered the exact text in the private editor.
 
-The [send checks](../send/check) compared 26 terminal and 27 desktop
+At the queue milestone, the [send checks](../send/check) compared 26 terminal and 27 desktop
 snapshots and five restart cases against Rust. [queue_test.py](queue_test.py)
 drives the compiled terminal through five disposable PTY scenarios with
 a [local child](follow_child.py) whose completions the fixture controls.
@@ -421,13 +466,33 @@ a [local child](follow_child.py) whose completions the fixture controls.
   before resume, verify sealed absence and recover the unbound item
   without replacing either pane's newer typing.
 
-Codex and Grok coverage is a single direct turn each. Queue, failure
-and interruption scenarios use the Claude protocol fixture.
+[preview_test.py](preview_test.py) uses the [streaming fixture](preview_child.py)
+and the actual compiled watcher. Its disposable PTYs cover the following.
 
-The checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `a8f4474` and concurrent local
+- Compare eight [Rust transcript views](reference/preview.out) on an
+  empty thread, including split UTF-8, growth, Home, End, scrolling and
+  resizing down to an eight-column PTY. Check the saved replacement.
+- Stream concurrently in two panes. Filter terminal escapes, C0, C1 and
+  directional controls. Preserve the draft selection and queue amendment
+  through polling. Reload, Stop one turn and start a fresh queued reply.
+- Fail after provisional output during an edit, keep the saved error and
+  reopen paused. Interrupt an accepted stream with SIGTERM and verify
+  that the private tables contain no live text.
+- Close, saturate or disable the reader and inject a wrong turn. Check
+  the authoritative result, including 200,000 bytes of synthetic output
+  against an undrained 8 KiB pipe.
+- Withhold settlement, substitute a foreign digest, and withhold the final
+  callback across a reload. Check that a late prefix cannot replace the
+  final stored message.
+
+Codex and Grok coverage is a single direct turn each without previews.
+Stream, queue, failure and interruption scenarios use the Claude
+protocol fixture. No live services or real terminals were used.
+
+The terminal checks, formatting, ShellCheck and boundary inventory passed on
+x86-64 Linux with shared Kern master `d44d199` and concurrent local
 changes. The compiler SHA-256 was
-`d72dde1694d981d42f58277ee064c80ff7f54cf231ba575ec398eb4db6e07143`.
+`8915c453052433919f5b4d03db902eb9cc7f06fafd5c1ee3613bbd515ea89da4`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.
