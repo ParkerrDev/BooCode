@@ -506,7 +506,7 @@ the tree with the project's brand and provider assets and the control paths
 in `desktop/src/controls.rs`. The Linux host needs Python 3 with PyGObject,
 PyCairo and introspection data for those libraries.
 
-From the project root, build both tasks with `bin/guard kern/desktop/check`.
+From the project root, build the window and its helpers with `bin/guard kern/desktop/check`.
 The checks run offscreen. Choose a sample scene or a snapshot from an
 [imported Kern store](../store/README.md#workspace-snapshots).
 
@@ -549,10 +549,15 @@ in the correct panes after reopening.
 
 ### Usage and launch choices
 
-Ctrl+L opens [Usage limits](../limits/README.md). Supply an explicit
-`--limits-snapshot FILE` for the account windows. The page distinguishes
-hidden, enabled and signed-out accounts. Without a reading it shows
-unknown usage. Snapshot files cannot sign in or redeem credits.
+Ctrl+L opens [Usage limits](../limits/README.md). In Accounts, choose
+**Add Codex** to name a local profile. Select a profile and use **Show**
+or **Hide** to change its availability in the picker. A concurrent change
+requires a reload. Ctrl+R refreshes the list outside the name editor.
+
+Supply an explicit `--limits-snapshot FILE` to see account windows and
+credit readings. A missing reading leaves usage unknown. Local visibility
+and the snapshot's sign-in status come from separate sources. Adding a
+profile does not sign in. Live collection and redemption remain open.
 
 In a writable workspace, click **Usage** or press Ctrl+U to open the
 [usage report](../statistics/README.md). Choose 24 hours, 7, 30 or 90
@@ -609,10 +614,16 @@ For notification clicks the [adapter](../../omarchy/crash/omarchy-notification-s
 accepts two optional variables in the watcher's environment.
 `P3_KERN_DESKTOP` names the absolute path to this built checkout's
 executable `window.py`. `P3_KERN_WORKSPACE` names an absolute store
-directory. Missing paths keep the existing Rust click action. Rust still
-captures the report. The Kern desktop reads imported reports. Automatic
-report exchange, dismissal, issue search and publication are outside
-this view. No Diagnose action publishes or dismisses anything.
+directory. With both set, the adapter calls the adjacent `build/store`
+to record the incident before showing the notification. This path works
+without Rust installed. A capture failure still permits a draft on click
+and never redirects the incident to a second store. Missing or invalid
+paths keep the original Rust capture and click action.
+
+**Dismiss locally** closes an eligible report by ID and occurrence count,
+then reloads the inbox. If a new occurrence arrived, reload with Ctrl+R
+and review it before dismissing. Diagnosis leaves the report open.
+Automatic exchange, issue search and publication remain outside this view.
 
 `reports_test.py` exercises the list, paging, selection, private drafts
 and stale data. For a fresh comparison pass the Rust CLI path as the
@@ -654,7 +665,7 @@ Click a sidebar thread to focus it or open it in the active pane. Fork
 copies through the selected version of a message. It opens a new pane
 when there is space and replaces the source pane when all four are open.
 New threads use the source provider if it is enabled and supported by
-the store. Otherwise they use Codex if enabled. No command starts an agent.
+the store. Otherwise they use Codex if enabled. Changing the layout never starts an agent.
 
 The [pane transaction](../branch/README.md#desktop-pane-transactions)
 checks that the saved order still matches the window. A separate renderer
@@ -670,6 +681,54 @@ divider restoration, two competing windows and a changed message version.
 It rejects a broken renderer handover and a closed confirmation pipe. It
 interrupts a child write at four offsets, checks the original threads and
 layout, retries to the exact original record and refuses a damaged checksum.
+
+### Sending a prompt
+
+Delivery is off by default. For a writable workspace, add a separate
+[private recovery directory](#private-recovery) and enable each provider
+with its own trusted executable. A real executable can send private data
+to a service and consume quota. The example uses the offline test child
+and needs a disposable top-level Claude thread.
+
+```sh
+kern/desktop/window.py --workspace /path/to/disposable-store \
+  --recovery /path/to/private-editors --slot 1 \
+  --delivery "Claude=$PWD/kern/provider/fixture.py"
+```
+
+For a synthetic reply, start with an empty history, type `paired "π"`
+and add a newline with Shift+Enter. The fixture expects this exact input.
+
+Use the send arrow in a pane or press Enter. Shift+Enter inserts a line
+break. During the three-second countdown, **Undo** or Escape restores
+the prompt. **Send now** skips the remaining delay. After release, **Stop**
+or Escape requests cancellation. The displayed result comes from the
+saved turn. A provider may have finished before cancellation arrived.
+
+A second submission during an active run queues a follow-up. **Pause**
+holds queued work while the current request finishes. **Resume** permits
+the next countdown. **Edit next** moves the first paused entry into an
+empty composer. Undo with newer typing leaves the older prompt paused.
+**Keep both** parks a conflicting recovered draft for review. Withdraw
+that draft with **Edit next** and review it before sending. Reopening a
+session never resumes delivery. **Check store** looks up the original
+release ticket without a second launch.
+
+The [worker](outbox.py) serializes recovery, countdowns and watcher calls
+with the [bound controller](../send/README.md#desktop-transport). It
+rechecks the destination before release. The host reloads the transcript
+after acceptance and completion. A reload that would change another
+pane's text, selection or identity leaves the old window in place.
+Packet 44 updates the pane's controls. Packet 45 checks the exact UTF-8
+draft and directed selection before clearing it in a single native edit.
+The host separately checks thread, project, parent and pane.
+
+This path supports top-level text turns up to 128 KiB with explicit
+Claude, Codex or Grok executables. The watcher timeout is 60 seconds.
+Custom profile launches, attachments, live incremental transcript updates
+and queue reordering in GTK remain open. The private files are unencrypted.
+Run `bin/guard kern/desktop/check` to exercise the transport and the
+[desktop schedule](outbox_test.py) on disposable tables.
 
 ### Reply to a message
 
@@ -691,8 +750,8 @@ editor handover carries the text, selection and undo stack by thread.
 Recovery saves text and selection. Pending clicks never enter either block.
 
 **GTK integration.** [Reply](reply.py) uses the existing renderer pipe.
-The parent owns the GTK binding. In the writable workspace, for a primary
-click on a control, before dispatching event 13, use the following steps.
+The [GTK host](window.py) checks primary clicks on workspace controls
+before dispatching event 13.
 
 1. On the input thread call `pending = Reply.pick(scene, window, x, y)`
    using logical window points. A `None` result leaves normal click routing
@@ -731,9 +790,8 @@ limit, the desktop checks its shared 256 KiB live text budget and reserves
 64 KiB for layout in the 1 MiB arena.
 
 **Delivery boundary.** Reply never sends, schedules a turn or writes a
-public message. A later explicit submission should take the current plain
-draft once, including any edits to the visible quote. It must neither
-rebuild the prefix nor add structured citations. Rust's selected-excerpt
+public message. A later explicit submission takes the current plain
+draft once, including any edits to the visible quote. Rust's selected-excerpt
 and comment workflow is a separate action.
 
 [reply_reference.py](reply_reference.py) compiles the unchanged

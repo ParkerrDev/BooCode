@@ -19,7 +19,7 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | [rune-needs](rune-needs) | Layout, text measurement, navigation and direction checks for shared Rune | Both pinned Rune versions |
 | [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
 
-The [offline desktop](desktop/README.md#offline-window) opens saved panes or selected conversations from an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads, edits and forks messages, and searches sent prompts. It also opens [reports as unsent drafts](desktop/README.md#crash-diagnosis) and shows [usage and launch choices](desktop/README.md#usage-and-launch-choices). The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
+The [offline desktop](desktop/README.md#offline-window) opens saved panes or selected conversations from an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads, edits and forks messages, and searches sent prompts. It also opens [reports as unsent drafts](desktop/README.md#crash-diagnosis) and shows [usage and launch choices](desktop/README.md#usage-and-launch-choices). The [send controls](desktop/README.md#sending-a-prompt) require private recovery and an explicit provider executable. The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
 
 Kern replaces SQLite, JSON, CSV and TOON with its own data forms, tables and queries, so P3's data becomes Kern records and tables. JSON remains only where outside programs speak it, such as the provider command lines, and old SQLite, JSON and TOML files get one-time readers.
 
