@@ -351,6 +351,100 @@ tracked files outside Rust. The tool snapshot for this run included Rune
 | Kern | `d7f5ceee48de117a2c41f475809ccf5f11c9bca2f0e0a5aa5a0c14bd4e8b3996` |
 | Kern cross compiler | `08394182a916df00229956b1cb50e5489c57c39a680fc23ed2986be946b5f956` |
 
+### Sending, local accounts and reports, December 14
+
+These trials used two saved top-level threads on strixy and a private
+recovery directory outside the store. Delivery requires explicit opt-in.
+No live provider, account, journal or system notification was used.
+
+* **B1 and B3.** `11c7f28` connects the [desktop send controls](../kern/desktop/README.md#sending-a-prompt)
+  to the bound watcher. `91bde85` clears the exact submitted draft without
+  moving focus. `455b12e` keeps the pane open while Stop is pending.
+  Run `bin/guard kern/desktop/check` to reproduce the
+  [transport](../kern/desktop/delivery_test.py) and
+  [window](../kern/desktop/outbox_test.py) trials. They cover cancellation,
+  competing sends, lost receipts, private conflicts, paused follow-ups,
+  an external layout change, stale text and a 128 KiB submission.
+  Ctrl+R and automatic transcript refresh preserve newer typing.
+  The [Reply control](../kern/desktop/README.md#reply-to-a-message)
+  at `a405269` matched 11 Rust histories and 17 prefix cases. Reply
+  prepends the visible quotation to the private draft after checking the
+  message version and contents. It never submits it.
+* **G13-limits.** `4b90ba5` connects [Usage limits](../kern/limits/README.md)
+  to versioned local profiles. With no feed, Ctrl+L shows the configured
+  Codex profiles and leaves quota unknown. In an isolated GTK window,
+  add `Studio`, hide it, close the page, reopen it and show the profile.
+  The native list showed enabled 0 at version 2 and enabled 1 at version 3.
+  Snapshot-only readings never authorize changes. Sign-in, live collection
+  and real credit use remain open.
+* **G13-diagnose.** `e2f8932`, `17d68a7` and `327c4c9` add [native capture
+  and local dismissal](../kern/desktop/README.md#crash-diagnosis). The
+  opt-in adapter recorded a crash before the click without Rust installed
+  in the disposable home. A click opened one unsent draft. The store
+  checks include 356 torn prefixes and eight interrupted replacements.
+  In GTK, open a synthetic report with Ctrl+I. Repeat
+  `store DIR suggest-incident omarchy editor` from another process and
+  choose **Dismiss locally** on the old card. The window refused the
+  stale dismissal. After Ctrl+R the second attempt closed the report at
+  two occurrences. Rust remains the default notification route.
+* **Rune.** With shared Kern `5dd91ec`, `a47ba5b` matched 2,624 caret
+  placements, 24,707 hits and 15,456 selections for each Rust pin on
+  x86-64 and emulated ARM64. In the [extended run](../kern/rune-needs/README.md#mixed-direction-replay)
+  398 of 400 layouts matched. Two were refused at shaping splits inside a
+  grapheme. Mixed-direction GTK editing, mirroring and joining remain open.
+
+For the send trial, build the desktop and use the disposable two-pane
+fixture from `kern/desktop/delivery_test.py`. Run the window on an isolated
+Wayland desk with private slot 1 and a synthetic Claude child that reads
+stdin, waits 25 seconds for text ending in `hold me` or 550 ms otherwise,
+then returns a success result. Use Enter and Escape during the countdown,
+then **Send now** and type new text before the reply arrives. Reply and
+Ctrl+Z restored the new text. In pane 2, stop a long turn with Escape.
+Quit during the next countdown and reopen the same slot. Both drafts
+survived and the store still had exactly two turns. On the final build,
+pause a follow-up, focus pane 2, stop pane 1 and use **Edit next**.
+Sending the restored prompt from pane 1 kept focus and typing in pane 2.
+The saved record had one additional stopped turn and one completed turn.
+
+The first integration build failed when the local incident timestamp
+shadowed the usage query clock. `3326473` gives the two values distinct
+names. Both modules now compile in the combined statistics command.
+
+The rerun used a fixed copy of the shared tools and Rune through
+`5dd91ec`, with the same compiler fingerprints as the previous trial.
+All 12 suites in `kern/verify` passed, including the 17 desktop scenes,
+7,079 boxes, 985 text widths and 5,010 pointer picks. The standalone
+incident regeneration, `kern/send/check --rust`, three Rust catalog tests,
+14 activation checks, the crash route, formatting, ShellCheck, strict
+Clippy for the desktop, library, tests and affected examples, and the
+1,662-file inventory passed. After the Stop guard changed, seven window
+tests and eight delivery scenarios passed again. Running the Reply test
+from the repository root initially missed its fixtures. It now locates
+them relative to the desktop and passes from the root too.
+
+### Clearing a submitted draft
+
+After the desktop check, run
+`TMPDIR=/var/tmp bin/guard python3 -B kern/desktop/measure_delivery.py`
+twice. Each cell gives median / p95 in milliseconds on strixy. Four
+warmups preceded 40 paired observations. The script alternates which
+window runs first and compares the full tree and private handover
+including undo history after every pair. Both paths use the same compiled
+renderer and editor readbacks. Keyboard selects the whole draft and
+deletes it, temporarily switching focus if needed. Direct uses packet 45.
+
+| Draft | Keyboard 1 | Direct 1 | Keyboard 2 | Direct 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Short, active | 1.037 / 1.313 | 0.523 / 0.739 | 0.903 / 1.086 | 0.465 / 0.575 |
+| Short, inactive | 2.138 / 2.979 | 0.541 / 0.791 | 1.811 / 2.035 | 0.457 / 0.492 |
+| Mixed Unicode, active | 1.853 / 2.524 | 0.527 / 1.180 | 1.772 / 2.354 | 0.523 / 1.105 |
+| Mixed Unicode, inactive | 3.227 / 4.466 | 0.511 / 1.004 | 3.280 / 3.648 | 0.517 / 0.767 |
+
+The native edit reduced median and p95 in both trials on all four inputs.
+The measurements include pipe transport and frame decoding. They exclude
+the countdown, private disk writes, GTK painting and provider time. They
+cannot establish an overall speed lead against another client.
+
 ### Kern workspace timings
 
 Run `TMPDIR=/var/tmp bin/guard python3 -B kern/desktop/measure_workspace.py`
@@ -473,11 +567,12 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, connect the desktop countdown to the bound watcher. Exercise
-approvals, cancellation and restart without automatic resends. Connect
-local profile changes to the limits page and verify live usage and credits
-separately from offline readings. Repeat transcript edits and catalog synchronization
-across peers. Retain the originals until recovery is verified.
+Next, connect provider review events and partial replies to the desktop.
+The watcher currently refreshes on acceptance and completion. Check
+changing a thread's profile, importing quota readings, multi-folder project
+creation and terminal navigation. Then repeat transcript edits and catalog
+synchronization across peers. Verify live accounts and credits separately
+from offline readings. Retain the originals until recovery is verified.
 
 ## Daily workflow audit
 
