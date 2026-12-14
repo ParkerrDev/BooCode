@@ -97,6 +97,7 @@ PHONE_INSTALL = (
     "remote/phone/unsigned-ipa", "remote/phone/ios-release.pbxproj", "assets/icon.svg",
     "bin/apple-stage", "bin/apple-job", "bin/apple-install",
 )
+DEVICE_INPUTS = PHONE_APP + PHONE_INSTALL + ("Cargo.toml", ".cargo/config.toml", "bin/rustc-slot")
 PHONE_SYNC = (
     "tests/phone_trio.py", "tests/paired_recovery.py", "remote/src/sync/drafts.rs",
     "docs/installed-checks.json",
@@ -138,6 +139,22 @@ def check_phone_sync(result):
                 raise SystemExit("Check phone sync on the installed clients")
 
 
+def installed_inputs(device, row):
+    """Bind the physical run to its own release without refreshing simulator results."""
+    install = device["installation"]
+    bundle = install["bundle_id"]
+    receipt = row.get("result", "").splitlines()
+    if (bundle != "dev.parkerr.OmarchyCode.Rune" or row["command"] != device["job"] or
+            "iPhone signature verified" not in receipt or
+            f"Installed and confirmed iPhone app {bundle}" not in receipt or
+            install.get("unsigned_sha256") != device["unsigned_sha256"] or
+            not re.fullmatch("[a-f0-9]{64}", device["unsigned_sha256"]) or
+            not re.fullmatch("[a-f0-9]{64}", install.get("executable_sha256", "")) or
+            not re.fullmatch("[a-f0-9]{64}", install.get("stage_manifest_sha256", ""))):
+        raise SystemExit("Check the signed release and physical iPhone installation receipt")
+    return sorted(changed_inputs(DEVICE_INPUTS, install.get("inputs", {})))
+
+
 def phone_checks():
     """Track simulator results separately from physical installation and use."""
     record = json.loads((DOCS/"phone-recovery-checks.json").read_text())
@@ -169,8 +186,10 @@ def phone_checks():
             "PASS Take back delivered both JPEGs once and the other follow-up stayed local",
         )):
             raise SystemExit("Check all three paused follow-up results")
-        if key == "D2-install" and "Installed and confirmed iPhone app" not in row["result"]:
-            raise SystemExit("Confirm the installed app on the physical phone")
+        if key == "D2-install":
+            if affected := installed_inputs(record["device"], row):
+                row.update(state="Stale", changed_inputs=affected)
+            continue
         if key == "D2-reconnect" and rows["D2-install"]["state"] not in {"Verified", "Stale"}:
             raise SystemExit("Check phone installation before reconnect")
         files = PHONE_APP + (PHONE_SIMULATOR if key in PHONE_SUITES else PHONE_INSTALL)
@@ -178,8 +197,7 @@ def phone_checks():
             files = PHONE_APP + PHONE_SYNC
         if key == "A1-phone-agents":
             files = PHONE_APP + PHONE_AGENTS
-        if key != "D2-install":
-            files += PHONE_GATEWAY
+        files += PHONE_GATEWAY
         if affected := sorted(changed.intersection(files)):
             row.update(state="Stale", changed_inputs=affected)
         elif key == "B3-phone-sync":

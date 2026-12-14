@@ -931,12 +931,32 @@ fixed set. Before enabling this in the desktop, support negative
 preferred columns in editor transfers and verify reflow, selection
 painting and IME together.
 
+### Provider shares in Usage, December 14
+
+In `9142e47` and `a35fb7d`, open **Usage** with Ctrl+U and choose
+**Providers**. The percentages refer to all retained providers in the
+selected range, including those on other pages. The report retains at
+most 64 providers in name order before ranking. The narrow layout puts
+the shares below the counts. An unknown amount stays blank. A recorded
+zero gets a zero share when the corresponding total is positive.
+Costs and tokens are independent. No prices or savings were inferred.
+
+Both `bin/guard kern/statistics/check --rust` and
+`bin/guard kern/desktop/check` passed together. The first compared 98
+share labels against the Rust desktop helpers, 12 complete reports and
+30 local-time cases. The second checked range changes, paging, resize,
+draft undo, all 17 original scenes and the measured history transfer.
+The [statistics notes](../kern/statistics/README.md#provider-shares)
+explain where exact integer arithmetic can differ from the Rust
+floating-point display. These offscreen checks used synthetic data.
+Live account collection and reset redemption remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
 the paired physical iPhone 14 Pro Max. This supersedes the earlier
 CoreDevice 4016 result for **D2-install**. The [device record](phone-recovery-checks.json)
-retains both attempts. An initial inventory already showed version 0.1.0
+retains the attempts. An initial inventory already showed version 0.1.0
 build 1, which could not establish the installed build's provenance.
 
 The unsigned IPA matched the recorded 17973978 bytes and SHA-256
@@ -951,15 +971,37 @@ P3 Code 0.1.0 build 1, `dev.parkerr.OmarchyCode.Rune`. No uninstall,
 Keychain permission change, launch or user input was required. The Mac
 CLI still matched the [recorded release](installed-checks.json).
 
-**D2 remains partial.** The signed installation verified the recorded
-Rust reference package. `bin/goal --open` still flags **D2-install** as
-stale against this checkout because the workspace `Cargo.lock` changed
-after the package was built. The original build inputs remain recorded.
-Physical
+The first package predated a workspace lockfile change, so
+`bin/goal --open` flagged the installation as stale. At `a35fb7d` I
+copied the cached dependencies into a separate target directory,
+removed the phone executable and its fingerprints from that copy
+and rebuilt the phone crate with `remote/phone/unsigned-ipa --release`.
+The two executable files differed inside the Mach-O UUID field. The new
+archive is 17973986 bytes with SHA-256
+`a0aaeda54d80e0d2ddffe3d33d254fde5e4578196717d3f7c09862699668e1a7`.
+
+At 09:32 Pacific the Mac installed this second package in place. Set
+`IPHONE_IPA` to the new archive, unset the temporary `CARGO_TARGET_DIR`
+and run `bin/guard bin/apple-stage mac`. Verify the manifest on each
+host, run `python3 -B apple-install check-xcode` in the Mac stage and
+repeat the signing and inventory checks above. Xcode verified the
+executable byte for byte before signing. The profile, version, build
+and device query matched the first installation.
+
+`bin/guard python3 -B tests/phone_install.py target/apple.C5Sfafp1`
+verified the local copy of that stage. Use the path printed by the
+staging script for a new release. The [receipt checks](../tests/phone_install.py)
+rejected each missing input, a changed lockfile, a mismatched receipt
+and simulator evidence. `bin/goal --json` now reports **D2-install**
+verified using 25 physical build inputs. The ten simulator results
+still use their previous inputs and remain stale. The top-level counts
+and nine unverified benchmark groups remain unchanged.
+
+**D2 remains partial.** This is the Rust reference client. Physical
 launch, camera pairing, typing, attachments, cellular handoff and
-recovery have no new result. Next, exercise those checks, add live
-account usage and verify peer transport independently. Keep the Rust
-reference available until these workflows can be compared.
+recovery have no new result. Next, repeat the simulator checks, test
+reconnection on the phone and verify peer transport independently.
+Keep the Rust reference available for comparison with Kern.
 
 ### Thread search timing, December 14
 

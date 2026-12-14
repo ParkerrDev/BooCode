@@ -63,16 +63,59 @@
   },
   "device": {
     "build": "remote/phone/unsigned-ipa --release",
-    "unsigned_sha256": "9cc42a2f188bcb1073432a86982211311f704a7d0c7d0a9a03c05085146d1cf9",
-    "bytes": 17973978,
+    "unsigned_sha256": "a0aaeda54d80e0d2ddffe3d33d254fde5e4578196717d3f7c09862699668e1a7",
+    "bytes": 17973986,
     "stage": "bin/apple-stage mac",
     "bundle": "python3 apple-install check-xcode",
     "xcode": "Xcode verified the unsigned bundle and byte-identical executable. The development profile matched the device and certificate. Signature verification, in-place installation and a separate inventory query succeeded on December 14.",
     "attempts": [
       "The signed development app could not be installed. The iPhone 14 Pro Max was paired with an unavailable tunnel.",
-      "December 14, 2026. The Mac reported one paired physical iPhone with Developer Mode enabled. The existing installation already reported version 0.1.0 build 1, so the inventory alone could not identify the package. The verified stage installed in place and a separate lookup confirmed the same bundle ID."
+      "December 14, 2026. The Mac reported one paired physical iPhone with Developer Mode enabled. The existing installation already reported version 0.1.0 build 1, so the inventory alone could not identify the package. The verified stage installed in place and a separate lookup confirmed the same bundle ID.",
+      "December 14, 09:32 Pacific. Rebuilt the phone release against the current workspace lockfile, verified the new stage and repeated the signed installation in place. A separate inventory query confirmed P3 Code 0.1.0 build 1."
     ],
     "installation": {
+      "date": "2026-12-14",
+      "stage_manifest_sha256": "185fd8ad6dc0123c4bc123758324321e677567a3a8be76b9569dde5368e3d4b2",
+      "model": "iPhone 14 Pro Max",
+      "bundle_id": "dev.parkerr.OmarchyCode.Rune",
+      "version": "0.1.0",
+      "build": "1",
+      "profile_expiration": "2027-12-12",
+      "inventory": "xcrun devicectl device info apps --device DEVICE --bundle-id dev.parkerr.OmarchyCode.Rune --json-output -",
+      "scope": "Rust reference client. Installation only. No launch or physical interaction was tested.",
+      "unsigned_sha256": "a0aaeda54d80e0d2ddffe3d33d254fde5e4578196717d3f7c09862699668e1a7",
+      "executable_sha256": "d2ddf2d08f70fee404448f3b395f7a42747185775bb829443b1c6b656a625eb4",
+      "base": "a35fb7d",
+      "inputs": {
+        "Cargo.lock": "0f8a8632e90944cf401a074dc6c401a343de9a855ebe7023e93ea10175e3d037",
+        "remote/phone/Cargo.toml": "951221aaa9dda792ecee163e62854e6cc3687b539bf2a432f8a91f1477a6c586",
+        "remote/phone/src/agents.rs": "f6f139309e7ab0e678c29bbf81c6dab4f2838927a1a3d0aae17dd8685bb4c917",
+        "remote/phone/src/main.rs": "523170c42439eba7d247001cffbcbce1438f04ee8cbb18ed42280a727391e54e",
+        "remote/phone/src/view.rs": "acab79299287a66fba3d98111235598173a5aebb8cb2ac68aff957ba97c0ecb7",
+        "remote/phone/src/recovery.rs": "37b487812f5714f17a7db572540f5c59ca801c9078d5689a4ad40a059cbd2c98",
+        "remote/phone/src/queue_file.rs": "7b20ae0dd1a9758bc712fe005c8d4cdcb0c3d3e1f789d68f9773c52939525bee",
+        "remote/phone/src/files.rs": "3b505490f0e7458c307da9d34b8844d4a1828946e1d64c5ec2d694b8d058a43f",
+        "remote/phone/src/outbox.rs": "0a1a16ce82478e8abe2dc6b29ce672e840875c773b93bc0d74a590f19afca39b",
+        "remote/phone/src/net.rs": "8358b1a6e94b1ee4f069717b41fdb11f27d33f5b46851a6aa11e01535b8a3d3a",
+        "remote/phone/src/review.rs": "00ade9d00a02aefa6f7570b4bfe9e486f0e0a448b56837152c5fd2a15165a2b3",
+        "remote/phone/src/unsend.rs": "c3ee55de6355ea8d4d53586235f6c52712d8fa675dddef303a750c14a307ad7e",
+        "src/send_grace.rs": "a5e6b632bafa5198ea51aede63f435e9761799f94ac9e9e35f0d4200962f8d77",
+        "remote/link.rs": "0b8e8f5a21af4e2c31a0a01d69668e2d4f5d8495695ec52262b2828a595ebc0f",
+        "remote/live.rs": "19dd49deb9a2e65e1919e543cbf1abf12863300031277feb7f7d746fbcc16f1d",
+        "remote/upload.rs": "23d9e89ba0654b2fd9e2d2dab3a3c6f39387fb9273bde4cd0af34527ddc1963c",
+        "remote/phone/unsigned-ipa": "cfd441c3eb782eba8514c318ecd87d5f11acd55b17a0fbee96b734695e9c224c",
+        "remote/phone/ios-release.pbxproj": "f616c96943e137298b5951301a7f630c0fc52ba28b2c60df670ad0aff43f94e0",
+        "assets/icon.svg": "45307d55cb24d993bcf36aa7de3cb55e0874aaa15220640b0d485c84a7bae6e4",
+        "bin/apple-stage": "60a0aec9f8a1a1116399e0aad93a4a8378db0182fdc74f0f75d870290527d55d",
+        "bin/apple-job": "d5cc3e284f43a5a9d91edaa02055a2dc3345777efb3e219612ae4602885a7c5b",
+        "bin/apple-install": "72eadd5b22aeabb7c4f6d8205f38a9c2189b407d7b9fdc2e3d70e7473b74ebde",
+        "Cargo.toml": "849c8241e119706d58606084f1cc12be9cd9ac4b46138ba714d9f058845be4d8",
+        ".cargo/config.toml": "24765780376d6a2cd2766cd3f224979a9e976884689d6204ce60d65ff92d946d",
+        "bin/rustc-slot": "542c22751503db5f0f8474d4474eccd624d1677c4a45bfa4e11054a947035b8a"
+      }
+    },
+    "job": "python3 -B apple-job iphone-xcode",
+    "prior_installation": {
       "date": "2026-12-14",
       "stage_manifest_sha256": "7b87e5eb5c6b80e6e667b7df723c286e9035e330492adbb34eeaf0749c49a91c",
       "model": "iPhone 14 Pro Max",
@@ -81,9 +124,11 @@
       "build": "1",
       "profile_expiration": "2027-12-12",
       "inventory": "xcrun devicectl device info apps --device DEVICE --bundle-id dev.parkerr.OmarchyCode.Rune --json-output -",
-      "scope": "Rust reference client. Installation only. No launch or physical interaction was tested."
-    },
-    "job": "python3 -B apple-job iphone-xcode"
+      "scope": "Rust reference client. Installation only. No launch or physical interaction was tested.",
+      "unsigned_sha256": "9cc42a2f188bcb1073432a86982211311f704a7d0c7d0a9a03c05085146d1cf9",
+      "bytes": 17973978,
+      "lock_sha256": "52ce4463581cb95fd4c39173551c7a7f085713b1e87e37cfff6fa0d57a95ba2a"
+    }
   },
   "checks": {
     "B3-phone-recovery": {
@@ -117,8 +162,8 @@
     "D2-install": {
       "target": "physical",
       "state": "Verified",
-      "command": "python3 apple-job iphone-xcode",
-      "detail": "December 14. Rechecked the staged manifest, unsigned IPA and signing scripts against the local inputs. Xcode verified the signature. The installer and a second inventory query found P3 Code 0.1.0 build 1 on the physical iPhone.",
+      "command": "python3 -B apple-job iphone-xcode",
+      "detail": "December 14. Built with the current lockfile and checked the new IPA, stage and Xcode bundle. Xcode verified the signature. The installer and an independent inventory query found P3 Code 0.1.0 build 1 on the physical iPhone.",
       "result": "iPhone signature verified\nInstalled and confirmed iPhone app dev.parkerr.OmarchyCode.Rune"
     },
     "D2-reconnect": {
