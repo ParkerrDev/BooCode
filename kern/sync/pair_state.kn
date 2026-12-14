@@ -36,3 +36,16 @@
   words run_length[256];
   var run_frames;
   var run_packet;
+
+  # A host has one independently locked pin for one ordered pair.
+  var host_mode;
+  var host_fd;
+  var host_record;
+  var host_prior;
+  var host_prior_n;
+  var host_next;
+  var host_next_n;
+  var pair_copy;
+  var pair_copy_n;
+  words host_ancestors[6144];
+  var host_depth;
