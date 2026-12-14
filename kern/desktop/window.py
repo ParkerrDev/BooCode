@@ -3,14 +3,16 @@
 import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 import subprocess
 
 from host import HERE, Display, Workspace
 from paint import Painter
+from recovery import Autosave, Recovery
 
 
-def run(scene):
+def run(scene, recovery=None):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -68,8 +70,26 @@ def run(scene):
         dialog.choose(shell, None, answered)
 
     def close_request(shell):
+        nonlocal busy
         if busy:
             notify("Wait for the current change to finish before closing.")
+            return True
+        if autosave:
+            def saved(error):
+                nonlocal busy
+                busy = False
+                if pending:
+                    resume(error)
+                elif error:
+                    confirm(shell, "Close without saving the latest edits?",
+                            f"{error}\n\nChanges since the last private checkpoint may be lost.",
+                            ["Keep editing", "Close anyway"], shell.destroy)
+                else:
+                    shell.destroy()
+            if autosave.saved == autosave.generation:
+                return False
+            busy = True
+            autosave.flush(saved)
             return True
         if editable and window.action(12)[0] == "draft":
             confirm(shell, "Discard unsent drafts?", "Closing this window clears unsent text in all panes.",
@@ -96,14 +116,23 @@ def run(scene):
         else:
             notify(str(error))
 
-    def loaded(future):
-        nonlocal display, window, busy
+    def resume(error=None):
+        nonlocal busy
         busy = False
         area.set_cursor_from_name(None)
+        if error:
+            failed_change(error)
+        resize(area, area.get_width(), area.get_height())
+        area.queue_draw()
+        while pending and not busy:
+            key(*pending.popleft())
+
+    def loaded(future):
+        nonlocal display, window
         try:
             replacement = future.result()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            failed_change(error)
+            resume(error)
         else:
             previous, display = display, replacement
             window = display.window
@@ -111,10 +140,7 @@ def run(scene):
             painter.offsets.clear()
             previous.close()
             notice.set_visible(False)
-        resize(area, area.get_width(), area.get_height())
-        area.queue_draw()
-        while pending and not busy:
-            key(*pending.popleft())
+            resume()
         return False
 
     def action(shortcut=0, x=0, y=0):
@@ -127,10 +153,20 @@ def run(scene):
         if name == "focus":
             return dispatch(29, *args)
         if name in ("change", "reload"):
+            def transition(error):
+                if error:
+                    resume(error)
+                    return
+                request = args if name == "change" else None
+                future = worker.submit(Display, scene, window.handover(), request, recovery)
+                future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
+
             busy = True
             area.set_cursor_from_name("progress")
-            future = worker.submit(Display, scene, window.handover(), args if name == "change" else None)
-            future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
+            if autosave:
+                autosave.flush(transition)
+            else:
+                transition(None)
             return True
         notify({"draft": "This pane has an unsent draft. Clear it before replacing the pane.",
                 "full": "Close a pane to open another.",
@@ -140,6 +176,8 @@ def run(scene):
 
     def dispatch(*event):
         window.send(*event)
+        if autosave and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20):
+            autosave.changed()
         area.queue_draw()
         return True
 
@@ -230,6 +268,8 @@ def run(scene):
         title = "P3 Code (read-only snapshot)" if isinstance(scene, Workspace) else "P3 Code (offline)"
         if editable:
             title = "P3 Code (local workspace)"
+        if recovery:
+            title = f"P3 Code (local workspace, private session {recovery.slot})"
         shell = Gtk.ApplicationWindow(application=app, title=title)
         shell.connect("close-request", close_request)
         shell.set_default_size(1420, 900)
@@ -241,8 +281,9 @@ def run(scene):
         area.grab_focus()
 
     with ThreadPoolExecutor(max_workers=1) as worker:
-        display = Display(scene)
+        display = Display(scene, recovery=recovery)
         window = display.window
+        autosave = Autosave(recovery, worker, GLib, lambda: window.editors(), notify) if recovery else None
         area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
         area.connect("resize", resize)
         press = Gtk.GestureClick()
@@ -268,6 +309,8 @@ def run(scene):
         try:
             return app.run([])
         finally:
+            if autosave:
+                autosave.cancel()
             display.close()
 
 
@@ -278,6 +321,8 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
     modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
+    parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")
+    parser.add_argument("--slot", type=int, choices=range(1, 17), help="Reopen a specific private session")
     parser.add_argument("--thread", type=int, action="append", default=[],
                         help="Choose a thread instead of the saved layout. Repeat for up to four panes.")
     args = parser.parse_args()
@@ -288,11 +333,18 @@ if __name__ == "__main__":
         parser.error("choose either a sample scene or a store")
     if args.thread and not args.store:
         parser.error("--thread requires --store")
+    if args.recovery and not args.workspace:
+        parser.error("--recovery requires --workspace")
+    if args.slot and not args.recovery:
+        parser.error("--slot requires --recovery")
     if directory and not (HERE / "build/store").is_file():
         parser.error("build the store with kern/desktop/check first")
     scene = (Workspace(directory, tuple(args.thread), bool(args.workspace))
              if directory else args.scene or "split-black")
     try:
+        if args.recovery:
+            with closing(Recovery(scene, args.recovery, args.slot or 0)) as session:
+                raise SystemExit(run(scene, session))
         raise SystemExit(run(scene))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))

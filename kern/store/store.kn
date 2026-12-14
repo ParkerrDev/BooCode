@@ -1303,16 +1303,51 @@ task(1) {
     fail("store: no free draft clock name");
   }
 
-  # No clock or counter fallback. An ID still exists after retirement.
-  proc draft_random() {
+  proc random_id() {
     let fd=open(query,put(query,0,"/dev/urandom"));
     var got=0;
     while got<16 {
       let n=read(fd,head,got,16-got);
-      if n==0 { fail("store: no draft randomness"); }
+      if n==0 { fail("store: no identity randomness"); }
       got=got+n;
     }
     close(fd);
+    return 0;
+  }
+
+  # Use the same 16 big-endian bytes as the Rust workspace. Only the
+  # private recovery host asks an imported store to create an identity.
+  proc workspace_id_cmd() {
+    begin_write();
+    let t=write_threads();
+    if tab_rows[t]<1 { fail("store: no threads for recovery"); }
+    let n=put(path,dir_n,"/sync-id");
+    let start=arena_used;
+    if len(arena)-start<17 { fail("store: insufficient identity space"); }
+    if regular(n)==1 {
+      let fd=open(path,n);
+      if read_up_to(fd,17)!=16 { fail("store: invalid workspace identity"); }
+      close(fd);
+    } else {
+      random_id();
+      copybytes(arena,start,head,0,16);
+      let directory=open(path,dir_n);
+      install(directory,n,start,16);
+      close(directory);
+    }
+    var i=0;
+    while i<16 {
+      emit(hex(arena[start+i]/16));
+      emit(hex(arena[start+i]%16));
+      i=i+1;
+    }
+    emit(10);
+    return flush();
+  }
+
+  # No clock or counter fallback. An ID still exists after retirement.
+  proc draft_random() {
+    random_id();
     let off=draft_fresh;
     var i=0;
     while i<16 {
@@ -1910,6 +1945,7 @@ task(1) {
     if is(want,c,"save-layout") { return save_layout_cmd(); }
     if is(want,c,"workspace") { return workspace_cmd(0); }
     if is(want,c,"desktop-view") && argc()==3 { return workspace_cmd(1); }
+    if is(want,c,"workspace-id") && argc()==3 { return workspace_id_cmd(); }
     if is(want,c,"threads") && argc()==3 { cmd=1; }
     if is(want,c,"messages") && argc()==4 { cmd=2; }
     if is(want,c,"find") && argc()==4 { cmd=3; }

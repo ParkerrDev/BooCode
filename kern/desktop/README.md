@@ -46,6 +46,7 @@ lines and compares the boxes with the reference.
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
 | `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
+| `workspace.kn` | `layout.rs`, `session.rs` | Route pane actions and transfer editor state by thread |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -330,7 +331,7 @@ threads from the open projects.
 | Close | Ctrl+W | Remove the pane and keep its thread |
 | Select | Ctrl+1 through Ctrl+4 | Focus an open pane |
 | Reload | Ctrl+R | Read current history and the saved order |
-| Quit | Ctrl+Q | Confirm before discarding any unsent text |
+| Quit | Ctrl+Q | Confirm before discarding unsent text, or finish the private checkpoint when enabled |
 
 Click a sidebar thread to focus it or open it in the active pane. Fork
 copies through the selected version of a message. It opens a new pane
@@ -344,7 +345,7 @@ must reconstruct the first frame before the write commits. The old window
 keeps its drafts if another client changed the order or edited the fork
 target. A close, replacement or reload that would lose typing is refused.
 Selection, scroll, divider positions and text move with surviving threads
-in memory. Only thread changes and pane order persist across launches.
+in memory. By default only thread changes and pane order persist across launches.
 Private text stays out of the project drafts and prompt catalog.
 
 `panes_test.py` checks all six writes, reload, hidden drafts, caret and
@@ -352,6 +353,39 @@ divider restoration, two competing windows and a changed message version.
 It rejects a broken renderer handover and a closed confirmation pipe. It
 interrupts a child write at four offsets, checks the original threads and
 layout, retries to the exact original record and refuses a damaged checksum.
+
+### Private recovery
+
+To keep local text and selections across launches, add a private directory
+outside the store. Its parent must already exist and be trusted. The
+[session task](../recovery/README.md) creates the final directory with
+mode 0700 and its files with mode 0600. The files are unencrypted.
+
+```sh
+kern/desktop/window.py --workspace /path/to/imported-store --recovery /path/to/private-editors
+```
+
+The first launch creates a random `sync-id` in the store if missing.
+The title shows the first free desktop session number. Supply `--slot 2`
+to request session 2 explicitly. A busy slot or damaged snapshot stops
+startup. A mismatch in project, thread or parent leaves that draft parked.
+Moving an existing thread to a different pane restores the correct text
+and directed selection. A recovered draft must fit the editor budget.
+The private directory should stay local to this machine.
+
+Kern schedules a save after 400 ms of quiet or two seconds of continuous
+edits. A single worker writes all open panes together and leaves other
+drafts parked. Pane changes and normal quit wait for the newest edits.
+If a write fails the editor stays open and retries after five seconds.
+A stale revision prevents an automatic overwrite. A forced exit before
+a write completes can lose the latest edits. Attachments, rich marks and
+legacy Rust session import remain open.
+
+`recovery_test.py` exercises the compiled tasks and the GTK host's
+scheduler offscreen. It races identity creation, reserves two slots,
+reverses four panes after a narrow resize, edits during an outstanding
+save, interrupts a session, changes revisions and checks corruption,
+failed publication, clear and private file permissions.
 
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
@@ -371,6 +405,10 @@ caret height and viewport height in 64ths, with a zero payload length.
 It returns the signed vertical delta in 128ths on its own line. Events
 19 and 20 place or extend the caret at the UTF-8 byte offset in the second
 word. The next two words are the pointer position in logical points.
+Query 27 asks for a workspace action, 28 transfers the private state
+between renderers, and 29 focuses a slot. Query 30 exports only the
+editor rows for recovery. Event 31 restores one empty editor and permits
+a payload up to the full shared draft budget.
 Drafts and updated messages share 256 KiB of scratch space and compact after each edit.
 `paint_test.py` draws each scene to a Cairo image in memory and rejects
 blank frames. A twelve-line insertion checks that only the active editor

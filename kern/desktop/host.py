@@ -141,6 +141,17 @@ class Window:
             raise ValueError("Incomplete editor state.")
         return data
 
+    def editors(self):
+        self.request(30, 0, 0, 0, "")
+        prefix = self.task.stdout.read(4)
+        size = int.from_bytes(prefix, "little")
+        if len(prefix) != 4 or not 2 <= size <= 262786:
+            raise ValueError("Invalid private editor size.")
+        data = self.task.stdout.read(size)
+        if len(data) != size:
+            raise ValueError("Incomplete private editor data.")
+        return data
+
 
 @contextmanager
 def deadline(task):
@@ -217,13 +228,15 @@ def staged_change(scene, args):
 class Display:
     """A renderer with its own lifetime. Keep the old one until commit succeeds."""
 
-    def __init__(self, scene, state=None, args=None):
+    def __init__(self, scene, state=None, args=None, recovery=None):
         with ExitStack() as cleanup:
-            if args is None:
-                self.window = cleanup.enter_context(connect(scene, state=state))
-            else:
-                with staged_change(scene, args) as preview:
-                    self.window = cleanup.enter_context(connect(scene, preview=preview, state=state))
+            with ExitStack() as transaction:
+                preview = None
+                if args is not None:
+                    preview = transaction.enter_context(staged_change(scene, args))
+                self.window = cleanup.enter_context(connect(scene, preview=preview, state=state))
+                if recovery is not None:
+                    recovery.restore(self.window)
             self._cleanup = cleanup.pop_all()
 
     def close(self):

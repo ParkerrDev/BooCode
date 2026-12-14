@@ -10,6 +10,7 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | [provider](provider) | Provider runs: starting the agent command lines, reading their event streams and turning them into thread events | `src/provider*`, `src/run.rs`, `src/turn.rs`, `src/harness.rs` |
 | [store](store) | The thread store and history on Kern's own tables, storage and queries, with a one-time import of the SQLite file the Rust build writes | `src/store.rs`, `src/schema.sql`, `src/history*`, `src/recovery*` |
 | [branch](branch) | Durable forks, edits, retries, snapshots and rewinds using the store lock and log | `src/branches.rs`, `src/history*` |
+| [recovery](recovery) | Private per-window editors and autosave timing | `src/session.rs`, `src/session/drafts.rs`, `desktop/src/session.rs` |
 | [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
 
 The [offline desktop](desktop/README.md#offline-window) can open a snapshot of saved panes or selected conversations in an imported store. The [local workspace](desktop/README.md#local-workspace) saves pane order, creates threads and forks messages. The TUI, remote gateway, phone app, GitHub, brain, agent workspace and analysis still need ports.
@@ -29,7 +30,7 @@ kern/verify         # recheck the Rust references first
 ```
 
 `kern/verify` uses the build guard and two Cargo jobs by default. It
-recreates the core cases, synthetic store, imported tables, desktop scenes,
+recreates the core cases, private sessions, synthetic store, imported tables, desktop scenes,
 provider traces and Rune layout results and compares them with the checked-in
 files. The desktop generator needs an offscreen GPU backend. The
 [Rune checks](rune-needs/README.md) need the locked Rune revision,

@@ -131,6 +131,55 @@
     return flush();
   }
 
+  # Private recovery rows use the same P T B S A C N protocol as session.
+  # Only local editors are included. No transcript is sent to recovery.
+  proc export_editors() {
+    let project = column(st_panes, put(name, 0, "project"));
+    let parent = column(st_panes, put(name, 0, "parent"));
+    op = putnum(out, 4, tb_rows[st_panes]);
+    out[op] = 10;
+    op = op + 1;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      let n = cb[cell];
+      var b = 0;
+      if is_null(st_panes, r, parent) == 0 { b = int_cell(st_panes, r, parent); }
+      if op + n + 160 > len(out) { fail("too much editor text"); }
+      op = putnum(out, op, int_cell(st_panes, r, project));
+      op = putnum(out, put(out, op, " "), pane_thread(r));
+      op = putnum(out, put(out, op, " "), b);
+      op = putnum(out, put(out, op, " "), pane_number(r));
+      op = putnum(out, put(out, op, " "), anchors[r]);
+      op = putnum(out, put(out, op, " "), carets[r]);
+      op = putnum(out, put(out, op, " "), n);
+      out[op] = 10;
+      copybytes(out, op + 1, ar, ca[cell], n);
+      op = op + 1 + n;
+      r = r + 1;
+    }
+    store32(out, 0, op - 4);
+    return flush();
+  }
+
+  proc restore_editor(slot_, anchor, caret) {
+    if slot_ < 1 || slot_ > tb_rows[st_panes] { fail("invalid recovery pane"); }
+    let r = slot_ - 1;
+    let cell = draft_cell(r);
+    let n = load32(packet, 16);
+    if cb[cell] != 0 || n == 0 || anchor > n || caret > n ||
+       utf8(drafts, 0, anchor) != anchor || utf8(drafts, 0, caret) != caret {
+      fail("invalid recovered editor");
+    }
+    copybytes(ar, base_ap, drafts, 0, n);
+    ca[cell] = base_ap;
+    cb[cell] = n;
+    base_ap = base_ap + n;
+    anchors[r] = anchor;
+    carets[r] = caret;
+    return 1;
+  }
+
   proc take_state(at, n) {
     var got = 0;
     while got < n {

@@ -103,6 +103,14 @@ six other threads from the selected projects for the writable desktop.
 It always reads the saved order. Use the [branch build](../branch/README.md#desktop-pane-transactions)
 to change that order and create the associated thread in one transaction.
 
+`store DIR workspace-id` reads the 16-byte `sync-id` shared by Rust
+thread links and sync. It returns all 32 lowercase hexadecimal digits.
+If the file is absent, the first request creates it under the exclusive
+lock using random bytes, a synced private staging file, rename and
+directory sync. A malformed file stops recovery. Imports and ordinary
+desktop snapshots do not invoke this command. Keep `sync-id` with its
+store when moving it and use a separate local recovery directory.
+
 [The Rust fixture](../../examples/store_reference/panes.rs) freezes 19
 calls to `save_layout` with the error and `layout` result after each.
 [layouts.py](layouts.py) checks the sequence with continuous replay and

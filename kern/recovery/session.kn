@@ -136,7 +136,7 @@ task {
   }
 
   # Candidate columns have space for the header, 68 editors and one
-  # scratch row. Column zero is the format version.
+  # scratch row per visible pane. Column zero is the format version.
   proc at(c,r) { return col_cells[tab_first[state]+c]+r; }
   proc value(c,r) { return cv[at(c,r)]; }
 
@@ -153,7 +153,7 @@ task {
       let k=cols_used;
       cols_used=cols_used+1;
       col_cells[k]=cells_used;
-      cells_used=cells_used+70;
+      cells_used=cells_used+73;
       col_name[k]=arena_used;
       col_name_n[k]=stop-i;
       copybytes(arena,arena_used,names,i,stop-i);
@@ -437,6 +437,78 @@ task {
     return send_status(put(response,0,"ok "),editors);
   }
 
+  # An open pane has an existing thread. Keep the other editors parked.
+  # Clear empty editors before inserting, even when all slots are used.
+  proc checkpoint(count) {
+    var r=69;
+    while r<69+count {
+      if cl[at(11,r)]==0 {
+        var i=lookup(r,editors);
+        if i>0 {
+          while i<editors { copy_editor(i+1,i); i=i+1; }
+          editors=editors-1;
+        }
+      }
+      r=r+1;
+    }
+    r=69;
+    while r<69+count {
+      if cl[at(11,r)]>0 {
+        var i=lookup(r,editors);
+        if i==0 {
+          if editors==68 { fail("recovery: too many editors"); }
+          editors=editors+1;
+          i=editors;
+        }
+        copy_editor(r,i);
+      }
+      r=r+1;
+    }
+    save();
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  # Match by project, thread and parent. Address the reply to the new
+  # pane position and never overwrite a live editor from a handover.
+  proc match_panes(count) {
+    var matched=0;
+    var r=69;
+    while r<69+count {
+      let i=lookup(r,editors);
+      if i!=0 && cl[at(11,r)]==0 && cl[at(11,i)]>0 {
+        let slot_=value(8,r);
+        copy_editor(i,69+matched);
+        cv[at(8,69+matched)]=slot_;
+        matched=matched+1;
+      }
+      r=r+1;
+    }
+    return rows(69,matched);
+  }
+
+  proc panes(saving) {
+    let expected=decimal();
+    let count=decimal();
+    complete();
+    if expected<0 || count<1 || count>4 { fail("recovery: invalid pane batch"); }
+    total_text=0;
+    var r=69;
+    while r<69+count {
+      if read_header()==0 { fail("recovery: missing pane"); }
+      read_editor(r);
+      if value(6,r)==0 || value(8,r)!=r-68 { fail("recovery: invalid pane identity"); }
+      var i=69;
+      while i<r {
+        if value(6,i)==value(6,r) { fail("recovery: duplicate thread"); }
+        i=i+1;
+      }
+      r=r+1;
+    }
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    if saving==1 { return checkpoint(count); }
+    return match_panes(count);
+  }
+
   proc command() {
     let n=findbyte(header,0,line_n,32);
     cursor=n+1;
@@ -451,6 +523,8 @@ task {
     if is(header,n,"put") { return update(1); }
     if is(header,n,"clear") { return update(2); }
     if is(header,n,"replace") { return update(3); }
+    if is(header,n,"checkpoint") { return panes(1); }
+    if is(header,n,"match") { return panes(0); }
     fail("recovery: unknown command");
   }
 

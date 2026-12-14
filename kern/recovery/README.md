@@ -3,8 +3,8 @@
 [session.kn](session.kn) keeps unsent editor text and directed selections
 on this device. It runs as a child of one desktop window. It never opens
 the shared store, changes project drafts, appends a message or dispatches
-a prompt. The desktop can use the pipe API below without linking Rust or
-running Python.
+a prompt. The [local workspace](../desktop/README.md#private-recovery)
+uses the pipe API below through its GTK host.
 
 ## Build and try it
 
@@ -61,6 +61,8 @@ as exactly N UTF-8 bytes. Tabs, newlines and carriage returns are data.
 | `put REV P T B S A C N` then text | Insert or update one editor, retaining the others |
 | `clear REV P T B S` | Remove just the matching editor |
 | `replace REV COUNT` then COUNT rows | Atomically replace all editors, including parked drafts. Zero rows clears the window |
+| `checkpoint REV COUNT` then COUNT rows | Update the open panes in one save. Empty text clears that key. Other keys stay parked |
+| `match REV COUNT` then COUNT rows | Return saved drafts for empty panes using the current pane numbers |
 
 A row has header `P T B S A C N` and N text bytes.
 
@@ -74,6 +76,13 @@ A row has header `P T B S A C N` and N text bytes.
   offsets across display transformations such as rendering chips.
 - An empty `put` keeps an editor with an empty selection. Use `clear`
   to forget it. Whitespace is preserved.
+
+`match` and `checkpoint` take all one to four open panes in slot order
+with distinct positive thread IDs. Both check the supplied revision.
+The response to `match` uses the same format as `list`. A nonempty live
+editor takes precedence. A checkpoint removes cleared editors first,
+then updates or adds each nonempty editor. If a new editor would exceed
+the limit, the previous snapshot remains intact.
 
 Reads return `rows REV COUNT` followed by COUNT rows. A miss returns
 zero rows. Writes require the last observed window revision. An accepted
@@ -156,7 +165,7 @@ The window holds at most 68 editors, corresponding to four open and
 layout. It does not restore attachments, quotes, rich marks, queued sends,
 timers, focus or provider state. The terminal namespace has the same
 editor API, without the terminal grid's additional validation. There is
-no legacy session import or desktop hookup in this change. KTB1 text
+no legacy session import yet. KTB1 text
 rejects NUL. Both expanded draft bytes and the encoded image are bounded
 by 16 MiB. Rust's legacy serialized limit can fit a different amount of
 text. A crash before a checkpoint can still lose the newest edits.

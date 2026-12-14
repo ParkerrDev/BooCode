@@ -1,0 +1,219 @@
+"""Pipe transport for the private Kern session and its save timer."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import subprocess
+from time import monotonic_ns
+
+from host import HERE, Workspace, deadline
+
+SESSION = HERE / "build/session"
+ERRORS = (OSError, ValueError, subprocess.SubprocessError)
+
+
+def launch(*args):
+    return subprocess.Popen([SESSION, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+
+
+def finish(task):
+    if task is None:
+        return
+    with task:
+        try:
+            task.stdin.close()
+            task.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            task.kill()
+
+
+def line(task):
+    row = task.stdout.readline(384)
+    if not row.endswith(b"\n"):
+        task.kill()
+        message = task.stderr.read(4096).decode(errors="replace").strip()
+        raise ValueError(message or "Private recovery stopped unexpectedly.")
+    return row.strip().split()
+
+
+def status(task, expected):
+    answer, *fields = line(task)
+    if answer == b"conflict":
+        raise ValueError("The private session changed. Your edits are still in this window.")
+    if answer != expected:
+        raise ValueError("Unexpected private session response.")
+    return tuple(map(int, fields))
+
+
+class Recovery:
+    """The timer runs on the UI thread. One worker owns session writes and reads."""
+
+    def __init__(self, scene, directory, slot=0):
+        if not isinstance(scene, Workspace) or not scene.editable:
+            raise ValueError("Private recovery requires a writable workspace.")
+        directory = Path(directory).absolute()
+        if directory.resolve().is_relative_to(scene.directory.resolve()):
+            raise ValueError("Choose a private recovery directory outside the store.")
+        if directory.is_symlink() or (directory.exists() and directory.stat().st_uid != os.getuid()):
+            raise ValueError("Use a private directory owned by the current user.")
+        result = subprocess.run([HERE / "build/store", scene.directory, "workspace-id"],
+                                capture_output=True, timeout=15)
+        if result.returncode:
+            raise ValueError(result.stderr.decode(errors="replace").strip())
+        self.args = (directory, result.stdout.decode("ascii").strip(), "desktop")
+        self.slot = slot
+        self.revision = None
+        self.task = self.timer = None
+        try:
+            self.reserve()
+            self.timer = launch("timer")
+        except BaseException:
+            self.close()
+            raise
+
+    def reserve(self):
+        self.task = launch(*self.args, str(self.slot))
+        with deadline(self.task):
+            slot, revision, _ = status(self.task, b"ready")
+        if self.revision is not None and (self.slot, self.revision) != (slot, revision):
+            raise ValueError("Private recovery changed during an interrupted save. Keep this window open.")
+        self.slot, self.revision = slot, revision
+
+    def close(self):
+        finish(self.task)
+        finish(self.timer)
+        self.task = self.timer = None
+
+    def delay(self, event):
+        self.timer.stdin.write(f"{event} {monotonic_ns() // 1000000}\n".encode())
+        self.timer.stdin.flush()
+        delay, = line(self.timer)
+        return int(delay)
+
+    @contextmanager
+    def request(self, verb, snapshot):
+        try:
+            if self.task is None:
+                self.reserve()
+            with deadline(self.task):
+                self.task.stdin.write(f"{verb} {self.revision} ".encode() + snapshot)
+                self.task.stdin.flush()
+                yield self.task
+        except ERRORS:
+            finish(self.task)
+            self.task = None
+            raise
+
+    def save(self, snapshot):
+        with self.request("checkpoint", snapshot) as task:
+            revision, _ = status(task, b"ok")
+            if revision != self.revision + 1:
+                raise ValueError("Invalid private session revision.")
+            self.revision = revision
+
+    def restore(self, window):
+        with self.request("match", window.editors()) as task:
+            revision, count = status(task, b"rows")
+            if revision != self.revision or not 0 <= count <= 4:
+                raise ValueError("Invalid saved pane count or revision.")
+            total = 0
+            for _ in range(count):
+                _, _, _, slot, anchor, caret, size = map(int, line(task))
+                total += size
+                if size <= 0 or total > 262144:
+                    raise ValueError("Saved drafts exceed the desktop text limit.")
+                text = task.stdout.read(size)
+                if len(text) != size:
+                    raise ValueError("Incomplete saved draft.")
+                window.send(31, slot, anchor, caret, text.decode())
+
+
+class Autosave:
+    """Coalesce pending edits. A navigation or quit waits for the newest generation."""
+
+    def __init__(self, recovery, worker, glib, snapshot, notify):
+        self.recovery = recovery
+        self.worker = worker
+        self.glib = glib
+        self.snapshot = snapshot
+        self.notify = notify
+        self.generation = self.saved = self.wakeup = 0
+        self.writing = False
+        self.continuation = None
+
+    def cancel(self):
+        if self.wakeup:
+            self.glib.source_remove(self.wakeup)
+            self.wakeup = 0
+
+    def schedule(self, event):
+        self.cancel()
+        try:
+            delay = self.recovery.delay(event)
+        except ERRORS as error:
+            self.notify(f"Private autosave timer stopped. {error}")
+            return
+        if delay >= 0 and not self.writing:
+            self.wakeup = self.glib.timeout_add(max(1, delay), self.poll)
+
+    def changed(self):
+        self.generation += 1
+        self.schedule(1)
+
+    def poll(self):
+        self.wakeup = 0
+        try:
+            delay = self.recovery.delay(0)
+        except ERRORS as error:
+            self.notify(f"Private autosave timer stopped. {error}")
+            return False
+        if delay == 0:
+            self.start()
+        elif delay > 0:
+            self.wakeup = self.glib.timeout_add(delay, self.poll)
+        return False
+
+    def flush(self, continuation):
+        if self.saved == self.generation:
+            continuation(None)
+        else:
+            self.continuation = continuation
+            self.start()
+
+    def start(self):
+        self.cancel()
+        if self.writing:
+            return
+        generation = self.generation
+        try:
+            data = self.snapshot()
+        except ERRORS as error:
+            self.finish(error)
+            return
+        self.writing = True
+        future = self.worker.submit(self.recovery.save, data)
+        future.add_done_callback(lambda f: self.glib.idle_add(self.complete, generation, f))
+
+    def complete(self, generation, future):
+        self.writing = False
+        try:
+            future.result()
+        except ERRORS as error:
+            self.finish(error)
+            return False
+        self.saved = generation
+        if self.generation == generation:
+            self.finish(None)
+        elif self.continuation:
+            self.start()
+        else:
+            self.schedule(0)
+        return False
+
+    def finish(self, error):
+        self.schedule(3 if error else 2)
+        callback, self.continuation = self.continuation, None
+        if callback:
+            callback(error)
+        elif error:
+            self.notify(f"Private drafts could not be saved. {error}")
