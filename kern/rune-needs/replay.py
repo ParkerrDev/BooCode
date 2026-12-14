@@ -156,6 +156,10 @@ def verify_rust(folder, checkout):
             depinfo = lib.with_name(lib.stem[3:] + ".d")
             if name == "parley_engine" and str(checkout/"vendor/parley_engine") not in depinfo.read_text():
                 raise ValueError(f"wrong Parley engine build in {depinfo}")
+            if name == "icu_properties" and "/icu_properties-2.4.0/" not in depinfo.read_text():
+                raise ValueError(f"wrong bracket properties in {depinfo}")
+            if name == "unicode_segmentation" and "/unicode-segmentation-1.14.0/" not in depinfo.read_text():
+                raise ValueError(f"wrong grapheme rules in {depinfo}")
             if name == "icu_segmenter" and "/icu_segmenter-2.4.0/" not in depinfo.read_text():
                 raise ValueError(f"wrong line segmenter build in {depinfo}")
             if name.startswith("rune_") and str(checkout/"crates") not in depinfo.read_text():
@@ -173,6 +177,8 @@ def verify_rust(folder, checkout):
         return exe
 
     check_words(folder, probe, artifacts)
+    probe("bidi", ["rune_text", "rune_core", "parley_engine", "icu_properties",
+                   "unicode_segmentation"])
     probe("visual", ["rune_edit", "rune_core", "rune_text", "parley"])
     line = probe("line", ["rune_taffy", "taffy"])
     assert frozen_panes(line) == PANES.read_text()
@@ -227,6 +233,10 @@ def main():
         live = verify_rust(folder, checkout) if args.rust else None
         if not args.rust:
             check_words(folder, None, ())
+        bidi = [sys.executable, "-B", RUNE/"bidi/test_bidi.py"]
+        if args.rust:
+            bidi.extend(["--rust18", folder/"bidi"])
+        subprocess.run(bidi, cwd=ROOT, check=True)
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
             navigation.extend(["--rust18", folder/"visual"])

@@ -30,6 +30,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
 | a5c1fd5, rune/linebreak | 122867 scalar flags, 1044 wraps, 450 also measured from Inter | 8 boundary paragraphs, 26 rejections and 2 shaping errors |
 | 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
+| 57e1ddd, rune/bidi | Parley Analyzer and Rune layout_rich_with, 7601 paragraphs, 315 measured layouts and 534 visual lines per pin | 12 controls, 27 rejections, 4 mutations and 20000 optional stress cases per pin |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -142,6 +143,83 @@ fields need a different buffer strategy. Splitting at arbitrary offsets
 can change the result. The stream rejects malformed UTF-8, carets inside
 a scalar, invalid versions, truncated input and requests beyond 131072.
 Visual bidi movement, pills, multiple carets and IME composition remain separate.
+
+## Bidirectional plain fields
+
+Use shared `rune/bidi` with **version 18** for the desktop pin. This is
+a new analysis and visual-order interface. The existing editor still
+uses its current navigation and rendering. For one field layout, keep
+the original logical UTF-8 bytes and the editor's byte offsets.
+
+1. Use the shared `rune/bidi/bidi.kn` include order. Reuse the current
+   field cluster imports, grapheme scanner, `gb_text` and `gb_stops`.
+   Add the data, rules, layouts, storage and procedures. Skip the replay
+   header, request buffer and main.
+2. Before measuring the plain field, check `0 <= n <= 65536`, copy
+   `ar[s,s+n)` with `copybytes(gb_text,0,ar,s,n)`, then call
+   `bd_analyze(n,0,18)`. This supplies automatic base direction. Modes
+   1 and 2 force LTR and RTL. Keep a single analysis across soft wraps.
+   A single Parley layout uses one base even through a newline. Submit
+   separate slices for independent paragraphs, rebasing offsets by `s`.
+3. Read `bd_size[0].base` and the logical scalar levels in `bd_levels`.
+   Use them for direction-aware shaping. Until that exists, keep the
+   current fallback for runs the font path cannot shape. Do not pass
+   a reversed string into [shape](../desktop/src/text.kn).
+4. Use the untrimmed ends at `note_line` in the same
+   [text pass](../desktop/src/text.kn). Set `bd_lines[row].stop` to
+   `atoms[stop-1].stop - s` when stop is positive, otherwise zero.
+   Preserve trailing spaces and hard breaks. Keep CRLF together. Use
+   `wrap_stop` to land on shared font and grapheme edges. After the
+   final line call `bd_order(lines)` with the number of rows returned by
+   `wrap_mode`. A final newline can repeat the last end for its empty row.
+5. Iterate `bd_runs[0..bd_size[0].runs)` in visual order and read
+   `row,first,last,level`. For each offset from zero to `last-first-1`,
+   `bd_index(first,last,level,offset)` returns a logical index into
+   **bd_atoms**, separate from the desktop's measured atoms. Join by
+   byte range `[s+start,s+stop)`. Keep each shaped cluster intact.
+   Odd levels traverse from the high logical end. Use those directions
+   for leading and trailing edges before implementing hit testing or
+   caret motion. The [visual line](#visual-line-navigation) x helpers
+   still require LTR geometry.
+
+The limits are 65536 bytes, 65537 rows, 125 explicit levels, bracket
+depth 63 and 262144 sequence visits. Validate the size before copying.
+A grapheme takes its first scalar's level for the visual walk. Scalars
+retain independent levels for shaping. This check covers logical
+ordering and direction. Arabic joining, glyph mirroring, mark placement,
+font fallback for these scripts, ligature geometry, selection painting,
+mixed-direction movement, pills and IME still need separate work.
+
+The [replay](replay.py) links the desktop's Parley engine, rune-text,
+rune-core, ICU properties and unicode-segmentation for `--rust`.
+The public probe also ran against Rune 6310d14. Both engines use
+parley_data 0.12.0 for bidi classes. A first pass using ICU's own class
+map failed on U+05C8. In `X\u05C8Y` both analyzers give levels 0, 1, 0,
+but the desktop grapheme starts are bytes 0 and 3 and the older version
+also starts one at byte 1. The shared test freezes each profile separately.
+Rune's measured line and visual cluster captures use embedded Inter at
+16 px, scale one, system fonts off, no pretty wrapping, and unwrapped,
+44 px and 80 px widths. They compare actual byte intervals and direction
+from each line's visual clusters. The analyzer-only cases compare base,
+all scalar levels and grapheme starts. Every walk checks coverage and
+maximal same-level runs per row.
+
+For a longer comparison, pass both pinned probe paths to the shared
+`rune/bidi/test_bidi.py --rust17 EXE17 --rust18 EXE18 --stress` with the
+Kern root on PYTHONPATH. This adds 20000 seeded separator and formatting
+control cases per version. Both targets matched all of them. The first
+stack-based pairing missed 246 cases per pin. Parley joins a run ending
+in an isolate to the next same-level run starting with PDI, even after
+a separator clears the stack. The shared regression and the visit
+limit cover this behavior.
+The ten solver laws cover the pure decisions. Four changed decisions
+must each produce E34. The task loops rely on differential testing.
+
+The seven upstream tests selected by `cargo test --locked --offline
+-p rune-text --lib --no-default-features --features embedded-fonts
+-- bidi` passed on the shared pin. For that test build the source export
+needs the pinned Geist files from www and site. The probe itself only
+needs the embedded fonts.
 
 ## Visual line navigation
 
