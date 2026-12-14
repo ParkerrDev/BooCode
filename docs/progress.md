@@ -951,6 +951,76 @@ explain where exact integer arithmetic can differ from the Rust
 floating-point display. These offscreen checks used synthetic data.
 Live account collection and reset redemption remain open.
 
+### Linked Codex accounts and the desktop host, December 14
+
+**G13-limits remains partial.** At `a5724b2` the [Kern desktop](../kern/limits/README.md#read-linked-codex-accounts)
+can check linked folders with an explicitly selected executable. Ctrl+L
+opens Usage limits, including hidden profiles. The desktop can add,
+link, hide, show and unlink profiles. It checks sign-in, displays remaining
+usage, banked credits and the next expiry, and labels incomplete totals.
+The first results can appear while slower accounts are still checking.
+
+The [Rust desktop](../desktop/src/accounts.rs#L650) schedules checks
+for up to 64 signed-in profiles with assigned caches every five minutes.
+The [client](../src/provider/discovery.rs#L43) starts an app-server and
+[reads account status](../src/provider/discovery.rs#L158). The
+[quota projection](../src/provider/discovery/limits.rs#L16) and
+[account display](../src/accounts/usage/codex.rs#L43) supply the reference
+values. [Redemption](../desktop/src/limits.rs#L317) is a separate operation.
+The Kern desktop checks status before querying usage, retains results in
+memory and checks again five minutes after completion while the page is
+open. It does not initiate sign-in or redeem credits. A linked profile
+counts as custom and cannot send through the current preset launcher.
+
+On strixy, run these checks serially with the cached Rust dependencies
+and the Kern checkout available. The run used shared sources at
+`2ecd7483823fbab3c4d757c4cb6b6b0da4f7e413` and a local compiler with SHA-256
+`4bbceb6c75a877fcc958607d61d164e81fe50fe433b29692a72cd66400f8c5cb`.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard kern/accounts/check --check-rust
+bin/guard kern/accounts/check
+bin/guard kern/limits/check --rust
+P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check
+bin/guard python3 -B tests/boundaries.py
+```
+
+The [profile tests](../kern/accounts/links_test.py) matched six Rust
+projections and rejected conflicting writers. The [projection tests](../kern/limits/reading_test.py)
+matched 111 synthetic results against freshly compiled Rust helpers.
+The [transport tests](../kern/limits/probe_test.py) covered interrupted
+notifications, missing accounts, timeouts, cancellation and cleanup.
+The [desktop tests](../kern/desktop/live_limits_test.py) exercised both
+viewports, 64 linked folders, hidden and signed-out profiles, partial
+responses, stale results, restart of the timer and parked undo. All
+17 desktop scenes passed. Formatting, ShellCheck, Clippy on the libraries
+and the two new Rust reference programs, and the file inventory passed.
+
+On an isolated Omarchy desk the running GTK window opened a disposable
+two-pane workspace. Ctrl+L showed two quota windows for two synthetic
+accounts. A third profile was signed out. Opening a card, cancelling
+Unlink and pressing Ctrl+R kept the association and repeated the checks.
+No real accounts, login, reset, delivery or external service were tested.
+The folder chooser still needs a platform test.
+
+**Source counts at `8fead79`.** The [inventory](boundaries.md#kern-port)
+previously classified the Python hosts as development tools. The check
+now follows local imports from both entry points. It counts 30,082
+nonblank lines in 165 Kern files (85.3%) and 5,177 in 29 Python host files
+(14.7%). The running desktop used Python, GTK 4, Pango, Cairo and a native
+Kern task. The count excludes the Rust reference, external dependencies,
+reference fixtures and work with no implementation. The
+[completion rule](goal.md#completion-rule) still has an incomplete
+workflow inventory. Four of 42 aggregate checks are verified, 37 are
+partial and one is stale. Nine benchmark groups remain unverified.
+
+All five parallel runs stopped on the provider quota. This integration
+recovered the unfinished profile and quota work without changing their
+checkouts. Resume terminal Rewind, desktop startup measurement and
+mixed-direction editing from the existing work. Confirm real account
+behavior separately and preserve explicit approval for any credit use.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
