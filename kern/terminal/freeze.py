@@ -51,7 +51,7 @@ def build():
     exe = WORK / "oracle"
     args = ["bin/rustc-slot", "rustc", "--edition=2024", "-Funsafe_code", "-Dwarnings",
             "-Adead_code", "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
-    for name in ("anyhow", "omarchycode", "serde", "crossterm", "unicode_width", "rusqlite"):
+    for name in ("anyhow", "omarchycode", "serde", "crossterm", "unicode_width", "unicode_segmentation", "rusqlite"):
         args += ["--extern", f"{name}={libs[name]}"]
     subprocess.run([*args, fixture, "-o", exe], check=True, cwd=ROOT)
     return exe
