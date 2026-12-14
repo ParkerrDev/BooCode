@@ -14,6 +14,9 @@ def frames(data):
             yield None
             return
         (n,) = struct.unpack_from("<I", data, at)
+        if n == 0 or n > len(data) - at - 4:
+            yield None
+            return
         yield data[at + 4 : at + 4 + n]
         at += 4 + n
 

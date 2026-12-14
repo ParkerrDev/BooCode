@@ -28,6 +28,9 @@ thousands of cases.
 | `quote_location` | `src/citation.rs` `Citation::validate` (location, hash and span; `src/work.rs` `valid_turn`) | 53 |
 | `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 535 |
+| `message_action` | `src/branches.rs` point, revise, branch and retry, `src/store.rs` title | 486 |
+| `snapshot_title` | `src/branches.rs` snapshot_branch | 52 |
+| `send_grace` | `src/send_grace.rs` and the countdown decisions in `src/tui/hold.rs` | 324 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -38,6 +41,31 @@ find the line in `core.kn`.
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
 
+## Conversation decisions
+
+Rust at `bf27a81` supplies the reference. The generator creates its own
+temporary workspace, seeds synthetic rows, invokes public Rust operations
+and stops on unexpected storage errors. The product code stays in Rust.
+No provider runs. The Kern task returns decisions and has no database.
+
+- `message_action` receives the action, status, role, expected revision,
+  prior prompt, old text, optional replacement, undo and redo heads,
+  current revision and title. A dash stands for a missing prior prompt
+  or revision. A replacement starts with `=`. Empty stack heads mean
+  exhausted. The result records the new revision, redo flag and title
+  or the fork action, prefix count, title and exact retry text. Cases
+  cover live snapshots, stale editors, unchanged branches, 128 KiB
+  prompts, 2 MiB replies and the first user's 72-scalar title. The
+  transcript has at most one prior user message. Stack persistence,
+  attachments, full transcript copies and rewind remain outside this rule.
+- `snapshot_title` checks empty sources and folder, project and identity
+  constraints. Combined titles stop at 96 scalars even inside the separator.
+- `send_grace` takes text, attachment count, event and elapsed milliseconds.
+  The generator uses Rust validation, local command detection and
+  `SEND_GRACE` with a simulated clock. It projects one event on a pending
+  send, including escape, second submit, closed desk and deadline ticks.
+  It does not run the TUI, save a session, arm a real timer or dispatch.
+
 ## Reference cases
 
 `examples/kern_core_reference` (a Rust example in this repository) freezes
@@ -46,8 +74,23 @@ the reference. For each piece it writes `reference/NAME.in`, `NAME.out` and
 changes on purpose:
 
 ```sh
-cargo run --example kern_core_reference -- kern/core/reference
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
+work=$(mktemp -d /var/tmp/p3-core.XXXXXXXX)
+bin/guard cargo test --locked --offline --test drafts --test interface
+bin/guard cargo clippy --locked --offline --example kern_core_reference -- -D warnings
+bin/guard cargo run --locked --offline --example kern_core_reference -- "$work/core"
+diff -qr kern/core/reference "$work/core"
+bin/guard kern/core/check
 ```
+
+The task accepts less than 16 MiB of framed input per invocation.
+On x86-64 Linux, Rust 1.99.0 with the locked dependencies and Kern
+`c3d805a` with concurrent changes, the check compares exact output,
+exit status and stderr. `controls.py` then builds deliberate mistakes.
+Each must run normally and change at least one framed answer. Controls
+cover title length, CRLF, stale and running edits, revision stacks, reply
+size, retry restrictions, merged titles, withdrawal and deadline equality.
 
 Most rules take text. `image_type` and `palette` take raw bytes, as the Rust
 code does, so their fields are never tagged `!`; `palette` checks UTF-8

@@ -15,11 +15,13 @@ use std::{fs, path::Path};
 
 mod cases;
 mod checks;
+mod conversation;
 mod links;
 mod names;
 mod prefs;
 mod providers;
 mod quotes;
+mod workspace;
 use cases::{Cases, Rule, malformed, sample};
 
 /// `thread_link::pull_label`: one field, always a value.
@@ -100,6 +102,7 @@ fn main() -> Result<()> {
     let dir = Path::new(&dir);
     fs::create_dir_all(dir)?;
     let mut pieces = vec![(Rule::text("pull_label", 1, pull_label), pull_inputs())];
+    conversation::freeze(dir)?;
     pieces.extend(links::pieces());
     pieces.extend(names::pieces());
     pieces.extend(checks::pieces());
