@@ -144,11 +144,59 @@ fn result(start: BranchStart) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+// The native CLI prints Kern table bodies. Compare against Rust reads made
+// through fresh connections after the write transaction has returned.
+fn views(store: &Store, id: i64, output: &mut fs::File) -> Result<()> {
+    use std::fmt::Write as _;
+    let mut threads =
+        String::from("id project parent title provider status model folder effort fast pull\n");
+    let optional = |s: Option<&str>| -> Result<String> {
+        Ok(match s {
+            Some(value) => serde_json::to_string(value)?,
+            None => "~".into(),
+        })
+    };
+    for t in store.snapshot()?.threads {
+        let parent = t.parent.map_or_else(|| "~".to_owned(), |v| v.to_string());
+        writeln!(
+            threads,
+            "{} {} {parent} {} {} {} {} {} {} {} {}",
+            t.id,
+            t.project,
+            serde_json::to_string(&t.title)?,
+            serde_json::to_string(&t.provider)?,
+            serde_json::to_string(&t.status)?,
+            optional(t.model.as_deref())?,
+            optional(t.folder.as_deref())?,
+            optional(t.effort.as_deref())?,
+            u8::from(t.fast),
+            optional(t.pull.as_deref())?
+        )?;
+    }
+    field(&mut *output, threads.as_bytes())?;
+    let mut messages = String::from("id role body edited can_redo version organization\n");
+    for m in store.messages(id)? {
+        writeln!(
+            messages,
+            "{} {} {} {} {} {} {}",
+            m.id,
+            serde_json::to_string(&m.role)?,
+            serde_json::to_string(&m.body)?,
+            u8::from(m.edited),
+            u8::from(m.can_redo),
+            m.version,
+            u8::from(m.organization)
+        )?;
+    }
+    field(output, messages.as_bytes())
+}
+
 struct Trace {
     workspace: Workspace,
     images: tempfile::TempDir,
     calls: fs::File,
     results: fs::File,
+    views: fs::File,
     step: u32,
 }
 
@@ -173,6 +221,7 @@ impl Trace {
                 ensure!(ok, "unexpected success for thread {}", start.thread);
                 let id = start.thread;
                 field(&mut self.results, &result(start)?)?;
+                views(&self.workspace.store, id, &mut self.views)?;
                 self.checkpoint()?;
                 Ok(id)
             }
@@ -185,6 +234,23 @@ impl Trace {
                 Ok(0)
             }
         }
+    }
+
+    // Identical requests have a deterministic serial history even when
+    // several CLI processes compete. The first four can also be compacted.
+    fn writers(&mut self) -> Result<()> {
+        use Call::{Fork, Snapshot};
+        for call in [
+            Snapshot(6, None),
+            Snapshot(6, None),
+            Fork(23, Some(0), Some("edited local prompt"), false),
+            Fork(23, Some(0), Some("ordinary prompt"), true),
+            Snapshot(1, Some(2)),
+            Snapshot(1, Some(2)),
+        ] {
+            self.call(call, true)?;
+        }
+        Ok(())
     }
 
     fn forks(&mut self) -> Result<()> {
@@ -312,6 +378,7 @@ impl Trace {
         self.call(Rewind(1, "finished"), true)?;
         self.call(Rewind(4_294_967_320, "child"), true)?;
         self.call(Checked(&live, true), true)?;
+        self.call(Checked(&live, true), false)?;
         self.call(Rewind(5, "live"), false)?;
         Ok(())
     }
@@ -343,8 +410,10 @@ pub fn freeze(dir: &Path) -> Result<()> {
         step: 0,
         calls: fs::File::create(out.join("calls.in"))?,
         results: fs::File::create(out.join("calls.out"))?,
+        views: fs::File::create(out.join("views.out"))?,
     };
     trace.checkpoint()?;
+    trace.writers()?;
     trace.forks()?;
     trace.snapshots()?;
     trace.rewinds()?;

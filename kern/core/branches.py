@@ -99,7 +99,7 @@ def trace(exe, work, compact):
                 history += frame
         except Exception as error:
             raise AssertionError(f"case {i}, {unpack_from('<5q', request)}") from error
-    if steps != len(log.transactions) or (steps, errors) != (26, 36):
+    if steps != len(log.transactions) or (steps, errors) != (32, 37):
         raise AssertionError((steps, errors, len(log.transactions)))
 
 
@@ -175,5 +175,5 @@ if __name__ == "__main__":
     exe, work = map(Path, sys.argv[1:])
     trace(exe, work, False)
     trace(exe, work, True)
-    print("ok   branches (26 commits and 36 rejections, log replay and fresh tables)")
+    print("ok   branches (32 commits and 37 rejections, log replay and fresh tables)")
     controls(exe, work)

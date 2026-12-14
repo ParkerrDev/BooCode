@@ -27,12 +27,8 @@ for cases in "$here"/reference/*.in; do
   fi
 done
 if [[ $status == 0 ]]; then
-  # The compiler uses one trusted root for both private and public includes.
-  mkdir -p "$work/forms" "$work/text/props" "$work/tables"
-  cp -R "$KERN_TREE/forms/native" "$work/forms/"
-  cp "$KERN_TREE/text/props/white_space.kn" "$work/text/props/"
-  cp "$here"/branch*.kn "$work/"
-  "$KERN" --json build "$work/branch_driver.kn" --include "$work" --io -o "$work/branch"
+  mkdir "$work/tables"
+  python3 -B "$here/../branch/build.py" --planner "$work/branch"
   python3 -B "$here/branches.py" "$work/branch" "$work/tables"
   python3 -B "$here/controls.py" "$KERN" "$work" "$KERN_TREE"
 fi

@@ -1,0 +1,133 @@
+# Durable conversation branches
+
+Build the native store with [branch commands](commands.kn) from the
+repository root. The output is a single Kern executable. It uses the
+same store directory, lock and log as the ordinary store build.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+source kern/env.sh
+work=$(mktemp -d /var/tmp/p3-branch.XXXXXXXX)
+bin/guard python3 -B kern/branch/build.py "$work/store"
+```
+
+[build.py](build.py) stages Kern's native forms and whitespace helpers
+with the private [branch planner](../core/branch.kn). The compiler
+resolves includes under one directory. The helper adds declarations,
+procedures and command dispatch to a temporary copy of
+[store.kn](../store/store.kn). It checks each insertion site occurs once.
+The direct store build stays available for existing consumers and does
+not include the extra commands. Python only runs during build and tests.
+
+## Commands
+
+Run `store DIR COMMAND` on a store containing the imported tables.
+Arguments are decimal integers. A version of zero requires an unedited
+message. Omitting the version skips that check. Standard input is raw
+UTF-8 through EOF, including any trailing newline. Use `printf %s`
+when sending a turn. Commands without input do not wait for EOF.
+
+| Command and arguments | Standard input | Operation |
+| --- | --- | --- |
+| `branch MESSAGE [VERSION]` | None | Copy through the selected message, even during a run |
+| `branch-edit MESSAGE [VERSION]` | Replacement | Fork and revise the copy |
+| `retry MESSAGE [VERSION]` | None | Return the prompt and files, copying only earlier messages |
+| `retry-edit MESSAGE [VERSION]` | Replacement | Retry with the submitted text under Rust's edit rules |
+| `snapshot THREAD [SECOND]` | None | Copy one saved transcript or concatenate two compatible sources |
+| `rewind THREAD` | Turn | Fork before the latest local request, allowing a matching live turn to stop |
+| `rewind-checked THREAD PROMPT REVISION MAY_STOP` | Turn | Check the preview, permitting cancellation only if `MAY_STOP` is 1 |
+
+The result is a Kern table with columns `thread prompt token name mime size`.
+The first row contains the new ID and optional prompt. Further rows
+repeat the ID and describe each retry file in attachment ID order.
+Missing values are `~`. No provider starts. Reopen with `threads`,
+`messages ID` or `table NAME 1` for the full stored rows.
+
+The CLI reads request text before locking and rejects input over 2 MiB
+after the first excess byte. The planner applies role-specific limits.
+Under `begin_write()` it checks the committed log, replays current rows,
+checks versions and scopes, and allocates IDs. A complete damaged final
+frame or invalid full header stops the write. A short final append can
+be trimmed by the store after validation. One `tx_commit()` publishes
+the entire copy, including both stop flags for a live rewind. Output
+starts after the store syncs and closes the log. The lock lasts until
+process exit. If the response is lost after publication, reopen and
+inspect the store before retrying. Repeating a fork can create another
+thread.
+
+## Compaction and limits
+
+At P3 revision `869fa1d`, eight of the eighteen tables changed in this
+trace can be compacted. They are `threads`, `messages`, `prompts`,
+`revisions`, `message_versions`, `context_versions`,
+`conversation_branches` and `thread_speed`. The other ten need the
+following schemas in the store compactor. Each uses its first integer
+column as the key. A question mark marks a nullable value.
+
+| Table | Columns after the key |
+| --- | --- |
+| `thread_models` | `model text` |
+| `thread_effort` | `level text` |
+| `thread_folders` | `path text` |
+| `thread_merges` | `source integer?`, `through integer?` |
+| `provider_transfers` | `sender text`, `recipient text` |
+| `transfer_details` | `sender_model text?`, `shared_messages integer?`, `shared_bytes integer?`, `shared_files integer?` |
+| `prompt_models` | `provider text`, `model text?`, `effort text?` |
+| `message_citations` | `quotes text` |
+| `attachments` | `message integer`, `source text`, `name text`, `mime text`, `bytes integer`, `content bytes?` |
+| `live_turns` | `turn text`, `openair_stop integer`, `stopping integer` |
+
+When even one unsupported table occurs in the log, `compact` exits 2
+with `store: unsupported table in change log` before replacing files.
+Keep the entire log. Reads and further appends still replay it.
+The check reports the actual refusal list for the compiled store.
+Until these schemas are supported, long histories can reach native
+capacity limits. The planner shares a 160 MiB arena with the store.
+KTL1 limits each transaction to 16 MiB and 65,536 changes. The reader
+retains at most 262,144 changes and 2,097,152 logged cells.
+
+## Verification
+
+```sh
+bin/guard cargo run --locked --offline --example kern_core_reference -- "$work/fresh"
+bin/guard diff -qr kern/core/reference "$work/fresh"
+bin/guard kern/core/check
+bin/guard kern/branch/check
+bin/guard kern/store/check
+bin/guard python3 -B tests/boundaries.py
+```
+
+The [Rust reference](../../examples/kern_core_reference/branches.rs)
+records return values, complete row changes and fresh reads from
+`Store::snapshot` and `Store::messages`. [persistent.py](persistent.py)
+runs 69 operations in independent CLI processes. For 32 commits it
+compares the result, one complete new record, every affected table and
+both reopened views. For 37 rejections it requires the Rust error, empty
+stdout and unchanged table and log bytes.
+
+Four successful compactions must match the Rust checkpoints. The full
+history must survive a refused compaction. Each changed schema is checked
+separately for exact replacement or byte-preserving refusal. Two writers
+compete on each of a snapshot, a two-source merge and a checked live
+rewind. They must wait for exclusive and shared locks and observe history
+installed while waiting. Only one live stop can succeed.
+
+A child-only file size limit cuts a merge and a live rewind after 35 bytes
+of their records. Reopened readers must see the previous Rust state,
+a stale write must leave the torn tail intact, and a valid retry must
+restore one complete record. Other checks cover invalid input, lock
+failure, damaged tables and records, and an oversized copy across two
+valid log records. These Linux tests cover local process and file errors.
+Power loss and physical storage faults remain untested.
+
+The x86-64 Linux run used P3 base `869fa1d`, frozen reads from `15668f8`
+and the shared Kern tree at `dbe00da`. Compiler SHA-256 was
+`23ea4879be8d7b293086bb577aabafdfb4fc89a4bdaa8bab91426be0611e2525`.
+Fresh reference output matched byte for byte. All three checks above
+passed, including the existing 25 store queries on both builds.
+
+A separate compatibility run staged the committed store sources and
+fixtures from `7c7d0a3` in a temporary directory. The branch suite and
+that revision's layout and thread creation suites passed on the same
+binary. That revision adds compaction for `thread_folders`, leaving
+the other nine schemas in the table above unsupported.

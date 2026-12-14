@@ -4,7 +4,7 @@ The core rules cover thread links, model names, citations, send grace,
 drafts, branches and the model catalog. `core.kn` shares text helpers across
 29 rules. `core RULE` reads framed cases on standard input and writes framed
 results. The suite checks 21,226 frozen cases, six window size checks and
-55 negative controls. [Branch transactions](#branch-transactions) add 62
+55 negative controls. [Branch transactions](#branch-transactions) add 69
 operations over native tables and separate controls.
 
 ## Pieces
@@ -182,21 +182,23 @@ Those rows in `br_attachments` contain the original token, name, MIME and
 byte count in columns 2 through 5. Copy them before releasing the arena.
 Rewind callers can load the new thread by its ID. A live rewind changes
 both stop flags in the same transaction as the copy. Dispatch remains a
-separate action. Wiring the store command and exercising locking and
-durability through that command remain with the store owner.
+separate action. The [branch-enabled CLI](../branch/README.md) runs
+this sequence through the store's exclusive lock and durable append.
+Its check compares fresh `threads` and `messages` output with Rust reads
+after each successful write.
 
 ### Comparisons and limits
 
-The Rust example edits and undoes messages, then runs 62 calls against one
+The Rust example edits and undoes messages, then runs 69 calls against one
 disposable workspace. It checkpoints after each success and checks the
 database change counter after each rejection. `freeze_branches.py` reads
 those temporary images using the column layouts from the store fixtures.
 It checks that the other tables stay unchanged. Only the starting KTB1
-tables, the expected KTL1 changes and framed test calls and results are
+tables, the expected KTL1 changes, calls, results and Rust readbacks are
 kept in `reference/branches`. Citation cells preserve their imported text
 and original source coordinates. No new quote encoding is introduced.
 
-`branches.py` checks all 26 successful transactions and 36 exact errors
+`branches.py` checks all 32 successful transactions and 37 exact errors
 twice. One run replays the actual log from the previous call. The other
 writes fresh table images after each success. The checker requires the
 returned ID, prompt and ordered file descriptors, one complete checksummed
@@ -245,7 +247,7 @@ bin/guard kern/core/check
 The two legacy window rules accept a 32 MiB batch so headers, seeds
 and a full 16 MiB session fit. A separate 16 MiB is reserved for
 decoded bytes. Other rules accept less than 16 MiB of framed input.
-The branch comparison on x86-64 Linux used Rust product revision
+The original branch comparison on x86-64 Linux used Rust product revision
 `e293f08` with locked dependencies and the shared Kern working tree at
 `4074c5e`. The compiler SHA-256 before and after the run was
 `7be16ae267ed7dc0f0d1da24fab3a3330b05f3c85dfe757afeb2c9cceb0100f5`.

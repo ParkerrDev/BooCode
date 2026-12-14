@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/kern-branch.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+python3 -B "$here/build.py" "$work/store"
+STORE_TMP="$work" python3 -B "$here/../store/compare.py" "$work/store" "$here/../store/reference"
+python3 -B "$here/persistent.py" "$work/store" "$KERN_TREE"

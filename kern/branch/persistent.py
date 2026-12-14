@@ -1,0 +1,341 @@
+"""Exercise the branch-enabled store through independent native CLI invocations."""
+from contextlib import ExitStack
+from dataclasses import dataclass
+import fcntl
+import os
+from pathlib import Path
+import select
+import shutil
+from struct import unpack_from
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent / "store"), str(HERE.parent / "core")]
+from branches import REF, compare, fields, rejected
+from replay import MAGIC, STORE, Put, Table, apply, decode, encode, read, record, render
+
+BASE = {p.stem: decode(p.read_bytes()) for p in REF.glob("*.ktb")}
+KEYS = dict.fromkeys(BASE, 1)
+
+
+@dataclass(frozen=True)
+class Call:
+    args: tuple
+    body: bytes
+    thread: int
+    output: bytes
+    changes: tuple
+    views: tuple
+
+
+def arguments(request):
+    verb, target, version, other, flag = unpack_from("<5q", request)
+    body = b""
+    if len(request) > 40:
+        body, = fields(request[40:])
+    name = ("branch", "retry", "snapshot", "rewind", "rewind-checked")[verb]
+    if verb < 2 and len(request) > 40:
+        name += "-edit"
+    args = [name, str(target)]
+    if verb in (0, 1) and flag:
+        args.append(str(version))
+    if verb == 2 and flag:
+        args.append(str(other))
+    if verb == 4:
+        args.extend(map(str, (other, version, flag)))
+    return tuple(args), body
+
+
+def answer(result):
+    thread, = unpack_from("<q", result)
+    if not thread:
+        return thread, result[8:]
+    size, = unpack_from("<I", result, 8)
+    prompt = result[12:12 + size].decode()
+    count, = unpack_from("<I", result, 12 + size)
+    at = 16 + size
+    rows = [(thread, prompt or None, None, None, None, None)]
+    for _ in range(count):
+        values = []
+        for _ in range(3):
+            n, = unpack_from("<I", result, at)
+            values.append(result[at + 4:at + 4 + n].decode())
+            at += 4 + n
+        amount, = unpack_from("<I", result, at)
+        at += 4
+        rows.append((thread, None, *values, amount))
+    assert at == len(result)
+    table = Table(tuple("thread prompt token name mime size".split()), tuple(rows))
+    return thread, render(table).encode()
+
+
+def trace():
+    expected = read((REF / "expected.ktl").read_bytes())
+    assert not expected.torn
+    transactions = iter(expected.transactions)
+    views = iter(fields((REF / "views.out").read_bytes()))
+    calls = []
+    for request, result in zip(fields((REF / "calls.in").read_bytes()),
+                               fields((REF / "calls.out").read_bytes()), strict=True):
+        args, body = arguments(request)
+        thread, output = answer(result)
+        reads = (next(views), next(views)) if thread else ()
+        calls.append(Call(args, body, thread, output, next(transactions) if thread else (), reads))
+    assert next(views, None) is None
+    assert next(transactions, None) is None
+    return calls
+
+
+def fixture(work, name):
+    path = work / name
+    path.mkdir()
+    for p in REF.glob("*.ktb"):
+        shutil.copyfile(p, path / p.name)
+    return path
+
+
+def image(path):
+    return {p.name: p.read_bytes() for p in path.iterdir() if p.name != "lock"}
+
+
+def log_bytes(path):
+    log = path / "log.ktl"
+    return log.read_bytes() if log.exists() else b""
+
+
+def invoke(path, *args, body=b""):
+    return subprocess.run([STORE, path, *args], input=body, capture_output=True, timeout=15)
+
+
+def check_response(p, expected):
+    if (p.returncode, p.stdout, p.stderr) != (0, expected, b""):
+        raise AssertionError((p.args, p.returncode, p.stdout[:240], p.stderr, expected[:240]))
+
+
+def check_log(path, prefix, expected):
+    data = log_bytes(path)
+    assert data.startswith(prefix)
+    log = read(MAGIC + data[len(prefix):])
+    assert not log.torn and len(log.transactions) == len(expected)
+    for actual, wanted in zip(log.transactions, expected, strict=True):
+        compare(actual, wanted)
+
+
+def reopened(path, tables, names):
+    for name in names:
+        check_response(invoke(path, "table", name, "1"), render(tables[name]).encode())
+
+
+def projection(path, call):
+    threads, messages = call.views
+    check_response(invoke(path, "threads"), threads)
+    check_response(invoke(path, "messages", str(call.thread)), messages)
+
+
+def step(path, current, call):
+    before = image(path)
+    p = invoke(path, *call.args, body=call.body)
+    if not call.thread:
+        rejected(p, call.output)
+        assert image(path) == before
+        return current
+    check_response(p, call.output)
+    check_log(path, before.get("log.ktl", MAGIC), [call.changes])
+    wanted = apply(current, [call.changes], KEYS)
+    reopened(path, wanted, {c.table for c in call.changes})
+    projection(path, call)
+    return wanted
+
+
+def compact(path, expected):
+    check_response(invoke(path, "compact"), b"")
+    assert log_bytes(path) == MAGIC
+    for name, table in expected.items():
+        assert (path / f"{name}.ktb").read_bytes() == encode(table), name
+    reopened(path, expected, expected)
+
+
+def history(work, calls):
+    path = fixture(work, "history")
+    current = BASE
+    for i, call in enumerate(calls):
+        current = step(path, current, call)
+        if i < 4:
+            compact(path, current)
+    before = image(path)
+    rejected(invoke(path, "compact"), b"store: unsupported table in change log")
+    assert image(path) == before
+    reopened(path, current, current)
+    print(f"ok   {len(calls)} persistent branch calls, 4 compactions and safe refusal")
+
+
+def race(work, name, calls, at):
+    path = fixture(work, name)
+    pair = calls[at:at + 2]
+    a, b = pair
+    assert (a.args, a.body) == (b.args, b.body)
+    prior = [call.changes for call in calls[:at] if call.thread]
+    prefix = MAGIC + b"".join(map(record, prior))
+    with ExitStack() as stack:
+        gate = stack.enter_context((path / "lock").open("a+b"))
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        children = []
+        for call in pair:
+            child = subprocess.Popen([STORE, path, *call.args], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stack.enter_context(child)
+            stack.callback(child.kill)
+            child.stdin.write(call.body)
+            child.stdin.close()
+            children.append(child)
+        pipes = [pipe for child in children for pipe in (child.stdout, child.stderr)]
+        for mode in (fcntl.LOCK_EX, fcntl.LOCK_SH):
+            if mode == fcntl.LOCK_SH:
+                # Commit history while both requests wait. Each writer must
+                # observe it, and a shared lock still excludes writers.
+                (path / "log.ktl").write_bytes(prefix)
+                fcntl.flock(gate, mode)
+            assert not select.select(pipes, [], [], 0.1)[0]
+            assert all(child.poll() is None for child in children)
+        assert log_bytes(path) == prefix
+        fcntl.flock(gate, fcntl.LOCK_UN)
+        results = [(p.wait(timeout=15), p.stdout.read(), p.stderr.read()) for p in children]
+    expected = [(0, c.output, b"") if c.thread else (2, b"", c.output + b"\n") for c in pair]
+    assert sorted(results) == sorted(expected), (name, results)
+    committed = [c.changes for c in pair if c.thread]
+    check_log(path, prefix, committed)
+    reopened(path, apply(BASE, prior + committed, KEYS), BASE)
+    projection(path, b if b.thread else a)
+
+
+def refused(path, args, body=b"", error=None):
+    before = image(path)
+    p = invoke(path, *args, body=body)
+    if error is not None:
+        rejected(p, error)
+    else:
+        assert p.returncode != 0 and not p.stdout and p.stderr, (p.args, p.returncode)
+    assert image(path) == before, args
+
+
+def short_write(work, calls, at):
+    import resource
+    import signal
+
+    path = fixture(work, f"short-{at}")
+    prior = [c.changes for c in calls[:at] if c.thread]
+    current = apply(BASE, prior, KEYS)
+    before = MAGIC + b"".join(map(record, prior))
+    (path / "log.ktl").write_bytes(before)
+    call = calls[at]
+    # Only the child gets this smaller file size limit. The real append
+    # writes a header and part of the transaction, then runs out of room.
+    def limit_child():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        limit = len(before) + 35
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    p = subprocess.run([STORE, path, *call.args], input=call.body, capture_output=True,
+                       preexec_fn=limit_child, timeout=15)
+    assert p.returncode != 0 and not p.stdout
+    torn = log_bytes(path)
+    assert torn.startswith(before) and len(torn) == len(before) + 35
+    assert read(torn).torn and read(torn).valid == len(before)
+    reopened(path, current, current)
+    stale = next(c for c in calls if b"another client" in c.output and c.args[1] == "2")
+    refused(path, stale.args, stale.body, stale.output)
+    check_response(invoke(path, *call.args, body=call.body), call.output)
+    check_log(path, before, [call.changes])
+    reopened(path, apply(current, [call.changes], KEYS), current)
+    projection(path, call)
+
+
+def failures(work, calls):
+    path = fixture(work, "failures")
+    fork = calls[0]
+    refused(path, ("branch", "invalid"))
+    refused(path, ("rewind-checked", "5", "19", "0", "2"), b"live")
+    refused(path, ("snapshot", "1", "2", "3"))
+    refused(path, ("branch-edit", "2"), b"\xff", b"branch: invalid text")
+    refused(path, ("branch-edit", "7"), b"x" * 2097153, b"branch: input exceeds 2 MiB")
+    (path / "lock").unlink(missing_ok=True)
+    (path / "lock").mkdir()
+    refused(path, fork.args, error=b"store: cannot open the lock file")
+    (path / "lock").rmdir()
+    broken = bytearray(record(fork.changes))
+    broken[-1] ^= 1
+    for data in (MAGIC + broken, MAGIC + bytes(12)):
+        (path / "log.ktl").write_bytes(data)
+        refused(path, calls[2].args, calls[2].body, b"store: suspect final record")
+    (path / "log.ktl").write_bytes(MAGIC + broken + record(calls[1].changes))
+    refused(path, fork.args)
+    (path / "log.ktl").unlink()
+    table = path / "attachments.ktb"
+    data = table.read_bytes()
+    table.write_bytes(data[:-1])
+    refused(path, fork.args)
+    assert not log_bytes(path)
+    table.write_bytes(data)
+    step(path, BASE, fork)
+
+
+def schemas(work, calls):
+    # Isolate each family of writes from the Rust log. A compactor can
+    # gain a schema without weakening the checks for unsupported tables.
+    changes = {}
+    for call in calls:
+        for change in call.changes:
+            changes.setdefault(change.table, []).append(change)
+    unsupported = []
+    for name, ops in sorted(changes.items()):
+        path = fixture(work, name)
+        (path / "log.ktl").write_bytes(MAGIC + record(ops))
+        before = image(path)
+        result = invoke(path, "compact")
+        if result.returncode:
+            rejected(result, b"store: unsupported table in change log")
+            assert image(path) == before
+            unsupported.append(name)
+        else:
+            check_response(result, b"")
+            assert log_bytes(path) == MAGIC
+            expected = apply(BASE, [ops], KEYS)
+            for table, rows in expected.items():
+                assert (path / f"{table}.ktb").read_bytes() == encode(rows), table
+    print(f"ok   {len(changes)} branch schemas, safely refused {', '.join(unsupported)}")
+
+
+def excessive_copy(work):
+    # Two valid input transactions can exceed the single-record limit
+    # together. Neither the new thread nor any prefix may be published.
+    path = fixture(work, "large")
+    blob = bytes(1 << 20)
+    with (path / "log.ktl").open("wb") as log:
+        log.write(MAGIC)
+        for start in (300, 308):
+            log.write(record(Put("attachments", 1, (i, 23, str(i), "a", "b", len(blob), blob))
+                             for i in range(start, start + 8)))
+    refused(path, ("snapshot", "6"), error=b"ktl: invalid transaction")
+    reopened(path, BASE, ("threads", "messages", "conversation_branches"))
+
+
+def main(work):
+    calls = trace()
+    history(work, calls)
+    race(work, "new", calls, 0)
+    race(work, "merged", calls, 4)
+    race(work, "stop", calls, len(calls) - 3)
+    print("ok   competing snapshot, merge and live rewind writers")
+    failures(work, calls)
+    short_write(work, calls, 4)
+    short_write(work, calls, len(calls) - 3)
+    schemas(work, calls)
+    excessive_copy(work)
+    print("ok   refused writes, short append, reader recovery and retry")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as root:
+        main(Path(root))
