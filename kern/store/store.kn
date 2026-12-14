@@ -28,6 +28,8 @@ task(1) {
   words tool_source[1025];
   words activity_states[6];
   words model_name[8];
+  words mode_row[3];
+  words mode_value[3];
   var issue_id;
   var activity_id;
 
@@ -2208,20 +2210,224 @@ task(1) {
     fail("store: unsupported turn provider");
   }
 
-  proc turn_lean(provider) {
-    if matches(provider,put(want,0,"Codex"))==0 && matches(provider,put(want,0,"Claude"))==0 { return 0; }
-    let modes=layout(side(put(want,0,"harness_modes")),put(query,0,"rowid command lean"),5);
-    let start=arena_used;
-    arena_used=turn_harness(provider);
+  # Only exact executable names are settings keys. A thread stores the
+  # display name instead. Resolve only the built-ins known to begin.
+  proc mode_provider(provider) {
+    if matches(provider,put(want,0,"Claude"))==1 { return 1; }
+    if matches(provider,put(want,0,"Codex"))==1 { return 2; }
+    return 0;
+  }
+
+  proc mode_arg() {
+    try let n=arg(3,want) else { return 0; }
+    if is(want,n,"claude") { return 1; }
+    if is(want,n,"codex") { return 2; }
+    return 0;
+  }
+
+  proc mode_setting(i) {
+    try let n=arg(i,want) else { fail("Expected harness [codex|claude default|lean]"); }
+    if is(want,n,"default") { return 0; }
+    if is(want,n,"lean") { return 1; }
+    fail("Expected harness [codex|claude default|lean]");
+  }
+
+  proc mode_table() {
+    return layout(side(put(want,0,"harness_modes")),put(query,0,"rowid command lean"),5);
+  }
+
+  proc load_modes(t) {
     var i=0;
-    while i<tab_rows[modes] {
-      let a=cell(modes,1,i);
-      if cl[a]==arena_used-start && cmpbytes(arena,cv[a],arena,start,cl[a])==0 {
-        return integer_at(modes,2,i);
-      }
+    while i<tab_rows[t] {
+      let a=cell(t,1,i);
+      var key=0;
+      if matches(a,put(want,0,"claude"))==1 { key=1; }
+      if matches(a,put(want,0,"codex"))==1 { key=2; }
+      let value=integer_at(t,2,i);
+      if key==0 || mode_row[key]!=0 || value<0 || value>1 { fail("store: invalid harness settings"); }
+      mode_row[key]=i+1;
+      mode_value[key]=value;
       i=i+1;
     }
     return 0;
+  }
+
+  proc turn_lean(provider) {
+    let key=mode_provider(provider);
+    if key==0 { return 0; }
+    load_modes(mode_table());
+    return mode_value[key];
+  }
+
+  proc emit_mode(key) {
+    if key==0 { out_n=put(out,out_n,"~ ~"); return 0; }
+    emit(34);
+    if key==1 { out_n=put(out,out_n,"claude"); } else { out_n=put(out,out_n,"codex"); }
+    emit(34); emit(32);
+    return emit_int(mode_value[key]);
+  }
+
+  proc mode_list() {
+    out_n=put(out,0,"command lean"); emit(10);
+    emit_mode(1); emit(10);
+    emit_mode(2); emit(10);
+    return flush();
+  }
+
+  proc mode_read(key) {
+    read_lock();
+    log_load();
+    if key!=0 { load_modes(mode_table()); }
+    out_n=put(out,0,"supported lean"); emit(10);
+    if key==0 { emit(48); } else { emit(49); }
+    emit(32); emit_int(mode_value[key]); emit(10);
+    return flush();
+  }
+
+  proc reply_provider(thread) {
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if r<0 { return 0; }
+    let provider=cell(t,4,r);
+    let key=mode_provider(provider);
+    if key==0 { return 0; }
+    copybytes(source_key,0,arena,cv[provider],cl[provider]);
+    if profile_available(cl[provider])==0 { return 0; }
+    return key;
+  }
+
+  proc reply_measurements() {
+    return layout(side(put(want,0,"reply_context")),put(query,0,"message tokens lean"),7);
+  }
+
+  proc reply_versions() {
+    return layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+  }
+
+  proc check_reply(m,versions,thread,id,expected) {
+    let r=lookup(m,id);
+    if r<0 { fail("Query returned no rows"); }
+    if integer_at(m,1,r)!=thread { fail("Message belongs to a different pane."); }
+    let role=cell(m,2,r);
+    if matches(role,put(want,0,"assistant"))==0 && matches(role,put(want,0,"error"))==0 {
+      fail("store: expected a saved reply");
+    }
+    if expected>=0 { check_version(versions,id,expected); }
+    return 0;
+  }
+
+  proc check_measurement(t,r) {
+    let tokens=integer_at(t,1,r);
+    let lean=integer_at(t,2,r);
+    if tokens<0 || tokens>100000000 || lean<0 || lean>1 { fail("store: invalid reply context"); }
+    return 0;
+  }
+
+  proc emit_first(thread,id,versions,measurements,r,key) {
+    let v=lookup(versions,id);
+    var version=0;
+    if v>=0 { version=integer_at(versions,1,v); }
+    emit_int(thread); emit(32); emit_int(id); emit(32); emit_int(version); emit(32);
+    if r<0 { out_n=put(out,out_n,"~ ~"); } else {
+      check_measurement(measurements,r);
+      emit_int(integer_at(measurements,1,r)); emit(32); emit_int(integer_at(measurements,2,r));
+    }
+    emit(32); emit_mode(key);
+    return emit(10);
+  }
+
+  proc first_requests(thread,single) {
+    read_lock();
+    log_load();
+    let key=reply_provider(thread);
+    if key!=0 { load_modes(mode_table()); }
+    let m=write_messages();
+    let versions=reply_versions();
+    let saved=reply_measurements();
+    out_n=put(out,0,"thread message version tokens lean command current"); emit(10);
+    if single==1 {
+      let id=number_arg(4);
+      var expected=-1;
+      if argc()==6 {
+        expected=number_arg(5);
+        if expected<0 { fail("store: invalid version"); }
+      }
+      check_reply(m,versions,thread,id,expected);
+      emit_first(thread,id,versions,saved,lookup(saved,id),key);
+      return flush();
+    }
+    # Rust limits the descending join to 4096 measured replies, then
+    # returns an ascending BTreeMap. Missing measurements use no slots.
+    var count=0;
+    var i=tab_rows[saved];
+    while i>0 && count<4096 {
+      i=i-1;
+      let r=lookup(m,integer_at(saved,0,i));
+      if r>=0 && integer_at(m,1,r)==thread {
+        picks[count]=i;
+        count=count+1;
+      }
+    }
+    while count>0 {
+      count=count-1;
+      let r=picks[count];
+      emit_first(thread,integer_at(saved,0,r),versions,saved,r,key);
+    }
+    return flush();
+  }
+
+  proc check_caption(key) {
+    let thread=number_arg(6);
+    let id=number_arg(7);
+    let version=number_arg(8);
+    if version<0 { fail("store: invalid version"); }
+    check_reply(write_messages(),reply_versions(),thread,id,version);
+    let saved=reply_measurements();
+    let r=lookup(saved,id);
+    if r<0 { fail("store: reply has no measurement"); }
+    check_measurement(saved,r);
+    if reply_provider(thread)!=key { fail("store: reply harness unavailable or changed"); }
+    return 0;
+  }
+
+  proc save_mode(t,key,value) {
+    let r=mode_row[key]-1;
+    var id=0;
+    if r<0 { id=next_key(t); } else {
+      if mode_value[key]==value { return 0; }
+      id=integer_at(t,0,r);
+    }
+    let start=arena_used;
+    if key==1 { arena_used=put(arena,start,"claude"); } else { arena_used=put(arena,start,"codex"); }
+    let n=arena_used-start;
+    tx_begin();
+    tx_row(put(want,0,"harness_modes"),3,id);
+    tx_text(start,n);
+    tx_integer(value);
+    tx_commit();
+    mode_value[key]=value;
+    return 0;
+  }
+
+  proc harness_cmd() {
+    if argc()==3 {
+      read_lock();
+      log_load();
+      load_modes(mode_table());
+      return mode_list();
+    }
+    if argc()!=5 && argc()!=6 && argc()!=9 { fail("Expected harness [codex|claude default|lean]"); }
+    let key=mode_arg();
+    let value=mode_setting(4);
+    if key==0 { fail("This harness has no P3 Code launch"); }
+    begin_write();
+    check_log_tail();
+    let t=mode_table();
+    load_modes(t);
+    if argc()>=6 && mode_setting(5)!=mode_value[key] { fail("store: harness setting changed"); }
+    if argc()==9 { check_caption(key); }
+    save_mode(t,key,value);
+    return mode_list();
   }
 
   proc turn_match(t,i,key) {
@@ -2831,7 +3037,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -2856,6 +3062,10 @@ task(1) {
     if is(want,c,"finish-receipt") && argc()==7 { return end_turn(number_arg(3),2); }
     if is(want,c,"finish") && argc()==7 { return end_turn(number_arg(3),0); }
     if is(want,c,"recover") && argc()==5 { return end_turn(number_arg(3),1); }
+    if is(want,c,"harness") { return harness_cmd(); }
+    if is(want,c,"harness-lean") && argc()==4 { return mode_read(mode_arg()); }
+    if is(want,c,"first-requests") && argc()==4 { return first_requests(number_arg(3),0); }
+    if is(want,c,"first-request") && (argc()==5 || argc()==6) { return first_requests(number_arg(3),1); }
     if is(want,c,"drafts") { return drafts_cmd(); }
     if is(want,c,"compact") && argc()==3 { return compact_cmd(); }
     var action=0;
@@ -2892,7 +3102,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
