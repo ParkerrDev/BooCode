@@ -1,0 +1,91 @@
+  # The host supplies side(n), loading and replaying a first-key table
+  # named by want[0..n). Check the entire layout before copying rows.
+  proc br_table(name_n,n,ints,blobs) {
+    let t=side(name_n);
+    var i=0;
+    var c=0;
+    while i<n {
+      let end=findbyte(br_columns,i,n-i,32);
+      copybytes(want,0,br_columns,i,end-i);
+      var k=0;
+      if bit(shr(blobs,c),1)==1 {
+        k=need(t,end-i);
+        if col_tag[k]!=0 && col_tag[k]!=6 { fail("branch: unexpected column type"); }
+      } else {
+        if bit(shr(ints,c),1)==1 { k=need_int(t,end-i); }
+        else { k=need_text(t,end-i); }
+      }
+      if k!=tab_first[t]+c { fail("branch: unexpected column order"); }
+      c=c+1;
+      i=end+1;
+    }
+    if c!=tab_width[t] { fail("branch: unexpected table width"); }
+    keyed(t,tab_first[t]);
+    return t;
+  }
+
+  proc br_load() {
+    br_threads=br_table(put(want,0,"threads"),put(br_columns,0,"id project parent title provider status source"),7,0);
+    br_messages=br_table(put(want,0,"messages"),put(br_columns,0,"id thread role body source"),3,0);
+    br_branches=br_table(put(want,0,"conversation_branches"),put(br_columns,0,"thread root origin message version action"),31,0);
+    br_models=br_table(put(want,0,"thread_models"),put(br_columns,0,"thread model"),1,0);
+    br_folders=br_table(put(want,0,"thread_folders"),put(br_columns,0,"thread path"),1,0);
+    br_effort=br_table(put(want,0,"thread_effort"),put(br_columns,0,"thread level"),1,0);
+    br_speed=br_table(put(want,0,"thread_speed"),put(br_columns,0,"thread tier"),1,0);
+    br_versions=br_table(put(want,0,"message_versions"),put(br_columns,0,"message version"),3,0);
+    br_context=br_table(put(want,0,"context_versions"),put(br_columns,0,"thread version"),3,0);
+    br_revisions=br_table(put(want,0,"revisions"),put(br_columns,0,"id message body"),3,0);
+    br_prompts=br_table(put(want,0,"prompts"),put(br_columns,0,"id body"),1,0);
+    br_transfers=br_table(put(want,0,"provider_transfers"),put(br_columns,0,"message sender recipient"),1,0);
+    br_details=br_table(put(want,0,"transfer_details"),put(br_columns,0,"message sender_model shared_messages shared_bytes shared_files"),29,0);
+    br_sent=br_table(put(want,0,"prompt_models"),put(br_columns,0,"message provider model effort"),1,0);
+    br_quotes=br_table(put(want,0,"message_citations"),put(br_columns,0,"message quotes"),1,0);
+    br_attachments=br_table(put(want,0,"attachments"),put(br_columns,0,"id message source name mime bytes content"),35,64);
+    br_turns=br_table(put(want,0,"reply_turns"),put(br_columns,0,"rowid turn thread prompt reply elapsed_ms tools"),125,0);
+    br_live=br_table(put(want,0,"live_turns"),put(br_columns,0,"thread turn openair_stop stopping"),13,0);
+    br_merges=br_table(put(want,0,"thread_merges"),put(br_columns,0,"thread source through"),7,0);
+    return 0;
+  }
+
+  proc br_cell(t,c,r) { return col_cells[tab_first[t]+c]+r; }
+  proc br_find(t,id) { return find_key(t,tab_first[t],id); }
+  proc br_int(t,c,r) {
+    let a=br_cell(t,c,r);
+    if cl[a]<0 { fail("branch: missing value"); }
+    return cv[a];
+  }
+  proc br_id(t,r) { return br_int(t,0,r); }
+  proc br_max(t) {
+    if tab_rows[t]==0 { return 0; }
+    return br_id(t,tab_rows[t]-1);
+  }
+  proc br_next(v) {
+    if v<0 || v==9223372036854775807 { fail("branch: id exhausted"); }
+    return v+1;
+  }
+  proc br_version(t,id) {
+    let r=br_find(t,id);
+    if r<0 { return 0; }
+    return br_int(t,1,r);
+  }
+  proc br_equal(a,off,n) {
+    if cl[a]==n && n>=0 && cmpbytes(arena,cv[a],arena,off,n)==0 { return 1; }
+    return 0;
+  }
+  proc br_is(a,n) {
+    if cl[a]==n && cmpbytes(arena,cv[a],br_literal,0,n)==0 { return 1; }
+    return 0;
+  }
+  proc br_user(r) { return br_is(br_cell(br_messages,2,r),put(br_literal,0,"user")); }
+  proc br_running() { return br_is(br_cell(br_threads,5,br_origin),put(br_literal,0,"running")); }
+
+  # Find the nearest saved message (or prompt) before a row, skipping
+  # interleaved conversations. A missing row is -1.
+  proc br_prior(thread,before,user_only) {
+    var r=before;
+    while r>0 {
+      r=r-1;
+      if br_int(br_messages,1,r)==thread && (user_only==0 || br_user(r)==1) { return r; }
+    }
+    return 0-1;
+  }

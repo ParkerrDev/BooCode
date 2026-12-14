@@ -1,0 +1,82 @@
+# Read-only harness. Only the caller owns publication of a finished plan.
+include "text/props/white_space.kn"
+task {
+  var dir_n;
+  include "branch_state.kn"
+  include "forms/native/write.kn"
+  include "forms/native/keys.kn"
+  include "forms/native/row.kn"
+
+  proc side(n) {
+    let at=put(path,dir_n,"/");
+    copybytes(path,at,want,0,n);
+    let t=load(put(path,at+n,".ktb"));
+    replay(t,n,1);
+    return t;
+  }
+
+  include "branch.kn"
+
+  proc send_field(off,n) {
+    store32(arena,arena_used,n);
+    copybytes(arena,arena_used+4,arena,off,n);
+    arena_used=arena_used+4+n;
+    return 0;
+  }
+
+  proc send_result() {
+    let start=arena_used;
+    store64(arena,start+4,u64(br_thread));
+    arena_used=start+12;
+    send_field(br_prompt,br_prompt_n);
+    store32(arena,arena_used,br_count);
+    arena_used=arena_used+4;
+    var i=0;
+    while i<br_count {
+      let r=br_files[i];
+      var c=2;
+      while c<=4 {
+        let a=br_cell(br_attachments,c,r);
+        send_field(cv[a],cl[a]);
+        c=c+1;
+      }
+      store32(arena,arena_used,br_int(br_attachments,5,r));
+      arena_used=arena_used+4;
+      i=i+1;
+    }
+    store32(arena,start,arena_used-start-4);
+    write(1,arena,start,arena_used-start);
+    return 0;
+  }
+
+  proc read_i64(at) { return bitcast_i64(load64(arena,at)); }
+
+  proc main() {
+    if argc()!=2 { return 64; }
+    dir_n=arg(1,path);
+    crc_init();
+    var got=1;
+    while got>0 {
+      if arena_used==len(arena) { fail("branch: input too large"); }
+      got=read(0,arena,arena_used,len(arena)-arena_used);
+      arena_used=arena_used+got;
+    }
+    if arena_used<44 { fail("branch: short request"); }
+    let size=load32(arena,0);
+    if size<40 || size>arena_used-4 { fail("branch: bad request length"); }
+    var n=0-1;
+    if size>40 {
+      if size<44 || load32(arena,44)!=size-44 { fail("branch: bad text length"); }
+      n=size-44;
+    }
+    let start=size+4;
+    if log_check(start,arena_used-start,1)!=arena_used-start { fail("branch: incomplete input log"); }
+    br_plan(read_i64(4),read_i64(12),read_i64(20),read_i64(28),read_i64(36),48,n);
+    let body=tx_finish();
+    let total=arena_used-body;
+    tx_frame(body,total,0);
+    send_result();
+    write(1,arena,body-12,total+12);
+    return 0;
+  }
+}

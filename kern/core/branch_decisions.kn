@@ -1,0 +1,212 @@
+  # Validated UTF-8 slices. All lengths and endpoints are byte offsets.
+  proc br_step(i) {
+    let b=arena[i];
+    if b<128 { return i+1; }
+    if b<224 { return i+2; }
+    if b<240 { return i+3; }
+    return i+4;
+  }
+
+  proc br_space(i) {
+    let b=arena[i];
+    if b>=240 { return 0; }
+    var c=b;
+    if b>=192 && b<224 { c=(b-192)*64+arena[i+1]-128; }
+    if b>=224 { c=((b-224)*64+arena[i+1]-128)*64+arena[i+2]-128; }
+    if is_white_space(c) { return 1; }
+    return 0;
+  }
+
+  proc br_take(off,end,amount) {
+    var i=off;
+    var left=amount;
+    while i<end && left>0 { i=br_step(i); left=left-1; }
+    return i;
+  }
+
+  proc br_body(off,n,reply) {
+    var limit=131072;
+    if reply==1 { limit=2097152; }
+    let end=off+n;
+    var i=off;
+    while i<end && br_space(i)==1 { i=br_step(i); }
+    if n>limit || i==end || findbyte(arena,off,n,0)<end {
+      if reply==1 { fail("Enter a reply up to 2 MiB without NUL characters"); }
+      fail("Enter between 1 and 131072 bytes of text without NUL characters");
+    }
+    return i;
+  }
+
+  proc br_first_line(start,end) {
+    # Trim the whole message before splitting. Spaces inside it survive.
+    var i=start;
+    var last=start;
+    while i<end {
+      let next=br_step(i);
+      if br_space(i)==0 { last=next; }
+      i=next;
+    }
+    var stop=findbyte(arena,start,last-start,10);
+    if stop<last && stop>start && arena[stop-1]==13 { stop=stop-1; }
+    br_title=start;
+    br_title_n=br_take(start,stop,72)-start;
+    return 0;
+  }
+
+  proc br_select(thread) {
+    br_origin=br_find(br_threads,thread);
+    if br_origin<0 { fail("Query returned no rows"); }
+    let a=br_cell(br_threads,3,br_origin);
+    br_title=cv[a];
+    br_title_n=cl[a];
+    return 0;
+  }
+
+  proc br_folder_same(a,b) {
+    let x=br_find(br_folders,a);
+    let y=br_find(br_folders,b);
+    if x<0 && y<0 { return 1; }
+    if x<0 || y<0 { return 0; }
+    let z=br_cell(br_folders,1,y);
+    return br_equal(br_cell(br_folders,1,x),cv[z],cl[z]);
+  }
+
+  proc br_snapshot(thread,has_other,other) {
+    br_anchor=br_prior(thread,tab_rows[br_messages],0);
+    if br_anchor<0 { fail("No saved messages to fork"); }
+    br_select(thread);
+    br_until=br_anchor;
+    if has_other==0 { return 0; }
+    br_second=br_find(br_threads,other);
+    if br_second<0 { fail("Query returned no rows"); }
+    if other==thread || br_int(br_threads,1,br_origin)!=br_int(br_threads,1,br_second) || br_folder_same(thread,other)==0 {
+      fail("Choose another conversation in the same folder");
+    }
+    br_through=br_prior(other,tab_rows[br_messages],0);
+    if br_through<0 { fail("No saved messages to fork"); }
+    # At most 96 scalars from either side can contribute.
+    let start=arena_used;
+    let first=br_take(br_title,br_title+br_title_n,96)-br_title;
+    copybytes(arena,start,arena,br_title,first);
+    let join=put(arena,start+first," + ");
+    let b=br_cell(br_threads,3,br_second);
+    let last=br_take(cv[b],cv[b]+cl[b],96)-cv[b];
+    copybytes(arena,join,arena,cv[b],last);
+    arena_used=join+last;
+    br_title=start;
+    br_title_n=br_take(start,arena_used,96)-start;
+    return 0;
+  }
+
+  proc br_eligible(r) {
+    let a=br_cell(br_attachments,2,r);
+    if cl[br_cell(br_attachments,6,r)]<0 || cl[a]<38 { return 0; }
+    let n=put(br_literal,0,"tasto:");
+    if cmpbytes(arena,cv[a],br_literal,0,n)!=0 { return 0; }
+    let end=findbyte(arena,cv[a],cl[a],0);
+    if br_take(cv[a],end,37)<end && br_take(cv[a],end,38)==end { return 1; }
+    return 0;
+  }
+
+  proc br_retry(thread,off,n) {
+    var r=br_anchor;
+    br_action=1;
+    if br_user(r)==0 {
+      if n>=0 && br_equal(br_cell(br_messages,3,r),off,n)==0 {
+        fail("Save the edited reply as a branch first");
+      }
+      r=br_prior(thread,r,1);
+      if r<0 { fail("This reply has no preceding prompt"); }
+      br_action=2;
+    }
+    let body=br_cell(br_messages,3,r);
+    br_prompt=cv[body];
+    br_prompt_n=cl[body];
+    if br_action==1 && n>=0 { br_prompt=off; br_prompt_n=n; }
+    let start=br_body(br_prompt,br_prompt_n,0);
+    var end=start;
+    while end<br_prompt+br_prompt_n && br_space(end)==0 { end=br_step(end); }
+    if (end-start==6 && cmpbytes(arena,start,br_literal,0,put(br_literal,0,"/brain"))==0) ||
+       (end-start==7 && cmpbytes(arena,start,br_literal,0,put(br_literal,0,"/github"))==0) {
+      fail("Review local commands in the composer before running them again");
+    }
+    br_until=r-1;
+    let prompt_id=br_id(br_messages,r);
+    var j=0;
+    while j<tab_rows[br_attachments] {
+      if br_int(br_attachments,1,j)==prompt_id && br_eligible(j)==1 {
+        if br_count>=len(br_files) { fail("Too many files to resend"); }
+        let size=br_int(br_attachments,5,j);
+        if size<0 || size>4294967295 { fail("branch: invalid file size"); }
+        br_files[br_count]=j;
+        br_count=br_count+1;
+      }
+      j=j+1;
+    }
+    return 0;
+  }
+
+  proc br_branch(id,check_v,expected,off,n,resend) {
+    br_anchor=br_find(br_messages,id);
+    if br_anchor<0 { fail("Query returned no rows"); }
+    let thread=br_int(br_messages,1,br_anchor);
+    br_select(thread);
+    if (resend==1 || n>=0) && br_running()==1 { fail("Stop the agent before editing this conversation"); }
+    if check_v==1 && br_version(br_versions,id)!=expected {
+      fail("Message changed on another client. Reopen it before saving");
+    }
+    if resend==1 { return br_retry(thread,off,n); }
+    br_until=br_anchor;
+    if n<0 || br_equal(br_cell(br_messages,3,br_anchor),off,n)==1 { return 0; }
+    let reply=br_is(br_cell(br_messages,2,br_anchor),put(br_literal,0,"assistant"));
+    let start=br_body(off,n,reply);
+    br_edit=off;
+    br_edit_n=n;
+    if br_user(br_anchor)==1 && br_prior(thread,br_anchor,1)<0 { br_first_line(start,off+n); }
+    return 0;
+  }
+
+  proc br_current(thread) {
+    br_anchor=br_prior(thread,tab_rows[br_messages],1);
+    if br_anchor<0 { return -1; }
+    let latest=br_id(br_messages,br_prior(thread,tab_rows[br_messages],0));
+    let prompt_id=br_id(br_messages,br_anchor);
+    var r=0;
+    while r<tab_rows[br_turns] {
+      if br_int(br_turns,2,r)==thread && br_int(br_turns,3,r)==prompt_id {
+        let a=br_cell(br_turns,4,r);
+        var last=prompt_id;
+        if cl[a]>=0 { last=cv[a]; }
+        if last==latest { return r; }
+      }
+      r=r+1;
+    }
+    return -1;
+  }
+
+  proc br_rewind(thread,checked,prompt_id,revision,off,n,may_stop) {
+    let r=br_current(thread);
+    if r<0 { fail("No current local turn to rewind"); }
+    let same=br_equal(br_cell(br_turns,1,r),off,n);
+    if checked==1 {
+      if same==0 || br_id(br_messages,br_anchor)!=prompt_id || br_version(br_context,thread)!=revision {
+        fail("The conversation changed. Review the latest turn.");
+      }
+    } else {
+      if same==0 { fail("The conversation changed. Reopen the latest turn."); }
+    }
+    br_select(thread);
+    if br_running()==1 {
+      br_stop=br_find(br_live,thread);
+      if may_stop==0 || br_stop<0 || br_int(br_live,3,br_stop)!=0 || br_equal(br_cell(br_live,1,br_stop),off,n)==0 {
+        fail("Turn unavailable or cancellation not permitted");
+      }
+    }
+    br_until=br_anchor-1;
+    if br_prior(thread,br_anchor,1)<0 {
+      br_title=arena_used;
+      arena_used=put(arena,arena_used,"New thread");
+      br_title_n=arena_used-br_title;
+    }
+    return 0;
+  }
