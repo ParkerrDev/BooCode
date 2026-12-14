@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run a command from this checkout on another machine, so heavy builds and
+# tests load that machine instead of this desktop. The tree is copied without
+# build output; the other machine keeps its own target directory between runs.
+#   bin/offload mac                     the portable Rust half of bin/test
+#   bin/offload mac -- cargo test -p omarchycode-desktop
+set -euo pipefail
+cd "$(dirname "$0")/.."
+host=${1:?usage: bin/offload HOST [-- COMMAND...]}
+shift
+[[ ${1:-} == -- ]] && shift
+(($#)) || set -- bin/test --portable
+dir=${P3_OFFLOAD_DIR:-Dev/omarchycode-ci}
+rsync -az --delete --exclude target/ --exclude '*/target/' --exclude .git/ \
+  --exclude node_modules/ --exclude __pycache__/ ./ "$host:$dir/"
+# Lints change between Rust releases, so the other machine uses this one's.
+toolchain=$(rustc --version | cut -d' ' -f2)
+printf -v command '%q ' "$@"
+exec ssh "$host" "cd $dir && PATH=\$HOME/.cargo/bin:\$PATH RUSTUP_TOOLCHAIN=$toolchain P3_GUARDED=1 nice -n 15 $command"
