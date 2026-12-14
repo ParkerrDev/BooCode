@@ -436,13 +436,18 @@ impl Store {
         if let Some(expected) = target {
             expected.verify(&DeliveryTarget::new(db, thread, project, &profile, &roots)?)?;
         }
-        let text = context(db, thread, parent, prompt)?;
+        let (text, shared) = context(db, thread, parent, prompt)?;
         db.execute("UPDATE threads SET status='running' WHERE id=?", [thread])?;
         db.execute(
             "INSERT INTO messages(thread,role,body) VALUES(?,'user',?)",
             params![thread, prompt],
         )?;
         let message = db.last_insert_rowid();
+        let shared = crate::Shared {
+            files: u32::try_from(selected.len()).unwrap_or(u32::MAX),
+            ..shared
+        };
+        crate::handoff::record_send(db, (thread, message), shared)?;
         crate::Citation::save(db, message, project, prompt, quotes)?;
         Self::title(db, thread, message, prompt)?;
         let files = crate::files::TurnFiles::save(db, message, selected)?;
@@ -491,7 +496,13 @@ fn history_item(row: &rusqlite::Row<'_>) -> Result<String> {
     Ok(text)
 }
 
-fn context(db: &Connection, thread: i64, parent: Option<i64>, prompt: &str) -> Result<String> {
+/// The request text and how much earlier conversation it carries.
+fn context(
+    db: &Connection,
+    thread: i64,
+    parent: Option<i64>,
+    prompt: &str,
+) -> Result<(String, crate::Shared)> {
     let mut stmt = db.prepare(
         "SELECT role,substr(body,1,8192),
                 CASE WHEN length(body)>32768 THEN substr(body,-24576) ELSE substr(body,8193) END,
@@ -515,12 +526,21 @@ fn context(db: &Connection, thread: i64, parent: Option<i64>, prompt: &str) -> R
         parts.push(item);
     }
 
+    let shared = crate::Shared {
+        messages: u32::try_from(parts.len()).unwrap_or(u32::MAX),
+        bytes: u64::try_from(parts.iter().fold(0usize, |sum, p| sum.saturating_add(p.len())))
+            .unwrap_or(u64::MAX),
+        files: 0,
+    };
     if parts.is_empty() {
-        return Ok(prompt.to_owned());
+        return Ok((prompt.to_owned(), shared));
     }
     parts.reverse();
-    Ok(format!(
-        "Conversation history for context:\n{}\nCurrent request:\n{prompt}",
-        parts.concat()
+    Ok((
+        format!(
+            "Conversation history for context:\n{}\nCurrent request:\n{prompt}",
+            parts.concat()
+        ),
+        shared,
     ))
 }

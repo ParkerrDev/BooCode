@@ -187,6 +187,21 @@ impl Studio {
                         .is_some_and(|h| !h.messages.is_empty())
             })
     }
+    /// The active thread's handoff that nothing was sent after yet.
+    pub(crate) fn pending_handoff(&self) -> Option<&omarchycode::Transfer> {
+        let id = self.active.target.thread?;
+        let history = self.data.histories.get(&id).filter(|h| h.before.is_none())?;
+        let last = history.messages.last()?;
+        history
+            .transfers
+            .get(&last.id)
+            .filter(|t| t.state == omarchycode::TransferState::Pending)
+    }
+    /// Choosing the provider a pending handoff came from cancels it, as in T3 Code.
+    fn returns_to(&self, provider: &str) -> bool {
+        self.pending_handoff()
+            .is_some_and(|t| t.from.provider == provider)
+    }
     pub(crate) fn can_pick(&self, p: &str) -> bool {
         (self.blank_draft(&self.active) || self.active.provider == p || self.transfers_to(p))
             && self.data.overview.providers.iter().any(|v| v.name == p)

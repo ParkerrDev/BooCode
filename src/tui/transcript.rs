@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use omarchycode::Store;
+use omarchycode::{Store, Transfer, TransferState};
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, fmt::Write};
 use unicode_width::UnicodeWidthChar;
@@ -91,9 +91,31 @@ pub(super) struct Transcript {
     rows: Rows,
 }
 
+/// T3 Code's context handoff row as a transcript line. The terminal shows
+/// no color, so a failed handoff says so in words.
+fn handoff_line(t: &Transfer) -> String {
+    let name = |end: &omarchycode::Endpoint| {
+        end.model
+            .as_deref()
+            .map_or_else(|| end.provider.clone(), omarchycode::names::model_name)
+    };
+    let (mut from, mut to) = (name(&t.from), name(&t.to));
+    if from == to {
+        from.clone_from(&t.from.provider);
+        to.clone_from(&t.to.provider);
+    }
+    let label = match t.state {
+        TransferState::Pending => "Context handoff pending",
+        TransferState::Failed => "Context handoff failed",
+        _ => "Context handoff",
+    };
+    format!("⇄   {label}   {from} → {to}")
+}
+
 impl Transcript {
     pub fn load(store: &Store, id: i64, at: Location) -> Result<Self> {
         let (messages, older) = store.terminal_page(id, at.before)?;
+        let transfers = store.transfers(id, at.before)?;
         let last_prompt = messages
             .iter()
             .rev()
@@ -110,6 +132,9 @@ impl Transcript {
                     file.name.escape_default(),
                     file.bytes
                 )?;
+            }
+            if let Some(transfer) = transfers.get(&message.id) {
+                writeln!(text, "{}", handoff_line(transfer))?;
             }
         }
         Ok(Self {
@@ -253,6 +278,33 @@ mod tests {
         assert_eq!(history.lines(&output, 6, 1)?, ["界🌳界"]);
         history.latest(&store, id)?;
         assert_eq!(history.lines(&output, 6, 2)?, ["more", "more"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_handoff_reads_as_t3s_row_between_the_messages() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(
+            dir.path().join("providers.json"),
+            r#"[{"name":"Echo","command":"cat"},{"name":"Other","command":"cat"},
+               {"name":"Missing","command":"/omarchycode/invalid"}]"#,
+        )?;
+        let store = Store::at(dir.path())?;
+        let id = store.thread(1, "Echo", None)?;
+        let quiet = std::sync::atomic::AtomicBool::new(false);
+        store.run(id, "first", &quiet, |_| {})?;
+        let branch = store.handoff(id, "Echo", "Other", (None, None))?;
+        let read = |id| Transcript::load(&store, id, Location::default()).map(|t| t.text);
+        assert_eq!(
+            read(branch)?.lines().collect::<Vec<_>>(),
+            ["user   first", "assistant   first", "⇄   Context handoff pending   Echo → Other"]
+        );
+        assert!(!read(id)?.contains("handoff"));
+        store.handoff(branch, "Other", "Missing", (None, None))?;
+        assert!(store.run(branch, "next", &quiet, |_| {}).is_err());
+        let text = read(branch)?;
+        let line = text.lines().nth(2).context("handoff line")?;
+        assert_eq!(line, "⇄   Context handoff failed   Echo → Missing");
         Ok(())
     }
 

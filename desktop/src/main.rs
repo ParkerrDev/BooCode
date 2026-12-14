@@ -13,6 +13,7 @@ mod find;
 mod frame;
 mod github;
 mod grid;
+mod handoff;
 mod harness;
 mod identity;
 mod inbox;

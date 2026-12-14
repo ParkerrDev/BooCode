@@ -3,6 +3,8 @@ mod accounts;
 pub mod alerts;
 mod brain;
 mod branches;
+mod handoff;
+pub use handoff::{Endpoint, PromptModel, Shared, Transfer, TransferState};
 mod citation;
 pub mod experiments;
 pub use branches::{Branch, BranchStart, RewindPoint};

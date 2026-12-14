@@ -10,6 +10,9 @@ use rune::{
 use std::path::Path;
 use tempfile::TempDir;
 
+mod handoff;
+use handoff::sample_transfer;
+
 const TASKS: [(&str, &str, &str); 8] = [
     ("Claude", "Restore the last workspace", "Sonnet 4.6"),
     ("Codex", "Review keyboard shortcuts", "GPT-5.4"),
@@ -176,6 +179,7 @@ fn chat_samples(
     voice_samples(capture)?;
     crate::check::check_stream(|live| capture(live, "live-selection", 1420, 900))?;
     activity_sample(capture)?;
+    handoff::handoff_samples(capture)?;
     crate::check::mac_insets(rt);
     capture(rt, "mac-titlebar", 1420, 900)?;
     let path = root.path().join("workspace.json");
@@ -385,8 +389,7 @@ fn timeline_sample(rt: &mut Runtime<Studio>) -> Result<()> {
                 .and_then(|i| i.checked_sub(1))
                 .and_then(|i| h.messages.get(i))
             {
-                h.transfers
-                    .insert(before.id, ("Codex".into(), "Claude".into()));
+                h.transfers.insert(before.id, sample_transfer("Codex", "Claude"));
             }
             if let Some(reply) = h.messages.iter().rev().find(|m| m.role == "assistant") {
                 let first = omarchycode::FirstRequest {

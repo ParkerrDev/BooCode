@@ -650,8 +650,8 @@ impl Studio {
         for message in messages.iter().take(128) {
             let bubble = self.bubble(pane, message, busy);
             stream = stream.child(Self::observe_message(id, message.id, bubble));
-            if let Some((from, to)) = batch.transfers.get(&message.id) {
-                stream = stream.child(self.handoff_divider(message.id, from, to));
+            if let Some(transfer) = batch.transfers.get(&message.id) {
+                stream = stream.child(self.handoff_row(message.id, transfer));
             }
         }
         if !busy && batch.before.is_none() {
@@ -811,7 +811,7 @@ impl Studio {
                 .thread
                 .and_then(|id| self.data.histories.get(&id))
                 .and_then(|h| h.transfers.range(message.id..).next())
-                .map_or(&pane.provider, |(_, p)| &p.0);
+                .map_or(&pane.provider, |(_, t)| &t.from.provider);
             head = head.gap(6.).child(self.provider_mark(provider, 16.)).child(
                 text(provider.clone())
                     .font(TITLE)
@@ -824,6 +824,14 @@ impl Studio {
         let mut actions = Some(self.turn_actions(pane, message, busy));
         if user && let Some(tools) = actions.take() {
             head = head.child(el().grow(1.)).child(tools);
+            let note = pane
+                .target
+                .thread
+                .and_then(|id| self.data.histories.get(&id))
+                .and_then(|h| self.model_switch_note(h, message));
+            if let Some(note) = note {
+                head = head.gap(8.).child(note);
+            }
         }
         let line = col()
             .key(format!("message-{id}"))
