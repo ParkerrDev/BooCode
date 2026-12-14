@@ -67,6 +67,24 @@ class Node:
     text: str
 
 
+@dataclass(frozen=True)
+class FieldLine:
+    start: int
+    end: int
+    baseline: float
+    selection: tuple
+
+
+@dataclass(frozen=True)
+class Geometry:
+    height: float
+    scroll: float
+    reveal: float
+    origin: float
+    caret: tuple
+    lines: tuple
+
+
 class Window:
     def __init__(self, task):
         self.task = task
@@ -104,6 +122,34 @@ class Window:
     def pointer_byte(self, x, y, offset):
         self.request(34, round(offset * 64), round(x * 64), round(y * 64), "")
         return int(self.task.stdout.readline(16))
+
+    def geometry(self, offset, size):
+        """Read the visible part of the active editor in logical points."""
+        self.request(36, round(offset * 64), self.anchor, self.focus, "")
+        stream = self.task.stdout
+        header = stream.readline(384)
+        if header == b"-1\n":
+            return None
+        values = tuple(map(int, header.split()))
+        if not header.endswith(b"\n") or len(values) != 15:
+            raise ValueError("Invalid desktop caret response.")
+        count, total, height, view, scroll, reveal, active = values[:7]
+        if not 0 < count <= min(746, total) or not 0 <= active < total or view <= 0 or height <= 0:
+            raise ValueError("Invalid desktop line count.")
+        lines = []
+        for _ in range(count):
+            row = stream.readline(320)
+            cells = tuple(map(int, row.split()))
+            if not row.endswith(b"\n") or len(cells) != 12:
+                raise ValueError("Invalid desktop line response.")
+            index, start, end, top, baseline, step = cells[:6]
+            if not 0 <= start <= end <= size or not 0 <= index < total or step <= 0:
+                raise ValueError("Invalid desktop line range.")
+            if lines and lines[-1].end != start:
+                raise ValueError("Discontinuous desktop lines.")
+            lines.append(FieldLine(start, end, baseline / 64, tuple(v / 64 for v in cells[-4:])))
+        return Geometry(height / 64, scroll / 64, reveal / 64, (top - index * step) / 64,
+                        tuple(v / 64 for v in values[-4:]), tuple(lines))
 
     def paste_target(self, frame, size):
         if self.tree is not frame:

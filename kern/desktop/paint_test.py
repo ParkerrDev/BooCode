@@ -25,9 +25,13 @@ with connect("split-black") as window:
         raise SystemExit("caret reveal moved the wrong editor")
     node, (left, top, _, bottom), _, _ = painter.prompts[-1]
     end_offset = painter.offsets[node.key]
+    native = painter.native[node.key]
+    assert native.scroll == native.reveal == end_offset
+    assert native.caret[2:] == (1.5, 22) and native.lines[-1].end == len(node.text.encode())
     assert painter.wheel(window, left + 2, top + 3, -1)
     painter.draw(cairo.Context(surface), window)
     assert painter.offsets[node.key] == max(0, end_offset - 48)
+    assert painter.native[node.key].caret == (0, 0, 0, 0)
     assert not painter.wheel(window, left + 2, bottom + 3, -1)
     assert painter.wheel(window, left + 2, top + 3, 1)
     painter.scrolled.clear()
@@ -65,6 +69,10 @@ with connect("split-black") as window:
     window.send(*painter.pointer_event(window, x, top + layout.get_pixel_size()[1] - 4, True))
     if (window.anchor, window.focus) != (2, 4):
         raise SystemExit("shift-click lost the anchor or missed the newline")
+    painter.draw(ctx, window)
+    a, b = painter.native[left.key].lines
+    assert (a.start, a.end, b.start, b.end) == (0, 4, 4, 10)
+    assert a.selection[2] > 0 and b.selection[2] == 0
     for offset in (1, 65536):
         window.send(19, offset, int(x), int(top + 4))
         if (window.anchor, window.focus) != (2, 4):
@@ -73,6 +81,18 @@ with connect("split-black") as window:
     drafts = [n.text for n in window.tree if n.role == 5]
     if drafts != ["é!second", "Keep this draft."]:
         raise SystemExit("selection replacement affected the wrong text")
+    for body in ("a\tb", "abc אב", "ไทย"):
+        window.send(11, 2, 0, 0, "a")
+        window.send(14, 0, 0, 0, body)
+        painter.draw(ctx, window)
+        assert left.key not in painter.native
+    window.send(11, 2, 0, 0, "a")
+    window.send(14, 0, 0, 0, "wayfinding " * 60)
+    painter.draw(ctx, window)
+    rows = painter.native[left.key].lines
+    assert len(rows) > 1
+    assert all(a.end == b.start for a, b in zip(rows, rows[1:]))
+    assert rows[-1].end == len(window.record()[1])
 with connect("split-black") as window:
     window.send(11, 2, 0, 0, "a")
     assert window.selection() == "Keep this draft."

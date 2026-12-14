@@ -92,7 +92,38 @@ def box(ctx, rect, color, radius=0, outline=False):
         ctx.fill()
 
 
-def run(ctx, n, window, ink, muted, accent, offsets, prompts, scrolled):
+def paint_field(ctx, node, window, font, painter, color, accent):
+    data = node.text.encode()
+    field = window.geometry(painter.offsets.get(node.key, 0), len(data))
+    if field and field.scroll != field.reveal and node.key not in painter.scrolled:
+        field = window.geometry(field.reveal, len(data))
+    if field is None:
+        return False
+    x, y, _, _ = node.rect
+    painter.offsets[node.key] = field.scroll
+    painter.native[node.key] = field
+    # Rasterize the visible byte spans on Rune's baselines. Pango must
+    # not rewrap them or round the advance of every glyph independently.
+    line = PangoCairo.create_layout(ctx)
+    line.get_context().set_round_glyph_positions(False)
+    line.set_font_description(font)
+    for row in field.lines:
+        dx, dy, width, height = row.selection
+        if width and height:
+            box(ctx, (x + dx, y + dy, width, height), 0x2F5AA4)
+        text = data[row.start:row.end].decode().rstrip("\r\n\v\f\x85\u2028\u2029")
+        if text:
+            line.set_text(text, -1)
+            ctx.move_to(x, y + row.baseline - line.get_baseline() / Pango.SCALE)
+            ctx.set_source_rgb(*rgb(color))
+            PangoCairo.show_layout(ctx, line)
+    dx, dy, width, height = field.caret
+    if window.anchor == window.focus and width and height:
+        box(ctx, (x + dx, y + dy, width, height), accent)
+    return True
+
+
+def run(ctx, n, window, ink, muted, accent, painter):
     x, y, w, h = n.rect
     ctx.rectangle(x, y, w, h)
     ctx.clip()
@@ -114,6 +145,9 @@ def run(ctx, n, window, ink, muted, accent, offsets, prompts, scrolled):
         attrs = Pango.AttrList()
         attrs.insert(Pango.attr_line_height_new_absolute(22 * Pango.SCALE))
         layout.set_attributes(attrs)
+    if editing and paint_field(ctx, n, window, font, painter, muted if n.face == 0 else ink, accent):
+        painter.prompts.append((n, ctx.clip_extents(), layout, y + painter.native[n.key].origin))
+        return
     if editing and window.anchor != window.focus:
         selection = Pango.attr_background_new(12000, 23000, 42000)
         selection.start_index, selection.end_index = sorted((window.anchor, window.focus))
@@ -123,20 +157,20 @@ def run(ctx, n, window, ink, muted, accent, offsets, prompts, scrolled):
     if n.role == 5:
         view = min(h, window.tree[n.parent].rect[3])
         limit = max(0, height - view)
-        offset = min(offsets.get(n.key, 0), limit)
+        offset = min(painter.offsets.get(n.key, 0), limit)
         if editing:
             caret, _ = layout.get_cursor_pos(window.focus)
-            if limit and n.key not in scrolled:
+            if limit and n.key not in painter.scrolled:
                 # Pango centers the glyph caret inside the 22-point line.
                 # Reveal the entire row, including its leading.
                 middle = (caret.y + caret.height / 2) / Pango.SCALE
                 row = int(middle // 22) * 22
                 delta = window.reveal(row - offset, 22, view)
                 offset = min(limit, max(0, offset + delta))
-        offsets[n.key] = offset
+        painter.offsets[n.key] = offset
         detached = window.tree[0].key in ("revision", "project-drafts")
         top = y + (0 if detached else max(0, (view - height) / 2)) - offset
-        prompts.append((n, ctx.clip_extents(), layout, top))
+        painter.prompts.append((n, ctx.clip_extents(), layout, top))
     else:
         top = y + max(0, (h - height) / 2)
     ctx.move_to(x, top)
@@ -152,6 +186,7 @@ class Painter:
         state = layout_file(scene).read_text()
         self.offsets = {}
         self.prompts = []
+        self.native = {}
         self.scrolled = set()
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
 
@@ -160,7 +195,8 @@ class Painter:
             if not (left <= x < right and top <= y < bottom) or node not in window.tree:
                 continue
             view = min(node.rect[3], window.tree[node.parent].rect[3])
-            limit = layout.get_pixel_size()[1] - view
+            field = self.native.get(node.key)
+            limit = (field.height if field else layout.get_pixel_size()[1]) - view
             if limit <= 0:
                 continue
             self.scrolled.add(node.key)
@@ -189,6 +225,7 @@ class Painter:
 
     def draw(self, ctx, window):
         self.prompts.clear()
+        self.native.clear()
         background, rail, surface, ink, muted, line, accent, _ = self.palette
         ctx.set_source_rgb(*rgb(background))
         ctx.paint()
@@ -223,7 +260,7 @@ class Painter:
                 ctx.paint()
             elif n.role in (2, 5):
                 active_ink = background if parent and parent.key in PRIMARY else ink
-                run(ctx, n, window, active_ink, muted, accent, self.offsets, self.prompts, self.scrolled)
+                run(ctx, n, window, active_ink, muted, accent, self)
             elif n.role == 3:
                 rect = Rsvg.Rectangle()
                 rect.x, rect.y, rect.width, rect.height = n.rect
