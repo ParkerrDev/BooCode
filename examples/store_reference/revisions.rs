@@ -1,5 +1,7 @@
 //! Drive the Rust store on the edited and imported fixture. Only temporary
 //! checkpoints are SQLite. The frozen deltas are derived by the KTB1 importer.
+#[path = "creation.rs"]
+mod creation;
 #[path = "panes.rs"]
 mod panes;
 
@@ -140,5 +142,6 @@ pub(super) fn freeze(store: &Store, out: &Path) -> Result<()> {
     }
     // Keep desktop writes independent of edit, import and fork history.
     let desktop = super::fixture(&home.join("desktop"))?;
-    panes::freeze(&desktop, out)
+    panes::freeze(&desktop, out)?;
+    creation::freeze(&desktop, out)
 }

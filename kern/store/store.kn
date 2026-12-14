@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
@@ -421,6 +421,8 @@ task(1) {
     prepare_table(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31,0);
     prepare_table(put(want,0,"handoff_revisions"),put(query,0,"rowid child message version"),15,0);
     prepare_table(put(want,0,"thread_speed"),put(query,0,"thread tier"),1,0);
+    prepare_table(put(want,0,"thread_folders"),put(query,0,"thread path"),1,0);
+    prepare_table(put(want,0,"handoffs"),put(query,0,"child last_message"),3,0);
     prepare_table(put(want,0,"panes"),put(query,0,"position thread"),3,0);
     if recognized!=ops_used { fail("store: unsupported table in change log"); }
     if arena_used+extra_bytes>=len(arena) || cells_used+extra_cells>len(cv) {
@@ -1142,6 +1144,110 @@ task(1) {
     return v;
   }
 
+  # The imported database supplies disabled names. Until custom profile
+  # import exists, accept only Rust's default set, with exact case.
+  proc enabled_provider(n) {
+    if !is(source_key,n,"Codex") && !is(source_key,n,"Claude") && !is(source_key,n,"OpenCode") &&
+       !is(source_key,n,"Brainshell") && !is(source_key,n,"ChatGPT") { return 0; }
+    let disabled=layout(side(put(want,0,"disabled")),put(query,0,"rowid name"),1);
+    var r=0;
+    while r<tab_rows[disabled] && r<4096 {
+      let a=cell(disabled,1,r);
+      if cl[a]==n && cmpbytes(arena,cv[a],source_key,0,n)==0 { return 0; }
+      r=r+1;
+    }
+    return 1;
+  }
+
+  # The handoff cutoff includes error messages. The revision snapshot
+  # considers only the latest 32 non-error messages, newest first.
+  proc freeze_handoff(child,parent,m,versions,history) {
+    var r=tab_rows[m]-1;
+    var last=0;
+    var found=0;
+    var count=0;
+    var rowid=0;
+    if tab_rows[history]>0 { rowid=integer_at(history,0,tab_rows[history]-1); }
+    while r>=0 && count<32 {
+      if integer_at(m,1,r)==parent {
+        let id=integer_at(m,0,r);
+        if found==0 { last=id; found=1; }
+        if matches(cell(m,2,r),put(want,0,"error"))==0 {
+          count=count+1;
+          let v=lookup(versions,id);
+          if v>=0 {
+            rowid=rowid+1;
+            tx_row(put(want,0,"handoff_revisions"),4,rowid);
+            tx_integer(child);
+            tx_integer(id);
+            tx_integer(integer_at(versions,1,v));
+          }
+        }
+      }
+      r=r-1;
+    }
+    tx_row(put(want,0,"handoffs"),2,child);
+    return tx_integer(last);
+  }
+
+  proc insert_thread(id,project,parent,n) {
+    let title=arena_used;
+    let status=put(arena,title,"New thread");
+    let provider=put(arena,status,"idle");
+    copybytes(arena,provider,source_key,0,n);
+    arena_used=provider+n;
+    tx_begin();
+    tx_row(put(want,0,"threads"),7,id);
+    tx_integer(project);
+    if argc()==6 { tx_integer(parent); } else { tx_cell(1,0,-1); }
+    tx_text(title,status-title);
+    tx_text(provider,n);
+    tx_text(status,provider-status);
+    return tx_text(0,-1);
+  }
+
+  proc thread_cmd(project) {
+    try let n=arg(4,source_key) else { fail("store: provider name too long"); }
+    begin_write();
+    if enabled_provider(n)==0 {
+      write(2,query,0,put(query,0,"No enabled profile named "));
+      write(2,source_key,0,n);
+      warn("");
+      return 2;
+    }
+    let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let t=write_threads();
+    var parent=0;
+    if argc()==6 {
+      parent=number_arg(5);
+      let r=lookup(t,parent);
+      if r<0 || integer_at(t,1,r)!=project { fail("Parent must belong to this project"); }
+    }
+    if lookup(projects,project)<0 { fail("FOREIGN KEY constraint failed"); }
+    let id=next_key(t);
+    if argc()==6 {
+      let folders=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
+      let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
+      let history=layout(side(put(want,0,"handoff_revisions")),put(query,0,"rowid child message version"),15);
+      let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+      let m=write_messages();
+      if lookup(h,id)>=0 || lookup(folders,id)>=0 { fail("store: conflicting child metadata"); }
+      insert_thread(id,project,parent,n);
+      let folder=lookup(folders,parent);
+      if folder>=0 {
+        tx_row(put(want,0,"thread_folders"),2,id);
+        saved_text(cell(folders,1,folder));
+      }
+      freeze_handoff(id,parent,m,versions,history);
+    } else { insert_thread(id,project,parent,n); }
+    tx_commit();
+    out_n=put(out,0,"id");
+    emit(10);
+    emit_int(id);
+    emit(10);
+    return flush();
+  }
+
   proc layout_cmd() {
     read_lock();
     log_load();
@@ -1348,7 +1454,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1357,6 +1463,7 @@ task(1) {
     try let c=arg(2,want) else { fail("store: unknown command"); }
     # Decide the command before anything reuses want.
     var cmd=0;
+    if is(want,c,"thread") && (argc()==5 || argc()==6) { return thread_cmd(number_arg(3)); }
     if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
     if is(want,c,"save-layout") { return save_layout_cmd(); }
     if is(want,c,"workspace") { return workspace_cmd(); }
@@ -1401,7 +1508,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
