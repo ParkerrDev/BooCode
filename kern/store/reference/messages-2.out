@@ -1,5 +1,5 @@
 id role body edited can_redo version organization
-2 "user" "emoji 😀 and CJK 漢字 #2.0" 0 0 0 0
+2 "user" "emoji 😀 and CJK 漢字 #2.0" 0 1 0 0
 60 "assistant" "quote \" and backslash \\ inside #2.1" 0 0 0 0
 116 "user" "tab\tnewline\ncarriage\rreturn #2.2" 0 0 0 0
 171 "assistant" "control \u0001 \u001f and DEL  #2.3" 0 1 0 0

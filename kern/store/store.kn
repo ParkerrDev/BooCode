@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | messages ID | find TEXT | table NAME KEYS | append
+# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 task(1) {
   # ---- Native KTB1 reader (general; see README) ----
@@ -57,6 +57,10 @@ task(1) {
   words spare[262144];
   words seen[64];
   buf head[16];
+  var log_size;
+  var log_valid;
+  var tx_start;
+  var tx_count;
 
   proc crc_init() {
     var n=0;
@@ -680,30 +684,38 @@ task(1) {
     let size=slurp(fd);
     close(fd);
     let valid=log_check(start,size,1);
+    log_valid=valid;
+    log_size=size;
     if valid>size { fail("store: change log changed while reading"); }
     return 0;
   }
 
-  # Append the transaction payload at arena[start,start+n) to DIR/log.ktl
-  # as one record. The 12 bytes before start take the header. Writers
-  # hold DIR/lock alone. A torn tail is cut first. The record is
-  # committed when sync returns.
-  proc log_append(start,n) {
-    if start<12 || lpayload(start,n,0)!=1 { fail("ktl: invalid transaction"); }
+  # Read under one exclusive lock and retain the committed offset. Do
+  # not even create the log until validation and serialization succeed.
+  proc begin_write() {
     let ln=put(path,put(path,dir_n,"/"),"lock");
     try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); }
     try lock(lk,2) else { fail("store: cannot lock the store"); }
+    log_load();
+    return 0;
+  }
+
+  proc log_append(start,n) {
+    if start<12 || n<1 || n>16777216 || lpayload(start,n,1)!=1 {
+      fail("ktl: invalid transaction");
+    }
     let gn=put(path,put(path,dir_n,"/"),"log.ktl");
     try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); }
-    let image=arena_used;
-    let size=slurp(fd);
-    let valid=log_check(image,size,0);
-    if valid<size {
-      try resize(fd,valid) else { fail("store: cannot cut the torn log tail"); }
+    if log_valid<log_size {
+      try resize(fd,log_valid) else { fail("store: cannot cut the torn log tail"); }
       try sync(fd) else { fail("store: cannot sync the change log"); }
     }
-    if valid==0 {
+    if log_valid==0 {
       write(fd,head,0,put(head,0,"KTL1"));
+      try sync(fd) else { fail("store: cannot sync the change log"); }
+      let directory=open(path,dir_n);
+      try sync(directory) else { fail("store: cannot sync the directory"); }
+      close(directory);
     }
     store32(arena,start-12,n);
     store32(arena,start-8,i64(crc(start,n)));
@@ -711,8 +723,74 @@ task(1) {
     write(fd,arena,start-12,n+12);
     try sync(fd) else { fail("store: the change did not reach storage"); }
     try close(fd) else { fail("store: cannot close the change log"); }
-    try close(lk) else { fail("store: cannot release the store lock"); }
     return 0;
+  }
+
+  # Leave room for the frame and a three-byte change count. Tables
+  # needed by the transaction must already be loaded.
+  proc tx_begin() {
+    tx_start=arena_used+15;
+    arena_used=tx_start;
+    tx_count=0;
+    return 0;
+  }
+
+  proc tx_byte(b) {
+    arena[arena_used]=b;
+    arena_used=arena_used+1;
+    return 0;
+  }
+
+  proc tx_var(value:u64) {
+    var v=value;
+    while v>=128u {
+      tx_byte(i64(bit(v,127u))+128);
+      v=shr(v,7);
+    }
+    tx_byte(i64(v));
+    return 0;
+  }
+
+  proc tx_integer(v) {
+    tx_byte(1);
+    let bits=bitcast_u64(v);
+    tx_var(bxor(wrap_mul(bits,2u),wrap_sub(0u,shr(bits,63))));
+    return 0;
+  }
+
+  proc tx_text(off,n) {
+    if n<0 { tx_byte(0); return 0; }
+    tx_byte(2);
+    tx_var(u64(n));
+    copybytes(arena,arena_used,arena,off,n);
+    arena_used=arena_used+n;
+    return 0;
+  }
+
+  # A single integer key. Width zero deletes the key.
+  proc tx_row(n,width,key) {
+    tx_count=tx_count+1;
+    if tx_count>65536 { fail("ktl: too many changes"); }
+    if width==0 { tx_byte(2); } else { tx_byte(1); }
+    tx_byte(n);
+    copybytes(arena,arena_used,want,0,n);
+    arena_used=arena_used+n;
+    tx_byte(1);
+    if width>0 { tx_byte(width); }
+    tx_integer(key);
+    return 0;
+  }
+
+  proc tx_commit() {
+    if tx_count==0 { return 0; }
+    let end=arena_used;
+    var start=tx_start-1;
+    if tx_count>=128 { start=start-1; }
+    if tx_count>=16384 { start=start-1; }
+    arena_used=start;
+    tx_var(u64(tx_count));
+    arena_used=end;
+    return log_append(start,end-start);
   }
 
   # Hold DIR/lock shared until the task ends, so a writer or a compaction
@@ -731,6 +809,7 @@ task(1) {
     arena_used=start;
     let n=slurp(0);
     if n<1 { fail("ktl: invalid transaction"); }
+    begin_write();
     return log_append(start,n);
   }
 
@@ -1056,6 +1135,236 @@ task(1) {
   proc threads_table() { return side(put(want,0,"threads")); }
   proc projects_table() { return side(put(want,0,"projects")); }
   proc messages_table() { return side(put(want,0,"messages")); }
+
+  # Writes preserve the importer column order. Check it before replacing
+  # a whole row, including nullable columns such as source.
+  proc layout(t,n,integer_mask) {
+    var i=0;
+    var c=0;
+    while i<n {
+      let end=findbyte(query,i,n-i,32);
+      let k=tab_first[t]+c;
+      if c>=tab_width[t] || col_name_n[k]!=end-i || cmpbytes(query,i,arena,col_name[k],end-i)!=0 {
+        fail("store: unexpected column order");
+      }
+      var kind=2;
+      if bit(shr(integer_mask,c),1)==1 { kind=1; }
+      if col_tag[k]!=0 && col_tag[k]!=kind { fail("store: unexpected column type"); }
+      c=c+1;
+      i=end+1;
+    }
+    if c!=tab_width[t] { fail("store: unexpected table width"); }
+    keyed(t,tab_first[t]);
+    return t;
+  }
+
+  proc write_threads() {
+    return layout(threads_table(),put(query,0,"id project parent title provider status source"),7);
+  }
+
+  proc write_messages() {
+    return layout(messages_table(),put(query,0,"id thread role body source"),3);
+  }
+
+  proc cell(t,c,r) { return col_cells[tab_first[t]+c]+r; }
+
+  proc integer_at(t,c,r) {
+    let a=cell(t,c,r);
+    if cl[a]<0 { fail("store: missing integer"); }
+    return cv[a];
+  }
+
+  proc lookup(t,id) { return find_key(t,tab_first[t],id); }
+
+  proc next_key(t) {
+    if tab_rows[t]==0 { return 1; }
+    return integer_at(t,0,tab_rows[t]-1)+1;
+  }
+
+  proc matches(a,n) {
+    if cl[a]==n && cmpbytes(arena,cv[a],want,0,n)==0 { return 1; }
+    return 0;
+  }
+
+  proc saved_text(a) { return tx_text(cv[a],cl[a]); }
+
+  # White_Space in a validated UTF-8 slice, including NEL and NBSP.
+  proc char_size(i) {
+    let b=arena[i];
+    if b<128 { return 1; }
+    if b<224 { return 2; }
+    if b<240 { return 3; }
+    return 4;
+  }
+
+  proc whitespace(i) {
+    let b=arena[i];
+    if b<128 {
+      if b==32 || (b>=9 && b<=13) { return 1; }
+      return 0;
+    }
+    let c=arena[i+1];
+    if b==194 && (c==133 || c==160) { return 1; }
+    if b==225 && c==154 && arena[i+2]==128 { return 1; }
+    if b==226 && c==128 {
+      let d=arena[i+2];
+      if d<=138 || d==168 || d==169 || d==175 { return 1; }
+    }
+    if b==226 && c==129 && arena[i+2]==159 { return 1; }
+    if b==227 && c==128 && arena[i+2]==128 { return 1; }
+    return 0;
+  }
+
+  proc trimmed_start(n) {
+    var i=0;
+    while i<n && whitespace(i)==1 { i=i+char_size(i); }
+    return i;
+  }
+
+  # Rust trims the entire input before taking the first line. Interior
+  # spaces immediately before a line break survive. CRLF counts as one.
+  proc title_end(start,n) {
+    var end=n;
+    var trim=1;
+    while end>start && trim==1 {
+      var i=end-1;
+      while arena[i]>=128 && arena[i]<192 { i=i-1; }
+      if whitespace(i)==0 { trim=0; } else { end=i; }
+    }
+    var stop=findbyte(arena,start,end-start,10);
+    if stop<end && stop>start && arena[stop-1]==13 { stop=stop-1; }
+    var count=0;
+    var j=start;
+    while j<stop && count<72 { j=j+char_size(j); count=count+1; }
+    return j;
+  }
+
+  proc title_change(m,t,r,id,n) {
+    let thread=integer_at(t,0,r);
+    var i=0;
+    while i<tab_rows[m] {
+      if integer_at(m,1,i)==thread && matches(cell(m,2,i),put(want,0,"user"))==1 {
+        if integer_at(m,0,i)!=id { return 0; }
+        let start=trimmed_start(n);
+        let end=title_end(start,n);
+        tx_row(put(want,0,"threads"),7,thread);
+        tx_integer(integer_at(t,1,r));
+        let parent=cell(t,2,r);
+        if cl[parent]<0 { tx_byte(0); } else { tx_integer(cv[parent]); }
+        tx_text(start,end-start);
+        saved_text(cell(t,4,r));
+        saved_text(cell(t,5,r));
+        saved_text(cell(t,6,r));
+        return 0;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc bump(t,id,n) {
+    let r=lookup(t,id);
+    var version=1;
+    if r>=0 { version=integer_at(t,1,r)+1; }
+    tx_row(n,2,id);
+    tx_integer(version);
+    return 0;
+  }
+
+  proc contexts(t,h,v,thread,id) {
+    bump(v,thread,put(want,0,"context_versions"));
+    var i=0;
+    while i<tab_rows[h] {
+      if integer_at(h,1,i)>=id {
+        let child=integer_at(h,0,i);
+        let r=lookup(t,child);
+        if r>=0 {
+          let parent=cell(t,2,r);
+          if cl[parent]>=0 && cv[parent]==thread {
+            bump(v,child,put(want,0,"context_versions"));
+          }
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc history_change(revs,redo,id,old) {
+    var i=0;
+    while i<tab_rows[redo] {
+      if integer_at(redo,1,i)==id {
+        tx_row(put(want,0,"redo_edits"),0,integer_at(redo,0,i));
+      }
+      i=i+1;
+    }
+    tx_row(put(want,0,"revisions"),3,next_key(revs));
+    tx_integer(id);
+    saved_text(old);
+    return 0;
+  }
+
+  proc catalog_table() {
+    return layout(side(put(want,0,"prompts")),put(query,0,"id body"),1);
+  }
+
+  # The catalog keeps a unique body. Reuse moves it to max(id)+1.
+  proc remember(prompts,n) {
+    var i=0;
+    while i<tab_rows[prompts] {
+      let a=cell(prompts,1,i);
+      if cl[a]==n && cmpbytes(arena,cv[a],arena,0,n)==0 {
+        tx_row(put(want,0,"prompts"),0,integer_at(prompts,0,i));
+      }
+      i=i+1;
+    }
+    tx_row(put(want,0,"prompts"),2,next_key(prompts));
+    tx_text(0,n);
+    return 0;
+  }
+
+  proc edit_cmd(id) {
+    let n=slurp(0);
+    if n>2097152 { fail("store: reply exceeds 2 MiB"); }
+    unicode(0,n);
+    if trimmed_start(n)==n { fail("store: empty message"); }
+    begin_write();
+    let m=write_messages();
+    let t=write_threads();
+    let row=lookup(m,id);
+    if row<0 { fail("store: missing message"); }
+    let thread=integer_at(m,1,row);
+    let r=lookup(t,thread);
+    if r<0 { fail("store: missing thread"); }
+    if matches(cell(t,5,r),put(want,0,"running"))==1 { fail("Stop the agent before editing this conversation"); }
+    let role=cell(m,2,row);
+    if n>131072 && matches(role,put(want,0,"assistant"))==0 { fail("store: message exceeds 131072 bytes"); }
+    let old=cell(m,3,row);
+    if cl[old]==n && cmpbytes(arena,cv[old],arena,0,n)==0 { fail("Message is unchanged"); }
+
+    let revs=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
+    let redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    let sessions=layout(side(put(want,0,"bs_sessions")),put(query,0,"thread scope message session usage"),5);
+    let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
+    let v=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
+    let prompts=catalog_table();
+    tx_begin();
+    history_change(revs,redo,id,old);
+    tx_row(put(want,0,"messages"),5,id);
+    tx_integer(thread);
+    saved_text(role);
+    tx_text(0,n);
+    saved_text(cell(m,4,row));
+    bump(versions,id,put(want,0,"message_versions"));
+    if lookup(sessions,thread)>=0 { tx_row(put(want,0,"bs_sessions"),0,thread); }
+    if matches(role,put(want,0,"error"))==0 { contexts(t,h,v,thread,id); }
+    if matches(role,put(want,0,"user"))==1 {
+      remember(prompts,n);
+      title_change(m,t,r,id,n);
+    }
+    return tx_commit();
+  }
 
   # ASCII case-insensitive equality of arena bytes with want[0..n).
   proc ieq(off,n) {
@@ -1402,7 +1711,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append");
+      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1417,6 +1726,7 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
+    if is(want,c,"edit") && argc()==4 { cmd=7; }
     if cmd>=1 && cmd<=4 {
       read_lock();
       log_load();
@@ -1435,8 +1745,9 @@ task(1) {
     if cmd==4 { status=table_cmd(number_arg(4)); }
     if cmd==5 { status=dump_cmd(); }
     if cmd==6 { status=append_cmd(); }
+    if cmd==7 { status=edit_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append"); }
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID"); }
     return status;
   }
 }

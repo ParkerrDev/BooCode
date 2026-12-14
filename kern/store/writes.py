@@ -1,0 +1,121 @@
+"""Run Rust's frozen writes on imported tables, checking every durable change."""
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from replay import HERE, STORE, apply, decode, read, record, render, run
+
+REF = HERE / "reference"
+
+
+def image(store):
+    path = store / "log.ktl"
+    return path.read_bytes() if path.exists() else b""
+
+
+def request(store, args, body, accepted=True, output=b"", changed=True):
+    before = image(store)
+    p = run(store, *args, data=body)
+    assert (p.returncode == 0) == accepted and p.stdout == output, (args, p.returncode, p.stderr)
+    after = image(store)
+    if not accepted or not changed:
+        assert after == before, args
+        return
+    log = read(after)
+    assert not log.torn and len(log.transactions) == len(read(before).transactions) + 1
+    assert after.endswith(record(log.transactions[-1]))
+
+
+def tables(store, expected):
+    for name, table in expected.items():
+        p = run(store, "table", name, "1")
+        assert p.returncode == 0 and p.stdout == render(table).encode(), (name, p.stderr)
+
+
+def frozen(store, stage):
+    # refresh compares all tables after reimport and retains just the changes.
+    expected = {p.stem: decode(p.read_bytes()) for p in (REF / stage).glob("*.ktb")}
+    log = read(image(store))
+    touched = {op.table for tx in log.transactions for op in tx}
+    assert touched == set(expected), touched ^ set(expected)
+    base = {n: decode((REF / "store" / f"{n}.ktb").read_bytes()) for n in expected}
+    assert apply(base, log.transactions, dict.fromkeys(base, 1)) == expected
+    tables(store, expected)
+    # A second replay over already updated KTB1 files is idempotent.
+    for name in expected:
+        shutil.copyfile(REF / stage / f"{name}.ktb", store / f"{name}.ktb")
+    tables(store, expected)
+    return base
+
+
+def edits(store):
+    first = None
+    for line in (REF / "edits.txt").read_text().splitlines():
+        call, data = line.split(":")
+        status, command, key = call.split()
+        body = bytes.fromhex(data)
+        request(store, [command, key], body, status == "ok")
+        if status == "ok" and first is None:
+            first = image(store), body
+            assert '"first 😀  "' in run(store, "threads").stdout.decode()
+    for name in ("threads", "2", "8", "18"):
+        args = ["threads"] if name == "threads" else ["messages", name]
+        answer = run(store, *args)
+        assert answer.returncode == 0 and answer.stdout == (REF / f"edited-{name}.out").read_bytes()
+    return first, frozen(store, "edited")
+
+
+def torn(store, first, base):
+    complete, body = first
+    path = store / "log.ktl"
+    for i in range(len(complete)):
+        path.write_bytes(complete[:i])
+        tables(store, base if i in (0, 3, 15, len(complete) - 1) else {"revisions": base["revisions"]})
+    request(store, ["edit", "3"], b"busy", False)
+    request(store, ["edit", "2"], body)
+    assert image(store) == complete
+    path.write_bytes(complete + complete[4:-1])
+    request(store, ["edit", "2"], body, False)
+    request(store, ["edit", "2"], b"next")
+    assert image(store).startswith(complete)
+    damage = bytearray(image(store))
+    damage[16] ^= 1
+    path.write_bytes(damage)
+    request(store, ["edit", "2"], b"broken", False)
+
+
+def boundaries(store):
+    for key, size in (("2", 131072), ("7", 131072), ("60", 2097152)):
+        request(store, ["edit", key], b"x" * (size + 1), False)
+        request(store, ["edit", key], b"\xf0\x90", False)
+        request(store, ["edit", key], b"x" * size)
+        request(store, ["edit", key], b"x" * size, False)
+
+
+def concurrent(store):
+    # An unlocked read before taking the lock would allow duplicate successes.
+    procs = [subprocess.Popen([STORE, store, "edit", "2"], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(6)]
+    for p in procs:
+        p.stdin.write(b"same")
+        p.stdin.close()
+    assert sum(p.wait(timeout=15) == 0 for p in procs) == 1
+    assert len(read(image(store)).transactions) == 1
+
+
+def main():
+    with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as work:
+        def fresh(name):
+            return shutil.copytree(REF / "store", Path(work) / name)
+
+        first, base = edits(fresh("edits"))
+        torn(fresh("torn"), first, base)
+        boundaries(fresh("limits"))
+        concurrent(fresh("race"))
+        print(f"writes: {len(base)} edited tables match Rust, replay, truncations, limits and race passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -200,6 +200,74 @@ fn message_details(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+// A parent, three handoff cutoffs, a grandchild, and sessions that must
+// survive edits to other threads. Include an imported message and two redos.
+fn edit_fixture(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "UPDATE threads SET parent=2 WHERE id IN (14,21,28);
+         UPDATE threads SET parent=14 WHERE id=35;
+         UPDATE handoffs SET last_message=2 WHERE child=14;
+         UPDATE handoffs SET last_message=60 WHERE child=21;
+         UPDATE handoffs SET last_message=999 WHERE child=35;
+         INSERT INTO context_versions VALUES(2,7),(14,11),(35,4);
+         INSERT INTO bs_sessions VALUES(2,'a',2,'one',NULL),(14,'b',13,'two','unused'),
+            (8,'c',7,'three',NULL),(3,'d',3,'four',NULL);
+         INSERT INTO redo_edits(message,body) VALUES(2,'again'),(2,'later');
+         UPDATE messages SET source='imported' WHERE id=2;
+         INSERT INTO message_versions VALUES(4,9223372036854775807);
+         INSERT INTO context_versions VALUES(6,9223372036854775807);",
+    )?;
+    Ok(())
+}
+
+fn edit_cases(store: &Store, out: &Path) -> Result<()> {
+    let first = "\u{3000}first 😀  \r\nsecond\n";
+    let wide = format!(" {}z  ", "界".repeat(72));
+    let mut calls = String::new();
+    for (id, body, accepted) in [
+        (9999, "missing", false),
+        (3, "busy", false),
+        (2, "", false),
+        (2, "\t\u{85}\u{2007}\u{3000}", false),
+        (60, "\u{2028}", false),
+        (60, "a\0b", false),
+        (4, "message version overflow", false),
+        (5, "context overflow", false),
+        (2, first, true),
+        (2, first, false),
+        (60, "revised reply", true),
+        (116, "later user message", true),
+        (116, first, true),
+        (7, "edited error", true),
+        (17, &wide, true),
+        (2, "  final title\t\nbody  ", true),
+    ] {
+        let result = store.edit(id, body);
+        ensure!(result.is_ok() == accepted, "edit {id} returned {result:?}");
+        write!(
+            calls,
+            "{} edit {id}:",
+            if accepted { "ok" } else { "reject" }
+        )?;
+        for byte in body.bytes() {
+            write!(calls, "{byte:02x}")?;
+        }
+        calls.push('\n');
+    }
+    ensure!(store.edit(2, &"x".repeat(131_073)).is_err());
+    ensure!(store.edit(60, &"x".repeat(2_097_153)).is_err());
+    fs::write(out.join("edits.txt"), calls)?;
+    fs::write(
+        out.join("edited-threads.out"),
+        thread_table(&store.snapshot()?.threads)?,
+    )?;
+    for thread in [2, 8, 18] {
+        let answer = message_table(&store.messages(thread)?)?;
+        fs::write(out.join(format!("edited-{thread}.out")), answer)?;
+    }
+    Ok(())
+}
+
 fn fixture(home: &Path) -> Result<Store> {
     ensure!(
         !home.join("state.db").exists(),
@@ -213,6 +281,7 @@ fn fixture(home: &Path) -> Result<Store> {
     messages(&tx)?;
     thread_details(&tx)?;
     message_details(&tx)?;
+    edit_fixture(&tx)?;
     tx.commit()?;
     db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(store)
@@ -349,5 +418,9 @@ fn main() -> Result<()> {
     };
     let store = fixture(Path::new(home))?;
     fs::create_dir_all(out)?;
-    answers(&store, Path::new(out))
+    let out = Path::new(out);
+    answers(&store, out)?;
+    let home = Path::new(home);
+    fs::copy(home.join("state.db"), home.join("initial.db"))?;
+    edit_cases(&store, out)
 }
