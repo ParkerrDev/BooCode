@@ -405,3 +405,6 @@ async fn stream(mut pipe: ChildStdout, mut on_text: impl FnMut(&str)) -> Result<
     }
     Err(Error::Invalid("Too many provider chunks".into()))
 }
+
+#[cfg(test)]
+mod kern_reference;
