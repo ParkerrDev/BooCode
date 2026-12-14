@@ -17,6 +17,7 @@ from rune.harness import ROOT, TARGETS
 from rune.line.cases import encode, rows
 from rune.line.test_line import DIGEST, source
 from rune.linebreak.cases import verify_rust as verify_lines
+from rune.rtl.capture import FACE as RTL_FACE
 from rune.word.generate import ICU
 from rune.word.lexicon import lexicon
 
@@ -173,6 +174,7 @@ def verify_rust(folder, checkout):
         subprocess.run(["rustc", "+stable", "--edition=2024",
                         *flags, src or RUNE/area/"oracle.rs", "-o", exe],
                        env=dict(os.environ, RUNE_ASSETS=str(checkout/"crates/rune/assets"),
+                                RUNE_RTL_FACE=str(RTL_FACE.resolve()),
                                 RUNE_MONO=str(MONO.resolve())), check=True, timeout=90)
         return exe
 
@@ -180,6 +182,7 @@ def verify_rust(folder, checkout):
     probe("bidi", ["rune_text", "rune_core", "parley_engine", "icu_properties",
                    "unicode_segmentation"])
     probe("bidi_hit", ["rune_text", "rune_core", "parley"])
+    probe("rtl", ["rune_text", "rune_core", "icu_properties"])
     probe("visual", ["rune_edit", "rune_core", "rune_text", "parley"])
     line = probe("line", ["rune_taffy", "taffy"])
     assert frozen_panes(line) == PANES.read_text()
@@ -242,6 +245,11 @@ def main():
         if args.rust:
             hits.extend(["--rust18", folder/"bidi_hit"])
         subprocess.run(hits, cwd=ROOT, check=True)
+        rtl = [sys.executable, "-B", RUNE/"rtl/test_rtl.py"]
+        if args.rust:
+            rtl.extend(["--rust18", folder/"rtl"])
+        subprocess.run(rtl, cwd=ROOT, check=True,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)))
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
             navigation.extend(["--rust18", folder/"visual"])

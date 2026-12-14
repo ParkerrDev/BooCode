@@ -32,6 +32,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
 | 57e1ddd, rune/bidi | Parley Analyzer and Rune layout_rich_with, 7601 paragraphs, 315 measured layouts and 534 visual lines per pin | 12 controls, 27 rejections, 4 mutations and 20000 optional stress cases per pin |
 | 5dd91ec, rune/bidi_hit | both pins, 2624 carets, 24707 hits, 15456 directed selections | 49 refusals, 4 mutations and 400 optional stress layouts per pin |
+| ac6cb04, rune/rtl | both pins, 15024 exact glyph layouts plus 1060 symbol fallbacks per pin | 15 malformed cases, 6 mutations, 338 geometry queries per profile and 49656 optional stress layouts per pin |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -188,9 +189,9 @@ The limits are 65536 bytes, 65537 rows, 125 explicit levels, bracket
 depth 63 and 262144 sequence visits. Validate the size before copying.
 A grapheme takes its first scalar's level for the visual walk. Scalars
 retain independent levels for shaping. This check covers logical
-ordering and direction. Arabic joining, glyph mirroring, mark placement,
-font fallback for these scripts, ligature geometry, selection painting,
-mixed-direction movement, pills and IME still need separate work.
+ordering and direction. See the separate checks for [glyphs](#mirroring-and-arabic-joining)
+and [geometry](#mixed-direction-pointer-and-selection-geometry).
+Desktop wiring, pills and IME remain open.
 
 The [replay](replay.py) links the desktop's Parley engine, rune-text,
 rune-core, ICU properties and unicode-segmentation for `--rust`.
@@ -295,6 +296,89 @@ separate shaping clusters. The test requires refusal because the split
 would expose an interior grapheme byte. The nine strict laws cover
 integer decisions and all four mutants returned E34. The task loops
 and floating-point arithmetic rely on differential replay.
+
+## Mirroring and Arabic joining
+
+Use the opt-in shared `rune/rtl/rtl.kn` for **one unwrapped plain
+paragraph**. The desktop still uses its current faces and text path.
+The reference explicitly registers Noto Sans Arabic Regular and Inter
+Regular in that order. It measures Rune with these faces, without
+system discovery. This does not imply that a stock desktop loads Noto.
+
+1. Select this path before [shape](../desktop/src/text.kn) splits a
+   paragraph into cached spans. Start with regular weight 400, integer
+   sizes 1 through 1024 pixels and 1 through 4096 valid UTF-8 bytes.
+   Keep a separate two-face bank. The standalone task uses local slots
+   0 and 1 and shares names with the existing font reader. For an
+   in-process adapter, reuse the reader once and remap **all** slot
+   references, including the GPOS indices. Leave the four desktop slots
+   intact. Check both font hashes before enabling this path.
+2. Copy the original bytes from `ar[s,s+n)` to `gb_text`. Call
+   `rt_shape(n,mode,18,pixels)` with mode 0 auto, 1 LTR or 2 RTL.
+   Handle any nonzero result by retaining the existing whole-paragraph
+   fallback. Status 1 means unsupported text, 2 a missing or unsupported
+   symbol, 3 an unsupported cluster and 4 a shaping or font limitation.
+   Never stitch a partially shaped run back into a joining sequence.
+3. On success, read `rt_result[0].clusters` visual records and
+   `rt_result[0].glyphs` glyphs. Each cluster consumes `count` glyphs.
+   Keep its face, source range and all glyphs including dots and
+   zero-advance marks. Draw at pen+x and baseline+y, advancing by the
+   glyph width. Offsets and advances are binary32 bits. Add `s` to the
+   source byte offsets only when indexing the desktop arena.
+4. For [pointer geometry](#mixed-direction-pointer-and-selection-geometry)
+   sort by start, then copy each relative `stop,width` pair to
+   `bh_atoms`. Supply the actual aligned origin, band and full advance
+   for one line with zero newline width. Call
+   `bh_prepare(n,mode,18,rt_result[0].clusters,1)`. Recompute on edits
+   or changes to the faces, size, direction or profile. The test checks
+   338 caret and hit queries per profile against the grapheme boundaries.
+   It uses a synthetic band. The earlier pointer replay remains the
+   independent coordinate comparison.
+
+### Glyph replay and limits
+
+The comparison needs the static font at
+`/usr/share/fonts/noto/NotoSansArabic-Regular.ttf` or `RUNE_RTL_FACE`
+pointing at identical bytes. Its SHA-256 is
+`bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48`.
+Inter Regular comes from each Rune pin. No font is vendored here.
+`kern/rune-needs/check --rust` links a new probe to the desktop pin and
+checks the frozen results on both targets. The shared README describes
+the first probe build. For the extended comparison run from P3 with
+both executables, using the same font and the source export for Inter.
+
+```sh
+. kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export RUNE_ROOT="$HOME/.cache/p3-agents/rune/r6310"
+probes="$HOME/.cache/p3-agents/rune/work/rtl"
+PYTHONPATH="$KERN_TREE" bin/guard python3 -B -m rune.rtl.test_rtl \
+  --rust17 "$probes/ref17" --rust18 "$probes/ref18" --stress
+```
+
+The two Rust pins agree on the tested glyph records, including signed
+zero. For each pin and CPU, the 15024 exact default results comprise
+36 bases, all 1296 pairs, 10368 single-mark pairs, 2592 pairs with ZWJ
+or ZWNJ, 432 edge controls, 252 layouts and 48 symbol cases. Stress
+adds 46656 triples and 3000 mixed layouts. The 554 mirrored scalars
+share 428 scalar replacements. Of 1108 requests across two directions,
+1060 explicitly fall back. The two faces cover both directions of ten
+pairs and eight further even-direction symbols. The newer ICU data
+adds 16 mirrored scalars and changes U+221D. These differences are
+outside the common substitution set.
+
+The Arabic path accepts U+0621 through U+063A and U+0641 through
+U+064A with one U+064B through U+0652 mark and an optional joining
+control. It handles Noto's decomposed dots, lam with alef, and paired
+advance and x adjustments after reh or zain. Tatweel changed ordering
+in isolated tests. Mixed mathematical operators changed run spacing.
+Both remain on fallback, as do arbitrary mark stacks, Latin or Hebrew
+letters, Persian extensions, isolates and hard breaks. Other fonts,
+rich spans, wrap-aware shaping, rasterization and real desktop delivery
+remain open. Twelve strict laws check integer decisions. Four law
+mutants failed with E34. Two task mutants changed a mark anchor and
+a contextual form. Font parsing, loops and floating-point operations
+are tested by replay.
 
 ## Visual line navigation
 
