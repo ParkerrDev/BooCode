@@ -24,12 +24,13 @@
   words cb[65536];
   var cells;
 
-  # Faces: advances by face and glyph index, pair adjustments by
-  # face * 65536 + first * 256 + second, both as binary32. Rich text keeps
-  # the face of each byte of ar in rf.
-  words adv:f32[2048];
+  # Styles for rich runs, indexed by arena byte. One scratch cluster
+  # per possible byte, plus the ellipsis in a truncation probe.
   buf rf[1048576];
-  map32 pairs[16384];
+  buf atoms: FontCluster[1048577];
+  var atom_count;
+  var narrow:f32;
+  var fallback;
   var cp;
 
   # Nodes in creation order, which is preorder. Lengths are points; -1

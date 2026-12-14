@@ -1,21 +1,8 @@
-  # Text measurement from frozen Rune metrics (reference/fonts.kn): a run is
-  # the sum of its characters' advances plus the adjustment of each adjacent
-  # pair, and Rune keeps its width up to a 64th of a point, less 0.001.
-
-  # The index of code point c in glyph_codes, or -1 for a character the
-  # faces lack, which takes no room.
-  proc glyph(c) {
-    if c >= 32 && c <= 126 {
-      return c - 32;
+  proc fmax(a: f32, b: f32): f32 {
+    if a > b {
+      return a;
     }
-    var i = 95;
-    while i < len(glyph_codes) {
-      if glyph_codes[i] == c {
-        return i;
-      }
-      i = i + 1;
-    }
-    return -1;
+    return b;
   }
 
   # Sets cp to the character at p and returns the offset after it.
@@ -37,49 +24,14 @@
     return p + 4;
   }
 
-  # Rich text (face -1) takes each byte's face from rf. Faces 7 and 8 are
-  # markdown's strong and inline code runs; face 15 marks the two narrow
-  # spaces each side of inline code, which rune-kit sizes to its
-  # inline_code_pad of 3.5. Runs shape apart, so no pair spans two.
-  proc span(s, n, f): f64 {
-    var w = f64(0);
-    var p = s;
-    var prev = -1;
-    var face = f;
-    let end = s + n;
-    while p < end {
-      if f < 0 && rf[p] != face {
-        face = rf[p];
-        prev = -1;
-      }
-      p = decode(p);
-      if face == 15 {
-        w = w + f64(7) / f64(4);
-      } else {
-        let g = glyph(cp);
-        if g >= 0 {
-          w = w + f64(adv[face * 128 + g]);
-          if prev >= 0 {
-            let k = get32(pairs, face * 65536 + prev * 256 + g, 0);
-            if k != 0 {
-              w = w + f64(from_bits32(u64(k)));
-            }
-          }
-        }
-        prev = g;
-      }
-    }
-    return w;
-  }
-
   # The height of one line of ar[s, s+n): rich lines holding inline code
-  # take the height Rune measured for them (reference/fonts.kn).
+  # take the inline box height from the Rust markdown probe.
   proc line_h(s, n, f): f32 {
     if f < 0 {
       var p = s;
       while p < s + n {
         if rf[p] == 8 {
-          return f32(markdown_code_line[0]) / f32(1000);
+          return f32(23797) / f32(1000);
         }
         p = p + 1;
       }
@@ -116,174 +68,220 @@
     return f32(x / f64(64));
   }
 
-  # The widest hard line of ar[s, s+n) in face f.
-  proc text_max(s, n, f): f32 {
-    var best = f32(0);
-    var p = s;
-    let end = s + n;
-    var more = 1;
-    while more == 1 {
-      let nl = findbyte(ar, p, end - p, 10);
-      let w = run_width(span(p, nl - p, f));
-      if w > best {
-        best = w;
-      }
-      if nl >= end {
-        more = 0;
-      } else {
-        p = nl + 1;
-      }
+  # Rune shapes each contiguous style. Keep byte positions in the
+  # original arena even when several characters become one cluster.
+  proc shape_run(s, n, f, dots) {
+    set_style(f);
+    copybytes(font_text, 0, ar, s, n);
+    var length_ = n;
+    if dots == 1 { length_ = put(font_text, n, "…"); }
+    font_request[0].length = length_;
+    font_measure(4);
+    let count = font_metrics[0].count;
+    var i = 0;
+    while i < count {
+      let a = atom_count + i;
+      atoms[a].stop = s + font_clusters[i].stop;
+      atoms[a].width = font_clusters[i].width;
+      atoms[a].advance = font_clusters[i].advance;
+      atoms[a].kind = font_clusters[i].kind;
+      atoms[a].soft = font_clusters[i].soft;
+      i = i + 1;
     }
-    return best;
+    atom_count = atom_count + count;
+    return 0;
   }
 
-  # The widest word, the narrowest a wrapping text gets.
-  proc text_min(s, n, f): f32 {
-    var best = f32(0);
+  # Inline code uses two narrow spaces on each side for 3.5pt padding.
+  # Outside Rune's repertoire reserve one em per scalar. Combining
+  # marks, joiners and variation selectors attach without extra width.
+  proc special(p, stop, f, c) {
+    var width_ = f32(7) / f32(4);
+    if f != 15 {
+      fallback = fallback + 1;
+      width_ = from_bits32(u64(text_pixels[f]));
+      if (c >= 768 && c <= 879) || c == 8205 || (c >= 65024 && c <= 65039) {
+        width_ = f32(0);
+      }
+    }
+    atoms[atom_count].stop = stop;
+    atoms[atom_count].width = i64(to_bits(width_));
+    atoms[atom_count].advance = font_round(f64(width_) * f64(16384));
+    atoms[atom_count].kind = 0;
+    atoms[atom_count].soft = 0;
+    if f != 15 && width_ > f32(0) && p > 0 { atoms[atom_count].soft = 1; }
+    atom_count = atom_count + 1;
+    return 0;
+  }
+
+  # Bound substitution work even for repeated ligatures. Prefer hard
+  # or word boundaries when a single run exceeds the chunk size.
+  proc shape(s, n, f, dots) {
+    atom_count = 0;
+    fallback = 0;
     var p = s;
     let end = s + n;
     while p < end {
-      var q = p;
-      while q < end && ar[q] != 32 && ar[q] != 10 {
-        q = q + 1;
+      var face = f;
+      if f < 0 { face = rf[p]; }
+      let next = decode(p);
+      if face == 15 || latin(cp) == 0 {
+        special(p, next, face, cp);
+        p = next;
+      } else {
+        var q = next;
+        var last = p;
+        var more = 1;
+        while q < end && more == 1 {
+          if ar[q-1] == 32 || ar[q-1] == 10 { last = q; }
+          if q - p >= 1024 {
+            if last > p + 512 { q = last; }
+            more = 0;
+          } else {
+            let at = decode(q);
+            if (f < 0 && rf[q] != face) || latin(cp) == 0 {
+              more = 0;
+            } else {
+              q = at;
+            }
+          }
+        }
+        var suffix = 0;
+        if q == end { suffix = dots; }
+        let first = atom_count;
+        shape_run(p, q - p, face, suffix);
+        if p > s && (ar[p-1] == 32 || ar[p-1] == 45) { atoms[first].soft = 1; }
+        if suffix == 1 { return 0; }
+        p = q;
       }
-      let w = run_width(span(p, q - p, f));
-      if w > best {
-        best = w;
-      }
-      p = q + 1;
     }
-    return best;
+    if dots == 1 { shape_run(end, 0, f, 1); }
+    return 0;
   }
 
-  # The number of hard lines.
+  proc atom_width(i): f64 {
+    return f64(from_bits32(u64(atoms[i].width)));
+  }
+
+  # Widest hard line and widest word from the same shaped text.
+  proc text_max(s, n, f): f32 {
+    shape(s, n, f, 0);
+    var best = f32(0);
+    narrow = f32(0);
+    var line = f64(0);
+    var word = f64(0);
+    var i = 0;
+    while i < atom_count {
+      if atoms[i].kind == 2 {
+        best = fmax(best, run_width(line));
+        line = f64(0);
+      } else {
+        line = line + atom_width(i);
+      }
+      if atoms[i].kind != 0 {
+        narrow = fmax(narrow, run_width(word));
+        word = f64(0);
+      } else {
+        word = word + atom_width(i);
+      }
+      i = i + 1;
+    }
+    narrow = fmax(narrow, run_width(word));
+    return fmax(best, run_width(line));
+  }
+
   proc hard_lines(s, n) {
     return countbyte(ar, s, n, 10) + 1;
   }
 
-  proc adjustment(f, left, right): f64 {
-    if left < 0 || right < 0 {
-      return f64(0);
+  proc note_line(s, first, stop, f) {
+    var last = stop;
+    while last > first && atoms[last-1].kind != 0 { last = last - 1; }
+    var p = s;
+    if first > 0 { p = atoms[first-1].stop; }
+    var q = p;
+    if last > first { q = atoms[last-1].stop; }
+    tall = tall + line_h(p, q - p, f);
+    var total = f64(0);
+    var i = first;
+    while i < last {
+      total = total + atom_width(i);
+      i = i + 1;
     }
-    let k = get32(pairs, f * 65536 + left * 256 + right, 0);
-    return f64(from_bits32(u64(k)));
-  }
-
-  # A hanging space retains the preceding glyph's kerning adjustment.
-  proc note_line(s, n, f, end) {
-    tall = tall + line_h(s, n, f);
-    var width_ = span(s, n, f);
-    let at = s + n;
-    if n > 0 && at < end && ar[at] == 32 && ar[at - 1] < 128 {
-      var face = f;
-      if f < 0 && rf[at] == rf[at - 1] {
-        face = rf[at];
-      }
-      if face >= 0 {
-        width_ = width_ + adjustment(face, glyph(ar[at - 1]), glyph(32));
-      }
-    }
-    let w = run_width(width_);
-    if w > widest {
-      widest = w;
-    }
+    widest = fmax(widest, run_width(total));
     return 0;
   }
 
-  # Lines of ar[s, s+n) in face f broken at spaces to fit width w, greedily
-  # as Parley breaks them; sets widest to the widest line.
   proc wrap_lines(s, n, f, w: f32) {
-    let end = s + n;
-    # One word per atom. Include the preceding space run in its advance
-    # so trailing blanks hang at a soft break. Keep fractional pair widths.
-    let units = f64(1048576);
-    var limit = i64(floor64(f64(w) * units));
-    if limit < 0 {
-      limit = 0;
-    }
-    var used = 0;
-    var count = 0;
+    shape(s, n, f, 0);
+    var limit = font_round(f64(w) * f64(16384));
+    if limit < 0 { limit = 0; }
     widest = f32(0);
     tall = f32(0);
-    var line = s;
-    var fit = -1;
-    var p = s;
-    var done = 0;
-    while done == 0 {
-      var q = p;
-      while q < end && ar[q] != 32 && ar[q] != 10 {
-        q = q + 1;
-      }
-      let measured = i64(span(line, q - line, f) * units);
-      let regular = greedy_mark(p - line, 0, used, 1);
-      let stop = greedy_break(p - line, regular, used, limit, measured - used, 0, 0);
-      if stop < 0 {
-        fail("invalid word geometry");
-      }
+    var first = 0;
+    var used = 0;
+    var regular = 0;
+    var i = 0;
+    var count = 0;
+    while i < atom_count {
+      regular = greedy_mark(i, regular, used, atoms[i].soft);
+      let stop = greedy_break(i, regular, used, limit, atoms[i].advance, atoms[i].kind, 0);
+      if stop < 0 { fail("invalid cluster geometry"); }
       if stop == 0 {
-        used = measured;
-        fit = q;
-        if q >= end || ar[q] == 10 {
-          count = count + 1;
-          note_line(line, fit - line, f, end);
-          if q >= end {
-            done = 1;
-          } else {
-            line = q + 1;
-            p = q + 1;
-            used = 0;
-          }
-        } else {
-          p = q;
-          while p < end && ar[p] == 32 {
-            p = p + 1;
-          }
-          if p >= end {
-            count = count + 1;
-            note_line(line, fit - line, f, end);
-            done = 1;
-          }
-        }
+        used = used + atoms[i].advance;
+        i = i + 1;
       } else {
+        note_line(s, first, stop, f);
         count = count + 1;
-        note_line(line, fit - line, f, end);
-        line = line + stop;
+        i = stop;
+        first = stop;
         used = 0;
+        regular = 0;
       }
     }
-    return count;
+    note_line(s, first, atom_count, f);
+    return count + 1;
   }
 
-  # End elision for the sample faces. Rune keeps the longest prefix
-  # followed by an ellipsis within half a pixel and trims trailing blanks.
+  # Re-shape the actual clipped run with the suffix so substitutions and
+  # kerning at the cut agree with Rune. Never cut through a UTF-8 scalar.
+  proc clipped(s, n, f): f64 {
+    shape(s, n, f, 1);
+    var i = 0;
+    var total = f64(0);
+    while i < atom_count {
+      total = total + atom_width(i);
+      i = i + 1;
+    }
+    return total;
+  }
+
   proc elided(s, n, f, width_: f32): f32 {
-    let dots = glyph(8230);
-    let suffix = f64(adv[f * 128 + dots]);
-    var best = suffix;
-    var prefix = f64(0);
-    var prev = -1;
-    var p = s;
-    while p < s + n {
-      let start = p;
-      p = decode(p);
-      let g = glyph(cp);
-      if g >= 0 {
-        prefix = prefix + adjustment(f, prev, g) + f64(adv[f * 128 + g]);
+    let first = decode(s);
+    if first == s + n && width_ > f32(0) { return text_max(s, n, f); }
+    var lo = s;
+    var hi = s + n;
+    var best = f64(0);
+    while lo + 1 < hi {
+      var p = (lo + hi) / 2;
+      while p > lo && ar[p] >= 128 && ar[p] < 192 { p = p - 1; }
+      if p == lo {
+        p = decode(lo);
+        if p >= hi { return run_width(clipped(s, lo - s, f)); }
       }
-      if start == s && p == s + n && width_ > f32(0) {
-        return run_width(prefix);
+      var q = p;
+      while q > s && ar[q-1] == 32 { q = q - 1; }
+      let measured = clipped(s, q - s, f);
+      if measured <= f64(width_) + f64(1) / f64(2) {
+        lo = p;
+        best = measured;
+      } else {
+        hi = p;
       }
-      let cut = prefix + adjustment(f, g, dots) + suffix;
-      if start == s && width_ > f32(0) {
-        best = cut;
-      }
-      if cut > f64(width_) + f64(1) / f64(2) {
-        return run_width(best);
-      }
-      if cp != 32 && p < s + n {
-        best = cut;
-      }
-      prev = g;
+    }
+    if lo == s {
+      if width_ > f32(0) { return run_width(clipped(s, first - s, f)); }
+      return run_width(clipped(s, 0, f));
     }
     return run_width(best);
   }

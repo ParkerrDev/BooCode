@@ -1,0 +1,63 @@
+  # Read Rune's length-prefixed font bank once. Standard input remains
+  # available for the host's events throughout the window's lifetime.
+  proc face_size(fd) {
+    var i = 0;
+    while i < FontSize.size {
+      let n = read(fd, font_size, i, FontSize.size - i);
+      if n == 0 { fail("short desktop font header"); }
+      i = i + n;
+    }
+    return font_size[0].amount;
+  }
+
+  proc load_faces() {
+    let size_ = arg(0, path);
+    let fd = open(path, put(path, size_, ".faces"));
+    if face_size(fd) != 4 { fail("expected four desktop faces"); }
+    var base = 0;
+    font_face = 0;
+    while font_face < 4 {
+      let n = face_size(fd);
+      if n < 12 || base + n > len(font_data) { fail("invalid desktop font size"); }
+      var i = 0;
+      while i < n {
+        let got = read(fd, font_data, base + i, n - i);
+        if got == 0 { fail("short desktop font"); }
+        i = i + got;
+      }
+      font_directory(base, n);
+      font_cmap();
+      font_features(6);
+      font_features(7);
+      if font_counts[font_face * 2 + 1] == 0 && font_table(8) != 0 {
+        fail("unsupported legacy font kerning");
+      }
+      base = base + n;
+      font_face = font_face + 1;
+    }
+    close(fd);
+    return 0;
+  }
+
+  proc set_style(f) {
+    if f < 0 || f >= len(text_pixels) { fail("unknown desktop style"); }
+    var mono = 0;
+    if f == 5 || f == 6 || f == 8 { mono = 1; }
+    font_request[0].first = mono * 3;
+    font_request[0].faces = 3 - mono * 2;
+    font_request[0].mono = mono;
+    font_request[0].pixels = text_pixels[f];
+    font_request[0].weight = text_weights[f];
+    return 0;
+  }
+
+  # Stay inside Rune's static Latin shaper. Both families are pinned
+  # and tested for coverage of every scalar admitted here.
+  proc latin(c) {
+    if c == 10 || (c >= 32 && c <= 126) || (c >= 160 && c <= 255 && c != 173) {
+      return 1;
+    }
+    if c == 8211 || c == 8212 || c == 8216 || c == 8217 ||
+       c == 8220 || c == 8221 || c == 8226 || c == 8230 { return 1; }
+    return 0;
+  }

@@ -5,13 +5,6 @@
   # intrinsic widths children first, widths parents first, content heights
   # children first, then heights and positions parents first.
 
-  proc fmax(a: f32, b: f32): f32 {
-    if a > b {
-      return a;
-    }
-    return b;
-  }
-
   proc fmin(a: f32, b: f32): f32 {
     if a < b {
       return a;
@@ -47,7 +40,7 @@
     nmaxc[n] = m + pads;
     nminc[n] = m + pads;
     if nwrap[n] == 1 {
-      nminc[n] = text_min(ntext_s[n], ntext_n[n], nface[n]) + pads;
+      nminc[n] = narrow + pads;
     }
     return 0;
   }

@@ -1,6 +1,7 @@
-"""Build the Kern desktop window: join the fragments in src/ into one task
-with the frozen faces from reference/fonts.kn, then compile it."""
+"""Compile the desktop task and pack its pinned static faces alongside it."""
 
+from hashlib import sha256
+from struct import pack, unpack
 import os
 import re
 import subprocess
@@ -12,6 +13,7 @@ FRAGMENTS = (
     "store",
     "forms",
     "state",
+    "faces",
     "text",
     "tree",
     "emit",
@@ -34,40 +36,38 @@ FRAGMENTS = (
 )
 
 
-def loader(fonts):
-    """A proc that copies the face lists into the task's arrays and map."""
-    faces = [int(m.group(1)) for m in re.finditer(r"^  (\d+) \d+ \d+ \d \d+$", fonts, re.M)]
-    lists = set(re.findall(r"^list (\w+) ", fonts, re.M))
-    lines = ["  proc load_faces() {", "    var i = 0;"]
-    for f in faces:
-        lines += [
-            "    i = 0;",
-            f"    while i < len(face_{f}_adv) {{",
-            f"      adv[{f * 128} + i] = from_bits32(u64(face_{f}_adv[i]));",
-            "      i = i + 1;",
-            "    }",
-        ]
-        k = 0
-        while f"face_{f}_pairs_{k}" in lists:
-            name = f"face_{f}_pairs_{k}"
-            lines += [
-                "    i = 0;",
-                f"    while i < len({name}) {{",
-                f"      let w = {name}[i];",
-                f"      put32(pairs, {f * 65536} + shr(w, 32), bit(w, 4294967295));",
-                "      i = i + 1;",
-                "    }",
-            ]
-            k += 1
-    lines += ["    return 0;", "  }", ""]
-    return "\n".join(lines)
+def pack_faces():
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.environ["KERN_TREE"])
+    from rune.font.fixture import bank, inter
+
+    checkout = os.environ.get("P3_RUNE_ROOT")
+    if checkout:
+        root = Path(checkout)
+    else:
+        root, = (Path.home() / ".cargo/git/checkouts").glob("rune-*/30b9bd6")
+    path = Path(os.environ.get("P3_RUNE_MONO", "/usr/share/fonts/liberation/LiberationMono-Regular.ttf"))
+    mono = path.read_bytes()
+    if sha256(mono).hexdigest() != "47ed5b5fcfe6b3c9228937b05de9c769f5fa55b777d539af0f65172f0a24c90b":
+        sys.exit(f"unexpected mono font {path}")
+    return bank([*inter(root), mono])
+
+
+def styles():
+    # Match the binary32 multiplications in the Rust typography constants.
+    def single(x):
+        return unpack("<f", pack("<f", x))[0]
+
+    sizes = (12, 14, 14, 20*single(.49), 14, 13, 12, 14, 14*single(.9), 27, 26)
+    bits = " ".join(str(unpack("<I", pack("<f", size))[0]) for size in sizes)
+    return f"list text_pixels {{ {bits} }}\n" + "list text_weights { 400 400 500 700 600 400 400 670 400 560 620 }"
 
 
 def source():
-    fonts = (HERE / "reference" / "fonts.kn").read_text()
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     libraries = [f'include "rune/{part}.kn"' for part in (
         "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "font/rules", "font/layout",
     )]
     libraries.extend(f'include "text/{part}.kn"' for part in
                      ("case", "props/alphabetic", "props/numeric"))
@@ -78,8 +78,10 @@ def source():
     storage = (rune / "line/storage.kn").read_text()
     storage = re.sub(r"(?m)^  buf line_header:.*$", "", storage)
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    body[1:1] = [storage, 'include "rune/line/solve.kn"', loader(fonts)]
-    return "\n".join((*libraries, fonts, "task {", *body, "}", ""))
+    body[1:1] = [storage, 'include "rune/font/storage.kn"', 'include "rune/line/solve.kn"']
+    body[4:4] = [f'include "rune/font/{part}.kn"' for part in
+                 ("sfnt", "cmap", "features", "substitute", "position", "measure")]
+    return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
 
 
 def main():
@@ -89,6 +91,7 @@ def main():
     out = HERE / "build"
     out.mkdir(exist_ok=True)
     path = out / "desktop.kn"
+    path.with_suffix(".faces").write_bytes(pack_faces())
     path.write_text(source())
     done = subprocess.run([kern, "build", str(path), "--io", "--include", os.environ["KERN_TREE"],
                            "-o", str(out / "desktop")], timeout=300)
