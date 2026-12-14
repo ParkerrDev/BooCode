@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py and turns.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py and receipts.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -184,7 +184,7 @@ handoffs record the actual history count and bytes with zero files.
 Inserting messages leaves edit, redo and context versions alone.
 
 For a [watched request](../provider/README.md#boundary), supply the
-expected provider (`Claude` or `Codex`) to begin. This also refuses a
+expected provider (`Claude`, `Codex` or an existing `Grok` preset) to begin. This also refuses a
 provider mismatch or a complete request over 131072 bytes before commit.
 Use the returned `request` as the prompt, `root` as the only directory,
 `lean` as flag 1 when set, and zero files, model, effort and home.
@@ -217,9 +217,8 @@ without following symlinks and verifies the stored device and inode.
 It refuses roots requiring JSON escapes, multiple roots, missing
 identities, thread folder or model settings, effort, fast service,
 enabled project CI, thread watches and project file recovery. Custom
-profiles, delegated runs, queued delivery, attachments, quotes, tool
-activity, session updates, reported usage, first-request metadata,
-automatic Action learning and the separate post-failure incident
+profiles, delegated runs, queued delivery, attachments, quotes,
+session updates, automatic Action learning and the separate post-failure incident
 transaction remain outside this text-only interface.
 
 [The Rust example](../../examples/store_reference/turns.rs) uses only
@@ -236,6 +235,84 @@ exercise four concurrent starts, competing finishes and recovery, held
 locks, stale callbacks, cleanup scoped to one turn, six torn starts, five
 torn finishes, corrupt final frames, the 32-message limit, lean mode and
 the prompt, request and reply bounds. Only synthetic stores are used.
+
+### Finishing a watched turn
+
+Use `store DIR finish-receipt THREAD TURN MS LEAN` for a saved text
+turn. It accepts one [binary receipt, version 1](../provider/README.md#store-contract-version-1)
+on stdin, followed by EOF. Success returns the same one-row table as
+`finish`, with columns `thread turn reply status`. A provider failure
+can be a successful store commit. Inspect the returned status.
+
+1. Keep the watcher lock described above. Capture the thread, turn,
+   provider and lean bit returned by `begin` together with the private
+   event stream. Use `Grok` explicitly for an existing enabled desktop
+   preset. Its lean bit must be 0. Thread creation still uses built-ins.
+2. After the runner exits, reduce just its own stream with the harness,
+   launch mode and runner exit code. Wait for reducer exit 0 before
+   submitting its bytes. Startup errors without terminal events need
+   the plain `finish` command or explicit recovery.
+3. Pass elapsed milliseconds and the captured `LEAN` (0 or 1). The wire
+   carries no thread or turn ID. Only the caller can associate a stream
+   with those IDs. The store checks the mode against that argument,
+   never against later settings. Under the lock it verifies the current
+   thread, live ID, unanswered work record, prompt and saved provider.
+   Stale, duplicate and malformed callbacks exit 2 without changing the
+   log. A rejected packet leaves the turn available for a valid finish
+   or recovery. Inspect the store if the caller loses the response.
+
+The reader requires complete bounded records, valid UTF-8 without NUL,
+canonical labels, consecutive retained tool numbers, consistent issue
+totals, unique normalized models and no trailing bytes. The
+[check](receipts.py) compares the store layout declarations byte for
+byte with [receipt_wire.kn](../provider/receipt_wire.kn). The standalone
+store and composed branch build use different include roots.
+
+The reply, status, work, receipt rows and live-turn cleanup share one
+synced transaction. Outcome 0 saves the confirmed assistant body and
+marks the thread idle. Codex accepts a nonempty whitespace answer.
+Outcome 1 saves the single-line failure reason (up to 4096 bytes) and
+124 saves `Agent timed out`. Both mark the thread failed. Outcome 130
+saves `Stopped` and marks it stopped. These three outcomes use error
+messages. Preview and review text never enter the receipt.
+
+- `reply_context` stores the first measured token count capped at
+  100000000 and the launch bit, including a measured zero. Absent
+  context creates no row. There is no separate mode row for a reply
+  without context.
+- `reply_usage` takes up to eight normalized model rows from the last
+  report. The reducer keeps the first occurrence per model. Unknown
+  counts and cost are null, zero stays zero, and output includes
+  reasoning. Excessive or inconsistent token counts become unknown in
+  the reducer independently of cost. The store rejects noncanonical
+  wire values. An empty report or an assistant reply with no report
+  gets one unknown row. Errors without a report get none.
+- `reply_turns` holds the total calls (up to 4096) and elapsed time.
+  `turn_issues` records positive problem counts, including unfinished
+  work. `activity` and `tool_details` retain the newest 1024 calls in
+  start order with the original one-based number and source
+  `local:TURN:ZERO_BASED_INDEX`. One local clock sample supplies UTC
+  activity timestamps and Unix usage seconds. Per-tool elapsed time
+  stays null. The Rust schema stores no separate failure count.
+
+The offline check reduces synthetic events and compares 16
+[frozen Rust finishes](../provider/reference/receipt) from the provider
+suite. It recreates the paired, cancellation and late-refusal streams
+without any provider processes. The [standalone Rust fixture](../../examples/store_reference_receipts.rs)
+uses `Store::record_reply` for three replies. Regenerate and compare
+those KTB1 files with `bin/guard kern/store/refresh --check-receipts`.
+Only generated message IDs and usage timestamps need aligning in that
+comparison. The general refresh also runs the earlier synthetic turn
+fixtures.
+
+Tests cover 200 incomplete prefixes, 57 invalid packets, wrong IDs,
+a changed launch setting, duplicate callbacks, conflicting stored rows,
+four concurrent finishes, recovery racing finish, six torn log cuts,
+a corrupt complete frame and interrupted table replacement. The maximum
+4212792-byte receipt combines a 2 MiB answer, 1024 pairs of 256-scalar
+labels and eight 200-byte model names. The test checks all 87 table
+images after compaction. No desktop, live runner or real profile is
+needed for the receipt checks.
 
 ### Explicit project drafts
 
@@ -404,13 +481,14 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. The 31 supported tables are the eight
+change, including overwritten puts and deletes. The 36 supported tables are the eight
 changed by edits plus `conversation_branches`, `handoff_revisions`,
 `thread_speed`, `thread_folders`, `handoffs`, `panes`, `project_drafts`,
 `draft_families`, `draft_undo` and nine more for
 [branch metadata and attachments](../branch/README.md#compaction-and-limits).
 Turns add `reply_turns`, `reply_usage`, `bs_permissions`, `child_progress`
-and `github_creations`. All use a single leading integer key,
+and `github_creations`. Receipts and launch settings add `reply_context`,
+`turn_issues`, `activity`, `tool_details` and `harness_modes`. All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
 column order, types, nullability and keys. They do not enforce all SQL
 constraints or foreign keys for raw `append` calls.
@@ -462,7 +540,7 @@ changes to the directory.
 
 ### Reproducing the checks
 
-The Rust baseline is `ae92c95` with its locked dependencies. Run on x86-64
+The Rust baseline is `58b6f65` with its locked dependencies. Run on x86-64
 Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task uses its directory, native tables and log, plus
@@ -477,7 +555,9 @@ bin/guard cargo test --locked --test workspace layouts_are_atomic_and_local -- -
 bin/guard cargo test --locked --test workspace edit_undo_and_catalog_survive_restart -- --exact
 bin/guard cargo test --locked --test workspace t3_import_preserves_local_edits_and_skips_incomplete_rows -- --exact
 bin/guard cargo test --locked --test workspace -- a_stale_editor_cannot_undo_or_overwrite_another_clients_change redo_is_persistent_ordered_and_rejects_a_stale_or_diverged_editor
-bin/guard cargo clippy --locked --example store_reference --example store_import -- -D warnings
+bin/guard cargo test --locked --lib -- statistics::tests:: work::tests:: harness::tests::
+bin/guard cargo clippy --locked --example store_reference --example store_reference_receipts --example store_import -- -D warnings
+bin/guard kern/store/refresh --check-receipts
 bin/guard python3 -B tests/boundaries.py
 bin/guard kern/store/refresh --check
 bin/guard kern/store/check
