@@ -153,6 +153,22 @@ def line_breaks(path):
           "cache, long input, live prompts and refusals passed")
 
 
+def long_runs(path):
+    # A and the backtick differ by 31. The long-span hash maps these
+    # equal-length strings to the same slot despite their different widths.
+    a = "i" * 512 + "A"
+    b = "i" * 512 + "`"
+    assert probe(path, 1, [a])[0] != probe(path, 1, [b])[0]
+    records = [(1, a), (1, b), (1, a), (1, a), (6, a), (1, b)]
+    for size in (256, 257, 1024, 1025):
+        records.extend([(1, "w" * size)] * 2)
+    records.extend([(1, "e" * 1024 + "A\u0301" + "雪")] * 2)
+    expected = [probe(path, style, [text], 233, 1)[0] for style, text in records]
+    lines = [f"  {style} 233 1 {json.dumps(text, ensure_ascii=False)}" for style, text in records]
+    path.write_text("table labels {\n  style width wrap text\n" + "\n".join(lines) + "\n}\n")
+    assert measure(path) == expected
+
+
 def boundaries(path):
     # The first two need another family. A marked Han base and a dotless
     # j with double acute have no complete face in this bank.
@@ -335,6 +351,7 @@ if __name__ == "__main__":
         path = Path(temp) / "runs.kn"
         bank_errors(path.parent)
         coverage(path)
+        long_runs(path)
         boundaries(path)
         line_breaks(path)
         alphabet(path)

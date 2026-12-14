@@ -68,14 +68,27 @@
     return f32(x / f64(64));
   }
 
-  # A hash selects a slot only. Recheck the style and every byte,
-  # including an elision suffix, before reusing a measured run.
+  # Partition the same 131072 entries between 383 short labels and
+  # 31 long editor spans. The extra 32 bytes hold the lookahead cluster
+  # at a 1024-byte split. Recheck the style and bytes on every hit.
+  proc run_base(slot_) {
+    if slot_ < 383 { return slot_ * 256; }
+    return 383 * 256 + (slot_ - 383) * 1056;
+  }
+
   proc run_slot(f, n) {
-    if n > 256 { return -1; }
+    if n > 1056 { return -1; }
     var slot_ = f;
     var i = 0;
+    if n > 256 {
+      while i < n {
+        slot_ = (slot_ * 37 + font_text[i]) % 31;
+        i = i + 1;
+      }
+      return 383 + slot_;
+    }
     while i < n {
-      slot_ = (slot_ * 31 + font_text[i]) % 509;
+      slot_ = (slot_ * 31 + font_text[i]) % 383;
       i = i + 1;
     }
     return slot_;
@@ -83,7 +96,7 @@
 
   proc reuse_run(slot_, f, n, s) {
     if run_count[slot_] == 0 || run_size[slot_] != n || run_style[slot_] != f { return 0; }
-    let base = slot_ * 256;
+    let base = run_base(slot_);
     if cmpbytes(run_bytes, base, font_text, 0, n) != 0 { return 0; }
     var i = 0;
     while i < run_count[slot_] {
@@ -102,7 +115,8 @@
   }
 
   proc save_run(slot_, f, n, count) {
-    let base = slot_ * 256;
+    if count > n { return 0; }
+    let base = run_base(slot_);
     copybytes(run_bytes, base, font_text, 0, n);
     run_size[slot_] = n;
     run_style[slot_] = f;
