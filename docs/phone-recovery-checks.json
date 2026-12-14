@@ -67,10 +67,22 @@
     "bytes": 17973978,
     "stage": "bin/apple-stage mac",
     "bundle": "python3 apple-install check-xcode",
-    "xcode": "Xcode verified the unsigned bundle and byte-identical executable. The signed build passed the development profile and signature checks. Installation returned CoreDevice error 4016.",
+    "xcode": "Xcode verified the unsigned bundle and byte-identical executable. The development profile matched the device and certificate. Signature verification, in-place installation and a separate inventory query succeeded on December 14.",
     "attempts": [
-      "The signed development app could not be installed. The iPhone 14 Pro Max was paired with an unavailable tunnel."
+      "The signed development app could not be installed. The iPhone 14 Pro Max was paired with an unavailable tunnel.",
+      "December 14, 2026. The Mac reported one paired physical iPhone with Developer Mode enabled. The existing installation already reported version 0.1.0 build 1, so the inventory alone could not identify the package. The verified stage installed in place and a separate lookup confirmed the same bundle ID."
     ],
+    "installation": {
+      "date": "2026-12-14",
+      "stage_manifest_sha256": "7b87e5eb5c6b80e6e667b7df723c286e9035e330492adbb34eeaf0749c49a91c",
+      "model": "iPhone 14 Pro Max",
+      "bundle_id": "dev.parkerr.OmarchyCode.Rune",
+      "version": "0.1.0",
+      "build": "1",
+      "profile_expiration": "2027-12-12",
+      "inventory": "xcrun devicectl device info apps --device DEVICE --bundle-id dev.parkerr.OmarchyCode.Rune --json-output -",
+      "scope": "Rust reference client. Installation only. No launch or physical interaction was tested."
+    },
     "job": "python3 -B apple-job iphone-xcode"
   },
   "checks": {
@@ -104,10 +116,10 @@
     },
     "D2-install": {
       "target": "physical",
-      "state": "Blocked",
+      "state": "Verified",
       "command": "python3 apple-job iphone-xcode",
-      "detail": "The app signature passed verification. CoreDevice error 4016 prevented installation on the iPhone 14 Pro Max. Retry when connected and check the phone's app inventory.",
-      "result": "iPhone signature verified. CoreDevice error 4016. Installation could not be confirmed on the paired iPhone."
+      "detail": "December 14. Rechecked the staged manifest, unsigned IPA and signing scripts against the local inputs. Xcode verified the signature. The installer and a second inventory query found P3 Code 0.1.0 build 1 on the physical iPhone.",
+      "result": "iPhone signature verified\nInstalled and confirmed iPhone app dev.parkerr.OmarchyCode.Rune"
     },
     "D2-reconnect": {
       "target": "physical",
@@ -285,6 +297,6 @@
   "previous": "phone-agent-release/phone-recovery-checks.json",
   "notes": [
     "All nine bin/check-phone runs used a single build. Executable digests matched at both ends of the run. The desktop tests used the installed release executables.",
-    "Xcode still showed the paired iPhone 14 Pro Max tunnel as unavailable. No physical result was inferred from simulator tests."
+    "The December 14 installation supersedes the earlier CoreDevice 4016 failure. No physical interaction result was inferred from the installation or the simulator tests."
   ]
 }
