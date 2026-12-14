@@ -61,9 +61,9 @@ interface in the piece's README in the Kern tree.
 
 | Need | State | Kern piece | Kern commit |
 | --- | --- | --- | --- |
-| Text field key step | open | | |
+| Text field key step | done: keys, caret and word motion, Backspace clusters, single-caret edits | `rune/field` | 4acfdab |
 | Field scrolling | open | | |
-| Popover placement | open | | |
+| Popover placement | done: `anchored`, `anchored_fit`, `anchored_round`, margin | `rune/anchor` | ef205a9 |
 | Stick to bottom and anchoring | open | | |
 | N-child flex line | open | | |
 | Greedy line breaking | open | | |
