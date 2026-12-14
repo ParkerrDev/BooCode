@@ -1,4 +1,4 @@
-"""Record the first request's context per reply and switch Codex and Claude between their own and P3 Code's lean launch."""
+"""Record the first request's context and the turn's reported usage per reply and switch Codex and Claude between their own and P3 Code's lean launch."""
 import json
 from pathlib import Path
 import sqlite3
@@ -53,7 +53,10 @@ for fresh in (12, 40):
     usage = dict(input_tokens=fresh, cache_creation_input_tokens=3000, cache_read_input_tokens=9000, output_tokens=1)
     send(type="stream_event", event=dict(type="message_start", message=dict(usage=usage)))
 send(type="stream_event", event=dict(delta=dict(type="text_delta", text="Done")))
-send(type="result", subtype="success", is_error=False, result="Done")
+spent = dict(inputTokens=40, outputTokens=7, cacheReadInputTokens=9000, cacheCreationInputTokens=3000, costUSD=0.02)
+send(type="result", subtype="success", is_error=False, result="Done", total_cost_usd=0.02,
+     usage=dict(input_tokens=40, cache_read_input_tokens=9000, cache_creation_input_tokens=3000, output_tokens=7),
+     modelUsage={"claude-test": spent})
 '''
 
 
@@ -88,6 +91,11 @@ def exercise(root, app):
             assert last_context(db, codex) == (18432, int(lean)), last_context(db, codex)
             cli("send", claude, "hello")
             assert last_context(db, claude) == (12012, int(lean)), last_context(db, claude)
+        usage = db.execute("""SELECT u.harness, u.model, u.input, u.cached, u.cache_write, u.output, u.cost_micros
+            FROM reply_usage u JOIN messages m ON m.id=u.message WHERE m.thread IN (?,?)
+            ORDER BY u.message""", (codex, claude)).fetchall()
+    # Codex reports cached input inside input and no cost; Claude reports both, per model.
+    assert usage == [("codex", "", 13000, 13000, 0, 9, None), ("claude", "claude-test", 40, 9000, 3000, 7, 20000)] * 2, usage
     starts = [json.loads(line) for line in (root / "codex-starts").read_text().splitlines()]
     assert starts[0] is None, starts
     assert starts[1]["mcp_servers"] == {} and starts[1]["features.plugins"] is False, starts
@@ -95,7 +103,7 @@ def exercise(root, app):
     assert "--strict-mcp-config" not in args[0] and "--disable-slash-commands" not in args[0], args
     assert "--strict-mcp-config" in args[1] and "--disable-slash-commands" in args[1], args
     assert subprocess.run([app, "harness", "opencode", "lean"], env=env, capture_output=True).returncode != 0
-    print("PASS: first request sizes saved per reply, Codex and Claude switch between their own and the lean launch")
+    print("PASS: first request sizes and turn usage saved per reply, Codex and Claude switch between their own and the lean launch")
 
 
 with tempfile.TemporaryDirectory() as tmp:

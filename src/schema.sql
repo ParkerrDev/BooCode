@@ -472,3 +472,12 @@ CREATE TABLE IF NOT EXISTS reply_context(
  tokens INTEGER NOT NULL CHECK(tokens BETWEEN 0 AND 100000000),
  lean INTEGER NOT NULL CHECK(lean IN (0,1))
 );
+CREATE TABLE IF NOT EXISTS reply_usage(
+ message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+ model TEXT NOT NULL, harness TEXT NOT NULL, at INTEGER NOT NULL,
+ input INTEGER CHECK(input>=0), cached INTEGER CHECK(cached>=0),
+ cache_write INTEGER CHECK(cache_write>=0), output INTEGER CHECK(output>=0),
+ reasoning INTEGER CHECK(reasoning>=0), cost_micros INTEGER CHECK(cost_micros>=0),
+ PRIMARY KEY(message,model)
+);
+CREATE INDEX IF NOT EXISTS reply_usage_at ON reply_usage(at);

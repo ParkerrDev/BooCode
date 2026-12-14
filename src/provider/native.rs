@@ -87,6 +87,8 @@ struct Answer {
     finished: bool,
     in_step: bool,
     measured: bool,
+    model: Option<String>,
+    spent: Option<(crate::statistics::Tokens, Option<f64>)>,
 }
 
 impl Answer {
@@ -140,6 +142,13 @@ impl Answer {
                 check(text.len() <= MAX_REPLY_BYTES, "Reply exceeds size limit")?;
                 text.clone_into(&mut self.text);
                 self.finished = true;
+                let usage = crate::statistics::claude_result(v, self.model.as_deref());
+                emit(Output::Usage(&usage));
+            }
+            "system" if v.get("subtype").and_then(Value::as_str) == Some("init") => {
+                if let Some(model) = v.get("model").and_then(Value::as_str) {
+                    self.model = Some(model.chars().take(200).collect());
+                }
             }
             _ => (),
         }
@@ -160,6 +169,7 @@ impl Answer {
                     _ => return Err(invalid("OpenCode stopped early")),
                 };
                 self.in_step = false;
+                self.spend(v, emit);
             }
             "tool_use" => {
                 self.finished = false;
@@ -184,6 +194,26 @@ impl Answer {
             _ => (),
         }
         Ok(())
+    }
+
+    /// Add up `OpenCode`'s steps; the report after the last step is the turn's.
+    fn spend(&mut self, v: &Value, emit: &mut impl FnMut(Output<'_>)) {
+        if let Some((tokens, cost)) = v.get("part").and_then(crate::statistics::opencode_step) {
+            let (total, spent) = self.spent.get_or_insert_default();
+            total.add(&tokens);
+            if let Some(usd) = cost {
+                *spent = Some(spent.unwrap_or_default() + usd);
+            }
+        }
+        if self.finished {
+            let (tokens, cost_usd) = self.spent.unzip();
+            let usage = [crate::statistics::ModelUsage {
+                model: self.model.clone(),
+                tokens,
+                cost_usd: cost_usd.flatten(),
+            }];
+            emit(Output::Usage(&usage));
+        }
     }
 
     fn finish(self) -> Result<String> {
@@ -261,6 +291,14 @@ fn opencode_tool(part: &Value) -> Result<Tool> {
     Ok(tool.identify(item(part, "/callID").or_else(|_| item(part, "/id"))?))
 }
 
+fn requested_model(req: &Request) -> Option<String> {
+    let args = &req.profile.args;
+    args.iter()
+        .position(|a| a == "--model")
+        .and_then(|i| args.get(i.saturating_add(1)))
+        .cloned()
+}
+
 pub(super) async fn read(
     pipe: ChildStdout,
     duplex: Option<(ChildStdin, String)>,
@@ -276,7 +314,10 @@ pub(super) async fn read(
     };
     let mut calls = creation::Calls::default();
     let mut checks = crate::github::created::Checks::default();
-    let mut answer = Answer::default();
+    let mut answer = Answer {
+        model: requested_model(req),
+        ..Answer::default()
+    };
     for _ in 0..262_144 {
         let line = tokio::select! {
             ()=checks.next(watch,&mut emit), if checks.pending()=>continue,

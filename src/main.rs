@@ -575,7 +575,8 @@ fn send_to(
                 wrote = match event {
                     omarchycode::Output::Preview(_)
                     | omarchycode::Output::Permission(_)
-                    | omarchycode::Output::Context(_) => Ok(()),
+                    | omarchycode::Output::Context(_)
+                    | omarchycode::Output::Usage(_) => Ok(()),
                     omarchycode::Output::Text(s) | omarchycode::Output::Confirmed(s) => {
                         out.write_all(s.as_bytes()).and_then(|()| out.flush())
                     }
