@@ -14,6 +14,7 @@ done
 timeout 60s python3 -B font_test.py || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
+timeout 60s python3 -B grapheme_test.py || status=1
 timeout 40s python3 -B live_test.py || status=1
 timeout 40s python3 -B drag_test.py || status=1
 timeout 40s python3 -B history_test.py || status=1

@@ -207,6 +207,9 @@ def run(scene):
             if editable and not captured:
                 if shift:
                     return keyval == Gdk.KEY_T and action(2)
+                if keyval == Gdk.KEY_q:
+                    area.get_root().close()
+                    return True
                 keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])

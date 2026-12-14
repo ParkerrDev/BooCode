@@ -70,6 +70,7 @@ def source():
     libraries = [f'include "rune/{part}.kn"' for part in (
         "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
         "font/rules", "font/unicode_rules", "font/compositions", "font/layout",
+        "grapheme/properties", "grapheme/rules", "field/cluster", "grapheme/layout",
     )]
     # FontSource and FontGlyph are declared by the Unicode driver itself.
     libraries.extend(line for line in (rune / "font/unicode.kn").read_text().splitlines()
@@ -84,7 +85,9 @@ def source():
     storage = re.sub(r"(?m)^  buf line_header:.*$", "", storage)
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
     imports = [storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
+               "  buf gb_text[1048576];", "  buf gb_stops: GraphemeStops[1];",
                "  buf atom_face[1048577];", "  buf cached_face[131072];",
+               'include "rune/grapheme/scan.kn"',
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
         "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",

@@ -4,21 +4,14 @@
     return cell_at(st_panes, r, column(st_panes, put(name, 0, "draft")));
   }
 
-  proc adjacent(s, n, pos, right) {
-    var at = pos;
-    if right == 1 {
-      if at < n {
-        at = decode(s + at) - s;
-      }
-    } else {
-      if at > 0 {
-        at = at - 1;
-        while at > 0 && ar[s + at] >= 128 && ar[s + at] < 192 {
-          at = at - 1;
-        }
-      }
-    }
-    return at;
+  # Use P3's Unicode version for the whole field. Backspace can remove
+  # just one mark even when Left skips the complete grapheme.
+  proc adjacent(s, n, pos, direction) {
+    copybytes(gb_text, 0, ar, s, n);
+    gb_seek(n, pos, 18);
+    if direction == 2 { return gb_stops[0].backspace; }
+    if direction == 0 { return gb_stops[0].previous; }
+    return gb_stops[0].following;
   }
 
   proc replace_draft(r, action, s, length_) {
@@ -29,7 +22,7 @@
     let b = carets[r];
     var dest = length_;
     if action != 11 {
-      dest = adjacent(old, n, b, action - 2);
+      dest = adjacent(old, n, b, action);
     }
     let start = field_edit(n, a, b, action, dest, 0, 0);
     let removed = field_edit(n, a, b, action, dest, 0, 1);
