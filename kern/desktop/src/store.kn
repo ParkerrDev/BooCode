@@ -25,6 +25,11 @@
   var usage_start;
   var usage_size;
   var harness_table;
+  var picker_table;
+  var candidates;
+  var picker_choice;
+  var picker_start;
+  var picker_size;
   var reports_table;
   var reports_start;
   var reports_size;

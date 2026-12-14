@@ -574,6 +574,71 @@ to the original editor. Both views preserve the draft and undo history.
 The host sends action 85 for Usage and 72 for launch settings. Action 19
 reads a word-editing warning.
 
+### Choose a provider
+
+In a writable workspace, press **Ctrl+M** for the active pane or click
+the model icon immediately to the left of a pane's provider name. The
+adjacent chevron still opens harness settings. The list shows the saved
+provider and offers other enabled Claude and Codex profiles using the
+[accounts support flag](../accounts/README.md#interface). Custom
+definitions say **Save only**. Selecting one saves the choice without
+enabling execution. Ctrl+L manages visibility.
+
+Choose a row to review it. **Done** changes an empty idle local thread
+to the provider default. With saved messages, **Hand off** opens a new
+branch in the same pane. The original remains in history. Changing a
+pending handoff moves it on that branch. Choosing its sender shows
+**Return to** and **Done** cancels the pending handoff. These follow the
+[Rust picker cases](../../desktop/src/handoff/tests.rs). No choice sends
+a prompt. Individual models, effort selection and custom launches stay
+outside this picker.
+
+Cancel or Escape returns from review to the list. Back or Escape closes
+the list. Ctrl+M closes either screen. Ctrl+R refreshes choices. After
+a pane or provider change elsewhere, close the list and reload the
+workspace. Confirmation requires a click. Enter never confirms or sends.
+
+The [private build](picker_build.py) adds two calls to the accounts task
+in `build/picker`. The [renderer](src/picker.kn) uses action 50 to open
+the list. [Picker actions](src/picker_actions.kn) carry the exact UTF-8
+name as decimal bytes. Only the confirmed choice emits `assign-provider`.
+
+- `picker-view THREAD PROJECT PROVIDER` checks the originating pane's
+  project and provider and reads the [selection](../accounts/README.md#desktop-picker-contract)
+  and candidate rows under one shared lock. Candidate columns are
+  `name version mode preset returning`. Mode 1 means Claude and 2 means
+  Codex. The two bits identify an exact preset and the pending sender.
+- `picker-assign` takes the same arguments as `assign` followed by all
+  one to four pane IDs in saved order. The [native writer](picker_store.kn)
+  checks that order, the thread, history and both profile versions under
+  the exclusive lock. A fork updates its pane in the same KTL1 frame.
+  The preview carries the destination ID as a little-endian i64, then a
+  little-endian u32 byte count and the writable workspace tables.
+- The [host](picker.py) keeps the workspace alive and changes the selected
+  thread ID in both private handover blocks for a fork. It verifies the
+  replacement's drafts, selections, offsets and undo histories before
+  acknowledging with byte 1. Closing the pipe before acknowledgement
+  cancels the change. The usual private checkpoint runs separately.
+  A lost response after acknowledgement requires a reload.
+
+Run the headless suite on disposable tables from the repository root.
+The final command repeats only the [picker tests](picker_test.py) with
+the built helpers.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+. kern/env.sh
+bin/guard kern/accounts/check --check-rust
+bin/guard kern/desktop/check
+bin/guard python3 -B kern/desktop/picker_test.py
+```
+
+The tests exercise 320, 480 and 1420 point widths, Unicode, 64 profiles,
+hidden and unsupported commands, stale choices and layout, simultaneous
+handoffs, cancellation, a failed renderer, undo and redo in split panes,
+compaction and private recovery. They use offscreen Cairo surfaces.
+GTK window interaction and real provider runs are untested.
+
 ### Crash diagnosis
 
 Click **Reports** in the sidebar or press Ctrl+I in a writable workspace.

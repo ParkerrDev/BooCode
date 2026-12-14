@@ -15,6 +15,7 @@ python3 -B ../projects/build.py build/projects
 ../watch/build.sh "$here/build"
 python3 -B ../send/build.py build/durable
 python3 -B ../accounts/build.py build/accounts
+python3 -B picker_build.py
 python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0
@@ -44,6 +45,7 @@ timeout 90s python3 -B delivery_test.py || status=1
 timeout 90s python3 -B outbox_test.py || status=1
 timeout 55s python3 -B catalog_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1
+timeout 60s python3 -B picker_test.py || status=1
 timeout 60s python3 -B sent_test.py || status=1
 timeout 60s python3 -B statistics_test.py || status=1
 (
