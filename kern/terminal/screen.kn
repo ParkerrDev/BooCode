@@ -115,7 +115,8 @@
     if i==0 { page_n=put(page_text,0,"Open a conversation"); }
     if i==1 { page_n=put(page_text,0,"Zoom or restore"); }
     if i==2 { page_n=put(page_text,0,"Reload workspace"); }
-    if i==3 { page_n=put(page_text,0,"Rewind last turn"); }
+    if i==3 && rw_args>0 { page_n=put(page_text,0,"Rewind last turn"); }
+    if i==4 || (i==3 && rw_args==0) { page_n=put(page_text,0,"Saved tools"); }
     return 0;
   }
 
@@ -195,8 +196,8 @@
     if notice==4 { return put(page_text,0,"Search is limited to 512 bytes"); }
     if picking==1 { return put(page_text,0," ↑↓ Select   Enter open   Esc back   Type to filter"); }
     if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
-    if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
-    if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if sending==1 {
       let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
       if pane_count>0 && queue_controls(active)==1 {
@@ -217,6 +218,7 @@
   proc paint() {
     csi(); used=put(frame,used,"0m");
     csi(); used=put(frame,used,"2J");
+    if saved_opened==1 { return saved_screen(); }
     if rw_slot>0 { return rewind_screen(); }
     if reviewing>0 { return review_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }

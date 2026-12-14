@@ -17,7 +17,8 @@
         if selection==0 { return open_list(); }
         if selection==1 && pane_count>0 { zoom=1-zoom; }
         if selection==2 { snapshot(0); notice=3; }
-        if selection==3 { return start_rewind(); }
+        if selection==3 && rw_args>0 { return start_rewind(); }
+        if selection>=3 { return saved_open(); }
       } else {
         let old_count=pane_count;
         open_thread(integer_at(thread_table,0,matches[selection]));
@@ -45,6 +46,7 @@
 
   proc key(code) {
     notice=0;
+    if saved_opened==1 { return saved_key(code); }
     if rw_slot!=0 { return rewind_key(code); }
     if reviewing>0 { return review_key(code); }
     if queue_edit>0 && blocked==0 {
@@ -92,7 +94,7 @@
     if leader==0 {
       if code==11 {
         picking=2; selection=0; matches_n=3; needle_n=0;
-        if rw_args>0 && pane_count>0 { matches_n=4; }
+        if pane_count>0 { matches_n=4; if rw_args>0 { matches_n=5; } }
         return 0;
       }
       if code==15 { return open_list(); }
@@ -107,6 +109,7 @@
     }
     if leader==1 {
       if code==114 { return start_rewind(); }
+      if code==116 { return saved_open(); }
       if code>=49 && code<=52 && code-49<pane_count { active=code-49; }
       if code==111 { active=(active+1)%pane_count; }
       if code==122 { zoom=1-zoom; }
@@ -159,6 +162,7 @@
     if is(sequence,seq_n,"200~") {
       if pane_count>0 && delivery[active]==1 && following[active]==0 { cancel_job(active,10); }
       review_paste=reviewing;
+      if saved_opened==1 { review_paste=1; }
       if rw_slot!=0 { review_paste=rw_slot; }
       paste=1; paste_n=0; insert_n=0; prefix=0;
     }
@@ -203,7 +207,7 @@
     if b==27 { escape=1; seq_n=0; return 0; }
     if b==17 || b==3 || (b==7 && sending==1) { escape=0; return key(b); }
     if escape>0 { return escape_byte(b); }
-    if reviewing>0 || rw_slot!=0 { return key(b); }
+    if reviewing>0 || rw_slot!=0 || saved_opened==1 { return key(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
     if picking!=1 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
     if pending_n==0 && b>=128 && b<192 { return 0; }

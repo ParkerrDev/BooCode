@@ -40,7 +40,8 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload and, in an editor, Rewind. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools and, in an editor, Rewind. |
+| Ctrl+B then t | Inspect saved tool calls in the focused conversation. |
 | Ctrl+B then r | Review the last saved text turn in an editor. |
 | Tab | Focus the next pane, wrapping at the last. |
 | Ctrl+B then 1 through 4, o or z | Select by position, cycle or zoom. Ctrl+Z also toggles zoom. |
@@ -51,6 +52,29 @@ product and its existing terminal command remain available.
 | Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
+
+## Saved tools
+
+Press Ctrl+B then t or choose **Saved tools** in Ctrl+K. Wait for any
+active delivery to finish first. The view opens the newest reply with
+tool calls for the focused conversation. Left and Right move between
+those replies. Up, Down, PgUp, PgDn, Home and End scroll the calls.
+Ctrl+R reloads the newest matching reply. Esc returns to the original
+pane. Pasting or typing here leaves the editor and queue alone.
+
+Use the prompt excerpt and reply ID to identify the turn. The count
+shows how many calls remain visible out of the original total. Each
+reply shows its latest 64 retained calls in order. The turn duration
+and issue count refer to the full reply. Individual durations appear
+only when measured, including zero. Older entries may lack a number
+or a detail. An interrupted call can have no final duration.
+
+[The panel](saved.kn) reads the transcript and activity from the same
+locked snapshot, then releases the lock before browsing. Changes from
+other windows appear on reload or reopening. Ambiguous reply links,
+orphaned records and unfinished turns are excluded. The panel uses
+the [same native reader](../store/store.kn) as `reply-tools`. It does
+not write the store or require an executable to be configured.
 
 ## Private editor
 
@@ -777,6 +801,13 @@ and the actual compiled watcher. Its disposable PTYs cover the following.
 - Withhold settlement, substitute a foreign digest, and withhold the final
   callback across a reload. Check that a late prefix cannot replace the
   final stored message.
+
+[saved_test.py](saved_test.py) compares all 64 rows of a 70-call
+history to the native reader. It checks missing and zero timers,
+an older failed turn, a second pane, narrow screens, maximum labels,
+control filtering, competing updates, paste isolation, restart and
+the original draft selection. It measures 50 warm opens with a local
+pipe, the locked read, layout and Python frame decoding included.
 
 [activity_test.py](activity_test.py) compares six lines covering five
 [actual Rust states](reference/activity.out). It splits the input at

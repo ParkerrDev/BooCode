@@ -92,9 +92,7 @@
     return 0;
   }
 
-  proc reflow(p) {
-    draft_layout(p);
-    page(p);
+  proc wrap_lines(columns_) {
     starts[0]=0;
     rows_n=1;
     var i=0;
@@ -102,7 +100,7 @@
     while i<page_n {
       let c=scalar(i);
       let w=width(c);
-      if c==10 || filled+w>pw[p] {
+      if c==10 || filled+w>columns_ {
         starts[rows_n]=i;
         if c==10 { starts[rows_n]=i+1; }
         rows_n=rows_n+1;
@@ -112,6 +110,13 @@
       i=i+step_n;
     }
     starts[rows_n]=page_n;
+    return 0;
+  }
+
+  proc reflow(p) {
+    draft_layout(p);
+    page(p);
+    wrap_lines(pw[p]);
     bottom=rows_n-(ph[p]-1-draft_height-queue_visible(p));
     if bottom<0 { bottom=0; }
     first_line=bottom;

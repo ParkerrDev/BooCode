@@ -6,9 +6,10 @@ import os
 import sys
 
 import delivery_test as d
-from compare import HERE, ORACLE, QUIT, TAB
+from compare import B, HERE, ORACLE, QUIT, TAB
 from delivery_test import fixture, rows, wait
 from preview_test import absent, adapter, client, launch, step, text
+from pty_test import window
 from queue_test import STOP
 
 EXPECTED = (ORACLE / "activity.out").read_text().splitlines()
@@ -22,6 +23,8 @@ def live(root):
         first = wait(w, EXPECTED[1].encode())
         prefix = "\n".join(["before π", *EXPECTED[:2]])
         assert prefix in text(first, 60) and "Tool " not in text(first), first
+        blocked = w.screen(B + b"t", marker=b"Wait for delivery")
+        assert prefix in text(blocked, 60) and "Saved tools" not in text(blocked)
         w.screen(TAB + b"keep", marker=b"keep")
         step(store, "activity", "grow")
         last = wait(w, "after π".encode())
@@ -31,11 +34,20 @@ def live(root):
         step(store, "activity", "end")
         final = wait(w, b"saved activity")
         assert "Tool " not in text(final, 60) and "keep" in text(final)
+        panel = text(w.screen(TAB + B + b"t", marker=b"Saved tools"))
+        assert "Thread 62" in panel and "Showing 2 of 2" in panel and "Issues 1" in panel, panel
+        assert "#1  Completed" in panel and "Read   x.rs" in panel and "#2  Failed" in panel
+        assert "private output" not in panel and "before π" not in panel
         w.finish(0, QUIT)
     assert rows(store, "messages")[-1][1:4] == (62, "assistant", "saved activity")
     tools = rows(store, "tool_details")
     assert [(row[1], row[3]) for row in tools] == [("x.rs", 1), ("", 2)], tools
     assert all(0 <= row[2] <= 4294967295 for row in tools)
+    d.command(store, "compact")
+    with window(d.CLI, store, "62") as w:
+        w.screen()
+        assert text(w.screen(B + b"t", marker=b"Saved tools")) == panel
+        w.finish(0, QUIT)
     absent(private, *EXPECTED, "before π", "between", "after π", "private output")
     print("terminal activity: ordered Rust labels, duplicate result, sibling draft, final text and timers")
 
@@ -53,6 +65,11 @@ def only(root):
             wait(w, b"Stopped")
         w.finish(0, QUIT)
     assert len(rows(store, "tool_details")) == 2
+    with window(d.CLI, store, "61") as w:
+        w.screen()
+        panel = text(w.screen(B + b"t", marker=b"Saved tools"))
+        assert panel.count("Interrupted") == 2 and "Issues 2" in panel, panel
+        w.finish(0, QUIT)
     absent(private, *EXPECTED)
     print("terminal activity: tool-only prefix, stop and saved interrupted work")
 

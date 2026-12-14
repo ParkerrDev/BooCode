@@ -104,6 +104,7 @@
     }
     index_view();
     if sending==1 { check_live(); }
+    if saved_opened==1 { saved_index(); }
     if view_fd>=0 { close(view_fd); }
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;

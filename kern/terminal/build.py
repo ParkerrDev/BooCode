@@ -35,7 +35,20 @@ def program():
     # Use Rune's forward scanner without the desktop Backspace and
     # scalar-caret query procedures. Kern rejects unused procedures.
     scan = (Path(os.environ["KERN_TREE"]) / "rune/grapheme/scan.kn").read_text()
+    saved = (HERE / "saved.kn").read_text()
+    divide = saved.index("  proc saved_choose(")
+    calls = (
+        section(store, "  proc same_text(", "  # Native profile tables")
+        + section(store, "  proc matches(", "  proc saved_text(")
+        + section(store, "  proc char_size(", "  proc trimmed_start(")
+        + section(store, "  proc work_table(", "  proc selection_table(")
+        + section(store, "  proc calls_index(", "  # The Rust header appears")
+        + section(store, "  proc calls_label(", "  # Responses bind the exact turn")
+    )
     components = {
+        "saved_index": saved[:divide],
+        "saved_view": saved[divide:],
+        "call_reader": calls.replace("matches(", "label_eq("),
         "scanner": section(scan, "  proc gb_entry(", "  proc gb_delete("),
         "width": (HERE / "reference/width.kn").read_text(),
         "tool_event": (HERE.parent / "desktop/src/tool_event.kn").read_text(),

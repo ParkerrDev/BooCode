@@ -1,5 +1,6 @@
 # Offline reader. Only the host owns terminal modes and the resize signal.
 include "text/case.kn"
+include "text/props/white_space.kn"
 include "rune/grapheme/properties.kn"
 include "rune/grapheme/rules.kn"
 layout DraftEdge { offset:i32 }
@@ -42,6 +43,27 @@ task {
   buf tool_check[4096];
   buf calls_input[2048];
   buf tool_line[1056];
+
+  # The store retains up to 64 labels, each with two 1024-byte fields.
+  words picks[64];
+  buf source_key[64];
+  buf out[132608];
+  var out_n;
+  var saved_opened;
+  var saved_turns;
+  var saved_problems;
+  var saved_hash;
+  var saved_events;
+  var saved_details;
+  words saved_rows[1048576];
+  var saved_count;
+  var saved_selected;
+  var saved_top;
+  var saved_reply;
+  var saved_total;
+  var saved_elapsed;
+  var saved_issues;
+  var saved_visible;
 
   var reviews;
   words offer_n[4];
@@ -193,6 +215,13 @@ task {
 # @private@
 # @tool_event@
 # @live@
+  proc emit(b) {
+    if out_n>=len(out) { fail("terminal: too many saved tool bytes"); }
+    out[out_n]=b; out_n=out_n+1;
+    return 0;
+  }
+# @call_reader@
+# @saved_index@
 # @view@
 # @delivery@
 # @queue@
@@ -202,6 +231,7 @@ task {
 # @review@
 # @rewind_io@
 # @rewind@
+# @saved_view@
 # @screen@
 # @keys@
 
