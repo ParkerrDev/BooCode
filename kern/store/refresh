@@ -4,8 +4,8 @@
 # Rust behavior changes on purpose. With --check, only compare in a fresh
 # directory. Never point this at real user data.
 set -euo pipefail
-if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-receipts ]]; then
-  echo "usage: kern/store/refresh [--check|--check-receipts]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-receipts && $1 != --check-harness ]]; then
+  echo "usage: kern/store/refresh [--check|--check-receipts|--check-harness]" >&2
   exit 64
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,8 +16,20 @@ cd "$root"
 . "$here/../env.sh"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
-bin/guard cargo build --locked --example store_reference_receipts --example store_import
 mkdir -p "$work/project" "$work/home" "$work/reference/receipts"
+if [[ ${1:-} != --check-receipts ]]; then
+  bin/guard cargo build --locked --example store_reference_harness --example store_import
+  mkdir "$work/reference/harness"
+  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+    "$CARGO_TARGET_DIR/debug/examples/store_reference_harness" "$work/harness-data")
+  "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/harness-data/state.db" "$work/harness-images"
+  cp "$work/harness-data/cases.txt" "$work/harness-images"/{threads,messages,message_versions,reply_context,harness_modes}.ktb "$work/reference/harness/"
+  if [[ ${1:-} == --check-harness ]]; then
+    diff -qr "$here/reference/harness" "$work/reference/harness"
+    exit 0
+  fi
+fi
+bin/guard cargo build --locked --example store_reference_receipts --example store_import
 (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
   "$CARGO_TARGET_DIR/debug/examples/store_reference_receipts" "$work/receipt-data")
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/receipt-data/state.db" "$work/receipt-images"
