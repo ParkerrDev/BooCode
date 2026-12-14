@@ -2,7 +2,7 @@ use crate::{
     Action, Change, Panel, Studio, Target,
     controls::{CAPTION, Icon, LABEL, button, named, scroll},
 };
-use rune::{El, TextEdit, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 /// Name the turn that wrote an imported plan and, when a later turn updated it, that turn too.
 pub fn turn_caption(created: Option<i64>, reported: Option<i64>) -> Option<String> {
@@ -131,7 +131,7 @@ impl Studio {
         self.active.provider = provider;
         if let Some(prompt) = start.prompt {
             self.active.files = start.files;
-            self.active.draft = TextEdit::new(prompt.clone());
+            self.active.draft = crate::references::restore(&prompt, self.data.workspace);
             self.write(Change::Start(
                 self.active.target,
                 self.active.provider.clone(),

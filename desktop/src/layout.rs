@@ -386,17 +386,19 @@ impl Studio {
         }
         let draft = &self.active.draft.text;
         let gap = if draft.is_empty() { "" } else { "\n\n" };
-        let content = format!(
-            "{draft}{gap}Reply from {} (thread {})\n{}",
+        let addition = format!(
+            "{gap}Reply from {} (thread {})\n{}",
             reply.provider, reply.child, reply.text
         );
-        if content.len() > omarchycode::MAX_PROMPT_BYTES {
+        if draft.len().saturating_add(addition.len()) > omarchycode::MAX_PROMPT_BYTES {
             self.note = Some(
                 "The reply is too long to add to this draft. Copy a selection instead.".into(),
             );
             return;
         }
-        self.active.draft = TextEdit::new(content);
+        let end = self.active.draft.text.len();
+        self.active.draft.set_caret(end);
+        self.active.draft.insert(&addition);
         self.draft_changed(tx);
         self.focus_editor(tx);
     }

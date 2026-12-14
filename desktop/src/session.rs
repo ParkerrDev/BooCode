@@ -7,7 +7,6 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use omarchycode::Client;
 pub use omarchycode::Session;
-use rune::TextEdit;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -56,7 +55,7 @@ impl From<&Pane> for SavedPane {
             number: pane.number,
             target: pane.target,
             provider: pane.provider.clone(),
-            draft: pane.draft.text.clone(),
+            draft: crate::references::markdown(&pane.draft),
             files: pane.files.clone(),
             quotes: pane.citations(),
             organizer: pane.organizer,
@@ -101,7 +100,7 @@ impl SavedPane {
             .thread
             .and_then(|id| app.thread(id))
             .map_or(self.provider, |t| t.provider.clone());
-        let mut draft = TextEdit::new(self.draft);
+        let mut draft = crate::references::restore(&self.draft, app.data.workspace);
         draft.set_caret(draft.text.len());
         Pane {
             number: self.number,

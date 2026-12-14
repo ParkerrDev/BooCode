@@ -5,6 +5,7 @@ use crate::{
     },
 };
 use rune::{Cx, El, Key, ScrollSpec, TextStyle, col, el, row, text, text_input};
+use omarchycode::thread_link::ThreadLink;
 
 use crate::find::{Marks, Row};
 use crate::frame::{Frame, HEIGHT as TOOLBAR_HEIGHT};
@@ -70,7 +71,11 @@ impl Studio {
         } else {
             layout
         };
-        self.with_popup(layout, width, height)
+        let layout = self.with_popup(layout, width, height);
+        match self.thread_menu().filter(|_| rail) {
+            Some(menu) => layout.child(menu),
+            None => layout,
+        }
     }
 
     fn window_notice(&self) -> Option<&str> {
@@ -1063,6 +1068,10 @@ impl Studio {
             .selectable(true)
             .highlights(marks.markdown())
             .on_link_tx(|s: &mut Studio, url, tx| {
+                if ThreadLink::parse(url).is_some() {
+                    s.open_link(url, tx);
+                    return;
+                }
                 tx.copy(url.to_owned());
                 s.note = Some("Link copied".into());
             });
@@ -1109,6 +1118,7 @@ impl Studio {
                 }
                 true
             });
+        let prompt = crate::references::thread_chips(prompt, n, c);
         col()
             .min_h(if multiple { 30. } else { 42. })
             .max_h(if multiple { 84. } else { 160. })

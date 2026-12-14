@@ -167,6 +167,7 @@ impl Studio {
     }
 
     pub fn restore_held(&mut self, number: u8) {
+        let workspace = self.data.workspace;
         let Some(id) = self.pane(number).and_then(|p| p.target.thread) else {
             return;
         };
@@ -183,7 +184,7 @@ impl Studio {
                 pane.queue.restore(job.input);
             } else {
                 pane.queue.pause();
-                pane.recover_input(job.input);
+                pane.recover_input(job.input, workspace);
             }
         }
     }

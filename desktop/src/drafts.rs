@@ -96,7 +96,7 @@ impl Studio {
                     return;
                 }
                 project = pane.target.project;
-                let body = pane.draft.text.clone();
+                let body = crate::references::markdown(&pane.draft);
                 saved = Some((number, pane.target, body.clone()));
                 self.focus_pane(number, tx);
                 DraftOp::Save { body }
@@ -272,8 +272,12 @@ impl Studio {
             self.note = Some("Combined prompt exceeds 128 KiB.".into());
             return;
         }
-        self.active.draft.insert(&draft.body);
-        self.draft_changed(tx);
+        let body = draft.body.clone();
+        let n = self.active.number;
+        if !self.insert_threads(n, &body, tx) {
+            self.active.draft.insert(&body);
+            self.draft_changed(tx);
+        }
         self.dismiss(tx);
     }
 

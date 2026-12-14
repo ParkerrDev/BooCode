@@ -31,6 +31,7 @@ mod profiles;
 mod projects;
 mod reading;
 mod recovery;
+mod references;
 mod samples;
 mod session;
 mod settings;
@@ -101,6 +102,7 @@ enum Action {
     Limits(limits::Input),
     Harness(String, bool),
     Citation(citations::Input),
+    Reference(references::Input),
     Find(find::Input),
     Update(bool),
     Experiment(experiments::Input),
@@ -174,6 +176,7 @@ struct Studio {
     work: work::State,
     speech: speech::State,
     citing: citations::State,
+    references: references::State,
     update: update::State,
     accounts: accounts::Accounts,
     devices: devices::PanelState,
@@ -249,6 +252,8 @@ struct Pending {
     quit: bool,
     sending: Option<unsend::Stage>,
     copied: Option<(i64, std::time::Instant)>,
+    /// The thread `p3code open LINK` named, opened once the window runs.
+    open: Option<i64>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -299,6 +304,9 @@ impl Studio {
         }
         let mut app = Self::open(store, initial);
         app.library_ui.interactive = true;
+        app.pending.open = std::env::var("OMARCHYCODE_THREAD")
+            .ok()
+            .and_then(|id| id.parse().ok());
         if let Ok(provider) = std::env::var("TASTO_AGENTS") {
             app.launch_agent(provider);
         } else if std::env::var_os("PBRAINCODE_UPSTREAM").is_some() {
@@ -339,6 +347,7 @@ impl Studio {
             work: work::State::default(),
             speech: speech::State::default(),
             citing: citations::State::default(),
+            references: references::State::default(),
             accounts: accounts::Accounts::default(),
             devices: devices::PanelState::default(),
             selector: picker::Selector::default(),
@@ -411,6 +420,7 @@ impl Studio {
                 prompts: Vec::new(),
             },
             histories: BTreeMap::new(),
+            workspace: None,
         }
     }
 
@@ -438,6 +448,10 @@ impl Studio {
 
     fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         let mut changed = self.expire_code(tx) | self.check_dictation();
+        if self.pending.open.is_some() {
+            self.open_requested(tx);
+            changed = true;
+        }
         if self
             .pending
             .copied
@@ -554,6 +568,11 @@ impl Studio {
                 Action::Dictate(dictation::Input::Toggle(self.active.number))
             }
             Key::Command('d') => Action::Show(Panel::Delegate),
+            Key::Command('C' | 'c') if event.mods.shift && !event.mods.alt => {
+                let id = self.active.target.thread.filter(|_| self.panel.is_none());
+                let Some(id) = id else { return false };
+                Action::Reference(references::Input::Reference(id))
+            }
             Key::Command('r') => Action::Refresh,
             Key::Command(',') => Action::Show(Panel::Settings),
             Key::Command('q' | 'w') => Action::Quit,
@@ -662,6 +681,7 @@ impl Studio {
             Action::Work(thread, reply) => self.toggle_work(thread, reply),
             Action::Speech(input) => self.voice_input(input, tx),
             Action::Citation(input) => self.citation_input(input, tx),
+            Action::Reference(input) => self.reference_input(input, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
             Action::Fill(value) => {
@@ -940,6 +960,7 @@ impl Studio {
         let success = !job.stopping() && error.is_none() && job.live.turn.is_some();
         self.advance_queue(id, success, tx);
         let unsent = job.live.turn.is_none() && !job.input.local();
+        let workspace = self.data.workspace;
         if let Some(error) = error
             && (!job.stopping() || unsent)
         {
@@ -953,7 +974,7 @@ impl Studio {
                 && let Some(pane) = self.pane_mut(number)
             {
                 let reviewed = job.input.reviewed.is_some();
-                pane.recover_input(job.input);
+                pane.recover_input(job.input, workspace);
                 self.note = Some(if reviewed || unsent {
                     format!("{error} Draft restored in pane {number}.")
                 } else {

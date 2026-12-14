@@ -231,7 +231,7 @@ impl Studio {
         }
         let pane = &self.active;
         let text = if pane.has_draft() {
-            pane.draft.text.clone()
+            crate::references::markdown(&pane.draft)
         } else {
             prompt.to_owned()
         };

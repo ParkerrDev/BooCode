@@ -12,24 +12,7 @@ use tempfile::NamedTempFile;
 pub type Identity = [u8; 16];
 
 pub fn identity(store: &Store) -> Result<Identity> {
-    let path = store.directory().join("sync-id");
-    if !path.try_exists()? {
-        let mut bytes = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-        let mut temp = NamedTempFile::new_in(store.directory())?;
-        temp.write_all(&bytes)?;
-        temp.as_file().sync_all()?;
-        if let Err(err) = temp.persist_noclobber(&path)
-            && err.error.kind() != ErrorKind::AlreadyExists
-        {
-            return Err(err.error.into());
-        }
-    }
-    let mut bytes = [0; 16];
-    let mut file = File::open(path)?;
-    ensure!(file.metadata()?.len() == 16, "Invalid store identifier");
-    file.read_exact(&mut bytes)?;
-    Ok(bytes)
+    Ok(store.workspace_id()?.to_be_bytes())
 }
 
 #[derive(Default, Deserialize, Serialize)]
