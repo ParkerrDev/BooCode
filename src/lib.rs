@@ -15,6 +15,8 @@ pub use brain::{
 };
 mod appearance;
 pub use appearance::{Palette, palette, theme_path};
+mod icon;
+pub use icon::{install_icon, themed_icon};
 mod analysis;
 mod delegation;
 pub mod drafts;

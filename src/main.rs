@@ -161,11 +161,7 @@ fn run() -> Result<()> {
             "{}",
             Store::open()?.compare_models(&rest.join(" "))?.report()
         )?,
-        "icon" => {
-            let accent = format!("#{:06x}", omarchycode::palette("system").accent);
-            let svg = include_str!("../assets/icon-symbolic.svg").replace("currentColor", &accent);
-            write!(io::stdout(), "{svg}")?;
-        }
+        "icon" => icon(rest)?,
         // Installers run this after replacing the CLI. Watchers are Linux user services.
         #[cfg(target_os = "linux")]
         "refresh-watchers" => refresh_watchers()?,
@@ -180,6 +176,19 @@ fn run() -> Result<()> {
         "recovery" => recovery(&Store::open()?, rest)?,
         "preferences" => preferences(&Store::open()?, rest)?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
+    }
+    Ok(())
+}
+
+/// Print the launcher icon in the Omarchy accent, or install it for the theme hook.
+fn icon(args: &[String]) -> Result<()> {
+    match args {
+        [] => write!(io::stdout(), "{}", omarchycode::themed_icon())?,
+        [op] if op == "install" => {
+            let home = env::var_os("HOME").context("Set HOME")?;
+            omarchycode::install_icon(Path::new(&home))?;
+        }
+        _ => bail!("Use icon or icon install"),
     }
     Ok(())
 }
