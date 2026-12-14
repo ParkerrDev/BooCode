@@ -98,10 +98,11 @@ def stale(work):
     assert not (store / ".compact.63").exists()
 
 
-def instrument(work):
+def instrument(work, source=None):
     # Only the test binary waits for a byte after each operation. The
     # original command, file descriptors, lock and durable writes run as usual.
-    source = (HERE / "store.kn").read_text()
+    if source is None:
+        source = (HERE / "store.kn").read_text()
     start = source.index("  proc install(")
     end = source.index("  proc compact_cmd(")
     lines = source[start:end].splitlines(keepends=True)

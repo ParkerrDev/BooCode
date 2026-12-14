@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py, receipts.py and harness.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py, receipts.py, harness.py and the [profile checks](../accounts/README.md) |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -125,11 +125,12 @@ for each pane. It reads the replayed thread index under the same lock.
 ### Creating a thread
 
 `store DIR thread PROJECT PROVIDER [PARENT]` returns a one-row `id`
-table. This implements `Store::thread` for an existing project with the
-built-in Rust profile set. Names are case sensitive. The command checks
+table. This implements `Store::thread` for an existing project. It uses
+the [native profiles](../accounts/README.md) or the Rust built-ins when
+no definitions are saved. Names are case sensitive. The command checks
 the imported `disabled` table and rejects unknown or disabled names. It
-does not read account files or launch a provider. Custom profile import
-and the model override in `thread_with_model` are still open.
+does not read account files or launch a provider. The model override
+in `thread_with_model` remains open.
 
 Creation holds the exclusive lock across replay, validation, allocation
 of the next integer ID and the synced transaction. New threads start idle
@@ -247,7 +248,8 @@ can be a successful store commit. Inspect the returned status.
 1. Keep the watcher lock described above. Capture the thread, turn,
    provider and lean bit returned by `begin` together with the private
    event stream. Use `Grok` explicitly for an existing enabled desktop
-   preset. Its lean bit must be 0. Thread creation still uses built-ins.
+   preset. Its lean bit must be 0. Starts reject custom definitions and
+   changes to a preset command, arguments or home.
 2. After the runner exits, reduce just its own stream with the harness,
    launch mode and runner exit code. Wait for reducer exit 0 before
    submitting its bytes. Startup errors without terminal events need
@@ -338,9 +340,10 @@ their original formats.
 lean, 1). Rust keys the setting by the exact executable name `claude` or
 `codex`. Display names, paths, case variants and other aliases are invalid
 settings keys. A caller with an already resolved profile can supply its
-command. The store reads no profile files. For reply switches and starts
-it recognizes the enabled built-in names `Claude` and `Codex`. A disabled
-provider, custom name or unsupported harness has no reply switch.
+command. The store reads no profile files. Reply switches use the exact
+command of the enabled native profile, or the built-in mapping before
+configuration. Disabled names and unsupported commands have no switch.
+Starts still require a compatible preset.
 
 Both first-request queries return
 `thread message version tokens lean command current`. Read `tokens` and
@@ -377,8 +380,8 @@ and mismatched captions, missing and zero values, invalid rows, a
 concurrent reader and four writers, all 42 incomplete prefixes of an
 update, a damaged frame and eight interrupted compaction steps. Paired
 synthetic receipts exercise each mode of both harnesses. Their counts
-are test inputs and give no estimate of live token savings. Rendering,
-profile resolution and launching providers remain outside the store.
+are test inputs and give no estimate of live token savings. Rendering
+and launching providers remain outside the store.
 
 #### Writable desktop
 
@@ -572,14 +575,15 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. The 36 supported tables are the eight
+change, including overwritten puts and deletes. The 39 supported tables are the eight
 changed by edits plus `conversation_branches`, `handoff_revisions`,
 `thread_speed`, `thread_folders`, `handoffs`, `panes`, `project_drafts`,
 `draft_families`, `draft_undo` and nine more for
 [branch metadata and attachments](../branch/README.md#compaction-and-limits).
 Turns add `reply_turns`, `reply_usage`, `bs_permissions`, `child_progress`
 and `github_creations`. Receipts and launch settings add `reply_context`,
-`turn_issues`, `activity`, `tool_details` and `harness_modes`. All use a single leading integer key,
+`turn_issues`, `activity`, `tool_details` and `harness_modes`. Profiles add
+`provider_profiles`, `provider_args` and `disabled`. All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
 column order, types, nullability and keys. They do not enforce all SQL
 constraints or foreign keys for raw `append` calls.

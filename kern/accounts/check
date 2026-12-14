@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
-# Freeze only metadata. The Rust example always creates its own empty store.
+# Run against disposable copies of the offline store, or refresh the Rust oracle.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../.."
-if (( $# > 1 )) || [[ $# == 1 && $1 != --check ]]; then exit 64; fi
+if (( $# > 1 )); then exit 64; fi
 export TMPDIR="${TMPDIR:-/var/tmp}"
 work=$(mktemp -d "$TMPDIR/metadata.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+if [[ ${1:-} != --check-rust && ${1:-} != --refresh ]]; then
+  . "$here/../env.sh"
+  store=${1:-"$work/store"}
+  if (( $# == 0 )); then
+    "$KERN" --json build "$here/../store/store.kn" --io --files --include "$KERN_TREE" -o "$store"
+  fi
+  python3 -B "$here/build.py" "$work/accounts"
+  STORE_TMP="$work" python3 -B "$here/check.py" "$store" "$KERN_TREE" "$work/accounts"
+  exit
+fi
 mkdir "$work/home" "$work/project"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
 bin/guard cargo build --locked --example store_reference_accounts
 (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
   "$CARGO_TARGET_DIR/debug/examples/store_reference_accounts") > "$work/profiles.out"
-if [[ ${1:-} == --check ]]; then
+if [[ ${1:-} == --check-rust ]]; then
   cmp "$here/reference/profiles.out" "$work/profiles.out"
 else
   cp "$work/profiles.out" "$here/reference/profiles.out"
