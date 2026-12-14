@@ -857,6 +857,94 @@ It rejects a broken renderer handover and a closed confirmation pipe. It
 interrupts a child write at four offsets, checks the original threads and
 layout, retries to the exact original record and refuses a damaged checksum.
 
+### Workspace search
+
+[Search](search.py) owns a detached renderer for the Find panel and a
+bounded set of parked editors. Keep one instance per writable workspace
+session. The GTK host owns shortcut dispatch, worker serialization,
+private checkpoints and swapping displays. Keep the original Display
+open while searching. Resize the detached display with event 16 and
+paint it normally. Keep its query out of autosave, the outbox and send.
+
+| Host input | Window command | Result |
+| --- | --- | --- |
+| Sidebar Search or Ctrl+Shift+F | Click `find` or `source.action(60)` | `find` with active slot and ordered thread ids |
+| Type, paste, select, undo | Existing editor events on `page.window` | Only the private query changes |
+| Search button or refresh | Click `search` or `action(7)` | `lookup` |
+| Return | `action(18)` | Submit edited query or open selected result |
+| Up, Down, Page Up, Page Down | `action(61)` through `action(64)` | `move` with direction 1 through 4 |
+| Previous or Next | Click `search-prev` or `search-next` | `move` with direction 3 or 4 |
+| Result | Click `thread-ID` | `open-thread` with one-based rank and full thread id |
+| Back or Escape | Click `search-back` or `action(15)` | `back` |
+
+Use the existing click command `window.action(0, x, y)`. A `pass` over
+the query lets the host place the caret. Consume all page shortcuts
+before the composer handles them, especially Return. Commands are
+synchronous. Serialize the following calls with window input and worker
+updates so no two calls read the same pipe at once.
+
+1. For `find`, call `page = search.open(source)` with the workspace
+   Window. Keep the exact source and page objects. The initial page
+   offers 30 recent threads. Enter submits the empty query unless the
+   user has moved the selection. A result click always chooses that id.
+2. For `lookup`, call `next_page = search.submit(page)`. Swap only on
+   success and close the previous page. The query is preserved. Results
+   start at the first row with a fresh query undo stack. For `move`,
+   use `page.window.send(60, *args)` and redraw. Event 60 takes a
+   direction in its modifier word, zero coordinates and no body.
+3. For `back`, call `search.close(page)` and reveal the parked workspace.
+   No pane transaction or editor handover is needed.
+4. For `open-thread`, use the existing in-flight send guard before
+   replacing a pane and flush private recovery first. On the worker call
+   `result = search.apply(page, source, args, recovery)`. A return of
+   `None` means the source already contains the result and now focuses
+   it. Otherwise install the returned Display and retire the old Display.
+   Close the page on success. On refusal keep the source and page alive,
+   report the error and allow refresh or Escape.
+
+The [reader](search_reader.kn) composes the store's `find_cmd` in a
+separate [desktop build](search_build.py). A shared read lock covers
+pane order, matching and labels. Query bytes travel on stdin. The
+reader trims Unicode whitespace at submission, matches ASCII case
+insensitively in project, provider, title and non-error message text,
+and returns at most 500 of the newest 4096 threads. It tracks the case
+of folded ASCII with one bit per arena byte so titles retain their
+spelling. Only ids, project and provider labels, titles, status and
+pane numbers travel with the query in native forms. Labels are bounded
+to 96, 64, 256 and 24 UTF-8 bytes respectively and ASCII controls display
+as spaces. The 512-byte query budget applies before trimming. An edit
+hides every previous hit until the exact query returns or a new search
+completes. The renderer mounts 1 to 14 rows per page according to height.
+The pinned Rust panel uses a scrolling list. The keyboard selection and
+page controls here keep large lists bounded.
+
+Opening rechecks the source Window, active pane, order, current query,
+selected rank and id and the complete bounded result snapshot. Existing
+panes focus in place. A switch uses the normal kind 6 pane transaction.
+The store rechecks pane order and target existence under the write lock.
+The earlier query read and the write are separate. An edit between
+them can change a label or match, but cannot redirect the request to
+a different rank. Failure to restore a valid preview cancels publication.
+The session keeps up to 64 displaced drafts or undo stacks, including
+redo for an empty field. Native editor and history blocks stay together
+by thread id. Returning through Search restores both. The in-memory
+cache lasts only for that Search owner. Ordinary private recovery owns
+durable text and selections, and undo is session-only.
+
+[The comparison](search_reference.py) rebuilds the Rust store example
+in isolation, checks its 17 frozen Find cases and overview, and checks
+the desktop's query dispatch, limits and labels. [Offscreen tests](search_test.py)
+exercise actual native queries and actions at 320 by 240, 480 by 360 and
+1500 by 960, title case, literal punctuation, Unicode, stale clicks,
+changed results, competing layouts, malformed tables, the 4096 and
+500 bounds, parked undo and directed selections. Run from the root.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check
+```
+
 ### Sending a prompt
 
 Delivery is off by default. For a writable workspace, add a separate

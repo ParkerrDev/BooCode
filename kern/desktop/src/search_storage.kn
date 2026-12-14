@@ -1,0 +1,7 @@
+  var search_table;
+  var search_rows;
+  var search_query;
+  var search_size;
+  var search_start;
+  var search_choice;
+  var search_moved;

@@ -250,6 +250,10 @@
         refresh();
       }
     }
+    if key == 60 {
+      if search_table < 0 || x != 0 || y != 0 { return 0; }
+      return search_move(mods);
+    }
     if key == 40 { return reply_apply(mods, x, y); }
     # Clear only the exact submitted draft. Keep the same undo selection
     # as Select All and Backspace, without changing the focused pane.
@@ -436,6 +440,7 @@
     }
     state_tables();
     read_panes();
+    search_init();
     if argc() == 7 && is(path, arg(2, path), "--reply-source") { return reply_source(); }
     init_splits();
     base_ap = ap;

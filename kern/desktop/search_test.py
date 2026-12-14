@@ -1,0 +1,270 @@
+"""Exercise the compiled reader, Search page and staged pane replacement offscreen."""
+from contextlib import closing, contextmanager
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from catalog_test import paint
+from host import Display, HERE, connect, staged_change
+from panes_test import check_order, click, editors, fixture, image, point, store
+from search import Search, request, split_state
+from search_reference import REFERENCE, cases
+from forms.storage import decode, encode
+from forms.table import Table, parse
+
+
+def refuse(operation, *args):
+    try:
+        operation(*args)
+    except ValueError:
+        return
+    raise AssertionError(f"accepted invalid {operation}")
+
+
+def results(data):
+    _, body = data.split(b"\n}\ntable results {\n")
+    return parse(body.decode().rsplit("}", 1)[0]).rows
+
+
+def reference(scene):
+    before = image(scene)
+    threads = parse((REFERENCE/"threads.out").read_text()).rows
+    labels = {i: (project, title.replace("\t", " "), provider, status)
+              for i, project, _, title, provider, status, *_ in threads}
+    initial = results(request(scene, (2, 11)))
+    assert [r[0] for r in initial] == [r[0] for r in threads[:30]]
+    for name, query, answer in cases():
+        if answer is None:
+            refuse(request, scene, (2, 11), query)
+            continue
+        data = request(scene, (2, 11), query)
+        rows = results(data)
+        assert [r[0] for r in rows] == [r[0] for r in parse(answer.decode()).rows], name
+        assert store(scene, "find", query.decode()) == answer
+        for i, project, title, text, provider, status, pane in rows:
+            assert (project, text, provider, status) == labels[i], (name, i, text)
+            assert title == ("alpha" if project == 1 else "Beta Ünïcode NeEdLe")
+            assert pane == {2: 1, 11: 2}.get(i, 0)
+    for bad in (b"x\0", b"\xff", b"x"*513):
+        task = subprocess.run([HERE/"build/search", scene.directory, "search", "500", "2", "11"],
+                              input=bad, capture_output=True, timeout=10)
+        assert task.returncode and not task.stdout and b"512" in task.stderr
+    assert image(scene) == before
+
+
+def visible(w):
+    return [int(n.key[7:]) for n in w.tree if n.role == 1 and n.key.startswith("thread-")]
+
+
+def selected(w):
+    return [int(n.key[7:]) for n in w.tree if n.kind == 2 and n.key.startswith("thread-")]
+
+
+def move(w, action):
+    name, args = action
+    assert name == "move"
+    w.send(60, *args)
+
+
+def layout(scene, search, source, width, height):
+    with closing(search.open(source)) as page:
+        w = page.window
+        w.send(16, 0, width, height)
+        assert selected(w) == [60]
+        assert w.action(15) == click(w, "search-back") == ("back", ())
+        assert w.action(18) == click(w, "search") == ("lookup", ())
+        assert click(w, "pane-1/prompt") == ("pass", ())
+        assert any(n.text == "Beta Ünïcode NeEdLe · Codex" for n in w.tree)
+        paint(scene, w)
+        move(w, w.action(62))
+        assert selected(w) == [59] and w.action(18) == ("open-thread", (2, 59))
+        move(w, w.action(61))
+        captured = []
+        for _ in range(30):
+            ids = visible(w)
+            assert 1 <= len(ids) <= 14 and selected(w) == ids[:1]
+            for thread in ids:
+                node = next(n for n in w.tree if n.key == f"thread-{thread}")
+                x, y, dx, dy = node.rect
+                assert 0 <= x < x+dx <= width and 0 <= y < y+dy <= height and dy == 54
+                assert click(w, node.key) == ("open-thread", (61-thread, thread))
+            captured.extend(ids)
+            if not any(n.key == "search-next" for n in w.tree):
+                break
+            # Return to the first row before testing the page jump.
+            click(w, f"thread-{ids[0]}")
+            move(w, click(w, "search-next"))
+        assert captured == list(range(60, 30, -1)), captured
+        move(w, w.action(64))
+        assert selected(w) == [31]
+        move(w, click(w, "search-prev"))
+        assert selected(w)[0] > 31
+        w.send(16, 0, 480, 360)
+        assert selected(w)[0] in visible(w)
+        paint(scene, w)
+
+
+def submit(search, source, query):
+    with closing(search.open(source)) as old:
+        w = old.window
+        at = point(w, "thread-60")
+        for ch in query:
+            w.send(12, value=ch)
+        if query:
+            assert not visible(w) and w.action(0, *at)[0] != "open-thread"
+        assert w.action(18) == ("lookup", ())
+        return search.submit(old)
+
+
+def queries(scene, search, source):
+    with closing(submit(search, source, "\u2003cOdEX\u3000")) as page:
+        w = page.window
+        assert w.record()[1].decode() == "\u2003cOdEX\u3000"
+        ids = [int(s) for s in (REFERENCE/"find-provider.out").read_text().split()[1:]]
+        assert visible(w) == ids[:len(visible(w))]
+        old = click(w, "thread-60")[1]
+        w.send(14, value="missing")
+        assert w.action(18) == ("lookup", ()) and not visible(w)
+        refuse(search.apply, page, source, old)
+        with closing(search.submit(page)) as new:
+            assert not visible(new.window)
+            assert any(n.text.startswith("No matches") for n in new.window.tree)
+            assert new.window.action(18) == ("ignore", ())
+            refuse(search.apply, page, source, old)
+    with closing(search.open(source)) as page:
+        w = page.window
+        w.send(14, value="é"*256)
+        assert w.action(16, 1) == ("limit", ())
+        w.send(12, value="z")
+        assert w.action(19) == ("warning", (3,)) and len(w.record()[1]) == 512
+        w.send(11, 2, value="z")
+        assert visible(w)[0] == 60
+        w.send(11, 3, value="z")
+        assert not visible(w)
+
+
+def navigation(scene):
+    search = Search(scene)
+    before = image(scene)
+    with connect("chat-black") as sample:
+        refuse(search.open, sample)
+    with connect(scene) as source:
+        source.send(14, value="private 雪")
+        source.send(0, 1)
+        snapshot = source.handover()
+        assert click(source, "find") == source.action(60) == ("find", (1, 2, 11))
+        for width, height in ((320, 240), (480, 360), (1500, 960)):
+            layout(scene, search, source, width, height)
+        queries(scene, search, source)
+        assert source.handover() == snapshot
+    assert image(scene) == before
+
+
+def choose(search, source, thread):
+    with closing(submit(search, source, "")) as page:
+        w = page.window
+        for _ in range(60):
+            if thread in visible(w):
+                name, args = click(w, f"thread-{thread}")
+                assert name == "open-thread"
+                return search.apply(page, source, args)
+            move(w, w.action(64))
+    raise AssertionError(thread)
+
+
+def switching(scene):
+    search = Search(scene)
+    with connect(scene) as source:
+        source.send(14, value="a🙂")
+        source.send(0, 1)
+        first = split_state(source.handover(), (2, 11))[2]
+        before = image(scene)
+        assert choose(search, source, 11) is None
+        assert source.active == 2 and image(scene) == before
+        source.send(14, value="other")
+        source.send(11, 2, value="z")
+        assert choose(search, source, 2) is None
+        assert source.selection() == "🙂"
+        with closing(choose(search, source, 60)) as changed:
+            w = changed.window
+            check_order(scene, 60, 11)
+            assert w.active == 1 and editors(w) == ["", ""]
+            w.send(14, value="brand new")
+            with closing(choose(search, w, 2)) as restored:
+                w = restored.window
+                check_order(scene, 2, 11)
+                assert split_state(w.handover(), (2, 11))[2] == first
+                assert w.selection() == "🙂"
+                w.send(11, 2, value="z")
+                assert w.record()[1] == b""
+                w.send(11, 3, value="z")
+                assert w.record()[1].decode() == "a🙂"
+                w.send(29, 2)
+                w.send(11, 3, value="z")
+                assert w.record()[1] == b"other"
+                w.send(29, 1)
+                with closing(choose(search, w, 60)) as parked:
+                    assert editors(parked.window) == ["brand new", "other"]
+
+
+def races(scene):
+    search = Search(scene)
+    with connect(scene) as source, closing(search.open(source)) as page:
+        source.send(14, value="keep this")
+        state = source.handover()
+        args = click(page.window, "thread-60")[1]
+        refuse(search.apply, page, source, (1, 59))
+        source.send(29, 2)
+        refuse(search.apply, page, source, args)
+        source.send(29, 1)
+        messages = decode((scene.directory/"messages.ktb").read_bytes()).rows
+        first = next(i for i, thread, role, *_ in messages if thread == 60 and role == "user")
+        store(scene, "title", 60, first, data=b"Changed")
+        refuse(search.apply, page, source, args)
+        assert source.handover() == state
+        check_order(scene, 2, 11)
+    with connect(scene) as source, closing(search.open(source)) as page:
+        args = click(page.window, "thread-60")[1]
+        state = source.handover()
+
+        @contextmanager
+        def compete(scene, change):
+            store(scene, "save-layout", 11, 2)
+            with staged_change(scene, change) as preview:
+                yield preview
+
+        with patch("search.staged_change", compete):
+            refuse(search.apply, page, source, args)
+        check_order(scene, 11, 2)
+        refuse(search.apply, page, source, args)
+        assert source.handover() == state and not search.parked
+
+
+def malformed(scene):
+    data = request(scene, (2, 11))
+    rows = data.splitlines(keepends=True)
+    assert rows[6].startswith(b"60 ")
+    for bad in (data.replace(b"60 2 ", b"0 2 ", 1), data.replace(b"30 ", b"12 ", 1),
+                data.replace(b"59 1 ", b"60 1 ", 1), data[:-3]):
+        refuse(lambda: Display(scene, page=(HERE/"catalog.kn").read_bytes()+bad))
+    path = scene.directory/"threads.ktb"
+    table = decode(path.read_bytes())
+    extra = tuple((n, 1, None, "test", "Codex", "idle", None) for n in range(61, 4701))
+    path.write_bytes(encode(Table(table.columns, table.rows+extra)))
+    assert [row[0] for row in results(request(scene, (2, 11), b""))] == list(range(4700, 4200, -1))
+    assert not results(request(scene, (2, 11), b"alpha search"))
+    path.write_bytes(b"damaged")
+    refuse(request, scene, (2, 11))
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        scene = fixture(root, "workspace")
+        reference(scene)
+        navigation(scene)
+        switching(scene)
+        races(fixture(root, "competing"))
+        malformed(fixture(root, "bad"))
+    print("workspace search: 17 Rust cases, 3 layouts, paging, focus, parked undo, races and refusals passed")
