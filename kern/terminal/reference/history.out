@@ -1,0 +1,145 @@
+@ 40 12 tail
+|de #2.25|
+|user   tabnewline|
+|carriagereturn #2.26|
+|assistant   control   and DEL  #2.27|
+|user   MiXeD CaSe NeEdLe #2.28|
+|assistant   percent % underscore _ star |
+|* #2.29|
+|user     padded with spaces   #2.30|
+|assistant   alpha beta gamma #2.31|
+|user   <b>markup</b> & entities &amp; #2|
+|.32|
+||
+@ 40 12 up
+|user   Plan the parser rewrite #2.22|
+|assistant   Ünïcödé ÄÖÜ äöü ß #2.23|
+|error   emoji 😀 and CJK 漢字 #2.24|
+|assistant   quote " and backslash \ insi|
+|de #2.25|
+|user   tabnewline|
+|carriagereturn #2.26|
+|assistant   control   and DEL  #2.27|
+|user   MiXeD CaSe NeEdLe #2.28|
+|assistant   percent % underscore _ star |
+|* #2.29|
+|user     padded with spaces   #2.30|
+@ 19 11 resize
+|user   Plan the par|
+|ser rewrite #2.22|
+|assistant   Ünïcödé|
+| ÄÖÜ äöü ß #2.23|
+|error   emoji 😀 an|
+|d CJK 漢字 #2.24|
+|assistant   quote "|
+| and backslash \ in|
+|side #2.25|
+|user   tabnewline|
+|carriagereturn #2.2|
+@ 20 7 up
+|user   <b>markup</b>|
+| & entities &amp; #2|
+|.20|
+|assistant   a #2.21|
+|user   Plan the pars|
+|er rewrite #2.22|
+|assistant   Ünïcödé |
+@ 36 11 down
+|assistant   Ünïcödé ÄÖÜ äöü ß #2.23|
+|error   emoji 😀 and CJK 漢字 #2.24|
+|assistant   quote " and backslash \ |
+|inside #2.25|
+|user   tabnewline|
+|carriagereturn #2.26|
+|assistant   control   and DEL  #2.27|
+|user   MiXeD CaSe NeEdLe #2.28|
+|assistant   percent % underscore _ s|
+|tar * #2.29|
+|user     padded with spaces   #2.30|
+@ 40 12 home
+|user   emoji 😀 and CJK 漢字 #2.0|
+|assistant   quote " and backslash \ insi|
+|de #2.1|
+|user   tabnewline|
+|carriagereturn #2.2|
+|assistant   control   and DEL  #2.3|
+|user   MiXeD CaSe NeEdLe #2.4|
+|assistant   percent % underscore _ star |
+|* #2.5|
+|error     padded with spaces   #2.6|
+|assistant   alpha beta gamma #2.7|
+|user   <b>markup</b> & entities &amp; #2|
+@ 8 13 resize
+|user   e|
+|moji 😀 |
+|and CJK |
+|漢字 #2.|
+|0|
+|assistan|
+|t   quot|
+|e " and |
+|backslas|
+|h \ insi|
+|de #2.1|
+|user   t|
+|abnewlin|
+@ 8 13 down
+|0|
+|assistan|
+|t   quot|
+|e " and |
+|backslas|
+|h \ insi|
+|de #2.1|
+|user   t|
+|abnewlin|
+|e|
+|carriage|
+|return #|
+|2.2|
+@ 101 21 end
+|carriagereturn #2.14|
+|error   control   and DEL  #2.15|
+|user   MiXeD CaSe NeEdLe #2.16|
+|assistant   percent % underscore _ star * #2.17|
+|user     padded with spaces   #2.18|
+|assistant   alpha beta gamma #2.19|
+|user   <b>markup</b> & entities &amp; #2.20|
+|assistant   a #2.21|
+|user   Plan the parser rewrite #2.22|
+|assistant   Ünïcödé ÄÖÜ äöü ß #2.23|
+|error   emoji 😀 and CJK 漢字 #2.24|
+|assistant   quote " and backslash \ inside #2.25|
+|user   tabnewline|
+|carriagereturn #2.26|
+|assistant   control   and DEL  #2.27|
+|user   MiXeD CaSe NeEdLe #2.28|
+|assistant   percent % underscore _ star * #2.29|
+|user     padded with spaces   #2.30|
+|assistant   alpha beta gamma #2.31|
+|user   <b>markup</b> & entities &amp; #2.32|
+||
+@ 99 12 up
+|assistant   alpha beta gamma #2.19|
+|user   <b>markup</b> & entities &amp; #2.20|
+|assistant   a #2.21|
+|user   Plan the parser rewrite #2.22|
+|assistant   Ünïcödé ÄÖÜ äöü ß #2.23|
+|error   emoji 😀 and CJK 漢字 #2.24|
+|assistant   quote " and backslash \ inside #2.25|
+|user   tabnewline|
+|carriagereturn #2.26|
+|assistant   control   and DEL  #2.27|
+|user   MiXeD CaSe NeEdLe #2.28|
+|assistant   percent % underscore _ star * #2.29|
+@ 22 10 resize
+|assistant   alpha beta|
+| gamma #2.19|
+|user   <b>markup</b> &|
+| entities &amp; #2.20|
+|assistant   a #2.21|
+|user   Plan the parser|
+| rewrite #2.22|
+|assistant   Ünïcödé ÄÖ|
+|Ü äöü ß #2.23|
+|error   emoji 😀 and C|
