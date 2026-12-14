@@ -179,6 +179,7 @@ def verify_rust(folder, checkout):
     check_words(folder, probe, artifacts)
     probe("bidi", ["rune_text", "rune_core", "parley_engine", "icu_properties",
                    "unicode_segmentation"])
+    probe("bidi_hit", ["rune_text", "rune_core", "parley"])
     probe("visual", ["rune_edit", "rune_core", "rune_text", "parley"])
     line = probe("line", ["rune_taffy", "taffy"])
     assert frozen_panes(line) == PANES.read_text()
@@ -237,6 +238,10 @@ def main():
         if args.rust:
             bidi.extend(["--rust18", folder/"bidi"])
         subprocess.run(bidi, cwd=ROOT, check=True)
+        hits = [sys.executable, "-B", RUNE/"bidi_hit/test_hit.py"]
+        if args.rust:
+            hits.extend(["--rust18", folder/"bidi_hit"])
+        subprocess.run(hits, cwd=ROOT, check=True)
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
             navigation.extend(["--rust18", folder/"visual"])
