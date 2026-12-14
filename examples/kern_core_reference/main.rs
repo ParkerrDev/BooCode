@@ -19,6 +19,7 @@ mod conversation;
 mod draft_ops;
 mod draft_pages;
 mod draft_sync;
+mod interface;
 mod links;
 mod names;
 mod prefs;
@@ -109,6 +110,7 @@ fn main() -> Result<()> {
     draft_ops::freeze(dir)?;
     draft_pages::freeze(dir)?;
     draft_sync::freeze(dir)?;
+    interface::freeze(dir)?;
     pieces.extend(links::pieces());
     pieces.extend(names::pieces());
     pieces.extend(checks::pieces());

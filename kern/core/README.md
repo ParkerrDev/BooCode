@@ -34,6 +34,8 @@ thousands of cases.
 | `draft_op` | `src/drafts/edit.rs` manage_drafts | 344 |
 | `draft_sync` | `src/drafts.rs` import_drafts and merge | 386 |
 | `draft_pages` | `src/drafts/edit.rs` list and `src/drafts.rs` draft_changes | 56 |
+| `interface_import` | `src/interface.rs` read, Legacy and Store::interface | 68 |
+| `interface_save` | `src/interface.rs` Interface::validate and Store::save_interface | 105 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -93,6 +95,30 @@ No provider runs. The Kern task returns decisions and has no database.
   removals, takes 32 changes oldest first and stops at 384 KiB. A live
   sibling on a different page still sets the parallel flag.
 
+## Interface preferences
+
+`Interface` holds the revision and six display flags. `ModelChoice`
+holds provider, model and optional effort slices. An index keeps
+favorites, hidden and custom keys in Rust tuple order without repeats.
+Order and preset rows preserve duplicates. Each collection has room for
+its largest valid size plus at least one excess row to detect overflow.
+
+- `interface_import` takes a window marker or a stored revision plus the
+  old JSON body. It checks required and duplicate members, ignored
+  window state, boolean and width types, string pairs and preset fields.
+  Serde decoding errors become `Invalid JSON`. Validation errors retain
+  their original text. This covers named objects up to 1 MiB and an
+  empty window array. Positional struct encodings and larger window
+  files (Rust allows 16 MiB) remain outside the reader.
+- `interface_save` takes current and expected revisions and two canonical
+  fixture values. The fixture adapter renders six bits followed by
+  tagged rows with byte-counted fields. It exists only for comparison.
+  The rule checks stale edits before accepting the proposal, handles
+  no-op saves and rejects revision overflow. The Rust generator reads
+  the result back after both accepted and rejected writes. Kern runs
+  in memory. Persistent settings, sync receipts and concurrent database
+  access remain outside the core task.
+
 ## Reference cases
 
 `examples/kern_core_reference` (a Rust example in this repository) freezes
@@ -146,8 +172,7 @@ range, a missing surrogate check) each fail the check.
 - Task code over byte buffers is enough for the rule itself: `rfindbyte`,
   byte loops, `put` and `copybytes` cover it in 25 lines.
 - About 70 of its 100 lines are not the rule: reading the stream, framing and
-  UTF-8 validation. Every piece repeats them because Kern has no way to share
-  code between files.
+  UTF-8 validation. The combined task shares this code across rules.
 - Procedures take only numbers, so text helpers name their buffer directly.
   One input arena plus slices (offset, length) works for read-only text.
 - `is(b,n,"literal")` compares only at offset 0. Rules that compare a slice
@@ -180,8 +205,8 @@ range, a missing surrogate check) each fail the check.
   `4029d34`).
 - The preference rules are the pure half of P3's interface settings,
   which live as JSON in the store (`interface.body`, with a legacy window
-  form). Reading those needs arrays of pairs of strings, which Kern's
-  `json` cannot decode yet.
+  form). The legacy reader checks the outer document with `json` and
+  decodes each pair using the same string helper as `providers_file`.
 - Quotes are the first rule that builds a long prompt: `quote_prefix`
   writes the prefix straight into the output and rolls back to an error
   on the budget check, as Rust drops its partial `String`. UTF-16 lengths
@@ -216,7 +241,7 @@ range, a missing surrogate check) each fail the check.
 | A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
 | JSON into records cannot reject unknown or duplicate members, tell null from absent for arrays, or decode arrays of strings (Kern's `json`, owned by the provider agent) | open: worked around with a scanner in `providers_file` |
 | JSON operations build only for x86-64 (AArch64 gives E09) | open |
-| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
+| No code sharing between Kern files | closed by Kern `364b3e3` (store agent). This check still joins text helpers with `cat` |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
-| `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
+| `len`, `open`, `close`, `ordered` and `bytes` are reserved in tasks and report only "E03 expected a name" | open |

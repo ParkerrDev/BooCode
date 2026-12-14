@@ -37,6 +37,18 @@ CONTROLS = [
     ("draft_pages", "seq>mark", "seq>=mark"),
     ("draft_pages", "size>393216", "size>=393216"),
     ("draft_pages", "j!=b && count(j)==1", "j==b && count(j)==1"),
+    ("interface_import", "if group<3", "if group<4"),
+    ("interface_import", "if cmp==0 { return 0; }", "if cmp==0 { at=mid; }"),
+    ("interface_import", "if pref_start[key]>=0", "if pref_start[key]>1048576"),
+    ("interface_import", "jws(be,e)!=e-1", "jws(be,e)>e-1"),
+    ("interface_import", "if loose==0", "if loose==1"),
+    ("interface_import", "ui[0].large=pref_flag(6)", "ui[0].large=pref_flag(7)"),
+    ("interface_save", "rev!=count(1)", "rev<count(1)"),
+    ("interface_save", "sizes[4]>8", "sizes[4]>=8"),
+    ("interface_save", "sizes[2]>256", "sizes[2]>=256"),
+    ("interface_save", "sizes[0]>1024", "sizes[0]>=1024"),
+    ("interface_save", "ui[0].revision=rev+1", "ui[0].revision=rev"),
+    ("interface_save", "if changed {", "if changed || rev==1 {"),
 ]
 
 
