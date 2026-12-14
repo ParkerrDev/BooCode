@@ -2873,6 +2873,117 @@ task(1) {
     return 0;
   }
 
+  # Join issues by exact turn, never by row number. Build the index
+  # after the last table load, when the decoder's dictionary is free.
+  proc calls_index(t) {
+    let rows=tab_rows[t];
+    var size=16;
+    while size<2*rows { size=size*2; }
+    if size>len(hash_head) || rows>len(dict_next) { fail("store: too many turn issues"); }
+    var i=0;
+    while i<size { hash_head[i]=0; i=i+1; }
+    i=0;
+    while i<rows {
+      let a=cell(t,1,i);
+      if cl[a]==32 {
+        let bucket=slot(cv[a],32,size);
+        dict_next[i]=hash_head[bucket];
+        hash_head[bucket]=i+1;
+      }
+      i=i+1;
+    }
+    return size;
+  }
+
+  proc calls_problems(t,size,key,total) {
+    var r=hash_head[slot(cv[key],32,size)]-1;
+    var found=0;
+    var issues=0;
+    while r>=0 {
+      if same_text(key,cell(t,1,r))==1 {
+        issues=integer_at(t,2,r);
+        if found==1 || issues<0 || issues>total { fail("store: invalid turn issues"); }
+        found=1;
+      }
+      r=dict_next[r]-1;
+    }
+    return issues;
+  }
+
+  proc calls_amount(t,c,r) {
+    let x=integer_at(t,c,r);
+    if x<0 || x>4294967295 { fail("store: invalid saved measurement"); }
+    return x;
+  }
+
+  proc calls_turn(a) {
+    if cl[a]!=32 { return 0; }
+    var i=cv[a];
+    while i<cv[a]+32 {
+      let b=arena[i];
+      if !(b>=48 && b<=57) && !(b>=65 && b<=70) && !(b>=97 && b<=102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc calls_issues() {
+    return layout(side(put(want,0,"turn_issues")),put(query,0,"rowid turn problems"),5);
+  }
+
+  # The Rust header appears for a tool call or two full seconds.
+  # Only project completed rows for the visible threads, in message order.
+  proc scene_saved_work(t,m,count) {
+    let w=work_table();
+    if tab_rows[w]==0 { return 0; }
+    let problems=calls_issues();
+    let size=calls_index(problems);
+    var i=0;
+    while i<tab_rows[m] { flags[i]=-1; i=i+1; }
+    var r=0;
+    while r<tab_rows[w] {
+      let answer=cell(w,4,r);
+      if cl[answer]>=0 {
+        let owner=integer_at(w,2,r);
+        var j=0;
+        while j<count && integer_at(t,0,picks[j])!=owner { j=j+1; }
+        if j<count {
+          let row=lookup(m,cv[answer]);
+          if row>=0 && integer_at(m,1,row)==owner &&
+             matches(cell(m,2,row),put(want,0,"user"))==0 {
+            if flags[row]!= -1 { flags[row]=-2; } else { flags[row]=r; }
+          }
+        }
+      }
+      r=r+1;
+    }
+    var emitted=0;
+    i=0;
+    while i<tab_rows[m] {
+      r=flags[i];
+      if r>=0 && calls_turn(cell(w,1,r))==1 {
+        let total=calls_amount(w,6,r);
+        let elapsed=calls_amount(w,5,r);
+        if total>0 || elapsed>=2000 {
+          let key=cell(w,1,r);
+          let issues=calls_problems(problems,size,key,total);
+          if emitted==0 {
+            room(96);
+            out_n=put(out,out_n,"table saved_work {"); emit(10);
+            out_n=put(out,out_n,"message record elapsed tools issues turn"); emit(10);
+            emitted=1;
+          }
+          emit_int(integer_at(m,0,i)); emit(32); emit_int(integer_at(w,0,r)); emit(32);
+          emit_int(elapsed); emit(32); emit_int(total); emit(32); emit_int(issues); emit(32);
+          emit_text(cv[key],32); emit(10);
+        }
+      }
+      i=i+1;
+    }
+    if emitted==1 { emit(125); emit(10); }
+    return 0;
+  }
+
   proc scene_render(desktop,focus) {
     let t=write_threads();
     let p=layout(projects_table(),put(query,0,"id name roots source"),1);
@@ -2903,7 +3014,10 @@ task(1) {
       i=i+1;
     }
     emit(125); emit(10);
-    if desktop==1 { scene_firsts(t,m,versions,count); }
+    if desktop==1 {
+      scene_saved_work(t,m,count);
+      scene_firsts(t,m,versions,count);
+    }
     return 0;
   }
 
@@ -3884,6 +3998,113 @@ task(1) {
     return incident_write_commit(id,count);
   }
 
+  # Mirror Tool::new and Tool::describe. SQLite substr(title,1,256)
+  # also stops at NUL. Strip controls before trimming Unicode whitespace.
+  proc calls_label(a,title) {
+    if a<0 { return 0; }
+    if cl[a]<0 { fail("store: missing tool label"); }
+    var i=cv[a];
+    let start=out_n;
+    var end=start;
+    var count=0;
+    while i<cv[a]+cl[a] && count<256 && (title==0 || arena[i]!=0) {
+      let b=arena[i];
+      let step=char_size(i);
+      if b<32 || b==127 || (b==194 && arena[i+1]<160) ||
+         (b==226 && arena[i+1]==128 && arena[i+2]>=170 && arena[i+2]<=174) ||
+         (b==226 && arena[i+1]==129 && arena[i+2]>=166 && arena[i+2]<=169) {
+        if out_n>start { emit(32); }
+      } else {
+        let space=whitespace(i);
+        if out_n>start || space==0 {
+          copybytes(out,out_n,arena,i,step);
+          out_n=out_n+step;
+          if space==0 { end=out_n; }
+        }
+      }
+      i=i+step;
+      count=count+1;
+    }
+    out_n=end;
+    return end-start;
+  }
+
+  proc calls_state(a) {
+    if matches(a,put(want,0,"completed"))==1 { return 2; }
+    if matches(a,put(want,0,"failed"))==1 { return 3; }
+    if matches(a,put(want,0,"declined"))==1 { return 4; }
+    return 5;
+  }
+
+  proc calls_row(events,details,r) {
+    let d=lookup(details,integer_at(events,0,r));
+    let start=out_n;
+    out_n=start+24;
+    var ordinal=0;
+    var elapsed=-1;
+    var detail=-1;
+    if d>=0 {
+      ordinal=calls_amount(details,3,d);
+      if cl[cell(details,2,d)]>=0 { elapsed=calls_amount(details,2,d); }
+      detail=cell(details,1,d);
+    }
+    store32(out,start,ordinal);
+    store32(out,start+4,calls_state(cell(events,4,r)));
+    store64(out,start+8,bitcast_u64(elapsed));
+    let title_n=calls_label(cell(events,5,r),1);
+    let detail_n=calls_label(detail,0);
+    store32(out,start+16,title_n);
+    store32(out,start+20,detail_n);
+    return 0;
+  }
+
+  # Responses bind the exact turn bytes and original counts to a
+  # versioned reply. Read the latest 64 by activity id and return them
+  # in chronological order, including legacy calls with no detail row.
+  proc calls_read(thread,id,version,record_) {
+    if thread<=0 || id<=0 || version<0 || record_<=0 { fail("store: invalid tool selection"); }
+    read_lock();
+    log_load();
+    check_reply(write_messages(),reply_versions(),thread,id,version);
+    let w=work_table();
+    let r=lookup(w,record_);
+    if r<0 || integer_at(w,2,r)!=thread || cl[cell(w,4,r)]<0 || integer_at(w,4,r)!=id ||
+       calls_turn(cell(w,1,r))==0 { fail("store: tool selection changed"); }
+    let key=cell(w,1,r);
+    let total=calls_amount(w,6,r);
+    let elapsed=calls_amount(w,5,r);
+    let problems=calls_issues();
+    let events=layout(side(put(want,0,"activity")),put(query,0,"id thread source kind status title updated"),3);
+    let details=layout(side(put(want,0,"tool_details")),put(query,0,"activity detail elapsed_ms number"),13);
+    let issues=calls_problems(problems,calls_index(problems),key,total);
+    let prefix=put(source_key,0,"local:");
+    copybytes(source_key,prefix,arena,cv[key],32);
+    let n=put(source_key,prefix+32,":");
+    var count=0;
+    var i=tab_rows[events]-1;
+    while i>=0 && count<64 {
+      let src=cell(events,2,i);
+      if integer_at(events,1,i)==thread && cl[src]>=n &&
+         cmpbytes(arena,cv[src],source_key,0,n)==0 && matches(cell(events,3,i),put(want,0,"tool_call"))==1 {
+        picks[count]=i;
+        count=count+1;
+      }
+      i=i-1;
+    }
+    store64(out,0,u64(thread));
+    store64(out,8,u64(id));
+    store64(out,16,u64(version));
+    store64(out,24,u64(record_));
+    store32(out,32,elapsed); store32(out,36,total); store32(out,40,issues); store32(out,44,count);
+    copybytes(out,48,arena,cv[key],32);
+    out_n=80;
+    while count>0 {
+      count=count-1;
+      calls_row(events,details,picks[count]);
+    }
+    return flush();
+  }
+
   proc main() {
     crc_init();
     if argc()<3 {
@@ -3903,6 +4124,9 @@ task(1) {
     if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
     if is(want,c,"save-layout") { return save_layout_cmd(); }
     if is(want,c,"workspace") { return workspace_cmd(0); }
+    if is(want,c,"reply-tools") && argc()==7 {
+      return calls_read(number_arg(3),number_arg(4),number_arg(5),number_arg(6));
+    }
     if is(want,c,"desktop-view") && argc()==3 { return workspace_cmd(1); }
     if is(want,c,"workspace-id") && argc()==3 { return workspace_id_cmd(); }
     if is(want,c,"threads") && argc()==3 { cmd=1; }

@@ -383,6 +383,37 @@ labels and eight 200-byte model names. The test checks all 87 table
 images after compaction. No desktop, live runner or real profile is
 needed for the receipt checks.
 
+### Saved tool activity
+
+The writable `desktop-view` includes an optional `saved_work` table before
+`firsts`. Each row contains `message record elapsed tools issues turn`.
+Rows are sorted by message ID. The store joins issues by turn and projects
+saved replies in open threads with calls or at least 2,000 ms of work.
+An unfinished turn, ambiguous reply or invalid turn key gets no header.
+This summary does not scan the activity or tool detail tables.
+
+Use `store DIR reply-tools THREAD MESSAGE VERSION RECORD` to expand one
+reply. The reader checks the message owner, role, version and saved turn
+under a shared lock. It matches the thread, exact local turn prefix and
+tool event kind, takes the latest 64 events by ID and returns them oldest
+first. Labels follow the Rust 256-scalar limit and control filtering.
+Only saved display fields travel to the desktop. The caller must match
+the echoed identity, counts, elapsed time and 32 turn bytes before display.
+
+The little-endian header `<4q4I32s` holds the four arguments, elapsed
+milliseconds, total calls, issues, returned calls and hexadecimal turn.
+Each `<IIqII` row holds ordinal, state, elapsed milliseconds, title length
+and detail length, then both UTF-8 strings. State 2 means completed, 3
+failed, 4 declined and 5 interrupted. A missing detail row has ordinal 0.
+A duration of -1 means unknown. The complete response fits in 132,688 bytes.
+Existing workspace text and table limits still apply to the summary.
+
+With `kern/env.sh` sourced, pass the store executable to
+`bin/guard python3 -B kern/store/activity_test.py PATH --rust` to compare
+against `examples/store_reference_activity.rs` in disposable stores.
+`kern/store/check` runs the local controls and reads all 29 reference
+finishes before and after compaction. This covers saved activity only.
+
 ### First requests and launch settings
 
 Use these commands with empty stdin. The writable `desktop-view` adds an

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 
+from activity_test import unpack
 from compact import ORIGINAL, compact, verify_images
 from recovery import instrument, pause, process
 from replay import HERE, MAGIC, STORE, Put, apply, decode, encode, read, record, run
@@ -150,9 +151,18 @@ def rust_receipts(work):
         text = project(saved, args[2], prompt, reply, status, earliest)
         assert text == path.read_text(), (path.name, text, path.read_text())
         tables(store, {name: saved[name] for name in EFFECTS})
+        target = (61, reply, 0, 1)
+        result = run(store, "reply-tools", *map(str, target))
+        assert not result.returncode and not result.stderr
+        summary = unpack(result.stdout, target)
+        problems = saved["turn_issues"].rows
+        expected = [[d[3], a[4].title(), d[2], a[5], d[1]]
+                    for a, d in zip(saved["activity"].rows, saved["tool_details"].rows, strict=True)]
+        assert summary == [args[2], 48, len(expected), problems[0][2] if problems else 0, expected[-64:]]
         rejected(store, *args, data=wire, reason=STALE)
         compact(store)
         verify_images(store, saved)
+        assert run(store, "reply-tools", *map(str, target)).stdout == result.stdout
         rejected(store, *args, data=wire, reason=STALE)
 
 
