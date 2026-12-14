@@ -64,6 +64,95 @@ def unicode_records():
         assert got == expected, (row, got)
 
 
+def wrap_cases():
+    # splitlines() treats U+2028 and U+2029 inside the text as row ends.
+    source = Path("reference/linebreaks.kn").read_text().split("\n")
+    assert source[1].split() == "style width wrap text anywhere tw th lines copies".split()
+    cases = {}
+    for row in source[2:-2]:
+        prefix, sample, sizes, lines, copies = row.split('"')
+        style, width, wrap = map(int, prefix.split())
+        anywhere, tw, th = map(int, sizes.split())
+        text = json.loads(f'"{sample}"') * int(copies)
+        key = (style, width, anywhere, text)
+        pairs = tuple(map(int, lines.split()))
+        assert key not in cases and wrap == 1 and pairs[-2] == len(text.encode())
+        assert len(pairs) % 2 == 0 and th == len(pairs) // 2 * 22000
+        cases[key] = (pairs, tw, th)
+    assert len(cases) == 386
+    return cases
+
+
+def wrapped(path, cases, reject=False):
+    entries = [f'  {style} {width} 1 {json.dumps(text, ensure_ascii=False)} {mode} 0 0 ""'
+               for style, width, mode, text in cases]
+    path.write_text("table labels {\n  style width wrap text anywhere tw th lines\n"
+                    + "\n".join(entries) + "\n}\n")
+    return measure(path, reject)
+
+
+def check_wraps(path, expected, keys):
+    states = []
+    for key, row in zip(keys, wrapped(path, keys), strict=True):
+        states.append(row[0])
+        pairs = tuple(milli(v) if i % 2 else v for i, v in enumerate(row[1:-2]))
+        got = (pairs, milli(row[-2]), milli(row[-1]))
+        assert got == expected[key], (key[:3], key[-1][:40], got, expected[key])
+    return states
+
+
+def live_wraps(expected):
+    # The real second prompt in split-black is 780 points wide. Replacing
+    # its text reuses arena offsets, including on the return to the first run.
+    samples = [key for key in expected if key[1] == 780 and len(key[-1]) < 4096]
+    assert len(samples) == 4
+    with connect("split-black") as window:
+        left = next(n for n in window.tree if n.key == "pane-1/prompt")
+        for key in samples + samples[:1]:
+            _, tw, th = expected[key]
+            window.send(11, 2, value="a")
+            window.send(14, value=key[-1])
+            node = next(n for n in window.tree if n.key == "pane-2/prompt")
+            line = next(r for r in window.layout.splitlines() if r.split("\t")[2] == node.key)
+            assert node.text == key[-1] and node.rect[2] == key[1]
+            assert (milli(int(line.split("\t")[-1])), node.rect[3] * 1000) == (tw, th)
+            assert left == next(n for n in window.tree if n.key == "pane-1/prompt")
+
+
+def line_breaks(path):
+    cases = wrap_cases()
+    states = check_wraps(path, cases, list(cases))
+    assert states[-2:] == [1, 0]  # 65536 and 65540 bytes
+    assert states[:10] == [1] + [2] * 9
+    # Identical hash for Aa and BB. Recheck bytes, preserve surrounding
+    # punctuation context on a reused Han run, and allow style changes.
+    keys = [(1, 19, 0, s) for s in ("Aa-1", "BB-1", "Aa-1", "中（漢", "中、漢", "中（漢")]
+    keys += [(5, 32, 1, "中（漢"), (1, 1, 0, "中（漢")]
+    assert check_wraps(path, cases, keys) == [1, 1, 1, 1, 1, 2, 2, 2]
+    edge = [(1, 780, 1, "é" * 128 + tail) for tail in ("", "", "x", "x", "")]
+    limits = wrapped(path, edge)
+    assert [row[0] for row in limits] == [1, 2, 1, 1, 2]
+    assert limits[0][1:] == limits[1][1:] == limits[4][1:] and limits[2] == limits[3]
+    # A dictionary request must not leave partial flags in the next run.
+    # Even on the fallback path, emergency wraps cannot split graphemes.
+    joined = "👩\u200d💻"
+    groups = [joined, "🇫🇷", "e" + "\u0301" * 8]
+    texts = ["ไทย", "漢字、", "ไทย", "漢字、", *groups, "", "x" * 65537 + "\r\n"]
+    rows = wrapped(path, [(1, 1, 1, t) for t in texts])
+    assert [r[0] for r in rows[:4]] == [0, 1, 0, 2]
+    assert rows[0] == rows[2] and rows[1][1:] == rows[3][1:]
+    for text, row in zip(groups, rows[4:7], strict=True):
+        assert row[1:-2:2] == (len(text.encode()),)
+    assert rows[7] == (1, 0, 0, 0, 22 * 64)
+    assert rows[-1][0] == 0 and rows[-1][1:-2:2] == (*range(1, 65537), 65539, 65539)
+    for mode in (-1, 2):
+        wrapped(path, [(1, 19, mode, "a")], reject=True)
+    live_wraps(cases)
+    lines = sum(len(row[0]) // 2 for row in cases.values())
+    print(f"desktop line breaks: {len(cases)} Rust layouts, {lines} line ends and widths, "
+          "cache, long input, live prompts and refusals passed")
+
+
 def boundaries(path):
     # The first two need another family. A marked Han base and a dotless
     # j with double acute have no complete face in this bank.
@@ -247,6 +336,7 @@ if __name__ == "__main__":
         bank_errors(path.parent)
         coverage(path)
         boundaries(path)
+        line_breaks(path)
         alphabet(path)
     caret()
     print("desktop fonts: 107 Rune labels, 95 Unicode runs, 108900 advances and pairs, 198 scalars per style, fallback and caret passed")

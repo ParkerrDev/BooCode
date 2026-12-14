@@ -18,6 +18,45 @@
     return 0;
   }
 
+  proc label_metrics(s, n, f, w, wrap, detail) {
+    var measured = text_max(s, n, f);
+    let count = atom_count;
+    var missing = fallback;
+    set_style(f);
+    var total = f32(0);
+    var i = 0;
+    while i < count {
+      total = total + f32(atom_width(i));
+      if atom_face[i] < 4 && (atom_face[i] != unicode_faces[0] ||
+          (atoms[i].glyph == 0 && atoms[i].kind != 2)) {
+        missing = missing + 1;
+      }
+      i = i + 1;
+    }
+    if op > len(out) - 128 { flush(); }
+    if detail == 1 {
+      cluster_record(s, total);
+    } else {
+      var lines = hard_lines(s, n);
+      if wrap == 1 {
+        lines = wrap_mode(s, n, f, f32(w), 0, 0);
+        measured = widest;
+      } else {
+        if measured > f32(w) + f32(1) / f32(2) { measured = elided(s, n, f, f32(w)); }
+      }
+      op = putnum(out, op, snap(measured));
+      tab();
+      op = putnum(out, op, lines);
+      tab();
+      op = putnum(out, op, i64(to_bits(total)));
+      tab();
+      op = putnum(out, op, count);
+      tab();
+      op = putnum(out, op, missing);
+    }
+    return 0;
+  }
+
   # Offscreen text probes use the desktop layout routines. Report snapped
   # width and line count, then original advance bits, clusters and fallback
   # scalars before any clipping. No paint host or display is involved.
@@ -30,6 +69,7 @@
     let tc = column(t, put(name, 0, "text"));
     var detail = 0;
     if tb_cols[t] == 5 && column(t, put(name, 0, "record")) == 4 { detail = 1; }
+    if tb_cols[t] == 8 && column(t, put(name, 0, "anywhere")) == 4 { detail = 2; }
     var r = 0;
     while r < tb_rows[t] {
       let f = int_cell(t, r, fc);
@@ -40,40 +80,17 @@
       }
       let s = text_s(t, r, tc);
       let n = text_n(t, r, tc);
-      var measured = text_max(s, n, f);
-      let count = atom_count;
-      var missing = fallback;
-      set_style(f);
-      var total = f32(0);
-      var i = 0;
-      while i < count {
-        total = total + f32(atom_width(i));
-        if atom_face[i] < 4 && (atom_face[i] != unicode_faces[0] ||
-            (atoms[i].glyph == 0 && atoms[i].kind != 2)) {
-          missing = missing + 1;
-        }
-        i = i + 1;
-      }
-      if op > len(out) - 128 { flush(); }
-      if detail == 1 {
-        cluster_record(s, total);
+      if detail == 2 {
+        let anywhere = int_cell(t, r, 4);
+        if wrap != 1 || anywhere < 0 || anywhere > 1 { fail("invalid wrap mode"); }
+        if op > len(out) - 128 { flush(); }
+        let count = wrap_mode(s, n, f, f32(w), anywhere, 1);
+        if count < 1 || count > n + 1 { fail("invalid line count"); }
+        op = putnum(out, op, snap(widest));
+        tab();
+        op = putnum(out, op, snap(tall));
       } else {
-        var lines = hard_lines(s, n);
-        if wrap == 1 {
-          lines = wrap_lines(s, n, f, f32(w));
-          measured = widest;
-        } else {
-          if measured > f32(w) + f32(1) / f32(2) { measured = elided(s, n, f, f32(w)); }
-        }
-        op = putnum(out, op, snap(measured));
-        tab();
-        op = putnum(out, op, lines);
-        tab();
-        op = putnum(out, op, i64(to_bits(total)));
-        tab();
-        op = putnum(out, op, count);
-        tab();
-        op = putnum(out, op, missing);
+        label_metrics(s, n, f, w, wrap, detail);
       }
       out[op] = 10;
       op = op + 1;

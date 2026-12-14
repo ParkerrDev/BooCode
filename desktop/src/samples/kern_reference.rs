@@ -1040,6 +1040,132 @@ fn unicode_faces() -> Result<[Vec<u8>; 4]> {
     ])
 }
 
+fn unicode_system(fonts: &[Vec<u8>; 4]) -> rune::text::TextSystem {
+    let mut config = rune::text::FontConfig::new()
+        .system_fonts(false)
+        .bundled_fonts(false)
+        .families("Inter, Liberation Mono", "Liberation Mono, Inter");
+    for font in fonts {
+        config = config.with_font(font.clone());
+    }
+    rune::text::TextSystem::with_config(config)
+}
+
+/// Use Rune's completed lines, including hanging whitespace in each
+/// byte range and excluding it from the visible width.
+fn wrapped_label(
+    system: &mut rune::text::TextSystem,
+    out: &mut String,
+    (n, width, anywhere): (usize, u16, bool),
+    sample: &str,
+    copies: usize,
+) -> Result<()> {
+    use rune::text::{RichLayoutOptions, spec_height, text_width};
+    const MAX_BYTES: usize = 65_540;
+    let size = sample
+        .len()
+        .checked_mul(copies)
+        .context("wrap fixture overflow")?;
+    anyhow::ensure!((1..=MAX_BYTES).contains(&size), "invalid wrap fixture size");
+    let mut text = String::new();
+    text.try_reserve(size)?;
+    for _ in 0..copies {
+        text.push_str(sample);
+    }
+    let style = face_style(*FACES.get(n).context("missing wrap style")?).lh(22.);
+    let options = RichLayoutOptions::new();
+    let layout = system.layout_rich_with(
+        &text,
+        &[],
+        style,
+        1.,
+        Some(f32::from(width)),
+        if anywhere {
+            options.wrap_anywhere()
+        } else {
+            options
+        },
+    );
+    let mut lines = String::new();
+    lines.try_reserve(32 * 4097)?;
+    let mut end = 0;
+    for line in layout.lines().take(4097) {
+        let range = line.text_range();
+        anyhow::ensure!(range.start == end, "noncontiguous layout");
+        end = range.end;
+        let metrics = line.metrics();
+        let advance = text_width(metrics.advance - metrics.hanging_advance);
+        write!(lines, " {end} {}", milli(advance))?;
+    }
+    anyhow::ensure!(end == text.len(), "incomplete layout");
+    writeln!(
+        out,
+        "  {n} {width} 1 {} {} {} {} {} {copies}",
+        cell(Some(sample))?,
+        u8::from(anywhere),
+        milli(text_width(layout.width())),
+        milli(spec_height(&layout, style, 1., true)),
+        cell(Some(lines.trim_start()))?,
+    )?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "writes isolated wrapped line geometry; set P3_KERN_REFERENCE"]
+fn kern_line_breaks() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let mut system = unicode_system(&unicode_faces()?);
+    let mut out =
+        String::from("table labels {\n  style width wrap text anywhere tw th lines copies\n");
+    out.try_reserve(256 * 1024)?;
+    for n in [1, 5] {
+        for text in [
+            "漢字、漢字。中",
+            "中（漢",
+            "中、漢",
+            "Aa-1",
+            "BB-1",
+            "a   \r\nb  ",
+            "A中B(字)漢",
+            "字（中文）字",
+            "a-1 -23 foo?bar",
+            "a/b/c?x=1&y=2",
+            "a\u{a0}b c   d ",
+            "éte\u{301} x\u{30b} ŉ中",
+            "α\u{301}β Привет 中",
+            "AV office affine",
+            "ab\u{200b}cd\u{2060}ef",
+            "a\r\nb\rc\nd\n",
+            "漢\u{2028}x\u{2029}y",
+            "a\u{3000}b\u{3000}c",
+            "\n\n",
+        ] {
+            for anywhere in [false, true] {
+                for width in [1, 19, 32, 57, 128] {
+                    wrapped_label(&mut system, &mut out, (n, width, anywhere), text, 1)?;
+                }
+            }
+        }
+    }
+    for text in [
+        // At 780 points, glyph 85 is a closing comma. The preceding glyph
+        // must move with it onto the next line, including on a paragraph hit.
+        format!("中{}", "漢字、".repeat(28)),
+        "x\u{30b} αβ中-1 ".repeat(18),
+        "a".repeat(1040),
+        format!("{}漢字、a-1", "x ".repeat(511)),
+    ] {
+        wrapped_label(&mut system, &mut out, (1, 780, true), &text, 1)?;
+    }
+    // Four UTF-8 bytes per repetition, at and just beyond Rune's bound.
+    for copies in [16_384, 16_385] {
+        wrapped_label(&mut system, &mut out, (1, 780, true), "éx ", copies)?;
+    }
+    out.push_str("}\n");
+    std::fs::write(Path::new(&dir).join("linebreaks.kn"), out)?;
+    Ok(())
+}
+
 fn unicode_record(
     system: &mut rune::text::TextSystem,
     fonts: &[Vec<u8>],
@@ -1076,14 +1202,7 @@ fn unicode_record(
 fn kern_unicode() -> Result<()> {
     let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
     let fonts = unicode_faces()?;
-    let mut config = rune::text::FontConfig::new()
-        .system_fonts(false)
-        .bundled_fonts(false)
-        .families("Inter, Liberation Mono", "Liberation Mono, Inter");
-    for font in &fonts {
-        config = config.with_font(font.clone());
-    }
-    let mut system = rune::text::TextSystem::with_config(config);
+    let mut system = unicode_system(&fonts);
     let mut out = String::from("table labels {\n  style width wrap text record\n");
     for n in [1, 2, 4, 5, 8] {
         let style = face_style(*FACES.get(n).context("missing unicode style")?);
