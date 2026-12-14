@@ -70,3 +70,13 @@ for name in ("omarchycode", "anyhow", "serde", "tempfile"):
     args.extend(["--extern", f"{name}={libs[name]}"])
 subprocess.run(args, cwd=ROOT, check=True)
 subprocess.run([exe, WORK / "reference"], check=True)
+
+oracle = WORK / "targets"
+args = ["bin/rustc-slot", compiler, "--edition=2024", "-Funsafe_code", "-Dwarnings",
+        ROOT / "kern/send/targets.rs", "-o", oracle,
+        "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
+for name in ("omarchycode", "anyhow", "blake3", "rusqlite", "tempfile"):
+    args.extend(["--extern", f"{name}={libs[name]}"])
+subprocess.run(args, cwd=ROOT, check=True)
+with (WORK / "reference/digests.out").open("wb") as out:
+    subprocess.run([oracle], check=True, stdout=out)

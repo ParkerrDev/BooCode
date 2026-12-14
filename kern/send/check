@@ -9,6 +9,9 @@ if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B "$here/freeze.py" "$work"
   diff -qr "$here/reference" "$work/reference"
 fi
+"$KERN" --json build "$here/digests.kn" --include "$here" --io -o "$work/digests"
+mapfile -t lengths < <(cut -d' ' -f1 "$here/reference/digests.out")
+"$work/digests" "${lengths[@]}" | diff -u "$here/reference/digests.out" -
 "$KERN" --json build "$here/controller.kn" --io --include "$KERN_TREE" -o "$work/send"
 python3 -B "$here/compare.py" "$work/send"
 python3 -B "$here/controls.py" "$work/send"
