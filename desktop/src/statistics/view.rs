@@ -1,6 +1,6 @@
 use super::{
-    Breakdown, Input, Metric, chart, percent, period_label, provider_color, provider_label,
-    range_label, tokens, usd,
+    Breakdown, Input, Metric, chart, percent, period_label, period_title, provider_color,
+    provider_label, range_label, tokens, usd,
 };
 use crate::{
     Action, Studio,
@@ -58,11 +58,7 @@ fn window(s: &Statistics) -> String {
     let (Some(first), Some(last)) = (s.periods.first(), s.periods.last()) else {
         return String::new();
     };
-    let when = |p: &str| match p.split_once(' ') {
-        Some((day, _)) => format!("{}, {}", period_label(day), period_label(p)),
-        None => period_label(p),
-    };
-    format!("{} to {}", when(first), when(last))
+    format!("{} to {}", period_title(first), period_title(last))
 }
 
 fn share(part: f64, whole: f64) -> Option<f64> {
@@ -83,8 +79,9 @@ fn plural(n: u64, one: &str, many: &str) -> String {
 }
 
 impl Studio {
-    /// The Usage header: window, period (not for limits), metric and refresh.
-    pub fn usage_toggles(&self, narrow: bool) -> El {
+    /// T3's metric tabs and the refresh button, which refreshes limits on
+    /// the Limits tab and statistics on the others.
+    fn usage_tabs(&self) -> El {
         let c = self.data.colors;
         let state = &self.accounts.statistics;
         let metrics = Metric::ALL.map(|m| (m, m.label()));
@@ -93,7 +90,7 @@ impl Studio {
         } else {
             ("Refresh usage", act(Input::Refresh))
         };
-        let tabs = row()
+        row()
             .gap(8.)
             .center_y()
             .child(segmented(
@@ -103,7 +100,20 @@ impl Studio {
                 state.metric,
                 |m| act(Input::Metric(m)),
             ))
-            .child(crate::controls::small("refresh-usage", label, Icon::Refresh, c, refresh));
+            .child(crate::controls::small(
+                "refresh-usage",
+                label,
+                Icon::Refresh,
+                c,
+                refresh,
+            ))
+    }
+
+    /// The Usage header: window, period (not for limits), metric and refresh.
+    pub fn usage_toggles(&self, narrow: bool) -> El {
+        let c = self.data.colors;
+        let state = &self.accounts.statistics;
+        let tabs = self.usage_tabs();
         if state.metric == Metric::Limits {
             return tabs;
         }
@@ -112,7 +122,12 @@ impl Studio {
             Some(Ok(report)) => window(report),
             _ => String::new(),
         };
-        let label = text(shown).font(SMALL).color(c.muted).min_w(0.).shrink().truncate();
+        let label = text(shown)
+            .font(SMALL)
+            .color(c.muted)
+            .min_w(0.)
+            .shrink()
+            .truncate();
         let ranges = Range::ALL.map(|r| (r, range_label(r)));
         let period = segmented(
             c,
@@ -122,7 +137,11 @@ impl Studio {
             |r| act(Input::Range(r)),
         );
         if narrow {
-            return col().gap(8.).child(label).child(period).child(tabs);
+            return col()
+                .gap(8.)
+                .child(label)
+                .child(row().child(period))
+                .child(tabs);
         }
         row()
             .gap(8.)
@@ -137,15 +156,24 @@ impl Studio {
     /// Cost or tokens for the chosen range, as T3's Usage page lays them out.
     pub fn statistics_page(&self, list: El, narrow: bool) -> El {
         let c = self.data.colors;
-        let s = match &self.accounts.statistics.report {
+        let state = &self.accounts.statistics;
+        let s = match &state.report {
             None => return list.child(text("Loading usage…").font(BODY).color(c.muted)),
-            Some(Err(error)) => return list.child(text(error.clone()).font(BODY).color(c.error).wrap()),
+            Some(Err(error)) => {
+                return list.child(text(error.clone()).font(BODY).color(c.error).wrap());
+            }
             Some(Ok(s)) => s,
         };
-        let list = list.gap(28.).child(self.overview(s, narrow));
-        let list = list.child(self.totals(s, narrow));
-        let list = list.children(type_bar(c, &s.tokens()));
-        list.child(self.breakdown(s, narrow))
+        // T3 dims the figures it keeps on screen while a newer read runs.
+        let figures = col()
+            .key("usage-statistics")
+            .gap(28.)
+            .opacity(if state.loading { 0.4 } else { 1. })
+            .child(self.overview(s, narrow))
+            .child(self.totals(s, narrow))
+            .children(type_bar(c, &s.tokens(), "usage-types"))
+            .child(self.breakdown(s, narrow));
+        list.child(figures)
     }
 
     fn overview(&self, s: &Statistics, narrow: bool) -> El {
@@ -192,14 +220,25 @@ impl Studio {
         let (unpriced, unreported) = (s.unpriced(), s.unreported());
         let mut notes = Vec::new();
         if unreported > 0 {
-            notes.push(format!("{} reported no tokens.", plural(unreported, "reply", "replies")));
+            notes.push(format!(
+                "{} reported no tokens.",
+                plural(unreported, "reply", "replies")
+            ));
         }
         if cost && unpriced > 0 {
-            notes.push(format!("Excludes {} with no reported cost.", plural(unpriced, "reply", "replies")));
+            notes.push(format!(
+                "Excludes {} with no reported cost.",
+                plural(unpriced, "reply", "replies")
+            ));
         }
         if !notes.is_empty() {
             let note = notes.join(" ");
-            sub = sub.child(el().key("usage-unreported").label(note.clone()).help(note).child(Icon::Info.draw(12., c.muted)));
+            sub = sub.child(
+                el().key("usage-unreported")
+                    .label(note.clone())
+                    .help(note)
+                    .child(Icon::Info.draw(12., c.muted)),
+            );
         }
         col()
             .gap(4.)
@@ -218,10 +257,18 @@ impl Studio {
             (false, _) => (tokens(p.tokens.processed()), c.text),
         };
         let detail = if reported_only(p) {
-            format!("{} · tokens not reported", plural(p.replies, "reply", "replies"))
+            format!(
+                "{} · tokens not reported",
+                plural(p.replies, "reply", "replies")
+            )
         } else if cost {
-            let part = p.cost_usd.and_then(|v| share(v, s.cost_usd().unwrap_or_default()));
-            let lead = part.map_or_else(|| "Unpriced".to_owned(), |x| format!("{} of cost", percent(x)));
+            let part = p
+                .cost_usd
+                .and_then(|v| share(v, s.cost_usd().unwrap_or_default()));
+            let lead = part.map_or_else(
+                || "Unpriced".to_owned(),
+                |x| format!("{} of cost", percent(x)),
+            );
             format!("{lead} · {} tokens", tokens(p.tokens.processed()))
         } else {
             let part = share(processed, total_tokens).map_or_else(String::new, percent);
@@ -231,10 +278,25 @@ impl Studio {
         let head = row()
             .gap(8.)
             .center_y()
-            .child(el().w(8.).h(8.).radius(4.).fill(provider_color(c, &p.harness)))
+            .child(
+                el().w(8.)
+                    .h(8.)
+                    .radius(4.)
+                    .fill(provider_color(c, &p.harness)),
+            )
             .child(self.provider_mark(&p.harness, 16.))
-            .child(text(provider_label(&p.harness)).font(BODY).color(c.text).truncate().shrink())
-            .child(text(plural(p.threads, "thread", "threads")).font(SMALL).color(c.muted))
+            .child(
+                text(provider_label(&p.harness))
+                    .font(BODY)
+                    .color(c.text)
+                    .truncate()
+                    .shrink(),
+            )
+            .child(
+                text(plural(p.threads, "thread", "threads"))
+                    .font(SMALL)
+                    .color(c.muted),
+            )
             .child(el().grow(1.))
             .child(text(value).font(STRONG).color(tone));
         col()
@@ -249,8 +311,15 @@ impl Studio {
         let series = s
             .providers
             .iter()
-            .filter(|p| if cost { p.cost_usd.is_some() } else { p.tokens.processed() > 0 })
+            .filter(|p| {
+                if cost {
+                    p.cost_usd.is_some()
+                } else {
+                    p.tokens.processed() > 0
+                }
+            })
             .map(|p| chart::Series {
+                name: provider_label(&p.harness),
                 color: provider_color(c, &p.harness),
                 values: p
                     .series
@@ -264,12 +333,19 @@ impl Studio {
         } else {
             (|v| tokens(v.round().to_u64().unwrap_or(0)), 1.)
         };
-        chart::chart(c, (series, &s.periods), scale, format!("{title} by provider"))
+        chart::chart(
+            c,
+            (series, &s.periods),
+            scale,
+            format!("{title} by provider"),
+        )
     }
 
     fn totals(&self, s: &Statistics, narrow: bool) -> El {
         let c = self.data.colors;
         let t = s.tokens();
+        // T3 prices cache savings from its own model price list. Providers
+        // report no such figure and P3 Code keeps no prices, so it says so.
         let figures = [
             ("Processed tokens", Some(tokens(t.processed()))),
             ("Cached input", Some(tokens(t.cached))),
@@ -277,18 +353,32 @@ impl Studio {
             ("Output", Some(tokens(t.output))),
             ("Cache savings", None),
         ];
-        let mut grid = if narrow { col().gap(12.) } else { row().gap(24.) };
+        let unknown =
+            "No provider reports what its cache saved, and P3 Code does not estimate prices";
+        let mut grid = if narrow {
+            col().gap(12.)
+        } else {
+            row().gap(24.)
+        };
         for (label, value) in figures {
-            let (value, tone) = value.map_or_else(|| ("Not reported".to_owned(), c.muted), |v| (v, c.text));
-            grid = grid.child(
-                col()
-                    .gap(2.)
-                    .grow(1.)
-                    .w(0.)
-                    .min_w(if narrow { 120. } else { 0. })
-                    .child(text(label).font(SMALL).color(c.muted))
-                    .child(text(value).font(VALUE).color(tone)),
-            );
+            let known = value.is_some();
+            let (value, tone) =
+                value.map_or_else(|| ("Not reported".to_owned(), c.muted), |v| (v, c.text));
+            let mut cell = col()
+                .key(format!(
+                    "usage-total-{}",
+                    label.to_ascii_lowercase().replace(' ', "-")
+                ))
+                .gap(2.)
+                .grow(1.)
+                .w(0.)
+                .min_w(if narrow { 120. } else { 0. })
+                .child(text(label).font(SMALL).color(c.muted))
+                .child(text(value).font(VALUE).color(tone));
+            if !known {
+                cell = cell.help(unknown);
+            }
+            grid = grid.child(cell);
         }
         col()
             .key("usage-totals")
@@ -340,7 +430,11 @@ fn first_requests(c: Colors, s: &Statistics) -> Option<El> {
         .first
         .iter()
         .map(|f| {
-            let launch = if f.lean { "P3 Code's lean launch" } else { "the harness's own launch" };
+            let launch = if f.lean {
+                "P3 Code's lean launch"
+            } else {
+                "the harness's own launch"
+            };
             format!(
                 "{} average on {launch} ({})",
                 tokens(f.average),
@@ -358,7 +452,7 @@ fn first_requests(c: Colors, s: &Statistics) -> Option<El> {
 }
 
 /// T3's "Tokens by type" bar and legend. Thinking shows only where reported.
-fn type_bar(c: Colors, t: &Tokens) -> Option<El> {
+fn type_bar(c: Colors, t: &Tokens, key: &str) -> Option<El> {
     let ink = |share: f32| c.text.mix(c.background, 1. - share);
     let thinking = t.reasoning;
     let rest = t.output.saturating_sub(thinking);
@@ -367,14 +461,22 @@ fn type_bar(c: Colors, t: &Tokens) -> Option<El> {
         ("Cache read", t.cached, ink(0.3)),
         ("Cache write", t.cache_write, ink(0.72)),
         ("Thinking", thinking, ink(0.44)),
-        (if thinking > 0 { "Other output" } else { "Output" }, rest, ink(1.)),
+        (
+            if thinking > 0 {
+                "Other output"
+            } else {
+                "Output"
+            },
+            rest,
+            ink(1.),
+        ),
     ];
     let total = float(t.processed());
     if total <= 0. {
         return None;
     }
     let mut bar = row().h(8.).gap(2.);
-    let mut legend = row().gap(16.);
+    let mut legend = row().gap(16.).flex_wrap();
     for (label, value, color) in segments.into_iter().filter(|s| s.1 > 0) {
         let grow = (float(value) / total * 100.).to_f32().unwrap_or(0.);
         bar = bar.child(el().grow(grow).min_w(4.).h(8.).radius(2.).fill(color));
@@ -382,7 +484,7 @@ fn type_bar(c: Colors, t: &Tokens) -> Option<El> {
     }
     Some(
         col()
-            .key("usage-types")
+            .key(key.to_owned())
             .gap(10.)
             .child(text("Tokens by type").font(HEADING).color(c.text))
             .child(bar.radius(4.))
@@ -399,4 +501,5 @@ fn swatch(c: Colors, label: &str, value: &str, color: Color) -> El {
         .child(text(value.to_owned()).font(SMALL).color(c.text))
 }
 
+mod details;
 mod tables;
