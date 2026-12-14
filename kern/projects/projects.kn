@@ -1,0 +1,240 @@
+  # The original spellings survive the preview for a second resolution.
+  buf local_path[4096];
+  buf local_real[4096];
+  words local_input[32];
+  words local_size[32];
+  words local_root[32];
+  words local_length[32];
+  words local_id[32];
+  words local_bytes[32];
+  var local_title;
+  var local_title_n;
+  var local_count;
+  var local_store;
+  var local_store_n;
+
+  proc local_resolve(n) {
+    try let fd=dir(local_path,n,1) else {
+      if errno()==20 { fail("Choose a directory"); }
+      if errno()==2 { fail("No such file or directory (os error 2)"); }
+      fail("Cannot open that folder.");
+    }
+    let link=putnum(query,put(query,0,"/proc/self/fd/"),fd);
+    try let size=target(query,link,local_real) else { fail("Cannot resolve that folder."); }
+    try dirmeta(fd,info) else { fail("Cannot check that folder."); }
+    close(fd);
+    if size<2 || size>=4096 || local_real[0]!=47 || utf8(local_real,0,size)!=size {
+      fail("Choose an existing UTF-8 folder below the filesystem root.");
+    }
+    if info[6]<0 || info[7]>=4096 { fail("Unsupported folder identity."); }
+    return size;
+  }
+
+  proc local_inspect(i,again) {
+    copybytes(local_path,0,arena,local_input[i],local_size[i]);
+    let n=local_resolve(local_size[i]);
+    let dev=info[7]*256+info[8]%256+(info[8]/256)*1048576;
+    let k=putnum(query,put(query,putnum(query,0,dev),":"),info[6]);
+    if again==1 {
+      if local_length[i]!=n || cmpbytes(arena,local_root[i],local_real,0,n)!=0 ||
+         local_bytes[i]!=k || cmpbytes(arena,local_id[i],query,0,k)!=0 {
+        fail("Folder changed. Check the paths and try again.");
+      }
+      return 0;
+    }
+    if (n<=local_store_n && cmpbytes(arena,local_store,local_real,0,n)==0 &&
+        (n==local_store_n || arena[local_store+n]==47)) ||
+       (n>local_store_n && local_real[local_store_n]==47 &&
+        cmpbytes(arena,local_store,local_real,0,local_store_n)==0) {
+      fail("Choose a folder outside the workspace data.");
+    }
+    var j=0;
+    while j<i {
+      if n==local_length[j] && cmpbytes(arena,local_root[j],local_real,0,n)==0 {
+        fail("Folder is already part of this project");
+      }
+      j=j+1;
+    }
+    local_root[i]=arena_used;
+    local_length[i]=n;
+    copybytes(arena,arena_used,local_real,0,n);
+    arena_used=arena_used+n;
+    local_id[i]=arena_used;
+    local_bytes[i]=k;
+    copybytes(arena,arena_used,query,0,k);
+    arena_used=arena_used+k;
+    return 0;
+  }
+
+  proc local_name(start,stop,optional) {
+    var off=trimmed_start(start,stop);
+    var end=stop;
+    var trim=1;
+    while end>off && trim==1 {
+      var j=end-1;
+      while arena[j]>=128 && arena[j]<192 { j=j-1; }
+      if whitespace(j)==0 { trim=0; } else { end=j; }
+    }
+    if off==end && optional==1 {
+      let first=local_input[0];
+      end=first+local_size[0];
+      while end>first && arena[end-1]==47 { end=end-1; }
+      off=end;
+      while off>first && arena[off-1]!=47 { off=off-1; }
+      if off==end || (end-off==1 && arena[off]==46) || (end-off==2 && arena[off]==46 && arena[off+1]==46) {
+        off=arena_used;
+        end=put(arena,off,"Project");
+        arena_used=end;
+      }
+    }
+    if off==end || end-off>128 || findbyte(arena,off,end-off,10)!=end || findbyte(arena,off,end-off,13)!=end {
+      fail("Choose a name and 1 to 32 folders");
+    }
+    local_title=off;
+    local_title_n=end-off;
+    return 0;
+  }
+
+  proc local_request(preview) {
+    if read_up_to(0,8)!=8 { fail("Missing project fields."); }
+    let title=load32(arena,0);
+    let size=load32(arena,4);
+    if title>128 || size<1 || size>131072 { fail("Choose a name and 1 to 32 folders"); }
+    let stop=8+title+size;
+    if read_up_to(0,title+size)!=title+size || utf8(arena,8,title)!=8+title ||
+       utf8(arena,8+title,size)!=stop || findbyte(arena,8,title+size,0)!=stop {
+      fail("Invalid project fields.");
+    }
+    if preview==0 && read(0,head,0,1)!=0 { fail("Unexpected project data."); }
+    var p=8+title;
+    while p<stop {
+      if local_count>=32 { fail("Choose a name and 1 to 32 folders"); }
+      let end=findbyte(arena,p,stop-p,10);
+      if end<=p || end-p>4095 || arena[p]!=47 || findbyte(arena,p,end-p,13)!=end {
+        fail("Enter one absolute folder path per line.");
+      }
+      local_input[local_count]=p;
+      local_size[local_count]=end-p;
+      local_count=local_count+1;
+      p=end+1;
+    }
+    local_name(8,8+title,preview);
+    copybytes(local_path,0,path,0,dir_n);
+    local_store_n=local_resolve(dir_n);
+    local_store=arena_used;
+    copybytes(arena,arena_used,local_real,0,local_store_n);
+    arena_used=arena_used+local_store_n;
+    var i=0;
+    while i<local_count { local_inspect(i,0); i=i+1; }
+    return 0;
+  }
+
+  proc local_recheck() {
+    var i=0;
+    while i<local_count { local_inspect(i,1); i=i+1; }
+    return 0;
+  }
+
+  proc local_pane(id) {
+    let t=write_threads();
+    let panes=panes_table();
+    let count=tab_rows[panes];
+    if count>=4 { fail("Close a pane before opening another project."); }
+    if count!=argc()-3 { fail("Workspace changed. Reload before opening a project."); }
+    check_panes(panes,t);
+    var i=0;
+    while i<count {
+      let thread=number_arg(3+i);
+      if thread<=0 || integer_at(panes,1,i)!=thread { fail("Workspace changed. Reload before opening a project."); }
+      picks[i]=thread;
+      i=i+1;
+    }
+    let n=put(source_key,0,"Codex");
+    if enabled_provider(n)==0 { fail("Choose an enabled provider first."); }
+    picks[count]=plan_thread(t,id,0,n,0);
+    plan_layout(panes,count+1);
+    return picks[count];
+  }
+
+  proc project_create(preview) {
+    local_request(preview);
+    begin_write();
+    check_log_tail();
+    let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let folders=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
+    if tab_rows[projects]>0 && integer_at(projects,0,tab_rows[projects]-1)>=9223372036854775807 {
+      fail("Project ids exhausted.");
+    }
+    if tab_rows[folders]>0 && integer_at(folders,0,tab_rows[folders]-1)>9223372036854775807-local_count {
+      fail("Folder ids exhausted.");
+    }
+    let id=next_key(projects);
+    let first=next_key(folders);
+    if id<=0 || first<=0 { fail("Invalid project keys."); }
+    var i=0;
+    while i<tab_rows[folders] {
+      if integer_at(folders,1,i)==id { fail("Conflicting project folders."); }
+      i=i+1;
+    }
+    let marker=arena_used;
+    arena_used=put(arena,marker,"folder_identities");
+    let n=arena_used-marker;
+    var focus=0;
+    if preview==1 { focus=local_pane(id); } else { tx_begin(); }
+    tx_row(put(want,0,"projects"),4,id);
+    tx_text(local_title,local_title_n);
+    tx_text(marker,n);
+    tx_text(0,-1);
+    i=0;
+    while i<local_count {
+      tx_row(put(want,0,"folder_identities"),4,first+i);
+      tx_integer(id);
+      tx_text(local_root[i],local_length[i]);
+      tx_text(local_id[i],local_bytes[i]);
+      i=i+1;
+    }
+    if preview==0 {
+      local_recheck();
+      tx_commit();
+      emit_int(id); emit(10);
+      return flush();
+    }
+    let off=tx_finish();
+    let size=arena_used-off;
+    tx_frame(off,size,1);
+    scene_render(1,focus);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    flush();
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Project creation cancelled."); }
+    local_recheck();
+    return publish_frame(off,size);
+  }
+
+  proc project_roots(id) {
+    read_lock();
+    log_load();
+    let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let r=lookup(projects,id);
+    if r<0 || matches(cell(projects,2,r),put(want,0,"folder_identities"))==0 {
+      fail("Choose a native local project.");
+    }
+    let f=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
+    var i=0;
+    var count=0;
+    out_n=put(out,0,"position path identity");
+    emit(10);
+    while i<tab_rows[f] {
+      if integer_at(f,1,i)==id {
+        if count>=32 { fail("Too many project folders."); }
+        let a=cell(f,2,i);
+        let b=cell(f,3,i);
+        check_identity(a,b);
+        emit_int(count); emit(32); emit_text(cv[a],cl[a]); emit(32); emit_text(cv[b],cl[b]); emit(10);
+        count=count+1;
+      }
+      i=i+1;
+    }
+    if count==0 { fail("Missing project folders."); }
+    return flush();
+  }
