@@ -1,0 +1,96 @@
+# Store
+
+The thread store and history in Kern. The Rust store (`src/store.rs`,
+`src/schema.sql`, `src/history*`, `src/recovery*`) stays the reference.
+
+## Design
+
+P3's data moves from SQLite into Kern's own data layer: one [KTB1 binary
+table](https://github.com/ParkerrDev/kern/blob/master/forms/storage.md) per
+table, read and written by native Kern tasks. Kern does not bind SQLite and
+does not read the SQLite file format. Existing users get a one-time import
+from their old SQLite file.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| [store.kn](store.kn) | Kern task, built with `--io --files` | Reads the KTB1 tables of a store directory, replays its KTL1 change log (`log.ktl`) over them and answers the store's queries as Kern table bodies. `append` adds one transaction to the log |
+| [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
+| [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
+| [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py |
+| [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
+
+Answers use the Kern table text format: a header line, one row per line,
+text in JSON string syntax (the same escapes as serde_json), `~` for null
+and 0 or 1 for booleans.
+
+### How the earlier options were dropped
+
+The first brief asked to measure binding SQLite through a native adapter
+against a Kern reader and writer of the SQLite file format. Before any
+prototype was built Parker set the direction: Kern replaces SQLite, JSON,
+CSV and TOON with its own data layer, so neither option is built. The
+reasons that already showed up in the survey still matter for the import:
+the schema has 87 tables, 25 indexes, 7 triggers (one calls a function
+defined in Rust), 82 foreign keys and 50 CHECK constraints, and the store
+runs in WAL mode. A Kern writer of the SQLite format would have had to
+reproduce all of that. The import reads SQLite once, through the same
+rusqlite code the Rust build uses.
+
+## Ported pieces
+
+| Piece | Rust source | Check | Cases |
+| --- | --- | --- | --- |
+| Thread list (snapshot threads: newest 4096 plus panes, model, folder, effort, fast tier, newest pull link) | `Store::snapshot` in `src/store.rs` | `check` case `threads` | 1 |
+| One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
+| Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
+| One-time import of every table | none (new) | the 23 cases above run on the imported tables | |
+| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
+| Shared reading: every query holds `DIR/lock` shared until it ends | none (Kern's data layer) | `replay.py`: a reader waits while another process holds the lock alone, then answers | 1 |
+| Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Kern's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
+
+Negative controls: a changed expected row fails the check, and a flipped
+byte in a table file is refused with `ktb: table checksum mismatch`.
+
+## Measurements
+
+Synthetic store: 60 threads, 1,188 messages, 87 tables.
+
+| | Size |
+| --- | ---: |
+| SQLite `state.db` after a WAL checkpoint | 892,928 bytes |
+| KTB1 tables, 87 files | 81,052 bytes |
+| Native store executable | 41,432 bytes |
+
+Kern store, x86-64 Linux, 20 runs each including process start:
+`threads` 0.44 ms median, `messages 13` 1.06 ms, `find needle` 1.07 ms.
+With a 62,951-byte log of 1,000 message edits, `messages 13` takes
+2.06 ms and `find needle` 2.24 ms (15 runs, against 1.36 and 1.11 ms
+without a log on the same machine at the same time).
+
+The task's storage stays under Kern's 512 MiB cap: 160 MiB of file bytes,
+6,291,456 loaded cells, 2,097,152 dictionary entries per column, 2,097,152
+messages or threads per answer, 262,144 logged changes and 2,097,152
+logged cells.
+
+The KTB1 encoder in `store_import` matches Kern's Python reference
+encoder byte for byte on all 87 tables, including the bytes column that
+uses tag 6.
+
+## Kern gaps
+
+| Gap | Status |
+| --- | --- |
+| KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | Closed by Kern c79db1f: tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits) in `forms/storage.md` and the Python codec. The importer writes both and store.kn reads both |
+| No native KTB1 reader: KTB1 was read only by the Python forms reader | store.kn carries a native reader (CRC, varints, all integer tags, text dictionary with duplicate detection, strict UTF-8, presence bitmaps). To move into Kern as a general utility with differential tests against the Python reader |
+| No source inclusion: a Kern task cannot share procedures with another file | The KTB1 reader and the KTL1 replay live inside store.kn for now |
+| No way to change a stored table without rewriting it | Closed by Kern 8e87ed5: KTL1 change logs (`forms/log.md`, reference `forms/log.py`, `tests/forms_log.py`) with keyed puts and deletes, checksummed headers so mid-file damage is refused, and idempotent replay so compaction can stop anywhere. store.kn replays it natively |
+| No file creation, fsync, rename, truncate or locking in tasks | Closed by Kern 9fa6fd4: `create`, `seek`, `sync`, `lock`, `resize`, `rename`, `unlink` and `mkdir` under a new `--files` authority, x86-64 only (AArch64 fails closed with E09), differential tests against Python's os module |
+| One text representation shared with the language | Agreed with core's `docs/text.md` (Kern 31b2dc6): UTF-8 bytes in a `buf` arena, a value is a start and a byte length, null is length -1. store.kn uses it |
+| Task procedure calls used as statements must return 0, and `entries`, `utf8`, `bytes`, `in`, `fold` are reserved words | Learned while porting; not defects |
+
+## Next
+
+1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader.
+2. Port the writes with every trigger effect: `Store::edit` (message body, `message_versions`, `bs_sessions`, `context_versions` for the thread and handoff children), the title update in `Store::title`, and the message insert in `history::message`. Extend `store_reference` to apply the same writes in Rust, then compare the answers and every table (import the written SQLite file, compare with `store DIR table NAME 1`).
+3. Compaction (under the exclusive lock, as `forms/log.md` describes), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.
