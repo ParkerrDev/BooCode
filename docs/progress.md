@@ -666,9 +666,10 @@ while the window is open. Its unsaved changes do not survive a restart.
   isolated desk verified editing, Search, Escape and **Edit next**
   with the painted version check enabled. No real account was used.
 
-**A1-T10 stays open.** The desktop path covers text only. Attachments,
-post-dispatch rewind in the native desktop, actual provider interruption
-and matching phone behavior need separate evidence.
+**A1-T10 stays open.** The desktop path covers text only.
+[Rewind after a completed reply](#rewind-and-opencode-delivery-december-14)
+now has a GTK trial. Attachments, actual provider interruption and
+matching phone behavior need separate evidence.
 
 ### Watchers, terminal and offline sync, December 14
 
@@ -750,12 +751,215 @@ missing inputs. These are Rewind, installed builds, uploads, sync,
 choices, retries, skills, countdown and phone agents. No category or
 overall completion percentage follows from the new results.
 
-Next, exercise idle branch rewind and provider interruption separately,
-connect the OpenCode runner to bound delivery, and repeat offline draft
-reconciliation after lost replies. Mixed direction desktop adoption,
-trusted transport, live account usage and Mac and physical iPhone
-checks need independent evidence. Keep the Rust reference available
-until these workflows can be compared.
+### Rewind and OpenCode delivery, December 14
+
+* In `e6bdf04` and `dbec6c1` the writable desktop accepts the
+  [OpenCode preset](../kern/desktop/README.md#opencode-offline-delivery)
+  with a trusted executable and one registered project folder. The
+  first focused test started before the watcher rebuild and used the
+  previous binary, which declined the preset. After rebuilding, all
+  ten [outbox tests](../kern/desktop/outbox_test.py) passed. These cover
+  the four OpenCode outcomes, a moved pane and an absent mapping.
+  Measured usage survived compaction. Unreported values stayed absent.
+  Split UTF-8, a malformed reply, stopping a preview and reopening
+  the saved slot each left a single ticket and a single saved turn.
+* In `dba644d` and `96c6ce2` [Rewind](../kern/desktop/README.md#reviewing-a-rewind)
+  previews the original prompt and opens a branch before it after a
+  confirmation click. The prior transcript stays in history. The
+  eight focused tests include closing the review, refusing a changed
+  turn, interrupting publication, replacing an inactive pane, returning
+  to the original and preserving private editor state. The review
+  explains that file changes and external actions remain.
+* To reproduce the manual test, use the
+  [workspace helper](../kern/desktop/delivery_test.py) in a disposable
+  directory with `provider="OpenCode"`. Set private slot 1, use
+  `kern/provider/opencode_fixture.py` as the only executable and
+  open an isolated 1600 by 1000 Wayland desk with Cairo and the simple
+  GTK input method. Seed the two private composers with the exact
+  `usage` and `stopmeta` prompts in the desktop guide. Submit pane 1,
+  wait for `final`, type `keep this draft` and press Ctrl+Shift+R.
+  Enter and typing left the review unchanged. Escape returned to the draft.
+* Submit pane 2 and wait for `waiting`. Click **Rewind** in pane 1,
+  then **Create branch**. Pane 1 opened thread 63, leaving pane 2's
+  preview visible. Stop pane 2 with Escape. Use Ctrl+Shift+F, type
+  `usage` and press Enter twice. Undo, redo, quit and reopen the
+  same slot. The original text and private draft returned in pane 2.
+  The stored order was 63, 61. The branch pointed to prompt 1189 in
+  thread 61. The original reply recorded 9 input, 12 cached, 4 cache
+  writes, 16 output, 9 reasoning and 187500 microdollars of synthetic
+  usage. Thread 62 recorded `Stopped`. There were two turns and no
+  live turn. No real account, service or permission was used.
+
+`02e37a5` extends the idle assistant path to stopped and failed text
+turns with a saved result. Run the [final turn tests](../kern/desktop/rewind_final_test.py)
+after the desktop build. The 13 combined checks include late events,
+stale work records and a second active pane. Pending queues, live
+replies, files and citations still block Rewind. Stopping a different
+pane in the GTK trial does not establish rewind of a live request.
+Live OpenCode sign-in, model overrides and remote resumption remain open.
+
+### Desktop Rewind timing, December 14
+
+On strixy, confirming a branch with 1000 earlier messages spent over
+two seconds laying out the transcript again. In `27ad40f` the old
+renderer can pass its measured heights to the new renderer in memory.
+Each reused row must match by position, role, body bytes, provider and
+width. The renderer measures rows with first-request captions again.
+The [layout check](../kern/desktop/history_transfer_test.py) compared
+the resulting trees, coordinates, editor transfers and scroll positions
+with a cold render. It also changed one input at a time, rejected six
+malformed blocks and checked a real branch. The GTK trial above preceded
+this optimization. The new tests ran offscreen.
+
+The [driver](../kern/desktop/measure_rewind.py) prepared a fresh
+SQLite history for each pair, submitted one local Echo request, then
+copied the store into native tables. It alternated program order and
+history length. Each run checked both complete transcripts and exactly
+one provider invocation. The PTY clock ran from Enter to the saved
+notice. The desktop measured opening the review separately from clicking
+**Create branch** through publication and replacement layout. Neither
+desktop interval includes the first load, reading time or GTK painting.
+
+Each cell gives median / nearest-rank p95 in milliseconds. Each group
+has 20 measured pairs per history length after excluding pair zero.
+The [earlier samples](kern-rewind-before.kn) used the desktop through
+`96c6ce2` with Rune from `9b32e59`. The [later samples](kern-rewind-after.kn)
+used `27ad40f` with Rune from `e187492`. Both tables include binary
+hashes. The Rust release, importer, terminal driver and native store
+were identical. The desktop and Rewind binaries changed, including
+the extra stopped and failed reply checks. This compares two builds
+under ordinary machine load, without isolating the effect of each change.
+
+| Build | Group | Earlier messages | Rust terminal | Kern review | Kern confirmation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier | 1 | 2 | 11.520 / 28.642 | 4.844 / 5.235 | 12.367 / 14.660 |
+| Earlier | 2 | 2 | 10.769 / 12.778 | 4.414 / 5.234 | 10.908 / 13.671 |
+| Earlier | 1 | 1000 | 15.224 / 25.348 | 8.062 / 8.637 | 2425.057 / 2706.683 |
+| Earlier | 2 | 1000 | 15.007 / 16.105 | 7.029 / 8.425 | 2261.771 / 2376.588 |
+| Later | 1 | 2 | 11.141 / 27.217 | 4.745 / 5.023 | 11.189 / 14.068 |
+| Later | 2 | 2 | 9.840 / 31.291 | 4.702 / 5.384 | 12.210 / 14.384 |
+| Later | 1 | 1000 | 18.594 / 36.354 | 12.947 / 16.800 | 35.029 / 68.528 |
+| Later | 2 | 1000 | 15.862 / 35.977 | 15.322 / 17.854 | 41.736 / 68.497 |
+
+Long confirmations improved in both groups. Opening the long review
+slowed in both. The short confirmation got slower in group two.
+The Rust PTY had lower median confirmation times in every row. The
+interfaces finish different work. The [terminal target](rewind-latency.md)
+and the separate loaded benchmark still need their own evidence.
+Large histories still pay the full initial layout cost. Next measure
+that cold path and isolate review cost from rendering and storage.
+
+Use the compiler setup below and the same resource limits. The earlier
+build needs the driver from `85ccedb`. Run from the repository root.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export CARGO_TARGET_DIR="$PWD/target"
+bin/guard cargo build --locked --offline --release --bin omarchycode
+bin/guard cargo build --locked --offline --example store_import
+bin/guard kern/desktop/check
+bin/guard python3 -B kern/desktop/measure_rewind.py
+```
+
+### Two-way draft runs and startup compatibility, December 14
+
+In `6a3264a` and `bc2768e` the [native pair command](../kern/sync/README.md#run-both-directions)
+accepts an approved scope, both saved workspace IDs, the epoch and the
+last trusted generation. The first one-round desktop test expected
+`complete` after simultaneous edits. It correctly got `resume`. The
+test now requires progress before another bounded run, verifies each
+returned position independently, then repeats insertion, undo, deletion,
+compaction, reopening and a no-change exchange. Both paused private
+queues kept their exact bytes in all three exchange modes.
+
+`2eec9f7` adds an independent [private approval record](../kern/sync/README.md#private-caller-pin).
+The host checks identity, scope, generation and the checkpoint digest
+before continuing. Lost replies, divergent proofs, concurrent callers
+and interrupted publication are covered by the native sync suite.
+Exchange stops for review after an inconsistent write. Restoring the pin
+and both workspaces together defeats rollback detection. These checks
+require locally accessible workspaces. They do not close D4-C.
+
+At `30a8b65` the [desktop startup check](../kern/projects/format.kn)
+reads headers before workspace identity creation, diagnosis or a private
+session. A build during development rejected a standalone Kern buffer
+expression. Keeping the returned prefix offset fixed that build.
+Run `bin/guard kern/projects/check` and `bin/guard kern/desktop/check`.
+The disposable cases cover all 87 known tables with newer versions and
+changed widths, an incomplete first log header, a writer replacing the
+log, and a nonregular log. Opening a future log or a future usage table
+through each of the three desktop entry paths exited once with status 2
+and an update message. The file set and bytes stayed unchanged.
+This does not detect every possible schema change, protect other entry
+points or prove service restart behavior. G13-recovery remains partial.
+
+In `236a08f` the [terminal editor](../kern/terminal/README.md) uses
+Unicode 18 graphemes for editing and queue changes. Backspace removes
+an entire cluster where the reference terminal can remove one scalar.
+Oversized clusters display as an ellipsis while retaining their bytes.
+Physical terminals and bidirectional terminal navigation remain open.
+`497c569` adds [explicit OpenCode delivery](../kern/terminal/README.md#offline-opencode).
+Use a synthetic peer and one registered folder. Only Grok offers
+permission review.
+
+### Integrated desktop and terminal checks, December 14
+
+The rerun used the same compiler hashes and resource limits as the
+earlier full replay. This time the four shared source directories
+matched all 852 regular files from Kern `e187492`. The new navigation
+probe exposed an assumption in the desktop fixture reader about the
+Rust source surrounding the probe. In `85ccedb` the reader accepts both
+source layouts. The frozen answers did not change.
+
+Run `bin/guard kern/projects/check`, then the guarded checks for
+`desktop`, `sync`, `watch`, `send`, `store`, `provider`, `terminal` and
+`rune-needs` in order. Use `--rust` on the provider and Rune commands.
+All passed, along with 14 activation checks, repository inventory,
+Cargo formatting and ShellCheck on the affected check scripts.
+The terminal tests used disposable PTYs. They verified a saved
+OpenCode reply, failure and cancellation against Rust receipts,
+two previews, a changed queued grapheme, restart and one saved
+receipt following an interrupted acknowledgement.
+
+The [mixed-direction replay](../kern/rune-needs/README.md#mixed-field-keyboard-movement)
+in `a0e804e` checked 125740 keyboard transitions per profile and CPU
+across 103 layouts on x86-64 and emulated ARM64. The fresh Rust capture
+used desktop profile 18. The separate extended run documented there
+includes 300 more seeded layouts. The integrated run used the smaller
+fixed set. Before enabling this in the desktop, support negative
+preferred columns in editor transfers and verify reflow, selection
+painting and IME together.
+
+### Physical iPhone installation, December 14
+
+At 09:19 Pacific the Mac installed the signed Rune reference client on
+the paired physical iPhone 14 Pro Max. This supersedes the earlier
+CoreDevice 4016 result for **D2-install**. The [device record](phone-recovery-checks.json)
+retains both attempts. An initial inventory already showed version 0.1.0
+build 1, which could not establish the installed build's provenance.
+
+The unsigned IPA matched the recorded 17973978 bytes and SHA-256
+`9cc42a2f188bcb1073432a86982211311f704a7d0c7d0a9a03c05085146d1cf9`
+on both hosts. The Mac stage's manifest matched the local manifest.
+`shasum -a 256 -c SHA256SUMS` verified the stage before running
+`python3 -B apple-job iphone-xcode` and collecting that same job.
+The matching development profile expires December 12, 2027. The installer
+verified the signature and confirmed the bundle after installing in
+place. A second, independent `devicectl device info apps` query returned
+P3 Code 0.1.0 build 1, `dev.parkerr.OmarchyCode.Rune`. No uninstall,
+Keychain permission change, launch or user input was required. The Mac
+CLI still matched the [recorded release](installed-checks.json).
+
+**D2 remains partial.** The signed installation verified the recorded
+Rust reference package. `bin/goal --open` still flags **D2-install** as
+stale against this checkout because the workspace `Cargo.lock` changed
+after the package was built. The original build inputs remain recorded.
+Physical
+launch, camera pairing, typing, attachments, cellular handoff and
+recovery have no new result. Next, exercise those checks, add live
+account usage and verify peer transport independently. Keep the Rust
+reference available until these workflows can be compared.
 
 ### Thread search timing, December 14
 
@@ -5808,7 +6012,7 @@ the disposable workspace. Counts change as the source evolves.
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation recovery and crash review](activation-checks.json) passed in temporary homes and the installed desktop. Check the real service and notification click through activation and undo on clean Omarchy. |
 | D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Rollback and Metal offscreen paint passed. Check native window activation and the physical display. |
-| D2 | Partial | [Ten simulator checks](phone-recovery-checks.json) and device signing passed. Resolve the unavailable Xcode tunnel, confirm installation and exercise the [physical phone](../remote/README.md). |
+| D2 | Partial | [Ten simulator checks](phone-recovery-checks.json) and [signed physical installation](#physical-iphone-installation-december-14) passed. Exercise launch, camera pairing, input and reconnect on the [physical phone](../remote/README.md). |
 | D3-L | Partial | [Real Brave and a local model](browser-check.md) passed in a disposable profile. The default profile lacks the extension entry. Verify activation and separate signed-in accounts. |
 | D3-M | Partial | [Installed host](browser-grant-checks.json) and registration passed. Check activation, tab lifecycle and account separation in Brave on the Mac. |
 | D4-C | Verified | [Paired desktop settings](#paired-desktop-settings-december-12), prompt reuse and [three interrupted exchanges](#d4-c-interrupted-desktop-sync-december-12) with concurrent writers, restart, fallback, repeat delivery and revocation passed on the installed LAN pair. |
@@ -5875,9 +6079,9 @@ the shared edits. Check that `tasto upstream list` still advances. A port needs
 the user's combined approval for its exact source revision. Continue A1
 with the [timeline gaps](#timeline-parity), GH7 active OpenCode delivery, the Mac login check,
 GH3 candidate filters and the open
-[GitHub checks](github.md#parity-checks). The December 12 build was
-confirmed on the phone. Verify [the current package](phone-recovery-checks.json)
-in the device inventory after the Mac reconnects, then test launch,
+[GitHub checks](github.md#parity-checks). The December 14 installation
+of [the current reference package](phone-recovery-checks.json) passed
+the device inventory check. Test launch,
 camera pairing, message editing and branching on the physical phone.
 Continue D4 with a real LAN to WAN
 transition. Repeat the F3 comparisons at controlled load with cold starts.
