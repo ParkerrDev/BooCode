@@ -90,7 +90,9 @@ impl Studio {
             .modal_tx(true, |s: &mut Self, tx| s.dismiss(tx))
             .child(body)
             .child(el().h(1.).fill(c.text.alpha(0.10)));
-        let panel = if current.is_some_and(|m| self.transfers_to(&m.provider)) {
+        let panel = if current
+            .is_some_and(|m| self.transfers_to(&m.provider) && !self.returns_to(&m.provider))
+        {
             panel.child(
                 col().key("handoff-notice").w_full().px(12.).pt(6.).child(
                     text("Your next send shares up to 32 recent messages (96 KiB) and the files in your draft.")
@@ -179,7 +181,11 @@ impl Studio {
         for p in self.data.profiles.iter().take(64) {
             let pickable = self.can_pick(&p.name);
             let provider = super::provider_name(&p.name);
-            let label = if pickable && self.transfers_to(&p.name) {
+            let label = if pickable && self.returns_to(&p.name) {
+                format!("Return to {provider}")
+            } else if pickable && self.transfers_to(&p.name) && self.pending_handoff().is_some() {
+                format!("Hand off to {provider}")
+            } else if pickable && self.transfers_to(&p.name) {
                 format!("Hand off to {provider} on a new branch")
             } else if pickable {
                 provider.to_owned()
@@ -665,7 +671,9 @@ impl Studio {
         bar.child(self.picker_account(choice, &caption)).child(
             named(
                 "apply-pick",
-                if choice.is_some_and(|m| self.transfers_to(&m.provider)) {
+                if choice
+                    .is_some_and(|m| self.transfers_to(&m.provider) && !self.returns_to(&m.provider))
+                {
                     "Hand off"
                 } else {
                     "Done"
