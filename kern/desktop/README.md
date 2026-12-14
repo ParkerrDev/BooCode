@@ -126,18 +126,18 @@ up to seven marks on a base. An unmapped unmarked scalar uses the primary
 face's glyph zero advance. LF has no glyph. Mono uses two cells for Han
 and the non-ASCII cell rule for marked ASCII bases. Inline code retains
 3.5 points of padding on each side and the measured 23.797 point line
-height. Soft breaks follow spaces and hyphens and precede Han clusters.
-A long unbroken Latin word can overflow.
+height. Selected CJK and fullwidth punctuation uses the primary face's
+glyph advance, including glyph zero, or two cells in mono.
 
 An incomplete marked cluster would stop Rune's input stream. The desktop
 checks coverage first. If neither face covers the cluster, a mark in
 U+0300 through U+036F is unsupported or the seven-mark limit is exceeded,
 it keeps the base advance and the entire original byte interval. Other
 unsupported bases reserve one em each. Standalone unsupported combining
-marks in that block, U+200D and U+FE00 through U+FE0F reserve zero.
-These estimates preserve input bytes. Full normalization, bidi, joining
-scripts, emoji shaping, font discovery and Unicode
-line breaking remain open. Pango still draws text and supplies pointer
+marks in that block, U+200B through U+200D, U+2060 and U+FE00 through
+U+FE0F reserve zero. These estimates preserve input bytes. Full
+normalization, bidi, joining scripts, emoji shaping and font discovery
+remain open. Pango still draws text and supplies pointer
 geometry. The native comparison excludes rasterization and mark offsets.
 
 The desktop splits near 1,024 bytes for bounded substitution work. It
@@ -172,6 +172,51 @@ process starts including layout and output to a null sink. Twenty warmed
 resizes alternating 2,240 and 2,239 points measured 10.09 ms median with
 pipe transport and Python frame decoding. These observations exclude GTK,
 Cairo and Pango. The check prints timings without a performance threshold.
+
+### Unicode line breaks
+
+The live task and the offscreen probes use Rune `a5c1fd5` as described in
+[the adoption notes](../rune-needs/README.md#unicode-line-breaks).
+`lb_analyze` reads the whole UTF-8 paragraph across shaping runs.
+`lb_project` maps opportunities to cluster starts. The desktop passes
+those flags and advances in 1/16384 point to Rune's greedy breaker. Plain
+conversation text and the prompt and draft editors allow emergency breaks.
+Markdown and the welcome label use regular breaks, so long words can
+overflow. Breaks keep Unicode 18 graphemes and ligatures together. CRLF
+is one hard break. CR, LF, U+2028 and U+2029 also force a new line. Spaces
+hang at soft wraps. At hard breaks and paragraph ends, spaces count up
+to the available width.
+
+A separate 509-slot cache holds scalar flags for complete paragraphs up
+to 256 bytes. Hits compare length and every byte. A width or style change
+can reuse the flags, then project them onto the current clusters. A shaped
+run never stores surrounding paragraph decisions. Above 65,536 bytes,
+on dictionary requests such as Thai, or with synthetic inline code padding,
+the desktop keeps the provisional breaks from shaping. This fallback
+preserves the entire input and hard breaks. It can differ from Rust for
+punctuation and dictionary boundaries. The intrinsic minimum still uses
+whitespace-delimited runs. Pretty wrapping and mixed wrap policies remain
+open.
+
+[The Rust capture](reference/linebreaks.kn) uses the isolated font bank
+with Rune `30b9bd6`, Parley 0.12.0 and icu_segmenter 2.4.0. The
+[reference commands](#reference) regenerate it. `font_test.py` expands
+the `copies` column, then checks 386 layouts, all 1,936 exclusive UTF-8
+ends and visible line widths, the widest line and total height at a
+22-point line height. The eight-column probe reports fallback (0), fresh
+analysis (1) or cache hit (2), followed by byte end and width pairs, then
+width and height in 64ths. The test converts to Rust's thousandths.
+
+* Both wrap modes and both families cover punctuation, negative numbers,
+  mixed scripts, combining marks, nonbreaking and zero-width spaces,
+  joiners, hard separators and trailing whitespace.
+* Four 780-point captures replay in the live split composer. In the first,
+  the closing comma and preceding Han character move together onto line
+  two. The first capture repeats after the other three.
+* The checks include hash collisions, 256 and 257 bytes, a shaping split,
+  65,536 and 65,540 bytes against Rust, a dictionary fallback followed by
+  a cache hit, joined emoji, flags, excess marks, an empty label, a long
+  CRLF ending and two invalid modes.
 
 ## Ported
 

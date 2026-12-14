@@ -96,3 +96,16 @@
     }
     return 0;
   }
+
+  # Rune's shaper accepts Han but omits their punctuation. Use the
+  # selected face's actual unmapped glyph metric or two mono cells.
+  proc east_asian_width(f, c): f32 {
+    set_style(f);
+    font_face = unicode_faces[0];
+    let size_ = from_bits32(u64(text_pixels[f]));
+    if font_request[0].mono == 1 { return font_cell(size_) * f32(2); }
+    let scale = size_ / f32(font_u16(font_table(0)+18));
+    let gid = unicode_map(c);
+    if gid == 0 { return f32(font_u16(font_table(3))) * scale; }
+    return f32(font_advance(gid)) * scale;
+  }

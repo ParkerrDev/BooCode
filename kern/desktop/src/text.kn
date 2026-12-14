@@ -159,7 +159,12 @@
     if f != 15 {
       fallback = fallback + 1;
       width_ = from_bits32(u64(text_pixels[f]));
-      if (c >= 768 && c <= 879) || c == 8205 || (c >= 65024 && c <= 65039) {
+      if (c >= 12289 && c <= 12305) || (c >= 65281 && c <= 65376) {
+        width_ = east_asian_width(f, c);
+      }
+      if c == 12288 && (f == 5 || f == 6 || f == 8) { width_ = east_asian_width(f, c); }
+      if lb_kind(c) == 2 || (c >= 768 && c <= 879) || (c >= 8203 && c <= 8205) ||
+         c == 8288 || (c >= 65024 && c <= 65039) {
         width_ = f32(0);
       }
     }
@@ -168,7 +173,7 @@
     atoms[atom_count].stop = stop;
     atoms[atom_count].width = i64(to_bits(width_));
     atoms[atom_count].advance = font_round(f64(width_) * f64(16384));
-    atoms[atom_count].kind = 0;
+    atoms[atom_count].kind = lb_kind(c);
     atoms[atom_count].soft = 0;
     if f != 15 && width_ > f32(0) && atom_count > 0 { atoms[atom_count].soft = 1; }
     atom_count = atom_count + 1;
@@ -179,7 +184,8 @@
   # Rune's seven-mark limit. Spaces and LF cannot take attached marks.
   proc cluster_end(p, end) {
     var q = decode(p);
-    if cp == 10 || cp == 32 { return q; }
+    if cp == 13 && q < end && ar[q] == 10 { return q + 1; }
+    if lb_kind(cp) == 2 || cp == 32 { return q; }
     while q < end && (ar[q] == 204 || ar[q] == 205) {
       let next = decode(q);
       if cp > 879 { return q; }
@@ -227,8 +233,8 @@
     let first = atom_count;
     shape_run(p, end - p, f, dots);
     if first > 0 && (ar[p-1] == 32 || ar[p-1] == 45) { atoms[first].soft = 1; }
-    # Preserve the desktop's break opportunity before each Han cluster,
-    # including across a run boundary. The byte positions are absolute.
+    # Provisional flags for inline padding, dictionary runs and overlong
+    # paragraphs. Only the shaped metrics are reused across paragraphs.
     var i = first;
     var q = p;
     while i < atom_count {
@@ -322,10 +328,102 @@
   }
 
   proc hard_lines(s, n) {
-    return countbyte(ar, s, n, 10) + 1;
+    var lines = countbyte(ar, s, n, 10) + 1;
+    var p = s;
+    while p < s + n {
+      let b = ar[p];
+      if b == 13 && (p+1 == s+n || ar[p+1] != 10) { lines = lines + 1; }
+      if b == 226 && p+2 < s+n && ar[p+1] == 128 && (ar[p+2] == 168 || ar[p+2] == 169) {
+        lines = lines + 1;
+      }
+      p = p + 1;
+    }
+    return lines;
   }
 
-  proc note_line(s, first, stop, f) {
+  # Cache complete short paragraphs separately from shaped runs.
+  # Index flags by scalar byte start, so a new style can regroup atoms.
+  proc break_slot(s, n) {
+    if n == 0 || n > 256 { return -1; }
+    var slot_ = 0;
+    var i = s;
+    while i < s+n {
+      slot_ = (slot_ * 31 + ar[i]) % 509;
+      i = i + 1;
+    }
+    return slot_;
+  }
+
+  proc reuse_breaks(slot_, s, n) {
+    let base = slot_ * 256;
+    if break_size[slot_] != n || cmpbytes(break_bytes, base, ar, s, n) != 0 { return 0; }
+    var start = 0;
+    var i = 0;
+    while i < atom_count {
+      let flags = break_flags[base+start];
+      atoms[i].soft = flags % 2;
+      atoms[i].kind = flags / 2;
+      start = atoms[i].stop - s;
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  proc save_breaks(slot_, s, n, scalars) {
+    let base = slot_ * 256;
+    copybytes(break_bytes, base, ar, s, n);
+    break_size[slot_] = n;
+    var i = 0;
+    while i < scalars {
+      break_flags[base+lb_chars[i].start] = lb_kind(lb_chars[i].scalar) * 2 + lb_flags[i];
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # The line analyzer sees the complete original paragraph, even if
+  # shaping split it across cache slots, families or 1024-byte chunks.
+  proc paragraph_breaks(s, n, f) {
+    if n > len(lb_text) { return 0; }
+    if f < 0 && countbyte(rf, s, n, 15) > 0 { return 0; }
+    let slot_ = break_slot(s, n);
+    if slot_ >= 0 && reuse_breaks(slot_, s, n) == 1 { return 2; }
+    copybytes(lb_text, 0, ar, s, n);
+    let scalars = lb_analyze(n);
+    if scalars < 0 { return 0; }
+    var i = 0;
+    while i < atom_count {
+      lb_atoms[i].end = atoms[i].stop - s;
+      lb_atoms[i].advance = atoms[i].advance;
+      i = i + 1;
+    }
+    lb_project(n, scalars, atom_count);
+    if slot_ >= 0 { save_breaks(slot_, s, n, scalars); }
+    i = 0;
+    while i < atom_count {
+      atoms[i].soft = lb_softs[i];
+      atoms[i].kind = lb_kinds[i];
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  # A font atom can cover several graphemes, and an estimated grapheme
+  # can span several atoms. Advance to the next shared boundary.
+  proc wrap_stop(s, n, i) {
+    var end = i + 1;
+    let q = atoms[i].stop;
+    if end == atom_count || (ar[q-1] < 128 && ar[q] < 128) { return end; }
+    var p = 0;
+    if i > 0 { p = atoms[i-1].stop - s; }
+    while p < atoms[end-1].stop - s {
+      p = gb_scan(p, n, 18, 1);
+      while end < atom_count && atoms[end-1].stop - s < p { end = end + 1; }
+    }
+    return end;
+  }
+
+  proc note_line(s, first, stop, f, record_, limit: f32) {
     var last = stop;
     while last > first && atoms[last-1].kind != 0 { last = last - 1; }
     var p = s;
@@ -339,12 +437,42 @@
       total = total + atom_width(i);
       i = i + 1;
     }
-    widest = fmax(widest, run_width(total));
+    # Parley hangs all trailing space at a soft wrap. At a forced
+    # break or paragraph end, only the part past the limit hangs.
+    if i < stop && (stop == atom_count || atoms[stop-1].kind == 2) {
+      while i < stop && total < f64(limit) {
+        total = total + atom_width(i);
+        if total > f64(limit) { total = f64(limit); }
+        i = i + 1;
+      }
+    }
+    let width_ = run_width(total);
+    widest = fmax(widest, width_);
+    if record_ == 1 {
+      var end = 0;
+      if stop > 0 { end = atoms[stop-1].stop - s; }
+      if op > len(out) - 128 {
+        write(1, out, 0, op);
+        op = 0;
+      }
+      op = putnum(out, op, end);
+      out[op] = 9;
+      op = putnum(out, op+1, i64(width_ * f32(64)));
+      out[op] = 9;
+      op = op+1;
+    }
     return 0;
   }
 
-  proc wrap_lines(s, n, f, w: f32) {
+  proc wrap_mode(s, n, f, w: f32, anywhere, record_) {
     shape(s, n, f, 0);
+    let analyzed = paragraph_breaks(s, n, f);
+    if record_ == 1 {
+      op = putnum(out, op, analyzed);
+      out[op] = 9;
+      op = op+1;
+    }
+    copybytes(gb_text, 0, ar, s, n);
     var limit = font_round(f64(w) * f64(16384));
     if limit < 0 { limit = 0; }
     widest = f32(0);
@@ -356,13 +484,20 @@
     var count = 0;
     while i < atom_count {
       regular = greedy_mark(i, regular, used, atoms[i].soft);
-      let stop = greedy_break(i, regular, used, limit, atoms[i].advance, atoms[i].kind, 0);
+      let end = wrap_stop(s, n, i);
+      var advance = atoms[i].advance;
+      var j = i + 1;
+      while j < end {
+        advance = advance + atoms[j].advance;
+        j = j + 1;
+      }
+      let stop = greedy_break(i, regular, used, limit, advance, atoms[i].kind, anywhere);
       if stop < 0 { fail("invalid cluster geometry"); }
       if stop == 0 {
-        used = used + atoms[i].advance;
-        i = i + 1;
+        used = used + advance;
+        i = end;
       } else {
-        note_line(s, first, stop, f);
+        note_line(s, first, stop, f, record_, w);
         count = count + 1;
         i = stop;
         first = stop;
@@ -370,8 +505,16 @@
         regular = 0;
       }
     }
-    note_line(s, first, atom_count, f);
+    note_line(s, first, atom_count, f, record_, w);
     return count + 1;
+  }
+
+  # Wrapped body text in conversations and both editors uses
+  # wrap_anywhere. The welcome label and Markdown use regular wrapping.
+  proc wrap_lines(s, n, f, w: f32) {
+    var anywhere = 0;
+    if f == 1 && win(put(name, 0, "welcome")) == 0 { anywhere = 1; }
+    return wrap_mode(s, n, f, w, anywhere, 0);
   }
 
   # Re-shape the actual clipped run with the suffix so substitutions and
