@@ -4,6 +4,7 @@ import re
 import struct
 
 from delivery import Outcome, Phase
+from delivery_preview import MAX_ACTIVITY
 from delivery_wire import store
 
 
@@ -34,11 +35,11 @@ class Preview:
             return None
         return cls(editor.pane, p.thread, p.token, update.turn)
 
-    def _send(self, window, key, offset=0, chunk=b""):
+    def _send(self, window, key, offset=0, chunk=b"", expand=False):
         if (key != 46 and self._window is not window) or window.task.poll() is not None:
             return False
         identity = struct.pack("<qq32s", self.thread, self.token, self.turn.encode("ascii"))
-        header = struct.pack("<5I", key, self.pane, offset, 0, len(identity) + len(chunk))
+        header = struct.pack("<5I", key, self.pane, offset, int(expand), len(identity) + len(chunk))
         window.task.stdin.write(header + identity + chunk)
         window.task.stdin.flush()
         ack = window.task.stdout.read(4)
@@ -46,7 +47,8 @@ class Preview:
             return False
         if ack not in (b"\1\0\0\0", b"\2\0\0\0"):
             raise ValueError("Invalid preview response.")
-        self.full = ack[0] == 2
+        if key == 47:
+            self.full = ack[0] == 2
         window.receive()
         return True
 
@@ -65,6 +67,13 @@ class Preview:
             return False
         return self._send(window, 47, offset, chunk)
 
+    def activity(self, window, offset, frames, expand=False):
+        if (type(offset) is not int or not 0 <= offset < MAX_ACTIVITY
+                or type(frames) is not bytes or not 32 <= len(frames) <= 65536
+                or offset + len(frames) > MAX_ACTIVITY):
+            return False
+        return self._send(window, 84, offset, frames, expand)
+
     def clear(self, window):
         return self._send(window, 48)
 
@@ -79,6 +88,10 @@ class LiveReply:
     handle: Preview | None = None
     offset: int = 0
     needs_binding: bool = False
+    # Keep complete frames in bounded blocks for replay after a pane refresh.
+    blocks: list[bytearray] = field(default_factory=list, repr=False)
+    tool_bytes: int = 0
+    expanded: bool = False
 
     def reset(self):
         self.handle = None
@@ -88,19 +101,52 @@ class LiveReply:
     def retire(self, window):
         handle, self.handle = self.handle, None
         self.data = b""
+        self.blocks.clear()
+        self.tool_bytes = 0
+        self.expanded = False
         self.needs_binding = False
         if handle:
             handle.clear(window)
+
+    def capture(self, window):
+        if self.tool_bytes and self.handle:
+            key = f"live-calls-{self.thread}"
+            self.expanded = any(node.key == key for node in window.tree)
+        return self.expanded
+
+    def _tools(self, window, frames, replay):
+        offset = self.tool_bytes
+        if frames:
+            if len(frames) > 65536 or offset + len(frames) > MAX_ACTIVITY:
+                return False
+            if not self.blocks or len(self.blocks[-1]) + len(frames) > 65536:
+                self.blocks.append(bytearray())
+            self.blocks[-1].extend(frames)
+            self.tool_bytes += len(frames)
+        if replay:
+            offset = 0
+            for block in self.blocks:
+                if not self.handle.activity(window, offset, bytes(block), self.expanded and not offset):
+                    return False
+                offset += len(block)
+        elif self.handle and frames:
+            return self.handle.activity(window, offset, frames)
+        return True
 
     def receive(self, window, update, grant):
         identity = self.thread, self.token, self.turn
         if (update.pane.thread, update.pane.token, update.turn) != identity:
             return
+        replay = False
         if self.needs_binding:
             self.needs_binding = False
             if (grant and (grant.thread, grant.token, grant.turn) == identity
                     and grant.bind(window)):
                 self.handle = grant
+                replay = True
+        if not self._tools(window, update.activity, replay):
+            self.retire(window)
+            return
         if update.preview is not None:
             data = update.preview.encode()
             if len(data) > 65536 or not data.startswith(self.data):

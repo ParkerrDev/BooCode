@@ -5,6 +5,11 @@
   words preview_good[4];
   words preview_node[4];
   buf preview_key[192];
-  buf preview_input[16432];
+  buf preview_input[65584];
+  words tool_bytes[4];
+  words tool_total[4];
+  words tool_issues[4];
+  buf tool_state[16384];
+  buf tool_check[4096];
   buf preview_utf[16387];
   buf preview_body[262144];

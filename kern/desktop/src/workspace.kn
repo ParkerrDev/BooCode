@@ -97,6 +97,12 @@
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
       i = i + 1;
     }
+    let current = workspace_id(hit, put(name, 0, "live-tools-"));
+    if current > 0 { return current_calls(current, 0); }
+    let back = workspace_id(hit, put(name, 0, "live-older-tools-"));
+    if back > 0 { return current_calls(back, -1); }
+    let forward = workspace_id(hit, put(name, 0, "live-newer-tools-"));
+    if forward > 0 { return current_calls(forward, 1); }
     let tools = workspace_id(hit, put(name, 0, "tools-"));
     if tools > 0 { return calls_action(tools, 0); }
     let older = workspace_id(hit, put(name, 0, "older-tools-"));

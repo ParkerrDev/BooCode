@@ -115,7 +115,7 @@ def wait_for_prefix(view, expected):
 
 def refresh(view, stack):
     w = view.window
-    replacement = stack.enter_context(closing(refreshed(view.scene, w.handover(), w.editors())))
+    replacement = stack.enter_context(closing(refreshed(view.scene, w.handover(), w.editors(), view.schedule.expanded(w))))
     view.window = replacement.window
     assert not view.outbox.attach(view.window.editors())
     view.schedule.paint(view.window, reset=True)
@@ -160,6 +160,160 @@ def watched(root):
             if outcome == "completed":
                 assert rows(scene, "messages")[-1][3] == "saved answer"
     print("preview: bound watcher to active renderer, replay on reload, stop, failure and final replacement")
+
+
+def present(w, key):
+    return any(node.key == key for node in w.tree)
+
+
+def labels(w, key):
+    return [n.text for n in w.tree if n.parent >= 0 and w.tree[n.parent].key == key and n.text]
+
+
+def toggle(w, key):
+    assert click(w, key) == ("redraw", ())
+    w.send(16, 0, *map(int, w.tree[0].rect[2:]))
+
+
+def wait_tools(view, expected):
+    for _ in range(250):
+        update = view.advance(125, "poll")
+        assert update.outcome == "accepted", update
+        assert "x.rs" not in repr(update) and b"/private/" not in update.activity
+        if expected in labels(view.window, "live-tools-61"):
+            return
+        time.sleep(.005)
+    raise AssertionError((expected, labels(view.window, "live-tools-61")))
+
+
+def activity(root):
+    child = preview_child(root)
+    for outcome in ("completed", "failed", "stopped"):
+        case = "activity-" + outcome
+        scene = workspace(root, case)
+        with screen(scene, client=child, preview=True, activity=True) as view, ExitStack() as stack:
+            view.type(case)
+            view.press("submit")
+            view.press("now")
+            accepted = poll(view, "accepted")
+            view.type("future draft")
+            view.type("keep", 2)
+            saved = view.window.editors()
+            refresh(view, stack)
+            wait_tools(view, "2 tool calls")
+            w = view.window
+            assert not present(w, "live-tools-62") and not present(w, "live-calls-61")
+            assert labels(w, "live-call-61-1") == ["Edit  y.rs", "Running"]
+            toggle(w, "live-tools-61")
+            assert labels(w, "live-call-61-0") == ["Read  x.rs", "Running"]
+            assert b"x.rs" not in w.handover() and not rows(scene, "tool_details")
+            refresh(view, stack)
+            wait_tools(view, "2 tool calls")
+            w = view.window
+            assert present(w, "live-calls-61")
+            if outcome == "stopped":
+                view.press("stop")
+            else:
+                (root / "project" / case).touch()
+                wait_tools(view, "2 tool calls · 1 issue")
+                assert labels(w, "live-call-61-1")[-1] == "Failed"
+                assert labels(w, "live-call-61-0")[-1] == "Completed"
+                assert body(w).endswith("!")
+                (root / "project" / (case + "-end")).touch()
+            poll(view, outcome)
+            assert not present(w, "live-tools-61")
+            target = rows(scene, "messages")[-1][0]
+            assert view.schedule.expanded(w) == ((1, 61, accepted.turn),)
+            refresh(view, stack)
+            w = view.window
+            assert w.editors() == saved and present(w, f"calls-{target}")
+            assert not w.saved_calls(2, accepted.turn) and not w.saved_calls(1, OTHER)
+            assert not body(w) and not any("private" in n.text for n in w.tree)
+            details = rows(scene, "tool_details")
+            assert len(details) == 2 and all(r[2] > 0 for r in details), details
+            if outcome == "stopped":
+                assert labels(w, f"call-{target}-0")[-1] == "Interrupted"
+            else:
+                assert labels(w, f"call-{target}-1")[-1] == "Failed"
+            toggle(w, f"tools-{target}")
+            refresh(view, stack)
+            assert not present(view.window, f"calls-{target}")
+    print("activity: running, reversed and repeated results, expanded handoff, refresh, stop and failure")
+
+
+def tool(seq, state=1, ms=-1, name=b"Read", detail=b"file.rs"):
+    row = struct.pack("<IIqII", seq, state, ms, len(name), len(detail)) + name + detail
+    return struct.pack("<II", 65536, len(row)) + row
+
+
+def activity_packets(scene):
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        left, right = bind(w), bind(w, 2, 62, OTHER)
+        before = w.editors()
+        key = struct.pack("<qq32s", 61, 42, TURN.encode())
+        start = tool(1)
+        assert right.activity(w, 0, tool(1, 3, name=b"Edit"))
+        assert labels(w, "live-tools-62") == ["›", "1 tool call · 1 issue"]
+        for bad in (tool(0), tool(2), tool(1, 0), tool(1, 6), tool(1, 2, 0), tool(1, 1, 0),
+                    tool(1, name=b"\xff"), tool(1, name=b"\x1b"), tool(1, detail="x\u202e".encode()),
+                    tool(1, detail=b"y"*257), start + start, start + tool(1, 2),
+                    start + tool(1, 2, 2**32), start + tool(1, 2, 4)*2,
+                    start + tool(2)[:-1], start[1:], start.replace(b"file.rs", b"fi\tle.rs")):
+            bad_packet(w, 84, 1, key + bad)
+        for index in (0, 8, 16):
+            bad_packet(w, 84, 1, key[:index]+b"!"+key[index+1:]+start)
+        bad_packet(w, 84, 2, key + start)
+        bad_packet(w, 84, 1, key + start, x=1)
+        bad_packet(w, 84, 1, key + start, y=2)
+        assert not present(w, "live-tools-61")
+        first = b"".join(tool(i, name=f"Read{i}".encode()) for i in range(1, 71))
+        assert left.activity(w, 0, first)
+        assert not left.activity(w, 0, first)
+        assert labels(w, "live-call-61-69")[-1] == "Running"
+        toggle(w, "live-tools-61")
+        assert labels(w, "live-call-61-63")[0] == "Read70  file.rs"
+        late = tool(1, 3, 23) + tool(69, 2, 0, b"Read69")
+        assert left.activity(w, len(first), late)
+        assert labels(w, "live-tools-61") == ["⌄", "70 tool calls · 1 issue"]
+        assert labels(w, "live-call-61-62") == ["Read69  file.rs", "<1 ms", "Completed"]
+        for _ in range(15):
+            toggle(w, "live-older-tools-61")
+        assert labels(w, "live-call-61-0")[0] == "Read7  file.rs"
+        toggle(w, "live-newer-tools-61")
+        assert labels(w, "live-call-61-4")[0] == "Read11  file.rs"
+        for width in (480, 1420):
+            w.send(16, 0, width, 740)
+            draw(scene, w)
+        assert w.editors() == before and left.clear(w)
+        assert not left.activity(w, len(first)+len(late), tool(70, 2, 1))
+        assert not present(w, "live-tools-61") and present(w, "live-tools-62")
+    print("activity: packet validation, atomic batches, late results, 64-call paging and narrow paint")
+
+
+def activity_capacity(scene):
+    from statistics import median
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        p = bind(w)
+        stamp = "🦀".encode()*256
+        maximum = tool(1, name=stamp, detail=stamp)
+        assert p.activity(w, 0, maximum)
+        toggle(w, "live-tools-61")
+        assert labels(w, "live-call-61-0")[0].encode() == stamp + b"  " + stamp
+        offset = len(maximum)
+        samples = []
+        for start in range(1, 4097, 128):
+            batch = b"".join(tool(i) for i in range(max(start, 2), start+128))
+            batch += b"".join(tool(i, 2, 123) for i in reversed(range(start, start+128)))
+            begin = time.perf_counter()
+            assert p.activity(w, offset, batch)
+            samples.append((time.perf_counter()-begin)*1000)
+            offset += len(batch)
+        assert not p.activity(w, offset, tool(4097))
+        assert labels(w, "live-tools-61") == ["⌄", "4096 tool calls"]
+        assert labels(w, "live-call-61-63")[-2:] == ["123 ms", "Completed"]
+        print(f"activity: 8192 events in 32 batches, median pipe, layout and decode {median(samples):.2f} ms")
 
 
 def four_panes(root):
@@ -467,6 +621,7 @@ if __name__ == "__main__":
         replay(workspace(root, "replay"))
         accepted(root)
         watched(root)
+        activity(root)
         four_panes(root)
         completed(root)
         scene = workspace(root, "tests")
@@ -475,3 +630,5 @@ if __name__ == "__main__":
         scrolling(scene, 1)
         scrolling(scene, 2048)
         limits(scene)
+        activity_packets(scene)
+        activity_capacity(scene)

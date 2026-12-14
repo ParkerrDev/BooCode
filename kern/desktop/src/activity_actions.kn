@@ -47,25 +47,49 @@
     return workspace_reply(putnum(out, put(out, c, " "), record_));
   }
 
-  # The store already stripped control and direction overrides. Check
-  # both labels independently so a scalar cannot cross a row boundary.
-  proc call_label(at, size_) {
-    if utf8(calls_input, at, size_) != at + size_ { return 0; }
-    var pos = at;
-    var count = 0;
-    while pos < at + size_ {
-      let b = calls_input[pos];
-      if b < 32 || b == 127 || (b == 194 && calls_input[pos+1] < 160) { return 0; }
-      if b == 226 {
-        let m = calls_input[pos+1];
-        let c = calls_input[pos+2];
-        if (m == 128 && c >= 170 && c <= 174) || (m == 129 && c >= 166 && c <= 169) { return 0; }
-      }
-      if b < 128 || b >= 192 { count = count + 1; }
-      pos = pos + 1;
+  proc current_calls(thread, direction) {
+    let r = pane_by_id(thread);
+    if r < 0 || preview_state[r] != 1 || tool_total[r] == 0 {
+      return workspace_reply(put(out, 0, "ignore"));
     }
-    if count > 256 { return 0; }
-    return 1;
+    let slot_ = r+4;
+    if direction == 0 {
+      if calls_open[slot_] == thread { calls_open[slot_] = 0; }
+      else {
+        calls_open[slot_] = thread;
+        calls_start[slot_] = ((calls_count[slot_]-1)/4)*4;
+      }
+    } else {
+      let next = calls_start[slot_] + direction * 4;
+      if calls_open[slot_] != thread || next < 0 || next >= calls_count[slot_] {
+        return workspace_reply(put(out, 0, "ignore"));
+      }
+      calls_start[slot_] = next;
+    }
+    return workspace_reply(put(out, 0, "redraw"));
+  }
+
+  # A transcript replacement may reopen only the actual stored turn.
+  proc resume_calls() {
+    calls_pending = 0;
+    let t = saved_work_table;
+    let slot_ = load32(packet, 4);
+    if t >= 0 && slot_ > 0 && slot_ <= tb_rows[st_panes] && load32(packet, 16) == 32 &&
+       find_table(put(name, 0, "activation")) >= 0 && calls_open[slot_-1] == 0 {
+      let turn = column(t, put(name, 0, "turn"));
+      var i = 0;
+      while i < tb_rows[t] {
+        if cmpbytes(ar, text_s(t, i, turn), preview_input, 0, 32) == 0 {
+          let id = saved_number(i, put(name, 0, "message"));
+          let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), id);
+          if row_ >= 0 && int_cell(st_messages, row_, msg_col(put(name, 0, "thread"))) == pane_thread(slot_-1) {
+            return calls_action(id, 0);
+          }
+        }
+        i = i+1;
+      }
+    }
+    return workspace_reply(put(out, 0, "ignore"));
   }
 
   proc calls_valid(n, count) {

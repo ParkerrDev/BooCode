@@ -92,19 +92,29 @@
   }
 
   proc call_status(state_) {
+    if state_ == 1 { return put(ar, ap, "Running"); }
     if state_ == 2 { return put(ar, ap, "Completed"); }
     if state_ == 3 { return put(ar, ap, "Failed"); }
     if state_ == 4 { return put(ar, ap, "Declined"); }
     return put(ar, ap, "Interrupted");
   }
 
-  proc call_line(id, at, i) {
+  proc call_key(r) {
+    if r >= 4 { return put(ar, ap, "live-"); }
+    return ap;
+  }
+
+  proc tool_slot(r, number_) {
+    return 4 * len(calls_input) + (r * 64 + (number_-1) % 64) * 2072;
+  }
+
+  proc call_line(r, id, at, i) {
     let state_ = load32(calls_data, at+4);
     let ms = bitcast_i64(load64(calls_data, at+8));
     let title = load32(calls_data, at+16);
     let detail = load32(calls_data, at+20);
     row();
-    let key = put(ar, putnum(ar, put(ar, ap, "call-"), id), "-");
+    let key = put(ar, putnum(ar, put(ar, call_key(r), "call-"), id), "-");
     keyed(cur, putnum(ar, key, i));
     full_w(cur);
     center_y(cur);
@@ -127,13 +137,13 @@
     return up();
   }
 
-  proc call_paging(id, start, stop, count) {
+  proc call_paging(r, id, start, stop, count) {
     row();
     center_y(cur);
     full_w(cur);
     gap(cur, 6);
     if start > 0 {
-      button(putnum(ar, put(ar, ap, "older-tools-"), id));
+      button(putnum(ar, put(ar, call_key(r), "older-tools-"), id));
       height(cur, 24);
       padx(cur, 4);
       text(1, put(ar, ap, "Older"));
@@ -143,7 +153,7 @@
     work_fit(0, putnum(ar, put(ar, range_, " of "), count));
     grow(made);
     if stop < count {
-      button(putnum(ar, put(ar, ap, "newer-tools-"), id));
+      button(putnum(ar, put(ar, call_key(r), "newer-tools-"), id));
       height(cur, 24);
       padx(cur, 4);
       text(1, put(ar, ap, "Newer"));
@@ -152,13 +162,13 @@
     return up();
   }
 
-  proc saved_calls(r, id, total) {
+  proc call_list(r, id, total) {
     let start = calls_start[r];
     let count = calls_count[r];
     var stop = start + 4;
     if stop > count { stop = count; }
     col();
-    keyed(cur, putnum(ar, put(ar, ap, "calls-"), id));
+    keyed(cur, putnum(ar, put(ar, call_key(r), "calls-"), id));
     full_w(cur);
     min_w0(cur);
     nclip[cur] = 1;
@@ -170,11 +180,25 @@
     var at = r * len(calls_input) + 80;
     var i = 0;
     while i < stop {
-      if i >= start { call_line(id, at, i); }
+      if r >= 4 { at = tool_slot(r-4, total-count+i+1); }
+      if i >= start { call_line(r, id, at, i); }
       at = at + 24 + load32(calls_data, at+16) + load32(calls_data, at+20);
       i = i + 1;
     }
-    if count > 4 { call_paging(id, start, stop, count); }
+    if count > 4 { call_paging(r, id, start, stop, count); }
+    return up();
+  }
+
+  proc tool_button(r, id, total, issues) {
+    button(putnum(ar, put(ar, call_key(r), "tools-"), id));
+    height(cur, 26);
+    min_w0(cur);
+    shrink(cur);
+    padx(cur, 4);
+    gap(cur, 5);
+    if calls_open[r] == id { text(1, put(ar, ap, "⌄")); }
+    else { text(1, put(ar, ap, "›")); }
+    work_fit(1, work_count(total, issues));
     return up();
   }
 
@@ -199,21 +223,10 @@
     }
     keyed(cur, putnum(ar, put(ar, ap, "work-"), id));
     full_w(cur);
-    if total > 0 {
-      button(putnum(ar, put(ar, ap, "tools-"), id));
-      height(cur, 26);
-      min_w0(cur);
-      shrink(cur);
-      padx(cur, 4);
-      gap(cur, 5);
-      if calls_open[r] == id { text(1, put(ar, ap, "⌄")); }
-      else { text(1, put(ar, ap, "›")); }
-      work_fit(1, work_count(total, issues));
-      up();
-    }
+    if total > 0 { tool_button(r, id, total, issues); }
     if duration == 0 { work_fit(0, put(ar, ap, "Less than a second")); }
     else { work_fit(0, work_time(put(ar, ap, "Worked for "), duration)); }
     up();
-    if calls_open[r] == id { saved_calls(r, id, total); }
+    if calls_open[r] == id { call_list(r, id, total); }
     return 0;
   }

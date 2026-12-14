@@ -108,7 +108,13 @@ with open("live-group", "wb") as lock:
             sys.exit(9)
     else:
         chunk("progress")
+    if CASE == "activity":
+        send(method="session/update", params=dict(sessionId=SESSION, update=dict(
+            sessionUpdate="tool_call", toolCallId="sample", title="Lookup", status="in_progress")))
     offer(1)
+    if CASE == "activity":
+        send(method="session/update", params=dict(sessionId=SESSION, update=dict(
+            sessionUpdate="tool_call_update", toolCallId="sample", status="completed")))
     if CASE == "repeat":
         offer(2)
     if CASE != "disconnect":

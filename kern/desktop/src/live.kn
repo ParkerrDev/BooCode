@@ -158,8 +158,8 @@
       }
       return 1;
     }
-    if key >= 46 && key <= 48 {
-      if size_ > len(preview_input) { fail("preview packet too large"); }
+    if key == 84 || key == 85 || (key >= 46 && key <= 48) {
+      if size_ > len(preview_input) || (key != 84 && size_ > 16432) { fail("preview packet too large"); }
       got = 0;
       while got < size_ {
         let n = read(0, preview_input, got, size_ - got);
@@ -454,7 +454,8 @@
         if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
       }
       if key >= 55 && key <= 59 { im_dispatch(key); }
-      if key == 83 || (key >= 46 && key <= 48) {
+      if key == 85 { resume_calls(); }
+      if key == 83 || key == 84 || (key >= 46 && key <= 48) {
         var result = 0;
         if key == 83 { result = calls_install(load32(packet, 16)); }
         else { result = preview_event(key); }
@@ -468,7 +469,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

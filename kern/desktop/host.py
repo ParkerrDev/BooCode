@@ -232,6 +232,16 @@ class Window:
         action, *args = response.decode("ascii").split()
         return action, tuple(map(int, args))
 
+    def saved_calls(self, slot, turn):
+        self.request(85, slot, 0, 0, turn)
+        response = self.task.stdout.readline(512)
+        if not response.endswith(b"\n"):
+            raise ValueError("Incomplete activity request.")
+        action, *args = response.split()
+        if action == b"reply-tools" and len(args) == 4:
+            return tuple(map(int, args))
+        return None
+
     def install_calls(self, data):
         if not 80 <= len(data) <= 132688:
             raise ValueError("Invalid tool list size.")

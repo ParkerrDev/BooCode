@@ -4,10 +4,14 @@ from struct import Struct
 
 
 FRAME = Struct("<II")
+MAX_ACTIVITY = 512 * 1024
 
 
 class Preview:
-    def __init__(self):
+    def __init__(self, activity=False):
+        self.magic = b"P3P2" if activity else b"P3P1"
+        self.activity = b""
+        self.tool_count = self.tool_bytes = 0
         self.reader = None
         self.pending = bytearray()
         self.turn = None
@@ -28,11 +32,13 @@ class Preview:
             except OSError:
                 pass
             self.reader = None
+        self.activity = b""
         self.pending.clear()
         self.text = ""
 
     def read(self, turn):
         """Consume at most one chunk per accepted poll. Drop a broken channel."""
+        self.activity = b""
         if self.reader is None:
             return None
         try:
@@ -51,15 +57,28 @@ class Preview:
         if self.turn is None:
             if len(self.pending) < 36:
                 return None
-            if self.pending[:36] != b"P3P1" + turn.encode("ascii"):
+            if self.pending[:36] != self.magic + turn.encode("ascii"):
                 raise ValueError("Wrong preview turn.")
             self.turn = turn
             del self.pending[:36]
         if turn != self.turn:
             raise ValueError("Preview turn changed.")
         additions = []
+        frames = bytearray()
         while len(self.pending) >= FRAME.size:
             offset, size = FRAME.unpack_from(self.pending)
+            if offset == 65536 and self.magic == b"P3P2":
+                if not 24 <= size <= 2072 or self.tool_count >= 8192:
+                    raise ValueError("Invalid tool preview extent.")
+                end = FRAME.size + size
+                if len(self.pending) < end:
+                    break
+                self.tool_count += 1
+                self.tool_bytes += end
+                if self.tool_bytes <= MAX_ACTIVITY:
+                    frames.extend(self.pending[:end])
+                del self.pending[:end]
+                continue
             if (offset != self.size or not 1 <= size <= 4088
                     or offset + size > 65536 or self.frames >= 512):
                 raise ValueError("Invalid preview extent.")
@@ -73,6 +92,7 @@ class Preview:
             del self.pending[:end]
             self.size += size
             self.frames += 1
+        self.activity = bytes(frames)
         if additions:
             self.text += "".join(additions)
             return self.text

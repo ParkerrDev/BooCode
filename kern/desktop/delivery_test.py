@@ -90,10 +90,10 @@ class Session:
 
 
 @contextmanager
-def session(scene, executable=CLIENT, *, preview=False, provider="Claude", review_ms=None):
+def session(scene, executable=CLIENT, *, preview=False, activity=False, provider="Claude", review_ms=None):
     with closing(Recovery(scene, private(scene), 1)) as rec, closing(Display(scene, recovery=rec)) as display:
         with closing(Delivery(scene, rec, executables={provider: executable}, timeout_ms=6000,
-                              clock=lambda: s.now, preview=preview, review_ms=review_ms)) as delivery:
+                              clock=lambda: s.now, preview=preview, activity=activity, review_ms=review_ms)) as delivery:
             s = Session(display.window, delivery, rec)
             yield s
 
@@ -410,11 +410,20 @@ else:
     os.write(1, raw[:cut])
     time.sleep(.02)
     os.write(1, raw[cut:])
+    if case.startswith("activity-"):
+        for key, name in (("x", "Read"), ("y", "Edit")):
+            tool = dict(type="tool_use", id=key, name=name, input=dict(file_path="/private/" + key + ".rs"))
+            print(json.dumps(dict(type="assistant", message=dict(content=[tool]))), flush=True)
     wait(case)
+    if case.startswith("activity-"):
+        for key in ("y", "y", "x"):
+            result = dict(type="tool_result", tool_use_id=key, content="private output")
+            print(json.dumps(dict(type="user", message=dict(content=[result]),
+                                  tool_use_result=dict(exitCode=3 if key=="y" else 0))), flush=True)
     os.write(1, delta("!"))
     wait(case + "-end")
 print('{"type":"result","subtype":"success","result":"saved answer"}', flush=True)
-if case == "failure":
+if case in ("failure", "activity-failed"):
     sys.exit(7)
 ''')
     child.chmod(0o700)
@@ -575,10 +584,10 @@ def preview_wire(root):
 
 
 @contextmanager
-def grok(root, case, *, wait=3000, preview=True):
+def grok(root, case, *, wait=3000, preview=True, activity=False):
     scene = workspace(root, "store-" + case, provider="Grok", folder=case)
     child = HERE.parent / "provider/review_fixture.py"
-    with session(scene, child, provider="Grok", preview=preview, review_ms=wait) as s:
+    with session(scene, child, provider="Grok", preview=preview, activity=activity, review_ms=wait) as s:
         launch(s, "review")
         initial = s.poll("accepted")
         assert initial.turn and initial.review is None
@@ -603,6 +612,67 @@ def completed(s, scene, body):
     assert done.review is None and done.preview is None
     assert rows(scene, "messages")[-1][2:4] == ("assistant", body)
     assert rows(scene, "reply_turns")[-1][1] == done.turn
+
+
+def activity_channels(root):
+    key = "a" * 32
+    head = b"P3P2" + key.encode()
+    tool = FRAME.pack(65536, 24) + bytes(24)
+    text = FRAME.pack(0, 2) + b"ok"
+    wire = head + tool + text
+    for i in range(1, len(wire)):
+        with closing(Preview(True)) as p:
+            writer = p.open()
+            os.write(writer, wire[:i])
+            assert p.read(key) is None
+            frames = p.activity
+            os.write(writer, wire[i:])
+            os.close(writer)
+            assert p.read(key) == "ok" and frames + p.activity == tool
+            assert p.read(key) is None and not p.activity
+    for bad in (b"P3P1" + wire[4:], b"P3P2" + b"b"*32 + tool,
+                head + FRAME.pack(65536, 2073), head + FRAME.pack(65536, 23), head + tool + tool[:8]):
+        with closing(Preview(True)) as p:
+            writer = p.open()
+            os.write(writer, bad)
+            os.close(writer)
+            assert p.read(key) is None
+            assert p.read(key) is None and p.reader is None and not p.activity
+    with closing(Preview(True)) as p:
+        writer = p.open()
+        os.write(writer, head)
+        wide = FRAME.pack(65536, 2040) + bytes(2040)
+        for _ in range(256):
+            os.write(writer, wide)
+            assert p.read(key) is None and p.activity == wide
+        os.write(writer, wide + text)
+        os.close(writer)
+        assert p.read(key) == "ok" and not p.activity
+    with grok(root, "activity", activity=True) as (s, scene):
+        offer = frames = None
+        for _ in range(300):
+            update = s.step("poll", "accepted")
+            offer = update.review
+            frames = update.activity or frames
+            if offer and frames:
+                break
+            time.sleep(.005)
+        assert offer and b"Lookup" in frames and offer.ticket.encode() not in frames
+        assert s.d.decide(s.states[1], offer, Decision.DENY) == DecisionResult.SENT
+        completed(s, scene, "denied")
+        assert rows(scene, "tool_details")[-1][2] >= 0
+    scene = workspace(root, "closed-activity")
+    with session(scene, preview_child(root), preview=True, activity=True) as s:
+        launch(s, "activity-closed")
+        accepted = s.poll("accepted")
+        turn = accepted.turn
+        live(s, accepted, "π🦀\nactivity-closed")
+        s.d._watch[61].preview.close()
+        (root / "project/activity-closed").touch()
+        (root / "project/activity-closed-end").touch()
+        assert s.poll("completed").turn == turn
+        assert [r[2] is not None for r in rows(scene, "tool_details")] == [True, True]
+    print("delivery: activity pipe splits, limits, review separation and closed-reader timings passed")
 
 
 def review_actions(root):
@@ -765,7 +835,7 @@ def review_frames(root):
 class OfflineDelivery(unittest.TestCase):
     def test_compiled_transport(self):
         for case in (countdown, send, restart, queued, interrupted, cancel, stale, refusals,
-                     previews, preview_pressure, preview_binding, preview_wire,
+                     previews, preview_pressure, preview_binding, preview_wire, activity_channels,
                      review_actions, review_refusals, review_native, review_channels, review_frames):
             with self.subTest(case=case.__name__), tempfile.TemporaryDirectory(
                     dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:

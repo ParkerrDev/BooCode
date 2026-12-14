@@ -193,17 +193,17 @@ class Watch:
     """The worker drains stdout on polls. Never wait for a provider on a tick."""
 
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
-                 timeout_ms: int, packet: bytes, *, preview=False, review_ms=None):
+                 timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None):
         self.thread = thread
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
         self.turn = None
-        self.preview = Preview()
+        self.preview = Preview(activity)
         self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
         args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), "bound"]
         writer = self.preview.open() if preview else None
         if writer is not None:
-            args.append("preview")
+            args.append("activity" if activity else "preview")
         if self.reviews:
             args.extend(("review", str(review_ms)))
         try:

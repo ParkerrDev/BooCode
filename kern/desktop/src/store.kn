@@ -37,10 +37,11 @@
   var saved_work_table;
   # Separate validated activity for each of the four pane positions.
   buf calls_input[132688];
-  buf calls_data[530752];
-  words calls_open[4];
-  words calls_start[4];
-  words calls_count[4];
+  # Slots 0 to 3 hold saved replies. Slots 4 to 7 hold rolling live lists.
+  buf calls_data[1061504];
+  words calls_open[8];
+  words calls_start[8];
+  words calls_count[8];
   var calls_pending;
   var revision_table;
   var revision_depth;

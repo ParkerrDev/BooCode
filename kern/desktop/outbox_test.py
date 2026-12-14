@@ -60,12 +60,12 @@ class Screen:
 
 
 @contextmanager
-def screen(scene, *, client=CLIENT, preview=False, provider="Claude", review_ms=None):
+def screen(scene, *, client=CLIENT, preview=False, activity=False, provider="Claude", review_ms=None):
     clock = [100]
     with closing(Recovery(scene, private(scene), 1)) as recovery, \
             closing(Display(scene, recovery=recovery)) as display, \
             closing(Outbox(scene, recovery, {provider: client}, clock=lambda: clock[0],
-                           timeout_ms=6000, preview=preview, review_ms=review_ms)) as box:
+                           timeout_ms=6000, preview=preview, activity=activity, review_ms=review_ms)) as box:
         yield Screen(scene, display.window, box, clock)
 
 

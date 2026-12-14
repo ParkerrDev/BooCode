@@ -1275,9 +1275,9 @@ The host separately checks thread, project, parent and pane.
 This path supports top-level text turns up to 128 KiB with explicit
 Claude, Codex, Grok or OpenCode executables. The watcher timeout is 60 seconds.
 [In-progress assistant text](#in-progress-assistant-text) appears in
-the sending pane when the provider supplies it. [Saved calls](#saved-tool-activity)
-appear after the transcript refresh. Live tool events, attachments and
-custom profile launches remain open. The private files are unencrypted.
+the sending pane when the provider supplies it. [Live calls](#live-tool-activity)
+can stay expanded when the saved reply arrives. Attachments and custom
+profile launches remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
 
@@ -1883,8 +1883,8 @@ Click it again to collapse. The count includes calls outside the list.
 Each pane can keep one reply open. The newest page opens first. Above
 the answer, elapsed time appears after two seconds or whenever the turn
 has tools. Each call shows its saved display label and outcome. Missing
-durations stay blank. A measured zero reads `<1 ms`. Current native
-receipts lack per-call timing. A count without saved rows shows
+durations stay blank. A measured zero reads `<1 ms`. Timed receipts
+supply per-call durations. A count without saved rows shows
 “No saved tool details”.
 
 The [workspace snapshot](../store/README.md#saved-tool-activity) contains
@@ -1898,7 +1898,7 @@ list before replacing the previous expansion. A four-byte little-endian
 one precedes the new frame. Zero rejects the result without a frame.
 The next workspace action or a response retires the pending selection.
 
-Paging and collapsing stay local. Reloading closes all lists. No activity
+Paging and collapsing stay local. Manual reload closes saved lists. No activity
 goes into draft recovery or editor handover. Both the history height
 cache and the new renderer skip height reuse for measured replies.
 Short windows keep the collapse button visible when the list is taller
@@ -1927,6 +1927,41 @@ and a newer version to check every byte including the summary. It measures
 100 alternating pairs without issue rows, then 100 with issues on one
 reply in five. Both tests include process launch and pipes. They exclude
 loading the desktop tree, expanding details and painting.
+
+### Live tool activity
+
+During explicitly enabled delivery, the newest running tool appears
+under the provider. Click the count to see the latest 64 calls, four
+at a time. Click again to collapse. Calls can finish out of order.
+Opening the list during work keeps it open when that turn finishes,
+fails or stops. The new list comes entirely from the saved reply.
+
+The [worker](delivery.py) uses `preview=True, activity=True`. After
+acceptance, `Update.activity` carries only new, complete [tool frames](../watch/README.md#live-tool-activity).
+Text uses its own offset and limit. A single reader keeps at most 512 KiB
+of tool frames per turn for replay on a verified renderer replacement.
+If the pipe fills or this limit is reached, the list may stay incomplete
+until the final refresh. A fast turn can finish before the first preview.
+Activity never enters the message body, draft, private session or queue.
+
+Event 84 uses the same 48-byte identity as event 47, a separate byte
+offset, and up to 65,536 bytes of complete tool frames. The fourth word
+can be one on the first batch to restore expansion. The renderer checks
+each batch before changing state, keeps all 4,096 ordinal states and
+only the latest 64 labels. A late result can update the issue count after
+its label has left the list. Each observed start has at most one result.
+A result without a start has no duration.
+
+During automatic refresh the worker can send event 85 with the pane
+number and 32 turn bytes. A match in the new snapshot requests the
+same versioned read as a click on a saved count. The host checks the
+original thread and turn before forwarding the result through event 83.
+Only the newly saved list can supply labels and timings. A stale or
+unavailable read leaves the list closed.
+
+Run `bin/guard kern/desktop/check` to exercise split pipes, private
+review routing, completion, cancellation, reverse order, stale updates,
+paging, maximum batches and offscreen painting with disposable stores.
 
 ### In-progress assistant text
 
@@ -1990,8 +2025,8 @@ of a pending scalar. Rust can retain 2 MiB. A filled buffer or low
 layout arena space shows “Preview limit”. The live block uses the
 provider mark and a static working label. The existing Markdown subset
 applies through 4 KiB and 32 lines when there is room, then wrapped
-plain text takes over. Elapsed time, tools and permission prompts are
-outside this renderer path. The preview has no message id, turn marker,
+plain text takes over. [Tool events](#live-tool-activity) and permission
+prompts use separate records. The preview has no message id, turn marker,
 selection, quote, copy or edit actions. Only the final saved message
 can supply these actions.
 

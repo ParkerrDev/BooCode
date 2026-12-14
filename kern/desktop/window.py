@@ -44,7 +44,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     search = Search(scene)
     rewind = Rewind(search)
     reviews = None
-    send_options = dict(preview=True, review_ms=60_000 if grok_review else None)
+    send_options = dict(preview=True, activity=True, review_ms=60_000 if grok_review else None)
     disabled = False
     pending = deque()
     page = catalog = revision = held_edit = None
@@ -542,7 +542,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             elif project is not None:
                 future = worker.submit(page.form.submit, display.window.handover(), project)
             elif transcript:
-                future = worker.submit(refreshed, scene, display.window.handover(), display.window.editors())
+                future = worker.submit(refreshed, scene, display.window.handover(), display.window.editors(),
+                                       schedule.expanded(display.window))
             elif report is not None:
                 future = worker.submit(diagnose_report, scene, display.window, report)
             else:

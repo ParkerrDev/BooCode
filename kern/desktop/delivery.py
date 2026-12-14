@@ -38,6 +38,7 @@ class Update:
     change: Change | None = None
     reopen: bool = False
     preview: str | None = field(default=None, repr=False)
+    activity: bytes = field(default=b"", repr=False)
     review: Review | None = field(default=None, repr=False)
 
 
@@ -54,12 +55,15 @@ class Delivery:
     """One desktop session. No profile discovery, background retry or GTK dependency."""
 
     def __init__(self, scene: Workspace, recovery: Recovery, *, executables: Mapping[str, Path],
-                 timeout_ms=60_000, clock=now_ms, preview=False, review_ms=None):
+                 timeout_ms=60_000, clock=now_ms, preview=False, activity=False, review_ms=None):
         if review_ms is not None and (type(review_ms) is not int or not 1 <= review_ms <= 120_000):
             raise ValueError("Grok review requires a wait of 1 to 120000 milliseconds.")
         self._review_ms = review_ms
         if type(preview) is not bool:
             raise ValueError("Preview requires an explicit boolean.")
+        if type(activity) is not bool or (activity and not preview):
+            raise ValueError("Tool activity requires preview.")
+        self._activity = activity
         self._preview = preview
         if not isinstance(scene, Workspace) or not scene.editable or not isinstance(recovery, Recovery):
             raise ValueError("Delivery needs a writable workspace and private recovery.")
@@ -272,7 +276,8 @@ class Delivery:
         try:
             self._watch[pane.thread] = Watch(self.directory, pane.thread, destination.provider,
                                              self.executables[destination.provider], self.timeout_ms,
-                                             packet, preview=self._preview, review_ms=self._review_ms)
+                                             packet, preview=self._preview, activity=self._activity,
+                                             review_ms=self._review_ms)
         except ERRORS as error:
             return self._resolve(editor, pane, None, str(error))
         return self._publish(pane, Outcome.STARTING)
@@ -321,7 +326,8 @@ class Delivery:
             outcome = Outcome.ACCEPTED if watcher.turn else Outcome.STARTING
             update = self._publish(pane, outcome, turn=watcher.turn)
             if self._preview and watcher.turn and pane.phase == Phase.ACTIVE and not pane.stopping:
-                return replace(update, preview=watcher.preview.read(watcher.turn))
+                text = watcher.preview.read(watcher.turn)
+                return replace(update, preview=text, activity=watcher.preview.activity)
             return update
         if status == "started":
             return self._resolve(editor, pane, watcher)

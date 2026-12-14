@@ -3,7 +3,7 @@ from pathlib import Path
 
 from delivery import Delivery, Outcome, Phase, editors
 from delivery_wire import ERRORS, PRESETS, now_ms
-from host import Display
+from host import Display, read_calls
 from preview import LiveReply, Preview
 from queue_page import ACTIONS, Queued, QueueAction, StaleQueue, excerpt
 
@@ -23,12 +23,22 @@ def programs(values):
     return enabled
 
 
-def refreshed(scene, state, snapshot):
+def refreshed(scene, state, snapshot, expanded=()):
     """A transcript refresh may never substitute a different layout or change typing."""
     replacement = Display(scene, state)
     try:
         if editors(replacement.window.editors()) != editors(snapshot):
             raise ValueError("The layout changed elsewhere. Reload the workspace with Ctrl+R.")
+        for slot, thread, turn in expanded:
+            args = replacement.window.saved_calls(slot, turn)
+            if args and args[0] == thread:
+                try:
+                    data = read_calls(scene, args)
+                except ERRORS:
+                    # A concurrently edited reply can still open collapsed.
+                    continue
+                if data[48:80] == turn.encode("ascii"):
+                    replacement.window.install_calls(data)
     except BaseException:
         replacement.close()
         raise
@@ -174,6 +184,7 @@ class Schedule:
         self.positions = {}
         self.slots = {}
         self.replies = {}
+        self.completed_lists = {}
         self.refresh = False
 
     def escape(self, thread):
@@ -209,11 +220,19 @@ class Schedule:
         reply = self.replies.get(thread)
         return bool(reply and reply.needs_binding)
 
+    def expanded(self, window):
+        for reply in self.replies.values():
+            reply.capture(window)
+        return tuple((self.slots[t], t, turn) for t, turn in self.completed_lists.items()
+                     if t in self.slots)
+
     def show_reply(self, window, update, grant):
         p = update.pane
         reply = self.replies.get(p.thread)
         if reply and (p.phase != Phase.ACTIVE or p.stopping or p.token != reply.token
                       or update.reopen or status(update) in (7, 8) or update.outcome in TERMINAL):
+            if reply.capture(window) and not update.reopen and update.turn == reply.turn:
+                self.completed_lists[p.thread] = reply.turn
             self.replies.pop(p.thread).retire(window)
             reply = None
         if (update.outcome != Outcome.ACCEPTED or not update.turn or p.stopping
@@ -269,6 +288,7 @@ class Schedule:
         visible = editors(window.editors())
         self.slots = {editor.thread: editor.pane for editor in visible}
         if reset:
+            self.completed_lists.clear()
             self.last.clear()
             self.presented.clear()
             self.positions = {t: i for t, i in self.positions.items() if t in self.slots}
