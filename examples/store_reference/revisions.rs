@@ -6,6 +6,8 @@ mod creation;
 mod drafts;
 #[path = "panes.rs"]
 mod panes;
+#[path = "turns.rs"]
+mod turns;
 
 use super::{connect, message_table};
 use anyhow::{Context, Result, ensure};
@@ -146,5 +148,6 @@ pub(super) fn freeze(store: &Store, out: &Path) -> Result<()> {
     let desktop = super::fixture(&home.join("desktop"))?;
     panes::freeze(&desktop, out)?;
     creation::freeze(&desktop, out)?;
+    turns::freeze(&home.join("turns"), out)?;
     drafts::freeze(&super::fixture(&home.join("saves"))?)
 }
