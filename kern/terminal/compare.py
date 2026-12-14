@@ -116,6 +116,27 @@ def history(data, binary):
     print(f"terminal: {len(cases)} Rust transcript views, UTF-8 cells, anchoring, Home and End")
 
 
+def workspace(data, binary):
+    for name in ("workspace", "workspace-grid"):
+        source = (STORE / f"{name}.out").read_text()
+        def table(key):
+            body = source.split("table " + key + " {\n", 1)[1].split("\n}\n", 1)[0]
+            return parse(body + "\n").rows
+        threads = {t[0]: t for t in table("threads")}
+        panes = table("panes")
+        ids = [] if name == "workspace" else [p[2] for p in panes]
+        with client(binary, data, *ids) as send:
+            rows = send(w=160, h=25)
+            for slot, project, ident, provider, *_ in panes:
+                x, y = (slot-1) % 2 * 80, (slot-1) // 2 * 12
+                _, owner, title, profile, _, status = threads[ident]
+                assert (project, provider) == (owner, profile)
+                assert rows[x, y][1] == f" {profile}  /  {ident}   {status}"
+                assert (rows[x, y][0] == PINK) == (slot == len(panes))
+                assert rows[x, y+(23 if len(panes)==2 else 11)][1] == f"{slot}  {title}"
+    print("terminal: saved and explicit Rust desktop workspace identities, order, labels and status")
+
+
 def picker(data, binary):
     stored = parse((STORE / "threads.out").read_text()).rows
     with client(binary, data) as send:
@@ -218,6 +239,7 @@ def limits(root, binary):
 def main(root):
     binary = root / ".build/terminal"
     data = synthetic(root, "import")
+    workspace(data, binary)
     history(data, binary)
     picker(data, binary)
     geometry(root, binary)
