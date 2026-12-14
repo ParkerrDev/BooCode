@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py and compact.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py and recovery.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -176,8 +176,10 @@ The task prepares the KTB1 images in memory. For each changed table it
 creates a new file with mode 0600, writes the image, syncs and closes it,
 renames it over the table and syncs the directory. Only after the last
 directory sync does it install a four-byte `KTL1` log the same way.
-A missing log or a clean four-byte log already needs no work. A restart
-can replay the old log over any mix of old and new tables. Run compact
+A missing log stays absent. A clean four-byte log is synced in place.
+The first append also syncs the directory in case a previous compactor
+stopped just after the log rename. A restart can replay the old log
+over any mix of old and new tables. Run compact
 again to finish. It skips existing `.compact.0` through `.compact.63`
 names without modifying them and fails if all are occupied. Replacements
 require regular files with a single link and a stable directory shared
@@ -198,6 +200,22 @@ then checks both final transcripts. During `refresh --check` the freezer
 also verifies that replaying each frozen delta and encoding its results
 reproduces the Rust importer's exact table bytes. Repeated compaction,
 absent and partial magic and five interrupted append lengths are covered.
+
+[recovery.py](recovery.py) adds a pipe handshake to a disposable build.
+It kills the process after the write, file sync, rename and directory sync
+for each of 11 tables and the log, 48 stops in all. Each restart reads
+the expected rows through the ordinary binary and retries compaction.
+A separate restart runs conditional undo immediately after log rename.
+A reader and writer must wait across a partial install. A queued compactor
+must include a commit made while it waited.
+
+The refusal cases compare every table and log byte before and after.
+They cover damage in committed and final frames, unknown magic, unsupported
+tables, hidden invalid changes, damaged or missing tables, unsafe links
+and all 64 staging names occupied. The retry skips stale files, a directory
+and a symbolic link. These are process interruption tests on a local
+filesystem. They do not simulate power loss, disk failure or uncooperative
+changes to the directory.
 
 ### Reproducing the checks
 
