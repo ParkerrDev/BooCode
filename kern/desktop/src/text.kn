@@ -141,8 +141,24 @@
     copybytes(font_text, 0, ar, s, n);
     var length_ = n;
     if dots == 1 { length_ = put(font_text, n, "…"); }
-    let slot_ = run_slot(f, length_);
-    if slot_ >= 0 && reuse_run(slot_, f, length_, s) == 1 { return 0; }
+    let home = run_slot(f, length_);
+    var slot_ = home;
+    if home >= 0 {
+      # Repeated fragments can share a hash. Use the first empty slot,
+      # or replace the original slot when every candidate is occupied.
+      let probes = 6;
+      var step = 0;
+      while step < probes && run_count[slot_] > 0 {
+        if reuse_run(slot_, f, length_, s) == 1 { return 0; }
+        step = step + 1;
+        if length_ > 256 {
+          slot_ = 383 + (home - 383 + step) % 31;
+        } else {
+          slot_ = (home + step) % 383;
+        }
+      }
+      if step == probes { slot_ = home; }
+    }
     set_style(f);
     font_request[0].length = length_;
     unicode_measure(4, 2, 0);

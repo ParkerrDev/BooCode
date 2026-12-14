@@ -153,7 +153,28 @@ def line_breaks(path):
           "cache, long input, live prompts and refusals passed")
 
 
+def colliding_runs(path, size, factor, slots):
+    # Fill the final slot, wrap through zero and force two evictions.
+    prefix = "w" * size
+    start = 1
+    for byte in prefix.encode():
+        start = (start * factor + byte) % slots
+    texts = []
+    for a, b in product(range(35, 127), repeat=2):
+        if ((start * factor + a) * factor + b) % slots == slots - 1:
+            texts.append(prefix + chr(a) + chr(b))
+        if len(texts) == 8:
+            break
+    assert len(texts) == 8
+    expected = {s: probe(path, 1, [s])[0] for s in texts}
+    assert len(set(expected.values())) > 1
+    sequence = [*texts, *reversed(texts), *texts]
+    assert probe(path, 1, sequence) == [expected[s] for s in sequence]
+
+
 def long_runs(path):
+    colliding_runs(path, 12, 31, 383)
+    colliding_runs(path, 512, 37, 31)
     # A and the backtick differ by 31. The long-span hash maps these
     # equal-length strings to the same slot despite their different widths.
     a = "i" * 512 + "A"
