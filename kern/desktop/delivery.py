@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from delivery_editor import Change, Editor, editors
+from delivery_review import Decision, DecisionResult, Review
 from delivery_wire import Controller, ERRORS, Pane, Phase, Target, Watch, now_ms, store, target
 from host import Workspace
 from recovery import Recovery
@@ -37,6 +38,7 @@ class Update:
     change: Change | None = None
     reopen: bool = False
     preview: str | None = field(default=None, repr=False)
+    review: Review | None = field(default=None, repr=False)
 
 
 QUEUE = {"begin", "amend", "withdraw", "discard", "earlier", "later", "pause", "resume"}
@@ -52,7 +54,10 @@ class Delivery:
     """One desktop session. No profile discovery, background retry or GTK dependency."""
 
     def __init__(self, scene: Workspace, recovery: Recovery, *, executables: Mapping[str, Path],
-                 timeout_ms=60_000, clock=now_ms, preview=False):
+                 timeout_ms=60_000, clock=now_ms, preview=False, review_ms=None):
+        if review_ms is not None and (type(review_ms) is not int or not 1 <= review_ms <= 120_000):
+            raise ValueError("Grok review requires a wait of 1 to 120000 milliseconds.")
+        self._review_ms = review_ms
         if type(preview) is not bool:
             raise ValueError("Preview requires an explicit boolean.")
         self._preview = preview
@@ -98,9 +103,24 @@ class Delivery:
 
     def _publish(self, pane, outcome, reason="", turn=None, change=None):
         self._current[pane.thread] = pane
+        review = None
         if pane.phase == Phase.ACTIVE and pane.thread in self._watch:
-            turn = self._watch[pane.thread].turn
-        return Update(outcome, pane, reason, turn, change)
+            watcher = self._watch[pane.thread]
+            turn = watcher.turn
+            if watcher.reviews and not pane.stopping:
+                review = watcher.reviews.current
+        return Update(outcome, pane, reason, turn, change, review=review)
+
+    def decide(self, pane: Pane, request: Review, decision: Decision) -> DecisionResult:
+        """On the delivery worker, submit one explicit choice for the displayed request."""
+        if type(pane) is not Pane or type(request) is not Review or type(decision) is not Decision:
+            return DecisionResult.INVALID
+        watcher = self._watch.get(pane.thread)
+        if (self._current.get(pane.thread) is not pane or pane.phase != Phase.ACTIVE or pane.stopping
+                or not watcher or not watcher.reviews or request.thread != pane.thread
+                or not watcher.turn or request.turn != watcher.turn):
+            return DecisionResult.STALE
+        return watcher.reviews.decide(watcher.task, request, decision)
 
     def attach(self, editor: Editor) -> Update:
         """Bind by thread even after a layout swap. Never release a restored job."""
@@ -252,7 +272,7 @@ class Delivery:
         try:
             self._watch[pane.thread] = Watch(self.directory, pane.thread, destination.provider,
                                              self.executables[destination.provider], self.timeout_ms,
-                                             packet, preview=self._preview)
+                                             packet, preview=self._preview, review_ms=self._review_ms)
         except ERRORS as error:
             return self._resolve(editor, pane, None, str(error))
         return self._publish(pane, Outcome.STARTING)

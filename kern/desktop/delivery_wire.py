@@ -8,6 +8,7 @@ import subprocess
 from time import monotonic, monotonic_ns
 
 from delivery_preview import Preview
+from delivery_review import MAX_RECORD, READ_SIZE, Reviews
 from host import HERE, deadline
 from recovery import finish, line
 
@@ -190,16 +191,19 @@ class Watch:
     """The worker drains stdout on polls. Never wait for a provider on a tick."""
 
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
-                 timeout_ms: int, packet: bytes, *, preview=False):
+                 timeout_ms: int, packet: bytes, *, preview=False, review_ms=None):
         self.thread = thread
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
         self.turn = None
         self.preview = Preview()
+        self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
         args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), "bound"]
         writer = self.preview.open() if preview else None
         if writer is not None:
             args.append("preview")
+        if self.reviews:
+            args.extend(("review", str(review_ms)))
         try:
             self.task = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL if writer is None else writer)
@@ -214,22 +218,27 @@ class Watch:
             with deadline(self.task):
                 self.task.stdin.write(packet)
                 self.task.stdin.flush()
+            if self.reviews:
+                os.set_blocking(self.task.stdin.fileno(), False)
         except BaseException:
             self.close()
             raise
 
     def stop(self):
         self.preview.close()
+        if self.reviews:
+            self.reviews.close()
         if self.task.poll() is not None or self.task.stdin.closed:
             return
         try:
-            self.task.stdin.write(b"!")
-            self.task.stdin.flush()
-        except BrokenPipeError:
-            pass
+            os.write(self.task.stdin.fileno(), b"!")
+        except (BrokenPipeError, BlockingIOError):
+            self.task.stdin.close()
 
     def close(self):
         self.preview.close()
+        if self.reviews:
+            self.reviews.close()
         if self.task.poll() is None:
             self.stop()
         with self.task:
@@ -245,11 +254,13 @@ class Watch:
 
     def poll(self):
         exited = self.task.poll()
+        chunk = b""
         try:
-            self.output += os.read(self.task.stdout.fileno(), 2049)
+            chunk = os.read(self.task.stdout.fileno(), READ_SIZE if self.reviews else 2049)
         except BlockingIOError:
             pass
-        if len(self.output) > 2048 or monotonic() >= self.expires:
+        self.output += chunk
+        if len(self.output) > (READ_SIZE + MAX_RECORD if self.reviews else 2048) or monotonic() >= self.expires:
             raise ValueError("Invalid or overdue watcher response.")
         if self.turn is None:
             start = START.match(self.output)
@@ -259,6 +270,13 @@ class Watch:
                 return "started"
             if b"\n" in self.output or exited is not None:
                 raise ValueError("Watcher start was interrupted.")
+        if self.reviews and self.turn:
+            self.output = self.reviews.consume(self.output, self.thread, self.turn)
+            if self.output.startswith(b"thread "):
+                self.reviews.close()
+            if exited is not None and len(chunk) == READ_SIZE:
+                self.reviews.close()
+                return "waiting"
         if exited is None:
             return "waiting"
         result = END.fullmatch(self.output)

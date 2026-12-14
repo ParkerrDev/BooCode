@@ -1,5 +1,6 @@
 """No GTK. Drive the compiled desktop, recovery, queue, watcher and store on pipes."""
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 import os
 import tempfile
@@ -7,7 +8,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from delivery import Delivery, Outcome, Phase, editors
+from delivery import Decision, DecisionResult, Delivery, Outcome, Phase, Review, editors
+from delivery_review import ACTION, HEADER, Reviews
 from delivery_preview import FRAME, Preview
 from host import Display, HERE
 from panes_test import fixture, store
@@ -22,14 +24,14 @@ TYPING = "newer 🦀"
 CLIENT = HERE.parent / "provider/fixture.py"
 
 
-def workspace(root, name):
+def workspace(root, name, *, provider="Claude", folder="project"):
     scene = fixture(root, name)
-    project = root / "project"
+    project = root / folder
     project.mkdir(exist_ok=True)
     stat = project.stat()
     rows = [Put("projects", 1, (3, "Fixture", f'["{project}"]', None)),
             Put("folder_identities", 1, (2, 3, str(project), f"{stat.st_dev}:{stat.st_ino}"))]
-    rows.extend(Put("threads", 1, (n, 3, None, "New thread", "Claude", "idle", None))
+    rows.extend(Put("threads", 1, (n, 3, None, "New thread", provider, "idle", None))
                 for n in (61, 62))
     # Match the imported base. Project setup is outside the compactable log.
     tables = {op.table: scene.directory / f"{op.table}.ktb" for op in rows}
@@ -88,10 +90,10 @@ class Session:
 
 
 @contextmanager
-def session(scene, executable=CLIENT, *, preview=False):
+def session(scene, executable=CLIENT, *, preview=False, provider="Claude", review_ms=None):
     with closing(Recovery(scene, private(scene), 1)) as rec, closing(Display(scene, recovery=rec)) as display:
-        with closing(Delivery(scene, rec, executables={"Claude": executable}, timeout_ms=6000,
-                              clock=lambda: s.now, preview=preview)) as delivery:
+        with closing(Delivery(scene, rec, executables={provider: executable}, timeout_ms=6000,
+                              clock=lambda: s.now, preview=preview, review_ms=review_ms)) as delivery:
             s = Session(display.window, delivery, rec)
             yield s
 
@@ -572,10 +574,199 @@ def preview_wire(root):
     print("delivery: all pipe splits, stale turn, duplicates, gaps, malformed input and limits passed")
 
 
+@contextmanager
+def grok(root, case, *, wait=3000, preview=True):
+    scene = workspace(root, "store-" + case, provider="Grok", folder=case)
+    child = HERE.parent / "provider/review_fixture.py"
+    with session(scene, child, provider="Grok", preview=preview, review_ms=wait) as s:
+        launch(s, "review")
+        initial = s.poll("accepted")
+        assert initial.turn and initial.review is None
+        yield s, scene
+
+
+def request(s):
+    for _ in range(300):
+        update = s.step("poll", "accepted")
+        if update.review:
+            review = update.review
+            assert type(review) is Review and review.thread == 61 and review.turn == update.turn
+            assert review.expires_ns > time.monotonic_ns()
+            assert review.ticket not in repr(update) + repr(review)
+            return review
+        time.sleep(.005)
+    raise AssertionError("missing review")
+
+
+def completed(s, scene, body):
+    done = s.poll("completed")
+    assert done.review is None and done.preview is None
+    assert rows(scene, "messages")[-1][2:4] == ("assistant", body)
+    assert rows(scene, "reply_turns")[-1][1] == done.turn
+
+
+def review_actions(root):
+    with grok(root, "repeat") as (s, scene):
+        first = request(s)
+        assert first.description == "Grok · Read 1 "
+        pane = s.states[1]
+        assert s.d.decide(pane, first, "Y") == DecisionResult.INVALID
+        assert s.d.decide(pane, first, True) == DecisionResult.INVALID
+        assert s.d.decide(replace(pane), first, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        for forged in (replace(first), replace(first, thread=62), replace(first, turn="f"*32),
+                       replace(first, ticket="a"*32), replace(first, description="different")):
+            assert s.d.decide(pane, forged, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        assert s.d.decide(pane, first, Decision.ALLOW_ONCE) == DecisionResult.SENT
+        assert s.d.decide(pane, first, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        second = request(s)
+        assert second.description == "Grok · Read 2 " and first.ticket != second.ticket
+        assert s.d.decide(s.states[1], first, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        assert s.d.decide(s.states[1], second, Decision.DENY) == DecisionResult.SENT
+        completed(s, scene, "denied")
+        assert s.d.decide(s.states[1], second, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        data = (scene.directory / "log.ktl").read_bytes()
+        assert all(r.ticket.encode() not in data and r.description.encode() not in data for r in (first, second))
+    with grok(root, "limit", preview=False, wait=120000) as (s, scene):
+        review = request(s)
+        assert len(review.description.encode()) == 8192
+        assert review.expires_ns <= time.monotonic_ns() + 6_000_000_000
+        assert s.d.decide(s.states[1], review, Decision.ALLOW_ONCE) == DecisionResult.SENT
+        completed(s, scene, "allowed")
+    print("delivery: explicit Grok allow once, deny, repeated, forged, stale and maximum review passed")
+
+
+def review_refusals(root):
+    with grok(root, "deny", wait=None) as (s, scene):
+        assert s.d._watch[61].reviews is None
+        completed(s, scene, "denied")
+    with grok(root, "ambiguous") as (s, scene):
+        completed(s, scene, "cancelled")
+    with grok(root, "expire", wait=200) as (s, scene):
+        review = request(s)
+        time.sleep(.25)
+        assert s.d.decide(s.states[1], review, Decision.ALLOW_ONCE) == DecisionResult.EXPIRED
+        completed(s, scene, "denied")
+    with grok(root, "blocked", wait=300) as (s, scene):
+        review = request(s)
+        with patch("delivery_review.os.write", side_effect=BlockingIOError):
+            assert s.d.decide(s.states[1], review, Decision.ALLOW_ONCE) == DecisionResult.BLOCKED
+        assert s.d.decide(s.states[1], review, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        completed(s, scene, "denied")
+    with grok(root, "eof") as (s, scene):
+        review = request(s)
+        s.d._watch[61].task.stdin.close()
+        assert s.d.decide(s.states[1], review, Decision.ALLOW_ONCE) == DecisionResult.CLOSED
+        completed(s, scene, "denied")
+    with grok(root, "stop") as (s, scene):
+        review = request(s)
+        s.type(TYPING)
+        assert s.step("stop", "stopping").review is None
+        assert s.d.decide(s.states[1], review, Decision.ALLOW_ONCE) == DecisionResult.STALE
+        assert s.poll("stopped").review is None and s.editor().text == TYPING
+        assert not (root / "stop/unexpected-reply").exists()
+    print("delivery: default refusal, ambiguity, expiry, blocked writer, EOF and stop during review passed")
+
+
+def review_native(root):
+    with grok(root, "wrong") as (s, scene):
+        review = request(s)
+        fd = s.d._watch[61].task.stdin.fileno()
+        ticket, turn = review.ticket.encode(), review.turn.encode()
+        for fields in ((62, turn, ticket), (61, b"a"*32, ticket), (61, turn, b"b"*32)):
+            os.write(fd, ACTION.pack(b"Y", *fields))
+        frame = ACTION.pack(b"N", 61, turn, ticket)
+        for part in (frame[:2], frame[2:49], frame[49:]):
+            os.write(fd, part)
+        completed(s, scene, "denied")
+    for case in ("malformed", "truncated"):
+        with grok(root, case) as (s, scene):
+            review = request(s)
+            stream = s.d._watch[61].task.stdin
+            frame = ACTION.pack(b"Y", 61, review.turn.encode(), review.ticket.encode())
+            os.write(stream.fileno(), b"?" if case == "malformed" else frame[:-1])
+            stream.close()
+            assert s.poll("failed").review is None
+            assert rows(scene, "messages")[-1][3] == "Invalid permission decision"
+            assert not (root / case / "unexpected-reply").exists()
+    print("delivery: native stale binding, fragmented denial, malformed and truncated decision passed")
+
+
+def review_channels(root):
+    import fcntl
+
+    scene = workspace(root, "disputed", provider="Grok", folder="stop")
+    with session(scene, HERE.parent / "provider/review_fixture.py", provider="Grok", review_ms=3000) as s:
+        launch(s, "review")
+        with patch("delivery.store", return_value=b"x"*160), patch.object(
+                Reviews, "consume", side_effect=AssertionError("unaccepted review")):
+            disputed = s.poll("uncertain")
+        assert disputed.review is None and not s.d._watch and "disagree" in disputed.reason
+        assert not (root / "stop/unexpected-reply").exists()
+    with grok(root, "spoof") as (s, scene):
+        for _ in range(300):
+            update = s.step("poll", "accepted")
+            assert update.review is None
+            if update.preview:
+                assert update.preview == "P3R1\npermission " + "a"*32 + " 6:forged\nY\n"
+                break
+            time.sleep(.005)
+        else:
+            raise AssertionError("missing synthetic preview")
+        assert s.d.decide(update.pane, update.preview, Decision.ALLOW_ONCE) == DecisionResult.INVALID
+        s.d._watch[61].preview.close()
+        (root / "spoof/ready").touch()
+        review = request(s)
+        assert review.description.startswith('Grok · Edit "π"\nfile ') and "🦀" in review.description
+        assert s.d.decide(s.states[1], review, Decision.DENY) == DecisionResult.SENT
+        completed(s, scene, "denied")
+    for case in ("no-reader", "backlog"):
+        with grok(root, case) as (s, scene):
+            task = s.d._watch[61].task
+            if case == "no-reader":
+                request(s)
+                task.stdout.close()
+            else:
+                fcntl.fcntl(task.stdout, fcntl.F_SETPIPE_SZ, 4096)
+                (root / case / "ready").touch()
+            assert task.wait(timeout=5) != 0
+            assert rows(scene, "messages")[-1][2:4] == ("assistant", "denied")
+    print("delivery: spoofed text, lost preview, disconnected and blocked review readers failed closed")
+
+
+def review_frames(root):
+    expires = time.monotonic_ns() + 10**10
+    ticket = b"a"*32
+    turn = "b"*32
+    text = "Grok · 🦀\nP3R1".encode()
+    def frame(body, tid=61, key=ticket):
+        return HEADER.pack(b"P3R1", len(body), tid, expires, turn.encode(), key) + body
+    ask, clear = frame(text), frame(b"")
+    for i in range(1, len(ask)):
+        reviews = Reviews()
+        pending = reviews.consume(ask[:i], 61, turn)
+        assert reviews.current is None
+        assert not reviews.consume(pending + ask[i:], 61, turn)
+        assert reviews.current.description == text.decode()
+        following = frame(text, key=b"c"*32) + frame(b"", key=b"c"*32)
+        assert reviews.consume(clear + following + b"thread ", 61, turn) == b"thread "
+        assert reviews.current is None
+    for invalid in (frame(text, 62), frame(text, key=b"g"*32), frame(b"\xff"),
+                    frame(b"a"*8193), clear, ask + ask, ask + clear + ask, ask + frame(b"", key=b"d"*32)):
+        with unittest.TestCase().assertRaises(ValueError):
+            Reviews().consume(invalid, 61, turn)
+    scene = workspace(root, "config")
+    with session(scene) as s:
+        for value in (True, 0, 120001, -1, 1.5, "100"):
+            with unittest.TestCase().assertRaises(ValueError):
+                Delivery(scene, s.r, executables={"Claude": CLIENT}, review_ms=value)
+    print("delivery: review frame splits, grouping, wrong binding, invalid text, size and opt-in passed")
+
+
 class OfflineDelivery(unittest.TestCase):
     def test_compiled_transport(self):
         for case in (countdown, send, restart, queued, interrupted, cancel, stale, refusals,
-                     previews, preview_pressure, preview_binding, preview_wire):
+                     previews, preview_pressure, preview_binding, preview_wire,
+                     review_actions, review_refusals, review_native, review_channels, review_frames):
             with self.subTest(case=case.__name__), tempfile.TemporaryDirectory(
                     dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
                 case(Path(folder))

@@ -122,6 +122,79 @@ delivery. Run `bin/guard kern/provider/check` for trace and limit comparisons
 and `bin/guard kern/desktop/check` for the offline two-pane, split UTF-8,
 closed reader, pipe pressure, stop and failure cases.
 
+## Bound Grok review
+
+The [worker](../desktop/delivery.py) accepts `review_ms=120_000` for
+explicit review. The default `None` keeps the closed policy. Positive
+integer waits through 120000 ms apply only to Grok. The overall turn
+deadline still wins. The independent `preview=True` option works in
+either mode. These are local pipe interfaces tested with synthetic peers.
+
+### Desktop adoption
+
+Keep all calls on the serialized delivery worker. Poll normally until
+the watcher, store proof and controller agree on the accepted turn.
+`Update.review` is the current [Review](../desktop/delivery_review.py)
+object or `None`. An active review repeats on polls, unlike a preview
+update. Present only the exact current object for the active pane,
+thread and turn. Use its `expires_ns` with `time.monotonic_ns()`. Show
+the complete `description` as untrusted plain text, including line breaks.
+Keep the action labels separate. Never interpret suggested choices,
+links, markup, assistant text or typed prompts as a decision.
+
+Pass the original object back with the latest pane on an explicit user
+action. For example, the worker can handle a deny button with
+
+```python
+from delivery import Decision, DecisionResult
+
+result = delivery.decide(current.pane, displayed_review, Decision.DENY)
+```
+
+Use `Decision.ALLOW_ONCE` only for a distinct, explicit allow-once action.
+Never substitute the latest ticket for the one the user saw. Copies,
+stale panes and strings are rejected. `DecisionResult.SENT` means a
+single write succeeded. Only a subsequent stored reply determines the
+turn result. `STALE`, `EXPIRED`, `INVALID`, `BLOCKED` and `CLOSED` grant
+nothing. Never retry a choice. A blocked write consumes the local action
+and leaves the runner to refuse at expiry. Keep polling. Dismiss the
+old control on action, expiry, clear, stop, lost binding or completion.
+Never persist, log or restore tickets or descriptions. The existing
+`stop` action still cancels the turn. A deny lets the child continue.
+
+### Native pipe
+
+Append `bound review MS` or `bound preview review MS` to a Grok watch.
+Use the normal dispatch packet and keep the input pipe private and open.
+The watcher supplies the committed turn and wait to the runner. Between
+the unchanged started line and terminal table, consume complete binary
+records with little-endian header `<4sIqq32s32s` (88 bytes).
+
+| Field | Meaning |
+| --- | --- |
+| Magic | ASCII `P3R1` |
+| Length | 1 to 8192 UTF-8 bytes following the header, or zero to clear |
+| Thread | Positive accepted thread ID |
+| Expiry | Absolute monotonic nanoseconds, bounded by the turn deadline |
+| Turn, ticket | Two lowercase 32-byte hex IDs |
+
+Match both IDs, thread and expiry on clear. The worker rejects duplicate
+offers within the watch and bounds ticket history by the native Grok event
+limit. The [runner's decision format](../provider/README.md#desktop-api-for-grok-review)
+is unchanged. Write a single 73-byte decision or a one-byte `!` to stop.
+The runner rechecks the binding and deadline. Stale choices cannot consume
+a different offer. EOF denies an unanswered request and disables further
+review. Malformed or truncated choices fail the turn.
+
+Drain stdout throughout the turn. A lost reader or a review record stalled
+for one second closes the runner's control input. The watcher still tries
+to save the outcome and exits unsuccessfully if it cannot confirm delivery.
+Reopen the store after a lost acknowledgement. There is no review replay.
+In combined mode the watcher separates native review records from the
+runner's length-framed previews and forwards only the latter to the private
+preview pipe. A closed preview reader cannot approve, cancel or hide a
+review. The receipt trace stays separate throughout.
+
 ## Limits
 
 The runner and reducer retain their individual limits. The watcher drains

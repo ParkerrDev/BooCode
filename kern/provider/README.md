@@ -98,7 +98,7 @@ For [bound preview](../watch/README.md#live-assistant-preview) the watcher
 adds `--preview` after the deadline and supplies a private pipe on stderr.
 The runner mirrors only decoded assistant deltas as bounded binary records.
 The watcher owns the turn header. This option keeps the ordinary launch
-record, stdout trace and stop byte and cannot be combined with review.
+record, stdout trace and stop byte.
 
 | Rust behavior | Cases |
 | --- | --- |
@@ -262,6 +262,16 @@ desktop mode below can select that option. The launch suite compares each of the
 all three providers, including a multi-root turn with seven staged files.
 
 ## Desktop API for Grok review
+
+For queued sends use [bound watch review](../watch/README.md#bound-grok-review).
+The watcher's private runner modes `--bound-review` and
+`--bound-review-preview` use the same launch and decision input as
+`--review`. They mirror ticket opens and clears to a private stderr pipe
+in addition to the usual stdout trace. Only the latter mode also writes
+assistant delta records there. The watcher recognizes `P3R1` at record
+boundaries, outside the range of valid preview offsets. It never searches
+payloads for event names. Native review descriptions containing NUL are
+refused in bound mode. The executable receives neither pipe nor ticket.
 
 Use private stdin and stdout pipes for one running turn. Start
 `run grok /absolute/path/to/child DEADLINE_MS --review`. Send the normal

@@ -6,11 +6,11 @@ task {
   buf profile[16];
   buf harness[16];
   buf key[32];
-  buf control[4];
+  buf control[73];
   buf packet[4212793];
   buf stream[67108865];
   words ids[4];
-  words fds[3];
+  words fds[5];
   var thread;
   var limit;
   var lean;
@@ -19,7 +19,14 @@ task {
   var sent;
   var received;
   var deadline;
-  var cancelled;
+  var queued;
+  var reviewMs;
+  var lost;
+  buf relay[8280];
+  var relayUsed;
+  var relayEnd;
+  var relaySent;
+  var relayUntil;
   var bound;
   var preview;
   words side[1];
@@ -110,44 +117,77 @@ task {
     return 0;
   }
 
-  # Only the runner keeps stdin open for cancellation after its input.
-  # EOF on the host pipe is normal. A byte requests cancellation.
-  proc cancel_input() {
-    try write(fds[0],control,0,1) else {
-      if errno()==32 { return 0; }
-      return 1;
+  include "review.kn"
+
+  proc wait_io(remaining,n) {
+    let writer=fds[0];
+    let reader=fds[3];
+    var mask=1;
+    var wait=remaining;
+    if sent==n && queued==0 { fds[0]=-1; }
+    if relayUntil!=0 {
+      mask=17;
+      fds[3]=-1;
+      let left=relayUntil-clock_ms();
+      if left<wait { wait=left; }
+      if wait<0 { wait=0; }
     }
+    try let ready=waitfds(fds,5,mask,wait) else {
+      fds[0]=writer;
+      fds[3]=reader;
+      return -1;
+    }
+    fds[0]=writer;
+    fds[3]=reader;
+    if relayUntil!=0 && clock_ms()>=relayUntil {
+      disconnect();
+      return 0;
+    }
+    if ready==0 { return -1; }
+    return ready;
+  }
+
+  # Ordinary sends keep the one-byte stop protocol. Review sends relay
+  # bounded fragments to the runner's existing decision parser, in order.
+  proc control_input() {
+    var width=1;
+    if reviewMs!=0 { width=len(control); }
+    try let got=read(0,control,0,width) else { return 1; }
+    queued=got;
+    fds[2]=-1;
+    return 0;
+  }
+
+  proc control_output() {
+    try write(fds[0],control,0,queued) else {
+      if errno()!=32 { return 1; }
+      queued=0;
+      return 0;
+    }
+    queued=0;
+    if reviewMs!=0 { fds[2]=0; }
     return 0;
   }
 
   proc pump(stage,n) {
     if n==0 && release(0)!=0 { return 1; }
-    while fds[1]>=0 || sent<n {
+    while fds[1]>=0 || sent<n || fds[3]>=0 || relayUntil!=0 {
       let remaining=deadline-clock_ms();
       if remaining<=0 { return 1; }
-      let writer=fds[0];
-      if sent==n && cancelled==0 { fds[0]=-1; }
-      try let ready=waitfds(fds,3,1,remaining) else {
-        fds[0]=writer;
-        return 1;
-      }
-      fds[0]=writer;
-      if ready==0 { return 1; }
-      if ready>=4 {
-        try let got=read(0,control,0,1) else { return 1; }
-        cancelled=got;
-        fds[2]=-1;
-      }
-      if ready%4>=2 && drain(stage)!=0 { return 1; }
-      if ready%2==1 {
+      let ready=wait_io(remaining,n);
+      if ready<0 { return 1; }
+      if bit(ready,16)!=0 { sendSide(); }
+      if bit(ready,8)!=0 && readSide()!=0 { return 1; }
+      if bit(ready,4)!=0 && lost==0 && control_input()!=0 { return 1; }
+      if bit(ready,2)!=0 && drain(stage)!=0 { return 1; }
+      if bit(ready,1)!=0 {
         if sent<n {
           if feed(stage,n)!=0 { return 1; }
         } else {
-          if cancel_input()!=0 { return 1; }
-          cancelled=0;
+          if queued!=0 && control_output()!=0 { return 1; }
         }
       }
-      if sent==n && (stage!=1 || (fds[2]<0 && cancelled==0)) && release(0)!=0 { return 1; }
+      if sent==n && (stage!=1 || (fds[2]<0 && queued==0)) && release(0)!=0 { return 1; }
     }
     return 0;
   }
@@ -183,19 +223,31 @@ task {
   proc invoke(stage,size,n,ms) {
     sent=0;
     received=0;
-    cancelled=0;
+    queued=0;
     deadline=clock_ms()+ms;
     var mode=224;
     if preview==1 && stage!=1 { mode=208; }
+    if reviewMs!=0 && stage==1 { mode=192; }
     try let pid=spawn(spec,size,mode,ids) else { return -1; }
     fds[0]=ids[1];
     fds[1]=ids[2];
     fds[2]=-1;
-    if stage==1 { fds[2]=0; }
+    fds[3]=-1;
+    fds[4]=-1;
+    if stage==1 {
+      fds[2]=0;
+      if reviewMs!=0 {
+        fds[3]=ids[3];
+        fds[4]=1;
+        relayEnd=8;
+      }
+    }
     let error=pump(stage,n);
     let a=release(0);
     let b=release(1);
-    if error==0 && a==0 && b==0 {
+    let c=release(3);
+    relayUntil=0;
+    if error==0 && a==0 && b==0 && c==0 {
       let code=wait_child(pid);
       if code!= -2 { return code; }
     }
@@ -260,7 +312,9 @@ task {
     let at=add_harness(end(put(spec,program(),"provider")));
     let next=add_path(at,5);
     var size=end(putnum(spec,next,limit));
-    if preview==1 && beginPreview()==1 { size=end(put(spec,size,"--preview")); }
+    if preview==1 { preview=beginPreview(); }
+    if reviewMs!=0 { size=reviewArgs(size); }
+    else { if preview==1 { size=end(put(spec,size,"--preview")); } }
     return invoke(1,size,count,limit+10000);
   }
 
@@ -295,27 +349,39 @@ task {
       at=end(putnum(spec,at,ms));
     }
     if invoke(3,at,n,15000)!=0 || received==0 || received>1024 { return 1; }
-    write(1,stream,0,received);
+    if lost==1 { return 1; }
+    if reviewMs!=0 {
+      side[0]=1;
+      try let ready=waitfds(side,1,1,1000) else { return 1; }
+      if ready!=1 { return 1; }
+    }
+    try write(1,stream,0,received) else { return 1; }
     return 0;
   }
 
   proc main() {
-    if argc()==8 || argc()==9 {
+    if argc()<7 || argc()>11 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview] [review MS]]"); }
+    if argc()>7 {
       let option=arg(7,field);
       if !is(field,option,"bound") { fail("watch: unknown mode"); }
       bound=1;
-      if argc()==9 {
+      if argc()==9 || argc()==11 {
         let channel=arg(8,field);
         if !is(field,channel,"preview") { fail("watch: unknown channel"); }
         preview=1;
       }
-    } else {
-      if argc()!=7 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview]]"); }
+      if argc()>=10 {
+        let mode=arg(8+preview,field);
+        if !is(field,mode,"review") { fail("watch: unknown review mode"); }
+        reviewMs=number_arg(9+preview);
+        if reviewMs<1 || reviewMs>120000 { fail("watch: invalid review wait"); }
+      }
     }
     thread=number_arg(3);
     limit=number_arg(6);
     if thread<=0 || limit<=0 || limit>3600000 || path_arg(5)<2 { fail("watch: invalid launch"); }
     name_n=arg(4,profile);
+    if reviewMs!=0 && !is(profile,name_n,"Grok") { fail("watch: review requires Grok"); }
     if is(profile,name_n,"Claude") { name_n=put(harness,0,"claude"); }
     else {
       if is(profile,name_n,"Codex") { name_n=put(harness,0,"codex"); }

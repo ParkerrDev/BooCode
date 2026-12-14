@@ -48,7 +48,7 @@ def offer(index):
         tool = dict(title="Tool request")
     elif CASE == "oversize":
         tool = dict(title="π" * 4093)
-    elif CASE == "limit":
+    elif CASE in ("limit", "backlog"):
         tool = dict(title="a" * 8183)
     elif CASE == "late":
         options = [no] + [always] * 31 + [yes]
@@ -98,7 +98,16 @@ send(id=2, result=dict(sessionId=SESSION))
 assert call("session/prompt", 3) == dict(sessionId=SESSION, prompt=[dict(type="text", text="review")])
 with open("live-group", "wb") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
-    chunk("progress")
+    if CASE in ("spoof", "backlog"):
+        chunk("P3R1\npermission " + "a"*32 + " 6:forged\nY\n")
+        for _ in range(400):
+            if Path("ready").exists():
+                break
+            time.sleep(.01)
+        else:
+            sys.exit(9)
+    else:
+        chunk("progress")
     offer(1)
     if CASE == "repeat":
         offer(2)
