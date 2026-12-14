@@ -29,6 +29,7 @@
       font_cmap();
       font_features(6);
       font_features(7);
+      unicode_mark_features();
       if font_counts[font_face * 2 + 1] == 0 && font_table(8) != 0 {
         fail("unsupported legacy font kerning");
       }
@@ -43,21 +44,55 @@
     if f < 0 || f >= len(text_pixels) { fail("unknown desktop style"); }
     var mono = 0;
     if f == 5 || f == 6 || f == 8 { mono = 1; }
-    font_request[0].first = mono * 3;
-    font_request[0].faces = 3 - mono * 2;
     font_request[0].mono = mono;
     font_request[0].pixels = text_pixels[f];
     font_request[0].weight = text_weights[f];
+    # Select the secondary family first. Rune expects the primary
+    # metrics and request to be active when it calculates a mono cell.
+    font_request[0].first = 3 - mono * 3;
+    font_request[0].faces = 1 + mono * 2;
+    font_select(4);
+    unicode_faces[1] = font_face;
+    font_request[0].first = mono * 3;
+    font_request[0].faces = 3 - mono * 2;
+    font_select(4);
+    unicode_faces[0] = font_face;
     return 0;
   }
 
-  # Stay inside Rune's static Latin shaper. Both families are pinned
-  # and tested for coverage of every scalar admitted here.
-  proc latin(c) {
-    if c == 10 || (c >= 32 && c <= 126) || (c >= 160 && c <= 255 && c != 173) {
-      return 1;
+  # A partial mapping would terminate the Unicode task. Use Rune's
+  # composition and coverage checks before submitting a marked base.
+  proc covered_marks(base, count, f) {
+    set_style(f);
+    var i = 0;
+    while i < 2 {
+      font_face = unicode_faces[i];
+      let covered = unicode_try(0, base, count);
+      if covered == unicode_mark_count[0] + 1 { return 1; }
+      i = i + 1;
     }
-    if c == 8211 || c == 8212 || c == 8216 || c == 8217 ||
-       c == 8220 || c == 8221 || c == 8226 || c == 8230 { return 1; }
+    return 0;
+  }
+
+  # The Rust mono shaper reserves two cells for Han, and applies its
+  # non-ASCII cell rule even when composition starts at an ASCII base.
+  proc mono_widths(count) {
+    let cell = font_cell(from_bits32(u64(font_request[0].pixels)));
+    var i = 0;
+    while i < count {
+      let start = font_clusters[i].start;
+      let c = unicode_scalar(start);
+      var cells_ = 0;
+      if c >= 13312 { cells_ = 2; }
+      if c < 128 && font_clusters[i].stop > start + 1 && font_text[start+1] >= 128 {
+        cells_ = 1;
+      }
+      if cells_ > 0 {
+        let w = cell * f32(cells_);
+        font_clusters[i].width = i64(to_bits(w));
+        font_clusters[i].advance = font_round(f64(w) * f64(16384));
+      }
+      i = i + 1;
+    }
     return 0;
   }

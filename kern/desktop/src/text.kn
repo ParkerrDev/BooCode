@@ -88,6 +88,8 @@
     var i = 0;
     while i < run_count[slot_] {
       let a = atom_count + i;
+      atom_face[a] = cached_face[base+i];
+      atoms[a].glyph = run_clusters[base+i].glyph;
       atoms[a].stop = s + run_clusters[base+i].stop;
       atoms[a].width = run_clusters[base+i].width;
       atoms[a].advance = run_clusters[base+i].advance;
@@ -107,6 +109,8 @@
     run_count[slot_] = count;
     var i = 0;
     while i < count {
+      cached_face[base+i] = unicode_sources[i].face;
+      run_clusters[base+i].glyph = font_clusters[i].glyph;
       run_clusters[base+i].stop = font_clusters[i].stop;
       run_clusters[base+i].width = font_clusters[i].width;
       run_clusters[base+i].advance = font_clusters[i].advance;
@@ -127,12 +131,15 @@
     if slot_ >= 0 && reuse_run(slot_, f, length_, s) == 1 { return 0; }
     set_style(f);
     font_request[0].length = length_;
-    font_measure(4);
+    unicode_measure(4, 2, 0);
     let count = font_metrics[0].count;
+    if font_request[0].mono == 1 { mono_widths(count); }
     if slot_ >= 0 { save_run(slot_, f, length_, count); }
     var i = 0;
     while i < count {
       let a = atom_count + i;
+      atom_face[a] = unicode_sources[i].face;
+      atoms[a].glyph = font_clusters[i].glyph;
       atoms[a].stop = s + font_clusters[i].stop;
       atoms[a].width = font_clusters[i].width;
       atoms[a].advance = font_clusters[i].advance;
@@ -145,7 +152,7 @@
   }
 
   # Inline code uses two narrow spaces on each side for 3.5pt padding.
-  # Outside Rune's repertoire reserve one em per scalar. Combining
+  # Outside Rune's repertoire reserve one em per base. Combining
   # marks, joiners and variation selectors attach without extra width.
   proc special(stop, f, c) {
     var width_ = f32(7) / f32(4);
@@ -156,6 +163,8 @@
         width_ = f32(0);
       }
     }
+    atom_face[atom_count] = 4;
+    atoms[atom_count].glyph = 0;
     atoms[atom_count].stop = stop;
     atoms[atom_count].width = i64(to_bits(width_));
     atoms[atom_count].advance = font_round(f64(width_) * f64(16384));
@@ -166,48 +175,118 @@
     return 0;
   }
 
-  # Bound substitution work even for repeated ligatures. Prefer hard
-  # or word boundaries when a single run exceeds the chunk size.
+  # Keep an entire combining sequence together even when it exceeds
+  # Rune's seven-mark limit. Spaces and LF cannot take attached marks.
+  proc cluster_end(p, end) {
+    var q = decode(p);
+    if cp == 10 || cp == 32 { return q; }
+    while q < end && (ar[q] == 204 || ar[q] == 205) {
+      let next = decode(q);
+      if cp > 879 { return q; }
+      q = next;
+    }
+    return q;
+  }
+
+  proc shapeable(p, stop, f) {
+    let next = decode(p);
+    let base = cp;
+    if next == stop {
+      if unicode_class(base) != 0 { return 1; }
+      return unicode_base(base);
+    }
+    if unicode_base(base) == 0 || stop - next > 14 { return 0; }
+    var q = next;
+    var count = 0;
+    while q < stop {
+      q = decode(q);
+      let category = unicode_class(cp);
+      if category == 0 { return 0; }
+      unicode_insert(cp, category, count);
+      count = count + 1;
+    }
+    return covered_marks(base, count, f);
+  }
+
+  # Keep the base advance and the whole byte interval for unsupported
+  # mark combinations. The original bytes still go to the paint host.
+  proc estimated(p, stop, f) {
+    let next = decode(p);
+    if f != 15 && unicode_base(cp) == 1 {
+      shape_run(p, next - p, f, 0);
+      atoms[atom_count-1].stop = stop;
+      atom_face[atom_count-1] = 4;
+      fallback = fallback + 1;
+    } else {
+      special(stop, f, cp);
+    }
+    return 0;
+  }
+
+  proc shaped_span(p, end, f, dots) {
+    let first = atom_count;
+    shape_run(p, end - p, f, dots);
+    if first > 0 && (ar[p-1] == 32 || ar[p-1] == 45) { atoms[first].soft = 1; }
+    # Preserve the desktop's break opportunity before each Han cluster,
+    # including across a run boundary. The byte positions are absolute.
+    var i = first;
+    var q = p;
+    while i < atom_count {
+      if i > 0 && q < end && ar[q] >= 227 {
+        let next = decode(q);
+        if next <= end && cp >= 13312 { atoms[i].soft = 1; }
+      }
+      q = atoms[i].stop;
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # Flush at a style change or before crossing the work bound, always
+  # between clusters. Prefer a recent word break to splitting a word.
   proc shape(s, n, f, dots) {
     atom_count = 0;
     fallback = 0;
     var p = s;
+    var start = s;
+    var last = s;
+    var face = f;
     let end = s + n;
     while p < end {
-      var face = f;
-      if f < 0 { face = rf[p]; }
+      var style = f;
+      if f < 0 { style = rf[p]; }
+      let stop = cluster_end(p, end);
+      var ok = 0;
+      if style != 15 { ok = shapeable(p, stop, style); }
       let next = decode(p);
-      if face == 15 || latin(cp) == 0 {
-        special(next, face, cp);
-        p = next;
-      } else {
-        var q = next;
-        var last = p;
-        var more = 1;
-        while q < end && more == 1 {
-          if ar[q-1] == 32 || ar[q-1] == 10 { last = q; }
-          if q - p >= 1024 {
-            if last > p + 512 { q = last; }
-            more = 0;
-          } else {
-            let at = decode(q);
-            if (f < 0 && rf[q] != face) || latin(cp) == 0 {
-              more = 0;
-            } else {
-              q = at;
-            }
-          }
-        }
-        var suffix = 0;
-        if q == end { suffix = dots; }
-        let first = atom_count;
-        shape_run(p, q - p, face, suffix);
-        if p > s && (ar[p-1] == 32 || ar[p-1] == 45) { atoms[first].soft = 1; }
-        if suffix == 1 { return 0; }
-        p = q;
+      if p > start && (style != face || ok == 0 || unicode_class(cp) != 0) {
+        shaped_span(start, p, face, 0);
+        start = p;
       }
+      face = style;
+      if ok == 0 {
+        estimated(p, stop, face);
+        start = stop;
+      } else {
+        if stop - start > 1024 {
+          var cut = p;
+          if last > start + 512 { cut = last; }
+          # Include the next base and its marks for pair positioning.
+          # Rewind complete output clusters. A ligature across the cut
+          # must be remeasured from its first original byte.
+          let first = atom_count;
+          shaped_span(start, stop, face, 0);
+          while atom_count > first && atoms[atom_count-1].stop > cut {
+            atom_count = atom_count - 1;
+          }
+          if atom_count == first { fail("no complete cluster before split"); }
+          start = atoms[atom_count-1].stop;
+        }
+        if ar[p] == 32 || ar[p] == 10 { last = next; }
+      }
+      p = stop;
     }
-    if dots == 1 { shape_run(end, 0, f, 1); }
+    if start < end || dots == 1 { shaped_span(start, end, face, dots); }
     return 0;
   }
 
@@ -296,7 +375,7 @@
   }
 
   # Re-shape the actual clipped run with the suffix so substitutions and
-  # kerning at the cut agree with Rune. Never cut through a UTF-8 scalar.
+  # kerning at the cut agree with Rune. Keep marks with their base.
   proc clipped(s, n, f): f64 {
     shape(s, n, f, 1);
     var i = 0;
@@ -309,16 +388,16 @@
   }
 
   proc elided(s, n, f, width_: f32): f32 {
-    let first = decode(s);
+    let first = cluster_end(s, s + n);
     if first == s + n && width_ > f32(0) { return text_max(s, n, f); }
     var lo = s;
     var hi = s + n;
     var best = f64(0);
-    while lo < hi && decode(lo) < hi {
-      var p = (lo + hi) / 2;
-      while p > lo && ar[p] >= 128 && ar[p] < 192 { p = p - 1; }
-      if p == lo {
-        p = decode(lo);
+    while lo < hi && cluster_end(lo, hi) < hi {
+      let mid = (lo + hi) / 2;
+      var p = cluster_end(lo, hi);
+      while p < mid && cluster_end(p, hi) < hi {
+        p = cluster_end(p, hi);
       }
       var q = p;
       while q > s && ar[q-1] == 32 { q = q - 1; }

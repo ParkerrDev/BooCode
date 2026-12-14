@@ -1,3 +1,23 @@
+  # For differential checks, report the face, first glyph and advance
+  # of every original UTF-8 cluster before wrapping or clipping.
+  proc cluster_record(s, total:f32) {
+    op = putnum(out, op, i64(to_bits(total)));
+    var i = 0;
+    while i < atom_count {
+      if op > len(out) - 128 { flush(); }
+      tab();
+      op = putnum(out, op, atoms[i].stop - s);
+      tab();
+      op = putnum(out, op, atom_face[i]);
+      tab();
+      op = putnum(out, op, atoms[i].glyph);
+      tab();
+      op = putnum(out, op, atoms[i].width);
+      i = i + 1;
+    }
+    return 0;
+  }
+
   # Offscreen text probes use the desktop layout routines. Report snapped
   # width and line count, then original advance bits, clusters and fallback
   # scalars before any clipping. No paint host or display is involved.
@@ -8,6 +28,8 @@
     let wc = column(t, put(name, 0, "width"));
     let bc = column(t, put(name, 0, "wrap"));
     let tc = column(t, put(name, 0, "text"));
+    var detail = 0;
+    if tb_cols[t] == 5 && column(t, put(name, 0, "record")) == 4 { detail = 1; }
     var r = 0;
     while r < tb_rows[t] {
       let f = int_cell(t, r, fc);
@@ -20,30 +42,39 @@
       let n = text_n(t, r, tc);
       var measured = text_max(s, n, f);
       let count = atom_count;
-      let missing = fallback;
+      var missing = fallback;
+      set_style(f);
       var total = f32(0);
       var i = 0;
       while i < count {
         total = total + f32(atom_width(i));
+        if atom_face[i] < 4 && (atom_face[i] != unicode_faces[0] ||
+            (atoms[i].glyph == 0 && atoms[i].kind != 2)) {
+          missing = missing + 1;
+        }
         i = i + 1;
       }
-      var lines = hard_lines(s, n);
-      if wrap == 1 {
-        lines = wrap_lines(s, n, f, f32(w));
-        measured = widest;
-      } else {
-        if measured > f32(w) + f32(1) / f32(2) { measured = elided(s, n, f, f32(w)); }
-      }
       if op > len(out) - 128 { flush(); }
-      op = putnum(out, op, snap(measured));
-      tab();
-      op = putnum(out, op, lines);
-      tab();
-      op = putnum(out, op, i64(to_bits(total)));
-      tab();
-      op = putnum(out, op, count);
-      tab();
-      op = putnum(out, op, missing);
+      if detail == 1 {
+        cluster_record(s, total);
+      } else {
+        var lines = hard_lines(s, n);
+        if wrap == 1 {
+          lines = wrap_lines(s, n, f, f32(w));
+          measured = widest;
+        } else {
+          if measured > f32(w) + f32(1) / f32(2) { measured = elided(s, n, f, f32(w)); }
+        }
+        op = putnum(out, op, snap(measured));
+        tab();
+        op = putnum(out, op, lines);
+        tab();
+        op = putnum(out, op, i64(to_bits(total)));
+        tab();
+        op = putnum(out, op, count);
+        tab();
+        op = putnum(out, op, missing);
+      }
       out[op] = 10;
       op = op + 1;
       r = r + 1;

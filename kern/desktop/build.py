@@ -69,8 +69,11 @@ def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     libraries = [f'include "rune/{part}.kn"' for part in (
         "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
-        "font/rules", "font/layout",
+        "font/rules", "font/unicode_rules", "font/compositions", "font/layout",
     )]
+    # FontSource and FontGlyph are declared by the Unicode driver itself.
+    libraries.extend(line for line in (rune / "font/unicode.kn").read_text().splitlines()
+                     if line.startswith("layout Font"))
     libraries.extend(f'include "text/{part}.kn"' for part in
                      ("case", "props/alphabetic", "props/numeric"))
     # The multiline composer only needs vertical reveal.
@@ -80,9 +83,13 @@ def source():
     storage = (rune / "line/storage.kn").read_text()
     storage = re.sub(r"(?m)^  buf line_header:.*$", "", storage)
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    body[1:1] = [storage, 'include "rune/font/storage.kn"', 'include "rune/line/solve.kn"']
-    body[4:4] = [f'include "rune/font/{part}.kn"' for part in
-                 ("sfnt", "cmap", "features", "substitute", "position", "measure")]
+    imports = [storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
+               "  buf atom_face[1048577];", "  buf cached_face[131072];",
+               'include "rune/line/solve.kn"']
+    imports.extend(f'include "rune/font/{part}.kn"' for part in (
+        "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
+    ))
+    body[1:1] = imports
     return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
 
 
