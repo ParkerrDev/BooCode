@@ -37,6 +37,7 @@ mod session;
 mod settings;
 mod sidebar;
 mod speech;
+mod statistics;
 mod unsend;
 mod update;
 mod upstream;
@@ -100,6 +101,7 @@ enum Action {
     Speech(speech::Input),
     Dictate(dictation::Input),
     Limits(limits::Input),
+    Statistics(statistics::Input),
     Harness(String, bool),
     Citation(citations::Input),
     Reference(references::Input),
@@ -703,6 +705,7 @@ impl Studio {
         match action {
             Action::Dictate(input) => self.dictate(input, tx),
             Action::Limits(input) => self.limits(input, tx),
+            Action::Statistics(input) => self.statistics(input),
             Action::Harness(command, lean) => self.write(Change::Harness(command, lean)),
             Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
             Action::Redo(id, version) => self.write(Change::Redo(id, version)),
@@ -942,6 +945,7 @@ impl Studio {
             Event::Failed(error) => self.note = Some(error),
             Event::Usage => self.received_usage(),
             Event::Reset(reply) => self.reset_reply(reply),
+            Event::Statistics(range, report) => self.statistics_loaded(range, *report),
             Event::Sources => self.sources_changed(),
             Event::Refresh => self.refresh(),
             Event::Persisted(error) => self.persisted(error, tx),

@@ -81,9 +81,9 @@ impl Page {
                 "accounts profiles default add enable disable edit model",
             ),
             Self::Usage => (
-                "Usage limits",
+                "Usage",
                 Icon::Models,
-                "providers reset windows quota credits meter",
+                "limits providers reset windows quota credits meter cost tokens statistics models",
             ),
             Self::Workspace => (
                 "Workspace",
@@ -148,6 +148,9 @@ impl Studio {
         if section == Page::Devices {
             self.read_devices();
         }
+        if section == Page::Usage {
+            self.read_statistics();
+        }
         self.settings_filter.clear();
     }
 
@@ -202,6 +205,8 @@ impl Studio {
     fn settings_title(&self, current: Option<Page>, narrow: bool, frame: Frame) -> El {
         let c = self.data.colors;
         let title = current.map_or("No matching settings", |p| p.info().0);
+        // The Usage toggles give way before the page's name does.
+        let toggles = current == Some(Page::Usage) && !narrow;
         let mut top = frame
             .band(row())
             .pr(frame.trailing)
@@ -213,17 +218,11 @@ impl Studio {
                     .color(c.text)
                     .min_w(0.)
                     .grow(1.)
-                    .shrink()
-                    .truncate(),
+                    .truncate()
+                    .shrink_by(if toggles { 0. } else { 1. }),
             );
-        if current == Some(Page::Usage) {
-            top = top.child(small(
-                "refresh-usage",
-                "Refresh usage",
-                Icon::Refresh,
-                c,
-                Action::Refresh,
-            ));
+        if toggles {
+            top = top.child(self.usage_toggles(false));
         }
         if frame.custom {
             top.h(crate::frame::HEIGHT)
@@ -363,7 +362,7 @@ impl Studio {
             Page::Providers => self.harness_settings(self.manage_profiles(list)),
             Page::Accounts => self.accounts_view(list),
             Page::Models => self.model_settings(list),
-            Page::Usage => self.usage_settings(list),
+            Page::Usage => self.usage_settings(list, narrow),
             Page::Workspace => self.workspace_settings(list),
             Page::Devices => self.device_settings(list, narrow),
             Page::Shortcuts => self.help(),
@@ -676,8 +675,17 @@ impl Studio {
             .child(canvas)
     }
 
-    fn usage_settings(&self, list: El) -> El {
-        self.limits_page(list)
+    /// T3's Usage page: limits, or cost and tokens over a range. Narrow
+    /// windows carry the header's toggles at the top of the page instead.
+    fn usage_settings(&self, mut list: El, narrow: bool) -> El {
+        if narrow {
+            list = list.child(self.usage_toggles(true));
+        }
+        if self.accounts.statistics.metric == crate::statistics::Metric::Limits {
+            self.limits_page(list)
+        } else {
+            self.statistics_page(list, narrow)
+        }
     }
 
     pub fn message_style(&self) -> TextStyle {

@@ -47,6 +47,7 @@ pub use send_grace::{MAX_PROMPT_BYTES, SEND_GRACE, local_prompt};
 mod harness;
 mod session;
 pub use harness::{FirstRequest, LEAN_HARNESSES};
+pub mod statistics;
 mod store;
 pub mod thread_link;
 mod timeline;

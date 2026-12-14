@@ -96,6 +96,7 @@ icons! {
     Trash, "Remove", "M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v5M14 11v5";
     Grip, "Move", "M8.4 6a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M14.4 6a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M8.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M14.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M8.4 18a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M14.4 18a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0";
     UndoEdit, "Undo", "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3";
+    Info, "Details", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 16v-4M12 8h.01";
 }
 
 pub fn button(key: impl Into<String>, label: impl Into<String>, c: Colors, action: Action) -> El {

@@ -87,6 +87,21 @@ impl Studio {
             }
         }
     }
+    /// Settings reads what its open page shows, as choosing the page would.
+    fn prepare_settings(&mut self) {
+        match self.section {
+            crate::settings::Page::Voice => self.discover_voices(),
+            crate::settings::Page::Devices => self.read_devices(),
+            crate::settings::Page::Usage => self.read_statistics(),
+            _ => (),
+        }
+        if self.selector.available.is_empty() {
+            self.read_catalog();
+        }
+        self.settings_filter.clear();
+        self.system_colors = crate::theme::Colors::current("system");
+    }
+
     fn prepare_panel(&mut self, panel: Panel, tx: &mut Tx) {
         if panel == Panel::Catalog {
             self.draft_input(crate::drafts::Input::Load(0), tx);
@@ -103,17 +118,7 @@ impl Studio {
         self.devices.confirm = None;
         self.devices.code = None;
         if panel == Panel::Settings {
-            if self.section == crate::settings::Page::Voice {
-                self.discover_voices();
-            }
-            if self.section == crate::settings::Page::Devices {
-                self.read_devices();
-            }
-            if self.selector.available.is_empty() {
-                self.read_catalog();
-            }
-            self.settings_filter.clear();
-            self.system_colors = crate::theme::Colors::current("system");
+            self.prepare_settings();
         }
         if panel == Panel::AddProfile {
             self.settings_filter.clear();

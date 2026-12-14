@@ -542,6 +542,33 @@ even with four panes open. Use the arrows, Page Up, Page Down, Home or End
 to scroll. The list refreshes every two seconds while open. Press **R**
 for an immediate refresh and **Esc** to return to your draft.
 
+### Usage statistics
+
+**Settings > Usage** follows T3 Code's Usage page. **Limits** shows the
+quota windows and reset credits described above. **Cost** and **Tokens**
+count what P3 Code's replies used in the past 24 hours or the last 7, 30
+or 90 days, by this computer's local hour or day. The page gives the total
+and each provider's share, a daily or hourly chart, totals for processed,
+cached and uncached input, output and cache savings, the tokens by type
+and a breakdown by model or by day. Hover the chart for each provider's
+value on that day. Click a model for its cost per million tokens, cache hit
+rate and tokens by type. The page reads the store again each time it opens
+and when you press refresh.
+
+Every number is one a provider reported when its reply finished. Codex,
+Claude Code and OpenCode report tokens with their bundled arguments.
+Claude Code and OpenCode also report cost, and OpenCode's zero cost counts
+as unknown, as in T3. Codex reports no cost, so its replies read
+**Unpriced**. Grok, Antigravity, Brainshell, custom commands and edited
+arguments report no turn totals, so those replies count as not reported
+and the info icon beside the total says how many.
+Cache savings reads **Not reported** because T3 estimates it from its own
+price list and P3 Code keeps none. T3 also reads each provider's own
+transcripts, while P3 Code counts only the replies it ran, so imported
+history and replies from older versions are not included. The totals also
+give the average first request on each harness's own launch and on the
+lean launch.
+
 ### Compare and choose models
 
 Open **Model scores** to browse the top 50 measured variants. Choose a
