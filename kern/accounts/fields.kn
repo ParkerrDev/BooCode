@@ -1,0 +1,15 @@
+  # The core profile projection uses 14 words per definition. Three
+  # optional fields each keep an explicit kind in addition to the span.
+  words metadata[896];
+  words versions_meta[64];
+  words pfirst[64];
+  words pcount[64];
+  words astart[4096];
+  words alen[4096];
+  words lows[64];
+  words lowl[64];
+  words pf[16];
+  buf lit[64];
+  var scan_at;
+  var scan_end;
+  var definitions;
