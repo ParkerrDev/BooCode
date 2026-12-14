@@ -1,7 +1,9 @@
 #!/usr/bin/python3 -I
 """Synthetic child. Check the actual request before emitting any reply."""
+import fcntl
 import json
 import os
+from pathlib import Path
 import sys
 import time
 
@@ -21,7 +23,7 @@ def claude():
     assert sys.argv[1:] == ["-p", "--output-format", "stream-json", "--verbose",
                             "--include-partial-messages"]
     # This must drain concurrently with the prompt, even on a small pipe.
-    sys.stderr.write("diagnostic\n" * 16000)
+    sys.stderr.write("x" * 175999 + "\n")
     sys.stderr.flush()
     prompt = sys.stdin.read()
     case = prompt.split(" ", 1)[0]
@@ -30,6 +32,7 @@ def claude():
     if case == "timeout":
         stall()
     elif case == "cancel":
+        descendant()
         preview("waiting")
         time.sleep(60)
     elif case == "split":
@@ -94,11 +97,38 @@ def claude():
             send(type="stream_event", event=dict(type="message_start", message=dict(
                 usage=dict(input_tokens=n, cache_read_input_tokens=8, cache_creation_input_tokens=10))))
         send(**result, usage=dict(output_tokens=42))
+    elif case == "refusal":
+        print("permission required: Read cannot ask for approval", file=sys.stderr)
+        send(**result)
+    elif case == "labels":
+        send(type="assistant", message=dict(content=[
+            dict(type="tool_use", id="a", name="\u3000Read\t", input=dict(file_path="folder/a\u202eb.rs")),
+            dict(type="tool_use", id="b", name="  One\nTwo\u2067Three\x7f"),
+            dict(type="tool_use", id="c", name="π" * 257)]))
+        send(**result)
+    elif case == "whitespace":
+        send(**dict(result, result="\u3000\t\u00a0"))
+    elif case == "largepreview":
+        preview("x" * 2097153)
+    elif case == "diagnostics":
+        sys.stderr.write("x" * 8388609)
+        sys.stderr.flush()
+        time.sleep(60)
     elif case == "pressure":
         send(**result)
         send(type="system", subtype="after")
     else:
         raise AssertionError(case)
+
+
+def descendant():
+    # Both processes hold the lock. Cancelling only the leader leaves it locked.
+    lock = open("live-group", "wb")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if os.fork() == 0:
+        time.sleep(8)
+        os._exit(1)
+    lock.close()
 
 
 def stall():
@@ -129,6 +159,9 @@ def codex():
     prompt = data["input"][0]["text"]
     case = prompt.split(" ", 1)[0]
     assert data == dict(threadId=tid, input=[dict(type="text", text=case + ' "π"\n')], effort=None)
+    if case == "malformedid":
+        send(id="three", result={})
+        return
     if case == "startup":
         send(id=3, error=dict(message="failed"))
         return
@@ -165,6 +198,9 @@ def codex():
         item("completed", type="webSearch", id="4")
         item("completed", type="dynamicToolCall", id="5", tool="bad name", status="inProgress")
         item("completed", type="imageView", id="6", path="/a/b.png")
+    if case == "emptyusage":
+        notice("thread/tokenUsage/updated", tokenUsage=dict(
+            last=dict(inputTokens=0), total=dict(inputTokens=0, cachedInputTokens=4, outputTokens=0)))
     if case == "usage":
         for n in [10, 18]:
             notice("thread/tokenUsage/updated", tokenUsage=dict(
@@ -178,8 +214,15 @@ def codex():
         return
     if case != "noanswer":
         item("completed", type="agentMessage", text="final")
+    if case == "partial":
+        print(json.dumps(dict(method="turn/completed", params=dict(threadId=tid,
+              turn=dict(id=turn, status="completed")))), end="")
+        return
     send(method="turn/completed", params=dict(threadId=tid, turn=dict(
         id="wrong" if case == "mismatch" else turn, status="failed" if case == "failed" else "completed")))
+    if case == "shutdown":
+        assert not sys.stdin.read()
+        time.sleep(60)
     if case == "exit":
         sys.exit(9)
 

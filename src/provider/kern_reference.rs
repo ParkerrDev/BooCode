@@ -11,7 +11,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-const CASES: &str = include_str!("../../kern/provider/cases");
+const CASES: &str = include_str!("../../kern/provider/reference/cases.txt");
 const FIXTURE: &[u8] = include_bytes!("../../kern/provider/fixture.py");
 
 #[test]
@@ -47,9 +47,11 @@ fn record(dest: &Path) -> Result<()> {
     ensure!(env::var_os("PATH").as_deref() == Some(root.as_os_str()));
     let store = Store::at(root.join("state"))?;
     ensure!(CASES.lines().count() <= 256);
+    fs::write(dest.join("cases.txt"), CASES)?;
     for line in CASES.lines().take(256) {
         let (command, case) = line.split_once(' ').context("bad fixture")?;
         ensure!(matches!(command, "claude" | "codex"));
+        ensure!(case.bytes().all(|c| c.is_ascii_lowercase()));
         ensure!(fs::read(root.join(command))? == FIXTURE);
         let profile = store
             .configured()?

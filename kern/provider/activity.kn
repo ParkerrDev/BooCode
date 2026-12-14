@@ -53,8 +53,9 @@
     var i=end;
     while i>at && text[i-1]!=47 && text[i-1]!=92 { i=i-1; }
     if end-i>160 || countbyte(text,i,end-i,63)>0 || countbyte(text,i,end-i,35)>0 { return 0; }
-    copybytes(detail,0,text,i,end-i);
-    return end-i;
+    let used=label(i,end-i);
+    copybytes(detail,0,cleaned,0,used);
+    return used;
   }
 
   proc symbol(at,n) {

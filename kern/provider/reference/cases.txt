@@ -30,3 +30,12 @@ codex cancel
 codex usage
 codex exit
 codex unexpected
+claude refusal
+claude labels
+claude whitespace
+claude largepreview
+claude diagnostics
+codex shutdown
+codex partial
+codex malformedid
+codex emptyusage

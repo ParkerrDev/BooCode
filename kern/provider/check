@@ -4,5 +4,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/provider.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
+if [[ $# == 1 && $1 == --rust ]]; then
+  cd "$here/../.."
+  export TMPDIR="$work" P3_PROVIDER_REFERENCE="$work/reference"
+  export CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+  cargo test --locked --offline -p omarchycode --lib -- --ignored --exact provider::kern_reference::freeze
+  diff -ru "$here/reference" "$P3_PROVIDER_REFERENCE"
+elif (( $# )); then
+  echo "usage: kern/provider/check [--rust]" >&2
+  exit 64
+fi
 "$KERN" --json build "$here/provider.kn" --include "$here" --io --spawn -o "$work/run"
 python3 -I "$here/compare.py" "$work/run"

@@ -3,10 +3,9 @@
     let n=parts[i].type.length;
     detailLen=0;
     if assistant==1 && same(at,n,put(lit,0,"tool_use"))==1 {
-      titleLen=parts[i].name.length;
-      if titleLen<=0 { return 12; }
-      if titleLen>len(title) { return 19; }
-      copybytes(title,0,text,parts[i].name.start,titleLen);
+      if parts[i].name.length<=0 { return 12; }
+      titleLen=label(parts[i].name.start,parts[i].name.length);
+      copybytes(title,0,cleaned,0,titleLen);
       if is(title,titleLen,"Read") || is(title,titleLen,"read") || is(title,titleLen,"Write") ||
          is(title,titleLen,"write") || is(title,titleLen,"Edit") || is(title,titleLen,"edit") {
         detailLen=filename(parts[i].input.file_path.start,parts[i].input.file_path.length);
@@ -55,7 +54,11 @@
       }
       i=i+1;
     }
-    while places>0 { value=value*10; places=places-1; }
+    while places>0 {
+      if value>1000000000000 { return 19; }
+      value=value*10;
+      places=places-1;
+    }
     number(1,value);
     byte(1,10);
     return 0;

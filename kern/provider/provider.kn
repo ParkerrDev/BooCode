@@ -27,6 +27,8 @@ task {
   buf parts: Part[4096];
   buf history: Activity[4096];
   buf labels[8388608];
+  buf cleaned[1024];
+  buf stderrBytes[8388609];
   buf title[1024];
   buf detail[1024];
   var titleLen;
@@ -123,6 +125,7 @@ task {
     return 0;
   }
 
+  include "labels.kn"
   include "activity.kn"
   include "claude.kn"
   include "codex.kn"
@@ -173,7 +176,7 @@ task {
   }
 
   proc drain() {
-    try let n=read(fds[2],scratch,0,len(scratch)) else { return 1; }
+    try let n=read(fds[2],stderrBytes,diagnostics,len(stderrBytes)-diagnostics) else { return 1; }
     diagnostics=diagnostics+n;
     if diagnostics>8388608 { return 18; }
     if n==0 { return shut(2); }
@@ -247,6 +250,34 @@ task {
     return 0;
   }
 
+  # A headless refusal can arrive on stderr alongside an otherwise valid answer.
+  proc refused() {
+    var at=0;
+    var seen=0;
+    while at<diagnostics && seen<4096 {
+      let end=findbyte(stderrBytes,at,diagnostics-at,10);
+      let prefix=put(lit,0,"permission required:");
+      if end-at>=prefix && cmpbytes(stderrBytes,at,lit,0,prefix)==0 &&
+          findbytes(stderrBytes,at,end-at,lit,0,put(lit,0,"cannot ask for approval"))<end {
+        var n=end-at;
+        if n>0 && stderrBytes[end-1]==13 { n=n-1; }
+        if n>1600 { n=1600; }
+        n=utf8(stderrBytes,at,n)-at;
+        copybytes(text,0,stderrBytes,at,n);
+        var i=0;
+        var chars=0;
+        while i<n && chars<400 { i=i+scalarWidth(i); chars=chars+1; }
+        write(1,lit,0,put(lit,0,"failed The agent stopped early: "));
+        write(1,text,0,i);
+        say(". Allow it in this provider's arguments, then send again.");
+        return 1;
+      }
+      at=end+1;
+      seen=seen+1;
+    }
+    return 0;
+  }
+
   proc report(code) {
     if code==2 { say("timeout"); return 124; }
     if code==3 { say("stopped"); return 130; }
@@ -268,9 +299,7 @@ task {
     if code==26 { say("failed Codex stopped before completing the turn"); return 1; }
     if code==27 { say("failed Missing Codex final reply"); return 1; }
     if code<256 && code!=28 { say("failed Provider pipe unavailable"); return 1; }
-    var i=0;
-    while i<size && (answer[i]==32 || (answer[i]>=9 && answer[i]<=13)) { i=i+1; }
-    if finished==0 || (rpc==0 && (i==size || countbyte(answer,0,size,0)>0)) {
+    if finished==0 || (rpc==0 && (blankReply()==1 || countbyte(answer,0,size,0)>0)) {
       say("failed Provider ended without a complete reply");
       return 1;
     }
@@ -283,6 +312,7 @@ task {
     byte(1,58);
     write(1,answer,0,size);
     byte(1,10);
+    if rpc==0 && refused()==1 { return 1; }
     say("idle");
     return 0;
   }
@@ -299,6 +329,7 @@ task {
     try let ms=parse64(lit,0,digits) else { return 64; }
     if ms<1 || ms>3600000 { return 64; }
     try let prompt=arg(4,promptText) else { return 64; }
+    if utf8(promptText,0,prompt)!=prompt { return 64; }
     promptLen=prompt;
     var mode=192;
     var end=path;
