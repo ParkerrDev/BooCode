@@ -1,10 +1,11 @@
 # Only --deliver may ask the POSIX adapter for a controller or watcher.
   # A status word and the native view accompany every synchronous reply.
-  proc relay(p,n,amount) {
+  proc request_job(p,n,amount,version,index) {
     wire_n=n;
     append_number(slot_id);
     append_number(ids[p]);
     append_number(job_key[p]);
+    append_number(version); append_number(index);
     append_number(amount);
     store32(frame,0,4294967295);
     store32(frame,4,wire_n);
@@ -15,9 +16,14 @@
     result_n=findbyte(wire,0,reply_n,32);
     token_at=result_n+1;
     job_phase[p]=token(); job_key[p]=token(); remains[p]=token();
-    queued_n=token(); shadow_n=token();
+    queue_n[p]=token(); queue_version[p]=token(); queue_index[p]=token();
+    queue_run[p]=token(); following[p]=token();
+    shadow_n=token(); preview_n[p]=token();
     if job_phase[p]<0 || job_phase[p]>5 || job_key[p]<0 || remains[p]<0 ||
-       queued_n<0 || shadow_n<0 || shadow_n>len(shadow) || token_at!=reply_n+1 {
+       queue_n[p]<0 || queue_n[p]>9 || queue_version[p]<0 || queue_index[p]<0 ||
+       (queue_n[p]>0 && queue_index[p]>=queue_n[p]) ||
+       queue_run[p]<0 || queue_run[p]>1 || following[p]<0 || following[p]>1 ||
+       preview_n[p]<0 || preview_n[p]>131072 || shadow_n<0 || shadow_n>len(shadow) || token_at!=reply_n+1 {
       fail("terminal: invalid delivery response");
     }
     var i=0;
@@ -27,8 +33,20 @@
       i=i+got;
     }
     if utf8(shadow,0,i)!=i || findbyte(shadow,0,i,0)!=i { fail("terminal: invalid delivery text"); }
+    let off=p*131072;
+    i=0;
+    while i<preview_n[p] {
+      let got=read(0,preview,off+i,preview_n[p]-i);
+      if got==0 { fail("terminal: missing queued text"); }
+      i=i+got;
+    }
+    if utf8(preview,off,i)!=off+i || findbyte(preview,off,i,0)!=off+i {
+      fail("terminal: invalid queued text");
+    }
     return 0;
   }
+
+  proc relay(p,n,amount) { return request_job(p,n,amount,queue_version[p],0); }
 
   proc action(p,n) { return relay(p,n,0); }
 
@@ -43,20 +61,29 @@
 
   # The session owns the live editor. Retire the temporary durable copy
   # only after a private checkpoint or a verified accepted handoff.
-  proc retire(p,status) {
-    if job_phase[p]!=0 || queued_n!=0 { fail("terminal: pending delivery"); }
+  proc forget_copy(p) {
     action(p,put(wire,0,"edit"));
     if !is(wire,result_n,"edited") { fail("terminal: cannot retire draft"); }
+    if job_phase[p]!=0 || queue_n[p]!=0 { return 0; }
     action(p,put(wire,0,"close"));
     if !is(wire,result_n,"closed") { fail("terminal: cannot unbind delivery"); }
-    delivery[p]=status;
     return 0;
+  }
+
+  proc retire(p,status) {
+    if job_phase[p]!=0 { fail("terminal: pending delivery"); }
+    delivery[p]=status;
+    return forget_copy(p);
   }
 
   proc restore_job(p) {
     if shadow_n>0 {
       let off=p*131072;
       if sizes[p]!=0 && (shadow_n!=sizes[p] || cmpbytes(shadow,0,drafts,off,shadow_n)!=0) {
+        # Keep the newer session draft in place. A restored copy can
+        # only return to the queue without a destination, for review.
+        action(p,put(wire,0,"shelve"));
+        if is(wire,result_n,"paused") { delivery[p]=17; return 0; }
         delivery[p]=15; return 0;
       }
       if sizes[p]==0 {
@@ -65,20 +92,20 @@
       }
       dirty=1; preserve();
       if blocked==1 { return 0; }
+      if job_phase[p]!=0 { return forget_copy(p); }
       return retire(p,14);
     }
+    if queue_n[p]>0 { return 0; }
     return retire(p,0);
   }
 
   proc inspect_job(p) {
     delivery[p]=0; job_key[p]=0; job_phase[p]=0;
+    queue_n[p]=0; queue_run[p]=0; following[p]=0; preview_n[p]=0; queue_version[p]=0;
     if sending==0 || parents[p]!=0 { return 0; }
     action(p,put(wire,0,"inspect"));
     if is(wire,result_n,"empty") { return 0; }
     if !is(wire,result_n,"view") { fail("terminal: unavailable delivery"); }
-    if queued_n!=0 || (job_phase[p]==4 && shadow_n>0) {
-      delivery[p]=13; return 0;
-    }
     if job_phase[p]==4 { delivery[p]=5; return 0; }
     if job_phase[p]!=0 { fail("terminal: invalid recovered delivery"); }
     return restore_job(p);
@@ -92,8 +119,27 @@
     return retire(p,status);
   }
 
+  proc queue_draft(p) {
+    # Stage in the durable controller before clearing the private editor.
+    # On refusal, restore that editor before retiring the staged copy.
+    let n=sizes[p];
+    let a=marks[p];
+    let b=carets[p];
+    relay(p,put(wire,0,"edit"),n);
+    if !is(wire,result_n,"edited") { notice=8; return 0; }
+    sizes[p]=0; marks[p]=0; carets[p]=0;
+    dirty=1; preserve();
+    if blocked==0 { action(p,put(wire,0,"start")); }
+    if blocked==0 && is(wire,result_n,"queued") { return 0; }
+    sizes[p]=n; marks[p]=a; carets[p]=b;
+    dirty=1; preserve();
+    if blocked==0 { forget_copy(p); notice=8; }
+    return 0;
+  }
+
   proc submit(p) {
-    if delivery[p]>=1 && delivery[p]<=5 { return 0; }
+    if delivery[p]==5 || delivery[p]==4 || (delivery[p]==1 && following[p]==0) { return 0; }
+    if sizes[p]==0 && (queue_n[p]>0 || job_phase[p]>0) { return 0; }
     if delivery[p]==13 || delivery[p]==15 { return 0; }
     preserve();
     if blocked==1 { return 0; }
@@ -101,11 +147,15 @@
     let r=lookup(thread_table,ids[p]);
     let profile=cell(thread_table,4,r);
     if parents[p]!=0 || cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 {
-      delivery[p]=12; return 0;
+      if job_phase[p]>0 { notice=8; } else { delivery[p]=12; }
+      return 0;
     }
     if sizes[p]==0 { delivery[p]=16; return 0; }
+    if job_phase[p]>=4 || queue_n[p]>0 || following[p]==1 {
+      return queue_draft(p);
+    }
     action(p,put(wire,0,"bind"));
-    if !is(wire,result_n,"view") || queued_n!=0 || job_phase[p]!=0 || shadow_n>0 {
+    if !is(wire,result_n,"view") || queue_n[p]!=0 || job_phase[p]!=0 || shadow_n>0 {
       delivery[p]=13; return 0;
     }
     relay(p,put(wire,0,"edit"),sizes[p]);
@@ -134,28 +184,46 @@
     }
     if is(wire,result_n,"interrupted") || is(wire,result_n,"reconciled") {
       refresh_needed=1;
+      if shadow_n>0 { return restore_job(p); }
       return retire(p,6);
     }
     delivery[p]=5;
     return 0;
   }
 
-  proc tick_job(p) {
+  proc pause_queue(p) {
+    action(p,put(wire,0,"pause"));
+    if !is(wire,result_n,"paused") { fail("terminal: could not pause queue"); }
+    if delivery[p]==1 { delivery[p]=0; }
+    return 0;
+  }
+
+  proc tick_job(p,visible) {
     action(p,put(wire,0,"tick"));
     if is(wire,result_n,"held") { return 0; }
-    if !is(wire,result_n,"ready") || job_phase[p]!=3 { return cancel_job(p,11); }
+    if !is(wire,result_n,"ready") || job_phase[p]!=3 {
+      if following[p]==1 { return pause_queue(p); }
+      return cancel_job(p,11);
+    }
+    let queued=following[p];
+    if queued==1 && visible==0 { return pause_queue(p); }
     # The controller still owns the held text if interrupted between
     # removing the editor copy and publishing the release ticket.
     let n=sizes[p];
     let a=marks[p];
     let b=carets[p];
-    sizes[p]=0; marks[p]=0; carets[p]=0;
+    if queued==0 { sizes[p]=0; marks[p]=0; carets[p]=0; }
     dirty=1; preserve();
     if blocked==0 { action(p,put(wire,0,"release")); }
     if blocked==1 || !is(wire,result_n,"released") {
       sizes[p]=n; marks[p]=a; carets[p]=b;
       dirty=1; preserve();
       if blocked==1 { delivery[p]=0; return 0; }
+      if queued==1 {
+        if job_phase[p]!=0 { pause_queue(p); }
+        delivery[p]=11;
+        return 0;
+      }
       return cancel_job(p,11);
     }
     if job_phase[p]!=4 { fail("terminal: missing release ticket"); }
@@ -167,7 +235,10 @@
   }
 
   proc stop_job(p) {
-    if delivery[p]==1 && blocked==0 { return cancel_job(p,10); }
+    if delivery[p]==1 && blocked==0 {
+      if following[p]==1 { return pause_queue(p); }
+      return cancel_job(p,10);
+    }
     if delivery[p]==2 || delivery[p]==3 {
       action(p,put(wire,0,"stop"));
       if is(wire,result_n,"stopping") { delivery[p]=4; }
@@ -187,30 +258,11 @@
     }
     if is(wire,result_n,"idle") {
       action(p,put(wire,0,"done"));
+      if job_phase[p]==2 && following[p]==1 { delivery[p]=1; return 0; }
       return retire(p,7);
     }
     var status=9;
     if is(wire,result_n,"stopped") { status=8; }
     action(p,put(wire,0,"error"));
     return retire(p,status);
-  }
-
-  proc service_jobs() {
-    if sending==0 { return 0; }
-    var p=0;
-    while p<pane_count {
-      if delivery[p]==1 && blocked==0 {
-        if quitting==1 { cancel_job(p,10); }
-        else { tick_job(p); }
-      }
-      else {
-        if quitting==0 && delivery[p]>=2 && delivery[p]<=4 { poll_job(p); }
-      }
-      p=p+1;
-    }
-    if refresh_needed==1 && picking==0 && blocked==0 {
-      snapshot(0);
-      refresh_needed=0;
-    }
-    return 0;
   }

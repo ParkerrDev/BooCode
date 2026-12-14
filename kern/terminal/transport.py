@@ -15,8 +15,9 @@ wire.BIN = HERE / ".build"
 
 TARGET = re.compile(rb'workspace route predecessor\n"(' + wire.HEX + rb')" "(' +
                     wire.HASH + rb')" (?:~|"(' + wire.HASH + rb')")\n')
-EVENTS = {"edit", "start", "saved", "tick", "cancel", "release", "stop",
-          "interrupted", "done", "error"}
+QUEUE = {"pause", "resume", "select", "earlier", "later", "withdraw", "begin", "amend"}
+EVENTS = QUEUE | {"edit", "start", "saved", "tick", "cancel", "release", "stop",
+          "interrupted", "done", "error", "shelve"}
 
 
 class Transport:
@@ -63,7 +64,7 @@ class Transport:
             return "uncertain"
         return self.event(pane, "settle", key=pane.token, data=proof)
 
-    def request(self, verb, key, data):
+    def request(self, verb, key, version, index, data):
         thread = self.thread
         pipe = self.controller
         if verb == "inspect" and thread not in pipe.threads:
@@ -107,6 +108,10 @@ class Transport:
         if verb not in EVENTS:
             raise ValueError("Unknown terminal request")
         kwargs = {"key": key}
+        if verb in QUEUE:
+            kwargs.update(key=version, arg=index, data=data)
+        if verb == "shelve":
+            kwargs.update(key=pane.revision, arg=version)
         if verb == "edit":
             kwargs.update(key=pane.revision, data=data)
         if verb in ("start", "release"):
@@ -124,7 +129,7 @@ class Transport:
 
     def relay(self, task, length):
         header = wire.exact(task, length, 384)
-        verb, slot, thread, key, n = header.split()
+        verb, slot, thread, key, version, index, n = header.split()
         slot, self.thread, key, n = map(int, (slot, thread, key, n))
         if not 1 <= slot <= 16 or self.thread <= 0 or (self.slot and slot != self.slot):
             raise ValueError("Invalid terminal send scope")
@@ -132,12 +137,14 @@ class Transport:
             self.slot = slot
             self.controller = wire.Controller(SimpleNamespace(args=self.args, slot=slot), wire.now_ms)
         data = wire.exact(task, n, 131072)
-        result = self.request(verb.decode("ascii"), key, data)
+        result = self.request(verb.decode("ascii"), key, int(version), int(index), data)
         pane = self.panes.get(self.thread)
-        state = (pane.phase, pane.token, pane.seconds, pane.count) if pane else (0, 0, 0, 0)
-        text = pane.draft.text.encode() if pane and result in ("view", "recovered") else b""
-        if len(text) > 131072:
+        state = (pane.phase, pane.token, pane.seconds, pane.count, pane.version,
+                 pane.selected, pane.running, pane.following) if pane else (0,) * 8
+        preview = pane.queue[pane.selected].text.encode() if pane and pane.count else b""
+        text = pane.draft.text.encode() if pane and result in ("view", "recovered", "withdrawn", "reconciled") else b""
+        if max(len(text), len(preview)) > 131072:
             raise ValueError("Oversized durable text")
-        response = " ".join(map(str, (result, *state, len(text)))) + "\n"
-        task.stdin.write(response.encode("ascii") + text)
+        response = " ".join(map(str, (result, *state, len(text), len(preview)))) + "\n"
+        task.stdin.write(response.encode("ascii") + text + preview)
         task.stdin.flush()

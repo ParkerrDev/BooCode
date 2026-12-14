@@ -28,15 +28,15 @@ def rows(store, name):
     return parse(command(store, "table", name, 1).decode()).rows
 
 
-def fixture(root, name):
+def fixture(root, name, profile="Claude"):
     store = synthetic(root, name)
-    project = root / (name + "-project")
+    project = root / ("paired" if profile == "Grok" else name + "-project")
     project.mkdir()
     stat = project.stat()
     # Imported project rows retain the store fixture's boundary representation.
     ops = [Put("projects", 1, (3, "Example", f'["{project}"]', None)),
            Put("folder_identities", 1, (2, 3, str(project), f"{stat.st_dev}:{stat.st_ino}"))]
-    ops.extend(Put("threads", 1, (n, 3, None, "New thread", "Claude", "idle", None))
+    ops.extend(Put("threads", 1, (n, 3, None, "New thread", profile, "idle", None))
                for n in (61, 62))
     files = {op.table: store / f"{op.table}.ktb" for op in ops}
     tables = {key: decode(path.read_bytes()) for key, path in files.items()}
@@ -47,9 +47,9 @@ def fixture(root, name):
     return store, root / (name + "-private")
 
 
-def args(store, private, *ids, slot=None, child=None):
+def args(store, private, *ids, slot=None, child=None, profile="Claude"):
     flags = ["--slot", str(slot)] if slot else []
-    return ["--edit", private, *flags, "--send", "Claude", child or CLIENT, store, *map(str, ids)]
+    return ["--edit", private, *flags, "--send", profile, child or CLIENT, store, *map(str, ids)]
 
 
 def wait(w, marker):
@@ -77,6 +77,23 @@ def success(root):
     assert ticket[11] == PROMPT.decode() and turn[1] == ticket[12] and turn[2] == 62
     assert saved(private, store)[61][-1] == "new 猫" and 62 not in saved(private, store)
     print("terminal send: one timed acceptance, exact ticket, independent typing and reply refresh")
+
+
+def profiles(root):
+    for profile, peer, answer in (("Codex", CLIENT, "final"),
+                                  ("Grok", CLIENT.with_name("grok_fixture.py"), "answer")):
+        store, private = fixture(root, profile.lower(), profile)
+        with window(CLI, *args(store, private, 61, child=peer, profile=profile)) as w:
+            w.screen()
+            w.screen(paste(PROMPT)+SEND, marker=b"Sending in")
+            result = wait(w, b"Completed")
+            assert any(answer in text for _, text in result.values())
+            w.finish(0, QUIT)
+        turn, = rows(store, "reply_turns")
+        ticket, = rows(store, "send_tickets")
+        assert ticket[11:] == (PROMPT.decode(), turn[1])
+        assert rows(store, "messages")[-1][1:4] == (61, "assistant", answer)
+        print(f"terminal send: offline {profile} turn, bound ticket and saved reply")
 
 
 def cancel(root):
@@ -234,7 +251,7 @@ if __name__ == "__main__":
     for name in ("terminal.py", "transport.py"):
         shutil.copyfile(HERE / name, CLI / name)
     failures = []
-    for case in (success, cancel, stale, competing, interrupted, absent):
+    for case in (success, cancel, stale, competing, interrupted, absent, profiles):
         try:
             case(root)
         except Exception as failure:

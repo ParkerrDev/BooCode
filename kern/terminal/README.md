@@ -2,7 +2,7 @@
 
 The terminal opens an explicit local Kern workspace read-only by default.
 An optional plain text composer saves private drafts. Both modes leave
-sending disabled. A separate opt-in enables direct text turns.
+sending disabled. A separate opt-in enables text turns and follow-ups.
 The last saved pane has focus. Supply one through four
 distinct positive thread IDs to choose a different order. Without a
 layout it opens the newest thread, or shows an empty screen with a reload
@@ -66,7 +66,7 @@ at ten lines, and keeps the caret in view when the pane is resized.
 | Ctrl+A, Esc | Select all, or collapse to the caret. |
 | Backspace, Delete | Remove the selection, previous scalar or next scalar. |
 | Enter | Insert LF. Enter still chooses a row in a list. |
-| Ctrl+U or Ctrl+C | Clear the focused draft. |
+| Ctrl+U or Ctrl+C | Clear the focused draft. With delivery enabled, Ctrl+C takes the Stop or pause action first. |
 | Ctrl+W | Park the draft and close the pane. Reopen with Ctrl+O. |
 
 [editor.kn](editor.kn) keeps UTF-8 byte offsets for the anchor and caret.
@@ -119,7 +119,7 @@ The session limit is 68 editors and 16 MiB including encoding. Local
 focus, scroll, zoom and pane order are transient. Editing alone never
 publishes project drafts, changes transcripts or submits prompts.
 
-## Opt-in direct text turns
+## Opt-in text turns
 
 `--send` requires `--edit` and one exact profile name, `Claude`, `Codex`
 or `Grok`, followed by an absolute executable file with execute permission.
@@ -128,20 +128,21 @@ Only existing top-level threads with that profile and settings supported
 by the [bound watcher](../watch/README.md#bound-releases) can send.
 The executable runs in the project with the watcher's normal permissions
 and a provider deadline of 60 seconds. A real program could change
-files or use the network. The tests use only a disposable project and a synthetic
-child. Use the check below to reproduce them.
+files or use the network. Tests use disposable projects and synthetic
+children. Use the check below to reproduce them.
 
 | Key | Action with delivery enabled |
 | --- | --- |
-| Ctrl+S | Start the focused draft's three second countdown. Repeating the key during progress has no effect. |
-| Ctrl+G | Undo before release, or request Stop from a starting or accepted watcher. |
+| Ctrl+S | Start a three-second countdown. During a direct hold a repeated press has no effect. During a turn or with a queue it adds a follow-up. |
+| Ctrl+G | With no queue, undo a direct hold or request Stop from a watcher. With a queue, pause or resume it. |
+| Ctrl+C | Stop the active watcher and pause its queue. With only a timer, cancel a direct hold or pause a queued one. |
 | Ctrl+Y | Check an unconfirmed ticket with the store. Never launch it. |
 | Enter | Insert a newline. |
 | Tab or Ctrl+B then a number | Move focus while another pane counts down or runs. |
 | Ctrl+Q | Exit, cancelling holds and requesting Stop on open watchers. |
 
-Each header shows its own countdown and outcome. Editing the held text
-or beginning a bracketed paste cancels that countdown. A hold stays in
+Each header shows its own countdown and outcome. Editing a direct hold
+or starting a paste cancels its countdown. The held text stays in
 the composer. A released turn frees the composer for new typing, which
 is checkpointed independently. The last saved session slot and thread
 identify the recovery to reopen. Completion refreshes the snapshot while
@@ -163,16 +164,16 @@ The terminal shows stored replies through its normal control filter.
 Raw provider output never reaches the PTY.
 
 1. Checkpoint the editor and bind by thread. Resolve the configured
-   target and intern the full route and predecessor. Start only a
-   direct job. The controller's local commands (`/brain` and `/github`),
+   target and intern the full route and predecessor. The controller's
+   local commands (`/brain` and `/github`),
    blank drafts and unsupported targets stay in the editor. Other text
    uses the normal prompt path. There is no organizer flag.
-2. At the deadline checkpoint the cleared editor while the held text
-   is still durable. Resolve the target again. A mismatch or competing
-   claim restores the original text and selection. Only a fresh
-   `released` result permits `dispatch`. Pass that one packet intact
-   to the bound watcher. The store checks the route and predecessor
-   again inside its acceptance transaction.
+2. At the deadline checkpoint the editor while the held text is still
+   durable. Clear it only for a direct hold. Resolve the target again.
+   A mismatch or competing claim restores a direct draft or pauses a
+   queued item. Only a fresh `released` result permits `dispatch`.
+   Pass that one packet intact to the bound watcher. The store checks the
+   route and predecessor again inside its acceptance transaction.
 3. On `started`, compare the watcher's turn ID with the store's
    `send-resolve` reply and pass its 160 bytes to `settle`. Follow
    the watcher until its matching final row or an interruption. Stop
@@ -187,14 +188,61 @@ Raw provider output never reaches the PTY.
    reload with Ctrl+R. An accepted turn whose watcher disappeared can require
    separate store recovery after its thread lock clears.
 
-If a durable draft differs from the private editor, both copies survive
-and sending pauses on that thread. Review the local text before clearing
-anything. Opening a slot with an empty editor can restore a durable draft.
-There is no automatic merge, retry, queue editing or watcher reattachment.
-A preexisting queue needs separate review. Each private send slot can
-bind up to four threads.
+If a durable draft differs from the private editor, both copies survive.
+The controller parks ordinary recovered text at the head of the paused
+queue without a target. Withdraw it to an empty composer to review it.
+If the queue has no recovery space or the text cannot be queued, sending
+stays blocked. Save the newer text elsewhere before clearing the editor
+and reopening the slot to recover the other copy. There is no automatic
+merge, retry or watcher reattachment. Each private send slot can bind up
+to four threads, including closed panes with pending work.
+
 Attachments, provider prompts for approval, streaming previews, account
 selection and project creation remain outside this terminal.
+
+### Queued follow-ups
+
+Use Ctrl+S with a new draft while a watcher is starting or running, or
+while the pane already has a queue. Up to eight prompts fit per thread.
+The controller reserves a ninth position for interrupted recovery. Full
+queues and rejected submissions keep the draft and its selection. A
+single preview above the composer shows the state, selected position,
+count and clipped text. The first item is next regardless of selection.
+
+| Key with a queue | Effect |
+| --- | --- |
+| Ctrl+G | Pause or resume. Resuming while idle starts a fresh countdown. |
+| Up, Down | Review the previous or next item. A queued countdown pauses on review. |
+| Ctrl+Up, Ctrl+Down | Move the selected item earlier or later. |
+| Esc | Withdraw the selection to an empty composer. If occupied, pause and keep both texts. |
+| Ctrl+O | Pause and edit the selected item. Ctrl+S commits, Esc cancels. Both leave the queue paused. |
+| Ctrl+U | Clear the ordinary draft or the temporary editing text. |
+
+[queue.kn](queue.kn) follows [Rust's terminal outbox](../../src/tui/outbox.rs).
+The opt-in key for adding text remains Ctrl+S so Enter always inserts
+a newline in a composer. While reviewing a queue, Ctrl+K still offers
+the conversation list when idle. Shift+arrows remain available for
+composer selections. During launch, wait for acceptance before opening
+a queue edit. The temporary editor holds focus until it closes. It keeps
+the ordinary draft and both selection offsets in private recovery.
+An interrupted amendment loses only uncommitted changes.
+The original queue item remains durable until a version-checked save.
+Edits keep the original destination and predecessor.
+
+The first item added during an active turn runs after successful
+completion unless paused. A queued timer leaves the ordinary composer
+free for typing. Editing, pausing or withdrawing the queued item revokes
+its timer. The controller checks the original route and predecessor again
+on release. A changed destination, failure, Stop or a hidden pane at the
+deadline prevents automatic continuation. The store commits one ticket
+per release. Only a matching acceptance advances sibling predecessors.
+
+Queues always reopen paused. Reopen the same slot and thread, inspect
+the preview and use Ctrl+G to resume. If a ticket is unconfirmed, use
+Ctrl+Y first. Even successful reconciliation requires an explicit resume.
+Opening a different slot does not move a queue. Changing a paused item's
+text cannot retarget it. Withdraw it and review the destination before a
+fresh submission. No command silently discards a queued item.
 
 ## Native view
 
@@ -261,11 +309,12 @@ Only the opt-in host passes `--deliver TX RX WORKSPACE PROFILE` in
 place of the task's `--edit` arguments. Bit 2 in the frame's pending
 field requests another event after 150 ms of inactivity. Between input
 and screen the task can emit a length of 0xffffffff, followed by a u32
-header length, ASCII fields `verb slot thread token byte-count` and
-exact draft bytes. The adapter returns `result phase token seconds
-queue-count byte-count` plus LF and any recovered UTF-8 bytes. The
-host consumes these control records privately. The viewer and editor
-retain their original frame contract.
+header length, ASCII fields `verb slot thread token version index byte-count`
+and exact draft bytes. The adapter returns `result phase token seconds
+count version selected running following draft-bytes preview-bytes`
+plus LF, any recovered draft and the selected queued text. Both lengths
+are UTF-8 byte counts. The host consumes these control records privately.
+The viewer and editor retain their original frame contract.
 
 The host saves the slave's exact termios state. Its cleanup path restores
 that state, resets styling, shows the cursor, disables bracketed paste
@@ -281,14 +330,17 @@ From the P3 root with the exports above, run
 ```sh
 export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
 bin/guard cargo test --locked --offline --bin omarchycode -- tui::grid::tests::splits_tile tui::transcript::tests::multibyte_text
+bin/guard cargo test --locked --offline --bin omarchycode -- tui::outbox::tests
+bin/guard kern/send/check --rust
 bin/guard kern/terminal/check --rust
 bin/guard rustfmt --edition 2024 --check kern/terminal/reference.rs
 bin/guard shellcheck -x -P SCRIPTDIR kern/terminal/check
 bin/guard python3 -B tests/boundaries.py
 ```
 
-The original two Rust tests passed. The isolated [reference](reference.rs)
-uses the Rust 2024 edition and locked dev dependencies at P3 `d2f6269`,
+The two geometry and transcript tests and both Rust outbox tests passed.
+The isolated [reference](reference.rs) uses the Rust 2024 edition and
+locked dev dependencies at P3 `07e307e`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -324,11 +376,13 @@ an incomplete escape sequence. They checked literal control bytes, NUL,
 malformed UTF-8, the exact 128 KiB limit, overflow, EOF and SIGHUP
 during paste. The PTY cases checked terminal restoration on exit.
 
-[delivery_test.py](delivery_test.py) passed six disposable PTY scenarios.
+[delivery_test.py](delivery_test.py) passed the direct delivery PTY scenarios.
 They exercised the compiled terminal, session, controller, store, watcher
 and receipt path with the [synthetic child](../provider/fixture.py)
-using the Claude preset. No live provider or real terminal was used.
-Codex and Grok share this transport and were not run in this suite.
+using the Claude preset. The same child in Codex app-server mode and
+the [offline Grok child](../provider/grok_fixture.py) each produced one
+bound ticket and the expected saved assistant reply. No live provider
+or real terminal was used.
 
 - A repeated send key produced one ticket and one reply turn. The saved
   prompt and turn ID matched, other-pane typing survived and the reply
@@ -348,10 +402,32 @@ Codex and Grok share this transport and were not run in this suite.
 - Removing the watcher in a disposable build sealed absence, left no
   shared prompt and recovered the exact text in the private editor.
 
+The [send checks](../send/check) compared 26 terminal and 27 desktop
+snapshots and five restart cases against Rust. [queue_test.py](queue_test.py)
+drives the compiled terminal through five disposable PTY scenarios with
+a [local child](follow_child.py) whose completions the fixture controls.
+
+- Save and cancel amendments, reject a local command, move and review
+  items, preserve the ordinary draft and selection, pause a countdown,
+  resume, type during the hold and withdraw to an empty composer.
+- Interrupt a countdown and a temporary edit, reopen in a different
+  pane order and block release on a changed route or predecessor.
+- Fill all eight slots, refuse overflow and Stop the active turn while
+  keeping the queue and newer text.
+- Suppress acknowledgement of the second turn, settle its ticket after
+  restart, check the third item's new predecessor and explicitly resume
+  an amended multiline Unicode prompt. Compare the exact ticket texts.
+- Hide the pane at its deadline, remove only the disposable watcher
+  before resume, verify sealed absence and recover the unbound item
+  without replacing either pane's newer typing.
+
+Codex and Grok coverage is a single direct turn each. Queue, failure
+and interruption scenarios use the Claude protocol fixture.
+
 The checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `4a7f3b3` and concurrent local
+x86-64 Linux with shared Kern master `a8f4474` and concurrent local
 changes. The compiler SHA-256 was
-`7855ce671e7ce2bd88c9547a46f2233f485c4521eee4a0a36a4d1973d93118ea`.
+`d72dde1694d981d42f58277ee064c80ff7f54cf231ba575ec398eb4db6e07143`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.
