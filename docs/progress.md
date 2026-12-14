@@ -1221,6 +1221,46 @@ final result is required. Stop a running turn separately. Copied records
 must fit in a 16 MiB transaction. Sending new files and structured
 citations, live cross-device interruption and iPhone checks remain open.
 
+### Direct Rune hard-break comparison, December 14
+
+Private `89cd15024d7bcd81e337e2bc8e441dea87010a0f` uses public Kern
+`f89404d985150207383a686c8268ee3d450ba61d`, verified on `origin/master`
+with selection fix `becc8181a9c3c542dc63889f6e1a6e0f18a2ec95`.
+Both compilers were built from that export and the compiler input
+manifest passed. This supersedes the earlier frozen-only hard-break
+evidence for the desktop editor profile.
+
+The guarded [Rune replay](../kern/rune-needs/replay.py) passed with
+`kern/rune-needs/check --rust --rtl-stress`. Profile 18 used live hit
+and visual probes linked against the locked Rust editor
+`30b9bd61eef04f10d510a97c65446ed38aa895b8`. Rust received the original
+UTF-8. Only Kern used flag 4. Profile 17 used frozen Rune records.
+Each profile passed the following comparisons on both Linux x86-64 and
+emulated ARM64. Counts are per target.
+
+| Layouts | Lines | Carets | Pointer hits | Directed selections | Key transitions |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 441 | 1579 | 8106 | 68577 | 49431 | 315534 |
+
+Older runners can silently ignore the probe arguments. After the full
+replay I required the `18 live` result and reran the hard-break check
+with freshly linked probes. It passed again. Simulated legacy output
+and frozen profile 18 output both failed as intended. The separate
+punctuation stress cases kept 16 explicit ligature fallbacks.
+
+I rebuilt the private renderer, Rewind readers and terminal against
+the same export. The desktop navigation reference regenerated exactly.
+The geometry, caret, navigation, hit and both Rewind tests passed with
+1,276 pointer positions, 369 geometry replies, 955 navigation steps,
+5,010 hits and 18 Rewind tests. The terminal Rewind, comparison and
+grapheme checks above passed, including the 16 known differences in
+Backspace behavior. Repository inventory and `bin/goal` passed.
+
+These comparisons cover the shared text implementation. The desktop
+still uses its existing visual navigation path. Integrating mixed
+direction selection into that path and testing actual pointer and
+keyboard input on devices remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
