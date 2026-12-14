@@ -5,14 +5,15 @@ reference: it builds the window with Rune, and a reference generator freezes
 what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
-Run `./check` to build the Kern task and compare every element's path,
-role, box, tree order and every measured text width in all three scenes.
+Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
+role, box, tree order and every measured text width in all ten scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
 
 `build.py` joins the fragments in `src/` into one Kern task (Kern has no
-imports yet) after the declarations in `reference/fonts.kn`, and compiles it
+imports yet) with the shared Rune functions from `rune/stick/stick.kn`
+and the declarations in `reference/fonts.kn`, and compiles it
 with `$KERN build --io`. The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
 in 64ths of a point. `compare.py` rebuilds Rune's element paths from those
@@ -31,7 +32,9 @@ lines and compares the boxes with the reference.
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
 | `toolbar.kn` | `view.rs` `toolbar`, `toolbar_actions`, `folder_button` | The bar above the panes |
-| `pane.kn` | `grid.rs`, `view.rs` | One conversation pane, its prompt editor and tools |
+| `grid.kn` | `grid.rs` | Rows, columns, dividers, tabs and zoom |
+| `pane.kn` | `view.rs` | Headers, conversations, draft welcome, prompt editors and tools |
+| `welcome.kn` | `accounts.rs` | Onboarding header, card and enabled provider rows |
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
@@ -43,7 +46,12 @@ lines and compares the boxes with the reference.
 nothing changes how the desktop runs):
 
 ```sh
-P3_KERN_REFERENCE="$PWD/kern/desktop/build/reference" bin/guard cargo test -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/desktop/target"
+export P3_KERN_REFERENCE=$(mktemp -d /var/tmp/desktop-reference.XXXXXXXX)
+bin/guard cargo test --locked --offline -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+for file in kern/desktop/reference/*.kn; do cmp "$file" "$P3_KERN_REFERENCE/${file##*/}" || exit 1; done
+bin/guard kern/desktop/check
 ```
 
 | File | Contents |
@@ -52,8 +60,21 @@ P3_KERN_REFERENCE="$PWD/kern/desktop/build/reference" bin/guard cargo test -p om
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, and the faces table |
 
-Scenes: `chat-black` and `chat-light` (1420 by 900, the sample conversation)
-and `compact-black` (680 by 640, no sidebar). The samples lay out with
+The Rust product at `bf27a81` uses Rune `30b9bd6`. On Linux the ignored tests
+use temporary stores, synthetic conversations and the offscreen renderer.
+
+| Scene | Window in points | What it exercises |
+| --- | --- | --- |
+| `chat-black`, `chat-light` | 1420 by 900 | Single populated conversation |
+| `compact-black` | 680 by 640 | No sidebar, shortened folder and title |
+| `split-black` | 2240 by 550 | Two drafts and maps, first timeline at 41 points, second following |
+| `grid-light` | 1500 by 1000 | Four headers, three histories, one blank pane, both divider axes |
+| `tabs-black` | 620 by 700 | Two tabs with pane two active |
+| `zoom-black` | 1420 by 900 | Pane two maximized |
+| `draft-black`, `empty-light` | 1420 by 900, 680 by 640 | Unsaved pane and empty saved thread with starter buttons |
+| `welcome-black` | 1420 by 900 | Setup page with three eligible synthetic accounts |
+
+The samples lay out with
 Rune's own faces: `check::open` drops its fonts guard before the first
 layout, so `fonts.kn` is measured without one as well.
 
@@ -69,14 +90,25 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Single pane, history, turn map and composer | `grid.rs`, `view.rs`, `minimap.rs` | Whole scenes total 691 boxes and 112 text widths |
+| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 2,317 boxes and 365 text widths across ten complete scenes |
 
-The layout task accepts one populated pane with up to 128 messages and
-4,096 elements. It rejects longer histories before emitting any layout.
+The pane table holds the draft, optional parent and vertical offset per slot.
+An absent offset means follow the tail. Rune `stick_settle` and `stick_far`
+(Kern `32937f8`) resolve offsets and the return button in 64ths of a point.
+The next pass reads each viewport's size and the intersection of its own
+messages. Mutations check that changing a draft or offset leaves the other
+pane unchanged. The check also exercises 17 input refusals, the 128-message
+boundary, equivalent escapes, malformed reference rows and duplicate paths.
+
+The layout task accepts one to four ordered slots, up to 128 messages
+per visible timeline and 4,096 elements across the window. It rejects longer histories before emitting any layout.
 The state file, decoded strings and labels share a 1 MiB arena. The font
-metrics cover the sample characters. A full shaper, split panes, welcome
-and draft views, edit history, attachments, quotes, inspector, pages,
-popups, hit testing, actions, rendering and a running window remain open.
+metrics cover the sample characters and elision fits one scalar at a time.
+Split shares are equal. Starter buttons fit one row. Histories are idle,
+unpaged and free of live jobs. The check compares layout, not paint,
+opacity, text content or resolved styles. Full shaping, resizing, edit
+history, attachments, quotes, inspector, other pages, popups, hit testing,
+actions, rendering and a running window remain open.
 
 ## Kern gaps
 

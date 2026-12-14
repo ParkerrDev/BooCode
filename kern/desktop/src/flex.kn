@@ -132,6 +132,10 @@
 
   # The flex base size: a set size, a percent of the container, or content.
   proc flex_base(c, axis, inner: f32): f32 {
+    # Rune set_grow also sets flex-basis to zero.
+    if ngrow[c] > f32(0) {
+      return f32(0);
+    }
     let fixed = main_fixed(c, axis);
     if fixed >= f32(0) {
       return fixed;
@@ -562,8 +566,30 @@
       }
       c = nnext[c];
     }
-    let over = end - nfy[n] - nfh[n];
-    if over > f32(0) {
+    let r = nscroll[n] - 1;
+    let overflow = end - nfy[n] - nfh[n];
+    let limit = snap(fmax(f32(0), overflow));
+    if !stick_len(limit) {
+      fail("invalid scroll range");
+    }
+    var request = offsets[r];
+    var follow = 0;
+    if request < 0 {
+      follow = 1;
+      request = 0;
+    }
+    let y = stick_settle(1, 1, follow, request, limit, 0, 0, 0);
+    away[r] = stick_far(y, limit, 56 * 64);
+    if away[r] < 0 {
+      fail("invalid scroll range");
+    }
+    var over = f32(y) / f32(64);
+    # Rune stuck_offset keeps a held tail against the viewport when it
+    # falls short by at most half a point.
+    if follow == 1 && overflow < f32(0) && overflow >= -f32(1) / f32(2) {
+      over = overflow;
+    }
+    if over != f32(0) {
       c = nfirst[n];
       while c >= 0 {
         if npin[c] == 0 {
@@ -609,7 +635,7 @@
       }
       c = nnext[c];
     }
-    if nscroll[n] == 1 {
+    if nscroll[n] > 0 {
       stick_bottom(n);
     }
     return 0;

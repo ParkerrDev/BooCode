@@ -88,3 +88,9 @@
     }
     return monogram(s, n, size_);
   }
+
+  proc plain_brand(h) {
+    leaf(0);
+    nw[made] = f32(h) * f32(176) / f32(146);
+    return height(made, h);
+  }

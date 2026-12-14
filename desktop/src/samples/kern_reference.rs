@@ -49,7 +49,7 @@ fn boxes(rt: &Runtime<Studio>) -> Result<String> {
 }
 
 /// How each text element was set and how big Rune laid it out, for checking
-/// the Kern text model; not compared by the check.
+/// the Kern text model, including widths of clipped and wrapped text.
 fn texts(rt: &Runtime<Studio>) -> Result<String> {
     let mut out =
         String::from("\ntable texts {\n  n family size weight line tracking tw th truncate wrap\n");
@@ -120,16 +120,32 @@ fn messages(s: &Studio, out: &mut String) -> Result<()> {
     Ok(())
 }
 
-fn panes(s: &Studio, out: &mut String) -> Result<()> {
-    out.push_str("\ntable panes {\n  number project thread provider\n");
-    for p in s.panes() {
+fn panes(rt: &Runtime<Studio>, out: &mut String) -> Result<()> {
+    out.push_str("\ntable panes {\n  number project thread provider draft scroll parent\n");
+    for p in rt.state.panes().take(4) {
+        let offset = p.target.thread.and_then(|id| {
+            let key = format!("thread-{id}/conversation");
+            let (_, y) = rt.scroll_offset_f64(&key)?;
+            let (_, max) = rt.scroll_max_f64(&key)?;
+            (y < max).then_some(y)
+        });
+        let scroll = match offset {
+            Some(y) => (y * 1000.)
+                .round()
+                .to_i64()
+                .context("invalid offset")?
+                .to_string(),
+            None => "~".into(),
+        };
         writeln!(
             out,
-            "  {} {} {} {}",
+            "  {} {} {} {} {} {scroll} {}",
             p.number,
             p.target.project,
             p.target.thread.map_or("~".into(), |t| t.to_string()),
             cell(Some(&p.provider))?,
+            cell(Some(&p.draft.text))?,
+            p.target.parent.map_or("~".into(), |id| id.to_string()),
         )?;
     }
     out.push_str("}\n");
@@ -140,11 +156,11 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
     let s = &rt.state;
     let p = omarchycode::palette(theme);
     let mut out = String::from(
-        "table window {\n  width height rail inspector sidebar details recent compact theme pane draft\n",
+        "table window {\n  width height rail inspector sidebar details recent compact theme pane expanded welcome\n",
     );
     writeln!(
         out,
-        "  {} {} {} {} {} {} {} {} {} {} {}\n}}\n",
+        "  {} {} {} {} {} {} {} {} {} {} {} {}\n}}\n",
         milli(size.0),
         milli(size.1),
         milli(s.splits.rail()),
@@ -155,7 +171,8 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         i64::from(s.display.compact),
         cell(Some(theme))?,
         s.active.number,
-        cell(Some(&s.active.draft.text))?,
+        i64::from(s.expanded),
+        i64::from(s.panel == Some(crate::Panel::Welcome)),
     )?;
     out.push_str("table palette {\n  background rail surface text muted line accent error\n");
     writeln!(
@@ -164,7 +181,19 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         p.background, p.rail, p.surface, p.text, p.muted, p.line, p.accent, p.error
     )?;
     projects_and_threads(s, &mut out)?;
-    panes(s, &mut out)?;
+    panes(rt, &mut out)?;
+    if s.panel == Some(crate::Panel::Welcome) {
+        out.push_str("\ntable accounts {\n  name command\n");
+        for profile in s.data.profiles.iter().take(64) {
+            writeln!(
+                out,
+                "  {} {}",
+                cell(Some(&profile.name))?,
+                cell(Some(&profile.command))?
+            )?;
+        }
+        out.push_str("}\n");
+    }
     messages(s, &mut out)?;
     Ok(out)
 }
@@ -194,14 +223,118 @@ fn frame(rt: &mut Runtime<Studio>, path: &Path, size: (u32, u32)) -> Result<()> 
     Ok(())
 }
 
-fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Chat,
+    Split,
+    Grid,
+    Tabs,
+    Zoom,
+    Draft,
+    Empty,
+    Welcome,
+}
+
+impl View {
+    fn count(self) -> usize {
+        match self {
+            Self::Grid => 4,
+            Self::Split | Self::Tabs | Self::Zoom => 2,
+            _ => 1,
+        }
+    }
+
+    fn prepare(self, rt: &mut Runtime<Studio>) -> Result<()> {
+        if self.count() > 1 {
+            return self.split(rt);
+        }
+        rt.update(|s, tx| {
+            match self {
+                Self::Draft => s.active.target = crate::Target::blank(s.active.target.project),
+                Self::Empty => {
+                    if let Some(t) = s.data.overview.threads.first_mut() {
+                        t.title = "New thread".into();
+                        if let Some(h) = s.data.histories.get_mut(&t.id) {
+                            h.messages.clear();
+                        }
+                    }
+                }
+                Self::Welcome => s.show(crate::Panel::Welcome, tx),
+                _ => {}
+            }
+            tx.settle();
+        });
+        rt.frame(0.);
+        if matches!(self, Self::Draft | Self::Empty) {
+            anyhow::ensure!(rt.state.blank_draft(&rt.state.active));
+        }
+        Ok(())
+    }
+
+    fn split(self, rt: &mut Runtime<Studio>) -> Result<()> {
+        let drafts = [
+            "Check the cursor.\nThen save.",
+            "Keep this draft.",
+            "Run tests",
+            "",
+        ];
+        rt.update(|s, tx| {
+            for (n, draft) in crate::layout::SLOTS.into_iter().zip(drafts) {
+                let Some(pane) = s.pane_mut(n) else { continue };
+                pane.draft = rune::TextEdit::new(draft);
+                if n == 4 {
+                    pane.target = crate::Target::blank(pane.target.project);
+                }
+                let Some(id) = pane.target.thread else {
+                    continue;
+                };
+                if let Some(h) = s.data.histories.get_mut(&id) {
+                    h.messages = super::dialogue();
+                    let base = i64::from(n).saturating_mul(100);
+                    for m in h.messages.iter_mut().take(4) {
+                        m.id = m.id.saturating_add(base);
+                    }
+                    if n == 2 {
+                        h.messages.pop();
+                    }
+                }
+            }
+            s.activate(2);
+            s.expanded = self == Self::Zoom;
+            tx.settle();
+        });
+        rt.frame(0.);
+        rt.settle_all();
+        anyhow::ensure!(rt.state.panes().count() == self.count());
+        if matches!(self, Self::Split | Self::Grid) {
+            let id = rt
+                .state
+                .pane(1)
+                .and_then(|p| p.target.thread)
+                .context("left thread")?;
+            let key = format!("thread-{id}/conversation");
+            rt.update(|_, tx| tx.scroll_to_instant(key.clone(), 0., 41.));
+            rt.frame(0.);
+            rt.settle_all();
+            anyhow::ensure!(
+                rt.scroll_offset_f64(&key)
+                    .is_some_and(|(_, y)| y.to_bits() == 41_f64.to_bits())
+            );
+        }
+        Ok(())
+    }
+}
+
+fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     let root = tempfile::tempdir()?;
-    let (_store, _ids) = fixture(&root, theme)?;
+    let (store, ids) = fixture(&root, theme)?;
+    store.save_layout(ids.get(..view.count()).context("sample layout")?)?;
     let points = (
         f32::from(u16::try_from(size.0)?),
         f32::from(u16::try_from(size.1)?),
     );
     let mut rt = conversation(&root, points)?;
+    view.prepare(&mut rt)?;
     rt.settle_all();
     rt.frame(0.);
     let head = format!(
@@ -229,16 +362,23 @@ fn kern_reference() -> Result<()> {
     // Render from a folder outside Git, as the render check does.
     let work = tempfile::tempdir()?;
     std::env::set_current_dir(work.path())?;
-    scene(&dir, "chat-black", "black", (1420, 900))?;
-    scene(&dir, "chat-light", "light", (1420, 900))?;
-    scene(&dir, "compact-black", "black", (680, 640))
+    scene(View::Chat, &dir, "chat-black", "black", (1420, 900))?;
+    scene(View::Chat, &dir, "chat-light", "light", (1420, 900))?;
+    scene(View::Chat, &dir, "compact-black", "black", (680, 640))?;
+    scene(View::Split, &dir, "split-black", "black", (2240, 550))?;
+    scene(View::Grid, &dir, "grid-light", "light", (1500, 1000))?;
+    scene(View::Tabs, &dir, "tabs-black", "black", (620, 700))?;
+    scene(View::Zoom, &dir, "zoom-black", "black", (1420, 900))?;
+    scene(View::Draft, &dir, "draft-black", "black", (1420, 900))?;
+    scene(View::Empty, &dir, "empty-light", "light", (680, 640))?;
+    scene(View::Welcome, &dir, "welcome-black", "black", (1420, 900))
 }
 
 /// Faces the Kern window measures text in: (size, weight, mono). The samples
 /// lay out with the desktop's families but without its bundled font:
 /// `check::open` drops its fonts guard before the scenes are laid out, so
 /// these are measured the same way.
-const FACES: [(f32, f32, bool); 9] = [
+const FACES: [(f32, f32, bool); 11] = [
     (12., 400., false),
     (14., 400., false),
     (14., 500., false),
@@ -248,6 +388,8 @@ const FACES: [(f32, f32, bool); 9] = [
     (12., 400., true),
     (14., 670., false),
     (14. * 0.9, 400., true),
+    (27., 560., false),
+    (26., 620., false),
 ];
 
 fn face_style(face: (f32, f32, bool)) -> rune::TextStyle {

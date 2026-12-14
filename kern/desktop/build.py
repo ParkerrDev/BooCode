@@ -14,8 +14,8 @@ FRAGMENTS = (
     "state",
     "text",
     "tree",
-    "flex",
     "emit",
+    "flex",
     "controls",
     "identity",
     "sidebar",
@@ -24,6 +24,8 @@ FRAGMENTS = (
     "messages",
     "minimap",
     "pane",
+    "grid",
+    "welcome",
     "window",
 )
 
@@ -59,9 +61,15 @@ def loader(fonts):
 
 def source():
     fonts = (HERE / "reference" / "fonts.kn").read_text()
+    rune = Path(os.environ["KERN_TREE"]) / "rune"
+    stick = (rune / "stick/stick.kn").read_text()
+    # Kern rejects unused functions. This task restores settled offsets
+    # and checks the tail gap. It has no preceding frame to anchor yet.
+    stick = "\n".join(part for part in re.split(r"(?m)(?=^fn )", stick)
+                      if not part.startswith(("fn stick_candidate(", "fn stick_follows(")))
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
     body.insert(1, loader(fonts))
-    return "\n".join((fonts, "task {", *body, "}", ""))
+    return "\n".join((stick, fonts, "task {", *body, "}", ""))
 
 
 def main():

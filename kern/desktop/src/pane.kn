@@ -1,7 +1,4 @@
-  # grid.rs grid and pane_row, view.rs pane_view, history and composer, and
-  # minimap.rs: the tiles of panes, each a timeline of messages over a
-  # composer. One pane only so far: splits, tabs, pane headers, the blank
-  # draft and the welcome view are not ported yet.
+  # view.rs panes keep their own draft, viewport and turn map.
 
   # "pane-<n>" at ap; returns its end for a suffix.
   proc pane_key(n) {
@@ -16,8 +13,8 @@
     return 0;
   }
 
-  # history's stream: the thread's messages in a column scrolled to its end.
-  proc stream(thread, ps, pn) {
+  # Each stream restores its own offset or follows the end.
+  proc stream(pane, thread, ps, pn) {
     col();
     keyed(cur, put(ar, putnum(ar, put(ar, ap, "thread-"), thread), "/conversation"));
     height(cur, 0);
@@ -28,39 +25,42 @@
     pad(cur, 18, 12, 18, 12);
     center_y(cur);
     truncate(cur);
-    nscroll[cur] = 1;
-    stream_node = cur;
+    nscroll[cur] = pane + 1;
+    stream_node[pane] = cur;
+    mbase = 128 * pane;
     let tc = column(st_messages, put(name, 0, "thread"));
     let ic = column(st_messages, put(name, 0, "id"));
     mcount = 0;
     var r = 0;
     while r < tb_rows[st_messages] {
       if int_cell(st_messages, r, tc) == thread {
-        if mcount >= len(mnode) {
+        if mcount >= len(mid) {
           fail("too many messages for the timeline");
         }
         bubble(r, ps, pn);
-        mnode[mcount] = made;
+        mnode[mbase + mcount] = made;
         mid[mcount] = int_cell(st_messages, r, ic);
         muser[mcount] = role_is(r, 0);
         mcount = mcount + 1;
       }
       r = r + 1;
     }
+    stream_count[pane] = mcount;
     return up();
   }
 
   # Which messages the first layout shows, as Rust's intersection
   # observers record them for the next frame.
-  proc observe() {
-    let top = nfy[stream_node];
-    let bottom = top + nfh[stream_node];
+  proc observe(r) {
+    let base = r * 128;
+    let top = nfy[stream_node[r]];
+    let bottom = top + nfh[stream_node[r]];
     var k = 0;
-    while k < mcount {
-      let n = mnode[k];
-      mvis[k] = 0;
+    while k < stream_count[r] {
+      let n = mnode[base + k];
+      mvis[base + k] = 0;
       if nfy[n] < bottom && nfy[n] + nfh[n] > top {
-        mvis[k] = 1;
+        mvis[base + k] = 1;
       }
       k = k + 1;
     }
@@ -68,38 +68,42 @@
   }
 
   # history: the stream inside the timeline column the turn map sits on.
-  proc timeline(thread, ps, pn) {
+  proc timeline(r, thread, ps, pn) {
     col();
     keyed(cur, putnum(ar, put(ar, ap, "timeline-"), thread));
     grow(cur);
     height(cur, 0);
     min_h0(cur);
     full_w(cur);
-    tl_node = cur;
-    stream(thread, ps, pn);
-    if tl_w > f32(0) {
-      turn_map(thread);
+    tl_node[r] = cur;
+    stream(r, thread, ps, pn);
+    if tl_w[r] > f32(0) {
+      turn_map(thread, r);
     }
     return up();
   }
 
-  # view.rs prompt_editor: the draft in a column 42 to 160 high.
-  proc prompt_editor(n) {
+  # The prompt editor has tighter height bounds inside a split.
+  proc prompt_editor(r, n, multiple) {
     col();
     keyed(cur, put(ar, pane_key(n), "/input"));
     nminh[cur] = f32(42);
     nmaxh[cur] = f32(160);
+    if multiple == 1 {
+      nminh[cur] = f32(30);
+      nmaxh[cur] = f32(84);
+    }
     padx(cur, 6);
     truncate(cur);
-    let c = column(st_window, put(name, 0, "draft"));
+    let c = column(st_panes, put(name, 0, "draft"));
     node(5);
     keyed(cur, put(ar, pane_key(n), "/prompt"));
     full_w(cur);
     nface[cur] = 1;
     nline[cur] = f32(22);
     nwrap[cur] = 1;
-    ntext_s[cur] = text_s(st_window, 0, c);
-    ntext_n[cur] = text_n(st_window, 0, c);
+    ntext_s[cur] = text_s(st_panes, r, c);
+    ntext_n[cur] = text_n(st_panes, r, c);
     up();
     return up();
   }
@@ -154,26 +158,131 @@
   }
 
   # view.rs composer: the card, at most 810 wide, centered in the pane.
-  proc composer(n, thread, ps, pn) {
+  proc composer(r, n, thread, ps, pn, multiple) {
     col();
     center_y(cur);
     full_w(cur);
-    pad(cur, 18, 16, 18, 16);
+    if multiple == 1 {
+      pad(cur, 10, 10, 10, 10);
+    } else {
+      pad(cur, 18, 16, 18, 16);
+    }
     col();
     nmaxw[cur] = f32(810);
     full_w(cur);
-    gap(cur, 16);
-    pad(cur, 12, 12, 12, 12);
-    prompt_editor(n);
+    if multiple == 1 {
+      gap(cur, 6);
+      pad(cur, 9, 9, 9, 9);
+    } else {
+      gap(cur, 16);
+      pad(cur, 12, 12, 12, 12);
+    }
+    prompt_editor(r, n, multiple);
     prompt_tools(n, thread, ps, pn);
     up();
     return up();
   }
 
-  # view.rs pane_view for pane row r, alone in the tiles.
-  proc pane_view(r) {
-    let n = int_cell(st_panes, r, column(st_panes, put(name, 0, "number")));
+  proc pane_status(thread) {
+    let r = thread_index(thread);
+    if r < 0 {
+      return text(0, put(ar, ap, "Draft"));
+    }
+    let c = column(st_threads, put(name, 0, "status"));
+    let s = text_s(st_threads, r, c);
+    let n = text_n(st_threads, r, c);
+    if same(s, n, put(name, 0, "running")) == 1 {
+      return text(0, put(ar, ap, "Working"));
+    }
+    if same(s, n, put(name, 0, "failed")) == 1 {
+      return text(0, put(ar, ap, "Failed"));
+    }
+    if same(s, n, put(name, 0, "stopped")) == 1 {
+      return text(0, put(ar, ap, "Stopped"));
+    }
+    return text(0, put(ar, ap, "Idle"));
+  }
+
+  proc pane_header(n, thread, ps, pn, child) {
+    row();
+    keyed(cur, put(ar, pane_key(n), "/head"));
+    padx(cur, 8);
+    height(cur, 44);
+    center_y(cur);
+    gap(cur, 3);
+    button(put(ar, pane_key(n), "/title"));
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    gap(cur, 6);
+    provider_mark(ps, pn, 16);
+    if thread >= 0 {
+      thread_title(thread);
+    } else {
+      if child == 1 {
+        text(2, put(ar, ap, "New subagent"));
+      } else {
+        text(2, put(ar, ap, "New thread"));
+      }
+    }
+    shrink(made);
+    min_w0(made);
+    truncate(made);
+    up();
+    pane_status(thread);
+    leaf(0);
+    width(made, 4);
+    if thread >= 0 {
+      small(putnum(ar, put(ar, ap, "tree-"), n));
+    }
+    small(put(ar, pane_key(n), "/maximize"));
+    small(put(ar, pane_key(n), "/close"));
+    return up();
+  }
+
+  proc starter(end) {
+    let s = ap;
+    ap = end;
+    button(copy_at(put(ar, ap, "start-"), s, end - s));
+    draw_icon(15);
+    text_at(1, s, end - s);
+    return up();
+  }
+
+  proc starters() {
+    row();
+    center(cur);
+    gap(cur, 7);
+    starter(put(ar, ap, "Explore project"));
+    starter(put(ar, ap, "Review changes"));
+    starter(put(ar, ap, "Run tests"));
+    return up();
+  }
+
+  proc welcome(multiple, child, ps, pn) {
+    col();
+    keyed(cur, put(ar, ap, "welcome"));
+    center(cur);
+    if multiple == 1 {
+      grow(cur);
+      min_h0(cur);
+      provider_mark(ps, pn, 30);
+    } else {
+      gap(cur, 15);
+      plain_brand(46);
+      if child == 1 {
+        text(8, put(ar, ap, "What should this agent do?"));
+      } else {
+        text(8, put(ar, ap, "What are we building?"));
+      }
+    }
+    return up();
+  }
+
+  proc pane_view(r, multiple) {
+    let n = pane_number(r);
     let thread = pane_thread(r);
+    let child = 1 - is_null(st_panes, r, column(st_panes, put(name, 0, "parent")));
     pane_text(r, put(name, 0, "provider"));
     let ps = cell_s;
     let pn = cell_n;
@@ -184,32 +293,27 @@
     shrink(cur);
     full_h(cur);
     ngrow[cur] = f32(100);
-    if thread < 0 || blank_draft(thread) == 1 {
-      fail("the blank draft and welcome views are not ported yet");
+    if tb_rows[st_panes] > 1 {
+      pane_header(n, thread, ps, pn, child);
     }
-    timeline(thread, ps, pn);
-    composer(n, thread, ps, pn);
-    return up();
-  }
-
-  # grid.rs grid: the tiles column holding one row of panes.
-  proc tiles() {
-    if tb_rows[st_panes] != 1 {
-      fail("split panes are not ported yet");
+    let empty = blank_draft(thread);
+    if empty == 1 && multiple == 0 {
+      col();
+      keyed(cur, put(ar, ap, "draft"));
+      grow(cur);
+      min_h0(cur);
+      center(cur);
+      gap(cur, 6);
     }
-    col();
-    keyed(cur, put(ar, ap, "tiles"));
-    grow(cur);
-    shrink(cur);
-    min_h0(cur);
-    pad(cur, 10, 9, 10, 9);
-    row();
-    keyed(cur, put(ar, ap, "row-0"));
-    height(cur, 0);
-    min_h0(cur);
-    shrink(cur);
-    ngrow[cur] = f32(100);
-    pane_view(active_row());
-    up();
+    if empty == 1 {
+      welcome(multiple, child, ps, pn);
+    } else {
+      timeline(r, thread, ps, pn);
+    }
+    composer(r, n, thread, ps, pn, multiple);
+    if empty == 1 && multiple == 0 {
+      starters();
+      up();
+    }
     return up();
   }

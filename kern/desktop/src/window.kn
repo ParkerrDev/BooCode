@@ -9,8 +9,11 @@
     full_w(cur);
     full_h(cur);
     var rail = 0;
-    if win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
+    var available = width_;
+    let setup = win(put(name, 0, "welcome"));
+    if setup == 0 && win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
       rail = 1;
+      available = width_ - win_points(put(name, 0, "rail"));
       sidebar(win_points(put(name, 0, "rail")));
     }
     col();
@@ -19,8 +22,12 @@
     shrink(cur);
     min_w0(cur);
     full_h(cur);
-    toolbar(width_, rail);
-    tiles();
+    if setup == 1 {
+      onboarding();
+    } else {
+      toolbar(width_, rail);
+      tiles(available);
+    }
     up();
     leaf(0);
     keyed(made, put(ar, ap, "window-edge"));
@@ -33,7 +40,11 @@
     cur = -1;
     nodes = 0;
     ap = base_ap;
-    tl_node = -1;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      tl_node[r] = -1;
+      r = r + 1;
+    }
     workspace();
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
@@ -42,12 +53,21 @@
     load_faces();
     read_file(1);
     state_tables();
+    read_panes();
     base_ap = ap;
     build();
-    if tl_node >= 0 {
-      tl_w = nfw[tl_node];
-      tl_h = nfh[tl_node];
-      observe();
+    var r = 0;
+    var again = 0;
+    while r < tb_rows[st_panes] {
+      if tl_node[r] >= 0 {
+        tl_w[r] = nfw[tl_node[r]];
+        tl_h[r] = nfh[tl_node[r]];
+        observe(r);
+        again = 1;
+      }
+      r = r + 1;
+    }
+    if again == 1 {
       build();
     }
     emit();
