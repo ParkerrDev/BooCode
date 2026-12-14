@@ -140,8 +140,8 @@ unsupported bases reserve one em each. Standalone unsupported combining
 marks in that block, U+200B through U+200D, U+2060 and U+FE00 through
 U+FE0F reserve zero. These estimates preserve input bytes. Full
 normalization, bidi, joining scripts, emoji shaping and font discovery
-remain open. Pango still draws text and handles clicks in the GTK host.
-The renderer also offers [native pointer geometry](#native-pointer-geometry).
+remain open. GTK draws text with Pango and uses [native pointer geometry](#native-pointer-geometry)
+for clicks in supported fields. Pango handles the remaining clicks.
 The native comparison excludes rasterization and mark offsets.
 
 The desktop splits near 1,024 bytes for bounded substitution work. It
@@ -316,6 +316,41 @@ IME, soft-line motion and submit remain open.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
 
+### Word editing and clipboard
+
+Ctrl+Left and Ctrl+Right move by word. Hold Shift to extend the selection.
+Ctrl+Backspace and Ctrl+Delete delete to a word boundary. Double-click
+places the caret and sends event 35 to select the word there. These use
+[Rune word editing](../rune-needs/README.md#word-editing) with Unicode 18.
+The full scan accepts up to 65,536 bytes. Deleting an existing selection
+or collapsing it without Shift skips the scan.
+
+Some movements need the ICU4X dictionary. To prepare it from the locked
+desktop dependencies on a machine with the Cargo sources cached, run
+
+```sh
+source kern/env.sh
+CARGO_BUILD_JOBS=2 bin/guard python3 -B kern/desktop/words.py
+```
+
+`kern/verify` also runs this step. The exporter checks the digest of
+495,045 entries against Rune. The generated `build/desktop.words` holds
+7,304,555 bytes and stays out of Git. The editor first loads it when
+movement requires a dictionary. If the file is missing, the unsupported
+move leaves the selection intact and GTK tells you why. Restart after
+installing it. See `rune/word/NOTICE` in Kern before distributing the data.
+With the dictionary present, [word_test.py](word_test.py) checks 10,264
+keyboard actions and 453 selections against the frozen Rune behavior,
+including a separate pass without the dictionary. It also checks undo
+and the scan limit.
+
+Ctrl+C copies the selection, Ctrl+X cuts it and Ctrl+V replaces it with
+clipboard text. A message's Copy button reads its entire saved text from
+the displayed snapshot. Paste accepts up to 128 KiB and checks the space
+available after removing the selection. If the window changes frames or
+starts another operation before the clipboard returns, paste stops and
+asks you to try again at the current selection.
+
 ### Undo and redo
 
 Ctrl+Z and Ctrl+Shift+Z dispatch command 11 with `z` and modifier 2 or
@@ -402,11 +437,12 @@ Click a title, prompt or tab to focus a pane. Type printable characters, select 
 and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
 restore, scroll a conversation, return to its end or pick a turn from the map.
 Click inside the prompt to place the caret or Shift-click to extend the
-selection. Pango uses the displayed line and scroll offset. Kern checks
-the visible editor and UTF-8 boundary. Wheel events move 48 points per step.
+selection. Kern checks the visible editor and UTF-8 boundary. Wheel
+events move 48 points per step. Scrolling by hand keeps the chosen view
+until the next edit or caret move. Caret reveal includes the full
+22-point line so that the first row stays visible.
 Samples and `--store` keep every change in the running window. Closing
-the process discards the drafts. Provider runs, send and OS clipboard
-support remain open in both modes.
+the process discards the drafts. Neither mode sends a provider request.
 
 `workspace_test.py` checks saved and selected panes, including an unloaded
 first turn, a 600,000-byte reply, custom providers and invalid selections.
@@ -580,7 +616,12 @@ publication, sync and timer acknowledgement. Normal use coalesces edits.
 Each pane trial starts with a fresh fixture, types an unsent draft,
 splits and closes the new pane, then compares the surviving editors.
 The time includes both task launches, rendering, handover and durable
-commit. It excludes fixture setup, previous process teardown, GTK, screen
+commit. Each message trial opens saved prompt 1139 in a fresh copy,
+replaces it with two lines of Unicode text and commits the edit. The
+commit includes exporting the edit, handing over the original editors,
+writing and acknowledging the new version. A mixed-case search for
+`ReViEw this` must return the exact saved bytes. The original private
+draft must still be present. Timing excludes fixture setup, previous process teardown, GTK, screen
 presentation and thread pool scheduling. Each row discards four warmups
 and reports a median and nearest-rank p95. This measures a local cost.
 Comparisons against Rust and other products require equivalent workloads.
@@ -644,8 +685,9 @@ It returns `-1` outside a visible multiline editor, for scroll above
 scripts. Keep the host's existing hit test as a fallback. Truncated packets
 and nonempty payloads fail the protocol.
 
-Kern checks clipping before translating into the field, centers short
-content and clamps scroll to the available range. Layout and picking use
+Kern checks clipping before translating into the field and clamps scroll
+to the available range. Short text starts at the top of the message and
+project draft editors and is centered in a composer. Layout and picking use
 the same shaped advances and line breaks. Midpoint ties go to the leading
 edge. A hard line ends before its separator. The result carries no visual
 affinity at a soft wrap. Unicode 18 boundaries keep joined emoji and marks
@@ -658,7 +700,7 @@ offscreen. It compares 1,276 positions on 29 visual lines in ten pinned Rune
 layouts at 780 points, with kerning, marks, missing glyphs, trailing spaces,
 hard separators, empty lines, word wrapping and emergency breaks. Eight real Rust
 presses check both split prompts and forward and backward Shift selections.
-Additional cases cover scrolling, clipping, resize, a centered saved draft,
+Additional cases cover scrolling, clipping, resize, a top-aligned saved draft,
 multibyte replacement and undo, a 65,537-byte prompt and invalid requests.
 The [reference commands](#reference) regenerate both captures. These checks
 exclude Pango, rasterization and GUI input.

@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
 from host import HERE, Display, Workspace
+from catalog import Catalog
+from revision import Revision
 from recovery import Recovery
 
 ORIGINAL = HERE.parent / "store/reference/store"
@@ -81,8 +83,40 @@ def pane_changes(root):
     report("close and save", closes)
 
 
+def messages(root):
+    opens, saves, searches = [], [], []
+    for sample in range(WARMUP + SAMPLES):
+        scene = Workspace(shutil.copytree(ORIGINAL, root / f"edit-{sample}"), editable=True)
+        with closing(Display(scene)) as start:
+            window = start.window
+            window.send(14, 0, 0, 0, "keep this draft")
+            target = next(n for n in window.tree if n.key == "edit-1139")
+            x, y, width, height = target.rect
+            name, args = window.action(0, int(x+width/2), int(y+height/2))
+            assert name == "message"
+            rev = Revision(scene, args)
+            with closing(timed(opens, sample, rev.page)) as editor:
+                w = editor.window
+                w.send(11, 2, 0, 0, "a")
+                w.send(14, 0, 0, 0, "Review this parser.\nKeep café and 雪.")
+
+                def save():
+                    request, data = rev.change(w, 7)
+                    return Display(scene, window.handover(), request, body=data)
+
+                with closing(timed(saves, sample, save)) as after:
+                    assert after.window.editors() == window.editors()
+                    catalog = Catalog(scene, 1)
+                    with closing(timed(searches, sample, catalog.page, "search", 0, b"ReViEw this")) as page:
+                        assert page.window.record(1)[1] == w.record()[1]
+    report("open saved prompt", opens)
+    report("edit and commit", saves)
+    report("search sent prompts", searches)
+
+
 if __name__ == "__main__":
     print("operation                  n   median      p95 (ms)")
     with TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         input_pairs(Path(folder))
         pane_changes(Path(folder))
+        messages(Path(folder))
