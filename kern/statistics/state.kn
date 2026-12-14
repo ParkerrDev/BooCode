@@ -28,4 +28,4 @@
   buf points: Point[5760];
   words ranking[321];
   var providers;
-  var models;
+  var modelCount;

@@ -17,10 +17,11 @@ sys.path.insert(0, str(TREE))
 from forms.log import MAGIC, Delete, Put, record
 from forms.storage import decode, encode
 from forms.table import Table
+from page_test import compare_page
 
 
-def run(root, *args, code=0):
-    p = subprocess.run([BIN, root, "statistics", *args], cwd=WORK, env={}, capture_output=True,
+def run(root, *args, code=0, verb="statistics"):
+    p = subprocess.run([BIN, root, verb, *args], cwd=WORK, env={}, capture_output=True,
                        timeout=15)
     assert p.returncode == code, (args, p.returncode, p.stderr, p.stdout[:100])
     if code:
@@ -34,6 +35,14 @@ def compare(root):
     for case, *args in CASES:
         want = (REF / f"{case}.out").read_bytes()
         got = run(root, *args)
+        page = compare_page(want, run(root, *args, verb="usage-page"))
+        if case == "day":
+            assert page["by_provider"][-4:] == (
+                ("cost only", None, 1, None, 1, 0, 1),
+                ('retired "π"', None, 1, None, None, 0, 1),
+                ("unknown", None, 1, None, None, 0, 1),
+                ("zero", None, 1, 0, 0, 0, 0),
+            )
         if want != got:
             for i, (a, b) in enumerate(zip(want.splitlines(), got.splitlines()), 1):
                 assert a == b, (case, i, a, b)
@@ -95,10 +104,21 @@ def changes(root):
     log.write_bytes(MAGIC + record([Put("reply_usage", 1, row)]))
     got = run(root, *DAY)
     assert b'model "claude" "new" 1 1 0 0 0 0 0 0 ~\n' in got
+    # Isolate a future hour with unknown usage and an explicit free, zero-token reply.
+    args = ("day", "1900000000", "UTC")
+    for value in (None, 0):
+        only = (999, 1, "solo", "isolated", 1900000000, *([value] * 6))
+        context = Put("reply_context", 1, (1, 0, 0))
+        log.write_bytes(MAGIC + record([Put("reply_usage", 1, only), context]))
+        page = compare_page(run(root, *args), run(root, *args, verb="usage-page"))
+        assert page["usage"][0][-3:] == (value, value, None)
+        assert page["first_context"] == ((1, 0), (0, None))
+        assert page["timeline"][-1][1:] == (1, value, value)
     # Long escaped labels would overflow the desktop buffer. No partial report is valid.
     overflow = [Put("reply_usage", 1, (1000+i, i+1, f"m{i}", "\x01"*4096, *row[4:]))
                 for i in range(50)]
     log.write_bytes(MAGIC + record(overflow))
+    run(root, *DAY, code=2, verb="usage-page")
     run(root, *DAY, code=2)
     log.unlink()
     path = root / "reply_usage.ktb"

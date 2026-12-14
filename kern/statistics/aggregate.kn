@@ -13,6 +13,8 @@
     let created=metric(row,7);
     let output=metric(row,8);
     let processed=fresh+cached+created+output;
+    let measured=cl[cell(usageTable,5,row)]>=0;
+    if measured { totals[g].measured=1; }
     totals[g].input=totals[g].input+fresh;
     totals[g].cached=totals[g].cached+cached;
     totals[g].created=totals[g].created+created;
@@ -23,12 +25,15 @@
       totals[g].priced=1;
       totals[g].cost=totals[g].cost+metric(row,10);
     } else {
-      if cl[cell(usageTable,5,row)]>=0 { totals[g].unpriced=totals[g].unpriced+1; }
+      if measured { totals[g].unpriced=totals[g].unpriced+1; }
     }
     if g>=1 && g<=64 {
       let stamp=localTime(integer_at(usageTable,4,row));
       if stamp>=oldest && stamp<oldest+periods*interval {
         let slotIndex=(g-1)*periods+(stamp-oldest)/interval;
+        points[slotIndex].rows=points[slotIndex].rows+1;
+        if measured { points[slotIndex].measured=1; }
+        if cl[cell(usageTable,10,row)]>=0 { points[slotIndex].priced=1; }
         points[slotIndex].tokens=points[slotIndex].tokens+processed;
         points[slotIndex].cost=points[slotIndex].cost+metric(row,10);
       }
@@ -86,14 +91,14 @@
         if providers<=64 { totals[providers].source=row; }
       }
       providerRow(k,row);
-      if cl[cell(usageTable,5,row)]>=0 && models<=256 {
-        if models==0 || compareName(lastModel,row,3)!=0 || compareName(lastModel,row,2)!=0 {
-          models=models+1;
-          if models<=256 { totals[64+models].source=row; }
+      if cl[cell(usageTable,5,row)]>=0 && modelCount<=256 {
+        if modelCount==0 || compareName(lastModel,row,3)!=0 || compareName(lastModel,row,2)!=0 {
+          modelCount=modelCount+1;
+          if modelCount<=256 { totals[64+modelCount].source=row; }
           lastMessage=-1;
         }
-        if models<=256 {
-          let g=64+models;
+        if modelCount<=256 {
+          let g=64+modelCount;
           if messageIndex[k]!=lastMessage { totals[g].replies=totals[g].replies+1; }
           addUsage(g,row);
           lastMessage=messageIndex[k];
@@ -104,7 +109,7 @@
       i=i+1;
     }
     if providers>64 { providers=64; }
-    if models>256 { models=256; }
+    if modelCount>256 { modelCount=256; }
     return 0;
   }
 
@@ -115,6 +120,7 @@
     while i<=providers {
       totals[0].unreported=totals[0].unreported+totals[i].unreported;
       totals[0].unpriced=totals[0].unpriced+totals[i].unpriced;
+      if totals[i].measured==1 { totals[0].measured=1; }
       totals[0].input=totals[0].input+totals[i].input;
       totals[0].cached=totals[0].cached+totals[i].cached;
       totals[0].created=totals[0].created+totals[i].created;
@@ -130,14 +136,14 @@
     return 0;
   }
 
-  proc cost(g) {
+  proc reportedCost(g) {
     if totals[g].priced==0 || (g>0 && totals[g].cost>=4294967296000000) { return -1; }
     return totals[g].cost;
   }
 
   proc higher(a,b) {
     if totals[a].processed>totals[b].processed { return 1; }
-    if a>64 && totals[a].processed==totals[b].processed && cost(a)>0 && cost(a)>cost(b) { return 1; }
+    if a>64 && totals[a].processed==totals[b].processed && reportedCost(a)>0 && reportedCost(a)>reportedCost(b) { return 1; }
     return 0;
   }
 

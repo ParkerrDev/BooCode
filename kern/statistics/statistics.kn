@@ -8,18 +8,23 @@
     return emit_int(v);
   }
 
-  proc summary(g) {
+  proc summary(g,page) {
     if g<=64 { fieldInt(totals[g].threads); }
     fieldInt(totals[g].replies);
     if g<=64 { fieldInt(totals[g].unreported); }
     fieldInt(totals[g].unpriced);
-    fieldInt(totals[g].input);
-    fieldInt(totals[g].cached);
-    fieldInt(totals[g].created);
-    fieldInt(totals[g].output);
-    fieldInt(totals[g].reasoning);
-    fieldInt(totals[g].processed);
-    fieldInt(cost(g));
+    if page==1 && totals[g].measured==0 {
+      var i=0;
+      while i<6 { fieldInt(-1); i=i+1; }
+    } else {
+      fieldInt(totals[g].input);
+      fieldInt(totals[g].cached);
+      fieldInt(totals[g].created);
+      fieldInt(totals[g].output);
+      fieldInt(totals[g].reasoning);
+      fieldInt(totals[g].processed);
+    }
+    fieldInt(reportedCost(g));
     # No provider reports cache savings and the store has no price list.
     if g==0 { fieldInt(-1); }
     return emit(10);
@@ -36,7 +41,7 @@
       if cl[cell(usageTable,2,row)]==0 { emit(126); }
       else { emit_cell_text(tab_first[usageTable]+2,row); }
     }
-    summary(g);
+    summary(g,0);
     if g<=64 {
       var i=0;
       while i<periods {
@@ -61,9 +66,9 @@
     if firstCount[0]>0 { count=count+1; }
     if firstCount[1]>0 { count=count+1; }
     out_n=put(out,0,"usage 1");
-    fieldInt(periods); fieldInt(providers); fieldInt(models); fieldInt(count); emit(10);
+    fieldInt(periods); fieldInt(providers); fieldInt(modelCount); fieldInt(count); emit(10);
     out_n=put(out,out_n,"total");
-    summary(0);
+    summary(0,0);
     var i=0;
     while i<2 {
       if firstCount[i]>0 {
@@ -73,17 +78,22 @@
       i=i+1;
     }
     i=0;
-    while i<periods { periodLabel(i); i=i+1; }
-    rankGroups(1,providers);
-    rankGroups(65,models);
+    while i<periods {
+      room(8);
+      out_n=put(out,out_n,"period ");
+      periodLabel(i); emit(10);
+      i=i+1;
+    }
     i=1;
     while i<=providers { group(ranking[i]); i=i+1; }
     i=65;
-    while i<65+models { group(ranking[i]); i=i+1; }
+    while i<65+modelCount { group(ranking[i]); i=i+1; }
     return flush();
   }
 
-  proc statistics() {
+  include "page.kn"
+
+  proc statistics(page) {
     if dir_n==0 || calendar()!=0 { return 64; }
     read_lock();
     log_load();
@@ -91,5 +101,8 @@
     indexThreads();
     aggregate();
     sumProviders();
+    rankGroups(1,providers);
+    rankGroups(65,modelCount);
+    if page==1 { return usagePage(); }
     return report();
   }
