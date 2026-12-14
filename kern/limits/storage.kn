@@ -23,3 +23,11 @@
   var limit_result;
   var limit_ready;
   words limit_stale[65];
+  buf limit_profiles: LimitProfile[65];
+  words limit_matches[65];
+  # Positive rows are profiles. Negative rows are unmatched readings.
+  words limit_cards[97];
+  var limit_card_count;
+  var limit_profile;
+  var limit_focus;
+  var limit_adding;

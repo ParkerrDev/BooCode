@@ -1,0 +1,123 @@
+  # Profile order and visibility come from a single locked accounts list.
+  # Only linked snapshot rows can accompany a local profile.
+  proc limit_read_profiles() {
+    let t = find_table(put(name, 0, "limit_profiles"));
+    if t != limit_clock - 1 || tb_cols[t] != 7 || tb_rows[t] < 1 || tb_rows[t] > 64 {
+      fail("invalid limits profiles");
+    }
+    let command = column(t, put(name, 0, "command"));
+    var r = 0;
+    while r < tb_rows[t] {
+      if same(text_s(t, r, command), text_n(t, r, command), put(name, 0, "codex")) == 1 {
+        let p = limit_card_count + 1;
+        let title = limit_string(t, r, put(name, 0, "name"), 0);
+        if cb[title] > 48 { fail("invalid profile name"); }
+        limit_profiles[p].title = title;
+        limit_profiles[p].version = limit_number(t, r, put(name, 0, "version"), 9223372036854775807, 0);
+        limit_profiles[p].enabled = limit_number(t, r, put(name, 0, "enabled"), 1, 0);
+        var a = 1;
+        while a <= limit_linked {
+          if limit_equal(title, limit_people[a].title) == 1 {
+            limit_profiles[p].reading = a;
+            limit_matches[a] = p;
+          }
+          a = a + 1;
+        }
+        limit_cards[p] = p;
+        limit_card_count = p;
+      }
+      r = r + 1;
+    }
+    let target_ = limit_number(limit_clock, 0, put(name, 0, "accounts"), 65, 0);
+    if limit_feed == 0 || target_ > 0 { limit_tab = 1; }
+    if target_ > 0 && limit_card_count > 0 {
+      limit_focus = target_ - 1;
+      if target_ > limit_card_count { limit_focus = limit_card_count - 1; }
+    }
+    var a = 1;
+    while a <= limit_linked {
+      if limit_matches[a] == 0 {
+        limit_card_count = limit_card_count + 1;
+        limit_cards[limit_card_count] = 0 - a;
+      }
+      a = a + 1;
+    }
+    return 0;
+  }
+
+  proc limit_visibility(p) {
+    if limit_profiles[p].enabled == 1 { return usage_text(2, put(ar, ap, "In picker")); }
+    return usage_text(0, put(ar, ap, "Hidden"));
+  }
+
+  proc limit_profile_row(p) {
+    if p < 0 { return limit_link(0 - p); }
+    button(putnum(ar, put(ar, ap, "limits-profile-"), p));
+    full_w(cur);
+    height(cur, 42);
+    limit_truncated(2, limit_text(ap, limit_profiles[p].title));
+    limit_space();
+    if limit_profiles[p].reading > 0 { usage_text(0, put(ar, ap, "Snapshot")); }
+    limit_visibility(p);
+    return up();
+  }
+
+  proc limit_accounts_header() {
+    usage_line(42);
+    usage_text(5, put(ar, ap, "Codex profiles"));
+    limit_space();
+    button(put(ar, ap, "limits-add"));
+    usage_label(put(ar, ap, "Add Codex"));
+    up();
+    if limit_feed == 0 { return usage_text(0, put(ar, ap, "No limits feed. Remaining usage is unknown.")); }
+    return usage_text(0, put(ar, ap, "Only local profiles can change the picker."));
+  }
+
+  proc limit_profile_controls(p) {
+    usage_line(40);
+    usage_text(0, put(ar, ap, "Model picker"));
+    limit_space();
+    limit_visibility(p);
+    gap(cur, 10);
+    button(put(ar, ap, "limits-visibility"));
+    if limit_profiles[p].enabled == 1 { usage_label(put(ar, ap, "Hide")); }
+    else { usage_label(put(ar, ap, "Show")); }
+    return up();
+  }
+
+  proc limit_local_card(p) {
+    col();
+    full_w(cur);
+    gap(cur, 8);
+    usage_text(5, limit_text(ap, limit_profiles[p].title));
+    full_w(made);
+    nwrap[made] = 1;
+    limit_profile_controls(p);
+    usage_text(1, put(ar, ap, "No reading for this profile."));
+    usage_text(0, put(ar, ap, "Sign-in status, quota and credits are unknown."));
+    usage_text(0, put(ar, ap, "Sign-in and credit redemption are unavailable."));
+    return up();
+  }
+
+  proc limit_editor() {
+    gap(cur, 10);
+    usage_text(8, put(ar, ap, "Add Codex profile"));
+    usage_text(1, put(ar, ap, "Profile name"));
+    col();
+    full_w(cur);
+    height(cur, 64);
+    page_editor();
+    up();
+    usage_text(0, put(ar, ap, "Use a unique name up to 48 UTF-8 bytes."));
+    usage_text(0, put(ar, ap, "This saves a local profile. Sign-in is unavailable."));
+    usage_line(40);
+    gap(cur, 8);
+    limit_space();
+    button(put(ar, ap, "limits-discard"));
+    usage_label(put(ar, ap, "Cancel"));
+    button(put(ar, ap, "limits-save"));
+    paint_kind[cur] = 1;
+    usage_text(5, put(ar, ap, "Add profile"));
+    up();
+    return up();
+  }

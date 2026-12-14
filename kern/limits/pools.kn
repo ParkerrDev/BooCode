@@ -180,9 +180,10 @@
   proc limit_init() {
     let people = find_table(put(name, 0, "limit_accounts"));
     let windows = find_table(put(name, 0, "limit_windows"));
+    # 512 KiB of profiles, 256 KiB of readings and 4 KiB of page headers.
     if tables != limit_clock + 3 || people != limit_clock + 1 || windows != limit_clock + 2 ||
        tb_rows[limit_clock] != 1 || tb_rows[people] > 64 || tb_rows[windows] > 768 ||
-       tb_cols[people] != 8 || tb_cols[windows] != 6 || ap > 524288 {
+       tb_cols[people] != 8 || tb_cols[windows] != 6 || ap > 790528 {
       fail("invalid limits snapshot");
     }
     limit_now = limit_number(limit_clock, 0, put(name, 0, "now"), 4294967295, 0);

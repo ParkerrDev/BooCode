@@ -96,9 +96,9 @@
     return p;
   }
 
-  proc limit_picker(a) {
-    if limit_people[a].enabled == 1 { return usage_text(0, put(ar, ap, "Enabled")); }
-    return usage_text(0, put(ar, ap, "Hidden"));
+  proc limit_reported(a) {
+    if limit_people[a].enabled == 1 { return usage_text(0, put(ar, ap, "Reported enabled")); }
+    return usage_text(0, put(ar, ap, "Reported hidden"));
   }
 
   proc limit_detail(a) {
@@ -178,6 +178,7 @@
     limit_truncated(2, limit_text(ap, limit_people[a].title));
     limit_truncated(0, limit_detail(a));
     limit_space();
-    limit_picker(a);
+    if limit_people[a].enabled == 0 { usage_text(0, put(ar, ap, "Snapshot · hidden")); }
+    else { usage_text(0, put(ar, ap, "Snapshot · enabled")); }
     return up();
   }

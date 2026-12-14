@@ -11,6 +11,7 @@ if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
 fi
 python3 build.py
 python3 -B ../branch/build.py build/store
+python3 -B ../accounts/build.py build/accounts
 python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0
@@ -49,6 +50,7 @@ timeout 60s python3 -B statistics_test.py || status=1
   timeout 120s python3 -B kern/desktop/reports_test.py "${rust[@]}"
 ) || status=1
 timeout 60s python3 -B limits_test.py || status=1
+timeout 60s python3 -B limits_profiles_test.py || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status

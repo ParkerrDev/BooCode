@@ -1,15 +1,56 @@
 # Usage limits
 
-Press Ctrl+L in the writable Kern workspace to open Usage limits. Ctrl+L
-closes it. Escape backs out of a review or account before leaving the page.
-Ctrl+R reads the supplied file again. A failed reload leaves the current
-renderer in place. Ctrl+U still opens local usage statistics. Ctrl+H still
-opens the harness settings.
+Press Ctrl+L in the writable Kern workspace to open Usage limits. Without a
+feed it opens **Accounts**, lists all configured Codex profiles, including
+hidden ones, and leaves quota, sign-in and credits unknown. A supplied
+snapshot opens **Windows**. Switch to **Accounts** to manage the picker.
 
-The desktop has no account feed. Without a snapshot it says the remaining
-usage is unknown. No sign-in, account management, model picker change or
-credit redemption is connected. The page never reads an account home or
-writes to the store.
+- Open a local profile and choose **Show** or **Hide** to change availability
+  in the model picker. Hiding preserves the profile and its history. The
+  last enabled provider must stay enabled.
+- Choose **Add Codex**, enter a unique name and press Enter or **Add profile**.
+  Use letters, numbers, spaces, periods, underscores, parentheses or hyphens
+  within 48 UTF-8 bytes. The store checks duplicates across all providers.
+  A rejected name stays in the editor. Cancel or Escape discards the edit.
+- Escape backs out of a review or card before closing the page. Ctrl+L
+  closes the list or card. Ctrl+R reloads profiles and the optional file
+  outside the name editor. A failed reload leaves the old renderer in
+  place. Ctrl+U and Ctrl+H still open Usage and Settings from the workspace.
+
+## Local profile contract
+
+Build the [accounts executable](../accounts/README.md) alongside the
+desktop, using `python3 -B ../accounts/build.py build/accounts` from
+`kern/desktop` under the same guard as the desktop build. Both checks
+below do this. The [host](../desktop/limits.py) reads `accounts DIR list`
+once per page from the writable workspace. It passes the native table
+as `limit_profiles` before the clock and the two snapshot tables. The
+[renderer](../desktop/src/limits_profiles.kn) accepts up to 64 rows in
+configuration order and filters on the exact command `codex`. Only the
+store supplies picker visibility, profile names for writes and versions.
+The list has a 512 KiB transport budget, including other adapters' escaped
+commands. An oversized list fails the load without showing partial data.
+
+A linked reading with the exact same name appears on a local card under
+**Snapshot**. This is a display match only. Names with other casing,
+unconfigured names and readings for other adapters get no local controls.
+Snapshot-only cards show reported visibility. A reading never changes
+the actual picker. No file proves a current sign-in or authorizes a credit
+operation. Sign-in and redemption are unavailable.
+
+The native action for Show or Hide carries a list position for paging,
+the displayed version and the exact UTF-8 name bytes. The host sends the
+name and version to `accounts DIR show` or `hide`. A concurrent change
+requires a reload and a fresh choice. Add sends a single length-prefixed
+name with the built-in Codex command and arguments to `accounts DIR add`.
+It creates a local definition with no home, usage path or collector ID.
+The accounts binary validates the new list and commits under its store
+lock. No provider process starts and no account home is opened.
+
+After a write, the page reads the updated list and reuses its validated
+snapshot. A refresh failure after a successful write is reported separately.
+The name field uses the limits renderer's private editor. The workspace
+prompt, selection and undo history remain in the parked renderer.
 
 ## Snapshot contract for the account workstream
 
@@ -35,7 +76,7 @@ table limit_windows {
 ```
 
 - Kind 0 rows are linked accounts, first in display order, at most 32.
-  Model picker visibility (`enabled`) is independent of `signed_in`.
+  Reported visibility (`enabled`) is independent of `signed_in`.
   Hidden accounts still contribute to pooled usage. A signed-out account
   without a reading still has a card. Keep names unique among linked rows.
 - Kind 1 is a fallback provider. Kind 2 is a fallback with the Codex command.
@@ -92,6 +133,13 @@ export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=
 bin/guard kern/limits/check --rust
 bin/guard kern/desktop/check
 ```
+
+The [profile tests](../desktop/limits_profiles_test.py) run the actual
+accounts and desktop binaries against disposable KTB1 stores. They exercise
+both sizes, hidden and unmatched rows, Unicode names, 64 profiles, rejected
+updates, concurrent version changes, stale readings and parked draft undo.
+The [snapshot tests](../desktop/limits_test.py) cover the separate review
+protocol and the no-feed state.
 
 The optional Rust check uses the workspace lockfile at P3 `054b2c5`
 and Rune `30b9bd6` on Linux x86-64. It compiles a disposable test with

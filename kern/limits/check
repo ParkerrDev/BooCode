@@ -12,4 +12,6 @@ fi
 cd kern/desktop
 python3 -B build.py
 python3 -B ../branch/build.py build/store
+python3 -B ../accounts/build.py build/accounts
 timeout 60s python3 -B limits_test.py
+timeout 60s python3 -B limits_profiles_test.py
