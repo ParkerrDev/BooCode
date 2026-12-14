@@ -25,7 +25,12 @@ def claude():
     # This must drain concurrently with the prompt, even on a small pipe.
     sys.stderr.write("x" * 175999 + "\n")
     sys.stderr.flush()
-    prompt = sys.stdin.read()
+    first = sys.stdin.readline()
+    if first == 'earlyclose "π"\n':
+        os.close(0)
+        send(type="result", subtype="success", result="read enough")
+        return
+    prompt = first + sys.stdin.read()
     case = prompt.split(" ", 1)[0]
     assert prompt == case + ' "π"\n' + ("x" * 96000 if case == "pressure" else "")
     result = dict(type="result", subtype="success", result="final")
@@ -184,6 +189,13 @@ def codex():
     if case == "cancel":
         notice("item/agentMessage/delta", delta="waiting")
         time.sleep(60)
+    if case == "brokenrpc":
+        with open("live-group", "wb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            os.close(0)
+            send(id=77, method="item/commandExecution/requestApproval", params=dict(threadId=tid))
+            time.sleep(5)
+        return
     if case == "approval":
         for ident in [77, 'ab"cd']:
             send(id=ident, method="item/commandExecution/requestApproval", params=dict(threadId=tid))

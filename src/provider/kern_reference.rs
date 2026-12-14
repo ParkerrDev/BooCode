@@ -59,7 +59,7 @@ fn record(dest: &Path) -> Result<()> {
             .find(|p| p.command == command)
             .context("missing builtin")?;
         let mut text = format!("{case} \"π\"\n");
-        if case == "pressure" {
+        if matches!(case, "pressure" | "earlyclose") {
             text.push_str(&"x".repeat(96_000));
         }
         let watch = (case != "timeout")

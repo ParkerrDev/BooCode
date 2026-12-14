@@ -2,7 +2,7 @@
 
 Run `bin/guard kern/provider/check` from the repository root on x86-64 Linux.
 The check builds `provider.kn` with `--include kern/provider --io --spawn`
-and compares stdout, stderr and status against 41 frozen Rust traces.
+and compares stdout, stderr and status against 42 frozen Rust traces.
 Eight additional launch checks reject unknown protocols, relative paths,
 invalid timeouts, non-UTF-8 prompts and missing executables or directories.
 Only the synthetic child runs.
@@ -31,6 +31,8 @@ Rust reference revision `bf27a81` with its locked dependencies. Kern
 `8d2f2f0` added child processes, `0219c46` added JSON record I/O and
 `a5e100b` and `e02f0a5` corrected number, array and null handling.
 Kern `364b3e3` added the source includes used by this task.
+Kern `ae36079` added checked writes so a broken pipe can be handled before
+the runner exits.
 
 ## Boundary
 
@@ -49,6 +51,7 @@ Bad arguments exit 64 and a launch failure exits 127.
 | Broken JSON, provider failure and data after a result | malformed, truncated, failed, extra |
 | Cancel after a live preview, deadline after both pipes close | cancel, timeout |
 | Simultaneous 96,000-byte prompt tail and 176,000 bytes on stderr | pressure |
+| Child closes stdin before the 96,000-byte tail finishes and still returns a valid result | earlyclose |
 | Claude tool lifecycle, duplicate result, input and cache tokens, per-model costs and first context | tools, models, context |
 | Claude missing tool ID, rejected execution, NUL and oversized reply | incomplete, denied, null, big |
 | Claude refusal on stderr after a valid result, control and direction characters in tool labels, Unicode whitespace | refusal, labels, whitespace |
@@ -65,7 +68,9 @@ Rust turns and a 5-second Kern deadline. The runner caps the stream at
 2 MiB each and accepts fewer than 262,144 lines. The cancellation test
 waits for a live preview before sending a byte. The Claude fixture forks
 a second process holding a lock so the check can detect a surviving child.
-A completed Codex turn gets up to two seconds to shut down.
+A completed Codex turn gets up to two seconds to shut down. An additional
+Kern test closes the Codex input pipe before a required RPC response and
+checks the error and release of a child-held lock.
 
 ## Scope
 
@@ -87,6 +92,4 @@ arena is 32 MiB including nested values. The Rust product still handles
 profiles, persistence, files, notices, steering, hooks, other providers
 and interactive permission tickets. Open differences include malformed
 Codex diagnostics, lossy UTF-8 handling in stderr refusals, long model
-names, record limits and recovery from a child closing stdin early.
-The compiler at `133c6d7` rejects `try write` with E78. On this compiler a
-broken input pipe can still end the task before it reaps the child.
+names and record limits.

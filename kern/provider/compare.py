@@ -22,7 +22,7 @@ def check_group():
 
 
 def exercise(provider, case, expected):
-    prompt = case + ' "π"\n' + ("x" * 96000 if case == "pressure" else "")
+    prompt = case + ' "π"\n' + ("x" * 96000 if case in ("pressure", "earlyclose") else "")
     deadline = "500" if case == "timeout" else "5000"
     args = [RUN, provider, HERE / "fixture.py", deadline, prompt, RUN.parent]
     with subprocess.Popen(args, cwd=RUN.parent, env={}, stdin=subprocess.PIPE,
@@ -48,7 +48,7 @@ def exercise(provider, case, expected):
             proc.kill()
             proc.wait()
             raise
-        if case == "cancel" and provider == "claude":
+        if (case == "cancel" and provider == "claude") or case == "brokenrpc":
             check_group()
         status = {b"idle": 0, b"stopped": 130, b"timeout": 124}.get(expected.splitlines()[-1], 1)
         if (prefix + out, err, proc.returncode) != (expected, b"", status):
@@ -79,4 +79,5 @@ for line in cases:
     provider, case = line.split()
     expected = (HERE / "reference" / f"{provider}-{case}.out").read_bytes()
     exercise(provider, case, expected)
-print(f"ok   provider ({len(cases)} Rust traces, {invalid_arguments()} launch checks)")
+exercise("codex", "brokenrpc", b"failed Provider pipe unavailable\n")
+print(f"ok   provider ({len(cases)} Rust traces, {invalid_arguments()} launch checks, RPC cleanup)")

@@ -10,6 +10,7 @@ claude extra
 claude cancel
 claude timeout
 claude pressure
+claude earlyclose
 claude tools
 claude models
 claude incomplete

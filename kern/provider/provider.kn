@@ -186,7 +186,10 @@ task {
   proc feed() {
     var n=pending-sent;
     if n>4096 { n=4096; }
-    write(fds[0],input,sent,n);
+    try write(fds[0],input,sent,n) else {
+      if rpc==0 && errno()==32 { return shut(0); }
+      return 1;
+    }
     sent=sent+n;
     if sent==pending {
       if rpc==0 { return shut(0); }
