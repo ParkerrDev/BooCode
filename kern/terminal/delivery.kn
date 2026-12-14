@@ -19,6 +19,8 @@
     queue_n[p]=token(); queue_version[p]=token(); queue_index[p]=token();
     queue_run[p]=token(); following[p]=token();
     shadow_n=token(); preview_n[p]=token();
+    let live_n=token();
+    if live_n<0 || live_n>len(live_input) { fail("terminal: invalid preview length"); }
     if job_phase[p]<0 || job_phase[p]>5 || job_key[p]<0 || remains[p]<0 ||
        queue_n[p]<0 || queue_n[p]>9 || queue_version[p]<0 || queue_index[p]<0 ||
        (queue_n[p]>0 && queue_index[p]>=queue_n[p]) ||
@@ -43,7 +45,7 @@
     if utf8(preview,off,i)!=off+i || findbyte(preview,off,i,0)!=off+i {
       fail("terminal: invalid queued text");
     }
-    return 0;
+    return receive_live(p,live_n);
   }
 
   proc relay(p,n,amount) { return request_job(p,n,amount,queue_version[p],0); }
@@ -100,6 +102,7 @@
   }
 
   proc inspect_job(p) {
+    clear_live(p);
     delivery[p]=0; job_key[p]=0; job_phase[p]=0;
     queue_n[p]=0; queue_run[p]=0; following[p]=0; preview_n[p]=0; queue_version[p]=0;
     if sending==0 || parents[p]!=0 { return 0; }

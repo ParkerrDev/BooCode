@@ -22,6 +22,14 @@ task {
   words following[4];
   words preview_n[4];
   buf preview[524288];
+  words live_thread[4];
+  words live_token[4];
+  words live_prompt[4];
+  words live_size[4];
+  buf live_proof[384];
+  buf live_text[262144];
+  buf live_input[65632];
+
   var queue_edit;
   var edit_version;
   var edit_index;
@@ -127,6 +135,7 @@ task {
   include "forms/native/keys.kn"
 # @readers@
 # @private@
+# @live@
 # @view@
 # @delivery@
 # @queue@

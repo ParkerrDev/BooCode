@@ -1,0 +1,45 @@
+@ 51 12 start
+||
+|You   scene|
+|Claude   π🦀|
+|first|
+|second|
+|third|
+|fourth|
+|fifth|
+|sixth|
+|seventh|
+@ 12 3 narrow
+|fifth|
+|sixth|
+|seventh|
+@ 12 3 up
+|first|
+|second|
+|third|
+@ 12 3 grow
+|first|
+|second|
+|third|
+@ 24 3 wide
+|first|
+|second|
+|third|
+@ 24 3 end
+|more|
+|ab[2J|
+|猫🌳tail|
+@ 7 6 tiny
+|sixth|
+|seventh|
+|more|
+|ab[2J|
+|猫🌳tai|
+|l|
+@ 7 6 home
+||
+|You   s|
+|cene|
+|Claude |
+|  π🦀|
+|first|

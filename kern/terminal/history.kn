@@ -47,6 +47,24 @@
     return 0;
   }
 
+  # Rust Transcript::lines appends a transient reply on the latest
+  # page. The accepted prompt is already saved, so render that row once.
+  proc display_message(p,r) {
+    if before[p]!=0 || live_prompt[p]==0 || live_bound(p)==0 ||
+       integer_at(messages,0,r)!=live_prompt[p] { return add_message(r); }
+    let body=cell(messages,3,r);
+    if require_text(body)+live_size[p]+provider_n+144>len(page_text)-page_n { return add_message(r); }
+    page_text[page_n]=10;
+    page_n=put(page_text,page_n+1,"You   ");
+    piece(body);
+    page_text[page_n]=10;
+    copybytes(page_text,page_n+1,provider_name,0,provider_n);
+    page_n=put(page_text,page_n+1+provider_n,"   ");
+    copybytes(page_text,page_n,live_text,p*65536,live_size[p]);
+    page_n=page_n+live_size[p];
+    return 0;
+  }
+
   proc page(p) {
     let r=lookup(thread_table,ids[p]);
     var link=latest[r];
@@ -70,7 +88,7 @@
     older[p]=0;
     if link>0 { older[p]=integer_at(messages,0,batch[count-1]); }
     page_n=0;
-    while count>0 { count=count-1; add_message(batch[count]); }
+    while count>0 { count=count-1; display_message(p,batch[count]); }
     return 0;
   }
 

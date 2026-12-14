@@ -1,0 +1,102 @@
+# Keep only the current accepted turn's in-memory assistant prefix.
+  # A slot cannot move while it is running. Still bind the slot to its
+  # thread, job token and the store's exact query digest and turn ID.
+  proc clear_live(p) {
+    live_thread[p]=0; live_token[p]=0;
+    live_prompt[p]=0; live_size[p]=0;
+    return 0;
+  }
+
+  proc live_bound(p) {
+    if live_token[p]>0 && live_token[p]==job_key[p] && live_thread[p]==ids[p] &&
+       job_phase[p]==5 && delivery[p]==3 { return 1; }
+    return 0;
+  }
+
+  proc receive_live(p,n) {
+    var i=0;
+    while i<n {
+      let got=read(0,live_input,i,n-i);
+      if got==0 { fail("terminal: truncated preview response"); }
+      i=i+got;
+    }
+    if is(wire,result_n,"active") {
+      clear_live(p);
+      if n==96 && job_phase[p]==5 && job_key[p]>0 && delivery[p]==2 {
+        live_token[p]=job_key[p]; live_thread[p]=ids[p];
+        copybytes(live_proof,p*96,live_input,0,96);
+      }
+      return 0;
+    }
+    if live_bound(p)==0 || is(wire,result_n,"stopping") { return clear_live(p); }
+    if n==0 { return 0; }
+    if n<=96 || !is(wire,result_n,"waiting") || cmpbytes(live_input,0,live_proof,p*96,96)!=0 {
+      return clear_live(p);
+    }
+    let size=n-96;
+    let off=p*65536;
+    if size<=live_size[p] || cmpbytes(live_input,96,live_text,off,live_size[p])!=0 ||
+       utf8(live_input,96,size)!=n || findbyte(live_input,96,size,0)!=n { return clear_live(p); }
+    if live_size[p]==0 { refresh_needed=1; }
+    copybytes(live_text,off,live_input,96,size);
+    live_size[p]=size;
+    return 0;
+  }
+
+  # Check the same locked image as the transcript on first display and
+  # every reload. Once a binding vanishes, later updates cannot revive it.
+  proc accepted_prompt(p,live,tickets) {
+    let id=ids[p];
+    let thread=lookup(thread_table,id);
+    let running=lookup(live,id);
+    if thread<0 || running<0 || latest[thread]==0 || integer_at(live,3,running)!=0 { return 0; }
+    let key=cell(live,1,running);
+    let profile=cell(thread_table,4,thread);
+    let offset=p*96;
+    if cl[key]!=32 || cmpbytes(arena,cv[key],live_proof,offset+64,32)!=0 ||
+       cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 { return 0; }
+    let m=latest[thread]-1;
+    let role=cell(messages,2,m);
+    if cl[role]!=put(want,0,"user") || cmpbytes(arena,cv[role],want,0,4)!=0 { return 0; }
+    let prompt=integer_at(messages,0,m);
+    var i=tab_rows[tickets]-1;
+    while i>=0 {
+      if integer_at(tickets,5,i)==id {
+        let turn=cell(tickets,12,i);
+        let digest=cell(tickets,9,i);
+        let ws=cell(tickets,2,i);
+        if cl[turn]==32 && cmpbytes(arena,cv[turn],live_proof,offset+64,32)==0 &&
+           cl[digest]==64 && cmpbytes(arena,cv[digest],live_proof,offset,64)==0 &&
+           cl[ws]==32 && cmpbytes(arena,cv[ws],workspace,0,32)==0 &&
+           integer_at(tickets,3,i)==1 && integer_at(tickets,4,i)==slot_id &&
+           integer_at(tickets,6,i)==job_key[p] && integer_at(tickets,10,i)==prompt {
+          let body=cell(tickets,11,i);
+          let text=cell(messages,3,m);
+          if cl[body]>0 && cl[body]==cl[text] &&
+             cmpbytes(arena,cv[body],arena,cv[text],cl[body])==0 { return prompt; }
+          return 0;
+        }
+      }
+      i=i-1;
+    }
+    return 0;
+  }
+
+  proc check_live() {
+    var live=-1;
+    var tickets=-1;
+    var p=0;
+    while p<pane_count {
+      if live_size[p]>0 {
+        if live<0 {
+          live=layout(side(put(want,0,"live_turns")),put(query,0,"thread turn openair_stop stopping"),13);
+          tickets=layout(side(put(want,0,"send_tickets")),
+            put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn"),1145);
+        }
+        live_prompt[p]=accepted_prompt(p,live,tickets);
+        if live_prompt[p]==0 || live_bound(p)==0 { clear_live(p); }
+      }
+      p=p+1;
+    }
+    return 0;
+  }

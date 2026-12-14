@@ -173,11 +173,12 @@ def main(args):
             if (profile not in ("Claude", "Codex", "Grok") or not path.is_absolute()
                     or not path.is_file() or not os.access(path, os.X_OK)):
                 raise ValueError
-            delivery = profile, path
-            args = args[:index] + args[index+3:]
+            preview = args[index+3] == "--preview"
+            delivery = profile, path, preview
+            args = args[:index] + args[index+3+int(preview):]
         private, slot, args = options(args)
     except ValueError:
-        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable]] STORE [THREAD ...]", file=sys.stderr)
+        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview]]] STORE [THREAD ...]", file=sys.stderr)
         return 64
     if not os.isatty(0) or not os.isatty(1) or os.fstat(0).st_rdev != os.fstat(1).st_rdev:
         print("Use one terminal for input and output.", file=sys.stderr)

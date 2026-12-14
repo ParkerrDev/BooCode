@@ -100,6 +100,7 @@
     let saved=panes_table();
     check_panes(saved,thread_table);
     index_view();
+    if sending==1 { check_live(); }
     if view_fd>=0 { close(view_fd); }
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;
