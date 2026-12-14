@@ -75,10 +75,14 @@ if [[ $(uname -s) == Linux && -x /usr/bin/claude && -x /usr/bin/opencode && -x /
   bin/check-tool-streams "$app"
 fi
 tests/shell.sh "$app"
+python3 -B tests/boundaries.py
+if [[ $(uname -s) == Linux ]]; then
+  python3 -B tests/watchers.py bin/refresh-watchers "$app"
+fi
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs "$app"
 shellcheck openair/package openair/adapter/activity \
-  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test,guard,offload} \
+  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test,guard,offload,refresh-watchers} \
   tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then
