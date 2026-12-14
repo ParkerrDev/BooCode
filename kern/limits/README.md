@@ -17,6 +17,72 @@ snapshot opens **Windows**. Switch to **Accounts** to manage the picker.
   outside the name editor. A failed reload leaves the old renderer in
   place. Ctrl+U and Ctrl+H still open Usage and Settings from the workspace.
 
+## Read linked Codex accounts
+
+Use a trusted workspace and a trusted absolute executable. This mode
+starts Codex when you open Ctrl+L. It is mutually exclusive with file
+snapshots and offline reports. It grants no prompt delivery permission.
+
+```sh
+kern/desktop/window.py --workspace /absolute/workspace --limits-codex /absolute/path/to/codex
+```
+
+1. On first open the desktop accepts the workspace's existing Codex
+   folders for this session. With no links it shows **Accounts**.
+2. To keep the original Codex preset available for sending, choose
+   **Add Codex** and give the new profile a name. Open its card, choose
+   **Link folder**, select an existing signed-in Codex home and confirm.
+   The current launcher rejects any profile with a custom home.
+3. Open **Windows** to compare the remaining shares. The first results
+   appear while slower accounts are still checking. The page identifies
+   partial totals. Open a card for plan, reset time and banked credits.
+   Hiding an account changes picker visibility. It still contributes to
+   the pool. **Unlink** stops future reads without removing local files.
+4. Ctrl+R reloads. A new check starts five minutes after the previous
+   batch finishes while the page stays open. The name editor defers
+   replacements. Closing the page cancels the active read.
+
+The [host](../desktop/codex_limits.py) checks up to 64 Codex profiles
+serially on a dedicated worker. It accepts canonical directories under
+the user's home, owned by that user and without group or world write
+access. It pins their filesystem identities and the resolved executable
+for the session. Repeated paths, moved directories and externally added
+links require review. Reopen the page after a concurrent profile change.
+The workspace and executable must remain trusted for the entire session.
+The identities are checked around launches. They cannot prevent a path
+replacement during a launch.
+
+The [native reader](probe.kn) starts `app-server` in its own process
+group with a fixed path and locale, the selected folder as both
+`CODEX_HOME` and `HOME`, and the working directory set to `/`.
+It initializes, asks `account/read` with token refresh disabled, then
+asks `account/rateLimits/read` only for a ChatGPT account. The program
+may contact its service or update its own files. P3 requests no sign-in,
+reset or purchase. Its renderer receives display fields, profile versions
+and status codes. Emails, credit identifiers, raw replies and paths
+stay out of its input. Readings last only for the life of the page.
+
+The deadline is 20 seconds per home. The transport accepts up to 256
+lines per request, 1 MiB per line and 4 MiB in total. The caller holds
+stdin open and closes it to cancel. Exit 10 means signed out, 11 another
+account type, 12 unavailable, 13 no usable reading, 14 cancellation and
+15 timeout. On success stdout contains the two display tables. The host
+renumbers owners and adds `limit_sources` before the profile table.
+Each row carries `id version state`. The renderer checks the order,
+version, exact name, visibility and signed-in state before pooling.
+Windows already past reset at load time are omitted. The next credit
+expiry considers the first 128 entries. Counts must fit a signed 64-bit
+integer. Live cards show no spending controls.
+
+The [Rust reference](../../desktop/src/accounts.rs) refreshes signed-in
+profiles with an assigned cache file. This port deliberately reads
+status first and keeps readings in memory. The [reader comparison](reading_test.py)
+compiles the original Rust projection functions for 111 synthetic
+responses. The [transport tests](probe_test.py) use an isolated
+[protocol child](peer.py). The [desktop tests](../desktop/live_limits_test.py)
+exercise partial results, 64 profiles, refresh, cancellation, stale
+responses and draft isolation. Real service behavior remains unverified.
+
 ## Local profile contract
 
 Build the [accounts executable](../accounts/README.md) alongside the
@@ -45,10 +111,11 @@ requires a reload and a fresh choice. Add sends a single length-prefixed
 name with the built-in Codex command and arguments to `accounts DIR add`.
 It creates a local definition with no home, usage path or collector ID.
 The accounts binary validates the new list and commits under its store
-lock. No provider process starts and no account home is opened.
+lock. The accounts command itself starts no provider and opens no home.
 
 After a write, the page reads the updated list and reuses its validated
-snapshot. A refresh failure after a successful write is reported separately.
+file snapshot or starts a fresh linked-account check. A refresh failure
+after a successful write is reported separately.
 The name field uses the limits renderer's private editor. The workspace
 prompt, selection and undo history remain in the parked renderer.
 

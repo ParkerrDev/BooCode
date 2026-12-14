@@ -61,7 +61,8 @@
     limit_fact(put(ar, ap, "Plan"));
     limit_truncated(1, limit_text(ap, limit_people[a].plan));
     up();
-    limit_fact(put(ar, ap, "Snapshot"));
+    if limit_live == 1 { limit_fact(put(ar, ap, "Codex")); }
+    else { limit_fact(put(ar, ap, "Snapshot")); }
     if limit_people[a].signed == 1 { usage_text(1, put(ar, ap, "Signed in")); }
     else { usage_text(1, put(ar, ap, "Signed out")); }
     up();
@@ -74,12 +75,13 @@
       usage_line(40);
       limit_truncated(0, limit_credits(a));
       limit_space();
-      if limit_people[a].signed == 1 && limit_people[a].credits > 0 && limit_stale[a] == 0 && limit_phase == 0 {
+      if limit_live == 0 && limit_people[a].signed == 1 && limit_people[a].credits > 0 && limit_stale[a] == 0 && limit_phase == 0 {
         button(put(ar, ap, "limits-use-reset"));
         usage_label(put(ar, ap, "Use reset"));
       }
       up();
     }
+    if limit_live == 1 { return up(); }
     if limit_result > 0 || limit_phase == 3 { limit_status(); }
     else {
       if limit_people[a].signed == 0 { usage_text(0, put(ar, ap, "Sign-in is unavailable here.")); }
@@ -166,10 +168,23 @@
     if limit_tab == 1 { stop = limit_card_count; limit_accounts_header(); }
     if stop == 0 {
       if limit_tab == 1 { return usage_text(1, put(ar, ap, "No Codex profiles configured.")); }
+      if limit_live == 1 {
+        if limit_waiting == 1 { return usage_text(1, put(ar, ap, "Checking linked Codex accounts…")); }
+        return usage_text(1, put(ar, ap, "No quota windows. Check Accounts for details."));
+      }
       if limit_feed == 0 { return usage_text(1, put(ar, ap, "No limits feed. Remaining usage is unknown.")); }
       return usage_text(1, put(ar, ap, "No quota windows reported."));
     }
-    if limit_tab == 0 { usage_text(0, put(ar, ap, "Snapshot · Bar shows remaining usage, tick shows even pace")); }
+    if limit_tab == 0 {
+      if limit_live == 0 { usage_text(0, put(ar, ap, "Snapshot · Bar shows remaining usage, tick shows even pace")); }
+      else {
+        if limit_waiting == 1 { usage_text(0, put(ar, ap, "Checking more accounts. Totals may change.")); }
+        else {
+          if limit_missing > 0 { usage_text(0, put(ar, ap, "Partial usage. Check Accounts for missing readings.")); }
+          else { usage_text(0, put(ar, ap, "Remaining usage · Tick shows even pace · Ctrl+R refreshes")); }
+        }
+      }
+    }
     var space = h - 126 - 42 * limit_tab;
     # Keep the compact two-pool case on one screen without a pager.
     if limit_slice(0, stop, space + 36, w, 0) == stop {

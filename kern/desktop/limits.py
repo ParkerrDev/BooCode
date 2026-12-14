@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import time
 
+from codex_limits import Batch, Live, identity, tables
 from host import Display, HERE, Workspace
 
 EMPTY = b"""table limit_accounts {
@@ -35,13 +36,18 @@ class Reports:
         return result.stdout
 
 
-def limits_page(scene, path=None, *, now=None):
+def limits_page(scene, path=None, *, now=None, target=0):
     if not isinstance(scene, Workspace) or not scene.editable:
         raise ValueError("Usage limits require a writable workspace.")
     stamp = int(time.time()) if now is None else now
     if type(stamp) is not int or not 0 <= stamp <= 4294967295:
         raise ValueError("Invalid limits clock.")
     data = EMPTY
+    if isinstance(path, Live):
+        batch = Batch(path, lambda: _accounts(scene, "codex-links"))
+        page = LimitsPage(scene, EMPTY, True, stamp, target, batch=batch)
+        batch.start()
+        return page
     if isinstance(path, Reports):
         data = path.read(stamp)
     elif path is not None:
@@ -73,9 +79,17 @@ CODEX = b" 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-wri
 
 
 class LimitsPage(Display):
-    def __init__(self, scene, data, supplied, stamp, target=0):
+    def __init__(self, scene, data, supplied, stamp, target=0, *, batch=None):
+        self.batch = batch
+        sources = b""
+        if batch:
+            sources, data = tables(batch.rows, batch.results)
+            if not any(row.home for row in batch.rows):
+                supplied = False
         self.scene, self.snapshot, self.supplied = scene, data, supplied
         rows = _accounts(scene, "list")
+        if batch:
+            batch.validate()
         if len(rows) > 524288:
             raise ValueError("Profile table exceeds the 512 KiB limits page budget.")
         if not rows.startswith(b"id version name command enabled supported lean\n"):
@@ -83,10 +97,68 @@ class LimitsPage(Display):
         profiles = b"table limit_profiles {\n" + rows + b"}\n"
         clock = (f"table limit_clock {{\nnow supplied accounts\n"
                  f"{stamp} {int(supplied)} {target}\n}}\n").encode()
-        super().__init__(scene, page=(HERE / "catalog.kn").read_bytes() + profiles + clock + data)
+        super().__init__(scene, page=(HERE / "catalog.kn").read_bytes() + sources + profiles + clock + data)
         if self.window.tree[0].key != "limits":
             self.close()
             raise ValueError("Invalid limits snapshot.")
+
+    def close(self):
+        if self.batch:
+            self.batch.stop.set()
+        super().close()
+
+    def refreshed(self, position):
+        page = None
+        try:
+            if self.batch.future is None:
+                self.batch.validate()
+                page = limits_page(self.scene, self.batch.live)
+            else:
+                self.batch.finish()
+                page = LimitsPage(self.scene, EMPTY, True, int(time.time()), batch=self.batch)
+            if page.window.action(80, *position)[0] != "redraw":
+                raise ValueError("Could not restore the account selection.")
+            # Transfer sole responsibility for stopping in-flight readers.
+            if page.batch is self.batch:
+                self.batch = None
+            return page
+        except Exception:
+            self.batch.stop.set()
+            if page:
+                page.close()
+            raise
+
+    def bind(self, action, args, folder=None):
+        if not self.batch or len(args) < 3 or not 1 <= args[0] <= len(self.batch.rows):
+            raise ValueError("Invalid Codex profile.")
+        target, version, *octets = args
+        row = self.batch.rows[target-1]
+        if version != row.version or bytes(octets).decode() != row.name:
+            raise ValueError("Choose the profile again.")
+        live = self.batch.live
+        self.batch.validate()
+        if action == "limit-link" and folder is not None:
+            path = str(folder)
+            key = identity(path, live.root)
+            raw = path.encode()
+            _accounts(self.scene, "link-codex", row.name, str(version),
+                      data=len(raw).to_bytes(4, "little") + raw)
+            live.homes[row.name] = (path, key)
+        elif action == "limit-unlink" and folder is None:
+            _accounts(self.scene, "unlink-codex", row.name, str(version))
+            live.homes.pop(row.name, None)
+        else:
+            raise ValueError("Invalid account action.")
+        return self._reload(target)
+
+    def _reload(self, target):
+        try:
+            if self.batch:
+                self.batch.stop.set()
+                return limits_page(self.scene, self.batch.live, target=target)
+            return LimitsPage(self.scene, self.snapshot, self.supplied, int(time.time()), target)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise ValueError("Profile saved. Reopen Usage limits to refresh the list.") from error
 
     def change(self, action, args, body=b""):
         if action == "limit-add" and not args:
@@ -103,11 +175,7 @@ class LimitsPage(Display):
             _accounts(self.scene, action.removeprefix("limit-"), name, str(version))
         else:
             raise ValueError("Invalid profile change.")
-        # Reuse the validated snapshot. Only an explicit reload replaces it.
-        try:
-            return LimitsPage(self.scene, self.snapshot, self.supplied, int(time.time()), target)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            raise ValueError("Profile saved. Reopen Usage limits to refresh the list.") from error
+        return self._reload(target)
 
 
 def unavailable(window, _account, request):

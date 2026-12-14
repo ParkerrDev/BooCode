@@ -17,3 +17,9 @@ python3 -B ../accounts/build.py build/accounts
 timeout 60s python3 -B limits_test.py
 timeout 60s python3 -B limits_profiles_test.py
 python3 -B ../limits/report_test.py "$PWD/build/limits-report" "$@"
+
+"$KERN" build ../limits/reading.kn --io --include ../limits -o build/limits-reading
+"$KERN" build ../limits/live.kn --io --spawn --include ../limits -o build/limits-live
+python3 -B ../limits/reading_test.py "$PWD/build/limits-reading" "$@"
+python3 -B ../limits/probe_test.py "$PWD/build/limits-live"
+timeout 60s python3 -B live_limits_test.py

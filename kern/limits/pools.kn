@@ -32,6 +32,7 @@
     while i <= tb_rows[t] {
       let r = i - 1;
       let kind = limit_number(t, r, put(name, 0, "kind"), 2, 0);
+      if limit_live == 1 && kind != 0 { fail("invalid live provider"); }
       let title = limit_string(t, r, put(name, 0, "name"), 0);
       limit_people[i].kind = kind;
       limit_people[i].title = title;
@@ -42,7 +43,7 @@
       limit_people[i].credits = limit_number(t, r, put(name, 0, "credits"), 9223372036854775807, 1);
       limit_people[i].expires = limit_number(t, r, put(name, 0, "expires"), 4294967295, 1);
       if kind == 0 {
-        if i > 32 || i != limit_linked + 1 { fail("expected up to 32 linked accounts first"); }
+        if (limit_live == 0 && i > 32) || i != limit_linked + 1 { fail("expected up to 32 linked accounts first"); }
         limit_linked = i;
       } else {
         if limit_people[i].credits >= 0 { fail("unexpected provider credits"); }
@@ -73,6 +74,9 @@
       let minutes = limit_number(t, r, put(name, 0, "minutes"), 525600, 1);
       if minutes == 0 { fail("invalid quota duration"); }
       limit_readings[i].minutes = minutes;
+      if limit_live == 1 && limit_readings[i].reset >= 0 && limit_readings[i].reset <= limit_now {
+        limit_readings[i].used = -1;
+      }
       if owner > limit_linked { limit_readings[i].minutes = -1; }
       if limit_number(t, r, put(name, 0, "credit"), 1, 0) == 1 {
         limit_readings[i].used = -1;
@@ -166,7 +170,7 @@
       let g = limit_order[j];
       var v = limit_pools[g].first;
       var shown = 0;
-      while v > 0 && shown < 32 {
+      while v > 0 && shown < 32 + 32 * limit_live {
         limit_total = limit_total + 1;
         limit_members[limit_total] = v;
         v = limit_readings[v].next;
@@ -188,6 +192,7 @@
     }
     limit_now = limit_number(limit_clock, 0, put(name, 0, "now"), 4294967295, 0);
     limit_feed = limit_number(limit_clock, 0, put(name, 0, "supplied"), 1, 0);
+    if find_table(put(name, 0, "limit_sources")) >= 0 { limit_live = 1; }
     limit_read_accounts(people);
     limit_read_windows(windows, tb_rows[people]);
     return limit_index(tb_rows[people], tb_rows[windows]);

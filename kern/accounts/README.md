@@ -49,6 +49,9 @@ Rejections return status 2 and a diagnostic on stderr.
 | `add` | Append one definition from stdin |
 | `update NAME VERSION` | Replace one definition from stdin, preserving its name and visibility |
 | `hide NAME VERSION`, `show NAME VERSION` | Change picker availability without deleting history or configuration |
+| `codex-links` | Return the Codex profiles, including hidden ones, in configuration order |
+| `link-codex NAME VERSION` | Set one absolute home from a length-prefixed path on stdin |
+| `unlink-codex NAME VERSION` | Remove the folder association without touching the directory |
 | `selection THREAD` | Inspect the saved provider and the effect of choosing another one |
 | `assign THREAD PROJECT VERSION PROVIDER PROFILE ACTION LAST REVISION NAME TARGET_VERSION COMMAND` | Save a provider default against the exact picker snapshot |
 
@@ -85,6 +88,33 @@ optional. Paths and the collector label are opaque metadata. No command
 opens those paths. Only supply nonsecret values, including arguments.
 There is no credential handling, discovery, sign-in, reset, usage lookup,
 notification file, UI binding or execution of custom commands here.
+
+## Codex folder links
+
+`codex-links` returns a native table called `codex_links` with columns
+`id version name enabled home`. The ID is the position in the full list.
+Only an exact `codex` command qualifies. A null home appears as `~`. A
+home is private metadata. Keep this response out of logs and screenshots.
+
+For `link-codex`, send a little-endian u32 byte count and the absolute
+UTF-8 directory name, up to 4095 bytes. Components must occupy 1 to 255
+bytes. Dot components, control characters and a trailing slash are
+invalid. The caller checks ownership, resolves the folder and obtains
+approval. The store only validates the spelling. It reads no account files.
+
+Both changes check the version under the write lock. Linking the same
+folder again is a no-op. A path already linked to another Codex profile
+is refused, including older spellings with repeated slashes or single
+dots. An external usage path or collector ID must be reviewed separately
+before changing the home. The transaction preserves arguments, picker
+visibility and conversation history. A linked profile counts as custom
+and cannot send through the current preset launcher. Unlinking restores
+the preset only if the other settings also match.
+
+The [link tests](links_test.py) compare six Rust projections, including
+a hidden Unicode profile, with the native table. They also exercise
+concurrent writes, invalid lengths and paths, stale versions, torn records,
+compaction and launch eligibility after unlinking.
 
 ## Desktop picker contract
 

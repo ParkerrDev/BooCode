@@ -1,0 +1,194 @@
+
+  proc qp_auth(n) {
+    qp_cursor[0] = 0;
+    try let records = json(qp_status,qp_value,qp_cursor,qp_data,qp_reply[0].result.start,n)
+      else { return 12; }
+    if records != 1 || qp_status[0].present != 1u { return 12; }
+    if qp_status[0].account.kind == 0 { return 10; }
+    if qp_status[0].account.kind != 5 { return 12; }
+    qp_cursor[0] = 0;
+    try let accounts = json(qp_user,qp_data,qp_cursor,qp_value,
+        qp_status[0].account.start,qp_status[0].account.length) else { return 12; }
+    if accounts != 1 || qp_user[0].type.kind != 1 { return 12; }
+    let k = put(qp_lit,0,"chatgpt");
+    if qp_user[0].type.length != k || cmpbytes(qp_data,qp_user[0].type.start,qp_lit,0,k) != 0 {
+      return 11;
+    }
+    return 0;
+  }
+
+  # A response must be an object with a matching integer request id.
+  # A server request or notification cannot complete a read.
+  proc qp_handle(at,n,id) {
+    var i = at;
+    while i < at+n && (qp_line[i] == 32 || qp_line[i] == 9 || qp_line[i] == 13) { i = i+1; }
+    if i == at+n || qp_line[i] != 123 { return 12; }
+    qp_cursor[0] = 0;
+    try let rows_ = json(qp_reply,qp_data,qp_cursor,qp_line,at,n) else { return 12; }
+    if rows_ != 1 { return 12; }
+    if bit(qp_reply[0].present,2u) != 0u || qp_reply[0].id.kind != 2 { return 1; }
+    if qp_reply[0].id.length != 1 || qp_data[qp_reply[0].id.start] != id+48 { return 1; }
+    if qp_reply[0].result.kind != 5 || bit(qp_reply[0].present,8u) != 0u { return 12; }
+    let length_ = qp_reply[0].result.length;
+    if id == 2 { return qp_auth(length_); }
+    if id == 3 {
+      if length_ >= len(input) { return 13; }
+      qp_last = length_;
+      copybytes(input,0,qp_data,qp_reply[0].result.start,length_);
+    }
+    return 0;
+  }
+
+  proc qp_consume(n,id) {
+    var at = 0;
+    var end = findbyte(qp_line,0,n,10);
+    while end < n {
+      qp_calls = qp_calls+1;
+      if qp_calls > 256 { return 12; }
+      # Never treat bytes already in the pipe at the last response as
+      # an answer to the next request. A notification may span both reads.
+      var rc = 1;
+      if qp_partial == 0 { rc = qp_handle(at,end-at,id); }
+      qp_partial = 0;
+      if rc != 1 {
+        if qp_line[n-1] != 10 { qp_partial = 1; }
+        return rc;
+      }
+      at = end+1;
+      end = findbyte(qp_line,at,n-at,10);
+    }
+    qp_bytes = n-at;
+    if qp_bytes == len(qp_line) { return 12; }
+    if at > 0 { copybytes(qp_line,0,qp_line,at,qp_bytes); }
+    return 1;
+  }
+
+  proc qp_request(id) {
+    var n = 0;
+    if id == 1 {
+      n = put(qp_lit,0,"{'id':1,'method':'initialize','params':{'clientInfo':{'name':'tasto','title':'P3 Code','version':'0.1.0'}}}");
+    }
+    if id == 2 {
+      n = put(qp_lit,0,"{'method':'initialized'}");
+      qp_lit[n] = 10;
+      n = put(qp_lit,n+1,"{'id':2,'method':'account/read','params':{'refreshToken':false}}");
+    }
+    if id == 3 {
+      n = put(qp_lit,0,"{'id':3,'method':'account/rateLimits/read','params':{}}");
+    }
+    # Static templates contain no interpolated bytes.
+    var pos = 0;
+    while pos < n {
+      if qp_lit[pos] == 39 { qp_lit[pos] = 34; }
+      pos = pos+1;
+    }
+    qp_lit[n] = 10;
+    qp_calls = 0;
+    qp_bytes = 0;
+    qp_watch[0] = qp_ids[1];
+    qp_watch[1] = -1;
+    qp_watch[2] = 0;
+    while qp_calls < 256 {
+      try let now_ = monotonic() else { return 12; }
+      if now_ >= qp_end { return 15; }
+      try let ready = waitfds(qp_watch,3,1,(qp_end-now_)/1000000+1) else { return 12; }
+      if bit(ready,4) != 0 { return 14; }
+      if bit(ready,1) != 0 {
+        try write(qp_ids[1],qp_lit,0,n+1) else { return 12; }
+        qp_watch[0] = -1;
+        qp_watch[1] = qp_ids[2];
+      }
+      if bit(ready,2) != 0 {
+        try let got = read(qp_ids[2],qp_line,qp_bytes,len(qp_line)-qp_bytes) else { return 12; }
+        qp_total = qp_total+got;
+        if got == 0 || qp_total > 4194304 { return 12; }
+        let rc = qp_consume(qp_bytes+got,id);
+        if rc != 1 { return rc; }
+      }
+    }
+    return 12;
+  }
+
+  proc qp_shut(fd) {
+    try close(fd) else { return 1; }
+    return 0;
+  }
+
+  proc qp_status_code(pid) {
+    try let result_ = reap(pid,0) else {
+      if errno() == 11 { return -1; }
+      return -2;
+    }
+    return result_;
+  }
+
+  proc qp_kill(pid) {
+    try kill(0-pid,9) else { return 1; }
+    return 0;
+  }
+
+  proc qp_abort(pid) {
+    qp_kill(pid);
+    try let waited = reap(pid,1) else { return 12; }
+    if waited < 0 { return 12; }
+    return 14;
+  }
+
+  proc qp_close(pid,success) {
+    qp_shut(qp_ids[1]);
+    qp_shut(qp_ids[2]);
+    var i = 0;
+    qp_watch[0] = 0;
+    while success == 1 && i < 20 {
+      let status_ = qp_status_code(pid);
+      if status_ == 0 { return 0; }
+      if status_ != -1 { return 12; }
+      try let stop_ = waitfds(qp_watch,1,0,10) else { return qp_abort(pid); }
+      if stop_ != 0 { return qp_abort(pid); }
+      i = i+1;
+    }
+    qp_kill(pid);
+    try let code_ = reap(pid,1) else { return 12; }
+    if code_ < 0 { return 12; }
+    return 0;
+  }
+
+  proc qp_specification() {
+    try let path_ = arg(3,qp_spec) else { return 0; }
+    if path_ < 2 || path_ > 4095 || qp_spec[0] != 47 { return 0; }
+    try let home_ = getenv(qp_lit,put(qp_lit,0,"CODEX_HOME"),qp_home) else { return 0; }
+    if home_ < 2 || home_ > 4095 || qp_home[0] != 47 { return 0; }
+    var end = put(qp_spec,path_+1,"app-server");
+    end = put(qp_spec,end+2,"PATH=/usr/local/bin:/usr/bin:/bin");
+    end = put(qp_spec,end+1,"CODEX_HOME=");
+    copybytes(qp_spec,end,qp_home,0,home_);
+    end = put(qp_spec,end+home_+1,"HOME=");
+    copybytes(qp_spec,end,qp_home,0,home_);
+    end = put(qp_spec,end+home_+1,"LANG=C.UTF-8");
+    return put(qp_spec,end+2,"/")+1;
+  }
+
+  proc qp_main() {
+    if argc() != 5 { return 64; }
+    try let n = arg(4,qp_lit) else { return 64; }
+    try let ms = parse64(qp_lit,0,n) else { return 64; }
+    if ms < 1 || ms > 20000 { return 64; }
+    let size_ = qp_specification();
+    if size_ <= 0 { return 64; }
+    try let start_ = monotonic() else { return 12; }
+    qp_end = start_ + ms*1000000;
+    try let pid = spawn(qp_spec,size_,208,qp_ids) else { return 12; }
+    var rc = qp_request(1);
+    if rc == 0 { rc = qp_request(2); }
+    if rc == 0 {
+      rc = qp_request(3);
+      if rc == 12 { rc = 13; }
+    }
+    var done_ = 0;
+    if rc == 0 { done_ = 1; }
+    let ok_ = qp_close(pid,done_);
+    if rc != 0 { return rc; }
+    if ok_ != 0 || qp_last == 0 { return 13; }
+    if reading_result(qp_last) != 0 { return 13; }
+    return 0;
+  }

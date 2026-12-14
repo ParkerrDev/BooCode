@@ -51,7 +51,7 @@
   }
 
   proc limit_begin() {
-    if limit_request >= 4294967295 || limit_account == 0 || limit_stale[limit_account] != 0 ||
+    if limit_live == 1 || limit_request >= 4294967295 || limit_account == 0 || limit_stale[limit_account] != 0 ||
        limit_people[limit_account].signed != 1 || limit_people[limit_account].credits <= 0 {
       return limit_ignore();
     }
@@ -63,11 +63,16 @@
 
   # Bounded decimal bytes keep exact UTF-8 names in the integer action
   # protocol. A snapshot row alone can never construct a write.
-  proc limit_visibility_action(p) {
+  proc limit_profile_action(p, binding) {
     if p <= 0 || p > 64 { return limit_ignore(); }
     let title = limit_profiles[p].title;
     var end = put(out, 0, "limit-hide ");
     if limit_profiles[p].enabled == 0 { end = put(out, 0, "limit-show "); }
+    if binding == 1 {
+      if limit_live == 0 { return limit_ignore(); }
+      end = put(out, 0, "limit-link ");
+      if limit_source[p] != 0 { end = put(out, 0, "limit-unlink "); }
+    }
     end = putnum(out, end, p);
     end = putnum(out, put(out, end, " "), limit_profiles[p].version);
     var i = 0;
@@ -120,7 +125,11 @@
       return limit_redraw();
     }
     if workspace_key(hit, put(name, 0, "limits-visibility")) == 1 {
-      return limit_visibility_action(limit_profile);
+      return limit_profile_action(limit_profile, 0);
+    }
+    if workspace_key(hit, put(name, 0, "limits-link")) == 1 ||
+       workspace_key(hit, put(name, 0, "limits-unlink")) == 1 {
+      return limit_profile_action(limit_profile, 1);
     }
     let p = workspace_id(hit, put(name, 0, "limits-profile-"));
     if p > 0 {
@@ -159,6 +168,25 @@
 
   proc limits_action(key) {
     if limit_adding == 1 { return limit_edit_action(key); }
+    if key == 79 && limit_live == 1 {
+      let end = putnum(out, put(out, 0, "limit-at "), limit_tab * 1024 + limit_start);
+      return workspace_reply(putnum(out, put(out, end, " "), limit_profile));
+    }
+    if key == 80 && limit_live == 1 {
+      let at = load32(packet, 8);
+      let profile_ = load32(packet, 12);
+      if at >= 2048 || profile_ > 64 || profile_ > limit_card_count { return limit_ignore(); }
+      limit_tab = at / 1024;
+      limit_start = at % 1024;
+      if (limit_tab == 1 && limit_start >= limit_card_count) ||
+         (limit_tab == 0 && limit_start >= limit_total) { limit_start = 0; }
+      limit_profile = profile_;
+      if profile_ > 0 {
+        limit_account = limit_profiles[profile_].reading;
+        limit_window = limit_people[limit_account].first;
+      }
+      return limit_redraw();
+    }
     if key == 77 { return limit_response(load32(packet, 8), load32(packet, 12)); }
     if key == 78 {
       let now_ = load32(packet, 8);

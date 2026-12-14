@@ -215,7 +215,7 @@
     return 0;
   }
 
-  proc put_profile(r) {
+  proc put_profile(r,home_only) {
     load_profile(r);
     tx_row(put(want,0,"provider_profiles"),8,r+1);
     tx_integer(versions_meta[r]);
@@ -225,6 +225,7 @@
     tx_text(pf[5],pf[6]);
     tx_text(pf[8],pf[9]);
     tx_text(pf[11],pf[12]);
+    if home_only==1 { return 0; }
     var j=0;
     while j<pcount[r] {
       let a=64*r+j;
@@ -258,7 +259,7 @@
     fail("Leave at least one provider enabled");
   }
 
-  proc save_profiles(r,visibility) {
+  proc save_profiles(r,visibility,home_only) {
     var hidden=-1;
     if visibility>=0 {
       hidden=disabled_at(r);
@@ -274,10 +275,10 @@
     if profile_count==0 {
       var i=0;
       while i<definitions {
-        put_profile(i);
+        put_profile(i,0);
         i=i+1;
       }
-    } else { put_profile(r); }
+    } else { put_profile(r,home_only); }
     let start=tx_finish();
     let size=arena_used-start;
     tx_frame(start,size,1);
@@ -300,14 +301,101 @@
     return validate_profiles();
   }
 
+  # Use the original ordinal even when other commands lie between rows.
+  proc codex_links() {
+    out_n=put(out,0,"table codex_links {"); emit(10);
+    out_n=put(out,out_n,"id version name enabled home"); emit(10);
+    var r=0;
+    while r<definitions {
+      load_profile(r);
+      if profile_mode()==2 {
+        emit_int(r+1); emit(32); emit_int(versions_meta[r]); emit(32);
+        emit_text(pf[0],pf[1]); emit(32);
+        if disabled_at(r)<0 { emit(49); } else { emit(48); }
+        emit(32);
+        if pf[7]==0 { emit(126); } else { emit_text(pf[5],pf[6]); }
+        emit(10);
+      }
+      r=r+1;
+    }
+    emit(125); emit(10);
+    return flush();
+  }
+
+  # The caller authorizes and canonicalizes. Never open a supplied path.
+  proc codex_home_input() {
+    let end=read_up_to(0,4100);
+    if end<6 || end>=4100 || load32(arena,0)!=end-4 || arena[4]!=47 ||
+       arena[end-1]==47 || utf8(arena,4,end-4)!=end {
+      fail("Expected a length-prefixed absolute Codex home");
+    }
+    var at=5;
+    while at<end {
+      let stop=findbyte(arena,at,end-at,47);
+      if stop==at || stop-at>255 || (arena[at]==46 && (stop-at==1 ||
+         (stop-at==2 && arena[at+1]==46))) { fail("Invalid Codex home component"); }
+      while at<stop {
+        if control(cp(at))==1 { fail("Invalid Codex home character"); }
+        at=at+clen(at);
+      }
+      at=stop+1;
+    }
+    return end-4;
+  }
+
+  # Rust Path equality also skips redundant separators and single dots
+  # in older saved definitions. Do not follow symlinks or resolve parents.
+  proc codex_bound(n) {
+    let end=pf[5]+pf[6];
+    var at=pf[5];
+    var next=4;
+    while at<end {
+      let stop=findbyte(arena,at,end-at,47);
+      if stop>at && (stop-at!=1 || arena[at]!=46) {
+        let width=stop-at;
+        if next+1+width>4+n || arena[next]!=47 ||
+           cmpbytes(arena,at,arena,next+1,width)!=0 { return 0; }
+        next=next+1+width;
+      }
+      at=stop+1;
+    }
+    if next==4+n { return 1; }
+    return 0;
+  }
+
+  proc codex_change(row,n) {
+    load_profile(row);
+    if profile_mode()!=2 { fail("Choose a Codex profile"); }
+    if n>=0 {
+      var i=0;
+      while i<definitions {
+        load_profile(i);
+        if i!=row && profile_mode()==2 && pf[7]==1 && codex_bound(n)==1 {
+          fail("Codex home already linked to another profile");
+        }
+        i=i+1;
+      }
+      load_profile(row);
+    }
+    if pf[6]==n && (n<0 || cmpbytes(arena,pf[5],arena,4,n)==0) { return 0; }
+    if pf[10]==1 || pf[13]==1 { fail("Review external usage settings before changing the Codex home"); }
+    meta_field(row,5,4,n);
+    if validate_profiles()!=0 { return 2; }
+    return save_profiles(row,-1,1);
+  }
+
   # 1 list, 2 picker, 3 export, 4 resolve, 5 import, 6 add, 7 update,
-  # 8 hide, 9 show and 10 get. Mutations never select or start an executable.
+  # 8 hide, 9 show, 10 get, 11 codex-links, 12 link-codex, 13 unlink-codex.
   proc metadata_cmd(kind) {
     var n=0;
     if kind>=5 && kind<=7 { n=read_up_to(0,1048582); }
-    if kind>=5 && kind<=9 { begin_write(); check_log_tail(); }
+    if kind==12 { n=codex_home_input(); }
+    if kind==13 { n=-1; }
+    if (kind>=5 && kind<=9) || kind>=12 { begin_write(); check_log_tail(); }
     else { read_lock(); log_load(); }
+    if kind==11 { check_log_tail(); }
     if load_definitions()!=0 { return 2; }
+    if kind==11 { return codex_links(); }
     if kind==1 || kind==2 { return list_profiles(kind-1,-1); }
     if kind==3 {
       emit(61);
@@ -327,7 +415,7 @@
         definitions=definitions+1;
       }
       if validate_profiles()!=0 { return 2; }
-      return save_profiles(r,-1);
+      return save_profiles(r,-1,0);
     }
     try let size=arg(3,source_key) else { fail("Unknown provider"); }
     let row=named_profile(size);
@@ -335,23 +423,25 @@
     if versions_meta[row]!=number_arg(4) {
       fail("Provider changed. Reopen settings to see the latest values.");
     }
+    if kind>=12 { return codex_change(row,n); }
     if kind==4 { return resolve_profile(row); }
     if kind==10 {
       emit(61);
       render(row,row+1);
       return flush();
     }
-    if kind>=8 { return save_profiles(row,kind-8); }
+    if kind>=8 { return save_profiles(row,kind-8,0); }
     profile_input(n);
     take_profile(row);
     if scan_at!=scan_end { fail("Expected one profile"); }
     if named_profile(size)!=row { fail("Create a separate profile to change its name"); }
     if validate_profiles()!=0 { return 2; }
-    return save_profiles(row,-1);
+    return save_profiles(row,-1,0);
   }
 
   proc profile_operation(k) {
     if argc()==3 {
+      if is(want,k,"codex-links") { return 11; }
       if is(want,k,"list") { return 1; }
       if is(want,k,"picker") { return 2; }
       if is(want,k,"export") { return 3; }
@@ -359,6 +449,8 @@
       if is(want,k,"add") { return 6; }
     }
     if argc()==5 {
+      if is(want,k,"link-codex") { return 12; }
+      if is(want,k,"unlink-codex") { return 13; }
       if is(want,k,"get") { return 10; }
       if is(want,k,"update") { return 7; }
       if is(want,k,"hide") { return 8; }

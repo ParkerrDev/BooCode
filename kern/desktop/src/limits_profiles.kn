@@ -5,6 +5,8 @@
     if t != limit_clock - 1 || tb_cols[t] != 7 || tb_rows[t] < 1 || tb_rows[t] > 64 {
       fail("invalid limits profiles");
     }
+    let src_ = find_table(put(name, 0, "limit_sources"));
+    if limit_live == 1 && (src_ != t-1 || tb_cols[src_] != 3) { fail("invalid live accounts"); }
     let command = column(t, put(name, 0, "command"));
     var r = 0;
     while r < tb_rows[t] {
@@ -23,11 +25,28 @@
           }
           a = a + 1;
         }
+        if limit_live == 1 {
+          if p > tb_rows[src_] || limit_number(src_, p-1, put(name, 0, "id"), 64, 0) != r+1 ||
+             limit_number(src_, p-1, put(name, 0, "version"), 9223372036854775807, 0) != limit_profiles[p].version {
+            fail("stale limits account");
+          }
+          let state_ = limit_number(src_, p-1, put(name, 0, "state"), 8, 0);
+          limit_source[p] = state_;
+          if state_ == 1 { limit_waiting = 1; }
+          if state_ >= 3 { limit_missing = limit_missing+1; }
+          let reading = limit_profiles[p].reading;
+          if (state_ == 2 && reading == 0) || (state_ != 2 && reading > 0) {
+            fail("unexpected limits result");
+          }
+          if reading > 0 && (limit_people[reading].enabled != limit_profiles[p].enabled ||
+                             limit_people[reading].signed != 1) { fail("wrong limits identity"); }
+        }
         limit_cards[p] = p;
         limit_card_count = p;
       }
       r = r + 1;
     }
+    if limit_live == 1 && tb_rows[src_] != limit_card_count { fail("unexpected account count"); }
     let target_ = limit_number(limit_clock, 0, put(name, 0, "accounts"), 65, 0);
     if limit_feed == 0 || target_ > 0 { limit_tab = 1; }
     if target_ > 0 && limit_card_count > 0 {
@@ -37,12 +56,26 @@
     var a = 1;
     while a <= limit_linked {
       if limit_matches[a] == 0 {
+        if limit_live == 1 { fail("unknown live account"); }
         limit_card_count = limit_card_count + 1;
         limit_cards[limit_card_count] = 0 - a;
       }
       a = a + 1;
     }
     return 0;
+  }
+
+  proc limit_connection(p) {
+    let state_ = limit_source[p];
+    if state_ == 0 { return put(ar, ap, "No folder linked"); }
+    if state_ == 1 { return put(ar, ap, "Checking…"); }
+    if state_ == 2 { return put(ar, ap, "Signed in"); }
+    if state_ == 3 { return put(ar, ap, "Signed out"); }
+    if state_ == 4 { return put(ar, ap, "Not a ChatGPT account"); }
+    if state_ == 5 { return put(ar, ap, "Codex unavailable"); }
+    if state_ == 6 { return put(ar, ap, "No reading"); }
+    if state_ == 7 { return put(ar, ap, "Timed out"); }
+    return put(ar, ap, "Check folder");
   }
 
   proc limit_visibility(p) {
@@ -57,7 +90,8 @@
     height(cur, 42);
     limit_truncated(2, limit_text(ap, limit_profiles[p].title));
     limit_space();
-    if limit_profiles[p].reading > 0 { usage_text(0, put(ar, ap, "Snapshot")); }
+    if limit_live == 1 { limit_truncated(0, limit_connection(p)); }
+    else { if limit_profiles[p].reading > 0 { usage_text(0, put(ar, ap, "Snapshot")); } }
     limit_visibility(p);
     return up();
   }
@@ -69,6 +103,7 @@
     button(put(ar, ap, "limits-add"));
     usage_label(put(ar, ap, "Add Codex"));
     up();
+    if limit_live == 1 { return usage_text(0, put(ar, ap, "Link a Codex folder to check usage. Ctrl+R refreshes.")); }
     if limit_feed == 0 { return usage_text(0, put(ar, ap, "No limits feed. Remaining usage is unknown.")); }
     return usage_text(0, put(ar, ap, "Only local profiles can change the picker."));
   }
@@ -79,6 +114,15 @@
     limit_space();
     limit_visibility(p);
     gap(cur, 10);
+    if limit_live == 1 {
+      if limit_source[p] > 0 {
+        button(put(ar, ap, "limits-unlink"));
+        usage_label(put(ar, ap, "Unlink"));
+      } else {
+        button(put(ar, ap, "limits-link"));
+        usage_label(put(ar, ap, "Link folder"));
+      }
+    }
     button(put(ar, ap, "limits-visibility"));
     if limit_profiles[p].enabled == 1 { usage_label(put(ar, ap, "Hide")); }
     else { usage_label(put(ar, ap, "Show")); }
@@ -93,6 +137,16 @@
     full_w(made);
     nwrap[made] = 1;
     limit_profile_controls(p);
+    if limit_live == 1 {
+      usage_text(1, limit_connection(p));
+      if limit_source[p] == 0 || limit_source[p] == 3 {
+        usage_text(0, put(ar, ap, "Choose the folder you use to sign in with Codex."));
+      } else {
+        if limit_source[p] == 8 { usage_text(0, put(ar, ap, "Unlink and choose the folder again.")); }
+        else { usage_text(0, put(ar, ap, "Remaining usage and credits are unknown.")); }
+      }
+      return up();
+    }
     usage_text(1, put(ar, ap, "No reading for this profile."));
     usage_text(0, put(ar, ap, "Sign-in status, quota and credits are unknown."));
     usage_text(0, put(ar, ap, "Sign-in and credit redemption are unavailable."));
@@ -109,7 +163,8 @@
     page_editor();
     up();
     usage_text(0, put(ar, ap, "Use a unique name up to 48 UTF-8 bytes."));
-    usage_text(0, put(ar, ap, "This saves a local profile. Sign-in is unavailable."));
+    if limit_live == 1 { usage_text(0, put(ar, ap, "After adding the profile, link its Codex folder.")); }
+    else { usage_text(0, put(ar, ap, "This saves a local profile. Sign-in is unavailable.")); }
     usage_line(40);
     gap(cur, 8);
     limit_space();

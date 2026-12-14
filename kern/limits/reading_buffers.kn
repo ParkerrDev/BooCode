@@ -1,0 +1,13 @@
+  buf input[4194305];
+  buf arena[4194304];
+  buf doc: Response[1];
+  buf ticket: Credit[1];
+  buf people: LimitAccount[1];
+  buf windows: LimitWindow[2];
+  buf strings[1024];
+  buf lit[128];
+  buf out[4096];
+  words cursor[1];
+  var used;
+  var op;
+  var count;

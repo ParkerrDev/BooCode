@@ -1,0 +1,18 @@
+@defaults
+1 "Codex" 1 ~
+@hidden
+1 "Codex" 1 ~
+6 "Café 工作" 0 ~
+@linked
+1 "Codex" 1 ~
+6 "Café 工作" 0 "/synthetic/雪 \"one\"\\two"
+!Provider changed. Reopen settings to see the latest values.
+@moved
+1 "Codex" 1 ~
+6 "Café 工作" 0 "/synthetic/two"
+@unlinked
+1 "Codex" 1 ~
+6 "Café 工作" 0 ~
+@reused
+1 "Codex" 1 "/synthetic/two"
+6 "Café 工作" 0 ~

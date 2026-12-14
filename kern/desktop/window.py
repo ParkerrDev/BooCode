@@ -96,7 +96,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             schedule.drawn()
         ime.place(painter.ime_cursor, Gdk.Rectangle)
 
-    def confirm(shell, question, detail, choices, accept):
+    def confirm(shell, question, detail, choices, accept, cancelled=None):
         dialog = Gtk.AlertDialog(message=question, detail=detail, modal=True)
         dialog.set_buttons(choices)
         dialog.set_default_button(0)
@@ -106,9 +106,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             try:
                 choice = source.choose_finish(result)
             except GLib.Error:
-                return
+                choice = 0
             if choice == 1:
                 accept()
+            elif cancelled:
+                cancelled()
 
         dialog.choose(shell, None, answered)
 
@@ -412,6 +414,40 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             else:
                 switch_page(replacement)
         return False
+
+    def bind_account(name, args):
+        nonlocal busy
+        origin = page
+        shell = area.get_root()
+        profile = bytes(args[2:]).decode()
+        busy = True
+
+        def save(folder=None):
+            if page is not origin:
+                return resume(ValueError("Choose the profile again."))
+            future = worker.submit(origin.bind, name, args, folder)
+            future.add_done_callback(lambda done: GLib.idle_add(show_page, done))
+
+        def selected(dialog, result):
+            try:
+                folder = dialog.select_folder_finish(result).get_path()
+            except GLib.Error:
+                return resume()
+            if not folder:
+                return resume(ValueError("Choose a local Codex folder."))
+            confirm(shell, f"Link {profile} to this Codex folder?",
+                    f"{folder}\n\nP3 will run Codex when you open Usage limits and every five minutes while it stays open. "
+                    "You can’t send with this profile while it’s linked.",
+                    ["Cancel", "Link folder"], lambda: save(folder), resume)
+
+        if name == "limit-unlink":
+            confirm(shell, f"Unlink {profile}?",
+                    "P3 will stop checking this folder. Its files and sign-in will stay in place.",
+                    ["Cancel", "Unlink"], save, resume)
+        else:
+            dialog = Gtk.FileDialog(title=f"Choose the Codex folder for {profile}", modal=True)
+            dialog.select_folder(shell, None, selected)
+        return True
 
     def save_prompt(future, source, body):
         try:
@@ -728,6 +764,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             future = worker.submit(limits.limits_page, scene, limits_snapshot)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
             return True
+        if (name in ("limit-link", "limit-unlink") and isinstance(page, limits.LimitsPage)
+                and page.batch):
+            return bind_account(name, args)
         if name in ("limit-add", "limit-show", "limit-hide") and isinstance(page, limits.LimitsPage):
             busy = True
             body = window.record()[1] if name == "limit-add" else b""
@@ -1049,6 +1088,19 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return dispatch(12, 0, 0, 0, chr(char))
         return False
 
+    def collect_limits():
+        nonlocal busy
+        if busy or captured or not isinstance(page, limits.LimitsPage) or not page.batch:
+            return True
+        if not page.batch.ready() or window.tree[0].key != "limits":
+            return True
+        name, position = window.action(79)
+        if name == "limit-at":
+            busy = True
+            job = worker.submit(page.refreshed, position)
+            job.add_done_callback(lambda done: GLib.idle_add(show_page, done))
+        return True
+
     def limits_tick():
         if not busy and page and window.tree[0].key == "limits" and limits.tick(window)[0] == "redraw":
             dispatch(16, 0, *map(int, window.tree[0].rect[2:]))
@@ -1119,6 +1171,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         area.add_controller(keyboard)
         app.connect("activate", activate)
         clock_id = GLib.timeout_add_seconds(30, limits_tick)
+        reading_id = GLib.timeout_add(300, collect_limits) if isinstance(limits_snapshot, limits.Live) else None
         delivery_id = GLib.timeout_add(50, delivery_tick) if executables else None
         try:
             if outbox:
@@ -1129,6 +1182,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if reviews:
                 reviews.close()
             GLib.source_remove(clock_id)
+            if reading_id:
+                GLib.source_remove(reading_id)
             if delivery_id:
                 GLib.source_remove(delivery_id)
             if autosave:
@@ -1153,6 +1208,8 @@ if __name__ == "__main__":
     modes.add_argument("--new-workspace", type=Path, help="Choose the first project for a new local store")
     readings = parser.add_mutually_exclusive_group()
     readings.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
+    readings.add_argument("--limits-codex", type=Path, metavar="EXECUTABLE",
+                          help="Trust this absolute Codex executable and linked folders to check usage on Ctrl+L")
     readings.add_argument("--limits-report", nargs=5, action="append",
                           metavar=("NAME", "ENABLED", "SIGNED_IN", "SELECTOR", "FILE"),
                           help="Read one nonsecret offline report on Ctrl+L or reload. Repeat for each account.")
@@ -1177,7 +1234,7 @@ if __name__ == "__main__":
         parser.error("choose either a sample scene or a store")
     if args.thread and not args.store:
         parser.error("--thread requires --store")
-    if (args.limits_snapshot or args.limits_report or args.recovery) and not writable:
+    if (args.limits_snapshot or args.limits_report or args.limits_codex or args.recovery) and not writable:
         parser.error("usage readings and recovery require --workspace or --new-workspace")
     if args.delivery and not args.recovery:
         parser.error("--delivery requires a writable workspace and --recovery")
@@ -1203,6 +1260,9 @@ if __name__ == "__main__":
             parser.error("--review-grok requires --delivery Grok=/absolute/path")
         initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
         with ExitStack() as leases:
+            if args.limits_codex:
+                readings = leases.enter_context(closing(limits.Live(args.limits_codex)))
+
             def open_session():
                 if args.recovery:
                     return leases.enter_context(closing(Recovery(scene, args.recovery, args.slot or 0)))

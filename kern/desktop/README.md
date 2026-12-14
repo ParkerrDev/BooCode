@@ -692,7 +692,16 @@ Supply `--limits-snapshot FILE` for native tables or repeat
 for offline collector reports. Ctrl+R rereads those files and recomputes
 freshness. A missing reading leaves usage unknown. Local visibility
 and the snapshot's sign-in status come from separate sources. Adding a
-profile does not sign in. Live collection and redemption remain open.
+profile does not sign in.
+
+For a trusted workspace, [`--limits-codex /absolute/path/to/codex`](../limits/README.md#read-linked-codex-accounts)
+enables a separate read-only source. Open **Accounts**, select a Codex
+profile and choose **Link folder**. Confirm the Codex home that already
+holds your sign-in. Checks run while Usage limits is open, including for
+hidden profiles. **Unlink** removes the association and preserves the
+folder. A linked profile cannot send through the preset launcher. Add a
+separate named profile to keep the default preset available. Credit
+redemption and interactive sign-in remain unavailable.
 
 In a writable workspace, click **Usage** or press Ctrl+U to open the
 [usage report](../statistics/README.md). Choose 24 hours, 7, 30 or 90

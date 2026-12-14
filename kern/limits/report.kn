@@ -35,60 +35,8 @@ task {
   var picked;
   var selector_n;
 
-  proc matches(s, n, k) {
-    if n == k && cmpbytes(arena, s, lit, 0, n) == 0 { return 1; }
-    return 0;
-  }
-
-  # JSON strings and argument bytes have already passed UTF-8 validation.
-  proc clean(s, n, bound) {
-    if n < 1 || n > bound { return 0; }
-    var i = s;
-    while i < s + n {
-      let b = arena[i];
-      if b < 32 || b == 127 || (b == 194 && arena[i + 1] < 160) { return 0; }
-      if b == 226 && arena[i + 1] == 128 && (arena[i + 2] == 168 || arena[i + 2] == 169) { return 0; }
-      i = i + 1;
-    }
-    return 1;
-  }
-
+  include "report_fields.kn"
   include "report_time.kn"
-
-  proc saved(s, n) {
-    let at = used;
-    strings[at] = n;
-    copybytes(strings, at + 1, arena, s, n);
-    used = at + n + 1;
-    return at;
-  }
-
-  proc literal(n) {
-    let at = used;
-    strings[at] = n;
-    copybytes(strings, at + 1, lit, 0, n);
-    used = at + n + 1;
-    return at;
-  }
-
-  proc plan(s, n) {
-    if clean(s, n, 64) == 0 { return -1; }
-    if matches(s, n, put(lit, 0, "prolite")) == 1 { return literal(put(lit, 0, "Pro Lite")); }
-    if matches(s, n, put(lit, 0, "pro")) == 1 { return literal(put(lit, 0, "Pro")); }
-    if matches(s, n, put(lit, 0, "plus")) == 1 { return literal(put(lit, 0, "Plus")); }
-    if matches(s, n, put(lit, 0, "free")) == 1 { return literal(put(lit, 0, "Free")); }
-    if matches(s, n, put(lit, 0, "team")) == 1 { return literal(put(lit, 0, "Team")); }
-    if matches(s, n, put(lit, 0, "business")) == 1 { return literal(put(lit, 0, "Business")); }
-    if matches(s, n, put(lit, 0, "enterprise")) == 1 { return literal(put(lit, 0, "Enterprise")); }
-    if matches(s, n, put(lit, 0, "edu")) == 1 { return literal(put(lit, 0, "Edu")); }
-    let at = saved(s, n);
-    var i = at + 1;
-    while i < used {
-      if strings[i] == 95 { strings[i] = 32; }
-      i = i + 1;
-    }
-    return at;
-  }
 
   proc trim_space(s, end) {
     let b = arena[s];
@@ -205,7 +153,7 @@ task {
 
   proc window(a, i) {
     if quotas[i].percent.kind != 2 { return 0; }
-    let value = percent(quotas[i].percent.start, quotas[i].percent.length);
+    let value = percent_units(quotas[i].percent.start, quotas[i].percent.length, 0);
     if value < 0 { return 0; }
     let stamp = timestamp(quotas[i].resetsAt.start, quotas[i].resetsAt.length);
     if stamp != -1 && stamp <= now { return 0; }
