@@ -27,6 +27,7 @@ def run(scene, recovery=None):
     busy = False
     pending = deque()
     page = catalog = None
+    saving_edit = None
     notice_id = 0
     area = Gtk.DrawingArea()
     area.set_focusable(True)
@@ -159,12 +160,19 @@ def run(scene, recovery=None):
         resume()
 
     def show_page(future):
+        nonlocal saving_edit
+        submitted, saving_edit = saving_edit, None
         try:
             replacement = future.result()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             resume(error)
         else:
-            switch_page(replacement)
+            if submitted is not None and window.record()[1] != submitted:
+                replacement.close()
+                notify("The earlier text was saved. Save a copy to keep your latest changes.")
+                resume()
+            else:
+                switch_page(replacement)
         return False
 
     def save_prompt(future, source, body):
@@ -181,7 +189,7 @@ def run(scene, recovery=None):
         return False
 
     def handle_catalog(name, args):
-        nonlocal busy, catalog
+        nonlocal busy, catalog, saving_edit
         if name == "empty":
             notify("Type a prompt before saving it.")
             return True
@@ -221,6 +229,8 @@ def run(scene, recovery=None):
             command = ("list",)
         else:
             command = catalog.change(window, name, *args)
+            if name in ("commit", "copy"):
+                saving_edit = command[2]
         future = worker.submit(catalog.page, *command)
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
@@ -311,7 +321,13 @@ def run(scene, recovery=None):
         return not busy and bool(dy) and dispatch(17, int(dy < 0), *pointer)
 
     def key(_, keyval, code, flags):
-        if busy:
+        # The saved version may change while the writer is running.
+        # Apply new typing to the same editor, never to the returned list.
+        control = flags & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
+                           Gdk.ModifierType.SUPER_MASK)
+        editing = saving_edit is not None and keyval != Gdk.KEY_Escape and (
+            not control or (keyval == Gdk.KEY_a and control == Gdk.ModifierType.CONTROL_MASK))
+        if busy and not editing:
             if len(pending) < 256:
                 pending.append((None, keyval, code, flags))
             else:
