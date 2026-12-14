@@ -1238,3 +1238,65 @@ fn project_creation_uses_a_new_folder_and_keeps_existing_work() -> Result<()> {
     assert_eq!(fs::read_to_string(root.join("file"))?, "keep");
     Ok(())
 }
+
+fn git_output(path: &str, args: &[&str]) -> Result<String> {
+    let out = std::process::Command::new("git")
+        .current_dir(path)
+        .args(args)
+        .output()?;
+    anyhow::ensure!(out.status.success(), "git {args:?} failed");
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn a_worktree_that_fails_its_project_check_leaves_nothing_behind() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let source = repository(&dir.path().join("source with spaces"), "master")?;
+    let unborn = dir.path().join("unborn");
+    let plain = dir.path().join("plain");
+    for folder in [&unborn, &plain] {
+        fs::create_dir(folder)?;
+    }
+    let unborn = unborn.canonicalize()?.to_string_lossy().into_owned();
+    let plain = plain.canonicalize()?.to_string_lossy().into_owned();
+    git_output(&unborn, &["init", "-q", "-b", "master"])?;
+    let project = store.project("source", std::slice::from_ref(&source))?;
+    let empty = store.project("unborn", std::slice::from_ref(&unborn))?;
+    let folder = store.project("plain", std::slice::from_ref(&plain))?;
+    let both = store.project("both", &[source.clone(), plain.clone()])?;
+    let state = || -> Result<_> {
+        let created = fs::read_dir(store.directory().join("worktrees"))
+            .map_or(0, Iterator::count);
+        Ok((
+            created,
+            store.snapshot()?.projects.len(),
+            git_output(&source, &["branch", "--list"])?,
+            git_output(&source, &["worktree", "list", "--porcelain"])?,
+            git_output(&unborn, &["worktree", "list", "--porcelain"])?,
+        ))
+    };
+    let before = state()?;
+    for (target, branch) in [
+        (project, "-c"),
+        (project, "bad..name"),
+        (project, "master"),
+        (empty, "first"),
+        (folder, "plain"),
+        (both, "ambiguous"),
+    ] {
+        assert!(store.worktree(target, branch).is_err(), "{branch}");
+        assert_eq!(state()?, before, "{branch} left a change behind");
+    }
+    let checkout = store.worktree(project, "parallel")?;
+    let roots = store
+        .snapshot()?
+        .projects
+        .into_iter()
+        .find(|p| p.id == checkout)
+        .context("checkout project")?
+        .roots;
+    let root = roots.first().context("checkout root")?;
+    assert_eq!(fs::read_to_string(std::path::Path::new(root).join("data"))?, "master");
+    assert!(git_output(&source, &["branch", "--list", "parallel"])?.contains("parallel"));
+    Ok(())
+}
