@@ -1600,6 +1600,43 @@ covered all 1,898 tracked non-Rust files. The goal audit still reports
 four verified rows, 37 partial and one stale. Source counts cannot
 establish a completion percentage.
 
+### Ordered terminal activity, December 14
+
+Private `ef5bc22ae46d3801aa63047086630616defa27b3` uses the [ordered activity channel](../kern/terminal/README.md#live-assistant-text-and-tool-calls)
+for explicitly requested terminal previews. The provider name stays on
+the first line, which can now be a tool start. Stops clear the preview.
+A saved assistant answer still contains only the final text.
+
+I built against a clean export of published Slop
+`5379aca93e3447b667fdfbaf564be25be56aa811`. Both compiler targets
+matched the packaging lock. The `kern` alias rebuilt all terminal
+executables byte for byte. The guarded desktop checks passed, including
+17 scenes. I ran the terminal checks in groups after the combined command
+stopped during preview testing. Rust regeneration matched, including
+six tool lines, 96 rectangles and 11 transcript views. Rewind, viewer,
+editing, graphemes, delivery, queue, preview, activity, Grok review and
+OpenCode passed on disposable PTYs. The OpenCode stop fixture now
+requires the read start before its waiting text and removal of both.
+Tests also covered 125 stream splits, repeated and malformed events,
+a missing text offset, the 512 KiB limit and private draft isolation.
+ShellCheck, rustfmt, the file inventory and the goal audit ran locally.
+
+For the same 512 frames and 65,536 assistant bytes, the
+[adapter benchmark](../kern/terminal/preview_bench.py) measured these
+medians on strixy over 100 alternating pairs per row. Bytes include the
+turn binding. Times cover framing and serialization alone.
+
+| Polls | Cumulative bytes | Ordered bytes | Cumulative ms | Ordered ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 512 | 16,859,136 | 120,832 | 13.083 | 0.883 |
+| 32 | 1,084,416 | 72,832 | 0.671 | 0.315 |
+| 8 | 295,680 | 70,432 | 0.403 | 0.305 |
+
+This measures no end-to-end speed lead. Live delivery remains opt-in
+and best effort. No live accounts were used. The combined terminal
+preview stops at 64 KiB. Next expose saved tool results independently
+of a running process and verify restart, stale data and paging.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
