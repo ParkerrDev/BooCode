@@ -69,6 +69,12 @@ def staged(directory, threads, request):
                 task.kill()
 
 
+class ProjectPage(Display):
+    def __init__(self, form):
+        self.form = form
+        super().__init__(form.scene, page=(HERE / "project_form.kn").read_bytes())
+
+
 @dataclass(frozen=True)
 class ProjectForm:
     scene: Workspace
@@ -81,7 +87,7 @@ class ProjectForm:
             raise ValueError("Choose a workspace with room for another pane.")
 
     def page(self):
-        return Display(self.scene, page=(HERE / "project_form.kn").read_bytes())
+        return ProjectPage(self)
 
     def submit(self, state, request):
         if not handover_matches(state, self.threads):

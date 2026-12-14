@@ -1,15 +1,20 @@
 """Exercise the native project page and two-phase store change offscreen."""
 from contextlib import closing
+import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from harness_test import draw
 from host import Workspace, connect
-from panes_test import check_order, click, editors, fixture, image, point, store
+from panes_test import STORE, check_order, click, editors, fixture, image, point, store
+from delivery_test import rows, session
 from project_form import ProjectForm, fields
 from reply_test import pick, setup
 from forms.log import read
+from forms.storage import decode, encode
+from forms.table import Table
 from paint import PangoCairo
 
 
@@ -50,6 +55,11 @@ def form(scene, w):
         assert click(w, "project-cancel") == w.action(15) == ("back", ())
         assert click(w, "project-open") == w.action(13) == ("open-project", ())
         assert w.action(79) == ("ignore", ())
+        w.send(29, 2)
+        w.send(14, value="/one")
+        assert w.geometry(0, 4).origin == 0
+        w.send(11, 2, value="z")
+        w.send(29, 1)
     w.send(14, value="本")
     w.send(11, 2, value="z")
     assert editors(w) == ["", ""]
@@ -160,9 +170,88 @@ def refusals(root):
         assert full.action(79) == ("full", ())
 
 
+def child(root, paths):
+    client = root / "verify-launch"
+    names = [str(p) for p in paths]
+    prefix = "Project folders: " + json.dumps(names, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+    prompt = (prefix if len(names) > 1 else "") + "inspect folders"
+    client.write_text(f"""#!/usr/bin/python3 -I
+import json, os, sys
+assert os.getcwd() == {names[0]!r}
+assert json.loads(os.environ["OMARCHYCODE_ROOTS"]) == {names!r}
+assert os.environ["OMARCHYCODE_THREAD"] == "62"
+assert sys.argv[6:] == {[v for name in names[1:] for v in ("--add-dir", name)]!r}
+assert sys.stdin.read() == {prompt!r}
+print(json.dumps(dict(type="result", subtype="success", result="folders verified")))
+""")
+    client.chmod(0o700)
+    return client
+
+
+def changed_roots(scene, paths, s):
+    store(scene, "compact")
+    second = paths[1]
+    moved = second.with_name("displaced")
+    second.rename(moved)
+    for mode in ("missing", "replaced"):
+        if mode == "replaced":
+            second.mkdir()
+        before = image(scene)
+        result = subprocess.run([STORE, scene.directory, "send-target", "62", "desktop"],
+                                capture_output=True, timeout=5)
+        assert result.returncode and b"project folder" in result.stderr, result
+        assert image(scene) == before
+    second.rmdir()
+    moved.rename(second)
+    # Reorder two additional directories without changing the working directory.
+    s.step("submit", "held")
+    file = scene.directory / "folder_identities.ktb"
+    original = file.read_bytes()
+    table = decode(original)
+    a, b = table.rows[-2:]
+    swapped = ((a[0], *b[1:]), (b[0], *a[1:]))
+    file.write_bytes(encode(Table(table.columns, table.rows[:-2] + swapped)))
+    assert s.step("now", "recovered").reason == "route"
+    assert not s.d._watch and s.editor().text == "inspect folders"
+    assert not rows(scene, "reply_turns")
+    file.write_bytes(original)
+
+
+def delivery(root, count):
+    scene = fixture(root, f"delivery-{count}")
+    paths = [root / f'{count} folder "{i}" 雪' for i in range(count)]
+    for path in paths:
+        path.mkdir()
+    with connect(scene) as main:
+        dialog = target(scene, main)
+        with closing(dialog.page()) as page:
+            page.window.send(29, 2)
+            page.window.send(14, value="\n".join(map(str, paths)))
+            with closing(dialog.submit(main.handover(), fields(page.window))) as opened:
+                assert opened.window.active == 3
+    assert store(scene, "thread", 3, "Claude").split() == [b"id", b"62"]
+    store(scene, "save-layout", 62)
+    with session(scene, child(root, paths)) as s:
+        s.step("attach", "ready")
+        s.type("inspect folders")
+        if count > 2:
+            changed_roots(scene, paths, s)
+        s.step("submit", "held")
+        s.step("now", "starting")
+        accepted = s.poll("accepted")
+        assert s.poll("completed").turn == accepted.turn
+    store(scene, "compact")
+    assert rows(scene, "messages")[-1][3] == "folders verified"
+    assert rows(scene, "send_tickets")[0][11] == "inspect folders"
+    assert all(not list(p.iterdir()) for p in paths)
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         root = Path(directory)
         create(root)
         refusals(root)
+        for size in (1, 2, 32):
+            delivery(root, size)
+    print("projects: 1, 2 and 32 verified folders, changed identities and reordered destinations")
     print("projects: native form, keyboard and pointer actions, stale previews, private Reply and undo handover")

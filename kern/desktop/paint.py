@@ -32,7 +32,7 @@ SYMBOLS = {
     "turn-next": "Down", "bring-history": "Folder", "pair-device": "Devices",
     "start-Explore project": "Folder", "start-Review changes": "Git", "start-Run tests": "Flask",
 }
-PRIMARY = {"revision-save", "draft-commit", "sent-search"}
+PRIMARY = {"revision-save", "draft-commit", "sent-search", "project-open"}
 FACES = [(12, 400), (14, 400), (14, 500), (9.8, 700), (14, 600), (13, 400),
          (12, 400), (14, 670), (12.6, 400), (27, 560), (26, 620)]
 
@@ -142,6 +142,10 @@ def run(ctx, n, window, ink, muted, accent, painter):
         if n.role != 5:
             layout.get_context().set_round_glyph_positions(False)
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+    elif n.face == 3 and len(n.text) <= 2:
+        # Project initials fill the badge. Never replace both with an ellipsis.
+        layout.get_context().set_round_glyph_positions(False)
+        layout.set_width(-1)
     else:
         layout.set_ellipsize(Pango.EllipsizeMode.END)
     layout.set_text(n.text, -1)
@@ -173,7 +177,9 @@ def run(ctx, n, window, ink, muted, accent, painter):
                 delta = window.reveal(row - offset, 22, view)
                 offset = min(limit, max(0, offset + delta))
         painter.offsets[n.key] = offset
-        detached = window.tree[0].key in ("revision", "project-drafts")
+        page = window.tree[0].key
+        detached = page in ("revision", "project-drafts") or (
+            page == "new-project" and n.key == "pane-2/prompt")
         top = y + (0 if detached else max(0, (view - height) / 2)) - offset
         painter.prompts.append((n, ctx.clip_extents(), layout, top))
     else:

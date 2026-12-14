@@ -18,6 +18,7 @@ from paint import Painter
 from recovery import Autosave, Recovery
 from reply import Reply
 from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
+from project_form import ProjectForm, ProjectPage, fields
 
 
 def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None):
@@ -237,7 +238,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             previous, display = display, replacement
             completed_edit = revision is not None
             diagnosis = page is not None and window.tree[0].key == "reports"
-            if revision or diagnosis or (page and window.tree[0].key == "harness-settings"):
+            if revision or diagnosis or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
                 page.close()
                 page = revision = None
             window = display.window
@@ -344,7 +345,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
-    def change_workspace(request, body=None, *, launch=None, report=None, transcript=False):
+    def change_workspace(request, body=None, *, launch=None, report=None, transcript=False, project=None):
         nonlocal busy
         if schedule.current and (request or report):
             removing = report and len(display.window.scroll) == 4
@@ -360,7 +361,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if error:
                 resume(error)
                 return
-            if transcript:
+            if project is not None:
+                future = worker.submit(page.form.submit, display.window.handover(), project)
+            elif transcript:
                 future = worker.submit(refreshed, scene, display.window.handover(), display.window.editors())
             elif report is not None:
                 future = worker.submit(diagnose_report, scene, display.window, report)
@@ -434,6 +437,27 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "new-project":
+            busy = True
+            future = worker.submit(ProjectForm(scene, args).page)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        if isinstance(page, ProjectPage):
+            if name == "open-project":
+                try:
+                    request = fields(window)
+                except ValueError as error:
+                    notify(str(error))
+                    return True
+                return change_workspace(None, project=request)
+            if name == "back":
+                if window.action(12)[0] == "draft":
+                    confirm(area.get_root(), "Discard this project form?",
+                            "Your folders and conversations will stay unchanged.",
+                            ["Keep editing", "Discard form"], lambda: switch_page(None))
+                else:
+                    switch_page(None)
+            return name != "pass"
         if name == "delivery":
             return delivery(BUTTONS[args[0]], args[1])
         if name == "copy-message":
@@ -633,6 +657,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
+        if isinstance(page, ProjectPage):
+            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                if control:
+                    return action(13)
+                return dispatch(29, 2) if window.active == 1 else dispatch(15, 1)
+            if not control and keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                return dispatch(29, 3 - window.active)
         if page and window.tree[0].key == "limits":
             if control == Gdk.ModifierType.CONTROL_MASK:
                 if keyval == Gdk.KEY_q:
@@ -671,7 +702,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 if keyval == Gdk.KEY_q:
                     area.get_root().close()
                     return True
-                keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
+                keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7, Gdk.KEY_o: 79,
                         Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72, Gdk.KEY_i: 73, Gdk.KEY_l: 76,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])

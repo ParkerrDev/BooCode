@@ -24,6 +24,13 @@ def rounded_labels():
             assert layout.is_ellipsized() == (gap == 2), (text, gap)
             if not gap:
                 width = layout.get_pixel_size()[0]
+    # A project badge must fit both initials at its measured width.
+    node = Node(-1, 2, "", (0, 0, 13.9375, 12.25), 0, 3, 1, 0, "OR")
+    ctx.save()
+    with patch.object(PangoCairo, "show_layout") as shown:
+        run(ctx, node, SimpleNamespace(active=1), 0, 0, 0, None)
+    ctx.restore()
+    assert not shown.call_args.args[1].is_ellipsized()
     # This short imported prompt used to wrap below its one-line bubble.
     for width, lines in ((53.046875, 1), (44, 2)):
         node = Node(-1, 2, "", (0, 0, width, 22), 0, 1, 0, 1, "a #11.36")

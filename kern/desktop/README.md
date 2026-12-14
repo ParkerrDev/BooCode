@@ -651,6 +651,7 @@ threads from the open projects.
 
 | Action | Shortcut | Result |
 | --- | --- | --- |
+| Open project | Ctrl+O | Open one or more local folders in a new pane |
 | Split | Ctrl+T | Add a new thread in the active project |
 | Delegate | Ctrl+Shift+T | Add a child with the parent's handoff and folder |
 | New | Ctrl+N | Replace the active pane with a new thread |
@@ -729,10 +730,19 @@ Custom profile launches, attachments, live incremental transcript updates
 and queue reordering in GTK remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
+
 ### New local project
 
-This is the host interface for the detached native form. GTK bindings are
-pending. Keep the writable workspace display alive while the form is open.
+In a writable workspace, press **Ctrl+O** or click the plus beside Projects.
+Enter an optional name and press Tab. Put each absolute folder path on a
+separate line, in order. The first folder supplies the default name and
+working directory. All listed folders are available to an enabled provider.
+Use **Open project**, Ctrl+Enter or Ctrl+S to create an idle Codex thread
+in a new pane. Opening a project never sends a prompt. Escape or **Cancel**
+offers to discard a filled form. A full layout needs a free pane first.
+
+The [GTK host](window.py) keeps the original workspace alive while the
+detached page is open. Other hosts can use the same protocol.
 
 1. Route Ctrl+O to `main.window.action(79)` or pass a sidebar click through
    `main.window.action(0, x, y)`. The existing `project` button produces
@@ -759,8 +769,9 @@ pending. Keep the writable workspace display alive while the form is open.
    the commit outcome is uncertain.
 
 The [project writer](../projects/README.md) creates one idle thread and
-focuses it. Its folder records require the projects compactor. Turn
-delivery for these roots is pending. The desktop check builds
+focuses it. The shared compactor accepts the project and folder rows.
+[Watched turns](../watch/README.md) recheck every saved folder and
+bind queued work to their order. The desktop check builds
 `build/projects` and runs `project_test.py` offscreen. It covers three
 window sizes down to 320 by 240, button hits, keyboard actions, independent
 undo, scrolling, cancellation, invalid fields, a stale layout, a rejected
@@ -1062,7 +1073,8 @@ and nonempty payloads fail the protocol.
 
 Kern checks clipping before translating into the field and clamps scroll
 to the available range. Short text starts at the top on detached pages
-with root key `revision` or `project-drafts`. The main composer and sent
+with root key `revision` or `project-drafts` and in the list of project
+folders. The main composer and sent
 search field center it vertically. Layout and picking use
 the same shaped advances and line breaks. Midpoint ties go to the leading
 edge. A hard line ends before its separator. The result carries no visual
