@@ -101,15 +101,16 @@
     if size_ > 65536 || size_ > len(ar) - base_ap {
       fail("window event too large");
     }
+    # Keep the current frame intact until a text event is accepted.
     got = 0;
     while got < size_ {
-      let n = read(0, ar, base_ap + got, size_ - got);
+      let n = read(0, drafts, got, size_ - got);
       if n == 0 {
         fail("short window text");
       }
       got = got + n;
     }
-    if utf8(ar, base_ap, size_) != base_ap + size_ {
+    if utf8(drafts, 0, size_) != size_ {
       fail("invalid window text");
     }
     return 1;
@@ -135,11 +136,30 @@
     if key == 13 {
       return pane_click(x, y);
     }
+    if win(put(name, 0, "welcome")) == 1 {
+      return 0;
+    }
     let s = base_ap;
     let n = load32(packet, 16);
+    copybytes(ar, s, drafts, 0, n);
     base_ap = s + n;
     edit_key(active_row(), key, mods, s, n);
     return 1;
+  }
+
+  # The host measures the shaped caret after layout. Its leading edge
+  # is relative to the viewport, biased so it fits an unsigned word.
+  proc reveal_caret() {
+    let at = load32(packet, 4) - 2147483647;
+    let extent = load32(packet, 8);
+    let view = load32(packet, 12);
+    if at > 2147483647 || extent > 2147483647 || view > 2147483647 {
+      fail("invalid caret geometry");
+    }
+    op = putnum(out, op, field_reveal(at, extent, view, 0));
+    out[op] = 10;
+    op = op + 1;
+    return flush();
   }
 
   proc live() {
@@ -147,11 +167,15 @@
     let base = base_ap;
     frame_out();
     while receive() == 1 {
-      if live_event() == 1 {
-        compact_drafts(base);
-        refresh();
+      if load32(packet, 0) == 18 {
+        reveal_caret();
+      } else {
+        if live_event() == 1 {
+          compact_drafts(base);
+          refresh();
+        }
+        frame_out();
       }
-      frame_out();
     }
     return 0;
   }

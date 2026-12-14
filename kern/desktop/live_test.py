@@ -81,7 +81,13 @@ with connect("edited-black") as window:
         window.send(13, 0, int(x + w / 2), int(pos))
         compare(window, scene)
 
-for packet in (b"short", struct.pack("<5I", 14, 0, 0, 0, 4) + b"one",
+with connect("welcome-black") as window:
+    before = window.anchor, window.focus, window.layout
+    window.send(12, 0, 0, 0, "x")
+    if before != (window.anchor, window.focus, window.layout):
+        raise SystemExit("edited a hidden draft on the welcome screen")
+
+for packet in (b"short", struct.pack("<5I", 18, 0, 0, 0xffffffff, 0), struct.pack("<5I", 14, 0, 0, 0, 4) + b"one",
                struct.pack("<5I", 14, 0, 0, 0, 1) + b"\xff"):
     result = subprocess.run(["build/desktop", "reference/compact-black.kn", "--live"],
                             input=packet, capture_output=True, timeout=5)

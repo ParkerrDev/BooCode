@@ -47,10 +47,18 @@ class Window:
             self.tree.append(Node(int(parent), int(role), key, rect, kind, face, clip, wrap, run.decode()))
         self.layout = "".join(lines)
 
-    def send(self, key, mods=0, x=0, y=0, value=""):
+    def reveal(self, top, extent, view):
+        """Ask Rune for the vertical delta in logical points at scale one."""
+        self.request(18, round(top * 64) + 2147483647, round(extent * 64), round(view * 64), "")
+        return int(self.task.stdout.readline()) / 128
+
+    def request(self, key, mods, x, y, value):
         data = value.encode()
         self.task.stdin.write(struct.pack("<5I", key, mods, x, y, len(data)) + data)
         self.task.stdin.flush()
+
+    def send(self, key, mods=0, x=0, y=0, value=""):
+        self.request(key, mods, x, y, value)
         self.receive()
 
 

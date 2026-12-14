@@ -73,6 +73,9 @@ def source():
     libraries = [(rune / f"{part}.kn").read_text() for part in (
         "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
     )]
+    # The multiline composer only needs vertical reveal.
+    offsets = (rune / "field_scroll/offset.kn").read_text()
+    libraries.append(offsets[offsets.index("fn field_reveal("):])
     line = [(rune / "line" / f"{part}.kn").read_text() for part in ("storage", "solve")]
     # The line driver reads a packet header. Our caller already has the sizes.
     line[0] = re.sub(r"(?m)^  buf line_header:.*$", "", line[0])

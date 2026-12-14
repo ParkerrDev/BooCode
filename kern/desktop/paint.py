@@ -87,7 +87,7 @@ def box(ctx, rect, color, radius=0, outline=False):
         ctx.fill()
 
 
-def run(ctx, n, window, ink, muted, accent):
+def run(ctx, n, window, ink, muted, accent, offsets):
     x, y, w, h = n.rect
     ctx.rectangle(x, y, w, h)
     ctx.clip()
@@ -111,12 +111,25 @@ def run(ctx, n, window, ink, muted, accent):
         attrs = Pango.AttrList()
         attrs.insert(selection)
         layout.set_attributes(attrs)
-    top = y + max(0, (h - layout.get_pixel_size()[1]) / 2)
+    height = layout.get_pixel_size()[1]
+    if n.role == 5:
+        view = min(h, window.tree[n.parent].rect[3])
+        limit = max(0, height - view)
+        offset = min(offsets.get(n.key, 0), limit)
+        if editing:
+            caret, _ = layout.get_cursor_pos(window.focus)
+            if limit:
+                delta = window.reveal(caret.y / Pango.SCALE - offset,
+                                      caret.height / Pango.SCALE, view)
+                offset = min(limit, max(0, offset + delta))
+        offsets[n.key] = offset
+        top = y + max(0, (view - height) / 2) - offset
+    else:
+        top = y + max(0, (h - height) / 2)
     ctx.move_to(x, top)
     ctx.set_source_rgb(*rgb(muted if n.face == 0 else ink))
     PangoCairo.show_layout(ctx, layout)
     if editing:
-        caret, _ = layout.get_cursor_pos(window.focus)
         box(ctx, (x + caret.x/Pango.SCALE, top + caret.y/Pango.SCALE, 1.5,
                   caret.height/Pango.SCALE), accent)
 
@@ -124,6 +137,7 @@ def run(ctx, n, window, ink, muted, accent):
 class Painter:
     def __init__(self, scene):
         state = (HERE / "reference" / f"{scene}.kn").read_text()
+        self.offsets = {}
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
 
     def draw(self, ctx, window):
@@ -158,7 +172,7 @@ class Painter:
                 ctx.set_source_surface(image)
                 ctx.paint()
             elif n.role in (2, 5):
-                run(ctx, n, window, ink, muted, accent)
+                run(ctx, n, window, ink, muted, accent, self.offsets)
             elif n.role == 3:
                 rect = Rsvg.Rectangle()
                 rect.x, rect.y, rect.width, rect.height = n.rect

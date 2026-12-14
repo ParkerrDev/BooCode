@@ -1,8 +1,8 @@
 # kern/desktop
 
-The P3 desktop window in Kern. The Rust desktop (`desktop/src`) stays the
-reference: it builds the window with Rune, and a reference generator freezes
-what Rune laid out for fixed sample states. The Kern window reads the same
+The P3 desktop window in Kern. The Rust desktop (`desktop/src`) builds
+the reference window with Rune. An offscreen test freezes what Rune laid
+out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
@@ -167,7 +167,9 @@ connection. Closing the process discards the drafts.
 
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
-zoom, tab activation, restoration after resize and three bad packets.
+zoom, tab activation, restoration after resize and ignored typing on the
+welcome screen. Truncated headers and payloads, invalid UTF-8 and
+out-of-range caret geometry must fail.
 It replays three clicks captured by Rust, checks every resulting tree and
 compares clicks at the ends of the track with the arrow destinations.
 A click inside a pane activates it, including a press on a nested button.
@@ -176,9 +178,14 @@ Map previews, dragging, keyboard navigation and paged history remain open.
 A live request carries five little-endian unsigned words (key, modifiers,
 x, y and payload length) followed by up to 65,536 bytes of UTF-8. Event
 16 sets window dimensions and 17 scrolls the viewport at the pointer.
+Query 18 sends a viewport-relative caret top biased by 2147483647,
+caret height and viewport height in 64ths, with a zero payload length.
+It returns the signed vertical delta in 128ths on its own line.
 The four drafts share 256 KiB of scratch space and compact after each edit.
 `paint_test.py` draws each scene to a Cairo image in memory and rejects
-blank frames. GTK presentation and native event delivery remain untested.
+blank frames. A twelve-line insertion checks that only the active editor
+scrolls and that returning to the first byte reveals the first line.
+GTK presentation and native event delivery remain untested.
 
 ## Shared Rune layout
 
@@ -194,6 +201,10 @@ the shared decisions against the full Rust scenes on every run.
   measured words in units of 1/1048576 point. The host handles ASCII
   spaces, newlines and trailing blanks. The sample font tables do not
   supply Unicode break opportunities, ligatures or native shaping.
+* `field_reveal` (`49d700e`, `76da79e`) uses Pango's shaped caret and
+  the clipped composer height at scale one. The host keeps one vertical
+  offset per pane and clamps it to the text height. These composers wrap.
+  Horizontal `field_shift` belongs with future single-line fields.
 * `virtual_camera` and `virtual_skip` (`de65d6f`) clamp wheel offsets and
   determine which messages intersect each pane for its turn map. This
   uses measured boxes, with zero overscan. The reference mounts every
