@@ -462,6 +462,23 @@ CREATE TABLE IF NOT EXISTS provider_transfers(
  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
  sender TEXT NOT NULL, recipient TEXT NOT NULL
 );
+-- The model the sender ran when the thread moved, and what the send that
+-- carried the context shared. Added without a schema version: older
+-- clients ignore it and their handoffs read with no model or count.
+CREATE TABLE IF NOT EXISTS transfer_details(
+ message INTEGER PRIMARY KEY REFERENCES provider_transfers(message) ON DELETE CASCADE,
+ sender_model TEXT CHECK(length(sender_model)<=32768),
+ shared_messages INTEGER CHECK(shared_messages BETWEEN 0 AND 32),
+ shared_bytes INTEGER CHECK(shared_bytes BETWEEN 0 AND 134217728),
+ shared_files INTEGER CHECK(shared_files BETWEEN 0 AND 1024)
+);
+-- The provider, model and effort each prompt was sent with.
+CREATE TABLE IF NOT EXISTS prompt_models(
+ message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ provider TEXT NOT NULL,
+ model TEXT CHECK(length(model)<=32768),
+ effort TEXT CHECK(length(effort)<=256)
+);
 CREATE TABLE IF NOT EXISTS plan_fees(
  identity TEXT PRIMARY KEY,
  cents INTEGER NOT NULL CHECK(cents BETWEEN 0 AND 99999999)
