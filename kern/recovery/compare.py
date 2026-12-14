@@ -57,8 +57,11 @@ def read_exact(p, n):
 
 
 @contextmanager
-def window(path, *scope, tool=EXE):
-    with subprocess.Popen([tool, *args(path, *scope)[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+def window(path, *scope, tool=EXE, opening=False):
+    command = [tool, *args(path, *scope)[1:]]
+    if opening:
+        command.append("panes")
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, bufsize=0) as p:
         try:
             yield p
@@ -135,6 +138,62 @@ def slots():
             success(run(path, b"", A, client), b"ready 16 0 0\n")
         success(run(path, b"", A, client), b"ready 1 0 0\n")
     print("ok   both Rust slot exhaustion errors and lowest-free-slot reuse")
+
+
+def opening():
+    panes = (b"4\n1 4 0 1 0 0 0\n1 3 0 2 3 3 3\nnew"
+             b"1 2 0 3 0 0 0\n1 1 7 4 0 0 0\n")
+    body = (b"1 1 7 1 3 0 3\n" + "猫".encode() +
+            b"1 2 0 2 0 3 3\nabc1 3 0 3 0 3 3\nold1 4 9 4 0 3 3\nxyz")
+    rows = b"rows 1 2\n1 2 0 3 0 3 3\nabc1 1 7 4 3 0 3\n" + "猫".encode()
+    reserved = b"reserved 1\n"
+    for client in ("desktop", "terminal"):
+        path = ROOT / ("open-" + client)
+        scope = (A, client, 1)
+        command = args(path, *scope) + ["panes"]
+
+        def start(data):
+            return subprocess.run(command, input=data, capture_output=True, timeout=5)
+
+        success(start(b"open " + panes), reserved + b"rows 0 0\n")
+        success(run(path, b"replace 0 4\n" + body, *scope), b"ready 1 0 0\nok 1 4\n")
+        saved = image(path, client)
+        original = saved.read_bytes()
+        success(run(path, b"match 1 " + panes, *scope), b"ready 1 1 4\n" + rows)
+        success(start(b"open " + panes + b"match 1 " + panes), reserved + rows * 2)
+        if client == "terminal":
+            success(start(b"open 0\nlist\n"), reserved + b"rows 1 0\nrows 1 4\n" + body)
+        else:
+            failure(start(b"open 0\n"), b"invalid pane batch", reserved)
+        for wrong, error in ((b"", b"missing opening panes"),
+                             (b"clear 1 1 2 0 2\n", b"open panes first"),
+                             (b"open 5\n", b"invalid pane batch"),
+                             (b"open 1\n", b"missing pane"),
+                             (b"open 1\n1 4 0 2 0 0 0\n", b"invalid pane identity"),
+                             (b"open 2\n1 4 0 1 0 0 0\n1 4 0 2 0 0 0\n", b"duplicate thread")):
+            failure(start(wrong), error, reserved)
+        failure(start(b"open " + panes + b"open 0\n"), b"unknown command", reserved + rows)
+        assert saved.read_bytes() == original
+        with window(path, *scope, opening=True) as p:
+            assert read_exact(p, len(reserved)) == reserved
+            failure(run(path, b"", *scope), b"session in use")
+            failure(start(b"open " + panes), b"session in use")
+            # Simulate replacement outside the cooperating slot lock.
+            saved.write_bytes(original[:-1])
+            p.stdin.write(b"open " + panes)
+            p.stdin.close()
+            assert p.wait(timeout=5) == 2 and b"checksum" in p.stderr.read() and not p.stdout.read()
+        saved.write_bytes(original)
+        success(start(b"open " + panes + b"clear 1 1 4 9 4\n"), reserved + rows + b"ok 2 3\n")
+        current = saved.read_bytes()
+        with window(path, *scope, opening=True) as p:
+            assert read_exact(p, len(reserved)) == reserved
+            saved.write_bytes(original)
+            exchange(p, b"open " + panes, rows)
+            saved.write_bytes(current)
+            exchange(p, b"clear 1 1 1 7 1\n", b"conflict 2 3\n")
+            assert saved.read_bytes() == current
+    print("ok   both pane clients, opening locks, exact match, invalid batches and changed checkpoints")
 
 
 def edits():
@@ -355,6 +414,7 @@ def interruption():
 
 if __name__ == "__main__":
     histories()
+    opening()
     slots()
     edits()
     invalid()

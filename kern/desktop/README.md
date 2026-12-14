@@ -1660,7 +1660,14 @@ Moving an existing thread to a different pane restores the correct text
 and directed selection. A recovered draft must fit the editor budget.
 The private directory should stay local to this machine.
 
-Kern schedules a save after 400 ms of quiet or two seconds of continuous
+When opening an existing workspace the desktop reserves the slot and
+[restores all panes together](../recovery/README.md#opening-all-panes-together).
+It validates the returned project, thread, parent, pane order, total size
+and selection boundaries before changing any editor. A diagnosis launch
+restores existing drafts before adding its new unsent prompt. First
+project creation and reconnects keep the original session handshake.
+
+Slop schedules a save after 400 ms of quiet or two seconds of continuous
 edits. A single worker writes all open panes together and leaves other
 drafts parked. Pane changes and normal quit wait for the newest edits.
 If a write fails the editor stays open and retries after five seconds.
@@ -1673,6 +1680,14 @@ scheduler offscreen. It races identity creation, reserves two slots,
 reverses four panes after a narrow resize, edits during an outstanding
 save, interrupts a session, changes revisions and checks corruption,
 failed publication, clear and private file permissions.
+
+To compare both startup paths on Linux, run
+`bin/guard python3 -B kern/desktop/recovery_test.py --measure` after the
+desktop build. Each pair uses the same two panes and one parked draft.
+The test alternates order for three warmups and 20 measured pairs per
+size. Total time includes the workspace ID lookup, session and timer
+startup and private restore. The renderer is already running. The
+session process read count includes pipe input and runtime overhead.
 
 ### Workspace timing
 

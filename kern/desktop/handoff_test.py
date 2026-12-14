@@ -77,7 +77,7 @@ def lost(root, name, *, before=False, profile="Codex", size=0):
 
 @contextmanager
 def reopened(scene, pane=2, slot=1):
-    with closing(Recovery(scene, directory(scene), slot)) as rec:
+    with closing(Recovery(scene, directory(scene), slot, opening=True)) as rec:
         with closing(Display(scene, recovery=rec)) as display:
             w = display.window
             w.send(29, pane)

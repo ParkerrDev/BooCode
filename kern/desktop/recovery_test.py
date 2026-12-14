@@ -5,13 +5,14 @@ from pathlib import Path
 from shutil import copytree
 import os
 import subprocess
+import sys
 import tempfile
 from threading import Event
 
 from gi.repository import GLib
 
 from host import Display, HERE, Workspace
-from recovery import Autosave, Recovery
+from recovery import Autosave, Recovery, read_drafts
 
 STORE = HERE / "build/store"
 ORIGINAL = HERE.parent / "store/reference/store"
@@ -170,6 +171,104 @@ def pane_keys(root):
             assert prompts(display.window) == ["pane 4", "pane 3", "pane 2", "pane 1"]
 
 
+def opening(root):
+    scene = Workspace(copytree(ORIGINAL, root / "startup"), editable=True)
+    directory = root / "open-private"
+    with closing(Recovery(scene, directory, opening=True)) as rec:
+        assert rec.slot == 1 and rec.revision is None
+        with refused("session in use"):
+            Recovery(scene, directory, 1, opening=True)
+        with closing(Recovery(scene, directory, opening=True)) as other:
+            assert other.slot == 2
+            with refused("before changing drafts"):
+                other.save(b"1\n1 2 0 1 0 0 0\n")
+        with open_window(scene, rec) as display:
+            assert rec.revision == 0
+            w = display.window
+            w.send(31, 2, 7, 4, "one 猫")
+            rec.save(w.editors())
+    file, = directory.glob("*.ktb")
+    previous = file.read_bytes()
+    with closing(Recovery(scene, directory, 1, opening=True)) as rec, open_window(scene, rec) as display:
+        w = display.window
+        assert rec.revision == 1 and prompts(w) == ["", "one 猫"]
+        w.send(29, 2)
+        assert (w.anchor, w.focus) == (7, 4)
+        w.send(14, value="two")
+        rec.save(w.editors())
+        assert rec.revision == 2
+        current = file.read_bytes()
+        file.write_bytes(previous)
+        with refused("session changed"):
+            rec.restore(w)
+        assert prompts(w) == ["", "one two"]
+        file.write_bytes(current)
+    with closing(Recovery(scene, directory, 1, opening=True)) as rec:
+        file.write_bytes(current[:-1])
+        with refused("checksum mismatch"):
+            open_window(scene, rec)
+        assert rec.task is None and rec.revision is None
+    file.write_bytes(current)
+    with closing(Recovery(scene, directory, 1, opening=True)) as rec, open_window(scene, rec) as display:
+        assert prompts(display.window) == ["", "one two"]
+        assert rec.revision == 2
+
+
+def wrong_rows():
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    snapshot = b"2\n1 2 0 1 0 0 0\n1 11 0 2 0 0 0\n"
+    for payload, message in (
+        (b"2 2 0 1 0 0 1\nx", "Wrong private editor"),
+        (b"1 11 1 2 0 0 1\nx", "Wrong private editor"),
+        (b"1 2 0 0 0 0 1\nx", "pane order"),
+        (b"1 2 0 1 0 0 1\nx1 2 0 1 0 0 1\ny", "pane order"),
+        (b"1 11 0 2 0 0 1\nx1 2 0 1 0 0 1\ny", "pane order"),
+        (b"1 11 0 2 0 2 1\nx", "selection"),
+        (b"1 11 0 2 0 0 2\nx", "Invalid saved draft"),
+        (b"1 11 0 2 0 0 262145\n", "desktop text limit"),
+        (b"1 11 0 2 0 1 3\n" + "猫".encode(), "decode"),
+    ):
+        with refused(message):
+            read_drafts(SimpleNamespace(stdout=BytesIO(payload)), 2, snapshot)
+    occupied = snapshot[:-6] + b"0 0 1\nx"
+    with refused("Wrong private editor"):
+        read_drafts(SimpleNamespace(stdout=BytesIO(b"1 11 0 2 0 0 1\ny")), 1, occupied)
+
+
+def measure(root):
+    from delivery_editor import Editor
+    from statistics import median
+    from time import perf_counter_ns
+
+    scene = Workspace(copytree(ORIGINAL, root / "timed"), editable=True)
+    for size in (32, 262144, 1048576, 4194304):
+        directory = root / f"parked-{size}"
+        with closing(Recovery(scene, directory, 1)) as rec:
+            Editor(1, 1001, 0, 1, 0, 0, "", size).checkpoint(rec, "x" * size)
+        file, = directory.glob("*.ktb")
+        samples = {False: [], True: []}
+        for pair in range(23):
+            for batch in ((False, True) if pair % 2 else (True, False)):
+                with closing(Display(scene)) as display:
+                    before = perf_counter_ns()
+                    with closing(Recovery(scene, directory, 1, opening=batch)) as rec:
+                        reserved = perf_counter_ns()
+                        rec.restore(display.window)
+                        done = perf_counter_ns()
+                        fields = dict(line.split(": ") for line in Path(f"/proc/{rec.task.pid}/io").read_text().splitlines())
+                        received = int(fields["rchar"])
+                        assert rec.revision == 1 and prompts(display.window) == ["", ""]
+                        if pair >= 3:
+                            samples[batch].append(((reserved-before)/1e6, (done-reserved)/1e6,
+                                                   (done-before)/1e6, received))
+        print(file.stat().st_size, "bytes, median (reserve, restore, total) ms, bytes read")
+        for batch, values in samples.items():
+            print("batch" if batch else "separate", tuple(round(median(v), 3) for v in zip(*values)))
+        assert min(x[-1] for x in samples[False]) - max(x[-1] for x in samples[True]) >= file.stat().st_size
+
+
 def timing(root):
     scene = Workspace(copytree(ORIGINAL, root / "timing"), editable=True)
     directory = root / "delayed"
@@ -216,6 +315,11 @@ def timing(root):
 
 with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
     base = Path(folder)
+    if sys.argv[1:] == ["--measure"]:
+        measure(base)
+        sys.exit(0)
+    opening(base)
+    wrong_rows()
     identities(base)
     restart(base)
     damaged(base)

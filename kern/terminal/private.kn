@@ -26,6 +26,7 @@
     if is(wire,n,"ready") { return 1; }
     if is(wire,n,"rows") { return 2; }
     if is(wire,n,"ok") { return 3; }
+    if is(wire,n,"reserved") { return 4; }
     return 0;
   }
 
@@ -42,12 +43,16 @@
         if reviews==1 && !is(provider_name,provider_n,"Grok") { fail("terminal: invalid review profile"); }
         tx=number_arg(3); rx=number_arg(4);
         if tx<3 || rx<3 || tx==rx || arg(5,workspace)!=32 { fail("terminal: invalid session"); }
-        if status_word()!=1 { fail("terminal: private session unavailable"); }
-        slot_id=token(); revision=token();
-        let count=token();
-        if slot_id<1 || slot_id>16 || revision<0 || count<0 || count>68 || token_at!=reply_n+1 {
-          fail("terminal: invalid session reply");
+        let reply=status_word();
+        if reply!=1 && reply!=4 { fail("terminal: private session unavailable"); }
+        slot_id=token();
+        if reply==4 { opening_panes=1; }
+        else {
+          revision=token();
+          let count=token();
+          if revision<0 || count<0 || count>68 { fail("terminal: invalid session reply"); }
         }
+        if slot_id<1 || slot_id>16 || token_at!=reply_n+1 { fail("terminal: invalid session slot"); }
       }
     }
     if editing==1 && argc()>=first_id+3 && is(query,arg(first_id,query),"--rewind") {
@@ -109,23 +114,10 @@
     return 1;
   }
 
-  proc recover(p,r) {
-    if editing==0 { return 0; }
-    projects[p]=integer_at(thread_table,1,r); parents[p]=parent_id(r);
-    copy_origin[p]=0;
-    reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
-    wire_n=put(wire,0,"get ");
-    editor_key(p);
-    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
-    let count=token();
-    if token_at!=reply_n+1 { fail("terminal: invalid session count"); }
-    if count==0 { return 0; }
-    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=ids[p] || token()!=parents[p] {
-      fail("terminal: wrong editor");
-    }
-    let old_pane=token();
+  proc read_draft(p,old_pane) {
     marks[p]=token(); carets[p]=token(); sizes[p]=token();
-    if old_pane<1 || old_pane>4 || sizes[p]<0 || sizes[p]>131072 || token_at!=reply_n+1 {
+    if old_pane<1 || old_pane>4 || sizes[p]<0 || sizes[p]>131072 || token_at!=reply_n+1 ||
+       (opening_panes==1 && sizes[p]==0) {
       fail("terminal: invalid or oversized draft");
     }
     let start=p*131072;
@@ -140,6 +132,64 @@
       fail("terminal: invalid recovery");
     }
     return recover_selection(p);
+  }
+
+  proc recover(p,r) {
+    if editing==0 { return 0; }
+    projects[p]=integer_at(thread_table,1,r); parents[p]=parent_id(r);
+    copy_origin[p]=0;
+    reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
+    if opening_panes==1 { return 0; }
+    wire_n=put(wire,0,"get ");
+    editor_key(p);
+    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
+    let count=token();
+    if token_at!=reply_n+1 { fail("terminal: invalid session count"); }
+    if count==0 { return 0; }
+    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=ids[p] || token()!=parents[p] {
+      fail("terminal: wrong editor");
+    }
+    return read_draft(p,token());
+  }
+
+  # Send all initial identities before accepting any recovered editor.
+  # Later pane opens use get with the revision returned by this exchange.
+  proc open_editors() {
+    wire_n=putnum(wire,put(wire,0,"open "),pane_count);
+    if write_line()==0 { fail("terminal: session closed"); }
+    var p=0;
+    while p<pane_count {
+      wire_n=0;
+      editor_key(p);
+      wire_n=put(wire,wire_n," 0 0 0");
+      if write_line()==0 { fail("terminal: session closed"); }
+      p=p+1;
+    }
+    if status_word()!=2 { fail("terminal: missing saved panes"); }
+    revision=token();
+    let count=token();
+    if revision<0 || count<0 || count>pane_count || (revision==0 && count!=0) || token_at!=reply_n+1 {
+      fail("terminal: invalid opening count");
+    }
+    var previous=0;
+    var i=0;
+    while i<count {
+      if reply_line(rx)==0 { fail("terminal: missing editor"); }
+      let project=token();
+      let thread=token();
+      let parent=token();
+      let pane_no=token();
+      if pane_no<=previous || pane_no>pane_count { fail("terminal: wrong pane order"); }
+      p=pane_no-1;
+      if project!=projects[p] || thread!=ids[p] || parent!=parents[p] {
+        fail("terminal: wrong opening editor");
+      }
+      read_draft(p,pane_no);
+      previous=pane_no;
+      i=i+1;
+    }
+    opening_panes=0;
+    return 0;
   }
 
   # Probe a session key without opening a pane, rewriting the saved layout

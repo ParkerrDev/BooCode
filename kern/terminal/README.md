@@ -251,10 +251,29 @@ directly. The directory is owner-only (0700), and the session's lock
 and KTB1 file are private (0600). Terminal and desktop slots are separate.
 
 The native task verifies the workspace ID under the store lock on each
-snapshot. It issues `get` when opening a pane. Project, thread and
+snapshot. At startup it [opens all panes together](../recovery/README.md#opening-all-panes-together)
+using one private snapshot read. Later panes use `get`. Project, thread and
 parent must match. A changed pane position is allowed. A refresh with
 a vanished thread or changed identity fails closed. A corrupt session
 or oversized recovered editor stops startup without rewriting the file.
+
+The editor tests compare the first rendered frames from the original
+handshake and the single-read handshake. To measure both on Linux after
+building, run the following from the P3 root. Use a fresh temporary
+directory for each run.
+
+```sh
+source kern/env.sh
+work=$(mktemp -d /var/tmp/p3-open.XXXXXXXX)
+ln -s "$PWD/kern/terminal/.build" "$work/.build"
+bin/guard python3 -B kern/terminal/editor_test.py "$work" --measure-opens
+```
+
+The measurement alternates the two protocols over three warmup pairs
+and 20 timed pairs per case. It includes starting the private session
+and terminal task and receiving the complete first frame. It excludes
+PTY setup, terminal emulator painting and shutdown. Process read counts
+include pipe input and runtime overhead.
 
 The session stores anchor and caret as UTF-8 byte offsets. For older
 scalar positions inside a grapheme, a collapsed caret moves to its end.

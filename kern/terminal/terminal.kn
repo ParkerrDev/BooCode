@@ -142,6 +142,7 @@ task {
   buf shadow[131072];
   var first_id;
   var slot_id;
+  var opening_panes;
   var revision;
   var tx;
   var rx;

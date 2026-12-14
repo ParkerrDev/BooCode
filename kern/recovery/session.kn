@@ -491,11 +491,14 @@ task {
     return rows(69,matched);
   }
 
-  proc panes(saving) {
-    let expected=decimal();
+  proc panes(saving,opening) {
+    var expected=revision;
+    if opening==0 { expected=decimal(); }
     let count=decimal();
     complete();
-    if expected<0 || count<1 || count>4 { fail("recovery: invalid pane batch"); }
+    if expected<0 || count<0 || count>4 || (count==0 && (opening==0 || !is(client_name,client_n,"terminal"))) {
+      fail("recovery: invalid pane batch");
+    }
     total_text=0;
     var r=69;
     while r<69+count {
@@ -668,8 +671,8 @@ task {
     if is(header,n,"put") { return update(1); }
     if is(header,n,"clear") { return update(2); }
     if is(header,n,"replace") { return update(3); }
-    if is(header,n,"checkpoint") { return panes(1); }
-    if is(header,n,"match") { return panes(0); }
+    if is(header,n,"checkpoint") { return panes(1,0); }
+    if is(header,n,"match") { return panes(0,0); }
     if is(client_name,client_n,"desktop") {
       if is(header,n,"handoff") { return handoff_stage(); }
       if is(header,n,"pending") { return handoff_offer(0); }
@@ -714,17 +717,33 @@ task {
     return 0;
   }
 
+  # Only the lock exists at reserved. Open establishes the first
+  # observed revision and returns all matching editors from that read.
+  proc open_panes() {
+    response_n=putnum(response,put(response,0,"reserved "),window);
+    send_line();
+    if read_header()==0 { fail("recovery: missing opening panes"); }
+    let n=findbyte(header,0,line_n,32);
+    if !is(header,n,"open") { fail("recovery: open panes first"); }
+    cursor=n+1;
+    restore();
+    return panes(0,1);
+  }
+
   proc main() {
     if argc()==2 {
       let n=arg(1,header);
       if is(header,n,"timer") { return timer(); }
     }
-    if argc()!=5 { return 64; }
+    if argc()!=5 && (argc()!=6 || !is(header,arg(5,header),"panes")) { return 64; }
     crc_init();
     reserve();
-    restore();
-    let n=putnum(response,put(response,0,"ready "),window);
-    send_status(put(response,n," "),editors);
+    if argc()==6 { open_panes(); }
+    else {
+      restore();
+      let n=putnum(response,put(response,0,"ready "),window);
+      send_status(put(response,n," "),editors);
+    }
     while read_header()==1 {
       command();
     }

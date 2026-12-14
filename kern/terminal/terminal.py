@@ -123,7 +123,7 @@ def connection(private, slot, store):
     if not re.fullmatch(rb"[0-9a-f]{32}\n", identity.stdout):
         raise ValueError
     workspace = identity.stdout[:-1].decode("ascii")
-    with subprocess.Popen([TASK.with_name("session"), private, workspace, "terminal", slot],
+    with subprocess.Popen([TASK.with_name("session"), private, workspace, "terminal", slot, "panes"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
         try:
             pipes = worker.stdin.fileno(), worker.stdout.fileno()

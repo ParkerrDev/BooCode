@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 import shutil
 import signal
+from statistics import median
+import tempfile
+from time import perf_counter_ns
 from struct import pack, unpack
 import subprocess
 import sys
@@ -267,6 +270,105 @@ def refusal(root):
     print("terminal PTY: unsafe paths, stale save, interrupted worker, corruption, changed parent and sync id")
 
 
+def first_frame(private, store, threads, batch):
+    """Measure both protocols in the same build with identical store and pane input."""
+    started = perf_counter_ns()
+    command = [terminal.TASK.with_name("session"), private, identity(store), "terminal", "1"]
+    if batch:
+        command.append("panes")
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+        pipes = worker.stdin.fileno(), worker.stdout.fileno()
+        args = [terminal.TASK, store, "--edit", *map(str, pipes), identity(store), *map(str, threads)]
+        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=pipes,
+                              restore_signals=False) as task:
+            try:
+                task.stdin.write(pack("<III", 168, 46, 0))
+                task.stdin.flush()
+                size, pending = unpack("<II", task.stdout.read(8))
+                assert 0 < size <= 4194304 and not pending
+                body = task.stdout.read(size)
+                elapsed = (perf_counter_ns() - started) / 1e6
+                assert len(body) == size
+                io = Path(f"/proc/{worker.pid}/io")
+                count = int(dict(line.split(": ") for line in io.read_text().splitlines())["rchar"])
+                task.stdin.close()
+                assert task.wait(timeout=5) == 0
+                return body, elapsed, count
+            finally:
+                if task.poll() is None:
+                    task.kill()
+                worker.stdin.close()
+
+
+def opening_store(root, parked):
+    store = synthetic(root, f"open-{parked}")
+    private = root / f"opening-{parked}"
+    with editor(private, store, 11, 20, 15, 2) as send:
+        send("first 漢".encode())
+        send(SHIFT_LEFT, selected=["漢"])
+        send(TAB + b"second", selected=None)
+        send(TAB + b"third", selected=None)
+        send(TAB + b"fourth", selected=None)
+    if parked:
+        command = [terminal.TASK.with_name("session"), private, identity(store), "terminal", "1"]
+        data = image(private, store).read_bytes()
+        rev = decode(data).rows[0][4]
+        record = f"put {rev} 1 1001 0 1 0 0 {parked}\n".encode() + b"x" * parked
+        result = subprocess.run(command, input=record, capture_output=True, check=True, timeout=5)
+        assert result.stdout.endswith(f"ok {rev + 1} 5\n".encode())
+    return store, private
+
+
+def opening_frames(root, measure=False):
+    for parked in ((0, 262144, 1048576) if measure else (262144,)):
+        store, private = opening_store(root, parked)
+        original = image(private, store).read_bytes()
+        for panes in ((2,), (2, 11), (2, 11, 15, 20)):
+            samples = {True: [], False: []}
+            for pair in range(23 if measure else 1):
+                bodies = []
+                for batch in ((False, True) if pair % 2 else (True, False)):
+                    body, elapsed, count = first_frame(private, store, panes, batch)
+                    bodies.append(body)
+                    if pair >= 3 or not measure:
+                        samples[batch].append((elapsed, count))
+                assert bodies[0] == bodies[1] and b"first " in bodies[0]
+                assert HIGHLIGHT.findall(bodies[0]) == ["漢".encode()]
+                if len(panes) == 4:
+                    assert all(label in bodies[0] for label in (b"second", b"third", b"fourth"))
+            separate, batch = [tuple(round(median(v), 3) for v in zip(*samples[mode])) for mode in (False, True)]
+            assert separate[1] - batch[1] >= len(original) * len(panes) - 64
+            if measure:
+                print(len(original), "bytes", len(panes), "panes, median (ms, bytes read)", separate, batch)
+        assert image(private, store).read_bytes() == original
+    print("terminal opening: same first frames and directed selection in 1, 2 and 4 panes with one snapshot read")
+
+
+def wrong_opening(root):
+    store = synthetic(root, "wrong-opening")
+    with editor(root / "first-private", store) as send:
+        send()
+    ready = b"reserved 1\n"
+    first = b"1 2 0 1 1 0 1\nx"
+    second = b"1 11 0 2 1 0 1\ny"
+    invalid = [b"reserved 0\n", b"reserved 17\n", ready, ready + b"rows 0 1\n" + first,
+               ready + b"rows 1 3\n", ready + b"rows 1 2\n" + first * 2,
+               ready + b"rows 1 2\n" + second + first]
+    for row in (b"2 2 0 1 0 0 1\nx", b"1 11 0 1 0 0 1\nx", b"1 2 7 1 0 0 1\nx",
+                b"1 2 0 3 0 0 1\nx", b"1 2 0 1 0 0 0\n", b"1 2 0 1 0 0 2\nx",
+                b"1 2 0 1 0 2 1\nx", b"1 2 0 1 0 0 1\n\0", b"1 2 0 1 0 0 131073\n"):
+        invalid.append(ready + b"rows 1 1\n" + row)
+    for data in invalid:
+        with tempfile.TemporaryFile() as tx, tempfile.TemporaryFile() as rx:
+            rx.write(data)
+            rx.seek(0)
+            fds = tx.fileno(), rx.fileno()
+            args = [terminal.TASK, store, "--edit", *map(str, fds), identity(store), "2", "11"]
+            p = subprocess.run(args, input=pack("<III", 120, 22, 0), capture_output=True, pass_fds=fds, timeout=5)
+            assert p.returncode == 2 and not p.stdout and b"terminal:" in p.stderr, (p, data)
+    print("terminal opening:", len(invalid), "wrong slots, editor keys, counts, offsets and lengths rejected")
+
+
 def worker_exit(root):
     store = synthetic(root, "lost-worker")
     private = root / "lost-worker-session"
@@ -322,6 +424,11 @@ def oversized(root):
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     terminal.TASK = root / ".build/terminal"
+    if sys.argv[2:] == ["--measure-opens"]:
+        opening_frames(root, measure=True)
+        sys.exit(0)
+    opening_frames(root)
+    wrong_opening(root)
     snapshots(root)
     selections(root)
     paste(root)

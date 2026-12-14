@@ -1319,7 +1319,8 @@ if __name__ == "__main__":
 
             def open_session():
                 if args.recovery:
-                    return leases.enter_context(closing(Recovery(scene, args.recovery, args.slot or 0)))
+                    recovery = Recovery(scene, args.recovery, args.slot or 0, opening=not args.new_workspace)
+                    return leases.enter_context(closing(recovery))
                 return None
 
             create = open_session if args.new_workspace else None

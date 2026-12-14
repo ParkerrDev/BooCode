@@ -48,7 +48,7 @@ holds an exclusive lock until exit. Close stdin at a command boundary
 and wait for exit to release it. For a reconnect, request the original
 slot explicitly. Never move to a different slot to retry a failed save.
 
-Read `ready SLOT REV COUNT` before issuing commands. The initial revision
+In the original mode, read `ready SLOT REV COUNT` before issuing commands. The initial revision
 of an absent snapshot is zero. Send one command at a time. Each header
 is ASCII decimal fields separated by single spaces and terminated by LF,
 with at most 383 bytes before LF. Text immediately follows its header
@@ -100,6 +100,29 @@ window's in-memory text. Reopen the same slot and read the snapshot
 before retrying. A process can stop after rename but before `ok`.
 In that case compare the observed revision and content with the pending
 save. A missing acknowledgement alone cannot establish failure.
+
+### Opening all panes together
+
+Append `panes` to the session arguments for a fresh desktop or terminal
+window. The task takes the same exclusive slot lock and returns
+`reserved SLOT`. No editor data has been read at this point. The only
+valid first request is `open COUNT` followed by the same rows as `match`.
+Use one through four panes in screen order. The terminal may also send
+`open 0` when its workspace has no threads.
+
+On the first request the task reads the whole private table once and
+validates its scope, checksum and editor data. It returns
+`rows REV COUNT` with only the matches, addressed to their new panes.
+A newer valid snapshot present when the task reads it supplies the
+opening revision. A damaged snapshot stops the open. Wait for the full
+reply before displaying any draft. Opening changes no saved row.
+
+Use ordinary commands after this first reply. A later `match`, `get`
+or write reads the current snapshot again. Compare revisions on reads
+and supply the observed revision for every write. For an interrupted
+save, reconnect in the original mode with the known slot and compare
+the revision. Opening a fresh session cannot acknowledge an earlier
+write.
 
 ### Interrupted desktop handoffs
 

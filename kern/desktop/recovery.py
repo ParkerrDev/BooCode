@@ -48,7 +48,7 @@ def status(task, expected):
 class Recovery:
     """The timer runs on the UI thread. One worker owns session writes and reads."""
 
-    def __init__(self, scene, directory, slot=0):
+    def __init__(self, scene, directory, slot=0, *, opening=False):
         if not isinstance(scene, Workspace) or not scene.editable:
             raise ValueError("Private recovery requires a writable workspace.")
         directory = Path(directory).absolute()
@@ -65,15 +65,22 @@ class Recovery:
         self.revision = None
         self.task = self.timer = None
         try:
-            self.reserve()
+            self.reserve(opening)
             self.timer = launch("timer")
         except BaseException:
             self.close()
             raise
 
-    def reserve(self):
-        self.task = launch(*self.args, str(self.slot))
+    def reserve(self, opening=False):
+        option = ("panes",) if opening else ()
+        self.task = launch(*self.args, str(self.slot), *option)
         with deadline(self.task):
+            if opening:
+                slot, = status(self.task, b"reserved")
+                if not 1 <= slot <= 16 or self.slot not in (0, slot):
+                    raise ValueError("Unexpected private session slot.")
+                self.slot = slot
+                return
             slot, revision, _ = status(self.task, b"ready")
         if self.revision is not None and (self.slot, self.revision) != (slot, revision):
             raise ValueError("Private recovery changed during an interrupted save. Keep this window open.")
@@ -93,11 +100,17 @@ class Recovery:
     @contextmanager
     def request(self, verb, snapshot=None):
         try:
-            if self.task is None:
-                self.reserve()
+            if self.revision is None:
+                if verb != "open" or self.task is None:
+                    raise ValueError("Open the private editors before changing drafts.")
+                header = b"open"
+            else:
+                if self.task is None:
+                    self.reserve()
+                header = f"{verb} {self.revision}".encode()
             with deadline(self.task):
                 tail = b"\n" if snapshot is None else b" " + snapshot
-                self.task.stdin.write(f"{verb} {self.revision}".encode() + tail)
+                self.task.stdin.write(header + tail)
                 self.task.stdin.flush()
                 yield self.task
         except ERRORS:
@@ -113,20 +126,43 @@ class Recovery:
             self.revision = revision
 
     def restore(self, window):
-        with self.request("match", window.editors()) as task:
+        snapshot = window.editors()
+        with self.request("open" if self.revision is None else "match", snapshot) as task:
             revision, count = status(task, b"rows")
-            if revision != self.revision or not 0 <= count <= 4:
+            if (not 0 <= revision < 2**63 or self.revision not in (None, revision)
+                    or not 0 <= count <= 4 or (revision == 0 and count != 0)):
                 raise ValueError("Invalid saved pane count or revision.")
-            total = 0
-            for _ in range(count):
-                _, _, _, slot, anchor, caret, size = map(int, line(task))
-                total += size
-                if size <= 0 or total > 262144:
-                    raise ValueError("Saved drafts exceed the desktop text limit.")
-                text = task.stdout.read(size)
-                if len(text) != size:
-                    raise ValueError("Incomplete saved draft.")
-                window.send(31, slot, anchor, caret, text.decode())
+            drafts = read_drafts(task, count, snapshot) if count else ()
+            for row in drafts:
+                window.send(31, *row)
+            self.revision = revision
+
+
+def read_drafts(task, count, snapshot):
+    """Check the whole reply against the renderer before changing a pane."""
+    from delivery_editor import editors
+    panes = editors(snapshot)
+    total = sum(len(e.text.encode()) for e in panes)
+    drafts = []
+    last = 0
+    for _ in range(count):
+        project, thread, parent, slot, anchor, caret, size = map(int, line(task))
+        if not last < slot <= len(panes):
+            raise ValueError("Invalid private pane order.")
+        pane = panes[slot - 1]
+        if pane.text or (pane.project, pane.thread, pane.parent) != (project, thread, parent):
+            raise ValueError("Wrong private editor.")
+        total += size
+        if size <= 0 or total > 262144:
+            raise ValueError("Saved drafts exceed the desktop text limit.")
+        text = task.stdout.read(size)
+        if len(text) != size or b"\0" in text or not 0 <= min(anchor, caret) <= max(anchor, caret) <= size:
+            raise ValueError("Invalid saved draft or selection.")
+        text[:anchor].decode()
+        text[:caret].decode()
+        drafts.append((slot, anchor, caret, text.decode()))
+        last = slot
+    return drafts
 
 
 class Autosave:
