@@ -146,8 +146,8 @@ publishes project drafts, changes transcripts or submits prompts.
 
 ## Opt-in text turns
 
-`--send` requires `--edit` and one exact profile name, `Claude`, `Codex`
-or `Grok`, followed by an absolute executable file with execute permission.
+`--send` requires `--edit` and one exact profile name, `Claude`, `Codex`,
+`Grok` or `OpenCode`, followed by an absolute file with execute permission.
 The executable must be trusted. There is no PATH lookup or fallback.
 Only existing top-level threads with that profile and settings supported
 by the [bound watcher](../watch/README.md#bound-releases) can send.
@@ -224,6 +224,40 @@ to four threads, including closed panes with pending work.
 
 Attachments, account selection and project creation remain outside
 this terminal. Only Grok has an opt-in permission review.
+
+### Offline OpenCode
+
+Use an explicit synthetic executable and a disposable one-folder
+workspace. For example, the [offline peer](../provider/opencode_fixture.py)
+accepts the prompt `usage "π"` followed by a newline in an empty
+OpenCode thread. Enter inserts that newline and Ctrl+S starts the timer.
+
+```text
+kern/terminal/terminal.py --edit PRIVATE --slot 3 --send OpenCode /absolute/path/to/opencode_fixture.py --preview STORE THREAD
+```
+
+Omit `--preview` to show only the saved response. The terminal uses
+`send-target THREAD OpenCode` and the existing bound watcher. The
+[stock preset](../watch/README.md#opencode-adapter) requires one
+registered folder with matching identity, command `opencode` and sole
+preset argument `run`. It disallows custom profile metadata, thread
+folder overrides, model, effort, tier, attachments and lean mode.
+The child receives `run --format json` with history and prompt on stdin.
+An executable path is a separate trust decision outside the saved
+route. The terminal does not sandbox the program or block its network
+access. Only offline synthetic executables have been tested.
+
+Tool events cannot request an answer here. `--review-grok` is rejected
+for OpenCode. Stop discards the transient preview. The saved receipt
+decides the final status, including errors after provisional output.
+The store records cumulative `opencode` usage when reported, without
+inventing first-request context. The terminal displays the saved
+message and status. It has no separate token or cost display.
+
+[transport.py](transport.py) uses the wire module's `PRESETS` when
+available. Older modules use the four explicit names above. The terminal
+does not use the desktop layout target parser. The viewer and editor
+without `--send` do not load the delivery module.
 
 ### Grok permission review
 
@@ -480,7 +514,7 @@ bin/guard python3 -B tests/boundaries.py
 
 The geometry test, all three Rust transcript tests and both outbox tests passed.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and
-locked dev dependencies at P3 `b926f75`,
+locked dev dependencies at P3 `17b6341`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -585,6 +619,34 @@ or real terminal was used.
 - Removing the watcher in a disposable build sealed absence, left no
   shared prompt and recovered the exact text in the private editor.
 
+[opencode_test.py](opencode_test.py) uses disposable PTYs and the
+[OpenCode Rust captures](../provider/reference/opencode/turns). The
+terminal check compares the saved status, prompt, reply, cumulative
+usage and interrupted tool rows after compaction. It checks the
+terminal client, window slot, thread, route, predecessor and turn ID
+against the accepted ticket. The stock child covers success without
+preview, a nonzero exit after text and Stop while a tool is running.
+A separate interrupted run drops the watcher's callbacks, then checks
+that Ctrl+Y reconciles one saved reply after restart. The preview
+assertions decode private table cells. Searching raw bytes gave a false
+positive because the synthetic prefix `waiting` is also a column name
+in the send table.
+
+The [gated child](opencode_child.py) splits a UTF-8 emoji across writes.
+The PTY edits a flag in the queue during preview, resizes, reorders
+panes on restart and resumes a paused follow-up. It checks both saved
+usage rows and the exact history delivered to the second turn. A
+separate draft keeps its grapheme caret. Neither the preview nor the
+reasoning event enters recovery. Other checks reject the wrong case,
+relative paths, a changed folder identity and Grok review, and keep
+viewer and editor-only sessions closed to delivery.
+
+The full terminal suite ran with the original wire module at `17b6341`.
+A separate replay of `closed` and `stock` supplied the four-name
+`PRESETS` tuple in memory immediately after importing that module in a
+disposable terminal adapter. Both passed. The replay covers the added
+attribute only. It does not test any other unmerged desktop changes.
+
 At the queue milestone, the [send checks](../send/check) compared 26 terminal and 27 desktop
 snapshots and five restart cases against Rust. [queue_test.py](queue_test.py)
 drives the compiled terminal through five disposable PTY scenarios with
@@ -642,8 +704,10 @@ after the first expired. Both must now be visible before focus changes.
 
 The Rust provider freeze matched the checked-in traces. The provider
 review replay passed 16 Rust cases, eight failure and expiry checks and
-seven invalid launches. To reproduce those focused checks, run the
-following with the same environment as above.
+seven invalid launches. The OpenCode protocol replay also checked output
+limits, invalid UTF-8, diagnostics, timeouts and rejected receipts.
+To reproduce those focused checks, run the following with the same
+environment as above.
 
 ```sh
 bin/guard bash -euc '
@@ -654,6 +718,7 @@ cargo test --locked --offline -p omarchycode --lib -- --ignored --exact provider
 diff -ru kern/provider/reference "$P3_PROVIDER_REFERENCE"
 kern/watch/build.sh "$work/.build"
 python3 -I kern/provider/review.py "$work/.build/provider" "$work/.build/receipt"
+python3 -I kern/provider/opencode_test.py "$work/.build/provider" "$work/.build/receipt"
 '
 ```
 
@@ -663,9 +728,9 @@ general queue tests use the Claude protocol fixture. No live services
 or real terminals were used.
 
 The terminal checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `fdc8360` and concurrent local
+x86-64 Linux with shared Kern master `e187492` and concurrent local
 changes. The compiler SHA-256 was
-`a8483a3961491a443423464288980cb81b56959966afe543341302953727b8de`.
+`1aac585ec93cb54f6b11174e0e2346a6da57433b5cb3f3294e5a54a876be3a35`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.
