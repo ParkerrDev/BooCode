@@ -1147,8 +1147,18 @@ Newest returns to the beginning. The preview shows up to 150 scalars
 with line breaks flattened. Insert and edit use the full original bytes.
 `catalog_test.py` exercises restart, project isolation, selection, two
 competing edits, save as copy, removal, Undo, Forget, a 128 KiB draft
-and paging at 480 by 360 and 1600 by 1200. Search, sent prompts, rich
-references, attachments and peer delivery remain open in this view.
+and paging at 480 by 360 and 1600 by 1200.
+
+After [offline draft exchange](../sync/README.md), reopen Ctrl+P to see
+the new versions. Concurrent replacements appear as separate **Parallel
+edit** rows. A stale editor keeps its text for **Save a copy**.
+[The two-catalog check](draft_peer_test.py) creates two new local
+workspaces, saves a Unicode draft, exchanges concurrent edits and
+removes one sibling. It checks both private drafts after compaction
+and compares the paused send files byte for byte. Run
+`bin/guard kern/desktop/check` to build the exchange task and reproduce
+it. The desktop does not initiate exchange. Peer selection, network
+transport, rich references and attachments remain open.
 
 ### Sent prompts
 

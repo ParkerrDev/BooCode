@@ -10,6 +10,7 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | [provider](provider) | Provider runs: starting the agent command lines, reading their event streams and turning them into thread events | `src/provider*`, `src/run.rs`, `src/turn.rs`, `src/harness.rs` |
 | [store](store) | The thread store and history on Kern's own tables, storage and queries, with a one-time import of the SQLite file the Rust build writes | `src/store.rs`, `src/schema.sql`, `src/history*`, `src/recovery*` |
 | [projects](projects) | Local projects, ordered folder identities and opening a new conversation | `src/folder.rs`, `src/store.rs` |
+| [sync](sync) | Offline exchange of explicitly saved project drafts, parallel edits and removals | `src/drafts.rs` |
 | [branch](branch) | Durable forks, edits, retries, snapshots and rewinds using the store lock and log | `src/branches.rs`, `src/history*` |
 | [recovery](recovery) | Private per-window editors and autosave timing | `src/session.rs`, `src/session/drafts.rs`, `desktop/src/session.rs` |
 | [watch](watch) | Run one saved text turn through the provider, reduce output and persist its receipt | `src/run.rs`, `src/turn.rs` |

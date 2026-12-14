@@ -588,6 +588,32 @@ provider, terminal and Rune checks used `--rust`. The desktop check used
 inventory passed. `bin/goal` still reports four verified, 37 partial and
 one stale. These checks provide no overall completion percentage.
 
+### Two local draft catalogs, December 14
+
+`1c137d7` adds [offline exchange](../kern/sync/README.md) for explicitly
+saved project drafts. On strixy, `P3_VERIFY_GUARDED=1 bin/guard kern/sync/check`
+recreated the Rust references. The CLI matched 216 imports, including
+182 refusals, and 30 export selections. The tests also covered 251
+torn log prefixes, simultaneous writers, lost responses, replay,
+stale cursors, duplicate project names and compaction.
+
+At `023a5ed` [the desktop check](../kern/desktop/draft_peer_test.py)
+created two workspaces with different local folders. Both approved the
+same frozen project digest. An explicit save arrived with Unicode and
+whitespace intact. Independent changes produced two parallel versions
+in each catalog. A stale editor kept its text. Each side could insert
+a version and undo the insertion over the restored selection. Removing
+one version converged on the other, and replay preserved the workspace
+bytes. Neither private draft nor queued prompt entered the exchange.
+The paused queue files matched byte for byte. Catalog, recovery,
+ShellCheck and the 1,753-file inventory passed.
+
+This trial used two local stores and a trusted test driver. It did not
+exercise discovery, authentication, the network, a Mac or a phone.
+The project digest covers the exact name only. Unrelated projects can
+share a name. Explicit scope approval and durable peer checkpoints
+remain necessary for device integration. D4-C stays stale.
+
 ### Direct input method commits
 
 After the desktop check run
@@ -754,9 +780,9 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, check project draft synchronization between disposable peers,
-workspace search, OpenCode launches, mixed-direction editing and terminal
-previews. Repeat transcript edits and catalog synchronization across peers.
+Next, check durable peer checkpoints, workspace search, OpenCode launches,
+mixed-direction editing and terminal previews. Repeat transcript edits
+and catalog synchronization across devices.
 Verify live accounts and credits separately from offline readings.
 Retain the originals until recovery is verified.
 
