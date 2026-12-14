@@ -15,6 +15,9 @@ from forms.storage import decode, encode
 from forms.table import Table, parse
 from pty_test import read_until, window
 
+sys.path.insert(0, str(HERE.parent))
+from desktop import rewind_material_test as material
+
 BIN = Path(sys.argv[1]) / ".build"
 REWIND = B + b"r"
 CONFIRM = RELOAD
@@ -201,6 +204,37 @@ def interactive(root, app):
     assert b"draft" not in (db/"log.ktl").read_bytes()
 
 
+def with_material(root, app):
+    db, private, _ = sample(root, "idle", "assistant", "second answer", SINGLE[8])
+    material.install(db)
+    with window(app, "--edit", private, db) as w:
+        w.screen()
+        panel = w.screen(TAB+b"private"+REWIND, marker=b"^R Rewind")
+        assert panel[0, 3][1] == "Branch keeps    3 files, 1 quote"
+        assert panel[0, 4][1] == "Original only   2 files, 1 quote"
+        assert panel[0, 5][1] == "| > earlier answer"
+        assert all("archive:" not in text and "input.bin" not in text for _, text in panel.values())
+        files = material.files(101)
+        replace(db, "attachments", [(*files[0][:-1], b"\0\x01\xfe\0"), *files[1:]])
+        w.screen(CONFIRM, marker=b"Rewind cancelled")
+        assert (db/"log.ktl").read_bytes() == MAGIC
+        replace(db, "attachments", files)
+        w.screen(REWIND, marker=b"^R Rewind")
+        w.screen(resize=(8, 56), marker=b"Rows 1 to 1")
+        w.screen(PAGE_DOWN, marker=b"Rows 2 to 2")
+        w.screen(PAGE_UP, marker=b"Rows 1 to 1")
+        w.screen(CONFIRM, marker=b"Read to the end")
+        w.screen(resize=(22, 120), marker=b"^R Rewind")
+        w.screen(BEGIN+CONFIRM+END, marker=b"^R Rewind")
+        assert (db/"log.ktl").read_bytes() == MAGIC
+        w.screen(CONFIRM, marker=b"New branch open")
+        w.finish(0, QUIT)
+    assert store(db, "layout").split() == [b"id", b"103", b"102"]
+    material.verify(lambda name: store(db, "table", name, 1))
+    assert saved(private, db)[101][-1] == "private"
+    assert b"private" not in (db/"log.ktl").read_bytes()
+
+
 def stale(root, app):
     for row in FINAL:
         db, private, key = sample(root, *row[:4])
@@ -347,3 +381,7 @@ with TemporaryDirectory(dir=BIN.parent) as directory:
     base = Path(directory)
     full_layout(base, ui(base))
 print("terminal Rewind: mismatched local order rejected and all four saved panes retained")
+with TemporaryDirectory(dir=BIN.parent) as directory:
+    base = Path(directory)
+    with_material(base, ui(base))
+print("terminal Rewind: Rust files and quotes, stale binary content and narrow review paging")

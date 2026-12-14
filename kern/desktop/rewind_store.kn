@@ -1,3 +1,20 @@
+layout QuoteText { start: i64, length: i64 }
+layout QuoteValue { start: i64, length: i64, kind: u8 }
+layout SavedQuote {
+  thread: i64, message: i64, version: i64, turn: QuoteText,
+  text: QuoteText, comment: QuoteText, span: QuoteValue, prefix_hash: QuoteValue, present: u64
+}
+layout QuoteSpan { start: i64, end: i64, present: u64 }
+# @section@
+  buf quotes_in: SavedQuote[16];
+  buf quote_span: QuoteSpan[1];
+  buf quote_text[1048576];
+  buf quote_prefix[131072];
+  buf quote_scratch[1024];
+  words quote_cursor[1];
+  # Files and quotes retained in the branch, then those in the final turn.
+  words rewind_parts[4];
+# @section@
   # The original review travels back privately on stdin. Compare the
   # canonical table bytes under the write lock, including the full text.
   proc rewind_proof() {
@@ -16,19 +33,6 @@
       n=n+got;
     }
     return n;
-  }
-
-  proc rewind_plain(prompt_id,reply_id) {
-    if br_find(br_quotes,prompt_id)>=0 || br_find(br_quotes,reply_id)>=0 {
-      fail("Rewind supports text turns without quotes.");
-    }
-    var r=0;
-    while r<tab_rows[br_attachments] {
-      let id=br_int(br_attachments,1,r);
-      if id==prompt_id || id==reply_id { fail("Rewind supports text turns without files."); }
-      r=r+1;
-    }
-    return 0;
   }
 
   # A recovery can leave a stopped thread with no reply. A role or a
@@ -85,7 +89,6 @@
        reply_id!=number_arg(6) || br_version(br_versions,reply_id)!=number_arg(7) {
       fail("The conversation changed. Reload before rewinding.");
     }
-    rewind_plain(prompt_id,reply_id);
     return r;
   }
 
@@ -101,6 +104,173 @@
     if i<0 { return tx_byte(0); }
     tx_byte(1);
     return br_suffix(t,1,i);
+  }
+
+  proc quote_hex(start,n,width) {
+    if n!=width { fail("Invalid citation identity."); }
+    var i=start;
+    while i<start+n {
+      let b=quote_text[i];
+      if (b<48 || b>57) && (b<65 || b>70) && (b<97 || b>102) { fail("Invalid citation identity."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Reproduce Citation::prefix, including its UTF-16 budget and trimming
+  # of comments only. Use the free arena tail for the store's Unicode helpers.
+  proc quote_piece(start,n,comment,at) {
+    if n<0 || n>24000 || n>len(arena)-arena_used { fail("Invalid citation text."); }
+    copybytes(arena,arena_used,quote_text,start,n);
+    let end=arena_used+n;
+    var i=arena_used;
+    var units=0;
+    var last=arena_used;
+    while i<end {
+      if arena[i]==0 { fail("Invalid citation text."); }
+      let size=char_size(i);
+      units=units+1;
+      if size==4 { units=units+1; }
+      if whitespace(i)==0 { last=i+size; }
+      i=i+size;
+    }
+    if units>8000 { fail("Citation text too long."); }
+    var prefix_n=at;
+    if comment==1 {
+      let first=trimmed_start(arena_used,end);
+      if first>=last { return prefix_n; }
+      if prefix_n+last-first+1>len(quote_prefix) { fail("Citation prefix too long."); }
+      copybytes(quote_prefix,prefix_n,arena,first,last-first);
+      prefix_n=prefix_n+last-first;
+    } else {
+      if last==arena_used { fail("Empty citation text."); }
+      if prefix_n+2>len(quote_prefix) { fail("Citation prefix too long."); }
+      prefix_n=put(quote_prefix,prefix_n,"> ");
+      i=arena_used;
+      while i<end {
+        if prefix_n>=len(quote_prefix) { fail("Citation prefix too long."); }
+        quote_prefix[prefix_n]=arena[i];
+        prefix_n=prefix_n+1;
+        if arena[i]==10 {
+          if prefix_n+2>len(quote_prefix) { fail("Citation prefix too long."); }
+          prefix_n=put(quote_prefix,prefix_n,"> ");
+        }
+        i=i+1;
+      }
+    }
+    if prefix_n>=len(quote_prefix) { fail("Citation prefix too long."); }
+    quote_prefix[prefix_n]=10;
+    return prefix_n+1;
+  }
+
+  # Only read the stored citation. The source message may have changed
+  # since it was quoted. Do not substitute a newer excerpt or resolve it.
+  proc rewind_quotes(row,body) {
+    let a=br_cell(br_quotes,1,row);
+    if cl[a]<2 || cl[a]>len(quote_text) { fail("Invalid saved citation list."); }
+    let first=trimmed_start(cv[a],cv[a]+cl[a]);
+    if first>=cv[a]+cl[a] || arena[first]!=91 {
+      fail("Invalid saved citation list.");
+    }
+    quote_cursor[0]=0;
+    try let count=json(quotes_in,quote_text,quote_cursor,arena,cv[a],cl[a])
+      else { fail("Invalid saved citations."); }
+    if count>len(quotes_in) { fail("Too many saved citations."); }
+    var i=0;
+    var prefix_n=0;
+    while i<count {
+      let fields=i64(quotes_in[i].present);
+      if quotes_in[i].thread<1 || quotes_in[i].text.length<=0 || quotes_in[i].comment.length<0 ||
+         quotes_in[i].span.kind!=5 { fail("Invalid saved citation."); }
+      if bit(fields,6)==6 {
+        if quotes_in[i].message<=0 || quotes_in[i].version<0 { fail("Invalid cited message."); }
+      } else {
+        quote_hex(quotes_in[i].turn.start,quotes_in[i].turn.length,32);
+      }
+      if quotes_in[i].prefix_hash.kind!=0 {
+        if quotes_in[i].prefix_hash.kind!=1 { fail("Invalid citation digest."); }
+        quote_hex(quotes_in[i].prefix_hash.start,quotes_in[i].prefix_hash.length,64);
+      }
+      quote_cursor[0]=0;
+      try let spans=json(quote_span,quote_scratch,quote_cursor,quote_text,
+                         quotes_in[i].span.start,quotes_in[i].span.length)
+        else { fail("Invalid citation range."); }
+      if spans!=1 || i64(quote_span[0].present)!=3 || quote_span[0].start<0 ||
+         quote_span[0].start>=quote_span[0].end || quote_span[0].end>33554432 {
+        fail("Invalid citation range.");
+      }
+      prefix_n=quote_piece(quotes_in[i].text.start,quotes_in[i].text.length,0,prefix_n);
+      prefix_n=quote_piece(quotes_in[i].comment.start,quotes_in[i].comment.length,1,prefix_n);
+      if prefix_n>=len(quote_prefix) { fail("Citation prefix too long."); }
+      quote_prefix[prefix_n]=10;
+      prefix_n=prefix_n+1;
+      i=i+1;
+    }
+    # Editing the Markdown can hide the saved quotes without deleting them.
+    if prefix_n>cl[body] || cmpbytes(quote_prefix,0,arena,cv[body],prefix_n)!=0 { return 0; }
+    return count;
+  }
+
+  # Bind the original ID, all metadata and the actual content. Keep a
+  # missing imported blob distinct from an explicitly saved empty file.
+  proc rewind_file(row) {
+    let bytes_=br_int(br_attachments,5,row);
+    let a=br_cell(br_attachments,6,row);
+    if br_id(br_attachments,row)<1 || bytes_<0 || (cl[a]>=0 && bytes_!=cl[a]) {
+      fail("Invalid attachment size or identity.");
+    }
+    var c=0;
+    while c<6 {
+      if cl[br_cell(br_attachments,c,row)]<0 { fail("Missing attachment metadata."); }
+      br_copy(br_attachments,c,row);
+      c=c+1;
+    }
+    tx_integer(cl[a]);
+    var at=0;
+    while at<cl[a] {
+      var n=cl[a]-at;
+      if n>131072 { n=131072; }
+      let expected=arena_used;
+      if send_digest(cv[a]+at,n)!=expected { fail("Invalid file digest."); }
+      at=at+n;
+    }
+    return 0;
+  }
+
+  proc rewind_material(thread) {
+    let start=arena_used;
+    let count=br_collect(thread,tab_rows[br_messages]-1);
+    tx_integer(count);
+    var f=0;
+    var i=0;
+    while i<tab_rows[br_messages] {
+      if br_int(br_messages,1,i)==thread {
+        let id=br_id(br_messages,i);
+        var group=0;
+        if i>=br_anchor { group=2; }
+        tx_integer(id);
+        rewind_setting(br_transfers,id);
+        rewind_setting(br_details,id);
+        rewind_setting(br_sent,id);
+        let row=br_find(br_quotes,id);
+        if row>=0 { rewind_parts[group+1]=rewind_parts[group+1]+rewind_quotes(row,br_cell(br_messages,3,i)); }
+        rewind_setting(br_quotes,id);
+        while f<count && br_int(br_attachments,1,br_sorted[f])==id {
+          if f>0 && br_file_cmp(br_sorted[f-1],br_sorted[f])==0 {
+            fail("Duplicate attachment source.");
+          }
+          tx_byte(1);
+          rewind_file(br_sorted[f]);
+          rewind_parts[group]=rewind_parts[group]+1;
+          f=f+1;
+        }
+        tx_byte(0);
+        if arena_used-start>16777216 { fail("Rewind metadata exceeds the review limit."); }
+      }
+      i=i+1;
+    }
+    if f!=count { fail("Invalid attachment order."); }
+    return 0;
   }
 
   # Error edits need not bump context_versions. Bind the selected
@@ -125,6 +295,7 @@
       }
       i=i+1;
     }
+    rewind_material(thread);
     # Each ordered 128 KiB block uses the sender's existing BLAKE3 bound.
     let end=arena_used;
     var at=start;
@@ -135,11 +306,15 @@
       if hash<end { fail("Invalid rewind digest."); }
       at=at+n;
     }
-    room(1200);
+    let root=send_digest(end,arena_used-end);
+    room(300);
     out_n=put(out,out_n,"table rewind_snapshot {"); emit(10);
-    out_n=put(out,out_n,"status stamp"); emit(10);
+    out_n=put(out,out_n,"status stamp kept_files kept_quotes left_files left_quotes"); emit(10);
     scene_text(br_threads,5,br_origin); emit(32);
-    emit_text(end,arena_used-end); emit(10); emit(125); emit(10);
+    emit_text(root,64);
+    i=0;
+    while i<4 { emit(32); emit_int(rewind_parts[i]); i=i+1; }
+    emit(10); emit(125); emit(10);
     arena_used=start;
     return 0;
   }

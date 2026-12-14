@@ -59,6 +59,8 @@ task {
   var rw_size;
   var rw_end;
   var rw_ack;
+  var rw_top;
+  words rw_parts[4];
   words rw_fds[4];
   words rw_wait[1];
   buf rw_spec[16384];

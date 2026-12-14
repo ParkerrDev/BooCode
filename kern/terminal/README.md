@@ -506,8 +506,13 @@ are outside that guarantee.
 In either editing mode, press Ctrl+B then r or choose **Rewind last turn**
 from Ctrl+K. The saved pane order must match the open panes. Finish any
 sends and clear queued work first. Rewind accepts a completed, stopped
-or failed text turn with a saved final reply. Attachments and citations
-are unsupported.
+or failed turn with a saved final text reply. When saved files or visible
+quotes exist, the review shows what the branch keeps and what stays in
+the original only. Earlier messages keep their saved file bytes and
+citation records. The final prompt and reply stay in the original with
+their files and quotes. Missing file contents stay missing. Rewind
+never reads the original paths. The [same storage limits as the desktop](../desktop/README.md#reviewing-a-rewind)
+apply.
 
 The [review](rewind.kn) shows the thread, outcome and original prompt.
 It needs at least 56 columns and eight rows. A vertical bar starts each
@@ -524,8 +529,8 @@ and the replacement pane are saved together, including when four panes
 are open. Rust's terminal opens an additional pane. The Kern terminal
 uses the desktop's replacement behavior. The original chat and private
 draft stay available through Ctrl+O in the same session slot. Sibling
-editors retain their drafts. Rewind never submits a prompt, restores
-files or recalls provider actions.
+editors retain their drafts. Rewind never submits a prompt, reverses
+changes to working files or recalls provider actions.
 
 The [native caller](rewind_io.kn) runs the adjacent `.build/rewind` task
 with an empty environment and a 15-second pipe deadline per request.
@@ -539,7 +544,10 @@ pane, prompt ID and version, reply ID and version, one to four thread
 IDs in saved order, the private directory and the 32-digit lowercase
 workspace identity. Review returns the prospective branch ID, status
 and prompt byte length on one line. Status 1 means completed, 2 stopped
-and 3 failed. The exact prompt bytes follow, then a private proof. Treat
+and 3 failed. If any count is nonzero, the same line has four more
+integers in order. They count files and visible quotes copied to the
+branch, then files and visible quotes left only in the original.
+The exact prompt bytes follow, then a private proof. Treat
 prompt and proof as data. Never write them directly to a terminal.
 
 Both write modes take a little-endian u32 proof length and the proof
@@ -566,7 +574,9 @@ Stopping a live turn remains a separate action.
 transactions and an offline provider. It checks the Rust reference turns,
 changed replies, private locks, competing writers, stale confirmations,
 the 128 KiB prompt limit, a mismatched pane proposal, loss of the final
-status and reopening the original directed selection.
+status and reopening the original directed selection. It also compares
+the [Rust attachment and citation rows](../desktop/reference/rewind_material.kn),
+changes binary content during review and checks single-row paging at 56 by 8.
 
 ## Reproduction and results
 

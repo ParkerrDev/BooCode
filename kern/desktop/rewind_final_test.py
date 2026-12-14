@@ -14,6 +14,7 @@ from panes_test import check_order, click, image, store
 from preview import Preview
 from preview_test import body, refresh, wait_for_prefix
 from rewind import Rewind, review
+import rewind_material_test as material
 from rewind_test import ARGS, MESSAGES, THREADS, TURNS, refused, rows, sample, snapshot
 from rewind_test import replace as replace_table
 from search import Search, split_state
@@ -42,10 +43,10 @@ def launch(view, prompt, slot=1):
     return update
 
 
-def late(scene, turn):
+def late(scene, turn, thread=61):
     before = image(scene)
     for kind, data in (("assistant", b"late answer"), ("failed", b"late error"), ("stopped", b"")):
-        result = subprocess.run([HERE/"build/store", scene.directory, "finish", "61", turn, kind, "10"],
+        result = subprocess.run([HERE/"build/store", scene.directory, "finish", str(thread), turn, kind, "10"],
                                 input=data, capture_output=True, timeout=10)
         assert result.returncode and b"running turn changed" in result.stderr, result.stderr
     assert image(scene) == before
@@ -178,6 +179,28 @@ class Final(unittest.TestCase):
             with self.subTest(status=case[0]), screen(workspace(self.root, case[0]), preview=True) as view, ExitStack() as stack:
                 bound(view, stack, case)
 
+    def test_stopped_with_files(self):
+        scene = error_scene(self.root, "stopped files", "stopped", STOP[2])
+        material.install(scene.directory)
+        turn = "9a"*16
+        replace_table(scene, "reply_turns", (TURNS[0], (2, turn, *TURNS[1][2:]), TURNS[2]))
+        messages = list(rows(scene, "table", "messages", 1))
+        messages[3] = (50004, 101, "error", STOP[2], None)
+        replace_table(scene, "messages", tuple(messages))
+        owner = Rewind(Search(scene))
+        with connect(scene) as w, closing(owner.open(w, ARGS)) as page:
+            assert page.proof.endswith(b" 3 1 2 1\n}\n")
+            late(scene, turn, 101)
+            target = click(page.window, "rewind-confirm")[1]
+            with closing(owner.confirm(page, w, target)):
+                check_order(scene, 103, 102)
+        late(scene, turn, 101)
+        assert rows(scene, "messages", 101)[-1][1:3] == ("error", STOP[2])
+        copied = rows(scene, "messages", 103)
+        assert [row[:3] for row in copied] == [
+            (key+6, role, text) for key, _, role, text, _ in messages[:2]]
+        assert rows(scene, "table", "message_citations", 1)[-1] == material.citations(103)[0]
+
     def test_paused(self):
         with screen(workspace(self.root, "queue")) as view, ExitStack() as stack:
             launch(view, STOP[3])
@@ -213,8 +236,11 @@ class Final(unittest.TestCase):
             ("wrong role", "messages", MESSAGES),
             ("idle error", "threads", THREADS),
             ("blank", "messages", MESSAGES[:3]+((50004, 101, "error", " \t\n", None),)+MESSAGES[4:]),
-            ("file", "attachments", ((1, 50004, "local", "bad", "text/plain", 1, b"x"),)),
+            ("file size", "attachments", ((1, 50004, "local", "bad", "text/plain", 2, b"x"),)),
+            ("duplicate file", "attachments", ((1, 50004, "local", "a", "text/plain", 1, b"x"),
+                                                (2, 50004, "local", "b", "text/plain", 1, b"y"))),
             ("citation", "message_citations", ((50004, "quoted"),)),
+            ("blank citation", "message_citations", ((50001, "  "),)),
         ):
             with self.subTest(name=name):
                 scene = error_scene(self.root, name, "stopped", "Stopped")

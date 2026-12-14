@@ -1,4 +1,5 @@
 """Rebuild the isolated Rust rewind fixture with the locked product library."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -33,7 +34,17 @@ def capture(folder):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, help="also emit the fresh comparison tables here")
+    args = parser.parse_args()
     with TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as work:
-        expected = b"".join((HERE/"reference"/name).read_bytes() for name in ("rewind.kn", "rewind_final.kn"))
-        assert capture(Path(work)) == expected
-    print("rewind: fresh Rust desktop pages, stale point, checked prefix, stop and failure match")
+        raw = capture(Path(work))
+    final = raw.index(b"\nstatus role result prompt title original copied\n")+1
+    material = raw.index(b"\nthread message body quotes id source name mime size content\n")+1
+    for name, table in (("rewind.kn", raw[:final]), ("rewind_final.kn", raw[final:material]),
+                        ("rewind_material.kn", raw[material:])):
+        assert table == (HERE/"reference"/name).read_bytes(), name
+        if args.output_dir:
+            with (args.output_dir/name).open("xb") as output:
+                output.write(table)
+    print("rewind: fresh Rust desktop pages, stale point, prefix, files, quotes, stop and failure match")

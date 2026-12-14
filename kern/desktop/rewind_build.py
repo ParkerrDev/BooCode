@@ -35,7 +35,9 @@ def compile_task(root):
         source = (BRANCH/f"{file}.kn").read_text()
         start = source.index("  proc " + proc + "(")
         helpers.append(source[start:source.index("\n  }", start)+4])
-    helpers.append((HERE/"rewind_store.kn").read_text())
+    layouts, fields, reader = (HERE/"rewind_store.kn").read_text().split("# @section@")
+    task = layouts + insert(task, "  var dir_n;", fields)
+    helpers.append(reader)
     task = insert(task, "  proc main() {", "\n".join(helpers))
     task = insert(task, "    # Decide the command before anything reuses want.", """
     if is(want,c,"review") { return rewind_read(0); }

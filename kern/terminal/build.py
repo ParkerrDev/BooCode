@@ -88,7 +88,7 @@ def rewind_task(root, binary):
         start = source.index("  proc " + name + "(")
         code = source[start:source.index("\n  }", start)+4]
         helpers.append(change(code, "argc()-8", "argc()-10") if file == "panes" else code)
-    reader = (HERE.parent / "desktop/rewind_store.kn").read_text()
+    layouts, buffers, reader = (HERE.parent / "desktop/rewind_store.kn").read_text().split("# @section@")
     reader = change(reader, "argc()<9 || argc()>12", "argc()<11 || argc()>14")
     reader = change(reader, "    let slot_=number_arg(3);", "    quiet_delivery();\n    let slot_=number_arg(3);")
     reader = change(reader, "    br_load();", "    br_load();\n    quiet_workspace();")
@@ -98,9 +98,9 @@ def rewind_task(root, binary):
                     "    if confirm==2 { return terminal_stage(slot_,count,thread,off,size); }\n"
                     "    scene_render(1,br_thread);")
     helpers.append(change(reader, "argc()-8", "argc()-10"))
-    task = branch.STORE.read_text()
+    task = layouts + branch.STORE.read_text()
     for marker, hook in (
-        ("  var dir_n;", fields + state + "  buf reviewed[790528];"),
+        ("  var dir_n;", fields + state + buffers + "  buf reviewed[790528];"),
         ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
         ("  proc main() {", "\n".join(helpers)),
         ("    # Decide the command before anything reuses want.", """

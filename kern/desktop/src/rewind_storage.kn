@@ -6,3 +6,4 @@
   var rewind_pending;
   words rewind_stops[131075];
   var rewind_result;
+  words rewind_parts[4];

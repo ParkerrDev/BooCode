@@ -1,5 +1,6 @@
 """Exercise two native renderers and a real checked rewind over disposable tables."""
 from contextlib import closing
+import json
 from pathlib import Path
 from struct import pack
 import subprocess
@@ -11,6 +12,7 @@ from host import Display, HERE, Workspace, connect
 from panes_test import check_order, editors, fixture, image, store
 from recovery import Recovery
 from rewind import Rewind, command, review, staged
+import rewind_material_test as material
 from search import Search, split_state
 from forms.storage import decode, encode
 from forms.table import Table, parse
@@ -227,7 +229,7 @@ def stale(root):
             before = image(scene)
             target = click(page.window, "rewind-confirm")[1]
             refused(owner.confirm, page, source, target)
-            if name not in ("turn", "body", "branch", "edit undo"):
+            if name not in ("turn", "body", "branch", "edit undo", "file"):
                 refused(review, scene, ARGS)
             assert image(scene) == before and not owner.search.parked and source.handover() == state, name
 
@@ -332,6 +334,107 @@ if __name__ == "__main__":
         def test_checked(self):
             completed = rust_case(self.root, RUST[0])
             interruption(sample(self.root, "interrupted"), completed)
+
+        def test_rust_material(self):
+            scene = sample(self.root, "files and quotes")
+            material.install(scene.directory)
+            owner = Rewind(Search(scene))
+            with connect(scene) as source:
+                source.send(14, value="private note")
+                with closing(owner.open(source, ARGS)) as page:
+                    assert b"archive:" not in page.proof and b"unavailable.txt" not in page.proof
+                    assert b"second answer" not in page.proof
+                    for width, height in ((1440, 900), (320, 240)):
+                        w = page.window
+                        w.send(16, 0, width, height)
+                        labels = [node.text for node in w.tree]
+                        assert "Branch 103 · 3 files · 1 quote" in labels
+                        assert "Original only · 2 files · 1 quote" in labels
+                        for node in w.tree:
+                            if node.role in (1, 2):
+                                x, y, dx, dy = node.rect
+                                assert 0 <= x <= x+dx <= width and 0 <= y <= y+dy <= height, node
+                        paint(scene, w)
+                    target = click(w, "rewind-confirm")[1]
+                    with closing(owner.confirm(page, source, target)) as result:
+                        assert editors(result.window) == ["", ""]
+                    assert source.record()[1] == b"private note"
+            check_order(scene, 103, 102)
+            material.verify(lambda name: store(scene, "table", name, 1))
+            assert b"private note" not in (scene.directory/"log.ktl").read_bytes()
+
+        def test_material_changes(self):
+            scene = sample(self.root, "changed data")
+            material.install(scene.directory)
+            proof = review(scene, ARGS)
+            for name, index, column, value in (
+                    ("attachments", 0, 6, b"\0\x01\xfe\x00"),
+                    ("attachments", 1, 5, 722),
+                    ("attachments", 2, 6, None),
+                    ("attachments", 3, 3, "else.bin"),
+                    ("attachments", 4, 6, b"hi"),
+                    ("message_citations", 0, 1, material.citations(101)[0][1].replace("50006", "50002")),
+                    ("message_citations", 1, 1, material.citations(101)[1][1].replace('"version":0', '"version":1'))):
+                table = list(decode((scene.directory / f"{name}.ktb").read_bytes()).rows)
+                row = table[index]
+                table[index] = (*row[:column], value, *row[column+1:])
+                replace(scene, name, tuple(table))
+                before = image(scene)
+                assert review(scene, ARGS) != proof
+                refused(reject_stage, scene, ARGS, proof)
+                assert image(scene) == before
+                material.install(scene.directory)
+            assert review(scene, ARGS) == proof
+
+        def test_file_blocks(self):
+            scene = sample(self.root, "blob boundary")
+            data = bytes(range(256))*512 + b"tail"
+            row = (1, 50001, "archive", "big.bin", "application/octet-stream", len(data))
+            replace(scene, "attachments", ((*row, data),))
+            proof = review(scene, ARGS)
+            assert len(proof) < 1024
+            for offset in (0, 131071, 131072, len(data)-1):
+                other = data[:offset] + bytes([data[offset]^1]) + data[offset+1:]
+                replace(scene, "attachments", ((*row, other),))
+                before = image(scene)
+                refused(reject_stage, scene, ARGS, proof)
+                assert before == image(scene)
+            replace(scene, "attachments", ((*row, data),))
+            with staged(scene, ARGS, proof):
+                pass
+            assert store(scene, "table", "attachments", 1).count(b"0x"+data.hex().encode()) == 2
+
+        def test_stream_quotes(self):
+            scene = sample(self.root, "stream")
+            quote = dict(thread=102, turn="ab"*16, prefix_hash="A0"*32, span=dict(start=1, end=9),
+                         text="雪\nline", comment=" \n remember \u3000")
+            def install(quotes):
+                replace(scene, "message_citations", ((50001, json.dumps(quotes)),))
+
+            install([quote])
+            # Keep the row when an edit has hidden its quoted Markdown.
+            hidden = review(scene, ARGS)
+            assert hidden.endswith(b" 0 0 0 0\n}\n")
+            prefix = "> 雪\n> line\nremember\n\n"
+            replace(scene, "messages", ((50001, 101, "user", prefix+"keep this", None),)+MESSAGES[1:])
+            proof = review(scene, ARGS)
+            assert proof.endswith(b" 0 1 0 0\n}\n") and b"remember" not in proof
+            for bad in (dict(turn="x"*32), dict(prefix_hash="0"*63), dict(span=dict(start=5, end=5)),
+                        dict(span=dict(start=-1, end=1)), dict(span=dict(start=0, end=33554433)),
+                        dict(text="\u3000"), dict(text="a\0b"), dict(comment="a\0b"), dict(text="🐈"*4001)):
+                install([quote | bad])
+                refused(review, scene, ARGS)
+            install([quote]*17)
+            refused(review, scene, ARGS)
+            install([quote]*16)
+            review(scene, ARGS)
+            install([quote | dict(text="🐈"*4000)])
+            review(scene, ARGS)
+            install([quote])
+            with staged(scene, ARGS, proof):
+                pass
+            assert rows(scene, "table", "message_citations", 1) == (
+                (50001, json.dumps([quote])), (50007, json.dumps([quote])))
 
         def test_first(self):
             rust_case(self.root, RUST[1])

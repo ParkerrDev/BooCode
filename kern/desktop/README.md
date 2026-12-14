@@ -65,13 +65,15 @@ lines and compares the boxes with the reference.
 
 ## Reference
 
-`desktop/src/samples/kern_reference.rs` writes the reference (ignored tests,
-nothing changes how the desktop runs):
+The ignored tests in `desktop/src/samples/kern_reference.rs` generate
+the rendering references. The [Rewind probe](rewind_reference.py)
+generates the three transaction tables in the same temporary directory.
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
 export P3_KERN_REFERENCE=$(mktemp -d /var/tmp/desktop-reference.XXXXXXXX)
 bin/guard cargo test --locked --offline -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+bin/guard python3 -B kern/desktop/rewind_reference.py --output-dir "$P3_KERN_REFERENCE"
 for file in kern/desktop/reference/*.kn; do cmp "$file" "$P3_KERN_REFERENCE/${file##*/}" || exit 1; done
 bin/guard kern/desktop/check
 ```
@@ -1040,9 +1042,18 @@ alone does not establish that a turn finished. The desktop snapshot has
 no work ids, so the [private reader](rewind_store.kn) requires an
 unambiguous saved local work row linking that prompt to the latest
 nonempty reply. It rejects active or stopping turns, recovery without a
-reply, mismatched roles, files and citations on the selected pair. A
-queue, outbox state or pending composition also blocks the action.
+reply and mismatched roles. A queue, outbox state or pending composition
+also blocks the action.
 After a live transcript replacement, reload the saved view first.
+
+When the conversation has saved files or visible quotes, two lines show
+how many go to the new branch and how many stay only in the original.
+The branch gets copies of earlier messages with their saved files and
+citations. The final prompt, its reply and all their attachments remain
+only in the original. An unavailable import stays unavailable. An empty
+file stays empty. Rewind never opens a source path or looks up the latest
+version of a quoted message. Editing away the Markdown prefix hides its
+quotes, as in Rust. The saved citation rows still copy with the message.
 
 Rewind never requests a stop, starts a provider, resends text or inserts
 the prompt into a composer. A failed send can independently restore its
@@ -1104,11 +1115,15 @@ them byte for byte, including the pane order, slot, turn, text, message
 versions, context revision and prospective branch id. An error edit
 can leave the context revision unchanged. The proof therefore also
 binds the original thread, branch ancestry and copied thread settings,
-the final work row and every ordered message and version. The reader
-encodes these cells in temporary native storage and hashes consecutive
-128 KiB blocks with the existing [BLAKE3 implementation](../send/digest.kn).
-Only the digests and final status accompany the prompt. No error body
-or extra transcript is sent to the review. The branch and pane change
+the final work row, every ordered message and version, transfers, prompt
+models, raw citations and attachment metadata. The reader hashes file
+contents in ordered 128 KiB blocks with the existing
+[BLAKE3 implementation](../send/digest.kn). It hashes blocks of the
+encoded snapshot, including those file digests, and then hashes their
+ordered digests. The review gets the final digest, counts and status
+alongside the prompt. File names, bytes, source paths and citation records
+stay in the reader. Quoted Markdown in the prompt remains visible.
+The branch and pane change
 share one log frame. The host starts a replacement renderer
 and verifies the editor blocks and focus before acknowledging that
 frame. EOF, refusal or a failed renderer before acknowledgment publishes
@@ -1117,11 +1132,14 @@ successful write. A lost response after acknowledgment can leave the
 whole frame committed. The original messages remain in either case.
 
 Prompts are limited to 131072 UTF-8 bytes, turn ids to 256 bytes and
-the private review to 790528 bytes. The encoded source snapshot is
-bounded to 2 MiB. The renderer uses measured editor
-breaks, mounting at most 24 lines per page. Existing scene, history,
-store and editor limits apply. This path has no attachment or citation
-review, external rollback or provider recall.
+the private review to 790528 bytes. The encoded transcript is bounded
+to 2 MiB with another 16 MiB for message metadata and file digests.
+Each message allows up to 16 saved quotes in 1 MiB of JSON. Excerpts
+and comments each allow 8,000 UTF-16 units. The combined quoted prefix
+must fit in 128 KiB. The renderer uses measured editor breaks, mounting
+at most 24 lines per page. Copies must fit in one 16 MiB log transaction.
+Existing scene, history, store and editor limits apply. Rewind does not
+add file upload, citation composition, external rollback or provider recall.
 
 The [Rust capture](rewind_reference.rs) uses disposable desktop pages,
 `rewind_preview` and `rewind_checked` with synthetic rows. It checks
@@ -1131,6 +1149,13 @@ exercise 320 by 240 and 1440 by 900 reviews, multibyte paging, cancellation,
 one-shot confirmation, busy and malformed input, competing edits and
 layouts, four panes with 64-bit ids, renderer failure, truncated log
 records, private recovery and undo.
+
+The [saved file comparison](reference/rewind_material.kn) records eight
+rows from the Rust store across both histories. Both clients check the
+copied IDs, binary bytes, null and empty files, original quotes and
+message bodies. Desktop checks also cover stale changes across a file
+block boundary, changed citation sources, stream excerpts, hidden quotes,
+invalid spans and late completion of a stopped turn with attachments.
 
 The [final turn cases](reference/rewind_final.kn) come from fresh
 Rust `run_for` calls with a bound destination. The probe runs with only

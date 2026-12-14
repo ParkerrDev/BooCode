@@ -148,6 +148,68 @@ fn terminal(prompt: &str, stop: bool, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
+// Preserve byte-for-byte evidence for a copied prefix, the excluded pair
+// and the original. An unavailable import and an empty blob are distinct.
+fn material(out: &mut impl Write) -> Result<()> {
+    let ws = fixture()?;
+    ws.db.execute_batch(
+        r#"UPDATE messages SET body='> second answer'||char(10,10)||body WHERE id=50001;
+        UPDATE messages SET body='> earlier answer'||char(10,10)||body WHERE id=50003;
+        INSERT INTO message_citations VALUES
+        (50001,'[{"thread":102,"message":50006,"version":0,"span":{"start":0,"end":13},"text":"second answer","comment":""}]'),
+        (50003,'[{"thread":101,"message":50002,"version":0,"span":{"start":0,"end":14},"text":"earlier answer","comment":""}]');
+        INSERT INTO attachments VALUES
+        (1,50001,'archive:a','input.bin','application/octet-stream',4,X'0001FEFF'),
+        (2,50001,'archive:b','unavailable.txt','text/plain',721,NULL),
+        (3,50002,'archive:c','blank.txt','text/plain',0,X''),
+        (4,50003,'archive:d','turn.bin','application/octet-stream',3,X'FF0000'),
+        (5,50004,'archive:e','answer.txt','text/plain',2,X'6F6B');"#,
+    )?;
+    let (point, _) = ws.store.rewind_preview(101)?.context("material review")?;
+    let branch = ws.store.rewind_checked(&point, false)?;
+    for (id, counts) in [
+        (101, vec![(2, 1), (1, 0), (1, 1), (1, 0)]),
+        (branch.id, vec![(2, 1), (1, 0)]),
+    ] {
+        let page = ws.store.desktop_page(id, None)?.0;
+        ensure!(page.len() == counts.len());
+        for (message, expected) in page.iter().zip(counts).take(4) {
+            ensure!((message.attachments.len(), message.citations.len()) == expected);
+        }
+    }
+    let mut rows = ws.db.prepare(
+        "SELECT m.thread,m.id,m.body,coalesce(c.quotes,''),a.id,a.source,a.name,a.mime,a.bytes,
+         CASE WHEN a.content IS NULL THEN 'missing' ELSE hex(a.content) END
+         FROM messages m JOIN attachments a ON m.id=a.message
+         LEFT JOIN message_citations c ON c.message=m.id
+         WHERE m.thread IN (101,?1) ORDER BY m.id,a.source LIMIT 9",
+    )?;
+    writeln!(
+        out,
+        "thread message body quotes id source name mime size content"
+    )?;
+    let mut values = rows.query([branch.id])?;
+    for _ in 0..8 {
+        let r = values.next()?.context("missing file")?;
+        writeln!(
+            out,
+            "{} {} {:?} {:?} {} {:?} {:?} {:?} {} {:?}",
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, String>(5)?,
+            r.get::<_, String>(6)?,
+            r.get::<_, String>(7)?,
+            r.get::<_, i64>(8)?,
+            r.get::<_, String>(9)?
+        )?;
+    }
+    ensure!(values.next()?.is_none());
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let dir = std::env::current_dir()?;
     ensure!(std::env::var_os("PATH").as_deref() == Some(dir.as_os_str()));
@@ -166,5 +228,6 @@ fn main() -> Result<()> {
     capture(102, &mut out)?;
     writeln!(out, "status role result prompt title original copied")?;
     terminal("stopmeta \"π\"\n", true, &mut out)?;
-    terminal("exit \"π\"\n", false, &mut out)
+    terminal("exit \"π\"\n", false, &mut out)?;
+    material(&mut out)
 }

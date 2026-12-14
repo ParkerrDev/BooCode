@@ -96,6 +96,13 @@
     var n=putnum(query,0,br_next(br_max(br_threads)));
     n=putnum(query,put(query,n," "),state);
     n=putnum(query,put(query,n," "),cl[a]);
+    if rewind_parts[0]+rewind_parts[1]+rewind_parts[2]+rewind_parts[3]>0 {
+      var i=0;
+      while i<4 {
+        n=putnum(query,put(query,n," "),rewind_parts[i]);
+        i=i+1;
+      }
+    }
     query[n]=10;
     write(1,query,0,n+1);
     write(1,arena,cv[a],cl[a]);

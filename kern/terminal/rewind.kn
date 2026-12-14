@@ -55,7 +55,19 @@
       rw_slot=-1;
       return 0;
     }
-    return review_scroll(code,review_height-5);
+    return review_scroll(code,review_height-rw_top-2);
+  }
+
+  proc rw_counts(offset) {
+    let files_n=rw_parts[offset];
+    let quotes_n=rw_parts[offset+1];
+    used=putnum(frame,used,files_n);
+    if files_n==1 { used=put(frame,used," file, "); }
+    else { used=put(frame,used," files, "); }
+    used=putnum(frame,used,quotes_n);
+    if quotes_n==1 { used=put(frame,used," quote"); }
+    else { used=put(frame,used," quotes"); }
+    return 0;
   }
 
   proc rewind_screen() {
@@ -77,11 +89,19 @@
     used=put(frame,used,"Open a new branch before this prompt. Keep the chat.");
     move_to(0,2,2);
     used=put(frame,used,"File changes and provider actions stay in effect.");
+    if rw_top==5 {
+      move_to(0,3,2);
+      used=put(frame,used,"Branch keeps    ");
+      rw_counts(0);
+      move_to(0,4,2);
+      used=put(frame,used,"Original only   ");
+      rw_counts(2);
+    }
     if review_end==0 {
       copybytes(page_text,len(page_text)-rw_bytes,rw_result,rw_prompt,rw_bytes);
       review_lines(rw_bytes);
     }
-    review_rows(3);
+    review_rows(rw_top);
     if review_end==review_total { used=put(frame,used,"^R Rewind last turn   Esc back"); }
     else { used=put(frame,used,"Read to the end to enable Rewind   Esc back"); }
     return 0;

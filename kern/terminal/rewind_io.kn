@@ -69,6 +69,16 @@
     copybytes(wire,0,rw_result,0,header);
     token_at=0; reply_n=header;
     rw_branch=token(); rw_status=token(); rw_bytes=token();
+    rw_top=3;
+    if token_at<header {
+      var j=0;
+      while j<4 {
+        rw_parts[j]=token();
+        if rw_parts[j]<0 || rw_parts[j]>16777216 { return 0; }
+        j=j+1;
+      }
+      rw_top=5;
+    }
     if token_at!=header+1 || rw_branch<=0 || lookup(thread_table,rw_branch)>=0 ||
        rw_status<1 || rw_status>3 || rw_bytes<1 || rw_bytes>131072 || rw_bytes!=cl[body] { return 0; }
     rw_prompt=header+1;
