@@ -24,28 +24,28 @@ id project parent title provider status model folder effort fast pull
 38 1 ~ "alpha search" "Grok" "failed" ~ ~ ~ 0 ~
 37 1 ~ "A title that is exactly seventy-two characters long, padded out to fit!" "Claude" "stopped" "model-2" ~ "low" 1 "https://github.com/acme/repo/pull/37"
 36 2 ~ "Tab\ttitle" "Codex" "idle" ~ ~ ~ 0 ~
-35 1 29 "Quote \" title \\ slash" "OpenCode" "running" ~ "/synthetic/alpha/sub35" ~ 0 ~
+35 1 14 "Quote \" title \\ slash" "OpenCode" "running" ~ "/synthetic/alpha/sub35" ~ 0 ~
 34 1 ~ "Ünïcode title Ä" "Grok" "failed" "model-4" ~ ~ 0 ~
 33 2 ~ "Fix the parser" "Claude" "stopped" ~ ~ ~ 0 "https://github.com/acme/repo/pull/133"
 32 1 ~ "New thread" "Codex" "idle" ~ ~ ~ 1 ~
 31 1 ~ "" "OpenCode" "running" "model-1" ~ "low" 0 ~
 30 2 ~ "alpha search" "Grok" "failed" ~ ~ ~ 0 ~
 29 1 ~ "A title that is exactly seventy-two characters long, padded out to fit!" "Claude" "stopped" ~ ~ ~ 0 "https://github.com/acme/repo/pull/29"
-28 1 22 "Tab\ttitle" "Codex" "idle" "model-3" ~ ~ 0 ~
+28 1 2 "Tab\ttitle" "Codex" "idle" "model-3" ~ ~ 0 ~
 27 2 ~ "Quote \" title \\ slash" "OpenCode" "running" ~ "/synthetic/alpha/sub27" ~ 1 ~
 26 1 ~ "Ünïcode title Ä" "Grok" "failed" ~ ~ ~ 0 ~
 25 1 ~ "Fix the parser" "Claude" "stopped" "model-0" ~ "low" 0 "https://github.com/acme/repo/pull/125"
 24 2 ~ "New thread" "Codex" "idle" ~ ~ ~ 0 ~
 23 1 ~ "" "OpenCode" "running" ~ ~ ~ 0 ~
 22 1 ~ "alpha search" "Grok" "failed" "model-2" ~ ~ 1 ~
-21 2 15 "A title that is exactly seventy-two characters long, padded out to fit!" "Claude" "stopped" ~ ~ ~ 0 "https://github.com/acme/repo/pull/21"
+21 2 2 "A title that is exactly seventy-two characters long, padded out to fit!" "Claude" "stopped" ~ ~ ~ 0 "https://github.com/acme/repo/pull/21"
 20 1 ~ "Tab\ttitle" "Codex" "idle" ~ ~ ~ 0 ~
 19 1 ~ "Quote \" title \\ slash" "OpenCode" "running" "model-4" "/synthetic/alpha/sub19" "low" 0 ~
 18 2 ~ "Ünïcode title Ä" "Grok" "failed" ~ ~ ~ 0 ~
 17 1 ~ "Fix the parser" "Claude" "stopped" ~ ~ ~ 1 "https://github.com/acme/repo/pull/117"
 16 1 ~ "New thread" "Codex" "idle" "model-1" ~ ~ 0 ~
 15 2 ~ "" "OpenCode" "running" ~ ~ ~ 0 ~
-14 1 8 "alpha search" "Grok" "failed" ~ ~ ~ 0 ~
+14 1 2 "alpha search" "Grok" "failed" ~ ~ ~ 0 ~
 13 1 ~ "A title that is exactly seventy-two characters long, padded out to fit!" "Claude" "stopped" "model-3" ~ "low" 0 "https://github.com/acme/repo/pull/13"
 12 2 ~ "Tab\ttitle" "Codex" "idle" ~ ~ ~ 1 ~
 11 1 ~ "Quote \" title \\ slash" "OpenCode" "running" ~ "/synthetic/alpha/sub11" ~ 0 ~

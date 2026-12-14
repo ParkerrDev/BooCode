@@ -1,657 +1,27 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | messages ID | find TEXT | table NAME KEYS | append
+# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
+include "text/props/white_space.kn"
+
 task(1) {
-  # ---- Native KTB1 reader (general; see README) ----
-  # File images sit back to back in the arena. Text cells point into them.
-  buf arena[167772160];
-  var arena_used;
-  words cv[6291456];
-  words cl[6291456];
-  var cells_used;
-  words crct:u64[256];
-  words col_tag[1024];
-  words col_cells[1024];
-  words col_name[1024];
-  words col_name_n[1024];
-  var cols_used;
-  words tab_rows[64];
-  words tab_first[64];
-  words tab_width[64];
-  var tabs_used;
-  words dict_off[2097152];
-  words dict_len[2097152];
-  words dict_next[2097152];
-  words hash_head[4194304];
-  var pos;
-  var lim;
-  buf path[4352];
   var dir_n;
-  buf want[64];
   buf out[65536];
   var out_n;
 
-  # ---- Store state ----
   buf query[1024];
+  buf source_key[131072];
   var query_n;
   words flags[2097152];
   words picks[2097152];
 
-  # ---- KTL1 change log state ----
-  var lpos;
-  var llim;
-  var lbad;
-  words op_kind[262144];
-  words op_name[262144];
-  words op_name_n[262144];
-  words op_key[262144];
-  words op_width[262144];
-  words op_first[262144];
-  var ops_used;
-  words otag[2097152];
-  words ocv[2097152];
-  words ocl[2097152];
-  var ocells_used;
-  words sel[262144];
-  words spare[262144];
-  words seen[64];
   buf head[16];
+  var log_size;
+  var log_valid;
 
-  proc crc_init() {
-    var n=0;
-    while n<256 {
-      var c=u64(n);
-      var k=0;
-      while k<8 {
-        if bit(c,1u)==1u { c=bxor(3988292384u,shr(c,1)); } else { c=shr(c,1); }
-        k=k+1;
-      }
-      crct[n]=c;
-      n=n+1;
-    }
-    return 0;
-  }
-
-  proc crc(start,n):u64 {
-    var c=4294967295u;
-    var i=start;
-    let stop=start+n;
-    while i<stop {
-      c=bxor(crct[i64(bit(bxor(c,u64(arena[i])),255u))],shr(c,8));
-      i=i+1;
-    }
-    return bxor(c,4294967295u);
-  }
-
-  proc take_byte() {
-    if pos>=lim { fail("ktb: truncated column data"); }
-    let b=arena[pos];
-    pos=pos+1;
-    return b;
-  }
-
-  proc uvar():u64 {
-    let b0=take_byte();
-    if b0<128 { return u64(b0); }
-    var value=u64(b0-128);
-    var shift=7;
-    while shift<64 {
-      let b=take_byte();
-      if shift==63 && b>1 { fail("ktb: integer exceeds 64 bits"); }
-      value=bor(value,shl(u64(bit(b,127)),shift));
-      if b<128 {
-        if b==0 { fail("ktb: nonminimal integer"); }
-        return value;
-      }
-      shift=shift+7;
-    }
-    fail("ktb: unterminated integer");
-  }
-
-  proc uvar_i() {
-    let u=uvar();
-    if u>9223372036854775807u { fail("ktb: count exceeds i64"); }
-    return i64(u);
-  }
-
-  proc svar() {
-    let u=uvar();
-    return bitcast_i64(bxor(shr(u,1),wrap_sub(0u,bit(u,1u))));
-  }
-
-  proc add_checked(a,d) {
-    if d>0 && a>9223372036854775807-d { fail("ktb: delta exceeds i64"); }
-    if d<0 && a<-9223372036854775807-1-d { fail("ktb: delta exceeds i64"); }
-    return a+d;
-  }
-
-  proc plain(first,count) {
-    var i=0;
-    while i<count {
-      cv[first+i]=svar();
-      cl[first+i]=0;
-      i=i+1;
-    }
-    return 0;
-  }
-
-  proc fixed(first,count) {
-    if count>(lim-pos)/8 { fail("ktb: truncated column data"); }
-    var i=0;
-    while i<count {
-      cv[first+i]=bitcast_i64(load64(arena,pos+8*i));
-      cl[first+i]=0;
-      i=i+1;
-    }
-    pos=pos+8*count;
-    return 0;
-  }
-
-  proc delta(first,count) {
-    if count<2 { fail("ktb: delta columns need at least two values"); }
-    var base=svar();
-    cv[first]=base;
-    cl[first]=0;
-    var i=1;
-    while i<count {
-      base=add_checked(base,svar());
-      cv[first+i]=base;
-      cl[first+i]=0;
-      i=i+1;
-    }
-    return 0;
-  }
-
-  proc runs(first,count) {
-    if count<2 { fail("ktb: delta columns need at least two values"); }
-    var base=svar();
-    cv[first]=base;
-    cl[first]=0;
-    var filled=1;
-    var previous=0;
-    var started=0;
-    while filled<count {
-      let length=uvar_i();
-      if length<1 || length>count-filled { fail("ktb: invalid delta run length"); }
-      let step=svar();
-      if started==1 && previous==step { fail("ktb: split delta run"); }
-      var j=0;
-      while j<length {
-        base=add_checked(base,step);
-        cv[first+filled]=base;
-        cl[first+filled]=0;
-        filled=filled+1;
-        j=j+1;
-      }
-      previous=step;
-      started=1;
-    }
-    return 0;
-  }
-
-  # Strict UTF-8 without NUL, as Python's decoder and the table rules accept.
-  proc unicode(off,n) {
-    var i=off;
-    let stop=off+n;
-    while i<stop {
-      let b=arena[i];
-      var extra=0;
-      var low=128;
-      var high=191;
-      if b==0 { fail("ktb: duplicate literal or NUL in text"); }
-      if b>=128 {
-        if b>=194 && b<=223 { extra=1; }
-        if b==224 { extra=2; low=160; }
-        if b>=225 && b<=236 { extra=2; }
-        if b==237 { extra=2; high=159; }
-        if b>=238 && b<=239 { extra=2; }
-        if b==240 { extra=3; low=144; }
-        if b>=241 && b<=243 { extra=3; }
-        if b==244 { extra=3; high=143; }
-        if extra==0 || i+extra>=stop { fail("ktb: malformed UTF-8"); }
-        let c=arena[i+1];
-        if c<low || c>high { fail("ktb: malformed UTF-8"); }
-        var j=2;
-        while j<=extra {
-          let d=arena[i+j];
-          if d<128 || d>191 { fail("ktb: malformed UTF-8"); }
-          j=j+1;
-        }
-      }
-      i=i+1+extra;
-    }
-    return 0;
-  }
-
-  proc slot(off,n,size) {
-    var h=14695981039346656037u;
-    var i=off;
-    let stop=off+n;
-    while i<stop {
-      h=wrap_mul(bxor(h,u64(arena[i])),1099511628211u);
-      i=i+1;
-    }
-    return i64(bit(h,u64(size-1)));
-  }
-
-  proc literals(first,count,text) {
-    var size=16;
-    while size<2*count { size=size*2; }
-    if size>len(hash_head) || count>len(dict_off) { fail("ktb: column exceeds reader capacity"); }
-    var z=0;
-    while z<size { hash_head[z]=0; z=z+1; }
-    var known=0;
-    var i=0;
-    while i<count {
-      let token=uvar_i();
-      let index=token/2;
-      if token%2==1 {
-        if index>=known { fail("ktb: missing text reference"); }
-        cv[first+i]=dict_off[index];
-        cl[first+i]=dict_len[index];
-      } else {
-        if index>lim-pos { fail("ktb: truncated column data"); }
-        let off=pos;
-        if text==1 { unicode(off,index); }
-        let s=slot(off,index,size);
-        var e=hash_head[s]-1;
-        while e>=0 {
-          if dict_len[e]==index && cmpbytes(arena,dict_off[e],arena,off,index)==0 {
-            fail("ktb: duplicate literal or NUL in text");
-          }
-          e=dict_next[e]-1;
-        }
-        dict_off[known]=off;
-        dict_len[known]=index;
-        dict_next[known]=hash_head[s];
-        hash_head[s]=known+1;
-        known=known+1;
-        cv[first+i]=off;
-        cl[first+i]=index;
-        pos=pos+index;
-      }
-      i=i+1;
-    }
-    return 0;
-  }
-
-  # Move the packed present values to their rows, from the end backward.
-  proc spread(first,rows,present,bitmap) {
-    var j=present-1;
-    var i=rows-1;
-    while i>=0 {
-      if bit(shr(arena[bitmap+i/8],i%8),1)==1 {
-        cv[first+i]=cv[first+j];
-        cl[first+i]=cl[first+j];
-        j=j-1;
-      } else {
-        cv[first+i]=0;
-        cl[first+i]=-1;
-      }
-      i=i-1;
-    }
-    return 0;
-  }
-
-  proc column_name(t,k) {
-    let n=take_byte();
-    if n<1 || n>64 || n>lim-pos { fail("ktb: invalid or duplicate column name"); }
-    let at=pos;
-    var i=0;
-    while i<n {
-      let b=arena[at+i];
-      let lower=b>=97 && b<=122;
-      if i==0 && !lower { fail("ktb: invalid or duplicate column name"); }
-      if !lower && !(b>=48 && b<=57) && b!=95 { fail("ktb: invalid or duplicate column name"); }
-      i=i+1;
-    }
-    var c=tab_first[t];
-    while c<k {
-      if col_name_n[c]==n && cmpbytes(arena,col_name[c],arena,at,n)==0 {
-        fail("ktb: invalid or duplicate column name");
-      }
-      c=c+1;
-    }
-    col_name[k]=at;
-    col_name_n[k]=n;
-    pos=at+n;
-    return 0;
-  }
-
-  proc presence(rows) {
-    let nb=(rows+7)/8;
-    if nb>lim-pos { fail("ktb: truncated column data"); }
-    if rows%8!=0 && shr(arena[pos+nb-1],rows%8)!=0 { fail("ktb: nonzero bitmap padding"); }
-    var count=0;
-    var i=0;
-    while i<nb {
-      var b=arena[pos+i];
-      while b!=0 {
-        count=count+bit(b,1);
-        b=shr(b,1);
-      }
-      i=i+1;
-    }
-    if count==0 || count==rows { fail("ktb: redundant presence bitmap"); }
-    pos=pos+nb;
-    return count;
-  }
-
-  proc column(t,k,rows) {
-    column_name(t,k);
-    let first=col_cells[k];
-    let tag=take_byte();
-    var i=0;
-    if tag==0 {
-      col_tag[k]=0;
-      while i<rows { cv[first+i]=0; cl[first+i]=-1; i=i+1; }
-      return 0;
-    }
-    let mode=bit(tag,127);
-    if mode<1 || mode>7 || rows==0 { fail("ktb: invalid column tag"); }
-    var present=rows;
-    let bitmap=pos;
-    if tag>=128 { present=presence(rows); }
-    if mode==1 { plain(first,present); col_tag[k]=1; }
-    if mode==3 { fixed(first,present); col_tag[k]=1; }
-    if mode==4 { delta(first,present); col_tag[k]=1; }
-    if mode==5 { runs(first,present); col_tag[k]=1; }
-    if mode==2 { literals(first,present,1); col_tag[k]=2; }
-    if mode==6 { literals(first,present,0); col_tag[k]=6; }
-    if mode==7 { fixed(first,present); col_tag[k]=7; }
-    if tag>=128 { spread(first,rows,present,bitmap); }
-    return 0;
-  }
-
-  proc parse(start,size) {
-    if size<13 { fail("ktb: invalid file size"); }
-    let end=start+size-4;
-    if i64(crc(start,size-4))!=load32(arena,end) { fail("ktb: table checksum mismatch"); }
-    pos=start;
-    lim=end;
-    if take_byte()!=75 || take_byte()!=84 || take_byte()!=66 || take_byte()!=49 {
-      fail("ktb: unsupported table version");
-    }
-    let width=take_byte();
-    let rows=uvar_i();
-    if width<1 || width>64 || rows>16777216 { fail("ktb: invalid table dimensions"); }
-    if tabs_used>=len(tab_rows) || cols_used+width>len(col_tag) || cells_used+width*rows>len(cv) {
-      fail("ktb: tables exceed reader capacity");
-    }
-    let t=tabs_used;
-    tabs_used=t+1;
-    tab_rows[t]=rows;
-    tab_first[t]=cols_used;
-    tab_width[t]=width;
-    var c=0;
-    while c<width {
-      let k=cols_used;
-      cols_used=k+1;
-      col_cells[k]=cells_used;
-      cells_used=cells_used+rows;
-      column(t,k,rows);
-      c=c+1;
-    }
-    if pos!=lim { fail("ktb: trailing table data"); }
-    return t;
-  }
-
-  # Load DIR/<name>.ktb where path[0..n) already holds the full path.
-  proc load(n) {
-    try let fd=open(path,n) else { fail("store: cannot open a table file"); }
-    let start=arena_used;
-    var size=0;
-    var more=1;
-    while more==1 {
-      if start+size>=len(arena) { fail("store: tables exceed memory"); }
-      let got=read(fd,arena,start+size,len(arena)-start-size);
-      if got==0 { more=0; }
-      size=size+got;
-    }
-    close(fd);
-    arena_used=start+size;
-    return parse(start,size);
-  }
-
-  # Column index by the name in want[0..n).
-  proc need(t,n) {
-    var c=0;
-    while c<tab_width[t] {
-      let k=tab_first[t]+c;
-      if col_name_n[k]==n && cmpbytes(arena,col_name[k],want,0,n)==0 { return k; }
-      c=c+1;
-    }
-    fail("store: table lacks a required column");
-  }
-
-  proc need_int(t,n) {
-    let k=need(t,n);
-    if col_tag[k]!=1 && col_tag[k]!=0 { fail("store: expected an integer column"); }
-    return k;
-  }
-
-  proc need_text(t,n) {
-    let k=need(t,n);
-    if col_tag[k]!=2 && col_tag[k]!=0 { fail("store: expected a text column"); }
-    return k;
-  }
-
-  # A key column must hold present integers in strictly increasing order.
-  proc keyed(t,k) {
-    let first=col_cells[k];
-    var i=0;
-    while i<tab_rows[t] {
-      if cl[first+i]<0 { fail("store: null key"); }
-      if i>0 && cv[first+i]<=cv[first+i-1] { fail("store: keys out of order"); }
-      i=i+1;
-    }
-    return 0;
-  }
-
-  proc find_key(t,k,key) {
-    let first=col_cells[k];
-    var low=0;
-    var high=tab_rows[t];
-    while low<high {
-      let mid=low+(high-low)/2;
-      let v=cv[first+mid];
-      if v==key { return mid; }
-      if v<key { low=mid+1; } else { high=mid; }
-    }
-    return -1;
-  }
-
-
-  # ---- Native KTL1 reader and replay (general; see README) ----
-  # Kern's forms/log.md is the format. Nothing here fails while it checks
-  # a record, because a bad record at the tail is a torn append.
-  proc lbyte() {
-    if lpos>=llim { lbad=1; return 0; }
-    let b=arena[lpos];
-    lpos=lpos+1;
-    return b;
-  }
-
-  proc lvar():u64 {
-    let b0=lbyte();
-    if b0<128 { return u64(b0); }
-    var value=u64(b0-128);
-    var shift=7;
-    while shift<64 && lbad==0 {
-      let b=lbyte();
-      if shift==63 && b>1 { lbad=1; return 0u; }
-      value=bor(value,shl(u64(bit(b,127)),shift));
-      if b<128 {
-        if b==0 { lbad=1; }
-        return value;
-      }
-      shift=shift+7;
-    }
-    lbad=1;
-    return 0u;
-  }
-
-  proc lcount(most) {
-    let u=lvar();
-    if u>u64(most) { lbad=1; return 0; }
-    return i64(u);
-  }
-
-  proc lname() {
-    let n=lbyte();
-    if n<1 || n>64 || n>llim-lpos { lbad=1; return 0; }
-    var i=0;
-    while i<n {
-      let b=arena[lpos+i];
-      let lower=b>=97 && b<=122;
-      if i==0 && !lower { lbad=1; }
-      if !lower && !(b>=48 && b<=57) && b!=95 { lbad=1; }
-      i=i+1;
-    }
-    lpos=lpos+n;
-    return n;
-  }
-
-  # Text must be strict UTF-8 without NUL.
-  proc ltext(off,n) {
-    if utf8(arena,off,n)!=off+n { lbad=1; }
-    var i=off;
-    while i<off+n {
-      if arena[i]==0 { lbad=1; }
-      i=i+1;
-    }
-    return 0;
-  }
-
-  # One cell. Key cells are integers, text or bytes. hold=1 records it.
-  proc lcell(key,hold) {
-    let tag=lbyte();
-    var v=0;
-    var n=0;
-    if tag==1 {
-      let u=lvar();
-      v=bitcast_i64(bxor(shr(u,1),wrap_sub(0u,bit(u,1u))));
-    }
-    if tag==2 || tag==6 {
-      n=lcount(16777216);
-      if lbad==0 && n>llim-lpos { lbad=1; }
-      if lbad==0 {
-        v=lpos;
-        if tag==2 { ltext(lpos,n); }
-        lpos=lpos+n;
-      }
-    }
-    if tag==0 || tag==7 {
-      if key==1 { lbad=1; }
-      if tag==0 { n=0-1; }
-      if tag==7 {
-        if llim-lpos<8 { lbad=1; } else { v=bitcast_i64(load64(arena,lpos)); lpos=lpos+8; }
-      }
-    }
-    if tag!=0 && tag!=1 && tag!=2 && tag!=6 && tag!=7 { lbad=1; }
-    if hold==1 && lbad==0 {
-      otag[ocells_used]=tag;
-      ocv[ocells_used]=v;
-      ocl[ocells_used]=n;
-      ocells_used=ocells_used+1;
-    }
-    return 0;
-  }
-
-  # Returns 1 when [start,start+n) is one valid transaction. hold=1
-  # records its changes.
-  proc lpayload(start,n,hold) {
-    lpos=start;
-    llim=start+n;
-    lbad=0;
-    let count=lcount(65536);
-    if count<1 { lbad=1; }
-    var i=0;
-    while i<count && lbad==0 {
-      let kind=lbyte();
-      if kind!=1 && kind!=2 { lbad=1; }
-      let name=lpos+1;
-      let name_n=lname();
-      let key=lbyte();
-      if key<1 || key>64 { lbad=1; }
-      var width=key;
-      if kind==1 && lbad==0 {
-        width=lcount(64);
-        if width<key { lbad=1; }
-      }
-      if hold==1 && lbad==0 {
-        if ops_used>=len(op_kind) || ocells_used+width>len(otag) { fail("ktl: log exceeds reader capacity"); }
-        op_kind[ops_used]=kind;
-        op_name[ops_used]=name;
-        op_name_n[ops_used]=name_n;
-        op_key[ops_used]=key;
-        op_width[ops_used]=width;
-        op_first[ops_used]=ocells_used;
-        ops_used=ops_used+1;
-      }
-      var c=0;
-      while c<width && lbad==0 {
-        var is_key=0;
-        if c<key { is_key=1; }
-        lcell(is_key,hold);
-        c=c+1;
-      }
-      i=i+1;
-    }
-    if lpos!=llim { lbad=1; }
-    if lbad==1 { return 0; }
-    return 1;
-  }
-
-  # Payload length of a valid record at offset at, or -1.
-  proc lframe(at,stop) {
-    if stop-at<12 { return 0-1; }
-    let size=load32(arena,at);
-    if size<1 || size>16777216 || size>stop-at-12 { return 0-1; }
-    if i64(crc(at,8))!=load32(arena,at+8) { return 0-1; }
-    if i64(crc(at+12,size))!=load32(arena,at+4) { return 0-1; }
-    if lpayload(at+12,size,0)==0 { return 0-1; }
-    return size;
-  }
-
-  # Check the log image at arena[start,start+size). hold=1 records its
-  # committed changes. Returns the byte length they span, the valid
-  # length: zero when even the magic is incomplete. Bytes after it are a
-  # torn tail. Damage before committed data stops the store.
-  proc log_check(start,size,hold) {
-    var i=0;
-    while i<size && i<4 {
-      var magic=75;
-      if i==1 { magic=84; }
-      if i==2 { magic=76; }
-      if i==3 { magic=49; }
-      if arena[start+i]!=magic { fail("ktl: not a KTL1 log"); }
-      i=i+1;
-    }
-    if size<4 { return 0; }
-    let stop=start+size;
-    var at=start+4;
-    var more=1;
-    while more==1 && at<stop {
-      let p=lframe(at,stop);
-      if p<0 {
-        more=0;
-      } else {
-        if hold==1 {
-          let kept=lpayload(at+12,p,1);
-          if kept!=1 { fail("ktl: record changed while reading"); }
-        }
-        at=at+12+p;
-      }
-    }
-    var q=at+1;
-    while q+12<=stop {
-      if lframe(q,stop)>=0 { fail("ktl: damaged record before committed data"); }
-      q=q+1;
-    }
-    return at-start;
-  }
+  include "forms/native/write.kn"
+  include "forms/native/keys.kn"
+  include "forms/native/row.kn"
 
   # Read all of fd into the arena at arena_used. Returns the byte count.
   proc slurp(fd) {
@@ -659,7 +29,7 @@ task(1) {
     var size=0;
     var more=1;
     while more==1 {
-      if start+size>=len(arena) { fail("store: change log exceeds memory"); }
+      if start+size>=len(arena) { fail("store: input exceeds memory"); }
       let got=read(fd,arena,start+size,len(arena)-start-size);
       if got==0 { more=0; }
       size=size+got;
@@ -680,39 +50,47 @@ task(1) {
     let size=slurp(fd);
     close(fd);
     let valid=log_check(start,size,1);
+    log_valid=valid;
+    log_size=size;
     if valid>size { fail("store: change log changed while reading"); }
     return 0;
   }
 
-  # Append the transaction payload at arena[start,start+n) to DIR/log.ktl
-  # as one record. The 12 bytes before start take the header. Writers
-  # hold DIR/lock alone. A torn tail is cut first. The record is
-  # committed when sync returns.
-  proc log_append(start,n) {
-    if start<12 || lpayload(start,n,0)!=1 { fail("ktl: invalid transaction"); }
+  # Read under one exclusive lock and retain the committed offset. Do
+  # not even create the log until validation and serialization succeed.
+  proc begin_write() {
     let ln=put(path,put(path,dir_n,"/"),"lock");
     try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); }
     try lock(lk,2) else { fail("store: cannot lock the store"); }
+    log_load();
+    return 0;
+  }
+
+  proc log_append(start,n) {
+    tx_frame(start,n,1);
     let gn=put(path,put(path,dir_n,"/"),"log.ktl");
     try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); }
-    let image=arena_used;
-    let size=slurp(fd);
-    let valid=log_check(image,size,0);
-    if valid<size {
-      try resize(fd,valid) else { fail("store: cannot cut the torn log tail"); }
+    if log_valid<log_size {
+      try resize(fd,log_valid) else { fail("store: cannot cut the torn log tail"); }
       try sync(fd) else { fail("store: cannot sync the change log"); }
     }
-    if valid==0 {
+    if log_valid==0 {
       write(fd,head,0,put(head,0,"KTL1"));
+      try sync(fd) else { fail("store: cannot sync the change log"); }
+      let directory=open(path,dir_n);
+      try sync(directory) else { fail("store: cannot sync the directory"); }
+      close(directory);
     }
-    store32(arena,start-12,n);
-    store32(arena,start-8,i64(crc(start,n)));
-    store32(arena,start-4,i64(crc(start-12,8)));
     write(fd,arena,start-12,n+12);
     try sync(fd) else { fail("store: the change did not reach storage"); }
     try close(fd) else { fail("store: cannot close the change log"); }
-    try close(lk) else { fail("store: cannot release the store lock"); }
     return 0;
+  }
+
+  proc tx_commit() {
+    if tx_count==0 { return 0; }
+    let start=tx_finish();
+    return log_append(start,arena_used-start);
   }
 
   # Hold DIR/lock shared until the task ends, so a writer or a compaction
@@ -731,231 +109,8 @@ task(1) {
     arena_used=start;
     let n=slurp(0);
     if n<1 { fail("ktl: invalid transaction"); }
+    begin_write();
     return log_append(start,n);
-  }
-
-  proc rank(tag) {
-    if tag==2 { return 1; }
-    if tag==6 { return 2; }
-    return 0;
-  }
-
-  # Order of two key cells: integers, then text, then bytes.
-  proc ccmp(ta,va,la,tb,vb,lb) {
-    if ta!=tb {
-      if rank(ta)<rank(tb) { return 0-1; }
-      return 1;
-    }
-    if ta==1 {
-      if va<vb { return 0-1; }
-      if va>vb { return 1; }
-      return 0;
-    }
-    var m=la;
-    if lb<m { m=lb; }
-    let c=cmpbytes(arena,va,arena,vb,m);
-    if c!=0 { return c; }
-    if la<lb { return 0-1; }
-    if la>lb { return 1; }
-    return 0;
-  }
-
-  proc opcmp(a,b,k) {
-    var c=0;
-    while c<k {
-      let x=op_first[a]+c;
-      let y=op_first[b]+c;
-      let r=ccmp(otag[x],ocv[x],ocl[x],otag[y],ocv[y],ocl[y]);
-      if r!=0 { return r; }
-      c=c+1;
-    }
-    return 0;
-  }
-
-  proc rowcmp(t,row,o,k) {
-    var c=0;
-    while c<k {
-      let col=tab_first[t]+c;
-      let at=col_cells[col]+row;
-      let y=op_first[o]+c;
-      let r=ccmp(col_tag[col],cv[at],cl[at],otag[y],ocv[y],ocl[y]);
-      if r!=0 { return r; }
-      c=c+1;
-    }
-    return 0;
-  }
-
-  proc rowrow(t,a,b,k) {
-    var c=0;
-    while c<k {
-      let col=tab_first[t]+c;
-      let x=col_cells[col]+a;
-      let y=col_cells[col]+b;
-      let r=ccmp(col_tag[col],cv[x],cl[x],col_tag[col],cv[y],cl[y]);
-      if r!=0 { return r; }
-      c=c+1;
-    }
-    return 0;
-  }
-
-  # Stable bottom-up merge sort of sel[0..m) by key.
-  proc sort_ops(m,k) {
-    var width=1;
-    while width<m {
-      var lo=0;
-      while lo<m {
-        var mid=lo+width;
-        if mid>m { mid=m; }
-        var hi=mid+width;
-        if hi>m { hi=m; }
-        var i=lo;
-        var j=mid;
-        var o=lo;
-        while o<hi {
-          var left=0;
-          if i<mid {
-            left=1;
-            if j<hi {
-              if opcmp(sel[i],sel[j],k)>0 { left=0; }
-            }
-          }
-          if left==1 { spare[o]=sel[i]; i=i+1; } else { spare[o]=sel[j]; j=j+1; }
-          o=o+1;
-        }
-        lo=hi;
-      }
-      var z=0;
-      while z<m { sel[z]=spare[z]; z=z+1; }
-      width=width*2;
-    }
-    return 0;
-  }
-
-  # Final rows take one type per column, as the table rules require.
-  proc note(c,tag) {
-    if tag==0 { return 0; }
-    if seen[c]==0 { seen[c]=tag; }
-    if seen[c]!=tag { fail("ktl: change does not match the column type"); }
-    return 0;
-  }
-
-  proc copy_row(t,r,base,cap,dest) {
-    var c=0;
-    while c<tab_width[t] {
-      let col=tab_first[t]+c;
-      let src=col_cells[col]+r;
-      let dst=base+c*cap+dest;
-      cv[dst]=cv[src];
-      cl[dst]=cl[src];
-      if cl[src]>=0 { note(c,col_tag[col]); }
-      c=c+1;
-    }
-    return 0;
-  }
-
-  proc copy_op(x,t,base,cap,dest) {
-    var c=0;
-    while c<tab_width[t] {
-      let src=op_first[x]+c;
-      let dst=base+c*cap+dest;
-      cv[dst]=ocv[src];
-      cl[dst]=ocl[src];
-      note(c,otag[src]);
-      c=c+1;
-    }
-    return 0;
-  }
-
-  # Check table t, keyed by its first k columns, against its m changes in
-  # sel and sort them.
-  proc gather(t,m,k) {
-    let w=tab_width[t];
-    if k>w { fail("ktl: change does not match its table"); }
-    var i=0;
-    while i<m {
-      let x=sel[i];
-      if op_key[x]!=k { fail("ktl: change does not match its table"); }
-      if op_kind[x]==1 && op_width[x]!=w { fail("ktl: change does not match its table"); }
-      i=i+1;
-    }
-    var r=0;
-    while r<tab_rows[t] {
-      var c=0;
-      while c<k {
-        let col=tab_first[t]+c;
-        if cl[col_cells[col]+r]<0 { fail("ktl: table key holds null"); }
-        c=c+1;
-      }
-      if r>0 && rowrow(t,r-1,r,k)>=0 { fail("ktl: table rows are not in key order"); }
-      r=r+1;
-    }
-    sort_ops(m,k);
-    return 0;
-  }
-
-  # Apply the logged changes for table t, named by want[0..nn) and keyed
-  # by its first k columns.
-  proc replay(t,nn,k) {
-    var m=0;
-    var o=0;
-    while o<ops_used {
-      if op_name_n[o]==nn && cmpbytes(arena,op_name[o],want,0,nn)==0 {
-        if m>=len(sel) { fail("ktl: log exceeds reader capacity"); }
-        sel[m]=o;
-        m=m+1;
-      }
-      o=o+1;
-    }
-    if m==0 { return 0; }
-    gather(t,m,k);
-    var u=0;
-    var i=0;
-    while i<m {
-      var last=1;
-      if i+1<m {
-        if opcmp(sel[i],sel[i+1],k)==0 { last=0; }
-      }
-      if last==1 { sel[u]=sel[i]; u=u+1; }
-      i=i+1;
-    }
-    let w=tab_width[t];
-    let rows=tab_rows[t];
-    let cap=rows+u;
-    if cells_used+w*cap>len(cv) { fail("ktl: tables exceed reader capacity"); }
-    let base=cells_used;
-    cells_used=cells_used+w*cap;
-    var c=0;
-    while c<w { seen[c]=0; c=c+1; }
-    var made=0;
-    var r=0;
-    i=0;
-    while r<rows || i<u {
-      var side=1;
-      if r>=rows { side=2; }
-      if r<rows && i<u {
-        let order=rowcmp(t,r,sel[i],k);
-        if order>0 { side=2; }
-        if order==0 { side=3; }
-      }
-      if side==1 {
-        copy_row(t,r,base,cap,made);
-        made=made+1;
-        r=r+1;
-      } else {
-        if op_kind[sel[i]]==1 { copy_op(sel[i],t,base,cap,made); made=made+1; }
-        i=i+1;
-        if side==3 { r=r+1; }
-      }
-    }
-    c=0;
-    while c<w {
-      let col=tab_first[t]+c;
-      col_cells[col]=base+c*cap;
-      col_tag[col]=seen[c];
-      c=c+1;
-    }
-    tab_rows[t]=made;
-    return 0;
   }
 
   # ---- Output in Kern table syntax ----
@@ -1056,6 +211,300 @@ task(1) {
   proc threads_table() { return side(put(want,0,"threads")); }
   proc projects_table() { return side(put(want,0,"projects")); }
   proc messages_table() { return side(put(want,0,"messages")); }
+
+  # Writes preserve the importer column order. Check it before replacing
+  # a whole row, including nullable columns such as source.
+  proc layout(t,n,integer_mask) {
+    var i=0;
+    var c=0;
+    while i<n {
+      let end=findbyte(query,i,n-i,32);
+      let k=tab_first[t]+c;
+      if c>=tab_width[t] || col_name_n[k]!=end-i || cmpbytes(query,i,arena,col_name[k],end-i)!=0 {
+        fail("store: unexpected column order");
+      }
+      var kind=2;
+      if bit(shr(integer_mask,c),1)==1 { kind=1; }
+      if col_tag[k]!=0 && col_tag[k]!=kind { fail("store: unexpected column type"); }
+      c=c+1;
+      i=end+1;
+    }
+    if c!=tab_width[t] { fail("store: unexpected table width"); }
+    keyed(t,tab_first[t]);
+    return t;
+  }
+
+  proc write_threads() {
+    return layout(threads_table(),put(query,0,"id project parent title provider status source"),7);
+  }
+
+  proc write_messages() {
+    return layout(messages_table(),put(query,0,"id thread role body source"),3);
+  }
+
+  proc cell(t,c,r) { return col_cells[tab_first[t]+c]+r; }
+
+  proc integer_at(t,c,r) {
+    let a=cell(t,c,r);
+    if cl[a]<0 { fail("store: missing integer"); }
+    return cv[a];
+  }
+
+  proc lookup(t,id) { return find_key(t,tab_first[t],id); }
+
+  proc next_key(t) {
+    if tab_rows[t]==0 { return 1; }
+    return integer_at(t,0,tab_rows[t]-1)+1;
+  }
+
+  proc matches(a,n) {
+    if cl[a]==n && cmpbytes(arena,cv[a],want,0,n)==0 { return 1; }
+    return 0;
+  }
+
+  proc saved_text(a) { return tx_text(cv[a],cl[a]); }
+
+  # White_Space in a validated UTF-8 slice, including NEL and NBSP.
+  proc char_size(i) {
+    let b=arena[i];
+    if b<128 { return 1; }
+    if b<224 { return 2; }
+    if b<240 { return 3; }
+    return 4;
+  }
+
+  proc whitespace(i) {
+    let b=arena[i];
+    var c=b;
+    if b>=192 && b<224 { c=(b-192)*64+arena[i+1]-128; }
+    if b>=224 && b<240 { c=((b-224)*64+arena[i+1]-128)*64+arena[i+2]-128; }
+    if b>=240 { return 0; }
+    if is_white_space(c) { return 1; }
+    return 0;
+  }
+
+  proc trimmed_start(n) {
+    var i=0;
+    while i<n && whitespace(i)==1 { i=i+char_size(i); }
+    return i;
+  }
+
+  # Rust trims the entire input before taking the first line. Interior
+  # spaces immediately before a line break survive. CRLF counts as one.
+  proc title_end(start,n) {
+    var end=n;
+    var trim=1;
+    while end>start && trim==1 {
+      var i=end-1;
+      while arena[i]>=128 && arena[i]<192 { i=i-1; }
+      if whitespace(i)==0 { trim=0; } else { end=i; }
+    }
+    var stop=findbyte(arena,start,end-start,10);
+    if stop<end && stop>start && arena[stop-1]==13 { stop=stop-1; }
+    var count=0;
+    var j=start;
+    while j<stop && count<72 { j=j+char_size(j); count=count+1; }
+    return j;
+  }
+
+  proc title_change(m,t,r,id,n) {
+    let thread=integer_at(t,0,r);
+    var i=0;
+    while i<tab_rows[m] {
+      if integer_at(m,1,i)==thread && matches(cell(m,2,i),put(want,0,"user"))==1 {
+        if integer_at(m,0,i)!=id { return 0; }
+        let start=trimmed_start(n);
+        let end=title_end(start,n);
+        tx_row(put(want,0,"threads"),7,thread);
+        tx_integer(integer_at(t,1,r));
+        let parent=cell(t,2,r);
+        if cl[parent]<0 { tx_byte(0); } else { tx_integer(cv[parent]); }
+        tx_text(start,end-start);
+        saved_text(cell(t,4,r));
+        saved_text(cell(t,5,r));
+        saved_text(cell(t,6,r));
+        return 0;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc bump(t,id,n) {
+    let r=lookup(t,id);
+    var version=1;
+    if r>=0 { version=integer_at(t,1,r)+1; }
+    tx_row(n,2,id);
+    tx_integer(version);
+    return 0;
+  }
+
+  proc contexts(t,h,v,thread,id) {
+    bump(v,thread,put(want,0,"context_versions"));
+    var i=0;
+    while i<tab_rows[h] {
+      if integer_at(h,1,i)>=id {
+        let child=integer_at(h,0,i);
+        let r=lookup(t,child);
+        if r>=0 {
+          let parent=cell(t,2,r);
+          if cl[parent]>=0 && cv[parent]==thread {
+            bump(v,child,put(want,0,"context_versions"));
+          }
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc history_change(revs,redo,id,old) {
+    var i=0;
+    while i<tab_rows[redo] {
+      if integer_at(redo,1,i)==id {
+        tx_row(put(want,0,"redo_edits"),0,integer_at(redo,0,i));
+      }
+      i=i+1;
+    }
+    tx_row(put(want,0,"revisions"),3,next_key(revs));
+    tx_integer(id);
+    saved_text(old);
+    return 0;
+  }
+
+  proc catalog_table() {
+    return layout(side(put(want,0,"prompts")),put(query,0,"id body"),1);
+  }
+
+  # The catalog keeps a unique body. Reuse moves it to max(id)+1.
+  proc remember(prompts,n) {
+    var i=0;
+    while i<tab_rows[prompts] {
+      let a=cell(prompts,1,i);
+      if cl[a]==n && cmpbytes(arena,cv[a],arena,0,n)==0 {
+        tx_row(put(want,0,"prompts"),0,integer_at(prompts,0,i));
+      }
+      i=i+1;
+    }
+    tx_row(put(want,0,"prompts"),2,next_key(prompts));
+    tx_text(0,n);
+    return 0;
+  }
+
+  proc edit_cmd(id) {
+    let n=slurp(0);
+    if n>2097152 { fail("store: reply exceeds 2 MiB"); }
+    unicode(0,n);
+    if trimmed_start(n)==n { fail("store: empty message"); }
+    begin_write();
+    let m=write_messages();
+    let t=write_threads();
+    let row=lookup(m,id);
+    if row<0 { fail("store: missing message"); }
+    let thread=integer_at(m,1,row);
+    let r=lookup(t,thread);
+    if r<0 { fail("store: missing thread"); }
+    if matches(cell(t,5,r),put(want,0,"running"))==1 { fail("Stop the agent before editing this conversation"); }
+    let role=cell(m,2,row);
+    if n>131072 && matches(role,put(want,0,"assistant"))==0 { fail("store: message exceeds 131072 bytes"); }
+    let old=cell(m,3,row);
+    if cl[old]==n && cmpbytes(arena,cv[old],arena,0,n)==0 { fail("Message is unchanged"); }
+
+    let revs=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
+    let redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    let sessions=layout(side(put(want,0,"bs_sessions")),put(query,0,"thread scope message session usage"),5);
+    let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
+    let v=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
+    let prompts=catalog_table();
+    tx_begin();
+    history_change(revs,redo,id,old);
+    tx_row(put(want,0,"messages"),5,id);
+    tx_integer(thread);
+    saved_text(role);
+    tx_text(0,n);
+    saved_text(cell(m,4,row));
+    bump(versions,id,put(want,0,"message_versions"));
+    if lookup(sessions,thread)>=0 { tx_row(put(want,0,"bs_sessions"),0,thread); }
+    if matches(role,put(want,0,"error"))==0 { contexts(t,h,v,thread,id); }
+    if matches(role,put(want,0,"user"))==1 {
+      remember(prompts,n);
+      title_change(m,t,r,id,n);
+    }
+    return tx_commit();
+  }
+
+  proc title_cmd(thread,id) {
+    let n=slurp(0);
+    unicode(0,n);
+    begin_write();
+    let t=write_threads();
+    let m=write_messages();
+    let r=lookup(t,thread);
+    if r<0 { return 0; }
+    tx_begin();
+    title_change(m,t,r,id,n);
+    return tx_commit();
+  }
+
+  proc report_message(id,inserted) {
+    number(1,id);
+    byte(1,32);
+    number(1,inserted);
+    byte(1,10);
+    return 0;
+  }
+
+  proc prior_message(m,thread,n,size,role_n) {
+    var r=0;
+    while r<tab_rows[m] {
+      let a=cell(m,4,r);
+      if cl[a]==size && cmpbytes(arena,cv[a],arena,n,size)==0 {
+        if integer_at(m,1,r)!=thread || matches(cell(m,2,r),role_n)==0 {
+          fail("Conflicting T3 message identity");
+        }
+        return r;
+      }
+      r=r+1;
+    }
+    return -1;
+  }
+
+  proc message_cmd(thread) {
+    let n=slurp(0);
+    if n>2097152 { fail("Message exceeds 2 MiB"); }
+    unicode(0,n);
+    let size=arg(4,source_key);
+    copybytes(arena,n,source_key,0,size);
+    unicode(n,size);
+    arena_used=n+size;
+    begin_write();
+    let m=write_messages();
+    let role_n=arg(5,want);
+    let role_start=arena_used;
+    copybytes(arena,role_start,want,0,role_n);
+    arena_used=arena_used+role_n;
+    let user=is(want,role_n,"user");
+    if !user && !is(want,role_n,"assistant") && !is(want,role_n,"error") {
+      fail("store: invalid role");
+    }
+    let prior=prior_message(m,thread,n,size,role_n);
+    if prior>=0 { return report_message(integer_at(m,0,prior),0); }
+    if lookup(write_threads(),thread)<0 { fail("store: missing thread"); }
+    let prompts=catalog_table();
+    let id=next_key(m);
+    tx_begin();
+    tx_row(put(want,0,"messages"),5,id);
+    tx_integer(thread);
+    tx_text(role_start,role_n);
+    tx_text(0,n);
+    tx_text(n,size);
+    if user && n<=131072 && trimmed_start(n)<n && (size<5 || !is(source_key,5,"fork:")) {
+      remember(prompts,n);
+    }
+    tx_commit();
+    return report_message(id,1);
+  }
 
   # ASCII case-insensitive equality of arena bytes with want[0..n).
   proc ieq(off,n) {
@@ -1402,7 +851,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append");
+      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1417,6 +866,9 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
+    if is(want,c,"edit") && argc()==4 { cmd=7; }
+    if is(want,c,"title") && argc()==5 { cmd=8; }
+    if is(want,c,"message") && argc()==6 { cmd=9; }
     if cmd>=1 && cmd<=4 {
       read_lock();
       log_load();
@@ -1435,8 +887,11 @@ task(1) {
     if cmd==4 { status=table_cmd(number_arg(4)); }
     if cmd==5 { status=dump_cmd(); }
     if cmd==6 { status=append_cmd(); }
+    if cmd==7 { status=edit_cmd(number_arg(3)); }
+    if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
+    if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append"); }
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
