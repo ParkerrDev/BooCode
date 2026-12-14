@@ -113,8 +113,9 @@ impl Queue {
 }
 
 impl Pane {
-    pub fn recover_input(&mut self, input: Submission) {
-        self.restore_prompt(input.original_prompt().to_owned(), input.quotes);
+    pub fn recover_input(&mut self, input: Submission, workspace: Option<u128>) {
+        let prompt = input.original_prompt().to_owned();
+        self.restore_prompt(&prompt, input.quotes, workspace);
         self.draft.set_caret(self.draft.text.len());
         self.files = input.files;
         self.organizer = input.organizer;
@@ -277,6 +278,7 @@ impl Studio {
     }
 
     pub fn queue_input(&mut self, id: i64, version: u64, op: Input, tx: &mut Tx) {
+        let workspace = self.data.workspace;
         let Some(n) = self.queue_slot(id) else { return };
         if self.panel.is_some() || self.pending.quit {
             return;
@@ -302,7 +304,7 @@ impl Studio {
                     return;
                 };
                 pane.queue.changed();
-                pane.recover_input(input);
+                pane.recover_input(input, workspace);
                 self.focus_pane(n, tx);
                 self.note = None;
             }

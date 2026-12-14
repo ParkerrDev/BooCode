@@ -71,18 +71,18 @@ impl Pane {
 
     pub fn composed(&self) -> omarchycode::Result<String> {
         let mut body = Citation::prefix(&self.citations())?;
-        body.push_str(&self.draft.text);
+        body.push_str(&crate::references::markdown(&self.draft));
         Ok(body)
     }
 
-    pub fn restore_prompt(&mut self, prompt: String, quotes: Vec<Citation>) {
-        self.draft = TextEdit::new(prompt);
+    pub fn restore_prompt(&mut self, prompt: &str, quotes: Vec<Citation>, workspace: Option<u128>) {
+        self.draft = crate::references::restore(prompt, workspace);
         if !quotes.is_empty()
             && let Ok(prefix) = Citation::prefix(&quotes)
-            && let Some(body) = self.draft.text.strip_prefix(&prefix)
+            && let Some(body) = prompt.strip_prefix(&prefix)
         {
             self.quotes = quotes.into_iter().map(Into::into).collect();
-            self.draft = TextEdit::new(body.to_owned());
+            self.draft = crate::references::restore(body, workspace);
         }
     }
 }
