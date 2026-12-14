@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
@@ -17,6 +17,7 @@ task(1) {
   words picks[2097152];
 
   buf head[16];
+  var log_start;
   var log_size;
   var log_valid;
 
@@ -36,6 +37,11 @@ task(1) {
   var draft_slots;
   var draft_time;
   var draft_fresh;
+
+  var shared_count;
+  var shared_bytes;
+  var first_user;
+  var pending_transfer;
 
   include "forms/native/write.kn"
   include "forms/native/encode.kn"
@@ -76,6 +82,7 @@ task(1) {
     let size=slurp(fd);
     close(fd);
     let valid=log_check(start,size,1);
+    log_start=start;
     log_valid=valid;
     log_size=size;
     if valid>size { fail("store: change log changed while reading"); }
@@ -556,6 +563,11 @@ task(1) {
     prepare_table(put(want,0,"message_citations"),put(query,0,"message quotes"),1,0);
     prepare_typed(put(want,0,"attachments"),put(query,0,"id message source name mime bytes content"),35,64,64);
     prepare_table(put(want,0,"live_turns"),put(query,0,"thread turn openair_stop stopping"),13,0);
+    prepare_table(put(want,0,"reply_turns"),put(query,0,"rowid turn thread prompt reply elapsed_ms tools"),125,16);
+    prepare_table(put(want,0,"reply_usage"),put(query,0,"rowid message model harness at input cached cache_write output reasoning cost_micros"),2035,2016);
+    prepare_table(put(want,0,"bs_permissions"),put(query,0,"thread ticket what decision"),9,8);
+    prepare_table(put(want,0,"child_progress"),put(query,0,"rowid turn output_bytes tools"),13,0);
+    prepare_table(put(want,0,"github_creations"),put(query,0,"rowid turn item url withdrawn"),17,0);
     let prior=tabs_used;
     prepare_table(put(want,0,"project_drafts"),put(query,0,"seq project draft body"),3,8);
     prepare_table(put(want,0,"draft_families"),put(query,0,"rowid draft family"),1,0);
@@ -597,18 +609,23 @@ task(1) {
     return 0;
   }
 
+  proc check_log_tail() {
+    # Readers ignore a damaged final frame. Refuse to discard one that
+    # has a full but invalid header, or all its declared payload bytes.
+    if log_size-log_valid>=12 {
+      let size=load32(arena,log_start+log_valid);
+      if size<1 || size>16777216 || i64(crc(log_start+log_valid,8))!=load32(arena,log_start+log_valid+8) ||
+         size<=log_size-log_valid-12 { fail("store: suspect final record"); }
+    }
+    return 0;
+  }
+
   proc compact_cmd() {
     exclusive();
     let n=put(path,dir_n,"/log.ktl");
     if regular(n)==0 { return 0; }
     log_load();
-    # Readers ignore a damaged final frame. Refuse to discard one that
-    # has a full but invalid header, or all its declared payload bytes.
-    if log_size-log_valid>=12 {
-      let size=load32(arena,log_valid);
-      if size<1 || size>16777216 || i64(crc(log_valid,8))!=load32(arena,log_valid+8) ||
-         size<=log_size-log_valid-12 { fail("store: suspect final record"); }
-    }
+    check_log_tail();
     let directory=open(path,dir_n);
     let log_fd=open(path,n);
     try sync(log_fd) else { fail("store: cannot sync the original log"); }
@@ -1285,7 +1302,7 @@ task(1) {
 
   # File timestamps are Unix seconds on the local Linux store. Sample
   # after locking, even when stdin waited a long time before the call.
-  proc draft_clock() {
+  proc store_clock() {
     copybytes(staging,0,path,0,dir_n);
     let prefix=put(staging,dir_n,"/.draft-clock.");
     var i=0;
@@ -1294,13 +1311,13 @@ task(1) {
       let fd=stage(n);
       if fd>=0 {
         close(fd);
-        try meta(staging,n,0,info) else { fail("store: cannot read draft clock"); }
-        try unlink(staging,n) else { fail("store: cannot remove draft clock"); }
+        try meta(staging,n,0,info) else { fail("store: cannot read store clock"); }
+        try unlink(staging,n) else { fail("store: cannot remove store clock"); }
         return info[5];
       }
       i=i+1;
     }
-    fail("store: no free draft clock name");
+    fail("store: no free store clock name");
   }
 
   proc random_id() {
@@ -1346,17 +1363,22 @@ task(1) {
   }
 
   # No clock or counter fallback. An ID still exists after retirement.
-  proc draft_random() {
-    if random_id()==0 { fail("store: no draft randomness"); }
-    let off=draft_fresh;
+  proc random_hex(off) {
+    if random_id()==0 { return 0; }
     var i=0;
     while i<16 {
       arena[off+2*i]=hex(head[i]/16);
       arena[off+2*i+1]=hex(head[i]%16);
       i=i+1;
     }
+    return 1;
+  }
+
+  proc draft_random() {
+    let off=draft_fresh;
+    if random_hex(off)==0 { fail("store: no draft randomness"); }
     if draft_find(off)>=0 { fail("store: draft id collision"); }
-    i=0;
+    var i=0;
     while i<tab_rows[draft_links] {
       if cmpbytes(arena,off,arena,cv[cell(draft_links,2,i)],32)==0 { fail("store: draft id collision"); }
       i=i+1;
@@ -1364,7 +1386,7 @@ task(1) {
     return 0;
   }
 
-  proc draft_validate(off,n) {
+  proc validate_prompt(off,n) {
     if n<1 || n>131072 || utf8(arena,off,n)!=off+n || findbyte(arena,off,n,0)<off+n ||
        trimmed_start(off,off+n)==off+n {
       fail("Enter between 1 and 131072 bytes of text without NUL characters");
@@ -1412,7 +1434,7 @@ task(1) {
   }
 
   proc draft_insert(project,seq,body,n,family,removed) {
-    draft_validate(body,n);
+    validate_prompt(body,n);
     draft_random();
     draft_put(project,seq,draft_fresh,body,n);
     # A non-autoincrement rowid can be reused if the last link went away.
@@ -1560,12 +1582,12 @@ task(1) {
     }
     begin_write();
     if action==1 {
-      draft_validate(0,n);
+      validate_prompt(0,n);
       let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
       if lookup(projects,project)<0 { fail("FOREIGN KEY constraint failed"); }
     }
     load_drafts();
-    if tab_rows[draft_undo]>0 || action==2 || action==3 { draft_time=draft_clock(); }
+    if tab_rows[draft_undo]>0 || action==2 || action==3 { draft_time=store_clock(); }
     draft_fresh=arena_used;
     arena_used=arena_used+32;
     tx_begin();
@@ -1928,10 +1950,529 @@ task(1) {
     return flush();
   }
 
+  # A text turn has two durable transactions. The caller owns execution.
+  proc live_table() {
+    return layout(side(put(want,0,"live_turns")),put(query,0,"thread turn openair_stop stopping"),13);
+  }
+
+  proc work_table() {
+    return layout(side(put(want,0,"reply_turns")),put(query,0,"rowid turn thread prompt reply elapsed_ms tools"),125);
+  }
+
+  proc selection_table() {
+    return layout(side(put(want,0,"prompt_models")),put(query,0,"message provider model effort"),1);
+  }
+
+  proc same_text(a,b) {
+    if cl[a]<0 || cl[a]!=cl[b] { return 0; }
+    if cmpbytes(arena,cv[a],arena,cv[b],cl[a])==0 { return 1; }
+    return 0;
+  }
+
+  proc turn_prompt(n) {
+    validate_prompt(0,n);
+    let start=trimmed_start(0,n);
+    var i=start;
+    while i<n && whitespace(i)==0 { i=i+char_size(i); }
+    if i-start>7 { return 0; }
+    copybytes(want,0,arena,start,i-start);
+    if is(want,i-start,"/brain") || is(want,i-start,"/github") {
+      fail("Local commands stay on this computer. Use the desktop or terminal composer, or p3code brain or p3code github.");
+    }
+    return 0;
+  }
+
+  # One canonical, already registered project directory. Walk from /
+  # without following links, then compare Rust's decimal dev:ino.
+  proc check_identity(a,identity) {
+    let start=cv[a];
+    let stop=start+cl[a];
+    if cl[a]<2 || cl[a]>4095 || arena[start]!=47 || arena[stop-1]==47 {
+      fail("store: unsupported project folder");
+    }
+    try let root=dir(query,put(query,0,"/"),0) else { fail("store: cannot open filesystem root"); }
+    var fd=root;
+    var i=start+1;
+    while i<stop {
+      let end=findbyte(arena,i,stop-i,47);
+      try let child=childdir(fd,arena,i,end-i) else { fail("store: project folder unavailable or moved"); }
+      close(fd);
+      fd=child;
+      i=end+1;
+    }
+    try dirmeta(fd,info) else { fail("store: cannot check project folder"); }
+    close(fd);
+    if info[6]<0 || info[7]>=4096 { fail("store: unsupported folder identity"); }
+    let dev=info[7]*256+info[8]%256+(info[8]/256)*1048576;
+    let n=putnum(want,put(want,putnum(want,0,dev),":"),info[6]);
+    if matches(identity,n)==0 { fail("store: project folder identity changed"); }
+    return 0;
+  }
+
+  proc turn_root(project) {
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let r=lookup(p,project);
+    if r<0 { fail("store: missing project"); }
+    let roots=cell(p,2,r);
+    let f=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
+    var i=0;
+    while i<tab_rows[f] {
+      if integer_at(f,1,i)==project {
+        let a=cell(f,2,i);
+        let n=cl[a];
+        if n>=1 && n<=4095 && cl[roots]==n+4 {
+          let off=cv[roots];
+          if arena[off]==91 && arena[off+1]==34 && arena[off+n+2]==34 && arena[off+n+3]==93 &&
+             cmpbytes(arena,off+2,arena,cv[a],n)==0 && findbyte(arena,cv[a],n,34)==cv[a]+n &&
+             findbyte(arena,cv[a],n,92)==cv[a]+n {
+            check_identity(a,cell(f,3,i));
+            return a;
+          }
+        }
+      }
+      i=i+1;
+    }
+    fail("store: turn needs one registered project folder");
+  }
+
+  proc turn_scope(thread,project,provider) {
+    let n=cl[provider];
+    if n<1 || n>48 { fail("store: unsupported turn provider"); }
+    copybytes(source_key,0,arena,cv[provider],n);
+    if enabled_provider(n)==0 { fail("store: unknown or disabled turn provider"); }
+    if lookup(layout(side(put(want,0,"thread_models")),put(query,0,"thread model"),1),thread)>=0 ||
+       lookup(layout(side(put(want,0,"thread_effort")),put(query,0,"thread level"),1),thread)>=0 ||
+       lookup(layout(side(put(want,0,"thread_speed")),put(query,0,"thread tier"),1),thread)>=0 ||
+       lookup(layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1),thread)>=0 {
+      fail("store: unsupported thread settings for a text turn");
+    }
+    let repos=layout(side(put(want,0,"ci_repos")),put(query,0,"rowid repo project enabled since next_poll failures"),125);
+    let watches=layout(side(put(want,0,"github_watches")),put(query,0,"id thread url snapshot failures rounds partial next_poll stopped"),243);
+    let roots=layout(side(put(want,0,"recovery_roots")),put(query,0,"rowid project root identity"),3);
+    var i=0;
+    while i<tab_rows[repos] {
+      if integer_at(repos,2,i)==project && integer_at(repos,3,i)!=0 { fail("store: turn requires a CI inbox"); }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[watches] {
+      if integer_at(watches,1,i)==thread { fail("store: turn has a GitHub watch"); }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[roots] {
+      if integer_at(roots,1,i)==project { fail("store: turn requires file recovery"); }
+      i=i+1;
+    }
+    return turn_root(project);
+  }
+
+  proc turn_lf(at) {
+    arena[at]=10;
+    return at+1;
+  }
+
+  # Materialize at most one candidate beyond the 96 KiB history budget.
+  # Opening and ending limits count Unicode scalars. The final cut counts bytes.
+  proc history_line(role,body) {
+    let start=arena_used;
+    let end=cv[body]+cl[body];
+    if cl[body]<0 || cl[role]<1 || cl[role]>16 { fail("store: invalid history message"); }
+    copybytes(arena,start,arena,cv[role],cl[role]);
+    let text=put(arena,start+cl[role],": ");
+    var left=cv[body];
+    var count=0;
+    while left<end && count<8192 { left=left+char_size(left); count=count+1; }
+    var right=end;
+    count=0;
+    while right>left && count<24576 {
+      right=right-1;
+      while arena[right]>=128 && arena[right]<192 { right=right-1; }
+      count=count+1;
+    }
+    let opening=left-cv[body];
+    copybytes(arena,text,arena,cv[body],opening);
+    var at=text+opening;
+    if right>left || at-start+end-right+1>98304 {
+      at=turn_lf(put(arena,turn_lf(at),"[Middle of message omitted]"));
+      let limit=98304-(at-start)-1;
+      if end-right>limit {
+        right=end-limit;
+        while arena[right]>=128 && arena[right]<192 { right=right+1; }
+      }
+    }
+    copybytes(arena,at,arena,right,end-right);
+    arena_used=turn_lf(at+end-right);
+    return arena_used-start;
+  }
+
+  proc turn_context(m,thread,n) {
+    let moves=layout(side(put(want,0,"provider_transfers")),put(query,0,"message sender recipient"),1);
+    first_user=1;
+    var answered=0;
+    var full=0;
+    var i=tab_rows[m]-1;
+    while i>=0 {
+      if integer_at(m,1,i)==thread {
+        let id=integer_at(m,0,i);
+        let role=cell(m,2,i);
+        if matches(role,put(want,0,"user"))==1 { first_user=0; }
+        if answered==0 && pending_transfer==0 {
+          let r=lookup(moves,id);
+          if r>=0 && same_text(cell(moves,1,r),cell(moves,2,r))==0 { pending_transfer=id; }
+        }
+        if matches(role,put(want,0,"assistant"))==1 { answered=1; }
+        if full==0 && shared_count<32 && matches(role,put(want,0,"error"))==0 {
+          let off=arena_used;
+          let size=history_line(role,cell(m,3,i));
+          if size+shared_bytes>98304 { full=1; } else {
+            flags[shared_count]=off;
+            picks[shared_count]=size;
+            shared_bytes=shared_bytes+size;
+            shared_count=shared_count+1;
+          }
+        }
+      }
+      i=i-1;
+    }
+    let start=arena_used;
+    if shared_count>0 {
+      arena_used=turn_lf(put(arena,start,"Conversation history for context:"));
+      i=shared_count-1;
+      while i>=0 {
+        copybytes(arena,arena_used,arena,flags[i],picks[i]);
+        arena_used=arena_used+picks[i];
+        i=i-1;
+      }
+      arena_used=turn_lf(put(arena,turn_lf(arena_used),"Current request:"));
+    }
+    copybytes(arena,arena_used,arena,0,n);
+    arena_used=arena_used+n;
+    return start;
+  }
+
+  proc turn_harness(provider) {
+    let start=arena_used;
+    if matches(provider,put(want,0,"Codex"))==1 { return put(arena,start,"codex"); }
+    if matches(provider,put(want,0,"Claude"))==1 { return put(arena,start,"claude"); }
+    if matches(provider,put(want,0,"OpenCode"))==1 { return put(arena,start,"opencode"); }
+    if matches(provider,put(want,0,"Brainshell"))==1 { return put(arena,start,"bs"); }
+    if matches(provider,put(want,0,"ChatGPT"))==1 { return put(arena,start,"tasto"); }
+    fail("store: unsupported turn provider");
+  }
+
+  proc turn_lean(provider) {
+    if matches(provider,put(want,0,"Codex"))==0 && matches(provider,put(want,0,"Claude"))==0 { return 0; }
+    let modes=layout(side(put(want,0,"harness_modes")),put(query,0,"rowid command lean"),5);
+    let start=arena_used;
+    arena_used=turn_harness(provider);
+    var i=0;
+    while i<tab_rows[modes] {
+      let a=cell(modes,1,i);
+      if cl[a]==arena_used-start && cmpbytes(arena,cv[a],arena,start,cl[a])==0 {
+        return integer_at(modes,2,i);
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc turn_match(t,i,key) {
+    let a=cell(t,1,i);
+    if cl[a]==32 && cmpbytes(arena,cv[a],arena,key,32)==0 { return 1; }
+    return 0;
+  }
+
+  proc turn_find(t,key) {
+    var row=-1;
+    var i=0;
+    while i<tab_rows[t] {
+      if turn_match(t,i,key)==1 {
+        if row>=0 { fail("store: duplicate turn identity"); }
+        row=i;
+      }
+      i=i+1;
+    }
+    return row;
+  }
+
+  proc turn_status(t,r,status,size,n) {
+    tx_row(put(want,0,"threads"),7,integer_at(t,0,r));
+    tx_integer(integer_at(t,1,r));
+    tx_text(0,-1);
+    if first_user==1 {
+      let start=trimmed_start(0,n);
+      tx_text(start,title_end(start,n)-start);
+    } else { saved_text(cell(t,3,r)); }
+    saved_text(cell(t,4,r));
+    tx_text(status,size);
+    return saved_text(cell(t,6,r));
+  }
+
+  proc turn_message(id,thread,role,size,n) {
+    tx_row(put(want,0,"messages"),5,id);
+    tx_integer(thread);
+    tx_text(role,size);
+    tx_text(0,n);
+    return tx_text(0,-1);
+  }
+
+  proc turn_shared(details) {
+    if pending_transfer==0 { return 0; }
+    let r=lookup(details,pending_transfer);
+    tx_row(put(want,0,"transfer_details"),5,pending_transfer);
+    if r<0 { tx_text(0,-1); } else { saved_text(cell(details,1,r)); }
+    tx_integer(shared_count);
+    tx_integer(shared_bytes);
+    return tx_integer(0);
+  }
+
+  proc start_work(id,key,thread,prompt) {
+    tx_row(put(want,0,"live_turns"),4,thread);
+    tx_text(key,32);
+    tx_integer(0);
+    tx_integer(0);
+    tx_row(put(want,0,"reply_turns"),7,id);
+    tx_text(key,32);
+    tx_integer(thread);
+    tx_integer(prompt);
+    tx_text(0,-1);
+    tx_integer(0);
+    return tx_integer(0);
+  }
+
+  # With a watched launch target, validate the provider and the complete
+  # request against its stdin contract before saving anything.
+  proc watch_target(provider,n) {
+    try let size=arg(4,want) else { fail("store: invalid watched provider"); }
+    if (!is(want,size,"Claude") && !is(want,size,"Codex")) || matches(provider,size)==0 {
+      fail("store: watched provider unavailable or changed");
+    }
+    if n>131072 { fail("store: watched request exceeds 131072 bytes with history"); }
+    return 0;
+  }
+
+  proc begin_turn(thread) {
+    let n=read_up_to(0,131073);
+    turn_prompt(n);
+    begin_write();
+    check_log_tail();
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if thread<1 || r<0 { fail("Query returned no rows"); }
+    let live=live_table();
+    if matches(cell(t,5,r),put(want,0,"running"))==1 || lookup(live,thread)>=0 {
+      fail("Thread already has a running agent");
+    }
+    if cl[cell(t,2,r)]>=0 { fail("store: child turns need delegated context"); }
+    let state=cell(t,5,r);
+    if matches(state,put(want,0,"idle"))==0 && matches(state,put(want,0,"stopped"))==0 &&
+       matches(state,put(want,0,"failed"))==0 { fail("store: unsupported thread status"); }
+    let provider=cell(t,4,r);
+    let root=turn_scope(thread,integer_at(t,1,r),provider);
+    let lean=turn_lean(provider);
+    let m=write_messages();
+    let prompt=next_key(m);
+    let prompts=catalog_table();
+    let work=work_table();
+    let details=layout(side(put(want,0,"transfer_details")),put(query,0,"message sender_model shared_messages shared_bytes shared_files"),29);
+    if lookup(selection_table(),prompt)>=0 { fail("store: prompt selection collision"); }
+    let request=turn_context(m,thread,n);
+    if argc()==5 { watch_target(provider,arena_used-request); }
+    let key=arena_used;
+    arena_used=key+32;
+    if random_hex(key)==0 { fail("store: no turn randomness"); }
+    if turn_find(live,key)>=0 || turn_find(work,key)>=0 { fail("store: turn id collision"); }
+    let status=arena_used;
+    let role=put(arena,status,"running");
+    arena_used=put(arena,role,"user");
+    tx_begin();
+    turn_status(t,r,status,7,n);
+    turn_message(prompt,thread,role,4,n);
+    remember(prompts,0,n);
+    tx_row(put(want,0,"prompt_models"),4,prompt);
+    saved_text(provider);
+    tx_text(0,-1);
+    tx_text(0,-1);
+    turn_shared(details);
+    start_work(next_key(work),key,thread,prompt);
+    tx_commit();
+    out_n=put(out,0,"thread turn prompt provider root lean request");
+    emit(10);
+    emit_int(thread); emit(32); emit_text(key,32); emit(32); emit_int(prompt); emit(32);
+    emit_text(cv[provider],cl[provider]); emit(32); emit_text(cv[root],cl[root]); emit(32);
+    emit_int(lean); emit(32); emit_text(request,key-request); emit(10);
+    return flush();
+  }
+
+  # Recovery is explicit. A watcher can hold this advisory lock from
+  # before begin through finish. Never wait for it under the store lock.
+  proc abandoned(thread) {
+    let n=put(path,putnum(path,put(path,dir_n,"/thread-"),thread),".lock");
+    try let fd=create(path,n,1,384) else { fail("store: cannot open the thread lock"); }
+    try lock(fd,6) else { fail("Thread already has a running agent"); }
+    return 0;
+  }
+
+  proc turn_key() {
+    try let n=arg(4,source_key) else { fail("store: invalid turn id"); }
+    if n!=32 { fail("store: invalid turn id"); }
+    let key=arena_used;
+    var i=0;
+    while i<n {
+      let b=source_key[i];
+      if !(b>=48 && b<=57) && !(b>=97 && b<=102) { fail("store: invalid turn id"); }
+      i=i+1;
+    }
+    copybytes(arena,key,source_key,0,n);
+    arena_used=key+n;
+    return key;
+  }
+
+  proc check_prompt(m,thread,prompt,provider) {
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    let models=selection_table();
+    let row=lookup(models,prompt);
+    var i=tab_rows[m]-1;
+    while i>=0 && integer_at(m,1,i)!=thread { i=i-1; }
+    if i<0 || integer_at(m,0,i)!=prompt || matches(cell(m,2,i),put(want,0,"user"))==0 ||
+       lookup(versions,prompt)>=0 || row<0 || same_text(provider,cell(models,1,row))==0 ||
+       cl[cell(models,2,row)]>=0 || cl[cell(models,3,row)]>=0 {
+      fail("The running turn changed before saving its reply");
+    }
+    return 0;
+  }
+
+  proc remove_turn_rows(t,key,n) {
+    var i=0;
+    while i<tab_rows[t] {
+      if turn_match(t,i,key)==1 { tx_row(n,0,integer_at(t,0,i)); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc end_work(work,r,reply,elapsed) {
+    tx_row(put(want,0,"reply_turns"),7,integer_at(work,0,r));
+    saved_text(cell(work,1,r));
+    tx_integer(integer_at(work,2,r));
+    tx_integer(integer_at(work,3,r));
+    tx_integer(reply);
+    tx_integer(elapsed);
+    return tx_integer(0);
+  }
+
+  proc unknown_usage(id,reply,harness,size,at) {
+    tx_row(put(want,0,"reply_usage"),11,id);
+    tx_integer(reply);
+    tx_text(0,0);
+    tx_text(harness,size);
+    tx_integer(at);
+    var i=0;
+    while i<6 { tx_text(0,-1); i=i+1; }
+    return 0;
+  }
+
+  proc finish_reply(thread,provider,key,kind,elapsed) {
+    let work=work_table();
+    let w=turn_find(work,key);
+    if w<0 || integer_at(work,2,w)!=thread || cl[cell(work,4,w)]>=0 ||
+       integer_at(work,5,w)!=0 || integer_at(work,6,w)!=0 {
+      fail("The running turn changed before saving its reply");
+    }
+    let m=write_messages();
+    let reply=next_key(m);
+    check_prompt(m,thread,integer_at(work,3,w),provider);
+    let harness=arena_used;
+    arena_used=turn_harness(provider);
+    let size=arena_used-harness;
+    var usage=0;
+    var at=0;
+    if kind==1 {
+      let u=layout(side(put(want,0,"reply_usage")),put(query,0,"rowid message model harness at input cached cache_write output reasoning cost_micros"),2035);
+      usage=next_key(u);
+      at=store_clock();
+    }
+    let role=arena_used;
+    if kind==1 { arena_used=put(arena,role,"assistant"); } else { arena_used=put(arena,role,"error"); }
+    let role_n=arena_used-role;
+    tx_begin();
+    turn_message(reply,thread,role,role_n,key);
+    end_work(work,w,reply,elapsed);
+    if kind==1 { unknown_usage(usage,reply,harness,size,at); }
+    return reply;
+  }
+
+  proc finish_kind() {
+    let n=arg(5,want);
+    if is(want,n,"assistant") { return 1; }
+    if is(want,n,"stopped") { return 2; }
+    if is(want,n,"failed") { return 3; }
+    fail("store: expected assistant, stopped or failed");
+  }
+
+  proc end_turn(thread,recovery) {
+    var kind=0;
+    var elapsed=0;
+    if recovery==0 {
+      kind=finish_kind();
+      elapsed=number_arg(6);
+      if elapsed<0 { fail("store: invalid elapsed milliseconds"); }
+      if elapsed>4294967295 { elapsed=4294967295; }
+      if kind==2 {
+        if read_up_to(0,1)!=0 { fail("store: stopped needs empty input"); }
+        arena_used=put(arena,0,"Stopped");
+      } else {
+        let n=read_up_to(0,2097153);
+        if n>2097152 { fail("Message exceeds 2 MiB"); }
+        unicode(0,n);
+        if trimmed_start(0,n)==n { fail("store: empty reply"); }
+      }
+    }
+    let key=turn_key();
+    begin_write();
+    check_log_tail();
+    let t=write_threads();
+    let r=lookup(t,thread);
+    let live=live_table();
+    let l=lookup(live,thread);
+    if thread<1 || r<0 || l<0 || matches(cell(t,5,r),put(want,0,"running"))==0 || turn_find(live,key)!=l {
+      fail("The running turn changed before saving its reply");
+    }
+    if cl[cell(t,2,r)]>=0 { fail("store: child turns need delegated context"); }
+    if recovery==1 { abandoned(thread); }
+    if recovery==0 && kind!=2 && integer_at(live,3,l)!=0 {
+      fail("store: turn is stopping");
+    }
+    let permissions=layout(side(put(want,0,"bs_permissions")),put(query,0,"thread ticket what decision"),9);
+    let progress=layout(side(put(want,0,"child_progress")),put(query,0,"rowid turn output_bytes tools"),13);
+    let links=layout(side(put(want,0,"github_creations")),put(query,0,"rowid turn item url withdrawn"),17);
+    let status=arena_used;
+    if kind==1 { arena_used=put(arena,status,"idle"); }
+    if kind==3 { arena_used=put(arena,status,"failed"); }
+    if kind==0 || kind==2 { arena_used=put(arena,status,"stopped"); }
+    let size=arena_used-status;
+    var reply=0;
+    if recovery==1 { tx_begin(); } else {
+      reply=finish_reply(thread,cell(t,4,r),key,kind,elapsed);
+    }
+    turn_status(t,r,status,size,0);
+    tx_row(put(want,0,"live_turns"),0,thread);
+    if lookup(permissions,thread)>=0 { tx_row(put(want,0,"bs_permissions"),0,thread); }
+    remove_turn_rows(progress,key,put(want,0,"child_progress"));
+    remove_turn_rows(links,key,put(want,0,"github_creations"));
+    tx_commit();
+    out_n=put(out,0,"thread turn reply status");
+    emit(10); emit_int(thread); emit(32); emit_text(key,32); emit(32);
+    if recovery==1 { emit(126); } else { emit_int(reply); }
+    emit(32); emit_text(status,size); emit(10);
+    return flush();
+  }
+
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1952,6 +2493,9 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
+    if is(want,c,"begin") && (argc()==4 || argc()==5) { return begin_turn(number_arg(3)); }
+    if is(want,c,"finish") && argc()==7 { return end_turn(number_arg(3),0); }
+    if is(want,c,"recover") && argc()==5 { return end_turn(number_arg(3),1); }
     if is(want,c,"drafts") { return drafts_cmd(); }
     if is(want,c,"compact") && argc()==3 { return compact_cmd(); }
     var action=0;
@@ -1988,7 +2532,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }
