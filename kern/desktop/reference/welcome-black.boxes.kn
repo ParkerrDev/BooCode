@@ -1,0 +1,60 @@
+# The welcome-black sample, theme black, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+
+table boxes {
+  n path key role x y w h opacity text
+  0 "workspace" "workspace" "group" 0 0 1420000 900000 1000 ~
+  1 "workspace/main" "main" "group" 0 0 1420000 900000 1000 ~
+  2 "workspace/main/welcome-header" "welcome-header" "group" 0 0 1420000 52000 1000 ~
+  3 "workspace/main/welcome-header/skip-setup" "skip-setup" "button" 1281984 9000 124016 34000 1000 ~
+  4 "workspace/main/welcome-header/skip-setup/#0" ~ "text" 1290984 17250 106016 17500 1000 "Continue locally"
+  5 "workspace/main/welcome" "welcome" "group" 0 52000 1420000 848000 1000 ~
+  6 "workspace/main/welcome/#0" ~ "group" 710000 52000 0 151750 1000 ~
+  7 "workspace/main/welcome/#1" ~ "group" 450000 203750 520000 544500 1000 ~
+  8 "workspace/main/welcome/#1/#0" ~ "group" 474000 227750 472000 128500 1000 ~
+  9 "workspace/main/welcome/#1/#0/#0" ~ "group" 681063 227750 57859 48000 1000 ~
+  10 "workspace/main/welcome/#1/#0/#1" ~ "text" 579266 288750 261469 32500 1000 "Welcome to P3 Code"
+  11 "workspace/main/welcome/#1/#0/#2" ~ "text" 560297 334250 299422 22000 1000 "Bring your projects over or connect an agent."
+  12 "workspace/main/welcome/#1/bring-history" "bring-history" "button" 474000 380250 472000 44000 1000 ~
+  13 "workspace/main/welcome/#1/bring-history/#0" ~ "icon" 483000 393750 17000 17000 1000 ~
+  14 "workspace/main/welcome/#1/bring-history/#1" ~ "text" 508000 393500 178219 17500 1000 "Import projects and history"
+  15 "workspace/main/welcome/#1/pair-device" "pair-device" "button" 474000 448250 472000 34000 1000 ~
+  16 "workspace/main/welcome/#1/pair-device/#0" ~ "icon" 483000 456750 17000 17000 1000 ~
+  17 "workspace/main/welcome/#1/pair-device/#1" ~ "text" 508000 456500 140375 17500 1000 "Pair a device with QR"
+  18 "workspace/main/welcome/#1/#3" ~ "group" 474000 506250 472000 218000 1000 ~
+  19 "workspace/main/welcome/#1/#3/account-Codex" "account-Codex" "button" 474000 506250 472000 66000 1000 ~
+  20 "workspace/main/welcome/#1/#3/account-Codex/#0" ~ "icon" 490000 527250 24000 24000 1000 ~
+  21 "workspace/main/welcome/#1/#3/account-Codex/#1" ~ "group" 528000 521000 372000 36500 1000 ~
+  22 "workspace/main/welcome/#1/#3/account-Codex/#1/#0" ~ "text" 528000 521000 372000 17500 1000 "Codex"
+  23 "workspace/main/welcome/#1/#3/account-Codex/#1/#1" ~ "text" 528000 542500 372000 15000 1000 "Check account"
+  24 "workspace/main/welcome/#1/#3/account-Codex/#2" ~ "icon" 914000 531250 16000 16000 1000 ~
+  25 "workspace/main/welcome/#1/#3/account-Claude" "account-Claude" "button" 474000 582250 472000 66000 1000 ~
+  26 "workspace/main/welcome/#1/#3/account-Claude/#0" ~ "icon" 490000 603250 24000 24000 1000 ~
+  27 "workspace/main/welcome/#1/#3/account-Claude/#1" ~ "group" 528000 597000 372000 36500 1000 ~
+  28 "workspace/main/welcome/#1/#3/account-Claude/#1/#0" ~ "text" 528000 597000 372000 17500 1000 "Claude"
+  29 "workspace/main/welcome/#1/#3/account-Claude/#1/#1" ~ "text" 528000 618500 372000 15000 1000 "Check account"
+  30 "workspace/main/welcome/#1/#3/account-Claude/#2" ~ "icon" 914000 607250 16000 16000 1000 ~
+  31 "workspace/main/welcome/#1/#3/account-OpenCode" "account-OpenCode" "button" 474000 658250 472000 66000 1000 ~
+  32 "workspace/main/welcome/#1/#3/account-OpenCode/#0" ~ "icon" 490000 679250 24000 24000 1000 ~
+  33 "workspace/main/welcome/#1/#3/account-OpenCode/#1" ~ "group" 528000 673000 372000 36500 1000 ~
+  34 "workspace/main/welcome/#1/#3/account-OpenCode/#1/#0" ~ "text" 528000 673000 372000 17500 1000 "OpenCode"
+  35 "workspace/main/welcome/#1/#3/account-OpenCode/#1/#1" ~ "text" 528000 694500 372000 15000 1000 "Check account"
+  36 "workspace/main/welcome/#1/#3/account-OpenCode/#2" ~ "icon" 914000 683250 16000 16000 1000 ~
+  37 "workspace/main/welcome/#2" ~ "group" 710000 748250 0 151750 1000 ~
+  38 "workspace/window-edge" "window-edge" "group" 0 0 1420000 900000 1000 ~
+}
+
+table texts {
+  n family size weight line tracking tw th truncate wrap
+  4 "Inter" 14000 400000 17500 0 106016 17500 0 0
+  10 "Inter" 26000 620000 32500 0 261469 32500 0 0
+  11 "Inter" 14000 400000 22000 0 299422 22000 0 1
+  14 "Inter" 14000 400000 17500 0 178219 17500 0 0
+  17 "Inter" 14000 400000 17500 0 140375 17500 0 0
+  22 "Inter" 14000 500000 17500 0 43109 17500 1 0
+  23 "Inter" 12000 400000 15000 0 85438 15000 1 0
+  28 "Inter" 14000 500000 17500 0 47047 17500 1 0
+  29 "Inter" 12000 400000 15000 0 85438 15000 1 0
+  34 "Inter" 14000 500000 17500 0 71641 17500 1 0
+  35 "Inter" 12000 400000 15000 0 85438 15000 1 0
+}

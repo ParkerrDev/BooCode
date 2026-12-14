@@ -1,18 +1,19 @@
 # kern/desktop
 
-The P3 desktop window in Kern. The Rust desktop (`desktop/src`) stays the
-reference: it builds the window with Rune, and a reference generator freezes
-what Rune laid out for fixed sample states. The Kern window reads the same
+The P3 desktop window in Kern. The Rust desktop (`desktop/src`) builds
+the reference window with Rune. An offscreen test freezes what Rune laid
+out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
-Run `./check` to build the Kern task and compare every element's path,
-role and box as well as each wrapped text width in all three scenes.
-It also tests malformed inputs and the history limit.
+Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
+role, box, tree order and every measured text width in all fourteen scenes.
+It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
 
 `build.py` joins the fragments in `src/` into one Kern task (Kern has no
-imports yet) after the declarations in `reference/fonts.kn`, and compiles it
+imports yet) with the shared Rune functions described below
+and the declarations in `reference/fonts.kn`, and compiles it
 with `$KERN build --io`. The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
 in 64ths of a point. `compare.py` rebuilds Rune's element paths from those
@@ -31,10 +32,14 @@ lines and compares the boxes with the reference.
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
 | `toolbar.kn` | `view.rs` `toolbar`, `toolbar_actions`, `folder_button` | The bar above the panes |
-| `pane.kn` | `grid.rs`, `view.rs` | One conversation pane, its prompt editor and tools |
+| `grid.kn` | `grid.rs` | Rows, columns, dividers, tabs and zoom |
+| `pane.kn` | `view.rs` | Headers, conversations, draft welcome, prompt editors and tools |
+| `welcome.kn` | `accounts.rs` | Onboarding header, card and enabled provider rows |
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
+| `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
+| `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -43,17 +48,40 @@ lines and compares the boxes with the reference.
 nothing changes how the desktop runs):
 
 ```sh
-P3_KERN_REFERENCE="$PWD/kern/desktop/build/reference" bin/guard cargo test -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/desktop/target"
+export P3_KERN_REFERENCE=$(mktemp -d /var/tmp/desktop-reference.XXXXXXXX)
+bin/guard cargo test --locked --offline -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+for file in kern/desktop/reference/*.kn; do cmp "$file" "$P3_KERN_REFERENCE/${file##*/}" || exit 1; done
+bin/guard kern/desktop/check
 ```
 
 | File | Contents |
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
+| `SCENE.hits.kn` | Integer coordinates with the picked element index or -1 for a miss |
+| `split-black.edits.kn` | Input events and Rust snapshots after each step |
+| `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, and the faces table |
 
-Scenes: `chat-black` and `chat-light` (1420 by 900, the sample conversation)
-and `compact-black` (680 by 640, no sidebar). The samples lay out with
+The Rust product at `bf27a81` uses Rune `30b9bd6`. On Linux the ignored tests
+use temporary stores, synthetic conversations and the offscreen renderer.
+
+| Scene | Window in points | What it exercises |
+| --- | --- | --- |
+| `chat-black`, `chat-light` | 1420 by 900 | Single populated conversation |
+| `compact-black` | 680 by 640 | No sidebar, shortened folder and title |
+| `split-black` | 2240 by 550 | Two drafts and maps, first timeline at 41 points, second following |
+| `edited-black` | 2240 by 550 | Both drafts after an editing replay |
+| `tail-black`, `previous-black`, `next-black` | 2240 by 550 | Return to end and turn arrows in the left pane after editing both drafts |
+| `grid-light` | 1500 by 1000 | Four headers, three histories, one blank pane, both divider axes |
+| `tabs-black` | 620 by 700 | Two tabs with pane two active |
+| `zoom-black` | 1420 by 900 | Pane two maximized |
+| `draft-black`, `empty-light` | 1420 by 900, 680 by 640 | Unsaved pane and empty saved thread with starter buttons |
+| `welcome-black` | 1420 by 900 | Setup page with three eligible synthetic accounts |
+
+The samples lay out with
 Rune's own faces: `check::open` drops its fonts guard before the first
 layout, so `fonts.kn` is measured without one as well.
 
@@ -69,14 +97,119 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Single pane, history, turn map and composer | `grid.rs`, `view.rs`, `minimap.rs` | Whole scenes total 691 boxes and 24 wrapped text widths |
+| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 3,860 boxes and 596 text widths across fourteen complete scenes |
 
-The layout task accepts one populated pane with up to 128 messages and
-4,096 elements. It rejects longer histories before emitting any layout.
+The pane table holds the draft, optional parent and vertical offset per slot.
+An absent offset means follow the tail. Rune `stick_settle` and `stick_far`
+(Kern `32937f8`) resolve offsets and the return button in 64ths of a point.
+The next pass reads each viewport's size and the intersection of its own
+messages. Mutations check that changing a draft or offset leaves the other
+pane unchanged. The check also exercises 17 input refusals, the 128-message
+boundary, equivalent escapes, malformed reference rows and duplicate paths.
+
+The layout task accepts one to four ordered slots, up to 128 messages
+per visible timeline and 4,096 elements across the window. It rejects longer histories before emitting any layout.
 The state file, decoded strings and labels share a 1 MiB arena. The font
-metrics cover the sample characters. A full shaper, split panes, welcome
-and draft views, edit history, attachments, quotes, inspector, pages,
-popups, hit testing, actions, rendering and a running window remain open.
+metrics cover the sample characters and elision fits one scalar at a time.
+Split shares are equal. Starter buttons fit one row. Histories are idle,
+unpaged and free of live jobs. The comparisons cover geometry, text widths,
+picks and editor snapshots. They do not establish parity for color, opacity,
+rich text, glyph placement or every label. Divider drags, edit history,
+attachments, quotes, inspector, other pages and popups remain open.
+
+## Pointer checks
+
+`hit_test.py` passes just the coordinates from the frozen hit table to the
+Kern task as `table probes` with columns `x y`. It compares all 2,808 hits
+and misses against Rune, including controls covered by a scroll clip,
+draggable header backgrounds and out-of-window points. Each scene includes
+the floored center of every element with repeated coordinates removed and
+four boundary probes. The picker walks the tree backwards and checks parent
+clips. It assumes rectangular targets in normal paint order. Rounded corners,
+overlays, hover changes, pointer capture and drag gestures remain open.
+
+## Editor replay
+
+`input_test.py` feeds only the five input columns of the Rust trace as
+`table events`. The task dispatches clicks through the hit tree. For every
+step it returns the active pane number, byte anchor, byte focus, byte count
+and draft bytes, followed after the last step by the complete tree. All 17
+snapshots and the resulting tree are checked against Rust, including the
+widths of both edited prompts. Missed titles, malformed keys, Enter without
+Shift and excess events must fail without partial output.
+
+Rune `field_key`, `field_move` and `field_edit` (Kern `4acfdab`) handle the
+Linux key decisions. The replay starts at the end of each draft. It covers
+Left, Shift+Left, Right, Backspace, Delete, Select All and printable ASCII.
+Event 13 clicks a title or tab, 14 inserts pasted text and 15 with Shift
+inserts a newline. Arrow and deletion targets are scalar boundaries.
+Grapheme clusters, IME, soft-line motion, undo and submit remain open.
+Each request accepts up to 256 events, with separate 1 MiB limits on the
+arena including intermediate drafts and on the buffered snapshot stream.
+
+## Offline window
+
+`src/live.kn` keeps the task alive across input events. `host.py` exchanges
+frame records over pipes. `window.py` connects a GTK 4 drawing area, pointer
+and keyboard to that task. `paint.py` uses Cairo, Pango and librsvg to draw
+the tree with the project's brand and provider assets and the control paths
+in `desktop/src/controls.rs`. The Linux host needs Python 3 with PyGObject,
+PyCairo and introspection data for those libraries.
+
+After building, `kern/desktop/window.py split-black` starts the optional
+native window. The checks never launch it. It runs only synthetic scenes.
+Click a title, prompt or tab to focus a pane. Type ASCII, select with Shift
+and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
+restore, scroll a conversation, return to its end or pick a turn from the map. Prompt clicks
+retain the existing caret. Wheel events move 48 points per step. Other
+controls are visual only. There is no store, provider, send or OS clipboard
+connection. Closing the process discards the drafts.
+
+`live_test.py` compares the initial and edited live trees to Rust and
+replays all editor snapshots. It checks wheel isolation, return to end,
+zoom, tab activation, restoration after resize and ignored typing on the
+welcome screen. Truncated headers and payloads, invalid UTF-8 and
+out-of-range caret geometry must fail.
+It replays three clicks captured by Rust, checks every resulting tree and
+compares clicks at the ends of the track with the arrow destinations.
+A click inside a pane activates it, including a press on a nested button.
+Navigation puts the prompt 24 points from the top where the range permits.
+Map previews, dragging, keyboard navigation and paged history remain open.
+A live request carries five little-endian unsigned words (key, modifiers,
+x, y and payload length) followed by up to 65,536 bytes of UTF-8. Event
+16 sets window dimensions and 17 scrolls the viewport at the pointer.
+Query 18 sends a viewport-relative caret top biased by 2147483647,
+caret height and viewport height in 64ths, with a zero payload length.
+It returns the signed vertical delta in 128ths on its own line.
+The four drafts share 256 KiB of scratch space and compact after each edit.
+`paint_test.py` draws each scene to a Cairo image in memory and rejects
+blank frames. A twelve-line insertion checks that only the active editor
+scrolls and that returning to the first byte reveals the first line.
+GTK presentation and native event delivery remain untested.
+
+## Shared Rune layout
+
+See [Rune needs](../rune-needs.md) for the inventory. The desktop checks
+the shared decisions against the full Rust scenes on every run.
+
+* `line_solve` (`ce2410c`) distributes space after the desktop resolves
+  intrinsic minima, insets, gaps and margins. Exact multiples of 1/64 point
+  fit its records. Lines with finer measurements or padded shrinkable
+  children use the local float solver to keep the inner shrink basis.
+  Alignment, cross sizes and absolute positioning stay in the desktop.
+* `greedy_mark` and `greedy_break` (`5f912a7`) choose soft breaks between
+  measured words in units of 1/1048576 point. The host handles ASCII
+  spaces, newlines and trailing blanks. The sample font tables do not
+  supply Unicode break opportunities, ligatures or native shaping.
+* `field_reveal` (`49d700e`, `76da79e`) uses Pango's shaped caret and
+  the clipped composer height at scale one. The host keeps one vertical
+  offset per pane and clamps it to the text height. These composers wrap.
+  Horizontal `field_shift` belongs with future single-line fields.
+* `virtual_camera` and `virtual_skip` (`de65d6f`) clamp wheel offsets and
+  determine which messages intersect each pane for its turn map. This
+  uses measured boxes, with zero overscan. The reference mounts every
+  message. Deferred mounting needs checks for anchoring across streamed
+  changes in row height.
 
 ## Kern gaps
 

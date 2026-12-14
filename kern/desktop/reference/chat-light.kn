@@ -2,8 +2,8 @@
 # desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
 
 table window {
-  width height rail inspector sidebar details recent compact theme pane draft
-  1420000 900000 266000 265000 1 0 0 0 "light" 1 ""
+  width height rail inspector sidebar details recent compact theme pane expanded welcome
+  1420000 900000 266000 265000 1 0 0 0 "light" 1 0 0
 }
 
 table palette {
@@ -39,8 +39,8 @@ table providers {
 }
 
 table panes {
-  number project thread provider
-  1 1 8 "Claude"
+  number project thread provider draft scroll parent
+  1 1 8 "Claude" "" ~ ~
 }
 
 table messages {

@@ -1,0 +1,20 @@
+table edits {
+  key mods x y value pane anchor focus draft
+  13 0 694 83 "" 1 28 28 "Check the cursor.\nThen save."
+  0 1 0 0 "" 1 28 27 "Check the cursor.\nThen save."
+  12 0 0 0 "?" 1 28 28 "Check the cursor.\nThen save?"
+  0 0 0 0 "" 1 27 27 "Check the cursor.\nThen save?"
+  6 0 0 0 "" 1 26 26 "Check the cursor.\nThen sav?"
+  13 0 1676 83 "" 2 16 16 "Keep this draft."
+  11 2 0 0 "a" 2 0 16 "Keep this draft."
+  14 0 0 0 "Review both panes" 2 17 17 "Review both panes"
+  15 1 0 0 "" 2 18 18 "Review both panes\n"
+  12 0 0 0 "X" 2 19 19 "Review both panes\nX"
+  0 0 0 0 "" 2 18 18 "Review both panes\nX"
+  7 0 0 0 "" 2 18 18 "Review both panes\n"
+  13 0 694 83 "" 1 26 26 "Check the cursor.\nThen sav?"
+  1 0 0 0 "" 1 27 27 "Check the cursor.\nThen sav?"
+  14 0 0 0 " now" 1 31 31 "Check the cursor.\nThen sav? now"
+  6 0 0 0 "" 1 30 30 "Check the cursor.\nThen sav? no"
+  13 0 1676 83 "" 2 18 18 "Review both panes\n"
+}

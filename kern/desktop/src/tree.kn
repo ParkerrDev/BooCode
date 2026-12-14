@@ -39,6 +39,14 @@
     nlast[n] = -1;
     nnext[n] = -1;
     nrole[n] = role;
+    paint_kind[n] = 0;
+    art_n[n] = 0;
+    nhit[n] = 0;
+    focus_pane[n] = 0;
+    jump_turn[n] = 0;
+    if role == 1 || role == 4 || role == 5 || role == 6 {
+      nhit[n] = 1;
+    }
     nkey_n[n] = -1;
     ntext_n[n] = -1;
     nface[n] = -1;
@@ -175,7 +183,7 @@
   }
 
   # Text styles: 0 caption, 1 label, 2 title, 3 body, 4 initials, 5 strong,
-  # 6 code, 7 caption mono. Faces follow reference/fonts.kn.
+  # 6 code, 7 caption mono, 8 draft heading, 9 onboarding heading.
   proc style_face(st) {
     if st == 0 {
       return 0;
@@ -195,6 +203,9 @@
     if st == 6 {
       return 5;
     }
+    if st >= 8 {
+      return st + 1;
+    }
     return 6;
   }
 
@@ -211,6 +222,12 @@
     }
     if st == 6 {
       return f32(20);
+    }
+    if st == 8 {
+      return f32(135) / f32(4);
+    }
+    if st == 9 {
+      return f32(65) / f32(2);
     }
     return f32(35) / f32(2);
   }

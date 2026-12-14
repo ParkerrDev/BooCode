@@ -1,0 +1,6 @@
+table navigation {
+  x y scene
+  762 392 "tail-black"
+  312 237 "previous-black"
+  312 285 "next-black"
+}

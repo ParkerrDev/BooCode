@@ -40,6 +40,7 @@
     let space = tb_rows[st_panes] < 4;
     row();
     keyed(cur, put(ar, ap, "toolbar"));
+    nhit[cur] = 1;
     height(cur, 52);
     center_y(cur);
     pad(cur, 14, 0, 14, 0);

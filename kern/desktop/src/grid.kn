@@ -1,0 +1,90 @@
+  # grid.rs packs panes in slot order. A narrow workspace keeps only the
+  # active pane mounted, with a tab for each slot above it.
+  proc tab_strip() {
+    row();
+    keyed(cur, put(ar, ap, "pane-tabs"));
+    gap(cur, 6);
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let n = pane_number(r);
+      button(putnum(ar, put(ar, ap, "tab-"), n));
+      focus_pane[cur] = n;
+      min_w0(cur);
+      shrink(cur);
+      pane_text(r, put(name, 0, "provider"));
+      let end = put(ar, putnum(ar, ap, n), "  ");
+      text(0, copy_at(end, cell_s, cell_n));
+      truncate(made);
+      shrink(made);
+      up();
+      r = r + 1;
+    }
+    return up();
+  }
+
+  proc divider(index) {
+    node(4);
+    center(cur);
+    if index < 0 {
+      keyed(cur, put(ar, ap, "rows"));
+      height(cur, 10);
+      full_w(cur);
+      leaf(0);
+      size(made, 30, 2);
+    } else {
+      if index == 0 {
+        keyed(cur, put(ar, ap, "columns-top"));
+      } else {
+        keyed(cur, put(ar, ap, "columns-bottom"));
+      }
+      width(cur, 10);
+      full_h(cur);
+      leaf(0);
+      size(made, 2, 30);
+    }
+    return up();
+  }
+
+  proc pane_row(index, first, count, multiple, share: f32) {
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "row-"), index));
+    height(cur, 0);
+    min_h0(cur);
+    shrink(cur);
+    ngrow[cur] = share;
+    pane_view(first, multiple);
+    if count > 1 {
+      ngrow[made] = f32(50);
+      divider(index);
+      pane_view(first + 1, multiple);
+      ngrow[made] = f32(50);
+    }
+    return up();
+  }
+
+  proc tiles(available: f32) {
+    col();
+    keyed(cur, put(ar, ap, "tiles"));
+    grow(cur);
+    shrink(cur);
+    min_h0(cur);
+    pad(cur, 10, 9, 10, 9);
+    let count = tb_rows[st_panes];
+    let tabs = available - f32(30) < f32(610) ||
+      (count > 2 && win_points(put(name, 0, "height")) - f32(80) < f32(464));
+    if tabs && count > 1 {
+      tab_strip();
+    }
+    if tabs || win(put(name, 0, "expanded")) == 1 || count == 1 {
+      pane_row(0, active_row(), 1, 0, f32(100));
+    } else {
+      if count == 2 {
+        pane_row(0, 0, 2, 1, f32(100));
+      } else {
+        pane_row(0, 0, 2, 1, f32(50));
+        divider(-1);
+        pane_row(1, 2, count - 2, 1, f32(50));
+      }
+    }
+    return up();
+  }

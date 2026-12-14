@@ -49,7 +49,7 @@ fn boxes(rt: &Runtime<Studio>) -> Result<String> {
 }
 
 /// How each text element was set and how big Rune laid it out, for checking
-/// the Kern text model; not compared by the check.
+/// the Kern text model, including widths of clipped and wrapped text.
 fn texts(rt: &Runtime<Studio>) -> Result<String> {
     let mut out =
         String::from("\ntable texts {\n  n family size weight line tracking tw th truncate wrap\n");
@@ -120,16 +120,32 @@ fn messages(s: &Studio, out: &mut String) -> Result<()> {
     Ok(())
 }
 
-fn panes(s: &Studio, out: &mut String) -> Result<()> {
-    out.push_str("\ntable panes {\n  number project thread provider\n");
-    for p in s.panes() {
+fn panes(rt: &Runtime<Studio>, out: &mut String) -> Result<()> {
+    out.push_str("\ntable panes {\n  number project thread provider draft scroll parent\n");
+    for p in rt.state.panes().take(4) {
+        let offset = p.target.thread.and_then(|id| {
+            let key = format!("thread-{id}/conversation");
+            let (_, y) = rt.scroll_offset_f64(&key)?;
+            let (_, max) = rt.scroll_max_f64(&key)?;
+            (y < max).then_some(y)
+        });
+        let scroll = match offset {
+            Some(y) => (y * 1000.)
+                .round()
+                .to_i64()
+                .context("invalid offset")?
+                .to_string(),
+            None => "~".into(),
+        };
         writeln!(
             out,
-            "  {} {} {} {}",
+            "  {} {} {} {} {} {scroll} {}",
             p.number,
             p.target.project,
             p.target.thread.map_or("~".into(), |t| t.to_string()),
             cell(Some(&p.provider))?,
+            cell(Some(&p.draft.text))?,
+            p.target.parent.map_or("~".into(), |id| id.to_string()),
         )?;
     }
     out.push_str("}\n");
@@ -140,11 +156,11 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
     let s = &rt.state;
     let p = omarchycode::palette(theme);
     let mut out = String::from(
-        "table window {\n  width height rail inspector sidebar details recent compact theme pane draft\n",
+        "table window {\n  width height rail inspector sidebar details recent compact theme pane expanded welcome\n",
     );
     writeln!(
         out,
-        "  {} {} {} {} {} {} {} {} {} {} {}\n}}\n",
+        "  {} {} {} {} {} {} {} {} {} {} {} {}\n}}\n",
         milli(size.0),
         milli(size.1),
         milli(s.splits.rail()),
@@ -155,7 +171,8 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         i64::from(s.display.compact),
         cell(Some(theme))?,
         s.active.number,
-        cell(Some(&s.active.draft.text))?,
+        i64::from(s.expanded),
+        i64::from(s.panel == Some(crate::Panel::Welcome)),
     )?;
     out.push_str("table palette {\n  background rail surface text muted line accent error\n");
     writeln!(
@@ -164,8 +181,145 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         p.background, p.rail, p.surface, p.text, p.muted, p.line, p.accent, p.error
     )?;
     projects_and_threads(s, &mut out)?;
-    panes(s, &mut out)?;
+    panes(rt, &mut out)?;
+    if s.panel == Some(crate::Panel::Welcome) {
+        out.push_str("\ntable accounts {\n  name command\n");
+        for profile in s.data.profiles.iter().take(64) {
+            writeln!(
+                out,
+                "  {} {}",
+                cell(Some(&profile.name))?,
+                cell(Some(&profile.command))?
+            )?;
+        }
+        out.push_str("}\n");
+    }
     messages(s, &mut out)?;
+    Ok(out)
+}
+
+/// Freeze Rune's interactive picks, including clipped rows and disabled
+/// controls. A hit is an index into the complete, ordered element tree.
+fn hits(rt: &Runtime<Studio>, size: (f32, f32)) -> Result<String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let elements = rt.elements();
+    anyhow::ensure!(elements.len() <= 4096);
+    let mut indexes = BTreeMap::new();
+    let mut points = BTreeSet::new();
+    for (i, e) in elements.iter().take(4096).enumerate() {
+        anyhow::ensure!(
+            indexes.insert(e.path.as_str(), i).is_none(),
+            "duplicate path {}",
+            e.path
+        );
+        let [x, y, w, h] = e.rect;
+        let cx = (x + w * 0.5).floor().to_i32().context("invalid x")?;
+        let cy = (y + h * 0.5).floor().to_i32().context("invalid y")?;
+        points.insert((cx, cy));
+    }
+    points.extend([
+        (-1, -1),
+        (0, 0),
+        (size.0.to_i32().context("width")?, 0),
+        (0, size.1.to_i32().context("height")?),
+    ]);
+    let mut out = String::from("table hits {\n  x y node\n");
+    for (x, y) in points.into_iter().take(4100) {
+        let pick = rt.element_at_with(
+            x.to_f32().context("x")?,
+            y.to_f32().context("y")?,
+            rune::Pick::new().interactive(true),
+        );
+        let index = match pick {
+            None => -1,
+            Some(p) => i64::try_from(*indexes.get(p.path()).context("missing hit path")?)?,
+        };
+        writeln!(out, "  {x} {y} {index}")?;
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
+fn input(rt: &mut Runtime<Studio>, key: u8, mods: u8, value: &str) -> Result<(i32, i32)> {
+    use rune::{Key, Mods};
+    let at = if key == 13 {
+        let (x, y) = rt
+            .find(value)
+            .with_context(|| format!("missing control {value}"))?;
+        rt.pointer_down(x.floor(), y.floor());
+        rt.pointer_up(x.floor(), y.floor());
+        (
+            x.floor().to_i32().context("x")?,
+            y.floor().to_i32().context("y")?,
+        )
+    } else {
+        if key == 14 {
+            rt.paste(value);
+        } else {
+            let input = match key {
+                0 => Key::Left,
+                1 => Key::Right,
+                6 => Key::Backspace,
+                7 => Key::Delete,
+                11 => Key::Command('a'),
+                12 => Key::Text(value.into()),
+                15 => Key::Enter,
+                _ => anyhow::bail!("unknown sample key"),
+            };
+            let flags = match mods {
+                1 => Mods::SHIFT,
+                2 => Mods::CMD,
+                _ => Mods::NONE,
+            };
+            rt.key(rune::KeyEvent {
+                key: input,
+                mods: flags,
+            });
+        }
+        (0, 0)
+    };
+    Ok(at)
+}
+
+/// Record a real sequence of clicks and editor events without sending.
+fn edits(rt: &mut Runtime<Studio>) -> Result<String> {
+    let mut out = String::from("table edits {\n  key mods x y value pane anchor focus draft\n");
+    for (key, mods, value) in [
+        (13, 0, "pane-1/title"),
+        (0, 1, ""),
+        (12, 0, "?"),
+        (0, 0, ""),
+        (6, 0, ""),
+        (13, 0, "pane-2/title"),
+        (11, 2, "a"),
+        (14, 0, "Review both panes"),
+        (15, 1, ""),
+        (12, 0, "X"),
+        (0, 0, ""),
+        (7, 0, ""),
+        (13, 0, "pane-1/title"),
+        (1, 0, ""),
+        (14, 0, " now"),
+        (6, 0, ""),
+        (13, 0, "pane-2/title"),
+    ] {
+        let (x, y) = input(rt, key, mods, value)?;
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        let p = &rt.state.active;
+        let text = if key == 13 { "" } else { value };
+        writeln!(
+            out,
+            "  {key} {mods} {x} {y} {} {} {} {} {}",
+            cell(Some(text))?,
+            p.number,
+            p.draft.anchor,
+            p.draft.focus,
+            cell(Some(&p.draft.text))?
+        )?;
+    }
+    out.push_str("}\n");
     Ok(out)
 }
 
@@ -194,30 +348,184 @@ fn frame(rt: &mut Runtime<Studio>, path: &Path, size: (u32, u32)) -> Result<()> 
     Ok(())
 }
 
-fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let (_store, _ids) = fixture(&root, theme)?;
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Chat,
+    Split,
+    Grid,
+    Tabs,
+    Zoom,
+    Draft,
+    Empty,
+    Welcome,
+}
+
+impl View {
+    fn count(self) -> usize {
+        match self {
+            Self::Grid => 4,
+            Self::Split | Self::Tabs | Self::Zoom => 2,
+            _ => 1,
+        }
+    }
+
+    fn prepare(self, rt: &mut Runtime<Studio>) -> Result<()> {
+        if self.count() > 1 {
+            return self.split(rt);
+        }
+        rt.update(|s, tx| {
+            match self {
+                Self::Draft => s.active.target = crate::Target::blank(s.active.target.project),
+                Self::Empty => {
+                    if let Some(t) = s.data.overview.threads.first_mut() {
+                        t.title = "New thread".into();
+                        if let Some(h) = s.data.histories.get_mut(&t.id) {
+                            h.messages.clear();
+                        }
+                    }
+                }
+                Self::Welcome => s.show(crate::Panel::Welcome, tx),
+                _ => {}
+            }
+            tx.settle();
+        });
+        rt.frame(0.);
+        if matches!(self, Self::Draft | Self::Empty) {
+            anyhow::ensure!(rt.state.blank_draft(&rt.state.active));
+        }
+        Ok(())
+    }
+
+    fn split(self, rt: &mut Runtime<Studio>) -> Result<()> {
+        let drafts = [
+            "Check the cursor.\nThen save.",
+            "Keep this draft.",
+            "Run tests",
+            "",
+        ];
+        rt.update(|s, tx| {
+            for (n, draft) in crate::layout::SLOTS.into_iter().zip(drafts) {
+                let Some(pane) = s.pane_mut(n) else { continue };
+                pane.draft = rune::TextEdit::new(draft);
+                if n == 4 {
+                    pane.target = crate::Target::blank(pane.target.project);
+                }
+                let Some(id) = pane.target.thread else {
+                    continue;
+                };
+                // The replacement rows get new ids. A removed row cannot
+                // report its exit to the old intersection observer.
+                if let Some(read) = s.reading.get_mut(&id) {
+                    read.map.visible.clear();
+                }
+                if let Some(h) = s.data.histories.get_mut(&id) {
+                    h.messages = super::dialogue();
+                    let base = i64::from(n).saturating_mul(100);
+                    for m in h.messages.iter_mut().take(4) {
+                        m.id = m.id.saturating_add(base);
+                    }
+                    if n == 2 {
+                        h.messages.pop();
+                    }
+                }
+            }
+            s.activate(2);
+            s.expanded = self == Self::Zoom;
+            tx.settle();
+        });
+        rt.frame(0.);
+        rt.settle_all();
+        anyhow::ensure!(rt.state.panes().count() == self.count());
+        if matches!(self, Self::Split | Self::Grid) {
+            let id = rt
+                .state
+                .pane(1)
+                .and_then(|p| p.target.thread)
+                .context("left thread")?;
+            let key = format!("thread-{id}/conversation");
+            rt.update(|_, tx| tx.scroll_to_instant(key.clone(), 0., 41.));
+            rt.frame(0.);
+            rt.settle_all();
+            anyhow::ensure!(
+                rt.scroll_offset_f64(&key)
+                    .is_some_and(|(_, y)| y.to_bits() == 41_f64.to_bits())
+            );
+        }
+        Ok(())
+    }
+}
+
+fn point_size(size: (u32, u32)) -> Result<(f32, f32)> {
     let points = (
         f32::from(u16::try_from(size.0)?),
         f32::from(u16::try_from(size.1)?),
     );
-    let mut rt = conversation(&root, points)?;
-    rt.settle_all();
-    rt.frame(0.);
+    Ok(points)
+}
+
+fn save(
+    rt: &mut Runtime<Studio>,
+    dir: &Path,
+    name: &str,
+    theme: &str,
+    size: (u32, u32),
+) -> Result<()> {
+    let points = point_size(size)?;
     let head = format!(
         "# The {name} sample, theme {theme}, frozen from the Rust desktop by\n\
          # desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.\n\n"
     );
     std::fs::write(
         dir.join(format!("{name}.kn")),
-        head.clone() + &state(&rt, points, theme)?,
+        head.clone() + &state(rt, points, theme)?,
     )?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)?,
+        head + &boxes(rt)? + &texts(rt)?,
     )?;
-    std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
-    frame(&mut rt, &dir.join(format!("{name}.png")), size)
+    std::fs::write(dir.join(format!("{name}.hits.kn")), hits(rt, points)?)?;
+    std::fs::write(dir.join(format!("{name}.instances")), instances(rt))?;
+    frame(rt, &dir.join(format!("{name}.png")), size)?;
+    Ok(())
+}
+
+/// The first click activates the left pane and leaves the other draft intact.
+fn navigate(rt: &mut Runtime<Studio>, dir: &Path, size: (u32, u32)) -> Result<()> {
+    let mut out = String::from("table navigation {\n  x y scene\n");
+    for (button, name) in [
+        ("scroll-end", "tail-black"),
+        ("turn-previous", "previous-black"),
+        ("turn-next", "next-black"),
+    ] {
+        let (x, y) = input(rt, 13, 0, button)?;
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        anyhow::ensure!(rt.state.active.number == 1);
+        writeln!(out, "  {x} {y} \"{name}\"")?;
+        save(rt, dir, name, "black", size)?;
+    }
+    out.push_str("}\n");
+    std::fs::write(dir.join("edited-black.navigation.kn"), out)?;
+    Ok(())
+}
+
+fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, ids) = fixture(&root, theme)?;
+    store.save_layout(ids.get(..view.count()).context("sample layout")?)?;
+    let points = point_size(size)?;
+    let mut rt = conversation(&root, points)?;
+    view.prepare(&mut rt)?;
+    rt.settle_all();
+    rt.frame(0.);
+    save(&mut rt, dir, name, theme, size)?;
+    if view == View::Split {
+        std::fs::write(dir.join(format!("{name}.edits.kn")), edits(&mut rt)?)?;
+        save(&mut rt, dir, "edited-black", theme, size)?;
+        navigate(&mut rt, dir, size)?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -229,16 +537,23 @@ fn kern_reference() -> Result<()> {
     // Render from a folder outside Git, as the render check does.
     let work = tempfile::tempdir()?;
     std::env::set_current_dir(work.path())?;
-    scene(&dir, "chat-black", "black", (1420, 900))?;
-    scene(&dir, "chat-light", "light", (1420, 900))?;
-    scene(&dir, "compact-black", "black", (680, 640))
+    scene(View::Chat, &dir, "chat-black", "black", (1420, 900))?;
+    scene(View::Chat, &dir, "chat-light", "light", (1420, 900))?;
+    scene(View::Chat, &dir, "compact-black", "black", (680, 640))?;
+    scene(View::Split, &dir, "split-black", "black", (2240, 550))?;
+    scene(View::Grid, &dir, "grid-light", "light", (1500, 1000))?;
+    scene(View::Tabs, &dir, "tabs-black", "black", (620, 700))?;
+    scene(View::Zoom, &dir, "zoom-black", "black", (1420, 900))?;
+    scene(View::Draft, &dir, "draft-black", "black", (1420, 900))?;
+    scene(View::Empty, &dir, "empty-light", "light", (680, 640))?;
+    scene(View::Welcome, &dir, "welcome-black", "black", (1420, 900))
 }
 
 /// Faces the Kern window measures text in: (size, weight, mono). The samples
 /// lay out with the desktop's families but without its bundled font:
 /// `check::open` drops its fonts guard before the scenes are laid out, so
 /// these are measured the same way.
-const FACES: [(f32, f32, bool); 9] = [
+const FACES: [(f32, f32, bool); 11] = [
     (12., 400., false),
     (14., 400., false),
     (14., 500., false),
@@ -248,6 +563,8 @@ const FACES: [(f32, f32, bool); 9] = [
     (12., 400., true),
     (14., 670., false),
     (14. * 0.9, 400., true),
+    (27., 560., false),
+    (26., 620., false),
 ];
 
 fn face_style(face: (f32, f32, bool)) -> rune::TextStyle {

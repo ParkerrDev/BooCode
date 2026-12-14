@@ -7,9 +7,11 @@
     let h = f32(height_);
     npt[cur] = h * (f32(1) - f32(2) * (f32(413) / f32(1000)));
     leaf(0);
+    paint_kind[made] = 5;
     nw[made] = h * f32(176) / f32(146);
     nh[made] = h;
     leaf(0);
+    paint_kind[made] = 6;
     nw[made] = h * f32(183) / f32(146);
     nh[made] = h;
     return up();
@@ -18,6 +20,7 @@
   proc rail_title() {
     row();
     keyed(cur, put(ar, ap, "rail-title"));
+    nhit[cur] = 1;
     height(cur, 52);
     gap(cur, 9);
     center_y(cur);

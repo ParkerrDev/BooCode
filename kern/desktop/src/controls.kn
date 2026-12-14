@@ -6,6 +6,7 @@
     row();
     keyed(cur, end);
     nrole[cur] = 1;
+    nhit[cur] = 1;
     height(cur, 34);
     center_y(cur);
     gap(cur, 8);

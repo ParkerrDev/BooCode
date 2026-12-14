@@ -3,6 +3,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from compare import parse_kern
+
+split = Path("reference/split-black.kn").read_bytes()
 scene = Path("reference/compact-black.kn").read_bytes()
 marker = b'1 1 8 "Claude"'
 history = scene.split(b"table messages {", 1)[0] + b"table messages {\n  thread id role body\n"
@@ -18,7 +21,25 @@ def run(path, data):
     return subprocess.run(["build/desktop", path], capture_output=True, timeout=5)
 
 
+def pane(path, data, n):
+    result = run(path, data)
+    result.check_returncode()
+    tables = parse_kern(result.stdout.decode())
+    return tuple({key: v for key, v in t.items() if f"/pane-{n}/" in key} for t in tables)
+
+
+def isolation(path):
+    left, right = (pane(path, split, i) for i in (1, 2))
+    follow = split.replace(b"41000 ~", b"~ ~")
+    edit = split.replace(b"Keep this draft.", br"One\nTwo\nThree")
+    if not left[0] or not right[0] or pane(path, follow, 1) == left or pane(path, follow, 2) != right:
+        raise SystemExit("scroll changed the wrong pane")
+    if pane(path, edit, 2) == right or pane(path, edit, 1) != left:
+        raise SystemExit("editing a draft changed the wrong pane")
+
+
 def check(path):
+    isolation(path)
     baseline = run(path, scene)
     baseline.check_returncode()
     if not baseline.stdout or baseline.stderr:
@@ -43,12 +64,18 @@ def check(path):
         (scene.replace(b"reopen", br"\udc00"), b"surrogate"),
         (scene + b"#" * (1024 * 1024), b"too large"),
         (messages(129), b"too many messages"),
+        (split.replace(b'2 1 7 "Codex"', b'1 1 7 "Codex"'), b"duplicate pane"),
+        (split.replace(b"41000 ~", b"-1 ~"), b"scroll offset"),
+        (split.replace(b"41000 ~", b"17179869184001 ~"), b"scroll offset"),
+        (split.replace(b'"black" 2 0 0', b'"black" 2 2 0'), b"window flag"),
+        (split.replace(b'  7 201 ', b'  7 201 "user" "hi"\n' * 129 + b'  7 201 '), b"too many messages"),
+        (scene.replace(b'  1 1 8 "Claude" "" ~ ~', b'  1 1 8 "Claude" "" ~ ~\n' * 5), b"one to four panes"),
     ]
     for data, reason in invalid:
         result = run(path, data)
         if result.returncode <= 0 or result.stdout or reason not in result.stderr:
             raise SystemExit(f"expected refusal {reason!r}, got {result.returncode}, {result.stderr!r}")
-    print(f"desktop state: {len(invalid)} refusals, equivalent layouts and message limit passed")
+    print(f"desktop state: {len(invalid)} refusals, equivalent layouts, pane isolation and message limit passed")
 
 
 with tempfile.TemporaryDirectory() as tmp:

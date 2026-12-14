@@ -14,8 +14,8 @@ FRAGMENTS = (
     "state",
     "text",
     "tree",
-    "flex",
     "emit",
+    "flex",
     "controls",
     "identity",
     "sidebar",
@@ -24,7 +24,12 @@ FRAGMENTS = (
     "messages",
     "minimap",
     "pane",
+    "grid",
+    "welcome",
+    "hit",
     "window",
+    "input",
+    "live",
 )
 
 
@@ -59,9 +64,24 @@ def loader(fonts):
 
 def source():
     fonts = (HERE / "reference" / "fonts.kn").read_text()
+    rune = Path(os.environ["KERN_TREE"]) / "rune"
+    stick = (rune / "stick/stick.kn").read_text()
+    # Kern rejects unused functions. This task restores settled offsets
+    # and checks the tail gap. It has no preceding frame to anchor yet.
+    stick = "\n".join(part for part in re.split(r"(?m)(?=^fn )", stick)
+                      if not part.startswith("fn stick_candidate("))
+    libraries = [(rune / f"{part}.kn").read_text() for part in (
+        "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+    )]
+    # The multiline composer only needs vertical reveal.
+    offsets = (rune / "field_scroll/offset.kn").read_text()
+    libraries.append(offsets[offsets.index("fn field_reveal("):])
+    line = [(rune / "line" / f"{part}.kn").read_text() for part in ("storage", "solve")]
+    # The line driver reads a packet header. Our caller already has the sizes.
+    line[0] = re.sub(r"(?m)^  buf line_header:.*$", "", line[0])
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    body.insert(1, loader(fonts))
-    return "\n".join((fonts, "task {", *body, "}", ""))
+    body[1:1] = [*line, loader(fonts)]
+    return "\n".join((stick, *libraries, fonts, "task {", *body, "}", ""))
 
 
 def main():

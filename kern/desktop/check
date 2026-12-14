@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Build the Kern desktop window and compare its whole layout, and the width
-# of every wrapping text, with what Rune laid out for each frozen sample.
+# of every measured text, with what Rune laid out for each frozen sample.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 cd "$here"
 python3 build.py
 status=0
-for scene in chat-black chat-light compact-black; do
+for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light tabs-black zoom-black draft-black empty-light welcome-black; do
   python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
 done
+python3 -B hit_test.py || status=1
+python3 -B input_test.py || status=1
+timeout 40s python3 -B live_test.py || status=1
+timeout 40s python3 -B paint_test.py || status=1
+python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status

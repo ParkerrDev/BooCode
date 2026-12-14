@@ -48,6 +48,17 @@
   words nface[4096];
   words nline:f32[4096];
   words nwrap[4096];
+  buf packet[20];
+  buf drafts[262144];
+  words scroll_y[4];
+  words scroll_max[4];
+  words paint_kind[4096];
+  words art_s[4096];
+  words art_n[4096];
+  words nhit[4096];
+  words focus_pane[4096];
+  words anchors[4];
+  words carets[4];
   words nclip[4096];
   words ncol[4096];
   words nalign[4096];
@@ -80,7 +91,7 @@
   words nfrozen[4096];
   words nbase:f32[4096];
   # Margin above a column's child, the offset of an absolute child (npin 2),
-  # and a column scrolled to its end (nscroll 1).
+  # and a timeline scroll viewport (nscroll holds the pane row plus one).
   words nmt:f32[4096];
   words nax:f32[4096];
   words nay:f32[4096];
@@ -96,16 +107,23 @@
   var base_ap;
   # The timeline box of the first build, which the turn map reads as the
   # Rust view reads the size its previous frame laid out.
-  var tl_node;
-  var tl_w:f32;
-  var tl_h:f32;
-  # The messages of the shown stream: node, id, whether a prompt, and
+  words tl_node[4];
+  words tl_w:f32[4];
+  words tl_h:f32[4];
+  words offsets[4];
+  words away[4];
+  # The messages of the shown stream: node, id, prompt indices and
   # whether the first layout showed it.
-  var stream_node;
-  words mnode[128];
+  words stream_node[4];
+  words stream_count[4];
+  words mnode[512];
   words mid[128];
-  words muser[128];
-  words mvis[128];
+  words turn_index[512];
+  words turn_counts[4];
+  # Zero for ordinary nodes, -1 for a track, turn number plus one for an arrow.
+  words jump_turn[4096];
+  words mvis[512];
+  var mbase;
   var mcount;
   # A text cell's start and length, for procs that read one.
   var cell_s;
