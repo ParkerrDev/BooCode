@@ -12,6 +12,7 @@ use std::{
 };
 
 mod launch;
+mod receipt;
 mod review;
 
 const GROK: &[u8] = include_bytes!("../../kern/provider/grok_fixture.py");
@@ -28,11 +29,15 @@ fn freeze() -> Result<()> {
     if env::var("P3_PROVIDER_CHILD").as_deref() == Ok("review") {
         return review::record(Path::new(&dest));
     }
+    if env::var("P3_PROVIDER_CHILD").as_deref() == Ok("receipt") {
+        return receipt::record(Path::new(&dest));
+    }
     if env::var_os("P3_PROVIDER_CHILD").is_some() {
         return record(Path::new(&dest));
     }
     fs::create_dir(&dest)?;
     let path = Path::new(&dest).canonicalize()?;
+    isolated(&path, "receipt", FIXTURE)?;
     isolated(&path, "stream", FIXTURE)?;
     isolated(&path, "launch", launch::FIXTURE)?;
     isolated(&path, "review", review::FIXTURE)

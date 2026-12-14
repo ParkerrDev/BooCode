@@ -1,0 +1,8 @@
+idle|assistant|final|6|3|~|~
+1|failed|Read|f.rs · Exit 3
+2|declined|read_file|one
+3|completed|Create file|new.rs
+4|completed|Web search|
+5|interrupted|Tool|
+6|completed|View image|b.png
+codex|fake|~|~|~|~|~|~

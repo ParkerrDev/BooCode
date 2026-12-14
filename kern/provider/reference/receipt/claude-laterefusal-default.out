@@ -1,0 +1,4 @@
+failed|error|The agent stopped early: permission required: Read cannot ask for approval. Allow it in this provider's arguments, then send again.|1|1|23|0
+1|interrupted|Read|a.rs
+claude|a|1|0|0|2|0|0
+claude|π|0|0|0|0|0|~

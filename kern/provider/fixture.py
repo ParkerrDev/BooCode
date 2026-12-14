@@ -20,8 +20,9 @@ def claude():
     if sys.argv[1:] == ["-p"]:  # Rust's short, unwatched deadline
         assert sys.stdin.read() == 'timeout "π"\n'
         stall()
-    assert sys.argv[1:] == ["-p", "--output-format", "stream-json", "--verbose",
-                            "--include-partial-messages"]
+    lean = sys.argv[-2:] == ["--strict-mcp-config", "--disable-slash-commands"]
+    assert (sys.argv[1:-2] if lean else sys.argv[1:]) == [
+        "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
     # This must drain concurrently with the prompt, even on a small pipe.
     sys.stderr.write("x" * 175999 + "\n")
     sys.stderr.flush()
@@ -33,8 +34,23 @@ def claude():
     prompt = first + sys.stdin.read()
     case = prompt.split(" ", 1)[0]
     assert prompt == case + ' "π"\n' + ("x" * 96000 if case == "pressure" else "")
+    assert not lean or case == "paired"
     result = dict(type="result", subtype="success", result="final")
-    if case == "timeout":
+    if case in ("paired", "stopmeta", "laterefusal"):
+        for n in [None, 0 if lean else 23, 901]:
+            send(type="stream_event", event=dict(type="message_start", message=dict(
+                usage={} if n is None else dict(input_tokens=n))))
+        send(type="assistant", message=dict(content=[
+            dict(type="tool_use", id="x", name="Read", input=dict(file_path="/hidden/a.rs"))]))
+        if case == "stopmeta":
+            preview("waiting")
+            time.sleep(60)
+            return
+        if case == "laterefusal":
+            print("permission required: Read cannot ask for approval", file=sys.stderr)
+        send(**result, modelUsage={"a": dict(inputTokens=1, outputTokens=2, costUSD=0),
+                                   "π": dict(inputTokens=0, outputTokens=0)})
+    elif case == "timeout":
         stall()
     elif case == "cancel":
         descendant()
@@ -156,14 +172,18 @@ def codex():
     send(id=1, result={})
     request("initialized")
     thread = request("thread/start", 2)
+    lean = thread["config"] is not None
+    config = {"mcp_servers": {}, **{f"features.{name}": False for name in (
+        "plugins", "apps", "browser_use", "in_app_browser", "computer_use", "image_generation", "goals")}}
     assert thread == dict(cwd=os.getcwd(), ephemeral=True, sandbox="workspace-write",
-                          approvalPolicy="never", model=None, config=None), thread
+                          approvalPolicy="never", model=None, config=config if lean else None), thread
     tid, turn = 'thread"π', "turn1"
     send(id=2, result=dict(thread=dict(id=tid), model="fake"))
     data = request("turn/start", 3)
     prompt = data["input"][0]["text"]
     case = prompt.split(" ", 1)[0]
     assert data == dict(threadId=tid, input=[dict(type="text", text=case + ' "π"\n')], effort=None)
+    assert not lean or case == "paired"
     if case == "malformedid":
         send(id="three", result={})
         return
@@ -213,8 +233,8 @@ def codex():
     if case == "emptyusage":
         notice("thread/tokenUsage/updated", tokenUsage=dict(
             last=dict(inputTokens=0), total=dict(inputTokens=0, cachedInputTokens=4, outputTokens=0)))
-    if case == "usage":
-        for n in [10, 18]:
+    if case in ("usage", "paired"):
+        for n in [3 if lean else 10, 18]:
             notice("thread/tokenUsage/updated", tokenUsage=dict(
                 last=dict(inputTokens=n), total=dict(inputTokens=n, cachedInputTokens=8,
                                                     outputTokens=3, reasoningOutputTokens=4)))
