@@ -121,6 +121,8 @@ pub enum Output<'a> {
     Tool(&'a crate::Tool),
     /// Tokens the first model request of the turn carried, reported once.
     Context(u64),
+    /// What the provider reported the whole turn used, per model. A later report replaces it.
+    Usage(&'a [crate::statistics::ModelUsage]),
 }
 
 impl Output<'_> {
@@ -128,9 +130,31 @@ impl Output<'_> {
     pub fn display(self) -> String {
         match self {
             Self::Text(text) | Self::Preview(text) => text.to_owned(),
-            Self::Confirmed(_) | Self::Permission(_) | Self::Context(_) => String::new(),
+            Self::Confirmed(_) | Self::Permission(_) | Self::Context(_) | Self::Usage(_) => {
+                String::new()
+            }
             Self::Progress(message) => format!("{message}\n"),
             Self::Tool(tool) => tool.display(),
+        }
+    }
+}
+
+/// What the provider reported about a turn's tokens.
+#[derive(Default)]
+struct Reported {
+    first: Option<crate::FirstRequest>,
+    usage: Option<Vec<crate::statistics::ModelUsage>>,
+}
+
+impl Reported {
+    fn observe(&mut self, event: Output<'_>, lean: bool) {
+        match event {
+            Output::Context(tokens) => {
+                self.first
+                    .get_or_insert(crate::FirstRequest { tokens, lean });
+            }
+            Output::Usage(rows) => self.usage = Some(rows.to_vec()),
+            _ => (),
         }
     }
 }
@@ -294,14 +318,9 @@ impl Store {
         let capture = recovery.map(crate::recovery::Plan::begin);
         let mut log = crate::work::Log::new();
         let mut progress = crate::delegation::Progress::default();
-        let mut first = None;
+        let mut reported = Reported::default();
         let outcome = provider::execute(&request, cancel, |event| {
-            if let Output::Context(tokens) = event {
-                first.get_or_insert(crate::FirstRequest {
-                    tokens,
-                    lean: request.lean,
-                });
-            }
+            reported.observe(event, request.lean);
             let event = match event {
                 Output::Tool(tool) => {
                     let Some(row) = log.record(tool) else { return };
@@ -322,7 +341,8 @@ impl Store {
             Err(Error::Stopped) => ("stopped", "error", "Stopped".into()),
             Err(e) => ("failed", "error", e.to_string()),
         };
-        if let Some(message) = self.finish(&request, (&turn, first), &log, (status, role, &text))?
+        if let Some(message) =
+            self.finish(&request, (&turn, reported), &log, (status, role, &text))?
             && let Err(error) = self.learn_after_reply(thread, message)
         {
             emit(Output::Progress(&format!(
@@ -362,7 +382,7 @@ impl Store {
     fn finish(
         &self,
         request: &Request,
-        (turn, first): (&str, Option<crate::FirstRequest>),
+        (turn, reported): (&str, Reported),
         log: &crate::work::Log,
         result: (&str, &str, &str),
     ) -> Result<Option<i64>> {
@@ -375,8 +395,13 @@ impl Store {
             )?;
             let message = db.last_insert_rowid();
             log.save(db, thread, turn, message)?;
-            if let Some(first) = first {
+            if let Some(first) = reported.first {
                 Self::save_first_request(db, message, first)?;
+            }
+            if role == "assistant" || reported.usage.is_some() {
+                let harness = crate::statistics::harness(&request.profile.command);
+                let rows = reported.usage.as_deref().unwrap_or_default();
+                Self::save_usage(db, message, (&harness, None), rows)?;
             }
             if role == "assistant"
                 && let Some(watch) = &request.watch

@@ -58,12 +58,16 @@ fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
         .ok_or_else(|| invalid("Missing Codex event field"))
 }
 
-fn start(req: &Request) -> Value {
+fn requested_model(req: &Request) -> Option<&str> {
     let args = &req.profile.args;
-    let model = args
-        .iter()
+    args.iter()
         .position(|a| a == "--model")
-        .and_then(|i| args.get(i.saturating_add(1)));
+        .and_then(|i| args.get(i.saturating_add(1)))
+        .map(String::as_str)
+}
+
+fn start(req: &Request) -> Value {
+    let model = requested_model(req);
     let mut config = if req.lean {
         crate::harness::codex_overrides()
     } else {
@@ -94,6 +98,8 @@ struct Session {
     next: u32,
     rejected: bool,
     measured: bool,
+    model: Option<String>,
+    total: Option<crate::statistics::Tokens>,
     checks: crate::github::created::Checks,
 }
 
@@ -166,6 +172,11 @@ impl Session {
             }
             2 => {
                 self.thread = field(data, "/result/thread/id")?.into();
+                self.model = data
+                    .pointer("/result/model")
+                    .and_then(Value::as_str)
+                    .or_else(|| requested_model(req))
+                    .map(Into::into);
                 let mut params = json!({"threadId":self.thread,
                     "effort":setting(req, "model_reasoning_effort="),
                     "input":Self::inputs(req,input)});
@@ -198,7 +209,14 @@ impl Session {
     }
 
     /// The first usage report of a turn describes its first model request.
+    /// The last one's running total describes the whole turn.
     fn measure(&mut self, data: &Value, emit: &mut impl FnMut(Output<'_>)) {
+        if let Some(total) = data
+            .pointer("/params/tokenUsage/total")
+            .and_then(crate::statistics::codex_total)
+        {
+            self.total = Some(total);
+        }
         if let Some(tokens) = data
             .pointer("/params/tokenUsage/last/inputTokens")
             .and_then(Value::as_u64)
@@ -207,6 +225,27 @@ impl Session {
             self.measured = true;
             emit(Output::Context(tokens));
         }
+    }
+
+    /// Codex reports no cost, so only its tokens and model are kept.
+    fn completed(&self, data: &Value, emit: &mut impl FnMut(Output<'_>)) -> Result<()> {
+        check(
+            field(data, "/params/turn/id")? == self.turn,
+            "Mismatched Codex turn",
+        )?;
+        check(
+            field(data, "/params/turn/status")? == "completed",
+            "Codex stopped before completing the turn",
+        )?;
+        check(!self.answer.is_empty(), "Missing Codex final reply")?;
+        let usage = [crate::statistics::ModelUsage {
+            model: self.model.clone(),
+            tokens: self.total,
+            cost_usd: None,
+        }];
+        emit(Output::Usage(&usage));
+        emit(Output::Confirmed(&self.answer));
+        Ok(())
     }
 
     fn notice(
@@ -221,16 +260,7 @@ impl Session {
             return Ok(false);
         }
         if data.get("method").and_then(Value::as_str) == Some("turn/completed") {
-            check(
-                field(data, "/params/turn/id")? == self.turn,
-                "Mismatched Codex turn",
-            )?;
-            check(
-                field(data, "/params/turn/status")? == "completed",
-                "Codex stopped before completing the turn",
-            )?;
-            check(!self.answer.is_empty(), "Missing Codex final reply")?;
-            emit(Output::Confirmed(&self.answer));
+            self.completed(data, emit)?;
             return Ok(true);
         }
         if data.pointer("/params/turnId").and_then(Value::as_str) != Some(&self.turn) {

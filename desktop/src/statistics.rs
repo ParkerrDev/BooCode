@@ -1,0 +1,245 @@
+//! The rest of T3 Code's Usage page: cost and tokens over a chosen range, from
+//! what each reply's provider reported to P3 Code.
+mod chart;
+mod view;
+
+use crate::{Event, Studio};
+use omarchycode::statistics::{Range, Statistics};
+use rune::Color;
+
+/// T3's Usage page tabs. Limits is the page G13-limits built and T3's default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Metric {
+    Cost,
+    Tokens,
+    #[default]
+    Limits,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Breakdown {
+    #[default]
+    Model,
+    Time,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub metric: Metric,
+    pub range: Range,
+    pub breakdown: Breakdown,
+    report: Option<Result<Statistics, String>>,
+    loading: bool,
+}
+
+#[derive(Clone)]
+pub enum Input {
+    Metric(Metric),
+    Range(Range),
+    Breakdown(Breakdown),
+    Refresh,
+}
+
+impl State {
+    /// Whether the chosen range is on screen, for renders and tests.
+    pub fn ready(&self) -> bool {
+        !self.loading && self.report.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|s| s.range == self.range))
+    }
+}
+
+impl Metric {
+    pub const ALL: [Self; 3] = [Self::Cost, Self::Tokens, Self::Limits];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Cost => "Cost",
+            Self::Tokens => "Tokens",
+            Self::Limits => "Limits",
+        }
+    }
+}
+
+pub const fn range_label(range: Range) -> &'static str {
+    match range {
+        Range::Day => "Past 24h",
+        Range::Week => "7 days",
+        Range::Month => "30 days",
+        Range::Quarter => "90 days",
+    }
+}
+
+impl Studio {
+    pub fn statistics(&mut self, input: Input) {
+        let state = &mut self.accounts.statistics;
+        match input {
+            Input::Metric(metric) => state.metric = metric,
+            Input::Range(range) if range != state.range => {
+                state.range = range;
+                state.report = None;
+            }
+            Input::Breakdown(breakdown) => state.breakdown = breakdown,
+            Input::Range(_) => return,
+            Input::Refresh => state.report = None,
+        }
+        self.load_statistics();
+    }
+
+    /// Ask for the chosen range unless it is on screen or on its way.
+    pub fn load_statistics(&mut self) {
+        let state = &mut self.accounts.statistics;
+        if state.metric == Metric::Limits || state.report.is_some() || state.loading {
+            return;
+        }
+        let Some(worker) = &self.worker else { return };
+        let range = state.range;
+        let job = worker.task(move |store| {
+            let report = store.usage_statistics(range, crate::limits::now());
+            Event::Statistics(range, Box::new(report.map_err(|e| e.to_string())))
+        });
+        state.loading = job.is_ok();
+    }
+
+    pub fn statistics_loaded(&mut self, range: Range, report: Result<Statistics, String>) {
+        let state = &mut self.accounts.statistics;
+        state.loading = false;
+        if range == state.range {
+            state.report = Some(report);
+        } else {
+            self.load_statistics();
+        }
+    }
+}
+
+/// T3's provider names for the harnesses P3 Code runs.
+pub fn provider_label(harness: &str) -> String {
+    match harness {
+        "codex" => "Codex".into(),
+        "claude" => "Claude Code".into(),
+        "opencode" => "OpenCode".into(),
+        "grok" => "Grok".into(),
+        "agy" => "Antigravity".into(),
+        "pi" => "Pi".into(),
+        "muse" => "Muse Code".into(),
+        "bs" => "Brainshell".into(),
+        "tasto" => "ChatGPT".into(),
+        other => {
+            let mut letters = other.chars();
+            letters.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(letters).collect()
+            })
+        }
+    }
+}
+
+/// T3's series colors. Red and green stay free for errors and wins.
+pub fn provider_color(c: crate::theme::Colors, harness: &str) -> Color {
+    match harness {
+        "codex" | "tasto" => c.text,
+        "claude" => Color::srgb(0x00d9_7757),
+        "opencode" => Color::srgb(0x005b_9bbd),
+        "grok" => c.text.mix(c.background, 0.28),
+        "agy" => Color::srgb(0x008c_7bd1),
+        "muse" => Color::srgb(0x0008_66ff),
+        _ => c.text.mix(c.background, 0.5),
+    }
+}
+
+/// T3's token figures: 950, 1.23K, 12.3K, 123K, 1.20M.
+pub fn tokens(n: u64) -> String {
+    if n < 1000 {
+        return n.to_string();
+    }
+    let mut scaled = f64::from(u32::try_from(n / 1000).unwrap_or(u32::MAX))
+        + f64::from(u32::try_from(n % 1000).unwrap_or(0)) / 1000.;
+    let mut unit = 0;
+    for _ in 0..3 {
+        if trim(scaled).parse::<f64>().unwrap_or(scaled) < 1000. {
+            break;
+        }
+        scaled /= 1000.;
+        unit += 1;
+    }
+    let suffix = ["K", "M", "B", "T"].get(unit).copied().unwrap_or("T");
+    format!("{}{suffix}", trim(scaled))
+}
+
+fn trim(value: f64) -> String {
+    let digits = if value >= 100. {
+        0
+    } else if value >= 10. {
+        1
+    } else {
+        2
+    };
+    let fixed = format!("{value:.digits$}");
+    match fixed.split_once('.') {
+        Some((whole, part)) if part.bytes().all(|b| b == b'0') => whole.to_owned(),
+        _ => fixed,
+    }
+}
+
+/// "$1,234.56", as T3 formats dollars.
+pub fn usd(value: f64) -> String {
+    let cents = format!("{:.2}", value.max(0.));
+    let (whole, part) = cents.split_once('.').unwrap_or((&cents, "00"));
+    let mut grouped = String::new();
+    for (i, digit) in whole.chars().enumerate() {
+        let left = whole.len().saturating_sub(i);
+        if i > 0 && left % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("${grouped}.{part}")
+}
+
+/// T3's share: one decimal, never 0% for something or 100% for less than all.
+pub fn percent(share: f64) -> String {
+    let p = share * 100.;
+    if p > 0. && p < 0.1 {
+        "<0.1%".into()
+    } else if p < 100. && p > 99.9 {
+        ">99.9%".into()
+    } else {
+        format!("{p:.1}%")
+    }
+}
+
+/// "Dec 13" for a day, "14:00" for an hour.
+pub fn period_label(period: &str) -> String {
+    if let Some((_, hour)) = period.split_once(' ') {
+        return hour.to_owned();
+    }
+    let month = period
+        .get(5..7)
+        .and_then(|m| m.parse::<usize>().ok())
+        .and_then(|m| m.checked_sub(1));
+    let names = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let day = period.get(8..10).and_then(|d| d.parse::<u8>().ok());
+    match (month.and_then(|m| names.get(m)), day) {
+        (Some(name), Some(day)) => format!("{name} {day}"),
+        _ => period.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn figures_read_like_t3() {
+        let shown: Vec<String> = [950, 1234, 12_345, 123_456, 999_999, 1_200_000]
+            .into_iter()
+            .map(tokens)
+            .collect();
+        assert_eq!(shown, ["950", "1.23K", "12.3K", "123K", "1M", "1.20M"]);
+        assert_eq!(usd(1234.5), "$1,234.50");
+        assert_eq!(usd(0.004), "$0.00");
+        assert_eq!(percent(0.0004), "<0.1%");
+        assert_eq!(percent(0.9999), ">99.9%");
+        assert_eq!(period_label("2026-12-13"), "Dec 13");
+        assert_eq!(period_label("2026-12-13 14:00"), "14:00");
+    }
+}
