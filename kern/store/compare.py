@@ -1,6 +1,6 @@
 """Run every case in reference/cases.txt against the Kern store.
 
-A case line is `NAME COMMAND [ARGUMENT]`. A find argument is hex encoded so
+A case line is `NAME COMMAND [ARGUMENT ...]`. A find argument is hex encoded so
 that any bytes survive the line format. A trailing `!` marks a request the
 Rust store refuses: the Kern store must exit nonzero with no output. The
 cases run on a temporary copy of reference/store, because reading takes
@@ -14,18 +14,19 @@ import sys
 import tempfile
 
 
-def run(store, reference, data, line):
-    parts = line.split(" ")
-    name, command = parts[0], parts[1]
-    refused = parts[-1] == "!"
+def case_args(line):
+    name, command, *args = line.split(" ")
+    refused = args[-1:] == ["!"]
     if refused:
-        parts = parts[:-1]
-    args = [data, command]
+        args.pop()
     if command == "find":
-        args.append(bytes.fromhex(parts[2]).decode("utf-8"))
-    elif len(parts) > 2:
-        args.append(parts[2])
-    result = subprocess.run([store, *args], capture_output=True, timeout=60)
+        args = [bytes.fromhex(args[0]).decode("utf-8")]
+    return name, [command, *args], refused
+
+
+def run(store, reference, data, line):
+    name, args, refused = case_args(line)
+    result = subprocess.run([store, data, *args], capture_output=True, timeout=60)
     if refused:
         if result.returncode == 0 or result.stdout:
             return f"{name}: expected a refusal, got status {result.returncode}"
@@ -56,4 +57,5 @@ def main():
     sys.exit(1 if failures else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

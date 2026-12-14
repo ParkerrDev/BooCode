@@ -436,9 +436,78 @@ const QUERIES: [(&str, &str); 15] = [
     ("find-none", "zzz-no-match"),
 ];
 
+// The shared pane order comes from Store::layout. Follow the desktop's
+// scene columns but include only the projects and threads in these panes.
+fn workspace(store: &Store, ids: &[i64]) -> Result<String> {
+    ensure!((1..=4).contains(&ids.len()));
+    let snapshot = store.snapshot()?;
+    let visible = snapshot
+        .threads
+        .iter()
+        .take(4100)
+        .filter(|t| ids.contains(&t.id));
+    let mut out = String::from("table projects {\nid name\n");
+    for p in snapshot.projects.iter().take(2048) {
+        if visible.clone().any(|t| t.project == p.id) {
+            writeln!(out, "{} {}", p.id, text(&p.name)?)?;
+        }
+    }
+    out.push_str("}\ntable threads {\nid project title provider model status\n");
+    for t in visible.clone() {
+        writeln!(
+            out,
+            "{} {} {} {} {} {}",
+            t.id,
+            t.project,
+            text(&t.title)?,
+            text(&t.provider)?,
+            optional(t.model.as_deref())?,
+            text(&t.status)?
+        )?;
+    }
+    out.push_str("}\ntable panes {\nnumber project thread provider draft scroll parent\n");
+    for (slot, id) in (1..=4).zip(ids) {
+        let t = visible
+            .clone()
+            .find(|t| t.id == *id)
+            .context("missing thread")?;
+        let parent = t.parent.map_or_else(|| "~".to_owned(), |v| v.to_string());
+        writeln!(
+            out,
+            "{slot} {} {id} {} \"\" ~ {parent}",
+            t.project,
+            text(&t.provider)?
+        )?;
+    }
+    out.push_str("}\ntable messages {\nthread id role body\n");
+    for id in ids.iter().take(4) {
+        let messages = store.messages(*id)?;
+        ensure!(messages.len() <= 4096);
+        for m in messages {
+            writeln!(out, "{id} {} {} {}", m.id, text(&m.role)?, text(&m.body)?)?;
+        }
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
 fn answers(store: &Store, out: &Path) -> Result<()> {
     let mut cases = String::new();
     let snapshot = store.snapshot()?;
+    save(
+        out,
+        &mut cases,
+        "workspace",
+        "workspace",
+        &workspace(store, &store.layout()?)?,
+    )?;
+    save(
+        out,
+        &mut cases,
+        "workspace-grid",
+        "workspace 13 21 5 2",
+        &workspace(store, &[13, 21, 5, 2])?,
+    )?;
     save(
         out,
         &mut cases,

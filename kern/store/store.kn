@@ -1,12 +1,13 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR threads | workspace [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
 task(1) {
   var dir_n;
-  buf out[65536];
+  buf out[1048576];
+  var scene_mode;
   var out_n;
 
   buf query[1024];
@@ -150,7 +151,10 @@ task(1) {
   }
 
   proc room(n) {
-    if out_n+n>len(out) { flush(); }
+    if out_n+n>len(out) {
+      if scene_mode==1 { fail("store: workspace exceeds desktop text capacity"); }
+      flush();
+    }
     return 0;
   }
 
@@ -1095,10 +1099,162 @@ task(1) {
     return v;
   }
 
+  # Project the open panes under a single read lock. The scene contains
+  # only the selected conversations, never roots, credentials or attachments.
+  proc scene_select(t,p) {
+    let rows=argc()-3;
+    var count=rows;
+    var saved=-1;
+    if rows==0 {
+      saved=layout(side(put(want,0,"panes")),put(query,0,"position thread"),3);
+      count=tab_rows[saved];
+    }
+    if count<1 { fail("store: no saved panes, specify a thread id"); }
+    if count>4 { fail("store: choose at most four panes"); }
+    var i=0;
+    while i<count {
+      var id=0;
+      if rows==0 {
+        let pane_position=integer_at(saved,0,i);
+        if pane_position<0 || pane_position>3 { fail("store: invalid pane position"); }
+        id=integer_at(saved,1,i);
+      } else {
+        id=number_arg(3+i);
+      }
+      let r=lookup(t,id);
+      if id<1 || r<0 { fail("store: unknown pane thread"); }
+      let project=integer_at(t,1,r);
+      let pr=lookup(p,project);
+      if project<1 || pr<0 { fail("store: missing pane project"); }
+      var j=0;
+      while j<i {
+        if picks[j]==r { fail("store: repeated pane thread"); }
+        j=j+1;
+      }
+      picks[i]=r;
+      flags[i]=pr;
+      i=i+1;
+    }
+    return count;
+  }
+
+  proc selected_row(r,count,project) {
+    var i=0;
+    while i<count {
+      if project==1 && flags[i]==r { return 1; }
+      if project==0 && picks[i]==r { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc scene_text(t,c,r) {
+    let a=cell(t,c,r);
+    if cl[a]<0 { fail("store: missing workspace text"); }
+    return emit_text(cv[a],cl[a]);
+  }
+
+  proc scene_overview(p,t,tm,count) {
+    room(64);
+    out_n=put(out,out_n,"table projects {"); emit(10);
+    out_n=put(out,out_n,"id name"); emit(10);
+    var i=0;
+    while i<tab_rows[p] {
+      if selected_row(i,count,1)==1 {
+        emit_int(integer_at(p,0,i)); emit(32);
+        scene_text(p,1,i); emit(10);
+      }
+      i=i+1;
+    }
+    emit(125); emit(10);
+    room(80);
+    out_n=put(out,out_n,"table threads {"); emit(10);
+    out_n=put(out,out_n,"id project title provider model status"); emit(10);
+    i=tab_rows[t]-1;
+    while i>=0 {
+      if selected_row(i,count,0)==1 {
+        let id=integer_at(t,0,i);
+        emit_int(id); emit(32);
+        emit_int(integer_at(t,1,i)); emit(32);
+        scene_text(t,3,i); emit(32);
+        scene_text(t,4,i); emit(32);
+        let model=lookup(tm,id);
+        if model<0 { emit(126); } else { scene_text(tm,1,model); }
+        emit(32); scene_text(t,5,i); emit(10);
+      }
+      i=i-1;
+    }
+    emit(125); emit(10);
+    return 0;
+  }
+
+  proc scene_panes(t,count) {
+    room(80);
+    out_n=put(out,out_n,"table panes {"); emit(10);
+    out_n=put(out,out_n,"number project thread provider draft scroll parent"); emit(10);
+    var i=0;
+    while i<count {
+      let r=picks[i];
+      emit_int(i+1); emit(32);
+      emit_int(integer_at(t,1,r)); emit(32);
+      emit_int(integer_at(t,0,r)); emit(32);
+      scene_text(t,4,r); emit(32);
+      emit(34); emit(34); emit(32); emit(126); emit(32);
+      emit_cell_int(tab_first[t]+2,r); emit(10);
+      i=i+1;
+    }
+    emit(125); emit(10);
+    return 0;
+  }
+
+  proc scene_history(m,id) {
+    var i=0;
+    var rows=0;
+    while i<tab_rows[m] {
+      if integer_at(m,1,i)==id {
+        if rows>=4096 { fail("store: workspace history exceeds one page"); }
+        let a=cell(m,2,i);
+        if matches(a,put(want,0,"user"))+matches(a,put(want,0,"assistant"))+matches(a,put(want,0,"error"))!=1 {
+          fail("store: invalid workspace role");
+        }
+        emit_int(id); emit(32);
+        emit_int(integer_at(m,0,i)); emit(32);
+        scene_text(m,2,i); emit(32);
+        scene_text(m,3,i); emit(10);
+        rows=rows+1;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc workspace_cmd() {
+    read_lock();
+    log_load();
+    let t=write_threads();
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let count=scene_select(t,p);
+    let tm=layout(side(put(want,0,"thread_models")),put(query,0,"thread model"),1);
+    let m=write_messages();
+    scene_mode=1;
+    scene_overview(p,t,tm,count);
+    scene_panes(t,count);
+    room(64);
+    out_n=put(out,out_n,"table messages {"); emit(10);
+    out_n=put(out,out_n,"thread id role body"); emit(10);
+    var i=0;
+    while i<count {
+      scene_history(m,integer_at(t,0,picks[i]));
+      i=i+1;
+    }
+    emit(125); emit(10);
+    return flush();
+  }
+
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR threads | workspace [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1107,6 +1263,7 @@ task(1) {
     try let c=arg(2,want) else { fail("store: unknown command"); }
     # Decide the command before anything reuses want.
     var cmd=0;
+    if is(want,c,"workspace") { return workspace_cmd(); }
     if is(want,c,"threads") && argc()==3 { cmd=1; }
     if is(want,c,"messages") && argc()==4 { cmd=2; }
     if is(want,c,"find") && argc()==4 { cmd=3; }
@@ -1148,7 +1305,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR threads | workspace [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }

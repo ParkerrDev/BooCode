@@ -1,3 +1,5 @@
+workspace workspace
+workspace-grid workspace 13 21 5 2
 threads threads
 messages-13 messages 13
 messages-5 messages 5

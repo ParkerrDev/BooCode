@@ -20,6 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 from random import Random
+from compare import case_args
 
 HERE = Path(__file__).resolve().parent
 STORE, KERN = sys.argv[1], sys.argv[2]
@@ -192,17 +193,11 @@ def unchanged(store, log_path):
     for data in (b"", MAGIC, b"KT", MAGIC + bytes(30)):
         log_path.write_bytes(data)
         for line in lines:
-            parts = line.split(" ")
-            if parts[-1] == "!":
+            name, args, refused = case_args(line)
+            if refused:
                 continue
-            name, command = parts[0], parts[1]
-            args = [command]
-            if command == "find":
-                args.append(bytes.fromhex(parts[2]).decode("utf-8"))
-            elif len(parts) > 2:
-                args.append(parts[2])
             r = run(store, *args)
-            if r.stdout != (HERE / "reference" / f"{name}.out").read_bytes():
+            if r.returncode or r.stderr or r.stdout != (HERE / "reference" / f"{name}.out").read_bytes():
                 failures.append(f"log {data[:8]!r} changed case {name}")
                 return
 
