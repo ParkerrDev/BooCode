@@ -444,6 +444,12 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             future = worker.submit(limits.limits_page, scene, limits_snapshot)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
             return True
+        if name in ("limit-add", "limit-show", "limit-hide") and isinstance(page, limits.LimitsPage):
+            busy = True
+            body = window.record()[1] if name == "limit-add" else b""
+            future = worker.submit(page.change, name, args, body)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
         if name in ("limit-review", "limit-confirm"):
             name, args = limits.unavailable(window, *args)
         if name == "usage":

@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 
 from catalog_test import click, paint
-from host import HERE, Workspace, connect
+from host import HERE, connect
 from limits import EMPTY, limits_page, unavailable
 from paint import PangoCairo, cairo
 from panes_test import fixture, image
@@ -24,7 +24,8 @@ def repaint(w, response):
 
 
 def frame(scene, w):
-    assert w.tree[0].key == "limits" and not any(n.role == 5 for n in w.tree)
+    assert w.tree[0].key in ("limits", "limits-add")
+    assert sum(n.role == 5 for n in w.tree) == int(w.tree[0].key == "limits-add")
     width, height = w.tree[0].rect[2:]
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
     layout = PangoCairo.create_layout(cairo.Context(surface))
@@ -65,11 +66,12 @@ def fixture_page(scene, size):
             assert any(s.endswith(" · in " + reset) for s in facts)
             assert has(w, "limits-use-reset") == bool(restore)
             if restore:
-                assert restore in facts and "Hidden" in facts
+                assert restore in facts and "Reported hidden" in facts
             repaint(w, w.action(15))
         redraw(w, "limits-accounts")
         frame(scene, w)
-        assert {"Main", "Hydronautica", "Third", "Enabled", "Hidden", "Signed out"} <= set(labels(w))
+        assert {"Main", "Hydronautica", "Third", "Codex", "Snapshot · enabled",
+                "Snapshot · hidden", "Signed out"} <= set(labels(w))
         redraw(w, "limits-linked-3")
         frame(scene, w)
         assert {"Signed out", "Reset credits unknown", "Sign-in is unavailable here."} <= set(labels(w))
@@ -245,13 +247,14 @@ def isolation(root, path):
         assert w.action(76) == ("pass", ())
 
 
-with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
-    root = Path(folder)
-    scene = Workspace(root, editable=True)
-    path = root / "snapshot.kn"
-    for size in ((480, 360), (1420, 900)):
-        fixture_page(scene, size)
-    timing(scene, path)
-    bounded(scene, path)
-    isolation(root, path)
-print("limits: Rust pools, account cards, clocks, offline review, paging, errors and isolation passed")
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
+        root = Path(folder)
+        scene = fixture(root, "profiles")
+        path = root / "snapshot.kn"
+        for size in ((480, 360), (1420, 900)):
+            fixture_page(scene, size)
+        timing(scene, path)
+        bounded(scene, path)
+        isolation(root, path)
+    print("limits: Rust pools, account cards, clocks, offline review, paging, errors and isolation passed")

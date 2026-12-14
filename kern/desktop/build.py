@@ -38,6 +38,7 @@ FRAGMENTS = (
     "statistics_rows",
     "reports",
     "limits",
+    "limits_profiles",
     "limits_view",
     "window",
     "editor",
