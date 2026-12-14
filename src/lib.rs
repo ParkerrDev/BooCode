@@ -14,7 +14,10 @@ pub use brain::{
     FailedCounts, PickHistory, Suggestion, Teach,
 };
 mod appearance;
-pub use appearance::{Palette, palette, theme_path};
+pub use appearance::{
+    CONTROL_CONTRAST, Palette, TEXT_CONTRAST, contrast, legible, lift, palette, terminal_palette,
+    theme_path,
+};
 mod icon;
 pub use icon::{install_icon, themed_icon};
 mod analysis;

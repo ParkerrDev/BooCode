@@ -26,7 +26,7 @@ use std::{
     thread,
 };
 use transcript::Transcript;
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 struct Pane {
     status: String,
@@ -153,7 +153,7 @@ impl Desk {
             draft_save: omarchycode::DraftSave::default(),
             picker: None,
             zoom: false,
-            colors: omarchycode::palette(&store.settings()?.theme),
+            colors: omarchycode::terminal_palette(&store.settings()?.theme),
             prefix: false,
             panes: vec![],
             active: 0,
@@ -494,7 +494,7 @@ impl Desk {
         Ok(())
     }
     fn reload(&mut self) -> Result<()> {
-        self.colors = omarchycode::palette(&self.store.settings()?.theme);
+        self.colors = omarchycode::terminal_palette(&self.store.settings()?.theme);
         for pane in &mut self.panes {
             pane.status = self.store.thread_by_id(pane.id)?.status;
             pane.history.reload(&self.store, pane.id)?;
@@ -601,7 +601,7 @@ impl Desk {
         queue!(
             out,
             cursor::MoveTo(0, h.saturating_sub(1)),
-            Print(clip(&hint, w))
+            Print(fit(&hint, w))
         )?;
         out.flush()?;
         Ok(())
@@ -844,6 +844,54 @@ fn clip(s: &str, width: u16) -> String {
         })
         .collect()
 }
+/// The items of a key hint (separated by three spaces) that fit in `width`
+/// columns, whole and in their order. The way out (quit, Esc) is placed
+/// first so it stays on screen in a narrow terminal. A hint that is not a
+/// list of items is clipped.
+fn fit(hint: &str, width: u16) -> String {
+    let budget = usize::from(width);
+    if hint.width() <= budget {
+        return hint.to_owned();
+    }
+    let items: Vec<&str> = hint
+        .trim_start()
+        .split("   ")
+        .filter(|item| !item.is_empty())
+        .take(64)
+        .collect();
+    let exit = items
+        .iter()
+        .rposition(|item| item.contains("quit") || item.starts_with("Esc"));
+    // One leading space, then three between items: each item costs its
+    // width plus three, and the whole line two less than the sum.
+    let mut left = budget.saturating_add(2);
+    let mut keep = vec![false; items.len()];
+    let order = exit
+        .into_iter()
+        .chain((0..items.len()).filter(|i| Some(*i) != exit));
+    for i in order {
+        let cost = items
+            .get(i)
+            .map_or(usize::MAX, |item| item.width().saturating_add(3));
+        match (left.checked_sub(cost), keep.get_mut(i)) {
+            (Some(rest), Some(slot)) => {
+                *slot = true;
+                left = rest;
+            }
+            _ if Some(i) == exit => {}
+            _ => break,
+        }
+    }
+    let kept: Vec<&str> = items
+        .iter()
+        .zip(&keep)
+        .filter_map(|(item, k)| k.then_some(*item))
+        .collect();
+    if items.len() < 2 || kept.is_empty() {
+        return clip(hint, width);
+    }
+    format!(" {}", kept.join("   "))
+}
 fn wrap(s: &str, tail: &str, width: u16) -> Vec<String> {
     let chars = s
         .chars()
@@ -899,6 +947,48 @@ mod tests {
         assert_eq!(desk.notice, "The conversation changed.");
         desk.picker = None;
         assert!(desk.apply(stopped(2)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn key_hints_keep_whole_words_and_the_way_out_at_80_columns() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(
+            dir.path().join("providers.json"),
+            r#"[{"name":"Echo","command":"cat"}]"#,
+        )?;
+        let (tx, _rx) = sync_channel(8);
+        let mut desk = Desk::new(&Store::at(dir.path())?, tx)?;
+        desk.create(false)?;
+        let mut hints = vec![desk.hint(80)];
+        desk.prefix = true;
+        hints.push(desk.hint(80));
+        desk.prefix = false;
+        desk.open_picker('k')?;
+        hints.push(desk.hint(80));
+        for hint in hints {
+            let line = fit(&hint, 80);
+            assert!(line.width() <= 80, "{line}");
+            let shown: Vec<&str> = line.trim_start().split("   ").collect();
+            for item in &shown {
+                assert!(hint.contains(item), "cut item {item:?} in {line:?}");
+            }
+            if hint.contains("quit") || hint.contains("Esc") {
+                assert!(
+                    shown
+                        .iter()
+                        .any(|i| i.contains("quit") || i.starts_with("Esc")),
+                    "no way out in {line:?}"
+                );
+            }
+        }
+        let default = fit(
+            &Desk::new(&Store::at(dir.path())?, sync_channel(1).0)?.hint(80),
+            80,
+        );
+        assert!(default.starts_with(" ^B panes   ^K commands"), "{default}");
+        assert!(default.ends_with("^Q quit"), "{default}");
+        assert_eq!(fit(" A note with no items at all", 10), " A note wi");
         Ok(())
     }
 }

@@ -1,4 +1,4 @@
-use super::{Picker, clip, rgb, wrap};
+use super::{Picker, clip, fit, rgb, wrap};
 use anyhow::Result;
 use crossterm::{
     cursor, queue,
@@ -49,7 +49,7 @@ impl Picker {
             rows: self.rows(width, size.1, colors),
             hint: Row {
                 color: colors.muted,
-                text: clip(hint, size.0),
+                text: fit(hint, size.0),
             },
         };
         next.render(out, width, self.list.as_ref())?;

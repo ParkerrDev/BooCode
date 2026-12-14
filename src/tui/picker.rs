@@ -1,7 +1,7 @@
 mod files;
 mod limits;
 mod list;
-use super::{Desk, clip, rgb, wrap};
+use super::{Desk, clip, fit, rgb, wrap};
 use anyhow::{Context, Result, ensure};
 use crossterm::{
     cursor,
