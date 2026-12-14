@@ -135,7 +135,10 @@ def faults(work):
         result = subprocess.run(command(data), input=raw, timeout=5, capture_output=True)
         assert result.returncode and not result.stdout and image(data) == before
     for args in (command(data, "codex"), command(data, limit=0),
-                 command(data) + ["preview"], command(data) + ["bound", "review"]):
+                 command(data) + ["preview"], command(data) + ["bound", "review"],
+                 command(data) + ["bound", "review", "1000"],
+                 command(data, "grok") + ["bound", "review", "0"],
+                 command(data, "grok") + ["bound", "preview", "review", "120001"]):
         result = subprocess.run(args, input=frame("paired"), timeout=5, capture_output=True)
         assert result.returncode and not result.stdout and image(data) == before
     data, initial = setup(work, "broken")

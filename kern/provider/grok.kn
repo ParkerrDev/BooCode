@@ -86,6 +86,7 @@
     if uniqueChoice(denyIndex,count)==0 { return sendChoice(-1); }
     if review[0].waitMs==0 || fds[3]<0 || allowIndex<0 ||
        uniqueChoice(allowIndex,count)==0 || describeCall()==0 { return sendChoice(denyIndex); }
+    if boundReview==1 && findbyte(description,0,descLen,0)<descLen { return sendChoice(denyIndex); }
     return ask();
   }
 
