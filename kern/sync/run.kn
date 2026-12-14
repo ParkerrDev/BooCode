@@ -1,0 +1,229 @@
+  # Retain only approved entries, in manifest order. Each workspace
+  # has a different numeric owner index over the same approved keys.
+  proc run_owner(s,i) {
+    return bitcast_i64(load64(arena,pair_map[s]+8*i));
+  }
+
+  proc run_load(s) {
+    pair_load(s);
+    run_rows[s]=draft_rows;
+    run_links[s]=draft_links;
+    run_log[s]=log_size;
+    run_ops[s]=ops_used;
+    run_cells[s]=ocells_used;
+    let t=pair_current[s];
+    if tab_rows[t]>0 { run_high[s]=integer_at(t,0,tab_rows[t]-1); }
+    let count=peer_scope;
+    peer_scope=0;
+    var i=0;
+    while i<count {
+      peer_keys[i]=8+64*i;
+      peer_ids[i]=run_owner(s,i);
+      peer_select(i);
+      i=i+1;
+    }
+    i=0;
+    while i<count {
+      run_order[2048*s+i]=peer_order[i];
+      i=i+1;
+    }
+    # Reuse these cells after every replay. Each direction can add at
+    # most 4096 rows of either table over the entire run.
+    run_base[s]=cells_used;
+    run_stride[s]=tab_rows[draft_rows]+4096;
+    cells_used=cells_used+7*run_stride[s];
+    if cells_used>len(cv) { fail("Draft run exceeds table capacity."); }
+    return 0;
+  }
+
+  proc run_use(s) {
+    draft_rows=run_rows[s];
+    draft_links=run_links[s];
+    var i=0;
+    while i<peer_scope {
+      peer_ids[i]=run_owner(s,i);
+      peer_order[i]=run_order[2048*s+i];
+      i=i+1;
+    }
+    return draft_index();
+  }
+
+  # Check even rows beyond this invocation's page budget. An acknowledged
+  # version must still have a counterpart, possibly enriched or retired.
+  proc run_check(src) {
+    run_use(1-src);
+    let t=pair_current[src];
+    let other=pair_current[1-src];
+    var count=tab_rows[other];
+    var live_size=0;
+    var i=0;
+    while i<tab_rows[t] {
+      let seen_=integer_at(t,0,i)<=pair_cursor[src];
+      let r=draft_find(cv[cell(t,2,i)]);
+      if r<0 {
+        if seen_ { fail("Missing acknowledged draft."); }
+        count=count+1;
+        let rows=run_rows[src];
+        let row=find_key(rows,tab_first[rows],integer_at(t,0,i));
+        if row<0 { fail("Missing local draft."); }
+        let body=cell(rows,3,row);
+        if cl[body]>=0 { live_size=live_size+cl[body]; }
+      } else {
+        let key=peer_key(integer_at(draft_rows,1,r));
+        if key<0 || run_owner(src,(key-8)/64)!=integer_at(t,1,i) {
+          fail("Saved draft belongs to another project");
+        }
+        let j=find_key(other,tab_first[other],integer_at(draft_rows,0,r));
+        if j<0 { fail("Missing approved draft evidence."); }
+        let a=cell(t,3,i);
+        let b=cell(other,3,j);
+        let f=cell(t,4,i);
+        let g=cell(other,4,j);
+        if cl[b]>=0 {
+          # Count shared live text just once. Deletion wins on either side.
+          if src==0 && cl[a]>=0 { live_size=live_size+cl[cell(draft_rows,3,r)]; }
+          if cl[a]>=0 && same_text(a,b)==0 { fail("Conflicting draft contents"); }
+          if cl[f]>=0 && cl[g]>=0 && same_text(f,g)==0 { fail("Conflicting draft family"); }
+          if seen_ && (cl[a]<0 || (cl[f]>=0 && cl[g]<0)) { fail("Stale draft acknowledgement."); }
+        }
+      }
+      i=i+1;
+    }
+    if count>4096 { fail("Too many saved drafts for checkpoint."); }
+    return live_size;
+  }
+
+  proc run_validate() {
+    let first=run_check(0);
+    if first+run_check(1)>16777216 { fail("Too much saved text for checkpoint."); }
+    return 0;
+  }
+
+  # Keep the replayed columns, releasing intermediate allocations.
+  # Text spans point into the staged KTL1 frames, never the page buffer.
+  proc run_keep(t,base,stride) {
+    if tab_rows[t]>stride { fail("Draft run exceeds row capacity."); }
+    var c=0;
+    while c<tab_width[t] {
+      let col=tab_first[t]+c;
+      let old=col_cells[col];
+      let at=base+c*stride;
+      if at!=old {
+        var i=0;
+        while i<tab_rows[t] {
+          cv[at+i]=cv[old+i];
+          cl[at+i]=cl[old+i];
+          i=i+1;
+        }
+        col_cells[col]=at;
+      }
+      c=c+1;
+    }
+    return 0;
+  }
+
+  proc run_stage(dst,scratch) {
+    run_ops[dst]=run_ops[dst]+ops_used;
+    run_cells[dst]=run_cells[dst]+ocells_used;
+    if run_ops[dst]>len(op_kind) || run_cells[dst]>len(otag) { fail("Compact before draft sync."); }
+    let count=pair_measure();
+    if count<1 { fail("Missing staged draft."); }
+    let base=run_base[dst];
+    let stride=run_stride[dst];
+    run_keep(draft_rows,base,stride);
+    run_keep(draft_links,base+4*stride,stride);
+    cells_used=scratch;
+    run_high[dst]=peer_high;
+    run_target[run_frames]=dst;
+    run_start[run_frames]=pair_start;
+    run_length[run_frames]=pair_size;
+    run_frames=run_frames+1;
+    pair_size=0;
+    return 0;
+  }
+
+  proc run_page(src) {
+    if pair_cursor[src]==run_high[src] { return 0; }
+    if pair_generation>=9223372036854775807 { fail("Draft generation exhausted."); }
+    run_use(src);
+    out_n=0;
+    pair_last=pair_cursor[src];
+    peer_export(pair_last);
+    let rows=load32(out,12+pair_scope);
+    if rows==0 || out_n>529048 { fail("Missing draft page."); }
+    copybytes(arena,run_packet,out,0,out_n);
+    peer_at=run_packet;
+    peer_end=run_packet+out_n;
+    run_use(1-src);
+    ops_used=0;
+    ocells_used=0;
+    peer_nchanges=0;
+    peer_high=0;
+    peer_o=0;
+    var i=0;
+    while i<len(peer_links) { peer_links[i]=0; i=i+1; }
+    let scratch=cells_used;
+    let next=peer_import(pair_cursor[src],pair_scope);
+    if next!=pair_last || next<=pair_cursor[src] { fail("Incorrect draft acknowledgement."); }
+    if pair_size>0 { run_stage(1-src,scratch); }
+    pair_cursor[src]=next;
+    pair_generation=pair_generation+1;
+    run_pages[src]=run_pages[src]+1;
+    run_count[src]=run_count[src]+rows;
+    return 0;
+  }
+
+  proc run_pending() {
+    if pair_cursor[0]<run_high[0] || pair_cursor[1]<run_high[1] { return 1; }
+    return 0;
+  }
+
+  proc run_hex(off) {
+    emit(34);
+    copybytes(out,out_n,arena,off,32);
+    out_n=out_n+32;
+    emit(34); emit(32);
+    return 0;
+  }
+
+  proc run_result(rounds) {
+    out_n=put(out,0,"left right epoch generation sent received rounds pages_ab pages_ba rows_ab rows_ba outcome");
+    emit(10);
+    run_hex(pair_id[0]); run_hex(pair_id[1]); run_hex(pair_epoch);
+    emit_int(pair_generation);
+    emit(32); emit_int(pair_cursor[0]); emit(32); emit_int(pair_cursor[1]);
+    emit(32); emit_int(rounds);
+    emit(32); emit_int(run_pages[0]); emit(32); emit_int(run_pages[1]);
+    emit(32); emit_int(run_count[0]); emit(32); emit_int(run_count[1]);
+    emit(32); emit(34);
+    if run_pending()==1 { out_n=put(out,out_n,"resume"); }
+    else { out_n=put(out,out_n,"complete"); }
+    emit(34); emit(10);
+    return flush();
+  }
+
+  proc run_pair() {
+    var budget=128;
+    if argc()==9 { budget=number_arg(8); }
+    if budget<1 || budget>128 { fail("Choose 1 to 128 draft rounds."); }
+    run_load(0);
+    run_load(1);
+    run_validate();
+    pair_active=1;
+    run_packet=arena_used;
+    arena_used=arena_used+529048;
+    if arena_used>len(arena) { fail("Insufficient draft page space."); }
+    var rounds=0;
+    while rounds<budget && run_pending()==1 {
+      run_page(0);
+      run_page(1);
+      rounds=rounds+1;
+    }
+    if rounds>0 {
+      run_use(0); pair_snapshot(0,0);
+      run_use(1); pair_snapshot(1,0);
+      run_validate();
+      pair_checkpoint();
+    }
+    return run_result(rounds);
+  }

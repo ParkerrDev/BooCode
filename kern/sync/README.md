@@ -1,8 +1,8 @@
 # Offline project draft exchange
 
-The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). Each invocation opens one trusted native workspace. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and projects, project_drafts and draft_families tables. It never opens the local undo table, private recovery or queue files. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
+The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). Each invocation opens one trusted native workspace or a pair of them. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and projects, project_drafts and draft_families tables. It never opens the local undo table, private recovery or queue files. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
 
-For two accessible local workspaces use [checkpointed pairs](#checkpointed-offline-draft-exchange). This adds explicit approval, durable progress, identity and generation checks and a verified page exchange. The commands below retain their original caller-managed protocol.
+For two accessible local workspaces use [checkpointed pairs](#checkpointed-offline-draft-exchange) and [run both directions](#run-both-directions). This adds explicit approval, durable progress, identity and generation checks and a verified page exchange. The commands below retain their original caller-managed protocol.
 
 Build from the repository root with a private temporary directory.
 
@@ -68,15 +68,46 @@ All commands below take absolute directory arguments. Keep A and B in the origin
 | --- | --- | --- |
 | `sync A approve B A_ID B_ID` | Approved DSP1 | Start with a fresh random epoch, generation 0 and both cursors 0. Refuse existing pair files. |
 | `sync A status B A_ID B_ID` | Same DSP1 | Verify identities, both checkpoint copies, local evidence and current mappings. Return position. |
+| `sync A run B A_ID B_ID EPOCH LAST_GENERATION [ROUNDS]` | Same DSP1 | Verify the pinned position and sync both ways. Return a run result. |
 | `sync A offer B A_ID B_ID EPOCH GENERATION ab` | Same DSP1 | One bounded page from A to B. Use `ba` for B to A. No write. |
 | `sync A apply B A_ID B_ID EPOCH GENERATION ab` | Same DSP1 followed by the entire offer | Verify and apply that page under both locks. Return position. |
 | `sync A rescan B A_ID B_ID` | Freshly approved DSP1 | Explicitly replace this pair's progress with a new epoch at zero. Leaves the drafts untouched. |
 
 A position is a Kern table body with columns `epoch generation sent received` and one row. The epoch is a 32-character lowercase hex string. Generation is a signed 64-bit counter shared by both directions. Sent is A's last acknowledged outgoing sequence. Received is B's. Only a nonempty page advances the generation, even if its changes have already merged. Use the resulting position for the next operation.
 
-Repeat offer and apply in both directions until both pages are empty. Limit a driver to 128 rounds per invocation and resume from verified progress. Keep the exact local approval, expected IDs and the latest trusted epoch and generation. Never accept a lower generation in the same epoch or a new epoch without checking who authorized a rescan. If an acknowledgement is lost, check status before retrying. With unchanged position, replay the page or obtain a fresh offer. A higher generation requires a fresh offer. A replay with old arguments fails without changing any data.
+For manual exchange repeat offer and apply in both directions until both pages are empty. Limit a driver to 128 rounds per invocation and resume from verified progress. Keep the exact local approval, expected IDs and the latest trusted epoch and generation. Never accept a lower generation in the same epoch or a new epoch without checking who authorized a rescan. If an acknowledgement is lost, check status before retrying. With unchanged position, replay the page or obtain a fresh offer. A higher generation requires a fresh offer. A replay with old arguments fails without changing any data.
 
 Each offer is ASCII `DPG1`, the two 32-byte hex IDs, the 32-byte hex epoch, an eight-byte little-endian generation, one byte (0 for ab, 1 for ba), the existing DSC1 page and a little-endian CRC32 over everything preceding the checksum. Maximum size is 529161 bytes. The DSC1 starting cursor comes from the checkpoint. Apply regenerates the entire packet from the locked source and compares every byte. Even a correctly checksummed edit, a changed source page or swapping direction invalidates it. Discard offers after use. They contain saved draft text.
+
+### Run both directions
+
+A host with an approved pair can invoke one native process. Pass separate argv entries and the original approved DSP1 bytes on stdin, then close stdin. No credentials, environment variables, home directory or external helpers are needed at runtime.
+
+```text
+sync A run B A_ID B_ID EPOCH LAST_GENERATION [ROUNDS]
+```
+
+Both paths are absolute. IDs and epoch are pinned lowercase hex strings. LAST_GENERATION is the exact decimal generation from the host's independent record. Both older and newer disk generations fail. ROUNDS is optional, 1 to 128 inclusive, default 128. The command never approves, resets, discovers projects or substitutes a newly read generation.
+
+Exit 0 returns exactly one Kern table body on stdout, LF after each line. For example, a left save with sequence 5 can become sequence 8 on the right and be acknowledged in both directions in one round.
+
+```text
+left right epoch generation sent received rounds pages_ab pages_ba rows_ab rows_ba outcome
+"11111111111111111111111111111111" "22222222222222222222222222222222" "33333333333333333333333333333333" 2 5 8 1 1 1 1 1 "complete"
+```
+
+* The first three strings echo the ordered IDs and epoch. The next three integers are the new position. Sent and received are absolute source sequences as in `status`.
+* A productive round takes up to one nonempty A to B page, then up to one B to A page using the updated B view. The seven counters after generation are decimal integers. Page and row counts cover this call, including duplicate echoes. Generation advances by exactly `pages_ab + pages_ba`. A page that only acknowledges identical saves adds no draft transaction.
+* `"complete"` means both cursors cover all approved changes under the locks. A subsequent writer may create more work. A caught-up run still verifies both stores and all evidence. It returns zero rounds, pages and rows without rewriting the checkpoints or logs.
+* `"resume"` means the budget was spent with work still pending. The position is durable. Save it and invoke the command again using that generation. No offer, cursor argument or new approval is needed.
+
+Keep the ordered IDs, exact manifest, epoch and last accepted generation in user-private durable state independent of both stores. Serialize host requests for this pair. On success check the exact header, one row, IDs, epoch, generation arithmetic, nondecreasing cursors and outcome before atomically advancing that record. Treat a nonzero exit, missing or partial reply or invalid result as unknown progress. Never lower the trusted generation or blindly adopt the result of `status`.
+
+After a lost reply, verify `status` with the pinned IDs and manifest. Reject a different epoch or lower generation. If unchanged, retry with the original evidence. A higher generation requires independent confirmation that an authorized operation could have advanced it. For one outstanding run the increase cannot exceed twice its round budget. Only after resolving this discrepancy should the host explicitly adopt the verified position and run again. If the independent record is missing, re-establish trust separately. The driver cannot establish trust from the stores themselves.
+
+The driver holds both nonblocking locks throughout. Before publishing it checks both full approved views, including acknowledged counterparts, cross-project collisions, immutable text, families and combined checkpoint capacity even beyond the requested rounds. It stages and replays the bounded pages in memory and checks the resulting views again. Validation failure returns exit 2 with a diagnostic and no response or writes. The ordinary reader and replay limits apply to both views and staged transactions together. A lower round budget can reduce staging space.
+
+The stores commit separately in page order. Each changed page gets a synced KTL1 frame. The run installs one final set of proofs and checkpoints after the log writes. A process killed between complete appends can leave a prefix of merges with the old position. Retry after verification. The same immutable versions merge idempotently. Torn logs and inconsistent checkpoint sets require the recovery steps below. A new run will never silently rescan.
 
 ### Durability and recovery
 
@@ -98,3 +129,5 @@ Run `bin/guard kern/sync/check` with the exports above. Use `P3_VERIFY_GUARDED=1
 The CLI comparison replays 216 Rust import cases with committed rows and errors, and 30 Rust export selections. The latter give valid full family IDs to the page model's short labels and omit links on tombstones. The core framing adapter's 170 invalid text cases have no direct binary counterpart. The peer tests exercise malformed binary requests separately, including invalid UTF-8. They cover differently numbered projects, stale scope and cursors, independent edits, byte preservation, deletion, competing writes, replay, interrupted appends, lost replies, corruption, restart and store compaction. No real accounts, private user data or network are involved.
 
 [Pair tests](pair_test.py) run the actual workspace creation, identity, save, edit, discard and compaction commands. They check explicit approval, malformed and rechecksummed pages, swapped directions, stale generations, rollback, private files, two-way pagination, repeated pages, interrupted publication, lost replies and explicit rescans. The fresh Rust probe also checks the exact big-endian workspace identity bytes. The two-store checkpoint and offer format is native to this offline implementation.
+
+[Run tests](run_test.py) exercise the native process with an empty environment. They check exact replies, no-op stability, stale independent evidence and coordinated rollback, conflicts beyond a one-round budget, combined limits, mixed byte and row pagination, family enrichment and concurrent edits. A 4096-row case reaches 128 rounds, compacts, resumes and verifies every row. A private instrumented build pauses after the first synced frame to test a killed process, a competing run and a waiting store writer. The ordinary binary also loses a reply after publication and recovers through explicit status verification.

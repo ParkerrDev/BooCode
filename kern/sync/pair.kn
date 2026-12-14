@@ -15,6 +15,22 @@
     return 0;
   }
 
+  # A run holds both locks from replay through publication. Every staged
+  # frame was already replayed and checked against the receiver in memory.
+  proc pair_publish_run() {
+    var i=0;
+    while i<run_frames {
+      let dst=run_target[i];
+      pair_path(dst);
+      log_valid=run_log[dst];
+      log_size=log_valid;
+      publish_frame(run_start[i],run_length[i]);
+      run_log[dst]=log_valid+12+run_length[i];
+      i=i+1;
+    }
+    return 0;
+  }
+
   proc pair_checkpoint() {
     if len(arena)-arena_used<4194304 { fail("Insufficient draft checkpoint space."); }
     pair_seal(0);
@@ -33,9 +49,10 @@
     pair_value(t,10,0,pair_digest[1],64);
     let start=encode_table(t);
     let size=arena_used-start;
-    # The receiver is still selected. Commit first, then fence both
+    # Commit the selected receiver or the planned run, then fence both
     # logs, including a retry after a writer died before its sync.
     if pair_size>0 { publish_frame(pair_start,pair_size); }
+    pair_publish_run();
     var i=0;
     while i<2 {
       pair_path(i);
@@ -100,37 +117,5 @@
       pair_cursor[direction]=next;
       pair_checkpoint();
     }
-    return pair_result();
-  }
-
-  proc pair_run(op) {
-    if (op<=3 && argc()!=6) || (op>=4 && argc()!=9) { fail("Invalid draft pair arguments."); }
-    peer_end=read_up_to(0,700001);
-    if peer_end<8 || peer_end>700000 || !is(arena,4,"DSP1") { fail("Invalid draft scope."); }
-    let count=load32(arena,4);
-    pair_scope=8+64*count;
-    if count<1 || count>2048 || peer_end<pair_scope || (op!=5 && peer_end!=pair_scope) {
-      fail("Approve an exact nonempty project list.");
-    }
-    try meta(query,put(query,0,"/proc/self"),1,info) else { fail("Cannot verify local user."); }
-    pair_uid=info[2];
-    pair_open(0,1);
-    pair_open(1,3);
-    if cmpbytes(arena,pair_id[0],arena,pair_id[1],32)==0 { fail("Choose another workspace."); }
-    if op<=2 { pair_reset(2-op); } else { pair_resume(); }
-    var direction=0;
-    if op>=4 {
-      if arg(6,pair_arg)!=32 || cmpbytes(pair_arg,0,arena,pair_epoch,32)!=0 ||
-         number_arg(7)!=pair_generation { fail("Stale draft generation."); }
-      let n=arg(8,want);
-      if is(want,n,"ba") { direction=1; }
-      else { if !is(want,n,"ab") { fail("Choose ab or ba."); } }
-    }
-    pair_load(direction);
-    if op>=4 { pair_offer(direction); }
-    pair_load(1-direction);
-    if op<=2 { pair_checkpoint(); }
-    if op==4 { return flush(); }
-    if op==5 { return pair_apply(direction); }
     return pair_result();
   }

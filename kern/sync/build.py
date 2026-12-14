@@ -75,7 +75,8 @@ def source():
                       "  proc " + digest_code,
                       (HERE / "projects.kn").read_text(), merge(core), (HERE / "page.kn").read_text(),
                       (HERE / "pair_files.kn").read_text(), (HERE / "evidence.kn").read_text(),
-                      (HERE / "pair.kn").read_text(), (HERE / "sync.kn").read_text()])
+                      (HERE / "pair.kn").read_text(), (HERE / "run.kn").read_text(),
+                      (HERE / "sync.kn").read_text()])
 
 
 if __name__ == "__main__":

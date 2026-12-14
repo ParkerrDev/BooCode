@@ -99,7 +99,7 @@
     return 0;
   }
 
-  proc pair_snapshot(side_,verify) {
+  proc pair_measure() {
     var r=0;
     var count=0;
     var total=0;
@@ -112,8 +112,13 @@
       r=r+1;
     }
     if count>4096 || total>16777216 { fail("Too many saved drafts for checkpoint."); }
+    return count;
+  }
+
+  proc pair_snapshot(side_,verify) {
+    let count=pair_measure();
     let t=pair_table(pair_fields(),451,0,count);
-    r=0;
+    var r=0;
     var i=0;
     while r<tab_rows[draft_rows] {
       let project=integer_at(draft_rows,1,r);
