@@ -8,3 +8,5 @@
   # Optional in-memory handover, never part of the recovery snapshot.
   buf edit_wire[4208744];
   var live_base;
+  var dictionary_loaded;
+  var editor_warning;

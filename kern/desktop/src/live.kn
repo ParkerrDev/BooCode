@@ -247,7 +247,7 @@
       return 1;
     }
     if revision_table >= 0 && (key == 17 || (revision_depth > 0 && key != 0 && key != 1 &&
-       key != 19 && key != 20 && (key != 11 || mods != 2 || drafts[0] != 97))) { return 0; }
+       key != 19 && key != 20 && key != 35 && (key != 11 || mods != 2 || drafts[0] != 97))) { return 0; }
     if shelf_rows >= 0 && ((sent_table < 0 && shelf_edit == 0) || key == 17) { return 0; }
     if key == 17 && mods <= 1 {
       wheel(x, y, mods);

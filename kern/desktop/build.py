@@ -74,6 +74,7 @@ def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     libraries = [f'include "rune/{part}.kn"' for part in (
         "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "field/word", "word/data", "word/rules", "word/layout",
         "linebreak/data", "linebreak/rules", "linebreak/layout",
         "font/rules", "font/unicode_rules", "font/compositions", "font/layout",
         "grapheme/properties", "grapheme/rules", "field/cluster", "grapheme/layout",
@@ -101,12 +102,15 @@ def source():
                "  buf gb_text[1048576];", "  buf gb_stops: GraphemeStops[1];",
                "  buf break_bytes[131072];", "  buf break_flags[131072];", "  words break_size[512];",
                "  buf atom_face[1048577];", "  buf cached_face[131072];",
-               'include "rune/grapheme/scan.kn"',
+               'include "rune/word/storage.kn"', 'include "rune/grapheme/scan.kn"',
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
         "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
     ))
     imports.extend(('include "rune/linebreak/lookup.kn"', 'include "rune/linebreak/scan.kn"', projection))
+    imports.extend(f'include "rune/word/{part}.kn"' for part in (
+        "lookup", "decode", "select", "dictionary", "runs", "motion",
+    ))
     body[1:1] = imports
     return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
 

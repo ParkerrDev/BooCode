@@ -10,16 +10,12 @@
     return gb_stops[0].following;
   }
 
-  proc replace_draft(r, action, s, length_, kind) {
+  proc replace_range(r, action, s, dest, kind) {
     let cell = draft_cell(r);
     let old = ca[cell];
     let n = cb[cell];
     let a = anchors[r];
     let b = carets[r];
-    var dest = length_;
-    if action != 11 {
-      dest = adjacent(old, n, b, action);
-    }
     let start = field_edit(n, a, b, action, dest, 0, 0);
     let removed = field_edit(n, a, b, action, dest, 0, 1);
     let added = field_edit(n, a, b, action, dest, 0, 2);
@@ -28,7 +24,7 @@
       fail("invalid editor range");
     }
     let size_ = n - removed + added;
-    if live_base > 0 && fits_edit(r, size_) == 0 { return 0; }
+    if live_base > 0 && fits_edit(r, size_) == 0 { editor_warning = 3; return 0; }
     if base_ap + size_ > len(ar) {
       fail("draft exceeds arena");
     }
@@ -45,7 +41,84 @@
     return 0;
   }
 
+  proc replace_draft(r, action, s, length_, kind) {
+    var dest = length_;
+    if action != 11 {
+      let cell = draft_cell(r);
+      dest = adjacent(ca[cell], cb[cell], carets[r], action);
+    }
+    return replace_range(r, action, s, dest, kind);
+  }
+
+  # Word lookup needs a dictionary only for adjacent complex scripts.
+  # Never open or index the vocabulary during ordinary startup or typing.
+  proc load_words() {
+    dictionary_loaded = 1;
+    let path_n = arg(0, path);
+    try let fd = open(path, put(path, path_n, ".words")) else { return 0; }
+    var used = 0;
+    var more = 1;
+    while used < len(wd_lexicon) && more == 1 {
+      let got = read(fd, wd_lexicon, used, len(wd_lexicon) - used);
+      if got == 0 { more = 0; }
+      used = used + got;
+    }
+    close(fd);
+    if used != 7304555 { return 0; }
+    return wd_index(used);
+  }
+
+  proc word_stops(cell, focus, select_) {
+    let n = cb[cell];
+    if n > len(wd_text) { editor_warning = 1; return 0; }
+    copybytes(wd_text, 0, ar, ca[cell], n);
+    if wd_seek(n, focus, 18) == 0 || select_ == 1 { return 1; }
+    if dictionary_loaded == 0 {
+      load_words();
+      if wd_seek(n, focus, 18) == 0 { return 1; }
+    }
+    editor_warning = 2;
+    return 0;
+  }
+
+  proc word_key(r, key, mods) {
+    editor_warning = 0;
+    let cell = draft_cell(r);
+    let a = anchors[r];
+    let b = carets[r];
+    if key == 35 {
+      if word_stops(cell, b, 1) == 0 { return 0; }
+      anchors[r] = wd_stops[0].start;
+      carets[r] = wd_stops[0].stop;
+      edit_run[r] = 0;
+      return 0;
+    }
+    let code = field_key(key, 0, mods, 0, 3);
+    let action = code / 1000;
+    let unit = (code % 1000) / 10;
+    var dest = b;
+    if a == b || (action == 1 && code % 10 != 0) {
+      if word_stops(cell, b, 0) == 0 { return 0; }
+      dest = wd_stops[0].previous;
+      if key % 2 == 1 { dest = wd_stops[0].following; }
+    }
+    if action == 1 && (unit == 2 || unit == 3) {
+      edit_run[r] = 0;
+      anchors[r] = field_move(cb[cell], a, b, unit, code % 10, dest, 0);
+      carets[r] = field_move(cb[cell], a, b, unit, code % 10, dest, 1);
+      return 0;
+    }
+    if (action == 2 || action == 3) && unit == 1 {
+      if a == b && dest != b { edit_run[r] = 0; }
+      return replace_range(r, action, 0, dest, 2);
+    }
+    fail("invalid word action");
+  }
+
   proc edit_key(r, key, mods, s, n) {
+    if key == 35 || ((mods == 10 || mods == 11) && (key == 0 || key == 1 || key == 6 || key == 7)) {
+      return word_key(r, key, mods);
+    }
     if key == 14 && mods == 0 {
       return replace_draft(r, 11, s, n, 0);
     }

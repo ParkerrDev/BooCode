@@ -330,7 +330,7 @@ def run(scene, recovery=None):
 
     def dispatch(*event):
         window.send(*event)
-        if autosave and not page and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20):
+        if autosave and not page and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20, 35):
             autosave.changed()
         area.queue_draw()
         return True
@@ -354,6 +354,8 @@ def run(scene, recovery=None):
         event = painter.pointer_event(window, x, y, extend)
         if event[0] != 13 or not action(0, x, y):
             dispatch(*event)
+            if count == 2 and event[0] == 19:
+                word_action(35, 0)
 
     def release(_, count, x, y):
         nonlocal captured
@@ -380,6 +382,15 @@ def run(scene, recovery=None):
     def scroll(_, dx, dy):
         return not busy and bool(dy) and dispatch(17, int(dy < 0), *pointer)
 
+    def word_action(keycode, mods):
+        dispatch(keycode, mods)
+        _, (warning,) = window.action(19)
+        if warning:
+            notify({1: "Word navigation supports up to 64 KiB of text.",
+                    2: "Install the word dictionary to move between these words.",
+                    3: "This edit exceeds the window text limit."}[warning])
+        return True
+
     def key(_, keyval, code, flags):
         # The saved version may change while the writer is running.
         # Apply new typing to the same editor, never to the returned list.
@@ -402,6 +413,9 @@ def run(scene, recovery=None):
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
         if flags & Gdk.ModifierType.CONTROL_MASK:
+            word_keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}
+            if keyval in word_keys:
+                return word_action(word_keys[keyval], 10 + shift)
             if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
                 return dispatch(11, 2 + shift, 0, 0, "z")
             if keyval == Gdk.KEY_a:
