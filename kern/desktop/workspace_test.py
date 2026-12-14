@@ -89,6 +89,31 @@ def check_grid(folder):
         paint(scene, window)
 
 
+def check_created_panes(folder):
+    scene = Workspace(folder)
+    assert command(folder, "thread", "1", "Codex") == b"id\n61\n"
+    command(folder, "save-layout", "61")
+    with connect(scene) as window:
+        assert "What are we building?" in {n.text for n in window.tree}
+    command(folder, "message", "61", "first", "user", body=b"Parent question")
+    assert command(folder, "thread", "1", "Claude", "61") == b"id\n62\n"
+    command(folder, "save-layout", "62")
+    with connect(scene) as window:
+        texts = {n.text for n in window.tree}
+        assert "What should this agent do?" in texts and "Parent question" not in texts
+    command(folder, "message", "62", "second", "user", body=b"Child question")
+    command(folder, "save-layout", "62", "61")
+    command(folder, "compact")
+    with connect(scene) as window:
+        paint(scene, window)
+        assert [n.key for n in window.tree if n.key.startswith("timeline-")] == [
+            "timeline-62", "timeline-61"]
+        child, parent = (next(n for n in window.tree if n.text == text)
+                         for text in ("Child question", "Parent question"))
+        divider = next(n for n in window.tree if n.key == "columns-top")
+        assert child.rect[0] < divider.rect[0] < parent.rect[0]
+
+
 def replace_rows(folder, name, change):
     path = folder / f"{name}.ktb"
     table = decode(path.read_bytes())
@@ -133,9 +158,10 @@ def invalid(folder):
 
 
 with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as tmp:
+    check_created_panes(shutil.copytree(REF / "store", Path(tmp) / "created"))
     data = shutil.copytree(REF / "store", Path(tmp) / "test workspace")
     check_grid(data)
     check_snapshot(data)
     custom(data)
     invalid(data)
-print("desktop store: saved panes, grid, edits, compaction, Unicode, custom providers and refusals passed")
+print("desktop store: new parent and child, saved panes, grid, edits, compaction, Unicode, custom providers and refusals passed")
