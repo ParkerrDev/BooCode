@@ -1,4 +1,7 @@
-"""Exercise Linux user service refresh with isolated stores and a recording systemctl."""
+"""Exercise Linux user service refresh with isolated stores and a recording systemctl.
+
+The installed helper is a thin call to `omarchycode refresh-watchers`, so this
+runs the CLI's own checks against real watcher processes."""
 import fcntl
 import os
 from pathlib import Path
@@ -50,11 +53,11 @@ else:
 '''
 
 
-def exercise(home, helper, kind, locks):
+def exercise(home, helper, kind, locks, source):
     binary = home/'.local/bin'
     binary.mkdir(parents=True)
     cli = binary/'omarchycode'
-    shutil.copy2(ROOT/'target/release/omarchycode', cli)
+    shutil.copy2(source, cli)
     alias = binary/'tasto'
     alias.symlink_to(cli.name)
     unit = 'pbraincode-' + kind + '.service'
@@ -92,7 +95,7 @@ def exercise(home, helper, kind, locks):
 
             assert not run(), 'a current process should keep running'
             cli.unlink()
-            shutil.copy2(ROOT/'target/release/omarchycode', cli)
+            shutil.copy2(source, cli)
             assert not run(ActiveState='inactive')
             assert not run(DropInPaths='/custom.conf')
             assert not run(FragmentPath=home/'other.service')
@@ -109,8 +112,10 @@ def exercise(home, helper, kind, locks):
 
 
 if __name__ == '__main__':
+    # tests/watchers.py [HELPER [CLI]]. The helper only calls the CLI it finds in HOME.
     helper = Path(sys.argv[1]).resolve() if sys.argv[1:] else ROOT/'bin/refresh-watchers'
+    source = Path(sys.argv[2]).resolve(strict=True) if sys.argv[2:] else ROOT/'target/release/omarchycode'
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp)/'reviews', helper, 'upstream', ['upstream.lock', 'ports.lock'])
-        exercise(Path(temp)/'alerts', helper, 'alerts', ['actions.lock', 'reviews.lock'])
+        exercise(Path(temp)/'reviews', helper, 'upstream', ['upstream.lock', 'ports.lock'], source)
+        exercise(Path(temp)/'alerts', helper, 'alerts', ['actions.lock', 'reviews.lock'], source)
     print('PASS current, inactive, custom and busy services stayed put, both idle old services refreshed under lock')

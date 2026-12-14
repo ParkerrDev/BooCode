@@ -166,6 +166,11 @@ fn run() -> Result<()> {
             let svg = include_str!("../assets/icon-symbolic.svg").replace("currentColor", &accent);
             write!(io::stdout(), "{svg}")?;
         }
+        // Installers run this after replacing the CLI. Watchers are Linux user services.
+        #[cfg(target_os = "linux")]
+        "refresh-watchers" => refresh_watchers()?,
+        #[cfg(not(target_os = "linux"))]
+        "refresh-watchers" => (),
         "openair-plugin" => openair::adapter()?,
         "openair-ready" => openair::ready(&Store::open()?, rest)?,
         "delegate" | "children" | "collect" => children::run(&Store::open()?, cmd, rest)?,
@@ -175,6 +180,28 @@ fn run() -> Result<()> {
         "recovery" => recovery(&Store::open()?, rest)?,
         "preferences" => preferences(&Store::open()?, rest)?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
+    }
+    Ok(())
+}
+
+/// Restart idle watchers still running the replaced CLI and say what happened.
+#[cfg(target_os = "linux")]
+fn refresh_watchers() -> Result<()> {
+    use omarchycode::services::Outcome;
+    let Some(home) = env::var_os("HOME") else {
+        return Ok(());
+    };
+    for report in omarchycode::services::refresh_watchers(Path::new(&home)) {
+        match report.outcome {
+            Outcome::Refreshed => writeln!(io::stdout(), "Refreshed {}", report.unit)?,
+            Outcome::Unchanged => (),
+            Outcome::Deferred(reason) => writeln!(
+                io::stderr(),
+                "Service refresh deferred for {} ({reason}). \
+                 Run ~/.local/share/omarchycode/refresh-watchers when idle.",
+                report.unit
+            )?,
+        }
     }
     Ok(())
 }
