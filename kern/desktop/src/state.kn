@@ -1,6 +1,19 @@
   # The sample state the view reads: the tables of the state file.
 
   proc state_tables() {
+    harness_table = find_table(put(name, 0, "harness"));
+    firsts_table = find_table(put(name, 0, "firsts"));
+    if firsts_table >= 0 {
+      let c = column(firsts_table, put(name, 0, "message"));
+      var i = 0;
+      var last = 0;
+      while i < tb_rows[firsts_table] {
+        let id = int_cell(firsts_table, i, c);
+        if id <= last { fail("invalid first request order"); }
+        last = id;
+        i = i + 1;
+      }
+    }
     revision_table = find_table(put(name, 0, "revision"));
     if revision_table >= 0 {
       if tb_rows[revision_table] != 1 { fail("invalid revision page"); }

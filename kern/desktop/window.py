@@ -9,6 +9,7 @@ import subprocess
 
 from host import HERE, Display, Workspace
 from catalog import Catalog
+from harness import Harness
 from revision import Revision
 from paint import Painter
 from recovery import Autosave, Recovery
@@ -141,7 +142,7 @@ def run(scene, recovery=None):
             resume(error)
         else:
             previous, display = display, replacement
-            if revision:
+            if revision or (page and window.tree[0].key == "harness-settings"):
                 page.close()
                 page = revision = None
             window = display.window
@@ -239,7 +240,7 @@ def run(scene, recovery=None):
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
-    def change_workspace(request, body=None):
+    def change_workspace(request, body=None, *, launch=None):
         nonlocal busy
 
         def transition(error):
@@ -247,7 +248,10 @@ def run(scene, recovery=None):
                 resume(error)
                 return
             state = display.window.handover()
-            future = worker.submit(Display, scene, state, request, recovery, body=body)
+            if launch is not None:
+                future = worker.submit(Harness(scene).apply, state, launch, recovery)
+            else:
+                future = worker.submit(Display, scene, state, request, recovery, body=body)
             future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
 
         busy = True
@@ -314,6 +318,14 @@ def run(scene, recovery=None):
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
         if revision or name == "message":
             return handle_message(name, args)
+        if name == "harness":
+            busy = True
+            area.set_cursor_from_name("progress")
+            future = worker.submit(Harness(scene).page)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        if name == "set-harness":
+            return change_workspace(None, launch=args)
         if page or name in ("catalog", "empty"):
             return handle_catalog(name, args)
         if name == "pass":
@@ -404,6 +416,10 @@ def run(scene, recovery=None):
             else:
                 notify("Input paused while the workspace is busy.")
             return True
+        if page and window.tree[0].key == "harness-settings" and keyval != Gdk.KEY_Escape:
+            if control != Gdk.ModifierType.CONTROL_MASK or keyval not in (
+                    Gdk.KEY_h, Gdk.KEY_r, Gdk.KEY_1, Gdk.KEY_2, Gdk.KEY_q):
+                return True
         if captured and keyval == Gdk.KEY_Escape:
             cancel()
             return True
@@ -427,7 +443,7 @@ def run(scene, recovery=None):
                     area.get_root().close()
                     return True
                 keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
-                        Gdk.KEY_s: 13, Gdk.KEY_p: 14,
+                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_h: 72,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
             return False

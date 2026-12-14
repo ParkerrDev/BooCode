@@ -30,6 +30,10 @@
     let hit = pick(f32(x), f32(y));
     if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
     let r = active_row();
+    if workspace_key(hit, put(name, 0, "settings")) == 1 || workspace_key(hit, put(name, 0, "settings-bar")) == 1 ||
+       workspace_key(hit, put(name, 0, "providers")) == 1 { return workspace_reply(put(out, 0, "harness")); }
+    let switch_id = workspace_id(hit, put(name, 0, "harness-switch-"));
+    if switch_id > 0 { return harness_switch(switch_id); }
     if workspace_key(hit, put(name, 0, "prompts")) == 1 { return shelf_request(r, 0); }
     if workspace_key(hit, put(name, 0, "split")) == 1 { return workspace_request(1, r, 0, 0); }
     if workspace_key(hit, put(name, 0, "delegate")) == 1 { return workspace_request(2, r, 0, 0); }
@@ -43,6 +47,7 @@
     while i < tb_rows[st_panes] {
       let number_ = pane_number(i);
       let pos = putnum(name, put(name, 0, "pane-"), number_);
+      if workspace_key(hit, put(name, pos, "/providers")) == 1 { return workspace_reply(put(out, 0, "harness")); }
       if workspace_key(hit, put(name, pos, "/prompts")) == 1 { return shelf_request(i, 0); }
       if workspace_key(hit, put(name, pos, "/save-draft")) == 1 { return shelf_request(i, 1); }
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
@@ -71,9 +76,11 @@
       editor_warning = 0;
       return workspace_reply(putnum(out, put(out, 0, "warning "), warning));
     }
+    if harness_table >= 0 { return harness_action(key); }
     if revision_table >= 0 { return revision_action(key); }
     if shelf_rows >= 0 { return shelf_action(key); }
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
+    if key == 72 { return workspace_reply(put(out, 0, "harness")); }
     if key == 13 { return shelf_request(active_row(), 1); }
     if key == 14 { return shelf_request(active_row(), 0); }
     if key == 16 { return shelf_capacity(load32(packet, 8)); }
