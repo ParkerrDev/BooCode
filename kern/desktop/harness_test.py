@@ -3,12 +3,13 @@ from contextlib import closing
 from pathlib import Path
 import shutil
 import tempfile
+from unittest.mock import patch
 
 import cairo
 
 from harness import Harness
 from host import Workspace, connect
-from paint import Painter
+from paint import Painter, PangoCairo
 from panes_test import ORIGINAL, click, fixture, image, point, store
 from forms.log import read
 from forms.storage import encode
@@ -27,7 +28,16 @@ def draw(scene, w):
     width, height = w.tree[0].rect[2:]
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(width), int(height))
     painter = Painter(scene)
-    painter.draw(cairo.Context(surface), w)
+    render = PangoCairo.show_layout
+
+    def show(ctx, layout):
+        text = layout.get_text()
+        if w.tree[0].key == "harness-settings" or text.startswith(("Use P3 Code", "Use Harness")):
+            assert not layout.is_ellipsized(), (text, width, height)
+        render(ctx, layout)
+
+    with patch.object(PangoCairo, "show_layout", show):
+        painter.draw(cairo.Context(surface), w)
     assert len(set(surface.get_data().cast("I")[::37])) > 4
     return painter
 

@@ -41,6 +41,13 @@
     return put(ar, at, "Harness default");
   }
 
+  # Allow for GTK's per-glyph pixel rounding on short labels.
+  proc harness_label(style, end) {
+    text(style, end);
+    npr[made] = f32(6);
+    return 0;
+  }
+
   proc first_caption(i, id) {
     if i < 0 { return 0; }
     let t = firsts_table;
@@ -67,7 +74,7 @@
     paint_kind[cur] = 2;
     height(cur, 24);
     padx(cur, 8);
-    text(0, mode_label(put(ar, ap, "Use "), 1 - current));
+    harness_label(0, mode_label(put(ar, ap, "Use "), 1 - current));
     return up();
   }
 
@@ -91,7 +98,7 @@
       paint_kind[cur] = 2;
       style = 5;
     }
-    text(style, mode_label(ap, option));
+    harness_label(style, mode_label(ap, option));
     return up();
   }
 
@@ -104,11 +111,11 @@
     gap(cur, 10);
     center_y(cur);
     if key == 2 {
-      text(5, put(ar, ap, "Codex"));
-      text(0, put(ar, ap, "Switch with Ctrl+1"));
+      harness_label(5, put(ar, ap, "Codex"));
+      harness_label(0, put(ar, ap, "Switch with Ctrl+1"));
     } else {
-      text(5, put(ar, ap, "Claude Code"));
-      text(0, put(ar, ap, "Switch with Ctrl+2"));
+      harness_label(5, put(ar, ap, "Claude Code"));
+      harness_label(0, put(ar, ap, "Switch with Ctrl+2"));
     }
     up();
     row();
@@ -133,12 +140,12 @@
     row();
     full_w(cur);
     center_y(cur);
-    text(8, put(ar, ap, "Future turns"));
+    harness_label(8, put(ar, ap, "Future turns"));
     leaf(0);
     grow(made);
     button(put(ar, ap, "harness-back"));
     paint_kind[cur] = 2;
-    text(1, put(ar, ap, "Back"));
+    harness_label(1, put(ar, ap, "Back"));
     up();
     up();
     if !compact {
