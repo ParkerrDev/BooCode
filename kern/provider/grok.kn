@@ -46,22 +46,47 @@
     return queued(end);
   }
 
-  # The first reject_once in the first 32 options is authoritative.
-  # No choice can open a permission ticket or grant access here.
-  proc rejection() {
-    if grokEvent[0].params.options.kind!=6 { return -1; }
-    let n=grokEvent[0].params.options.length;
-    if decodeMore(grokEvent[0].params.options.start,n)!=0 { return -1; }
-    try let count=json(grokOptions,text,cursor,nested,0,n) else { return -1; }
+  proc findChoice(count,width) {
     var i=0;
-    while i<count && i<len(grokOptions) {
-      if same(grokOptions[i].kind.start,grokOptions[i].kind.length,put(lit,0,"reject_once"))==1 {
+    while i<count && i<32 {
+      if same(grokOptions[i].kind.start,grokOptions[i].kind.length,width)==1 {
         if grokOptions[i].optionId.length<1 || grokOptions[i].optionId.length>256 { return -1; }
         return i;
       }
       i=i+1;
     }
     return -1;
+  }
+
+  proc uniqueChoice(index,count) {
+    if index<0 { return 1; }
+    let n=grokOptions[index].optionId.length;
+    var i=0;
+    while i<count && i<len(grokOptions) {
+      if i!=index && grokOptions[i].optionId.length==n &&
+         cmpbytes(text,grokOptions[index].optionId.start,text,grokOptions[i].optionId.start,n)==0 {
+        return 0;
+      }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc grokPermission() {
+    if boundary()!=0 { return 1; }
+    if bit(grokEvent[0].params.present,4u)==0u { return 32; }
+    if grokEvent[0].params.options.kind!=6 { return sendChoice(-1); }
+    let n=grokEvent[0].params.options.length;
+    if decodeMore(grokEvent[0].params.options.start,n)!=0 { return sendChoice(-1); }
+    try let count=json(grokOptions,text,cursor,nested,0,n) else { return sendChoice(-1); }
+    # Choose from the first 32, but check for ID aliases in the whole offer.
+    if count>len(grokOptions) { return sendChoice(-1); }
+    denyIndex=findChoice(count,put(lit,0,"reject_once"));
+    allowIndex=findChoice(count,put(lit,0,"allow_once"));
+    if uniqueChoice(denyIndex,count)==0 { return sendChoice(-1); }
+    if review[0].waitMs==0 || fds[3]<0 || allowIndex<0 ||
+       uniqueChoice(allowIndex,count)==0 || describeCall()==0 { return sendChoice(denyIndex); }
+    return ask();
   }
 
   proc grokReply(active) {
@@ -74,30 +99,14 @@
     if n>0 { copybytes(wire,320,text,grokEvent[0].id.start,n); }
     if active==1 && same(grokEvent[0].method.start,grokEvent[0].method.length,
                          put(lit,0,"session/request_permission"))==1 {
-      boundary();
-      if bit(grokEvent[0].params.present,4u)==0u { return 32; }
-      grokResponse[0].present=7u;
-      grokResponse[0].result.outcome.outcome.start=8;
-      let i=rejection();
-      if i<0 {
-        grokResponse[0].result.outcome.present=1u;
-        grokResponse[0].result.outcome.outcome.length=put(wire,8,"cancelled")-8;
-      } else {
-        grokResponse[0].result.outcome.present=3u;
-        grokResponse[0].result.outcome.outcome.length=put(wire,8,"selected")-8;
-        grokResponse[0].result.outcome.optionId.start=32;
-        let k=grokOptions[i].optionId.length;
-        grokResponse[0].result.outcome.optionId.length=k;
-        copybytes(wire,32,text,grokOptions[i].optionId.start,k);
-      }
+      return grokPermission();
     } else {
       grokResponse[0].present=11u;
       grokResponse[0].error.code=-32601;
       grokResponse[0].error.message.start=8;
       grokResponse[0].error.message.length=put(wire,8,"Unsupported request")-8;
     }
-    try let end=jsonwrite(input,pending,grokResponse,0,wire) else { return 19; }
-    return queued(end);
+    return sendGrokResponse();
   }
 
   proc grokTool() {
@@ -129,10 +138,10 @@
     if grokEvent[0].params.update.kind!=5 { return 33; }
     let width=grokEvent[0].params.update.length;
     if decodeMore(grokEvent[0].params.update.start,width)!=0 { return 19; }
-    try let count=json(grokUpdate,text,cursor,nested,0,width) else { return 19; }
+    if readUpdate(width)!=0 { return 19; }
     let at=grokUpdate[0].sessionUpdate.start;
     let n=grokUpdate[0].sessionUpdate.length;
-    if count!=1 || n<=0 { return 33; }
+    if n<=0 { return 33; }
     if same(at,n,put(lit,0,"tool_call"))==1 || same(at,n,put(lit,0,"tool_call_update"))==1 {
       return grokTool();
     }
@@ -264,6 +273,7 @@
     if code==38 { say("failed Grok ended without a reply"); }
     if code==39 { say("failed Unexpected Grok response"); }
     if code==40 { say("failed Missing Grok response"); }
+    if code==42 { say("failed Invalid permission decision"); }
     if code==41 { say("failed Incompatible Grok agent protocol"); }
     return 1;
   }

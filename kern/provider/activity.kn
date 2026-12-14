@@ -4,10 +4,11 @@
     requested=1;
     if size>0 {
       size=0;
-      write(1,lit,0,put(lit,0,"preview 2:"));
-      byte(1,10);
-      byte(1,10);
-      byte(1,10);
+      let end=put(lit,0,"preview 2:");
+      lit[end]=10;
+      lit[end+1]=10;
+      lit[end+2]=10;
+      try write(1,lit,0,end+3) else { return 1; }
     }
     return 0;
   }
@@ -22,7 +23,7 @@
     }
     if i==tools {
       if tools==len(history) || labelEnd+n+titleLen>len(labels) { return 19; }
-      if rpc==2 { boundary(); }
+      if rpc==2 && boundary()!=0 { return 1; }
       history[i].key.start=labelEnd;
       history[i].key.length=n;
       copybytes(labels,labelEnd,text,at,n);

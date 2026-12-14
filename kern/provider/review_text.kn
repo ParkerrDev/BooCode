@@ -1,0 +1,152 @@
+  # Decode the validated JSON object in nested. Reuse one schema for
+  # tool calls, updates and string tokens in a permission description.
+  proc readUpdate(n) {
+    try let count=json(grokUpdate,text,cursor,nested,0,n) else { return 19; }
+    if count!=1 { return 33; }
+    return 0;
+  }
+
+  proc quotedDetail(at,n) {
+    if n>len(description) || n>len(fields)-fieldEnd { return 0; }
+    copybytes(fields,fieldEnd,text,at,n);
+    let k=quoteField(fieldEnd,n);
+    if k<0 || k>len(description)-descLen { return 0; }
+    copybytes(description,descLen,scratchJson,5,k);
+    descLen=descLen+k;
+    return 1;
+  }
+
+  proc keyOrder(a,b) {
+    var n=members[a].key.length;
+    if members[b].key.length<n { n=members[b].key.length; }
+    let cmp=cmpbytes(text,members[a].key.start,text,members[b].key.start,n);
+    if cmp!=0 { return cmp; }
+    return members[a].key.length-members[b].key.length;
+  }
+
+  # Sort each completed object by decoded key, as serde_json does.
+  # Reject duplicate keys instead of displaying an ambiguous request.
+  proc finishObject(first) {
+    if first==memberCount { return 1; }
+    var i=first;
+    while i<memberCount {
+      var j=i;
+      while j>first && keyOrder(i,indices[j-1])<0 {
+        indices[j]=indices[j-1];
+        j=j-1;
+      }
+      if j>first && keyOrder(i,indices[j-1])==0 { return 0; }
+      indices[j]=i;
+      i=i+1;
+    }
+    var end=0;
+    i=first;
+    while i<memberCount {
+      let k=indices[i];
+      var stopAt=descLen;
+      if k+1<memberCount { stopAt=members[k+1].offset-1; }
+      let n=stopAt-members[k].offset;
+      if i>first { scratch[end]=44; end=end+1; }
+      copybytes(scratch,end,description,members[k].offset,n);
+      end=end+n;
+      i=i+1;
+    }
+    copybytes(description,members[first].offset,scratch,0,end);
+    memberCount=first;
+    return 1;
+  }
+
+  proc skipSpace(at,end) {
+    var i=at;
+    while i<end && text[i]<=32 { i=i+1; }
+    return i;
+  }
+
+  proc detailString(at,end) {
+    var i=at+1;
+    while i<end && text[i]!=34 {
+      if text[i]==92 { i=i+1; }
+      i=i+1;
+    }
+    if i>=end { return -1; }
+    let n=i+1-at;
+    let prefix=put(nested,0,"{");
+    nested[prefix]=34;
+    let k=put(nested,prefix+1,"title");
+    nested[k]=34;
+    nested[k+1]=58;
+    copybytes(nested,k+2,text,at,n);
+    nested[k+2+n]=125;
+    if readUpdate(k+3+n)!=0 { return -1; }
+    let start=grokUpdate[0].title.start;
+    let width=grokUpdate[0].title.length;
+    let next=skipSpace(i+1,end);
+    if next<end && text[next]==58 {
+      if memberCount>=len(members) { return -1; }
+      members[memberCount].offset=descLen;
+      members[memberCount].key.start=start;
+      members[memberCount].key.length=width;
+      memberCount=memberCount+1;
+    }
+    if quotedDetail(start,width)==0 { return -1; }
+    return next;
+  }
+
+  # The JSON reader already checked all delimiters, escapes and nesting.
+  # Compact arrays in input order and sort objects from the inside out.
+  proc detailValue(at,n,kind) {
+    if kind==1 { return quotedDetail(at,n); }
+    if n>65536 { return 0; }
+    memberCount=0;
+    var depth=0;
+    var i=at;
+    let end=at+n;
+    while i<end {
+      let b=text[i];
+      if b==34 {
+        let next=detailString(i,end);
+        if next<0 { return 0; }
+        i=next;
+      } else {
+        if b==123 {
+          if depth>=len(levels) { return 0; }
+          levels[depth]=memberCount;
+          depth=depth+1;
+        }
+        if b==125 {
+          if depth==0 { return 0; }
+          depth=depth-1;
+          if finishObject(levels[depth])==0 { return 0; }
+        }
+        if b>32 {
+          if descLen==len(description) { return 0; }
+          description[descLen]=b;
+          descLen=descLen+1;
+        }
+        i=i+1;
+      }
+    }
+    return 1;
+  }
+
+  proc describeCall() {
+    let n=grokEvent[0].params.toolCall.length;
+    if grokEvent[0].params.toolCall.kind!=5 || decodeMore(grokEvent[0].params.toolCall.start,n)!=0 ||
+       readUpdate(n)!=0 { return 0; }
+    let width=grokUpdate[0].title.length;
+    let start=grokUpdate[0].title.start;
+    let kind=grokUpdate[0].rawInput.kind;
+    descLen=put(description,0,"Grok · ");
+    if width<=0 || same(start,width,put(lit,0,"Tool request"))==1 {
+      if kind==0 { return 0; }
+      descLen=put(description,descLen,"Tool request");
+    } else {
+      if width>=len(description)-descLen { return 0; }
+      copybytes(description,descLen,text,start,width);
+      descLen=descLen+width;
+    }
+    description[descLen]=32;
+    descLen=descLen+1;
+    if kind==0 { return 1; }
+    return detailValue(grokUpdate[0].rawInput.start,grokUpdate[0].rawInput.length,kind);
+  }

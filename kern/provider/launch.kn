@@ -213,20 +213,25 @@
   }
 
   # Serialize only the parts that cross the external CLI boundary.
+  proc quoteField(at,n) {
+    quoted[0].v.start=at;
+    quoted[0].v.length=n;
+    try let k=jsonwrite(scratchJson,0,quoted,0,fields) else { return -1; }
+    # Keep the escaped string inside the one-field object {"v":...}.
+    return k-6;
+  }
+
   proc paths() {
     rootList[0]=91;
     var end=1;
     var i=0;
     while i<launch[0].roots {
       if readRoot(i)!=0 { return 64; }
-      quoted[0].v.start=roots[i].start;
-      quoted[0].v.length=roots[i].length;
-      try let k=jsonwrite(scratchJson,0,quoted,0,fields) else { return 64; }
-      # Keep the escaped string inside the one-field object {"v":...}.
+      let k=quoteField(roots[i].start,roots[i].length);
       if i>0 { rootList[end]=44; end=end+1; }
-      if end+k-6>=len(rootList)-19 { return 64; }
-      copybytes(rootList,end,scratchJson,5,k-6);
-      end=end+k-6;
+      if k<0 || end+k>=len(rootList)-19 { return 64; }
+      copybytes(rootList,end,scratchJson,5,k);
+      end=end+k;
       i=i+1;
     }
     rootList[end]=93;

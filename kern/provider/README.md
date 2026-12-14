@@ -3,7 +3,9 @@
 Run `bin/guard kern/provider/check` from the repository root on x86-64 Linux.
 The check builds `provider.kn` with `--include kern/provider --io --spawn`
 and compares stdout, stderr and status against 79 frozen Rust stream traces
-and 57 Rust launch traces.
+and 57 Rust launch traces. The interactive pipe tests use 16 additional
+Rust review traces plus eight expiry and failure cases and seven invalid
+launches. Two intentional differences are described below.
 Eight additional launch checks reject unknown protocols, relative paths,
 invalid timeouts, non-UTF-8 prompts and missing executables or directories.
 The launch suite checks 37 invalid or stalled inputs before spawn, the
@@ -32,7 +34,7 @@ diff -ru kern/provider/reference "$work/reference"
 ```
 
 The launch suite in `src/provider/kern_reference/launch.rs` uses the
-locked Rust code at `2fed4a8`. It stages synthetic files through
+locked Rust code at `c04174a`. It stages synthetic files through
 `TurnFiles::save`, selects options through `Store::turn_profile` and
 executes the resulting request. The child reports argv, cwd, selected
 environment entries, the Claude input bytes and the decoded Codex
@@ -84,8 +86,8 @@ toward both those limits and their own 10 MiB each and 80 MiB combined.
 The manifest must fit in fewer than 96 KiB and the roots environment
 entry in 128 KiB including the terminator.
 
-After the record, or immediately in the original form, stdin is a control
-pipe. Any byte cancels the group. EOF leaves the turn running. A partial
+In ordinary mode stdin becomes a control pipe after the record, or
+immediately in the original form. Any byte cancels the group. EOF leaves the turn running. A partial
 or malformed record exits 64. The consumer must drain stdout.
 The trace writes text as byte length, colon and UTF-8, preserving newlines.
 It ends with idle (exit 0), failed (1), timeout (124) or stopped (130).
@@ -153,11 +155,81 @@ nonzero child exit and the two-second shutdown grace period.
 
 Kern considers the first `reject_once` within the first 32 options.
 It cancels if that choice is absent or its ID falls outside 1 to 256
-bytes. Foreign or unsupported calls get error -32601. Rust can
-ask a user about `allow_once`. Kern stays closed even when the child offers
-it. An additional Kern test verifies that difference. No permission ticket
-is created. The launch suite compares each of the 19 option cases across
+bytes. Foreign or unsupported calls get error -32601. Ordinary launches
+never issue tickets, even for a valid `allow_once` offer. Only the explicit
+desktop mode below can select that option. The launch suite compares each of the 19 option cases across
 all three providers, including a multi-root turn with seven staged files.
+
+## Desktop API for Grok review
+
+Use private stdin and stdout pipes for one running turn. Start
+`run grok /absolute/path/to/child DEADLINE_MS --review`. Send the normal
+version 1 launch record and all of its fields, then append a little-endian
+u32 review wait in milliseconds (1 to 120,000) and the active turn's
+32 lowercase ASCII hex bytes. Use 120,000 for Rust's two-minute window.
+The overall deadline still applies. The thread ID comes from `Launch`.
+The desktop owns turn identity. Cancel the old runner on stop or replacement
+and discard its pending UI and callbacks. A new turn needs a new process.
+
+Drain stdout continuously. Read payloads by byte count, then consume one
+LF. A title can include newlines, quotes or text that looks like an event.
+Display the full description as untrusted plain text. Only the permission
+event opens a review. Never infer approval from a preview or progress text.
+
+| Stdout frame before the terminating LF | Desktop action |
+| --- | --- |
+| `permission TICKET N:WHAT` | Retain the thread, turn and ticket together. Show the N UTF-8 bytes of WHAT with separate allow-once and deny actions. |
+| `progress N:TEXT` | The same progress text as Rust, including its review hint. This carries no authority. |
+| `permission-clear TICKET` | Close the matching review. This consumes the ticket, even if sending the response to the child subsequently fails. |
+| `expired Permission request has expired` | A stale decision was ignored. Leave any newer review open. |
+| Terminal event, EOF or process failure | Discard the outstanding ticket even if no clear event arrived. |
+
+A ticket is 16 random bytes from `/dev/urandom` encoded as 32 lowercase
+hex characters. It belongs to one request and is never sent to Grok.
+Write one complete 73-byte decision to stdin after an explicit user action.
+The byte layout is `<cq32s32s` in Python struct notation.
+
+| Byte offset | Contents |
+| --- | --- |
+| 0 | ASCII `Y` for allow once or `N` for deny |
+| 1 | Positive signed little-endian i64 thread ID |
+| 9 | 32 ASCII hex bytes of the turn ID |
+| 41 | 32 ASCII hex bytes of the displayed ticket |
+
+Serialize writers. A single ASCII `!` at a frame boundary stops the turn.
+A partial decision grants nothing. An invalid opcode, malformed ID or EOF
+inside a frame fails the turn. Stale thread, turn and ticket values leave
+the current deadline unchanged. EOF between frames disables review and
+denies any outstanding request. Review expiry also denies. Denial selects
+`reject_once` if usable and otherwise sends `cancelled`. A broken child
+pipe, lost desktop reader or turn timeout stops the process group. A
+pending review holds subsequent child events until the decision is sent.
+
+### Review eligibility and limits
+
+A matching request needs a useful tool title or non-null input and an
+`allow_once` ID of 1 to 256 bytes. The first matching kind among the first
+32 options wins. Persistent choices are never selected. The description
+is `Grok · TITLE DETAIL` with a fallback title of `Tool request` and an
+empty detail when input is absent. The runner denies descriptions over
+8,192 bytes. It compacts validated input, sorts object keys by decoded
+UTF-8 and preserves array order. Input objects or arrays beyond 64 KiB
+and duplicate object keys fail closed. Numeric tokens retain their wire
+spelling, so unusual exponents and floats may differ from Rust's display.
+
+`src/provider/kern_reference/review.rs` exercises the actual Rust watch
+and decision API in disposable live turns. `review.py` drives the pipes
+and checks the child's selected option. Frozen permission and progress
+payloads escape backslashes and LF and end in a vertical bar to preserve
+trailing whitespace. Only random ticket values become `TICKET`.
+
+Two differences are asserted explicitly. If approval and rejection share
+an ID, Rust selects that ID as a rejection and the synthetic peer interprets
+it as approval. Kern cancels. It checks aliases across up to 256 options
+and cancels larger offers. On local cancellation Kern emits a clear event
+before `stopped` when the desktop is still connected. Rust drops the
+pending wait and relies on turn cleanup. Kern keeps tickets in memory
+only. No desktop, account or store integration is required to run the tests.
 
 ## Scope
 
@@ -168,7 +240,7 @@ prompt, Claude and Grok arguments and the explicit environment for roots, thread
 optional home and attachments. Codex gets the requested model, effort,
 service tier, lean overrides, writable roots and supported local images.
 The sandbox stays `workspace-write` with approval policy `never`.
-Unsolicited requests receive the same refusal as Rust. The fixture reads and checks
+Unsolicited Codex requests receive the same refusal as Rust. The fixture reads and checks
 each response before continuing. `activity.kn` pairs tool events by ID as
 in `src/work.rs`. Timing is excluded from the traces. Usage rows carry
 model, uncached input, cached input, cache writes, output, reasoning and
@@ -180,7 +252,7 @@ outgoing queue to 2 MiB. It accepts up to eight listed models and costs
 in fixed-point notation with at most six decimal places. Its decoded
 arena is 32 MiB including nested values. The Rust product still handles
 profile storage, model catalogs, persistence, file staging, notices,
-steering, hooks, other providers and interactive permission tickets.
+steering, hooks, other providers and persisted permission state.
 This runner covers watched stock profiles only. Unwatched Grok and
 custom argument lists use a different path in Rust. Grok counts up to
 262,144 lines per call and 2 MiB across all text previews. Its session

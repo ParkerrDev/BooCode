@@ -5,6 +5,8 @@ layout Launch {
   version: u32, flags: u32, thread: i64, roots: u32, files: u32,
   modelBytes: u32, effortBytes: u32, homeBytes: u32, promptBytes: u32
 }
+layout Review { waitMs: u32 }
+layout Member { key: Text, offset: i64 }
 layout RootField { length: u32 }
 layout FileField { nameBytes: u32, mimeBytes: u32, pathBytes: u32, bytes: u32 }
 
@@ -40,7 +42,25 @@ task {
   buf lit[256];
   buf scratch[16384];
   words ids[4];
-  words fds[4];
+  words fds[5];
+  words outputPipe[1];
+  buf review: Review[1];
+  buf turnKey[32];
+  buf ticket[32];
+  buf entropy[16];
+  buf decision[73];
+  var decisionBytes;
+  var reviewing;
+  var expires;
+  var allowIndex;
+  var denyIndex;
+  buf notice[17000];
+  buf description[8192];
+  var descLen;
+  buf members: Member[2048];
+  words levels[128];
+  words indices[2048];
+  var memberCount;
   var pending;
   var sent;
   var kept;
@@ -72,7 +92,7 @@ task {
   var rpc;
   buf grokEvent: GrokEvent[1];
   buf grokUpdate: GrokUpdate[1];
-  buf grokOptions: GrokOptions[32];
+  buf grokOptions: GrokOptions[256];
   buf grokResult: GrokResult[1];
   buf grokRequest: GrokRequest[1];
   buf grokResponse: GrokResponse[1];
@@ -107,11 +127,12 @@ task {
     if n<0 { return 0; }
     emitted=emitted+n;
     if rpc==0 && emitted>len(answer) { return 13; }
-    write(1,lit,0,put(lit,0,"preview "));
-    number(1,n);
-    byte(1,58);
-    write(1,text,at,n);
-    byte(1,10);
+    let end=putnum(lit,put(lit,0,"preview "),n);
+    lit[end]=58;
+    try write(1,lit,0,end+1) else { return 1; }
+    try write(1,text,at,n) else { return 1; }
+    lit[0]=10;
+    try write(1,lit,0,1) else { return 1; }
     return 0;
   }
 
@@ -182,6 +203,8 @@ task {
   include "activity.kn"
   include "claude.kn"
   include "codex.kn"
+  include "review_text.kn"
+  include "review.kn"
   include "grok.kn"
 
   proc handle(at,n) {
@@ -221,7 +244,7 @@ task {
       at=end+1;
       # A required Grok reply must reach the pipe before a later response
       # in the same read can complete the turn.
-      if rpc==2 && pending>0 {
+      if rpc==2 && (pending>0 || reviewing==1) {
         kept=used-at;
         copybytes(line,0,line,at,kept);
         buffered=kept;
@@ -238,6 +261,12 @@ task {
     try let n=read(fds[1],line,kept,len(line)-kept) else { return 1; }
     total=total+n;
     if total>33554432 { return 17; }
+    if reviewing==1 {
+      if n==0 { return 31; }
+      kept=kept+n;
+      buffered=kept;
+      return 0;
+    }
     if n==0 {
       if shut(1)!=0 { return 1; }
       if kept>0 { return handle(0,kept); }
@@ -296,7 +325,12 @@ task {
       if rpc==2 && finished==0 && fds[1]<0 { return 31; }
       if rpc==1 && finished==0 && fds[1]<0 { return 20; }
       if now>=deadline { return 2; }
+      if reviewing==1 && now>=expires {
+        let code=resolveReview(0);
+        if code!=0 { return code; }
+      }
       var wait=(deadline-now)/1000000+1;
+      if reviewing==1 && expires<deadline { wait=(expires-now)/1000000+1; }
       if fds[1]<0 && fds[2]<0 {
         let exit=status(pid);
         if exit>=0 { return 256+exit; }
@@ -305,19 +339,32 @@ task {
       }
       let outputFd=fds[1];
       if rpc==2 && pending>0 { fds[1]=-1; }
-      try let ready=waitfds(fds,4,1,wait) else { return 1; }
+      try let ready=waitfds(fds,5,1,wait) else { return 1; }
       fds[1]=outputFd;
+      if bit(ready,16)!=0 { return 43; }
+      # Buffer data that arrived during review before a decision can
+      # reopen the parser. A queued result cannot skip the response write.
+      let held=reviewing;
+      if held==1 && bit(ready,2)!=0 {
+        let code=receive();
+        if code!=0 { return code; }
+      }
       if bit(ready,8)!=0 {
-        try let n=read(0,scratch,0,1) else { return 1; }
-        if n>0 { return 3; }
-        fds[3]=-1;
+        if review[0].waitMs>0 {
+          let code=reviewControl();
+          if code!=0 { return code; }
+        } else {
+          try let n=read(0,scratch,0,1) else { return 1; }
+          if n>0 { return 3; }
+          fds[3]=-1;
+        }
       }
       if bit(ready,1)!=0 && feed()!=0 { return 1; }
       if bit(ready,4)!=0 {
         let code=drain();
         if code!=0 { return code; }
       }
-      if bit(ready,2)!=0 {
+      if held==0 && bit(ready,2)!=0 {
         let code=receive();
         if code!=0 { return code; }
       }
@@ -411,7 +458,7 @@ task {
   }
 
   proc main() {
-    if argc()!=6 && argc()!=4 { return 64; }
+    if argc()!=6 && argc()!=4 && argc()!=5 { return 64; }
     try let provider=arg(1,lit) else { return 64; }
     if is(lit,provider,"codex") { rpc=1; }
     if is(lit,provider,"grok") { rpc=2; }
@@ -424,9 +471,14 @@ task {
     if ms<1 || ms>3600000 { return 64; }
     try let now=monotonic() else { return 1; }
     inputDeadline=now+ms*1000000;
-    if argc()==4 {
+    if argc()==5 {
+      try let flag=arg(4,lit) else { return 64; }
+      if rpc!=2 || !is(lit,flag,"--review") { return 64; }
+    }
+    if argc()!=6 {
       let code=request();
       if code!=0 { return code; }
+      if argc()==5 && readReview()!=0 { return 64; }
     } else {
       if legacy()!=0 { return 64; }
     }
@@ -454,8 +506,13 @@ task {
     fds[1]=ids[2];
     fds[2]=ids[3];
     fds[3]=0;
+    fds[4]=-1;
+    if review[0].waitMs>0 { fds[4]=1; }
     let result=run(pid,inputDeadline);
     if result<256 && stop(pid)!=0 { return 1; }
+    # The desktop closed its reader. Never try to report on that pipe.
+    if result==43 { return 1; }
+    if reviewing==1 { clearReview(); }
     return report(result);
   }
 }

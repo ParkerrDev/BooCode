@@ -1,0 +1,166 @@
+  # Review is opt-in. Turn and ticket IDs use Rust's 16-byte lowercase hex form.
+  proc validKey(at) {
+    var i=at;
+    while i<at+32 {
+      let b=decision[i];
+      if !((b>=48 && b<=57) || (b>=97 && b<=102)) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc readReview() {
+    var i=0;
+    while i<Review.size {
+      if readable()==0 { return 64; }
+      try let n=read(0,review,i,Review.size-i) else { return 64; }
+      if n==0 { return 64; }
+      i=i+n;
+    }
+    if review[0].waitMs<1 || review[0].waitMs>120000 { return 64; }
+    i=0;
+    while i<32 {
+      if readable()==0 { return 64; }
+      try let n=read(0,decision,i,32-i) else { return 64; }
+      if n==0 { return 64; }
+      i=i+n;
+    }
+    if validKey(0)==0 { return 64; }
+    copybytes(turnKey,0,decision,0,32);
+    return 0;
+  }
+
+  proc newTicket() {
+    let n=put(lit,0,"/dev/urandom");
+    try let fd=open(lit,n) else { return 1; }
+    try let got=read(fd,entropy,0,16) else {
+      try close(fd) else { return 1; }
+      return 1;
+    }
+    try close(fd) else { return 1; }
+    if got!=16 { return 1; }
+    let digits=put(lit,0,"0123456789abcdef");
+    var i=0;
+    while i<16 {
+      ticket[i*2]=lit[entropy[i]/digits];
+      ticket[i*2+1]=lit[bit(entropy[i],15)];
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # The desktop must drain the event pipe. Bound a stalled reader and
+  # handle EPIPE here so the main loop can still reap the provider group.
+  proc publish(n) {
+    var i=0;
+    while i<n {
+      try let now=monotonic() else { return 1; }
+      if now>=inputDeadline { return 2; }
+      var wait=(inputDeadline-now)/1000000+1;
+      if wait>1000 { wait=1000; }
+      outputPipe[0]=1;
+      try let ready=waitfds(outputPipe,1,1,wait) else { return 1; }
+      if ready==0 { return 1; }
+      var k=n-i;
+      if k>4096 { k=4096; }
+      try write(1,notice,i,k) else { return 1; }
+      i=i+k;
+    }
+    return 0;
+  }
+
+  proc ask() {
+    if newTicket()!=0 { return 1; }
+    let prefix=put(notice,0,"permission ");
+    copybytes(notice,prefix,ticket,0,32);
+    let end=putnum(notice,put(notice,prefix+32," "),descLen);
+    notice[end]=58;
+    copybytes(notice,end+1,description,0,descLen);
+    notice[end+1+descLen]=10;
+    let a=put(scratch,0,"Permission requested · ");
+    copybytes(scratch,a,description,0,descLen);
+    scratch[a+descLen]=10;
+    let b=put(scratch,a+descLen+1,"Review with tasto permission ");
+    let width=putnum(scratch,b,launch[0].thread);
+    let next=putnum(notice,put(notice,end+descLen+2,"progress "),width);
+    notice[next]=58;
+    copybytes(notice,next+1,scratch,0,width);
+    notice[next+1+width]=10;
+    let code=publish(next+2+width);
+    if code!=0 { return code; }
+    try let now=monotonic() else { return 1; }
+    expires=now+review[0].waitMs*1000000;
+    reviewing=1;
+    return 0;
+  }
+
+  proc clearReview() {
+    reviewing=0;
+    let end=put(notice,0,"permission-clear ");
+    copybytes(notice,end,ticket,0,32);
+    notice[end+32]=10;
+    outputPipe[0]=1;
+    try let ready=waitfds(outputPipe,1,1,100) else { return 1; }
+    if ready==0 { return 1; }
+    try write(1,notice,0,end+33) else { return 1; }
+    return 0;
+  }
+
+  proc sendGrokResponse() {
+    try let end=jsonwrite(input,pending,grokResponse,0,wire) else { return 19; }
+    return queued(end);
+  }
+
+  proc sendChoice(i) {
+    grokResponse[0].present=7u;
+    grokResponse[0].result.outcome.outcome.start=8;
+    if i<0 {
+      grokResponse[0].result.outcome.present=1u;
+      grokResponse[0].result.outcome.outcome.length=put(wire,8,"cancelled")-8;
+    } else {
+      grokResponse[0].result.outcome.present=3u;
+      grokResponse[0].result.outcome.outcome.length=put(wire,8,"selected")-8;
+      grokResponse[0].result.outcome.optionId.start=32;
+      let k=grokOptions[i].optionId.length;
+      grokResponse[0].result.outcome.optionId.length=k;
+      copybytes(wire,32,text,grokOptions[i].optionId.start,k);
+    }
+    return sendGrokResponse();
+  }
+
+  proc resolveReview(allow) {
+    let code=clearReview();
+    if code!=0 { return code; }
+    if allow==1 { return sendChoice(allowIndex); }
+    return sendChoice(denyIndex);
+  }
+
+  # Each frame is one action followed by an i64 thread, turn and ticket.
+  # A stale decision cannot consume or extend the current request.
+  proc reviewControl() {
+    var want=len(decision)-decisionBytes;
+    if decisionBytes==0 { want=1; }
+    try let n=read(0,decision,decisionBytes,want) else { return 1; }
+    if n==0 {
+      fds[3]=-1;
+      if decisionBytes!=0 { return 42; }
+      if reviewing==1 { return resolveReview(0); }
+      return 0;
+    }
+    decisionBytes=decisionBytes+n;
+    if decision[0]==33 { return 3; }
+    if decision[0]!=89 && decision[0]!=78 { return 42; }
+    if decisionBytes!=len(decision) { return 0; }
+    decisionBytes=0;
+    if validKey(9)==0 || validKey(41)==0 { return 42; }
+    try let now=monotonic() else { return 1; }
+    if now>=inputDeadline { return 2; }
+    if reviewing==0 || now>=expires || load64(decision,1)!=u64(launch[0].thread) ||
+       cmpbytes(decision,9,turnKey,0,32)!=0 || cmpbytes(decision,41,ticket,0,32)!=0 {
+      let end=put(notice,0,"expired Permission request has expired");
+      notice[end]=10;
+      return publish(end+1);
+    }
+    if decision[0]==89 { return resolveReview(1); }
+    return resolveReview(0);
+  }

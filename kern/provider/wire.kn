@@ -54,7 +54,7 @@ layout Denial { code: i64, message: Text }
 layout Reject { id: Value, error: Denial }
 
 # Grok agent stdio. A null id, result or error is distinct from an absent key.
-layout GrokUpdate { sessionUpdate: Text, content: Delta, status: Text, title: Text, toolCallId: Text }
+layout GrokUpdate { sessionUpdate: Text, content: Delta, status: Text, title: Text, toolCallId: Text, rawInput: Value }
 layout GrokOptions { kind: Text, optionId: Text }
 layout GrokParams { sessionId: Text, update: Value, toolCall: Value, options: Value, present: u64 }
 layout GrokEvent { id: Value, method: Text, params: GrokParams, result: Value, error: Value, present: u64 }
