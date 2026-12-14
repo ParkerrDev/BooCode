@@ -201,29 +201,8 @@ fn find_inputs() -> Inputs {
 #[must_use]
 pub fn pieces() -> Vec<(Rule, Inputs)> {
     vec![
-        (
-            Rule {
-                name: "link_parse",
-                fields: 1,
-                run: parse,
-            },
-            parse_inputs(),
-        ),
-        (
-            Rule {
-                name: "link_markdown",
-                fields: 2,
-                run: markdown,
-            },
-            markdown_inputs(),
-        ),
-        (
-            Rule {
-                name: "link_find",
-                fields: 1,
-                run: find,
-            },
-            find_inputs(),
-        ),
+        (Rule::text("link_parse", 1, parse), parse_inputs()),
+        (Rule::text("link_markdown", 2, markdown), markdown_inputs()),
+        (Rule::text("link_find", 1, find), find_inputs()),
     ]
 }

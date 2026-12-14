@@ -17,6 +17,10 @@ thousands of cases.
 | `case_table` | Rust's `char::to_uppercase` and `to_lowercase` for every code point | 1 (the whole table) |
 | `model_name` | `src/names.rs` `model_name` | 2,670 |
 | `short_name` | `src/names.rs` `short_name` | 5,524 |
+| `local_prompt` | `src/send_grace.rs` `local_prompt` | 849 |
+| `body_valid` | `src/store.rs` `validate` | 350 |
+| `image_type` | `src/attachment_type.rs` `image_type` (raw bytes) | 906 |
+| `palette` | `src/appearance.rs` `palette`, `parse` (raw theme file bytes) | 1,315 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables,
 found through `KERN_TREE`) followed by `core.kn`, then compares every rule.
@@ -36,6 +40,13 @@ changes on purpose:
 ```sh
 cargo run --example kern_core_reference -- kern/core/reference
 ```
+
+Most rules take text. `image_type` and `palette` take raw bytes, as the Rust
+code does, so their fields are never tagged `!`; `palette` checks UTF-8
+itself, as Rust's `read_to_string` does. The example compiles
+`src/attachment_type.rs` itself through `#[path]`, since the module is
+private, and runs again with a private, empty `XDG_STATE_HOME` so the palette
+cases write their own theme file and never read the user's.
 
 Framing: a case is a fixed number of fields, each a little-endian u32 length
 and its bytes. A result is one field whose first byte is a tag: `=` a value,
@@ -73,6 +84,11 @@ range, a missing surrogate check) each fail the check.
 - Word lists (the 29 variant words of `short_name`) are one buffer of
   space-separated words; a word is a member when `findbytes` finds it with a
   space on each side. That works because words never hold spaces.
+- The three built-in palettes are a native Kern `table` converted from the
+  constants in `src/appearance.rs`, so a palette is a row number.
+- Theme files are read line by line with `findbyte`; Unicode `trim` on keys
+  and ASCII white space splitting on values are separate helpers, as in
+  Rust, and the references tell them apart.
 - Mutants: every limit (32 parts, 32 pieces, 32 dotted parts, 96
   characters, 25-byte vendors, 12-byte variant words), each family and
   alias, and the third uppercase character fails the check when changed.
@@ -87,4 +103,5 @@ range, a missing surrogate check) each fail the check.
 | No Unicode case mapping | closed by Kern `639c03f` (`text/case.kn`, Unicode 17, the version Rust 1.99 uses) |
 | No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's case tables |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
+| Task expressions have no shift or bit operators (`>>`, `&` give E71) | open: worked around with division and remainder |
 | `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |

@@ -2,6 +2,14 @@
 # cases on standard input and writes one framed result per case: a
 # little-endian u32 length, then a tag (= value, - none, ! not UTF-8) and
 # the value. Fields live in inp and are named by start and byte length.
+# The built-in palettes of src/appearance.rs: black, dark and light.
+table palettes {
+  background rail surface text muted line accent error
+  0 789516 1579032 16777215 11776947 3355443 15870336 16777215  # black
+  1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742  # dark
+  16777215 16119285 15461355 1381653 5592405 13421772 2580653 12334389  # light
+}
+
 task {
   buf inp[16777216];
   buf out[16777216];
@@ -15,6 +23,7 @@ task {
   buf vars[256];
   var nvars;
   buf word[16];
+  words pal[8];
   var o;
 
   # Found thread links: range, workspace hex offset, thread and label.
@@ -758,6 +767,202 @@ task {
     return 1;
   }
 
+  proc yes(v) {
+    if v==1 { o=put(out,o,"yes"); } else { o=put(out,o,"no"); }
+    return 1;
+  }
+
+  # local_prompt: the first white-space separated word is /brain or /github.
+  proc local_prompt(s,n) {
+    let e=s+n;
+    let a=lstrip(s,e);
+    var b=a;
+    while b<e && space(cp(b))==0 { b=b+clen(b); }
+    if same(a,b,put(lit,0,"/brain"))==1 || same(a,b,put(lit,0,"/github"))==1 { return yes(1); }
+    return yes(0);
+  }
+
+  # body_valid: some text that is not white space, at most 131072 bytes,
+  # no NUL.
+  proc body_valid(s,n) {
+    let e=s+n;
+    if lstrip(s,e)<e && n<=131072 && findbyte(inp,s,n,0)==e {
+      o=put(out,o,"ok");
+      return 1;
+    }
+    o=put(out,o,"Enter between 1 and 131072 bytes of text without NUL characters");
+    return 1;
+  }
+
+  # [s,e) begins with the k bytes of lit at offset i.
+  proc starts_at(s,e,i,k) {
+    return starts(s+i,e,k);
+  }
+
+  # image_type: the image format a file's first bytes announce, or none.
+  proc image_type(s,n) {
+    let e=s+n;
+    if n>=8 && inp[s]==137 && starts_at(s,e,1,put(lit,0,"PNG"))==1 && inp[s+4]==13 && inp[s+5]==10 && inp[s+6]==26 && inp[s+7]==10 {
+      o=put(out,o,"image/png");
+      return 1;
+    }
+    if n>=3 && inp[s]==255 && inp[s+1]==216 && inp[s+2]==255 {
+      o=put(out,o,"image/jpeg");
+      return 1;
+    }
+    if starts(s,e,put(lit,0,"GIF87a"))==1 || starts(s,e,put(lit,0,"GIF89a"))==1 {
+      o=put(out,o,"image/gif");
+      return 1;
+    }
+    if n>=12 && starts(s,e,put(lit,0,"RIFF"))==1 && starts_at(s,e,8,put(lit,0,"WEBP"))==1 {
+      o=put(out,o,"image/webp");
+      return 1;
+    }
+    if n<12 || starts_at(s,e,4,put(lit,0,"ftyp"))==0 { return 0; }
+    let b=s+8;
+    if same(b,b+4,put(lit,0,"heic"))==1 || same(b,b+4,put(lit,0,"heix"))==1 || same(b,b+4,put(lit,0,"hevc"))==1 || same(b,b+4,put(lit,0,"hevx"))==1 {
+      o=put(out,o,"image/heic");
+      return 1;
+    }
+    if same(b,b+4,put(lit,0,"mif1"))==1 || same(b,b+4,put(lit,0,"msf1"))==1 {
+      o=put(out,o,"image/heif");
+      return 1;
+    }
+    if same(b,b+4,put(lit,0,"avif"))==1 || same(b,b+4,put(lit,0,"avis"))==1 {
+      o=put(out,o,"image/avif");
+      return 1;
+    }
+    return 0;
+  }
+
+  proc quote(b) {
+    if b==34 || b==39 { return 1; }
+    return 0;
+  }
+
+  proc ascii_space(b) {
+    if b==9 || b==10 || b==12 || b==13 || b==32 { return 1; }
+    return 0;
+  }
+
+  proc hexval(b) {
+    if digit(b)==1 { return b-48; }
+    let c=alower(b);
+    if c>=97 && c<=102 { return c-87; }
+    return -1;
+  }
+
+  # A line holds mode = light, white space and quotes around the value aside.
+  proc light_line(s,e) {
+    let eq=findbyte(inp,s,e-s,61);
+    if eq>=e { return 0; }
+    let ks=lstrip(s,eq);
+    if same(ks,rstrip(ks,eq),put(lit,0,"mode"))==0 { return 0; }
+    var vs=lstrip(eq+1,e);
+    var ve=rstrip(vs,e);
+    while vs<ve && quote(inp[vs])==1 { vs=vs+1; }
+    while ve>vs && quote(inp[ve-1])==1 { ve=ve-1; }
+    return same(vs,ve,put(lit,0,"light"));
+  }
+
+  # The palette slot a theme key sets, or -1.
+  proc slot(s,e) {
+    if same(s,e,put(lit,0,"background"))==1 { return 0; }
+    if same(s,e,put(lit,0,"foreground"))==1 { return 3; }
+    if same(s,e,put(lit,0,"accent"))==1 { return 6; }
+    if same(s,e,put(lit,0,"red"))==1 { return 7; }
+    if same(s,e,put(lit,0,"dark_background"))==1 { return 1; }
+    if same(s,e,put(lit,0,"lighter_background"))==1 { return 2; }
+    if same(s,e,put(lit,0,"dark_foreground"))==1 { return 4; }
+    if same(s,e,put(lit,0,"selection"))==1 { return 5; }
+    return -1;
+  }
+
+  # A line key = "#rrggbb" or "#rgb" sets the key's palette slot.
+  proc color_line(s,e) {
+    let eq=findbyte(inp,s,e-s,61);
+    if eq>=e { return 0; }
+    var ts=eq+1;
+    while ts<e && ascii_space(inp[ts])==1 { ts=ts+1; }
+    if ts==e { return 0; }
+    var te=ts;
+    while te<e && ascii_space(inp[te])==0 { te=te+1; }
+    while ts<te && quote(inp[ts])==1 { ts=ts+1; }
+    while te>ts && quote(inp[te-1])==1 { te=te-1; }
+    if ts==te || inp[ts]!=35 { return 0; }
+    ts=ts+1;
+    let k=te-ts;
+    if k!=3 && k!=6 { return 0; }
+    var color=0;
+    var i=ts;
+    while i<te {
+      let h=hexval(inp[i]);
+      if h<0 { return 0; }
+      color=color*16+h;
+      if k==3 { color=color*16+h; }
+      i=i+1;
+    }
+    let ks=lstrip(s,eq);
+    let at=slot(ks,rstrip(ks,eq));
+    if at>=0 { pal[at]=color; }
+    return 0;
+  }
+
+  proc hex6(v) {
+    var d=1048576;
+    while d>0 {
+      let h=v/d%16;
+      if h<10 { chr(48+h); } else { chr(87+h); }
+      d=d/16;
+    }
+    return 0;
+  }
+
+  # palette: a built-in palette by name, otherwise the theme file's colors
+  # over the dark or light palette its mode names. A theme file is read up
+  # to 64 KiB and must be UTF-8 there.
+  proc palette(cs,cn,s,n) {
+    var row=1;
+    if same(cs,cs+cn,put(lit,0,"black"))==1 { row=0; }
+    if same(cs,cs+cn,put(lit,0,"light"))==1 { row=2; }
+    var parse=1;
+    if row!=1 || same(cs,cs+cn,put(lit,0,"dark"))==1 { parse=0; }
+    var e=s+n;
+    if e-s>65536 { e=s+65536; }
+    if parse==1 && utf8(inp,s,e-s)!=e { parse=0; }
+    var a=s;
+    var lines=0;
+    while parse==1 && a<e && lines<512 && row==1 {
+      let nl=findbyte(inp,a,e-a,10);
+      if light_line(a,nl)==1 { row=2; }
+      a=nl+1;
+      lines=lines+1;
+    }
+    pal[0]=palettes_background[row];
+    pal[1]=palettes_rail[row];
+    pal[2]=palettes_surface[row];
+    pal[3]=palettes_text[row];
+    pal[4]=palettes_muted[row];
+    pal[5]=palettes_line[row];
+    pal[6]=palettes_accent[row];
+    pal[7]=palettes_error[row];
+    a=s;
+    lines=0;
+    while parse==1 && a<e && lines<512 {
+      let nl=findbyte(inp,a,e-a,10);
+      color_line(a,nl);
+      a=nl+1;
+      lines=lines+1;
+    }
+    var i=0;
+    while i<8 {
+      if i>0 { chr(32); }
+      hex6(pal[i]);
+      i=i+1;
+    }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -765,7 +970,11 @@ task {
     if id==4 { return link_find(fs[0],fl[0]); }
     if id==5 { return case_table(); }
     if id==6 { return model_name(fs[0],fl[0]); }
-    return short_name(fs[0],fl[0],fs[1],fl[1]);
+    if id==7 { return short_name(fs[0],fl[0],fs[1],fl[1]); }
+    if id==8 { return local_prompt(fs[0],fl[0]); }
+    if id==9 { return body_valid(fs[0],fl[0]); }
+    if id==10 { return image_type(fs[0],fl[0]); }
+    return palette(fs[0],fl[0],fs[1],fl[1]);
   }
 
   proc main() {
@@ -780,6 +989,11 @@ task {
     if is(name,m,"case_table") { id=5; }
     if is(name,m,"model_name") { id=6; }
     if is(name,m,"short_name") { id=7; fields=2; }
+    if is(name,m,"local_prompt") { id=8; }
+    if is(name,m,"body_valid") { id=9; }
+    var text=1;
+    if is(name,m,"image_type") { id=10; text=0; }
+    if is(name,m,"palette") { id=11; fields=2; text=0; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
@@ -802,7 +1016,7 @@ task {
         if k>used-at-4 { fail("truncated field"); }
         fs[f]=at+4;
         fl[f]=k;
-        if utf8(inp,at+4,k)!=at+4+k { valid=0; }
+        if text==1 && utf8(inp,at+4,k)!=at+4+k { valid=0; }
         at=at+4+k;
         f=f+1;
       }

@@ -351,28 +351,10 @@ fn name_inputs() -> Inputs {
 pub fn pieces() -> Vec<(Rule, Inputs)> {
     vec![
         (
-            Rule {
-                name: "case_table",
-                fields: 1,
-                run: case_table,
-            },
+            Rule::text("case_table", 1, case_table),
             vec![vec![Vec::new()]],
         ),
-        (
-            Rule {
-                name: "model_name",
-                fields: 1,
-                run: model_name,
-            },
-            slug_inputs(),
-        ),
-        (
-            Rule {
-                name: "short_name",
-                fields: 2,
-                run: short_name,
-            },
-            name_inputs(),
-        ),
+        (Rule::text("model_name", 1, model_name), slug_inputs()),
+        (Rule::text("short_name", 2, short_name), name_inputs()),
     ]
 }

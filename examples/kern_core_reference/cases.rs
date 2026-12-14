@@ -4,13 +4,70 @@
 use anyhow::{Context, Result};
 use std::{fs, path::Path};
 
+/// How a rule takes its fields. Each call returns the payload, or `None`
+/// when the rule itself rejects the case.
+pub enum Run {
+    /// Every field as `&str`: a field that is not UTF-8 is tagged `!`.
+    Text(fn(&[&str]) -> Option<Vec<u8>>),
+    /// Every field as raw bytes, for rules that read files or binary data.
+    Bytes(fn(&[&[u8]]) -> Option<Vec<u8>>),
+}
+
 /// One rule under test: its file name, its field count and the Rust call.
-/// `run` gets every field as `&str` and returns the tag and payload, or
-/// `None` when the rule itself rejects the case.
 pub struct Rule {
     pub name: &'static str,
     pub fields: usize,
-    pub run: fn(&[&str]) -> Option<Vec<u8>>,
+    pub run: Run,
+}
+
+impl Rule {
+    /// A rule over UTF-8 text fields.
+    pub const fn text(
+        name: &'static str,
+        fields: usize,
+        run: fn(&[&str]) -> Option<Vec<u8>>,
+    ) -> Self {
+        Self {
+            name,
+            fields,
+            run: Run::Text(run),
+        }
+    }
+
+    /// A rule over raw byte fields.
+    pub const fn bytes(
+        name: &'static str,
+        fields: usize,
+        run: fn(&[&[u8]]) -> Option<Vec<u8>>,
+    ) -> Self {
+        Self {
+            name,
+            fields,
+            run: Run::Bytes(run),
+        }
+    }
+
+    /// The tagged result of the rule on `fields`.
+    fn result(&self, fields: &[Vec<u8>]) -> Vec<u8> {
+        let value = match self.run {
+            Run::Text(run) => {
+                let text: Option<Vec<&str>> =
+                    fields.iter().map(|f| std::str::from_utf8(f).ok()).collect();
+                let Some(text) = text else {
+                    return b"!".to_vec();
+                };
+                run(&text)
+            }
+            Run::Bytes(run) => {
+                let bytes: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
+                run(&bytes)
+            }
+        };
+        match value {
+            Some(value) => [b"=".as_slice(), &value].concat(),
+            None => b"-".to_vec(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -65,14 +122,7 @@ impl Cases {
             rule.name,
             rule.fields
         );
-        let text: Option<Vec<&str>> = fields.iter().map(|f| std::str::from_utf8(f).ok()).collect();
-        let result = match text {
-            None => b"!".to_vec(),
-            Some(text) => match (rule.run)(&text) {
-                Some(value) => [b"=".as_slice(), &value].concat(),
-                None => b"-".to_vec(),
-            },
-        };
+        let result = rule.result(fields);
         for field in fields {
             frame(&mut self.input, field)?;
         }

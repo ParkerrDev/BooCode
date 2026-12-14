@@ -14,6 +14,7 @@ use omarchycode::thread_link;
 use std::{fs, path::Path};
 
 mod cases;
+mod checks;
 mod links;
 mod names;
 use cases::{Cases, Rule, malformed, sample};
@@ -71,22 +72,34 @@ fn write(dir: &Path, rule: &Rule, inputs: &[Vec<Vec<u8>>]) -> Result<usize> {
     cases.save(dir, rule.name)
 }
 
+/// Runs this program again with a private, empty state folder, so the
+/// palette cases write and read their own theme file and never the user's.
+fn relaunch() -> Result<()> {
+    let state = std::env::temp_dir().join(format!("kern-core-state-{}", std::process::id()));
+    fs::create_dir_all(&state)?;
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args(std::env::args_os().skip(1))
+        .env(checks::STATE, &state)
+        .env("XDG_STATE_HOME", &state)
+        .status();
+    fs::remove_dir_all(&state)?;
+    anyhow::ensure!(status?.success(), "reference run failed");
+    Ok(())
+}
+
 fn main() -> Result<()> {
+    if std::env::var_os(checks::STATE).is_none() {
+        return relaunch();
+    }
     let dir = std::env::args_os()
         .nth(1)
         .context("usage: kern_core_reference OUTDIR")?;
     let dir = Path::new(&dir);
     fs::create_dir_all(dir)?;
-    let mut pieces = vec![(
-        Rule {
-            name: "pull_label",
-            fields: 1,
-            run: pull_label,
-        },
-        pull_inputs(),
-    )];
+    let mut pieces = vec![(Rule::text("pull_label", 1, pull_label), pull_inputs())];
     pieces.extend(links::pieces());
     pieces.extend(names::pieces());
+    pieces.extend(checks::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);
