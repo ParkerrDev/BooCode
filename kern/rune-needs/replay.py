@@ -173,6 +173,7 @@ def verify_rust(folder, checkout):
         return exe
 
     check_words(folder, probe, artifacts)
+    probe("visual", ["rune_edit", "rune_core", "rune_text", "parley"])
     line = probe("line", ["rune_taffy", "taffy"])
     assert frozen_panes(line) == PANES.read_text()
     assert sha256(output(line, data=b"".join(encode(*r) for r in rows()))).hexdigest() == DIGEST
@@ -226,6 +227,11 @@ def main():
         live = verify_rust(folder, checkout) if args.rust else None
         if not args.rust:
             check_words(folder, None, ())
+        navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
+        if args.rust:
+            navigation.extend(["--rust18", folder/"visual"])
+        subprocess.run(navigation, cwd=ROOT, check=True,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)))
         for test in ("line/test_line", "greedy/test_greedy", "field_scroll/test_offset",
                      "virtual/test_virtual", "grapheme/test_grapheme"):
             subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)

@@ -30,6 +30,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
 | a5c1fd5, rune/linebreak | 122867 scalar flags, 1044 wraps, 450 also measured from Inter | 8 boundary paragraphs, 26 rejections and 2 shaping errors |
 | 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
+| 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
@@ -141,6 +142,89 @@ fields need a different buffer strategy. Splitting at arbitrary offsets
 can change the result. The stream rejects malformed UTF-8, carets inside
 a scalar, invalid versions, truncated input and requests beyond 131072.
 Visual bidi movement, pills, multiple carets and IME composition remain separate.
+
+## Visual line navigation
+
+Use shared `rune/visual` with policy **18** for the plain Linux editor.
+The Rust desktop pin and the shared pin disagree at soft boundaries.
+For `alpha beta gamma delta` in Inter Regular at 16 px, width 54 px,
+End from byte zero lands at byte 6. The desktop pin uses downstream
+affinity, so the caret draws on row 1 and Home stays at byte 6. The
+shared pin keeps upstream affinity on row 0 and Home returns to zero.
+Do not infer the policy from the font or from the byte offset.
+
+1. Keep the shared field and grapheme imports in [build.py](../desktop/build.py).
+   Add `visual/rules` and `visual/layout` above the task and
+   `visual/storage` with the buffers. Include `visual/prepare`,
+   `visual/geometry` and `visual/move` after the grapheme scanner.
+   Include `visual/strict` for a nonmutating neighbor query. Omit this
+   include in callers that only move the editor. The streams and
+   reference files are for the check.
+2. Capture the active draft's measured rows during
+   [wrap_mode](../desktop/src/text.kn) at the same width, style, scale
+   and wrap policy used for painting. Preserve the text in `gb_text`
+   from `copybytes(gb_text,0,ar,s,n)`. For each cluster copy
+   `atoms[i].stop - s` to `vl_atoms[i].stop` and `atoms[i].width`
+   to `vl_atoms[i].advance`. The latter takes binary32 **bits**.
+   The integer `atoms[i].advance` is for wrapping in 1/16384 px units.
+3. Use the untrimmed stop passed to `note_line`. For each line copy
+   `atoms[stop-1].stop - s` or zero if stop is zero to `vl_lines[j].stop`.
+   Set `.origin` to the binary32 x offset in the field, normally zero.
+   Include the empty final row after a hard break. Keep trailing spaces
+   even when they hang outside the painted width. Never reconstruct
+   cursor columns from the trimmed line width or the rounded paint log.
+4. Before any other measurement reuses those buffers, call
+   `vl_prepare(n,atom_count,lines)` once per reflow. Restore the draft's
+   state with `vl_set(anchors[r],carets[r],side,goal)`. Store side and
+   goal per field. Use 0 for downstream and 1 for upstream. A free
+   column is -1 and a retained x is its binary32 bits. A pointer
+   placement supplies its hit side and clears the column. Clear it on
+   edits, word motion, select all and nonvertical keys too.
+5. In [window.py](../desktop/window.py) send Up, Down, Home and End as
+   keys 2, 3, 4 and 5 when the field owns navigation. Use the existing
+   Shift bit. Route Ctrl+Home and Ctrl+End with modifiers 10 or 11
+   before other Ctrl shortcuts. Keep popup and application commands
+   ahead of field navigation. In [edit_key](../desktop/src/input.kn)
+   pass action 1's motion and extension bit to `vl_move(unit,code%10,18)`,
+   leaving units 2 and 3 to word editing. Read anchor, focus, side and
+   goal together from `vl_caret[0]`, close the typing run, then reveal
+   `vl_row(focus,side)` using the measured row heights. The caret's
+   actual x from `vl_x(focus,side)` can differ from its goal. Movement
+   does not write draft bytes or append an undo edit.
+6. Use `vl_strict(0)` or `vl_strict(1)` for the separate affinity-aware
+   layout query. A hit at -1 signals no neighbor. The editor's Up and
+   Down use downstream geometry even with upstream affinity. At the top
+   Up goes to zero and keeps x. Past the bottom Down goes to the end and
+   releases x. Shift keeps the old anchor and vertical affinity.
+
+The opt-in task validates at most 65536 UTF-8 bytes. The desktop's
+larger arena needs a checked fallback for longer drafts. Reflow and
+restore after any other user of the shared grapheme scratch space.
+The replay uses a single left-to-right flow without pills, display
+transforms or IME. Pointer routing, scroll integration and live window
+behavior are outside this check.
+
+Run `kern/rune-needs/check --rust` to recapture the desktop pin and
+replay both profiles on both CPUs. The public `rune/visual/test_visual.py`
+also accepts `--rust17` and `--rust18` for independent fresh probes. Both
+pins used Parley 0.12.0 with embedded Inter, system fonts and pretty
+wrapping off. The shared pin passed seven upstream Home and End tests.
+The two fresh captures matched the same 31 measured layouts and their
+respective frozen outputs from 26302 sequences each. The probe observes
+the actual editor's selection and affinity, gets the rendered row and x
+from TextFlow, and checks both strict neighbors after every event. Since
+the preferred x is private, it tracks the expected value separately with
+TextFlow's move_line and checks the editor's later landings. The first
+replay caught a strict affinity mismatch on the empty row after a final
+newline. Both pins land downstream there.
+
+The direct native path uses one family and 4096 input bytes at most.
+It matched 23 layouts. CR and CRLF, Unicode separators, tabs, emoji,
+a zero-width control sequence and an Indic sequence are rejection cases
+for this shaper. The measured layout path covers them. All eleven pure
+laws passed. Changing soft line ownership, the version policy, Shift
+affinity or column retention failed with E34 on both targets. The loops
+and floating-point positions use differential checks.
 
 ## Word editing
 
