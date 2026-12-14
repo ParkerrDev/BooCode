@@ -33,8 +33,13 @@ class Screen:
         self.outbox.save(self.window.editors())
 
     def act(self, command, slot=1):
-        update = self.outbox.act(self.editor(slot), command)
-        self.schedule.accept(update, self.window)
+        editor = self.editor(slot)
+        grant = None
+        if command == "poll":
+            update, grant = self.outbox.poll(editor, self.schedule.needs_binding(editor.thread))
+        else:
+            update = self.outbox.act(editor, command)
+        self.schedule.accept(update, self.window, grant)
         self.schedule.paint(self.window)
         if update.change:
             self.save()
@@ -53,11 +58,12 @@ class Screen:
 
 
 @contextmanager
-def screen(scene):
+def screen(scene, *, client=CLIENT, preview=False):
     clock = [100]
     with closing(Recovery(scene, private(scene), 1)) as recovery, \
             closing(Display(scene, recovery=recovery)) as display, \
-            closing(Outbox(scene, recovery, {"Claude": CLIENT}, clock=lambda: clock[0], timeout_ms=6000)) as box:
+            closing(Outbox(scene, recovery, {"Claude": client}, clock=lambda: clock[0],
+                           timeout_ms=6000, preview=preview)) as box:
         yield Screen(scene, display.window, box, clock)
 
 

@@ -2,8 +2,9 @@
 from pathlib import Path
 
 from delivery import Delivery, Outcome, Phase, editors
-from delivery_wire import now_ms
+from delivery_wire import ERRORS, now_ms
 from host import Display
+from preview import LiveReply, Preview
 
 BUTTONS = ("submit", "undo", "now", "stop", "withdraw", "resume", "preserve", "reconcile", "pause")
 WATCH = (Phase.RELEASED, Phase.ACTIVE)
@@ -38,6 +39,7 @@ class Outbox:
 
     def __init__(self, scene, recovery, executables, **options):
         self.recovery = recovery
+        self.preview = options.get("preview", False)
         self.delivery = Delivery(scene, recovery, executables=executables, **options)
         self.bound = {}
 
@@ -84,6 +86,17 @@ class Outbox:
         update = self.delivery.act(editor, current.pane, command)
         self.bound[editor.thread] = update
         return update
+
+    def poll(self, editor, bind):
+        update = self.act(editor, "poll")
+        grant = None
+        if self.preview and bind:
+            try:
+                grant = Preview.accept(self, editor, update)
+            except ERRORS:
+                # A missing preview must never interrupt the saved turn.
+                pass
+        return update, grant
 
 
 def status(update):
@@ -149,6 +162,7 @@ class Schedule:
         self.current = {}
         self.due = {}
         self.last = {}
+        self.replies = {}
         self.refresh = False
 
     def escape(self, thread):
@@ -180,16 +194,35 @@ class Schedule:
         if any(t not in visible and self.in_flight(t) for t in self.current):
             raise ValueError("Undo or stop the send before replacing this pane.")
 
-    def accept(self, update, window):
+    def needs_binding(self, thread):
+        reply = self.replies.get(thread)
+        return bool(reply and reply.needs_binding)
+
+    def show_reply(self, window, update, grant):
         p = update.pane
-        prior = self.current.get(p.thread)
+        reply = self.replies.get(p.thread)
+        if reply and (p.phase != Phase.ACTIVE or p.stopping or p.token != reply.token
+                      or update.reopen or status(update) in (7, 8) or update.outcome in TERMINAL):
+            self.replies.pop(p.thread).retire(window)
+            reply = None
+        if (update.outcome != Outcome.ACCEPTED or not update.turn or p.stopping
+                or p.phase != Phase.ACTIVE or update.reopen):
+            return
+        if not reply:
+            reply = LiveReply(p.thread, p.token, update.turn)
+            self.replies[p.thread] = reply
+            self.refresh = True
+        reply.receive(window, update, grant)
+
+    def accept(self, update, window, grant=None):
+        p = update.pane
         self.current[p.thread] = update
         self.due.pop(p.thread, None)
         if update.change and not update.change.apply(window):
             raise ValueError("The draft changed during delivery. Reopen the private session to review both copies.")
-        if update.outcome in TERMINAL or (update.outcome == Outcome.ACCEPTED
-                                          and (not prior or prior.turn != update.turn)):
+        if update.outcome in TERMINAL:
             self.refresh = True
+        self.show_reply(window, update, grant)
         if update.reopen or status(update) in (7, 8):
             return
         if p.phase == Phase.HELD:
@@ -203,6 +236,9 @@ class Schedule:
         if reset:
             self.last.clear()
             self.current = {e.thread: self.current[e.thread] for e in visible if e.thread in self.current}
+            self.replies = {t: reply for t, reply in self.replies.items() if t in self.current}
+            for reply in self.replies.values():
+                reply.reset()
         for editor in visible:
             update = self.current.get(editor.thread)
             if update is None:

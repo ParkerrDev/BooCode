@@ -67,3 +67,51 @@ class Preview:
 
     def clear(self, window):
         return self._send(window, 48)
+
+
+@dataclass
+class LiveReply:
+    """UI-owned prefix for one confirmed turn across renderer replacements."""
+    thread: int
+    token: int
+    turn: str
+    data: bytes = field(default=b"", repr=False)
+    handle: Preview | None = None
+    offset: int = 0
+    needs_binding: bool = False
+
+    def reset(self):
+        self.handle = None
+        self.needs_binding = True
+        self.offset = 0
+
+    def retire(self, window):
+        handle, self.handle = self.handle, None
+        self.data = b""
+        self.needs_binding = False
+        if handle:
+            handle.clear(window)
+
+    def receive(self, window, update, grant):
+        identity = self.thread, self.token, self.turn
+        if (update.pane.thread, update.pane.token, update.turn) != identity:
+            return
+        if self.needs_binding:
+            self.needs_binding = False
+            if (grant and (grant.thread, grant.token, grant.turn) == identity
+                    and grant.bind(window)):
+                self.handle = grant
+        if update.preview is not None:
+            data = update.preview.encode()
+            if len(data) > 65536 or not data.startswith(self.data):
+                self.retire(window)
+                return
+            self.data = data
+        # The worker reports the cumulative prefix. Only submit the unseen
+        # tail, in at most four renderer frames even after a full reload.
+        while self.handle and not self.handle.full and self.offset < len(self.data):
+            chunk = self.data[self.offset:self.offset + 16384]
+            if not self.handle.append(window, self.offset, chunk):
+                self.retire(window)
+                break
+            self.offset += len(chunk)

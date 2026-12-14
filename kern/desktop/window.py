@@ -157,14 +157,18 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             resume()
         return False
 
-    def delivered(future, original, attaching):
+    def delivered(future, original, command):
         nonlocal disabled
         try:
             result = future.result()
             if original is not display.window:
                 raise ValueError("The workspace changed during delivery. Reopen this private session.")
+            attaching = command == "attach"
+            grant = None
+            if command == "poll":
+                result, grant = result
             for update in result if attaching else (result,):
-                schedule.accept(update, original)
+                schedule.accept(update, original, grant)
                 if update.change:
                     painter.scrolled.clear()
                     autosave.changed()
@@ -200,8 +204,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 future = worker.submit(outbox.attach, original.editors())
             else:
                 editor = editors(original.editors())[slot - 1]
-                future = worker.submit(outbox.act, editor, command)
-            future.add_done_callback(lambda f: GLib.idle_add(delivered, f, original, command == "attach"))
+                if command == "poll":
+                    future = worker.submit(outbox.poll, editor, schedule.needs_binding(editor.thread))
+                else:
+                    future = worker.submit(outbox.act, editor, command)
+            future.add_done_callback(lambda f: GLib.idle_add(delivered, f, original, command))
 
         busy = True
         autosave.flush(start)
@@ -209,6 +216,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def delivery_tick():
         if not outbox or busy or captured or disabled:
+            return True
+        # Several simultaneous watches can keep a poll due on every tick.
+        if schedule.refresh and not page:
+            schedule.refresh = False
+            change_workspace(None, transcript=True)
             return True
         due = schedule.next()
         if due:
@@ -218,9 +230,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     return delivery(command, editor.pane)
             schedule.due.pop(thread, None)
             notify("The sending thread left this workspace. Reopen it to check the saved turn.")
-        elif schedule.refresh and not page:
-            schedule.refresh = False
-            change_workspace(None, transcript=True)
         return True
 
     def first_project(form, request):
@@ -230,7 +239,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         session = None
         try:
             session = create()
-            box = Outbox(scene, session, executables) if executables else None
+            box = Outbox(scene, session, executables, preview=True) if executables else None
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return replacement, session, None, str(error)
         return replacement, session, box, None
@@ -827,7 +836,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         outbox = None
         if executables and display:
             try:
-                outbox = worker.submit(Outbox, scene, recovery, executables).result()
+                outbox = worker.submit(Outbox, scene, recovery, executables, preview=True).result()
             except (ValueError, OSError, subprocess.SubprocessError):
                 display.close()
                 raise

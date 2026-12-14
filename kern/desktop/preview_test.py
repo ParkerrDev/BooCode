@@ -11,6 +11,7 @@ from harness_test import draw
 from host import Display, HERE, connect
 from outbox import refreshed
 from outbox_test import screen, workspace
+from delivery_test import preview_child, rows
 from panes_test import click, image, point, store
 from preview import Preview
 from forms.table import parse
@@ -99,6 +100,68 @@ def accepted(root):
                 assert any(n.key.startswith("message-") and n.role == 0 for n in final.window.tree)
             assert all(SECRET.encode() not in data for data in image(scene).values())
     print("preview: accepted native turn, current worker, queue, stop, drafts, terminal refresh")
+
+
+def wait_for_prefix(view, expected):
+    for _ in range(200):
+        assert view.advance(125, "poll").outcome == "accepted"
+        text = body(view.window)
+        if text == expected:
+            return
+        assert expected.startswith(text), text
+        time.sleep(.01)
+    raise AssertionError("missing incremental reply")
+
+
+def refresh(view, stack):
+    w = view.window
+    replacement = stack.enter_context(closing(refreshed(view.scene, w.handover(), w.editors())))
+    view.window = replacement.window
+    assert not view.outbox.attach(view.window.editors())
+    view.schedule.paint(view.window, reset=True)
+    view.schedule.refresh = False
+
+
+def watched(root):
+    from contextlib import ExitStack
+
+    child = preview_child(root)
+    for case, outcome in (("ready", "completed"), ("cancel", "stopped"), ("failure", "failed")):
+        scene = workspace(root, "bound-" + case)
+        with screen(scene, client=child, preview=True) as view, ExitStack() as stack:
+            view.type(case)
+            view.press("submit")
+            view.press("now")
+            poll(view, "accepted")
+            assert view.schedule.refresh and not body(view.window)
+            view.type("newer typing")
+            view.type("keep my draft", 2)
+            saved = view.window.editors()
+            refresh(view, stack)
+            prefix = "π🦀\n" + case
+            wait_for_prefix(view, prefix)
+            assert view.window.active == 2 and not body(view.window, 62)
+            assert prefix.encode() not in view.window.handover()
+            assert all(prefix.encode() not in data for data in image(scene).values())
+            assert not view.schedule.needs_binding(61)
+            refresh(view, stack)
+            wait_for_prefix(view, prefix)
+            (root / "project" / case).touch()
+            wait_for_prefix(view, prefix + "!")
+            if outcome == "stopped":
+                view.press("stop")
+                assert not body(view.window) and not view.schedule.replies
+            else:
+                (root / "project" / (case + "-end")).touch()
+            poll(view, outcome)
+            assert view.schedule.refresh and not view.schedule.replies and not body(view.window)
+            refresh(view, stack)
+            assert view.window.editors() == saved, (case, saved, view.window.editors())
+            assert not body(view.window)
+            assert all("π🦀" not in node.text for node in view.window.tree)
+            if outcome == "completed":
+                assert rows(scene, "messages")[-1][3] == "saved answer"
+    print("preview: bound watcher to active renderer, replay on reload, stop, failure and final replacement")
 
 
 def completed(root):
@@ -354,6 +417,7 @@ if __name__ == "__main__":
         root = Path(temp)
         replay(workspace(root, "replay"))
         accepted(root)
+        watched(root)
         completed(root)
         scene = workspace(root, "tests")
         privacy(scene)
