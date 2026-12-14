@@ -127,9 +127,10 @@ price, or the model card, date and verification of a benchmark result.
 A number the source does not give reads **not reported**. Models without
 one are listed after the ranked ones and get no rank.
 
-A source is read when its page opens, kept for six hours in the local
-`source_cache` table and read again after a minute if it failed. **Read
-again** asks the source now. When a source cannot be read, the saved copy
+A source is read when its page opens and kept for six hours in the local
+`source_cache` table. While the page stays open, it is read again when
+that copy expires, or a minute after a failed read. **Read again** asks
+the source now. When a source cannot be read, the saved copy
 stays on screen with a red line such as `Saved results from 2026-12-12 ·
 Could not read …`. With nothing saved, the page shows the error and
 **Try again**. Requests are plain HTTPS GETs through curl. They carry no

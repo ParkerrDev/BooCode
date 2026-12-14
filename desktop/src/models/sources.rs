@@ -15,6 +15,23 @@ pub(crate) struct Shelf {
     checked: Option<Instant>,
 }
 
+impl Shelf {
+    /// Six hours for a good read, one minute after a failure.
+    fn lifetime(&self) -> Duration {
+        Duration::from_secs(if self.error.is_some() { 60 } else { 21_600 })
+    }
+
+    fn fresh(&self) -> bool {
+        self.checked.is_some_and(|t| t.elapsed() < self.lifetime())
+    }
+
+    /// How long until this copy should be read again.
+    fn due(&self) -> Option<Duration> {
+        let checked = self.checked?;
+        Some(self.lifetime().saturating_sub(checked.elapsed()))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Sources {
     pub(crate) current: ModelSource,
@@ -165,11 +182,7 @@ impl Studio {
         let Some(held) = self.selector.sources.shelf_mut(source) else {
             return;
         };
-        let lifetime = if held.error.is_some() { 60 } else { 21_600 };
-        let fresh = held
-            .checked
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(lifetime));
-        if !self.library_ui.interactive || held.loading || (fresh && !refresh) {
+        if !self.library_ui.interactive || held.loading || (held.fresh() && !refresh) {
             return;
         }
         let task = worker.task(move |store| {
@@ -183,6 +196,22 @@ impl Studio {
         match task {
             Ok(()) => held.loading = true,
             Err(e) => held.error = Some(e.to_string()),
+        }
+    }
+
+    /// While the page shows a source, read it again when its copy expires.
+    pub(crate) fn refresh_source(&mut self, tx: &mut Tx) {
+        let current = self.selector.sources.current;
+        if self.panel != Some(crate::Panel::Models)
+            || current == ModelSource::Analysis
+            || self.pending.quit
+            || !self.library_ui.interactive
+        {
+            return;
+        }
+        self.load_source(current, false);
+        if let Some(wait) = self.selector.sources.shelf(current).and_then(Shelf::due) {
+            tx.wake_after(wait.max(Duration::from_secs(1)));
         }
     }
 
