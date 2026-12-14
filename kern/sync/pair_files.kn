@@ -1,0 +1,156 @@
+  # Pin both private directories and open only known, single-link files.
+  proc pair_path(side_) {
+    dir_n=putnum(path,put(path,0,"/proc/self/fd/"),pair_fd[side_]);
+    return 0;
+  }
+
+  proc pair_safe(n,optional) {
+    try meta(path,n,0,info) else {
+      if errno()==2 && optional==1 { return 0; }
+      fail("Missing draft sync evidence. Check the workspace and rescan.");
+    }
+    if info[0]!=33152 || info[1]!=1 || info[2]!=pair_uid {
+      fail("Draft sync requires private, single-link regular files.");
+    }
+    return optional;
+  }
+
+  proc pair_hex(off) {
+    var i=0;
+    while i<32 {
+      let b=arena[off+i];
+      if !(b>=48 && b<=57) && !(b>=97 && b<=102) { fail("Invalid workspace or generation identity."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc pair_identity(side_) {
+    let n=put(path,dir_n,"/sync-id");
+    pair_safe(n,0);
+    let fd=open(path,n);
+    let start=arena_used;
+    if read_up_to(fd,17)!=16 { fail("Invalid workspace identity."); }
+    close(fd);
+    let a=arena_used;
+    var i=0;
+    while i<16 {
+      let b=arena[start+i];
+      arena[a+2*i]=hex(b/16);
+      arena[a+2*i+1]=hex(b%16);
+      i=i+1;
+    }
+    arena_used=a+32;
+    if arg(4+side_,pair_arg)!=32 || cmpbytes(arena,a,pair_arg,0,32)!=0 {
+      fail("Workspace identity changed.");
+    }
+    pair_id[side_]=a;
+    return 0;
+  }
+
+  proc pair_open(side_,index) {
+    let n=arg(index,path);
+    if n<2 || n>4095 || path[0]!=47 || path[n-1]==47 { fail("Choose an absolute workspace path."); }
+    try let fd=dir(path,n,0) else { fail("Cannot open workspace."); }
+    try dirmeta(fd,info) else { fail("Cannot check workspace."); }
+    if info[0]!=16832 || info[2]!=pair_uid { fail("Choose a private workspace directory."); }
+    pair_fd[side_]=fd;
+    pair_path(side_);
+    let lock_n=put(path,dir_n,"/lock");
+    pair_safe(lock_n,0);
+    try let lk=create(path,lock_n,0,384) else { fail("Cannot open workspace lock."); }
+    try lock(lk,6) else { fail("Workspace busy. Retry draft sync."); }
+    pair_identity(side_);
+    pair_safe(put(path,dir_n,"/log.ktl"),0);
+    pair_safe(put(path,dir_n,"/projects.ktb"),0);
+    pair_safe(put(path,dir_n,"/project_drafts.ktb"),0);
+    pair_safe(put(path,dir_n,"/draft_families.ktb"),0);
+    return 0;
+  }
+
+  proc pair_name(side_,proof) {
+    pair_path(side_);
+    let at=put(path,dir_n,"/draft-peer-");
+    copybytes(path,at,arena,pair_id[1-side_],32);
+    if proof==1 { return put(path,at+32,"-proof.ktb"); }
+    return put(path,at+32,".ktb");
+  }
+
+  proc pair_read(side_,proof) {
+    let n=pair_name(side_,proof);
+    pair_safe(n,0);
+    if info[4]<13 || info[4]>1048576 { fail("Invalid checkpoint size. Rescan required."); }
+    let start=arena_used;
+    let fd=open(path,n);
+    let size=read_up_to(fd,info[4]+1);
+    close(fd);
+    if size!=info[4] { fail("Incomplete draft checkpoint."); }
+    return start;
+  }
+
+  proc pair_same(a,off,n) {
+    if cl[a]!=n || cmpbytes(arena,cv[a],arena,off,n)!=0 {
+      fail("Draft checkpoint mismatch. Verify the pair and rescan.");
+    }
+    return 0;
+  }
+
+  proc pair_columns() {
+    return put(query,0,"left right epoch generation sent received scope left_map right_map left_proof right_proof");
+  }
+
+  proc pair_fields() {
+    return put(query,0,"seq project draft digest family epoch generation sent received");
+  }
+
+  proc pair_read_proof(side_) {
+    let start=pair_read(side_,1);
+    let size=arena_used-start;
+    let digest=send_digest(start,size);
+    pair_same(cell(pair_header,9+side_,0),digest,64);
+    let t=layout(parse(start,size),pair_fields(),451);
+    if tab_rows[t]>4096 { fail("Too many saved drafts for checkpoint."); }
+    pair_prior[side_]=t;
+    return 0;
+  }
+
+  proc pair_resume() {
+    let start=pair_read(0,0);
+    let size=arena_used-start;
+    let other=pair_read(1,0);
+    if arena_used-other!=size || cmpbytes(arena,start,arena,other,size)!=0 {
+      fail("Draft checkpoint copies disagree. Rescan required.");
+    }
+    let t=typed_layout(parse(start,size),pair_columns(),56,448);
+    pair_header=t;
+    if tab_rows[t]!=1 { fail("Invalid draft checkpoint."); }
+    pair_same(cell(t,0,0),pair_id[0],32);
+    pair_same(cell(t,1,0),pair_id[1],32);
+    pair_same(cell(t,6,0),0,pair_scope);
+    let a=cell(t,2,0);
+    if cl[a]!=32 { fail("Invalid draft epoch."); }
+    pair_epoch=cv[a];
+    pair_hex(pair_epoch);
+    pair_generation=integer_at(t,3,0);
+    pair_cursor[0]=integer_at(t,4,0);
+    pair_cursor[1]=integer_at(t,5,0);
+    if pair_generation<0 || pair_cursor[0]<0 || pair_cursor[1]<0 { fail("Invalid draft checkpoint."); }
+    pair_read_proof(0);
+    pair_read_proof(1);
+    return 0;
+  }
+
+  proc pair_reset(fresh) {
+    var i=0;
+    while i<2 {
+      let header=pair_safe(pair_name(i,0),1);
+      let proof=pair_safe(pair_name(i,1),1);
+      if fresh==1 && header+proof>0 { fail("Existing draft checkpoint. Use an explicit rescan."); }
+      i=i+1;
+    }
+    pair_epoch=arena_used;
+    if random_hex(pair_epoch)==0 { fail("Cannot generate draft epoch."); }
+    arena_used=arena_used+32;
+    pair_header=-1;
+    return 0;
+  }

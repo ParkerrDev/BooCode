@@ -44,13 +44,13 @@ def source():
     layout, = (s for s in core.splitlines() if s.startswith("layout DraftChange "))
     keys = (Path(os.environ["KERN_TREE"]) / "forms/native/keys.kn").read_text()
     constants = store[store.index("list incident_write_iv {"):store.index("# Rust char::is_alphanumeric")]
-    fields = "incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
+    fields = "info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
     globals_ = []
     for name in fields.split():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)
         globals_.append(line)
     names = """read_up_to slurp log_load exclusive begin_write publish_frame read_lock
-        flush room emit emit_int hex keyed_table side projects_table column_kind typed_layout
+        stage install flush room emit emit_int hex random_id random_hex keyed_table side projects_table column_kind typed_layout
         layout cell integer_at draft_key draft_find draft_index same_text check_log_tail
         char_size whitespace trimmed_start number_arg validate_prompt draft_put draft_commit
         incident_write_rotate incident_write_mix incident_write_digest"""
@@ -59,11 +59,23 @@ def source():
     start = methods.index("    i=0;\n    while i<tab_rows[draft_undo] {")
     methods = methods[:start] + methods[methods.index("    return 0;", start):]
     methods = once(methods, '    replay(draft_undo,put(want,0,"draft_undo"),1);', '')
+    # Delay paired publication until the resulting checkpoint fits too.
+    methods = once(methods, '    return publish_frame(start,n);', """
+    if pair_active==1 { pair_start=start; pair_size=n; return 0; }
+    return publish_frame(start,n);""")
+    digest = (HERE.parent / "send/digest.kn").read_text()
+    digest = once(digest, "b3_tree[1032]", "b3_tree[8192]")
+    digest = once(digest, "n>131288", "n>1048576")
+    digest_fields, digest_code = digest.split("  proc ", 1)
     return "\n".join(['include "text/props/white_space.kn"', constants, layout, "task(1) {",
-                      *globals_, (HERE / "state.kn").read_text(), '  include "forms/native/write.kn"',
-                      '  include "forms/native/row.kn"', procedure(keys, "keyed"), methods,
+                      *globals_, digest_fields, (HERE / "pair_state.kn").read_text(),
+                      (HERE / "state.kn").read_text(), '  include "forms/native/write.kn"',
+                      '  include "forms/native/row.kn"', '  include "forms/native/encode.kn"',
+                      procedure(keys, "keyed"), procedure(keys, "find_key"), methods,
+                      "  proc " + digest_code,
                       (HERE / "projects.kn").read_text(), merge(core), (HERE / "page.kn").read_text(),
-                      (HERE / "sync.kn").read_text()])
+                      (HERE / "pair_files.kn").read_text(), (HERE / "evidence.kn").read_text(),
+                      (HERE / "pair.kn").read_text(), (HERE / "sync.kn").read_text()])
 
 
 if __name__ == "__main__":

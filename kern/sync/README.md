@@ -2,6 +2,8 @@
 
 The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). Each invocation opens one trusted native workspace. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and projects, project_drafts and draft_families tables. It never opens the local undo table, private recovery or queue files. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
 
+For two accessible local workspaces use [checkpointed pairs](#checkpointed-offline-draft-exchange). This adds explicit approval, durable progress, identity and generation checks and a verified page exchange. The commands below retain their original caller-managed protocol.
+
 Build from the repository root with a private temporary directory.
 
 ```sh
@@ -11,7 +13,7 @@ work=$(mktemp -d /var/tmp/draft-peer.XXXXXXXX)
 bin/guard python3 -B kern/sync/build.py "$work/sync"
 ```
 
-[build.py](build.py) composes the real [store](../store/store.kn) with the [core](../core/core.kn) immutable merge procedures. Core sees numeric local owners, exact byte slices and negative lengths for absence. At most 32 changes and 32 prior versions enter its tentative log. The binary has only the commands below and needs no Python or Rust at runtime.
+[build.py](build.py) composes the real [store](../store/store.kn) with the [core](../core/core.kn) immutable merge procedures. Core sees numeric local owners, exact byte slices and negative lengths for absence. At most 32 changes and 32 prior versions enter its tentative log. The binary has the commands below and the paired commands and needs no Python or Rust at runtime.
 
 ## Choosing projects
 
@@ -46,12 +48,53 @@ Use stdin and stdout. Close input at the end of a request. All integers are litt
 
 ## Durability and boundaries
 
-The task buffers input before locking. Reads hold a shared lock. Import and reconciliation hold one exclusive lock through replay, preflight, the single KTL1 append if needed, sync and reply. No extra checkpoint tables are required. Use the ordinary store compactor. On validation failure the task exits 2 with a diagnostic and no response. A lost response or write error can leave a complete commit. Retry at the original cursors. Exchange ignores incomplete final records and refuses suspect complete tails on reads and writes.
+The task buffers input before locking. Reads hold a shared lock. Import and reconciliation hold one exclusive lock through replay, preflight, the single KTL1 append if needed, sync and reply. These caller-managed commands do not read or update the paired checkpoints. Use the ordinary store compactor. On validation failure the task exits 2 with a diagnostic and no response. A lost response or write error can leave a complete commit. Retry at the original cursors. Exchange ignores incomplete final records and refuses suspect complete tails on reads and writes.
 
-This protocol assumes trusted local bytes and a stable workspace. It does not authenticate peers, protect packet integrity or provide encryption. It is separate from Rust's HTTP protocol. Peer identity binding, permission UI, durable per-peer checkpoints, transport, discovery and background scheduling remain outside this milestone. A full rescan from zero is safe for unchanged mappings. Keep exchange data private and discard it after use.
+This protocol assumes trusted local bytes and a stable workspace. It does not authenticate peers, protect packet integrity or provide encryption. It is separate from Rust's HTTP protocol. Use the paired commands for identity binding and durable progress. Permission UI, transport, discovery and background scheduling remain outside this milestone. A full rescan from zero is safe for unchanged mappings. Keep exchange data private and discard it after use.
+
+## Checkpointed offline draft exchange
+
+Use this mode when the trusted local caller can open **both** workspaces. It takes both store locks itself. There is no transport. The original [single-store commands](#choosing-projects) remain available for callers that own their cursors.
+
+### Approval
+
+Choose the ordered pair A, B. Each must be an existing, private native workspace belonging to the current user, with an existing log, lock and authoritative 16-byte `sync-id`. Use the ordinary store's `workspace-id` during initial workspace setup. Keep the two expected 32-character lowercase hex IDs separately. Pair operations never generate or repair workspace identities. Check the IDs against the trusted originals before resuming a relationship. Equal IDs, including cloned ones, are refused.
+
+Use `projects` and `shared` to discover candidates only. Select and approve the intended names in each workspace. Build a local DSP1 manifest of exactly that subset. The name digests are stable across different project numbers, but names alone do not establish that two projects correspond. Do not accept an offer or a peer-supplied list as approval. Each operation checks the nonempty manifest against both local mappings. A new name match never expands an existing approval.
+
+All commands below take absolute directory arguments. Keep A and B in the original order even when sending from B to A. Close stdin after each request.
+
+| Command | Input | Result |
+| --- | --- | --- |
+| `sync A approve B A_ID B_ID` | Approved DSP1 | Start with a fresh random epoch, generation 0 and both cursors 0. Refuse existing pair files. |
+| `sync A status B A_ID B_ID` | Same DSP1 | Verify identities, both checkpoint copies, local evidence and current mappings. Return position. |
+| `sync A offer B A_ID B_ID EPOCH GENERATION ab` | Same DSP1 | One bounded page from A to B. Use `ba` for B to A. No write. |
+| `sync A apply B A_ID B_ID EPOCH GENERATION ab` | Same DSP1 followed by the entire offer | Verify and apply that page under both locks. Return position. |
+| `sync A rescan B A_ID B_ID` | Freshly approved DSP1 | Explicitly replace this pair's progress with a new epoch at zero. Leaves the drafts untouched. |
+
+A position is a Kern table body with columns `epoch generation sent received` and one row. The epoch is a 32-character lowercase hex string. Generation is a signed 64-bit counter shared by both directions. Sent is A's last acknowledged outgoing sequence. Received is B's. Only a nonempty page advances the generation, even if its changes have already merged. Use the resulting position for the next operation.
+
+Repeat offer and apply in both directions until both pages are empty. Limit a driver to 128 rounds per invocation and resume from verified progress. Keep the exact local approval, expected IDs and the latest trusted epoch and generation. Never accept a lower generation in the same epoch or a new epoch without checking who authorized a rescan. If an acknowledgement is lost, check status before retrying. With unchanged position, replay the page or obtain a fresh offer. A higher generation requires a fresh offer. A replay with old arguments fails without changing any data.
+
+Each offer is ASCII `DPG1`, the two 32-byte hex IDs, the 32-byte hex epoch, an eight-byte little-endian generation, one byte (0 for ab, 1 for ba), the existing DSC1 page and a little-endian CRC32 over everything preceding the checksum. Maximum size is 529161 bytes. The DSC1 starting cursor comes from the checkpoint. Apply regenerates the entire packet from the locked source and compares every byte. Even a correctly checksummed edit, a changed source page or swapping direction invalidates it. Discard offers after use. They contain saved draft text.
+
+### Durability and recovery
+
+The pair uses two files per workspace, both 0600 in the existing 0700 directory. The filenames use only the other verified workspace ID. The task checks ownership, file type, permissions and single links. It pins the directories with Linux descriptors and takes nonblocking exclusive locks. Retry a busy pair. Keep path components and both workspaces trusted throughout the operation.
+
+* `draft-peer-ID.ktb` is the same single-row KTB1 table at both ends. It stores both identities, epoch, generation, cursors, the approved manifest, the ordered local project numbers at both ends and both BLAKE3 proof digests. Each mapping is an array of little-endian i64 values in manifest order.
+* `draft-peer-ID-proof.ktb` holds one local row per approved draft, ordered by sequence. It records sequence, project, immutable ID, a BLAKE3 digest of the exact live text or null for deletion, family, epoch, generation and both positions. Treat even the hashes as private. The checkpoint contains no draft text or paths. Ordinary store compaction leaves these files alone.
+
+Before offering or consuming a page, each saved ID must still exist in the same project. An unchanged sequence must retain its exact digest and family. Later sequences can retire a live version or supply its previously missing family without changing its text. Tombstones cannot be revived. Newly seen IDs must lie above the previous sequence range. Missing evidence, rollback, reused sequences, divergent copies, changed mappings and damaged tables stop the exchange. Checkpointing is bounded to 4096 approved drafts including tombstones and 16 MiB of approved live text per workspace. Both stores also share one invocation's native reader limits.
+
+A page is merged using the normal draft transaction. The task checks replay and prepares the new checkpoint images before appending to the receiver's KTL1 log. It syncs both logs and directories before installing the two proofs and checkpoint copies. Each file uses a new private temporary, file sync, rename and directory sync. The four replacements are separate. A failure after the log append may leave the receiver ahead of its old checkpoint. Repeating the page is idempotent. If only some replacements succeeded, verification fails closed. A torn store log needs ordinary store recovery before pairing.
+
+If progress is missing, inconsistent or untrusted, verify the actual stores and recover any damaged data first. Explicitly select the subset again, run `rescan` and reconcile from zero. Rescan trusts current contents, including current tombstones. It cannot recover records lost from both stores. A coordinated rollback of both workspaces and all evidence cannot be detected without an independent trusted generation. There is no authentication, encryption, background scheduling, permission UI or protection from a malicious local owner. The caller is responsible for trusted paths, identity pinning, project approval, rollback checks against its last observed generation and any decision to reset progress.
 
 ## Offline checks
 
 Run `bin/guard kern/sync/check` with the exports above. Use `P3_VERIFY_GUARDED=1 bin/guard kern/sync/check` to rebuild the focused [Rust reference](reference.rs) in disposable state and compare the project hashes and both core captures byte for byte.
 
 The CLI comparison replays 216 Rust import cases with committed rows and errors, and 30 Rust export selections. The latter give valid full family IDs to the page model's short labels and omit links on tombstones. The core framing adapter's 170 invalid text cases have no direct binary counterpart. The peer tests exercise malformed binary requests separately, including invalid UTF-8. They cover differently numbered projects, stale scope and cursors, independent edits, byte preservation, deletion, competing writes, replay, interrupted appends, lost replies, corruption, restart and store compaction. No real accounts, private user data or network are involved.
+
+[Pair tests](pair_test.py) run the actual workspace creation, identity, save, edit, discard and compaction commands. They check explicit approval, malformed and rechecksummed pages, swapped directions, stale generations, rollback, private files, two-way pagination, repeated pages, interrupted publication, lost replies and explicit rescans. The fresh Rust probe also checks the exact big-endian workspace identity bytes. The two-store checkpoint and offer format is native to this offline implementation.

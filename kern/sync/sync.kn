@@ -4,6 +4,11 @@
     dir_n=arg(1,path);
     if dir_n<1 || dir_n+200>len(path) { fail("Invalid workspace path"); }
     let c=arg(2,want);
+    if is(want,c,"approve") { return pair_run(1); }
+    if is(want,c,"rescan") { return pair_run(2); }
+    if is(want,c,"status") { return pair_run(3); }
+    if is(want,c,"offer") { return pair_run(4); }
+    if is(want,c,"apply") { return pair_run(5); }
     var op=0;
     if argc()==3 && is(want,c,"projects") { op=1; }
     if argc()==3 && is(want,c,"shared") { op=2; }
