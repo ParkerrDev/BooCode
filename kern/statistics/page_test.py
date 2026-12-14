@@ -1,6 +1,20 @@
 """Compare native desktop tables with the Rust report for the same instant."""
 from collections import defaultdict
+from fractions import Fraction
 from forms import source, table
+
+
+def share_label(part, whole):
+    """One decimal, with strict endpoint guards before ties-to-even rounding."""
+    if part is None or not whole:
+        return ""
+    tenths = Fraction(1000 * part, whole)
+    if 0 < tenths < 1:
+        return "<0.1%"
+    if 999 < tenths < 1000:
+        return ">99.9%"
+    integer, decimal = divmod(round(tenths), 10)
+    return f"{integer}.{decimal}%"
 
 
 def records(lines, tag, width):

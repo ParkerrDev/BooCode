@@ -40,6 +40,37 @@ period. Its chart runs oldest to newest when there are positive token
 counts. It also appears on Overview at heights of 540 points and above.
 Previous and Next navigate within the same snapshot. A failed query leaves the old view open.
 
+### Provider shares
+
+Open **Usage** with Ctrl+U and select **Providers**. Each row keeps its
+exact processed-token count and reported dollars. At widths of 752 points
+and above, **Token share** and **Cost share** sit beside those amounts.
+At smaller widths the percentages sit directly below them. An asterisk
+marks a partial amount. No missing price or cache saving is estimated.
+
+Both denominators come from the `usage` row for the selected range. The
+[Rust query](../../src/statistics/query.rs) selects up to 64 providers in
+name order before ranking. All retained providers count, including those
+outside the Rust desktop's first 16 rows and those on another Kern page.
+A provider's measured rows count even when its models fall outside the
+separate 256-model list. Provider 65 and later in name order contribute
+to the distinct conversation counts but neither share denominator.
+
+Token and cost shares are independent. A cost-only report contributes to
+reported spend. A measured zero shows `0.0%` against a positive total.
+An unknown amount or a zero or missing total leaves the share blank.
+This preserves the distinction even where the Rust desktop hides both
+figures for a provider with no processed tokens and an unreported reply.
+
+The [renderer](../desktop/src/statistics_rows.kn) divides integer counts
+or microdollars one digit at a time, using three unsigned remainder steps.
+It handles up to 1,048,576,000,000,000,000 processed tokens without
+multiplying the full amount by 1,000. It shows one decimal place, rounds
+ties to even and uses `<0.1%` and `>99.9%` for nonzero fractions outside
+those thresholds. Rounded shares need not add to exactly 100%. Exact
+ratios can differ from the Rust UI at floating-point boundaries and
+above its token conversion limit of 4,294,967,295,999.
+
 [usage.py](../desktop/usage.py) passes the clock and range to a separate
 `build/statistics DIR usage-page RANGE NOW [ZONE]` process. The command
 uses the same query, lock and bounds as the tagged report below.
@@ -158,6 +189,13 @@ using P3 `56c8b50`, `Store::record_reply`, `Store::usage_statistics` and
 the one-time importer. The fixture disables Claude after seeding it.
 Only the three needed tables are retained. No credentials, account
 configuration or local conversation data enter the comparison.
+The [share comparison](share_reference.py) compiles the current Rust
+desktop's numeric share and percentage helpers in isolation. It checks
+the rational test oracle against fresh reports and rounding boundaries.
+The [offscreen desktop tests](../desktop/statistics_test.py) use the same
+oracle on rendered provider rows at every range, across pages and resizes,
+with separate tests for missing reports, measured zeros, partial totals,
+ranking limits, large integers and unchanged draft history.
 
 The staged binary also runs the existing store query comparisons.
 The statistics check compares both formats against 12 Rust reports on
