@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from desktop.compare import milli, rune_boxes
 from fonts import MONO, check_fonts
+from rune.grapheme.cases import verify_rust as verify_graphemes
 from rune.harness import ROOT, TARGETS
 from rune.line.cases import encode, rows
 from rune.line.test_line import DIGEST, source
@@ -154,6 +155,9 @@ def verify_rust(folder, checkout):
     for area in ("field_scroll", "virtual"):
         fresh = output(sys.executable, RUNE/area/"capture.py", checkout)
         assert fresh == (RUNE/area/"reference.kn").read_bytes()
+    edit = probe("grapheme", ["rune_edit", "rune_text"])
+    verify_graphemes(edit, 18)
+    print("Unicode 18 caret, editing and pictograph references match", flush=True)
     font = probe("font", ["rune_text", "rune_core", "parley"])
     assert output(font) == (RUNE/"font/reference.kn").read_bytes()
     unicode_font = probe("unicode_font", ["rune_text", "rune_core", "parley"],
@@ -176,6 +180,10 @@ def main():
     rune, = [pkg for pkg in packages if pkg["name"] == "rune"]
     if not rune["source"].endswith("#" + PIN):
         raise SystemExit("check the desktop Rune revision")
+    versions = {(p["name"], p["version"]) for p in packages
+                if p["name"] in {"unicode-segmentation", "icu_properties"}}
+    if versions != {("unicode-segmentation", "1.14.0"), ("icu_properties", "2.4.0")}:
+        raise SystemExit("recheck the desktop grapheme and pictograph data")
     checkout, = (Path.home()/".cargo/git/checkouts").glob(f"rune-*/{PIN[:7]}")
     if output("git", "-C", checkout, "rev-parse", "HEAD").decode().strip() != PIN:
         raise ValueError("wrong Rune checkout")
@@ -183,7 +191,7 @@ def main():
         folder = Path(tmp)
         live = verify_rust(folder, checkout) if args.rust else None
         for test in ("line/test_line", "greedy/test_greedy", "field_scroll/test_offset",
-                     "virtual/test_virtual"):
+                     "virtual/test_virtual", "grapheme/test_grapheme"):
             subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)
         output(ROOT/"kern-cross", "check", RUNE/"font/reference.kn")
         subprocess.run([sys.executable, "-B", RUNE/"font/test_font.py"], cwd=ROOT,

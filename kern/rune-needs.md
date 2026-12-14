@@ -26,7 +26,7 @@ sidebar, panels). P2 is secondary or host-only.
 | --- | --- | --- | --- |
 | Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 60 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `line` resolves a forward line with bounds, margins, gaps and fractional factors | P0, integrate with tree measurement |
 | Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `font` measures static faces and supports ordered fallback for selected Latin, Greek and Cyrillic clusters, `greedy` wraps shaped atoms, `text` maps caret offsets and `justify` fits lines | P0, integrate Unicode fallback and selection |
-| Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `field` handles keys and edits, `field_scroll` shifts text and reveals the caret | P0, wire into focus and IME |
+| Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `field` handles keys and edits, `grapheme` supplies byte targets, `field_scroll` shifts text and reveals the caret | P0, wire into focus and IME |
 | Scroll containers: default and stick to bottom, scroll anchoring, scroll to an offset or a key with a margin, center a highlighted row, tail gap, scroll source | `reading.rs` (conversation), `find.rs`, `citations/jump.rs`, `minimap.rs`, 7 lists with `ScrollSpec::default()` | `scroll` reveals and centers a row, `stick` handles settling and anchoring | P0, spring transitions remain |
 | Pointer and keyboard routing: press, secondary press, drag with phases and click count, hover, cursor, focus order, key events with modifiers | `grid.rs` dividers, `sidebar.rs`, `presets`, `minimap/controls.rs`, every button | `routing` (press cancel, capture, gestures), `focus`, `controls` | P1: double click count and drag deltas need a check |
 | Overlays: pinned layers, popovers placed against an anchor with side, alignment, gap and fit, modal layers, tooltips (`help`) | `references.rs`, `models/browse.rs`, `view.rs` dialogs, `experiments.rs`, 36 files use `help` | `anchor` handles placement and fit | P0, host layers remain |
@@ -45,7 +45,7 @@ sidebar, panels). P2 is secondary or host-only.
 
 | Piece | Files that differ (30b9bd6 to 6310d14) | What changes for P3 |
 | --- | --- | --- |
-| Text editing (`crates/rune-edit/src`) | 22 files, including `input.rs`, `caret_motion.rs`, `drag.rs`, `model.rs` | At Kern's pin Cmd+Left and Cmd+Right go to the line edge (with caret affinity) before any visual step; P3's pin tried the visual step first. Ctrl+K at the end of a line deletes only a following newline at Kern's pin and any next character at P3's. Plain caret, word motion and Backspace agree |
+| Text editing (`crates/rune-edit/src`) | 22 files, including `input.rs`, `caret_motion.rs`, `drag.rs`, `model.rs` | At Kern's pin Cmd+Left and Cmd+Right go to the line edge (with caret affinity) before any visual step; P3's pin tried the visual step first. Ctrl+K at the end of a line deletes only a following newline at Kern's pin and any next character at P3's. The plain grapheme functions match in source. Unicode 18 in P3 and 17 in Kern give different motion and Backspace targets for some inputs. See [field examples](rune-needs/README.md#field-editing) |
 | Element builders (`crates/rune/src/el`) | 62 files | Anchoring (`el/anchor.rs`) and virtual lists gained fields; the builder calls P3 makes keep their meaning |
 | Scrolling (`crates/rune/src/runtime/scroll`) | 23 files | Bottom slack and glide tuning differ; the reveal rules Kern ported are unchanged |
 | Overlays (`crates/rune/src/overlay`) | 33 files | Fit and boundary tests were added at Kern's pin |
@@ -61,6 +61,7 @@ interface in the piece's README in the Kern tree.
 | Need | State | Kern piece | Kern commit |
 | --- | --- | --- | --- |
 | Text field key step | done: keys, caret and word motion, Backspace clusters, single-caret edits | `rune/field` | 4acfdab |
+| Grapheme stops | logical Left, Right, Backspace and Delete for plain UTF-8 fields up to 65536 bytes, use Unicode 18 in P3 | `rune/grapheme` | 8e85897 |
 | Field scrolling | single-line shift and per-axis reveal | `rune/field_scroll` | 49d700e, 76da79e |
 | Popover placement | done: `anchored`, `anchored_fit`, `anchored_round`, margin | `rune/anchor` | ef205a9 |
 | Stick to bottom and anchoring | done: settle offset, follow bit, anchor scan, tail gap; spring-decided shrinks flagged | `rune/stick` | 32937f8 |
