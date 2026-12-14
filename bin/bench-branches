@@ -14,7 +14,7 @@ import time
 
 
 def measure(app, home):
-    env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
+    env = dict(os.environ, TASTO_HOME=str(home), PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
 
     def cli(*args):
         return subprocess.check_output([app, *args], cwd=home, env=env, text=True, timeout=20)

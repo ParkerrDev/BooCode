@@ -1,0 +1,262 @@
+{
+  "date": "2026-12-12",
+  "command": "python3 tests/paired_recovery.py mac",
+  "topology": "Installed macOS client to installed Omarchy gateway over two SSH forwards on one LAN. Each run used new stores and a fresh QR grant.",
+  "method": "Wall time from starting the sync CLI through exit. Ten unchanged syncs on each route per run. The first sync after pairing is excluded. Recovery starts after both writes finish and the gateway restarts. Return is the first sync after restoring the original route. Each run also interrupts a later sync to check disabled provider handling. The chart uses three sequential trials. The separate concurrent_runs series includes tests running at the same time.",
+  "runs": [
+    {
+      "mac": {
+        "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+        "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+      },
+      "primary": {
+        "samples_ms": [
+          163.444,
+          111.867,
+          105.759,
+          83.31,
+          79.278,
+          78.945,
+          80.817,
+          101.31,
+          102.392,
+          124.424
+        ],
+        "median_ms": 101.851
+      },
+      "recovery_ms": 270.055,
+      "fallback": {
+        "samples_ms": [
+          72.583,
+          92.322,
+          82.89,
+          81.255,
+          78.026,
+          70.522,
+          67.883,
+          74.764,
+          67.791,
+          76.673
+        ],
+        "median_ms": 75.719
+      },
+      "return_ms": 109.538,
+      "linux": {
+        "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+        "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+      }
+    },
+    {
+      "mac": {
+        "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+        "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+      },
+      "primary": {
+        "samples_ms": [
+          67.733,
+          72.861,
+          73.377,
+          75.76,
+          62.74,
+          93.4,
+          95.1,
+          98.438,
+          98.593,
+          83.639
+        ],
+        "median_ms": 79.7
+      },
+      "recovery_ms": 232.116,
+      "fallback": {
+        "samples_ms": [
+          71.542,
+          87.032,
+          84.893,
+          83.738,
+          91.923,
+          81.863,
+          76.087,
+          73.551,
+          77.083,
+          79.844
+        ],
+        "median_ms": 80.853
+      },
+      "return_ms": 76.843,
+      "linux": {
+        "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+        "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+      }
+    },
+    {
+      "mac": {
+        "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+        "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+      },
+      "primary": {
+        "samples_ms": [
+          87.709,
+          83.968,
+          80.892,
+          145.683,
+          182.791,
+          106.976,
+          83.057,
+          80.2,
+          88.546,
+          78.831
+        ],
+        "median_ms": 85.839
+      },
+      "recovery_ms": 278.378,
+      "fallback": {
+        "samples_ms": [
+          79.272,
+          73.245,
+          71.737,
+          70.896,
+          73.481,
+          77.065,
+          80.927,
+          76.811,
+          80.866,
+          84.297
+        ],
+        "median_ms": 76.938
+      },
+      "return_ms": 77.449,
+      "linux": {
+        "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+        "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+      }
+    }
+  ],
+  "concurrent_runs": [
+    {
+      "mac": {
+        "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+        "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+      },
+      "primary": {
+        "samples_ms": [
+          151.344,
+          134.134,
+          132.514,
+          272.352,
+          282.106,
+          303.868,
+          220.727,
+          149.275,
+          233.191,
+          336.817
+        ],
+        "median_ms": 226.959
+      },
+      "recovery_ms": 486.383,
+      "fallback": {
+        "samples_ms": [
+          114.132,
+          115.515,
+          116.415,
+          117.919,
+          119.262,
+          116.63,
+          125.044,
+          113.51,
+          101.792,
+          127.617
+        ],
+        "median_ms": 116.523
+      },
+      "return_ms": 98.393,
+      "linux": {
+        "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+        "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+      }
+    },
+    {
+      "mac": {
+        "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+        "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+      },
+      "primary": {
+        "samples_ms": [
+          307.144,
+          345.421,
+          231.438,
+          116.9,
+          140.397,
+          249.783,
+          211.259,
+          119.867,
+          117.207,
+          170.721
+        ],
+        "median_ms": 190.99
+      },
+      "recovery_ms": 665.742,
+      "fallback": {
+        "samples_ms": [
+          163.846,
+          118.227,
+          121.529,
+          149.207,
+          317.055,
+          162.959,
+          168.782,
+          178.538,
+          243.707,
+          330.757
+        ],
+        "median_ms": 166.314
+      },
+      "return_ms": 289.654,
+      "linux": {
+        "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+        "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+      }
+    },
+    {
+      "mac": {
+        "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+        "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+      },
+      "primary": {
+        "samples_ms": [
+          600.316,
+          141.307,
+          309.859,
+          288.108,
+          156.418,
+          399.903,
+          177.198,
+          161.077,
+          245.441,
+          291.237
+        ],
+        "median_ms": 266.774
+      },
+      "recovery_ms": 655.622,
+      "fallback": {
+        "samples_ms": [
+          126.366,
+          279.908,
+          310.215,
+          243.085,
+          169.753,
+          359.96,
+          289.767,
+          318.976,
+          256.747,
+          144.373
+        ],
+        "median_ms": 268.327
+      },
+      "return_ms": 215.425,
+      "linux": {
+        "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+        "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(realpath -m "${1:?Provide a fresh output directory}")
+archive=$(realpath "${2:?Provide the T3 Code 0.1.16 x86_64 AppImage}")
+revision=b572d1ce3ca15e7968d91bf19089766fc07dc7d4
+echo "a2ac3008b3335247ec097d3e09d08caf43ce7187fd40f46f930f0d4e4313c8de  $archive" | sha256sum -c -
+mkdir -m 700 "$work"
+cd "$work"
+cp "$archive" t3.AppImage
+chmod 700 t3.AppImage
+./t3.AppImage --appimage-extract >/dev/null
+test -x squashfs-root/t3code
+cat >t3 <<'CLI'
+#!/bin/sh
+export T3CODE_CLI_PATH=/test/t3
+export ELECTRON_RUN_AS_NODE=1
+exec /t3app/t3code /t3app/resources/app.asar/apps/server/dist/bin.mjs "$@"
+CLI
+chmod 700 t3
+uv venv env
+uv pip install --python env/bin/python 'pyte==0.8.2' 'wcwidth==0.2.13'
+curl -fsSL --retry 2 "https://codeload.github.com/ESHAYAT102/e3code/tar.gz/$revision" -o e3.tar.gz
+echo '847db643decdfed72b0942bb54dfaec13f78ea83c83317e9656b5ccb3c6d6229  e3.tar.gz' | sha256sum -c -
+tar -xzf e3.tar.gz
+mv "e3code-$revision" e3
+cd e3
+cargo fetch --locked --target x86_64-unknown-linux-gnu
+mkdir ../e3build
+bwrap --unshare-all --new-session --die-with-parent --clearenv \
+  --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin \
+  --dev /dev --proc /proc --tmpfs /tmp --ro-bind "$(rustc --print sysroot)" /rust \
+  --ro-bind "${CARGO_HOME:-$HOME/.cargo}/registry" /tmp/.cargo/registry \
+  --setenv HOME /tmp --setenv PATH /rust/bin:/usr/bin --ro-bind "$PWD" /src \
+  --bind "$work/e3build" /build --chdir /src cargo build --release --frozen --target-dir /build --jobs 8
+sha256sum ../e3build/release/e3code

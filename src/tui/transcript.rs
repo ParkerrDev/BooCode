@@ -83,6 +83,7 @@ impl Rows {
 }
 
 pub(super) struct Transcript {
+    pub last_prompt: Option<i64>,
     pub at: Location,
     older: Option<i64>,
     text: String,
@@ -93,11 +94,26 @@ pub(super) struct Transcript {
 impl Transcript {
     pub fn load(store: &Store, id: i64, at: Location) -> Result<Self> {
         let (messages, older) = store.terminal_page(id, at.before)?;
+        let last_prompt = messages
+            .iter()
+            .rev()
+            .find(|m| m.role == "user")
+            .filter(|_| at.before.is_none())
+            .map(|m| m.id);
         let mut text = String::new();
         for message in messages {
             writeln!(text, "{}   {}", message.role, message.body)?;
+            for file in &message.attachments {
+                writeln!(
+                    text,
+                    "      {} ({} bytes)",
+                    file.name.escape_default(),
+                    file.bytes
+                )?;
+            }
         }
         Ok(Self {
+            last_prompt,
             at,
             older,
             base: text.len(),
@@ -177,6 +193,11 @@ impl Transcript {
         self.at.offset = 0;
         self.at.anchor = self.rows.starts.get(next).copied().filter(|_| next < end);
         Ok(())
+    }
+
+    pub fn reset_reply(&mut self) {
+        self.text.truncate(self.base);
+        self.rows = Rows::default();
     }
 
     pub fn lines(&mut self, reply: &str, width: u16, count: usize) -> Result<Vec<String>> {

@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-13",
+  "scope": "Grok final replies, queue recovery and context transfer",
+  "inputs": {
+    "bin/request-results": "271e59cf053046b76febedfcd684ea160a914aa322ffaa9ba72b1940fe9bb10b",
+    "bin/check-phone": "90f77da0c4050b1177feacb60ee8eafa4266b7faa753877504e7835216d442e2",
+    "tests/terminal.py": "2a3e97e4858683fb762adb04cd97e814b15db30911b423496e3a8203b99678a6",
+    "desktop/src/main.rs": "16dad831032bff3f60fcdc816ddbaeba6706ef3fa4303c5e1c6f92391b7ab652",
+    "desktop/src/view.rs": "4c752e15e9d1e7052bf2c609777e2b5f7389d7850a5f958200bd5bfdc872f0b2",
+    "desktop/src/outbox.rs": "1c7cf69aeaeb371671ba5259a6fff82a5e78f87654bd676825e16f8c04e5f766",
+    "desktop/src/outbox/edit.rs": "608710182c153b119de6cf365c091b274b9260382d4cd73e0f99795ae2a9725b",
+    "desktop/src/outbox/tests.rs": "914883f9035bb6729efec3b79afe220b3a41d9270e446555b18dde1ef03d77ec",
+    "desktop/src/worker.rs": "e7da94d6b15b110437b8549009cf61155249111f61bc9e11d28c575029a8928c",
+    "desktop/src/panels.rs": "c34d387f9e23cbccadd0da67a09fa21a2220a35f3051371c17e4c4df4d8d4636",
+    "src/tui.rs": "2313fd0fbc40655bd239d5d7b5af2169cfec5d7e5543169cb146e4b0d878d63b",
+    "src/tui/outbox.rs": "12c7fc53fcbf299432bfdeefec3b84c01ba58e89fd9cf9e0cf7134fe50b689be",
+    "src/tui/picker.rs": "8f4a4d6eec3381c73e7b3cf3d2baede4ef04e2a50c7733ec08744fc2ec6ff505",
+    "src/tui/picker/list.rs": "a1cb58a25c7d07100ee225d5966e4ae53d95594570818454318b499226057ce1",
+    "remote/phone/src/main.rs": "525c4b2828fbb85c1519d7a0494106641f69ef098842e2684818c13a34c97282",
+    "remote/phone/src/view.rs": "b038c9ed04d113aed3ecc6b656d1534d347b7d7ed0e6e0d104fd26ee4c016694",
+    "remote/phone/src/outbox.rs": "6c056895773429faeb3fea25a3aed77e145c0e9c894a179338edbc2b91b7c66e",
+    "remote/phone/src/files.rs": "c315138f664a8675670cafe30590b436b0d7858ff7ee3f2c927fed3999a47dc7",
+    "remote/phone/src/unsend.rs": "37dcb2aa8315fa7d4e1092809f8b6e6c6d6fc3f9cff52f78d96467df9cbe354d",
+    "remote/phone/src/tests.rs": "bec4fbbaabe98f90fe78a6ca68fc02144417b7fa7fdd69ac30f07176265b266f",
+    "desktop/src/tests.rs": "2793cf307c8561b9000d48dfff1bd4a2dcd02fef8b9d642269ef18275bdbbf28",
+    "src/provider/grok.rs": "5bbef3385ffa99417abf4612205bdc2331be796944a04356637a102942c52b98",
+    "src/provider/grok/reply.rs": "c69f4e759199748451f15fa805cd9d2d90cb061015abb9c104a4ee295147fbfc",
+    "src/provider.rs": "ca65d31cf190b61ae13582692127322fb8b90e949bde961acd95a4611b2607fd",
+    "src/run.rs": "43a6b7b23dce367bf5bff99cb8a2ed84636642f862a365ec1182f6cf2efe8dc7",
+    "tests/provider-fixture.py": "ca5f1d8b4d0fa7cea98e5009e9b801cfe22efe0b83b3c46dedc22fa71cc1b3b3",
+    "tests/phone_grok.py": "582bb50dd0dbb806f706ee845d81c3a28dd1fe186b596ec2483f4e0c8e05266b",
+    "tests/phone_review.py": "71c656997aed22c7f8981fcf09634608063db91d4fdafd1ba28056807f96faca",
+    "tests/handoff.py": "73332102df39f4a66d89ecff792a60feceb0789ab66330ef2a4e89ed5e410fa4",
+    "tests/provider_sessions.rs": "3338c259ae7bfb73e2738625144ef3a7d9f3632bac842160496dcf7d88f4c7ac",
+    "desktop/src/find.rs": "8a46c38aef3b7ef0e20b58c42f6c0addcc615f590e9ac2ac7c7295e5575f0c96",
+    "desktop/src/find/index.rs": "7ab6dd78e7231ae227b1bade3218f2c3aa4558ebac21aca1572deb3280b63c57",
+    "desktop/src/find/tests.rs": "3fc1e37f3bd3cabeca860b57737ad4d38babd79e42e635c2c5351361ee646e06",
+    "desktop/src/reading.rs": "7fccd39f27c9380437b5954c97b0a69897a481ae5c34431926ea4fddf204346e",
+    "bin/bench-history": "1771a10081c2e03943ffa6a914222f618cd1c4b7aecdae47fb7aeb891b731413",
+    "bin/paired-history": "9549f5e3914c6f53eb11ec352605696385cc185e4f6a70e53490f4f5a09174d9",
+    "docs/history-search-before.patch": "7e6eb8f35b3386d3d679dae9ee5363c596e362fba17cc7435b01aff666b0fa7a",
+    "bin/check-agents": "d612e97350378092d319a887f1a4c2e1cb1c851f5cbb0f3cc67110f8685caf48",
+    "bin/verify-grok": "6febca55f50fc6a7c15d32407b02cae65ce66dc2100d500c1c5a0e99458d825a",
+    "bin/check-picker-login": "64dac9b46dce18f7cd041f90ac0e2d7f8cbefc241b6fcf04b6eb97d831a5524b",
+    "bin/rune-mounts": "e61fe245bb6b35f2c5e8a6e3f1d8b98688fe6167e873e0cae5de78f71bc7a1f0",
+    "desktop/src/accounts.rs": "268c999dbd60d81cee1f81711f4f93be221048c3bb293887c18de1c9da0a7fc5",
+    "src/provider/discovery.rs": "ece4876245ca4a0d8b079457238d038a1ed7628319c08f1267f18309d171dcca",
+    "bin/check-mac": "374a8519a729a4bf62aec5b180384b89733f5700ca4a67e60f21787dba826ab4",
+    "bin/test": "83ed47d7787800b4993522f4e579eb138650525def346046d30e7276012ef2a2"
+  },
+  "release_files": {
+    "linux": {
+      "omarchycode": "a568e8de8c9c7385455712b386b5352907a68414dec4d5e9220372dccc58a573",
+      "omarchycode-desktop": "c940f369e6cdafaa44a3f3067f9312a3818e4976de9babfe1154a26e921247a6",
+      "omarchycode-remote": "552084e6687c03fc5eaffc09db39ec2f9b5601c2f646904d9503b072d6c5d3b6",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "c7053c6f33a41a1920146964902dbb41166f74b049a8688ae62bb9ca3b21aaeb",
+      "omarchycode-desktop": "71a9d07fc8f1b5274a12f9da9a75e53fa9bc839bc135d952bfd0f7662758689d",
+      "omarchycode-remote": "289ba3338d85ea11d2a330421c2e51be893a764c44712ed47d45108a1ccdc283",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "commands": [
+    "bin/test",
+    "bin/request-results --installed",
+    "bin/verify-grok --handoff",
+    "bin/check-picker-login",
+    "bin/verify-grok --long",
+    "bin/bench-history --measure /tmp/p3-history-new.json",
+    "bin/paired-history --measure BEFORE PAGE NEW_JSON"
+  ],
+  "trials": [
+    {
+      "host": "linux",
+      "build": "queue-edit-checks.json",
+      "mode": "short",
+      "seconds_grok": 7.06,
+      "expected_chars": 16,
+      "saved_chars": 80,
+      "result": "extra text before tool"
+    },
+    {
+      "host": "linux",
+      "build": "queue-edit-checks.json",
+      "mode": "short",
+      "seconds_grok": 6.04,
+      "expected_chars": 16,
+      "saved_chars": 80,
+      "result": "extra text before tool"
+    },
+    {
+      "host": "linux",
+      "build": "history-search-checks.json",
+      "mode": "short",
+      "visible_messages": 2,
+      "seconds_grok": 4.54,
+      "seconds_codex": 6.43,
+      "grok_tool_calls": 1,
+      "grok_chars": 16,
+      "codex_tool_calls": 0,
+      "codex_chars": 16,
+      "result": "exact answers and unchanged source"
+    },
+    {
+      "host": "linux",
+      "build": "history-search-checks.json",
+      "mode": "short",
+      "visible_messages": 2,
+      "seconds_grok": 6.29,
+      "seconds_codex": 7.29,
+      "grok_tool_calls": 1,
+      "grok_chars": 16,
+      "codex_tool_calls": 0,
+      "codex_chars": 16,
+      "result": "exact answers and unchanged source"
+    },
+    {
+      "host": "linux",
+      "build": "history-search-checks.json",
+      "mode": "long",
+      "visible_messages": 42,
+      "seconds_grok": 22.62,
+      "seconds_codex": 7.78,
+      "grok_tool_calls": 1,
+      "grok_chars": 16,
+      "codex_tool_calls": 0,
+      "codex_chars": 29,
+      "result": "exact answers and unchanged source"
+    }
+  ],
+  "notes": [
+    "Single file read in a temporary project per run. Timings are observations, not matched performance comparisons.",
+    "Baseline times include a polling delay of up to a second. The baseline runs stopped before handoff.",
+    "The long case starts with 40 local messages and one historical attachment. The final two turns use live providers.",
+    "The offline sign-in check stops before consent. The Mac used provider fixtures."
+  ],
+  "timings": {
+    "history-search.json": "8e20696cd4fe32c59beba7ac8ced1bccbe80a5314d80945e8b8764a297954c26",
+    "history-search-page.json": "040d5b2d21b08c17a4eacf69513bee090377674bc501dbe0008fcae50cd578aa",
+    "history-search-pairs.json": "da9cfc3f08f23941cdb78c3d8d5f183d99075ff0b699bd85c090145b5651ff03"
+  }
+}

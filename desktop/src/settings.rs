@@ -1,8 +1,11 @@
+mod appearance;
 use crate::{
     Action, Panel, Studio,
-    controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, named, scroll, small},
+    controls::{CAPTION, Icon, LABEL, TITLE, button, named, scroll, small},
+    frame::Frame,
     theme::Colors,
 };
+pub use appearance::Look;
 use rune::{El, TextStyle, col, el, row, text, text_input};
 use serde::{Deserialize, Serialize};
 
@@ -14,42 +17,38 @@ pub struct Display {
     pub inspector: bool,
     pub chat: Chat,
     pub wide: Width,
+    pub look: Look,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
-#[serde(default)]
-pub struct Chat {
-    pub large: bool,
-    pub command_send: bool,
-    pub plain: bool,
-}
+pub use omarchycode::interface::{Chat, Width};
 
-#[derive(Default, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
-pub enum Width {
-    #[default]
-    Reading,
-    Full,
-}
-
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     #[default]
     Providers,
     General,
     Appearance,
     Usage,
+    Voice,
     Shortcuts,
     Workspace,
+    Devices,
     Diagnostics,
+    Accounts,
+    Models,
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
-        Self::Providers,
-        Self::Usage,
         Self::Workspace,
+        Self::Voice,
+        Self::Devices,
+        Self::Providers,
+        Self::Accounts,
+        Self::Models,
+        Self::Usage,
         Self::Shortcuts,
         Self::Diagnostics,
     ];
@@ -64,11 +63,21 @@ impl Page {
             Self::Appearance => (
                 "Appearance",
                 Icon::Palette,
-                "theme system omarchy black dark light font text size layout width",
+                "theme system omarchy black dark light font text size layout width contrast weight animation motion panels",
+            ),
+            Self::Voice => (
+                "Voice",
+                Icon::Speaker,
+                "speech sound listen audio read aloud narration playback piper speed",
+            ),
+            Self::Devices => (
+                "Devices",
+                Icon::Devices,
+                "sync pair access grants phone remote computer revoke",
             ),
             Self::Providers => (
                 "Providers",
-                Icon::People,
+                Icon::Terminal,
                 "accounts profiles default add enable disable edit model",
             ),
             Self::Usage => (
@@ -86,8 +95,18 @@ impl Page {
                 Icon::Keyboard,
                 "shortcuts keybindings commands hotkeys",
             ),
+            Self::Accounts => (
+                "Accounts",
+                Icon::People,
+                "sign in login authentication session sign out codex claude",
+            ),
+            Self::Models => (
+                "Models",
+                Icon::Star,
+                "favorite hidden catalog custom selector reasoning effort",
+            ),
             Self::Diagnostics => (
-                "Diagnostics",
+                "Support & updates",
                 Icon::Reports,
                 "reports crash bug upstream review versions errors tools",
             ),
@@ -119,11 +138,20 @@ pub fn switch(c: Colors, on: bool) -> El {
 
 impl Studio {
     pub fn set_section(&mut self, section: Page) {
+        self.accounts.reset();
         self.section = section;
+        self.devices.confirm = None;
+        self.devices.code = None;
+        if section == Page::Voice {
+            self.discover_voices();
+        }
+        if section == Page::Devices {
+            self.read_devices();
+        }
         self.settings_filter.clear();
     }
 
-    pub fn settings_view(&self, width: f32) -> El {
+    pub fn settings_view(&self, width: f32, frame: Frame) -> El {
         let c = self.data.colors;
         let narrow = width < 760.;
         let query = self.settings_filter.text.trim().to_lowercase();
@@ -132,35 +160,23 @@ impl Studio {
         } else {
             Page::ALL.into_iter().find(|p| p.matches(&query))
         };
-        let nav = self.settings_nav(current, &query, narrow);
+        let nav = self.settings_nav(current, &query, narrow, frame);
         let mut page = col()
             .grow(1.)
             .min_h(0.)
             .w_full()
             .max_w(830.)
             .px(if narrow { 16. } else { 38. })
-            .py(if narrow { 18. } else { 32. })
+            .pt(if frame.custom {
+                0.
+            } else if narrow {
+                18.
+            } else {
+                32.
+            })
+            .pb(if narrow { 18. } else { 32. })
             .gap(20.);
-        let title = current.map_or("No matching settings", |p| p.info().0);
-        let mut top = row().center_y().gap(12.).child(
-            text(title)
-                .font(TextStyle::new(if narrow { 20. } else { 24. }, 610.))
-                .color(c.text)
-                .min_w(0.)
-                .grow(1.)
-                .shrink()
-                .truncate(),
-        );
-        if current == Some(Page::Usage) {
-            top = top.child(small(
-                "refresh-usage",
-                "Refresh usage",
-                Icon::Refresh,
-                c,
-                Action::Refresh,
-            ));
-        }
-        page = page.child(top);
+        page = page.child(self.settings_title(current, narrow, frame));
         if let Some(tab) = current {
             page = page.child(self.settings_body(tab, narrow));
         } else {
@@ -183,25 +199,52 @@ impl Studio {
             .child(content)
     }
 
-    fn settings_nav(&self, current: Option<Page>, query: &str, narrow: bool) -> El {
+    fn settings_title(&self, current: Option<Page>, narrow: bool, frame: Frame) -> El {
         let c = self.data.colors;
-        let back = button("close-panel", "Back to workspace", c, Action::Dismiss)
-            .help("Back to workspace (Esc)")
-            .child(Icon::Back.draw(18., c.muted))
+        let title = current.map_or("No matching settings", |p| p.info().0);
+        let mut top = frame
+            .band(row())
+            .pr(frame.trailing)
+            .center_y()
+            .gap(12.)
             .child(
-                text("Settings")
-                    .font(TextStyle::new(16., 600.))
-                    .color(c.text),
+                text(title)
+                    .font(TextStyle::new(if narrow { 20. } else { 24. }, 610.))
+                    .color(c.text)
+                    .min_w(0.)
+                    .grow(1.)
+                    .shrink()
+                    .truncate(),
             );
+        if current == Some(Page::Usage) {
+            top = top.child(small(
+                "refresh-usage",
+                "Refresh usage",
+                Icon::Refresh,
+                c,
+                Action::Refresh,
+            ));
+        }
+        if frame.custom {
+            top.h(crate::frame::HEIGHT)
+        } else {
+            top
+        }
+    }
+
+    fn settings_nav(&self, current: Option<Page>, query: &str, narrow: bool, frame: Frame) -> El {
+        let c = self.data.colors;
+        let back = self.settings_back(narrow, frame);
         let mut rows = scroll("preferences-categories").gap(3.);
-        for (i, page) in Page::ALL.into_iter().enumerate() {
+        for page in Page::ALL {
             if !page.matches(query) {
                 continue;
             }
             let (label, symbol, _) = page.info();
             let active = Some(page) == current;
             let tone = if active { c.text } else { c.muted };
-            let mut tab = button(format!("category-{i}"), label, c, Action::Section(page))
+            let key = format!("{page:?}").to_ascii_lowercase();
+            let mut tab = button(format!("category-{key}"), label, c, Action::Section(page))
                 .h(37.)
                 .gap(10.);
             if active {
@@ -216,17 +259,48 @@ impl Studio {
             .w(if narrow { 173. } else { 245. })
             .h_full()
             .padding(if narrow { 9. } else { 16. })
+            .pt(if frame.custom {
+                0.
+            } else if narrow {
+                9.
+            } else {
+                16.
+            })
             .fill(c.rail)
             .gap(18.)
             .child(back)
             .child(self.filter_bar())
             .child(rows)
             .child(
-                text(concat!("pBrainCode   ", env!("CARGO_PKG_VERSION")))
+                text(concat!("P3 Code   ", env!("CARGO_PKG_VERSION")))
                     .font(CAPTION)
                     .color(c.muted)
                     .px(9.),
             )
+    }
+
+    fn settings_back(&self, narrow: bool, frame: Frame) -> El {
+        let c = self.data.colors;
+        let mut back = button("close-panel", "Back to workspace", c, Action::Dismiss)
+            .help("Back to workspace (Esc)")
+            .child(Icon::Back.draw(18., c.muted));
+        if !narrow || frame.leading == 0. {
+            back = back.child(
+                text("Settings")
+                    .font(TextStyle::new(16., 600.))
+                    .color(c.text),
+            );
+        }
+        if frame.custom {
+            frame
+                .band(row())
+                .h(crate::frame::HEIGHT)
+                .center_y()
+                .pl(frame.leading)
+                .child(back)
+        } else {
+            back
+        }
     }
 
     fn filter_bar(&self) -> El {
@@ -240,7 +314,13 @@ impl Studio {
             .min_w(0.)
             .grow(1.)
             .shrink()
-            .on_edit(|s: &mut Self| &mut s.settings_filter);
+            .on_edit(|s: &mut Self| &mut s.settings_filter)
+            .on_input_change(|s: &mut Self, _| {
+                let query = s.settings_filter.text.trim().to_lowercase();
+                if !query.is_empty() && Page::Voice.matches(&query) && s.speech.needs_list() {
+                    s.discover_voices();
+                }
+            });
         let mut bar = row()
             .gap(7.)
             .center_y()
@@ -279,11 +359,16 @@ impl Studio {
         match page {
             Page::General => self.general_settings(list),
             Page::Appearance => self.appearance(list, narrow),
-            Page::Providers => self.manage_profiles(list),
+            Page::Voice => self.voice_settings(self.dictation_settings(list)),
+            Page::Providers => self.harness_settings(self.manage_profiles(list)),
+            Page::Accounts => self.accounts_view(list),
+            Page::Models => self.model_settings(list),
             Page::Usage => self.usage_settings(list),
             Page::Workspace => self.workspace_settings(list),
+            Page::Devices => self.device_settings(list, narrow),
             Page::Shortcuts => self.help(),
             Page::Diagnostics => list
+                .child(self.updates())
                 .child(self.setting_link(
                     "settings-inbox",
                     "Crash reports",
@@ -298,7 +383,7 @@ impl Studio {
                 ))
                 .child(
                     text(format!(
-                        "pBrainCode {} · {} · {}",
+                        "P3 Code {} · {} · {}",
                         env!("CARGO_PKG_VERSION"),
                         std::env::consts::OS,
                         std::env::consts::ARCH
@@ -345,6 +430,12 @@ impl Studio {
                     ..d
                 },
             ),
+        ))
+        .child(self.setting_link(
+            "settings-import",
+            "Import projects and history",
+            Icon::Folder,
+            Action::Show(Panel::Import),
         ))
         .child(self.setting_link(
             "manage-providers",
@@ -457,8 +548,8 @@ impl Studio {
         let c = self.data.colors;
         let mut themes = row().flex_wrap().gap(10.);
         for (value, label) in [
+            ("black", "Pure black · Default"),
             ("system", "System"),
-            ("black", "Pure black"),
             ("dark", "Dark"),
             ("light", "Light"),
         ] {
@@ -467,7 +558,7 @@ impl Studio {
         list = list
             .child(text("Theme").font(TITLE).color(c.text))
             .child(themes);
-        list.child(el().h(8.))
+        self.interface_settings(list.child(el().h(4.)), narrow)
             .child(self.setting(
                 "large-body",
                 "Larger conversation text",
@@ -585,33 +676,15 @@ impl Studio {
             .child(canvas)
     }
 
-    fn usage_settings(&self, mut list: El) -> El {
-        let c = self.data.colors;
-        if self.data.overview.providers.is_empty() {
-            return list.child(self.setting_link(
-                "enable-provider",
-                "Enable a provider",
-                Icon::Add,
-                Action::Section(Page::Providers),
-            ));
-        }
-        for p in self.data.overview.providers.iter().take(64) {
-            list = list.child(
-                col()
-                    .padding(16.)
-                    .radius(12.)
-                    .fill(c.rail)
-                    .child(self.provider_summary(p, false)),
-            );
-        }
-        list
+    fn usage_settings(&self, list: El) -> El {
+        self.limits_page(list)
     }
 
     pub fn message_style(&self) -> TextStyle {
         if self.display.chat.large {
-            TextStyle::new(17., 400.).lh(26.)
+            TextStyle::new(17., self.display.look.weight()).lh(26.)
         } else {
-            BODY
+            TextStyle::new(14., self.display.look.weight()).lh(22.)
         }
     }
     pub fn column_width(&self) -> f32 {

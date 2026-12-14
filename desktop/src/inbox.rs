@@ -31,6 +31,8 @@ pub enum Response {
     Reviews(Vec<omarchycode::upstream::Review>),
     List(Vec<Incident>, Option<Incident>, Option<String>),
     Preview(Preview),
+    /// The prompt to put in the composer, unsent.
+    Draft(String),
 }
 
 impl Studio {
@@ -60,7 +62,7 @@ impl Studio {
         });
     }
 
-    pub fn inbox_result(&mut self, response: Result<Response, String>) {
+    pub fn inbox_result(&mut self, response: Result<Response, String>, tx: &mut Tx) {
         self.pending.write = false;
         match response {
             Ok(Response::List(items, selected, receipt)) => {
@@ -73,6 +75,11 @@ impl Studio {
             }
             Ok(Response::Reviews(items)) => self.upstream.set(items),
             Ok(Response::Preview(p)) => self.inbox.preview = Some(p),
+            Ok(Response::Draft(prompt)) => {
+                self.panel = None;
+                self.launch_draft(prompt);
+                self.focus_editor(tx);
+            }
             Err(e) => self.note = Some(e),
         }
     }
@@ -95,11 +102,7 @@ impl Studio {
             return;
         };
         match action {
-            Action::Repair => {
-                self.panel = None;
-                self.launch_draft(item.draft());
-                self.focus_editor(tx);
-            }
+            Action::Repair => self.repair(&item, tx),
             Action::Close => self.inbox_task(move |s| {
                 s.dismiss_incident(item.id, item.occurrences)?;
                 Ok(Response::List(s.incidents(false)?, None, None))
@@ -137,6 +140,26 @@ impl Studio {
         }
     }
 
+    /// A crash gets Omarchy's diagnose prompt and its logs, as `OpenCode` or
+    /// Claude Code would. Reading the core dump runs off the UI thread.
+    fn repair(&mut self, item: &Incident, tx: &mut Tx) {
+        if let Some(pid) = item.pid {
+            let signal = item
+                .symptom
+                .strip_prefix("Process terminated by signal ")
+                .map(str::to_owned);
+            self.inbox_task(move |_| {
+                let crash =
+                    omarchycode::incidents::Crash::gather(pid, None, None, signal.as_deref());
+                Ok(Response::Draft(crash.prompt()))
+            });
+        } else {
+            self.panel = None;
+            self.launch_draft(item.draft());
+            self.focus_editor(tx);
+        }
+    }
+
     pub fn inbox_title(&self) -> &'static str {
         if self.inbox.preview.is_some() {
             "Review public issue"
@@ -158,7 +181,7 @@ impl Studio {
             return text("Working…").font(BODY).color(c.muted);
         }
         if let Some(p) = &self.inbox.preview {
-            return scroll("report-preview")
+            let draft = scroll("report-preview")
                 .gap(16.)
                 .child(self.report_button("report-back", "Back to edit", Action::Back))
                 .child(
@@ -167,12 +190,18 @@ impl Studio {
                         .wrap_anywhere()
                         .selectable(true)
                         .color(c.text),
-                )
+                );
+            let approve = row()
+                .gap(12.)
+                .center_y()
                 .child(
                     text("Publish only if you verified the cause and found no duplicate.")
                         .font(LABEL)
                         .color(c.muted)
-                        .wrap(),
+                        .wrap()
+                        .grow(1.)
+                        .min_w(0.)
+                        .shrink(),
                 )
                 .child(primary(
                     "issue-approve",
@@ -180,6 +209,7 @@ impl Studio {
                     c,
                     App::Inbox(Action::Approve),
                 ));
+            return crate::panels::with_footer(draft, approve);
         }
         if let Some(item) = &self.inbox.selected {
             return self.report_detail(item);
@@ -265,7 +295,7 @@ impl Studio {
             )
             .child(primary(
                 "report-repair",
-                "Draft repair",
+                "Diagnose with AI",
                 c,
                 App::Inbox(Action::Repair),
             ));
@@ -293,7 +323,7 @@ impl Studio {
                         ))
                         .child(self.report_button(
                             "report-code",
-                            "pBrainCode",
+                            "P3 Code",
                             Action::Compose(Destination::Code),
                         )),
                 );

@@ -23,10 +23,27 @@ sha='a'*40
 runs=Path('/test/runs')
 github=Path('/test/gh')
 github.write_text('''#!/usr/bin/python3
-import sys
+import sys, json
 from pathlib import Path
+if sys.argv[1:]==['pr','create','--fill']:
+    print("https://github.com/owner/example/pull/29")
+    sys.exit()
+if sys.argv[1:3]==['api','graphql']:
+    request = json.load(sys.stdin)
+    assert request['query'].startswith('query ') and request['variables']['number']==7
+    empty = dict(nodes=[],totalCount=0)
+    pr = dict(number=7,title="untrusted.invalid",headRefOid="a"*40,state="OPEN",isDraft=False,
+        mergeable="CONFLICTING" if Path("/test/conflict").exists() else "MERGEABLE",
+        comments=empty,reviews=empty,reviewThreads=empty,mergeQueueEntry=None,
+        commits=dict(nodes=[dict(commit=dict(oid="a"*40,statusCheckRollup=None))]))
+    print(json.dumps(dict(data=dict(viewer=dict(id="viewer"),
+        repository=dict(nameWithOwner="owner/example",pullRequest=pr)))))
+    sys.exit()
 assert sys.argv[1:6]==['api','--hostname','github.com','--method','GET']
 path=sys.argv[6]
+if path in ('repos/owner/example/pulls/7','repos/owner/example/pulls/29'):
+    print(json.dumps([dict(title="Example",number=int(path.split('/')[-1]),detail="",status="open",head="a"*40)]))
+    sys.exit()
 assert path.startswith('repos/owner/example/actions/runs')
 assert sys.argv[7]=='--jq' and len(sys.argv)==9
 if '/jobs?' in path:
@@ -80,7 +97,7 @@ class Responses(BaseHTTPRequestHandler):
         if self.headers.get('Content-Encoding')=='zstd':
             data=subprocess.check_output(['zstd','-dcq'],input=data)
         request=json.loads(data)
-        assert request['model']=='fixture-live'
+        assert request['model'] in ('fixture-live','fixture-creation')
         context=json.dumps(request['input'])
         seen.append(context)
         self.send_response(200)
@@ -93,11 +110,21 @@ class Responses(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         emit('created',response={'id':'response'})
-        if len(seen)==1:
+        if request['model']=='fixture-creation':
+            if not any(i.get('type')=='function_call_output' for i in request['input']) and 'linux check' not in context:
+                names=[i.get('name') for i in request.get('tools', [])]
+                assert 'exec_command' in names, names
+                item=dict(type='function_call',id='tool',call_id='cmd',name='exec_command',
+                          arguments=json.dumps(dict(cmd='/test/gh pr create --fill',login=False)))
+                emit('output_item.added',item=item,output_index=0)
+                emit('output_item.done',item=item,output_index=0)
+                emit('completed',response={'id':'response','status':'completed','output':[item]})
+                return
+        elif len(seen)==1:
             started.set()
             assert resume.wait(25)
             if len(seen)>1: return
-        text='received failure' if 'linux check' in context else 'initial response'
+        text='received update' if 'linux check' in context or 'Merge conflict' in context else 'initial response'
         item=dict(type='message',id='msg',role='assistant',content=[])
         emit('output_item.added',item=item,output_index=0)
         emit('output_text.delta',delta=text,output_index=0,content_index=0,item_id='msg')
@@ -106,10 +133,29 @@ class Responses(BaseHTTPRequestHandler):
         emit('completed',response={'id':'response','status':'completed','output':[item]})
 
 
-def active():
+def trigger(thread, review):
+    if review:
+        Path('/test/conflict').touch()
+        with sqlite3.connect('/test/.local/share/omarchycode/state.db') as db:
+            db.execute("UPDATE github_watches SET next_poll=0 WHERE thread=?", (thread,))
+        return lambda: cli('github','updates',thread)
+    for _ in range(100):
+        if events(): break
+        time.sleep(.05)
+    assert events()[0]['failure']['run']==199, 'send did not automatically check Actions'
+    runs.write_text(json.dumps([run(200)]))
+    alert('enable',1,repo)
+    return events
+
+
+def active(review=False):
+    started.clear()
+    resume.clear()
+    seen.clear()
+    url='https://github.com/owner/example/pull/7'
     server=ThreadingHTTPServer(('127.0.0.1',0),Responses)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    home=Path('/test/codex-home')
+    home=Path(f'/test/codex-home-{review}')
     home.mkdir()
     (home/'config.toml').write_text(f'''model_provider = "local-test"
 [model_providers.local-test]
@@ -118,39 +164,48 @@ base_url = "http://127.0.0.1:{server.server_port}"
 wire_api = "responses"
 supports_websockets = false
 ''')
-    cli('account','Harness','Codex',home)
-    thread=cli('new',1,'Harness')
+    name='Review' if review else 'Harness'
+    cli('account',name,'Codex',home)
+    thread=cli('new',1,name)
     cli('model',thread,'fixture-live')
-    alert('link',thread,repo,sha)
-    child=subprocess.Popen(['/oc','send',str(thread),'initial task'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    if review:
+        cli('github','link',thread,url)
+        cli('github','watch',thread,url)
+    else:
+        alert('link',thread,repo,sha)
+    import base64
+    image = Path('/tmp/sample.png')
+    image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGMwjmwgCTGMahjVMHw1AAAuFgwQBptglQAAAABJRU5ErkJggg=="))
+    child=subprocess.Popen(['/oc','send-file',str(thread),str(image),'initial task'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     try:
         for _ in range(200):
             if started.wait(.1) or child.poll() is not None: break
         assert started.is_set(),child.communicate(timeout=2)
-        assert 'linux check' not in seen[0]
-        for _ in range(100):
-            if events(): break
-            time.sleep(.05)
-        assert events()[0]['failure']['run']==199, 'send did not automatically check Actions'
-        runs.write_text(json.dumps([run(200)]))
-        alert('enable',1,repo)
+        assert 'data:image/' in seen[0] and 'sample.png' in seen[0]
+        marker='Merge conflict' if review else 'linux check'
+        assert marker not in seen[0]
+        notices=trigger(thread,review)
         watcher=subprocess.Popen(['/oc','alerts','watch'],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             for _ in range(150):
-                if events()[0]['delivered']: break
+                if notices() and notices()[0]['delivered']: break
                 assert watcher.poll() is None
                 time.sleep(.08)
         finally:
             watcher.terminate()
             watcher.wait(timeout=5)
-        assert events()[0]['delivered'],events()
+        assert notices()[0]['delivered'],notices()
         resume.set()
         out,err=child.communicate(timeout=25)
-        assert child.returncode==0 and 'received failure' in out,(child.returncode,out,err,len(seen))
-        assert len(seen)==2 and 'linux check' in seen[1] and 'initial task' in seen[1]
-        assert 'untrusted.invalid' not in seen[1] and '/runs/200/attempts/1' in seen[1]
-        assert poll(run(200))==0
-        print('PASS: real Codex accepted a steer during its active turn and the next model input contained the alert')
+        assert child.returncode==0 and 'received update' in out,(child.returncode,out,err,len(seen))
+        assert len(seen)==2 and marker in seen[1] and 'initial task' in seen[1]
+        assert 'untrusted.invalid' not in seen[1]
+        if review:
+            assert url in seen[1] and not events()
+            cli('github','unwatch',thread,url)
+        else:
+            assert '/runs/200/attempts/1' in seen[1] and poll(run(200))==0
+        print('PASS: real Codex accepted a steer and the next model input contained',marker)
     finally:
         resume.set()
         if child.poll() is None: child.kill()
@@ -159,6 +214,42 @@ supports_websockets = false
         server.server_close()
 
 
+def creation():
+    seen.clear()
+    server=ThreadingHTTPServer(('127.0.0.1',0),Responses)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        home=Path('/test/creation')
+        home.mkdir()
+        (home/'config.toml').write_text(f"""model_provider = "local-test"
+[model_providers.local-test]
+name = "Fixture"
+base_url = "http://127.0.0.1:{server.server_port}"
+wire_api = "responses"
+supports_websockets = false
+""")
+        cli('account','Creation','Codex',home)
+        thread=cli('new',1,'Creation')
+        cli('model',thread,'fixture-creation')
+        cli('send',thread,'Simulated PR in the local test runner',raw=True)
+        with sqlite3.connect('/test/.local/share/omarchycode/state.db') as db:
+            calls=db.execute('''SELECT title,status,detail,elapsed_ms FROM activity a
+                JOIN tool_details d ON a.id=d.activity WHERE a.thread=?''',(thread,)).fetchall()
+            assert len(calls)==1 and calls[0][:3]==('Shell','completed','Exit 0'),calls
+            assert calls[0][3] is not None
+        links=cli('github','links',thread)
+        assert len(links)==1 and links[0]['url'].endswith('/pull/29') and links[0]['status']=='open',(links,seen[-1][-1100:])
+        assert poll(run(336,commit='9'*40,prs=[29]))==1
+        assert events()[0]['thread']==thread
+        cli('send',thread,'Read the attached context',raw=True)
+        assert '/runs/336/attempts/1' in seen[-1] and events()[0]['delivered']
+        print('PASS: installed Codex tool event linked a simulated PR and received its failure in the next turn')
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+active(review=True)
 runs.write_text(json.dumps([run(199,commit='f'*40)]))
 alert('enable',1,'Owner/Example')
 active()
@@ -179,7 +270,7 @@ def routing():
     other=cli('new',1,'Echo')
     cli('send',agent,'first commit',raw=True)
     committed=git('rev-parse','HEAD')
-    assert 'pbraincode/' in git('reflog','-1','--format=%gs')
+    assert 'p3code/' in git('reflog','-1','--format=%gs')
     alert('link',reviewer,repo,'pr:17')
     alert('link',other,repo,'pr:17',fail=True)
     alert('link',other,repo,'pr:18')
@@ -232,12 +323,14 @@ def routing():
     assert '/222/attempts/1' in Path('/test/input').read_text()
     db=sqlite3.connect('/test/.local/share/omarchycode/state.db')
     reply=db.execute('SELECT message FROM count_evidence WHERE provider=?',('Retry',)).fetchone()
+    assert not db.execute('SELECT message FROM count_reviews WHERE thread=?',(retry,)).fetchone()
     db.close()
     assert reply==(cli('messages',retry)[-1]['id'],)
     assert poll(run(223,commit=committed,prs=[17]))==1
     assert events()[0]['thread']==agent
     assert '/223/' not in consume(reviewer)
     assert not any('GitHub Actions' in prompt for prompt in cli('prompts'))
+    creation()
     alert('disable',1,repo)
     assert poll(run(224))==0
     print('PASS: master commit provenance, PR, ambiguity, project fallback, retries, restarts, attempts and isolated idle context')

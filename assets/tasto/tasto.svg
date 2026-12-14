@@ -1,0 +1,101 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Tasto</title>
+  <defs>
+    <linearGradient id="wall" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#ff7298"/>
+      <stop offset=".31" stop-color="#fc3365"/>
+      <stop offset=".53" stop-color="#b9083b"/>
+      <stop offset=".74" stop-color="#fd134b"/>
+      <stop offset=".89" stop-color="#e40041"/>
+      <stop offset="1" stop-color="#90062a"/>
+    </linearGradient>
+    <linearGradient id="sides">
+      <stop stop-color="#fa0d49"/>
+      <stop offset=".04" stop-color="#ff6582"/>
+      <stop offset=".14" stop-color="#ff224b" stop-opacity="0"/>
+      <stop offset=".29" stop-color="#670925" stop-opacity=".54"/>
+      <stop offset=".36" stop-color="#ff164d" stop-opacity=".3"/>
+      <stop offset=".42" stop-color="#ff698f"/>
+      <stop offset=".50" stop-color="#ff2e61" stop-opacity=".14"/>
+      <stop offset=".61" stop-color="#f41948" stop-opacity=".3"/>
+      <stop offset=".68" stop-color="#70001d" stop-opacity=".78"/>
+      <stop offset=".77" stop-color="#920126"/>
+      <stop offset=".89" stop-color="#b20038"/>
+      <stop offset=".96" stop-color="#cf1545"/>
+      <stop offset="1" stop-color="#8c0028"/>
+    </linearGradient>
+    <linearGradient id="foot" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a20030" stop-opacity="0"/>
+      <stop offset=".23" stop-color="#b50137" stop-opacity=".21"/>
+      <stop offset=".75" stop-color="#a60536" stop-opacity=".83"/>
+      <stop offset=".94" stop-color="#730321" stop-opacity=".94"/>
+      <stop offset="1" stop-color="#a00530"/>
+    </linearGradient>
+    <linearGradient id="crown" x2="0" y2="1">
+      <stop stop-color="#ff7394"/>
+      <stop offset=".11" stop-color="#ff477c" stop-opacity=".69"/>
+      <stop offset=".8" stop-color="#ff3565" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cap" x1=".18" y1="0" x2=".7" y2="1">
+      <stop stop-color="#ff7795"/>
+      <stop offset=".22" stop-color="#ff3169"/>
+      <stop offset=".6" stop-color="#fb1457"/>
+      <stop offset=".87" stop-color="#ff2862"/>
+      <stop offset="1" stop-color="#ff4977"/>
+    </linearGradient>
+    <radialGradient id="shade" cx=".5" cy=".5" r=".5">
+      <stop stop-color="#61001d" stop-opacity=".74"/>
+      <stop offset="1" stop-color="#81002c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glint" cx=".5" cy=".5" r=".5">
+      <stop stop-color="#fff8f5" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#fff2ea" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1=".09" y1="0" x2=".87" y2=".8">
+      <stop stop-color="#fff4ee"/>
+      <stop offset=".16" stop-color="#ffb1bd"/>
+      <stop offset=".42" stop-color="#ff5b8b"/>
+      <stop offset=".56" stop-color="#ff9fad"/>
+      <stop offset=".91" stop-color="#ff5380"/>
+      <stop offset="1" stop-color="#f2245f"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="fine" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2"/>
+    </filter>
+    <path id="key" d="M114 43H398C453 43 473 62 479 116L486 184C492 241 472 265 415 265H390C355 265 345 276 346 308L350 392C352 443 335 462 287 462H225C177 462 160 443 162 392L166 308C167 276 157 265 122 265H97C40 265 20 241 26 184L33 116C39 62 59 43 114 43Z"/>
+    <path id="face" d="M114 51H398C444 51 461 66 464 110L467 158C469 195 454 210 416 210H384C339 210 321 228 321 272V363C321 397 310 408 277 408H235C202 408 191 397 191 363V272C191 228 173 210 128 210H96C58 210 43 195 45 158L48 110C51 66 68 51 114 51Z"/>
+    <path id="prompt" d="M192 98L232 131L192 164M263 164H321"/>
+    <clipPath id="dish"><use xlink:href="#face"/></clipPath>
+    <clipPath id="cut"><use xlink:href="#key"/></clipPath>
+  </defs>
+  <use xlink:href="#key" fill="url(#wall)"/>
+  <g clip-path="url(#cut)">
+    <path fill="url(#sides)" d="M23 43H489V462H23Z"/>
+    <path fill="url(#crown)" d="M20 43H492V190H20Z"/>
+    <ellipse cx="115" cy="266" rx="125" ry="74" fill="url(#shade)"/>
+    <ellipse cx="400" cy="270" rx="128" ry="80" fill="url(#shade)"/>
+    <path fill="url(#foot)" d="M150 361H362V462H150Z"/>
+    <ellipse cx="35" cy="131" rx="31" ry="90" fill="url(#glint)" opacity=".49"/>
+    <ellipse cx="131" cy="48" rx="111" ry="21" fill="url(#glint)" opacity=".82"/>
+    <ellipse cx="74" cy="82" rx="43" ry="55" fill="url(#glint)"/>
+    <ellipse cx="76" cy="77" rx="51" ry="18" transform="rotate(-40 76 77)" fill="url(#glint)"/>
+    <ellipse cx="185" cy="291" rx="27" ry="100" fill="url(#glint)" opacity=".53"/>
+    <use xlink:href="#face" fill="none" stroke="url(#rim)" stroke-width="17" opacity=".62" filter="url(#soft)"/>
+    <use xlink:href="#face" fill="none" stroke="url(#rim)" stroke-width="7" opacity=".76" filter="url(#fine)"/>
+  </g>
+  <use xlink:href="#face" fill="url(#cap)"/>
+  <g clip-path="url(#dish)" opacity=".26">
+    <use xlink:href="#face" fill="none" stroke="#990039" stroke-width="18" opacity=".48" filter="url(#soft)"/>
+    <ellipse cx="43" cy="84" rx="87" ry="69" fill="url(#glint)"/>
+  </g>
+  <use xlink:href="#face" fill="none" stroke="url(#rim)" stroke-width="2.2"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#prompt" stroke="#b50234" stroke-width="29" opacity=".22" filter="url(#fine)"/>
+    <use xlink:href="#prompt" stroke="#af0334" stroke-width="25" transform="translate(0 -1)" opacity=".36"/>
+    <use xlink:href="#prompt" stroke="#ff87a4" stroke-width="25" transform="translate(0 1.5)"/>
+    <use xlink:href="#prompt" stroke="#fffbf4" stroke-width="24"/>
+  </g>
+</svg>

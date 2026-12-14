@@ -4,16 +4,21 @@ cd "$(dirname "$0")/.."
 umask 077
 root="$HOME/.local"
 data="$root/share/omarchycode"
-for name in pbraincode pbraincode-remote pbraincode-desktop; do
-  path="$root/bin/$name"
-  if [[ -e "$path" || -L "$path" ]]; then
-    [[ -L "$path" && "$(readlink "$path")" == "omarchycode${name#pbraincode}" ]] || {
-      printf 'Existing command belongs to another installation. %s\n' "$path" >&2
-      exit 1
-    }
-  fi
+# Keep a single executable and desktop identity for current and previous names.
+for prefix in p3code tasto pbraincode; do
+  for suffix in '' -remote -desktop; do
+    path="$root/bin/$prefix$suffix"
+    if [[ -e "$path" || -L "$path" ]]; then
+      [[ -L "$path" && "$(readlink "$path")" == "omarchycode$suffix" ]] || {
+        printf 'Existing command belongs to another installation. %s\n' "$path" >&2
+        exit 1
+      }
+    fi
+  done
 done
 install -d -m700 "$data"
+install -Dm644 skills/artificial-analysis/SKILL.md "$data/skills/artificial-analysis/SKILL.md"
+install -Dm644 skills/organize-threads/SKILL.md "$data/skills/organize-threads/SKILL.md"
 cargo build --release --locked --workspace --exclude omarchycode-phone
 bin/build-pbrain "$root/bin/pbraincode-engine"
 if [[ ! -e "$root/bin/pbrain" && ! -L "$root/bin/pbrain" ]]; then
@@ -22,20 +27,23 @@ fi
 for name in omarchycode omarchycode-remote omarchycode-desktop; do
   install -Dm755 "target/release/$name" "$root/bin/.$name.new"
   mv "$root/bin/.$name.new" "$root/bin/$name"
-  link="$root/bin/pbraincode${name#omarchycode}"
-  if [[ ! -L "$link" ]]; then ln -s "$name" "$link"; fi
+  for prefix in p3code tasto pbraincode; do
+    link="$root/bin/$prefix${name#omarchycode}"
+    if [[ ! -L "$link" ]]; then ln -s "$name" "$link"; fi
+  done
 done
 integrations/build "$data/integrations"
 install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
+install -Dm644 assets/brain/icon.png "$root/share/icons/hicolor/512x512/apps/omarchycode-brain.png"
 install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
 if [[ $(uname -s) == Linux ]]; then
   install -Dm644 omarchy/pbraincode-upstream.service "$root/share/systemd/user/pbraincode-upstream.service"
   unit=pbraincode-alerts.service
   install -Dm644 "omarchy/$unit" "$root/share/systemd/user/$unit"
-  if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" &&
-      [[ $(systemctl --user show "$unit" -p FragmentPath --value) == "$root/share/systemd/user/$unit" ]]; then
+  install -Dm755 bin/refresh-watchers "$data/refresh-watchers"
+  if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" pbraincode-upstream.service; then
     systemctl --user daemon-reload
-    systemctl --user try-restart "$unit"
+    "$data/refresh-watchers"
   fi
 fi
 if command -v omarchy >/dev/null; then
@@ -45,7 +53,7 @@ if command -v omarchy >/dev/null; then
   install -Dm755 omarchy/theme-icon "$HOME/.config/omarchy/hooks/theme-set.d/60-omarchycode"
   omarchy/theme-icon
   dest="$HOME/.config/omarchy/plugins/parkerrdev.omarchycode"
-  for item in i18n/en.json manifest.json Usage.js BarWidget.qml; do
+  for item in i18n/en.json LICENSE.omarchy Usage.js BarWidget.qml manifest.json; do
     install -Dm644 "omarchy/parkerrdev.omarchycode/$item" "$dest/$item"
   done
 fi

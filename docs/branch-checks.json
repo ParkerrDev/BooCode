@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-13",
+  "workload": "Six held-out titles in two formats per project, two fresh projects on Omarchy.",
+  "cli": "2d5e50735837ed91f059f4fe6cfe72127711637964dbc003a13c1aef5f06e52a",
+  "pilot_binary": "7c4cee8702dee69a45af49e027dc3dc60a7ef9957bf17fe707a3e209dc0c965a",
+  "model": "qwen4-35b-a3b-geode-q4i",
+  "inputs": {
+    "tests/branch_workload.py": "9dd69523be5f8550217ede6f1731bfcdaa69264ffb9114bb0560884e810d0e9b",
+    "tests/branch_actions.py": "25f7f8d7ec403ae7332ef1e227bb73572b3ba1715dc4d9794d6ae1bc28a72ca2",
+    "tests/action_learning.py": "6e4823360c714b04bf01c7735c380193101f95c359fc169f9b4ee90327a9d550",
+    "tests/action_naming.py": "42a4878cd6643da44cd5fca58b2d4651ac389dcbd83c0e112e4de4465bb2d2c9",
+    "tests/naming_model.py": "00e0087cf2852e5673ecb8b21101e0546d6af1df3289d6d0c8cd29f67440ccf8"
+  },
+  "implementation": {
+    "src/brain/learning.rs": "512fcef82c3e568ab915fa9ab1489d58a84a5687fbd9847136735dc4f936c615",
+    "src/brain/naming.rs": "1e565848ef24d768617a3071e61b5641ee518be9e673c514b80a20836499ffa8",
+    "src/brain/naming/history.rs": "ee8b98c59a50c070643678eb3ae5dd3fa41120cdc7948d68fcf7a8902a908058",
+    "src/brain/naming/program/ticket.rs": "ac95ac4508001a620d84a9fb858ae97f6fec5afad951cdd396d928e7a7b82e92",
+    "src/brain/naming/program.rs": "c7ee6679be0b2809b490cd578376def1bda6b6d1eaad35ed65ce33818b619251",
+    "src/brain/naming/reuse.rs": "c5e5177b7f9b8c00c4bd8b8824801b9b2abec2f88142ececd52d62509d4123d4",
+    "src/brain/naming/tests.rs": "6e10735f1acf35e0ebd1e3d09ebf0bbdcce317caf40458f59910e136c8742267"
+  },
+  "sha256": "e73ec1ffc306a74ef7dcc7e69e3db28f9374288e2236323f4b52857e1117098f",
+  "notes": [
+    "Cold startup exceeded the original 15 second timeout. The two full runs warm up separately.",
+    "An earlier attempt stopped during replacement. Only those five teaching replies survived and appear separately as pilot.",
+    "Local model on loopback. Temperature zero. A new provider process and thread for each reply. Only provider-reported usage for scored trials and lessons is counted."
+  ],
+  "release_files": {
+    "linux": {
+      "omarchycode": "2d5e50735837ed91f059f4fe6cfe72127711637964dbc003a13c1aef5f06e52a",
+      "omarchycode-desktop": "f8bf18b12e6dea0bbc9eddd12c2e9867a9ffd16c242a07b731846ff9a63cb543",
+      "omarchycode-remote": "dd32927e17d56308f2efeb49f619adf65f1fdb991ca16804a14fd01276d735e6",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "777ab142f841aae87891b8b9a001f20f710b1f6c55fde813fa343d9c5719b2dc",
+      "omarchycode-desktop": "7c7ef1d24be87247ad6ad0cf3e3ac05181301f4ca420e65fb4f416764bc97b43",
+      "omarchycode-remote": "f3c7e086e68375ba63ae217c64b0002f7d809f8e660173c6a3f631810344b100",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "bin/test": {
+    "rust_passed": 383,
+    "ignored": 5,
+    "bend": 2,
+    "ignored_passed_separately": 5
+  },
+  "rust_workspace": 359,
+  "rust_integrations": 24,
+  "desktop_renders": {
+    "linux": 45,
+    "mac": 45
+  },
+  "additional_runs": {
+    "bin/check-picker-login": 1,
+    "bin/check-agents ~/.local/bin/p3code --desktop --history": 1,
+    "cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored --test-threads=1": 2,
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis": 1
+  },
+  "workflow_checks": {
+    "Omarchy and macOS": [
+      "bin/request-results --installed",
+      "python3 -B tests/terminal_learning.py ~/.local/bin/p3code"
+    ],
+    "Omarchy": [
+      "python3 -B tests/action_learning_desktop.py ~/.local/bin/p3code target/audit/branch-review --issue",
+      "bin/check-website-ui",
+      "bin/goal --benchmarks"
+    ],
+    "macOS": [
+      "Isolated install and failed upgrade rollback",
+      "Code signature verification",
+      "Xcode verification of the existing unsigned iPhone bundle"
+    ]
+  },
+  "workflow_inputs": {
+    "tests/terminal_learning.py": "2aa03756eed55312e138c5c903a0be6af7c984356ca8b11c7d11556732a7ff49",
+    "tests/action_learning_desktop.py": "06c7a2f6677e73f4158fb39f9d0f0bd9f822d481ef928321219607258b38d934",
+    "bin/request-results": "ffb92d6ebcfc480311462c4be08789b6612f38966f4bc3b310a89cf74fdd2882",
+    "bin/test": "6e27282593384c1aba7d9f1488205b6dfc4914a1bb1c031b00cd732338565a47",
+    "bin/branch-results": "022e2fd960e5d37fbce9a662c0da27a82904709865e20816de2a6e28ca9592b8",
+    "bin/check-mac": "1c1e4b52414392c0b6a9f207943a7ed2c38864d26043119510eae8cb43edc539",
+    "bin/apple-stage": "ce12fa78dfe8b1ef6da0edc84ecb5613783ae487745a6f0be7e875b8d26e27fd"
+  }
+}

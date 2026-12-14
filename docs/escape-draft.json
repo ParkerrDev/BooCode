@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-13",
+  "task": "Withdraw a follow-up with Escape, keep the restored draft and press Escape again. On desktop also open and close Find, the picker and Help.",
+  "provider": "One local process in each private project. The same process must finish the first reply. The withdrawn text must stay out of its input and the transcript.",
+  "before": {
+    "linux_desktop": {
+      "binary": "b5b740219413eae80c904dcbf76320ef70fc8a70004f5818d6a73fe164a58995",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "find": true,
+        "models": true,
+        "help": true,
+        "draft": false
+      },
+      "finished": false,
+      "draft_preserved": true
+    },
+    "linux_terminal": {
+      "binary": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "draft": false
+      },
+      "finished": false,
+      "draft_preserved": true
+    },
+    "mac_terminal": {
+      "binary": "795d317525886620e8ec383365ff53a26f8dd53bc206e8bf2014999d6b7980cf",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "draft": false
+      },
+      "finished": false,
+      "draft_preserved": true
+    }
+  },
+  "release": {
+    "linux_desktop": {
+      "binary": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "find": true,
+        "models": true,
+        "help": true,
+        "draft": true
+      },
+      "finished": true,
+      "draft_preserved": true
+    },
+    "linux_terminal": {
+      "binary": "9a90d26bd2465cb7d0f72fa314210f671657175e5435438652eb317ce5af26b0",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "draft": true
+      },
+      "finished": true,
+      "draft_preserved": true
+    },
+    "mac_terminal": {
+      "binary": "268ff37e649cd6fa7da9766abb26b8910689abf577bfcf8fdc6c64631133e7d7",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "draft": true
+      },
+      "finished": true,
+      "draft_preserved": true
+    }
+  }
+}

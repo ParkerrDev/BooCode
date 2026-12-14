@@ -1,5 +1,6 @@
 mod compose;
 mod links;
+mod views;
 use crate::{
     Action as AppAction, Panel, Studio,
     controls::{BODY, CAPTION, CODE, Icon, LABEL, TITLE, button, named, scroll, small},
@@ -8,13 +9,15 @@ use crate::{
 use compose::Form;
 use omarchycode::{
     Target,
-    github::{Entry, Page, Query, Section, State},
+    github::{Entry, Filter, Listing, Page, Query, Section, State},
 };
 use rune::{El, Tx, col, el, row, text};
+pub use views::{ViewAction, ViewReply};
 
 #[derive(Clone, Copy)]
 pub enum Action {
     Load(Query),
+    View(ViewAction),
     Attach,
     Checkout,
     Compose(Form),
@@ -24,6 +27,7 @@ pub enum Action {
     SaveItem,
     OpenItem(usize),
     RemoveItem(usize),
+    ToggleWatch(usize),
 }
 
 #[derive(Default)]
@@ -33,6 +37,8 @@ pub struct Browser {
     selected: Option<String>,
     ticket: u64,
     list: Query,
+    filter: Filter,
+    editor: Option<views::Editor>,
     query: Query,
     repo: Option<String>,
     result: Option<Result<Page, String>>,
@@ -65,13 +71,23 @@ impl Studio {
         if query.list() {
             self.github.list = query;
         }
+        let filter = if query.list() {
+            self.github.filter.clone()
+        } else {
+            Filter::default()
+        };
         self.github.result = None;
         if let Some(worker) = &self.worker {
             let work = worker.task(move |store| {
                 let result = if let (Some(thread), Some(url)) = (target.thread, selected) {
                     store.github_linked(thread, &url, Some(query))
                 } else {
-                    store.github(target.project, folder.as_deref(), query, repo.as_deref())
+                    store.github_filtered(
+                        target.project,
+                        folder.as_deref(),
+                        &Listing { query, filter },
+                        repo.as_deref(),
+                    )
                 }
                 .map_err(|e| e.to_string());
                 Event::Github(Box::new(Response {
@@ -102,6 +118,11 @@ impl Studio {
     }
 
     pub fn github_action(&mut self, action: Action, tx: &mut Tx) {
+        if self.panel == Some(Panel::Github)
+            && let Action::View(input) = action
+        {
+            return self.view_action(input, tx);
+        }
         if self.panel != Some(Panel::Github)
             || self.item_action(action)
             || self.github.result.is_none()
@@ -117,6 +138,9 @@ impl Studio {
             return;
         }
         if let Action::Load(query) = action {
+            if query.list() && query.section != self.github.list.section {
+                self.github.filter = Filter::default();
+            }
             self.load_github(query);
             return;
         }
@@ -152,6 +176,9 @@ impl Studio {
     pub fn github_view(&self) -> El {
         let c = self.data.colors;
         let q = self.github.query;
+        if let Some(editor) = &self.github.editor {
+            return self.views_editor(editor);
+        }
         if let Some(form) = self.github.form {
             return self.github_form(form);
         }
@@ -163,14 +190,27 @@ impl Studio {
             .grow(1.)
             .min_h(0.)
             .child(self.github_header(q));
+        if q.list() && self.github.result.is_some() {
+            content = content.child(self.github_tabs(q)).child(self.search_bar());
+        }
         match &self.github.result {
             None => content.child(text("Reading GitHub…").font(BODY).color(c.muted)),
             Some(Err(reason)) => {
                 content.child(text(reason.clone()).font(BODY).color(c.error).wrap())
             }
             Some(Ok(page)) => {
-                content = content.child(self.github_tabs(q));
+                if !q.list() {
+                    content = content.child(self.github_tabs(q));
+                }
                 let mut items = scroll(format!("gh-page-{q:?}")).gap(14.);
+                if let Some(label) = page.match_label() {
+                    items = items.child(
+                        text(label)
+                            .font(CAPTION)
+                            .color(if page.incomplete { c.error } else { c.muted })
+                            .wrap(),
+                    );
+                }
                 if page.entries.is_empty() {
                     items = items.child(text("No items on this page.").font(BODY).color(c.muted));
                 }
@@ -481,6 +521,8 @@ mod tests {
             repo: "fixture/repo".into(),
             query: q,
             more: false,
+            matches: None,
+            incomplete: false,
             entries: vec![Entry {
                 number: Some(32),
                 title: "A change".into(),

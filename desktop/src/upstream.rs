@@ -90,12 +90,10 @@ impl Studio {
         );
         if self.upstream.items.is_empty() {
             return list.child(
-                text(
-                    "No reviews on this device. Run pbraincode upstream watch on your review host.",
-                )
-                .font(BODY)
-                .color(c.muted)
-                .wrap(),
+                text("No reviews on this device. Run tasto upstream watch on your review host.")
+                    .font(BODY)
+                    .color(c.muted)
+                    .wrap(),
             );
         }
         for item in &self.upstream.items {
@@ -210,10 +208,25 @@ impl Studio {
     fn review_decision(&self, item: &Review, body: El) -> El {
         let c = self.data.colors;
         if item.state == "ready" {
-            return body.child(text("Authorize one agent to implement this change in an isolated copy, run local CI and push to ParkerrDev/pBrainCode on master.").font(BODY).color(c.text).wrap())
-                .child(row().gap(10.).flex_wrap()
-                    .child(self.review_button("review-skip","Decline",Action::Decide(item.id,false)))
-                    .child(primary("review-port","Approve port and push",c,app(Action::Decide(item.id,true)))));
+            let consent = "Authorize one agent to implement this change in an isolated copy, run local CI and push to ParkerrDev/pBrainCode on master.";
+            let choices = row()
+                .gap(10.)
+                .justify_end()
+                .flex_wrap()
+                .child(self.review_button("review-skip", "Decline", Action::Decide(item.id, false)))
+                .child(primary(
+                    "review-port",
+                    "Approve port and push",
+                    c,
+                    app(Action::Decide(item.id, true)),
+                ));
+            return crate::panels::with_footer(
+                body,
+                col()
+                    .gap(10.)
+                    .child(text(consent).font(LABEL).color(c.text).wrap())
+                    .child(choices),
+            );
         }
         body.child(
             text(format!(

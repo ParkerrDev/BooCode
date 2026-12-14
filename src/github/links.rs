@@ -9,16 +9,18 @@ pub struct LinkedItem {
     pub title: String,
     pub status: Option<String>,
     pub checked_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<super::ReviewWatch>,
 }
 
-struct Location {
-    repo: String,
-    number: u64,
-    section: Section,
+pub(super) struct Location {
+    pub(super) repo: String,
+    pub(super) number: u64,
+    pub(super) section: Section,
 }
 
 impl Location {
-    fn parse(url: &str) -> Result<Self> {
+    pub(super) fn parse(url: &str) -> Result<Self> {
         let bad =
             || invalid("Use a full https://github.com/OWNER/REPO/pull/NUMBER or issues/NUMBER URL");
         let path = url.strip_prefix("https://github.com/").ok_or_else(bad)?;
@@ -43,7 +45,7 @@ impl Location {
         })
     }
 
-    fn url(&self) -> String {
+    pub(super) fn url(&self) -> String {
         let kind = if self.section == Section::Pr {
             "pull"
         } else {
@@ -81,8 +83,11 @@ impl Store {
         self.thread_by_id(thread)?;
         let db = self.db()?;
         let mut stmt = db.prepare(
-            "SELECT l.url,l.title,s.status,s.checked_at FROM github_links l
+            "SELECT l.url,l.title,s.status,s.checked_at,w.id,w.stopped,w.failures,w.partial,
+             (SELECT notice FROM github_review_events WHERE watch=w.id ORDER BY id DESC LIMIT 1)
+             FROM github_links l
              LEFT JOIN github_link_status s USING(thread,url)
+             LEFT JOIN github_watches w USING(thread,url)
              WHERE l.thread=? ORDER BY l.rowid DESC LIMIT 256",
         )?;
         let rows = stmt.query_map([thread], |r| {
@@ -91,6 +96,7 @@ impl Store {
                 title: r.get(1)?,
                 status: r.get(2)?,
                 checked_at: r.get(3)?,
+                watch: super::ReviewWatch::load(r)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -106,12 +112,22 @@ impl Store {
         if !linked {
             return self.write(|db| {
                 db.execute(
+                    "UPDATE github_creations SET withdrawn=1 WHERE url=?2
+                     AND turn IN (SELECT turn FROM live_turns WHERE thread=?1)",
+                    params![thread, url],
+                )?;
+                db.execute(
                     "DELETE FROM github_links WHERE thread=? AND url=?",
                     params![thread, url],
                 )?;
                 Ok(())
             });
         }
+        self.verify_link(thread, &item, false)
+    }
+
+    fn verify_link(&self, thread: i64, item: &Location, created: bool) -> Result<()> {
+        let url = item.url();
         let revision = link_revision(&self.db()?, thread, &url)?;
         let page = item.read(None)?;
         let (title, status) = snapshot(&page)?;
@@ -124,6 +140,9 @@ impl Store {
                 params![thread, url, title],
             )?;
             check(n == 1, "Unlink an item before adding another")?;
+            if created && item.section==Section::Pr {
+                crate::alerts::claim_created(db,thread,&item.repo,item.number)?;
+            }
             remember(db, thread, &url, status)
         })
     }
@@ -156,14 +175,14 @@ impl Store {
 }
 
 #[derive(PartialEq, Eq)]
-enum Revision {
+pub(super) enum Revision {
     Absent,
     Legacy,
     Current(String),
 }
 
 impl Revision {
-    fn validate(&self, db: &Connection, thread: i64, url: &str) -> Result<()> {
+    pub(super) fn validate(&self, db: &Connection, thread: i64, url: &str) -> Result<()> {
         check(
             *self == link_revision(db, thread, url)?,
             "GitHub link changed while refreshing. Reopen the item",
@@ -171,7 +190,7 @@ impl Revision {
     }
 }
 
-fn link_revision(db: &Connection, thread: i64, url: &str) -> Result<Revision> {
+pub(super) fn link_revision(db: &Connection, thread: i64, url: &str) -> Result<Revision> {
     let saved = db
         .query_row(
             "SELECT s.revision FROM github_links l LEFT JOIN github_link_status s USING(thread,url)
@@ -187,7 +206,7 @@ fn link_revision(db: &Connection, thread: i64, url: &str) -> Result<Revision> {
     })
 }
 
-fn snapshot(page: &Page) -> Result<(String, &str)> {
+pub(super) fn snapshot(page: &Page) -> Result<(String, &str)> {
     let first = page
         .entries
         .first()
@@ -204,7 +223,7 @@ fn snapshot(page: &Page) -> Result<(String, &str)> {
     Ok((first.title.chars().take(512).collect(), status))
 }
 
-fn remember(db: &Connection, thread: i64, url: &str, status: &str) -> Result<()> {
+pub(super) fn remember(db: &Connection, thread: i64, url: &str, status: &str) -> Result<()> {
     db.execute(
         "INSERT INTO github_link_status(thread,url,status,checked_at,revision)
          VALUES(?,?,?,datetime('now'),hex(randomblob(16)))
@@ -219,10 +238,13 @@ impl LinkedItem {
     /// Label the cached observation so offline clients can distinguish it from live state.
     #[must_use]
     pub fn last_checked(&self) -> String {
-        match (&self.status, &self.checked_at) {
+        let time = match (&self.status, &self.checked_at) {
             (Some(status), Some(stamp)) => format!("{status} · checked {stamp} UTC"),
             _ => "Open to check status".to_owned(),
-        }
+        };
+        self.watch
+            .as_ref()
+            .map_or_else(|| time.clone(), |w| format!("{} · {time}", w.label()))
     }
 
     /// Return the section and item number for this stored URL.
@@ -272,12 +294,9 @@ impl Store {
                 .get("number")
                 .and_then(serde_json::Value::as_u64)
                 .is_some_and(|number| {
-                    self.github_link(
-                        thread,
-                        &format!("https://github.com/{repo}/{path}/{number}"),
-                        true,
-                    )
-                    .is_ok()
+                    Location::parse(&format!("https://github.com/{repo}/{path}/{number}"))
+                        .and_then(|item| self.verify_link(thread, &item, true))
+                        .is_ok()
                 });
             if let Some(row) = receipt.as_object_mut() {
                 row.insert("linked".into(), serde_json::Value::Bool(linked));

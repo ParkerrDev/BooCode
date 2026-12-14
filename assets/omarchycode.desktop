@@ -1,14 +1,15 @@
 [Desktop Entry]
-Name=pBrainCode
+Name=P3 Code
 Type=Application
 Comment=Run coding agents across project folders
-Exec=omarchycode open
+Exec=p3code open
 Icon=omarchycode
 Terminal=false
 Categories=Development;
+Keywords=Tasto;pBrainCode;OmarchyCode;
 StartupWMClass=omarchycode
 Actions=Terminal;
 
 [Desktop Action Terminal]
 Name=Open terminal panes
-Exec=xdg-terminal-exec -- omarchycode tui
+Exec=xdg-terminal-exec -- p3code tui

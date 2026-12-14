@@ -1,6 +1,6 @@
 {
-  "schemaVersion":1, "id":"parkerrdev.omarchycode", "name":"pBrainCode",
-  "version":"0.1.0", "author":"ParkerrDev", "description":"View usage and resets for enabled agents.",
+  "schemaVersion":1, "id":"parkerrdev.omarchycode", "name":"P3 Code",
+  "version":"0.2.1", "author":"ParkerrDev", "description":"View usage and resets for enabled agents.",
   "kinds":["bar-widget"], "entryPoints":{"barWidget":"BarWidget.qml"},
-  "barWidget":{"displayName":"pBrainCode","description":"View agent usage and open pBrainCode.","category":"AI","allowMultiple":false,"defaultSection":"right"}
+  "barWidget":{"displayName":"P3 Code","description":"View agent usage and open P3 Code.","category":"AI","allowMultiple":false,"defaultSection":"right"}
 }

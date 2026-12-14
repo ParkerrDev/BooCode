@@ -21,6 +21,10 @@ pub fn theme_path() -> Option<PathBuf> {
     Some(state.join("omarchy/current/theme/colors.toml"))
 }
 
+/// The brain mark's mid tone. In Pure black it marks the primary action and
+/// what is switched on; text and selection stay neutral.
+const PINK: u32 = 0x00f2_2980;
+
 const BLACK: Palette = Palette {
     background: 0,
     rail: 0x000c_0c0c,
@@ -28,7 +32,7 @@ const BLACK: Palette = Palette {
     text: 0x00ff_ffff,
     muted: 0x00b3_b3b3,
     line: 0x0033_3333,
-    accent: 0x00ff_ffff,
+    accent: PINK,
     error: 0x00ff_ffff,
 };
 const DARK: Palette = Palette {
@@ -122,6 +126,13 @@ fn parse(source: &str) -> Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pure_black_keeps_neutral_surfaces_and_a_pink_accent() {
+        let p = palette("black");
+        assert_eq!((p.background, p.text, p.accent), (0, 0x00ff_ffff, PINK));
+        assert_eq!(PINK, 0x00f2_2980);
+    }
 
     #[test]
     fn palette_accepts_quoted_and_bare_colors() {

@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Repeat the long Rewind fixture in alternating order on two installed Linux builds."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import runpy
+import statistics
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT/'bin/bench-rewind'
+LABELS = ('previous', 'queue')
+SAMPLES = 20
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def expected():
+    return {tag: json.loads((ROOT/'docs'/manifest).read_text())['release_files']['linux']['omarchycode']
+            for tag, manifest in zip(LABELS, ('choice-checks.json', 'queue-edit-checks.json'), strict=True)}
+
+
+def order(group, pair):
+    return LABELS if (group + pair) % 2 == 0 else LABELS[::-1]
+
+
+def measure(previous, current):
+    trial = runpy.run_path(str(RUNNER))['trial']
+    apps = {'previous': previous.resolve(strict=True), 'queue': current.resolve(strict=True)}
+    builds = {tag: digest(app) for tag, app in apps.items()}
+    if builds != expected():
+        raise ValueError('Use the exact previous and current Omarchy releases')
+    rows = []
+    for group in range(2):
+        for pair in range(SAMPLES + 1):
+            for tag in order(group, pair):
+                with tempfile.TemporaryDirectory() as folder:
+                    elapsed = trial(apps[tag], Path(folder), 1000)
+                rows.append(dict(group=group, pair=pair, warmup=pair == 0, build=tag, ms=elapsed))
+    if builds != {tag: digest(app) for tag, app in apps.items()}:
+        raise ValueError('The installed binaries changed during measurement')
+    return dict(builds=builds, runner=digest(RUNNER), script=digest(Path(__file__)),
+                messages=1000, rows=rows)
+
+
+def verify(data):
+    if (data['builds'] != expected() or data['messages'] != 1000
+            or data['runner'] != digest(RUNNER) or data['script'] != digest(Path(__file__))):
+        raise ValueError('Paired Rewind builds or runner changed')
+    sequence = [(group, pair, tag) for group in range(2) for pair in range(SAMPLES + 1)
+                for tag in order(group, pair)]
+    trials = [{tag: [] for tag in LABELS} for _ in range(2)]
+    for row, (group, pair, tag) in zip(data['rows'], sequence, strict=True):
+        ms = row['ms']
+        if ((row['group'], row['pair'], row['build']) != (group, pair, tag)
+                or row['warmup'] is not (pair == 0)
+                or type(ms) not in (int, float) or not math.isfinite(ms) or ms <= 0):
+            raise ValueError('Invalid paired Rewind observation')
+        if pair:
+            trials[group][tag].append(ms)
+    return trials
+
+
+def report():
+    path = ROOT/'docs/paired-rewind.json'
+    trials = verify(json.loads(path.read_text()))
+    record = json.loads((ROOT/'docs/queue-edit-checks.json').read_text())
+    if record['timings']['docs/paired-rewind.json'] != digest(path):
+        raise ValueError('Paired Rewind samples changed')
+    print('\nRewind on Omarchy with 1,000 messages, 20 measured pairs per group')
+    print('Group  Build         Median ms      p95 ms    Faster pairs')
+    for group, samples in enumerate(trials, 1):
+        for tag, other in (LABELS, LABELS[::-1]):
+            values = samples[tag]
+            wins = sum(a < b for a, b in zip(values, samples[other], strict=True))
+            p95 = sorted(values)[math.ceil(.95 * len(values)) - 1]
+            print(f'{group:5}  {tag:9} {statistics.median(values):12.3f} {p95:11.3f} {wins:15}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--measure', type=Path, nargs=2, metavar=('PREVIOUS', 'CURRENT'))
+    args = parser.parse_args()
+    if args.measure:
+        result = measure(*args.measure)
+        verify(result)
+        print(json.dumps(result, indent=2))
+    else:
+        report()

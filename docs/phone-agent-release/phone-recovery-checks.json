@@ -1,0 +1,292 @@
+{
+  "date": "2026-12-13",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "scope": "Connected agent navigation, control access, recovery and queueing on the iOS simulator. Separate physical device installation attempt. The computer apps match the project skill release.",
+  "baseline": "The prior simulator client rendered a flat thread list. A test with two running child processes reached the parent chat and found no Agents action.",
+  "simulator": {
+    "device": "iPhone 18 Pro Max",
+    "system": "iOS 27.2",
+    "transport": "Decoded QR URL, temporary loopback HTTP control gateway, disposable local providers",
+    "build": "CARGO_TARGET_DIR=\"$PWD/target/iphone-rune\" CARGO_PROFILE_DEV_DEBUG=0 simbox dev test \"$PWD/remote/phone\" --device iphone18max",
+    "sha256": "ae01061d61e805795fae45d963dbfcfa4bf7f2626178eb3ca22a3a26f7b3d499",
+    "gateway_sha256": "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e",
+    "cli_sha256": "82bd6a3a4d5dd2c9f01bd8d96404bde4fa208236b053e834b24181f4d5c1b976",
+    "gateway_build": "cargo build --workspace --locked",
+    "note": "bin/check-phone uses the local debug CLI and gateway. tests/phone_agents.py uses the installed Omarchy programs. tests/phone_trio.py uses the installed Omarchy and Mac programs. Every simulator check uses the same phone executable.",
+    "general": {
+      "command": "bin/check-phone",
+      "results": [
+        "PASS: QR link opened the phone app, cancelled safely and paired after a tap",
+        "PASS: save, edit, remove, reopen and undo both changes to a project draft through the computer",
+        "PASS: Undo, Back and backgrounding prevented delivery, then Send now sent it",
+        "PASS: returning from Prompts picked up a stop from the computer without Refresh",
+        "PASS: three pages, edit and undo an older reply, return to latest with unsent draft",
+        "PASS: redo, branch, regenerate and return to the original four messages",
+        "PASS: saved the first edit, canceled the second and kept the draft and active turn",
+        "PASS: after a process restart and new pairing, both follow-ups waited for resume",
+        "PASS: phone Undo left original active, reordered follow-ups sent once and typing survived",
+        "PASS: usage, free resets, offline, stale edit, refresh, history, draft retention, undo, full prompt search and reuse, send, delegation, gateway and desktop cancellation, disconnect"
+      ]
+    },
+    "gateway_executables": {
+      "files.log": [
+        "c98c6b6bf1e74f093f18329b51a460262bef0ef7cdb17701ec5fd49ba323c98f"
+      ],
+      "pending.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "rewind.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "countdown.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "recovery.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "draft.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "live.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "queue.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ],
+      "general.log": [
+        "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e"
+      ]
+    },
+    "gateway_builds": {
+      "3ecd4296ce28ffa02f30371ca58af753fb9cb1cb02dc67ce1fec6c158ad7053e": "cargo build --workspace --locked",
+      "c98c6b6bf1e74f093f18329b51a460262bef0ef7cdb17701ec5fd49ba323c98f": "cargo build --locked -p omarchycode -p omarchycode-desktop -p omarchycode-remote"
+    }
+  },
+  "device": {
+    "build": "remote/phone/unsigned-ipa --release",
+    "unsigned_sha256": "9cc42a2f188bcb1073432a86982211311f704a7d0c7d0a9a03c05085146d1cf9",
+    "bytes": 17973978,
+    "stage": "bin/apple-stage mac",
+    "bundle": "python3 apple-install check-xcode",
+    "xcode": "Xcode verified the unsigned bundle and byte-identical executable. The signed build passed the development profile and signature checks. Installation returned CoreDevice error 4016.",
+    "attempts": [
+      "The signed development app could not be installed. The iPhone 14 Pro Max was paired with an unavailable tunnel."
+    ],
+    "job": "python3 -B apple-job iphone-xcode"
+  },
+  "checks": {
+    "B3-phone-recovery": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --recovery-only",
+      "detail": "Restart with two unsent messages and an offline edit. Reconnect with a fresh QR code after a desktop change. Keep both versions, recover last typing, then confirm disconnect and verify erasure and no provider dispatch.",
+      "result": "PASS offline edit, competing host revision, two unsent drafts, app restart, fresh pairing, copy, disconnect and no dispatch"
+    },
+    "B3-phone-conflict": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --draft-only",
+      "detail": "Reject a stale edit, preserve the current composer, save a separate copy and forget undo.",
+      "result": "PASS: save, edit, remove, reopen and undo both changes to a project draft through the computer\nPASS: a stale phone edit stays editable, save a copy and forget preserve the composer"
+    },
+    "A1-phone-followups": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --queue-only",
+      "detail": "Undo while a turn is running, save and cancel edits, reorder and restart. Require explicit resume, exactly one delivery per item and the intact unsent draft.",
+      "result": "PASS: saved the first edit, canceled the second and kept the draft and active turn\nPASS: after a process restart and new pairing, both follow-ups waited for resume\nPASS: phone Undo left original active, reordered follow-ups sent once and typing survived"
+    },
+    "A1-phone-photos": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --files-only",
+      "detail": "Undo, restart, re-pair and deliver a draft with a JPEG. Recover an edited photo queue and verify both delivered files.",
+      "result": "PASS: Photos conversion failed, choosing the original recovered the file\nPASS: Files cancel, two photos, remove one, Undo and restart kept text and photo locally, Send now stored one JPEG\nPASS: withdrawal kept both files and the active turn, editing kept the files, resume sent the revised prompt and both JPEGs once after pairing"
+    },
+    "D2-install": {
+      "target": "physical",
+      "state": "Blocked",
+      "command": "python3 apple-job iphone-xcode",
+      "detail": "The app signature passed verification. CoreDevice error 4016 prevented installation on the iPhone 14 Pro Max. Retry when connected and check the phone's app inventory.",
+      "result": "iPhone signature verified. CoreDevice error 4016. Installation could not be confirmed on the paired iPhone."
+    },
+    "D2-reconnect": {
+      "target": "physical",
+      "state": "Untested",
+      "command": "Scan a control QR code with the phone camera.",
+      "detail": "Test private drafts and attachments across restart, QR pairing, network changes and hardware keyboard input on the installed phone."
+    },
+    "A1-phone-countdown": {
+      "target": "simulator",
+      "command": "bin/check-phone --countdown-only",
+      "detail": "Block a stale send, recover after a restart during Undo and deliver once when requested.",
+      "state": "Verified",
+      "result": "PASS a competing desktop turn blocked the stale phone send and kept the draft\nPASS restart and fresh pairing restored the unsent message, then Send now delivered it once"
+    },
+    "A1-phone-rewind": {
+      "target": "simulator",
+      "command": "bin/check-phone --rewind-only",
+      "detail": "Rewind finished and active turns, keeping the original and its paused queue.",
+      "state": "Verified",
+      "result": "PASS: completed turn rewound to the preceding exchange, original kept\nPASS: live turn stopped, new branch empty, original queue paused and draft restored"
+    },
+    "A1-phone-live": {
+      "target": "simulator",
+      "command": "bin/check-phone --live-only",
+      "detail": "Check live preview, tool review, draft preservation and stale approvals.",
+      "state": "Verified",
+      "result": "PASS: streamed preview, tool count, project review, draft, decline, allow once and stale decision"
+    },
+    "A1-phone-pending": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --pending-only",
+      "detail": "Accept a competing desktop turn while the phone holds a queued photo upload. Re-pair, undo and send a separate draft, then take back the first follow-up with both JPEGs. The other must stay paused.",
+      "result": "PASS the desktop won the race and no phone prompts or JPEGs were stored\nPASS after restart, Undo kept both follow-ups paused and only the separate draft sent\nPASS Take back delivered both JPEGs once and the other follow-up stayed local"
+    },
+    "B3-phone-sync": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "python3 -B tests/phone_trio.py mac",
+      "detail": "Save on the iOS simulator and compare drafts with the installed builds on Omarchy and Mac after a route change, removal, Undo and a conflicting edit.",
+      "result": {
+        "mac": {
+          "omarchycode": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+          "omarchycode-remote": "7793c256224ee59897eb49c80dc48415e6c8db28e77be35faaaa9c0125b505a9"
+        },
+        "initial_ms": 79.678,
+        "reconnect_ms": 112.502,
+        "replay": {
+          "samples_ms": [
+            60.5,
+            61.268,
+            68.65,
+            85.663,
+            71.271,
+            65.262,
+            82.74,
+            75.879,
+            80.27,
+            71.7
+          ],
+          "median_ms": 71.486
+        },
+        "remove_ms": 112.977,
+        "undo_ms": 119.088,
+        "race_ms": 98.66,
+        "linux": {
+          "omarchycode": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+          "omarchycode-remote": "496a93c643a5428d7d031042491d66fdc5779df89a1ba4f1acf41e64b3026f2e"
+        },
+        "phone": "iOS simulator",
+        "phone_save": true,
+        "private_restored": true,
+        "phone_rows": [
+          [
+            "Linux offline",
+            "Mac offline"
+          ],
+          [
+            "Mac offline"
+          ],
+          [
+            "Linux offline",
+            "Mac offline"
+          ],
+          [
+            "Linux offline",
+            "newer"
+          ]
+        ],
+        "messages": 0,
+        "prompts": 0
+      }
+    },
+    "A1-phone-agents": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "python3 -B tests/phone_agents.py",
+      "detail": "Stop a child without changing the sibling turn. Observe background completion, collapse and expand a long list and restore two unsent drafts.",
+      "result": {
+        "linux": {
+          "omarchycode": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+          "omarchycode-remote": "496a93c643a5428d7d031042491d66fdc5779df89a1ba4f1acf41e64b3026f2e"
+        },
+        "swipes": 2,
+        "agents": 35,
+        "stopped": 3,
+        "uninterrupted": 2,
+        "running_counts": [
+          2,
+          1,
+          0
+        ],
+        "unsent_threads": [
+          1,
+          4
+        ],
+        "separate_hidden": true
+      },
+      "simulator_sha256": "ae01061d61e805795fae45d963dbfcfa4bf7f2626178eb3ca22a3a26f7b3d499"
+    }
+  },
+  "inputs": {
+    "Cargo.lock": "52ce4463581cb95fd4c39173551c7a7f085713b1e87e37cfff6fa0d57a95ba2a",
+    "remote/phone/Cargo.toml": "951221aaa9dda792ecee163e62854e6cc3687b539bf2a432f8a91f1477a6c586",
+    "remote/phone/src/agents.rs": "f6f139309e7ab0e678c29bbf81c6dab4f2838927a1a3d0aae17dd8685bb4c917",
+    "remote/phone/src/main.rs": "523170c42439eba7d247001cffbcbce1438f04ee8cbb18ed42280a727391e54e",
+    "remote/phone/src/view.rs": "acab79299287a66fba3d98111235598173a5aebb8cb2ac68aff957ba97c0ecb7",
+    "remote/phone/src/recovery.rs": "37b487812f5714f17a7db572540f5c59ca801c9078d5689a4ad40a059cbd2c98",
+    "remote/phone/src/queue_file.rs": "7b20ae0dd1a9758bc712fe005c8d4cdcb0c3d3e1f789d68f9773c52939525bee",
+    "remote/phone/src/files.rs": "3b505490f0e7458c307da9d34b8844d4a1828946e1d64c5ec2d694b8d058a43f",
+    "remote/phone/src/outbox.rs": "0a1a16ce82478e8abe2dc6b29ce672e840875c773b93bc0d74a590f19afca39b",
+    "remote/phone/src/net.rs": "8358b1a6e94b1ee4f069717b41fdb11f27d33f5b46851a6aa11e01535b8a3d3a",
+    "remote/phone/src/review.rs": "00ade9d00a02aefa6f7570b4bfe9e486f0e0a448b56837152c5fd2a15165a2b3",
+    "remote/phone/src/unsend.rs": "c3ee55de6355ea8d4d53586235f6c52712d8fa675dddef303a750c14a307ad7e",
+    "src/send_grace.rs": "a5e6b632bafa5198ea51aede63f435e9761799f94ac9e9e35f0d4200962f8d77",
+    "remote/link.rs": "0b8e8f5a21af4e2c31a0a01d69668e2d4f5d8495695ec52262b2828a595ebc0f",
+    "remote/live.rs": "19dd49deb9a2e65e1919e543cbf1abf12863300031277feb7f7d746fbcc16f1d",
+    "remote/upload.rs": "23d9e89ba0654b2fd9e2d2dab3a3c6f39387fb9273bde4cd0af34527ddc1963c",
+    "src/run.rs": "43a6b7b23dce367bf5bff99cb8a2ed84636642f862a365ec1182f6cf2efe8dc7",
+    "src/store.rs": "f54151a5ceff0f7e9228a91f2f6ab8c8fbe5393e62c65171d2586e5ba462585a",
+    "src/drafts.rs": "fbd4197344cd43d6d831fa27fb72f250f27a83b83d2d692078dcfe1cbc55e30a",
+    "src/drafts/edit.rs": "9ff0e9961832dc41cb8652c1a66eeff405de0329474b56edcbd624ce15283c4f",
+    "remote/src/api.rs": "49e79bdbb7cee810be2833bc732981da99ad5d30d48252f87c011a5dbd524ca6",
+    "remote/src/pairing.rs": "8bcd91bbd7f9426427f9aaf548bdf33d644b196a5d9c730ab31800b5574952af",
+    "remote/src/receive.rs": "0d62acd0d1a6eda769d8a0299dca81c0b5714844b0f43997c6c7ac6740ad244c",
+    "remote/src/jobs.rs": "f906609cf8e8c35e98ea100cd3e55095105bc7db622c29a17b2279c29bd55a6e",
+    "bin/check-phone": "cbf1c436cfda5d369980081fa1068cb016b90f91c4ed33779445e6193f80760d",
+    "remote/phone/src/tests.rs": "2d196e7c9d00d44b5c87a2994add7e19ddbd56169988e1b31ead4b4ea0b37c9c",
+    "remote/phone/src/tests/send_recovery.rs": "af6b884459828080112cbbe4820ab4b7b9602eaec2aa4884e5e17358ccb6fab2",
+    "tests/structured.py": "b9221f6ceaa9671aa0d86446deb838c80c7f2dae64c00e919ce9b86b0558849e",
+    "remote/phone/unsigned-ipa": "cfd441c3eb782eba8514c318ecd87d5f11acd55b17a0fbee96b734695e9c224c",
+    "remote/phone/ios-release.pbxproj": "f616c96943e137298b5951301a7f630c0fc52ba28b2c60df670ad0aff43f94e0",
+    "assets/icon.svg": "45307d55cb24d993bcf36aa7de3cb55e0874aaa15220640b0d485c84a7bae6e4",
+    "bin/apple-stage": "0744ddc1b59b1a344db267642b096520b00008eb41c48165bebc9855b5130b6c",
+    "bin/apple-job": "d5cc3e284f43a5a9d91edaa02055a2dc3345777efb3e219612ae4602885a7c5b",
+    "bin/apple-install": "72eadd5b22aeabb7c4f6d8205f38a9c2189b407d7b9fdc2e3d70e7473b74ebde",
+    "tests/phone_trio.py": "a139719bb92778fef0d1bcc031dedb0a75587372700aba1614ad7ab0e4665ef5",
+    "tests/paired_recovery.py": "2e86f9bd83c4a2707a2652f88e35b353198da28be3255f40bc71c122e377e526",
+    "remote/src/sync/drafts.rs": "bd82fccdb2acacc24c7d84ca7751ba71b26a2a379ab51e1508217866cab3e4c2",
+    "docs/installed-checks.json": "68b39f2970502facb9d87a13ee96167e54a99a3a799443795e58e16282636c9d",
+    "tests/phone_agents.py": "3d9e0ee287c44034c58117b077b8db278b9ce5c27a90a5b5f69b30743d2534c3",
+    "remote/phone/src/tests/agents.rs": "9bfe0f4a2798a222fe9db771d00dfaa296a3834d4be537078c90dd535ef0e181"
+  },
+  "regressions": {
+    "workspace_phone_tests": 53,
+    "mac_phone_tests": 53,
+    "mac_test_sha256": "bcff2bd724fd060bbc8b31c23c615836fc2553bfdaec29acad64bb36a3a17fde",
+    "timings": "phone-agent-timings.json",
+    "test_record": "phone-agent-checks.json",
+    "bin/request-results --installed": [
+      "linux",
+      "mac"
+    ]
+  },
+  "previous": "skill-output-release/phone-recovery-checks.json",
+  "notes": [
+    "Before the Photos check, bin/test built the CLI, desktop and gateway together. All other debug gateway checks used the full workspace build. Selecting only the CLI and gateway produced a third pair of hashes during verification. The listed commands reproduced both tested pairs. The three-client test used the installed programs. The gateway_executables entries identify each local check by the hash of the running gateway. The gateway_builds entries identify the matching build commands.",
+    "The first fixture began before installation finished. Starting at the pairing screen worked.",
+    "The first app version passed nested navigation, stop and folded completion. A review found that a control change could leave the old controls visible. The app and its tests were updated and rebuilt. Only the second build is counted here."
+  ]
+}

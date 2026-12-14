@@ -24,7 +24,7 @@ if not runs:
 run = max(runs, key=lambda r: r['updated_at'])
 stamp = datetime.datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
 with tempfile.TemporaryDirectory() as tmp:
-    env = dict(os.environ, PBRAINCODE_HOME=tmp, OMARCHYCODE_HOME=tmp)
+    env = dict(os.environ, TASTO_HOME=tmp, PBRAINCODE_HOME=tmp, OMARCHYCODE_HOME=tmp)
 
     def cli(*args):
         return subprocess.check_output([app, *args], cwd=tmp, env=env, text=True, timeout=100)

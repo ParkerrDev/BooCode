@@ -11,13 +11,18 @@ use crate::{
 };
 
 pub const USAGE: &str =
-    "Usage: omarchycode-remote KEY_FILE [--control [--stop-local]] [--sync] [--port PORT]
-       omarchycode-remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
-       omarchycode-remote pair PROFILE    Read a scanned sync invitation from stdin
-       omarchycode-remote devices | revoke ID
-       omarchycode-remote sync PROFILE [--prefer-local|--prefer-remote]
-       omarchycode-remote pull KEY_FILE https://computer
-       omarchycode-remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
+    "Usage: tasto remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]
+       tasto remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
+       tasto remote pair PROFILE    Read a scanned sync invitation from stdin
+       tasto remote devices | revoke ID
+       tasto remote links offer DEVICE_ID THREAD
+       tasto remote links available PROFILE
+       tasto remote links join PROFILE THREAD CODE
+       tasto remote links list | stop CODE
+       tasto remote links sync PROFILE [THREAD]
+       tasto remote sync PROFILE [--prefer-local|--prefer-remote]
+       tasto remote pull KEY_FILE https://computer
+       tasto remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
 
 pub enum Command {
     Help,
@@ -29,13 +34,15 @@ pub enum Command {
 }
 
 impl Command {
+    /// # Errors
+    /// Rejects unknown options, incompatible grant flags and unreadable key files.
     pub fn parse(args: impl Iterator<Item = OsString>) -> Result<Self> {
-        let args: Vec<_> = args.take(7).collect();
-        ensure!(args.len() <= 6, USAGE);
+        let args: Vec<_> = args.take(8).collect();
+        ensure!(args.len() <= 7, USAGE);
         let (first, rest) = args.split_first().context(USAGE)?;
         if matches!(
             first.to_str(),
-            Some("invite" | "pair" | "devices" | "revoke")
+            Some("invite" | "pair" | "devices" | "revoke" | "links")
         ) {
             return Ok(Self::Pair(args));
         }
@@ -64,11 +71,12 @@ impl Command {
         }
         let mut access = Access::from_file(Path::new(first))?;
         let mut params = rest.iter();
-        for _ in 0..4 {
+        for _ in 0..5 {
             let Some(arg) = params.next() else { break };
             match arg.to_str() {
                 Some("--control") => access.control = true,
                 Some("--stop-local") => access.stop_local = true,
+                Some("--review-tools") => access.review = crate::access::ReviewScope::GatewayRuns,
                 Some("--sync") => access.sync = true,
                 Some("--port") => {
                     access.port = params
@@ -83,6 +91,10 @@ impl Command {
         ensure!(
             !access.stop_local || access.control,
             "--stop-local requires --control"
+        );
+        ensure!(
+            !access.review_tools() || access.control,
+            "--review-tools requires --control"
         );
         Ok(Self::Serve(access))
     }

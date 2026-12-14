@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm'
 
 const base = 'parkerrdev.omarchycode'
 const folder = join(homedir(),'.config/omarchy/plugins',base)
-const app = join(homedir(),'.local/bin/omarchycode')
-for (const file of ['Usage.js','BarWidget.qml','manifest.json']) {
+const app = join(homedir(),'.local/bin/tasto')
+for (const file of ['Usage.js','BarWidget.qml','manifest.json','i18n/en.json','LICENSE.omarchy']) {
   const installed = readFileSync(join(folder,file))
   const local = readFileSync(new URL('./'+base+'/'+file,import.meta.url))
   assert.ok(installed.equals(local), 'Installed '+file+' differs from the checkout')

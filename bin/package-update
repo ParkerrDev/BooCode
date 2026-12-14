@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+platform=${1:-linux-x86_64}
+stage=$(mktemp -d "$PWD/target/update.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+case "$platform" in
+  linux-x86_64)
+    for name in omarchycode omarchycode-desktop omarchycode-remote; do
+      install -m755 "target/release/$name" "$stage/$name"
+    done
+    cargo build --locked --release --manifest-path integrations/Cargo.toml \
+      --target-dir integrations/target --bin mcp-lazy --bin omarchycode-browser
+    install -m755 integrations/target/release/{mcp-lazy,omarchycode-browser} integrations/run "$stage"
+    mkdir "$stage/extension"
+    install -m644 integrations/browser/extension/{confirm.html,confirm.js,icon.png,manifest.json,page.mjs,worker.js} "$stage/extension"
+    install -m755 bin/update-linux "$stage/install"
+    install -m755 bin/refresh-watchers "$stage/refresh-watchers"
+    install -m755 omarchy/crash/omarchy-notification-send "$stage"
+    install -m644 assets/icon.svg assets/omarchycode.desktop skills/artificial-analysis/SKILL.md "$stage"
+    install -m644 skills/organize-threads/SKILL.md "$stage/organize-threads.md"
+    ;;
+  macos-aarch64)
+    root="${CARGO_TARGET_DIR:-target/mac-build}/aarch64-apple-darwin/release"
+    tar -czf "$stage/desktop.tar.gz" -C "$root" Tasto.app
+    cp bin/apple-install tests/terminal.py "$stage"
+    (cd "$stage" && shasum -a 256 desktop.tar.gz apple-install terminal.py > SHA256SUMS)
+    printf '%s\n' '#!/bin/sh' 'exec python3 apple-install mac-local' > "$stage/install"
+    chmod 755 "$stage/install"
+    ;;
+  *) exit 2 ;;
+esac
+tar -czf "target/p3code-$platform.tar.gz" -C "$stage" .

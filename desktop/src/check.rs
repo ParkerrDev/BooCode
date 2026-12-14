@@ -7,13 +7,20 @@ pub fn open(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
     let store = Store::at(dir.path())?;
     let state = Studio::open(Ok(store.clone()), String::new());
     let data = Data::read(&store, &state.windows())?;
+    let _fonts = rune::text::with_fonts(crate::typography::FONTS, crate::typography::FAMILIES);
     let mut rt = Runtime::new(state, Studio::view, size, Env::new(true, 1.));
+    crate::typography::configure(&mut rt);
     rt.frame(0.);
     rt.update(move |studio, tx| {
         studio.data = data;
         tx.settle();
     });
     rt.frame(0.);
+    window_insets(
+        &mut rt,
+        if cfg!(target_os = "macos") { 72. } else { 0. },
+        0.,
+    );
     Ok(rt)
 }
 
@@ -28,8 +35,21 @@ pub fn click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Open the full model list. The model button shows the preset slider first
+/// when an account has enough models for one.
+pub fn open_models(rt: &mut Runtime<Studio>, pane: u8) -> Result<()> {
+    click(rt, &format!("pane-{pane}/providers"))?;
+    if rt.find("presets-advanced").is_some() {
+        click(rt, "presets-advanced")?;
+    }
+    Ok(())
+}
+
 pub fn check_ui() -> Result<()> {
     let dir = tempfile::tempdir()?;
+    check_frame(&dir)?;
+    check_organizer()?;
+    check_stream(|_| Ok(()))?;
     let store = Store::at(dir.path())?;
     let ids = (0..4)
         .map(|_| store.thread(1, "Codex", None))
@@ -50,16 +70,199 @@ pub fn check_ui() -> Result<()> {
         "Restore lost a pane or draft"
     );
     click(&mut rt, "settings")?;
-    click(&mut rt, "category-1")?;
+    click(&mut rt, "category-appearance")?;
+    click(&mut rt, "weight-High")?;
+    click(&mut rt, "contrast-Medium")?;
+    click(&mut rt, "motion-High")?;
+    ensure!(
+        (rt.state.display.look.weight() - 500.).abs() < 0.01,
+        "Chat weight did not change"
+    );
     click(&mut rt, "large-body")?;
     click(&mut rt, "close-panel")?;
     ensure!(
         rt.state.display.chat.large && rt.state.active.draft.text == "Review draft",
         "Settings changed the active draft"
     );
-    click(&mut rt, "pane-2/providers")?;
+    open_models(&mut rt, 2)?;
     click(&mut rt, "pick-model")?;
     ensure!(rt.find("set-model").is_some(), "Model control is missing");
+    Ok(())
+}
+
+fn wait_for_change(rt: &mut Runtime<Studio>) -> Result<()> {
+    wait_until(rt, |s| {
+        !s.pending.write && s.pending.read == crate::RequestState::Idle
+    })
+}
+
+pub fn wait_until(rt: &mut Runtime<Studio>, done: impl Fn(&Studio) -> bool) -> Result<()> {
+    for _ in 0..500 {
+        rt.update(|s, tx| {
+            s.poll(0., tx);
+            tx.settle();
+        });
+        rt.frame(0.);
+        if done(&rt.state) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    anyhow::bail!(
+        "Timed out waiting for the desktop worker. {:?}",
+        rt.state.note
+    )
+}
+
+fn check_organizer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let source = store.thread(1, "Codex", None)?;
+    store.save_layout(&[source])?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.state.worker = Some(crate::worker::Worker::new(
+        store.clone(),
+        std::sync::Arc::new(|| {}),
+    ));
+    rt.paste("Unsent draft");
+    rt.frame(0.);
+    click(&mut rt, "organize")?;
+    wait_for_change(&mut rt)?;
+    let id = rt
+        .state
+        .active
+        .target
+        .thread
+        .context("No organizer thread")?;
+    ensure!(
+        id != source
+            && rt.state.active.organizing()
+            && rt.presented_focus_key() == Some("pane-1/prompt"),
+        "Organize did not focus a separate skill draft"
+    );
+    open_models(&mut rt, 1)?;
+    click(&mut rt, "pick-model")?;
+    click(&mut rt, "name")?;
+    rt.paste("fixture-model");
+    rt.frame(0.);
+    click(&mut rt, "set-model")?;
+    wait_for_change(&mut rt)?;
+    ensure!(
+        store.thread_by_id(id)?.model.as_deref() == Some("fixture-model")
+            && rt.state.active.draft.text == omarchycode::organize::DRAFT
+            && rt.state.jobs.is_empty()
+            && store.messages(id)?.is_empty(),
+        "Changing the model lost or sent the organizer draft"
+    );
+    click(&mut rt, &format!("thread-{source}"))?;
+    ensure!(
+        rt.state.active.draft.text == "Unsent draft",
+        "Organize lost the original draft"
+    );
+    Ok(())
+}
+
+fn live_fixture(dir: &TempDir) -> Result<(Store, i64)> {
+    let store = Store::at(dir.path())?;
+    let project = store.project("Harbor", &[dir.path().display().to_string()])?;
+    let script = r#"cat >/dev/null
+printf '%s\n' 'Use one record per pane.' '' 'Save the **draft and selection** together when the workspace closes.'
+i=0
+while [ ! -f finish ] && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i+1)); done
+printf '%s\n' 'Restore the cursor after loading the draft.'"#;
+    store.add_profile(omarchycode::Profile {
+        name: "Review".into(),
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
+        home: None,
+        usage_file: None,
+        usage_account: None,
+    })?;
+    let id = store.thread(project, "Review", None)?;
+    store.save_layout(&[id])?;
+    store.save_settings(&omarchycode::Settings {
+        theme: "black".into(),
+        provider: Some("Review".into()),
+    })?;
+    Ok((store, id))
+}
+
+pub fn check_stream(capture: impl FnOnce(&mut Runtime<Studio>) -> Result<()>) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, id) = live_fixture(&dir)?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.state.worker = Some(crate::worker::Worker::new(
+        store.clone(),
+        std::sync::Arc::new(|| {}),
+    ));
+    rt.paste("How should we preserve the cursor across restarts?");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    wait_until(&mut rt, |s| {
+        s.jobs
+            .get(&id)
+            .is_some_and(|j| j.live.reply.contains("selection"))
+            && s.thread(id).is_some_and(|t| t.status == "running")
+    })?;
+    let key = format!("live-reply-{id}");
+    select_live(&mut rt, &key)?;
+    capture(&mut rt)?;
+    click(&mut rt, "cite-selection")?;
+    click(&mut rt, "quote-1-0-source")?;
+    std::fs::write(dir.path().join("finish"), "")?;
+    wait_until(&mut rt, |s| {
+        s.jobs.is_empty()
+            && s.data
+                .histories
+                .get(&id)
+                .is_some_and(|h| h.before.is_none() && h.messages.len() == 2)
+    })?;
+    let quote = rt
+        .state
+        .active
+        .citations()
+        .pop()
+        .context("Lost live citation")?;
+    let (messages, _) = store.desktop_page(id, None)?;
+    let reply = messages.last().context("Missing reply")?;
+    ensure!(
+        reply.body.contains("Restore the cursor")
+            && quote.unchanged(reply)
+            && quote.text.contains("draft")
+            && rt.find(&key).is_none(),
+        "Citation lost its reply"
+    );
+    Ok(())
+}
+
+fn select_live(rt: &mut Runtime<Studio>, key: &str) -> Result<()> {
+    rt.update(|s, tx| {
+        let overview = &mut s.data.overview;
+        overview
+            .projects
+            .retain(|p| p.id == s.active.target.project);
+        overview.providers.retain(|p| p.name == "Review");
+        tx.settle();
+    });
+    rt.frame(0.);
+    let [x, top, _, height] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .context("Missing live text")?
+        .rect;
+    let y = top + height - 20.;
+    rt.pointer_down(x + 1., y + 10.);
+    rt.pointer_move(x + 230., y + 10.);
+    rt.frame(0.04);
+    rt.pointer_up(x + 230., y + 10.);
+    for _ in 0..6 {
+        rt.frame(0.04);
+    }
+    ensure!(
+        rt.find("cite-side").is_some() && rt.find("read-here").is_none(),
+        "Wrong actions during streaming"
+    );
     Ok(())
 }
 
@@ -180,5 +383,111 @@ fn verify_frame(pixels: &[u8], theme: &str) -> Result<()> {
     };
     ensure!(matches(palette.background) > 100_000, "Missing canvas");
     ensure!(matches(palette.text) > 250, "Missing text");
+    Ok(())
+}
+
+pub fn mac_insets(rt: &mut Runtime<Studio>) {
+    window_insets(rt, 72., 0.);
+}
+
+fn window_insets(rt: &mut Runtime<Studio>, left: f32, right: f32) {
+    let mut insets = rune::ChromeInsets::default();
+    insets.leading = left;
+    insets.trailing = right;
+    insets.height = crate::frame::HEIGHT;
+    rt.set_chrome_insets(insets);
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+}
+
+fn check_controls() -> Result<f32> {
+    let bar = crate::frame::titlebar();
+    let mid = bar.height() / 2.;
+    let (left, top) = bar
+        .traffic_lights_origin()
+        .context("Mac window controls need an inset")?;
+    ensure!(
+        bar.has_controls() && (left - 16.).abs() < 0.5 && (top + 7. - mid).abs() < 0.5,
+        "Window controls must remain visible and centered in the header"
+    );
+    Ok(mid)
+}
+
+fn check_frame(dir: &TempDir) -> Result<()> {
+    use rune::TitlebarAction;
+    let mut rt = open(dir, (1220., 790.))?;
+    mac_insets(&mut rt);
+    ensure!(rt.find("window-edge").is_some(), "Missing window border");
+    let mid = check_controls()?;
+    let (x, y) = (640., mid);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 12., y);
+    ensure!(
+        rt.take_titlebar_action() == Some(TitlebarAction::Drag),
+        "Title bar did not drag"
+    );
+    rt.pointer_up(x + 12., y);
+    rt.pointer_move(550., y);
+    rt.pointer_down(550., y);
+    let _ = rt.take_titlebar_action();
+    rt.pointer_up(550., y);
+    rt.pointer_down(550., y);
+    ensure!(
+        rt.take_titlebar_action() == Some(TitlebarAction::DoubleClick),
+        "Double click on title bar was lost"
+    );
+    rt.pointer_up(550., y);
+    click(&mut rt, "sidebar")?;
+    ensure!(
+        !rt.state.sidebar && rt.take_titlebar_action().is_none(),
+        "Sidebar control moved the window"
+    );
+    let check = |rt: &Runtime<Studio>, name: &str| -> Result<()> {
+        let (x, y) = rt.find(name).context("Missing title bar control")?;
+        ensure!(
+            x > 88. && (y - mid).abs() < 1.,
+            "Misplaced {name} at {x}, {y}"
+        );
+        Ok(())
+    };
+    check(&rt, "sidebar")?;
+    click(&mut rt, "settings-bar")?;
+    check(&rt, "close-panel")?;
+    click(&mut rt, "close-panel")?;
+    rt.set_full_screen(true);
+    rt.set_full_screen_top_inset(28.);
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    let (left, top) = rt.find("sidebar").context("Missing fullscreen toolbar")?;
+    ensure!(
+        left < 72. && top >= mid + 27.,
+        "Full screen controls behind the menu bar at {left}, {top}"
+    );
+    ensure!(
+        rt.find("window-edge").is_none(),
+        "Full screen still has a window border"
+    );
+    let mut compact = open(dir, (540., 420.))?;
+    mac_insets(&mut compact);
+    check(&compact, "sidebar")?;
+    click(&mut compact, "settings-bar")?;
+    check(&compact, "close-panel")?;
+    check_trailing_buttons(dir)
+}
+
+fn check_trailing_buttons(dir: &TempDir) -> Result<()> {
+    let mut rt = open(dir, (940., 640.))?;
+    window_insets(&mut rt, 0., 104.);
+    for panel in ["actions", "settings"] {
+        click(&mut rt, panel)?;
+        let (x, _) = rt.find("close-panel").context("Panel control is missing")?;
+        ensure!(x < 820., "Window controls overlap {panel}");
+        click(&mut rt, "close-panel")?;
+    }
+    let mut compact = open(dir, (540., 420.))?;
+    window_insets(&mut compact, 0., 104.);
+    let (x, _) = compact.find("split").context("Split control is missing")?;
+    ensure!(x < 402., "Window controls overlap Split");
     Ok(())
 }

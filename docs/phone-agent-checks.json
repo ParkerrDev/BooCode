@@ -1,0 +1,198 @@
+{
+  "date": "2026-12-13",
+  "scope": "Agent navigation on the iOS simulator. Full workspace tests and separate release tests for the phone view on Linux and Apple Silicon. Desktop binaries and render set unchanged from the project skill release.",
+  "inputs": {
+    "bin/check-website": "61baba5b4cb516850b03b0c1391804446cb753a1fdd91c8e5a22917d91500704",
+    "bin/goal": "eeb3d82cfd248f318e79f88396dde6a9d011ae2760ae63b00f28f3f344e68b0c",
+    "docs/installed-checks.json": "68b39f2970502facb9d87a13ee96167e54a99a3a799443795e58e16282636c9d",
+    "docs/phone-agent-timings.json": "2ca82abd9cba3f0ffeb18783b827bc6d878c3c15f66f113b038837ad1ef66b81",
+    "docs/phone-recovery-checks.json": "31ad6268f0183f37c8d931b2290ac5db7ba6211befc673aa2d60aff0985c6ad2",
+    "docs/skill-output-checks.json": "8bae4724420056c8a237c2dc0f76aa147afe84583eae3667db8d5e0e58dddf97",
+    "remote/phone/src/agents.rs": "f6f139309e7ab0e678c29bbf81c6dab4f2838927a1a3d0aae17dd8685bb4c917",
+    "remote/phone/src/main.rs": "523170c42439eba7d247001cffbcbce1438f04ee8cbb18ed42280a727391e54e",
+    "remote/phone/src/net.rs": "8358b1a6e94b1ee4f069717b41fdb11f27d33f5b46851a6aa11e01535b8a3d3a",
+    "remote/phone/src/tests.rs": "2d196e7c9d00d44b5c87a2994add7e19ddbd56169988e1b31ead4b4ea0b37c9c",
+    "remote/phone/src/tests/agents.rs": "9bfe0f4a2798a222fe9db771d00dfaa296a3834d4be537078c90dd535ef0e181",
+    "remote/phone/src/view.rs": "acab79299287a66fba3d98111235598173a5aebb8cb2ac68aff957ba97c0ecb7",
+    "tests/goal.py": "ef454b41acda6a6ae4634e61e501781ac70e0eab39f607e55c25a45df1a8040d",
+    "tests/phone_agents.py": "3d9e0ee287c44034c58117b077b8db278b9ce5c27a90a5b5f69b30743d2534c3",
+    "tests/phone_trio.py": "a139719bb92778fef0d1bcc031dedb0a75587372700aba1614ad7ab0e4665ef5",
+    "tests/website.cjs": "ecea1d10f2402f25a9c660e9f1cf3e65da994faf3693079477d93ae27a3d6b7b",
+    "website/docs.html": "3e15818e1ba4ce63e257763ae5fcc184a90840f043ef62ad053910c94839b357",
+    "website/images/agent-family.png": "e129b2a43aee8ea0204e7ba58fc26cab762e32cf02808a969687c2d740f59bce",
+    "website/images/agent-folded.png": "459d720014739cbc9894ece88ef2e2497c81d7d350509476a655bdabe22bacd7",
+    "website/images/agent-stopped.png": "f28d46a33d9f0df9d09bf9bc57b6056d32a375d8400da140baccf5afee344a25",
+    "website/index.html": "b7f7ee16c9a96e1d0ae3cdce044d570447a38182596fa58a38ef53b170950ac7",
+    "website/measurements.json": "8358d4b174207219df97c933ca3bf4d1a5a1a32b06915081d10efbac909143a3",
+    "website/site.js": "df0d92882b2de9f3979737775db969bdd772ba6666d384f2ae1e1b75c4751c6c",
+    "website/style.css": "7f9e7691f54b6b258ddfa10f9aa7f691f50698b0a0eedcf4ca7c5ed9e6f71ffb"
+  },
+  "new_cases": [
+    "tests::agents::each_project_owns_its_agents_and_review_counts_at_the_workspace_limit",
+    "tests::agents::family_view_keeps_drafts_separate_and_back_returns_to_the_same_page",
+    "tests::agents::folded_agents_count_live_work_without_exposing_unavailable_reviews",
+    "tests::agents::full_index_of_nested_threads_folds_without_recursion",
+    "tests::agents::imported_cycles_and_missing_parents_leave_each_thread_reachable_once",
+    "tests::agents::losing_control_hides_review_and_stop_until_reconnected",
+    "tests::agents::only_work_in_the_open_family_keeps_the_list_polling",
+    "tests::agents::reading_an_agent_does_not_enable_stopping_or_writing",
+    "tests::agents::repeated_folds_keep_children_reachable_at_two_list_sizes"
+  ],
+  "rust": {
+    "rust_passed": 434,
+    "ignored": 6,
+    "bend": 2,
+    "ignored_passed_separately": 6
+  },
+  "suites": {
+    "workspace": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode)",
+        "passed": 75,
+        "ignored": 2
+      },
+      {
+        "target": "Running unittests src/bin/mac-launch.rs (target/debug/deps/mac_launch)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode)",
+        "passed": 10,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/attachments.rs (target/debug/deps/attachments)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/drafts.rs (target/debug/deps/drafts)",
+        "passed": 8,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/interface.rs (target/debug/deps/interface)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/link_sync.rs (target/debug/deps/link_sync)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/migration.rs (target/debug/deps/migration)",
+        "passed": 18,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/provider_sessions.rs (target/debug/deps/provider_sessions)",
+        "passed": 5,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/recovery.rs (target/debug/deps/recovery)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/workspace.rs (target/debug/deps/workspace)",
+        "passed": 38,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_desktop)",
+        "passed": 145,
+        "ignored": 4
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_phone)",
+        "passed": 53,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 35,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/sync.rs (target/debug/deps/sync)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode_remote",
+        "passed": 0,
+        "ignored": 0
+      }
+    ],
+    "integrations": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/mcp_lazy)",
+        "passed": 12,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/mcp_lazy)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/shim.rs (target/debug/deps/shim)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_browser)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_chat)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests mcp_lazy",
+        "passed": 0,
+        "ignored": 0
+      }
+    ]
+  },
+  "configured": {
+    "python3 -B tests/opencode_catalog.py": [
+      "models::tests::discover_and_run_native_variant"
+    ],
+    "cargo test --locked -p omarchycode --lib organize::tests -- --ignored --test-threads=1": [
+      "organize::tests::local_organizer_previews_without_writing",
+      "organize::tests::local_skill_batches_preserve_every_thread_through_review_and_undo"
+    ],
+    "bin/check-agents ~/.local/bin/p3code --desktop --history": [
+      "tests::four_installed_agents_in_rune"
+    ],
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis": [
+      "tests::live_brainshell_in_rune"
+    ],
+    "bin/check-picker-login": [
+      "tests::official_codex_login_from_picker"
+    ]
+  },
+  "phone": "phone-recovery-checks.json",
+  "timings": "phone-agent-timings.json",
+  "observations": [
+    "The previous simulator app had no Agents control. The first new app passed switching and stopping one child. Review found an access change could leave the prior controls visible. The revision and added tests cover loss of control and indexing at the workspace limit.",
+    "Installed CLI and gateway hashes matched the project skill release on Omarchy and Mac.",
+    "CoreDevice error 4016. The signed app was not verified on the paired iPhone 14 Pro Max."
+  ]
+}

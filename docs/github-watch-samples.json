@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-12",
+  "command": "bin/check-github-watches ~/.local/bin/tasto",
+  "measurement": "Local links for one watched PR from separate CLI processes with warm caches. GitHub requests ran before timing.",
+  "linux": {
+    "cli_sha256": "ed3c37842c91d016fbb80ff17f8b866429523b4ee32fad21f7bff7c974ab35bc",
+    "pr": "https://github.com/cli/cli/pull/15293",
+    "updates": 0,
+    "unit": "ms",
+    "samples": [
+      3.313146,
+      3.2821,
+      3.172633,
+      3.081816,
+      2.632369,
+      2.383993,
+      2.554201,
+      3.066736,
+      3.065517,
+      2.418432,
+      2.616599,
+      3.2049,
+      3.018681,
+      2.458446,
+      3.137345,
+      2.449159,
+      2.934754,
+      2.092076,
+      3.150084,
+      3.229442,
+      3.170496,
+      2.989771,
+      3.073473,
+      2.996648,
+      2.297814,
+      2.586419,
+      3.121936,
+      2.825848,
+      2.208404,
+      2.230039
+    ],
+    "median": 2.9932095,
+    "p95": 3.2821
+  },
+  "mac": {
+    "cli_sha256": "302316880273786e05c85c2a5b8970ceba2979f8fba16b758132349680a3f237",
+    "blocked": "The active GitHub CLI account returned an error. GitHub returned HTTP 403 with a GraphQL limit of zero."
+  }
+}

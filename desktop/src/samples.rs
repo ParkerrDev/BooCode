@@ -45,7 +45,7 @@ fn dialogue() -> Vec<omarchycode::Message> {
         (2, "assistant", "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."),
         (3, "user", "Keep the cursor position too. Add a regression test for split panes."),
         (4, "assistant", "Done. Each pane now restores its **draft, cursor and selection** independently.\n\nI updated `session.rs` to save the selection with the text. Older workspaces still open with the cursor at the end of the draft.\n\n```rust\nlet mut draft = TextEdit::new(saved.text);\ndraft.set_selection(saved.anchor, saved.cursor);\n```\n\nThe regression test reopens two panes with different drafts and checks both selections."),
-    ].into_iter().map(|(id,role,body)| omarchycode::Message{id,role:role.into(),body:body.into(),edited:false,can_redo:false,version:0}).collect()
+    ].into_iter().map(|(id,role,body)| omarchycode::Message{id,work:None,organization:false,citations:Vec::new(),attachments:Vec::new(),role:role.into(),body:body.into(),edited:false,can_redo:false,version:0}).collect()
 }
 
 fn conversation(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
@@ -99,6 +99,7 @@ fn conversation(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
         tx.settle();
     });
     rt.frame(0.);
+    rt.frame(0.05);
     Ok(rt)
 }
 
@@ -120,7 +121,11 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         let (store, ids) = fixture(&root, theme)?;
         let mut rt = conversation(&root, (1420., 900.))?;
         capture(&mut rt, &format!("chat-{theme}"), 1420, 900)?;
+        if theme == "black" {
+            chat_samples(&mut rt, &root, &store, &mut capture)?;
+        }
         drop(rt);
+        history_samples(&root, theme, &mut capture)?;
         store.save_layout(&ids)?;
         let mut panes = conversation(&root, (1420., 900.))?;
         parallel(&mut panes)?;
@@ -134,32 +139,355 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         inspector(&mut rt)?;
         capture(&mut rt, "inspector", 1420, 900)?;
         click(&mut rt, "inspector")?;
-        rt.update(|s, tx| {
-            s.show(Panel::Settings, tx);
-            tx.settle();
-        });
-        rt.frame(0.);
-        capture(&mut rt, "providers", 1420, 900)?;
-        click(&mut rt, "category-3")?;
-        capture(&mut rt, "usage", 1420, 900)?;
-        click(&mut rt, "category-2")?;
-        click(&mut rt, "edit-Claude")?;
-        capture(&mut rt, "edit-provider", 1420, 900)?;
-        click(&mut rt, "close-panel")?;
-        click(&mut rt, "category-1")?;
-        capture(&mut rt, "settings", 1420, 900)?;
-        click(&mut rt, "close-panel")?;
-        click(&mut rt, "new")?;
-        capture(&mut rt, "new", 1420, 900)?;
-        click(&mut rt, "pane-1/providers")?;
-        capture(&mut rt, "chooser", 1420, 900)?;
+        pages(&mut rt, &mut capture)?;
         drop(rt);
         let mut small = conversation(&root, (680., 640.))?;
         capture(&mut small, "compact", 680, 640)?;
         click(&mut small, "settings-bar")?;
         capture(&mut small, "compact-providers", 680, 640)?;
+        click(&mut small, "category-devices")?;
+        small.update(|s, tx| {
+            s.devices.sample();
+            tx.settle();
+        });
+        small.frame(0.);
+        capture(&mut small, "compact-devices", 680, 640)?;
     }
     Ok(())
+}
+
+fn chat_samples(
+    rt: &mut Runtime<Studio>,
+    root: &TempDir,
+    store: &Store,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    click(rt, "find-in-thread")?;
+    rt.paste("draft");
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.sample_find();
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "find", 1420, 900)?;
+    click(rt, "find-close")?;
+    compose_samples(rt, capture)?;
+    voice_samples(capture)?;
+    crate::check::check_stream(|live| capture(live, "live-selection", 1420, 900))?;
+    activity_sample(capture)?;
+    crate::check::mac_insets(rt);
+    capture(rt, "mac-titlebar", 1420, 900)?;
+    let path = root.path().join("workspace.json");
+    std::fs::write(&path, r#"{"sidebar":true,"focus":1}"#)?;
+    rt.state.active.files.push(store.stage_file(&path)?);
+    rt.paste("Can we restore this workspace after an upgrade?");
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    capture(rt, "attachments", 1420, 900)?;
+    timeline_sample(rt)?;
+    capture(rt, "turns", 1420, 900)?;
+    Ok(())
+}
+
+fn activity_sample(
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fixture(&dir, "black")?;
+    let mut rt = conversation(&dir, (1420., 900.))?;
+    let thread = rt.state.active.target.thread.context("Missing thread")?;
+    rt.update(|s, tx| {
+        if let Some(reply) = s
+            .data
+            .histories
+            .get_mut(&thread)
+            .and_then(|h| h.messages.last_mut())
+        {
+            reply.work = Some(omarchycode::Work {
+                issues: 1,
+                turn: "a".repeat(32),
+                elapsed_ms: 12_700,
+                tools: 4,
+            });
+            s.work.sample(reply.id);
+        }
+        tx.settle();
+    });
+    rt.frame(0.);
+    anyhow::ensure!(rt.find("calls-4-3").is_some(), "Missing tool call");
+    capture(&mut rt, "tool-calls", 1420, 900)
+}
+
+fn compose_samples(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let [x, y, _, _] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("response-4"))
+        .context("Missing sample reply")?
+        .rect;
+    rt.pointer_down(x + 1., y + 10.);
+    rt.pointer_move(x + 544., y + 10.);
+    rt.frame(0.04);
+    rt.pointer_up(x + 544., y + 10.);
+    for _ in 0..6 {
+        rt.frame(0.04);
+    }
+    capture(rt, "cite", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.speech.sample_voices();
+        tx.settle();
+    });
+    rt.frame(0.04);
+    capture(rt, "read-here", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.speech = crate::speech::State::default();
+        tx.settle();
+    });
+    rt.frame(0.04);
+    click(rt, "cite-selection")?;
+    rt.frame(0.04);
+    capture(rt, "quote", 1420, 900)?;
+    click(rt, "quote-1-0-remove")?;
+    let fresh = tempfile::tempdir()?;
+    fixture(&fresh, "black")?;
+    let mut sample = conversation(&fresh, (1420., 900.))?;
+    sample.update(|s, tx| {
+        if let Some(thread) = s.data.overview.threads.first_mut() {
+            thread.title = "New thread".into();
+            thread.effort = Some("high".into());
+            if let Some(history) = s.data.histories.get_mut(&thread.id) {
+                history.messages.clear();
+            }
+        }
+        s.active.organizer = true;
+        s.active.draft = rune::TextEdit::new(omarchycode::organize::DRAFT);
+        s.active.draft.set_caret(s.active.draft.text.len());
+        s.focus_editor(tx);
+        tx.settle();
+    });
+    for _ in 0..4 {
+        sample.frame(0.04);
+    }
+    capture(&mut sample, "organize", 1420, 900)?;
+    review_sample(&mut sample)?;
+    capture(&mut sample, "organize-review", 1420, 900)
+}
+
+fn review_sample(rt: &mut Runtime<Studio>) -> Result<()> {
+    rt.update(|s, tx| {
+        let targets = [
+            ("Workspace", "Restore workspace and drafts"),
+            ("Shortcuts", "Review keyboard shortcuts"),
+            ("Performance", "Trace slow startup"),
+            ("Performance", "Cache project thumbnails"),
+            ("Shortcuts", "Simplify the command menu"),
+            ("Sync", "Audit sync conflicts"),
+            ("Search", "Improve offline search"),
+            ("Releases", "Write release notes"),
+        ];
+        let plan = s
+            .data
+            .overview
+            .threads
+            .iter()
+            .zip(targets)
+            .skip(1)
+            .map(|(t, (group, title))| omarchycode::organize::Proposal {
+                project: t.project,
+                id: t.id,
+                before: t.title.clone(),
+                previous: String::new(),
+                title: title.into(),
+                group: group.into(),
+            })
+            .collect();
+        s.show(Panel::Organize, tx);
+        s.library_reply(Ok(crate::library::Reply::Preview(plan)));
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(rt, "sort-thread-6")?;
+    rt.frame(0.05);
+    Ok(())
+}
+
+fn voice_samples(
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    fixture(&folder, "black")?;
+    let mut rt = conversation(&folder, (1420., 900.))?;
+    rt.update(|s, tx| {
+        s.speech.sample_voices();
+        s.show(Panel::Settings, tx);
+        s.set_section(crate::settings::Page::Voice);
+        tx.settle();
+    });
+    rt.frame(0.04);
+    capture(&mut rt, "voice", 1420, 900)?;
+    click(&mut rt, "close-panel")?;
+    let thread = rt.state.active.target.thread.context("Sample thread")?;
+    let dialogue = dialogue();
+    let reply = dialogue.last().context("Sample reply")?;
+    rt.state.speech.sample_playback(thread, reply)?;
+    rt.update(|_, tx| tx.settle());
+    for _ in 0..5 {
+        rt.frame(0.04);
+    }
+    capture(&mut rt, "read-aloud", 1420, 900)
+}
+
+fn limits_samples(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    rt.update(|s, tx| {
+        s.data.usage = crate::limits::sample_accounts();
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "usage", 1420, 900)?;
+    click(rt, "limit-Weekly-Hydronautica")?;
+    capture(rt, "usage-account", 1420, 900)?;
+    click(rt, "limits-use-reset")?;
+    rt.update(|s, tx| {
+        s.accounts.limits.sample_review("Hydronautica");
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "usage-reset", 1420, 900)?;
+    click(rt, "limits-cancel")?;
+    Ok(())
+}
+
+fn timeline_sample(rt: &mut Runtime<Studio>) -> Result<()> {
+    let id = rt.state.active.target.thread.context("Sample thread")?;
+    rt.update(move |s, tx| {
+        if let Some(h) = s.data.histories.get_mut(&id) {
+            let mut past = Vec::new();
+            for turn in 0..8i64 {
+                for mut row in dialogue() {
+                    row.id = row
+                        .id
+                        .saturating_sub(36)
+                        .saturating_add(turn.saturating_mul(4));
+                    past.push(row);
+                }
+            }
+            past.append(&mut h.messages);
+            h.messages = past;
+            let prompt = h.messages.iter().rposition(|m| m.role == "user");
+            if let Some(before) = prompt
+                .and_then(|i| i.checked_sub(1))
+                .and_then(|i| h.messages.get(i))
+            {
+                h.transfers
+                    .insert(before.id, ("Codex".into(), "Claude".into()));
+            }
+            if let Some(reply) = h.messages.iter().rev().find(|m| m.role == "assistant") {
+                let first = omarchycode::FirstRequest {
+                    tokens: 18_432,
+                    lean: false,
+                };
+                h.firsts.insert(reply.id, first);
+            }
+        }
+        tx.settle();
+    });
+    for _ in 0..3 {
+        rt.frame(0.05);
+    }
+    let (x, y) = rt.find("turns").context("No conversation marks")?;
+    rt.pointer_move(x, y - 4.);
+    for _ in 0..6 {
+        rt.frame(0.05);
+    }
+    anyhow::ensure!(rt.find("turn-preview").is_some(), "Missing turn preview");
+    Ok(())
+}
+
+fn history_samples(
+    dir: &TempDir,
+    theme: &str,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    use omarchycode::recovery::{Entry, Page};
+    let mut rt = conversation(dir, (980., 720.))?;
+    let folder = "/projects/harbor".to_owned();
+    let file = Entry {
+        id: 3,
+        thread: 1,
+        prompt: 3,
+        created: 1_797_105_541,
+        root: folder.clone(),
+        path: "src/session.rs".into(),
+        change: "Modified".into(),
+    };
+    let test = Entry {
+        id: 2,
+        path: "tests/split_panes.rs".into(),
+        change: "Created".into(),
+        ..file.clone()
+    };
+    let first = Entry {
+        id: 1,
+        prompt: 1,
+        created: 1_797_105_382,
+        path: "src/workspace.rs".into(),
+        ..file.clone()
+    };
+    rt.update(|s, tx| {
+        s.panel = Some(Panel::Recovery);
+        s.files_history.page = Some(Page {
+            roots: vec![folder.clone()],
+            folders: vec![folder],
+            entries: vec![file.clone(), test, first],
+            warnings: vec![],
+            next: None,
+        });
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(&mut rt, &format!("files-{theme}"), 980, 720)?;
+    rt.update(|s, tx| {
+        s.files_history.review = Some(sample_review(file));
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(&mut rt, &format!("file-{theme}"), 980, 720)?;
+    rt.state.sample_views()?;
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    capture(&mut rt, &format!("github-views-{theme}"), 980, 720)
+}
+
+fn sample_review(file: omarchycode::recovery::Entry) -> omarchycode::recovery::FileReview {
+    use omarchycode::recovery::{Preview, Side, Version};
+    let version = |text: &str, digest: &str| {
+        Some(Version {
+            mode: 0o644,
+            bytes: text.len(),
+            text: Some(text.into()),
+            digest: digest.into(),
+        })
+    };
+    Preview {
+        entry: file,
+        before: version(
+            "    let draft = TextEdit::new(saved.text);\n",
+            "ce5eb62fb9ee",
+        ),
+        after: version(
+            "    let mut draft = TextEdit::new(saved.text);\n    draft.set_selection(saved.anchor, saved.cursor);\n",
+            "f870ebe77a66",
+        ),
+        current: Some(Side::After),
+        blocked: None,
+    }.into()
 }
 
 fn inspector(rt: &mut Runtime<Studio>) -> Result<()> {
@@ -222,4 +550,424 @@ fn parallel(rt: &mut Runtime<Studio>) -> Result<()> {
     rt.paste("Include a test for an empty draft");
     rt.frame(0.);
     Ok(())
+}
+
+fn pages(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    rt.update(|s, tx| {
+        sample_models(s);
+        s.show(Panel::Settings, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "providers", 1420, 900)?;
+    click(rt, "category-models")?;
+    click(rt, "models-Codex")?;
+    capture(rt, "models", 1420, 900)?;
+    click(rt, "category-accounts")?;
+    capture(rt, "accounts", 1420, 900)?;
+    click(rt, "category-devices")?;
+    rt.update(|s, tx| {
+        s.devices.sample();
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "devices", 1420, 900)?;
+    click(rt, "category-usage")?;
+    limits_samples(rt, capture)?;
+    click(rt, "category-providers")?;
+    click(rt, "edit-Claude")?;
+    capture(rt, "edit-provider", 1420, 900)?;
+    click(rt, "close-panel")?;
+    click(rt, "category-appearance")?;
+    capture(rt, "settings", 1420, 900)?;
+    click(rt, "close-panel")?;
+    click(rt, "new")?;
+    capture(rt, "new", 1420, 900)?;
+    project_sample(rt, capture)?;
+    preset_samples(rt, capture)?;
+    plans_sample(capture)?;
+    rt.update(|s, tx| {
+        s.show(Panel::Picker, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(rt, "pick-Codex-gpt-6.3-astra")?;
+    click(rt, "effort-3")?;
+    capture(rt, "chooser", 1420, 900)?;
+
+    rt.update(|s, tx| {
+        s.show(Panel::Welcome, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "welcome", 1420, 900)?;
+    click(rt, "account-Codex")?;
+    rt.update(|s, tx| {
+        s.accounts
+            .known
+            .insert("Codex".into(), Ok(omarchycode::AccountStatus::SignedOut));
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "sign-in", 1420, 900)?;
+    sample_actions(rt)?;
+    capture(rt, "actions", 1420, 900)?;
+    experiment_samples(rt, capture)
+}
+
+fn experiment_samples(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    click(rt, "experiments")?;
+    capture(rt, "experiments", 1420, 900)?;
+    click(rt, "hermes-replay")?;
+    capture(rt, "hermes-replay", 1420, 900)
+}
+
+fn sample_actions(rt: &mut Runtime<Studio>) -> Result<()> {
+    click(rt, "skip-setup")?;
+    click(rt, "actions")?;
+    rt.update(|s, tx| {
+        let revision =
+            |name: &str, source: &str, status: &str, id: u32| omarchycode::ActionRevision {
+                action: name.into(),
+                revision: u64::from(id),
+                status: status.into(),
+                source: Some(source.into()),
+                author: None,
+                format: None,
+                created: Some(1_797_000_000_i64.saturating_add(i64::from(id).saturating_mul(512))),
+            };
+        let heads = vec![
+            revision("count-lines", "Codex", "active", 3),
+            revision("count-words", "Claude", "candidate", 2),
+        ];
+        s.library.log = omarchycode::ActionLog {
+            actions: heads,
+            history: vec![revision("count-lines", "Claude", "candidate", 1)],
+        };
+        s.library.root = "~/Projects/Harbor".into();
+        let detail = crate::actions::summary(&omarchycode::ActionEvidence {
+            operation: "lines".into(),
+            examples: 2,
+            reads: vec!["lines".into()],
+        });
+        s.library.inspection = Some((3, Some(detail)));
+        tx.settle();
+    });
+    rt.frame(0.);
+    Ok(())
+}
+
+fn preset_samples(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let previous = rt.state.prefs.presets.clone();
+    let catalog = rt.state.selector.available.clone();
+    rt.update(|s, _| sample_presets(s));
+    click(rt, "pane-1/providers")?;
+    capture(rt, "presets", 1420, 900)?;
+    click(rt, "presets-edit")?;
+    click(rt, "preset-0-model")?;
+    capture(rt, "preset-editor", 1420, 900)?;
+    click(rt, "preset-0-model")?;
+    click(rt, "presets-done")?;
+    click(rt, "presets-advanced")?;
+    rt.update(|s, tx| {
+        s.accept_scores(crate::models::scores::Update::Board(Ok(sample_board())));
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "picker", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.dismiss(tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(rt, "pane-1/model")?;
+    rt.update(|s, tx| {
+        s.pending.benchmark = None;
+        s.models = Some(sample_board());
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "benchmarks", 1420, 900)?;
+    click(rt, "view-map")?;
+    capture(rt, "benchmark-map", 1420, 900)?;
+    click(rt, "map-2")?;
+    capture(rt, "benchmark-detail", 1420, 900)?;
+    click(rt, "view-ranked")?;
+    rt.update(|s, tx| {
+        s.dismiss(tx);
+        s.prefs.presets = previous;
+        s.selector.available = catalog;
+        tx.settle();
+    });
+    rt.frame(0.);
+    Ok(())
+}
+
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    f64,
+    f64,
+);
+
+// Published-style measurements for the render fixture only.
+const BOARD: [Row; 7] = [
+    (
+        "GPT-6.3 Astra (Ultra)",
+        "gpt-6-3-astra-ultra",
+        "71.4",
+        "88.2",
+        "41.0",
+        0.62,
+        0.58,
+    ),
+    (
+        "GPT-6.3 Astra (High)",
+        "gpt-6-3-astra-high",
+        "68.9",
+        "112.5",
+        "18.3",
+        0.57,
+        0.52,
+    ),
+    (
+        "Claude Fable 5.2 (High)",
+        "claude-fable-5-2-high",
+        "67.2",
+        "74.1",
+        "22.6",
+        0.59,
+        0.55,
+    ),
+    (
+        "Gemini 4 Neon (High)",
+        "gemini-4-neon-high",
+        "64.8",
+        "151.3",
+        "12.9",
+        0.49,
+        0.47,
+    ),
+    (
+        "GPT-6.3 Astra (Medium)",
+        "gpt-6-3-astra-medium",
+        "63.1",
+        "129.7",
+        "9.4",
+        0.51,
+        0.44,
+    ),
+    (
+        "Grok 4.7 Build Fast",
+        "grok-4-7-build-fast",
+        "58.6",
+        "204.8",
+        "4.1",
+        0.43,
+        0.41,
+    ),
+    (
+        "GPT-6.3 Astra (Low)",
+        "gpt-6-3-astra-low",
+        "55.0",
+        "140.2",
+        "3.2",
+        0.41,
+        0.36,
+    ),
+];
+
+fn sample_board() -> omarchycode::Comparison {
+    let variant = |(name, id, index, speed, first, code, terminal): Row| omarchycode::Variant {
+        id: Some(id.into()),
+        name: name.into(),
+        measurements: [index, speed, first, first, "1.25", "10.00"].map(String::from),
+        tasks: [Some(code), Some(terminal)],
+        url: format!("https://artificialanalysis.ai/models/{id}"),
+        link: None,
+    };
+    omarchycode::Comparison {
+        source: "https://artificialanalysis.ai".into(),
+        retrieved: "2026-12-13".into(),
+        version: "4".into(),
+        variants: BOARD.into_iter().map(variant).collect(),
+        warning: None,
+    }
+}
+
+// The six saved choices from the interaction reference, only in the render fixture.
+fn sample_presets(s: &mut Studio) {
+    let astra = "gpt-6.3-astra";
+    let neon = "google/gemini-4-neon";
+    let fable = "claude-fable-5-2";
+    for (provider, id, name) in [
+        ("OpenCode", neon, "Neon"),
+        ("Claude", fable, "Claude Fable 5.2"),
+    ] {
+        s.selector.available.insert(
+            provider.into(),
+            vec![crate::picker::Choice {
+                provider: provider.into(),
+                id: id.into(),
+                name: name.into(),
+                levels: if provider == "Claude" {
+                    vec!["high".into()]
+                } else {
+                    vec![]
+                },
+                default: if provider == "Claude" {
+                    "high".into()
+                } else {
+                    String::new()
+                },
+                ..crate::picker::Choice::default()
+            }],
+        );
+    }
+    if let Some(choice) = s
+        .selector
+        .available
+        .get_mut("Codex")
+        .and_then(|choices| choices.iter_mut().find(|c| c.id == astra))
+    {
+        choice.levels.push("ultra".into());
+    }
+    s.prefs.presets = [
+        ("Codex", astra, "low"),
+        ("Codex", astra, "medium"),
+        ("Codex", astra, "high"),
+        ("OpenCode", "google/gemini-4-neon#high", "high"),
+        ("Claude", fable, "high"),
+        ("Codex", astra, "ultra"),
+    ]
+    .map(|(provider, id, level)| crate::presets::Preset {
+        provider: provider.into(),
+        model: id.into(),
+        effort: (provider != "OpenCode").then(|| level.into()),
+    })
+    .to_vec();
+}
+
+fn sample_models(s: &mut Studio) {
+    let models = [
+        "GPT-6.3 Astra",
+        "GPT-6.2-Sol",
+        "GPT-6.2-Astra",
+        "GPT-6.1 Terra",
+        "GPT-6.1-Sol",
+        "GPT-6-Astra",
+    ]
+    .map(|label| crate::picker::Choice {
+        provider: "Codex".into(),
+        id: label.to_ascii_lowercase().replace(' ', "-"),
+        name: label.into(),
+        levels: ["low", "medium", "high", "xhigh", "max"]
+            .map(String::from)
+            .to_vec(),
+        context: Some(272_000),
+        variants: Vec::new(),
+        default: "medium".into(),
+        recent: None,
+    });
+    s.selector
+        .defaults
+        .insert("Codex".into(), ("gpt-6.3-astra".into(), "high".into()));
+    s.selector.available.insert("Codex".into(), models.to_vec());
+}
+
+/// The new project panel with a name typed, showing where it will go.
+fn project_sample(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    rt.update(|s, tx| {
+        s.show(Panel::Project, tx);
+        s.project_mode(crate::projects::Source::Create, tx);
+        s.field.replace_text("~/Dev");
+        s.name.replace_text("Lighthouse");
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "add-project", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.dismiss(tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    Ok(())
+}
+
+/// Two Codex accounts in a saved T3 usage report, for the Plans view.
+pub fn plan_cache(home: &Path) -> Result<()> {
+    std::fs::create_dir_all(home.join(".t3/userdata"))?;
+    let mut profiles = Vec::new();
+    let mut sources = Vec::new();
+    let mut buckets = Vec::new();
+    for (name, cost) in [("Small", 20), ("Large", 32)] {
+        let root = home.join(name);
+        std::fs::create_dir_all(root.join("sessions"))?;
+        profiles.push(serde_json::json!({"name":name,"command":"codex","home":root}));
+        let path = root.join("sessions").canonicalize()?;
+        sources.push(
+            serde_json::json!({"fingerprint":{"provider":"codex","resolvedHomePath":path},
+            "status":"ok","malformedRecords":0}),
+        );
+        buckets.push(
+            serde_json::json!({"provider":"codex","sourcePath":path,"day":"2024-01-15",
+            "totals":{"uncachedInputTokens":1000,"cachedInputTokens":400,
+                "cacheCreationTokens":0,"outputTokens":600},
+            "costUsd":cost,"costSource":"modelPriced","unpricedRecords":0}),
+        );
+    }
+    std::fs::write(home.join("providers.json"), serde_json::to_vec(&profiles)?)?;
+    let summary = serde_json::json!({
+        "contractVersion":6,"sinceDay":"2024-01-01","untilDay":"2024-01-31","timeZone":"UTC",
+        "readAt":"2024-02-01T08:00:00Z","sources":sources,"buckets":buckets
+    });
+    let cache =
+        serde_json::json!({"contractVersion":6,"version":1,"entries":[{"summary":summary}]});
+    std::fs::write(
+        home.join(".t3/userdata/usage-summary-cache-v1.json"),
+        serde_json::to_vec(&cache)?,
+    )?;
+    Ok(())
+}
+
+/// Plans ranked after the fees each account really costs.
+fn plans_sample(
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    plan_cache(dir.path())?;
+    let mut rt = crate::check::open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.frame(0.);
+    click(&mut rt, "models")?;
+    click(&mut rt, "model-plans")?;
+    crate::check::wait_until(&mut rt, |s| !s.selector.plans.busy())?;
+    click(&mut rt, "plans-usage")?;
+    click(&mut rt, "plans-net")?;
+    for (account, amount) in [("Large", "30.50"), ("Small", "3.50")] {
+        click(&mut rt, &format!("plan-fee-{account}"))?;
+        click(&mut rt, "plan-amount")?;
+        rt.paste(amount);
+        rt.frame(0.);
+        click(&mut rt, "plan-save")?;
+        crate::check::wait_until(&mut rt, |s| !s.selector.plans.busy())?;
+    }
+    rt.update(|_, tx| tx.settle());
+    rt.frame(1.);
+    capture(&mut rt, "plans", 1420, 900)
 }

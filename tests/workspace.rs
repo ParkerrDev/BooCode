@@ -32,6 +32,98 @@ fn send(store: &Store, id: i64, text: &str) -> Result<String> {
     Ok(out)
 }
 #[test]
+fn queued_destination_binds_thread_and_working_folders() -> Result<()> {
+    let (dir, store, id) = fixture()?;
+    let target = store.delivery_target(id, "Echo")?;
+    let other = store.thread(1, "Echo", None)?;
+    let attempt = |thread, expected| {
+        store.run_for(
+            (thread, Some(expected)),
+            ("private", &[], &[]),
+            &AtomicBool::new(false),
+            (|_| {}, |_| {}),
+        )
+    };
+    assert!(attempt(other, &target).is_err());
+    assert!(store.messages(other)?.is_empty());
+    store.add_root(1, dir.path().to_str().context("fixture path")?)?;
+    assert!(attempt(id, &target).is_err());
+    assert!(store.messages(id)?.is_empty());
+    assert_eq!(store.prompts("private")?, Vec::<String>::new());
+    let fresh = store.delivery_target(id, "Echo")?;
+    attempt(id, &fresh)?;
+    assert_eq!(store.messages(id)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn queued_destinations_allow_only_their_own_followups() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    let legacy =
+        serde_json::from_value::<omarchycode::DeliveryTarget>(serde_json::json!(vec![0; 32]))?;
+    let target = store.delivery_target(id, "Echo")?;
+    let run = |expected: &omarchycode::DeliveryTarget, prompt: &str| -> Result<String> {
+        let mut turn = None;
+        store.run_for(
+            (id, Some(expected)),
+            (prompt, &[], &[]),
+            &AtomicBool::new(false),
+            (|ack| turn = Some(ack), |_| {}),
+        )?;
+        turn.context("missing turn")
+    };
+    assert!(run(&legacy, "unbound").is_err());
+    let first = run(&target, "first")?;
+    let mut sibling = target.clone();
+    sibling.follow(Some(&target), &first);
+    assert_eq!(sibling, store.delivery_target(id, "Echo")?);
+    let second = run(&sibling, "second")?;
+    let mut stale = target;
+    stale.follow(Some(&sibling), &second);
+    assert!(run(&stale, "stale").is_err());
+    let current = store.delivery_target(id, "Echo")?;
+    send(&store, id, "another client")?;
+    assert!(run(&current, "unsent").is_err());
+    assert_eq!(store.messages(id)?.len(), 6);
+    Ok(())
+}
+
+#[test]
+fn queued_context_rejects_edits_and_undo_but_ignores_unseen_messages() -> Result<()> {
+    let (dir, store, parent) = fixture()?;
+    send(&store, parent, "before handoff")?;
+    let early = store.messages(parent)?.last().context("early")?.id;
+    let child = store.thread(1, "Echo", Some(parent))?;
+    send(&store, child, "child")?;
+    let queued = store.delivery_target(child, "Echo")?;
+    let second = Store::at(dir.path())?;
+    send(&second, parent, "later")?;
+    let late = second.messages(parent)?.last().context("late")?.id;
+    second.edit(late, "outside the child's history")?;
+    assert_eq!(queued, store.delivery_target(child, "Echo")?);
+    second.edit(early, "inside the child's history")?;
+    assert_ne!(queued, store.delivery_target(child, "Echo")?);
+    let before = store.delivery_target(child, "Echo")?;
+    let reply = second.messages(child)?.last().context("reply")?.id;
+    second.edit(reply, "changed")?;
+    let edited = store.delivery_target(child, "Echo")?;
+    assert_ne!(before, edited);
+    second.undo(reply)?;
+    for stale in [queued, before, edited] {
+        let result = store.run_for(
+            (child, Some(&stale)),
+            ("hold for review", &[], &[]),
+            &AtomicBool::new(false),
+            (|_| {}, |_| {}),
+        );
+        assert!(matches!(result, Err(Error::Invalid(_))));
+    }
+    assert_eq!(store.prompts("hold for review")?, Vec::<String>::new());
+    assert_eq!(store.messages(child)?.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn edit_undo_and_catalog_survive_restart() -> Result<()> {
     let (dir, s, id) = fixture()?;
     let text = "Hello 🙋🏾‍♂️".repeat(2000);
@@ -459,7 +551,7 @@ fn settings_merge_rejects_a_stale_base_and_invalid_input() -> Result<()> {
     let peer = Store::at(dir.path())?;
     let base = local.settings()?;
     let theme = Settings {
-        theme: "black".into(),
+        theme: "dark".into(),
         ..base.clone()
     };
     let changed = Settings {
@@ -1000,5 +1092,149 @@ fn redo_is_persistent_ordered_and_rejects_a_stale_or_diverged_editor() -> Result
             .iter()
             .all(|m| m.body == "new path" && !m.can_redo)
     );
+    Ok(())
+}
+
+#[test]
+fn rewind_keeps_the_original_but_sends_only_the_earlier_context() -> Result<()> {
+    let (_dir, s, id) = fixture()?;
+    send(&s, id, "keep me")?;
+    let old = s
+        .desktop_page(id, None)?
+        .0
+        .last()
+        .and_then(|m| m.work.clone())
+        .context("missing first turn")?;
+    send(&s, id, "wrong thread")?;
+    let turn = s
+        .desktop_page(id, None)?
+        .0
+        .last()
+        .and_then(|m| m.work.clone())
+        .context("turn")?;
+    assert!(s.rewind(id, &old.turn).is_err());
+    let clean = s.rewind(id, &turn.turn)?;
+    assert_eq!(s.messages(clean.id)?.len(), 2);
+    assert_eq!(s.messages(id)?.len(), 4);
+    let sent = send(&s, clean.id, "next")?;
+    assert!(sent.contains("keep me") && !sent.contains("wrong thread"));
+    assert!(s.rewind(clean.id, &turn.turn).is_err());
+    Ok(())
+}
+
+#[test]
+fn rewind_preview_expires_after_new_turn_or_edit_even_when_text_is_restored() -> Result<()> {
+    let (_dir, s, id) = fixture()?;
+    assert!(s.rewind_preview(id)?.is_none());
+    send(&s, id, "first")?;
+    let (old, _) = s.rewind_preview(id)?.context("first")?;
+    send(&s, id, "wrong thread")?;
+    assert!(s.rewind_checked(&old, true).is_err());
+    let (target, text) = s.rewind_preview(id)?.context("target")?;
+    assert_eq!(text, "wrong thread");
+    s.edit(old.prompt, "other")?;
+    s.undo(old.prompt)?;
+    assert!(s.rewind_checked(&target, true).is_err());
+    let (current, _) = s.rewind_preview(id)?.context("refreshed")?;
+    let clean = s.rewind_checked(&current, false)?;
+    assert_eq!(s.messages(clean.id)?.len(), 2);
+    assert_eq!(s.messages(id)?.len(), 4);
+    assert!(s.rewind_preview(clean.id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn rewind_of_a_running_first_turn_does_not_leak_the_title_or_wait_for_a_reply() -> Result<()> {
+    let (_dir, s, _) = fixture()?;
+    let id = s.thread(1, "Slow", None)?;
+    let agent = s.clone();
+    let (tx, rx) = mpsc::channel();
+    let task = thread::spawn(move || {
+        agent.run_notified(
+            id,
+            "wrong thread",
+            &AtomicBool::new(false),
+            (
+                |turn| {
+                    drop(tx.send(turn));
+                },
+                |_| {},
+            ),
+        )
+    });
+    let turn = rx.recv_timeout(Duration::from_secs(5))?;
+    let (target, _) = s.rewind_preview(id)?.context("live prompt")?;
+    assert_eq!(turn, target.turn);
+    assert!(s.rewind_checked(&target, false).is_err());
+    assert!(!s.inspect(id)?.stopping);
+    let clean = s.rewind_checked(&target, true)?;
+    assert_eq!(clean.title, "New thread");
+    assert!(s.messages(clean.id)?.is_empty());
+    assert!(matches!(task.join(), Ok(Err(Error::Stopped))));
+    assert_eq!(s.inspect(id)?.status, "stopped");
+    assert!(s.messages(clean.id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn handoff_keeps_the_original_and_sends_current_context_only_on_request() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    let mut other = store.configured()?.into_iter().next().context("echo")?;
+    other.name = "Other".into();
+    store.add_profile(other)?;
+    send(&store, id, "first")?;
+    assert!(store.handoff(id, "Wrong", "Other", (None, None)).is_err());
+    assert!(
+        store
+            .handoff(id, "Echo", "Other", (Some("unknown"), None))
+            .is_err()
+    );
+    let next = store.handoff(id, "Echo", "Other", (None, None))?;
+    assert_eq!(store.thread_by_id(id)?.provider, "Echo");
+    assert_eq!(store.thread_by_id(next)?.provider, "Other");
+    assert_eq!(store.messages(next)?.len(), 2);
+    let last = store.messages(next)?.last().context("reply")?.id;
+    assert_eq!(
+        store.transfers(next, None)?.get(&last),
+        Some(&("Echo".into(), "Other".into()))
+    );
+    assert!(store.transfers(next, Some(last))?.is_empty());
+    let text = send(&store, next, "second")?;
+    assert!(text.contains("assistant: first") && text.ends_with("second"));
+    assert_eq!(store.messages(id)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn project_creation_uses_a_new_folder_and_keeps_existing_work() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let parent = dir.path().to_str().context("parent")?;
+    let id = store.new_repository(parent, "demo project", None)?;
+    let root = dir.path().join("demo project");
+    assert_eq!(
+        fs::read_to_string(root.join(".git/HEAD"))?.trim(),
+        "ref: refs/heads/master"
+    );
+    assert!(
+        store
+            .snapshot()?
+            .projects
+            .iter()
+            .any(|p| p.id == id && p.name == "demo project")
+    );
+    fs::write(root.join("file"), "keep")?;
+    for name in ["demo project", "../outside", "-x", ""] {
+        assert!(store.new_repository(parent, name, None).is_err());
+    }
+    for url in [
+        "file:///home",
+        "https://user@example.org/repo",
+        "--local",
+        "https://example.org/../test",
+    ] {
+        assert!(store.new_repository(parent, "blocked", Some(url)).is_err());
+    }
+    assert!(!dir.path().join("blocked").exists());
+    assert_eq!(fs::read_to_string(root.join("file"))?, "keep");
     Ok(())
 }

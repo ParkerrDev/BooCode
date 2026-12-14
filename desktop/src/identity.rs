@@ -28,10 +28,15 @@ impl Studio {
         let dark = c.background.luminance() < 0.35;
         let symbol = match command.unwrap_or(name).to_ascii_lowercase().as_str() {
             "codex" | "openai" | "chatgpt" => artwork!("codex", dark),
-            "omarchycode" | "pbraincode" if name == "ChatGPT" => artwork!("codex", dark),
+            "tasto" | "omarchycode" | "pbraincode" if name == "ChatGPT" => artwork!("codex", dark),
             "claude" | "anthropic" => artwork!("claudeAgent", dark),
             "opencode" => artwork!("opencode", dark),
             "cursor" | "cursor-agent" | "grok-build" => artwork!("cursor", dark),
+            "agy" | "antigravity" => {
+                static MARK: rune::Icon =
+                    rune::Icon::svg("antigravity", include_str!("../providers/antigravity.svg"));
+                &MARK
+            }
             "grok" => artwork!("grok", dark),
             "kiro" | "kiro-cli" => artwork!("kiro", dark),
             "openrouter" => artwork!("openrouter", dark),

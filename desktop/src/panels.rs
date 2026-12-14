@@ -3,7 +3,16 @@ use crate::{
     controls::{BODY, CAPTION, CODE, Icon, LABEL, button, named, primary, scroll, small},
 };
 use rune::{El, Key, TextEdit, TextStyle, Tx, col, row, text, text_input};
-use std::path::Path;
+
+/// Keeps a dialog's actions in view while its fields scroll above them.
+pub fn with_footer(fields: El, actions: El) -> El {
+    col()
+        .grow(1.)
+        .min_h(0.)
+        .gap(12.)
+        .child(fields)
+        .child(actions)
+}
 
 impl Studio {
     pub fn form_open(&self) -> bool {
@@ -12,11 +21,14 @@ impl Studio {
                 self.panel,
                 Some(
                     Panel::Edit(..)
+                        | Panel::Queued(_)
                         | Panel::Inbox
                         | Panel::Upstream
                         | Panel::AddProfile
                         | Panel::Project
+                        | Panel::Manage
                         | Panel::Folder
+                        | Panel::Recovery
                         | Panel::Changes
                         | Panel::Quit
                         | Panel::Discard
@@ -28,6 +40,12 @@ impl Studio {
         if self.form_open() || panel == Panel::Delegate && self.active.target.thread.is_none() {
             return;
         }
+        // A slider needs two stops. With fewer, the full list is the useful view.
+        let panel = if panel == Panel::Presets && self.presets().len() < 2 {
+            Panel::Picker
+        } else {
+            panel
+        };
         if let Panel::Edit(id, version) = panel {
             let Some(message) = self.message_by_id(id).filter(|m| m.version == version) else {
                 return;
@@ -38,10 +56,14 @@ impl Studio {
             self.profile_form.from_settings = self.panel == Some(Panel::Settings);
             self.editing.clear();
         }
+        self.accounts.reset();
         self.task_only = false;
+        self.source = crate::projects::Source::Local;
+        self.remote_url.clear();
         self.field.clear();
         self.name.clear();
         self.variant = None;
+        self.pending.benchmark = None;
         self.models = None;
         if panel == Panel::Models {
             self.clear_variant();
@@ -49,8 +71,39 @@ impl Studio {
         self.matches = None;
         self.found = None;
         self.history = None;
+        self.library_ui.page_mode = false;
+        self.experiments.open = false;
         self.panel = Some(panel);
+        self.prepare_panel(panel, tx);
+        if panel == Panel::Models && self.worker.is_some() && self.library_ui.interactive {
+            self.submit();
+        }
+    }
+    fn prepare_panel(&mut self, panel: Panel, tx: &mut Tx) {
+        if panel == Panel::Catalog {
+            self.draft_input(crate::drafts::Input::Load(0), tx);
+        }
+        if panel == Panel::Import {
+            self.discover_imports();
+        }
+        if panel == Panel::Picker {
+            self.open_picker(tx);
+        }
+        if panel == Panel::Presets {
+            self.open_presets();
+        }
+        self.devices.confirm = None;
+        self.devices.code = None;
         if panel == Panel::Settings {
+            if self.section == crate::settings::Page::Voice {
+                self.discover_voices();
+            }
+            if self.section == crate::settings::Page::Devices {
+                self.read_devices();
+            }
+            if self.selector.available.is_empty() {
+                self.read_catalog();
+            }
             self.settings_filter.clear();
             self.system_colors = crate::theme::Colors::current("system");
         }
@@ -59,11 +112,14 @@ impl Studio {
             self.section = crate::settings::Page::Providers;
         }
         if panel == Panel::Tree {
-            self.tree.clear();
+            self.tree = crate::branches::Tree::default();
             self.load_tree(0);
         }
         if panel == Panel::Upstream {
             self.load_reviews(None);
+        }
+        if panel == Panel::Actions {
+            self.load_actions();
         }
         if panel == Panel::Inbox {
             self.open_inbox();
@@ -77,7 +133,8 @@ impl Studio {
         }
         let id = match panel {
             Panel::Picker => "picker-filter",
-            Panel::Edit(..) => "edit",
+            Panel::Presets => "preset-track",
+            Panel::Edit(..) | Panel::Queued(_) => "edit",
             Panel::AddProfile | Panel::Project => "name",
             _ => "field",
         };
@@ -85,6 +142,30 @@ impl Studio {
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
+        if matches!(self.panel, Some(Panel::Queued(_))) {
+            self.editing.clear();
+        }
+        if self.panel == Some(Panel::Catalog) && self.editing_draft() {
+            return self.cancel_draft_edit(tx);
+        }
+        if self.back_out_of_presets(tx) {
+            return;
+        }
+        if self.panel == Some(Panel::Actions) && self.library.skills.is_some() {
+            self.load_actions();
+            return;
+        }
+        if self.panel == Some(Panel::Actions) && self.experiments.open {
+            self.experiments.open = false;
+            tx.focus("experiments", false);
+            return;
+        }
+        if self.panel == Some(Panel::Recovery) {
+            return self.back_files(tx);
+        }
+        self.pending.benchmark = None;
+        self.devices.code = None;
+        self.accounts.reset();
         if self.github_composing() {
             self.cancel_github();
             return;
@@ -95,6 +176,11 @@ impl Studio {
         if matches!(self.panel, Some(Panel::Edit(..))) && self.history.take().is_some() {
             tx.focus("edit", false);
             return;
+        }
+        if self.panel == Some(Panel::Welcome)
+            && let Err(error) = self.save_workspace()
+        {
+            self.note = Some(format!("Could not save setup. {error}"));
         }
         self.panel = if matches!(self.panel, Some(Panel::Quit | Panel::Discard)) {
             self.prior.take()
@@ -131,48 +217,22 @@ impl Studio {
         }
         let value = self.field.text.trim().to_owned();
         match self.panel {
+            Some(Panel::Github) => self.apply_view(),
             Some(Panel::Changes) => self.write(Change::Worktree(
                 self.active.target.project,
                 value,
                 self.folder().map(str::to_owned),
             )),
-            Some(Panel::Project) => {
-                let name = if self.name.text.trim().is_empty() {
-                    Path::new(&value)
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Project")
-                } else {
-                    &self.name.text
-                };
-                self.write(Change::Project(name.into(), vec![value]));
-            }
+            Some(Panel::Project) => self.submit_project(value),
             Some(Panel::Folder) => self.write(Change::Folder(self.active.target.project, value)),
             Some(Panel::Edit(id, version)) => {
                 self.write(Change::Revise(id, version, Some(self.editing.text.clone())));
             }
             Some(Panel::AddProfile) => self.save_profile(),
             Some(panel @ (Panel::Catalog | Panel::Models | Panel::Find))
-                if !self.pending.search =>
+                if !self.pending.search && self.pending.benchmark.is_none() =>
             {
-                if panel == Panel::Models && self.variant.is_some() {
-                    self.clear_variant();
-                }
-                if let Some(worker) = &self.worker {
-                    use crate::worker::Search;
-                    let mode = match panel {
-                        Panel::Models => {
-                            self.models = None;
-                            Search::Models(self.active.target, self.active.provider.clone())
-                        }
-                        Panel::Find => Search::Threads,
-                        _ => Search::Prompts,
-                    };
-                    match worker.search(value, mode) {
-                        Ok(()) => self.pending.search = true,
-                        Err(e) => self.note = Some(e.to_string()),
-                    }
-                }
+                self.search_for(panel, value);
             }
             Some(_) => (),
             None => self.send(),
@@ -180,65 +240,103 @@ impl Studio {
     }
 
     fn send(&mut self) {
-        let prompt = &self.active.draft.text;
-        if prompt.trim().is_empty() || self.busy() {
+        let mut prompt = match self.active.composed() {
+            Ok(prompt) => prompt,
+            Err(e) => {
+                self.note = Some(e.to_string());
+                return;
+            }
+        };
+        if !self.active.files.is_empty() || !self.active.quotes.is_empty() {
+            if self.active.organizing() || omarchycode::local_prompt(&self.active.draft.text) {
+                self.note =
+                    Some("Remove attachments and quotes before running this command.".into());
+                return;
+            }
+            if prompt.trim().is_empty() {
+                prompt = "Review the attached files.".into();
+            }
+        }
+        if prompt.trim().is_empty() {
             return;
         }
-        if self.jobs.len() >= 16 {
+        let mut input = crate::worker::Submission::new(&self.active, prompt);
+        if !input.files.is_empty()
+            && input.quotes.is_empty()
+            && self.active.draft.text.trim().is_empty()
+        {
+            input.empty_draft = Some(self.active.draft.text.clone());
+        }
+        if let Err(error) = omarchycode::validate_body(&input.prompt) {
+            self.note = Some(error.to_string());
+        } else if self.busy() {
+            self.queue_followup(input);
+        } else if self.jobs.len() >= 16 {
             self.note = Some("Stop a running agent before starting another.".into());
-        } else if prompt.len() > 131_072 || prompt.contains('\0') {
-            self.note = Some("Keep the prompt within 128 KiB and remove NUL characters.".into());
         } else {
             self.write(Change::Start(
                 self.active.target,
                 self.active.provider.clone(),
-                prompt.clone(),
+                input,
             ));
         }
     }
 
-    pub fn panel_view(&self, panel: Panel, width: f32) -> El {
+    pub fn panel_view(&self, panel: Panel, width: f32, frame: crate::frame::Frame) -> El {
         let c = self.data.colors;
         let (title, content) = match panel {
-            Panel::Tree => ("Conversation branches", self.tree_view()),
+            Panel::Import => ("Import history", self.imports()),
+            Panel::Manage => ("Edit project", self.manage_project()),
+            Panel::Organize => ("Organize threads", self.organize_view()),
+            Panel::Combine => ("Merge conversations", self.combine_view()),
+            Panel::Welcome => return self.onboarding(),
+            Panel::Actions => return self.actions_view(width, frame),
+            Panel::Tree => ("Conversation history", self.tree_view()),
+            Panel::Recovery => ("File history", self.recovery_view()),
             Panel::Upstream => ("Upstream reviews", self.upstream_view()),
             Panel::Inbox => (self.inbox_title(), self.inbox_view()),
             Panel::Github => ("GitHub", self.github_view()),
             Panel::Changes => ("Project changes", self.changes()),
             Panel::Find => ("Find threads", self.found_threads()),
+            Panel::Catalog if self.editing_draft() => ("Edit project draft", self.draft_editor()),
             Panel::Catalog => ("Prompt catalog", self.catalog()),
-            Panel::Picker => return self.picker(),
+            Panel::Picker => return self.picker(width, 420.),
+            Panel::Presets => return self.preset_panel(width),
             Panel::Providers => ("Providers", self.providers(false)),
             Panel::Delegate => ("Delegate to", self.providers(true)),
             Panel::AddProfile => (self.profile_title(), self.provider_form()),
             Panel::Folder => ("Project folders", self.form(panel)),
             Panel::Project => ("New project", self.form(panel)),
+            Panel::Queued(edit) => ("Edit queued message", self.queued_editor(edit)),
             Panel::Edit(id, ..) => match &self.history {
                 Some(prior) => ("Earlier versions", self.history_view(prior)),
                 None => ("Edit message", self.edit_form(panel, id)),
             },
             Panel::Models => ("Artificial Analysis", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
-            Panel::Quit => ("Close pBrainCode?", self.quit_view()),
+            Panel::Quit => ("Close P3 Code?", self.quit_view()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
-            Panel::Settings => return self.settings_view(width),
+            Panel::Settings => return self.settings_view(width, frame),
             Panel::Navigation => ("Projects", self.projects()),
         };
-        let header = row()
+        let compact = self.popup(panel);
+        let size = if compact {
+            TextStyle::new(16., 550.)
+        } else {
+            TextStyle::new(22., 600.)
+        };
+        let header = frame
+            .band(row())
+            .pr(frame.trailing)
             .center_y()
-            .child(
-                text(title)
-                    .font(TextStyle::new(22., 600.))
-                    .color(c.text)
-                    .grow(1.),
-            )
+            .child(text(title).font(size).color(c.text).grow(1.))
             .child(small("close-panel", "Close", Icon::X, c, Action::Dismiss));
         col().grow(1.).min_h(0.).center_y().child(
             col()
                 .max_w(780.)
                 .w_full()
-                .padding(26.)
-                .gap(22.)
+                .padding(if compact { 16. } else { 26. })
+                .gap(if compact { 12. } else { 22. })
                 .grow(1.)
                 .min_h(0.)
                 .child(header)
@@ -260,6 +358,8 @@ impl Studio {
             .on_submit(move |s: &mut Self, tx| {
                 if name && s.panel == Some(Panel::Models) {
                     s.act(Action::SetModel, tx);
+                } else if name && s.panel == Some(Panel::Settings) {
+                    s.create_account();
                 } else if name {
                     tx.focus("field", false);
                 } else if s.panel == Some(Panel::AddProfile) {
@@ -312,7 +412,7 @@ impl Studio {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(14.);
         if panel == Panel::Project {
-            fields = fields.child(row().child(self.field("Name", true)));
+            fields = self.project_fields(fields);
         }
         if panel == Panel::Folder
             && let Some(project) = self.project()
@@ -328,22 +428,42 @@ impl Studio {
             row()
                 .center_y()
                 .gap(12.)
-                .child(self.field("Path to an existing folder", false))
+                .child(self.field(
+                    if self.source == crate::projects::Source::Local {
+                        "Path to an existing folder"
+                    } else {
+                        "Parent folder"
+                    },
+                    false,
+                ))
                 .child(named("browse", "Browse", Icon::Folder, c, Action::Browse)),
         );
+        if panel == Panel::Project {
+            fields = self.creates_caption(fields);
+        }
         let label = match panel {
-            Panel::Project => "Create project",
+            Panel::Project => match self.source {
+                crate::projects::Source::Clone => "Clone repository",
+                crate::projects::Source::Create => "Create project",
+                crate::projects::Source::Local => "Open folder",
+            },
             _ => "Add folder",
         };
-        self.form_actions(fields, label)
+        self.form_actions(fields, None, label)
     }
 
-    fn form_actions(&self, fields: El, label: &'static str) -> El {
+    /// Fields scroll; the actions stay in view below them. `more` holds
+    /// secondary actions, placed left of Cancel and the primary action.
+    fn form_actions(&self, fields: El, more: Option<El>, label: &'static str) -> El {
         let c = self.data.colors;
-        fields.child(
-            row()
-                .justify_end()
-                .gap(10.)
+        let mut actions = row().center_y().gap(10.);
+        actions = match more {
+            Some(extra) => actions.child(extra.grow(1.).min_w(0.).shrink()),
+            None => actions.justify_end(),
+        };
+        with_footer(
+            fields,
+            actions
                 .child(
                     button("cancel", "Cancel", c, Action::Dismiss)
                         .child(text("Cancel").font(LABEL).color(c.muted)),
@@ -370,7 +490,7 @@ impl Studio {
                 Action::History(1),
             ));
         }
-        self.form_actions(fields.child(self.branch_actions(id)), "Save edit")
+        self.form_actions(fields, Some(self.branch_actions(id)), "Save edit")
     }
 
     pub fn accept_history(
@@ -467,14 +587,19 @@ impl Studio {
         };
         let edit = text_input(&self.editing, BODY)
             .key("edit")
+            .label(placeholder)
             .w_full()
             .color(c.text)
             .placeholder(placeholder, c.muted)
             .wrap_anywhere()
             .on_edit(|s: &mut Self| &mut s.editing)
-            .on_input_key(|s: &mut Self, ev, _| {
+            .on_input_key(move |s: &mut Self, ev, tx| {
                 if ev.key == Key::Enter && ev.mods.cmd {
-                    s.submit();
+                    if let Panel::Queued(edit) = panel {
+                        s.save_queued_edit(edit, tx);
+                    } else {
+                        s.submit();
+                    }
                     true
                 } else {
                     false
@@ -600,7 +725,7 @@ impl Studio {
     }
 
     pub(super) fn search(&self, hint: &str) -> El {
-        let label = if self.pending.search {
+        let label = if self.pending.search || self.pending.benchmark.is_some() {
             "Searching…"
         } else {
             "Search"
@@ -644,7 +769,7 @@ impl Studio {
     fn catalog(&self) -> El {
         let c = self.data.colors;
         let items = self.matches.as_ref().unwrap_or(&self.data.overview.prompts);
-        let mut list = scroll("catalog").gap(5.);
+        let mut list = self.project_draft_rows(scroll("catalog").gap(5.));
         if items.is_empty() {
             let hint = if self.matches.is_some() {
                 "No matches. Try a shorter phrase."
@@ -722,9 +847,10 @@ impl Studio {
             .min_h(0.)
             .gap(12.)
             .child(
-                row()
+                row().flex_wrap()
                     .gap(8.)
                     .center_y()
+                    .child(self.history_link())
                     .child(small(
                         "inspect",
                         "Refresh changes",
@@ -764,8 +890,31 @@ impl Studio {
             )
     }
 
+    fn citation_binding(&self) -> El {
+        let c = self.data.colors;
+        let next = !self.citing.shortcut;
+        let binding = if cfg!(target_os = "macos") {
+            "Cmd Shift E"
+        } else {
+            "Ctrl Shift E"
+        };
+
+        button(
+            "cite-key",
+            "Enable Cite selection shortcut",
+            c,
+            Action::Citation(crate::citations::Input::Shortcut(next)),
+        )
+        .w_full()
+        .h(48.)
+        .fill(c.rail)
+        .child(text("Cite selection").font(LABEL).color(c.text).grow(1.))
+        .child(text(binding).font(CAPTION).color(c.muted))
+        .child(crate::settings::switch(c, self.citing.shortcut))
+    }
+
     pub fn help(&self) -> El {
-        let mut list = scroll("keys").gap(4.);
+        let mut list = scroll("keys").gap(4.).child(self.citation_binding());
         for (label, key) in [
             ("New thread", "Ctrl N"),
             ("Split pane", "Ctrl T"),
@@ -779,8 +928,13 @@ impl Studio {
             ("GitHub", "Ctrl J"),
             ("Crash reports", "Ctrl U"),
             ("Upstream reviews", "Ctrl I"),
-            ("Find threads", "Ctrl F"),
+            ("Find in thread", "Ctrl F"),
+            ("Search workspace", "Ctrl Shift F"),
             ("Prompt catalog", "Ctrl K"),
+            ("Choose model", "Ctrl L"),
+            ("Pick a model by position", "Ctrl 1 to 9 in picker"),
+            ("Switch provider", "Ctrl Shift ↑ or ↓ in picker"),
+            ("Actions", "Ctrl Y"),
             ("Project knowledge", "/brain help"),
             ("New project", "Ctrl O"),
             ("Delegate current thread", "Ctrl D"),
@@ -865,5 +1019,37 @@ impl Studio {
                     )
                     .child(primary("quit", "Close window", c, Action::ConfirmQuit)),
             )
+    }
+}
+
+impl Studio {
+    fn search_for(&mut self, panel: Panel, value: String) {
+        if panel == Panel::Models && self.variant.is_some() {
+            self.clear_variant();
+        }
+        if let Some(worker) = &self.worker {
+            use crate::worker::Search;
+            let mode = match panel {
+                Panel::Models => {
+                    self.models = None;
+                    self.benchmark_request = self.benchmark_request.saturating_add(1);
+                    Search::Models(
+                        self.active.target,
+                        self.active.provider.clone(),
+                        self.ranking,
+                        self.benchmark_request,
+                    )
+                }
+                Panel::Find => Search::Threads,
+                _ => Search::Prompts,
+            };
+            match worker.search(value, mode) {
+                Ok(()) if panel == Panel::Models => {
+                    self.pending.benchmark = Some(self.benchmark_request);
+                }
+                Ok(()) => self.pending.search = true,
+                Err(e) => self.note = Some(e.to_string()),
+            }
+        }
     }
 }

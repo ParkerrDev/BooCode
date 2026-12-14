@@ -78,6 +78,7 @@ impl Store {
 }
 
 pub(crate) struct Watch {
+    decisions: std::sync::Arc<tokio::sync::Notify>,
     pub completed: std::cell::OnceCell<(String, String, Option<String>)>,
     pub turn: String,
     pub prompt: String,
@@ -96,15 +97,20 @@ impl Watch {
         let db = store.db()?;
         db.busy_timeout(Duration::from_millis(100))?;
         Ok(Self {
+            decisions: store.decisions.clone(),
             db,
             id,
             turn: turn.to_owned(),
-            prompt: inbox
-                .as_ref()
-                .map_or_else(|| prompt.to_owned(), |v| v.include(prompt)),
+            prompt: prompt.to_owned(),
             inbox,
             completed: std::cell::OnceCell::new(),
         })
+    }
+    pub fn provider_prompt(&self) -> std::borrow::Cow<'_, str> {
+        match self.inbox.as_ref().filter(|v| !v.initial.is_empty()) {
+            Some(v) => v.include(&self.prompt).into(),
+            None => self.prompt.as_str().into(),
+        }
     }
     pub fn stopping(&self) -> bool {
         self.db
@@ -146,10 +152,27 @@ impl Store {
     /// # Errors
     /// Rejects stale, stopped or already answered requests.
     pub fn decide(&self, thread: i64, ticket: &str, allow: bool) -> Result<()> {
-        let n=self.db()?.execute("UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
-            AND decision IS NULL AND EXISTS(SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0)",
-            params![thread,ticket,allow])?;
-        check(n == 1, "Permission request has expired")
+        self.answer(thread, None, ticket, allow)
+    }
+
+    /// Apply a remote answer only to the exact running turn the device reviewed.
+    /// # Errors
+    /// Rejects a changed turn, stopped job or previously answered request.
+    pub fn decide_on_turn(&self, thread: i64, turn: &str, ticket: &str, allow: bool) -> Result<()> {
+        self.answer(thread, Some(turn), ticket, allow)
+    }
+
+    fn answer(&self, thread: i64, turn: Option<&str>, ticket: &str, allow: bool) -> Result<()> {
+        let n = self.db()?.execute(
+            "UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
+             AND decision IS NULL AND EXISTS(
+                 SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0
+                 AND (?4 IS NULL OR turn=?4))",
+            params![thread, ticket, allow, turn],
+        )?;
+        check(n == 1, "Permission request has expired")?;
+        self.decisions.notify_waiters();
+        Ok(())
     }
 
     /// Get the token counts from the latest successful structured shell turn.
@@ -181,27 +204,42 @@ impl Watch {
         )?)
     }
 
-    pub async fn wait_for_decision(&self, ticket: &str) -> Result<bool> {
-        for _ in 0..1200 {
-            let choice: Option<bool> = self.db.query_row(
-                "SELECT decision FROM bs_permissions WHERE thread=? AND ticket=?",
-                params![self.id, ticket],
-                |r| r.get(0),
-            )?;
-            if let Some(allow) = choice {
-                self.db.execute(
-                    "DELETE FROM bs_permissions WHERE thread=? AND ticket=?",
-                    params![self.id, ticket],
-                )?;
-                return Ok(allow);
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        self.db.execute(
-            "DELETE FROM bs_permissions WHERE thread=? AND ticket=?",
+    fn decision_ready(&self, ticket: &str) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT decision IS NOT NULL FROM bs_permissions WHERE thread=? AND ticket=?",
             params![self.id, ticket],
-        )?;
-        Ok(false)
+            |r| r.get(0),
+        )?)
+    }
+
+    fn take_decision(&self, ticket: &str) -> Result<bool> {
+        // At expiration an answer may have committed after our last read.
+        // Atomically take that answer or expire the still-unanswered ticket.
+        Ok(self.db.query_row(
+            "DELETE FROM bs_permissions WHERE thread=? AND ticket=? RETURNING coalesce(decision,0)",
+            params![self.id, ticket],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub async fn wait_for_decision(&self, ticket: &str) -> Result<bool> {
+        let interval = Duration::from_millis(100);
+        for _ in 0..1200 {
+            // Subscribe before reading. Other processes still use the database.
+            let tick = std::time::Instant::now();
+            let wake = self.decisions.notified();
+            if self.decision_ready(ticket)? {
+                break;
+            }
+            if tokio::time::timeout(interval, wake).await.is_ok() {
+                if self.decision_ready(ticket)? {
+                    break;
+                }
+                // Another thread was answered. Keep the original expiry window.
+                tokio::time::sleep(interval.saturating_sub(tick.elapsed())).await;
+            }
+        }
+        self.take_decision(ticket)
     }
 
     pub fn save_session(&self, db: &Connection, message: i64) -> Result<()> {
@@ -211,6 +249,52 @@ impl Watch {
                 params![self.id, scope, message, session, usage],
             )?;
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Store, Watch};
+    use std::{
+        future::Future,
+        task::{Context, Poll, Waker},
+    };
+
+    #[tokio::test]
+    async fn cloned_store_wakes_waiter_and_expiry_cannot_discard_a_saved_answer()
+    -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(
+            dir.path().join("providers.json"),
+            r#"[{"name":"Echo","command":"cat","args":[]}]"#,
+        )?;
+        let store = Store::at(dir.path())?;
+        let id = store.thread(1, "Echo", None)?;
+        let turn: String = store.db()?.query_row(
+            "INSERT INTO live_turns(thread) VALUES(?) RETURNING turn",
+            [id],
+            |r| r.get(0),
+        )?;
+        let watch = Watch::new(&store, id, &turn, "review", None)?;
+        let ticket = watch.ask("edit")?;
+        let mut waiting = std::pin::pin!(watch.wait_for_decision(&ticket));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(waiting.as_mut().poll(&mut cx).is_pending());
+        store.clone().decide_on_turn(id, &turn, &ticket, true)?;
+        assert!(matches!(
+            waiting.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(true))
+        ));
+        assert!(store.permission(id)?.is_none());
+
+        let late = watch.ask("edit")?;
+        assert!(!watch.decision_ready(&late)?);
+        store.decide(id, &late, true)?;
+        assert!(watch.take_decision(&late)?);
+        let expired = watch.ask("read")?;
+        assert!(!watch.take_decision(&expired)?);
+        assert!(store.decide(id, &expired, true).is_err());
         Ok(())
     }
 }

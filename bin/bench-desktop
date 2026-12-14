@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Compare visible typing on a private agent desk using disposable offline homes."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import secrets
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image, ImageChops, ImageStat
+
+RELEASE = 'a2ac3008b3335247ec097d3e09d08caf43ce7187fd40f46f930f0d4e4313c8de'
+PROMPT = 'Measure this input'
+CLOCK = time.monotonic_ns
+SCRIPT = Path(__file__).resolve()
+
+
+def digest(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def ws(*args):
+    return subprocess.check_output(['agent-ws', *args], text=True, timeout=15).strip()
+
+
+def until(predicate, message, seconds=15):
+    limit = time.monotonic() + seconds
+    while time.monotonic() < limit:
+        if value := predicate():
+            return value
+        time.sleep(.015)
+    raise RuntimeError(message)
+
+
+def app_command(d, display, app, source):
+    run = '/run/session'
+    state = d/'home'
+    project = d/'project'
+    state.mkdir(exist_ok=True)
+    project.mkdir(exist_ok=True)
+    if not (project/'.git').is_dir():
+        subprocess.run(['git', 'init', '--quiet', '-b', 'master', project], check=True)
+    socket = Path(os.environ['XDG_RUNTIME_DIR']) / display
+    params = [
+        'bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
+        '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib',
+        '--symlink', 'usr/lib', '/lib64', '--symlink', 'usr/bin', '/bin',
+        '--symlink', 'usr/bin', '/sbin', '--dev', '/dev', '--proc', '/proc',
+        '--tmpfs', '/tmp', '--tmpfs', '/dev/shm', '--dev-bind', '/dev/dri', '/dev/dri',
+        '--ro-bind', '/sys', '/sys', '--bind', str(state), '/home/test',
+        '--bind', str(project), '/project', '--chdir', '/project', '--dir', run,
+        '--ro-bind', str(socket), run+'/wayland-0',
+    ]
+    for p in ('fonts', 'passwd', 'group', 'hosts', 'nsswitch.conf', 'localtime',
+              'ld.so.cache', 'vulkan', 'machine-id', 'os-release'):
+        params.extend(['--ro-bind-try', '/etc/'+p, '/etc/'+p])
+    env = dict(HOME='/home/test', LANG='en_US.UTF-8', PATH='/usr/bin',
+               XDG_RUNTIME_DIR=run, WAYLAND_DISPLAY='wayland-0', GDK_BACKEND='wayland',
+               XDG_SESSION_TYPE='wayland', T3CODE_DISABLE_AUTO_UPDATE='1')
+    for k, v in env.items():
+        params.extend(['--setenv', k, v])
+    if app == 'p3':
+        return params+['--ro-bind', str(source), '/omarchycode-desktop', '/omarchycode-desktop']
+    return params+['--ro-bind', str(source), '/t3', '/t3/t3code', '--ozone-platform=wayland']
+
+
+def child(d, display, app, source):
+    cmd = app_command(d, display, app, source)
+    started = CLOCK()
+    with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          stdin=subprocess.DEVNULL) as process:
+        try:
+            (d/'tmp').write_text(json.dumps([started, process.pid]))
+            (d/'tmp').rename(d/'ready')
+            for _ in range(1200):
+                if (d/'stop').exists() or process.poll() is not None:
+                    break
+                time.sleep(.05)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+            (d/'done').write_text(str(process.wait(timeout=4)))
+
+
+@contextmanager
+def instance(desk, source, app, profile=None):
+    if json.loads(ws('windows', desk, '--json')):
+        raise RuntimeError('Benchmark desk must be empty')
+    with tempfile.TemporaryDirectory() as directory:
+        d = Path(directory)
+        if profile:
+            for name in ('home', 'project'):
+                shutil.copytree(profile/name, d/name, symlinks=True)
+        display, = (r['wayland_display'] for r in json.loads(ws('desks', '--json'))
+                    if r['name'] == desk)
+        ws('run', '--desk', desk, sys.executable, str(SCRIPT), '--worker',
+           str(d), display, app, str(source))
+        try:
+            until((d/'ready').exists, 'Worker did not start')
+            started, pid = json.loads((d/'ready').read_text())
+            yield d, started, pid
+        finally:
+            (d/'stop').touch()
+            until((d/'done').exists, 'Worker did not exit', 8)
+            until(lambda: not json.loads(ws('windows', desk, '--json')), 'Window still open')
+
+
+def capture(desk, path):
+    start = CLOCK()
+    ws('shot', desk, str(path))
+    done = CLOCK()
+    with Image.open(path) as source:
+        if source.size != (1600, 1000):
+            raise RuntimeError(f'Unexpected desktop size {source.size}')
+        return source.convert('L'), done, (done-start)/1e6
+
+
+def click(desk, x, y):
+    ws('mouse', desk, 'click', 'left', str(x), str(y))
+
+
+def setup(desk, source, app, profile):
+    with instance(desk, source, app) as (d, _, _):
+        until(lambda: json.loads(ws('windows', desk, '--json')), 'No window')
+        if app == 'p3':
+            time.sleep(1)
+            click(desk, 1474, 36)
+        else:
+            time.sleep(5)
+            click(desk, 800, 623)  # Skip sign-in
+            time.sleep(1)
+            click(desk, 1022, 471)  # Start without an agent
+            time.sleep(2)
+            click(desk, 836, 567)
+            time.sleep(.45)
+            click(desk, 588, 388)  # Local folder
+            time.sleep(.45)
+            ws('key', desk, 'ctrl+a')
+            ws('type', desk, '/project')
+            time.sleep(.6)
+            ws('key', desk, 'Return')
+        time.sleep(1.3)
+        validate_window(desk)
+        capture(desk, profile.parent/f'{app}-setup.png')
+        if app == 'p3':
+            if not (d/'home/.local/share/omarchycode/desktop-1.json').is_file():
+                raise RuntimeError('Local setup was not saved before quit')
+            ws('key', desk, 'ctrl+q')
+        else:
+            click(desk, 1568, 36)
+        until((d/'done').exists, f'Could not close {app} after setup')
+        for name in ('home', 'project'):
+            shutil.copytree(d/name, profile/name, symlinks=True)
+
+
+def validate_window(desk):
+    windows = json.loads(ws('windows', desk, '--json'))
+    if len(windows) != 1 or windows[0]['size'] != [1580, 980] or windows[0]['at'] != [10, 10]:
+        raise RuntimeError('Expected one 1580 by 980 window')
+
+
+def crops(app):
+    if app == 'p3':
+        return (545, 510, 666, 532), (670, 510, 680, 532)
+    return (546, 464, 659, 484), (662, 464, 672, 484)
+
+
+def difference(first, second):
+    return ImageStat.Stat(ImageChops.difference(first, second)).mean[0]
+
+
+def templates(desk, source, app, profile):
+    body, end = crops(app)
+    def take(label):
+        image, _, _ = capture(desk, profile.parent/f'{app}-{label}.png')
+        return image.crop(body), image.crop(end)
+
+    with instance(desk, source, app, profile):
+        until(lambda: json.loads(ws('windows', desk, '--json')), 'No warmup window')
+        time.sleep(4 if app == 't3' else 1)
+        validate_window(desk)
+        empty, _ = take('blank')
+        ws('type', desk, PROMPT)
+        time.sleep(.45)
+        text, before = take('prompt')
+        ws('key', desk, 'w')
+        time.sleep(.45)
+        full, letter = take('letter')
+        if difference(text, empty) < 20 or difference(before, letter) < 12 or difference(text, full) > 4:
+            raise RuntimeError(f'{app} could not verify both input changes. Inspect the calibration frames.')
+        return empty, text, letter
+
+
+def processes(pid):
+    todo = [str(pid)]
+    result = {}
+    while todo:
+        item = todo.pop()
+        if item in result:
+            continue
+        if len(result) >= 200:
+            raise RuntimeError('Unexpected process tree size')
+        root = Path('/proc', item)
+        for path in (root/'task').glob('*/children'):
+            try:
+                todo.extend(path.read_text().split())
+            except FileNotFoundError:
+                continue
+        fields = (root/'stat').read_text().rsplit(') ', 1)[1].split()
+        ticks = int(fields[11])+int(fields[12])
+        sizes = {line.split(':')[0]: int(line.split()[1])
+                 for line in (root/'smaps_rollup').read_text().splitlines()
+                 if line.startswith(('Pss:', 'Rss:'))}
+        result[item] = ticks, sizes['Pss'], sizes['Rss']
+    return result
+
+
+def idle(pid):
+    start = CLOCK()
+    before = processes(pid)
+    time.sleep(1)
+    after = processes(pid)
+    duration = (CLOCK()-start)/1e9
+    cpu = None
+    if before.keys() == after.keys():
+        ticks = sum(after[key][0]-before[key][0] for key in before)
+        cpu = 100*ticks/os.sysconf('SC_CLK_TCK')/duration
+    return dict(idle_cpu=cpu, idle_seconds=duration, processes=len(after),
+                pss_kib=sum(s[1] for s in after.values()),
+                rss_kib=sum(s[2] for s in after.values()))
+
+
+def trial(desk, source, app, profile, marks):
+    body, end = crops(app)
+    blank, prompt, letter = marks
+    costs = []
+    def match(box, reference, tolerance, prior=None):
+        def read():
+            image, timestamp, elapsed = capture(desk, profile.parent/'latest.png')
+            costs.append(elapsed)
+            if difference(image.crop(box), reference) > tolerance:
+                return None
+            if prior is not None and difference(image.crop(body), prior) > 4:
+                return None
+            return timestamp, image
+        return until(read, f'{app} failed the pixel check at {box}', 14)
+
+    with instance(desk, source, app, profile) as (_, launch, pid):
+        visible, _ = match(body, blank, 5)
+        typing = CLOCK()
+        ws('type', desk, PROMPT)
+        shown, image = match(body, prompt, 4)
+        if difference(image.crop(end), letter) < 10:
+            raise RuntimeError('Last character appeared before it was typed')
+        time.sleep(.25)
+        start = CLOCK()
+        ws('key', desk, 'w')
+        echoed, _ = match(end, letter, 4, prompt)
+        validate_window(desk)
+        time.sleep(2)
+        return dict(blank_ms=(visible-launch)/1e6, ready_ms=(shown-launch)/1e6,
+                    type_ms=(shown-typing)/1e6, key_ms=(echoed-start)/1e6,
+                    capture_ms=statistics.median(costs), frames=len(costs),
+                    load1=os.getloadavg()[0], **idle(pid))
+
+
+def run(args, desk, scratch):
+    sources = {'p3': args.binary.resolve(strict=True), 't3': scratch/'squashfs-root'}
+    archive = args.appimage.resolve(strict=True)
+    if digest(archive) != RELEASE:
+        raise RuntimeError('Expected the official Linux x86_64 T3 Code 0.1.16 AppImage')
+    subprocess.run([archive, '--appimage-extract'], cwd=scratch,
+                   stdout=subprocess.DEVNULL, timeout=45, check=True)
+    path = args.output/'trials.jsonl'
+    def save(**record):
+        with path.open('a') as out:
+            print(json.dumps(record), file=out)
+        print(record, flush=True)
+    save(event='build', p3=digest(sources['p3']), t3=RELEASE, runner=digest(SCRIPT),
+         kernel=platform.release(), size=[1580, 980], ticks=os.sysconf('SC_CLK_TCK'),
+         pairs=args.pairs, groups=args.groups, prompt=PROMPT, key='w')
+    marks = {}
+    for app, source in sources.items():
+        print('Preparing', app, flush=True)
+        setup(desk, source, app, scratch/app)
+        marks[app] = templates(desk, source, app, scratch/app)
+    order = ['p3', 't3']
+    for group in range(1, args.groups+1):
+        if args.group and group != args.group:
+            if args.pairs % 2 == 0:
+                order.reverse()
+            continue
+        for index in range(1, args.pairs+1):
+            for app in order:
+                try:
+                    metrics = trial(desk, sources[app], app, scratch/app, marks[app])
+                except Exception as error:
+                    save(event='failure', group=group, pair=index, app=app, error=str(error))
+                    raise
+                save(event='trial', group=group, pair=index, app=app, **metrics)
+            order.reverse()
+        order.reverse()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('appimage', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--pairs', type=int, default=20)
+    parser.add_argument('--groups', type=int, default=2)
+    parser.add_argument('--group', type=int, help='Run one whole group on its own private desk')
+    args = parser.parse_args()
+    if not (1 <= args.pairs <= 100 and 1 <= args.groups <= 10):
+        parser.error('Use 1 to 100 pairs and 1 to 10 groups')
+    if args.group is not None and not 1 <= args.group <= args.groups:
+        parser.error('Choose an existing group')
+    args.output.mkdir(parents=True, exist_ok=False)
+    desk = ws('new', 'p3-speed-'+secrets.token_hex(4))
+    try:
+        with tempfile.TemporaryDirectory() as name:
+            scratch = Path(name)
+            try:
+                run(args, desk, scratch)
+            finally:
+                for image in scratch.glob('*.png'):
+                    shutil.copyfile(image, args.output/image.name)
+    finally:
+        ws('close', desk)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['--worker']:
+        child(Path(sys.argv[2]), sys.argv[3], sys.argv[4], Path(sys.argv[5]))
+    else:
+        main()

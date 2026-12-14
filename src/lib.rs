@@ -1,40 +1,63 @@
-//! Shared local state and provider execution for `pBrainCode`.
+//! Shared local state and provider execution for `P3 Code`.
 mod accounts;
 pub mod alerts;
 mod brain;
 mod branches;
-pub use branches::{Branch, BranchStart};
+mod citation;
+pub mod experiments;
+pub use branches::{Branch, BranchStart, RewindPoint};
+pub use citation::{Citation, MAX_CITATIONS, MAX_EXCERPT, QuoteSource};
 mod rpc;
-pub use brain::Brain;
+pub use brain::skills;
+pub use brain::{
+    ActionEvidence, ActionLog, ActionMatch, ActionRevision, Brain, CountLesson, CountReview,
+    FailedCounts, PickHistory, Suggestion, Teach,
+};
 mod appearance;
 pub use appearance::{Palette, palette, theme_path};
 mod analysis;
 mod delegation;
+pub mod drafts;
 pub use delegation::{Child, ChildReply, Delegation};
+mod files;
+pub use files::{DraftFile, MAX_FILES};
 mod folder;
 mod git;
 pub mod github;
 mod history;
 pub mod incidents;
+pub mod interface;
 mod lock;
 mod model;
-pub use history::{Activity, Attachment, ImportReport};
+pub mod names;
+pub mod organize;
+pub use history::{Activity, Attachment, ImportReport, Imported, PastWork, Source, T3Preferences};
 mod provider;
+pub use provider::auth::{AccountRequest, AccountStatus};
+pub use provider::discovery::{AvailableModel, Challenge, OpenCodeModel};
+pub mod recovery;
 mod run;
+mod send_grace;
+pub use send_grace::{MAX_PROMPT_BYTES, SEND_GRACE, local_prompt};
+mod harness;
 mod session;
+pub use harness::{FirstRequest, LEAN_HARNESSES};
 mod store;
+mod timeline;
+pub use timeline::TurnPreview;
 mod turn;
+mod work;
+pub use work::{Tool, ToolState, Work};
 pub mod upstream;
-pub use accounts::Profile;
-pub use analysis::{Comparison, Variant};
+pub use accounts::{Profile, UsageAccount, UsageWindow};
+pub use analysis::{Comparison, PlanReport, PlanUsage, Ranking, Variant};
 pub use model::ModelLink;
-pub use run::Output;
+pub use run::{DeliveryTarget, Output};
 use serde::{Deserialize, Serialize};
-pub use session::{Client, Session};
-pub use store::{Settings, Store};
+pub use session::{Client, Session, drafts::DraftSave};
+pub use store::{PhonePage, Settings, Store};
 pub use turn::{Origin, Permission, Turn};
 
-pub const MAX_PROMPT_BYTES: usize = 128 * 1024;
 pub const MAX_REPLY_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -49,7 +72,14 @@ pub enum Error {
     Data(#[from] serde_json::Error),
     #[error("Stopped")]
     Stopped,
+    /// A newer P3 Code wrote this workspace. Retrying cannot help.
+    #[error("This workspace needs a compatible version of P3 Code.")]
+    Incompatible,
 }
+
+/// Exit status for a workspace written by a newer version (`EX_CONFIG`).
+/// Service units list it in `RestartPreventExitStatus`, so they stop once.
+pub const INCOMPATIBLE_EXIT: u8 = 78;
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn check(ok: bool, reason: &str) -> Result<()> {
@@ -74,6 +104,11 @@ pub struct Thread {
     pub provider: String,
     pub status: String,
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The provider's faster service tier is on for this thread's turns.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast: bool,
     #[serde(skip)]
     pub folder: Option<String>,
 }
@@ -82,6 +117,14 @@ pub struct Message {
     pub id: i64,
     pub role: String,
     pub body: String,
+    #[serde(skip)]
+    pub attachments: Vec<Attachment>,
+    #[serde(skip)]
+    pub citations: Vec<Citation>,
+    #[serde(skip)]
+    pub work: Option<Work>,
+    #[serde(skip)]
+    pub organization: bool,
     pub edited: bool,
     #[serde(default)]
     pub can_redo: bool,
@@ -104,7 +147,7 @@ pub struct Provider {
     pub usage: Option<String>,
     pub reset: Option<String>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct ProviderLimit {
     pub credit: bool,
     pub label: String,

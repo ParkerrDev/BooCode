@@ -1,5 +1,8 @@
+mod codex;
+mod panel;
 use super::Profile;
 use crate::{Error, Provider, ProviderLimit, Result};
+pub use codex::{UsageAccount, UsageWindow};
 use serde_json::Value;
 use std::{
     env, fs,
@@ -127,8 +130,7 @@ fn subscription(mut data: Value, profile: &Profile) -> Report<Value> {
         .ok_or("Invalid reading")
 }
 
-fn usage(path: &Path, profile: &Profile) -> Report<Reading> {
-    use std::time::{SystemTime, UNIX_EPOCH};
+fn selected(path: &Path, profile: &Profile) -> Report<(Value, u64)> {
     let (raw, modified) = report(path)?;
     if raw.get("offline") == Some(&Value::Bool(true)) {
         return Err("Offline");
@@ -136,7 +138,11 @@ fn usage(path: &Path, profile: &Profile) -> Report<Reading> {
     if profile.usage_account.is_none() && raw.get("ready") == Some(&Value::Bool(false)) {
         return Err("Not connected");
     }
-    let data = subscription(raw, profile)?;
+    Ok((subscription(raw, profile)?, modified))
+}
+
+fn usage(data: Value, modified: u64) -> Report<Reading> {
+    use std::time::{SystemTime, UNIX_EPOCH};
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "Unavailable")?
@@ -188,12 +194,17 @@ fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 pub(super) fn summary(profile: Profile) -> Provider {
     let reading = usage_file(&profile)
         .ok_or("Unsupported")
-        .and_then(|p| usage(&p, &profile));
+        .and_then(|p| selected(&p, &profile));
+    summarize(profile.name, reading)
+}
+
+fn summarize(name: String, input: Report<(Value, u64)>) -> Provider {
+    let reading = input.and_then(|(data, modified)| usage(data, modified));
     match reading {
-        Ok(report) => report.summary(profile.name),
+        Ok(report) => report.summary(name),
         Err(status) => Provider {
             limits: Vec::new(),
-            name: profile.name,
+            name,
             usage_status: status.into(),
             peak: None,
             usage: None,

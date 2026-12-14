@@ -15,6 +15,18 @@ pub fn execute(store: &Store, args: &[String]) -> Result<Value> {
     let thread = id.parse()?;
     let parts: Vec<_> = tail.iter().map(String::as_str).collect();
     let action = match (op.as_str(), parts.as_slice()) {
+        ("skill", parts) => {
+            let op = omarchycode::skills::Op::parse(parts)?;
+            return Ok(serde_json::to_value(
+                store.project_skills(thread, &op, true)?,
+            )?);
+        }
+        ("teach", decision) => {
+            let choice = omarchycode::Teach::parse(decision)?;
+            return Ok(serde_json::to_value(
+                store.teach_count(thread, choice, true)?,
+            )?);
+        }
         ("import", [channel]) => {
             let mut input = Vec::new();
             std::io::stdin().take(1_048_577).read_to_end(&mut input)?;

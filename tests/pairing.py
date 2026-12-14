@@ -24,7 +24,7 @@ def decode(svg):
 
 
 def cli(home, *args, data='', ok=True):
-    run = subprocess.run([APP, *args], cwd=home, env=environment(home), input=data, text=True,
+    run = subprocess.run([APP, *map(str,args)], cwd=home, env=environment(home), input=data, text=True,
                          capture_output=True, timeout=12)
     if ok is not None:
         assert (run.returncode == 0) == ok, (args[0], run.stderr)
@@ -50,6 +50,68 @@ def request(url, token, path, body=None):
         conn.close()
 
 
+def check_links(host, receiver, profile, grant_id, lan):
+    for root in (host, receiver):
+        cli(root, 'provider', 'Local', 'cat')
+        for _ in range(2):
+            cli(root, 'new', 1, 'Local')
+
+    def command(root, *args):
+        return json.loads(cli(root, 'remote', 'links', *args).stdout)
+
+    def links(root, thread):
+        return json.loads(cli(root, 'github', 'links', thread).stdout)
+
+    def seed(root, thread, url):
+        with sqlite3.connect(root/'state.db') as db:
+            db.execute("INSERT INTO github_links VALUES(?,?,'Private title')", (thread,url))
+            db.execute("INSERT INTO github_link_status VALUES(?,?,'open','now','local')", (thread,url))
+
+    a = "https://github.com/demo/one/pull/5"
+    b = "https://github.com/demo/two/issues/6"
+    c = "https://github.com/demo/three/pull/7"
+    seed(host,1,a)
+    seed(host,2,c)
+    seed(receiver,2,b)
+    with sqlite3.connect(host/'state.db') as db:
+        db.execute("INSERT INTO github_watches(thread,url,snapshot,partial,next_poll) VALUES(1,?,'{}',0,unixepoch()+3600)", (a,))
+    cli(host,'remote','links','offer',2,1,ok=False)
+    code = command(host,'offer',grant_id,1)['code']
+    assert command(receiver,'available',profile) == [dict(code=code,round=0)]
+    cli(receiver,'remote','sync',profile)
+    assert len(links(host,1))==len(links(receiver,2))==1
+    cli(receiver,'remote','links','join',profile,2,'0'*16,ok=False)
+    command(receiver,'join',profile,2,code)
+    cli(receiver,'remote','sync',profile)
+    assert not links(receiver,1)
+    left, right = links(receiver,2)
+    assert left['url']==a and left['status'] is None and 'watch' not in left
+    assert 'Private title' not in left['title'] and right['title']=='Private title'
+    assert {item['url'] for item in links(host,1)} == {a,b}
+    cli(receiver,'remote','links','join',profile,1,code,ok=False)
+    cli(receiver,'github','unlink',2,a)
+    cli(host,'github','unlink',1,b)
+    seed(receiver,2,c)
+    cli(receiver,'settings','light')
+    cli(receiver,'remote','links','sync',profile,1,ok=False)
+    assert command(receiver,'sync',profile,2)==dict(synced=1,missing=0)
+    assert json.loads(cli(host,'settings').stdout)['theme']=='black'
+    cli(receiver,'settings','black')
+    assert links(host,1)[0]['url']==c and len(links(host,1))==len(links(receiver,2))==1
+    with sqlite3.connect(host/'state.db') as db:
+        assert db.execute("SELECT count(*) FROM github_watches").fetchone()==(0,)
+    assert len(links(host,2))==1
+    assert not json.loads(cli(host,'messages',1).stdout)
+    command(host,'stop',code)
+    seed(receiver,2,b)
+    assert command(receiver,'sync',profile)==dict(synced=0,missing=1)
+    assert len(links(host,1))==1
+    command(receiver,'stop',code)
+    assert command(receiver,'list')==[]
+    assert request(lan, (host/'key').read_text(), '/v2/sync/github')[0]==403
+    command(host,'offer',grant_id,1)
+
+
 def exercise(root):
     home, receiver = root / 'host', root / 'receiver'
     home.mkdir()
@@ -71,7 +133,7 @@ def exercise(root):
         svg = home / (secrets.token_hex(8) + '.svg')
         run = cli(home, 'remote', 'invite', key, scope, first, svg, *extra)
         raw = decode(svg)
-        assert raw.startswith('pbraincode://pair#1~' + scope + '~')
+        assert raw.startswith('tasto://pair#1~' + scope + '~')
         assert key.read_text() not in raw and raw.split('~')[3] not in run.stdout
         return raw
 
@@ -90,6 +152,7 @@ def exercise(root):
             assert request(lan, ticket, '/v2/pair', claim)[0] == 401
             assert request(lan, grant['key'], '/v1/workspace')[1]['control'] == (scope == 'control')
             assert request(lan, grant['key'], '/v2/sync')[0] == 401
+            assert request(lan, grant['key'], '/v2/sync/github')[0] == 401
             if scope == 'view':
                 assert request(lan, grant['key'], '/v1/thread', {})[0] == 401
         expired = invite('sync', lan)
@@ -120,10 +183,14 @@ def exercise(root):
             profile.write_text(json.dumps(grant))
             devices = cli(home, 'remote', 'devices').stdout.splitlines()
             assert len(devices) == 3
+            check_links(home, receiver, profile, devices[0].split()[0], lan)
             cli(home, 'remote', 'revoke', devices[0].split()[0])
+            assert json.loads(cli(home,'remote','links','list').stdout)==[]
+            cli(receiver,'remote','links','available',profile,ok=False)
             cli(receiver, 'remote', 'sync', profile, ok=False)
             assert not select.select([trap], [], [], 0)[0], 'unexpected fallback connection'
-        raw = invite('sync', lan, wan)
+        # An unexpired QR code issued under the previous scheme still pairs.
+        raw = invite('sync', lan, wan).replace('tasto://', 'pbraincode://', 1)
         jobs[0].terminate()
         jobs[0].wait(timeout=4)
         cli(receiver, 'remote', 'pair', 'backup', data=raw)

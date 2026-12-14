@@ -18,6 +18,7 @@ def serve():
     arguments = params['arguments']
     assert arguments['text'] == 'fixture' and arguments['order'] == 'desc'
     assert arguments['sort_by'] == 'evaluations.artificial_analysis_intelligence_index'
+    assert {'evaluations.frontiercode-2-0', 'evaluations.terminalbench-4-1'} <= set(arguments['fields'])
     directory = Path(os.environ['PBRAINCODE_HOME'])
     with (directory / 'calls').open('a') as log:
         log.write('query\n')
@@ -27,6 +28,8 @@ def serve():
         result = {'structuredContent': {
             'source': 'https://example.test/fixture', 'retrieved_at': 'original time',
             'models': [{'name': 'Fixture Low', 'id': 'low', 'values': {
+                'evaluations.frontiercode-2-0': 0.57,
+                'evaluations.terminalbench-4-1': None,
                 'pricing.price_1m_input_tokens': 0.0002,
                 'performance_v3.mean_time_to_first_token_seconds': 0.03,
                 'evaluations.artificial_analysis_intelligence_index': 21.55}}]}}
@@ -34,7 +37,7 @@ def serve():
 
 
 def exercise(binary, home):
-    env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home), PATH=str(home))
+    env = dict(os.environ, TASTO_HOME=str(home), PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home), PATH=str(home))
 
     def lookup(query='fixture', ok=True):
         run = subprocess.run([binary, 'models', query], timeout=8, env=env,
@@ -48,6 +51,7 @@ def exercise(binary, home):
     fresh = lookup()
     assert 'Fixture Low' in fresh and 'original time' in fresh
     assert 'input 0.0002 / output n/a' in fresh and 'first token 0.03 s' in fresh
+    assert 'FrontierCode 2.0 57.0% · Terminal-Bench 4.1 n/a' in fresh
     helper.rename(home / 'disabled')
     offline = lookup()
     assert fresh in offline and 'Saved results' in offline

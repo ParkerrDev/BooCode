@@ -8,4 +8,3 @@ CREATE TRIGGER IF NOT EXISTS remember_edit AFTER UPDATE OF body ON messages WHEN
 BEGIN
  INSERT INTO prompts(body) VALUES(NEW.body) ON CONFLICT(body) DO UPDATE SET id=(SELECT max(id)+1 FROM prompts);
 END;
-PRAGMA user_version=3;

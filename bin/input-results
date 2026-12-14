@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Validate the paired observations before reporting any comparison."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import statistics
+
+
+ROOT = Path(__file__).resolve().parents[1]
+METRICS = ('blank_ms', 'ready_ms', 'type_ms', 'key_ms', 'capture_ms',
+           'idle_cpu', 'pss_kib', 'rss_kib', 'load1')
+CRITERIA = (('ready_ms', 'median'), ('ready_ms', 'p95'),
+            ('type_ms', 'p95'), ('key_ms', 'p95'))
+PLOTS = (('ready_ms', 'Launch to typed prompt'), ('type_ms', 'Type 18 characters'),
+         ('key_ms', 'Add one letter'), ('capture_ms', 'Screen capture'),
+         ('pss_kib', 'Idle memory'), ('idle_cpu', 'Idle CPU'))
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def measure(values):
+    data = sorted(v for v in values if v is not None)
+    if not data:
+        return {'n': 0}
+    return dict(n=len(data), median=statistics.median(data),
+                p95=data[math.ceil(len(data)*.95)-1], stddev=statistics.pstdev(data),
+                minimum=min(data), maximum=max(data))
+
+
+TERMINAL_METRICS = ('ready_ms', 'palette_ms', 'launch_ms', 'query_ms', 'key_ms',
+                    'idle_cpu', 'pss_kib', 'rss_kib', 'load1')
+TERMINAL_CRITERIA = (('launch_ms', 'median'), ('launch_ms', 'p95'),
+                     ('palette_ms', 'p95'), ('query_ms', 'p95'), ('key_ms', 'p95'))
+
+
+def expected_order(groups, pairs):
+    first, second = 'p3', 't3'
+    for group in range(1, groups+1):
+        for pair in range(1, pairs+1):
+            yield group, pair, first
+            yield group, pair, second
+            first, second = second, first
+        first, second = second, first
+
+
+def terminal_order(groups, pairs):
+    for group in range(1, groups+1):
+        for pair in range(pairs+1):
+            order = ('e3', 'p3') if (group+pair) % 2 else ('p3', 'e3')
+            for app in order:
+                yield group, pair, app
+
+
+def validate_trial(row, key, terminal):
+    require(row.get('event') == ('trial' if key[1] else 'warmup'), f'Failed trial at {key}')
+    require((row['group'], row['pair'], row['app']) == key, f'Unexpected trial at {key}')
+    fields = TERMINAL_METRICS if terminal else (*METRICS, 'frames')
+    for field in (*fields, 'idle_seconds', 'processes'):
+        value = row[field]
+        if field == 'idle_cpu' and value is None:
+            continue
+        require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+                f'Invalid {field} at {key}')
+    require(row['idle_seconds'] >= 1 and row['processes'] >= 1 and
+            0 < row['pss_kib'] <= row['rss_kib'], f'Invalid resources at {key}')
+    require(row['key_ms'] > 0, f'Invalid echo at {key}')
+    if terminal:
+        parts = [row[m] for m in ('ready_ms', 'palette_ms', 'query_ms')]
+        require(min(parts) > 0 and math.isclose(sum(parts), row['launch_ms']), f'Invalid search at {key}')
+    else:
+        require(row['ready_ms'] >= row['blank_ms'] + row['type_ms'] > 0
+                and row['frames'] >= 3, f'Invalid timing at {key}')
+
+
+def validate(build, rows, terminal=False):
+    require(build.get('event') == 'build', 'Missing build record')
+    hashes = ['p3', 't3', 'runner']
+    if terminal:
+        hashes.extend(['e3', 'resources', 'cli'])
+        require(build['size'] == [132, 38] and build['query'] == 'ocprobe'
+                and build['key'] == 'λ', 'Different terminal task')
+    else:
+        require(build['size'] == [1580, 980] and build['prompt'] == 'Measure this input'
+                and build['key'] == 'w', 'Different desktop task')
+    for field in hashes:
+        require(re.fullmatch('[a-f0-9]{64}', build[field]), f'Bad hash for {field}')
+    require(1 <= build['groups'] <= 10 and 1 <= build['pairs'] <= 100, 'Invalid sample size')
+    require(len(rows) == build['groups'] * (build['pairs'] + int(terminal)) * 2, 'Incomplete comparison')
+    order = terminal_order if terminal else expected_order
+    for row, key in zip(rows, order(build['groups'], build['pairs']), strict=True):
+        validate_trial(row, key, terminal)
+
+
+def compare(rows, terminal):
+    report = {}
+    other = 'e3' if terminal else 't3'
+    metrics = TERMINAL_METRICS if terminal else METRICS
+    criteria = TERMINAL_CRITERIA if terminal else CRITERIA
+    for app in ('p3', other):
+        report[app] = {k: measure(r[k] for r in rows if r['app'] == app) for k in metrics}
+    report['outcomes'] = {}
+    for metric, statistic in criteria:
+        a, b = (report[app][metric][statistic] for app in ('p3', other))
+        report['outcomes'][f'{metric}.{statistic}'] = 'p3' if a < b else other if a > b else 'tie'
+    return report
+
+
+def analyze(build, rows, terminal=False):
+    validate(build, rows, terminal)
+    rows = [r for r in rows if r['event'] == 'trial']
+    groups = [compare([r for r in rows if r['group'] == group], terminal)
+              for group in range(1, build['groups']+1)]
+    enough = build['groups'] >= 2 and build['pairs'] >= 20 and build['pairs'] % 2 == 0
+    ahead = all(set(g['outcomes'].values()) == {'p3'} for g in groups)
+    return dict(groups=groups, pooled=compare(rows, terminal), passed=enough and ahead)
+
+
+def verify_fork(build, data):
+    refs = json.loads((ROOT/'docs/comparison-builds.json').read_text())
+    ref, = (r for r in refs if r['id'] == 'F2-4')
+    release = json.loads((ROOT/'docs/t35-input-build.json').read_text())
+    require(build['reference'] == ref['id'] and build['source'] == ref['revision']
+            and build['t3'] == ref['sha256'], 'Different T3.5 Code build')
+    require(build['p3'] == release['p3'], 'Different P3 Code release')
+    for key, file in (('engine', 'bench-desktop'), ('runner', 'bench-fork')):
+        require(hashlib.sha256((ROOT/'bin'/file).read_bytes()).hexdigest() == build[key],
+                f'Different desktop {key}')
+    require(hashlib.sha256(data).hexdigest() == release['observations'], 'Observations changed')
+
+
+def verify(build, terminal, updated, data, fork=False):
+    require(build['pairs'] == 20 and build['groups'] == 2, 'Expected two groups of 20 pairs')
+    if fork:
+        return verify_fork(build, data)
+    release = json.loads((ROOT/'docs/desktop-input-build.json').read_text())
+    record = 'e3-terminal.jsonl' if updated else 'e3-original.jsonl' if terminal else 'desktop-input.jsonl'
+    local = 'omarchycode' if terminal else 'omarchycode-desktop'
+    expected = release['terminal_update']['linux_cli_sha256'] if updated else release['installed_linux'][local]
+    require(build['p3'] == expected, 'Different P3 Code release')
+    runner = (ROOT/'bin'/('bench-e3' if terminal else 'bench-desktop')).read_bytes()
+    require(hashlib.sha256(runner).hexdigest() == build['runner'], 'Different runner')
+    require(build['t3'] == release['t3_appimage_sha256'], 'Different T3 Code release')
+    if terminal:
+        resources = (ROOT/'bin/terminal_resources.py').read_bytes()
+        require(hashlib.sha256(resources).hexdigest() == build['resources'], 'Different process sampler')
+        references = json.loads((ROOT/'docs/comparison-builds.json').read_text())
+        source = [r['revision'] for r in references if r['id'] == 'F2-2']
+        require(source == [build['source']], 'Different E3 Code source')
+        require(build['e3'] == release['e3_release_sha256'], 'Different E3 Code release')
+        require(build['cli'] == release['t3_cli_sha256'], 'Different T3 Code launcher')
+    require(hashlib.sha256(data).hexdigest() == release['records'][record], 'Observations changed')
+
+
+E3_PLOTS = (('launch_ms', 'Launch to query'), ('palette_ms', 'Open commands'),
+            ('query_ms', 'Enter search'), ('key_ms', 'Append λ'),
+            ('pss_kib', 'Idle memory'), ('idle_cpu', 'Idle CPU'))
+
+
+def series(report, metric, other):
+    scale = 1024 if metric == 'pss_kib' else 1
+    sets = [report['pooled'], *report['groups']]
+    return [[round(item[app][metric][stat]/scale, 6)
+             for item in sets for stat in ('median', 'p95')] for app in ('p3', other)]
+
+
+def plots(report, terminal, fork=False):
+    require(len(report['groups']) == 2, 'Expected two chart groups')
+    other = 'e3' if terminal else 't3'
+    for metric, title in (E3_PLOTS if terminal else PLOTS):
+        data = series(report, metric, other)
+        digits = 3 if terminal and metric in ('palette_ms', 'query_ms', 'key_ms') else 1
+        maximum = max(r[0] for r in data) or 1
+        unit = {'pss_kib': ' MiB', 'idle_cpu': '%'}.get(metric, ' ms')
+        print('            <div class="plot">')
+        print(f'              <h3>{title}</h3>')
+        label_other = 'T3.5 Code' if fork else other.upper() + ' Code'
+        for label, values in zip(('P3 Code', label_other), data, strict=True):
+            samples = ','.join(map(str, values))
+            print(f'              <div class="series"><span>{label}</span>'
+                  f'<b>{values[0]:,.{digits}f}{unit}</b>'
+                  f'<progress aria-label="{label}, {title}" max="{maximum}" value="{values[0]}"'
+                  f' data-digits="{digits}" data-unit="{unit}" data-trials="{samples}"></progress></div>')
+        print('            </div>')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('observations', type=Path)
+    parser.add_argument('--terminal', action='store_true', help='Check the E3 terminal task')
+    parser.add_argument('--t35', action='store_true', help='Check the T3.5 desktop task')
+    parser.add_argument('--updated', action='store_true', help='Select the incremental terminal build')
+    parser.add_argument('--verify', action='store_true', help='Check the recorded release and runner')
+    parser.add_argument('--plots', action='store_true', help='Emit the measured site plots')
+    args = parser.parse_args()
+    try:
+        data = args.observations.read_bytes()
+        build, *rows = [json.loads(line) for line in data.splitlines()]
+        reference = 'F2-4' if args.t35 else None
+        require(build.get('reference') == reference and not (args.t35 and args.terminal),
+                'Choose the reference matching the recorded task')
+        report = analyze(build, rows, args.terminal)
+        require(not args.updated or args.terminal, 'Use --updated only with --terminal')
+        if args.verify:
+            verify(build, args.terminal, args.updated, data, args.t35)
+        if args.plots:
+            require(build['pairs'] == 20, 'Expected groups of 20 pairs')
+            plots(report, args.terminal, args.t35)
+        else:
+            print(json.dumps(report, indent=2, allow_nan=False))
+    except (TypeError, ValueError, KeyError, OSError) as error:
+        parser.error(str(error))
+
+
+if __name__ == '__main__':
+    main()

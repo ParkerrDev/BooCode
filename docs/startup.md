@@ -1,5 +1,11 @@
 # Measurements on strixy
 
+P3 Code was previously named Tasto, pBrainCode and OmarchyCode. The logs retain the names used during testing.
+
+For the December 12 comparison with T3 Code 0.1.16, see
+[desktop input on Omarchy](desktop-input.md). It times the first typed
+prompt in a prepared local project.
+
 On December 11, 2026, the release terminal build reached the first identifiable
 content in a median 8.00 ms. T1 Code 0.0.24 reached its marker in 186.51 ms.
 Both ran locally on Linux on an Intel Core i9-14900HX.
@@ -49,9 +55,9 @@ two CPU ticks in ten seconds at 100 ticks per second, about 0.2% of one
 core. These are single observations with different content. No competing
 desktop was measured.
 
-To repeat the new observation, use an empty `PBRAINCODE_HOME` with
+To repeat the new observation, use an empty `TASTO_HOME` with
 `[{"name":"Echo","command":"/usr/bin/cat","args":[]}]` in `providers.json`.
-Launch `pbraincode-desktop` on a private agent desk, System theme, at
+Launch `tasto-desktop` on a private agent desk, System theme, at
 1580 by 980. Open four panes with Ctrl+T, submitting one short Markdown
 prompt in each. Verify four completed replies. Wait two seconds, read
 the process user and system tick counts from `/proc/PID/stat` ten seconds
@@ -149,7 +155,9 @@ limits on interpretation apply.
 | Sum of resident memory, KiB | 10326 / 10408 | 244476 / 245648 |
 | Idle CPU, percent of one core | below resolution | 1.982 / 2.972 |
 
-## Published pBrainCode under host load
+<a id="published-pbraincode-under-host-load"></a>
+
+## Published Tasto under host load
 
 The installed Linux executable from `3399fda` also shipped in `4a7beff`.
 Its SHA-256 matched the benchmark input,

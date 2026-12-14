@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Alternate releases on exactly the same 164 synthetic count requests."""
+import argparse
+from pathlib import Path
+import json
+import runpy
+import shutil
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+test = runpy.run_path(str(ROOT/'tests/action_requests.py'))
+checks = runpy.run_path(str(ROOT/'bin/request-results'))
+base = test['base']
+
+
+def group(folder, programs, engine, reverse):
+    projects = {}
+    for version in programs:
+        home = folder/version
+        home.mkdir(parents=True)
+        binary = home/'omarchycode'
+        shutil.copy2(programs[version], binary)
+        shutil.copy2(engine, home/'pbraincode-engine')
+        project = base['Project'](home, binary)
+        base['teach'](project)
+        projects[version] = project
+    cases = [*base['DEVELOPMENT'], *base['HELD_OUT'], *test['routing']['CASES'],
+             *test['REQUESTS'], *test['TRANSFER']]
+    for n, case in enumerate(cases):
+        order = list(programs)
+        if (n+reverse) % 2:
+            order.reverse()
+        row = {}
+        for version in order:
+            outcome = test['trial'](projects[version], n, case)
+            assert outcome['correct'] or (version == 'before' and not outcome['request'])
+            row[version] = [outcome['selected'],outcome['selection_us'],outcome['pick_us']]
+        yield row
+    for project in projects.values():
+        assert (project.root/'calls').read_text().splitlines() == ['call']*14
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('before','linux','engine','output'):
+        parser.add_argument(name,type=Path)
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error('Run with Python checks enabled')
+    programs = dict(before=args.before,linux=args.linux)
+    files = dict(programs, engine=args.engine)
+    build = {k:checks['digest'](path) for k,path in files.items()}
+    data = dict(build=build, groups=[])
+    for order in (0,1):
+        with tempfile.TemporaryDirectory() as root:
+            data['groups'].append(list(group(Path(root),programs,args.engine,order)))
+            print('Complete',order+1,flush=True)
+    with args.output.open('x') as out:
+        print(json.dumps(data,separators=(',',':')),file=out)

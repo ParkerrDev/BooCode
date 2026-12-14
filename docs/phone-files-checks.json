@@ -1,0 +1,157 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "additional_runs": {
+    "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "proofs": {
+    "laws": 21,
+    "rewind_laws": 4,
+    "faults_rejected": 5,
+    "command": "python3 tests/rewind_proof.py"
+  },
+  "desktop_renders": {
+    "Linux Vulkan": 45,
+    "Mac Metal": 45
+  },
+  "install": {
+    "Omarchy": "Installed binaries matched optimized build and passed the terminal check. Backup retained.",
+    "macOS": "Three isolated installs, migration and rollback, local install, signature, OpenAir and installed terminal check passed.",
+    "paired": [
+      "bin/check-lan mac",
+      "bin/check-device-sync mac"
+    ]
+  },
+  "terminal": {
+    "command": "python3 tests/terminal.py ~/.local/bin/p3code --rewind-only",
+    "systems": [
+      "Linux x86_64",
+      "macOS arm64"
+    ],
+    "checks": [
+      "new pane",
+      "original queue and draft preserved",
+      "prior context retained",
+      "interrupted request omitted",
+      "no corrective message",
+      "stale menu rejected"
+    ]
+  },
+  "worktree": "Local master with native iOS document and photo selection, queue recovery and atomic uploads",
+  "bin/test": {
+    "rust_passed": 341,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "rust_workspace": 317,
+  "rust_integrations": 24,
+  "phone": {
+    "profile": "iPhone 18 Pro Max simulator, iOS 27.2",
+    "connection": "Decoded QR, loopback HTTP, isolated workspace",
+    "commands": [
+      "bin/check-phone --files-only",
+      "bin/check-phone --rewind-only",
+      "bin/check-phone"
+    ],
+    "checks": [
+      "QR link opened the phone app, cancelled safely and paired after a tap",
+      "Photos conversion failed, choosing the original recovered the file",
+      "Files cancel, two photos, remove one, Undo kept text and photo locally, Send now stored one JPEG",
+      "withdrawing preserved both files and the active turn, restart and pairing restored a paused queue, resume delivered both JPEGs once",
+      "completed turn rewound to the preceding exchange, original kept",
+      "live turn stopped, new branch empty, original queue paused and draft restored",
+      "save, remove, undo and reopen a project draft through the computer",
+      "Undo, Back and backgrounding prevented delivery, then Send now sent it",
+      "returning from Prompts picked up a stop from the computer without Refresh",
+      "three pages, edit and undo an older reply, return to latest with unsent draft",
+      "redo, branch, regenerate and return to the original four messages",
+      "after a process restart and new pairing, both follow-ups waited for resume",
+      "phone Undo left original active, reordered follow-ups sent once and typing survived",
+      "usage, free resets, offline, stale edit, refresh, history, draft retention, undo, full prompt search and reuse, send, delegation, gateway and desktop cancellation, disconnect"
+    ],
+    "device": "Xcode verified the unsigned ARM64 bundle and executable. Physical iPhone paired, connection unavailable. Updated device installation and Wi-Fi pairing unverified."
+  },
+  "gateway": {
+    "command": "cargo test --locked -p omarchycode-remote --lib attachments",
+    "checks": [
+      "50 MiB accepted and one byte over rejected",
+      "oversized JPEG rejected",
+      "viewer denied",
+      "duplicate rejected",
+      "bad filename, digest, count, size or framing rejected",
+      "rollback leaves no message or staged files"
+    ]
+  },
+  "transfer": {
+    "command": "bin/check-lan mac",
+    "source": "Mac client fixture",
+    "destination": "Omarchy gateway",
+    "transport": "fallback SSH tunnel on the local network",
+    "payload": "1 MiB of zero bytes",
+    "timer": "request start to receipt of HTTP 202 and the complete destination response, excluding file selection, pairing and model completion",
+    "ms": [
+      86.9,
+      83.1,
+      97.2,
+      95.8,
+      93.1
+    ],
+    "median_ms": 93.1,
+    "verified": 5,
+    "duplicates_rejected": 5
+  },
+  "limits": [
+    "The simulator ran with stock library photos and a cancelled document picker. File selection by path used the Rune test runtime.",
+    "No physical phone connection, camera capture or cellular transition in this run.",
+    "The transfer measurements use a desktop client fixture and a local network. They cannot predict iPhone or internet performance.",
+    "The Actions, desktop input, terminal and Rewind timings on the site belong to earlier builds."
+  ],
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "9fb8b738d720ea0b49a45042ac645214c0cbc35132c35e467f4847d7e46466e2",
+      "omarchycode-desktop": "45ae461966fe3d076e894c1b0f62f6944895079c8e4efe6187a1475f8bdb69fe",
+      "omarchycode-remote": "2ebe83bbf0d503e003503e1e50088e2b3c31f77e90df52d75878db831b0a18fe"
+    },
+    "installed_mac": {
+      "omarchycode": "3de135fc9658a3527c0ca02a02e5995b2a5f4109a65db2b1700950eedd459a0a",
+      "omarchycode-desktop": "d898f008c13658f640c6a497916351f77d778d2fea8a1c9e84c3cf371a21b229",
+      "omarchycode-remote": "ac194a9fc307f1529d65f399fba2927b6f39f965ba48ad44443166187bc9ce54"
+    },
+    "arm64_mac_package_before_signing": "0124c0377b8e597d0ee0fbf928b944381a61d68898c6e57188a967a9ab17c6ce",
+    "arm64_unsigned_ipa": "00f15e9ed6086ac33cfbc724ea1af43935baa9ed84d77ce039a8ed6653e65936",
+    "sources": {
+      "src/attachment_type.rs": "1db37f3fb0934e1bc39e79b6f06b32e0420b559e99a8b3b47825dd7054a0d824",
+      "src/files.rs": "a9028eb4fbfe07247ae0a5f4a24f5caa2301b13f787217f92f4b9ac9122de987",
+      "src/run.rs": "89908ec5e3501a0dbf044585f92d548da8ce88160b16b9f32d74a37473cb9e5c",
+      "src/store.rs": "90bb72cde2641d31aadd4a418295c9652f6d062906bc115cd26ac519d7ef8749",
+      "remote/src/api.rs": "edfb38fa8db0724fe66278c4096f6a24c460c96f8316b96adf5d66fa995f949d",
+      "remote/src/grants.rs": "e10e6bfed41697b2a4417321f714aaf601d6d63fbcb39bb3206f3b5a6821b6d0",
+      "remote/src/receive.rs": "0d62acd0d1a6eda769d8a0299dca81c0b5714844b0f43997c6c7ac6740ad244c",
+      "remote/src/lib.rs": "b97a0f4f0b5af51d940e661d53c061bb236c67ce492840c783fddea7c7efc5d6",
+      "remote/src/direct.rs": "d55af4f16dd9461732c7acae2267889be6fbf74ddaf6bdc4c6f41f5c03639423",
+      "remote/src/jobs.rs": "a8354e4cb430fb9707f7ee78fdae0085e3892d46923040501f691338c37c3f29",
+      "remote/src/tests/attachments.rs": "67183e1ef0eae448787d37384b73ce7c12fd5af75cf4239720f14c857a4bc786",
+      "remote/upload.rs": "23d9e89ba0654b2fd9e2d2dab3a3c6f39387fb9273bde4cd0af34527ddc1963c",
+      "remote/phone/Cargo.toml": "951221aaa9dda792ecee163e62854e6cc3687b539bf2a432f8a91f1477a6c586",
+      "remote/phone/src/files.rs": "e2e2d29c5c2d3e102fad5fcc653c1b832ada62083f2a438cc4909715dcd8a2e7",
+      "remote/phone/src/main.rs": "eb43b30effd85c0364a1e8c27a859c689ac47cb7f376393371e422001105606d",
+      "remote/phone/src/net.rs": "f97c40cb5ead1972fa821bbcfd6c61eb1a6458d24fdc7d3c97b1742f780c92c3",
+      "remote/phone/src/outbox.rs": "75ca89bd5ec2d37331fa0d4693220e90404674e72a097dfa09640d1be064ae5e",
+      "remote/phone/src/queue_file.rs": "86c002de34f62bb42955d4d33b04bd458eb4a2f7c1659f9ed9409c1bde967086",
+      "remote/phone/src/unsend.rs": "1c2a22c056e490c8f34ddb011e443ced6dadd27ba4a3426f66ffb1e357c0933e",
+      "remote/phone/src/view.rs": "e9a879be906622e0d37dc5e211073c9cc975afa05b6241c53237ae181f39d3fe",
+      "remote/phone/src/tests.rs": "0af40f3e70be5d72df9acf26f66e2bcd71758e4d19794e5f734c29d247ba15fd",
+      "Cargo.lock": "52ce4463581cb95fd4c39173551c7a7f085713b1e87e37cfff6fa0d57a95ba2a",
+      "bin/check-lan": "45d6d2d7e1b35c721673e2f238dcb3d6c0a80440f1fd0cec905e2362b3c2f2c6",
+      "bin/check-phone": "9dbab8c7fbd445f07ab15fd30b4e3d61401c6255be6ed620ed26435ecd71d6e2",
+      "bin/test": "aea0d0079943373d72b2d1dae18cadfb4cada1589911b6d36016d9aa4a25f19c",
+      "bin/goal": "9c3dffc2aad3a04d453e33898664d1a47d037760f6258c00ca9e9d02377f797d",
+      "tests/goal.py": "cd3372cee4622f5102679c0ca6d00a75e736ed6934c94f793924bf410b426785",
+      "bin/check-website": "03dfcf6fc7a08c6491e4d0fd0fc17ff1ec65f8371c367df3aa480793d35b5d73",
+      "tests/website.cjs": "83c855db08659d753221ee605baf43d88af28f718e186f8f76060ec4002be57f"
+    }
+  }
+}

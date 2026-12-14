@@ -49,6 +49,22 @@ pub(super) fn bundle(data: &Value, scope: &str) -> Result<()> {
     }
 }
 
+fn menu_args(parts: &[&str]) -> Result<Vec<String>> {
+    if let ["name", first, tail @ ..] = parts
+        && !matches!(*first, "and" | "containing")
+    {
+        check(tail.len() < 24, "Choose a short phrase")?;
+        let phrase = std::iter::once(*first)
+            .chain(tail.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        super::naming::request("name-file", &phrase)?;
+        return Ok(vec!["name".into(), phrase]);
+    }
+    super::reduction::Inputs::parse(parts)?;
+    Ok(parts.iter().map(|part| (*part).to_owned()).collect())
+}
+
 impl Brain {
     /// Parse local commands. Import takes its bundle separately from stdin.
     /// # Errors
@@ -56,6 +72,36 @@ impl Brain {
     pub fn parse(op: &str, args: &[&str]) -> Result<Self> {
         let action = match (op, args) {
             ("observe", [kind, file]) => Self::Observe((*kind).into(), (*file).into()),
+            ("observe", [kind, a, "and", b]) => {
+                Self::ObserveTotal((*kind).into(), (*a).into(), (*b).into())
+            }
+            ("observe", ["lines", file, "containing", word]) => {
+                Self::ObserveMatching((*file).into(), (*word).into())
+            }
+            ("menu", parts) => Self::Menu(menu_args(parts)?),
+            ("suggest" | "consult", [_, ..]) => {
+                check(args.len() <= 32, "Choose a short request for one Action")?;
+                let text = args.join(" ");
+                check(text.len() <= 2400, "Request too long")?;
+                if op == "consult" {
+                    Self::Consult(text)
+                } else {
+                    Self::Suggest(text)
+                }
+            }
+            ("pick", [ticket, number]) => {
+                let digit = number
+                    .parse::<u8>()
+                    .map_err(|_| invalid("Choose one number"))?;
+                check(
+                    ticket.len() == 12
+                        && ticket.bytes().all(|b| b.is_ascii_hexdigit())
+                        && number.len() == 1
+                        && usize::from(digit) <= super::menu::MAX_CHOICES,
+                    "Choose a menu ID and one listed number",
+                )?;
+                Self::Pick((*ticket).into(), digit)
+            }
             ("run", [_, ..]) => Self::Run(args.join(" ")),
             ("explain", [_, ..]) => Self::Explain(args.join(" ")),
             ("actions", []) => Self::Actions,
@@ -79,7 +125,7 @@ impl Brain {
             ("export", [name, n, scope]) => {
                 Self::Export((*name).into(), revision(n)?, (*scope).into())
             }
-            _ => return Err(invalid("Invalid pbrain command. Run pbraincode help")),
+            _ => return Err(invalid("Invalid pbrain command. Run p3code help")),
         };
         Ok(action)
     }
@@ -130,7 +176,29 @@ impl Brain {
     }
 }
 
-const HELP: &str = "pbrain · Local project only\nUse /brain actions, history, stats, skills or memory.\n/brain observe lines a.txt shares the latest verified count.\n/brain run count lines in a.txt reads a project file without a model.\n/brain explain count lines in a.txt reviews the choice.\n/brain undo N reverts the learned record only.\nEnd each request with --consent. No automatic fallback.";
+const HELP: &str = "pbrain · Local project only
+Use /brain actions, history, stats, skills or memory.
+/brain menu a.txt lists learned counts. Add and b.txt or containing TODO.
+/brain suggest How many words are in a.txt? previews a local match.
+/brain consult sends the same request and short menu to your local model for a second check.
+/brain menu name Improve search lists verified name formats.
+/brain pick MENU N runs the selected Action once.
+/brain observe lines a.txt shares the latest verified count.
+/brain skill status shows project skills and the latest eligible reply.
+/brain skill propose REPLY [NAME REVISION] asks the local model for a new skill or update.
+/brain skill approve TICKET or discard TICKET reviews a proposal.
+/brain skill use NAME REVISION shows instructions. Undo with /brain skill undo NAME REVISION.
+/brain teach status previews a count or a name. Add --consent to each command.
+/brain teach once MESSAGE saves one checked answer.
+/brain teach until-ready MESSAGE also checks up to eight more matching replies in this thread.
+/brain teach restart MESSAGE REVISION replaces a conflicting format after review.
+/brain teach stop ends learning.
+/brain observe words a.txt and b.txt teaches a two-file total.
+/brain observe lines a.txt containing TODO teaches a literal filter.
+/brain run count lines in a.txt reads a project file without a model.
+/brain explain count lines in a.txt reviews the choice.
+/brain undo N reverts the learned record only.
+End each request with --consent. No automatic fallback.";
 
 impl Store {
     /// Intercept local composer commands only. Never interpret messages received from a provider.
@@ -143,11 +211,32 @@ impl Store {
         let args: Vec<_> = words.take(1025).collect();
         Some(match args.as_slice() {
             [] | ["help"] => HELP.to_owned(),
+            _ if prompt.chars().any(char::is_control) => {
+                "Use a single line for one Action. Nothing was sent.".into()
+            }
+            ["run" | "explain" | "suggest" | "consult" | "menu", ..]
+                if prompt.trim().contains("  ") =>
+            {
+                "Use single spaces between words. Nothing was sent.".into()
+            }
+            ["skill", parts @ .., "--consent"] => super::skills::Op::parse(parts)
+                .and_then(|op| self.project_skills(thread, &op, true))
+                .map_or_else(|error| format!("Skills · {error}"), |page| page.summary()),
+            ["teach", decision @ .., "--consent"] => super::Teach::parse(decision)
+                .and_then(|choice| self.teach_count(thread, choice, true))
+                .map_or_else(
+                    |error| format!("Actions · {error}"),
+                    |lesson| lesson.summary(),
+                ),
             [op, parts @ .., "--consent"]
                 if parts.len() <= 1022
                     && matches!(
                         *op,
                         "observe"
+                            | "menu"
+                            | "suggest"
+                            | "consult"
+                            | "pick"
                             | "run"
                             | "explain"
                             | "actions"
@@ -172,7 +261,7 @@ impl Store {
     }
 }
 
-fn report(action: &Brain, data: &Value) -> String {
+pub(super) fn report(action: &Brain, data: &Value) -> String {
     let field = |key| data.get(key).and_then(Value::as_str).unwrap_or_default();
     let name = field("action");
     let rev = data
@@ -181,11 +270,21 @@ fn report(action: &Brain, data: &Value) -> String {
         .unwrap_or_default();
     let status = field("status");
     let result = match action {
-        Brain::Run(prompt) => format!(
-            "{prompt}\n{}\nReused {name} · revision {rev} · 0 model tokens",
-            field("text")
-        ),
-        Brain::Observe(..) => format!(
+        Brain::Menu(_) => super::menu::report(data),
+        Brain::Suggest(_) | Brain::Consult(_) => super::suggest::report(data),
+        Brain::Pick(_, 0) => "Skipped. No files read.".into(),
+        Brain::Run(_) | Brain::Pick(..) => {
+            let prompt = if let Brain::Run(prompt) = action {
+                prompt
+            } else {
+                field("request")
+            };
+            format!(
+                "{prompt}\n{}\nReused {name} · revision {rev} · 0 model tokens",
+                field("text")
+            )
+        }
+        _ if action.observing() => format!(
             "Verified {name} · {status} · revision {rev}\nRevert the record with /brain undo {rev} --consent"
         ),
         Brain::Explain(_) => format!(
@@ -244,7 +343,10 @@ fn entries(action: &Brain, data: &Value) -> String {
             let detail = field("content")
                 .or_else(|| field("status"))
                 .unwrap_or_default();
-            format!("{} · {title} · {detail}", metric(row, "revision"))
+            let preview = field("format")
+                .map(|v| format!(" · {v}"))
+                .unwrap_or_default();
+            format!("{} · {title} · {detail}{preview}", metric(row, "revision"))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -257,7 +359,7 @@ fn evidence(data: &Value) -> String {
         .and_then(Value::as_array)
     {
         return format!(
-            "{} verified file examples. Reuse requires consent to read one project file.",
+            "{} verified examples. Reuse requires consent to read the selected project files.",
             samples.len()
         );
     }

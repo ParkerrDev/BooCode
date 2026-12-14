@@ -1,3 +1,4 @@
+pub mod drafts;
 use crate::lock::Lock;
 use crate::{Error, Result, Store, check};
 use serde::{Serialize, de::DeserializeOwned};
@@ -58,12 +59,7 @@ impl Session {
     /// # Errors
     /// Rejects corrupt and oversized session data.
     pub fn load<T: DeserializeOwned>(&self) -> Result<Option<T>> {
-        if !self.file.try_exists()? {
-            return Ok(None);
-        }
-        let file = File::open(&self.file)?;
-        check(file.metadata()?.len() <= LIMIT, "Session exceeds 16 MiB")?;
-        Ok(Some(serde_json::from_reader(file.take(LIMIT))?))
+        read(&self.file)
     }
 
     /// Commit a full window snapshot to an owner-only file.
@@ -82,4 +78,17 @@ impl Session {
         temp.persist(&self.file).map_err(|e| e.error)?;
         Ok(())
     }
+}
+
+pub(crate) fn read<T: DeserializeOwned>(path: &std::path::Path) -> Result<Option<T>> {
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    check(
+        path.symlink_metadata()?.is_file(),
+        "Use a regular session file",
+    )?;
+    let file = File::open(path)?;
+    check(file.metadata()?.len() <= LIMIT, "Session exceeds 16 MiB")?;
+    Ok(Some(serde_json::from_reader(file.take(LIMIT))?))
 }

@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Exercise two installed sync integrations through a disposable private Git hub."""
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import subprocess
+import sys
+import tempfile
+
+APP = Path.home() / '.local/bin/tasto'
+SKILL_DIRS = ('.claude', '.codex', '.config/opencode', '.cursor', '.grok',
+              '.pi/agent', '.qwen', '.gemini/config')
+CLIENTS = {
+    'codex': ('codex', '.codex/config.toml'),
+    'grok': ('grok', '.grok/config.toml'),
+    'opencode': ('opencode', '.config/opencode/opencode.json'),
+    'cursor': ('cursor-agent', '.cursor/mcp.json'),
+    'antigravity': ('agy', '.gemini/config/mcp_config.json'),
+    'copilot': ('copilot', '.copilot/mcp-config.json'),
+    'devin': ('devin', '.config/devin/mcp_config.json'),
+    'gemini': ('gemini', '.gemini/settings.json'),
+    'muse': ('muse', '.config/muse/settings.json'),
+    'pi': ('pi', '.pi/agent/mcp.json'),
+    'qwen': ('qwen', '.qwen/settings.json'),
+    'zed': ('zeditor', '.config/zed/settings.json'),
+    'claude-desktop': ('claude-desktop', '.config/Claude/claude_desktop_config.json'),
+}
+CLONE = Path('.local/share/agent-sync/hub')
+
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value if isinstance(value, str) else json.dumps(value))
+
+
+def machine(home, name, hub):
+    for folder in SKILL_DIRS:
+        (home/folder).mkdir(parents=True, exist_ok=True)
+    programs = home/'.local/bin'
+    programs.mkdir(parents=True)
+    for program, _ in CLIENTS.values():
+        (programs/program).symlink_to('/usr/bin/false')
+    config = home/'.config/agent-sync'
+    write(config/'config.json', {'machine': name, 'remotes': {'hub': hub}})
+    write(config/'secrets.json', {'key': 'private-test-'+name})
+    write(home/'.codex/config.toml', '[mcp_servers.unrelated]\ncommand = "keep"\n')
+    write(home/'skills'/name/'SKILL.md', f'---\nname: {name}\n---\n{name} revision 1\n')
+
+
+def seed(home):
+    write(home/'seed/skills.json', {
+        k: {'owner': k, 'path': '~/skills/'+k} for k in ('studio', 'laptop')
+    })
+    write(home/'seed/mcp.json', {
+        'review': {'agents': list(CLIENTS), 'lazy': False,
+                   'any': {'command': '/bin/echo', 'args': ['{agent}', '{home}', 'first'],
+                           'env': {'LOCAL_VALUE': {'secret': 'key'}}}}
+    })
+
+
+def apply(home, conflict=False):
+    env = {'HOME': str(home), 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+           'TASTO_HOME': str(home/'store'), 'GIT_CONFIG_NOSYSTEM': '1',
+           'OMARCHYCODE_SYNC_SEED': str(home/'seed')}
+    if os.getenv('SSH_AUTH_SOCK'):
+        env['SSH_AUTH_SOCK'] = os.environ['SSH_AUTH_SOCK']
+    result = subprocess.run([APP, 'tool', 'sync', 'apply'], cwd=home, env=env,
+                            capture_output=True, text=True, timeout=70)
+    if result.returncode or 'Hubs reached: hub' not in result.stdout:
+        raise RuntimeError(result.stderr[-380:] or result.stdout[-380:])
+    issues = [line for line in result.stdout.splitlines() if line.startswith('  ! ')]
+    if conflict:
+        assert len(issues) == 1 and 'changed on both sides' in issues[0], issues
+    else:
+        assert not issues, issues
+
+
+def verify(home, machine_name, version, marker):
+    for parent in SKILL_DIRS:
+        for name in ('studio', 'laptop'):
+            skill = home/parent/'skills'/name/'SKILL.md'
+            assert f'{name} revision {version}' in skill.read_text(), skill
+    for agent, (_, config) in CLIENTS.items():
+        raw = (home/config).read_text()
+        if config.endswith('.toml'):
+            import tomllib
+            entry = tomllib.loads(raw)['mcp_servers']['review']
+        else:
+            data = json.loads(raw)
+            if agent == 'opencode':
+                entry = data['mcp']['servers']['review']
+            else:
+                entry = data['context_servers' if agent == 'zed' else 'mcpServers']['review']
+        if agent == 'opencode':
+            assert entry['command'] == ['/bin/echo', agent, str(home), marker]
+            environment = entry['environment']
+        else:
+            assert entry['command'] == '/bin/echo', agent
+            assert entry['args'] == [agent, str(home), marker], agent
+            environment = entry['env']
+        assert environment['LOCAL_VALUE'] == 'private-test-'+machine_name, agent
+    assert 'command = "keep"' in (home/'.codex/config.toml').read_text()
+    diff = subprocess.check_output(['git', 'log', '-p', '--all'], cwd=home/CLONE, text=True)
+    assert 'private-test-' not in diff and str(home) not in diff
+
+
+def edit(home, name, marker):
+    write(home/'skills'/name/'SKILL.md', f'---\nname: {name}\n---\n{name} revision 2\n')
+    path = home/CLONE/'mcp.json'
+    spec = json.loads(path.read_text())
+    spec['review']['any']['args'][-1] = marker
+    write(path, spec)
+
+
+def peer(root):
+    hub = root/'hub.git'
+    home = root/'laptop'
+    machine(home, 'laptop', str(hub))
+    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'master', hub], check=True)
+    print(hub, flush=True)
+    assert input() == 'published'
+    apply(home)
+    verify(home, 'laptop', 1, 'first')
+    edit(home, 'laptop', 'mac-side')
+    print('edited', flush=True)
+    assert input() == 'changed'
+    apply(home, conflict=True)
+    saved = list((home/'.local/share/agent-sync/conflicts').glob('*/mcp.json'))
+    assert len(saved) == 1 and 'mac-side' in saved[0].read_text()
+    verify(home, 'laptop', 2, 'linux-side')
+    apply(home)
+    verify(home, 'laptop', 2, 'linux-side')
+    print('recovered', flush=True)
+    assert input() == 'finished'
+
+
+def receive(proc):
+    if not select.select([proc.stdout], [], [], 90)[0]:
+        raise TimeoutError('No peer response')
+    line = proc.stdout.readline().strip()
+    if not line:
+        raise RuntimeError('Peer closed the test early')
+    return line
+
+
+def run(home, target):
+    assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', target)
+    command = 'PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin python3 -c ' + shlex.quote(Path(__file__).read_text()) + ' --peer'
+    peer_process = subprocess.Popen(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                                     '-o', 'ConnectTimeout=8', '--', target, command],
+                                    text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        remote = receive(peer_process)
+        assert re.fullmatch(r'/[A-Za-z0-9_/.-]+/tasto-sync-[A-Za-z0-9_-]+/hub.git', remote), 'unexpected temporary path'
+        machine(home, 'studio', f'{target}:{remote}')
+        seed(home)
+        apply(home)
+        print('published', file=peer_process.stdin, flush=True)
+        assert receive(peer_process) == 'edited'
+        apply(home)
+        verify(home, 'studio', 1, 'first')
+        edit(home, 'studio', 'linux-side')
+        apply(home)
+        print('changed', file=peer_process.stdin, flush=True)
+        assert receive(peer_process) == 'recovered'
+        apply(home)
+        verify(home, 'studio', 2, 'linux-side')
+        head = subprocess.check_output(['git','rev-parse','HEAD'],cwd=home/CLONE)
+        apply(home)
+        assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=home/CLONE) == head
+        print('finished', file=peer_process.stdin, flush=True)
+        assert peer_process.wait(timeout=10) == 0
+        print('Both installed integrations converged across 8 skill folders and 13 MCP client configurations.')
+        print('Conflict recovery, per-device paths, secret isolation, unrelated entries and repeat sync passed.')
+    finally:
+        peer_process.stdin.close()
+        if peer_process.poll() is None:
+            try:
+                peer_process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                peer_process.terminate()
+                peer_process.wait(timeout=5)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    if not __debug__ or len(sys.argv) != 2:
+        sys.exit('usage: bin/check-device-sync MAC_SSH_ALIAS')
+    with tempfile.TemporaryDirectory(prefix='tasto-sync-') as folder:
+        if sys.argv[1] == '--peer':
+            peer(Path(folder))
+        else:
+            run(Path(folder), sys.argv[1])

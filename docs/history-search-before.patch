@@ -1,0 +1,242 @@
+--- a/desktop/src/find.rs
++++ b/desktop/src/find.rs
+@@ -191,7 +191,7 @@
+                 if !self.find.changed(self.display.chat.plain) {
+                     self.find.step(back);
+                     self.find.announce(tx);
+-                    self.land_match(id, None, tx);
++                    self.land_match(id, tx);
+                 }
+             }
+             Input::Retry => {
+@@ -229,8 +229,6 @@
+             return changed;
+         };
+         let reply = self.find.status == Status::Reply;
+-        let landing =
+-            self.find.landing && self.reading.get(&id).is_some_and(|r| r.before.is_none());
+         self.find.status = Status::Ready;
+         let cancel = Arc::new(AtomicBool::new(false));
+         let scan = Scan {
+@@ -252,7 +250,7 @@
+                 Event::ThreadMatches(if reply {
+                     Some(scan.reply())
+                 } else {
+-                    scan.run(store, landing).ok()
++                    scan.run(store).ok()
+                 })
+             })
+             .is_ok()
+@@ -276,7 +274,7 @@
+         {
+             return;
+         }
+-        let Some(mut results) = results else {
++        let Some(results) = results else {
+             tx.announce("Search failed", rune::LiveRegion::Polite);
+             self.find.status = Status::Failed;
+             return;
+@@ -285,21 +283,15 @@
+             .reading
+             .get(&id)
+             .and_then(|r| r.map.visible.first().copied());
+-        let page = results.page.take().filter(|_| {
+-            self.find.status != Status::Pending
+-                && self.pending.read == crate::RequestState::Idle
+-                && !self.pending.write
+-                && self.reading.get(&id).is_some_and(|r| r.before.is_none())
+-        });
+         self.find.replace(results, top);
+         if self.find.landing {
+             self.find.announce(tx);
+         }
+         self.find.landing &= !self.find.results.hits.is_empty();
+-        self.land_match(id, page, tx);
+-    }
+-
+-    fn land_match(&mut self, id: i64, target: Option<Box<crate::worker::History>>, tx: &mut Tx) {
++        self.land_match(id, tx);
++    }
++
++    fn land_match(&mut self, id: i64, tx: &mut Tx) {
+         let Some(hit) = self.find.results.hits.get(self.find.selected) else {
+             return;
+         };
+@@ -327,13 +319,7 @@
+         self.find.landing = false;
+         if !loaded || read.before != page.before {
+             let before = hit.before;
+-            if let Some(target) = target.filter(|h| h.before == before) {
+-                self.position_page(id, before);
+-                self.data.histories.insert(id, *target);
+-                self.check_reading_source();
+-            } else {
+-                self.read_page(id, before);
+-            }
++            self.read_page(id, before);
+             self.reading.entry(id).or_default().match_row.set(Some(row));
+         } else {
+             tx.scroll_center_highlight_in_instant(read.key(id), row, "current-match");
+--- a/desktop/src/find/index.rs
++++ b/desktop/src/find/index.rs
+@@ -38,7 +38,6 @@
+     pub hits: Vec<Hit>,
+     pub partial: bool,
+     pub reply_only: bool,
+-    pub(super) page: Option<Box<crate::worker::History>>,
+ }
+ 
+ impl Matches {
+@@ -71,7 +70,7 @@
+         matches
+     }
+ 
+-    pub fn run(&self, store: &Store, landing: bool) -> omarchycode::Result<Matches> {
++    pub fn run(&self, store: &Store) -> omarchycode::Result<Matches> {
+         let mut matches = Matches::default();
+         let mut bytes = 0usize;
+         let more = store.visit_desktop_pages(self.thread, |before, page| {
+@@ -83,22 +82,6 @@
+         })?;
+         matches.partial |= more;
+         matches.hits.sort_by_key(|hit| hit.row);
+-        // A single offscreen hit has a known destination. Fetch its full
+-        // page here so the UI can scroll there without another worker round trip.
+-        if landing
+-            && !matches.partial
+-            && !self.cancel.load(Ordering::Relaxed)
+-            && let [hit] = matches.hits.as_slice()
+-            && hit.before.is_some()
+-            && let Row::Saved(id) = hit.row
+-            && let Ok(page) = crate::worker::History::read(store, self.thread, hit.before)
+-            && page
+-                .messages
+-                .iter()
+-                .any(|m| m.id == id && m.version == hit.version)
+-        {
+-            matches.page = Some(Box::new(page));
+-        }
+         Ok(matches)
+     }
+ 
+--- a/desktop/src/find/tests.rs
++++ b/desktop/src/find/tests.rs
+@@ -278,47 +278,3 @@
+     assert!((rt.scroll_offset_f64(key).context("wrapped hit")?.1 - first).abs() < 1.);
+     Ok(())
+ }
+-
+-#[test]
+-fn one_offscreen_hit_brings_its_page_without_reloading_other_panes() -> Result<()> {
+-    let dir = tempfile::tempdir()?;
+-    let mut rt = fixture(&dir, 2, 200)?;
+-    let store = omarchycode::Store::at(dir.path())?;
+-    let search = scan("Reply 100");
+-    let results = search.run(&store, true)?;
+-    assert!(results.page.is_some());
+-    assert!(search.run(&store, false)?.page.is_none());
+-    assert!(scan("Reply 20").run(&store, true)?.page.is_none());
+-    assert!(scan("Reply 199").run(&store, true)?.page.is_none());
+-    let other = rt
+-        .state
+-        .data
+-        .histories
+-        .get(&2)
+-        .context("second pane")?
+-        .messages
+-        .as_ptr();
+-    rt.update(|s, tx| {
+-        s.thread_find(Input::Open, tx);
+-        s.find.field.text = search.query.clone();
+-        s.find.changed(false);
+-        s.find.status = Status::Ready;
+-        s.find.running = Some(search.cancel);
+-        s.thread_matches(Some(results), tx);
+-    });
+-    assert!(matches!(rt.state.pending.read, crate::RequestState::Idle));
+-    let page = rt.state.data.histories.get(&1).context("selected pane")?;
+-    assert!(page.before.is_some() && page.messages.iter().any(|m| m.id == 200));
+-    assert_eq!(
+-        other,
+-        rt.state
+-            .data
+-            .histories
+-            .get(&2)
+-            .context("second pane")?
+-            .messages
+-            .as_ptr()
+-    );
+-    assert!(rt.state.find.results.page.is_none());
+-    Ok(())
+-}
+--- a/desktop/src/worker.rs
++++ b/desktop/src/worker.rs
+@@ -30,23 +30,6 @@
+     pub anchors: Vec<i64>,
+ }
+ 
+-impl History {
+-    pub fn read(store: &Store, id: i64, before: Option<i64>) -> omarchycode::Result<Self> {
+-        let (messages, older) = store.desktop_page(id, before)?;
+-        Ok(Self {
+-            transfers: store.transfers(id, before)?,
+-            before,
+-            older,
+-            anchors: if before.is_some() || older.is_some() {
+-                store.turn_anchors(id)?
+-            } else {
+-                Vec::new()
+-            },
+-            messages,
+-        })
+-    }
+-}
+-
+ impl Data {
+     pub fn default_provider(&self) -> String {
+         let available = &self.overview.providers;
+@@ -62,7 +45,21 @@
+     pub fn read(store: &Store, windows: &[(i64, Option<i64>)]) -> omarchycode::Result<Self> {
+         let mut histories = BTreeMap::new();
+         for &(id, before) in windows.iter().take(crate::layout::SLOTS.len()) {
+-            histories.insert(id, History::read(store, id, before)?);
++            let (messages, older) = store.desktop_page(id, before)?;
++            histories.insert(
++                id,
++                History {
++                    transfers: store.transfers(id, before)?,
++                    before,
++                    older,
++                    anchors: if before.is_some() || older.is_some() {
++                        store.turn_anchors(id)?
++                    } else {
++                        Vec::new()
++                    },
++                    messages,
++                },
++            );
+         }
+         let settings = store.settings()?;
+         let mut overview = store.snapshot()?;
+--- a/desktop/src/reading.rs
++++ b/desktop/src/reading.rs
+@@ -77,11 +77,6 @@
+     }
+ 
+     pub fn read_page(&mut self, id: i64, before: Option<i64>) {
+-        self.position_page(id, before);
+-        self.refresh();
+-    }
+-
+-    pub(crate) fn position_page(&mut self, id: i64, before: Option<i64>) {
+         let reading = self.reading.entry(id).or_default();
+         if let Some(next) = before {
+             if let Some(current) = reading.before {
+@@ -102,6 +97,7 @@
+         reading.match_row = Rc::default();
+         reading.before = before;
+         reading.position = Rc::default();
++        self.refresh();
+     }
+ 
+     pub fn track_threads(&mut self) {

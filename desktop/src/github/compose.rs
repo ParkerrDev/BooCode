@@ -38,10 +38,12 @@ impl Form {
 
 impl Studio {
     pub fn github_composing(&self) -> bool {
-        self.panel == Some(Panel::Github) && self.github.form.is_some()
+        self.panel == Some(Panel::Github)
+            && (self.github.form.is_some() || self.github.editor.is_some())
     }
 
     pub fn cancel_github(&mut self) {
+        self.github.editor = None;
         self.github.form = None;
         self.name.clear();
         self.field.clear();

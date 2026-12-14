@@ -3,3 +3,6 @@
 **/.build/
 **/xtool/
 *.swp
+.netlify/
+
+__pycache__/

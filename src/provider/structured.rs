@@ -1,6 +1,6 @@
 use super::{Request, missing};
 use crate::{
-    Error, Output, Result, check,
+    Error, Output, Result, Tool, ToolState, check,
     rpc::{self, invalid, string},
 };
 use serde_json::{Value, json};
@@ -63,7 +63,10 @@ fn request(req: &Request) -> Result<Call> {
         .watch
         .as_ref()
         .map_or_else(|| "test".to_owned(), |watch| watch.turn.clone());
-    let text = req.watch.as_ref().map_or(&req.text, |watch| &watch.prompt);
+    let text = req.watch.as_ref().map_or_else(
+        || std::borrow::Cow::Borrowed(req.text.as_str()),
+        crate::turn::Watch::provider_prompt,
+    );
     let mut body = json!({"version":1,"id":id,"op":"turn","text":text});
     let fields = body.as_object_mut().ok_or_else(missing)?;
     if let Some(watch) = &req.watch
@@ -72,6 +75,13 @@ fn request(req: &Request) -> Result<Call> {
         fields.insert("session".into(), json!(session));
     } else if req.delegated {
         fields.insert("text".into(), json!(req.text));
+    }
+    if let Some(files) = &req.files {
+        let prompt = fields
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(missing)?;
+        fields.insert("text".into(), json!(files.include(prompt)));
     }
     let mut args = req.profile.args.iter();
     if args.any(|arg| matches!(arg.as_str(), "-m" | "--model"))
@@ -114,17 +124,30 @@ impl Stream {
                 )?;
                 emit(Output::Preview(text));
             }
-            "tool" => emit(Output::Progress(&format!(
-                "Tool {} started",
-                label(v, "name")?
+            "tool" => emit(Output::Tool(&Tool::new(
+                label(v, "name")?,
+                ToolState::Running,
             ))),
-            "tool_done" => emit(Output::Tool {
-                name: label(v, "name")?,
-                failed: v
+            "tool_done" => {
+                let failed = v
                     .get("failed")
                     .and_then(Value::as_bool)
-                    .ok_or_else(|| invalid("Missing tool status"))?,
-            }),
+                    .ok_or_else(|| invalid("Missing tool status"))?;
+                let state = if failed {
+                    ToolState::Failed
+                } else {
+                    ToolState::Completed
+                };
+                let mut tool = Tool::new(label(v, "name")?, state);
+                if let Some(lines) = v.get("lines").and_then(Value::as_u64) {
+                    tool.detail = if lines == 1 {
+                        "1 line".into()
+                    } else {
+                        format!("{lines} lines")
+                    };
+                }
+                emit(Output::Tool(&tool));
+            }
             "progress" => emit(Output::Progress(label(v, "message")?)),
             "usage" => {
                 let mut stats = serde_json::Map::new();
@@ -172,7 +195,11 @@ impl Stream {
     }
 }
 
-async fn permission(req: &Request, what: &str, emit: &mut impl FnMut(Output<'_>)) -> Result<bool> {
+pub(super) async fn permission(
+    req: &Request,
+    what: &str,
+    emit: &mut impl FnMut(Output<'_>),
+) -> Result<bool> {
     let Some(watch) = &req.watch else {
         return Ok(false);
     };
@@ -182,7 +209,7 @@ async fn permission(req: &Request, what: &str, emit: &mut impl FnMut(Output<'_>)
     };
     emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(
-        "Permission requested · {what}\nReview with pbraincode permission {}",
+        "Permission requested · {what}\nReview with tasto permission {}",
         req.thread
     )));
     let result = watch.wait_for_decision(&request.ticket).await;

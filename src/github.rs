@@ -1,6 +1,14 @@
 //! Repository-scoped GitHub views shared by the desktop and terminal.
+pub(crate) mod created;
 mod links;
+pub mod sharing;
+pub(crate) mod watch;
+pub use watch::ReviewWatch;
+mod search;
+mod views;
 pub use links::LinkedItem;
+pub use search::{Filter, Listing, Sort};
+pub use views::{Read, SavedView, ViewChange, ViewList};
 mod publish;
 use crate::{
     Result, Store,
@@ -14,7 +22,7 @@ pub use publish::{Inline, Method, Publication, Side, Verdict};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Section {
     #[default]
@@ -30,7 +38,7 @@ pub enum Section {
     Commits,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
     #[default]
@@ -39,7 +47,7 @@ pub enum State {
     All,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub struct Query {
     pub section: Section,
     pub number: u64,
@@ -75,6 +83,9 @@ pub struct Page {
     pub query: Query,
     pub entries: Vec<Entry>,
     pub more: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches: Option<u64>,
+    pub incomplete: bool,
 }
 
 impl Query {
@@ -173,7 +184,28 @@ impl Store {
         query: Query,
         expected: Option<&str>,
     ) -> Result<Page> {
-        query.validate()?;
+        self.github_filtered(
+            project,
+            folder,
+            &Listing {
+                query,
+                filter: Filter::default(),
+            },
+            expected,
+        )
+    }
+
+    /// Fetch a list using the selected repository's filters, or an unfiltered detail.
+    /// # Errors
+    /// Rejects cross-repository navigation, invalid filters and failed GitHub reads.
+    pub fn github_filtered(
+        &self,
+        project: i64,
+        folder: Option<&str>,
+        listing: &Listing,
+        expected: Option<&str>,
+    ) -> Result<Page> {
+        listing.validate()?;
         let repo = self.github_repo(project, folder)?;
         check(
             expected.is_none_or(|value| value == repo),
@@ -182,7 +214,13 @@ impl Store {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(fetch(repo, query))
+            .block_on(async {
+                if listing.filter == Filter::default() {
+                    fetch(repo, listing.query).await
+                } else {
+                    listing.search(repo).await
+                }
+            })
     }
 }
 
@@ -261,8 +299,20 @@ fn clean(text: &mut String) {
 async fn fetch(repo: String, query: Query) -> Result<Page> {
     let (url, filter) = endpoint(&format!("repos/{repo}"), query).await?;
     let rows: Vec<Option<Entry>> = serde_json::from_value(read(&url, &filter).await?)?;
+    page(repo, query, rows, None, false)
+}
+
+fn page(
+    repo: String,
+    query: Query,
+    rows: Vec<Option<Entry>>,
+    matches: Option<u64>,
+    incomplete: bool,
+) -> Result<Page> {
     check(rows.len() <= 20, "Oversized GitHub page")?;
-    let more = rows.len() == 20;
+    let more = matches.map_or(rows.len() == 20, |n| {
+        u64::from(query.page).saturating_mul(20) < n.min(1000)
+    });
     let mut entries = Vec::new();
     for mut item in rows.into_iter().flatten() {
         if query.list() {
@@ -289,6 +339,8 @@ async fn fetch(repo: String, query: Query) -> Result<Page> {
         query,
         entries,
         more,
+        matches,
+        incomplete,
     })
 }
 
@@ -300,7 +352,10 @@ impl Store {
         if words.next() != Some("/github") {
             return self.brain_command(thread, prompt);
         }
-        let args: Vec<_> = words.take(5).collect();
+        if prompt.len() > 2048 {
+            return Some("GitHub · Shorten your search".into());
+        }
+        let args: Vec<_> = words.take(2048).collect();
         if args.as_slice() == ["links"] {
             return Some(match self.github_links(thread) {
                 Ok(rows) => {
@@ -312,6 +367,9 @@ impl Store {
                             item.last_checked(),
                             item.url
                         ));
+                        if let Some(latest) = item.watch.and_then(|w| w.latest) {
+                            parts.push(latest);
+                        }
                     }
                     parts.join("\n")
                 }
@@ -320,14 +378,13 @@ impl Store {
         }
         if matches!(args.as_slice(), [] | ["help"]) {
             return Some(format!(
-                "GitHub · /github pulls · /github pr 123 · /github links\n{}",
+                "GitHub · /github pulls · /github pr 123 · /github links\n/github views · /github view ID · /github pulls --sort updated --search review-requested:@me\n{}",
                 usage()
             ));
         }
-        let result = Query::parse(&args).and_then(|q| {
-            let t = self.thread_by_id(thread)?;
-            self.github(t.project, t.folder.as_deref(), q, None)
-        });
+        let result = self
+            .thread_by_id(thread)
+            .and_then(|t| self.github_read(t.project, t.folder.as_deref(), &args));
         Some(match result {
             Ok(page) => page.report(),
             Err(e) => format!("GitHub · {e}"),
@@ -336,11 +393,34 @@ impl Store {
 }
 
 impl Page {
+    #[must_use]
+    pub fn match_label(&self) -> Option<String> {
+        let total = self.matches?;
+        let count = if total == 1 {
+            "1 match".into()
+        } else {
+            format!("{total} matches")
+        };
+        let cap = if total > 1000 {
+            " · first 1,000 available"
+        } else {
+            ""
+        };
+        let partial = if self.incomplete {
+            " · partial results, retry"
+        } else {
+            ""
+        };
+        Some(format!("{count}{cap}{partial}"))
+    }
     fn report(&self) -> String {
         let mut lines = vec![format!(
             "GitHub · {} · {:?} · page {}",
             self.repo, self.query.section, self.query.page
         )];
+        if let Some(note) = self.match_label() {
+            lines.push(note);
+        }
         for entry in self.entries.iter().take(20) {
             let number = entry.number.map_or_else(String::new, |n| format!("#{n}  "));
             lines.push(format!("{number}{}\n{}", entry.title, entry.detail));

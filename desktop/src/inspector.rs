@@ -30,11 +30,13 @@ impl Studio {
         })
     }
 
-    pub fn inspector_view(&self) -> El {
+    pub fn inspector_view(&self, frame: crate::frame::Frame) -> El {
         let c = self.data.colors;
-        let title = row()
+        let title = frame
+            .band(row())
             .center_y()
-            .h(48.)
+            .pr(frame.trailing)
+            .h(crate::frame::HEIGHT)
             .child(text("Workspace").font(TITLE).color(c.text).grow(1.))
             .child(small(
                 "inspect-side",
@@ -51,12 +53,14 @@ impl Studio {
             c,
             Action::Show(Panel::Changes),
         ));
-        col()
-            .w(265.)
-            .h_full()
-            .px(8.)
-            .child(title)
-            .child(scroll("workspace-info").child(sheet))
+        row().h_full().child(self.edge(true)).child(
+            col()
+                .w(self.splits.inspector() - 5.)
+                .h_full()
+                .px(8.)
+                .child(title)
+                .child(scroll("workspace-info").child(sheet)),
+        )
     }
 
     fn inspector_sheet(&self) -> El {

@@ -1,7 +1,7 @@
 //! Read-only GitHub workflow monitoring and scoped delivery.
 mod github;
 pub(crate) use github::get;
-pub(crate) use routes::origin_repo;
+pub(crate) use routes::{claim_created, origin_repo};
 pub(crate) mod inbox;
 mod routes;
 mod sync;
@@ -159,6 +159,7 @@ impl Store {
 
     /// Keep polling for the lifetime of this process. No GitHub access without an enabled project.
     pub fn monitor_actions(&self) {
+        self.monitor_reviews();
         let store = self.clone();
         std::thread::spawn(move || {
             for _ in 0..u32::MAX {

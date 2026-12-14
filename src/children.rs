@@ -76,7 +76,7 @@ fn launch(store: &Store, parent: i64, provider: &str, mut args: &[String]) -> Re
         return background(store, child, &prompt);
     }
     writeln!(io::stderr(), "Thread {child}")?;
-    send(store, child, &prompt)
+    send(store, child, &prompt, &[])
 }
 
 fn background(store: &Store, child: i64, prompt: &str) -> Result<()> {
@@ -84,6 +84,7 @@ fn background(store: &Store, child: i64, prompt: &str) -> Result<()> {
         .arg("send")
         .arg(child.to_string())
         .arg("-")
+        .env("TASTO_HOME", store.directory())
         .env("PBRAINCODE_HOME", store.directory())
         .process_group(0)
         .stdin(Stdio::piped())

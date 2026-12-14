@@ -41,6 +41,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert signer == digest(second) and path == exact
         assert ent['application-identifier'] == 'Team.'+app
         exact.write_bytes(profile(app, ['phone'], [first, second]))
+        _, selected, ent = provision('phone', ids, xcode_team=True)
+        assert selected == exact and ent['com.apple.developer.team-identifier'] == 'Team'
+        other = profiles/'different-team.mobileprovision'
+        other.write_bytes(profile(app, ['phone'], [second]).replace(b'Team', b'Another'))
+        try:
+            provision('phone', ids, xcode_team=True)
+        except SystemExit as err:
+            assert 'Several development teams' in str(err)
+        else:
+            raise AssertionError('Xcode must require one team')
+        other.unlink()
         for device, reason in [('phone', 'Several'), ('unpaired', 'No valid')]:
             try:
                 provision(device, ids)

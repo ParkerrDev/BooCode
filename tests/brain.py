@@ -14,13 +14,17 @@ def rpc_fixture():
     assert sys.argv[1:] == ['rpc']
     assert 'private-marker' not in os.environ.values()
     req = json.loads(input())
+    if req["op"] == "actions":
+        active = dict(action="count-lines", revision=1, status="active")
+        print(json.dumps(dict(version=1, id=req["id"], type="result", data=dict(actions=[active]))))
+        return
     assert req['version']==1 and req['id'] and req['consent'] is True
     op=req['op']
     log=Path("shared.jsonl")
     old=log.read_text().splitlines() if log.exists() else []
     with log.open('a') as stream:
         print(json.dumps(req),file=stream)
-    result=dict(action='lines',revision=1)
+    result=dict(action='count-lines',revision=1)
     if op=='observe':
         assert set(req)=={'version','id','op','source','text','steps','answer','consent'}
         [step]=req['steps']
@@ -30,7 +34,10 @@ def rpc_fixture():
         result.update(status='active' if old else 'candidate',verified=True)
     elif op=='run':
         assert len(old)>=2
-        result.update(text=str(len(Path(req['text'].split()[-1]).read_text().splitlines())),inference=0,tokens=0)
+        lines = len(Path(req['text'].split()[-1]).read_text().splitlines())
+        if Path('wrong-count').exists():
+            lines += 1
+        result.update(text=str(lines),inference=0,tokens=0)
     elif op=='undo':
         assert req['revision']==1
     else:
@@ -83,6 +90,11 @@ print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
     cli('undo',last)
     cli('brain','observe',thread,'lines','b.txt','--consent',fail=True)
     provider.unlink()
+    if not live:
+        (project/'wrong-count').touch()
+        error = cli('brain','run',thread,'count lines in c.txt','--consent',fail=True)
+        assert 'disagreed' in error, error
+        (project/'wrong-count').unlink()
     result=json.loads(cli('brain','run',thread,'count lines in c.txt','--consent'))
     assert result['text']=='4' and result['inference']==result['tokens']==0
     assert counter.read_text().splitlines()==['call','call']
@@ -93,7 +105,7 @@ print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
         assert explanation['status']=='active', explanation
         print(dict(replay=result, provider_calls=2))
     else:
-        assert len((project/'shared.jsonl').read_text().splitlines())==3
+        assert len((project/'shared.jsonl').read_text().splitlines())==4
     cli('brain','undo',thread,str(result['revision']),'--consent')
     if live:
         cli('brain','run',thread,'count lines in c.txt','--consent',fail=True)
@@ -102,7 +114,7 @@ print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
         cli('brain','observe',thread,'lines',path,'--consent',fail=True)
     cli('brain','observe',thread,'elevate','a.txt','--consent',fail=True)
     if not live:
-        assert len((project/'shared.jsonl').read_text().splitlines())==4
+        assert len((project/'shared.jsonl').read_text().splitlines())==5
 
 
 

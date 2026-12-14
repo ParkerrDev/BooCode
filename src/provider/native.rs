@@ -1,0 +1,384 @@
+mod claude;
+mod creation;
+use super::{Request, missing};
+use crate::{MAX_REPLY_BYTES, Output, Result, Tool, ToolState, check, rpc::invalid};
+use serde_json::Value;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    process::{ChildStdin, ChildStdout},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Format {
+    Claude,
+    OpenCode,
+}
+
+impl Format {
+    pub fn detect(req: &Request) -> Option<Self> {
+        req.watch.as_ref()?;
+        let (first, mut rest) = req.profile.args.split_first()?;
+        let format = match (req.profile.command.as_str(), first.as_str()) {
+            ("claude", "-p") => Self::Claude,
+            ("opencode", "run") => Self::OpenCode,
+            _ => return None,
+        };
+        for _ in 0..3 {
+            let [flag, value, tail @ ..] = rest else {
+                break;
+            };
+            match flag.as_str() {
+                "--model" => (),
+                "--effort" if format == Self::Claude => (),
+                "--tools" if format == Self::Claude && value.is_empty() => (),
+                _ => return None,
+            }
+            rest = tail;
+        }
+        rest.is_empty().then_some(format)
+    }
+
+    pub fn notices(self, req: &Request) -> bool {
+        self == Self::Claude
+            && req.link_pulls
+            && req.watch.as_ref().is_some_and(|w| w.inbox.is_some())
+    }
+
+    pub fn flags(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude => &[
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+            ],
+            Self::OpenCode => &["--format", "json"],
+        }
+    }
+}
+
+fn item<'a>(v: &'a Value, path: &str) -> Result<&'a str> {
+    v.pointer(path)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("Incomplete provider event"))
+}
+
+/// Everything Claude's first API request read: fresh, cache-written and cached input.
+fn first_request(v: &Value) -> Option<u64> {
+    let usage = v.pointer("/event/message/usage")?;
+    let part = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or_default();
+    let fresh = usage.get("input_tokens")?.as_u64()?;
+    fresh
+        .checked_add(part("cache_creation_input_tokens"))?
+        .checked_add(part("cache_read_input_tokens"))
+}
+
+fn elapsed(v: &Value) -> Option<u32> {
+    let start = v.pointer("/time/start")?.as_u64()?;
+    let end = v.pointer("/time/end")?.as_u64()?;
+    u32::try_from(end.checked_sub(start)?).ok()
+}
+
+#[derive(Default)]
+struct Answer {
+    text: String,
+    emitted: usize,
+    finished: bool,
+    in_step: bool,
+    measured: bool,
+}
+
+impl Answer {
+    fn preview(&mut self, delta: &str, emit: &mut impl FnMut(Output<'_>)) -> Result<()> {
+        self.emitted = self.emitted.saturating_add(delta.len());
+        check(self.emitted <= MAX_REPLY_BYTES, "Reply exceeds size limit")?;
+        emit(Output::Preview(delta));
+        Ok(())
+    }
+
+    fn claude(&mut self, v: &Value, emit: &mut impl FnMut(Output<'_>)) -> Result<()> {
+        let kind = item(v, "/type")?;
+        check(
+            !self.finished || matches!(kind, "system" | "command_lifecycle"),
+            "Data after Claude result",
+        )?;
+        match kind {
+            "stream_event"
+                if !self.measured
+                    && v.pointer("/event/type").and_then(Value::as_str)
+                        == Some("message_start") =>
+            {
+                if let Some(tokens) = first_request(v) {
+                    self.measured = true;
+                    emit(Output::Context(tokens));
+                }
+            }
+            "stream_event"
+                if v.pointer("/event/delta/type").and_then(Value::as_str) == Some("text_delta") =>
+            {
+                if let Some(text) = v.pointer("/event/delta/text").and_then(Value::as_str) {
+                    self.preview(text, emit)?;
+                }
+            }
+            "assistant" | "user" => {
+                if let Some(parts) = v.pointer("/message/content").and_then(Value::as_array) {
+                    for part in parts.iter().take(4096) {
+                        if let Some(tool) = claude_tool(kind, part, v)? {
+                            emit(Output::Tool(&tool));
+                        }
+                    }
+                }
+            }
+            "result" => {
+                check(
+                    item(v, "/subtype")? == "success"
+                        && v.get("is_error").and_then(Value::as_bool) != Some(true),
+                    "Claude Code did not complete the turn. Check account and model settings.",
+                )?;
+                let text = item(v, "/result")?;
+                check(text.len() <= MAX_REPLY_BYTES, "Reply exceeds size limit")?;
+                text.clone_into(&mut self.text);
+                self.finished = true;
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
+    fn opencode(&mut self, v: &Value, emit: &mut impl FnMut(Output<'_>)) -> Result<()> {
+        match item(v, "/type")? {
+            "step_start" => {
+                self.in_step = true;
+                self.finished = false;
+            }
+            "step_finish" => {
+                let reason = item(v, "/part/reason")?;
+                self.finished = match reason {
+                    "stop" | "end_turn" => true,
+                    "tool-calls" => false,
+                    _ => return Err(invalid("OpenCode stopped early")),
+                };
+                self.in_step = false;
+            }
+            "tool_use" => {
+                self.finished = false;
+                let tool = opencode_tool(v.get("part").ok_or_else(missing)?)?;
+                emit(Output::Tool(&tool));
+            }
+            "text" => {
+                let delta = item(v, "/part/text")?;
+                self.finished = false;
+                if !self.text.is_empty() {
+                    self.preview("\n\n", emit)?;
+                    self.text.push_str("\n\n");
+                }
+                self.preview(delta, emit)?;
+                self.text.push_str(delta);
+            }
+            "error" => {
+                return Err(invalid(
+                    "OpenCode failed. Check account, model and project settings.",
+                ));
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<String> {
+        check(
+            self.finished
+                && !self.in_step
+                && !self.text.trim().is_empty()
+                && !self.text.contains('\0'),
+            "Provider ended without a complete reply",
+        )?;
+        Ok(self.text)
+    }
+}
+
+fn claude_tool(role: &str, part: &Value, event: &Value) -> Result<Option<Tool>> {
+    let tool = match (role, part.get("type").and_then(Value::as_str)) {
+        ("assistant", Some("tool_use")) => {
+            let mut t = Tool::new(item(part, "/name")?, ToolState::Running);
+            t.include_file(part.pointer("/input/file_path").and_then(Value::as_str));
+            t.identify(item(part, "/id")?)
+        }
+        ("user", Some("tool_result")) => {
+            let state = if event
+                .pointer("/tool_use_result/interrupted")
+                .and_then(Value::as_bool)
+                == Some(true)
+            {
+                ToolState::Interrupted
+            } else if part.get("is_error").and_then(Value::as_bool) == Some(true)
+                || event
+                    .pointer("/tool_use_result/exitCode")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|code| code != 0)
+            {
+                ToolState::Failed
+            } else {
+                ToolState::Completed
+            };
+            Tool::new("Tool", state).identify(item(part, "/tool_use_id")?)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(tool))
+}
+
+fn opencode_tool(part: &Value) -> Result<Tool> {
+    let state = part.get("state").ok_or_else(missing)?;
+    let status = match item(state, "/status")? {
+        "completed" => ToolState::Completed,
+        "pending" | "running" => ToolState::Running,
+        "denied" => ToolState::Declined,
+        "cancelled" => ToolState::Interrupted,
+        "error" | "failed" => ToolState::Failed,
+        _ => return Err(invalid("Unknown OpenCode tool state")),
+    };
+    let mut tool = Tool::new(item(part, "/tool")?, status);
+    tool.include_file(
+        state
+            .pointer("/input/path")
+            .or_else(|| state.pointer("/input/filePath"))
+            .and_then(Value::as_str),
+    );
+    if matches!(tool.name.as_str(), "shell" | "bash")
+        && status == ToolState::Completed
+        && let Some(exit) = creation::metadata(state)
+            .and_then(|m| m.get("exit"))
+            .and_then(Value::as_i64)
+    {
+        if exit != 0 {
+            tool.state = ToolState::Failed;
+        }
+        tool.detail = format!("Exit {exit}");
+    }
+    tool.elapsed_ms = elapsed(state);
+    Ok(tool.identify(item(part, "/callID").or_else(|_| item(part, "/id"))?))
+}
+
+pub(super) async fn read(
+    pipe: ChildStdout,
+    duplex: Option<(ChildStdin, String)>,
+    req: &Request,
+    format: Format,
+    mut emit: impl FnMut(Output<'_>),
+) -> Result<String> {
+    let mut lines = BufReader::new(pipe.take(33_554_433)).lines();
+    let watch = req.watch.as_ref().ok_or_else(missing)?;
+    let mut hooks = match duplex {
+        Some(pair) => Some(claude::Hook::open(pair, &mut lines).await?),
+        None => None,
+    };
+    let mut calls = creation::Calls::default();
+    let mut checks = crate::github::created::Checks::default();
+    let mut answer = Answer::default();
+    for _ in 0..262_144 {
+        let line = tokio::select! {
+            ()=checks.next(watch,&mut emit), if checks.pending()=>continue,
+            line=lines.next_line()=>line?,
+        };
+        let Some(line) = line else {
+            check(
+                lines.get_ref().get_ref().limit() > 0,
+                "Provider stream exceeded 32 MiB",
+            )?;
+            let reply = answer.finish()?;
+            checks.finish(watch, &mut emit).await;
+            return Ok(reply);
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let v = serde_json::from_str(&line)
+            .map_err(|_| invalid("Invalid structured provider response"))?;
+        match format {
+            Format::Claude => answer.claude(&v, &mut emit)?,
+            Format::OpenCode => answer.opencode(&v, &mut emit)?,
+        }
+        if answer.finished {
+            hooks = None;
+        } else if let Some(hook) = &mut hooks {
+            hook.event(watch, &v, &mut emit).await?;
+        }
+        if req.link_pulls
+            && let Some(item) = calls.process(format, &v)
+        {
+            checks.verify(watch, item, &mut emit);
+        }
+    }
+    Err(invalid("Too many provider events"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn text_deltas_and_tool_data_cannot_replace_the_final_reply() -> Result<()> {
+        let mut answer = Answer::default();
+        let mut preview = String::new();
+        let mut log = crate::work::Log::new();
+        let mut emit = |event: Output<'_>| match event {
+            Output::Preview(text) => preview.push_str(text),
+            Output::Tool(t) => {
+                log.record(t);
+            }
+            _ => (),
+        };
+        for event in [
+            json!({"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"private"}}}),
+            json!({"type":"stream_event","event":{"delta":{"type":"text_delta","text":"draft"}}}),
+            json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","id":"a","input":{"file_path":"/private/example.rs"}}]}}),
+            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"private"}]}}),
+            json!({"type":"result","subtype":"success","result":"authoritative"}),
+        ] {
+            answer.claude(&event, &mut emit)?;
+        }
+        assert_eq!(preview, "draft");
+        assert!(log.failed());
+        assert_eq!(answer.finish()?, "authoritative");
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_steps_and_provider_failures_do_not_become_replies() -> Result<()> {
+        let mut answer = Answer::default();
+        let mut emit = |_: Output<'_>| {};
+        answer.opencode(&json!({"type":"text","part":{"text":"interim"}}), &mut emit)?;
+        answer.opencode(
+            &json!({"type":"step_finish","part":{"reason":"tool-calls"}}),
+            &mut emit,
+        )?;
+        assert!(answer.finish().is_err());
+        let mut answer = Answer::default();
+        assert!(
+            answer
+                .opencode(
+                    &json!({"type":"step_finish","part":{"reason":"unknown"}}),
+                    &mut emit,
+                )
+                .is_err()
+        );
+        assert!(
+            answer
+                .claude(
+                    &json!({"type":"result","subtype":"success","result":"failed","is_error":true}),
+                    &mut emit
+                )
+                .is_err()
+        );
+        assert!(
+            answer
+                .opencode(&json!({"type":"error","error":"secret"}), &mut emit)
+                .is_err()
+        );
+        assert!(answer.finish().is_err());
+        Ok(())
+    }
+}

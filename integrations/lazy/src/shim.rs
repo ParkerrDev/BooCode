@@ -55,6 +55,7 @@ struct Incoming {
     /// Set for requests only.
     id: Option<Value>,
     method: String,
+    task: bool,
 }
 
 #[derive(Debug)]
@@ -122,7 +123,15 @@ fn incoming(raw: Vec<u8>, parsed: Option<&Value>) -> Incoming {
         Some(Kind::Response { .. }) => (None, "response".to_owned()),
         Some(Kind::Other) | None => (None, "other".to_owned()),
     };
-    Incoming { raw, id, method }
+    let task = parsed
+        .and_then(|m| m.pointer("/params/task"))
+        .is_some_and(Value::is_object);
+    Incoming {
+        raw,
+        id,
+        method,
+        task,
+    }
 }
 
 impl<W: Write> Shim<W> {
@@ -303,7 +312,7 @@ impl<W: Write> Shim<W> {
         let parsed: Option<Value> = serde_json::from_slice(&raw).ok();
         match self.phase {
             Phase::Lazy => self.lazy(raw, parsed),
-            Phase::Starting => self.enqueue(incoming(raw, parsed.as_ref())),
+            Phase::Starting => self.starting(raw, parsed.as_ref()),
             Phase::Live => self.live(incoming(raw, parsed.as_ref()), parsed.as_ref()),
             Phase::Dead => {
                 if let Some(id) = incoming(raw, parsed.as_ref()).id {
@@ -389,6 +398,28 @@ impl<W: Write> Shim<W> {
             Phase::Starting => self.enqueue(item),
             Phase::Live | Phase::Dead => self.forward(item),
             Phase::Lazy => {}
+        }
+    }
+
+    // No client request has reached the child during its handshake. A
+    // cancellation can remove the request even when the queue is full.
+    fn starting(&mut self, raw: Vec<u8>, parsed: Option<&Value>) {
+        let item = incoming(raw, parsed);
+        if item.id.is_some() || item.method != "notifications/cancelled" {
+            self.enqueue(item);
+            return;
+        }
+        let Some(id) = parsed
+            .and_then(|m| m.pointer("/params/requestId"))
+            .filter(|v| v.is_string() || v.is_i64() || v.is_u64())
+        else {
+            return;
+        };
+        // Task requests use tasks/cancel and initialize cannot be cancelled.
+        if let Some(index) = self.queue.iter().take(QUEUE_MAX).position(|queued| {
+            queued.id.as_ref() == Some(id) && !queued.task && queued.method != "initialize"
+        }) {
+            self.queue.remove(index);
         }
     }
 

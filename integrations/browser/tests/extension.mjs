@@ -6,7 +6,7 @@ import { clean } from "../extension/page.mjs";
 const events = {};
 const on = key => ({ addListener: handler => { events[key] = handler; } });
 const extension = { id: "test", url: "chrome-extension://test/confirm.html" };
-const ready = { type: "ready", actions: ["snapshot", "up", "down", "top", "bottom", "click"] };
+const ready = { type: "ready", actions: ["snapshot", "up", "down", "top", "bottom", "click", "follow"] };
 const tabId = 13;
 let fixture;
 
@@ -65,6 +65,7 @@ globalThis.chrome = {
   tabs: { onRemoved: on("removed"), onUpdated: on("updated"), onReplaced: on("replaced") },
   runtime: {
     id: extension.id, onMessage: on("popup"),
+    sendMessage: async data => { fixture.notice = data; },
     getURL: path => "chrome-extension://test/" + path,
     connectNative: name => {
       assert.equal(name, "dev.parkerr.omarchycode");
@@ -239,4 +240,58 @@ test("one confirmation opens the exact link once and ends sharing", async () => 
   assert.equal((await popup("approve", id)).status, "expired");
   assert.deepEqual(fixture.opened, [fixture.anchor.href]);
   assert.equal(fixture.badges.at(-1), "");
+});
+
+async function follow() {
+  await share();
+  const content = (await send("snapshot")).result.untrustedPageContent;
+  const target = content.links[0].id;
+  await events.message({ id: 0, action: "follow", target });
+  assert.equal(fixture.outbound.length, 1);
+  assert.equal((await popup("preview")).id, target);
+  return target;
+}
+
+for (const status of ["opened", "changed", "denied", "stopped", "expired"]) {
+  test("follow reports " + status + " to the waiting client", async t => {
+    const id = await follow();
+    if (status === "changed") fixture.anchor.innerText = "different";
+    if (status === "expired") t.mock.method(Date, "now", () => Number.MAX_SAFE_INTEGER);
+    const action = { denied: "deny", stopped: "stop" }[status] || "approve";
+    await popup(action, id);
+    assert.deepEqual(fixture.outbound.at(-1), { type: "review", id: 0, result: { status } });
+    assert.equal(fixture.opened.length, Number(status === "opened"));
+    const ended = !["denied", "expired"].includes(status);
+    assert.equal(fixture.closed, 0);
+    await events.message({ type: "received", id: 0 });
+    assert.equal(fixture.closed, Number(ended));
+    assert.equal((await popup("approve", id)).status, "expired");
+    assert.equal(fixture.outbound.length, 2);
+  });
+}
+
+test("a stalled navigation check ends sharing and never reports success", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const id = await follow();
+  t.mock.method(chrome.scripting, "executeScript", () => new Promise(() => {}));
+  const result = popup("approve", id);
+  t.mock.timers.tick(4000);
+  assert.equal((await result).status, "changed");
+  assert.equal(fixture.outbound.at(-1).result.status, "changed");
+  assert.equal(fixture.badges.at(-1), "");
+  assert.equal((await popup("approve", id)).status, "expired");
+  await events.message({ type: "received", id: 0 });
+  assert.equal(fixture.closed, 1);
+});
+
+test("withdrawal closes only the matching request and leaves the grant active", async () => {
+  const id = await follow();
+  await events.message({ type: "withdraw", id: 99 });
+  assert.equal((await popup("preview")).id, id);
+  await events.message({ type: "withdraw", id: 0 });
+  assert.deepEqual(fixture.notice, { withdrawn: id });
+  assert.equal((await popup("approve", id)).status, "expired");
+  assert.equal(fixture.opened.length, 0);
+  assert.match((await send("follow", id)).error, /current snapshot/);
+  assert.equal(fixture.badges.at(-1), "ON");
 });

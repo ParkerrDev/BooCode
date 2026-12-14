@@ -21,7 +21,7 @@ pub(super) struct Reference {
     size_bytes: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Attachment {
     pub id: i64,
     pub message: i64,
@@ -217,8 +217,11 @@ impl Store {
     /// # Errors
     /// Reports storage failures.
     pub fn attachments(&self, message: i64) -> Result<Vec<Attachment>> {
-        let db = self.db()?;
-        let mut stmt = db.prepare(
+        Self::stored_files(&self.db()?, message)
+    }
+
+    pub(crate) fn stored_files(db: &Connection, message: i64) -> Result<Vec<Attachment>> {
+        let mut stmt = db.prepare_cached(
             "SELECT id,name,mime,bytes,content IS NOT NULL FROM attachments WHERE message=? ORDER BY id LIMIT ?",
         )?;
         Ok(stmt

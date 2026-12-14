@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-app = Path.home()/'.local/bin/pbraincode'
+app = Path.home()/'.local/bin/tasto'
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=True)
 

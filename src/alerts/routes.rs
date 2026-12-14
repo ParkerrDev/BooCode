@@ -60,6 +60,19 @@ fn reconcile(db: &Connection, repo: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn claim_created(db: &Connection, thread: i64, repo: &str, number: u64) -> Result<()> {
+    let added = db.execute(
+        "INSERT OR IGNORE INTO ci_owners(repo,target,thread)
+         SELECT repo,?2,?3 FROM ci_repos JOIN threads USING(project)
+         WHERE repo=?1 AND enabled AND threads.id=?3",
+        params![repo, format!("pr:{number}"), thread],
+    )?;
+    if added != 0 {
+        reconcile(db, repo)?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// Link an exact commit or PR to one thread in its subscribed project.
     /// # Errors
@@ -172,7 +185,21 @@ pub(super) async fn discover(store: &Store, project: i64, repo: &str) -> Result<
 fn provenance(line: &str) -> Option<(&str, &str)> {
     let (commit, body) = line.split_once('\0')?;
     let (action, subject) = body.split_once('\0')?;
-    let (tag, message) = action.strip_prefix("pbraincode/")?.split_once(": ")?;
+    let (tag, message) = action
+        .strip_prefix("p3code/")
+        .or_else(|| action.strip_prefix("tasto/"))
+        .or_else(|| action.strip_prefix("pbraincode/"))?
+        .split_once(": ")?;
     (sha(commit) && tag.len() == 32 && !subject.is_empty() && subject == message)
         .then_some((commit, tag))
+}
+
+#[test]
+fn reflog_ownership_survives_the_rename() {
+    let commit = "a".repeat(40);
+    let tag = "b".repeat(32);
+    for prefix in ["p3code", "tasto", "pbraincode"] {
+        let line = format!("{commit}\0{prefix}/{tag}: change\0change");
+        assert_eq!(provenance(&line), Some((commit.as_str(), tag.as_str())));
+    }
 }

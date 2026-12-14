@@ -28,12 +28,25 @@ if sys.argv[5]!='GET':
     sys.exit(0)
 url,flag,query=sys.argv[6:]
 assert flag=='--jq' and os.environ['GH_PROMPT_DISABLED']=='1'
-assert url.startswith('repos/demo/repo/')
+assert url.startswith(('repos/demo/repo/', 'search/issues?'))
 head=(root/'head').read_text()
 pr=dict(number=7,title='Read\x1b]0;unsafe\x07\u202e',state='open',user=dict(login='demo'),
         body='$(touch injected)',head=dict(sha=head,label='fork:work'),base=dict(ref='master'),
         pull_request={},labels=[dict(name='bug')],additions=1,deletions=0,changed_files=1)
-if url.endswith('/pulls/7'):
+if url.startswith('search/issues?'):
+    from urllib.parse import parse_qs, urlsplit
+    params=parse_qs(urlsplit(url).query,strict_parsing=True)
+    q,=params['q']
+    assert q.startswith('repo:demo/repo is:')
+    assert params['per_page']==['20'] and len(params['page'])==1
+    assert set(params)<=set(['per_page','page','sort','order','q'])
+    repo='demo/unrelated' if 'different' in q else 'Demo/Repo'
+    item=dict(pr,repository_url='https://api.github.com/repos/'+repo)
+    if 'is:issue' in q and 'mismatch' not in q:
+        item.pop('pull_request')
+        item['number']=9
+    data=dict(total_count=1501,incomplete_results='partial' in q,items=[item])
+elif url.endswith('/pulls/7'):
     if (root/'change').exists():
         pr.update(json.loads((root/'change').read_text()))
     if (root/'detach').exists():
@@ -66,6 +79,48 @@ else:
     sys.exit(1)
 subprocess.run(['jq','-c',query],input=json.dumps(data),text=True,check=True)
 '''
+
+
+def check_views(gh,git,root):
+    from urllib.parse import parse_qs, urlsplit
+    calls = root/'calls'
+    for args in [('pulls','--search','repo:other/private'), ('issues','--search','review:approved'),
+                 ('pr',7,'--search','private'), ('pulls','--sort','anything'),
+                 ('pulls',51,'--sort','newest'), ('pulls','--search','label:"open'),
+                 ('pulls','--search','hi OR org:outside'), ('pulls','--search','x'*201),
+                 ('save','name','pulls',2),('save','bad','issue',7)]:
+        gh(*args,fail=True)
+    assert not calls.exists()
+    query = 'review-requested:@me draft:false label:"for review" "cache & tests"'
+    saved,=gh('save','To review','pulls','all','--sort','updated','--search',query)['views']
+    key=saved['id']
+    assert saved['revision']==1 and saved['listing']['filter']['text']==query
+    gh('save','to REVIEW','issues',fail=True)
+    git('remote','set-url','origin','git@github.com:Demo/Other.git')
+    assert gh('views')['views']==[]
+    gh('view',key,fail=True)
+    gh('remove',key,1,fail=True)
+    assert not calls.exists()
+    git('remote','set-url','origin','git@github.com:Demo/Repo.git')
+    page=gh('view',key,2)
+    assert page['entries'][0]['number']==7 and page['matches']==1501 and page['more']
+    params=parse_qs(urlsplit(json.loads(calls.read_text())[5]).query)
+    assert params==dict(q=['repo:demo/repo is:pr '+query],page=['2'],per_page=['20'],order=['desc'],sort=['updated'])
+    updated,=gh('update',key,1,'Bugs','issues','closed','--sort','oldest','--search','label:bug partial')['views']
+    assert updated['revision']==2 and updated['name']=='Bugs'
+    gh('update',key,1,'Stale','issues',fail=True)
+    gh('remove',key,1,fail=True)
+    assert gh('views')['views']==[updated]
+    issue=gh('view',key,50)
+    assert issue['entries'][0]['number']==9 and not issue['more'] and issue['incomplete']
+    parts=parse_qs(urlsplit(json.loads(calls.read_text().splitlines()[-1])[5]).query)
+    assert parts['q']==['repo:demo/repo is:issue is:closed label:"bug" "partial"']
+    assert parts['sort']==['created'] and parts['order']==['asc']
+    for term in ['different','mismatch']:
+        gh('issues','--search',term,fail=True)
+    assert not gh('remove',key,2)['views']
+    assert not (root/'writes').exists()
+    print('PASS search scope, encoding, saved view revisions, partial results and page limits')
 
 
 def exercise(app,root):
@@ -107,6 +162,7 @@ def exercise(app,root):
     for args in [('pulls','bad'),('issues',0),('checks','-1'),('issue','2?x'),('pr',7,2)]:
         gh(*args,fail=True)
     assert not (root/'calls').exists()
+    check_views(gh,git,root)
     pull=gh('pulls','closed',2)
     assert pull['repo']=='demo/repo' and pull['entries'][0]['title']=='Read]0;unsafe'
     assert gh('pr',7)['entries'][0]['head']==head
@@ -186,6 +242,7 @@ def exercise_links(cmd,app,root,project):
     start=(root/'writes').read_text()
     publish(wrong,dict(action='issue',title='Bad target',body='No'),fail=True)
     assert (root/'writes').read_text()==start
+    cmd(app,'alerts','enable',1,'demo/repo')
     assert json.loads(publish(thread,dict(action='pull',title='PR',body='test',base='master',head='changes')))['linked']
     assert json.loads(publish(thread,dict(action='issue',title='Repro',body='Steps')))['linked']
     assert links(thread)==[issue,pr] and not links(other)
@@ -197,7 +254,7 @@ def exercise_links(cmd,app,root,project):
     exercise_refresh(cmd,app,root,thread,other,pr,issue)
     for bad in [pr+'?key=bad',pr+'/files',pr.replace('github.com','github.com.invalid'),pr.replace('pull','issues')]:
         cmd(app,'github','link',thread,bad,fail=True)
-    cmd(app,'alerts','enable',1,'demo/repo')
+    cmd(app,'alerts','link',other,'demo/repo','pr:7',fail=True)
     cmd(app,'alerts','link',thread,'demo/repo','pr:7')
     calls=(root/'calls').read_text()
     cmd(app,'github','unlink',thread,pr)

@@ -1,0 +1,295 @@
+{
+  "binary": "af95eddc0bdbf2b3c445b2c0e14d51642f222e9f47ac3ca591534567a1484967",
+  "trials": [
+    {
+      "count lines in notes0.txt": {
+        "failed_review_us": 11053,
+        "answer": 3,
+        "revision": 8,
+        "retry_us": 16498,
+        "review_us": 11476,
+        "pick_us": 16062
+      },
+      "total lines in notes0.txt and archive0.txt": {
+        "failed_review_us": 10972,
+        "answer": 4,
+        "revision": 9,
+        "retry_us": 17112,
+        "review_us": 12453,
+        "pick_us": 17516
+      },
+      "count words in notes0.txt": {
+        "failed_review_us": 11360,
+        "answer": 4,
+        "revision": 10,
+        "retry_us": 17516,
+        "review_us": 39445,
+        "pick_us": 26668
+      },
+      "total words in notes0.txt and archive0.txt": {
+        "failed_review_us": 11496,
+        "answer": 6,
+        "revision": 11,
+        "retry_us": 15646,
+        "review_us": 10380,
+        "pick_us": 14578
+      },
+      "count bytes in notes0.txt": {
+        "failed_review_us": 11520,
+        "answer": 20,
+        "revision": 12,
+        "retry_us": 15663,
+        "review_us": 10352,
+        "pick_us": 14736
+      },
+      "total bytes in notes0.txt and archive0.txt": {
+        "failed_review_us": 11440,
+        "answer": 29,
+        "revision": 13,
+        "retry_us": 15156,
+        "review_us": 10172,
+        "pick_us": 14249
+      },
+      "count lines containing RED in notes0.txt": {
+        "failed_review_us": 11637,
+        "answer": 1,
+        "revision": 14,
+        "retry_us": 14970,
+        "review_us": 10103,
+        "pick_us": 14457
+      }
+    },
+    {
+      "count lines in notes1.txt": {
+        "failed_review_us": 11154,
+        "answer": 6,
+        "revision": 8,
+        "retry_us": 16916,
+        "review_us": 11046,
+        "pick_us": 15915
+      },
+      "total lines in notes1.txt and archive1.txt": {
+        "failed_review_us": 11083,
+        "answer": 7,
+        "revision": 9,
+        "retry_us": 17354,
+        "review_us": 11610,
+        "pick_us": 15868
+      },
+      "count words in notes1.txt": {
+        "failed_review_us": 11110,
+        "answer": 8,
+        "revision": 10,
+        "retry_us": 17172,
+        "review_us": 11111,
+        "pick_us": 15996
+      },
+      "total words in notes1.txt and archive1.txt": {
+        "failed_review_us": 11154,
+        "answer": 10,
+        "revision": 11,
+        "retry_us": 16905,
+        "review_us": 11147,
+        "pick_us": 16312
+      },
+      "count bytes in notes1.txt": {
+        "failed_review_us": 11179,
+        "answer": 40,
+        "revision": 12,
+        "retry_us": 16654,
+        "review_us": 11180,
+        "pick_us": 15961
+      },
+      "total bytes in notes1.txt and archive1.txt": {
+        "failed_review_us": 11089,
+        "answer": 49,
+        "revision": 13,
+        "retry_us": 16543,
+        "review_us": 11132,
+        "pick_us": 15868
+      },
+      "count lines containing RED in notes1.txt": {
+        "failed_review_us": 11215,
+        "answer": 2,
+        "revision": 14,
+        "retry_us": 16664,
+        "review_us": 11611,
+        "pick_us": 16124
+      }
+    },
+    {
+      "count lines in notes2.txt": {
+        "failed_review_us": 10936,
+        "answer": 9,
+        "revision": 8,
+        "retry_us": 16837,
+        "review_us": 11115,
+        "pick_us": 15938
+      },
+      "total lines in notes2.txt and archive2.txt": {
+        "failed_review_us": 11242,
+        "answer": 10,
+        "revision": 9,
+        "retry_us": 17665,
+        "review_us": 11394,
+        "pick_us": 16269
+      },
+      "count words in notes2.txt": {
+        "failed_review_us": 11318,
+        "answer": 12,
+        "revision": 10,
+        "retry_us": 18162,
+        "review_us": 12291,
+        "pick_us": 17069
+      },
+      "total words in notes2.txt and archive2.txt": {
+        "failed_review_us": 11309,
+        "answer": 14,
+        "revision": 11,
+        "retry_us": 17822,
+        "review_us": 11691,
+        "pick_us": 16404
+      },
+      "count bytes in notes2.txt": {
+        "failed_review_us": 11247,
+        "answer": 60,
+        "revision": 12,
+        "retry_us": 17064,
+        "review_us": 11317,
+        "pick_us": 16013
+      },
+      "total bytes in notes2.txt and archive2.txt": {
+        "failed_review_us": 11219,
+        "answer": 69,
+        "revision": 13,
+        "retry_us": 17056,
+        "review_us": 11151,
+        "pick_us": 16026
+      },
+      "count lines containing RED in notes2.txt": {
+        "failed_review_us": 10958,
+        "answer": 3,
+        "revision": 14,
+        "retry_us": 16694,
+        "review_us": 11217,
+        "pick_us": 16344
+      }
+    },
+    {
+      "count lines in notes3.txt": {
+        "failed_review_us": 11695,
+        "answer": 12,
+        "revision": 8,
+        "retry_us": 17147,
+        "review_us": 11801,
+        "pick_us": 15941
+      },
+      "total lines in notes3.txt and archive3.txt": {
+        "failed_review_us": 11215,
+        "answer": 13,
+        "revision": 9,
+        "retry_us": 16759,
+        "review_us": 11352,
+        "pick_us": 15973
+      },
+      "count words in notes3.txt": {
+        "failed_review_us": 11009,
+        "answer": 16,
+        "revision": 10,
+        "retry_us": 16771,
+        "review_us": 11126,
+        "pick_us": 15941
+      },
+      "total words in notes3.txt and archive3.txt": {
+        "failed_review_us": 11004,
+        "answer": 18,
+        "revision": 11,
+        "retry_us": 16976,
+        "review_us": 11181,
+        "pick_us": 16030
+      },
+      "count bytes in notes3.txt": {
+        "failed_review_us": 11327,
+        "answer": 80,
+        "revision": 12,
+        "retry_us": 17005,
+        "review_us": 11234,
+        "pick_us": 15925
+      },
+      "total bytes in notes3.txt and archive3.txt": {
+        "failed_review_us": 11005,
+        "answer": 89,
+        "revision": 13,
+        "retry_us": 16877,
+        "review_us": 11040,
+        "pick_us": 16025
+      },
+      "count lines containing RED in notes3.txt": {
+        "failed_review_us": 11237,
+        "answer": 4,
+        "revision": 14,
+        "retry_us": 16871,
+        "review_us": 11334,
+        "pick_us": 16398
+      }
+    },
+    {
+      "count lines in notes4.txt": {
+        "failed_review_us": 11194,
+        "answer": 15,
+        "revision": 8,
+        "retry_us": 17004,
+        "review_us": 11019,
+        "pick_us": 16201
+      },
+      "total lines in notes4.txt and archive4.txt": {
+        "failed_review_us": 11130,
+        "answer": 16,
+        "revision": 9,
+        "retry_us": 18525,
+        "review_us": 12365,
+        "pick_us": 17054
+      },
+      "count words in notes4.txt": {
+        "failed_review_us": 11193,
+        "answer": 20,
+        "revision": 10,
+        "retry_us": 18078,
+        "review_us": 11780,
+        "pick_us": 16270
+      },
+      "total words in notes4.txt and archive4.txt": {
+        "failed_review_us": 11568,
+        "answer": 22,
+        "revision": 11,
+        "retry_us": 17039,
+        "review_us": 11179,
+        "pick_us": 15896
+      },
+      "count bytes in notes4.txt": {
+        "failed_review_us": 11081,
+        "answer": 100,
+        "revision": 12,
+        "retry_us": 16799,
+        "review_us": 11264,
+        "pick_us": 15831
+      },
+      "total bytes in notes4.txt and archive4.txt": {
+        "failed_review_us": 11157,
+        "answer": 109,
+        "revision": 13,
+        "retry_us": 17003,
+        "review_us": 11230,
+        "pick_us": 16077
+      },
+      "count lines containing RED in notes4.txt": {
+        "failed_review_us": 11164,
+        "answer": 5,
+        "revision": 14,
+        "retry_us": 16888,
+        "review_us": 11044,
+        "pick_us": 15978
+      }
+    }
+  ]
+}

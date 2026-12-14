@@ -20,7 +20,7 @@ impl Host {
         let home = store.directory();
         let mut command = Command::new(REMOTE);
         command
-            .env("PBRAINCODE_HOME", home)
+            .env("TASTO_HOME", home)
             .arg(home.join("key"))
             .args(["--port", "0"]);
         if allow {
@@ -48,7 +48,7 @@ impl Host {
     fn run(&self, store: &Store, command: &str, flags: &[&str]) -> Result<Output> {
         let home = store.directory();
         Ok(Command::new(REMOTE)
-            .env("PBRAINCODE_HOME", home)
+            .env("TASTO_HOME", home)
             .arg(command)
             .arg(home.join("key"))
             .arg(&self.url)
@@ -129,22 +129,22 @@ fn conflicting_settings_require_an_explicit_choice_and_preserve_other_changes() 
     let host = Host::start(&remote, true)?;
     host.sync(&local, &[])?;
     local.save_settings(&settings("dark", None))?;
-    remote.save_settings(&settings("black", Some("Echo")))?;
+    remote.save_settings(&settings("light", Some("Echo")))?;
     local.import_prompts(&["saved offline".to_owned()])?;
     let conflict = host.run(&local, "sync", &[])?;
     assert!(!conflict.status.success());
     assert!(String::from_utf8(conflict.stderr)?.contains("theme"));
     assert_eq!(local.settings()?, settings("dark", None));
-    assert_eq!(remote.settings()?, settings("black", Some("Echo")));
+    assert_eq!(remote.settings()?, settings("light", Some("Echo")));
     assert_eq!(remote.prompts("")?, Vec::<String>::new());
     host.sync(&local, &["--prefer-local"])?;
     assert_eq!(remote.settings()?, settings("dark", Some("Echo")));
     assert_eq!(local.settings()?, remote.settings()?);
     assert_eq!(remote.prompts("")?, ["saved offline"]);
     local.save_settings(&settings("light", None))?;
-    remote.save_settings(&settings("black", Some("Echo")))?;
+    remote.save_settings(&settings("system", Some("Echo")))?;
     host.sync(&local, &["--prefer-remote"])?;
-    assert_eq!(local.settings()?, settings("black", None));
+    assert_eq!(local.settings()?, settings("system", None));
     assert_eq!(local.settings()?, remote.settings()?);
     Ok(())
 }
@@ -159,7 +159,7 @@ fn paging_exchanges_more_than_the_search_limit_without_leaking_profiles() -> Res
         remote.directory().join("providers.json"),
         r#"[{"name":"Unavailable","command":"/private/path","args":["private credential"]}]"#,
     )?;
-    remote.save_settings(&settings("black", Some("Unavailable")))?;
+    remote.save_settings(&settings("light", Some("Unavailable")))?;
     for batch in 0..2 {
         let prompts: Vec<_> = (0..300)
             .map(|id| format!("Batch {batch} item {id}"))
@@ -178,8 +178,8 @@ fn paging_exchanges_more_than_the_search_limit_without_leaking_profiles() -> Res
     assert_eq!(local.prompts("Batch 1")?.len(), 300);
     assert_eq!(local.prompts("Long entry")?.len(), long.len());
     assert_eq!(remote.prompts("\u{0001}")?, [escaped]);
-    assert_eq!(local.settings()?, settings("black", None));
-    assert_eq!(remote.settings()?, settings("black", Some("Unavailable")));
+    assert_eq!(local.settings()?, settings("light", None));
+    assert_eq!(remote.settings()?, settings("light", Some("Unavailable")));
     assert_eq!(fs::read(local.directory().join("providers.json"))?, config);
     let mut checkpoint_found = false;
     for file in fs::read_dir(local.directory())?.take(30) {
@@ -210,7 +210,7 @@ fn legacy_pull_is_one_way_and_does_not_require_a_sync_grant() -> Result<()> {
     remote.thread(1, "Echo", None)?;
     local.import_prompts(&["local only".into()])?;
     remote.import_prompts(&["new".into(), "prior".into()])?;
-    remote.save_settings(&settings("black", Some("Echo")))?;
+    remote.save_settings(&settings("light", Some("Echo")))?;
     let host = Host::start(&remote, false)?;
     assert!(!host.run(&local, "sync", &[])?.status.success());
     assert_eq!(local.settings()?, Settings::default());
@@ -257,5 +257,179 @@ fn failure_receipts_cross_both_ways_and_survive_restart_and_redelivery() -> Resu
                 .is_err()
         );
     }
+    Ok(())
+}
+
+fn key(id: &str) -> omarchycode::interface::ModelKey {
+    ("Work".into(), id.into())
+}
+
+#[test]
+fn peers_share_individual_model_edits_and_reading_preferences_after_restart() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let local = workspace(&root.path().join("local"))?;
+    let remote = workspace(&root.path().join("remote"))?;
+    let host = Host::start(&remote, true)?;
+    let mut start = local.interface()?;
+    start.value.models.favorites.insert(key("old"));
+    start.value.chat.large = true;
+    local.save_interface(start.revision, &start.value)?;
+    host.sync(&local, &[])?;
+    assert_eq!(remote.interface()?.value, start.value);
+    drop(host);
+    let mut a = local.interface()?;
+    let mut b = remote.interface()?;
+    a.value.models.favorites.remove(&key("old"));
+    a.value.models.favorites.insert(key("first"));
+    a.value.models.custom.insert(key("vendor/first"));
+    a.value.chat.command_send = true;
+    a.value.wide = omarchycode::interface::Width::Full;
+    b.value.models.favorites.insert(key("second"));
+    b.value.models.hidden.insert(key("old"));
+    b.value.compact = true;
+    b.value.chat.large = false;
+    b.value.recent = true;
+    local.save_interface(a.revision, &a.value)?;
+    remote.save_interface(b.revision, &b.value)?;
+    let host = Host::start(&remote, true)?;
+    host.sync(&local, &[])?;
+    let snap = local.interface()?;
+    let result = &snap.value;
+    assert_eq!(remote.interface()?.value, *result);
+    assert_eq!(
+        result.models.favorites,
+        [key("first"), key("second")].into()
+    );
+    assert_eq!(result.models.custom, [key("vendor/first")].into());
+    assert_eq!(result.models.hidden, [key("old")].into());
+    assert!(result.chat.command_send && !result.chat.large && result.compact && result.recent);
+    assert_eq!(result.wide, omarchycode::interface::Width::Full);
+    host.sync(&local, &[])?;
+    assert_eq!(snap, local.interface()?);
+    assert_eq!(remote.profiles()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn conflicting_model_order_stops_before_publishing_theme_or_favorites() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let local = workspace(&root.path().join("local"))?;
+    let remote = workspace(&root.path().join("remote"))?;
+    let host = Host::start(&remote, true)?;
+    let mut a = local.interface()?;
+    let mut b = remote.interface()?;
+    a.value.models.order = vec![key("third"), key("first")];
+    b.value.models.order = vec![key("first"), key("third")];
+    b.value.models.favorites.insert(key("first"));
+    local.save_interface(a.revision, &a.value)?;
+    remote.save_interface(b.revision, &b.value)?;
+    local.save_settings(&settings("dark", None))?;
+    let result = host.run(&local, "sync", &[])?;
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("model order"));
+    assert_eq!(remote.settings()?, Settings::default());
+    assert_eq!(local.interface()?.value, a.value);
+    assert_eq!(remote.interface()?.value, b.value);
+    host.sync(&local, &["--prefer-local"])?;
+    assert_eq!(remote.settings()?, local.settings()?);
+    let merged = local.interface()?.value;
+    assert_eq!(merged.models.order, a.value.models.order);
+    assert_eq!(merged.models.favorites, b.value.models.favorites);
+    assert_eq!(remote.interface()?.value, merged);
+    Ok(())
+}
+
+#[test]
+fn desktop_profile_review_pins_the_peer_until_explicit_exchange() -> Result<()> {
+    use omarchycode_remote::{Conflict, Resolve, SyncProfile};
+    let root = tempfile::tempdir()?;
+    let local = workspace(&root.path().join("local"))?;
+    let remote = workspace(&root.path().join("remote"))?;
+    fs::write(remote.directory().join("sync-id"), [0u8; 16])?;
+    remote.save_settings(&settings("dark", None))?;
+    local.save_settings(&settings("light", None))?;
+    let host = Host::start(&remote, true)?;
+    let file = root.path().join("profile");
+    let mut data = serde_json::json!({"scope":"sync","local":host.url, "workspace":"0".repeat(32), "secret":"a".repeat(64)});
+    fs::write(&file, serde_json::to_vec(&data)?)?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
+    let preview = SyncProfile::inspect(&file)?;
+    assert_eq!(preview.routes(), (host.url.as_str(), None));
+    assert!(!local.directory().join("sync-id").exists());
+    data.as_object_mut().context("profile")?.insert(
+        "fallback".into(),
+        serde_json::json!("https://second.example"),
+    );
+    fs::write(&file, serde_json::to_vec(&data)?)?;
+    let changed = preview
+        .exchange(&local, Resolve::Stop)
+        .err()
+        .context("accepted changed file")?;
+    assert!(changed.to_string().contains("profile changed"));
+    assert!(!local.directory().join("sync-id").exists());
+    let reviewed = SyncProfile::inspect(&file)?;
+    let conflict = reviewed
+        .exchange(&local, Resolve::Stop)
+        .err()
+        .context("silently resolved")?;
+    assert_eq!(
+        conflict.downcast_ref::<Conflict>().map(|c| c.0),
+        Some("theme")
+    );
+    assert_eq!(local.settings()?.theme, "light");
+    let report = reviewed.exchange(&local, Resolve::Remote)?;
+    assert!(!report.legacy);
+    assert_eq!(local.settings()?.theme, "dark");
+    Ok(())
+}
+
+#[test]
+fn explicit_drafts_sync_by_project_even_with_distinct_ids_and_offline_deletion() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let local = workspace(&root.path().join("local"))?;
+    let remote = workspace(&root.path().join("remote"))?;
+    let host = Host::start(&remote, true)?;
+    let n = root.path().to_string_lossy().into_owned();
+    let local_id = local.project("Shared", std::slice::from_ref(&n))?;
+    let other = remote.project("Different", std::slice::from_ref(&n))?;
+    local.save_draft(local_id, "From this computer")?;
+    host.sync(&local, &[])?;
+    assert_eq!(
+        remote.project_drafts(other, 0)?,
+        Vec::<omarchycode::drafts::Draft>::new()
+    );
+    let peer_id = remote.project("Shared", std::slice::from_ref(&n))?;
+    remote.save_draft(peer_id, "Remote text")?;
+    host.sync(&local, &[])?;
+    let rows = local.project_drafts(local_id, 0)?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.first().context("incoming draft")?.body, "Remote text");
+    let all = remote.project_drafts(peer_id, 0)?;
+    assert_eq!(all.len(), 2);
+    assert_eq!(
+        all.first().context("outgoing draft")?.body,
+        "From this computer"
+    );
+    local.remove_draft(local_id, &rows.first().context("remote")?.id)?;
+    remote.remove_draft(peer_id, &all.first().context("local")?.id)?;
+    for _ in 0..2 {
+        host.sync(&local, &[])?;
+    }
+    assert_eq!(
+        local.project_drafts(local_id, 0)?,
+        Vec::<omarchycode::drafts::Draft>::new()
+    );
+    assert_eq!(
+        remote.project_drafts(peer_id, 0)?,
+        Vec::<omarchycode::drafts::Draft>::new()
+    );
+    assert_eq!(remote.prompts("")?, Vec::<String>::new());
+    local.project("Shared", std::slice::from_ref(&n))?;
+    local.save_draft(local_id, "Ambiguous")?;
+    host.sync(&local, &[])?;
+    assert_eq!(
+        remote.project_drafts(peer_id, 0)?,
+        Vec::<omarchycode::drafts::Draft>::new()
+    );
     Ok(())
 }

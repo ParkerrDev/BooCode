@@ -1,0 +1,234 @@
+{
+  "date": "2026-12-13",
+  "base": "revision-release-checks.json",
+  "command": "python3 -B tests/phone_delivery.py ~/.local/bin/p3code --runs 20",
+  "method": "Two loopback gateways attached to one disposable project on each computer. Two simultaneous messages target the same revision. Times run from the client request to the gateway response, including the local HTTP connection. Acknowledgement follows storage. The agent reply and the three-second countdown are outside this interval. Both computers had other tasks running.",
+  "clients": {
+    "linux": {
+      "trials": [
+        {
+          "winner": 0,
+          "ack_us": 3372,
+          "rejected_us": 2761
+        },
+        {
+          "winner": 1,
+          "ack_us": 3236,
+          "rejected_us": 2018
+        },
+        {
+          "winner": 1,
+          "ack_us": 3223,
+          "rejected_us": 1864
+        },
+        {
+          "winner": 1,
+          "ack_us": 4086,
+          "rejected_us": 2184
+        },
+        {
+          "winner": 0,
+          "ack_us": 2877,
+          "rejected_us": 2104
+        },
+        {
+          "winner": 1,
+          "ack_us": 2964,
+          "rejected_us": 1727
+        },
+        {
+          "winner": 1,
+          "ack_us": 2844,
+          "rejected_us": 2160
+        },
+        {
+          "winner": 0,
+          "ack_us": 3112,
+          "rejected_us": 2633
+        },
+        {
+          "winner": 1,
+          "ack_us": 2808,
+          "rejected_us": 2286
+        },
+        {
+          "winner": 0,
+          "ack_us": 3182,
+          "rejected_us": 1913
+        },
+        {
+          "winner": 1,
+          "ack_us": 2717,
+          "rejected_us": 1609
+        },
+        {
+          "winner": 0,
+          "ack_us": 2960,
+          "rejected_us": 1711
+        },
+        {
+          "winner": 1,
+          "ack_us": 2764,
+          "rejected_us": 1700
+        },
+        {
+          "winner": 0,
+          "ack_us": 2888,
+          "rejected_us": 2094
+        },
+        {
+          "winner": 0,
+          "ack_us": 3094,
+          "rejected_us": 1767
+        },
+        {
+          "winner": 0,
+          "ack_us": 2745,
+          "rejected_us": 1618
+        },
+        {
+          "winner": 0,
+          "ack_us": 2828,
+          "rejected_us": 2272
+        },
+        {
+          "winner": 0,
+          "ack_us": 2889,
+          "rejected_us": 2144
+        },
+        {
+          "winner": 1,
+          "ack_us": 2770,
+          "rejected_us": 1919
+        },
+        {
+          "winner": 0,
+          "ack_us": 3118,
+          "rejected_us": 1807
+        }
+      ],
+      "calls": 20,
+      "prompts": 20,
+      "lost_ack_rejections": 20,
+      "rejected_edits": 1,
+      "rejected_provider_changes": 1,
+      "sha256": {
+        "omarchycode": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "omarchycode-remote": "c9f30abc41d204112e537d4386d3f0fe6d4d59ee765a0cb920b5486381830788"
+      }
+    },
+    "mac": {
+      "trials": [
+        {
+          "winner": 0,
+          "ack_us": 6777,
+          "rejected_us": 2958
+        },
+        {
+          "winner": 0,
+          "ack_us": 4572,
+          "rejected_us": 3937
+        },
+        {
+          "winner": 1,
+          "ack_us": 4755,
+          "rejected_us": 2540
+        },
+        {
+          "winner": 0,
+          "ack_us": 4657,
+          "rejected_us": 2563
+        },
+        {
+          "winner": 1,
+          "ack_us": 4806,
+          "rejected_us": 2539
+        },
+        {
+          "winner": 0,
+          "ack_us": 4656,
+          "rejected_us": 2548
+        },
+        {
+          "winner": 1,
+          "ack_us": 4656,
+          "rejected_us": 2498
+        },
+        {
+          "winner": 0,
+          "ack_us": 4751,
+          "rejected_us": 2613
+        },
+        {
+          "winner": 1,
+          "ack_us": 6162,
+          "rejected_us": 2495
+        },
+        {
+          "winner": 1,
+          "ack_us": 6301,
+          "rejected_us": 2554
+        },
+        {
+          "winner": 0,
+          "ack_us": 6251,
+          "rejected_us": 2600
+        },
+        {
+          "winner": 1,
+          "ack_us": 4726,
+          "rejected_us": 2539
+        },
+        {
+          "winner": 0,
+          "ack_us": 6160,
+          "rejected_us": 2600
+        },
+        {
+          "winner": 0,
+          "ack_us": 4612,
+          "rejected_us": 2576
+        },
+        {
+          "winner": 0,
+          "ack_us": 4739,
+          "rejected_us": 2597
+        },
+        {
+          "winner": 1,
+          "ack_us": 4687,
+          "rejected_us": 2531
+        },
+        {
+          "winner": 1,
+          "ack_us": 6274,
+          "rejected_us": 2522
+        },
+        {
+          "winner": 1,
+          "ack_us": 4664,
+          "rejected_us": 2459
+        },
+        {
+          "winner": 1,
+          "ack_us": 4504,
+          "rejected_us": 3899
+        },
+        {
+          "winner": 0,
+          "ack_us": 6116,
+          "rejected_us": 2554
+        }
+      ],
+      "calls": 20,
+      "prompts": 20,
+      "lost_ack_rejections": 20,
+      "rejected_edits": 1,
+      "rejected_provider_changes": 1,
+      "sha256": {
+        "omarchycode": "795d317525886620e8ec383365ff53a26f8dd53bc206e8bf2014999d6b7980cf",
+        "omarchycode-remote": "18500fb21b8ce1d29bde17152eb255114f053736b7091b3296efd1d2c8a473ef"
+      }
+    }
+  }
+}

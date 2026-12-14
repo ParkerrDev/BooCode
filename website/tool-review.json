@@ -1,0 +1,443 @@
+{
+  "date": "2026-12-12",
+  "command": "python3 tests/phone_review.py ~/.local/bin/p3code --runs 20",
+  "method": "Installed release binaries on each host. Ten denials and ten approvals alternating against a local fixture. Before uses a 100 ms poll. The updated gateway also wakes a waiter after saving a decision. The builds ran in this order without controlling other system load.",
+  "ack_ms": "Begin POST to receipt of a successful HTTP response over loopback.",
+  "observed_ms": "Begin POST to observing the final result, including one rejected duplicate, local provider finish, and history checks every 10 ms. Excludes the iPhone, network transit outside this host, and model inference.",
+  "before": {
+    "linux": {
+      "cli": "59ac8765f91d89d1b67dd188f30593fabe8a35c7b2040bef1249c72fccced24e",
+      "gateway": "993431b9ca1dad0f35c8d8c69a70812ddece208642431c2807ffa9112919bb35",
+      "trials": [
+        {
+          "allow": false,
+          "ack_ms": 0.83,
+          "observed_ms": 101.62
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.155,
+          "observed_ms": 119.748
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.91,
+          "observed_ms": 99.617
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.955,
+          "observed_ms": 99.076
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.199,
+          "observed_ms": 103.874
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.937,
+          "observed_ms": 104.267
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.884,
+          "observed_ms": 106.01
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.045,
+          "observed_ms": 104.543
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.114,
+          "observed_ms": 97.494
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.859,
+          "observed_ms": 98.649
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.221,
+          "observed_ms": 100.591
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.237,
+          "observed_ms": 106.307
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.838,
+          "observed_ms": 111.758
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.81,
+          "observed_ms": 100.863
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.049,
+          "observed_ms": 116.865
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.084,
+          "observed_ms": 105.536
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.026,
+          "observed_ms": 109.989
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.384,
+          "observed_ms": 105.775
+        },
+        {
+          "allow": false,
+          "ack_ms": 3.133,
+          "observed_ms": 106.192
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.467,
+          "observed_ms": 108.484
+        }
+      ],
+      "median_ack_ms": 1.047,
+      "median_observed_ms": 105.0395
+    },
+    "mac": {
+      "cli": "ef40c958fc710912568e452b67d95f92d93af8397f08a8063a46dc38147ee569",
+      "gateway": "c86277c2e7161b45982f3c577c44cee95f0b292efe0104006d2deedfb510e3af",
+      "trials": [
+        {
+          "allow": false,
+          "ack_ms": 0.813,
+          "observed_ms": 104.603
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.915,
+          "observed_ms": 104.166
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.866,
+          "observed_ms": 99.444
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.831,
+          "observed_ms": 120.374
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.839,
+          "observed_ms": 101.757
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.824,
+          "observed_ms": 104.392
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.806,
+          "observed_ms": 105.973
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.798,
+          "observed_ms": 100.911
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.833,
+          "observed_ms": 101.069
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.801,
+          "observed_ms": 106.418
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.835,
+          "observed_ms": 106.954
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.762,
+          "observed_ms": 105.723
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.835,
+          "observed_ms": 101.832
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.796,
+          "observed_ms": 104.952
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.847,
+          "observed_ms": 100.3
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.796,
+          "observed_ms": 120.33
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.859,
+          "observed_ms": 102.72
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.904,
+          "observed_ms": 102.771
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.808,
+          "observed_ms": 101.127
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.851,
+          "observed_ms": 106.79
+        }
+      ],
+      "median_ack_ms": 0.832,
+      "median_observed_ms": 104.279
+    }
+  },
+  "hosts": {
+    "linux": {
+      "cli": "da8f8ccddb74f27147ed78e4f34e224f4659bdab4f51011baedbbc5a6f56efc6",
+      "gateway": "715d17e686c19e2f4660f2ea92da51d7cdef89f3ba9a5b5a0d52c7ca17eb5427",
+      "trials": [
+        {
+          "allow": false,
+          "ack_ms": 1.081,
+          "observed_ms": 15.452
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.881,
+          "observed_ms": 14.803
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.385,
+          "observed_ms": 15.24
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.822,
+          "observed_ms": 14.355
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.949,
+          "observed_ms": 15.396
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.79,
+          "observed_ms": 15.142
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.206,
+          "observed_ms": 15.089
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.23,
+          "observed_ms": 16.403
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.779,
+          "observed_ms": 14.391
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.084,
+          "observed_ms": 16.078
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.044,
+          "observed_ms": 16.305
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.706,
+          "observed_ms": 14.005
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.953,
+          "observed_ms": 15.982
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.782,
+          "observed_ms": 14.602
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.854,
+          "observed_ms": 15.567
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.945,
+          "observed_ms": 15.225
+        },
+        {
+          "allow": false,
+          "ack_ms": 1.05,
+          "observed_ms": 16.454
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.141,
+          "observed_ms": 15.482
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.95,
+          "observed_ms": 15.631
+        },
+        {
+          "allow": true,
+          "ack_ms": 1.015,
+          "observed_ms": 16.165
+        }
+      ],
+      "median_ack_ms": 0.9515,
+      "median_observed_ms": 15.424
+    },
+    "mac": {
+      "cli": "8ea3ee210dfecef9829e0c12cae341cfbc49bac903f89ccca4aef292ac2acde3",
+      "gateway": "dcaf9c8ba9cdbcff8f882398bb2f6da9b2c8514955692206b539fb8b2a12038f",
+      "trials": [
+        {
+          "allow": false,
+          "ack_ms": 0.804,
+          "observed_ms": 19.392
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.833,
+          "observed_ms": 19.978
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.838,
+          "observed_ms": 19.935
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.778,
+          "observed_ms": 19.842
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.756,
+          "observed_ms": 19.837
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.839,
+          "observed_ms": 19.973
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.766,
+          "observed_ms": 19.733
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.819,
+          "observed_ms": 19.852
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.809,
+          "observed_ms": 19.951
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.832,
+          "observed_ms": 20.071
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.788,
+          "observed_ms": 20.031
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.92,
+          "observed_ms": 20.241
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.77,
+          "observed_ms": 19.872
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.742,
+          "observed_ms": 19.953
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.773,
+          "observed_ms": 19.811
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.798,
+          "observed_ms": 20.495
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.828,
+          "observed_ms": 20.033
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.804,
+          "observed_ms": 19.967
+        },
+        {
+          "allow": false,
+          "ack_ms": 0.776,
+          "observed_ms": 19.91
+        },
+        {
+          "allow": true,
+          "ack_ms": 0.859,
+          "observed_ms": 20.26
+        }
+      ],
+      "median_ack_ms": 0.804,
+      "median_observed_ms": 19.951999999999998
+    }
+  }
+}

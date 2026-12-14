@@ -1,0 +1,90 @@
+{
+  "date": "2026-12-13",
+  "before": {
+    "linux": {
+      "send_now": {
+        "binary": "47d3c9dd053d4bdb5baecd7aa6fc5ce6c1879d1a24a46c634f6d82015c77a661",
+        "draft_restored": false,
+        "messages": 2,
+        "prompts": 1,
+        "provider_calls": 1
+      },
+      "timer": {
+        "binary": "47d3c9dd053d4bdb5baecd7aa6fc5ce6c1879d1a24a46c634f6d82015c77a661",
+        "draft_restored": false,
+        "messages": 2,
+        "prompts": 1,
+        "provider_calls": 1
+      },
+      "desktop": {
+        "binary": "d982e159ca7348b9cb9ec4970fad9b7ef91f4c670934ab23f57567c69b80146c",
+        "draft_restored": false,
+        "messages": 2,
+        "prompts": 1,
+        "provider_calls": 1
+      }
+    },
+    "mac": {
+      "send_now": {
+        "binary": "fc85a6670298b6443b0b90efa8ba6f2597b6b5bdc0c247ce83dd065f09e6b5e8",
+        "draft_restored": false,
+        "messages": 2,
+        "prompts": 1,
+        "provider_calls": 1
+      },
+      "timer": {
+        "binary": "fc85a6670298b6443b0b90efa8ba6f2597b6b5bdc0c247ce83dd065f09e6b5e8",
+        "draft_restored": false,
+        "messages": 2,
+        "prompts": 1,
+        "provider_calls": 1
+      }
+    }
+  },
+  "release": {
+    "linux": {
+      "send_now": {
+        "binary": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      },
+      "timer": {
+        "binary": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      },
+      "desktop": {
+        "binary": "b5b740219413eae80c904dcbf76320ef70fc8a70004f5818d6a73fe164a58995",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      }
+    },
+    "mac": {
+      "send_now": {
+        "binary": "795d317525886620e8ec383365ff53a26f8dd53bc206e8bf2014999d6b7980cf",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      },
+      "timer": {
+        "binary": "795d317525886620e8ec383365ff53a26f8dd53bc206e8bf2014999d6b7980cf",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      }
+    }
+  },
+  "method": "Change the arguments for an account with the same name after pressing Return. Test Send now and timer expiry with a staged file on both terminals, plus timer expiry in Rune on Omarchy.",
+  "frames": {
+    "before": "1d174d2bc149b1cde90f8b9a7a8bc70944b603a8a465f2c861a689e16b084de3",
+    "release": "f403246dedc3d7e3dd74212be23b47881163f3d990db35fab16213c542fc7c78"
+  }
+}

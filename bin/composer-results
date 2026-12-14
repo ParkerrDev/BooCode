@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Check the paired visible edit experiments, including resource samples."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import runpy
+
+ROOT = Path(__file__).resolve().parents[1]
+base = runpy.run_path(str(ROOT/'bin/input-results'))
+require = base['require']
+measure = base['measure']
+METRICS = ('ready_ms', 'type_ms', 'key_ms', 'edit_ms', 'edit_capture_ms',
+           'idle_cpu', 'edit_cpu', 'edit_pss_mib', 'idle_render_ms', 'edit_render_ms')
+
+
+def digest(file):
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def positive(value):
+    return type(value) in (int, float) and value > 0 and math.isfinite(value)
+
+
+def render(engines):
+    if engines is None:
+        return None
+    require(isinstance(engines, dict) and engines and
+            all(type(n) is int and n >= 0 for n in engines.values()), 'Invalid GPU sample')
+    return engines['i915/render']/1e6 if 'i915/render' in engines else None
+
+
+def validate_activity(row):
+    active = row['activity']
+    require(positive(active['seconds']) and type(active['processes']) is int
+            and active['processes'] >= 1, 'Missing activity interval')
+    require(positive(active['pss_kib']) and positive(active['rss_kib'])
+            and active['pss_kib'] <= active['rss_kib'], 'Invalid active memory')
+    require(active['cpu'] is None or positive(active['cpu']) or
+            type(active['cpu']) in (int,float) and active['cpu'] == 0, 'Invalid active CPU')
+    for counters in (row['idle_engines_ns'], active['engines_ns']):
+        render(counters)
+    keys = row['edits']
+    require([k['key'] for k in keys] == ['BackSpace','w'] * 4, 'Incomplete edit sequence')
+    require(all(positive(k['ms']) and positive(k['capture_ms']) and
+                k['capture_ms'] <= k['ms'] for k in keys), 'Invalid edit time')
+    require(sum(k['ms'] for k in keys) <= active['seconds']*1000, 'Edits outside active interval')
+
+
+def activity(rows):
+    return {
+        'edit_ms': measure(k['ms'] for r in rows for k in r['edits']),
+        'edit_capture_ms': measure(k['capture_ms'] for r in rows for k in r['edits']),
+        'edit_cpu': measure(r['activity']['cpu'] for r in rows),
+        'edit_pss_mib': measure(r['activity']['pss_kib']/1024 for r in rows),
+        'idle_render_ms': measure(render(r['idle_engines_ns']) for r in rows),
+        'edit_render_ms': measure(render(r['activity']['engines_ns']) for r in rows),
+        'edit_seconds': measure(r['activity']['seconds'] for r in rows),
+    }
+
+
+def analyze(build, rows):
+    require(build['groups'] == 2 and build['pairs'] == 20, 'Expected two groups of twenty pairs')
+    report = base['analyze'](build, rows)
+    for row in rows:
+        validate_activity(row)
+    for index, group in enumerate([report['pooled'], *report['groups']]):
+        for app in ('p3', 't3'):
+            samples = [r for r in rows if r['app'] == app and (index == 0 or r['group'] == index)]
+            group[app].update(activity(samples))
+        a, b = (group[k]['edit_ms']['p95'] for k in ('p3', 't3'))
+        group['outcomes']['edit_ms.p95'] = 'p3' if a < b else 't3' if a > b else 'tie'
+    report['passed'] = all(set(g['outcomes'].values()) == {'p3'} for g in report['groups'])
+    return report
+
+
+def check_build(build, ref, saved):
+    require(build['reference'] == ref and build['p3'] == saved['p3'], 'Unexpected P3 Code build')
+    if ref == 'F2-1':
+        known = json.loads((ROOT/'docs/desktop-input-build.json').read_text())
+        tag, sha = '0.1.16', known['t3_appimage_sha256']
+        scene = dict(executable='t3code', crops=[[546,464,659,484],[662,464,672,484]])
+    else:
+        references = json.loads((ROOT/'docs/comparison-builds.json').read_text())
+        record, = (r for r in references if r['id'] == ref)
+        tag, sha = record['release'], record['sha256']
+        scene = json.loads((ROOT/'docs'/f'{ref.lower()}-scene.json').read_text())
+    require(build['t3'] == sha and build['release'] == tag, 'Different reference release')
+    require(build['scene'] == scene, 'Changed benchmark setup')
+    scripts = {name: digest(ROOT/'bin'/name) for name in (
+        'bench-composer', 'desktop_cost.py', 'bench-fork', 'bench-desktop')}
+    runner = scripts['bench-composer'] if ref == 'F2-1' else digest(ROOT/'bin/bench-local')
+    if ref in ('F2-5', 'F2-7', 'F2-9'):
+        scripts['bench-local'] = runner
+        runner = digest(ROOT/'bin/bench-release')
+    require(build['scripts'] == scripts and build['runner'] == runner,
+            'Measurement scripts changed')
+
+
+def verified(ref):
+    index = json.loads((ROOT/'docs/composer-checks.json').read_text())
+    saved = index['runs'][ref]
+    if ref in ('F2-5', 'F2-7', 'F2-9'):
+        installed = json.loads((ROOT/'docs/request-checks.json').read_text())['release_files']['linux']
+    else:
+        installed = json.loads((ROOT/'docs/naming-checks.json').read_text())['sha256']['installed_linux']
+    require(saved['p3'] == installed['omarchycode-desktop'], 'Unexpected installed composer build')
+    samples = ROOT/'website'/f'composer-{ref.lower()}.jsonl'
+    build, *rows = map(json.loads, samples.read_bytes().splitlines())
+    check_build(build, ref, saved)
+    report = analyze(build, rows)
+    require(saved['sha256'] == digest(samples), 'Changed desktop observations')
+    require(saved['passed'] is report['passed'], 'Incorrect desktop verdict')
+    return report
+
+
+def display(ref, report):
+    print(f'\n{ref}  Paired visible edits against {LABELS[ref]} on Omarchy, 40 launches and 320 edits per app')
+    print('                         P3                     Reference')
+    print('Metric            n  median       p95       n  median       p95')
+    def stats(values):
+        if not values['n']:
+            return '     unavailable       '
+        return f'{values["n"]:4} {values["median"]:9.3f} {values["p95"]:9.3f}'
+    for metric in METRICS:
+        print(f'{metric:16}', '  '.join(stats(report['pooled'][k][metric]) for k in ('p3','t3')))
+    for i, group in enumerate(report['groups'], 1):
+        missed = list(missed_timings(LABELS[ref], i, group))
+        print('\n'.join(missed) or f'Group {i} met all five timing criteria')
+    print('Timing criteria met' if report['passed'] else 'Timing criteria missed')
+
+
+LABELS = {'F2-1':'T3 Code', 'F2-4':'T3.5 Code', 'F2-5':'T3Libre',
+          'F2-6':'T3Kanban', 'F2-7':'Phoenix', 'F2-8':'T3 Code Copilot', 'F2-9':'Orca'}
+CHARTS = [
+    ('ready_ms','Launch through typing',' ms',1),
+    ('type_ms','Type 18 characters',' ms',1),
+    ('key_ms','Add one letter',' ms',1),
+    ('edit_ms','Repeated edits',' ms',1),
+    ('edit_capture_ms','Capture during edits',' ms',1),
+    ('edit_pss_mib','Memory during edits',' MiB',1),
+    ('edit_cpu','CPU during edits','%',1),
+    ('idle_cpu','CPU while idle','%',1),
+    ('edit_render_ms','GPU for eight edits',' ms',3),
+    ('idle_render_ms','GPU in one idle second',' ms',3),
+]
+
+
+SUMMARY = {
+    'ready_ms': 'Time to first draft',
+    'edit_pss_mib': 'Editing memory',
+    'edit_render_ms': 'GPU time editing',
+    'idle_render_ms': 'GPU time idle',
+}
+
+
+def chart_values(report, key):
+    series = []
+    for app in ('p3','t3'):
+        sets = [group[app][key] for group in (report['pooled'], *report['groups'])]
+        if any(not s['n'] for s in sets):
+            return []
+        series.append([round(s[stat], 6) for s in sets for stat in ('median','p95')])
+    return series
+
+
+def chart(ref, report, key, title, unit, digits):
+    values = chart_values(report,key)
+    if not values:
+        return f'<div class="plot"><h3>{title}</h3><p>Counter unavailable</p></div>'
+    scale = max(item[0] for item in values) or 1
+    lines = [f'<div class="plot" data-metric="{key}"><h3>{title}</h3>']
+    for name, row in zip(('P3 Code',LABELS[ref]),values,strict=True):
+        data = ','.join(map(str,row))
+        lines.append(f'<div class="series"><span>{name}</span><b>{row[0]:,.{digits}f}{unit}</b>'
+                     f'<progress aria-label="{name}, {title}" max="{scale}" value="{row[0]}"'
+                     f' data-digits="{digits}" data-unit="{unit}" data-trials="{data}"></progress></div>')
+    lines.append('</div>')
+    return '\n'.join(lines)
+
+
+def missed_timings(name, group, row):
+    titles = {key: title.lower() for key, title, *_ in CHARTS}
+    titles.update(key_ms="adding one letter", type_ms="typing the phrase")
+    for measurement, winner in row['outcomes'].items():
+        if winner == 'p3':
+            continue
+        key, stat = measurement.split('.')
+        outcome = 'Both apps tied' if winner == 'tie' else name + ' was faster'
+        yield f'{outcome} in group {group} for {titles[key]} ({stat}).'
+
+
+def limitations(name, report):
+    losses = []
+    for key, label in (('idle_render_ms', 'during the idle second'),
+                       ('edit_render_ms', 'over the eight edits')):
+        values = chart_values(report, key)
+        if values and values[0][0] > values[1][0]:
+            losses.append(label)
+    if losses:
+        print(f'          <p>{name} used less median GPU render time ' + ' and '.join(losses)
+              + ' across all 40 pairs.</p>')
+    for group, row in enumerate(report['groups'], 1):
+        for outcome in missed_timings(name, group, row):
+            print(f'          <p>{outcome}</p>')
+
+
+def html(reports):
+    print('        <div id="composer-timing" data-timing hidden>')
+    print('          <div class="trial-controls">')
+    print('            <label for="composer-choice">Compare P3 Code with</label>')
+    print('            <select id="composer-choice">')
+    for ref in reports:
+        print(f'              <option value="compose-{ref.lower()}">{LABELS[ref]}</option>')
+    print('            </select>')
+    print('            <select id="editing-trial-group" aria-label="Run group"><option value="0">All 40 pairs</option><option value="1">First 20 pairs</option><option value="2">Last 20 pairs</option></select>')
+    print('            <select id="editing-trial-stat" aria-label="Statistic"><option value="0">Median</option><option value="1">95th percentile</option></select>')
+    print('          </div>')
+    for i, (ref, report) in enumerate(reports.items()):
+        name = LABELS[ref]
+        hidden = ' hidden' if i else ''
+        print(f'          <div id="compose-{ref.lower()}" data-composer{hidden}>')
+        print(f'          <dl class="edit-deltas" aria-label="P3 Code relative to {name}" aria-live="polite">')
+        for key, title in SUMMARY.items():
+            print(f'            <div><dt>{title}</dt><dd data-delta="{key}">Unavailable</dd></div>')
+        print('          </dl>')
+        if ref == 'F2-5':
+            print('          <p>We built T3Libre 0.0.33 from source on Linux. Both apps reopened on an empty chat in the same project.</p>')
+        if ref == 'F2-7':
+            print('          <p>We built Phoenix v0.1.21 for Linux from the release tag. The packaged terminal dependency uses the exact version in the source lockfile. Both apps reopened on an empty chat.</p>')
+        if ref == 'F2-6':
+            print('          <p>T3Kanban opens on a board. We opened New task and clicked the description. This compares drafting task instructions with typing in the P3 Code chat box. Launch time includes those extra steps.</p>')
+        if ref == 'F2-8':
+            print('          <p>Copilot opens on the thread selector. Launch time includes pressing Ctrl+N to start a thread. The typing measurements begin once the composer appears.</p>')
+        print('          <div class="plots">')
+        for fields in CHARTS:
+            print('            '+chart(ref,report,*fields).replace('\n','\n            '))
+        print('          </div>')
+        if report['passed']:
+            verdict = f'P3 Code beat {name} on all five timing checks in both groups.'
+        else:
+            verdict = f'P3 Code missed at least one timing target against {name}.'
+        counts = [report['pooled'][k]['edit_cpu']['n'] for k in ('p3','t3')]
+        print(f'          <p><strong>{verdict}</strong> We compared the median and 95th percentile for launch through typing. We also checked the 95th percentile for the phrase, the added letter and the 320 repeated edits per app. CPU readings during edits covered {counts[0]} P3 Code runs and {counts[1]} {name} runs.</p>')
+        limitations(name, report)
+        print(f'          <a class="raw-edits" href="composer-{ref.lower()}.jsonl" download>Download all 80 runs with {name} ↓</a>')
+        print('          </div>')
+    print('          <details class="method"><summary>How we measured editing</summary>')
+    print('            <p>We opened an empty Git project and typed “Measure this input”. We added a w, then deleted and restored it four times. A screenshot confirmed each edit. Each app ran 40 times in two groups, alternating which app started first.</p>')
+    print('            <p>The downloads identify each build by SHA-256. The T3Libre, Phoenix and Orca trials used the revised count parser. All the editing trials predate the pick history feature.</p>')
+    print('            <p>These warm launches on Omarchy used fresh copies of each prepared profile. Timing includes the input driver and screenshots on a 30 Hz desktop. Other tests ran at the same time. Screenshot cost varies by app and can account for much of the difference. The percentages compare P3 Code with the selected app, using that app as the baseline. CPU is a percentage of one core. Memory uses proportional shares of shared pages. GPU time counts the Intel render engine for the app and its helpers. Neither app sent a message.</p>')
+    print('          </details>')
+    print('        </div>')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('reference', nargs='?')
+    parser.add_argument('--html',action='store_true')
+    parser.add_argument('--json', action='store_true')
+    parser.add_argument('--trial', type=Path, help='Analyze unpublished rows without checking release hashes')
+    args = parser.parse_args()
+    if args.html:
+        data = json.loads((ROOT/'docs/composer-checks.json').read_text())
+        html({ref:verified(ref) for ref in data['runs']})
+        raise SystemExit(0)
+    if args.reference not in LABELS:
+        parser.error('Select a pinned desktop comparison')
+    if args.trial:
+        header, *observations = map(json.loads, args.trial.read_bytes().splitlines())
+        require(header['reference'] == args.reference, 'Wrong experiment')
+        report = analyze(header, observations)
+    else:
+        report = verified(args.reference)
+    if args.json:
+        print(json.dumps(report, allow_nan=False))
+    else:
+        display(args.reference, report)

@@ -1,6 +1,9 @@
-PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS projects(
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, roots TEXT NOT NULL, source TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS import_roots(
+ project INTEGER PRIMARY KEY REFERENCES projects ON DELETE CASCADE,
+ path TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS threads(
  id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects,
@@ -14,11 +17,19 @@ CREATE TABLE IF NOT EXISTS messages(
  source TEXT UNIQUE
 );
 CREATE INDEX IF NOT EXISTS transcript ON messages(thread,id);
+CREATE INDEX IF NOT EXISTS message_roles ON messages(thread,role,id);
 CREATE TABLE IF NOT EXISTS revisions(
  id INTEGER PRIMARY KEY, message INTEGER NOT NULL REFERENCES messages, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS edits ON revisions(message,id);
 CREATE TABLE IF NOT EXISTS prompts(id INTEGER PRIMARY KEY,body TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS preference_receipts(
+ sender INTEGER NOT NULL CHECK(sender IN (0,1)),
+ pair BLOB NOT NULL CHECK(length(pair)=32),
+ request BLOB NOT NULL CHECK(length(request)=16),
+ accepted_provider INTEGER CHECK(accepted_provider IN (0,1)),
+ PRIMARY KEY(sender,pair)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panes(
  position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 3),
@@ -92,10 +103,59 @@ CREATE TABLE IF NOT EXISTS analysis_cache(
 CREATE TABLE IF NOT EXISTS analysis_backoff(
  singleton INTEGER PRIMARY KEY CHECK(singleton=1), until INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS skill_reviews(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ ticket TEXT UNIQUE NOT NULL DEFAULT(lower(hex(randomblob(12)))),
+ reply INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+ fingerprint BLOB NOT NULL CHECK(length(fingerprint)=32),
+ proposal TEXT NOT NULL CHECK(length(proposal)<=65536)
+);
+CREATE TABLE IF NOT EXISTS brain_menus(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ ticket TEXT NOT NULL UNIQUE DEFAULT(lower(hex(randomblob(6)))),
+ inputs TEXT NOT NULL CHECK(length(inputs)<=8192), fingerprint TEXT NOT NULL,
+ created INTEGER NOT NULL DEFAULT(unixepoch())
+);
+CREATE TABLE IF NOT EXISTS brain_choices(
+ id INTEGER PRIMARY KEY,
+ thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ bucket BLOB NOT NULL CHECK(length(bucket)=32),
+ picked INTEGER NOT NULL CHECK(picked IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS choices_by_thread ON brain_choices(thread,id);
+CREATE TABLE IF NOT EXISTS brain_failures(
+ id INTEGER PRIMARY KEY,
+ thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ request BLOB NOT NULL CHECK(length(request)=32),
+ attempts INTEGER NOT NULL CHECK(attempts BETWEEN 1 AND 255),
+ UNIQUE(thread,request)
+);
+CREATE INDEX IF NOT EXISTS failures_by_thread ON brain_failures(thread,id);
+CREATE TABLE IF NOT EXISTS name_formats(
+ revision INTEGER PRIMARY KEY CHECK(revision BETWEEN 1000000000000 AND 9007199254740991),
+ project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
+ root TEXT NOT NULL, identity TEXT NOT NULL,
+ action TEXT NOT NULL CHECK(action IN ('name-branch','name-file','name-identifier','name-release')),
+ parent INTEGER NOT NULL, model TEXT NOT NULL CHECK(length(model)<=32768),
+ source TEXT NOT NULL, created INTEGER NOT NULL DEFAULT(unixepoch())
+);
+CREATE INDEX IF NOT EXISTS formats_by_folder ON name_formats(project,root,identity,action,revision);
 CREATE TABLE IF NOT EXISTS count_evidence(
  message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
  prompt INTEGER NOT NULL REFERENCES messages, root TEXT NOT NULL,
  provider TEXT NOT NULL, request TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS count_reviews(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ message INTEGER UNIQUE NOT NULL REFERENCES count_evidence ON DELETE CASCADE,
+ route BLOB NOT NULL CHECK(length(route)=32)
+);
+CREATE TABLE IF NOT EXISTS count_learning(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ route BLOB NOT NULL CHECK(length(route)=32),
+ action TEXT NOT NULL, revision INTEGER NOT NULL,
+ remaining INTEGER NOT NULL CHECK(remaining BETWEEN 0 AND 8),
+ notice TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS bs_sessions(
  thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
@@ -136,6 +196,20 @@ CREATE TABLE IF NOT EXISTS ci_receipts(
 );
 
 CREATE INDEX IF NOT EXISTS child_threads ON threads(parent,id);
+CREATE TABLE IF NOT EXISTS context_versions(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>0)
+);
+CREATE TRIGGER IF NOT EXISTS context_on_edit AFTER UPDATE OF body ON messages
+WHEN NEW.body IS NOT OLD.body AND NEW.role!='error'
+BEGIN
+ INSERT INTO context_versions(thread,version)
+ SELECT NEW.thread,1
+ UNION ALL
+ SELECT h.child,1 FROM threads t JOIN handoffs h ON h.child=t.id
+ WHERE t.parent=NEW.thread AND NEW.id<=h.last_message
+ ON CONFLICT(thread) DO UPDATE SET version=version+1;
+END;
 CREATE TABLE IF NOT EXISTS handoff_revisions(
  child INTEGER NOT NULL REFERENCES handoffs(child) ON DELETE CASCADE,
  message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
@@ -154,6 +228,15 @@ CREATE TABLE IF NOT EXISTS child_progress(
  output_bytes INTEGER NOT NULL, tools INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS github_creations(
+ turn TEXT NOT NULL REFERENCES live_turns(turn) ON DELETE CASCADE,
+ item TEXT NOT NULL,
+ url TEXT NOT NULL,
+ withdrawn INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(turn,item),
+ UNIQUE(turn,url)
+);
+
 CREATE TABLE IF NOT EXISTS github_links(
  thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
  url TEXT NOT NULL,
@@ -170,6 +253,30 @@ CREATE TABLE IF NOT EXISTS github_link_status(
  PRIMARY KEY(thread,url),
  FOREIGN KEY(thread,url) REFERENCES github_links(thread,url) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS github_watches(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ thread INTEGER NOT NULL,
+ url TEXT NOT NULL,
+ snapshot TEXT NOT NULL,
+ failures INTEGER NOT NULL DEFAULT 0,
+ rounds INTEGER NOT NULL DEFAULT 0,
+ partial INTEGER NOT NULL,
+ next_poll INTEGER NOT NULL DEFAULT (unixepoch()+120),
+ stopped TEXT,
+ UNIQUE(thread,url),
+ FOREIGN KEY(thread,url) REFERENCES github_links(thread,url) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS github_due ON github_watches(next_poll) WHERE stopped IS NULL;
+CREATE TABLE IF NOT EXISTS github_review_events(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ watch INTEGER NOT NULL REFERENCES github_watches(id) ON DELETE CASCADE,
+ head TEXT NOT NULL,
+ notice TEXT NOT NULL,
+ created TEXT NOT NULL DEFAULT (datetime('now')),
+ delivered INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS github_delivery ON github_review_events(watch,delivered,id);
 
 CREATE TABLE IF NOT EXISTS incidents(
  id INTEGER PRIMARY KEY,
@@ -213,3 +320,155 @@ CREATE TABLE IF NOT EXISTS redo_edits(
  id INTEGER PRIMARY KEY, message INTEGER NOT NULL REFERENCES messages, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS redo_order ON redo_edits(message,id);
+CREATE TABLE IF NOT EXISTS thread_effort(
+ thread INTEGER PRIMARY KEY REFERENCES thread_models(thread) ON DELETE CASCADE,
+ level TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS thread_speed(
+ thread INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+ tier TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS draft_files(
+ token TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL,
+ bytes INTEGER NOT NULL, content BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attachment_source ON attachments(source);
+CREATE TABLE IF NOT EXISTS t3_configuration(
+ id INTEGER PRIMARY KEY CHECK(id=1), preferences TEXT NOT NULL, documents TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS t3_selections(
+ thread INTEGER PRIMARY KEY REFERENCES threads, selection TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS t3_work(
+ id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads,
+ source TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL,
+ child INTEGER REFERENCES threads, updated REAL, UNIQUE(thread,source,kind)
+);
+CREATE INDEX IF NOT EXISTS t3_work_owner ON t3_work(thread,id);
+CREATE INDEX IF NOT EXISTS t3_work_child ON t3_work(child,id);
+CREATE TABLE IF NOT EXISTS interface(
+ id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recovery_roots(
+ project INTEGER NOT NULL REFERENCES projects, root TEXT NOT NULL, identity TEXT NOT NULL,
+ PRIMARY KEY(project, root)
+);
+CREATE TABLE IF NOT EXISTS recovery_turns(
+ prompt INTEGER PRIMARY KEY REFERENCES messages, project INTEGER NOT NULL REFERENCES projects,
+ created INTEGER NOT NULL DEFAULT(unixepoch()), warning TEXT, bytes INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS recovery_by_project ON recovery_turns(project,prompt);
+CREATE TABLE IF NOT EXISTS recovery_files(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, prompt INTEGER NOT NULL REFERENCES recovery_turns ON DELETE CASCADE,
+ root TEXT NOT NULL, identity TEXT NOT NULL, path TEXT NOT NULL,
+ old_mode INTEGER, old_body BLOB, new_mode INTEGER, new_body BLOB,
+ UNIQUE(prompt,root,path)
+);
+CREATE TABLE IF NOT EXISTS github_views(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ repo TEXT NOT NULL,
+ name TEXT NOT NULL COLLATE NOCASE,
+ listing TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1,
+ UNIQUE(repo,name)
+);
+
+CREATE TABLE IF NOT EXISTS github_link_shares(
+ channel TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(8)))),
+ thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+ peer TEXT NOT NULL,
+ device INTEGER,
+ round INTEGER NOT NULL DEFAULT 0 CHECK(round>=0),
+ synced_at INTEGER,
+ proposal TEXT,
+ agreed TEXT NOT NULL DEFAULT '[]',
+ UNIQUE(peer,thread)
+);
+CREATE TABLE IF NOT EXISTS thread_groups(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE, name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS organization_undo(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ old_title TEXT NOT NULL, old_group TEXT NOT NULL, new_title TEXT NOT NULL, new_group TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS thread_merges(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE, source INTEGER REFERENCES threads,
+ through INTEGER REFERENCES messages
+);
+CREATE TABLE IF NOT EXISTS message_citations(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE, quotes TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS organization_plans(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ plan TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reply_turns(
+ turn TEXT PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ prompt INTEGER NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE,
+ reply INTEGER UNIQUE REFERENCES messages ON DELETE CASCADE,
+ elapsed_ms INTEGER NOT NULL DEFAULT 0, tools INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS tool_details(
+ activity INTEGER PRIMARY KEY REFERENCES activity ON DELETE CASCADE,
+ detail TEXT NOT NULL, elapsed_ms INTEGER, number INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turn_issues(
+ turn TEXT PRIMARY KEY REFERENCES reply_turns ON DELETE CASCADE,
+ problems INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiment_runs (
+ id INTEGER PRIMARY KEY,
+ digest TEXT NOT NULL UNIQUE,
+ report TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS organizer_versions (
+ id INTEGER PRIMARY KEY,
+ run INTEGER REFERENCES experiment_runs(id),
+ instructions TEXT NOT NULL,
+ previous INTEGER NOT NULL,
+ restored_from INTEGER,
+ skill TEXT NOT NULL,
+ created INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS project_drafts(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
+ draft TEXT NOT NULL UNIQUE DEFAULT(lower(hex(randomblob(16)))),
+ body TEXT
+);
+CREATE INDEX IF NOT EXISTS drafts_by_project ON project_drafts(project,seq);
+
+CREATE TABLE IF NOT EXISTS draft_families(
+ draft TEXT PRIMARY KEY REFERENCES project_drafts(draft) ON DELETE CASCADE,
+ family TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drafts_by_family ON draft_families(family);
+CREATE TABLE IF NOT EXISTS draft_undo(
+ project INTEGER PRIMARY KEY REFERENCES projects ON DELETE CASCADE,
+ original TEXT NOT NULL,
+ replacement TEXT REFERENCES project_drafts(draft) ON DELETE CASCADE,
+ family TEXT NOT NULL,
+ body TEXT NOT NULL,
+ expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS draft_undo_expires ON draft_undo(expires);
+
+CREATE TABLE IF NOT EXISTS provider_transfers(
+ message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ sender TEXT NOT NULL, recipient TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_fees(
+ identity TEXT PRIMARY KEY,
+ cents INTEGER NOT NULL CHECK(cents BETWEEN 0 AND 99999999)
+);
+CREATE TABLE IF NOT EXISTS harness_modes(
+ command TEXT PRIMARY KEY CHECK(command IN ('codex','claude')),
+ lean INTEGER NOT NULL CHECK(lean IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS reply_context(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ tokens INTEGER NOT NULL CHECK(tokens BETWEEN 0 AND 100000000),
+ lean INTEGER NOT NULL CHECK(lean IN (0,1))
+);

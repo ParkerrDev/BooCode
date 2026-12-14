@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>mac-launch</string>
-<key>CFBundleIconFile</key><string>pBrainCode.icns</string>
-<key>CFBundleDisplayName</key><string>pBrainCode</string>
-<key>CFBundleName</key><string>pBrainCode</string>
+<key>CFBundleIconFile</key><string>Tasto.icns</string>
+<key>CFBundleDisplayName</key><string>P3 Code</string>
+<key>CFBundleName</key><string>P3 Code</string>
 <key>CFBundleIdentifier</key><string>dev.parkerr.omarchycode</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>

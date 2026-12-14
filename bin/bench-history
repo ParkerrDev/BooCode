@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Check two groups of Rune searches with four installed Codex clients on loopback."""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import resource
+import statistics
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+PATH = ROOT/'docs/history-search.json'
+MESSAGES = [11, 3607, 88, 1933, 1257, 2713, 683, 3950, 2375, 1609, 489,
+            3014, 148, 2044, 1363, 2549, 808, 3421, 1792, 970, 3237]
+FILES = ['bin/check-agents', 'bin/rune-mounts', 'bin/bench-history', 'desktop/src/tests.rs',
+         'desktop/src/find.rs', 'desktop/src/find/index.rs', 'desktop/src/find/view.rs',
+         'desktop/src/view.rs', 'src/store.rs', 'Cargo.lock']
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def numbers(group):
+    samples = group['samples_us']
+    if [pair[0] for pair in samples] != MESSAGES:
+        raise ValueError('Incomplete or reordered history searches')
+    if not all(type(us) == int and us > 0 for _, us in samples):
+        raise ValueError('Invalid history timing')
+    return [us / 1000 for _, us in samples[1:]]
+
+
+def group(cli):
+    load = os.getloadavg()[0]
+    start = resource.getrusage(resource.RUSAGE_CHILDREN)
+    tick = time.monotonic()
+    proc = subprocess.run([ROOT/'bin/check-agents', cli, '--desktop', '--history', '--history-samples'],
+                          check=True, timeout=105, text=True, stdout=subprocess.PIPE)
+    elapsed = time.monotonic()-tick
+    end = resource.getrusage(resource.RUSAGE_CHILDREN)
+    [row] = [s for s in proc.stdout.splitlines() if s.startswith('History samples ')]
+    if 'PASS: four 4096-message histories' not in proc.stdout:
+        raise ValueError('Missing confirmation of active histories')
+    return dict(samples_us=json.loads(row.removeprefix('History samples ')), start_load_1m=load,
+                harness_seconds=round(elapsed, 3),
+                harness_cpu_seconds=round(end.ru_utime-start.ru_utime+end.ru_stime-start.ru_stime, 3))
+
+
+def measure(cli, dest):
+    if dest.exists():
+        raise ValueError('Choose a new file for measurements')
+    mounts = json.loads(subprocess.check_output([sys.executable, ROOT/'bin/rune-mounts', '--release']))
+    exe = Path(mounts[mounts.index('/desktop-test')-1])
+    cpu = next(s.split(':', 1)[1].strip() for s in Path('/proc/cpuinfo').read_text().splitlines()
+               if s.startswith('model name'))
+    record = dict(date=time.strftime('%Y-%m-%d'), system=platform.system(), kernel=platform.release(),
+                  cpu=cpu, cli_sha256=digest(cli), test_sha256=digest(exe),
+                  codex=subprocess.check_output(['/usr/bin/codex', '--version'], text=True).strip(),
+                  inputs={name:digest(ROOT/name) for name in FILES}, groups=[])
+    for _ in range(2):
+        result = group(cli)
+        numbers(result)
+        if digest(cli) != record['cli_sha256'] or digest(exe) != record['test_sha256']:
+            raise ValueError('Executable changed between trials')
+        record['groups'].append(result)
+    with dest.open('x') as stream:
+        stream.write(json.dumps(record, indent=2)+'\n')
+
+
+def report(path=PATH):
+    data = json.loads(path.read_text())
+    groups = data['groups']
+    if len(groups) != 2 or len(data['test_sha256']) != 64:
+        raise ValueError('Missing history group or test build')
+    print('\nRune search in the fourth of four streaming panes with 4,096 messages each')
+    print('Group    Warmup   Count   Median      p95      Max   Std dev     Times in ms')
+    for i, item in enumerate(groups, 1):
+        times = numbers(item)
+        warm = item['samples_us'][0][1]/1000
+        p95 = sorted(times)[math.ceil(len(times)*.95)-1]
+        print(f'{i:5} {warm:9.2f} {len(times):7} {statistics.median(times):8.2f} '
+              f'{p95:8.2f} {max(times):8.2f} {statistics.pstdev(times):9.2f}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--measure', type=Path, metavar='NEW_JSON')
+    parser.add_argument('--cli', type=Path, default=Path.home()/'.local/bin/p3code')
+    args = parser.parse_args()
+    if args.measure:
+        measure(args.cli.resolve(strict=True), args.measure)
+    report(args.measure or PATH)

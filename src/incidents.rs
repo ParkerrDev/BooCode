@@ -1,6 +1,8 @@
 //! Local diagnosis records. No process arguments, raw errors or core data.
+mod crash;
 mod publication;
 use crate::{Result, Store, check};
+pub use crash::Crash;
 pub use publication::{Destination, Preview};
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -69,26 +71,27 @@ fn record(
     context: (Option<u32>, Option<i64>),
 ) -> Result<i64> {
     let (pid, thread) = context;
-    let fingerprint = blake3::hash(&serde_json::to_vec(&(source, component, symptom, thread))?)
+    // Match pending reports created before the workspace rename.
+    let key = if matches!(source, "P3 Code" | "Tasto") {
+        "pBrainCode"
+    } else {
+        source
+    };
+    let fingerprint = blake3::hash(&serde_json::to_vec(&(key, component, symptom, thread))?)
         .to_hex()
         .to_string();
     Ok(db.query_row("INSERT INTO incidents(fingerprint,source,component,symptom,pid,thread)
          VALUES(?,?,?,?,?,?) ON CONFLICT(fingerprint) WHERE status='open' DO UPDATE SET
-         last_seen=unixepoch(),occurrences=min(occurrences+1,2147483647),pid=excluded.pid RETURNING id",
+         source=excluded.source,last_seen=unixepoch(),occurrences=min(occurrences+1,2147483647),pid=excluded.pid RETURNING id",
          params![fingerprint,source,component,symptom,pid,thread],|r|r.get(0))?)
 }
 
 impl Store {
-    pub(crate) fn capture_turn_failures(
-        &self,
-        thread: i64,
-        status: &str,
-        tools: &[(String, bool)],
-    ) {
+    pub(crate) fn capture_turn_failures(&self, thread: i64, status: &str, tool_failed: bool) {
         if status == "failed" {
             let _noted = self.capture_fault("Provider", "Turn failed", Some(thread));
         }
-        if tools.iter().any(|(_, failed)| *failed) {
+        if tool_failed {
             let _noted = self.capture_fault(
                 "Agent tool",
                 "One or more tool calls failed or were denied",
@@ -122,7 +125,13 @@ impl Store {
         let name = label(file);
         let source = if matches!(
             file,
-            "pbraincode"
+            "p3code"
+                | "p3code-desktop"
+                | "p3code-remote"
+                | "tasto"
+                | "tasto-desktop"
+                | "tasto-remote"
+                | "pbraincode"
                 | "omarchycode"
                 | "omarchycode-desktop"
                 | "pbraincode-desktop"
@@ -132,7 +141,7 @@ impl Store {
                 | "omarchycode-chat"
                 | "mcp-lazy"
         ) {
-            "pBrainCode"
+            "P3 Code"
         } else if executable.starts_with("/usr/bin/omarchy-")
             || executable.starts_with("/usr/share/omarchy/")
         {
@@ -161,7 +170,7 @@ impl Store {
         )?;
         let source = match destination {
             Destination::Omarchy => "Omarchy",
-            Destination::Code => "pBrainCode",
+            Destination::Code => "P3 Code",
         };
         self.write(|db| record(db, source, &label(component), "Suspected bug", (None, None)))
     }
@@ -178,7 +187,7 @@ impl Store {
         self.write(|db| {
             record(
                 db,
-                "pBrainCode",
+                "P3 Code",
                 &label(component),
                 &label(symptom),
                 (None, thread),
@@ -265,7 +274,7 @@ impl Incident {
 
 /// Install a process-local hook which leaves a marker for the next launch.
 pub fn watch_panics(component: &'static str) {
-    let Some(dir) = home() else { return };
+    let Some(dir) = Store::home() else { return };
     let marker = dir.join(format!(".fault-{component}"));
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -275,15 +284,6 @@ pub fn watch_panics(component: &'static str) {
             .open(&marker);
         previous(info);
     }));
-}
-
-fn home() -> Option<std::path::PathBuf> {
-    std::env::var_os("PBRAINCODE_HOME")
-        .or_else(|| std::env::var_os("OMARCHYCODE_HOME"))
-        .map(Into::into)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share/omarchycode"))
-        })
 }
 
 pub(crate) fn recover(store: &Store) {

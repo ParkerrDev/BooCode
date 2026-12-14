@@ -1,16 +1,25 @@
+mod native;
 use crate::{Error, Result, Store, check};
+pub use native::{Imported, Source};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 mod archive;
+mod preferences;
+mod work;
 pub use archive::{Activity, Attachment};
+pub use preferences::T3Preferences;
+pub use work::PastWork;
 
 const MAX_THREAD_MESSAGES: u32 = 1_000_000;
 
 #[derive(Default, Debug, Serialize)]
 pub struct ImportReport {
+    pub work: usize,
     pub imported: usize,
+    pub configurations: usize,
+    pub models: usize,
     pub attachments: usize,
     pub unavailable: usize,
     pub events: usize,
@@ -30,7 +39,25 @@ impl Store {
     /// # Errors
     /// Reports unreadable data, ambiguous identifiers and storage limits.
     pub fn migrate_t3(&self, path: &Path, archive: bool) -> Result<ImportReport> {
+        self.migrate_with_preferences(path, archive, false)
+    }
+
+    /// Explicitly opt in to a local archive of T3 settings and compatible model selections.
+    /// # Errors
+    /// Any invalid source aborts the import transaction.
+    pub fn migrate_with_preferences(
+        &self,
+        path: &Path,
+        archive: bool,
+        config: bool,
+    ) -> Result<ImportReport> {
         let path = path.canonicalize()?;
+        let config = if config {
+            preferences::private_store(self.directory())?;
+            Some(preferences::Config::read(&path, self.configured()?)?)
+        } else {
+            None
+        };
         let mut source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         source.pragma_update(None, "trusted_schema", false)?;
         let read = source.transaction()?;
@@ -38,9 +65,13 @@ impl Store {
         self.write(|db| {
             projects(&read, db)?;
             let mut report = ImportReport::default();
-            threads(&read, db, &files, &mut report)?;
+            if let Some(data) = &config {
+                report.configurations = data.store(db)?;
+            }
+            threads(&read, db, &files, &mut report, config.as_ref())?;
             if archive {
                 report.events = archive::activity(&read, db)?;
+                report.work = work::import(&read, db)?;
             }
             Ok(report)
         })
@@ -77,9 +108,15 @@ fn project(db: &Connection, key: &str, name: &str, root: &str) -> Result<i64> {
     let id = db.query_row("SELECT id FROM projects WHERE source=?", [key], |r| {
         r.get(0)
     })?;
+    let original: String = db.query_row(
+        "SELECT coalesce(i.path,json_extract(p.roots,'$[0]')) FROM projects p
+         LEFT JOIN import_roots i ON i.project=p.id WHERE p.id=?",
+        [id],
+        |r| r.get(0),
+    )?;
     check(
-        Store::roots(db, id)?.first().is_some_and(|p| p == root),
-        "T3 project identifier now points to a different directory",
+        original == root,
+        "Imported project identifier now points to a different directory",
     )?;
     Ok(id)
 }
@@ -89,6 +126,7 @@ fn threads(
     db: &Connection,
     files: &archive::Files,
     report: &mut ImportReport,
+    config: Option<&preferences::Config>,
 ) -> Result<()> {
     let has_payload: bool = src.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('orchestration_v2_projection_threads')
@@ -101,8 +139,13 @@ fn threads(
     } else {
         "NULL"
     };
+    let selection = if has_payload && config.is_some() {
+        "json_extract(t.payload_json,'$.modelSelection')"
+    } else {
+        "NULL"
+    };
     let mut stmt = src.prepare(&format!(
-        "SELECT t.thread_id,t.project_id,t.title,t.default_provider,p.title,p.workspace_root,{path}
+        "SELECT t.thread_id,t.project_id,t.title,t.default_provider,p.title,p.workspace_root,{path},{selection}
          FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
          WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.created_at,t.thread_id LIMIT 4097"
     ))?;
@@ -113,15 +156,18 @@ fn threads(
         let key: String = row.get(0)?;
         let title: String = row.get(2)?;
         let adapter: String = row.get(3)?;
-        let profile = match adapter.as_str() {
-            "claudeAgent" => "Claude",
-            "codex" => "Codex",
-            "opencode" => "OpenCode",
-            "grok" => "Grok",
-            "antigravity" => "Antigravity",
-            other => other,
-        };
+        let profile = config.map_or_else(
+            || preferences::provider(&adapter),
+            |config| config.profile_name(&adapter),
+        );
         let (thread, checkout) = import_thread(db, row, &key, &title, profile)?;
+        if let Some(config) = config
+            && let Some(json) = row.get::<_, Option<String>>(7)?
+        {
+            report.models = report
+                .models
+                .saturating_add(usize::from(config.set_model(db, thread, &adapter, &json)?));
+        }
         report.worktrees = report.worktrees.saturating_add(usize::from(checkout));
         messages(src, db, (&key, thread), files, report)?;
     }

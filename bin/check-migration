@@ -23,20 +23,34 @@ with tempfile.TemporaryDirectory() as workspace:
     attachments = source.with_name("attachments")
     if attachments.is_dir() and not attachments.is_symlink():
         shutil.copytree(attachments, scratch / "attachments", symlinks=True)
+    extra = []
+    documents = {}
+    if "--config" in sys.argv[3:]:
+        extra.append("--config")
+        for name in ["settings.json", "client-settings.json", "desktop-settings.json", "keybindings.json"]:
+            path = source.with_name(name)
+            if path.exists() and path.is_file() and not path.is_symlink():
+                shutil.copyfile(path, scratch / name)
+                documents[name] = json.loads((scratch / name).read_bytes())
     destination = str(scratch / "workspace")
-    env = dict(os.environ, PBRAINCODE_HOME=destination, OMARCHYCODE_HOME=destination)
+    env = dict(os.environ, TASTO_HOME=destination, PBRAINCODE_HOME=destination, OMARCHYCODE_HOME=destination)
 
     def migrate():
-        result = subprocess.check_output([binary, "import-t3", file, "--archive"], env=env)
+        result = subprocess.check_output([binary, "import-t3", file, "--archive", *extra], env=env)
         data = json.loads(result)
         print(data, flush=True)
         return data
 
     first = migrate()
     second = migrate()
-    if second["imported"] or second["events"]:
+    if second["imported"] or second["events"] or second["work"]:
         raise RuntimeError("Duplicate import")
     dst = sqlite3.connect(scratch / "workspace/state.db")
+    if extra:
+        assert second["models"] == second["configurations"] == 0
+        assert first["configurations"] == len(documents)
+        if documents:
+            assert json.loads(dst.execute("SELECT documents FROM t3_configuration").fetchone()[0]) == documents
     dst.execute("ATTACH DATABASE ? AS old", [str(file)])
     if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise RuntimeError("Integrity check failed")
@@ -53,11 +67,30 @@ with tempfile.TemporaryDirectory() as workspace:
     """).fetchone()[0]
     if unmatched:
         raise RuntimeError(f"{unmatched} missing or mismatched project roots")
+    missing, changed = dst.execute("""
+        SELECT count(*) FILTER (WHERE m.id IS NULL),
+               count(*) FILTER (WHERE m.body IS NOT coalesce(json_extract(src.payload_json,'$.text'),''))
+        FROM old.orchestration_v2_projection_messages src
+        JOIN old.orchestration_v2_projection_threads orig USING(thread_id)
+        JOIN old.projection_projects base USING(project_id)
+        JOIN threads t ON orig.thread_id=t.source
+        LEFT JOIN messages m ON m.source=src.message_id AND m.thread=t.id AND m.role=src.role
+        WHERE orig.deleted_at IS NULL AND base.deleted_at IS NULL
+          AND src.streaming=0 AND src.role IN ('user','assistant')
+          AND (length(json_extract(src.payload_json,'$.text'))>0
+            OR json_array_length(src.payload_json,'$.attachments')>0)
+    """).fetchone()
+    if missing or changed:
+        raise RuntimeError("Missing or mismatched message text, role or thread")
+    work = dst.execute("SELECT count(*) FROM t3_work").fetchone()[0]
+    if work != first["work"]:
+        raise RuntimeError("Mismatched plan and agent import")
+    print(f"Verified {first['imported']} message bodies and {work} historical records.")
     count = 0
     for key, data in dst.execute("SELECT source,content FROM attachments WHERE content IS NOT NULL"):
         original = next((scratch / "attachments").glob(key + ".*"))
         with original.open("rb") as stream:
-            if hashlib.sha256(data).digest() != hashlib.file_digest(stream, "sha256").digest():
+            if hashlib.sha256(data).digest() != hashlib.sha256(stream.read(len(data) + 1)).digest():
                 raise RuntimeError("Attachment contents changed")
         count += 1
     if count != first["attachments"] or first["unavailable"]:

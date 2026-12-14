@@ -6,13 +6,13 @@ publish = false
 
 [package.metadata.ios]
 bundle-id = "dev.parkerr.OmarchyCode.Rune"
-display-name = "pBrainCode"
+display-name = "P3 Code"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
-NSLocalNetworkUsageDescription = "Connect to your pBrainCode computer."
+NSLocalNetworkUsageDescription = "Connect to your P3 Code computer."
 [[package.metadata.ios.info-plist.CFBundleURLTypes]]
 CFBundleURLName = "dev.parkerr.pBrainCode.pair"
-CFBundleURLSchemes = ["pbraincode"]
+CFBundleURLSchemes = ["p3code", "tasto", "pbraincode"]
 [package.metadata.ios.info-plist.UIApplicationSceneManifest]
 UIApplicationSupportsMultipleScenes = false
 [[package.metadata.ios.info-plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication]]
@@ -20,6 +20,7 @@ UISceneConfigurationName = "Default Configuration"
 UISceneDelegateClassName = "RuneIosSceneDelegate"
 
 [dependencies]
+base64 = "0.22"
 anyhow = "1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["svg","accessibility","embedded-fonts","metal-backend"] }
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +28,9 @@ serde_json = "1"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 rustls-platform-verifier = "0.7"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots", "blocking"] }
+
+blake3 = "1"
+tempfile = "3"
 
 [lints]
 workspace = true

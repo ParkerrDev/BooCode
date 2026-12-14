@@ -1,8 +1,3566 @@
-# pBrainCode verification record
+<a id="pbraincode-verification-record"></a>
 
-The [goal](goal.md) is active on master. The initial checkout is `9e51313`.
+# P3 Code verification record
+
+Earlier entries use the product and command names from the tested builds.
+
+The [goal](goal.md) tracks work on master. The initial checkout is `9e51313`.
+The [completion rule](goal.md#completion-rule) targets 100% with a minimum
+of 99.5% overall and in each category. Completion is currently unknown
+while the workflow inventory is being reconciled.
 Checks refer to strixy on December 11, 2026 unless otherwise stated. This
 inventory is still expanding. Only rows with a reproducible pass count.
+
+As of December 13 the tables below list 42 top-level checks. Five are
+verified and 37 are partial. The partial rows include work blocked on
+physical interaction, provider access or upstream comparison. The tables
+group many workflows together. They do not measure a percentage of effort.
+
+## Daily workflow audit
+
+These are cross-cutting obligations from the December 12 brief. They
+overlap the product rows. Keep them separate when counting outcomes.
+
+| Workflow | State | Evidence and next acceptance check |
+| --- | --- | --- |
+| A1-T10 | Partial | [Changes during the countdown](first-send.json), [desktop restart](desktop-recovery.json), [phone countdown](phone-composer.md#checks), [queue editing](queue-edit-checks.json) and [Rewind](rewind-latency.md) cover the desktop, terminal and iPhone simulator. Exercise the native Mac keyboard and physical iPhone with follow-ups, attachments and late replies. |
+| A1-T11 | Partial | [Live Grok to Codex handoff and offline recovery](grok-turn-checks.json) passed with 42 messages on Omarchy and terminal recovery on both hosts. The [picker](../bin/check-picker-login) opened an official sign-in request and supported cancellation and retry. Verify user consent, a connected account and live use on Mac. |
+| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. [Three clients](../tests/phone_trio.py) agreed after two offline edits, failed sync, removal and Undo. Check the Mac keyboard, physical touch and reconnect in D2. |
+| C4-plans | Partial | [Account and model rankings](model-rankings.md) use measured inputs. The [six-stop sequence](effort-live.json) matched all ten positions on Omarchy. [OpenCode discovery](model-rankings.md#opencode-variants) and routing passed on Omarchy. Verify other providers and devices, subsidy inputs and commentary sources. |
+| Actions | Partial | [Count operations](action-learning-checks.json), [164 requests](request-checks.json) and [three naming conventions](naming-checks.json) support checked reuse. [Branch rules](branch-actions.md) and [release titles](release-titles.md) passed in two projects each with one local model. [Scripted choices](action-language.md#how-quickly-the-estimate-changes) test five patterns. [Failure recovery](action-language.md#fix-a-failed-count) covers all seven counts. [Skill transfer](project-skills.md#what-changed-on-december-13) covers six projects, complete rules and partial updates. [Revision replay](skill-output-replay.json) checks one conflicting instruction. Investigate incorrect responses and test independent models. |
+| Website | Partial | [Interactive checks](../tests/website.cjs) cover Boo, the brain fallback, [Undo send](../website/index.html#undo-example), keyboard controls, learning and benchmark charts. Finish the physical phone review, parrot realism and missing comparisons. |
+
+## T3 parity. Message buttons and new projects, December 13
+
+Compared against T3 Code at `25673d88` (`MessageCopyButton.tsx`,
+`TimelineUserMessageRow.tsx`, `TimelineAssistantRows.tsx`, `CommandPalette.tsx`).
+
+- Message buttons use T3's ghost `xs` size: 24 tall, 28 wide, 8 radius, a 12
+  icon, 2 apart. Copy shows an accent check after copying, as in T3.
+- Prompts list Edit from here, then Copy. Replies list Copy, Fork, Quote, then
+  Read aloud, below the reply instead of beside the provider name. The latest
+  reply keeps its buttons visible. Older rows reveal theirs on hover.
+- The new project panel lists New project, Local folder and Git URL as rows,
+  each with T3's description, and previews `Creates <folder>/<name>` before
+  creating anything.
+- Checks: `cargo fmt --all --check`, workspace clippy with 0 warnings,
+  `cargo test --workspace --no-fail-fast` passed, and `--check-render` wrote
+  50 screens, including `turns.png` and the new `add-project.png`.
+- Still different: T3 shows a timestamp in each row. P3 messages don't store
+  one yet. T3 also adds projects from its command palette with a choice of
+  environment. P3 uses its own panel.
+
+## Actions. Release titles, December 13
+
+The [release title test](release-titles.md) checked two conventions on eight
+new titles twice. Local preview and direct replay each matched all 32 answers
+without inference. The local model matched 28. In an earlier four-reply trial
+only one reply qualified. The [raw results](../website/titles.json) include
+that trial. Try [both formats](../website/index.html#title-demo).
+
+In a separate [menu check](../website/title-choices.json), direct selection
+and local model confirmation each matched 17 requests across branches,
+filenames, identifiers and release titles. The model reported two output
+tokens per digit. Each of the eight invalid title requests skipped inference.
+
+The [installed Omarchy and Mac clients](installed-checks.json) passed the
+[upgrade and rollback check](../tests/title_upgrade.py), a four-choice
+terminal menu and [two-way skill exchange](paired-skills.json). Both used
+temporary workspaces for [settings and draft recovery](installed-sync.json).
+The Mac installation retains its local ad hoc signature. The
+[effort picker](title-effort.json) preserved the draft and all ten stops.
+The [interruption checks](title-workflows.json) recovered private drafts
+twice in three editors. All five destination changes stopped delivery.
+On Omarchy, Escape restored the follow-up while the same provider process
+continued and finished once. Two simultaneous sends for the same revision
+produced one delivery in each of 20 races per host, over local HTTP.
+The four-pane check preserved a focused draft and scroll position during
+concurrent streams. The [40 searches](installed-history.json) had a median
+of 130.25 ms in the first group and 147.56 ms in the second.
+The [earlier build](phone-agent-release/installed-checks.json) remains
+the reference for the skill comparison, workflow and Rewind samples.
+
+The [new checks](title-checks.json) passed 416 workspace tests, 24 integration
+tests and six tests with separate fixtures. Both desktop builds rendered
+45 scenes. All 26 Bend laws passed. The [new Rewind run](title-rewind.json)
+checked 160 branches with two and 1,000 prior messages on both installed
+hosts. The slowest group's p95 was 9.19 ms to terminal confirmation.
+
+All [ten simulator checks](phone-recovery-checks.json) passed after the
+schema change. The same gateway and CLI hashes were recorded before and
+after the nine local simulator runs, including the general walkthrough.
+The two paired tests used installed programs. The 35-agent tree kept the
+other child running after Stop, and the draft test across three clients
+left no messages or catalog entries. The physical phone remains blocked.
+
+## A1 and C3. Follow agents on iPhone, December 13
+
+The earlier simulator build showed five threads in a flat list. Two
+child jobs were working, but the parent chat had no Agents control.
+The [new view](delegation.md#on-iphone) connects each child to its
+parent, keeps each chat's private draft and shows running and review
+counts even when a group is closed. Open the child to check the active
+turn and use Stop. The phone follows the same permission as the gateway.
+
+The [simulator check](../tests/phone_agents.py) stopped the build check.
+Its sibling kept the same turn and finished normally. With the group
+closed, the running count dropped from two to one to zero. We added
+32 more children, collapsed and expanded all 35, then reached the
+oldest group in two swipes and recovered the draft in its nested chat.
+The test used local processes in a temporary workspace on Omarchy.
+The [site walkthrough](../website/index.html#phone-agents) uses the
+three simulator captures from that run.
+
+Review found that a change to view access left the earlier controls
+visible, and the project list rebuilt a review index for each project.
+The revised client removes control actions until a new connection and
+groups a workspace in one pass. [Tests](../remote/phone/src/tests/agents.rs)
+include a chain of 4,096 threads and 2,048 projects with two threads each.
+The [timings](phone-agent-timings.json) measure the Rune view on desktop
+CPUs. Expanding 256 threads took a median 5.12 ms on Omarchy and 3.46 ms
+on the Mac. We have no physical iPhone latency measurement.
+
+All [ten simulator scenarios](phone-agent-release/phone-recovery-checks.json) passed on
+one phone build. In a separate walkthrough we edited and restored an
+old reply across three pages, kept the draft, switched branches and
+stopped a desktop turn. The three-client draft and agent tests used
+installed gateways. The photo test ran against a debug gateway built
+with the desktop client and CLI. The other local tests used the full
+workspace build, including the phone crate. Building only the CLI and
+gateway produced a third pair of hashes. Both [recorded build commands](../remote/README.md#reproduce-the-simulator-control-check)
+reproduced the exact CLI and gateway hashes from their respective runs.
+
+The [53 phone tests](phone-agent-checks.json) passed on Linux and
+Apple Silicon. The workspace and integrations passed 434 Rust tests,
+with six additional tests run separately. On the Mac, Xcode verified
+the bundle and the development signature. The paired iPhone 14 Pro Max
+still reported an unavailable tunnel. CoreDevice error 4016 prevented
+verification of installation. Exercise physical touch, VoiceOver and
+an authenticated parent and children on the phone after installation.
+
+## A1-T11. Grok and the follow-up queue, December 13
+
+On the installed Omarchy and Mac clients the [offline test](../tests/grok_tool_inputs.py)
+repeated the same turns with ordinary tool updates and two kinds of
+nested request. In all three cases, a tool without a final answer left
+the next prompt paused across a terminal restart. Explicit resume sent
+the prompt and saved the expected reply. The [four upstream reviews](upstream.md#four-t3-reviews-from-december-13)
+remain open. The Grok change concerns an HTML preview.
+
+In a [separate live check](grok-turn-checks.json) on Omarchy, Grok read
+a temporary file and returned its exact contents in 8.88 seconds. After
+file removal, the handoff preserved 42 messages and an earlier attachment.
+Codex recovered an early label and the final answer in 6.17 seconds without
+tools. The source thread stayed unchanged. This is one run per provider.
+The original interruption remains unexplained. A live Mac test is open.
+
+## Actions. Project rules and partial edits, December 13
+
+The [installed release](phone-agent-release/installed-checks.json) distinguishes reformatting,
+single values and general instructions when suggesting a project skill.
+Check the added wording before approving. The model can choose the wrong
+category. In a [separate replay](skill-output-replay.json) it asked for
+the original words when converting a duration. The three answers were
+correct, but that instruction was unnecessary. A proposal that copies a
+short numeric result absent from the request now triggers a retry or rejection.
+
+In the [six-project comparison](project-skills.md#what-changed-on-december-13),
+the update used 7,376 input tokens for learned rules, down from 8,624.
+It matched 66/72 answers, down from 68. Written instructions matched 52
+on both builds. Both scored 34/36 across the three projects with partial
+edits. The model followed the restored rule in 12/12 checks on the new build.
+The two passes differed by four correct answers on the updated build.
+The 95th percentile rose from 725 to 793 ms. The [release title trial](release-titles.md) follows up on four title misses.
+Investigate the two credit misses. Test another model before generalizing the result.
+
+The [updated clients](skill-output-checks.json) passed skill review,
+insertion and Undo in the terminal on both hosts and in Rune on Omarchy.
+The [paired clients](phone-agent-release/paired-skills.json) preserved local rules on conflict.
+The [workflow checks](skill-output-workflows.json) repeated three-editor
+draft recovery, five destination changes, live withdrawal and 40 phone send
+races. The [160 measured Rewinds](skill-output-rewind.json) all preserved
+both transcripts and caused no extra provider call. The highest group p95
+was 8.492 ms. [Four-pane search](history-search.md#search-during-the-project-skill-comparison)
+slowed during the model comparison. The group medians ranged from 264 to
+291 ms, then 97 to 105 ms on the same binaries afterward. In a
+[controlled repeat](history-search.md#four-panes-during-local-inference),
+medians were 104 and 105 ms without added local inference, compared
+with 170 and 184 ms during inference.
+
+An [isolated query experiment](history-search.md#narrower-search-query-experiment)
+passed all seven Rune search tests. In paired searches it was faster
+on 29/40 targets without additional inference and 22/40 with inference.
+Its p95 rose in two of the four pairs. The installed query is unchanged.
+
+The first Brainshell run ended without the expected edit approval.
+Denial left no file or outstanding permission on the repeat. On the iPhone
+simulator, the first attempt failed to type before the keyboard was ready.
+After a half-second focus delay, the [new pairing](skill-output-release/phone-recovery-checks.json)
+preserved the private draft, both offline edits, removal, Undo and a newer
+edit with no message or prompt sent. The paired physical iPhone still
+showed an unavailable tunnel. Native Mac keyboard and physical phone
+input remain open.
+
+The [site](../website/index.html#skill-timing) passed 16 widths, keyboard
+navigation and 348 chart checks. The local release accounts for 425
+Rust tests plus six with separate setup and 26 Bend laws. All 45
+reference screens per platform matched their respective prior renders.
+
+## A1-T10 and F2. Rewind with the phone simulator and model running, December 13
+
+The [browser release](rewind-latency.md#december-13-installed-release-under-load)
+kept both transcripts exact and called no provider during Rewind. The
+[new run](rewind-load.json) contains 800 measured terminal branches and
+40 warmups across ten conditions. Both builds stayed below 100 ms at
+p95. The highest group p95 was 10.779 ms during a simulator scenario.
+The previous queue editor build also met the target on repeat. The two
+earlier misses remain unexplained. The simulator separately verified
+completed and active turns, an empty new branch, a paused original
+follow-up and the unsent draft. Physical iPhone behavior remains open.
+
+Run `bin/goal --benchmarks` for both sizes and both groups, including the
+earlier misses. The [checks](../tests/goal.py) reject missing requests,
+overlapping intervals, stale scripts and inconsistent workload labels.
+The installed Omarchy and Mac binaries passed `bin/request-results --installed`
+with 82 learned counts and 82 skips each.
+The [three-device sync test](../tests/phone_trio.py) ran again after
+the goal command changed. The simulator retained its private draft.
+After an interrupted connection, removal and Undo it agreed with both
+installed clients on the final versions. The [sync record](skill-output-release/phone-recovery-checks.json)
+shows zero messages and zero prompts.
+
+## D1-L. Reversible activation and crash reports, December 13
+
+The earlier [activation script](../bin/activate) failed eight of ten
+rehearsals. Undo could remove a pre-existing shortcut or watcher and
+replace a symlink. The new script tracks ownership and attempts rollback
+on failed reloads. All [14 tests](activation-checks.json) passed with
+local stand-ins for the session commands. The live desktop already showed
+P3 Code on Super+Ctrl+Shift+A with the widget enabled and watcher active.
+These checks left those settings in place.
+
+Two applications reused PID 843 in a test. Clicking the first notification
+opened the second report. The [installed adapter](../omarchy/crash/omarchy-notification-send)
+now opens the recorded report by ID. The [desktop test](../tests/crash_desktop.py)
+opened both reports across a restart. Each saved repair draft matched the
+right report and neither was sent. See [reproduction steps](crashes.md).
+Still exercise the real system services on a clean Omarchy installation.
+
+## D3. Wait for a browser decision, December 13
+
+The previous `click` command returned `pending`. Agents can now call
+`follow` with a link ID to [wait for review](browser-check.md). The
+extension shows the destination and defaults to Deny. The agent can
+withdraw a pending request while the server still answers pings.
+Only an explicit approval can request navigation. Sharing then ends.
+
+The [installed checks](browser-grant-checks.json) used a temporary Brave
+profile and a local model on Omarchy. Qwen selected the changelog from
+three labels. The [test provider](../tests/browser_grant.py) used MCP
+from a P3 conversation. The test simulated keyboard review, counted one
+visit and checked the saved reply. Denial, expiry, cancellation and a
+changed link produced zero visits. One expiry took 45.003 seconds. Both
+desktop installations passed 11 native host checks. The Linux installer
+restored the previous proxy, host and extension after an interrupted
+upgrade. The Mac passed signature, upgrade and rollback checks.
+
+The workspace and integration suites passed 425 Rust tests. The six
+separately configured checks use the same installed client builds as the
+[desktop run](draft-restart-checks.json). Browser checks are additional.
+The Mac still reported an unavailable physical iPhone tunnel (4016).
+
+## E2. Withdraw a tool call while an MCP server starts, December 13
+
+The installed Omarchy and Mac proxies both forwarded a withdrawn
+request before the server could read its cancellation. With a full
+queue, the cancellation could be dropped. The [proxy](../integrations/lazy/src/shim.rs)
+now removes a matching queued request before dispatch. After dispatch
+it passes the cancellation to the server. See the
+[MCP cancellation rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation).
+
+The [test](../integrations/lazy/tests/starting.py) holds initialization
+until a rejected ping confirms that the proxy read the cancellation.
+The [installed results](mcp-cancellation.json) cover both ordinary and
+full queues. Withdrawing number 7 left text ID "7" and a simulated
+denial for number 8 in order. Cancellation for live request 9 reached
+the test server. Neither test used a privileged operation. Elevate
+reported Guarded mode. Its live approval and cancellation paths remain open.
+
+The [profile test](../integrations/lazy/tests/profiles.py) used two
+temporary homes each for Codex, Claude and Grok on both computers.
+Each pair started the local server twice, then served two distinct
+cached lists without another start. Only the owner could read the files.
+The [Linux updater](../bin/update-linux) replaced the bundled proxy,
+preserving custom links and unmarked installations. The signed Mac
+bundle passed the same proxy checks. Standalone callers, backup
+restoration and retirement remain open.
+
+## B3-drafts and A1-T10. Keep private edits through a crash, December 13
+
+The [previous builds](escape-release-checks.json) saved drafts on a
+normal exit. A forced quit brought back deleted text in one pane and
+lost the new draft in another. The [two-pane test](../tests/draft_restart.py)
+reopens both editors and types a suffix in the second. It also checks
+the transcript, prompt catalog and local provider call log.
+
+| Installed client | Both edits survived before | With autosave | After a blocked write |
+| --- | --- | --- | --- |
+| Omarchy desktop | No | Yes | Yes |
+| Omarchy terminal | No | Yes | Yes |
+| Mac terminal | No | Yes | Yes |
+
+All [nine runs](draft-restarts.json) left the transcript, prompt catalog
+and provider log empty. The last three temporarily replaced the session
+file with a directory. Each client retried without more input.
+The [timer](../src/session/drafts.rs) schedules a save after 400 ms of
+quiet or two seconds of typing. A failed save schedules a five-second
+retry. Edits since the last successful write can still be lost.
+
+The [desktop typing test](../tests/draft_typing.py) observed saves at
+20 and 30 characters, then no change to the file for 800 ms. We typed
+a second draft during Undo and stopped the app 1,255 ms after pressing
+Enter. After restart, the first prompt stayed paused and the new text
+stayed in the editor. The session file had owner-only permissions.
+
+The installed CLI, Rune desktop and gateway changed on both computers.
+Both Omarchy watchers now run the installed CLI. The Mac installer kept
+the existing Brave registration, which resolves to the installed host.
+The [prior observations](escape-release/) remain available.
+
+The [installed pair](browser-release-checks.json) passed 82 learned requests
+and 82 skips per host. We repeated [40 simultaneous sends](phone-delivery.json),
+[settings and project draft recovery](browser-release/installed-sync.json) and
+[skill transfer in both directions](browser-release/paired-skills.json). The simulator
+and both hosts agreed on [offline edits, deletion and Undo](browser-release/phone-recovery-checks.json).
+The Mac still reported an unavailable physical iPhone tunnel, error 4016.
+Physical touch and native Mac desktop input remain open.
+
+The two groups of 20 [searches](browser-release/installed-history.json) in four
+streaming panes had medians of 97.75 and 103.48 ms. The [test record](draft-restart-checks.json)
+includes 401 workspace tests, 24 integration tests and six tests
+with separate setup. Both Bend verdicts passed. The 45 desktop
+frames on each host matched that host's previous build. The draft
+chart initially overlapped at 320 pixels. After the fix the site
+passed 16 widths, keyboard navigation and 340 chart value checks.
+
+## A1-T10 and A1-guide-keybindings. Repeated Escape, December 13
+
+In the previous Omarchy desktop and both terminals, the first Escape
+took back a queued follow-up. The next Escape stopped the original
+provider, even though the restored text was in the composer. The
+[paired runs](escape-release/escape-draft.json) used the same local provider in
+disposable projects. It wrote its process ID as it worked and waited
+for permission from the test to finish the original response.
+
+| Client | Original reply finished before | Finished after | Separate stop control tested |
+| --- | --- | --- | --- |
+| Omarchy desktop | No | Yes | Stop with an open draft |
+| Omarchy terminal | No | Yes | Ctrl+C with just a file |
+| Mac terminal | No | Yes | Ctrl+C with just a file |
+
+Each updated client kept the same provider process, with one request
+and no withdrawn text in the input or transcript. Find, the model
+picker and Help each closed without interrupting the Omarchy reply.
+Escape in an empty composer still stopped the turn on all three clients.
+The [desktop test](../tests/desktop_stop.py) also checked the saved
+text after quitting. The [terminal test](../tests/escape_stop.py) did
+the same with a pending attachment. The first Mac test blocked on its
+final redraw. The harness now reads the terminal until the process exits.
+The previous Mac executable reproduced the failure with this change.
+
+The [new release](escape-release-checks.json) replaced the CLI and desktop
+on both computers. The gateway, inference engine and iPhone binaries
+stayed the same. The [prior release](phone-queue-release-checks.json)
+and its [observations](phone-queue-release/) are separate. The updater
+deferred a busy upstream review. Both watchers subsequently matched
+the new CLI. No review decision changed.
+
+The [desktop restarts](escape-release/desktop-recovery.json), [five destination changes](escape-release/first-send.json),
+[40 simultaneous phone sends](escape-release/phone-delivery.json), [device sync](escape-release/installed-sync.json),
+[three-client drafts](escape-recovery-checks.json) and [two-way skill transfer](escape-release/paired-skills.json)
+passed again. Both computers ran the installed request suite. Forty
+four-pane [history searches](escape-release/installed-history.json) on Omarchy gave
+group medians of 121.72 and 122.75 ms. The Mac ran 27 queue and
+14 model and picker tests. Native Mac keyboard input, the physical iPhone
+and keyboard focus across the other clients remain open.
+
+The [release checks](escape-checks.json) cover 399 Rust workspace cases,
+24 integration cases and six separately configured tests. Both Bend
+verdicts passed. All 45 desktop captures on each platform matched the
+prior build on that platform. The first full run exposed a reused file
+variable in the goal test. The next left an extra trial result in a
+temporary directory. Both test issues were fixed and `bin/test` passed
+from the start. The [site](../website/index.html#undo-example) passed
+`bin/check-website-ui` with two presses, 16 layout widths and all 337
+chart values checked. The local site has not been published.
+
+## A1-upstream. Background services after a Linux update, December 13
+
+Both active watchers on strixy were running earlier, deleted executables.
+The command on disk was newer. The [installer](../bin/install) and
+[update package](../bin/update-linux) now check the actual running
+executable and [refresh idle watchers](../bin/refresh-watchers). An
+active review, approved port job, pull request poll or failure poll
+defers its refresh. Custom and inactive services stay untouched.
+
+The first live refresh held the locks through startup. Both new services
+deferred their first read. The revised helper releases the locks on exit
+of the retiring process. Reinstalling the same CLI on strixy started all
+four polls in the first second without a lock error. Both processes
+matched the installed binary. A second invocation left them running.
+The [checksums](watcher-checks.json) cover 327 unchanged reviews, including
+their decisions. Two more T3 reviews arrived with the current product
+name. All 329 were ready. No port was authorized or published.
+
+`bin/check-update` passed two upgrades in a disposable home, command
+collision protection and the [watcher tests](../tests/watchers.py).
+`python3 -B tests/upstream.py ~/.local/bin/p3code` passed both feeds,
+restart, independent catch-up, retry, duplicate suppression and inert
+review output. ShellCheck passed on both install paths and packaging.
+
+### Which changes to consider
+
+The [paired replay](upstream.md#checking-a-recommendation-against-the-clients)
+uses the same 16 saved public commit samples with and without local
+client details. The original instructions suggested adapting 14. The
+candidate suggested adapting six. Recommendation counts are not scores.
+Eight cases were held back. The candidate still changed the target of a
+machine-label fix and made a claim about every client based on a partial
+screen list. Test exact local targets and explicit uncertainty on another
+set before shipping it. The experiment did not alter live instructions.
+
+- Skip the [T3 iOS terminal patch](https://github.com/pingdotgg/t3code/commit/af958dc882ab853edbd8d7ef4d4a723d6eedc303). A future terminal should keep soft-wrapped URLs intact and preserve deliberate newlines.
+- Inspect the exact target of [T3 machine-name direction](https://github.com/pingdotgg/t3code/commit/3c7cb963a73ec0cdcde56a443181a7efbc37289b). The paired access list shows a grant ID. A different label cannot establish that this fix applies.
+- Defer [T3 transcription model removal](https://github.com/pingdotgg/t3code/commit/fc9d1b57cf517bac7375d82b9d6fffec1985aef0) until there is a matching phone model manager. Verify that an active dictation session keeps its model.
+- Skip [Herdr preview documentation](https://github.com/herdrdev/herdr/commit/fc0f99a5c54e40e60270c4f91c20ebaef03bb924). The sample changes release documentation.
+
+## A1-T10, B3 and D2. Phone drafts after another device sends, December 13
+
+In the [previous simulator build](first-send-phone-checks.json), a desktop
+message arrived while the phone counted down to a queued upload. The
+gateway rejected the old request correctly. After pairing again the
+[phone](../website/images/queue-before.png) offered **Queue** and
+**Resume**, even though both hit the same conflict. A separate draft
+occupied the editor. Taking back one follow-up could still leave the
+others blocking delivery.
+
+The [composer](phone-composer.md#when-another-device-sends-first) now
+offers **Review** and **Send draft** when the queue no longer matches
+the chat. Only the message in the editor can start a new countdown.
+The other messages keep their original destination and stay paused.
+A late upload receipt must match both the text and the ordered files
+before clearing a draft.
+
+In the [new check](phone-queue-checks.json), the first conflict left
+the host with zero phone prompts and zero attachments. We restarted
+the app, paired again, canceled and sent a separate draft, then took
+back one message and sent both JPEGs once. The second follow-up was
+still available on the phone. Three Rust regressions failed on the old
+code. All 44 phone tests passed on Linux and Apple Silicon.
+
+The [three-client test](../tests/phone_trio.py) used temporary projects
+with the installed CLI and gateway on Omarchy, the installed Mac CLI
+and the iOS 27.2 simulator. A draft saved from the phone reached the
+Mac. Both computers edited it while disconnected. The first sync
+failed during a database write. After a route change and fresh pairing,
+the simulator showed both edits. Removal on the Mac left one version,
+Undo restored both, and a later edit survived a competing deletion.
+The phone reopened the list after each change. A private message
+survived without appearing in the transcript or prompt catalog.
+
+The [site](../website/index.html#phone-queue) compares three captures
+from the two builds. The link, screenshot controls and keyboard navigation
+passed at 320, 390 and 1390 pixels. `bin/test` passed 399 workspace and
+24 integration cases. The six separate passes, 45 renders on each
+computer and 27 Mac desktop queue tests come from the unchanged builds
+in the [earlier record](first-send-checks.json). Both machines passed
+`bin/request-results --installed` again.
+
+The [phone record](phone-queue-recovery-checks.json) covers nine focused
+simulator checks and the combined conversation test. The latter also
+verified provider readings, full prompt search, edits, delegation and
+cancellation. The first long batch stopped during the draft check. A
+retry started before the app was ready. All remaining checks passed
+from the pairing screen.
+
+Xcode verified the new unsigned bundle and the development signature.
+The paired iPhone still reported CoreDevice error 4016 during installation
+and the separate inventory check. Installation, launch, camera pairing,
+touch, physical keyboard input and network handoff remain open.
+
+## A1-T10. First sends after a destination change, December 13
+
+In the [previous build](revision-release-checks.json), changing an
+account's configuration during the three-second countdown sent the first
+message to the replacement connection. This also happened with **Send now**.
+Queued follow-ups already checked the destination.
+
+The [terminal](../src/tui/hold.rs) and [Rune worker](../desktop/src/worker.rs)
+now remember a fingerprint of the destination and most recent turn.
+The [store](../src/run.rs) checks both inside the transaction that saves
+the prompt. [Organizer requests](../src/organize/agent.rs) check the
+selected account before reading any thread titles for the proposal.
+Resending on a branch uses the same preparation as a first message.
+An unsent draft never resumes a countdown after restart.
+
+The [test](../tests/first_send.py) changes the arguments of a disposable
+provider without changing its name. Both terminals test timer expiry
+and Send now with a staged attachment whose source has been removed.
+The installed Rune desktop on Omarchy tests timer expiry. The
+[five cases](first-send.json) each produced a provider call, a prompt and
+two messages [before the fix](first-send-before.png). The updated clients
+[restored the draft](first-send-restored.png) in every case with zero calls,
+prompts or messages. These tests cover changes after the countdown starts.
+They cannot recall a message already delivered to a provider.
+
+All 27 [Rune outbox tests](../desktop/src/outbox/tests.rs) passed on both
+computers. New cases cover a competing turn with a second draft, a
+changed organizer destination and an explicit retry. The Mac used the
+Rune test runtime and a terminal. Native keyboard and display checks
+and the physical iPhone workflow remain open.
+
+The [paired builds](phone-queue-release-checks.json) passed the 164 count requests,
+two-way project skill transfer and [settings and draft recovery](phone-queue-release/installed-sync.json)
+in temporary profiles. The [40 loopback races](phone-queue-release/phone-delivery.json)
+accepted one message each. Median times to acknowledge storage were
+2.925 ms on Omarchy and 4.745 ms on the Mac. The
+[two search groups](phone-queue-release/installed-history.json) measured 96.19 and 96.01 ms
+at the median with four active streams. Host load varied across builds.
+
+The first local Brainshell run did not produce an approval request for
+the test edit. The harness stopped before reaching the Rune case.
+Two further runs of `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis`
+verified denial, no file or pending approval, cancellation, recovery,
+fresh reads, the organizer draft and the selected local model in Rune.
+The first run did not establish why the request was missing. The
+[suite record](first-send-checks.json) includes each attempt.
+
+`bin/test` passed with 396 workspace and 24 integration Rust tests.
+All six separately configured Rust cases passed, for 426 distinct cases.
+`bin/goal --benchmarks` and the negative tests in `tests/goal.py`
+passed. Both installations rendered 45 screens. `bin/check-website-ui`
+matched 335 chart values, the Rust totals and 26 Bend laws. It checked
+16 widths and the new [destination chart](../website/index.html#destination-timing)
+at mobile and desktop sizes. This is a local website check.
+
+For A1-T10, next exercise an incoming turn during an iPhone countdown and
+check restart recovery for both drafts. The Mac still reports a paired
+phone with an unavailable tunnel. An app inventory query at 06:11 Pacific
+returned CoreDevice error 4016. The installed phone build remains unknown.
+
+## Actions. Review a revised convention, December 13
+
+A proposal in the fourth local run copied the entire seconds rule and
+put the new minutes and seconds rule behind a condition. Adding stronger
+wording to the generation prompt reproduced the copy. Rebuilding from
+the new example alone produced all three expected duration answers.
+
+On that evidence, the [skill generator](../src/brain/skills/model.rs)
+now uses its single retry when the first proposal begins with the whole
+previous rule, ends that rule with sentence punctuation and appends text
+after a space. The second request omits the previous text. Both the old
+and proposed versions remain visible for approval. A completely
+unchanged rule still fails validation. The [two-provider test](../tests/project_skills.py)
+covers a copied rule with an exception, an independently confirmed addition,
+discard, a stale proposal, approval and rollback. A paraphrased conflict
+can still slip through. Review the proposed text before saving.
+
+The [replay](skill-revision.json) uses the same two recorded proposals
+and the same local Qwen model on Omarchy. Each build requires explicit
+approval before the three held-out requests. Both restored the prior rule
+on Undo. The original build matched zero answers. The revised build
+retried once and matched all three. [Reproduction steps](project-skills.md#replay-a-conflicting-revision)
+keep this controlled check separate from fresh model trials.
+
+In the [fifth fresh run](../website/skill-transfer-fifth.json), the model
+generated all six proposals on the first try. All six duration answers
+and six support routing codes matched. Four of the six release titles
+missed. Written instructions matched 16 of 18 requests with 1,337 input
+tokens. Approved skills matched 14 of 18 with 2,342. This run did not
+trigger the new retry and cannot measure its effect.
+
+The [skill revision builds](revision-release-checks.json) passed the Actions replay
+on Omarchy and macOS with 82 learned counts and 82 skips on each.
+The Mac passed the disposable upgrade, rollback, native host check,
+14 picker and model tests, and the installation and launch checks.
+Both computers rendered 45 screens. On Omarchy, all ten positions
+in the [effort picker](revision-release/effort-live.json) matched and the
+[three restarts and active-turn check](revision-release/desktop-recovery.json) passed.
+The [40 loopback races](revision-release/phone-delivery.json) yielded one provider call
+each. Median time to acknowledge the saved message was 5.744 ms on
+Omarchy and 6.266 ms on macOS.
+
+[History search](revision-history.json) on Omarchy ran 20 queries in
+each of two groups after compilation. Median times were 157.64 and
+168.47 ms. The first query took 122.74 and 116.05 ms. The same query
+took 467 ms in a separate run while a compiler was active. These are
+independent observations under different loads.
+
+The [Mac and Omarchy sync tests](revision-sync.json) used disposable
+profiles over two SSH forwards on one LAN. Settings recovered in
+174.437 ms after an interrupted transaction and route change. Drafts
+recovered in 119.771 ms. Each is a single recovery. Both offline
+edits survived, a stale write failed, and deleting and restoring a
+draft left the prompt catalog empty. Use
+`python3 -B tests/paired_recovery.py mac` and repeat with `--drafts`
+before the SSH alias. `bin/check-device-sync mac` verified eight skill
+directories, 13 MCP configurations, conflict recovery and a second
+sync with no changes. These tests used temporary configuration files.
+WAN and signed-in client checks remain open.
+
+The [test record](revision-checks.json) ties the builds to 393 workspace
+tests, 24 integration tests and six Rust tests run separately.
+`bin/test` passed. `bin/check-website-ui` verified 333 chart values,
+423 Rust tests and 26 Bend laws. The site passed 16 viewport widths,
+keyboard checks, the interactive lesson, Undo, and the WebGL and software
+versions of Boo. No website was published.
+
+For the [phone package at the time](first-send-phone-checks.json), Xcode
+returned details for the paired phone but could not list installed apps.
+The tunnel was unavailable and the inventory request returned CoreDevice
+error 4016. No Apple USB device was attached to Omarchy. The earlier
+installation entry from December 12 applies to an older build.
+
+## C4-plans. Discovering OpenCode variants, December 13
+
+The [catalog test](../tests/opencode_catalog.py) starts the installed
+OpenCode v2.5.1 in a private network with two connections. Both expose
+a model named Neon. The Rune picker found `low` and `high` on `local/neon`
+and `careful` and `very-quick` on `lab/neon`. Selecting `very-quick` kept
+the unsent draft and created no message. An explicit turn reached the
+loopback server with the selected variant. The server saw one assistant
+request. Title generation is counted separately.
+
+[Picker tests](../desktop/src/models/tests.rs) also check the preset menu
+and a refresh that reorders or removes the pending option. Variant names
+carry no benchmark score. The picker uses the installed client's list
+of available models and requests details only when the user opens the
+relevant controls. It retries a cold, empty response twice. On the first
+probe the service returned zero records and then 15 records.
+
+This covers two connections within one installation. C1 remains open.
+In a separate probe with disposable account folders, the second home
+timed out while requesting metadata. Running each API request with
+`--standalone` returned an empty catalog. Separate OpenCode account
+folders remain unavailable. No login files were copied.
+
+The [catalog test record](catalog-checks.json) accounts for 393 workspace
+tests, 24 integration tests and six separately exercised tests. Both
+desktops rendered 45 screens. The Mac ran 12 model tests and two picker
+tests, plus a disposable upgrade and rollback before installation.
+`bin/test` and `bin/goal --benchmarks` passed. `bin/check-website-ui`
+checked 330 chart values, 423 Rust tests and 26 Bend laws, then ran
+the interactive site at widths of 320, 390 and 1390 pixels. Three interrupted
+desktop sends recovered every draft. Withdrawing a follow-up preserved
+the live process and kept the draft out of the prompt catalog.
+The [effort sequence](catalog-release/effort-live.json) matched all ten positions.
+
+On Omarchy and the Mac, the [catalog builds](catalog-release-checks.json)
+passed `bin/request-results --installed`, including 82 learned counts
+and 82 skips. The extended replay checked 35 failed inputs per host.
+A separate paired skill transfer preserved the approved text on conflict. Run `bin/bench-choices` and
+`bin/retry-results` for the prediction and retry measurements. Both
+hosts produced the same 615 scored predictions as their prior builds.
+Earlier samples are [archived by build](effort-release/).
+
+[Phone delivery](catalog-phone-delivery.json) produced exactly one saved prompt
+and one provider call in each of 40 races. The median acknowledgement
+took 11.867 ms on Omarchy and 6.346 ms on macOS, up from 8.995 and
+6.195 ms in the [earlier sample](effort-phone-delivery.json). The hosts
+were running other tasks. These runs do not isolate the effect of the
+code change. At 05:19 PST Xcode still listed the paired iPhone with
+Developer Mode enabled and its device tunnel unavailable.
+
+The [fourth skill run](../website/skill-transfer-fourth.json) got 1 of
+18 answers right from bare requests, 16 with written rules and 13 with
+approved skills. The duration revision kept seconds as the default and
+required another instruction to get minutes and seconds. All three
+unseen requests after the update used the old format. The full results
+are in [Project skills](project-skills.md#reproduce-the-checks).
+
+## C4-plans. Selecting a model without sending the draft, December 13
+
+The [reference video](https://x.com/AdamHoltererer/status/2131809664442761236/video/1)
+shows the thumb between stops, the composer previewing the closest stop,
+Up moving to Fable High and Down returning to Astra Ultra. The video also
+shows six editable rows. The desktop uses a 478 point panel, keeps the
+black theme and pink accent, and lets the user choose a different set of
+stops. The sample names illustrate the interaction. They do not establish
+model availability. The clip stays outside the repository.
+
+A fresh score can now update suggestions in an open picker. A drag keeps
+its original targets. Releasing the thumb checks the selected suggestion
+and the saved list again. Escape abandons the preview. The header shows
+an exact Intelligence Index when available, with the source on hover.
+[Model tests](../desktop/src/models/tests.rs) cover late scores, quota
+exhaustion, unsent drafts, pointer position, Escape and all four arrows.
+
+The [live sequence](effort-release/effort-live.json) started on Astra High in a private
+Omarchy desk. The [previous build](phone-release-checks.json) went to
+Medium on the first Down press. All ten positions then differed from the
+expected sequence. The [effort build](effort-release-checks.json) matched
+all ten, including both endpoints. These positions depend on earlier
+keys. Both runs preserved the draft with zero messages and provider
+calls. Repeat with Pillow installed and an unused output directory.
+
+```sh
+python3 -B tests/effort_desktop.py ~/.local/bin/p3code ~/.local/bin/omarchycode-desktop /tmp/p3-effort
+```
+
+The six choices use isolated Codex, Antigravity and Claude commands.
+An earlier fixture used an unqualified OpenCode model ID, then tried a
+separate effort on a qualified ID. Both failed. The six choices test
+interaction. They establish neither a pixel match nor model availability.
+
+The [OpenCode check](../tests/opencode_variant.py) used the installed
+v2.5.1 CLI and a local model fixture. The desktop sent the right native
+ID but labeled High as Default. The new picker shows the suffix and
+offers variants saved against that model. Selecting High and Low in
+separate private desks left the draft intact. After closing each window,
+an explicit CLI send from the same thread reached the loopback server
+with the selected value. Each run also sent a Low request to name the
+conversation. This verifies routing. It measures no model intelligence.
+The [catalog check](#c4-plans-discovering-opencode-variants-december-13) covers discovery in the next build.
+Plan costs still depend on user fees and supported T3 usage reports.
+No outside opinions were inferred.
+
+The [test record](effort-checks.json) includes 389 workspace tests, 24
+integration tests and five separate tests. `bin/test` and
+`bin/check-website-ui` passed. The site matched 327 chart values,
+418 Rust tests and 26 laws. Browser runs at 320, 390 and 1390 pixels
+covered draft recovery and the Actions lesson. Both desktops rendered
+45 screens. The Mac passed ten model tests, a disposable upgrade,
+collision and rollback checks, and the `P3 Code.app` launch check. The physical
+bundle remains Tasto.app for compatibility. The existing browser host
+stayed in place. On both installations `bin/request-results --installed`
+checked the four binaries and replayed 82 learned requests and 82 skips.
+The [effort release restart checks](effort-release/desktop-recovery.json) recovered three
+drafts and left a running provider process intact when Escape withdrew
+its follow-up. The [older comparison](countdown-recovery.json) retains
+the exact builds originally measured. At 05:05 PST, the Mac still listed
+a paired iPhone with Developer Mode enabled and the device tunnel
+unavailable. OpenAir offers file transfer to this phone. Installation
+and a physical sync test remain open.
+
+Two Brainshell runs failed before the final pass. One timed out waiting for
+a read during cancellation. Another saw no request to edit proof.txt. The
+denied write passed in isolation and the unchanged full check passed on
+retry. The cause of the intermittent failure is still unknown.
+
+## A1-T10, B3-drafts and D2. A phone send interrupted by another client, December 13
+
+Four [regressions](../remote/phone/src/tests/send_recovery.rs) failed
+before the fix. A timer could start after a failed save. A message could
+go to a changed conversation. A late tap could send a replacement draft.
+A failed write during withdrawal could lose the follow-up.
+
+The [phone composer](phone-composer.md) now saves before starting the
+timer and before dispatch. Taking a message back moves the draft and
+attachment references in the same write as the queue. The migration
+checks the replacement against both old files before removing either.
+The gateway checks the thread revision and provider configuration
+inside the transaction that saves the prompt.
+
+[Seven simulator scenarios](first-send-phone-checks.json) passed. One
+started a desktop turn while a phone message was counting down. Refresh
+kept the phone draft. Closing the app during the next countdown and
+pairing again left the draft unsent after the original deadline.
+**Send now** added it once. The other tests cover project conflicts,
+offline recovery, queue edits, photos, Rewind and tool review.
+The combined `bin/check-phone` walkthrough also passed. It checked
+usage, resets, paging, edits and history, catalog search and reuse,
+delegation, stopping from both clients, restoring a draft and disconnect.
+The simulator used disposable projects and a loopback gateway.
+The file test used the gateway built alongside the desktop. Its hash
+is recorded separately.
+
+[Two independent gateways](../tests/phone_delivery.py) received different
+messages for the same revision. Each of [40 races](effort-phone-delivery.json)
+produced one provider call and one saved prompt. Replaying the winning
+request after losing its receipt never created a duplicate. Both installed
+hosts rejected old revisions and changed provider settings. On Omarchy
+the median time to acknowledge the winner was 8.995 ms. On Mac it was
+6.195 ms. These are loopback measurements from request to receipt. They
+exclude the three-second countdown, model reply and phone network.
+
+The Mac checked the device bundle and verified its development signature.
+Xcode listed the iPhone 14 Pro Max as paired with Developer Mode enabled.
+Its connection tunnel was unavailable and installation failed with
+CoreDevice error 4016. Confirm installation in the device inventory before
+testing actual camera pairing, touch, keyboard, Wi-Fi and cellular recovery.
+
+The [site demo](../website/index.html#undo-example) keeps a scripted
+reply running during Undo and shows Rewind after delivery. The browser
+check verified the keyboard, countdown, closing the example and a late
+release at 320, 390 and 1390 pixels. The [earlier phone record](phone-previous-checks.json)
+and [previous desktop release](countdown-release-checks.json) remain
+available for comparison.
+
+`bin/test` passed. The [test record](phone-send-checks.json) covers 384
+workspace tests including 41 phone tests, 24 integration tests and five
+separate passes with a local model or isolated provider profiles. Both
+Bend files passed. `bin/check-website-ui` checked 327 chart values and
+both site pages. The installed Mac and Linux programs passed
+`bin/request-results --installed` again. Their hashes match the prior
+release, so the record retains its 45 desktop renders per platform.
+The new phone test runs on every `bin/test` and the goal report checks
+the timings, outcomes and build hashes in the recorded trials.
+
+## A1-T10. Recover a send after a crash, December 13
+
+The [installed desktop and terminal](installed-checks.json) save a private
+copy before starting the three-second countdown. A restart restores the
+draft or a paused follow-up. If you keep typing in Rune and then undo,
+the earlier text, files and quotes stay separate above the new draft.
+A failed session write cancels the send. Keep the window open to copy or
+retry that draft.
+
+[Six trials](countdown-recovery.json) alternated the previous and current
+desktop builds in private Omarchy sessions. The [test](../tests/countdown_desktop.py)
+terminated its own process 868 to 952 ms after Enter, reopened the workspace
+and waited through the original deadline. The previous build recovered
+zero of three drafts. The new build recovered all three. No provider calls
+or messages appeared in any trial. These observations cover the countdown.
+A crash between release and the first transcript write remains untested.
+After a provider sees the prompt, Rewind creates a clean branch. It cannot
+recall a request or reverse an external change.
+
+A separate [keyboard test](../tests/active_turn_desktop.py) sent a request
+to a local provider in the installed desktop. While the provider worked,
+the test queued a follow-up and pressed Escape. The same process kept
+working and finished once. The [result](../website/countdown.json) shows
+one call and two messages. The withdrawn text returned to the composer
+and stayed out of the prompt catalog.
+
+All 24 queue tests passed on Omarchy and on the Mac. The [new cases](../desktop/src/outbox/tests/countdown.rs)
+cover late pointer releases, two concurrent countdowns, a full queue,
+whitespace with files, separate drafts and recovery after a failed write.
+The Mac also passed the Escape, handoff and rewind tests in Rune.
+The first two-pane test clicked mid-animation and missed the button.
+It now waits for layout and verifies that only the selected timer ended.
+[Terminal tests](../tests/terminal.py) on both machines recovered an
+attachment after its source file was deleted. Write failures before
+countdown, on a second Enter and at timeout left the draft editable.
+
+The [test record](countdown-checks.json) accounts for 375 Rust workspace
+tests, 24 integration tests and five additional tests run with separate
+fixtures. `bin/test` passed, including both Bend proof files.
+
+The Mac upgrade rehearsal tested backup, rollback and the browser host in
+a temporary home. Both installations rendered 45 samples. [Settings and
+project drafts](countdown-sync.json) and [approved skills](paired-skills.json)
+passed in both directions. The private hub test converged across eight
+skill folders and thirteen MCP configurations. The Mac listed the physical
+iPhone as paired but its connection was unavailable. The phone tests in
+this run used the Rust client harness.
+
+A [third local model run](../website/skill-transfer-third.json) followed
+a timeout on the first attempt. It matched 14 of 18 answers with learned
+skills, 16 with written rules and one with the request alone. Three skill
+misses added bold text. The [earlier builds](skill-release-checks.json)
+and their [test record](skill-checks.json) remain separate.
+
+The local site shows the three skill runs and the [restart trials](../website/countdown.json).
+The initial 320 px check found clipped series labels. Moving the bars below
+their labels fixed the layout. `bin/check-website-ui` passed at 16 widths.
+The offline check verified 323 chart values and 26 Bend laws. The site
+has not been deployed.
+
+## Actions. Learn a project rule, December 13
+
+A reply that follows a new rule can now teach the next thread. Open
+**Actions → Skills** and choose **Suggest a skill** or **Improve**. Read
+the instructions, save or discard them, then choose **Add to draft** in
+a new thread for the same folder. The provider sees them only if you send
+the draft. [The guide](project-skills.md) also covers terminal and CLI use.
+
+The [desktop check](../tests/project_skills_desktop.py) saved a release
+title convention, inserted it above an existing draft and undid the
+insertion. The saved session contained the original draft and the
+provider received just the teaching request. In the terminal the first
+restart check found that a saved multiline skill looked blank because
+only the last line was visible. The composer now shows up to ten rows
+and marks truncated text. The [terminal test](../tests/terminal_learning.py)
+starts a second process and looks for the actual rule on screen.
+
+In early tests, a local model returned unusable JSON, copied an issue
+identifier, repeated the old routing rule and answered `70` when the
+project required `70s`. P3 now requests structured output. It rejects
+literal copies of longer examples and some ticket identifiers. On an
+invalid proposal it tries once more, omitting the older text, and flags
+the replacement for review. A user still has to check privacy and
+correctness. A [fixture](../tests/project_skills.py) tests stale answers,
+concurrent skill edits, consent, disabled recording and revision rollback.
+
+The [live test](../tests/skill_transfer.py) used two profiles of
+`qwen4-35b-a3b-geode-q4i` on Omarchy. Each profile ran in the same project
+folder, with a fresh thread for each request. Each project changed its
+convention once. Both runs required a correction to the first duration
+example. We kept every unseen answer. The terminal display fix separates
+the two builds. The skill logic stayed the same.
+
+| Exact answers on 18 requests | Request only | Written rule | Learned skill | Followed restored rule |
+| --- | ---: | ---: | ---: | ---: |
+| [First run](../website/skill-transfer-first.json) | 1 | 16 | 15 | 2 of 3 |
+| [Second run](../website/skill-transfer.json) | 1 | 14 | 16 | 3 of 3 |
+
+All six rollbacks restored the right text. The learned rule missed two
+titles on the installed CLI. For instance, the model replied `Resolve
+paths for MAC-306` where the project required `Resolve paths (MAC-306)`.
+With the learned rule the 18 calls used 2,156 input tokens against 1,337
+with written instructions. Generating six proposals cost another 2,615
+input and 510 output tokens in seven calls. Under concurrent build load,
+median elapsed time for learned requests was 1,423 ms, including a
+median 36 ms to fetch the rule. Written requests took 1,377 ms.
+`bin/skill-results` recomputes both runs. These small trials give no
+basis for a general speed or accuracy advantage over written instructions.
+
+The [installed builds](installed-checks.json) on Omarchy and macOS both
+passed `bin/request-results --installed`, including the two-profile
+skill test and the terminal restart. We used the existing local Mac
+signing method and preserved the previous browser host. The
+[paired skill check](../tests/paired_skills.py) exchanged synthetic
+exports over SSH in both directions twice. Each receiving project
+staged the new rule, refused a mismatched channel, recognized the
+duplicate and kept its approved text when the next import conflicted.
+[The readback](paired-skills.json) recorded no inference or provider
+calls on the receiving side. This exercises explicit transfer. Automatic
+cross-device merging of these project rules remains open.
+
+`bin/check-device-sync mac` separately checked eight skill directories
+and thirteen MCP configurations in disposable profiles. The [paired
+recovery test](skill-sync.json) ran again after the database change,
+including the fallback route, concurrent edits and draft rollback.
+The Mac listed the physical iPhone 14 Pro Max as paired with Developer
+Mode enabled. The Xcode tunnel was unavailable. This desktop release
+does not establish an updated physical phone installation.
+
+[The test record](skill-checks.json) counts 365 workspace and 24
+integration tests under `bin/test`. The other five passed with their
+required isolated profiles or local model. Both desktops rendered 45
+samples. The [website tests](../tests/website.cjs) compare both sets of
+skill bars with the individual answers and check the layout at 16 widths.
+The site files are local. This record makes no deployment claim.
+
+## Actions. Correct a failed count, December 13
+
+A missing file used to leave the same count selected on the next request,
+even after two failed runs. Now the request stays available for review
+and a separate retry. Changing the file name in Rune lets you update the
+draft first. Undo restores the original question. The [desktop
+test](../tests/action_failures_desktop.py) changed `lost.txt` to `c.txt`,
+undid and redid that change and ran the new count. Rune displayed four
+lines. The conversation retained its four teaching messages. The
+provider fixture saw just the two initial calls.
+
+The [failure tests](../tests/action_failures.py) exercise rephrasing, old
+menus, separate conversations, learning controls and retention. A
+[deliberately wrong answer](../tests/brain.py) failed verification. The
+[recorded trials](action-retry-checks.json) use five empty projects per
+machine. Each project learns seven counts from 14 examples. All 35
+missing files or input pairs on each host triggered review. After we
+provided the files, every retry and later replay returned the correct
+answer. No additional model calls ran. Learning more general repairs
+from new projects remains open.
+
+The first implementation added 2.82 ms to the median time for a
+successful pick in [one Omarchy comparison](retry-first-paired.json).
+It opened the local database separately to read the thread and its
+failure history and to clear an empty failure record. P3 now reads
+them together while holding the thread lock. It removes a failure
+only when a matching one exists. It still checks the file contents.
+
+[Three comparisons with the prior release](../website/retry-paired.json) used both
+orders on the same 164 scripted requests. All results agreed. Median
+execution went from 18.178 to 17.274 ms across 492 counts per build.
+The 95th percentile went from 23.504 to 22.573 ms overall. It rose
+from 24.064 to 25.305 ms in the first trial. The new build was faster
+on 300 of 492 executions and 680 of 984 selections. Timings include
+CLI startup, local storage and engine work. They describe this machine
+and these fixtures. `bin/retry-results` recomputes the figures, including
+the [comparison with the first repair build](retry-tuned-paired.json).
+The [reproduction instructions](action-language.md#fix-a-failed-count)
+use empty workspaces and a shared engine.
+
+A separate [repeat with the packaged command](retry-repeat.json)
+kept the same inputs, decisions and build hashes. It ran faster on 349
+of 492 counts. Median execution went from 19.027 to 18.140 ms and the
+95th percentile from 22.407 to 21.884 ms. The website keeps the first
+three trials separate from this repeat.
+
+Both [installed releases](installed-checks.json) passed the 164 count
+requests, branch rules, context transfer, simulated Grok failures and
+the [paired settings and drafts trial](retry-sync.json). The Mac
+rehearsal covered installation, migration, backup and rollback. The
+[interactive lesson](../website/docs.html#example) passed file rename,
+failure, retry, Undo and Redo at 320, 390 and 1390 pixels. The browser
+test checked the timing chart at 390 and 1390 pixels.
+
+`bin/test` passed 364 Rust workspace tests, 24 integration tests and
+both Bend files. All five tests that require separate setups passed,
+including two local organizer tests, the isolated Codex login and
+four-pane tests, and the Brainshell and Artificial Analysis test.
+Xcode still listed the paired iPhone with no available tunnel. These
+checks leave the physical install open.
+
+## B3-drafts. Recover a private phone draft, December 13
+
+Typing `Unsent text`, restarting the app and pairing to the same computer
+used to leave the composer empty. The iPhone app now saves changes on the
+phone after 400 ms of inactivity, on Back and when the app loses focus.
+Pair for control again and open the same conversation to recover the
+message and its files. Sharing a project draft still takes an explicit
+save. See [the phone controls](phone-composer.md#pick-up-where-you-left-off).
+
+The simulator recovered separate messages in two conversations and
+an edit made with the gateway stopped. After the computer changed its
+version, **Save a copy** preserved both texts. A second restart recovered
+the last typing without leaving the composer. Disconnect discarded the
+phone copies after confirmation. No prompt reached the provider or the
+catalog. A separate test restored a JPEG after Undo and a restart. The
+computer received the image only on explicit delivery.
+
+An edited follow-up kept its two photos across a separate restart. It
+stayed paused until Resume, then delivered once. `bin/test` passed
+364 workspace tests, including 32 phone tests, and 24 integration
+tests. All five special cases passed separately or in the isolated
+picker check. The first two organizer attempts found no local model
+on port 8082. Starting the failed `local-model.service` and warming
+Qwen4 fixed that. The [installed builds](installed-checks.json) on
+Omarchy and macOS passed the same 164 count requests, Grok fixtures,
+handoff, branch rules and rollback.
+
+The [record](phone-previous-checks.json) identifies the build and
+separates simulator checks from physical device checks in `bin/goal`.
+Xcode verified the device package on the Mac. Signing failed in a remote
+shell, then passed through `python3 apple-job iphone-xcode` in the Mac
+login session. CoreDevice error 4016 prevented installation. Xcode
+reported a paired iPhone 14 Pro Max with Developer Mode enabled and
+no available tunnel. Repeat the [device install](apple.md#install-on-a-physical-iphone)
+and check camera pairing, hardware keyboard input and network changes
+on the physical phone.
+
+## F2-7. Identify the faster app in the edit report, December 13
+
+The command line printed the internal reference key `t3` for a missed
+timing target even when the comparison app was Phoenix. Both
+`bin/goal --benchmarks` and `bin/composer-results F2-7` now use the same names
+as the site and preserve ties. Rechecking the [saved trials](composer-benchmarks.md)
+confirmed two first-group p95 losses against Phoenix. Adding a letter
+took 391.479 ms for P3 Code and 166.198 ms for Phoenix. Repeated edits
+took 326.499 ms and 299.085 ms respectively. These include screenshot
+time. P3 met the second group's timing targets. Both groups must pass.
+The observations and verdicts are unchanged. `bin/check-website` checked
+both pages and 308 chart values.
+
+## Actions. Changing a branch convention, December 13
+
+P3 Code can keep a leading issue key intact while formatting a title,
+then move the key to the end after a reviewed rule change. The
+[guide](action-language.md#keep-an-issue-key-in-a-branch-name) covers
+the two required examples, conflicts and undo. The [interactive
+example](../website/index.html#issue-demo) uses the same six test
+titles and both rules in its browser checks.
+
+In [two Omarchy comparisons](branch-actions.md), local replay returned
+24 of 24 exact names with a median of 10.14 ms, made no provider calls
+and skipped all 48 unsupported requests. Qwen returned 14 exact names
+in 24 requests and used 3,699 tokens. Teaching cost 1,909 tokens across
+13 replies. The [raw results](../website/branches.json) include five
+declined replies and separate evidence from an incomplete pilot.
+Both projects rejected stale decisions and restored the earlier rule.
+Test unrelated conventions and recovery from failed script changes next.
+
+The [installed releases](installed-checks.json) passed 82 counts,
+82 skips, both branch formats, approval and rollback, provider failures
+and a 42-message handoff with fixtures. Both terminal clients passed
+the new issue-key review. The [Rune check](../tests/action_learning_desktop.py)
+used two scripted replies on Omarchy, then displayed `fix/P3-007-retry-api`
+without another model call. Each desktop rendered 45 nonempty frames.
+The Mac also passed isolated installation, failed upgrade recovery
+and signature verification. Xcode verified the existing unsigned iPhone
+build. The paired phone still had no tunnel for a physical test.
+
+The [verification record](branch-checks.json) covers 359 workspace and
+24 integration Rust tests. Five additional tests passed with isolated
+provider profiles or the local model. Both proof files passed with 26
+laws. The browser checks exercise both naming demos, keyboard input,
+unsupported phrases and 308 chart values. A phone screenshot caught
+a label running under its bar. Both naming charts now give each
+label its own row, and the layout test checks for text overflow.
+
+## B1-G and F3. Search during four active turns, December 13
+
+A unique result on an older page now travels with the search worker’s
+reply. The desktop can jump there without refreshing every pane.
+[Search checks](../desktop/src/find/tests.rs) cover offscreen results,
+cancellation, multiple matches, focus, streaming and draft retention.
+
+The [first measurements and alternating repeat](history-search.md)
+covered 160 searches and eight warmups on Omarchy. All four clients
+remained active and the requested message became visible each time.
+In the alternating groups, p95 fell from 195.39 to 184.97 ms and from
+196.81 to 169.99 ms. The new build won 25 of 40 matched targets.
+The median was 0.67 ms slower in group one and 5.03 ms faster in group
+two. This leaves a mixed result for typical latency. Run
+`bin/goal --benchmarks` to check the inputs, raw timings and order.
+Compare the same workload with other apps and test physical input next.
+
+The [installed release](history-search-checks.json) passed 356 workspace Rust
+tests and 24 integration Rust tests, the terminal and gateway workflows,
+lint checks and both Bend proof files. The first terminal regression
+could quit on a preview before the answer was saved. Waiting for the
+saved assistant row passed six repetitions on Omarchy and three on the
+Mac. The benchmark verifier rejects incomplete, reordered, changed and
+wrong-build samples. Both desktops passed a second installation check
+after the search change, including 45 nonempty frames on each computer.
+
+All five Rust tests with extra prerequisites passed separately. The
+[Codex picker](../bin/check-picker-login) used an offline home. The
+[four-pane harness](../bin/check-agents) used loopback providers.
+Two organizer tests used the local model on port 8082. The
+[BrainShell check](../bin/check-brainshell) selected Qwen4 Low through
+Artificial Analysis and verified cancellation, denied writes, recovery
+and a skill proposal left for review. The temporary server was stopped.
+
+## A1-T11. Grok, handoff and sign-in, December 13
+
+In two live reads on Omarchy, Grok returned a 16-character value from
+a temporary file. The previous P3 build saved 80 characters each time.
+A separate protocol trace showed 64 characters before the tool and 16
+after it. A test with no answer after the tool reproduced a false
+success in the phone gateway. The original interrupted session had
+insufficient evidence to establish its cause.
+
+The [adapter](../src/provider/grok/reply.rs) shows progress while Grok
+works. Only an answer after the last new tool request goes into the
+conversation. Late updates to an existing tool keep the answer intact.
+The [gateway checks](../tests/phone_grok.py) cover a failed read, an
+unfinished call, a disconnect, a token limit, permission requests and
+a clean retry. The [terminal](../tests/terminal.py) kept the next message
+paused across restart. Explicit resume sent it once.
+
+Run `bin/verify-grok --long` to exercise two real provider turns. This
+uses quota and a disposable project. The [runner](../bin/verify-grok)
+produced 40 local messages, attached a file and deleted its source.
+Grok read a second file and returned its exact value. After that file
+was removed, the branch showed all 42 messages and preserved the earlier
+attachment. Codex used no tools and returned the random label from the
+first of the 32 recent messages plus the last answer. The source thread
+was unchanged. The two short trials and the long one all passed on
+Omarchy. [Recorded durations](history-search-checks.json) are single observations.
+The [offline handoff test](../tests/handoff.py) separately checked the
+exclusion of older text and file contents on both installations.
+
+The [Rune test](../bin/check-picker-login) used the installed Codex
+executable in an empty offline home. From the picker it added a second
+account in a private folder, checked the requested authorization URL,
+reopened it, canceled and retried. Rune captured each browser request
+in memory. No browser or account holder completed authorization. The
+draft and original profile survived. Separately, both linked T3 Codex
+profiles on Omarchy reported fresh limits and reset times after refresh.
+
+Omarchy and macOS both passed the [installed checks](../bin/request-results)
+for the four executables, 82 learned counts, 82 skips, provider fixtures
+and handoff. Each desktop rendered 45 frames. The upgrade kept all three
+previous Linux binaries and a Mac bundle backup. The ad hoc Mac signature
+and isolated rollback passed. OpenAir delivered one launch per race in
+ten trials. The Mac had no Grok command on its path. Xcode verified the
+unsigned iPhone package. The paired iPhone 14 Pro Max still had no tunnel.
+
+## A1-T10 and D2. Queue editor, December 13
+
+Click the pencil on desktop, press Ctrl+O on the selected terminal entry
+or tap **Edit** in **Follow-ups** on iPhone. Saving replaces just the
+queued text. Your current draft stays where it was. **Cancel**, **Back**
+or Escape leaves the original message in place. Resume explicitly to
+release the queue. A sent message still requires Rewind. A branch can
+exclude the message from future context. It cannot undo an external
+side effect or recall the request from a provider.
+
+The [desktop tests](../desktop/src/outbox/tests.rs) cover a reply ending
+while the editor is open, edits before a turn is acknowledged, another
+pane's draft, a delayed Save click, a failed write, restart, quotes and
+staged files. All 14 passed. The [terminal exercise](../tests/terminal.py)
+opened a real terminal, canceled an edit, rejected a local command, saved
+new text with an attachment and resumed after a restart with the original
+file deleted. The separate 50 MiB file check also passed. A late stop in
+the original pane could replace a Rewind warning in a different pane.
+The [regression test](../src/tui.rs) checks the stopped status in the
+original pane and the warning on the active command.
+
+On both installations the [release check](queue-edit-checks.json)
+verified the four binary hashes, replayed 82 learned counts and skipped
+82 unsupported prompts. Each desktop rendered 45 nonempty frames.
+The Mac installation kept its ad hoc signature and backup. The
+isolated upgrade check verified rollback after a simulated failure.
+The Linux install kept copies of both previous executables.
+
+The [phone tests](../remote/phone/src/tests.rs) passed all 27 cases.
+The [iOS 27.2 simulator run](../bin/check-phone) saved an edit, canceled
+a second one, verified that the original turn was still running, then
+restarted the app and paired again. Both messages waited for Resume.
+The computer received the edited text followed by the unchanged message,
+once each. The simulator also checked a stale message, saved project
+drafts, delegation, navigation, undo and disconnect. Xcode verified the
+device package. The paired iPhone 14 Pro Max had no available tunnel.
+The device build is unsigned. Physical keyboard and touch checks remain open.
+
+On the first photo test the simulator missed **Send now** under load
+and the normal countdown expired. The rerun verified the explicit button.
+With two stock JPEGs, the test edited the follow-up and restarted the
+app. Pairing restored a paused queue. The gateway held no files until
+Resume and then stored both images and the revised prompt once.
+
+The workspace run passed 377 Rust tests, both Bend proof files, the
+mutation checks and the integration suites. Another four Rust tests
+passed with their own fixtures. The live model picker check originally
+clicked on the first zero-time frame after search. After presenting
+the new rows it selected Qwen4 Low from Artificial Analysis with one
+click and BrainShell used the mapped model. This was a change to the
+test. The live organizer and skill review checks used a local model.
+
+The iPhone simulator rewound a completed exchange into a branch with
+the exact prior messages. Stopping a running turn opened an empty
+branch and left the original draft and paused queue intact. No queued
+prompt entered the catalog. The [terminal measurements](rewind-latency.md)
+kept all 252 trials, including warmups. The highest p95 on the installed
+Mac was 7.891 ms. Omarchy reached 14.265 ms after the model and simulator
+stopped. With those workloads running, both long-history groups missed
+the 100 ms target at 163.292 and 164.083 ms. This remains open.
+
+A [paired check](paired-rewind.json) alternated the order of the previous
+and current Omarchy executables. The current build was quicker in 26 of
+40 pairs. Their p95 values differed by less than half a millisecond in
+both groups. This does not explain the concurrent slowdown.
+
+## Action history installation, December 13
+
+After the final pair finished, the Omarchy installation moved from the
+count parser build to the [Action history release](choice-checks.json).
+We retained the previous binaries and compared each with the backup
+before replacing it. The installed CLI, desktop, gateway and engine
+matched the recorded hashes. Terminal queue and draft checks passed.
+The installed desktop rendered 45 nonempty Vulkan frames. The Mac
+installation passed the corresponding 45-frame check on Metal and
+retained its ad hoc signature. Both installed builds passed
+`bin/request-results --installed`, including 82 correct counts,
+82 skips, expiry, exclusive ticket use and the 64-choice limit.
+
+The [website](../website/index.html#speed) passed its 16-width layout
+test. `bin/check-website` checked 303 chart values, 373 Rust tests
+and 26 Bend laws against the records. The isolated Chromium test
+exercised all seven desktop comparisons, the median and p95, and all
+three group selections at 320 and 1,390 pixels. It also checked the
+164 count cases, both lines for every pick pattern, Boo and the
+software fallback. These are local checks. The site remains unpublished.
+
+## Desktop editing, December 13
+
+[All seven desktop comparisons](composer-benchmarks.md) now include
+two alternating groups of 20 pairs. The second P3 desktop build,
+`58f940b62501`, passed all the timing checks against the published
+Orca release and a local build of T3Libre. **Phoenix won two timing
+checks in group one.** Its p95 was lower for the added letter and
+repeated edits. P3 passed the second group. The two groups have to
+pass separately, so the Phoenix result is a miss. T3Libre and Phoenix
+also used less median GPU render time while editing.
+
+Across both releases P3 met the timing rule in six comparisons.
+The 280 pairs used two P3 builds before Action history. The Kanban
+comparison used task descriptions. Some runs overlapped local inference,
+builds or other checks. Repeat on a quiet system and measure long
+conversations, active streams, switching panes and cold launches.
+The evidence does not establish an overall speed lead.
+
+## Action picks and desktop sync, December 12
+
+One-choice previews show how often you picked that Action in this thread.
+The [history](../src/brain/decisions.rs) keeps the last 64 decisions per
+thread on the device. After five for the same provider, folder, Action
+revision and selection mode it estimates how often you will pick again.
+Dismissals, invalid replies, expired tickets and direct runs contribute
+nothing. Picks still need a valid menu. They grant no future permission.
+
+We ran [five scripts](action-language.md#how-quickly-the-estimate-changes)
+on the staged Linux release and the installed Mac build. The two CLIs
+agreed on all 615 estimates and 25 initial abstentions. The fixed 50%
+forecast won on alternating choices and even odds. A shorter history
+adapted faster after the switch. Prefer a separate test on new tasks
+before changing the estimator. Run `bin/bench-choices` for all scores.
+
+Adding history changed the database schema and reopened D4-C. We
+reran the [recovery checks](choice-checks.json) with the updated
+schema. Both older gateways passed in both roles. The older format
+preserved content without parallel edit labels. The next version
+also preserved the labels. The new Mac and Linux builds recovered
+from interrupted sync, concurrent changes, removal and Undo. LAN
+fallback, revocation and a byte-for-byte 1 MiB upload passed.
+The isolated skill and MCP sync covered eight skill folders and
+13 client configurations.
+
+The [new samples](choice-sync.json) are separate from the earlier
+website timings. With the same Mac client and alternating Linux
+builds on one LAN, unchanged sync improved from 77.4 to 74.0 ms on
+the primary route and from 78.6 to 74.5 ms on fallback. First retry
+after restart slowed from 230.0 to 241.0 ms. These are medians of
+40 unchanged syncs per route and four retries per build. Other tests
+were running. Use `bin/goal --benchmarks` to recompute the numbers.
+
+The new [test record](choice-checks.json) covers 345 Rust tests in the
+workspace and 24 in integrations. All four tests with special setup
+passed separately. Two used the local model for organization and
+skill review. The BrainShell test denied a write, cancelled a run,
+recovered and reviewed a skill. Four installed Codex clients streamed
+from a local fixture. A paste in the fourth pane took 445 ms to appear
+at message 11 of 4,096. The other three panes had the same history
+length. This is a single observation with concurrent work.
+
+The first Clippy pass requested an equality assertion that prints
+the unexpected text on failure. We changed that test assertion
+and reran `bin/test` successfully. The 26 Bend laws have separate
+checks. Both desktop releases rendered all 45 expected frames.
+The Mac verified its ad hoc signature, upgraded and rolled back a
+temporary installation. The [package rehearsal](apple.md) now
+includes the pick and skip checks. OpenAir delivered exactly one
+launch in each of ten races for a one-time approval. Xcode verified
+the bytes in the unsigned phone package. The iPhone 14 Pro Max was
+still paired with Developer Mode enabled and its tunnel unavailable.
+The latest phone update remains unconfirmed.
+
+The [interactive example](../website/index.html#pick-example) shows
+how picking, skipping and clearing change the estimate. Open **How
+quickly does the estimate change?** to inspect the five patterns.
+The browser compared every point and score to the recorded data
+at 320 and 1,390 pixels. A vertical SVG marker has zero width. We
+corrected the check to inspect its stroke and rendered height.
+
+## Desktop editing and count requests, December 12
+
+The [repeated editing comparisons](composer-benchmarks.md) used
+desktop `05ed41cc04cb` on Omarchy, local master at `027573e58b85`
+before the count changes below. P3 Code passed the five timing checks
+in both groups against T3 Code, T3.5 Code, T3 Code Copilot and
+T3Kanban. There were 160 pairs in total. The Kanban run compared
+its task description with the P3 Code prompt and included opening
+the task form. Original T3 used less render time while idle. Copilot used less render time in
+both intervals. Capture accounts for a large share of the typing time.
+Some trials overlapped other local work. Compare within each pair and
+repeat under controlled load before predicting physical display speed.
+
+T3.5 stopped during the first attempt on loopback. With a dummy
+interface and no route to the internet the forks completed setup.
+The [site](../website/index.html#speed) shows the paired data under
+**Editing**. Choose the app, group and percentile to compare timing,
+memory, CPU and GPU, or download the raw samples. Run
+`bin/goal --benchmarks` to verify the hashes and recalculate the results.
+
+The [count request test](../tests/action_requests.py) combined 104
+previous requests, 36 additional cases and 24 variations. The installed
+CLI answered 48 of 82 supported requests and skipped all 82 unsupported
+ones. The [parser](../src/brain/intent.rs) now handles natural filters
+such as “How many lines in release.txt contain ERROR?”, polite prefixes
+and explicit totals. The first fix passed 23 of the 24 variations.
+It treated “including repetitions” as a filter in a line count. The
+next change recognized all 24. These examples now belong to the
+regression suite. They do not measure generalization to unseen users.
+
+The [new releases](request-checks.json) correctly bound and replayed
+82 counts and skipped 82 unsupported requests on each host. We
+observed no inference during selection or replay after teaching.
+The [paired timing groups](../website/paired-requests.json) compare
+only the same operations. They split on timing. The change improved
+coverage without a consistent speed win. See [the examples and
+method](action-language.md) and `bin/request-results`.
+
+`bin/test` passed 367 Rust tests. The four ignored tests passed
+separately. Two covered local organization. The Rune test streamed
+four Codex fixtures through 4,096 messages per pane. A paste to
+visible message 11 in the fourth pane took 448 ms under load.
+The first BrainShell run lost the temporary model server when a
+different test stopped it. Running with its own model server passed,
+including a denied write, cancellation, recovery and skill review.
+
+On Omarchy the old CLI, desktop and gateway hashes matched their
+backup before replacement. The installation passed the terminal
+suite, remote help, UI checks and 45 offscreen renders. The
+`bin/request-results --installed` check rejected the previous CLI,
+then verified all four installed binary hashes and replayed all
+164 cases on the upgraded build. The website checked 243 chart
+values and 16 widths. At 320 and 1,390 pixels the browser exercised
+every example and all six statistic and group combinations for
+each of the four editing comparisons.
+
+The Mac kept its ad hoc signature. Two Apple Development identities
+were available, so the installer declined to choose one. The local
+installation passed signature verification, terminal checks and
+the 164 requests. We replayed `bin/request-results --installed` on
+macOS with the system Python 3.9.6 as well as on Omarchy. Both
+systems matched the recorded CLI, desktop, gateway and engine. The Mac and Linux builds each rendered 45 frames
+offscreen. An unchanged phone build passed the Xcode bundle check.
+The physical iPhone 14 Pro Max reported paired with Developer Mode
+enabled but no Xcode device tunnel. Physical installation remains open.
+
+## Actions. Learning project naming conventions, December 12
+
+**Installed behavior.** The previous build offered no lesson for
+branch names, filenames or identifiers. Now **Actions** can learn
+a fixed prefix and suffix, letter case and how to join words. Two
+different inputs must agree on a single rule. Two single words can
+still leave the separator unknown. Conflicts pause learning. Replacing
+a rule requires the message and current revision. Undo restores the
+previous behavior as a fresh revision. [Try the workflow](action-language.md#teach-a-name-format)
+or [change the phrase in the example](../website/index.html#name-demo).
+
+**Desktop and terminal.** On the installed Omarchy desktop the
+[Rune test](../tests/action_learning_desktop.py) used two replies,
+`fix/add-caching` and `fix/save-drafts`. A new draft for “Improve Search”
+returned `fix/improve-search`. The provider log stayed at two calls.
+A separate desktop run checked counts. The [terminal test](../tests/terminal_learning.py)
+passed on Omarchy and Mac. Run the desktop test with `--naming` to
+select branch names. The signed Mac app passed migration, rollback and
+45 Metal renders. The Omarchy installation passed 45 Vulkan renders.
+The Mac verified the unchanged iPhone package with Xcode. Its physical
+iPhone connection was still unavailable.
+
+**Repeatability.** In [20 fresh projects per installed build](../website/naming.json)
+the same nine held-out names matched and the same ten unsupported requests
+were skipped. The [test](../tests/action_naming.py) compares project file
+bytes, the provider log and message history. It checks wrong selections,
+expiry, stale approvals across threads, disagreement, correction and two
+Undo steps. These are 19 distinct requests, repeated to measure variation.
+Other release checks ran at the same time, especially on Omarchy.
+
+| Median over 180 local runs per host | Omarchy | Mac |
+| --- | ---: | ---: |
+| Select a rule and preview the result | 13.29 ms | 8.70 ms |
+| Redeem a reviewed choice | 15.12 ms | 9.40 ms |
+| Run directly by name | 11.64 ms | 7.27 ms |
+| Validate and render inside the direct run | 8.46 µs | 3.50 µs |
+
+The first three rows include process startup. The last row excludes
+database access, parsing the original prompt and displaying the result.
+Run `bin/goal --benchmarks` for p95 and the recorded build checks.
+
+**Local model.** The [separate comparison](../tests/naming_model.py)
+ran on Omarchy with Qwen4-35B-A3B Geode Q4I. A cold start timed out.
+A preliminary answer dropped the word “Fix”. After warmup we recorded
+each teaching attempt and required an exact match before accepting it.
+Six of eight replies qualified. All eight cost 957 tokens in total.
+Each method then got the same nine new requests. Trial order rotated.
+
+| Method | Exact answers | Input tokens | Output tokens | Median time |
+| --- | ---: | ---: | ---: | ---: |
+| Ask the model with project conventions | 3/9 | 1,048 | 77 | 1,215.10 ms |
+| Ask the model to confirm a numbered choice, then run | 9/9 | 985 | 18 | 1,020.81 ms |
+| Preview locally, then run | 9/9 | 0 | 0 | 34.15 ms |
+| Run a known local rule | 9/9 | 0 | 0 | 13.75 ms |
+
+The model lost credit for added Markdown, extra names and stripped
+accents. The exact-match check trims outer whitespace. Direct model
+answers include a Python bridge and saved chat turn. The two review
+paths each start two processes and exclude human decision time.
+[Full replies and measurements](../website/naming.json) and the
+[checks and source hashes](naming-checks.json) cover this small test
+set only. These results say little about an unfamiliar request or
+a different model. No calibrated confidence estimate is available.
+
+**Scope.** One current rule per kind per project folder. The result
+is text. It cannot create a branch, write a file or execute a tool.
+Natural-language inputs outside this grammar, cross-device rule
+sharing and a general skill improvement loop still need work.
+
+## B3-drafts. Saved project prompts, December 12
+
+**Editing.** The installed build initially returned HTTP 422 for direct
+edit and undo. Reopening the list after removal lost the only way back.
+In the [new desktop catalog](../desktop/src/drafts.rs), use the pencil
+to edit the saved text. On [iPhone](../remote/phone/src/view.rs), choose
+**Prompts > Project drafts > Edit**. Editing leaves the composer alone.
+An outdated edit stays in the editor so **Save a copy** can keep it.
+The [CLI and API](../remote/README.md#save-a-project-draft-for-later)
+share the same [transaction](../src/drafts/edit.rs). The gateway tests
+check control access and refuse stale writes and repeated undo.
+
+**Recovery.** Each edit and undo creates a distinct version. Removed IDs
+carry no text in sync. A computer keeps one private recovery entry per
+project for up to ten minutes, also accessible to a phone controlling
+it. The next edit or removal replaces the entry. **Forget** clears it.
+Expiration blocks restoration and the next workspace open or management
+request removes the record. The [storage tests](../tests/drafts.rs)
+cover expiry, restart, invalid edits, delayed delivery and older peers.
+The Rune test opened a fresh 920 by 700 desktop runtime on the same
+store, undid the prior edit and inserted the restored text after
+the existing composer text.
+The [mixed gateway test](../bin/check-preferences) ran in both directions
+with two previous gateways. The immediately preceding release preserved
+both **Parallel edit** labels. The release before that preserved the text
+without those labels. Both passed removal and Undo.
+
+**Installed pair.** Run `python3 tests/paired_recovery.py --drafts mac`.
+The [test](../tests/paired_recovery.py) stops the gateway and edits one
+draft independently on each computer. It interrupts the Mac import
+after the gateway has received the Mac edit. It switches SSH routes,
+restarts the gateway and verifies both versions by text and ID.
+All six runs kept both edits, survived ten more syncs, removed one
+version, restored it under a fresh ID and kept a new edit after a
+concurrent removal. No drafts entered the sent catalog or the other
+project. Both routes use one LAN.
+
+**Timing.** The [chart](../website/index.html#draft-timing) includes
+three runs with other sync tests active and three sequential runs. Median
+reconnect took 290.4 ms and 130.7 ms respectively. The
+[comparison](../tests/draft_gateway.py) held the Mac client fixed and
+alternated gateways in two sets of four trials. The previous gateway
+took 82.0 ms on the first route and 74.6 ms on the fallback. This build
+took 77.8 ms and 79.4 ms. Median first retry rose from 253.6 to 261.2 ms.
+Each route has 40 unchanged syncs per build. Each build has four retries.
+These times include CLI startup. See the [raw samples](../website/drafts.json)
+and [build hashes](preference-recovery-checks.json). Run
+`bin/goal --benchmarks` to verify them.
+
+**Device checks.** `bin/check-phone --draft-only` paired an iOS 27.2
+simulator by QR, revised and removed a draft, reopened the list to undo
+each change and retained a stale edit after the computer removed its
+source. **Save a copy** and **Forget** preserved the composer. The test
+disconnected and the simulator was stopped. Xcode verified the unsigned
+device bundle. The physical phone was paired with its tunnel unavailable.
+Signing, installation and touch checks on that phone remain open.
+The Mac and Omarchy releases passed terminal Rewind and 45 render checks
+each. The Mac passed installation, migration, rollback and signature
+checks. The local site passed 16 widths and 159 chart values.
+
+## Actions from completed replies, December 12
+
+**What changed.** On the earlier Linux CLI the same provider returned
+`3` twice for the same file. The manual command accepted
+`count lines in a.txt` and rejected `How many lines are in a.txt?`.
+The [review](../desktop/src/actions/learning.rs) now handles either
+form. The [procedure](action-language.md#teach-a-count) explains the
+two decisions, the eight further checks and how to stop. The limit is a
+local default for this implementation. The grant remains on one host.
+There is no hidden replay or automatic tool execution.
+
+**Actions-1.** The [installed test](../tests/action_learning.py) starts
+a fresh CLI process for every step. A fixture returns a known decimal.
+Both hosts verified one reply, skipped other operations and conversations,
+checked a distinct second input automatically and ended learning. A third
+file returned the expected count with no new provider call. Every one of
+40 timed replays returned the right answer. Further cases covered a stopped
+grant while the provider was running, eight repeated inputs, disabled
+recording, a failed provider, a stale reply, file drift, a symlink, undo
+in another conversation and changes to provider settings. The [GitHub
+alert regression](../bin/check-actions) retains the user message link
+for manual review while excluding that reply from automatic learning.
+
+**Actions-2.** On Omarchy, run `python3 -B tests/action_learning_desktop.py
+~/.local/bin/p3code target/audit/af-rune` on a private 1600 by 1000 desk.
+The installed Rune app showed a candidate after the click, promoted it
+after a second answer and returned four for the next file. Two fixture
+calls and four transcript messages remained. Opening review preserved
+an existing draft in the Rune test. On the Mac the installed CLI,
+upgrade, rollback, signature, terminal and 45 Metal renders passed.
+The physical Mac interaction remains open.
+
+**Actions-2T.** The [terminal test](../tests/terminal_learning.py) on both
+installed builds used a pseudo-terminal. Preview, refusal without consent,
+start, stop and a stale approval preserved the original two messages
+and one provider call. The [interruption test](../tests/action_learning_recovery.py)
+ran on both machines with disposable copies of the installed clients.
+It withheld the real engine reply after saving the first example and
+again in a separate project after promotion. Neither case retried
+the observation or armed the next turn. The successful agent answer
+survived the lost acknowledgment.
+
+**Actions-3.** Run `python3 tests/action_learning.py ~/.local/bin/p3code
+--trials 20` on each desktop. The [raw timings](../website/learning.json)
+include launching the CLI. The second turn includes the Python fixture.
+The [build record](action-learning-checks.json) includes executable and
+source hashes. Times are milliseconds. The p95 is sample 19 of 20 in
+ascending order.
+
+| Operation | Omarchy median | Omarchy p95 | Mac median | Mac p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Approve first example | 11.74 | 14.15 | 22.01 | 23.90 |
+| Send second request and verify | 32.62 | 37.74 | 44.31 | 50.10 |
+| Run on another file | 6.28 | 6.87 | 12.15 | 13.65 |
+
+**Limits.** This measures a local CLI round trip on short text files.
+Provider response time and comparisons against other products remain
+separate. In the installed Omarchy `bin/check-knowledge` run, the
+candidate took 356,618 ns and the original took 257,158 ns. The Mac
+recorded 379,875 ns and 252,791 ns respectively. Both hosts kept the
+original. The seven operations are counts of lines, words or
+bytes on one or two files, plus counting lines containing a literal.
+General script synthesis, other task families and live model comparisons
+remain open.
+
+**Website-1.** Try the [guide](../website/docs.html#example) with an
+edited sample. The browser uses the sample text only. Tests cover a
+wrong answer, stopping, reapproval, keyboard activation and an edited
+third file with Unicode spaces at 320, 390 and 1390 pixels. See the
+[chart](../website/index.html#learning-timing) and run
+`bin/goal --benchmarks` to check the records against the raw samples.
+The site remains local.
+
+## D5. Host-approved OpenAir launch, December 12
+
+**Owner control.** Run `p3code openair-ready THREAD [SECONDS]` with
+the reviewed prompt on stdin. The [waiting command](../src/openair/launch.rs)
+keeps the text in memory. The owner can end it before launch. The default
+window is 120 seconds, with a minimum of one second. A private local
+socket accepts one matching request. The normal conversation lock checks
+the provider, folder, message revision and last turn before saving.
+There is no background queue of approved prompts to resume after a crash.
+A hard kill can leave an inactive socket file. It contains no prompt and
+cannot start another turn.
+
+**OpenAir.** The [adapter](../openair/adapter/SKILL.md) declares fields
+for inspection, launch and stop. Launch accepts only the thread number and
+ticket. Its acknowledgment means the owner saved a turn. Use inspection
+after a lost reply. Cancellation requires a separate, local, turn-specific
+grant. Neither operation returns prompts, file paths or model replies.
+
+**Installed pair.** The [local release record](openair-launch-checks.json)
+includes source hashes, both installed CLI hashes and the test samples.
+[Package checks](../bin/check-openair) passed 26 cases on each machine.
+Both temporary libraries listed four actions with the expected fields
+and reported an edited package as unapproved. Each machine also ran ten
+[races](../tests/openair_launch.py) with two independent adapter processes
+per ticket. Every pair produced one success and one saved user message.
+The median time for both adapters to return was 6.4 ms on Omarchy and
+9.4 ms on the Mac. This measures local process startup and contention.
+Provider completion and the paired network were outside the timer.
+The [Mac instructions](apple.md) include both reproduction commands.
+The upgraded pair repeated the interrupted sync test and `bin/check-lan mac`.
+
+**Remaining check.** An OpenAir MCP dry run refused the activity request
+on the paired Mac because its plugin permission is set to never.
+The approved plugin libraries and policy were left alone. Live discovery,
+approval, launch, monitoring, reconnect and cancellation on that transport
+still need permission. A private package library on each host can test
+the adapter and production runner independently.
+
+## D4-C. Interrupted desktop sync, December 12
+
+**Reproduction.** Lose the reply after the gateway accepts a favorite.
+Remove that favorite on the gateway, edit text display on the other
+computer and retry. The [regression](../remote/src/tests/preference_recovery.rs)
+initially failed because the deleted favorite returned. The gateway and
+sender now commit each receipt with its local settings. On retry the
+sender checks the earlier result, preserves intervening local edits and
+compares both copies against the accepted values. An undelivered request
+is retired before the next exchange.
+
+**Review.** In [Devices](../desktop/src/devices.rs) each choice applies
+to one setting. The Rune test chose the local model order and the other
+computer’s theme. The first choice left both copies alone. The gateway
+test changed a value during review and rejected the stale choices. The
+[CLI](../remote/README.md) keeps the explicit flags for all conflicts.
+The previous release and this one exchanged themes and favorites in
+both directions. Recovery after a lost reply requires two updated peers.
+
+**Installed pair.** Built and installed on Omarchy and macOS from master
+at `027573e` with the [recorded local changes](preference-recovery-checks.json).
+Run `python3 tests/paired_recovery.py mac` three times with the two
+installed copies and a trusted SSH alias. Each run paired empty stores
+using a one-time sync grant. A SQLite trigger failed the sender’s commit
+after the gateway saved the settings. Both machines held write transactions
+open while the SSH route changed. After a gateway restart all three runs
+kept both newly added favorites, both saved drafts and three distinct
+prompts. Neither deleted favorite returned. The theme reverted to black,
+density and plain text survived, and a repeated sync did not change the
+display revision. The test detected a second conflict, resolved it,
+restored the original route and verified revocation. A second interruption
+exposed a disabled provider blocking all preference recovery. The fix
+retains the local selection and skips the unavailable provider until
+the user enables it. A theme change can also preserve a disabled profile
+without enabling it.
+
+**Measurements.** The first retry took 270.055, 232.116 and 278.378 ms.
+These [samples](../website/sync.json) include CLI launch, starting after
+the gateway was ready. For 30 unchanged syncs per route the primary
+median was 85.8 ms and the fallback median was 77.1 ms. Both routes
+crossed one LAN. `bin/check-lan mac` also verified the live turn,
+project drafts, link lists, a file transfer and deduplication.
+`bin/check-device-sync mac` passed in disposable homes with eight skill
+folders and 13 MCP configurations. D4-S still needs live enrollment.
+D4-N still needs an independent WAN. The Mac reported the physical
+iPhone as paired with its tunnel unavailable.
+
+**F1.** [Five additional Bend laws](../proofs/README.md) cover delivery
+after cancellation, acceptance, replay and two favorite membership cases.
+The [fault checks](../tests/receipt_proof.py) reject five broken versions
+at their named laws. These proofs assume atomic storage and one request
+per pair and direction. The installed tests exercise those boundaries.
+
+**Regression checks.** `bin/test` passed 342 workspace tests and 24
+integration tests. Four optional tests passed separately using a local
+model, Brainshell and four accounts against local fixtures. The release
+checks rendered 45 screens per desktop and exercised terminal Rewind.
+The Mac check included an upgrade that intentionally failed and restored
+the installed copy. The [site](../website/index.html#sync-timing)
+lists the three retries on the final pair. The release record keeps the
+[previous measurements](sync-before-naming.json), [older samples](sync-before-drafts.json) and [earlier runs](sync-before-learning.json) separate. `bin/goal` now lists the verified count and
+total by category. It reopens D4-C and F1 if their tracked inputs change.
+
+## D2 and C1. Review a running job on iPhone, December 12
+
+**What changed.** A control client can see the last 1,200 UTF-8 bytes
+of streamed reply text, the most recent tool and counts for runs on its
+gateway. The preview lives in memory until the job ends. Projects marks
+threads that need a decision. [Review tool request](phone-composer.md#review-a-tool-without-losing-a-draft)
+shows the thread, prompt excerpt and full request before offering
+**Allow once** or **Decline**. The prompt editor and queue survive review.
+
+**Who can answer.** Direct control pairing enables review for agents
+started through that session. An existing host must opt in with
+`--control --review-tools`. Granting permission to stop a local run
+does not grant permission to answer it. A decision needs the owning
+gateway, thread, turn and request ticket. The database accepts the
+first live answer. The phone freezes the request during review and never
+automatically resends a decision.
+
+**Evidence.** The [release record](live-phone-checks.json) identifies
+the binaries and tests. The iOS 27.2 simulator exercised a local structured
+provider via QR over loopback. `bin/check-phone --live-only` verified
+the preview, tool count, project marker, draft, denial, approval and
+a competing desktop answer. Gateway tests rejected a viewer and an
+unrelated gateway. Two simultaneous answers produced one success and
+one conflict. On both installed systems, a [Grok protocol fixture](../tests/phone_grok.py) handled
+one-time approval and denial, rejected a stale answer, reported an empty
+turn as an error and accepted another prompt on the same thread.
+
+**Decision timing.** The first gateway checked the database every
+100 ms. The updated gateway also wakes a waiter on the same store as soon
+as the answer commits. Other processes still check the database. Expiry
+now takes any saved decision in the same operation that retires its
+ticket. A regression test covers a decision that arrives just before
+expiry.
+
+| Installed system | Build | Median acknowledgment | Median observed result | 95th percentile result |
+| --- | --- | ---: | ---: | ---: |
+| Omarchy | Poll | 1.047 ms | 105.040 ms | 116.865 ms |
+| Omarchy | Notify | 0.952 ms | 15.424 ms | 16.403 ms |
+| macOS | Poll | 0.832 ms | 104.279 ms | 120.330 ms |
+| macOS | Notify | 0.804 ms | 19.952 ms | 20.260 ms |
+
+The [80 trials](../website/tool-review.json) used the installed gateways
+on strixy and the Mac. Each host ran the polling build first, then the
+updated build. Each group alternated ten denials and ten approvals in a
+temporary workspace. System load was uncontrolled. Both timers start at
+the decision request. The first stops on receipt of the complete HTTP
+response. The second includes a rejected duplicate, local fixture exit
+and checks every 10 ms until the final answer. The timings exclude phone
+interaction, network transit outside the host and model inference.
+
+Run `python3 tests/phone_review.py ~/.local/bin/p3code --runs 20` for the
+installed version. `bin/goal --benchmarks` checks release hashes, trial
+order, counts and medians. The [site](../website/index.html#tool-timing)
+shows the observed results. Its browser test checked 16 widths, chart
+values, keyboard navigation and reduced motion.
+
+**Regression checks.** `bin/test` passed with 322 workspace Rust tests,
+24 integration Rust tests, the Bend proofs and the additional scripts.
+Four opt-in tests passed separately with the local model, Brainshell
+and four isolated Codex profiles running against a local test server.
+The [release record](live-phone-checks.json) lists the commands.
+
+**Install checks.** Both operating systems passed 45 desktop renders,
+terminal Rewind and local installation checks. The Mac passed migration,
+rollback, signing and OpenAir integration checks. The Mac to Linux file
+test verified byte equality, rejection of duplicates and revocation. The
+sync test used eight skill folders and 13 MCP configurations.
+
+**Remaining.** Verify on physical hardware with the camera, Wi-Fi and
+cellular routes. The Mac saw the paired iPhone without a device tunnel.
+The simulator used the decoded invitation. Live authenticated Grok service
+and provider-specific dialogs outside the shared permission flow remain
+untested here.
+
+## F2-4. T3.5 Code desktop setup, December 12
+
+The [offline check](t35-input.md) stopped before the first timed pair.
+The pinned AppImage matched the release hash. P3 accepted the test
+phrase and letter. T3.5 showed the connection screen on launch, reload
+and restart. The [interrupted attempt](t35-interrupted.jsonl) cannot
+support a comparison. `bin/goal --benchmarks` checks the three images
+and distinguishes this attempt from completed measurements.
+
+## A1-T10, D2 and D4. Phone attachments, December 12
+
+The [release record](phone-files-checks.json) identifies the files,
+builds, tests and five transfer observations on top of `027573e`.
+
+**Composer.** The Rune [phone client](phone-composer.md#send-a-photo-or-file)
+keeps each selection with the current conversation. A failed batch
+leaves the previous selection intact. Saving a project draft with files
+offers **Save text only**. Both the words and files stay in the editor.
+The [phone tests](../remote/phone/src/tests.rs) checked file changes
+after selection, failed batches, missing copies, old gateways and
+acknowledgments for a different selection.
+
+**Simulator.** `bin/check-phone --files-only` opened Files and cancelled.
+Photos could not convert a stock HEIC. **Choose originals** recovered
+the 2.7 MiB file. The test selected two JPEGs, removed one and tapped
+Undo. The computer had no new message or files. Send now stored one
+JPEG. With another provider running, withdrawing a queued pair of
+photos kept the original turn active. After app termination and a
+fresh QR pairing the queue stayed paused. Resume delivered both photos
+once. An earlier run missed the three-second Undo window under load.
+The repeat verified the untouched database before dispatch.
+
+**Gateway.** The [upload tests](../remote/src/tests/attachments.rs)
+accepted 50 MiB and rejected one extra byte. They rejected oversized
+images, a view-only grant, invalid metadata, altered contents and a
+duplicate request. Rollback left no partial files or messages.
+
+**Installed clients.** Omarchy and macOS passed 45 renders each and
+the terminal Rewind test. The Mac passed isolated migration, rollback,
+signing and OpenAir checks. `bin/check-device-sync mac` checked eight
+skill folders and 13 MCP configurations using temporary workspaces.
+In five runs of `bin/check-lan mac`, a Mac test client uploaded 1 MiB
+over a local fallback SSH tunnel. The Linux gateway received identical
+bytes and rejected every duplicate. Time to confirmation ranged from
+83.1 to 97.2 ms with a median of 93.1 ms. `bin/goal --benchmarks`
+checks the recorded samples, test script and published figures.
+
+**Checks.** The standard suite passed 317 workspace and 24 integration
+tests. The remaining four passed separately with a local model and
+isolated Codex profiles. Both Bend files passed. The local website
+checked 124 static chart values, 144 interactive comparison values,
+the upload chart and 16 layout widths. The public site is unchanged.
+
+**Open.** Xcode verified the unsigned ARM64 package and its executable.
+The paired physical phone had no active device connection. It still
+has the earlier install. Verify the new build, real file selection,
+Camera capture, pairing, upload, interruption and recovery over Wi-Fi
+and cellular on hardware. Transfers above 50 MiB remain open.
+
+## A1-T10, D2 and F1. Rewind on terminal and iPhone, December 12
+
+The [release record](rewind-checks.json) includes source and installed
+hashes on top of `027573e`. On [desktop, terminal and phone](branches.md#sent-to-the-wrong-thread),
+Undo can prevent dispatch. Rewind after dispatch opens a branch with
+the earlier messages. It sends no correction. It cannot retract a
+request from a provider, preserve the provider's hidden state or reverse
+external effects.
+
+**Terminal**. Both installed CLIs passed
+`python3 tests/terminal.py ~/.local/bin/p3code --rewind-only`.
+During a live reply the test queued a follow-up and typed a draft.
+Ctrl+K and Rewind opened a new pane. The next provider input contained
+the preceding exchange and excluded the interrupted prompt and queue.
+The original kept both unsent texts. A second client sent another
+message while Commands was open. The stale selection created no branch.
+
+**Timing**. [160 terminal rewinds](rewind-latency.md) preserved both
+conversations and sent no extra request. With 1,000 earlier messages
+the slower group had p95 of 5.746 ms on Omarchy and 8.134 ms on the
+Mac. The timer measures Enter to the terminal confirmation. This
+excludes provider time and display refresh. The original T3 and E3
+input measurements below belong to earlier releases.
+
+**Phone**. The [simulator test](../bin/check-phone) used a disposable
+gateway and a decoded QR invitation. The completed case retained two
+messages on the branch and four on the source. The live case stopped
+the first request, opened an empty chat and recovered the draft and
+paused queue on the source. The full simulator run also checked
+backgrounding, restarting, reordering and resuming each follow-up once.
+The [gateway tests](../remote/src/tests.rs) reject attempts to stop
+another gateway's turn and an obsolete request for a newer turn.
+The [attachment test](../tests/attachments.rs) exported the earlier
+file after deletion of its source. The omitted file remained on the
+original thread. Neither file was sent on the next request.
+
+**Checks**. The release passed 312 workspace and 24 integration tests.
+The four separate cases passed with an isolated provider fixture and
+a local model. The first Brainshell run lost its shared model process
+before the cancellation check finished. A repeat with a dedicated
+process passed cancellation, recovery, file reads and skill review. Both
+[Bend files](../proofs/README.md) passed all 21 laws. The
+[negative checks](../tests/rewind_proof.py) rejected five faulty
+variants at the intended laws. The local site passed 119 static
+chart checks and 144 interactive values across the two comparisons.
+The browser check covered 16 widths. No public deployment.
+
+**Install**. Both machines passed 45 renders each. The Mac passed
+isolated upgrades, rollback, signature and OpenAir checks. The Linux
+installation matched the release binaries. LAN and sync checks passed
+between them with eight skill folders and 13 MCP client configurations.
+Xcode checked the unsigned ARM64 phone bundle and the executable bytes.
+The physical iPhone was paired with no available connection. Its existing
+install remains in place. Device installation, Camera pairing over
+Wi-Fi, phone file uploads and larger attachments remain open.
+
+## B1-T and F2-2. Terminal command search, December 12
+
+The [reference list](comparison-builds.md) identifies the selected projects
+and downloadable artifacts. Six references have no timing samples.
+We used the E3 terminal client at `b572d1ce` with a fresh local T3 Code
+0.1.16 server. The [first 40 pairs](../website/e3-original.jsonl) missed the
+[decision rule](e3-terminal.md). P3 led for launch, opening the palette
+and entering a query in each group. E3 had a lower p95 for the appended
+character in group one, 1.511 ms against 1.573 ms. The difference in
+group two was under 0.003 ms in P3's favor.
+
+The [PTY regression](../tests/terminal.py) recorded two full clears
+per keystroke on the previous release. The [list view](../src/tui/picker/list.rs)
+retains the visible rows, redraws only changes, removes stale rows
+and starts fresh on resize. Ctrl+U clears ordinary searches. Message
+history keeps its separate undo binding.
+
+**Repeat.** The [updated release](desktop-input-build.json) completed
+[40 new pairs](../website/e3-terminal.jsonl) using the same E3 binary
+and server. P3 met all five timing targets in both groups.
+P3 showed a query in a median 15.44 ms
+and E3 in 1,586.66 ms. E3 started a T3
+server each time. Keep this result separate from reconnection to a
+running server and from display latency. The full local suite and the
+installed CLI redraw test passed. The Mac passed three isolated installs,
+legacy migration and rollback. The updated Mac app passed signature,
+terminal, OpenAir and 45 Metal render checks. The physical iPhone was
+still paired with no connection. The site remains local. It now includes
+both E3 datasets. The static check matched 119 chart values. Chromium
+verified 144 interactive values and both comparison layouts at 16
+window widths. The new validation checks the SHA-256 of each complete
+trial file as well as the binary hashes and order of the pairs.
+
+**Next.** Exercise warm E3 reconnection separately from the fresh server
+test. Use the [pinned releases](comparison-builds.md) for the remaining
+desktop tests. Verify each setup and composer visually before measuring.
+Recheck physical iPhone availability and preserve the last installed
+build until the new one passes its launch and pairing checks.
+
+## A1 and F2-1. Desktop setup and first input, December 12
+
+The goal is active on master. [Build hashes](desktop-input-build.json)
+identify the installations over `027573e`. The desktop changed since the
+phone update. The CLI, gateway and iPhone package hashes stayed the same.
+
+**Setup recovery.** A normal quit after Continue locally saved the
+workspace. Interrupting the desktop first returned the user to onboarding.
+The [regression](../desktop/src/tests.rs) failed because no session file
+existed. The [desktop](../desktop/src/panels.rs) now saves the workspace
+on leaving setup and reports a save error. Reopening in the Rust test
+restored the original draft with no threads. On a private agent desk the
+release opened the empty project after forced termination and accepted
+typing without asking for setup again.
+
+**Release.** The 332 Rust tests in `bin/test`, both Bend verdicts and
+the four separate model and account tests passed. The Omarchy binaries
+matched the release. The Mac passed three isolated installs, rollback,
+signature verification and the local update. The desktop produced 45
+Vulkan and 45 Metal renders. Both OpenAir checks passed. Xcode still
+reported the physical phone as paired with its connection unavailable.
+
+**Desktop comparison.** P3 Code met all four timing criteria in both groups.
+[All 80 launches](../website/desktop-input.jsonl) opened the same empty
+project and accepted the same text. Median launch through the first
+prompt took 288.3 ms for P3 and 2,262.7 ms for T3 Code 0.1.16.
+The [protocol and results](desktop-input.md) include p95, variability,
+CPU, memory and the discarded incomplete attempt. Capture cost differed
+by app, so frame latency remains open. Run `bin/goal --benchmarks` to
+verify and compare both groups and see the untested references.
+
+**Website.** The [local Chromium check](../bin/check-website-ui)
+verified all 72 values across six desktop chart selections, keyboard
+switching and layout at 16 widths from 320 to 1920 pixels. The demo and
+learning diagram agreed for typed text, a single word, empty input and
+Unicode spaces. Both the 390 and 1390 pixel windows showed all four
+poses of Boo and the scan. Reduced motion restored the still image.
+A simulated graphics context loss switched from WebGL to visible software
+pixels. The [offline check](../bin/check-website) matched 107 chart values
+and now catches stale proof counts in the download. No public deployment.
+
+## A1-T10 and D2. Phone follow-ups and conversation edits, December 12
+
+The [release record](desktop-phone-checks.json)
+identifies the local builds over `027573e`. Run `bin/goal` for the
+inventory or `bin/goal --open` for outstanding checks.
+
+**iPhone controls.** Use [Queue](phone-composer.md) while an agent
+works. Undo leaves that run alone. The phone keeps up to eight messages
+per thread across 16 threads. QR control sessions can recover paused
+queues after a restart. A manual connection keeps them in memory.
+Explicit disconnect clears them. There is no automatic retry after a
+network error. The queue stays on the phone. Shared project drafts
+remain available through Prompts.
+
+**Reproduction.** A background refresh could briefly swallow a tap on
+Queue. The [phone test](../remote/phone/src/tests.rs) presses Queue and
+Undo with a read outstanding. Foreground requests now supersede that read.
+The [simulator check](../bin/check-phone) opens a second provider from
+the CLI and confirms that withdrawing a follow-up keeps the original
+turn running. It then changes the order, terminates the app, pairs again
+and checks the transcript after the countdown would have expired. Resume
+sent both messages once in the chosen order and preserved a new draft.
+
+**Conversation changes.** Before the fix, a second client could change
+the history behind a pending message. The [workspace test](../tests/workspace.rs)
+reproduced the stale destination after editing a parent's earlier reply.
+A [per-thread revision](../src/schema.sql) now changes on edit, undo or
+redo. It covers messages inherited by a child through its handoff cutoff.
+Later parent messages leave the child alone. The [send path](../src/run.rs)
+checks this revision in the same transaction that saves the prompt.
+Review and requeue any drafts saved with the old destination format.
+The [gateway tests](../remote/src/tests.rs) cover reused receipts, a
+competing turn, edit followed by undo, view access and older history.
+The terminal test edits a reply during the three-second hold. Only the
+original turn reached the provider.
+
+**Release checks.** `bin/test` passed 308 workspace and 24 integration
+tests plus both Bend checks. The four additional tests passed with the
+local model and isolated accounts. In an earlier Brainshell run the
+model returned an edit as text. No permission request appeared. A repeat
+and the final build both exercised a real request, denied it and confirmed
+the file stayed absent. The 40 local routing replays had 20 matches and
+20 skips with zero provider calls. The migration rehearsal checked 19,756
+messages and 92 attachments. A second import added zero messages.
+
+The Omarchy install matched the release binaries. The Mac passed three
+isolated installs, rollback, signature verification and the local upgrade.
+Each platform rendered 45 scenes. The installed builds passed
+`bin/check-lan mac` and `bin/check-device-sync mac` in temporary workspaces,
+including eight skill folders and 13 MCP configurations. Physical keyboard
+checks, phone attachments, transfers over 50 MiB and independent WAN tests
+remain open.
+
+**Device status.** The iOS 27.2 simulator used an iPhone 18 Pro Max profile
+and decoded invitations over loopback. Xcode verified the ARM64 app,
+executable bytes and signature. Two install attempts failed with
+CoreDevice 4016. The paired physical iPhone reported an unavailable
+connection. Its prior install remains the last confirmed version.
+Repeat the [signed install](apple.md#install-on-a-physical-iphone) when
+connected, then test Camera pairing and the full flow over Wi-Fi.
+
+**F1.** Both Bend verdicts passed with 17 [laws](../proofs/README.md).
+The four new ones cover the effects of one queue countdown. In temporary
+copies, Bend rejected rearming on restart, ignoring a changed target,
+swapping the current draft with the outgoing text and leaving the next
+message armed after acceptance. These checks assume the gateway compares
+the right values. They do not establish delivery over a broken connection.
+`bin/check-website` matched 95 chart values, 336 passing tests and the
+17 proof declarations against the local site. No public deployment.
+
+## A1-T10. Two clients on one thread, December 12
+
+The [installed release](desktop-phone-checks-multiclient.json)
+includes the changes over `027573e`. Run `bin/goal` to see the inventory,
+`bin/goal --open` for the gaps and `bin/goal --command` for a new thread.
+
+**Reproduction.** On the [previous release](desktop-phone-checks-before-race.json),
+a second CLI finished a turn during a terminal countdown. The queued
+prompt ran after that intervening turn. The [store](../src/run.rs) now
+checks the preceding turn under the same lock as the destination. A
+client can advance its own queue with the turn it just started. A
+different client cannot advance it. Old queues without this information
+stay editable and need review. The check covers new turns. Edits to
+older messages still need a separate test.
+
+**Verification.** The [terminal test](../tests/terminal.py) on Linux
+and macOS saw just the original and competing calls. The [Rune
+tests](../desktop/src/outbox/tests.rs) on strixy checked the transcript,
+the catalog and the recovered editor. The pointer test initially clicked
+during the transition. It now waits for the paused controls to settle.
+Escape can also take back a paused message after the earlier reply ends.
+Repeat with `cargo test -p omarchycode-desktop --locked outbox::tests`
+and `python3 tests/terminal.py target/release/omarchycode --queue-only`.
+
+Run `python3 tests/terminal.py target/release/omarchycode --queue-files`
+for the attachment boundary. Both systems rejected 50 MiB plus one byte,
+then accepted exactly 50 MiB. After source deletion, cancellation,
+restart and explicit resume, the received SHA-256 digest matched the
+staged bytes. Larger transfers, phone follow-ups, a physical Mac keyboard
+and iPhone camera pairing remain open.
+
+**Release.** The Omarchy binaries matched the release. Mac signature,
+three isolated installs, rollback and the final install passed. Both
+platforms rendered 45 scenes. The suite passed 319 Rust tests and both
+Bend checks. Four further tests passed with local models and isolated
+accounts. All 40 Action routing cases passed with zero provider calls.
+The repeatable migration imported 19,700 messages and 92 attachments
+on the first pass and zero new messages on the second. The installed
+Mac and Linux builds repeated the LAN fallback, project draft, skill
+and MCP checks. The iPhone package was unchanged.
+
+## A1. December 13 source inventory
+
+`bin/audit-t3 UPSTREAM_CHECKOUT INSTALLED_APP_ASAR` reproduced the
+[original inventory](t3-baseline.json) byte for byte. Append `--changes`
+to reproduce the [release comparison](t3-changes.json). It reads Git
+objects for `3cc5aa27`, v0.1.16 at `64fe9a63`, `34977e48` and
+[review 367](t3-review.json) at `d18fcd3e` without changing the checkout.
+The installed archive and CLI agreed on
+`0.1.9-nightly.20261110.4491`.
+
+The December 12 comparison covered 274 method names, 59 guides and
+21 CLI commands. One method appeared in the [next snapshot](t3-changes.json),
+bringing the total to 355 reference entries. Eight guide files and
+twelve contract files changed across the three comparisons. These are
+source counts. The full workflow audit is still open. This comparison
+does not authorize any port.
+
+The [goal inventory](../bin/goal) checks the installed archive digest,
+the order of the snapshots and the review rows for changed guides and
+new methods. On December 13 we verified that the earlier two comparisons
+still match, then added the third. The table lists checks still to run.
+
+| ID | Guide or method | Acceptance check still open |
+| --- | --- | --- |
+| A1-guide-browser | Browser | Verify that project overrides take effect at the next session and disabling automatic access removes the offered tools. |
+| A1-guide-keybindings | Keyboard | [Repeated Escape](escape-draft.json) passed on Omarchy and in the Mac terminal. Check native Mac and iPhone input, including focus in Find, dialogs, menus and the composer. |
+| A1-guide-providers-claude | Claude | Exercise MCP sign-in, cancellation and project browser overrides. Send a correction during a long command or child job. Check backgrounding after three seconds, queue fallback and a single delivery. |
+| A1-guide-providers-codex | Codex | Exercise MCP sign-in and verify the provider management permission on the computer and a linked device. |
+| A1-guide-subagents | Subagents | [Phone group navigation](delegation.md#on-iphone) passed with 35 agents in the simulator. Exercise timeline links on desktop and phone, including a physical phone and active provider accounts. |
+| A1-guide-thread-sidebar | Sidebar | Exercise mobile group creation, membership, collapse, rename, ungrouping and attention markers. Check settled groups disappear from the picker and reappear on reopen. Test copying a PR reference and an unlinked thread. |
+| A1-guide-updating | Update recovery | Passed December 13 on Omarchy. A workspace marked as newer stops the CLI with exit 78 before any change. Both services list `RestartPreventExitStatus=78`, and a transient systemd unit stopped once (`NRestarts=0`) with the file hash unchanged. The compatible version then read the same data ([test](../tests/migration.rs)). Builds before this change have no version check and cannot be fixed retroactively. |
+| A1-guide-voice-input | Voice | Partial, December 13. Dictation added on Omarchy: the microphone button or Ctrl Shift D records with `pw-record` and voxtype's downloaded model transcribes it into the draft, unsent. Escape discards the recording. **Settings > Voice > Dictation on this device** turns it off per device and hides the button. Each transcription is its own process, so the model leaves memory when it ends and stays on disk ([test](../desktop/src/tests.rs)). Voxtype transcribed a synthesized clip correctly on strixy. Still open: a live microphone take, the Mac (Apple Speech) and the phone. |
+| A1-method-issues.summaries | GitLab issue summaries | Test a single project with one key, 64 keys and an absent issue. Reject 65 keys. Keep missing results unknown and check fallback when the linked host lacks support. |
+
+The [goal inventory test](../tests/goal.py) rejects duplicate IDs, a
+stale upstream reference, a missing snapshot, an unreviewed new method
+and inconsistent source totals. It runs offline. A separate rerun of
+`bin/audit-t3` rejected a copy of the installed archive with eight extra
+bytes. The original archive and the pinned records matched again.
+
+These changes to existing contracts also need workflow tests.
+
+| ID | Area | Acceptance check still open |
+| --- | --- | --- |
+| A1-worktree-base | Worktrees | Check launch with and without an explicit base, project defaults, paths containing spaces and an older host that requires a branch. Check the preliminary project stage with old and new subscribers. |
+| A1-plan-owner | Plans | Have a later turn update a plan. Keep its reporting turn distinct from the creator when reopening the thread. |
+| A1-model-refresh | Model picker | Refresh available models on demand through the orchestration client. Check linked machines and keep a usable list after a failed probe. |
+| A1-review-vote | Pull requests | Distinguish an advisory approval from a required review. Check unknown status and the host's final decision. |
+| A1-labs-warning | Settings | Verify an older profile starts with the warning unaccepted. Save an explicit choice and restart. |
+
+## A1-T10. Terminal follow-ups and destination checks, December 12
+
+The [build record](desktop-phone-checks-before-race.json)
+identifies the installed Linux binaries and the Mac package over `027573e`.
+The previous [handoff build](desktop-phone-checks-handoff.json) is archived.
+
+**What changed.** Enter during a terminal reply used to leave the prompt
+in the editor. Each pane can now queue eight messages with staged files.
+Escape takes the selected prompt back without interrupting the current
+reply. Use Up and Down to select, Ctrl+Up and Ctrl+Down to move, Ctrl+G
+to pause or resume and Ctrl+T to attach a file. A canceled or failed turn
+and a restored session leave the queue paused. The terminal also checks
+that the pane is visible when the three-second hold ends.
+
+**Destination.** Both clients check the queued thread, provider settings
+and folders again under the thread lock before adding a message. If the
+destination changed, withdraw the message and review it in the editor.
+The [desktop tests](../desktop/src/outbox/tests.rs) changed the provider
+during the countdown and kept a newer draft separate from queued files.
+The [store test](../tests/workspace.rs) rejected another thread and a
+changed folder. No rejected prompt appeared in history or the catalog.
+
+**Reproduce.** Run `python3 tests/terminal.py target/release/omarchycode
+--queue-only` for withdrawal, reordering, a changed source file, two panes,
+cancel, failure, restart and a changed provider. On strixy, run
+`bin/check-agent-terminal target/release/omarchycode`. Four isolated
+Codex processes each had 4,096 messages. Escape in Foot restored the
+draft while the first process continued and a second could be stopped
+independently. These providers used local responses.
+
+**Release.** `bin/test` passed 316 Rust tests and both Bend checks.
+Four additional tests passed separately. Both installed clients rendered
+45 desktop scenes. The Mac passed its signature, upgrade, rollback and
+terminal checks. A temporary import copied 19,680 messages and 92
+attachments. The repeat imported zero new messages. The local Actions
+replay got 20 matches and 20 skips right without model calls. The website
+check matched 95 chart values. `bin/check-device-sync mac` covered eight
+skill folders and 13 MCP clients. `bin/check-lan mac` preserved drafts,
+settings and an active turn through a simulated outage and fallback.
+
+**Open.** Queues are local to each client. Check concurrent clients on the
+same thread, large queued attachments, physical Mac keys and the iPhone
+follow-up flow. The existing phone package is unchanged. Test physical
+pairing and a real LAN to WAN transition. After dispatch, a branch can
+omit the prompt from later context but cannot retract the provider call.
+
+## A1-T11. Long provider handoffs, December 12
+
+The [installed build](desktop-phone-checks-handoff.json) includes the handoff
+fix on top of the [Action review build](desktop-phone-checks-actions.json).
+The broader goal was paused at the time of this check. The inventory remains four verified, 30
+partial and eight untested comparisons out of 42.
+
+**Reproduction and fix.** With a 40,000-emoji reply, the previous build
+sent only the 13 bytes of the new request. The [context builder](../src/run.rs)
+now retains the opening and ending of an oversized message with a visible
+omission notice. The history budget stays at 96 KiB and 32 messages.
+Ordinary follow-ups use the same code. The full transcript stays on disk.
+
+**Verification.** Both installed computers passed [five text boundaries
+and the attachment test](../tests/handoff.py). The new branch showed 42
+messages. Its first send included 32 recent messages and only the newly
+attached file. No provider ran during the switch. The [Rune test](../desktop/src/tests.rs)
+preserved the draft and a staged file after its original was deleted.
+In a separate live Linux session the model picker showed the sharing
+limits, the branch displayed a handoff marker and the draft stayed unsent.
+These tests used local providers. Repeat the long transfer across live
+provider accounts to check their own context limits.
+
+**Release checks.** The Linux binaries matched the tested release and
+the Mac passed signature, isolated installation and rollback checks.
+Both rendered 45 scenes. The suite passed 311 Rust tests, four separate
+provider and organizer tests, and both Bend checks. Migration into a
+temporary workspace copied 19,629 messages and 76 attachments. Repeating
+it added none. The installed Linux CLI passed the 40 Action regression
+requests without model calls. The phone package did not change.
+
+## Review a count from the composer, December 12
+
+The [goal](goal.md) remains active on master. This [build record](desktop-phone-checks-actions.json)
+identifies the local changes over `027573e` by release hashes. The desktop
+and terminal checks below add evidence to partial rows. The totals remain
+four verified, 30 partial and eight untested comparisons out of 42.
+
+**Actions.** [Review Action](action-language.md#ask-for-a-count) recognizes
+a single count, fills the file names and optional literal, and lets the user
+review the current revision before a read. The [desktop test](../bin/check-knowledge)
+used an isolated two-pane Rune session. The question about c.txt produced
+4 with zero further provider calls, both prompt forms reached the catalog,
+the training transcript kept its four messages and the other thread stayed
+empty. The terminal also ran a direct count. The installed Mac passed the
+single-use suggestion and refusal checks. The [cross-client fixture](../bin/check-cross)
+verified reuse between the host and shell with networking disabled.
+
+**Selection.** In the [first comparison](action-language.md#finding-the-inputs)
+the local grammar and model-confirmed grammar each scored 37/40. The model
+with inputs supplied scored 27/40. We expanded the grammar after three
+misses. The regression run and installed Linux replay each passed 40/40
+locally. The unguarded model scored 24/40 on the repeat. Keep automatic
+execution off. The next language checks need new wording, calibrated
+confidence and operations beyond the seven read-only counts.
+
+**A1-T10, B3-drafts, D4.** The live [Escape check](../bin/check-folder-terminal)
+withdrew a follow-up without stopping the active turn. Four isolated Codex
+clients ran with 4,096 messages per pane in both interfaces. The Linux and
+Mac releases passed [draft, preference and live turn recovery](../bin/check-lan)
+using private tunnels, plus [eight skill folders and 13 MCP configurations](../bin/check-device-sync).
+Independent WAN recovery and a physical iPhone camera and LAN test remain
+open. The iPhone package is unchanged from the preceding entry.
+
+**Release and website.** Both installed desktops rendered 45 scenes and
+passed the OpenAir checks. The isolated Mac installation and rollback
+passed. The Linux executables matched the release after backup and
+installation. The workspace passed 287 Rust tests, the integrations 24
+and the separate provider and organizer runs four. Both Bend checks passed.
+The temporary migration imported 19,612 messages, 143,599 events and 76
+attachments. The next pass imported none. The local site passed 95 chart
+value checks and browser checks at 17 widths with and without WebGL.
+The website, upstream ports and repository retirements remain unpublished.
+
+## Queued replies, numbered Actions and device sync, December 12
+
+The [standing goal](goal.md) is active. This pass used the local master
+worktree at `027573e`. The [release record](desktop-phone-checks-queue.json)
+includes the Linux executable hashes, Apple package hashes before signing,
+test counts and both migration runs. The 42 top-level checks keep their
+previous classifications.
+
+| Check | Evidence on this build | Open checks |
+| --- | --- | --- |
+| A1-T10 | [Five desktop queue tests](../desktop/src/outbox/tests.rs) cover order, file recovery, new typing, other panes, stop and restart. [The live desk](../bin/check-folder-terminal) used Escape in the focused editor, first during the timer and then while a separate reply was running. The withdrawn text stayed out of the transcript. The original turn completed. | Check physical Mac keys, long attachments and simultaneous clients. Desktop queues stay on one computer. A dispatched prompt can be branched away from but cannot be recalled from the provider. |
+| A1-T10, D2 | [Terminal](../tests/terminal.py) and [phone](phone-composer.md) use the same three-second hold. The iOS 27.2 simulator verified Undo, Back, backgrounding, Send now, automatic send and refresh after a stop. Xcode verified the signature and confirmed installation on the paired iPhone over Wi-Fi. | This simulator run used the decoded invitation over loopback HTTP. Physical camera, phone LAN control, transition to WAN and hardware keyboard remain open. |
+| B3-drafts, D4 | [The installed pair](../bin/check-lan) shared a project in temporary homes, deleted a draft through the control API, added a separate offline draft on each computer, reconnected and switched routes. Both copies converged without reviving the deletion or mixing other projects. The explicit System preference survived a fresh black default. [Skill and MCP sync](../bin/check-device-sync) passed across eight skill folders and 13 client configurations. | The two routes used private SSH forwards to the installed gateway. Test the same interruption on an independent WAN. Draft sync requires a unique matching project name. |
+| C4-plans | [Plans](model-rankings.md) separates Intelligence, T3 usage and Net value. Tests exercise partial months, fees after credits, exhausted accounts and ambiguous usage. | Estimates use the user's fee and supported T3 reports. Missing prices, other providers and independent commentary need evidence. |
+| Actions | [Local checks](../bin/check-knowledge) verified two-file totals, literal filters, one-use menus, changed revisions, zero model calls on replay and skill review. [Cross-client checks](../bin/check-cross) reused new files in both directions with the network disabled. Concurrent GitHub notices stay out of the original learning example. | [The language](action-language.md) covers verified text counts. Arbitrary command synthesis, calibrated confidence and unattended selection remain open. |
+| D1, D5 | Installed on strixy and the Apple M2 Mac. 45 Vulkan and 45 Metal renders passed. The Mac upgrade and rollback rehearsal passed. Both OpenAir plugin suites passed. | Mac signing is local. The existing Mac native browser host was preserved. Verify extension permissions in the live profile. |
+
+`bin/test` passed 281 workspace and 24 integration Rust tests, lint checks
+and both Bend verdicts. Four separate Rust cases passed with the local
+organizer model, live Brainshell and four concurrent installed Codex
+clients using isolated loopback fixtures. The terminal and desktop each
+handled four histories with 4,096 messages per pane. The local model was
+stopped after testing. The import rehearsal checked 19,538 message bodies,
+143,068 events, 821 historical work records and 75 files. A second pass
+added no messages or events. No live history was replaced.
+
+**Actions and the website.** [The paired test](action-language.md#what-the-digit-costs)
+measured 32 held-out requests per format using the same local model and
+files. Numbered choices used 4,376 total tokens and made 27 correct
+decisions. Full commands used 5,324 and made 29 correct decisions. Five
+incorrect selections on unsupported requests rule out unattended routing.
+The next evaluation needs new requests, including conversions and
+negative filters. Both pages passed `bin/check-website` with 86 chart
+values and 309 test squares. The isolated browser check covered 17 widths
+from 320 to 1,920 pixels, the new chart link, reduced motion and WebGL
+fallback. The public deployment is unchanged.
+
+**C4, reference.** Compared the downloaded [effort card clip](https://x.com/AdamHoltererer/status/2131809664442761236)
+with the release render. The slider, selected effort, Fast switch,
+Edit presets and Advanced controls are present. The release uses the
+pink theme and shows available stops. The test profile has four stops,
+while the sample frame has six. Exact styling and motion parity remain open.
+
+## Desktop, accounts, drafts and iPhone, December 12
+
+Local changes on master at `027573e`. [Run counts, release hashes and
+migration rehearsal](desktop-phone-checks-before-queue.json) identify this candidate.
+The top-level totals above are unchanged. These are checks within those
+requirements.
+
+| Area | Verified in this build | Remaining work |
+| --- | --- | --- |
+| A1, B3 | [Undo send and rewind](branches.md) passed with an idle and running provider, a stale turn, and Escape before and after worker creation. The installed Linux desktop held a prompt past the deadline after Escape and sent it once on the next Enter. Cross-provider handoff retained the draft and marked the branch. | Verify physical Mac keyboard behavior and longer context transfers. Recent text is limited to 32 messages and 96 KiB. A rewind preserves external side effects. |
+| A1, B2, B4 | Pure black default, pink primary controls, in-place copy feedback, three project choices and safe creation with Git on master. The installed desktop launched a terminal in the selected repository on an isolated desk. | Pixel parity across all themes, hardware and T3 workflows remains open. |
+| C1, C2 | Linked two enabled T3 Codex homes on strixy. Each returned its own weekly meter and reset data. The import regression covers a secondary instance with a shadow directory. A live Grok read returned the contents of a disposable file. Fixtures test one-time approval and empty or refused turns. | OAuth uses the system browser. Pi and Hermes are templates. End-to-end login and runs for every client are open. |
+| C4 | Seven native charts and a two-variant comparison. The live pass covered 140 measured variants and cached reload. Plans ranks models available to each account, with reported usage and tiers. | Full site opens externally. No subsidy adjustment, historical subscription value or attribution of personal recommendations. Unmatched effort scores stay empty. |
+| D1, D5 | Installed on strixy and the Apple Silicon Mac. 45 renders per machine. Mac install, rollback, local signature, CLI, PTY, native host fixture and Metal rendering passed. OpenAir plugin checks passed on both computers. | The Mac installer preserved an existing browser host. Check live browser extension grants and native display behavior independently. |
+| D2, D4 | Xcode verified and signed the ARM64 package. Device inventory confirmed installation on the paired iPhone over Wi-Fi. Simulator tests covered direct QR link pairing over loopback HTTPS, revocation, saving, deleting and restoring drafts, editing and branching. The gateway tests covered two-way project draft sync. | Verify scanning with the physical camera, a real LAN session, and a handover to a configured WAN route. The simulator used the decoded link. |
+| A3, E, F | Fetched T3 v0.1.16 and upstream revision `34977e48` for comparison. Both Bend verdicts passed. [Website evidence](website.md) covers 80 chart values, the interactive Action, and Boo’s four poses around the particle brain. | No blanket upstream merge, repository retirements or public deployment. Retain the commit review gate, verify each migration and measure the missing competitors. |
+
+`bin/test` passed 261 workspace cases and 24 integration cases. All four
+special-environment cases passed separately, including two local-model
+organizer cases, the live Brainshell exercise and four concurrent Codex
+clients using isolated loopback fixtures with 4,096 messages per pane.
+The total is 289 passing Rust tests. The scripts also exercised layout,
+GitHub, device scopes and reset-credit behavior. The final disposable T3
+rehearsal checked 19,465 message bodies and 75 attachments. The second
+import added no messages. This did not replace the user's live history.
+
+## Brain mark, T3 model names and website, December 12
+
+Working tree on master at `027573e` on strixy, unpublished in Git. The
+website was deployed and the build installed on strixy. No commit, push,
+Mac or phone build in this pass.
+
+- The sidebar header reads [P3 Code](../assets/brain/lockup.png) in Geist
+  Mono: P3 in black across the brain, then Code in the text color.
+  `assets/brain/build.py` draws it from the website's particle brain,
+  kerns the pair and centers it in the brain's bulk. The plain brain marks
+  the empty conversation and first run. `bin/install` adds the lettered
+  brain as the alternate icon `omarchycode-brain`. The monogram remains
+  the default app icon.
+- [Model names](../desktop/DECISIONS.md#conversation-and-settings) follow
+  T3 Code's two rules, ported to `src/names.rs`. Claude offers the
+  fourteen models T3 Code lists on this machine instead of three aliases.
+  OpenCode models take their names from `opencode api model.list`. The
+  composer shows the short name and a muted effort word with no
+  separator. Threads saved with `opus`, `sonnet` or `haiku` keep working.
+  Not matched: Claude's Ultrathink level and OpenCode effort levels.
+- A project's edit button shows on hover or keyboard focus only.
+- The [website](website.md) no longer names Tasto. Its homepage hero has
+  the live brain, the brand and tab icon are the brain mark and the four
+  product screenshots are current. Legacy `tasto` commands, links and
+  data still work and other repository documents still mention the old
+  name.
+- `cargo clippy --locked -p omarchycode -p omarchycode-desktop --all-targets`
+  reported nothing. `cargo test --locked -p omarchycode-desktop` passed 89
+  tests with two ignored and `cargo test --locked -p omarchycode --lib`
+  passed 42 with two ignored. `cargo check -p omarchycode-phone` passed.
+  `--check-render` wrote 43 images and `--check-ui` passed on the debug
+  build. `bin/test` and the integration checks were not rerun. The
+  picker and trigger were compared with T3 Code's source and cached model
+  list, not with a side by side capture of the running app.
+
+## Cards, picker parity and Auto Hillclimb, December 12
+
+Working tree on master at `027573e` on strixy, unpublished. No install,
+commit, push, Mac or phone build in this pass. Fixtures used disposable
+stores.
+
+- Routine tasks open as [cards over the conversation](../desktop/DECISIONS.md#conversation-and-settings).
+  Moving them out of full pages left the actions at the end of a scrolling
+  form, below the card's edge. Five desktop tests failed on it: Send test,
+  Approve and publish, Approve port and push, the usage fields and the
+  branch actions could not be reached. The fields now scroll above a
+  pinned action row in the edit, folder, project, provider, import,
+  report and upstream cards. [Edit provider](../desktop/edit-provider.png)
+  folds its three optional fields under one row.
+- The [picker](../desktop/picker.png) was checked against T3 Code at
+  `3cc5aa27`. Rows went from 28 to 32, the star target from 20 to 24,
+  row corners to 4, rail corners to 6, popup corners from 12 to 8 and
+  the list's top padding from 10 to 6. Column widths, the 16 provider
+  mark on every row, text sizes and the effort column already matched.
+  This compares source measurements and a Linux render. A side by side
+  capture of the running T3 Code picker is still open.
+- [Auto Hillclimb](../integrations/auto-hillclimb/README.md) is merged as
+  native Rust in `src/experiments` with a card in Actions and the
+  `p3code experiments` command. Its upstream repository still exists.
+- `cargo test --locked -p omarchycode-desktop` passed 89 tests with two
+  ignored. `cargo test --locked -p omarchycode --lib experiments` passed
+  five. Clippy on the desktop crate reported nothing. `--check-ui` and
+  `--check-render` passed on the debug build with 43 images. `bin/test`
+  and the integration checks were not rerun.
+
+## Organizer replies and GitHub delivery, December 12
+
+Installed the working tree on master at `027573e` on strixy and the M2
+Mac. See [build hashes, measurements and checks](github-provider-samples.json).
+Both earlier desktops are still open. Reopen P3 Code after active work.
+No phone update, published release, commit or push in this pass. All chat
+and provider fixtures used disposable stores. No personal threads changed.
+
+### A2. Organizer replies
+
+The [folder button](../desktop/organize.png) opens a separate unsent
+`$organize-threads` draft. The user can change the model and instructions
+before Send. In a live Brainshell test, local Qwen returned four complete
+labels followed by a paragraph. The decoder rejected the entire response.
+The [new decoder](../src/organize.rs) accepts a single proposal followed
+by a short, separate explanation. It discards that explanation. A second
+object, duplicate ID, missing thread or invalid label still fails.
+
+* Replayed the captured synthetic reply. Four labels reached review,
+  the store was unchanged until Apply and Undo restored the initial state.
+  The [regression tests](../src/organize/tests.rs) use synthetic examples.
+  Run `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+  with the loopback model on port 8082. All 11 passed, including two live
+  tests and the 36-thread review, apply and undo check.
+* Three sequential runs of
+  `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` passed
+  with Qwen4 Low. Each verified model selection, the unsent organizer,
+  a live proposal and no automatic changes. The four-pane Codex check
+  measured 192.06 ms to the focused draft with 4,096 messages per pane.
+  This is one observation including polling. It establishes no speed lead.
+
+### GH7. PR creation and delivery
+
+* [PR replay](../bin/check-pr-parity) extracts the
+  [pinned T3 test cases](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/server/src/orchestration-v2/PullRequestSyncReactor.test.ts#L1037-L1146)
+  as data. Run `bin/check-pr-parity ~/.local/bin/p3code target/audit/t3`
+  with that checkout. The original Linux build matched six of 12 GitHub
+  cases. Both new installs matched all 12, including the exact requested
+  URLs. GitLab is excluded. Both passed `python3 tests/created.py ~/.local/bin/p3code`
+  for retries, unlink and cancellation races, replays and prior ownership.
+* [Installed client tests](../bin/check-tool-streams) on strixy used
+  Claude Code 2.1.346 and OpenCode 2.5.1 with isolated local models and
+  a simulated GitHub CLI. A failed shell command printing a PR URL did
+  not cause a read. Success triggered one verification read. Only the
+  owning thread received the subsequent failure. The Claude check held
+  a model request open, inserted the failure and observed the notice in
+  the next request after a tool call. With no tool there was no extra
+  inference. Cancelling before the response left delivery pending.
+* [Codex checks](../bin/check-actions) with 0.177.3 verified active
+  delivery, direct pushes, linked PRs, attempts, restart and project
+  fallback. A separate [public read](../bin/check-actions-live) checked
+  [run 48882722442](https://github.com/cli/cli/actions/runs/48882722442/attempts/1)
+  in a disposable project. The API supplied no failed job. The event
+  retained the run link. No live PR, GitHub write or notification change.
+  See [enablement](../README.md#github-actions-alerts).
+* GH7 remains partial. OpenCode receives notices on the next prompt.
+  Claude needs another tool batch for mid-turn delivery. Additional
+  profiles, complex scripts and paired watch state remain open.
+
+`bin/test` passed 248 Rust tests, the integration scripts and both Bend
+proofs. All four ignored cases passed separately. Both desktops passed
+upgrade and recovery checks, `--check-ui` and 41 offscreen Rune renders.
+Seven installed profiles matched the Linux bar. Thirty fresh CLI branches
+from 1,000 messages took 5.99 ms median and 8.75 ms p95. Local logs use
+`target/audit/prop-*`. The initial organizer failure is in
+`target/audit/prv-brain-initial.log`.
+
+## Organizer review, December 12
+
+Installed on strixy and the M2 Mac from local master at `027573e` with
+working changes. See [build hashes and measurements](organizer-review-samples.json).
+Reopen P3 Code after your active work to use this version. Both machines
+had earlier desktop processes open. No personal conversations were sent or
+changed. No phone update, commit, push or public release in this pass.
+
+### A2. Review by project
+
+Choose the folder with two lines beside Projects. Lightning opens Actions.
+The [new thread](../desktop/organize.png) starts with the
+[`$organize-threads` skill](../skills/organize-threads/SKILL.md) in a
+focused draft. The provider, model, effort and instructions can change
+before Send. The installed desktop tests on both machines verified that
+the draft remained unsent through a model change.
+
+After Send, choose **Review changes**. Compare the current and proposed
+titles and folders. All suggestions start selected. Toggle individual
+threads, whole projects or the entire proposal. **Apply changes** saves
+only the selection in one transaction. **Undo last sort** restores that
+batch. Reopening a proposal shows pending changes for matching idle
+threads. See the [Linux review](../desktop/organize-review.png) and
+[Mac review](../desktop/mac-organize-review.png) with one suggestion skipped.
+
+* The [Rune review test](../desktop/src/library/review.rs) opens 4,096
+  suggestions in a 560 by 480 point window. It checks selection across
+  pages, including a project split at the 24-row boundary. The
+  [two-project test](../desktop/src/tests.rs) uses identical original
+  titles. It applies one suggestion, then undoes it without touching a
+  later edit in a skipped thread. [Core tests](../src/organize/tests.rs)
+  verify loading a stored plan without project IDs, reopening it after
+  apply and undo, and refusing a move between review and apply.
+* `bin/test` passed 242 Rust tests, integration scripts and both Bend
+  proofs. All four ignored tests passed separately. The organizer command
+  below passed ten tests including two with local Qwen4. The same installed
+  provider checks as [A1-T9](#a1-t9-live-and-saved-tool-calls) passed with
+  disposable projects. No hosted inference was used for the fixtures.
+* `bin/check-agents ~/.local/bin/p3code --desktop --history` measured
+  155.53 ms from opening Organize to a focused unsent draft alongside
+  other provider checks. Three sequential repeats took 79.91, 79.80 and
+  216.34 ms with 4,096 messages per pane. Timings include polling. These
+  four observations do not establish a comparison with T3.
+* Both installs repeated the upgrade and recovery checks below. Both ran
+  `--check-ui` and produced 41 offscreen frames using `--check-render`.
+  The installed skills matched. The Linux bar matched all seven profiles.
+  The 30-run branch test measured 5.86 ms median and 7.28 ms p95.
+  Local logs are under `target/audit/sort-*`. A2 remains partial,
+  including migration coverage and title quality on real collections.
+
+## Provider tool activity, December 12
+
+Installed on strixy and the M2 Mac from master at `027573e` with local
+changes. [Build hashes, providers and samples](tool-samples.json) identify
+this pass. Both older desktops were still running. Reopen P3 Code after
+active work to use the new build. No personal chats were sent, moved or
+renamed. No phone update, public release, commit or repository changes on
+GitHub in this pass.
+
+### A1-T9. Live and saved tool calls
+
+Compared [T3 work groups](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/TimelineWorkGroupRows.tsx),
+the installed Codex app-server schema and the installed provider streams.
+The [Rune activity list](../desktop/src/work/rows.rs) shows running calls
+and their outcomes. Opening the count while a tool runs keeps the list
+open when the reply arrives. The latest 64 calls are visible. The most
+recent 1,024 are saved with the full counts. Older calls may lack timing.
+See the [Linux](../desktop/tool-activity.png) and
+[Mac](../desktop/mac-tool-activity.png) renders of a sample failure and retry.
+
+* [The log](../src/work.rs) matches native call IDs in memory. Shell v1 has
+  names only. Same-name calls pair in start order. Started calls lacking
+  a result at the end of a turn become interrupted. A completion without
+  a start can still contribute one row. The provider controls which events
+  are available. Custom profiles with extra launch options retain their
+  existing text mode.
+* [Codex events](../tests/created.py) cover concurrent same-name tools,
+  reversed completions, duplicates, stale turns, declined commands, file
+  changes and cancellation. [Native adapters](../src/provider/native.rs)
+  separate text from thinking and tool data. The new activity fields use
+  leaf filenames, tool identifiers, exit codes, line counts and timings.
+  They omit commands, full paths, outputs, arguments and patches.
+* `bin/check-agents ~/.local/bin/p3code --desktop --history` passed with
+  Codex 0.177.3 and an isolated Responses fixture. A gated shell command
+  in pane three opened, completed with exit zero and stayed expanded as a
+  single saved row. Cancelling pane two left the others running. The TUI
+  run without `--desktop` passed too.
+* `bin/check-tool-streams ~/.local/bin/p3code` used Claude Code 2.1.346
+  and OpenCode 2.5.1 with private loopback model fixtures. Each client read
+  a disposable file. The model received its contents. Each history had
+  one timed call and a clean answer. Neither test used a hosted model.
+* `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` exercised
+  installed pBrainShell, local Qwen4, reading a file, saved activity,
+  denied edits and stopping. Live provider checks ran on Linux. Test
+  native accounts, remote streams, overlapping shell calls without IDs
+  and physical assistive navigation separately. A1 remains partial.
+
+### A2 and release checks
+
+* The [organizer](#a2-organize-threads) draft and installed skill matched
+  the previous captures on both machines. In one release run with four
+  4,096-message panes, opening the unsent draft took 105.02 ms and finding
+  an older message took 131.98 ms, including polling. The local Qwen4
+  test returned a proposal after explicit Send and left it unapplied.
+  `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+  passed nine checks including review and undo on 36 disposable chats.
+* `bin/test` passed 239 Rust tests, the script checks and both existing
+  Bend proofs. All four ignored tests passed in the separate runs above.
+  `bin/install`, `bin/package-update`, `bin/check-update` and
+  `node omarchy/check-installed.mjs` passed. Seven enabled profiles
+  matched. `bin/bench-branches ~/.local/bin/p3code` measured a 6.00 ms median
+  and 8.43 ms p95 across 30 launches on a 1,000-message branch.
+* `bin/mac-build`, `bin/package-update macos-aarch64`, `bin/apple-stage mac`,
+  isolated `check-mac`, `apple-install mac-local` and strict signature
+  verification passed. Each installed desktop ran `--check-ui` and produced
+  40 offscreen frames with `--check-render`. Local logs use
+  `target/audit/tool-*`. These tests do not establish a speed ranking.
+
+## Organizer and live replies, December 12
+
+Installed on strixy and the M2 Mac from local master at `027573e` with
+working changes. [Build hashes, captures and measurements](live-samples.json)
+identify this pass. Both machines still had an older desktop open. Quit
+and reopen P3 Code after active work to pick up the installation. No
+personal chats were submitted, renamed or moved. No phone changes, public
+release, commits or repository removals in this pass.
+
+### A2. Organize threads
+
+Use the folder with two lines beside **Projects**. Lightning opens Actions.
+The [organizer draft](../desktop/organize.png) starts with the bundled
+[`$organize-threads` skill](../skills/organize-threads/SKILL.md).
+The [Mac version](../desktop/mac-organize.png) has the same controls.
+Choose the provider, model and effort or edit the request before Send.
+Then review the proposal. Apply changes is a separate step.
+
+* The installed desktop checks changed models with zero sent messages and
+  no agent job. [Rune tests](../desktop/src/tests.rs) switched from Codex
+  to Claude Sonnet with high effort, relaunched, restored both drafts,
+  and exercised explicit Send, review, Apply and Undo with a test provider.
+* `bin/check-agents ~/.local/bin/p3code --desktop --history` ran four
+  installed Codex processes against a private loopback fixture. With 4,096
+  messages per pane, Organize to focused draft took 92.08 ms. A search
+  for an older message took 144.15 ms. Each is one trial including polling.
+* `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` selected a
+  local Qwen4 model, checked that the draft was unsent, submitted it and
+  obtained a proposal without applying it. The same test read a file,
+  opened and closed the saved tool list, denied a write and tested stopping.
+* `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+  passed nine checks with the local model on port 8082. The new
+  [batch test](../src/organize/tests.rs) used [a loopback profile](../tests/organizer.py)
+  and 36 synthetic chats. In the recorded trial the model chose the requested
+  folder for every chat in batches of 32 and four. The test verifies every
+  applied label against the plan and restores the original titles and groups.
+  Unconstrained folder consistency on real projects remains unverified.
+
+### A1-T8. Live selection and tool activity
+
+Compared T3 at `3cc5aa2`, including its
+[assistant rows](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/TimelineAssistantRows.tsx)
+and [work groups](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/TimelineWorkGroupRows.tsx).
+Select streaming Markdown and choose Cite or Ask in side chat. Reading
+starts from saved text only. [Source links](../src/citation.rs) follow
+the original turn, even if another pane sends its quote first. A digest
+of the prefix through the selection preserves repeated passages as more
+text arrives. When that prefix changes, only a unique match in the same
+answer can be highlighted. Cancellation never links to a retry.
+
+The sidebar follows the current job while storage refreshes. Elapsed
+time, tool outcomes, progress and approvals stay separate from the answer.
+Expand the tool count to see up to 64 recent completions. The
+[activity log](../src/work.rs) saves the most recent 1,024 and the full
+count. The list shows names and outcomes. Old messages without timing
+remain unchanged.
+
+| Installed desktop | Live quote | Expanded activity |
+| --- | --- | --- |
+| Linux, Vulkan | [Selection](../desktop/live-selection.png) | [Tool calls](../desktop/tool-calls.png) |
+| Mac, Metal | [Selection](../desktop/mac-live-selection.png) | [Tool calls](../desktop/mac-tool-calls.png) |
+
+### Reproduction and remaining checks
+
+* `bin/test` passed 235 Rust tests, the script suites and both existing
+  Bend proofs. The four ignored tests passed in the separate runs above.
+  [Selection tests](../desktop/src/citations/tests.rs) cover a growing
+  reply, cross-pane send, restart, ambiguous revisions and cancellation.
+  Core tests cover legacy links, project scope and 1,025 tool completions.
+* `bin/install`, `bin/package-update`, `bin/check-update` and
+  `node omarchy/check-installed.mjs` passed on Linux. The installed bar
+  parser matched seven enabled profiles. `bin/bench-branches ~/.local/bin/p3code`
+  measured 6.21 ms median and 8.04 ms p95 over 30 CLI launches with a
+  1,000-message branch. These samples do not rank competing apps.
+* `bin/mac-build`, `bin/package-update macos-aarch64`, `bin/apple-stage mac`,
+  isolated `check-mac`, `apple-install mac-local` and strict signature
+  verification passed. Both installed desktops ran `--check-ui` with a
+  gated local reply and produced 40 offscreen frames with `--check-render`.
+  Logs are under `target/audit/live-*`. The expanded tool images use sample
+  records. Real tool interaction was exercised on Linux.
+* Continue with provider-specific work details, intermediate tool states,
+  keyboard and assistive navigation, phone controls and physical device
+  checks. The broader A1 and A2 rows remain partial.
+
+## Desktop release checks, December 12
+
+Local master at `027573e` plus working changes. [Hashes and raw samples](voice-samples.json)
+identify the installations on strixy and the M2 Mac. Both machines still
+had an earlier desktop open. Reopen after active work to use this build.
+No personal threads were sent or reorganized. This pass did not change
+the iPhone app, repository history or public releases.
+
+### A2. Organize before sending
+
+The installed `--check-ui` now [clicks the Projects folder button](../desktop/src/check.rs)
+on both desktops. In an isolated store, it opens a separate thread with
+the skill draft focused, picks a different model, verifies zero messages
+and agent jobs and returns to the original draft. Lightning still opens
+Actions. See the [Linux](../desktop/organize.png) and
+[Mac](../desktop/mac-organize.png) renderings. The bundled skill hashes match.
+The provider, model, effort and edited draft survived reopening the test
+workspace. The scripted provider received the skill only after Send.
+The test checked the proposal, explicit Apply and Undo separately.
+
+- `bin/check-agents ~/.local/bin/p3code --desktop --history` passed with
+  four installed Codex processes against an isolated loopback fixture.
+  With 4,096 messages per pane, opening the unsent draft took 86.04 ms
+  including polling. This was a single release trial.
+- `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` passed.
+  The selected local Qwen4 model returned a saved plan and the original
+  labels stayed in place. `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+  passed all eight tests, including rejection of an invalid final batch.
+
+### A1-T6. Selection controls
+
+Compared T3 at `3cc5aa2` with its
+[selection toolbar](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/AssistantSelectionToolbar.tsx).
+Tab reaches the visible actions and preserves the selected text. The last
+action lets Tab leave the menu. Settings > Keyboard offers an optional
+Ctrl+Shift+E or Command+Shift+E binding for Cite. Regression tests cover
+a parked side draft in the same pane slot, returning to a visible quote
+without a pending scroll, and restoring a comment at the UTF-16 limit.
+
+### A1-T7. Read aloud
+
+Compared the T3 [settings](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/settings/ReadAloudSettingsSection.tsx)
+and [transport](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/ReadAloudBar.tsx).
+Voice starts off. Choose an installed voice, preview it or hover over a
+saved reply. Selecting text adds Read from here. The local player skips
+code blocks by default and highlights the passage. It can pause on
+switching threads. Returning to a passage works across panes. A changed
+reply version in refreshed history stops the old playback.
+
+| Installed desktop | Settings | Selection | Playback |
+| --- | --- | --- | --- |
+| Linux, Vulkan | [Voice](../desktop/voice.png) | [Read from here](../desktop/read-here.png) | [Player](../desktop/read-aloud.png) |
+| Mac, Metal | [Voice](../desktop/mac-voice.png) | [Read from here](../desktop/mac-read-here.png) | [Player](../desktop/mac-read-aloud.png) |
+
+The images use sample conversations, voice lists and playback state.
+The [silent player tests](../desktop/src/speech/tests.rs) check the actual
+passage, child process suspension, resuming, speed changes, moving to a
+new passage, replacement, failure, cleanup and draft preservation.
+`--check-voice` ran five times per desktop with real local voices at
+0.75×, 1×, 1.25× and 1.5×. The median time at 1× to produce and validate
+the sample file was 887 ms using Piper on strixy and 735 ms using the
+Mac system voice. This includes process launch and polling. No audio
+was played through a physical output.
+
+### Verification and open work
+
+- `bin/test` passed 229 Rust tests plus the script suites and both existing
+  Bend proofs. The three ignored tests passed in the separate checks above.
+  Linux install, upgrade, reinstall, alias collision and the installed
+  Omarchy usage parser passed. `bin/bench-branches ~/.local/bin/p3code`
+  measured 5.78 ms median and 7.27 ms p95 over 30 launches.
+- `bin/mac-build`, both `bin/package-update` targets, `bin/apple-stage mac`,
+  isolated `check-mac`, `apple-install mac-local` and strict signature
+  verification passed. Both installed desktops ran `--check-ui` and
+  produced 38 offscreen frames with `--check-render`. Local logs live in
+  `target/audit/voice-*`.
+- The goal remains active. Next compare selections during streaming,
+  extended voice providers, word timing, dictation, real speaker playback,
+  assistive technology and phone controls. Check folder consistency across
+  real multi-batch proposals. These timings do not rank competing apps.
+
+## Organize threads and selected passages, December 12
+
+Local master at `027573e` plus working changes. [Build hashes and measured
+samples](organize-samples.json) cover the installed Linux and M2 Mac builds.
+Both desktops had an older window open. I left those processes alone.
+Reopen after active turns. The phone app, public releases and remote
+repositories are unchanged. No personal chats were sent or reorganized.
+
+### A2. Organize threads
+
+The folder with lines beside Projects opens a separate thread on
+[Linux](../desktop/organize.png) and [Mac](../desktop/mac-organize.png).
+Lightning stays with Actions. The import page uses the same operation.
+The draft begins with the bundled [skill](../skills/organize-threads/SKILL.md).
+It carries over the current provider and explicitly selected model and effort.
+The user can edit the draft, change providers and close or switch threads
+without dispatch. Removing the leading skill name disables the special
+request. Pasting that name into an unrelated thread grants no history access.
+
+On Send the [organizer](../src/organize/agent.rs) reads up to 4,096 eligible
+conversations across projects, skipping active turns, empty threads and
+previous results. Each call receives up to 32 entries with numeric IDs,
+current title and folder, and the first 14 words or 100 characters of the
+opening user message, whichever is shorter. These excerpts can be sensitive.
+A fresh temporary directory is used per call. Codex uses read-only mode
+and Claude has tools disabled. Other provider commands retain their own
+permissions. The skill's no-tools instruction cannot sandbox a custom command.
+
+The response must cover every supplied ID exactly once. Cancelled and
+malformed batches produce no proposal. Review changes reopens the saved
+proposal after restart. Apply and Undo recheck titles, groups and activity
+within a transaction. This changes sidebar labels only. Options keeps
+offline rules, local inference and undo available.
+
+### A1. Quote a selection
+
+Compared T3 at `3cc5aa2`, including the
+[selection toolbar](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/AssistantSelectionToolbar.tsx)
+and [source resolution](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/citationProcedure.ts).
+Drag across saved assistant text to [cite a passage](../desktop/cite.png)
+or start a separate side draft. [Quotes](../desktop/quote.png) have comments,
+removal and source navigation. [Mac selection](../desktop/mac-cite.png)
+and [Mac draft](../desktop/mac-quote.png) use the same Rune controls.
+Source positions remain local. Excerpts and comments go into the prompt.
+Tests cover backwards selection, Markdown formatting, persistence, sending
+and an older page with an edited source. A duplicate match after an edit
+keeps the quote and reports the ambiguity without highlighting the wrong text.
+
+### Reproduction
+
+- `bin/test` passed 222 Rust tests across the workspace and integrations,
+  plus the script suites and both existing Bend proofs. Three ignored
+  tests passed separately. The proofs cover their existing invariants.
+- `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+  passed eight tests. The cancellation case checks zero calls before a
+  cancelled run and rejects a foreign ID after a valid first batch of 32.
+- `bin/check-agents ~/.local/bin/p3code --desktop --history` passed nine
+  consecutive final trials in the release Rune runtime. Four installed
+  Codex CLIs used a loopback Responses fixture and 4,096 messages per
+  pane. From click to focused unsent draft after restoring the workspace,
+  the median was 83.53 ms including polling. The selected account received
+  only the expected metadata on Send. The proposal reopened from the store.
+  Search under load took a median 127.38 ms. `bin/bench-branches ~/.local/bin/p3code`
+  measured 5.22 ms median and 6.22 ms p95 across 30 launches.
+- `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` used
+  Qwen4 35B A3B Low locally. A real skill response produced a reviewable
+  plan without changing the fixture groups. A separate scripted provider
+  checks edited instructions, explicit review, apply and undo.
+- `bin/install`, `bin/package-update`, `bin/check-update` against the previous
+  binaries and `node omarchy/check-installed.mjs` passed on strixy.
+  `bin/mac-build`, `bin/package-update macos-aarch64`, `bin/apple-stage mac`,
+  isolated `check-mac`, `apple-install mac-local` and strict signature
+  verification passed on the Apple path. Both installed skills matched
+  the source. Each desktop passed `--check-ui` and generated 35
+  `--check-render` frames. Local logs are under `target/audit/organize-*`.
+
+The goal remains open. Next compare T3 selection shortcuts, read-aloud
+and streaming selections. Check multiple batches with real provider
+accounts, folder consistency across batches, accessibility and phone
+controls. No performance ranking against other apps follows from these runs.
+
+## Turn markers and in-thread search, December 12
+
+The installed Linux and Apple Silicon builds include the working tree on
+master at `027573e`. The [Linux turn strip](../desktop/turns.png),
+[Mac turn strip](../desktop/mac-turns.png), [Linux search](../desktop/find.png)
+and [Mac search](../desktop/mac-find.png) come from the installed binaries.
+[Revisions, hashes and raw timings](find-samples.json) identify this build.
+Both machines still had an earlier desktop process open. I left them
+running. Reopen the app after finishing any active turns. The phone build,
+remote repositories and published releases did not change in this pass.
+
+### A1-T1 and A1-T5
+
+Compared T3 at `3cc5aa2`, including
+[TimelineMinimap](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/TimelineMinimap.tsx),
+[ThreadFindBar](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/ThreadFindBar.tsx),
+[useThreadFind](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/useThreadFind.ts)
+and the [default shortcuts](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/packages/shared/src/keybindings.ts).
+
+| ID | Reproduced | Still open |
+| --- | --- | --- |
+| A1-T1 | After two prompts, hover, scrub, click or use the keyboard to jump. Rune exposes the turn number, prompt excerpt and adjustment controls. The marker tests check 8 point spacing, expansion to 24 by 2 points and the selected message at 100%, 125%, 150% and 200% scale. | Physical display and VoiceOver checks, plus comparison with a running copy of T3 |
+| A1-T5 | Ctrl+F or Command+F opens the current pane's search. Enter, Shift+Enter and the arrows cycle through individual matches. Escape returns to the draft. Reopening selects the query. The sidebar and Ctrl+Shift+F or Command+Shift+F search the workspace. | T3's tool rows, folded activity, rich citations, and native mobile search remain separate work. The [desktop limits](../desktop/DECISIONS.md#finding-text-without-losing-the-thread) apply to very large threads. |
+
+Run `cargo test --locked -p omarchycode-desktop minimap` and
+`cargo test --locked -p omarchycode-desktop find::`. Ten tests cover
+interaction and layout, Unicode, formatting boundaries, stale queries,
+two matches far apart in one reply, a 190-turn history, incremental
+output and split-pane isolation. The first implementation located the
+correct message but landed below it after a backward page change. The
+fix anchors the highlighted range to the message inside its own pane.
+The bar has a dedicated row after an overlay obscured the first prompt.
+
+### Release checks and measurements
+
+- `bin/test` passed with 215 Rust tests, the integration suites and Bend
+  proofs. All three ignored checks passed separately. The organizer's
+  first two attempts failed during a local engine startup problem. With
+  the model loaded, `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+  passed all seven cases. `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis`
+  passed against the local Qwen4 engine.
+- `bin/check-agents ~/.local/bin/p3code --desktop --history` uses the
+  release Rune test binary and four installed Codex processes with
+  isolated accounts and a loopback streaming fixture. The initial debug
+  harness timed out during the combined exercise. The rerun passed with
+  a more precise visibility assertion. The optimized harness preserves
+  the existing timeouts. All 18 final trials reached message 11 of 4,096
+  in pane four while the four providers streamed. The median from paste
+  to confirmed visibility was 237.52 ms across nine runs overlapping other
+  checks and 108.87 ms across nine subsequent runs. These are local
+  interaction measurements. They establish no ranking against other apps.
+- `bin/install`, `bin/mac-build`, `bin/apple-stage mac`, the Mac
+  installation and rollback tests, signature verification and `bin/check-update`
+  passed. The installed desktop passed `--check-ui` and produced 32
+  `--check-render` frames on each of Intel Vulkan and M2 Metal.
+- `bin/check-lan mac` passed QR pairing, offline edits, conflict handling,
+  live route fallback, alert deduplication and revocation. The median of
+  nine unchanged syncs including CLI launch was 55.51 ms.
+  `node omarchy/check-installed.mjs` found seven enabled profiles and six
+  current windows. `bin/check-actions-live ~/.local/bin/p3code` retrieved
+  a real [failed run](https://github.com/cli/cli/actions/runs/48882722442/attempts/1).
+  `bin/bench-branches ~/.local/bin/p3code` measured a median 4.70 ms
+  and p95 6.33 ms over 30 invocations.
+- Local logs are under `target/audit/find3-*`. Next compare the
+  conversation reference and citation actions with the pinned T3 source.
+  The existing turn index still covers 4,096 recent prompts plus the open
+  page. The overall goal and the unresolved checks below remain active.
+
+## Conversation navigation and PRs, December 12
+
+Working tree on master at `027573e`. These are incremental checks for A1,
+B1 and B3. The previous installation record follows below.
+
+### Installation and checks
+
+The [hashes and raw timings](turn-samples.json) describe the preceding
+build. The turn strip captures above were refreshed with in-thread search.
+The previous iPhone build is unchanged. There was no publication or deletion.
+
+- `bin/test` passed with 208 Rust tests, plus the integration suites and
+  Bend proofs. A previous account fixture echoed stdin and broke on the
+  native protocol. The shell verification now exercises the account fixture
+  over JSON, retaining the isolated home and credential checks.
+- `bin/install` and `bin/check-update` passed on strixy. The Mac passed
+  `bin/mac-build`, `bin/apple-stage mac`, the isolated install and rollback
+  check, `apple-install mac-local`, PTY, and signature verification.
+  `p3code-desktop --check-ui` and `--check-render NEW_DIRECTORY` ran on
+  both installations. Each produced 31 frames, using Vulkan and Metal.
+- The three environment-dependent tests passed separately with
+  `bin/check-agents ~/.local/bin/p3code --desktop --history`,
+  `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` and
+  `cargo test -p omarchycode --lib organize::tests -- --include-ignored`.
+  Four installed Codex processes used a local model fixture with 4,096
+  messages per pane. The separate Brainshell check exercised Qwen4 Low.
+- `bin/check-actions-live ~/.local/bin/p3code` retrieved an actual
+  failure from cli/cli. `node omarchy/check-installed.mjs` verified seven
+  enabled profiles and six usage windows. Both user services were active.
+- `bin/bench-branches ~/.local/bin/p3code` measured 30 fresh CLI invocations
+  against a warm 1,000-message store. The median was 4.70 ms and p95 was
+  6.04 ms. `bin/check-lan mac` verified QR pairing, offline edits,
+  conflict handling, deduplication of a delivered alert, fallback and
+  revocation. Nine unchanged syncs including CLI launch took a median
+  66.27 ms. These measurements do not establish a ranking against T3.
+- Local logs are in `target/audit/nav3-*.log`. Test profiles contain no
+  real conversations.
+
+### Timeline parity
+
+I compared the [timeline minimap](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/TimelineMinimap.tsx),
+the adjacent logic, preview data, wheel forwarding, overlays, user and
+assistant rows in the same pinned T3 source. The Rust implementation
+lives in `desktop/src/minimap`, `desktop/src/reading.rs` and `src/timeline.rs`.
+
+| ID | Reproduced in P3 Code | Remaining checks |
+| --- | --- | --- |
+| A1-T1 | [Turn marks](../desktop/turns.png) start at two prompts. They are 2 points tall on 8 point centers. Lines widen from 8 to 24 on hover, with neighbors at 16 and 10. Visible turns brighten. Narrow panes reveal the strip on hover. | Physical screen reader checks and a live side by side comparison |
+| A1-T2 | Scrub to preview the prompt and last answer. Release to jump. The wheel moves the transcript. Arrow keys, Home, End, Space and Enter work on the focused strip. The desktop holds 128 messages per pane. Longer conversations use an index of up to 4,096 recent prompts plus the current page, with older previews read on demand. | T3-specific citation chips, remote subagent references and the oldest pages outside the index |
+| A1-T3 | Scroll to end restores the live page and can show work or an approval. A second pane keeps its own scroll position. | T3's complete status summaries, attachment drop overlay and playback |
+| A1-T4 | Hover to fork at a saved message without waiting for a later turn. A separate quote control inserts up to 600 characters above a draft. | T3's structured response references, prompt permalinks, provider-native fork continuity and full tool grouping |
+
+Run `cargo test --locked -p omarchycode-desktop minimap` and
+`cargo test --locked -p omarchycode-desktop quote_and_fork`. The Rune
+runtime tests exercise pointer input, focus, scrolling, a 190-turn
+cross-page jump and return, and a fork with a real turn held open.
+A stale version, edit or resend still fails during a live turn.
+
+### GitHub parity
+
+GH7 now covers a [verified Codex creation](github.md#linked-items).
+Compared the T3 `PullRequestSyncReactor` and its command fixtures.
+P3 Code uses native Codex app-server events for standard profiles. A
+bounded, background GitHub read verifies the new PR without consuming
+chat text. Repeated events share a per-turn receipt. Removing a pending
+link suppresses a late response. An existing CI owner always wins.
+Subscriptions remain opt-in. Manual and synced links do not claim alerts.
+
+`tests/created.py` exercises wrong numbers, stale turns, failed commands,
+retries, replay, cancellation, unlink during verification, and owner
+conflicts. `bin/check-actions` runs installed Codex with a loopback model,
+isolated GitHub CLI and no external network. Its command created a fixture
+PR, then the next model input contained the associated failure. No real
+PR was opened. Complex shell programs and other providers remain open.
+
+## P3 Code, December 12
+
+Shared master `027573e` with local changes. The installed artifacts include
+the working tree. These are local builds. No public release, production
+site deployment or project deletion was made in this pass.
+
+| Target | Evidence | What to check next |
+| --- | --- | --- |
+| Linux x86_64 | `bin/install`, `p3code-desktop --check-ui`, 30 Vulkan captures. Desktop SHA-256 `4a2c71d2138d32f2154d64150da3fa6b2206f435e6f8f84d3dd2e17e6f44eb68`. CLI `9ab6d30479f214dbe44fd769680b7a723b1acba003dbea8e3eb68ae78e411588` | Check a normal interactive session against T3 at the same scale |
+| M2 Mac | `bin/mac-build`, `bin/apple-stage mac`, isolated `check-mac`, local installation, signature verification, PTY and 30 Metal captures. Desktop `05442a84a1ed5f5d88f854b4f00e6f8a06ab4a122b1640c893184bea5df7a1b2`. CLI `421abd4f51b397385804d5fbc46d16cecabeef908a7aea26ff76190aa2c5aa12` | Tasto.app still holds the P3 Code bundle. Check notarization and live account flows |
+| iPhone | `remote/phone/unsigned-ipa` SHA-256 `402e94d648a82d426e831bcf5f045cd89226d1b5da664f5c049249dc1b218aed`. Xcode team provisioning, signature and installed bundle confirmed by `apple-job iphone-xcode`. Keychain access unchanged | Physical launch and camera pairing against a trusted gateway |
+
+### What shipped locally
+
+- **A1, A2.** Welcome and Settings > General discover local sources. Four
+  opt-in imports read T3 projects, history and supported settings, Codex
+  and Claude JSONL and OpenCode SQLite text. New native threads retain the
+  last compatible model and supported Codex effort. A repeat import leaves
+  later local selections intact. OpenCode checks the CLI's connection list
+  on request. Only a count is shown. Its interactive login still uses the
+  terminal. Private provider credentials
+  stay separate. The earlier T3 import remains in place. Native transcript
+  coverage uses fixtures. No bulk reorganization of the user's chats ran.
+  Existing threads can be grouped and retitled with local rules or a
+  loopback model. Preview, stale-write rejection and undo are transactional.
+  Project edits switch to an existing checkout, preserve the original
+  import root and clear old shell sessions. Git remotes are unchanged.
+  Fork now snapshots committed messages. Merge with appends a second
+  transcript from the same project and working folder to a new branch.
+- **B1, B2.** Compared the [T3 reference](https://github.com/pingdotgg/t3code/tree/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src)
+  including onboarding, model selection, base typography and Appearance.
+  The [chooser](../desktop/picker.png) resolves the model and effort from
+  the thread, CLI flags and supported settings. Provider-selected defaults
+  can remain unknown. Added thread state labels, draggable side panels,
+  reset gestures, Pull requests, the P3 mark and [appearance controls](../desktop/mac-settings.png).
+  Contrast, font weight and motion are saved per desktop. Composer Actions,
+  prompts and rankings stay over the thread. An exclamation mark in an
+  empty composer opens Actions. Editing a file target or undoing an
+  existing revision is supported. General action authoring remains open.
+- **C.** Inspected the public Artificial Analysis leaderboard and its
+  frontend structure using REA. Local reference files are in
+  `target/audit/p3-aa`. The panel queries measured variants and offers
+  five orderings with six fields, provider mapping and a query cache.
+  A [skill](../skills/artificial-analysis/SKILL.md) ships on both desktops.
+  Advanced filters, all site charts and parity with every metric are open.
+- **D.** The phone uses iPhone Camera and a reviewed invitation. The
+  desktop checks the local gateway identity before issuing a scoped code.
+  A private trusted HTTPS route and key are still needed on the host.
+  The default gateway is not provisioned on strixy. No public port was opened.
+  On iOS 27.2, simbox dev test passed launch. The bin/check-phone QR
+  test passed cancellation before pairing, explicit grant, stale write
+  rejection, history paging, edits, undo, branch, regeneration, delegation,
+  local and remote cancellation and disconnect. The test decodes a QR
+  image and hands the link to the OS. It does not exercise a hardware
+  camera. The simulator started off, was stopped and returned to automatic
+  GPU selection. Logs are target/audit/p3g-device.log and p3g-phone-3.log.
+- **Updates.** Settings > Support & updates uses GitHub CLI to check a
+  newer immutable release and verify the selected platform asset before
+  running its installer. Package with `bin/package-update` and run
+  `bin/check-update` against a previous binary directory. A Linux upgrade,
+  repeat install and alias collision passed. On the M2 the macOS package
+  installed twice in a disposable home, preserved
+  the black theme and passed signature checks. No live immutable release
+  was available to test download through restart. The Mac installer passed
+  isolated upgrade and rollback.
+- **Website.** The local [homepage](../website/index.html) uses four
+  actual app renders and a separate Actions page. Checked JS syntax and
+  122 references and assets across the HTML and CSS. Production and browser
+  layout checks remain open.
+
+### Reproduce the checks
+
+`bin/test` passed 203 Rust tests with three provisioned separately. It
+also ran the CLI, integration, widget, QR, migration, alert routing and
+proof checks. Local evidence is in `target/audit/p3i-ci.log`.
+`cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
+passed all seven, including the local model on synthetic chats.
+`bin/check-agents ~/.local/bin/p3code --desktop --history` passed concurrent
+routing, four 4,096-message transcripts, resizing and cancellation.
+`bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` passed
+structured reads, denied edits and selecting Qwen4 Low through the Rune
+benchmark panel after increasing the bounded wait for a live tool call.
+`node omarchy/check-installed.mjs` verified seven enabled profiles and
+six current usage windows. `bin/check-lan mac` verified pairing, conflicts,
+offline changes, receipt deduplication, local preference, fallback and
+revocation in two disposable homes. The unchanged sync median across
+nine runs was 72.19 ms including CLI launch. See `target/audit/p3i-lan.log`.
+The Mac suppressed a queued alert after syncing its delivery receipt. The read-only live GitHub check retrieved a public failure without
+a failed job name, which the alert treats as optional.
+
+[Local measurements and artifact hashes](p3-workspace-samples.json) include
+the installed CLI and desktop builds on both devices. Thirty fresh CLI
+processes each forked a 1,000-message conversation in a warm temporary
+store with a median of 6.01 ms and a p95 of 6.58 ms. Reproduce with
+`bin/bench-branches ~/.local/bin/p3code`. This timer includes process
+startup and the database write. It excludes model latency and rendering.
+The result establishes no comparative speed ranking.
+
+## Paired GitHub links, December 12
+
+GH7 partial on the shared master tree based on 027573e, before the P3 rename.
+Installed Linux CLI 761094e25f58 and Rune f4a7ec0e6f92, Mac CLI 4b905178bc48
+and Rune d27e49f22e4b (SHA256 prefixes). `bin/test` passed 191 Rust tests.
+Both provisioned suites passed separately. `tests/link_sync.rs` verifies
+response loss, edits during retry, authorization and limits. `tests/pairing.py`
+checks isolated lists, stop, watch removal and revocation. `bin/check-lan mac`
+used disposable paired homes, test links and a real SSH tunnel. Independent
+offline additions and deletion converged after restart. Nine unchanged syncs
+including CLI startup took 59.97 to 80.13 ms, median 74.08 ms. Local logs
+are target/audit/gh8l-{ci,lan}.log. Both native render suites passed 30 captures
+and isolated Mac upgrade and rollback passed. On an isolated Linux desk,
+Devices offered and stopped a list without changing the draft. Watch sync,
+external association and a physical WAN transition remain open.
+
+## Pull request watches, December 12
+
+Installed master `027573e` with local edits on strixy and the M2 Mac.
+The [measurement record](github-watch-samples.json) includes both CLI
+hashes. Rune SHA-256 prefixes are `d315582ff44d` and `43e1ed1b4e37`.
+The working tree is shared and unpublished. The iPhone build is unchanged.
+
+- **A1, GH7.** Compared [T3 at 3cc5aa2](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/docs/user/source-control.md#linked-pull-requests-and-watching).
+  [Watch](github.md#watch-a-pull-request) is opt-in for linked PRs.
+  A read-only baseline and two-minute polls cover review changes, check
+  results, conflicts, queue exits, closure and merge. Watches and delivery
+  receipts are local to each thread and separate from Actions routing.
+  Restarted the existing Linux alerts service and compared its running
+  executable against the installed release. Both user services were active.
+  No change to GitHub notification settings or user subscriptions.
+- **Delivery.** Run `python3 tests/watches.py ~/.local/bin/tasto` on
+  either installed client. Both passed account changes, shared fetch,
+  separate recipients, restart, retries, failed-turn retention, stale
+  responses, bounded results, terminal states and automatic stop limits.
+  `bin/check-actions ~/.local/bin/tasto` on strixy used real Codex and
+  a loopback model in a private network namespace. A merge conflict
+  reached the second model input during an active image turn with
+  Actions disabled. A separate Actions failure reached the correct turn.
+  No comment or PR title was sent.
+- **Installed Rune.** On an isolated desk, type a draft in an existing
+  thread and press Ctrl+J. Open **Linked items**, choose **Watch** on a
+  linked open PR, then **Stop**. Escape preserved the draft and link with
+  zero messages. The captures and disposable database are under the path
+  in `target/audit/gh7-desk-dir`. The [Rune regression](../desktop/src/github/links.rs)
+  focuses the composer and checks the draft before and after Stop.
+- **Live reads.** `bin/check-github-watches ~/.local/bin/tasto` read
+  cli/cli PR 15293 on strixy and produced no spurious initial notices.
+  Thirty local reads including process startup measured 2.99 ms median
+  and 3.28 ms p95. On Mac, the public REST link worked but the GraphQL
+  read returned HTTP 403. Both SSH and OpenAir reported a GitHub CLI
+  account error and zero GraphQL allowance. Restore the Mac GitHub CLI
+  sign-in and repeat the live check. No credentials were transferred.
+- **Checks.** `bin/test` passed 163 workspace and 24 integration Rust
+  tests plus the scripted suite. The two provisioned tests passed via
+  `bin/check-agents ~/.local/bin/tasto --desktop --history` and
+  `bin/check-brainshell ~/.local/bin/tasto --desktop --analysis`. Both
+  releases passed terminal and Rune checks and rendered 30 frames.
+  Native Mac staging, rollback and ad hoc signature verification passed.
+- **C2.** Matched both installed plugin files and the enabled accounts.
+  `node omarchy/check-installed.mjs` found seven profiles and six windows.
+  Both displays reported a visible 69 by 40 widget.
+  `bin/check-widget --capture NEW_DIRECTORY` verified cancel, one simulated
+  redemption, refresh and a provider draft. The read-only installed
+  `tasto reset-credit Codex` returned `noCredit`. No real credit was spent.
+- **Still open.** Cross-device watch state, unrestricted review pagination,
+  watching through agent tools and the full T3 wake and settle lifecycle.
+  Tasto queues idle updates without starting a new agent turn.
+
+## GitHub saved views, December 12
+
+Installed the shared master checkout at `027573e` plus local edits on
+strixy and the M2 Mac. No publish or GitHub write. The iPhone app is
+unchanged. CLI hashes and [raw timings](github-view-samples.json) identify
+these builds. Desktop SHA-256 prefixes were `8bdeb4377b1e` on Linux and
+`4d37eea815c0` on the Mac.
+
+- **A1, GH3.** Checked the [pinned T3 list preferences](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/pullRequest/pullRequestListPreferences.ts)
+  and the issue and PR saved view code at `3cc5aa2`. Tasto now has
+  [repository searches](github.md#search-and-saved-views) with separate
+  item types, sorting, shortcuts, quoted text, match totals, partial
+  result warnings and device-local views. [Storage](../src/github/views.rs)
+  rejects conflicting changes by revision. [Search](../src/github/search.rs)
+  checks result repository and type. The CLI and terminal share the
+  reader. Saving, renaming, updating and removing are available in Rune
+  and the CLI. Pane commands remain read-only.
+- **Live reads.** Run `bin/check-github-views ~/.local/bin/tasto`.
+  Both systems returned 4,713 matching pull requests and 850 matching
+  issues for the test searches on `cli/cli`. Counts may change. Tested a
+  second page, updating a saved search, reading it from 30 fresh CLI
+  processes and removing it. Median and p95 for the local reads including
+  startup and origin lookup were 6.07 and 6.52 ms on Linux, 14.12 and
+  22.47 ms on Mac. These timings exclude the network requests.
+- **Rune.** On an isolated Linux desk with the installed release, press
+  Ctrl+J in a disposable checkout with the `cli/cli` origin. Choose
+  **Search & views** and open an issue view saved with **All**, **Most
+  comments** and the search `auth`. Next, open an issue on page two
+  and go back. Verified the same page, search and sort. Escape returned
+  to the original draft with no messages sent. Captures and the test
+  database are under the path recorded in `target/audit/gh3-desk-dir`.
+- **Checks.** `bin/test` passed 162 workspace and 24 integration Rust
+  tests and the scripted checks. The provisioned checks passed separately
+  via `bin/check-agents ~/.local/bin/tasto --desktop --history` and
+  `bin/check-brainshell ~/.local/bin/tasto --desktop --analysis`.
+  The [GitHub fixture](../tests/github.py) covered scope, wrong result
+  types, pagination, encoding, partial results and stale revisions.
+  [Rune tests](../desktop/src/github/views.rs) exercised saving, editing,
+  cancellation, removal and draft preservation. [Terminal tests](../tests/terminal.py)
+  verified saved queries and rejected filters stayed local. Both installed
+  clients passed the terminal check and produced 30 Rune frames. Inspected
+  the new views in both themes. Mac staged checks, rollback, ad hoc install
+  and signature verification passed.
+- **A1-upstream.** The user service was active. On a read-only check the
+  stored tips matched the latest default branch commits `04c911946d`
+  for T3 Code and `fc0f99a5c5` for Herdr. 53 T3 reviews and one Herdr
+  review were ready. No port approval was inferred or acted on.
+
+## Widget keyboard controls, December 12
+
+Installed plugin 0.2.1 in the existing Tasto slot on strixy.
+`bin/check-widget --capture NEW_DIRECTORY` runs a four-provider fixture
+in its own agent desk with both external commands replaced. Tab reached
+the row action. Return on the review cancelled with zero redemptions.
+Right and Return on a fresh review sent exactly one simulated redemption
+with the reviewed proof, refreshed only Codex and left the provider draft
+action usable. The confirmation shows the credit expiry when available.
+No real credits were used.
+
+`node omarchy/check.mjs`, `node omarchy/check-accounts.mjs ~/.local/bin/tasto`,
+`omarchy plugin validate` and `omarchy agent look plugin` passed. A plugin
+reload left the component cached. After `omarchy restart shell` the system
+read both installed QML and JavaScript files. IPC and bar geometry showed
+the widget on both displays. `node omarchy/check-installed.mjs` matched
+seven profiles and six windows. The built-in Agents panel still reads its
+own subscriptions and has provider-level visibility switches. Enabling a
+Tasto profile does not sign in to Omarchy or change those switches.
+
+## Desktop file history, December 12
+
+Both desktops now run master `027573e` plus the shared working changes.
+This is a local install. The iPhone, repo on GitHub and original Agents
+widget are unchanged in this pass.
+
+- **B3.** [Rune](../desktop/src/recovery.rs) and the
+  [terminal](../src/tui/picker/files.rs) share a
+  [comparison](../src/recovery/compare.rs) and recheck the file before
+  restore. [File history](branches.md#local-file-history) defaults to off.
+  Conversation history scopes the list to one thread. Project changes
+  includes closed panes. Capture is per project on the local device.
+- **Checks.** `bin/test` passed 160 workspace and 24 integration Rust
+  tests, plus the scripted checks. The two provisioned tests passed
+  separately through `bin/check-agents ~/.local/bin/tasto --desktop --history`
+  and `bin/check-brainshell ~/.local/bin/tasto --desktop --analysis`.
+  [Store tests](../tests/recovery.rs) covered 102 changes across two
+  folders and two threads, paging, long Unicode lines and escape sequences.
+  [Rune](../desktop/src/tests.rs) and [PTY](../tests/terminal.py) exercised
+  enabling capture, undo, redo, preserving a draft and rejecting a later edit.
+- **Installation.** Backed up the three Linux executables and compared
+  replacements to the release build. The Mac passed staged checksums,
+  `bin/check-mac` in a temporary home, rollback, an ad hoc upgrade, PTY and
+  strict signature verification. Both installed clients passed `--check-ui`
+  and produced 28 frames with `--check-render NEW_DIRECTORY` on Intel Vulkan
+  and M2 Metal. Inspected the system list and black comparison on Linux.
+  SHA-256 prefixes for CLI and desktop were `e99b564bfd40`, `2fb47e25e6da`
+  on Linux and `404849fa48ad`, `f027373c6567` on Mac.
+- **C2.** Rechecked the installed widget after the upgrade. Six live
+  windows and seven enabled profiles matched. Both displays reported a
+  visible widget. The isolated reset credit tests passed again.
+
+Run [bin/check-recovery](../bin/check-recovery) with the absolute path to
+the installed CLI. It alternates capture off and on with a local shell
+provider on a disposable Git tree of 256 files, checks each version and
+verifies the staged tree after 22 pairs. Results below are median and
+95th percentile wall milliseconds for 21 pairs after a warmup, including
+process launch. Linux load was high. These are local measurements only.
+
+| System | Send with capture off | Send with capture on | Preview | Undo | Redo |
+| --- | --- | --- | --- | --- | --- |
+| Omarchy x86_64 | 12.12 / 25.54 | 24.96 / 52.43 | 3.89 / 8.62 | 4.02 / 7.93 | 3.85 / 7.31 |
+| macOS 27.0.1 arm64 | 13.87 / 16.36 | 62.81 / 71.44 | 5.37 / 6.17 | 9.57 / 11.33 | 8.86 / 10.07 |
+
+## Tasto usage panel, December 12
+
+Strixy has a local release build from master at `027573e` plus the shared
+edits. Replaced the CLI, Rune desktop and user plugin only. No change to
+the packaged Omarchy files, bar placement, Mac, iPhone or GitHub.
+
+- **C2.** The [Tasto widget](../omarchy/parkerrdev.omarchycode/BarWidget.qml)
+  adapts Omarchy Agents with the native keyboard panel, header, plan names,
+  marks, meters, model ticks, relative times and tooltips. Daily totals
+  count a dated source account once. Click the terminal glyph for a new
+  draft with that provider or the plus button for provider settings.
+  Refresh requests new readings for supported enabled collectors.
+- **Reset.** The circular arrow on a direct Codex profile queries its live
+  account. The default choice is Cancel. A second read must match the
+  reviewed account, balance, profile and credit within two minutes.
+  [Redemption](../src/provider/discovery/reset.rs) sends that exact credit
+  with a stable idempotency key. No automatic retries. A timeout has an
+  uncertain outcome. Other providers only show reported reset information.
+  An isolated Codex home selects the login independently of its meter ID.
+- **Installed checks.** `omarchy plugin validate` and `omarchy agent look plugin`
+  passed. In an isolated desk, a four-provider fixture showed the weekly
+  tick, cancel by Return, one confirmed redemption followed by refresh,
+  and a Codex draft launch. A plugin reload kept old QML cached. After
+  `omarchy restart shell`, `qs -p /usr/share/omarchy/shell ipc show` included
+  `parkerrdev.omarchycode` and `omarchy-shell shell debugBarGeometry` reported
+  a visible 69 by 40 widget on both displays. The original Agents panel
+  remains separate. `node omarchy/check-installed.mjs` matched seven enabled
+  profiles and six live windows from 23 local collector records.
+  Over 21 consecutive installed `tasto panel` subprocesses with captured
+  stdout, wall time was 7.93 ms median and 9.19 ms at the 95th percentile.
+  This measures local data reads only.
+- **Tests.** `bin/test` passed with 157 workspace and 24 integration Rust
+  tests. Both separately provisioned tests passed via
+  `bin/check-agents ~/.local/bin/tasto --desktop --history` and
+  `bin/check-brainshell ~/.local/bin/tasto --desktop --analysis`.
+  `python3 tests/reset_credit.py ~/.local/bin/tasto` covered account,
+  count and credit changes, disable, expired credits, replay and a dropped
+  connection. The installed read-only `tasto reset-credit Codex` returned
+  `noCredit` on Codex 0.177.3. Live redemption remains untested. No real
+  credit was spent. Other provider redemption needs supported interfaces.
+- **B3.** [Recovery tests](../tests/recovery.rs) passed for Git and ordinary
+  folders. Tested a failed provider, dirty staged and unstaged changes,
+  separate message undo, creation, binary deletion, permissions, redo, purge,
+  later edits, link substitution and root replacement after reconnect.
+  See the later [desktop checks](#desktop-file-history-december-12).
+
+## Paired desktop settings, December 12
+
+Installed from the shared master worktree at `027573e` plus local edits.
+The code includes the Tasto branding in this checkout. No release or
+hosted CI result is claimed for these edits.
+
+- **D1 and D4-C.** [Devices](../desktop/src/devices.rs) in Settings
+  reviews a paired profile locally. Sync now uses the same Rust exchange
+  as the CLI. A changed file requires another review. The page also lists
+  incoming grants by number, scope and creation time and confirms revocation
+  individually. Start the gateway and pair using the [CLI](../remote/README.md).
+- **A2.** SQLite backups of the installed stores passed quick and foreign
+  key checks. Compared the model fields from `tasto preferences` on each
+  copy against its local T3 import. Omarchy retained 831 conversations,
+  18,336 messages, 34 favorites, 25 custom entries and 85 ordered models.
+  The Mac retained four conversations, 15 messages and five favorites.
+  Opening and closing the installed Rune app on a network-isolated copy
+  of the Omarchy store preserved the same model sets and exact order.
+  No personal catalogs or history crossed devices during these tests.
+- **A2, incremental at 05:28 Pacific.** Saved a second private backup on
+  Omarchy under `~/.local/share/omarchycode/backups/before-t3-uyfnz13a`.
+  Rehearsed the archive and configuration import using a copy of that
+  backup. The repeat added zero messages, events or work records. The live
+  import added 50 messages, updated 415 activity records and processed
+  two work records. Integrity and foreign key checks passed. All existing
+  message IDs, roles, bodies and thread assignments still matched the backup.
+  The settings, configuration archive and `tasto preferences` stayed the same.
+  Omarchy now had 18,386 messages in 831 threads, 50 files and 781 work
+  records. Comparing by source ID, role, thread and text matched all 18,385
+  completed messages in active source conversations on Omarchy and all nine
+  on the Mac. The extra imported message on Omarchy belongs to an older
+  conversation no longer active at the source. Future T3 edits need another
+  import.
+- **D4-C.** [Store tests](../tests/interface.rs), [import tests](../tests/migration.rs),
+  [Rune tests](../desktop/src/tests.rs), [gateway tests](../remote/src/tests.rs)
+  and [sync tests](../remote/tests/sync.rs) passed. They cover startup
+  before import, stale writes, explicit conflict choices, review before
+  sending, draft isolation, revoking only one grant, and retry after a
+  lost response. `bin/check-preferences TASTO NEW_GATEWAY OLD_GATEWAY`
+  passed in both directions using the installed Linux release and the
+  previous gateway (SHA256
+  `bd0538c4d3525808233ee0a0c6c8ae395d5fc05909dfb04558506bd3a5931549`).
+  Only supported preferences crossed versions.
+- **D4-N.** [bin/check-lan mac](../bin/check-lan) used the two installed
+  releases, disposable homes and a reverse SSH tunnel on the LAN. The Mac
+  redeemed a single-use QR grant. Each desktop changed settings offline.
+  The gateway restarted. Both retained additions, a removal, a hidden
+  model, a custom ID, width, density, text size and the send shortcut.
+  Both conflict directions, prompt reuse, alert deduplication, remote
+  control, history paging and revocation passed. Measured on the Mac,
+  including CLI launch, the initial exchange took 85.8 ms and reconnection
+  took 71.3 ms. Nine unchanged exchanges took 41.53, 46.31, 46.75, 48.34,
+  48.90, 49.68, 49.83, 50.92 and 53.08 ms in sorted order. These are
+  measurements of this fixture over the LAN. WAN continuity remains open.
+- **D4-N, route change.** A second `bin/check-lan mac` run opened a new
+  loopback forward and removed the first during an active turn. The Mac
+  synced the new prompt over the fallback address. Preferences kept their
+  revision and the same turn ID was running. A stop addressed to that turn
+  succeeded. A stale stop against the next turn was refused. Both routes
+  used the same physical LAN and the control requests used a separate
+  test key. This did not exercise a physical network switch on iPhone.
+- **D4-S.** [bin/check-device-sync mac](../bin/check-device-sync) ran
+  both installed `tasto tool sync apply` commands against a private
+  disposable Git hub on the Mac. Two skill owners published revisions to
+  eight skill directories per machine. Thirteen MCP client configurations
+  per machine received the right command, agent name, home path and local
+  test secret. The test checked preservation of an unrelated registration,
+  the losing manifest in the conflict directory, absence of secret values
+  and local paths in Git history, and a repeat with no new commit. Provider
+  detection used inert executables. Live client reads, Claude Code's own
+  registration command, enrolled profiles and OAuth remain separate checks.
+- **D1-L and D1-M.** `bin/test` passed 178 Rust tests including integrations,
+  the script suites and both Bend checks. Both excluded live tests passed
+  via `bin/check-agents "$HOME/.local/bin/tasto" --desktop --history` and
+  `bin/check-brainshell "$HOME/.local/bin/tasto" --desktop --analysis`.
+  Ran `bin/install`, `bin/mac-build`, `bin/apple-stage mac`, then
+  `python3 check-mac` and `python3 apple-install mac-local` in verified
+  staging directory `apple.6vBWYLUy`. Mac backup, rollback, PTY, aliases
+  and deep signature verification passed. The installed Rune builds
+  passed `--check-ui` and rendered 24 fixtures each with `--check-render`
+  on Intel Vulkan and M2 Metal. Desktop SHA256 on Omarchy was
+  `5e823ffa9486d0279938dd73f9ec0d068e5dfe90b5f5e491f7a3bdcea0079c7e`
+  and on the Mac was
+  `92659f3feed242b931cbd9b861cd4a179ede522f8aae4a8b8f261aeab8fa1a07`.
+- **D2-sign.** Rechecked the physical iPhone 14 Pro Max through the
+  Mac with `xcrun devicectl device info apps`. Tasto 0.1.0 remains installed.
+  This check did not launch the app or change Keychain permissions.
+
+## iPhone, T3 import and desktop typography, December 12
+
+Shared master at `027573e58b858273ff70f3e712f6cfa9b5a5bc59` with the
+local changes. These checks cover installed builds. They do not establish
+upstream parity or a published revision.
+
+- **D2-sign, verified on iPhone.** Built the Rune release with
+  `remote/phone/unsigned-ipa --release`. The unsigned IPA SHA256 was
+  `007a255cdcb6f3f26dfa5b46ee1513031e2d25c1e660211511a1b01c8884ef18`.
+  Xcode checked the executable and icons, then provisioned on the owner's
+  existing team with explicit consent. The Mac's verified staging directory
+  `apple.3GesAt86` passed `python3 apple-job iphone-xcode`, including the
+  signing identity, entitlements, device and signature checks. The profile
+  expires December 12, 2027. A separate `xcrun devicectl device info apps`
+  query on the paired iPhone 14 Pro Max running iOS 27.0.1 returned Tasto
+  0.1.0, bundle `dev.parkerr.OmarchyCode.Rune`. Keychain permissions were
+  unchanged. Launch, actual camera pairing and live use on the phone remain open.
+- **A2.** On each machine, rehearsed with `bin/check-migration` and
+  `--config`, saved a private SQLite backup and existing local JSON under
+  `~/.local/share/omarchycode/backups/before-t3-*`, then used
+  `tasto import-t3 "$HOME/.t3/userdata/statev2.sqlite" --archive --config`.
+  Each source stayed on its own machine. The first Omarchy import added
+  831 conversations, 18,303 messages, 132,234 activity summaries, 50 files
+  and four configuration documents. The rehearsal compared file hashes
+  and roots. Of the 831 selections, 828 had configured adapters at import.
+  The Mac added three conversations, nine messages, 38 activity summaries,
+  three model choices and four configuration documents. The existing
+  conversation and six messages remained. The second Mac pass added zero
+  records, SQLite integrity passed and there were no foreign key errors.
+  See [migration limits](decisions.md#t3-preferences-and-recovery).
+- **A2-models.** Restored the two Grok selections and one Antigravity
+  selection through local profiles for the installed CLIs. Verified model
+  and effort arguments with [isolated provider tests](../tests/provider_sessions.rs).
+  The next comparison matched 831 of 831 saved model IDs on strixy and
+  three of three on the Mac. There were 691 and two saved efforts respectively.
+  An isolated, network-disabled Rune session with a copy of the real Omarchy
+  profile opened and closed with 34 favorites, 25 custom models and 85
+  ordered entries intact. Enabled profiles determine picker availability.
+  Archived Cursor favorites need a compatible local profile. No external
+  provider received an imported message during verification.
+- **A2-work.** An initial rehearsal found that some historical T3 agent IDs
+  exceeded 512 bytes. The longest measured 734 bytes. The new bound is
+  4,096 bytes. [Migration tests](../tests/migration.rs) cover long IDs,
+  ownership, pagination, closed tasks and absence of executable links.
+  A [Rune test](../desktop/src/tests.rs) navigates to a child and back
+  with an unsent draft. The real snapshot rehearsal recovered 780 records,
+  then added zero on a second pass.
+- **A2-live, final check at 04:54 Pacific.** The two incremental imports
+  on strixy added 33 messages in total. Tasto now has 831 imported threads,
+  18,336 messages, 132,928 activity summaries, 1,788 prompt entries, 50
+  attachments, 220 plans and 560 agent records. 558 records link to 522
+  distinct child conversations. Two have no local destination. Reading
+  `tasto t3-work THREAD` in both directions and paging through 237 records
+  returned no duplicates. One previously copied conversation with one message
+  was no longer active in the T3 source. The remaining 830 threads and 18,335
+  completed messages all matched by source ID, thread, role and body.
+  All 50 file hashes and four JSON snapshots matched. Integrity and foreign
+  keys passed. The installed Mac CLI reported four conversations, including
+  all three from T3. Both sources are still live and can change after this
+  check. This is a local import on each machine. It does not mirror the
+  private archives between machines.
+- **D1-L and D1-M.** `bin/test` passed 169 Rust tests across the workspace
+  and integrations plus the script suites and Bend proofs. Both isolated
+  desktop provider tests passed separately. The final `bin/install` and
+  Mac staging directory `apple.QnKVySjk` passed the desktop checks below.
+  The Mac also passed the isolated rollback test, strict signature check,
+  PTY and alias checks. Desktop SHA256 on strixy was
+  `8ed786863a27ebfa08a5546836a45bca02b276b12860edee6ac12a44c91e1ef8`
+  and on the Mac it was
+  `14cb9a9dd6c072a86818c66325c6a85ef61394ddb5808ff5cb05e6364b77936b`.
+  The installed CLI hashes are in [the benchmark data](attachment-samples.json).
+- **A1.** The [picker](../desktop/picker.png) and
+  [Mac frame](../desktop/mac-titlebar.png) use the T3 font references in
+  [desktop decisions](../desktop/DECISIONS.md). Both installed builds passed
+  `--check-ui` and rendered 22 fixtures via Vulkan on Intel and Metal on M2.
+  `bin/check-lan mac` paired disposable profiles, checked offline access,
+  Actions receipts, conflicts and revocation. This test shared no personal history.
+
+## Files in a turn, December 12
+
+- **A1.** [Desktop attachments](../desktop/attachments.png) support drafts,
+  removal, reattachment and saving a copy. The CLI accepts
+  `tasto send-file THREAD PATH PROMPT`. Native attachments follow a branch
+  replay. Files imported from T3 require an explicit reattachment. Tests
+  cover provider isolation, snapshot bytes, failure cleanup and branching.
+  The installed GUI was exercised in an isolated workspace. The selected
+  file could be removed without discarding the draft.
+- `bin/check-agents "$HOME/.local/bin/tasto" --desktop --history` ran
+  four Codex panes with 4,096 messages each. The selected pane received
+  one image and cancellation cleaned up. `bin/check-actions` exercised a
+  local image with active steering. `bin/check-brainshell` with
+  `--desktop --analysis` exercised live Qwen selection, tools and recovery.
+- `bin/bench-files "$HOME/.local/bin/tasto"` alternated 30 pairs after
+  warmup and verified payload digests with a local reader. See
+  [samples and CLI hashes](attachment-samples.json). Median plain and
+  1 MiB turns took 22.24 and 27.84 ms on Omarchy and 29.67 and 39.81 ms on
+  the Mac. The p95 pairs were 26.59 and 31.55 ms, and 32.51 and 45.06 ms.
+  This measures local file handoff. Provider inference and comparisons
+  against other products remain separate.
+- Open work includes paste, previews, phone and remote uploads, larger
+  transfers and collecting orphaned file drafts after a hard crash.
+
+## Window frame, chooser, accounts and Actions, December 12
+
+Shared master checkout at `027573e58b858273ff70f3e712f6cfa9b5a5bc59`
+plus local Tasto and desktop changes. Installation and checks cover the
+combined checkout. This entry records an unpublished build. The rename,
+site and app edits overlap in this checkout. No release commit was made.
+
+Compared [T3 desktop window options](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/desktop/src/window/DesktopWindow.ts)
+and [picker behavior](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/ModelPickerContent.tsx)
+with its onboarding, provider authentication, model preferences, keyboard
+bindings and Codex server. See [desktop controls](../desktop/DECISIONS.md#conversation-and-settings).
+
+- The [Mac frame](../desktop/mac-titlebar.png) uses Rune's custom title bar
+  with native controls at x 16, y 19 in a 52-point band. A themed inset
+  border disappears in fullscreen. `--check-ui` exercises drag, double
+  click, a clickable sidebar toggle, revealed menu bar, collapsed sidebar
+  and [compact settings](../desktop/mac-settings.png) at the minimum size.
+  These checks exercise Rune with simulated window insets. AppKit buttons
+  and physical pointer interaction still need a live Mac window check.
+  The Linux build uses Rune's frame and the desktop's button layout.
+  The isolated desk showed the header adapting to the Omarchy layout.
+  Checks also cover right-side buttons in the workspace and panels.
+  The frame regression run caught an obscured onboarding button and a
+  saved scroll position jumping to the bottom on redraw. The welcome
+  header now keeps the local option visible. Restored history follows
+  new text once the reader returns to the bottom.
+- The [picker](../desktop/picker.png) supports eligible account search,
+  provider shortcuts, visible row shortcuts, favorites, custom IDs,
+  visibility and per-thread reasoning. The store saves model and effort
+  together and rejects cross-provider changes after a message. On an
+  isolated Linux desktop, a draft switched between Claude and Codex,
+  retained its text and never ran a provider. A new Codex profile started
+  signed out. A read-only check found both existing Codex and Claude
+  sessions connected. Live discovery returned 9 Codex models with 53
+  effort options and 47 OpenCode models on this machine.
+- `cargo test --locked --test provider_sessions` covers paginated discovery,
+  login, device flow, cancellation, redirect rejection, credential isolation,
+  sign-out, separate private homes, model arguments, draft locking and
+  read-only history. Login and sign-out tests use disposable protocol
+  fixtures. No real provider login or logout was performed.
+- [Actions](../desktop/actions.png) reads project-scoped metadata through
+  `actions`, `history` and `inspect`. The bundled engine showed two
+  revisions from distinct providers and two recorded examples. Unrelated
+  or replaced roots and mismatched records are rejected. Unknown authors
+  remain unrecorded. Inspection displays no training samples.
+- `bin/test` passed 131 workspace Rust tests including 41 desktop tests,
+  24 integration Rust tests, both Bend proofs, browser and GitHub checks.
+  The two external desktop cases passed separately with
+  `bin/check-agents ~/.local/bin/tasto --desktop --history` and
+  `bin/check-brainshell ~/.local/bin/tasto --desktop --analysis`.
+- `bin/install`, `bin/mac-build`, `bin/apple-stage mac`, staged
+  `python3 check-mac` and `python3 apple-install mac-local` passed.
+  The Mac verified backup, rollback, deep signature, both legacy links
+  and ten native browser host checks. `bin/check-lan mac` passed QR
+  pairing, alert receipt deduplication, conflict handling and revocation.
+  Both installations passed `--check-ui` and `--check-render NEW_DIRECTORY`
+  with 21 images each. The picker is the Linux Vulkan chooser fixture.
+  The two Mac frame examples are from the Apple M2 Metal run.
+- Desktop SHA-256 on strixy was
+  `e88da5c6ca86013d20f40ac9bc1e2eb11d89874ea008cffe4b685fdd42ae5530`.
+  On the Mac it was
+  `821ef1484c051a284d9a6b5e092a9a691b963512f2e3e6c777d4f7d0143e6bbe`.
+
+A1 and C1 remain partial. T3 Connect hosted sign-in, other provider
+authentication drivers, complete settings and session parity, synced
+model preferences and live interactive Mac verification remain open.
+The sign-in and chooser work here targets desktop. The previous entries
+record the behavior of their respective revisions.
+
+## Tasto rename, December 12
+
+The installed command is `tasto`. The previous commands `pbraincode` and
+`omarchycode` resolve to the same binary. A disposable project created by
+the prior executable kept its transcript, account and theme through the
+upgrade. All three names read the same data. A turn sent with `tasto` was
+visible through `pbraincode`. The original desktop ID, plugin ID, Apple
+bundle IDs, GitHub repository and [website address](website.md) stay in place.
+
+`bin/test` passed, including both reflog prefixes and a legacy pairing link
+redeemed through the fallback gateway. The installed desktop opened on an
+isolated desk with the Tasto title. Both Apple packages cross-compiled.
+Local filesystem tests simulated migration and rollback from both older
+Mac bundle names. Native signing and device installation were outside this
+check. See the [Mac rehearsal](apple.md#install-on-the-mac).
 
 ## Desktop redesign, December 12
 
@@ -63,7 +3621,7 @@ existing shared preferences path.
 
 ## Shared integration
 
-The owner of pBrainCode handles all changes, compatibility, packaging,
+The owner of Tasto handles all changes, compatibility, packaging,
 installation, CI and master publication here. The coordinating project
 owns pbrain, pbrainshell, the protocol and cross-app evaluation. The
 repository was renamed in place from ParkerrDev/omarchycode to
@@ -454,7 +4012,8 @@ command once only when the field stayed unchanged. Coverage included QR
 cancel, reopen and claim, three history pages, stale edits, draft retention,
 redo, regeneration on a branch with the four original messages intact,
 delegation, stop, desktop cancellation and disconnect. Restored automatic
-graphics selection after stopping the simulator. Physical signing remains open.
+graphics selection after stopping the simulator. The December 12 D2-sign
+entry above records the subsequent physical install.
 
 ## Installed builds and new workflows, December 12
 
@@ -576,7 +4135,9 @@ new workflows remain partial wherever a device or real action is outstanding.
 
 Of 42 product, port and comparison rows below, four have passed their acceptance
 checks, 30 have partial evidence and eight
-comparisons have no trials. The device signing step in D2 is blocked.
+comparisons remain unverified under the full performance criteria. The
+[signed iPhone install](#queued-replies-numbered-actions-and-device-sync-december-12)
+passed. Physical camera pairing and control on a real network remain open.
 The eight owned project retirements are pending. The third-party source
 stays in place. The separate baseline contains 354 contract, guide and CLI
 entries. None has been certified for full parity in isolation. Individual
@@ -697,7 +4258,7 @@ checks below describe the parts that do work.
   and [Rune layout](../desktop/src/check.rs) on the Mac. No physical Mac
   window or Metal paint was observed. The same checks and four-agent
   scenario passed on the updated Linux release.
-- D2-sign, blocked. Xcode 27.1 found one paired physical iPhone 14 Pro Max
+- D2-sign, earlier attempt before the verified install above. Xcode 27.1 found one paired physical iPhone 14 Pro Max
   over Wi-Fi with Developer Mode enabled. The development certificate,
   profile, bundle and device match. The initial app inventory was empty.
   The temporary login-session signing job timed out in codesign after 300 s
@@ -887,7 +4448,7 @@ checks below describe the parts that do work.
   and disconnected. The phone requests up to 40 messages and 2.5 MiB of
   text per page. The [LAN check](../bin/check-lan) exercised the new
   endpoint from the physical M2 and restored an older reply without adding
-  a turn. The phone's physical installation still depends on D2-sign.
+  a turn. D2-sign subsequently passed on the physical phone.
 - D1 and D2 release checks, `75de3b4`. Passed `bin/test`, the release
   workspace and remote suites, `bin/install`, both installed B4 checks,
   the four-process checks, live Brainshell, LAN and both desktop OpenAir
@@ -962,29 +4523,29 @@ the disposable workspace. Counts change as the source evolves.
 | ID | State | Evidence and next acceptance check |
 | --- | --- | --- |
 | A1 | Partial | [GitHub GH1 to GH11](github.md) and [Hermes H1 to H7](delegation.md) extend the installed and upstream inventory. Verify each workflow with T3 unavailable. |
-| A2 | Partial | [Import](../src/history.rs). Repeat import, rollback and archives exercised. Migrate outstanding work, settings and session state. |
+| A2 | Partial | [Import](../src/history.rs). History, files, plan and agent records, model choices and supported preferences exercised. Remaining work includes unsupported settings, outstanding jobs, session state and recovery. |
 | A3 | Partial | [Manifest](../Cargo.toml). Rust core and Rune clients. Replace remaining service scripts and audit each platform boundary. |
-| B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures with long histories. Exercise authenticated models, focus and narrow windows on both displays. |
+| B1-G | Partial | [Four Codex profiles](../bin/check-agents) streamed against local fixtures during [long history searches](history-search.md). Exercise authenticated models, focus and narrow windows on both displays. |
 | B1-T | Partial | [Foot test](../bin/check-agent-terminal) passed four streaming CLI processes, resize and independent cancellation. Verify real provider streams and long-history scrolling on both desktops. |
 | B2 | Partial | [Themes](../src/appearance.rs). Verify both themes, scaling, focus and accessibility on every client. |
-| B3 | Partial | B3-pages, B3-search, B3-size and cross-device reuse passed. See [branches](branches.md). Verify file rollback and physical touch editing. |
+| B3 | Partial | B3-pages, B3-search, B3-size, cross-device reuse and [file rollback](#desktop-file-history-december-12) passed. Verify physical touch editing, branching and reuse. |
 | B4 | Verified | [Folder routing](../tests/workspace.rs), [disconnected mount](../bin/check-mount) and [external terminal](../bin/check-folder-terminal) passed on strixy. |
 | C1 | Partial | [Profiles](../src/accounts.rs). Test custom edits, separate authenticated homes, usage, allowed routing and all audited providers. No impersonation or control evasion. |
-| C2 | Partial | [Installed meter checks](../omarchy/check-installed.mjs) and [subscription tests](../omarchy/check-accounts.mjs) passed. Reconcile the native Agents panel and check real reset credits. |
-| C3 | Partial | [Parallel children](../tests/delegation.py) and Rune draft return passed. Test authenticated accounts and host recovery. |
+| C2 | Partial | [Installed meter checks](../omarchy/check-installed.mjs) and [subscription tests](../omarchy/check-accounts.mjs) passed. See [Tasto usage panel](#tasto-usage-panel-december-12). Native panel reconciliation and live credit redemption remain open. |
+| C3 | Partial | [Parallel children](../tests/delegation.py), Rune draft return and [stopping just one child](delegation.md#on-iphone) in the simulator passed. Test authenticated accounts and host recovery. |
 | C4 | Verified | [Comparison](../src/analysis.rs), C4-routing and C4-offline passed with explicit provider mappings. |
 | C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
-| D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
+| D1-L | Partial | [Activation recovery and crash review](activation-checks.json) passed in temporary homes and the installed desktop. Check the real service and notification click through activation and undo on clean Omarchy. |
 | D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Rollback and Metal offscreen paint passed. Check native window activation and the physical display. |
-| D2 | Partial | [Phone](../remote/README.md). Virtual phone passed D2-sim. Resolve D2-sign and run the full physical matrix. |
-| D3-L | Partial | Real Chromium lifecycle passed. Verify the normal Brave profile. |
-| D3-M | Partial | Brave host registered. Verify extension activation and tab lifecycle on the physical Mac. |
-| D4-C | Partial | Physical LAN merge, competing edits and retries passed. Check prompt reuse and simultaneous writers over a network transition. |
-| D4-S | Partial | Verify skills and MCP on two enrolled devices and each provider. Check conflicts and local secrets. |
-| D4-N | Partial | LAN tunnel, control and revoked key passed. QR pairing passed. Verify WAN handoff. |
-| D5 | Partial | [OpenAir package](../openair/adapter/SKILL.md). Production runner passed on both desktops. Verify active paired discovery, launch and control through MCP. |
-| F1 | Verified | [Thirteen Bend laws and mapped Rust regressions](../proofs/README.md) passed. Scope limited to the stated abstract invariants. |
+| D2 | Partial | [Ten simulator checks](phone-recovery-checks.json) and device signing passed. Resolve the unavailable Xcode tunnel, confirm installation and exercise the [physical phone](../remote/README.md). |
+| D3-L | Partial | [Real Brave and a local model](browser-check.md) passed in a disposable profile. The default profile lacks the extension entry. Verify activation and separate signed-in accounts. |
+| D3-M | Partial | [Installed host](browser-grant-checks.json) and registration passed. Check activation, tab lifecycle and account separation in Brave on the Mac. |
+| D4-C | Verified | [Paired desktop settings](#paired-desktop-settings-december-12), prompt reuse and [three interrupted exchanges](#d4-c-interrupted-desktop-sync-december-12) with concurrent writers, restart, fallback, repeat delivery and revocation passed on the installed LAN pair. |
+| D4-S | Partial | Disposable Mac and Omarchy skill and MCP sync, conflicts and local secrets passed. Verify live clients, enrolled profiles and OAuth. |
+| D4-N | Partial | LAN tunnels, active turn route change, control, QR pairing and revocation passed. Verify real WAN handoff. |
+| D5 | Partial | [Host-approved launch](#d5-host-approved-openair-launch-december-12) and production runner checks. Paired Mac plugin permission refused. Live MCP discovery, control and reconnect remain open. |
+| F1 | Verified | [Twenty-six Bend laws and mapped regressions](../proofs/README.md) passed. Scope limited to the stated abstract invariants. |
 
 ## Consolidation
 
@@ -1014,15 +4575,15 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 
 | ID | Comparison | State |
 | --- | --- | --- |
-| F2-1 | Original T3 | Untested |
-| F2-2 | E3-Code | Untested |
+| F2-1 | Original T3 | Partial, [desktop input and idle resources](desktop-input.md) and [repeated edits](composer-benchmarks.md) on Omarchy. Cold start, other platforms, history, streaming and pane switching remain open. |
+| F2-2 | E3-Code | Partial, [command search](e3-terminal.md) with a fresh local T3 Code server. Test reconnection, conversation history, active panes and concurrent streams. |
 | F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl), [resource trials](terminal-resources.jsonl), [repeat](terminal-repeat.jsonl) and [incomplete searches under load](pbraincode-terminal-loaded.jsonl) |
-| F2-4 | T3.5 Code | Untested |
-| F2-5 | T3Libre | Untested |
-| F2-6 | T3Kanban | Untested |
-| F2-7 | Phoenix | Untested |
-| F2-8 | T3 Code Copilot | Untested |
-| F2-9 | Orca | Untested |
+| F2-4 | T3.5 Code | Partial, [repeated edits](composer-benchmarks.md) passed in both groups after the [loopback trial](t35-input.md) failed. Test cold launch, history, pane switching and streams. |
+| F2-5 | T3Libre | Partial, [repeated edits](composer-benchmarks.md) passed both groups on the local Linux build. T3Libre used less GPU time for repeated edits. Check cold launch, busy panes and long conversations. |
+| F2-6 | T3Kanban | Partial, [repeated edits](composer-benchmarks.md) in a task description passed both groups. Compare task and chat workflows and multiple streams separately. |
+| F2-7 | Phoenix | Partial, [repeated edits](composer-benchmarks.md) missed two targets. Phoenix had lower p95 for an added letter and repeated edits in the first group. Isolate background load and improve tail latency. |
+| F2-8 | T3 Code Copilot | Partial, [repeated edits](composer-benchmarks.md) in a new thread passed both groups. Copilot used much less render time. Check cold launch, history and streams. |
+| F2-9 | Orca | Partial, [repeated edits](composer-benchmarks.md) passed both groups in an empty chat. Measure active agent streams, pane switching, long transcripts and cold launch. |
 
 F3 repeat, `75de3b4` on strixy. Both warm command search groups met the
 median and p95 criteria against T1 on this workload. The installed binary
@@ -1034,14 +4595,21 @@ separate loaded and cold comparisons before making a general speed claim.
 
 ## Resume
 
-Both desktops have the `cc75d99` executable revision and the old entry
-points. Inspect `git status -sb` before working around the separate branding
-changes. Check that `pbraincode upstream list` still advances. A port needs
+Send `/goal resume` in the thread with the paused goal. For a fresh goal,
+use the [full command](goal.md#finish-p3-code). Read the latest evidence
+above before choosing the next open check.
+
+The [desktop update](#organizer-replies-and-github-delivery-december-12) follows the earlier [P3 Code build](#p3-code-december-12) on the iPhone.
+The previous desktop command names still work. Inspect `git status -sb` before working around
+the shared edits. Check that `tasto upstream list` still advances. A port needs
 the user's combined approval for its exact source revision. Continue A1
-with saved views, review watches and the open
-[GitHub checks](github.md#parity-checks). Continue B3 with recovery of
-file changes without losing unrelated edits. Recheck D2 signing access
-before attempting a device install. Continue D4 with a real LAN to WAN
+with the [timeline gaps](#timeline-parity), GH7 active OpenCode delivery, the Mac login check,
+GH3 candidate filters and the open
+[GitHub checks](github.md#parity-checks). The December 12 build was
+confirmed on the phone. Verify [the current package](phone-recovery-checks.json)
+in the device inventory after the Mac reconnects, then test launch,
+camera pairing, message editing and branching on the physical phone.
+Continue D4 with a real LAN to WAN
 transition. Repeat the F3 comparisons at controlled load with cold starts.
 The earlier T1 run missed 14 deadlines. Keep all originals until the
 per-project migration and recovery checks pass.

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Actions guide | P3 Code</title>
+  <meta name="description" content="Teach P3 Code an Action, reuse it in another thread and test a faster version. Includes commands, shortcuts and privacy controls.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" type="image/png" href="images/icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#guide">Skip to guide</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="./" aria-label="P3 Code"><img src="images/mark.png" alt="" width="109" height="52"></a>
+      <a class="docs" href="./#demo"><svg class="icon"><use href="icons.svg#play"/></svg>See the loop</a>
+    </div>
+  </header>
+  <main class="wrap guide" id="guide">
+    <aside>
+      <div class="eyebrow">In this guide</div>
+      <nav aria-label="Guide sections" id="menu">
+        <a href="#start">Getting started</a>
+        <a href="#example">Teach an Action</a>
+        <a href="#reuse">Reuse in a thread</a>
+        <a href="#improve">Test a faster version</a>
+        <a href="#workspace">Work with agents</a>
+        <a href="#keys">Shortcuts</a>
+        <a href="#controls">Project controls</a>
+      </nav>
+    </aside>
+    <article>
+      <section id="start">
+        <h1>Getting <em>started.</em></h1>
+        <p>Open P3 Code and choose <strong>Import projects and history</strong>. Select T3 Code, Codex, Claude or OpenCode, then import. To repeat this later, open Settings and choose General.</p>
+        <p>Start a thread or split the workspace. Type <code>!</code> in an empty composer to open Actions. Use the catalog icon to insert a saved prompt or the chart icon to compare models.</p>
+        <p>P3 Code includes pBrain. When an agent solves the same kind of task twice, you can ask pBrain to check both results. If they hold up, the project gains an <strong>Action</strong> you can run on new files without a model.</p>
+        <p>See <a href="./#model">what the model sees</a> or follow the steps below to teach your first Action.</p>
+        <h3>Install P3 Code</h3>
+        <p>The source is private. With access, run <code>bin/install</code> on Omarchy or <code>bin/mac-build</code> to build the Apple Silicon app. Both builds include pBrain. Source builds need Git access to the engine, Rust and SQLite with FTS5. The Mac build also uses Xcode, ImageMagick and Python 3.</p>
+        <p>After installation, check <code>pbrain protocol</code> in your terminal. Make sure <code>~/.local/bin</code> is on your PATH. pBrainShell is optional.</p>
+        <p>Use <code>p3code open</code> for the desktop or <code>p3code tui</code> for the terminal. Upgrading from pBrainCode? The previous commands <code>pbraincode</code> and <code>omarchycode</code> still open the same sessions and settings.</p>
+        <p>Use <strong>Organize threads</strong> to preview shorter titles and folders. You can apply the changes together and undo the last sort. Use the pencil by a project to rename it or choose a different checkout.</p>
+        <p>On the same Wi-Fi, open <strong>Settings &gt; Devices &gt; iPhone on this network</strong>. Choose view or control access, scan the code with iPhone Camera and review access on the phone. Keep the desktop window open while connected.</p>
+        <p>For three seconds after sending, press <strong>Escape</strong> or tap <strong>Undo send</strong> to keep the message local. Choose <strong>Send now</strong> or press Enter again in the terminal to skip the delay.</p>
+        <p>Already sent it? Choose <strong>Rewind</strong> beside the latest reply on desktop, search for <code>rewind</code> with Ctrl+K in the terminal, or open <strong>Branches</strong> on iPhone. The new chat starts before that prompt. For a live turn, Rewind requests a stop. The original chat and file changes remain. A provider can keep what it already received.</p>
+        <p>On desktop, Enter during a reply queues a follow-up. Escape takes back the newest one. A second Escape leaves the reply running while the restored draft is in the composer. Use <strong>Stop</strong> on desktop or <strong>Ctrl+C</strong> in the terminal to stop with a draft open.</p>
+        <p>In <strong>Artificial Analysis &gt; Plans</strong>, compare measured intelligence or estimated API cost from T3 usage. Under <strong>Net value</strong>, enter what you pay each month after credits. P3 Code subtracts the fee for the dates in the report.</p>
+        <p>To change providers, open the model list, pick another account and select <strong>Hand off</strong>. Your draft stays in the composer. The new provider gets recent conversation text on your next send.</p>
+        <p>For agent conversations, install and sign in to the provider CLI you want to use. You can try the next example entirely offline.</p>
+      </section>
+      <section id="example">
+        <h2>Teach an Action</h2>
+        <p>Ask <strong>How many words are in first.md?</strong> When the agent replies with a number, open Actions. Choose <strong>Learn once</strong> to save just that example or <strong>Learn until ready</strong> to check future replies automatically.</p>
+        <div class="lesson" id="lesson" hidden>
+          <div class="lesson-head"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#bolt"/></svg>Count words</span><span>Interactive example</span></div>
+          <div class="lesson-steps" aria-label="Example progress">
+            <span>first.md</span><span>second.md</span><span>release.md</span>
+          </div>
+          <div class="lesson-file">
+            <div><label for="sample-file">first.md</label><button type="button" id="lesson-rename" hidden>Rename file</button></div>
+            <input id="sample-file" maxlength="180" autocomplete="off" spellcheck="false">
+          </div>
+          <div id="lesson-request" hidden>
+            <span>Draft</span><code>count words in <b>release.md</b></code>
+            <button type="button" id="lesson-undo" hidden>Undo</button>
+          </div>
+          <div class="lesson-tools">
+            <button type="button" id="lesson-next">Learn until ready</button>
+            <button type="button" id="lesson-reset">Reset</button>
+          </div>
+          <div id="lesson-result" role="status"></div>
+        </div>
+        <p>Automatic checks cover this count in this conversation, with the same folder and provider settings. They end when the Action is ready, a check fails or eight more matching replies have been checked. Choose <strong>Stop learning</strong> to end them sooner. Running the Action is a separate choice.</p>
+        <p>Try renaming the example file before the next run. If a file moves in your project, open <strong>Actions</strong> and correct the file name. Choose <strong>Update draft</strong>, then review the new request before running it. If the file returns to its original location, choose <strong>Retry locally</strong>.</p>
+        <h3 id="name-format">Teach a naming convention</h3>
+        <p>Ask for <code>Branch name: Add Caching</code>. If the reply is <code>fix/add-caching</code>, open Actions and choose <strong>Learn until ready</strong>. Try <code>Branch name: Save Drafts</code> next. The reply <code>fix/save-drafts</code> confirms the pattern.</p>
+        <p>Type <code>Branch name: Improve Search</code>. Choose <strong>Review Action</strong>, then <strong>Run locally</strong>. You get <code>fix/improve-search</code>. Your Git checkout stays untouched. Try the same flow with <code>Filename: Weekly Report</code> or <code>Identifier: Close Window</code>.</p>
+        <p>A conflicting reply pauses learning. Keep the current format or choose <strong>Start a new rule</strong>. You can restore the previous format from revision history.</p>
+        <h3 id="issue-format">Keep an issue ID in a branch name</h3>
+        <p>Start with <code>Branch name: CORE-45 Fix Cache</code> and review <code>fix/CORE-45-fix-cache</code>. Teach a second example with a different ID and title, such as <code>API-52 Add Tests</code> and <code>fix/API-52-add-tests</code>.</p>
+        <p>Now try <code>Branch name: P3-007 Retry API</code>. The rule returns <code>fix/P3-007-retry-api</code>. If your team changes to <code>work/retry_api/P3-007</code>, teach two examples of the new format. A request without a clear issue ID and title skips the rule.</p>
+        <a class="text-link" href="index.html#issue-demo">Try both formats</a>
+        <h3 id="release-title">Teach a release title</h3>
+        <p>Ask for <code>Release title: UI-91 restore themes</code>. Review <code>Restore themes (UI-91)</code> in Actions. Approve a second example with a new ID and title, such as <code>PDF-37 fix printing</code> and <code>Fix printing (PDF-37)</code>.</p>
+        <p>Enter <code>P3-007 retry API</code> in Release title. Check the preview and choose Run locally. To put the ID first, approve a replacement rule and a second matching example. Undo each approval in history to return to the earlier rule.</p>
+        <a class="text-link" href="index.html#title-demo">Try release titles</a>
+        <h3>Try it in a terminal</h3>
+        <p>Create three release notes. Here you supply the answers an agent would normally give. Each observation needs your consent, and pBrain independently checks the count against the file.</p>
+        <div class="snippet">
+          <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
+          <pre tabindex="0"><code>mkdir pbrain-notes &amp;&amp; cd pbrain-notes &amp;&amp; (
+  printf 'Added offline support.\n' &gt; first.md
+  printf 'Fixed a login bug.\n' &gt; second.md
+  printf 'Drafts now survive a restart.\n' &gt; release.md
+  pbrain observe words first.md 3 --consent
+  pbrain observe words second.md 4 --consent
+)</code></pre>
+        </div>
+        <p>The first correct answer creates a candidate. The second check uses a different file and activates the Action. The operation stays the same, but the filename can change. Try the third file now.</p>
+        <div class="snippet">
+          <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
+          <pre tabindex="0"><code>pbrain explain 'count words in release.md'
+pbrain run 'count words in release.md' --consent</code></pre>
+        </div>
+        <p><code>explain</code> previews the planned read. <code>run</code> reads the current file and returns <strong>5</strong>. Edit the note and run the second command again. The result follows the text on disk.</p>
+      </section>
+      <section id="reuse">
+        <h2>Reuse in a thread</h2>
+        <p>Open the same <code>pbrain-notes</code> folder as a project in P3 Code. Select it as the working folder in a thread. The app uses its bundled engine. Any thread in this folder can run the verified Action.</p>
+        <p>In the desktop or terminal composer, enter <code>/brain help</code> to see available operations. Try the verified Action in this thread.</p>
+        <div class="snippet">
+          <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
+          <pre tabindex="0"><code>/brain run count words in release.md --consent</code></pre>
+        </div>
+        <p>To run the verified count from the shell, use <code>p3code status</code> to find the thread ID. Replace <code>7</code> below with that ID.</p>
+        <div class="snippet">
+          <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
+          <pre tabindex="0"><code>p3code brain run 7 'count words in release.md' --consent</code></pre>
+        </div>
+        <p>In either composer, use <code>/brain teach status --consent</code> to review the latest reply. It shows the command for that message. Choose <code>once</code> or <code>until-ready</code>. To end automatic checks, use <code>/brain teach stop --consent</code>.</p>
+        <h3>Ask for a count</h3>
+        <p>Type <strong>How many words are in release.md?</strong> in an idle desktop pane. Choose <strong>Review Action</strong>, check the file, then choose <strong>Run locally</strong>. Closing the review keeps your draft. Enter in the composer still sends it to the agent.</p>
+        <p>In either composer, try <code>/brain suggest How many words are in release.md? --consent</code>. To see all counts for a file, use <code>/brain menu release.md --consent</code>. Run <code>/brain pick MENU 1 --consent</code> with the ID and number from the preview. Zero skips the run. Each menu expires after five minutes or one use.</p>
+        <h3 id="project-skills">Turn a good reply into a project skill</h3>
+        <p>Suppose the last answer was <code>Restore drafts (SYNC-24)</code>. Open <strong>Actions → Skills</strong>, check the exchange and choose <strong>Suggest a skill</strong>. Look for a rule like “Write the title in sentence case and put the issue ID in parentheses at the end.” Discard the proposal if it tells the next agent to use that same ticket number.</p>
+        <p>Suggestions require a local model on port 8082 with structured JSON output. It sees the latest plain request and reply, plus the selected skill if you choose <strong>Improve</strong>. Check the text for private details before saving it.</p>
+        <p>Check the first line, too. A formatting skill can ask the agent to keep the original words and identifiers. A label or calculation can ask for just the answer. If you need an explanation or Markdown, discard a suggestion that rules it out.</p>
+        <p>In another thread for the same folder, choose <strong>Add to draft</strong>. You can edit the instructions before sending. To change the rule later, compare both versions under <strong>Improve</strong>. To go back, choose <strong>Undo</strong> on the saved revision and confirm.</p>
+        <p>In the terminal, enter <code>/brain skill status --consent</code>. Use the command beside a revision to load it into an unsent draft. <a href="./#skill-timing">See how often the model followed these rules.</a></p>
+        <h3>Write a skill by hand</h3>
+        <p>When a release check lives in one thread, the next reviewer can miss it. Save it as a project skill in the same directory, then look it up by name.</p>
+        <div class="snippet">
+          <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
+          <pre tabindex="0"><code>printf 'Test offline mode before tagging a release.\n' | pbrain learn skill release --consent
+pbrain skills release</code></pre>
+        </div>
+        <p>Use <code>/brain skills release --consent</code> to find the instruction in P3 Code. A saved skill is text for review. Saving it does not run a test or send it to a provider.</p>
+      </section>
+      <section id="improve">
+        <h2>Test a faster version</h2>
+        <p>Start with <code>pbrain history</code>. Find the active word count and replace <code>ID</code> below with its current revision number.</p>
+        <div class="snippet">
+          <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
+          <pre tabindex="0"><code>pbrain optimize ID --consent</code></pre>
+        </div>
+        <p>pBrain checks ten edge cases, including empty text, tabs and Unicode spaces. It then times both methods on nine new inputs. Every count must agree. To replace the original, the new method must win at least seven trials and cut the median time by more than 10%.</p>
+        <p>If <code>promoted</code> is true, future runs use the faster version. Otherwise, the original stays in place. You can inspect the returned revision and <a href="#controls">undo a change</a>. See the <a href="./#benchmarks">benchmarks</a> for timings on a local model.</p>
+      </section>
+      <section id="workspace">
+        <h2>Work with agents</h2>
+        <p>Pick a project and a provider for your first thread. In the desktop app, use <strong>Split</strong> to open another pane.</p>
+        <h3>Delegate a review</h3>
+        <p>Suppose one agent is changing the offline map cache. Select <strong>Delegate</strong> and choose whether to send recent context or just the task. Choose another provider, check the draft, then ask it to test what happens when the network drops.</p>
+        <p>By default both agents see the same files. For isolated edits, create a Git worktree in the desktop delegation dialog. It starts from the current commit, so uncommitted changes stay in the original checkout.</p>
+        <p>Choose <strong>Add reply to parent draft</strong> to bring the result back. Review it before sending. You can inspect the changes in Git from the same workspace.</p>
+        <h3>Edit a saved prompt</h3>
+        <p>Choose <strong>Save prompt for later</strong>. Open the prompt catalog and click the pencil beside the saved text. On iPhone, choose <strong>Prompts › Project drafts › Edit</strong>. The message you’re typing stays in place.</p>
+        <p>Use <strong>Save a copy</strong> to keep both versions. You can undo the latest edit or removal in that project for ten minutes on the same computer or a phone controlling it. <strong>Forget</strong> clears the recovery copy immediately.</p>
+        <h3>Sync two computers</h3>
+        <p>In <strong>Settings › Devices</strong>, choose your paired profile, check both addresses and click <strong>Sync now</strong>. Use the same unique project name on both computers to share saved drafts. Unsent typing stays on its own computer.</p>
+        <p>If you edit the same draft offline on both computers, both versions appear when you reconnect. Look for <strong>Parallel edit</strong>, remove the version you no longer need and sync again.</p>
+        <p>If both computers changed a setting, compare the two values and pick one. You can keep the Mac’s model order and Omarchy’s theme. Cancel before the last choice to leave both copies alone. If the connection drops, reconnect and click <strong>Sync now</strong> again.</p>
+        <h3>Prepare one run for OpenAir</h3>
+        <p>With the OpenAir plugin approved, review your prompt on the host. To let OpenAir start it once in thread 7, run <code>p3code openair-ready 7 30 &lt; prompt.txt</code>. Leave the command open and use its one-time code in <strong>launch</strong> within 30 seconds. Close the waiting command to cancel.</p>
+        <p>The plugin sees the thread number and status. The prompt and reply stay out of OpenAir. If you lose the confirmation, use <strong>inspect</strong> to check the turn. Stopping a turn needs a separate grant from the host.</p>
+        <h3>Check in from iPhone</h3>
+        <p>On the same Wi-Fi network, open <strong>Settings › Devices › iPhone on this network</strong> on your computer. Choose <strong>View only</strong> or <strong>Control from phone</strong>. Scan the code with the iPhone camera, check the address and tap <strong>Pair with computer</strong>. Keep the desktop app open.</p>
+        <p>Tap <a href="index.html#phone-agents"><strong>Agents</strong></a> in a chat to see its parent, siblings and children. Collapse a group to follow the running count. Open a thread to check the job and tap <strong>Stop</strong> if your connection can cancel it. Each chat keeps its own draft.</p>
+        <p>For runs started through that connection, tap <strong>Review tool request</strong> to check the prompt and the action the agent wants to take. Choose <strong>Allow once</strong> or <strong>Decline</strong>. Your draft stays put. On a configured gateway, the host must enable <code>--review-tools</code> with <code>--control</code>.</p>
+        <p>With control access, choose <strong>Prompts › Save for later</strong> on the phone. Reopen it in the project’s prompt catalog on desktop. Saving a draft sends nothing to the model.</p>
+        <p>After syncing two computers, reopen <strong>Prompts › Project drafts</strong> on the phone. If both computers edited the same draft offline, look for <strong>Parallel edit</strong>. The text you left in the editor stays on the phone.</p>
+        <p>Tap <strong>+</strong> beside the message to attach photos or files. You can send 16 files up to 50 MiB total, with a 10 MiB limit per image. <strong>Undo send</strong> returns the text and files to the editor. <strong>Save text only</strong> shares the words and keeps the files on your phone.</p>
+        <h3>When the computer sends first</h3>
+        <p>Tap <strong>Refresh</strong> and check the latest reply. <strong>Send draft</strong> sends just what’s in your editor. To pick a paused follow-up, empty the editor, tap <strong>Review</strong> and choose <strong>Take back</strong>. Check the attachments and send when you’re ready.</p>
+        <a class="text-link" href="index.html#phone-queue">See the phone screenshots</a>
+      </section>
+      <section id="keys">
+        <h2>Shortcuts</h2>
+        <p>Use Command in place of Ctrl in the Mac desktop app.</p>
+        <table>
+          <thead><tr><th>Action</th><th>Desktop</th><th>Terminal</th></tr></thead>
+          <tbody>
+            <tr><td>New pane</td><td>Ctrl+T</td><td>Ctrl+N</td></tr>
+            <tr><td>Switch panes</td><td>Ctrl+1 to 4</td><td>Tab</td></tr>
+            <tr><td>Zoom or restore</td><td>Ctrl+M</td><td>Ctrl+Z</td></tr>
+            <tr><td>Delegate</td><td>Ctrl+D</td><td>Ctrl+D</td></tr>
+            <tr><td>Reuse a prompt</td><td>Ctrl+K</td><td>Ctrl+P</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section id="controls">
+        <h2>Project controls</h2>
+        <p><strong>Scope.</strong> Each project folder has its own pBrain records. Different clients can use them by working in the same folder. Sharing a revision with another device requires an explicit export. Imported actions need fresh local verification.</p>
+        <p><strong>Review.</strong> Run <code>pbrain history</code> to find a revision, then <code>pbrain inspect ID</code> to see it. To roll back a record, use <code>pbrain undo ID --consent</code> with its current revision. This changes the record only. External changes to files remain.</p>
+        <p><strong>Privacy.</strong> The example runs locally. Cloud agents use their own services and can receive project context. Review provider permissions before granting access. Keep secrets out of saved notes.</p>
+      </section>
+    </article>
+  </main>
+  <footer><div class="wrap bar">
+    <a href="./" class="brand" aria-label="P3 Code"><img src="images/mark.png" alt="" width="109" height="52"></a>
+    <a href="./#how">How it learns</a><a href="./#code">Workspace</a><a href="./#faq">FAQ</a>
+    <a class="top" href="#top" aria-label="Back to top"><svg class="icon"><use href="icons.svg#up"/></svg></a>
+  </div></footer>
+</body>
+</html>

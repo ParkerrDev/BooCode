@@ -1,0 +1,687 @@
+#!/usr/bin/env python3
+"""Check local site links, published chart numbers and test counts offline."""
+import hashlib
+import json
+import math
+import re
+import runpy
+import subprocess
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from statistics import median
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parent.parent
+SITE = ROOT / "website"
+DATA = json.loads((SITE / "measurements.json").read_text())
+
+
+def check(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+class Page(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+        self.ids = {}
+        self.links = []
+        self.bars = []
+        self.caption = ""
+        self.feed(path.read_text())
+        self.close()
+
+    def handle_data(self, data):
+        if data.strip():
+            self.caption = data.strip()
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if name := attrs.get("id"):
+            check(name not in self.ids, f"{self.path} has duplicate #{name}")
+            self.ids[name] = attrs
+        for key in ("href", "src"):
+            if link := attrs.get(key):
+                self.links.append(link)
+        for key in ("aria-controls", "data-chart", "for"):
+            if target := attrs.get(key):
+                self.links.append("#" + target)
+        if tag == "progress":
+            self.bars.append((attrs["aria-label"], self.caption, float(attrs["value"]), float(attrs["max"])))
+
+    def check_links(self, pages):
+        for url in self.links:
+            link = urlsplit(url)
+            if link.scheme:
+                check(link.scheme == "https", f"Unsupported site URL {url}")
+                continue
+            path = self.path.parent / link.path if link.path else self.path
+            if path.is_dir():
+                path /= "index.html"
+            check(path.is_file(), f"Missing {url} in {self.path}")
+            if link.fragment:
+                if path in pages:
+                    ids = pages[path].ids
+                else:
+                    ids = {el.get("id") for el in ElementTree.parse(path).iter()}
+                check(link.fragment in ids, f"Missing target {url} in {self.path}")
+
+
+def measured(rows, key, group, metric):
+    return median(row[metric] for row in rows if row.get(key) == group)
+
+
+def check_caption(name, caption, score, scale):
+    label = re.fullmatch(r"([\d,]+(?:\.\d+)?)(?:%| (?:ms|s|MiB)| / (\d+))?", caption)
+    check(label, f"{name} has an unreadable label {caption}")
+    number = label[1].replace(",", "")
+    precision = len(number.partition(".")[2])
+    check(abs(float(number) - score) <= 0.5 * 10 ** -precision + 1e-9,
+          f"{name} shows {caption}, data gives {score}")
+    if label[2]:
+        check(int(label[2]) == scale, f"{name} shows {caption}, data gives {scale} cases")
+
+
+def desktop_input():
+    args = [ROOT / "bin/input-results", SITE / "desktop-input.jsonl", "--verify"]
+    report = json.loads(subprocess.check_output(args))
+    plots = subprocess.check_output([*args, "--plots"], text=True)
+    html = (SITE / "index.html").read_text()
+    check(html.count(plots) == 1, "Desktop chart controls differ from measured runs")
+    segment = html.partition('<div id="desktop-input" data-timing>')[2].partition('<div id="e3"')[0]
+    check(plots in segment, "Desktop plots under the wrong tab")
+    claim = "P3 Code had lower launch and typing times at the 95th percentile in both groups."
+    check((claim in segment) == report["passed"], "Unsupported desktop comparison")
+    pooled = report["pooled"]
+    ready, ref = (pooled[app]["ready_ms"]["median"] for app in ("p3", "t3"))
+    saving = 1-pooled["p3"]["pss_kib"]["median"]/pooled["t3"]["pss_kib"]["median"]
+    check(f"P3 Code took {ready:,.0f} ms and T3 Code 0.1.16 took {ref:,.0f} ms" in html,
+          "Desktop headline timings changed")
+    check(f"<b>{saving:.0%}</b>less idle memory" in html, "Desktop memory headline changed")
+    for field in ("ready_ms", "type_ms", "key_ms", "capture_ms", "pss_kib", "idle_cpu"):
+        values = [pooled[app][field]["median"] for app in ("p3", "t3")]
+        scale = 1024 if field == "pss_kib" else 1
+        for value in values:
+            yield value / scale, (max(values) / scale) or 1
+
+
+def terminal_input():
+    args = [ROOT/"bin/input-results", SITE/"e3-terminal.jsonl", "--terminal", "--updated", "--verify"]
+    report = json.loads(subprocess.check_output(args))
+    plots = subprocess.check_output([*args, "--plots"], text=True)
+    html = (SITE/"index.html").read_text()
+    segment = html.partition('<div id="e3" data-timing hidden>')[2].partition('<div id="desktop"')[0]
+    check(html.count(plots) == 1 and plots in segment, "E3 charts differ from the measured runs")
+    claim = "P3 Code met all five timing targets in both groups."
+    check((claim in segment) == report["passed"], "Unsupported E3 comparison")
+    earlier = json.loads(subprocess.check_output(
+        [ROOT/"bin/input-results", ROOT/"website/e3-original.jsonl", "--terminal", "--verify"]))
+    losses = sum(g["outcomes"]["key_ms.p95"] == "e3" for g in earlier["groups"])
+    check(losses == 1 and "E3 was faster on the last letter in one group" in segment,
+          "Missing original keyboard loss")
+    pooled = report["pooled"]
+    for field in ("launch_ms", "palette_ms", "query_ms", "key_ms", "pss_kib", "idle_cpu"):
+        values = [pooled[app][field]["median"] for app in ("p3", "e3")]
+        scale = 1024 if field == "pss_kib" else 1
+        for value in values:
+            yield value / scale, (max(values) / scale) or 1
+
+
+def bars(page):
+    for target, run in DATA["tuning"].items():
+        for split in ("arms", "held_out"):
+            for key in (run["decision"]["winner"], "base"):
+                record = next(row for row in run[split] if row["id"] == key)
+                score, total = record["passed"], record["total"]
+                yield (round(100 * score / total), 100) if target == "hermes" else (score, total)
+    for dataset, fields in (
+        ("replay", ("calls", "tokens", "verified", "median_us", "p95_us", "elapsed_ms")),
+        ("offline", ("median_us", "p95_us", "calls")),
+    ):
+        for field in fields:
+            values = []
+            for mode in ("full", "provider", "memory", "skills"):
+                trials = [r[field] for r in DATA[dataset] if r.get("mode") == mode]
+                check(len(trials) == 3, f"Incomplete {dataset} {mode}")
+                values.append(median(trials) / 1000 if field.endswith(("_ms", "_us")) else sum(trials))
+            for value in values:
+                yield value, 720 if field == "verified" else max(values)
+    selector = DATA["selector"]
+    count = selector["cases"]
+    check(selector["split"] == "held_out" and count == 32, "Wrong selector split")
+    groups = [[r for r in selector["rows"] if r["mode"] == mode] for mode in ("number", "expanded")]
+    for group in groups:
+        check([r["case"] for r in group] == list(range(count)), "Unpaired selector inputs")
+        check(sum(r["expected"] == 0 for r in group) == count // 2, "Unbalanced selector inputs")
+    check(all(a["expected"] == b["expected"] for a, b in zip(*groups)), "Unequal selector tasks")
+    for metric in (lambda rows: sum(r["input"] + r["output"] for r in rows),
+                   lambda rows: median(r["select_us"] for r in rows) / 1000):
+        values = [metric(group) for group in groups]
+        for value in values:
+            yield value, max(values)
+    for group in groups:
+        yield sum(r["selected"] == r["expected"] for r in group), count
+    yield from routing_bars()
+    requests = runpy.run_path(str(ROOT/'bin/request-results'))
+    scores = requests['verified']()
+    table = requests['examples']()
+    check([len(table[group]) for group in ('added','kept','skipped')] == [34,48,82],
+          'Different request groups')
+    raw = page.path.read_text().partition('<script id="request-data" type="application/json">')[2]
+    check(json.loads(raw.partition('</script>')[0]) == table, 'Displayed request differs from the run')
+    list(requests['paired']())
+    for key in ('hits','skips'):
+        for run in ('linux','before'):
+            yield scores[run][key], 82
+    yield from desktop_input()
+    yield from terminal_input()
+    for dataset, key, names, fields in (
+        ("desktop", "app", ("pb", "t3"), ("map_ms", "heading_ms", "pss_kib")),
+        ("terminal", "app", ("pb", "herdr"), ("start_ms", "key_ms", "pss_kib")),
+        ("fork", "program", ("OmarchyCode", "T1 Code"), ("launch_to_search", "query_echo", "idle_pss")),
+        ("fresh", "arm", ("bs", "opencode"), ("tokens_per_success", "seconds", "peak_rss_kib")),
+        ("archive", "arm", ("pbrainshell", "pi", "minion", "hax"), ("tokens_per_success", "seconds", "peak_rss_kib")),
+    ):
+        if dataset == 'fresh':
+            yield from check_composers(page)
+        for field in fields:
+            if dataset == "fork":
+                rows = [r for r in DATA[dataset] if r["metric"] == field]
+                values = [median(r["samples"]) for name in names for r in rows if r[key] == name]
+            else:
+                values = [measured(DATA[dataset], key, name, field) for name in names]
+            scale = 1024 if field.endswith(("_kib", "_pss")) else 1
+            for value in values:
+                yield value / scale, max(values) / scale
+
+
+def routing_bars():
+    reference = None
+    for phase in ("first", "regression"):
+        run = DATA["routing"][phase]
+        check(run["cases"] == 40 and len(run["rows"]) == 120, "Wrong routing sample")
+        scores = []
+        for mode in ("suggest", "consult", "number"):
+            rows = [r for r in run["rows"] if r["mode"] == mode]
+            check([r["case"] for r in rows] == list(range(40)), "Unpaired routing inputs")
+            expected = [r["expected"] for r in rows]
+            if reference is None:
+                reference = expected
+            check(expected == reference and expected.count(0) == 20, "Unbalanced routing inputs")
+            check(all(not r["correct"] or r["expected"] == r["selected"] for r in rows),
+                  "A wrong digit received credit")
+            scores.append((sum(r["correct"] for r in rows if r["expected"]),
+                           sum(r["correct"] for r in rows if not r["expected"]),
+                           sum(r["input"] + r["output"] for r in rows)))
+            summary = run["metrics"][mode]
+            check(scores[-1] == (summary["matches"], summary["skips"],
+                                 summary["input"] + summary["output"]), "Routing totals differ")
+        if phase == "first":
+            for index, values in enumerate(zip(*scores)):
+                for value in values:
+                    yield value, max(values) if index == 2 else 20
+
+
+def proof_count(homepage, results):
+    suite = (ROOT / "bin/test").read_text()
+    files = re.findall(r"^bend (proofs/[\w-]+\.bend) --verdict$", suite, re.M)
+    check(len(set(files)) == len(files) == results["bend"] > 0, "Bend suite changed")
+    laws = [name for file in files for name in
+            re.findall(r"^law (\w+):$", (ROOT / file).read_text(), re.M)]
+    check(len(set(laws)) == len(laws) > 0, "Missing or duplicate Bend laws")
+    guide = (ROOT / "proofs/README.md").read_text()
+    for name in laws:
+        check(re.search(rf"^\| [\w, ]*\b{name}\b.*\]\(.*\.(?:rs|sh)\)", guide, re.M),
+              f"Missing regression mapping for {name}")
+    for label, path in re.findall(r"\[([^\]]+)\]\(([^)]+\.(?:rs|sh))\)", guide):
+        test = ROOT / "proofs" / path
+        check(test.is_file(), f"Missing regression file {path}")
+        if test.suffix == ".rs" and label.isidentifier():
+            check(f"fn {label}(" in test.read_text(), f"Missing regression {label}")
+    check(f'id="law-count">{len(laws)}<' in homepage.path.read_text(), "Wrong Bend law count")
+    return len(laws)
+
+
+def check_rewind(homepage, release):
+    path = SITE/"rewind.json"
+    expected = release["sha256"]["timings"]["website/rewind.json"]
+    check(hashlib.sha256(path.read_bytes()).hexdigest() == expected, "Rewind records changed")
+    data = json.loads(path.read_text())
+    count = 0
+    for key, name in (("linux", "Omarchy"), ("mac", "macOS")):
+        slow = []
+        for group in data[key]["groups"]:
+            timings = [s for s in group["samples"] if not s["warmup"]]
+            count += len(timings)
+            long = sorted(s["elapsed"] for s in timings if s["messages"] == 1000)
+            check(len(long) == 20 and len(timings) == 40, "Unexpected rewind sample count")
+            slow.append(long[math.ceil(.95 * len(long)) - 1])
+        check(f"{max(slow):.2f} ms on {name}" in homepage, f"Rewind timing changed for {name}")
+    check(f"{count} timed rewinds" in homepage, "Rewind trial count changed")
+
+
+def check_choice_study(page):
+    bench = runpy.run_path(str(ROOT/'bin/bench-choices'))
+    subprocess.run([ROOT/'bin/bench-choices'], check=True, stdout=subprocess.DEVNULL)
+    cases = json.loads((ROOT/'docs/choices-linux.json').read_text())['cases']
+    raw = page.path.read_text().partition('<script id="pick-data" type="application/json">')[2]
+    data = json.loads(raw.partition('</script>')[0])
+    check(set(data) == set(cases), 'Missing pick study pattern')
+    for case, row in cases.items():
+        sequence = list(map(int, row['responses']))
+        short = [bench['estimate'](sequence[max(0,i-8):i]) for i in range(5, len(sequence))]
+        expect = [row['estimates'][5:], short, bench['score'](case, row)]
+        check(data[case] == expect, 'Different pick history for ' + case)
+
+
+def check_composers(page):
+    runner = ROOT/"bin/composer-results"
+    results = runpy.run_path(str(runner))
+    snippet = subprocess.check_output([runner, "--html"], text=True)
+    check(page.path.read_text().count(snippet) == 1, "Composer controls differ from recorded trials")
+    checks = json.loads((ROOT/"docs/composer-checks.json").read_text())
+    for ref in checks["runs"]:
+        report = results["verified"](ref)
+        for key, *_ in results["CHARTS"]:
+            pair = results["chart_values"](report, key)
+            for row in pair:
+                yield row[0], max(p[0] for p in pair) or 1
+
+
+def current_run():
+    run = json.loads((ROOT/"docs/draft-restart-checks.json").read_text())
+    update = json.loads((ROOT/"docs/browser-grant-checks.json").read_text())
+    check(update["rust"] == run["bin/test"] and update["suites"] == run["suites"],
+          "Browser release has a different set of Rust tests")
+    changed = run["inputs"].keys() & update["inputs"].keys()
+    check(changed == {"bin/check-website", "bin/check-update", "bin/package-update",
+                      "bin/update-linux", "integrations/run", "bin/goal", "tests/goal.py",
+                      "docs/installed-checks.json", "docs/phone-recovery-checks.json"},
+          "Unexpected replacement of test inputs")
+    run["inputs"].update(update["inputs"])
+    for target in ("linux", "mac"):
+        host = update[target]
+        check(host["registration_matches"] and host["follow_listed"] and
+              host["sha256"] != host["prior_sha256"], "Missing browser host update on "+target)
+        for name, digest in host["assets"].items():
+            check(digest == run["inputs"]["integrations/browser/extension/"+name],
+                  "Installed browser file changed on "+target)
+    trial = update["brave"]
+    check(update["linux"]["assets"] == update["mac"]["assets"] and
+          len(update["linux"]["assets"]) == 6 and
+          trial["host_sha256"] == update["linux"]["sha256"] and
+          trial["approved_visits"] == 1 and len(set(trial["checks"])) == 9 and
+          44.9 < trial["timing"]["expiry_s"] < 52, "Incomplete granted tab checks")
+    activation = json.loads((ROOT/"docs/activation-checks.json").read_text())
+    desktop = activation["desktop"]
+    installed = desktop["installed"]
+    check(all(installed[key] == run["release_files"]["linux"][key]
+              for key in ("omarchycode", "omarchycode-desktop")) and
+          installed["omarchy-notification-send"] == run["inputs"]["omarchy/crash/omarchy-notification-send"] and
+          desktop["reports"] == desktop["saved_drafts"] == 2 and
+          desktop["messages"] == desktop["live_turns"] == desktop["fixture_calls"] == 0,
+          "Crash review changed build, sent a repair or lost a draft")
+    skills = json.loads((ROOT/"docs/skill-output-checks.json").read_text())
+    check(skills["previous"] == run["release_files"] and
+          skills["rust"] == run["bin/test"] and skills["suites"] == run["suites"],
+          "Skill release tests or baseline changed")
+    changes = set(skills["inputs"]) & set(run["inputs"])
+    check(changes == {"bin/check-website", "bin/goal", "bin/skill-results", "bin/test",
+                      "docs/installed-checks.json", "docs/phone-recovery-checks.json",
+                      "docs/installed-sync.json", "docs/installed-history.json",
+                      "src/brain/skills/model.rs", "tests/goal.py", "tests/phone_trio.py", "tests/website.cjs",
+                      "website/index.html", "website/docs.html"},
+          "Unexpected replacement of skill release inputs")
+    run["inputs"].update(skills["inputs"])
+    run["release_files"] = skills["release_files"]
+    run["frame_hashes"] = skills["frame_hashes"]
+    phone = json.loads((ROOT/"docs/phone-agent-checks.json").read_text())
+    for name in ("installed-checks.json", "phone-recovery-checks.json"):
+        saved = ROOT/"docs/skill-output-release"/name
+        check(hashlib.sha256(saved.read_bytes()).hexdigest() == skills["inputs"]["docs/"+name],
+              "Prior skill release changed at "+name)
+    check(phone["inputs"].keys() & run["inputs"].keys() == {
+        "bin/check-website", "bin/goal", "tests/goal.py", "tests/website.cjs", "tests/phone_trio.py",
+        "docs/installed-checks.json", "docs/phone-recovery-checks.json", "remote/phone/src/view.rs",
+        "website/measurements.json", "website/index.html", "website/docs.html", "website/site.js",
+        "website/style.css",
+    }, "Unexpected replacement of phone test inputs")
+    run["inputs"].update(phone["inputs"])
+    record = json.loads((ROOT/"docs/phone-agent-release/phone-recovery-checks.json").read_text())
+    suite, = [row for row in run["suites"]["workspace"] if "omarchycode_phone)" in row["target"]]
+    count = record["regressions"]["workspace_phone_tests"]
+    check(count == record["regressions"]["mac_phone_tests"] and
+          count - suite["passed"] == len(set(phone["new_cases"])) > 0,
+          "Phone suite totals changed")
+    run["rust_workspace"] += count - suite["passed"]
+    run["bin/test"]["rust_passed"] += count - suite["passed"]
+    suite["passed"] = count
+    check(run["suites"] == phone["suites"] and run["bin/test"] == phone["rust"],
+          "Check the full Rust test run after the phone update")
+    return run
+
+
+def check_title_choices(section):
+    rows = json.loads((SITE/"title-choices.json").read_text())
+    installed = json.loads((ROOT/"docs/installed-checks.json").read_text())
+    check(rows["binary"] == installed["release_files"]["linux"]["omarchycode"]
+          and rows["model"] == "qwen4-35b-a3b-geode-q4i", "Wrong title selector build")
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(ROOT/"tests"))
+    try:
+        tests = runpy.run_path(str(ROOT/"tests/title_choices.py"))
+    finally:
+        sys.path.pop(0)
+    expected = list(tests["HELD_OUT"])
+    expected.extend((tests["PROMPT"]+x, 4, y) for x, y, _ in tests["CASES"])
+    check(rows["skipped"] == list(tests["SKIP"]), "Different title skip cases")
+    for row, case in zip(rows["cases"], expected, strict=True):
+        check((row["prompt"], row["digit"], row["expected"]) == case, "Changed naming request")
+        for path in ("suggest", "consult"):
+            result = row[path]
+            check(result["correct"] is True and 0 < result["selection_ms"] < result["ms"],
+                  "Different naming decision")
+        local, vote = row["suggest"], row["consult"]
+        check(local["input_tokens"] == local["output_tokens"] == 0
+              and vote["input_tokens"] > 0 and vote["output_tokens"] == 2,
+              "Different token count for one digit")
+    check(f"all {len(expected)} names" in section and "two output tokens" in section,
+          "Stale naming selector summary")
+
+
+def title_run(prior):
+    """Validate new render and test results without relabelling earlier measurements."""
+    for name in ("installed-checks.json", "phone-recovery-checks.json",
+                 "installed-history.json", "installed-sync.json"):
+        saved = ROOT/"docs/phone-agent-release"/name
+        check(hashlib.sha256(saved.read_bytes()).hexdigest() == prior["inputs"]["docs/"+name],
+              "Changed archived phone results at "+name)
+    data = json.loads((ROOT/"docs/title-checks.json").read_text())
+    check(data["previous"] == prior["release_files"], "Wrong previous title build")
+    check(data["configured"] == prior["cases"], "Configured tests changed")
+    workflows = json.loads((ROOT/"docs/title-workflows.json").read_text())
+    goal = runpy.run_path(str(ROOT/"bin/goal"))
+    goal["check_skill_release"](workflows, data["release_files"])
+    goal["delivery_results"](workflows["races"], data)
+    goal["check_rewind_samples"](
+        json.loads((ROOT/"docs/title-rewind.json").read_bytes()),
+        hashlib.sha256((ROOT/"bin/bench-rewind").read_bytes()).hexdigest(),
+        data["release_files"],
+    )
+    for platform in ("linux", "mac"):
+        check(data["upgrades"][platform] == {
+            "previous": prior["release_files"][platform]["omarchycode"],
+            "current": data["release_files"][platform]["omarchycode"],
+            "parallel_opens": 8, "preserved": 2, "after_rollback": 4,
+            "restored": "Show CI (DEV-1)",
+        }, "Check the release title upgrade on "+platform)
+    changed = set(prior["inputs"]) & set(data["inputs"])
+    check(changed == {
+        "docs/installed-checks.json", "docs/phone-recovery-checks.json",
+        "docs/installed-history.json", "docs/installed-sync.json",
+        "tests/action_learning_desktop.py", "bin/check-mac", "bin/test", "tests/goal.py",
+        "bin/goal", "tests/website.cjs", "bin/check-website", "website/site.js",
+        "website/style.css", "website/index.html", "bin/skill-results", "website/docs.html",
+        "bin/request-results", "website/measurements.json",
+    }, "Unexpected replacement of release title inputs")
+    for group, names in data["new_cases"].items():
+        matches = [r for r in prior["suites"]["workspace"] if r["target"] == group]
+        check(len(matches) == 1 and len(set(names)) == len(names) > 0, "Wrong title test group")
+        matches[0]["passed"] += len(names)
+        prior["rust_workspace"] += len(names)
+        prior["bin/test"]["rust_passed"] += len(names)
+    check(data["rust"] == prior["bin/test"] and data["suites"] == prior["suites"],
+          "Wrong Rust results after release title changes")
+    prior["inputs"].update(data["inputs"])
+    prior["release_files"] = data["release_files"]
+    prior["frame_hashes"] = data["frame_hashes"]
+    return prior
+
+
+def main():
+    pages = {path: Page(path) for path in SITE.glob("*.html")}
+    for page in pages.values():
+        page.check_links(pages)
+    for filename in SITE.glob("*.js"):
+        subprocess.run(["node", "--check", filename], check=True)
+    for asset in re.findall(r"url\(([^)]+)\)", (SITE / "style.css").read_text()):
+        check((SITE / asset).is_file(), f"Missing stylesheet asset {asset}")
+    homepage = pages[SITE / "index.html"]
+    check_choice_study(homepage)
+    run = json.loads((ROOT / "docs/live-phone-checks.json").read_text())
+    sample = json.loads((ROOT / "docs/phone-files-checks.json").read_text())["transfer"]
+    check(DATA["checks"]["transfer"] == sample, "Upload measurements changed")
+    check(len(sample["ms"]) == sample["verified"] == sample["duplicates_rejected"] == 5,
+          "Unexpected transfer result")
+    check(median(sample["ms"]) == sample["median_ms"] and
+          f'The median was <strong>{sample["median_ms"]} ms</strong>' in homepage.path.read_text(),
+          "Check the upload median")
+    expected = list(bars(homepage)) + [(value, 100) for value in sample["ms"]]
+    review = SITE / "tool-review.json"
+    check(hashlib.sha256(review.read_bytes()).hexdigest() == run["sha256"]["sources"]["website/tool-review.json"],
+          "Tool review measurements changed")
+    trials = json.loads(review.read_text())
+    medians = []
+    for key, stage in (("linux","before"), ("linux","hosts"), ("mac","before"), ("mac","hosts")):
+        trial = trials[stage][key]
+        check(len(trial["trials"]) == 20 and
+              [r["allow"] for r in trial["trials"]] == [False, True] * 10,
+              "Incomplete tool review trials")
+        ms = median(r["observed_ms"] for r in trial["trials"])
+        check(ms == trial["median_observed_ms"] and ms > 0, "Invalid decision median")
+        medians.append(ms)
+    expected.extend((ms, max(medians)) for ms in medians)
+    run = json.loads((ROOT / "docs/preference-recovery-checks.json").read_text())
+    raw = (SITE / "sync.json").read_bytes()
+    check(hashlib.sha256(raw).hexdigest() == run["sha256"]["sources"]["website/sync.json"],
+          "Sync measurements changed")
+    sync = json.loads(raw)["runs"]
+    check(len(sync) == 3, "Missing recovery trial")
+    cap = math.ceil(max(trial["recovery_ms"] for trial in sync) / 50) * 50
+    expected.extend((trial["recovery_ms"], cap) for trial in sync)
+    for route in ("primary", "fallback"):
+        ms = [v for trial in sync for v in trial[route]["samples_ms"]]
+        check(len(ms) == 30 and f"{median(ms):.1f} ms" in homepage.path.read_text(),
+              f"Incorrect {route} route median")
+    raw = (SITE / "drafts.json").read_bytes()
+    check(hashlib.sha256(raw).hexdigest() == run["sha256"]["sources"]["website/drafts.json"],
+          "Draft measurements changed")
+    draft_trials = json.loads(raw)
+    for key in ("reconnect_ms", "remove_ms", "undo_ms", "race_ms"):
+        times = [[row[key] for row in draft_trials[mode]] for mode in ("concurrent", "sequential")]
+        check(all(len(group) == 3 and all(math.isfinite(t) and t > 0 for t in group)
+                  for group in times), "Missing draft trials")
+        scores = list(map(median, times))
+        expected.extend((t,max(scores)) for t in scores)
+    gateway = draft_trials["gateway_comparison"]["median_ms"]
+    for key in ("primary", "fallback", "retry"):
+        scores = [gateway[mode][key] for mode in ("previous", "current")]
+        expected.extend((t,max(scores)) for t in scores)
+    lesson = (SITE / "learning.json").read_bytes()
+    record = json.loads((ROOT/"docs/action-learning-checks.json").read_text())
+    check(hashlib.sha256(lesson).hexdigest() == record["sha256"]["sources"]["website/learning.json"],
+          "Learning measurements changed")
+    learning = json.loads(lesson)["runs"]
+    for host in ("linux", "mac"):
+        check(learning[host]["build"] == record["sha256"]["installed_" + host], "Unexpected host")
+    for phase in ("approve_ms", "second_turn_ms", "replay_ms"):
+        trials = [learning[name][phase] for name in ("linux", "mac")]
+        check(all(len(row)==20 and all(math.isfinite(t) and t>0 for t in row) for row in trials),
+              "Missing Action timings")
+        middle = [median(row) for row in trials]
+        expected.extend((t,max(middle)) for t in middle)
+    naming = (SITE / "naming.json").read_bytes()
+    report = json.loads((ROOT/"docs/naming-checks.json").read_text())["sha256"]
+    check(hashlib.sha256(naming).hexdigest() == report["sources"]["website/naming.json"],
+          "Naming measurements changed")
+    dataset = json.loads(naming)
+    live = dataset["live"]
+    comparisons = live["comparison"]
+    check(live["binary"] == report["installed_linux"]["omarchycode"], "Wrong naming client")
+    check(len(comparisons) == 9 and len(live["teaching"]) == 8, "Missing naming answers")
+    page = homepage.path.read_text()
+    def tokens(rows):
+        return sum(r["input_tokens"]+r["output_tokens"] for r in rows)
+    check(f'another {tokens(live["teaching"]):,} tokens' in page, "Wrong teaching cost")
+    scores = []
+    for method in ("model", "consult", "suggest", "direct"):
+        rows = [r[method] for r in comparisons]
+        hits = sum(r["correct"] for r in rows)
+        check(hits == (3 if method == "model" else 9), "Wrong naming accuracy")
+        if method in ("model", "consult"):
+            check(f'used {tokens(rows):,}' in page, "Incorrect name token count")
+        scores.append(median(r["ms"] for r in rows))
+    expected.extend((score,max(scores)) for score in scores)
+    for key in ("selection_ms","dispatch_ms"):
+        scores = []
+        for host in ("linux","mac"):
+            trial = dataset["runs"][host]
+            check(trial["binary"] == report["installed_"+host]["omarchycode"], "Wrong name build")
+            times = trial["samples"][key]
+            check(len(times)==180 and all(t > 0 for t in times), "Invalid name observations")
+            scores.append(median(times))
+        expected.extend((score,max(scores)) for score in scores)
+    branches = runpy.run_path(str(ROOT/"bin/branch-results"))["verify"]()
+    times = branches["metrics"]
+    scores = [times[k] for k in ("model_ms", "reviewed_ms", "ms")]
+    expected.extend((n, branches["total"]) for n in (branches["exact"], branches["total"]))
+    expected.extend((score, max(scores)) for score in scores)
+    section = page.split('id="branch-timing"')[1].split('</details>')[0]
+    for fact in (f'Qwen used {branches["tokens"]:,} tokens',
+                 f'Teaching took {branches["teaching"]:,} tokens',
+                 f'skipped all {branches["skipped"]} requests',
+                 f'another {branches["pilot"]:,} tokens'):
+        check(fact in section, "Stale branch results")
+    titles = runpy.run_path(str(ROOT/"bin/title-results"))["verify"]()
+    expected.extend((n, titles["total"]) for n in (titles["exact"], titles["total"]))
+    expected.extend((v, max(titles["times"])) for v in titles["times"])
+    section = page.split('id="title-timing"')[1].split('</details>')[0]
+    check_title_choices(section)
+    for fact in (f'used {titles["tokens"]:,} tokens', f'Teaching took {titles["teaching"]:,} tokens',
+                 f'another {titles["pilot"]:,} tokens'):
+        check(fact in section, "Stale release title results")
+    retry = runpy.run_path(str(ROOT / "bin/retry-results"))
+    subprocess.run([ROOT/'bin/retry-results'], check=True, stdout=subprocess.DEVNULL)
+    data = json.loads((SITE/'retry-paired.json').read_bytes())
+    runs = retry['matched'](data, retry['read']('pre-retry-checks.json')['release_files']['linux'],
+                            retry['read']('retry-release-checks.json')['release_files']['linux'], 3)
+    before, after = (runs[k][1] for k in ('before', 'linux'))
+    times = [retry['quantiles'](column) for column in (before, after)]
+    scale = max(p95 for _, p95 in times)
+    for pair in zip(*times, strict=True):
+        expected.extend((value, scale) for value in pair)
+    faster = sum(y < x for x, y in zip(before, after, strict=True))
+    section = page.split('id="retry-timing"')[1].split('</details>')[0]
+    check(f'faster on {faster} of {len(before)} counts' in section, 'Wrong paired win count')
+    subprocess.run([ROOT/'bin/skill-results'], check=True, stdout=subprocess.DEVNULL)
+    review = runpy.run_path(str(ROOT/'bin/skill-results'))
+    samples = review['update_samples'](json.loads((ROOT/'docs/phone-agent-release/installed-checks.json').read_bytes()))
+    scores = [review['metrics'](samples, stage) for stage in ('before', 'release')]
+    for data in scores:
+        expected.extend((score, data['count']) for score in data['exact'])
+    tokens = [sum(t['learned']['input_tokens'] for t in data['trials']) for data in scores]
+    expected.extend((n, max(tokens)) for n in tokens)
+    for sample in ('skill-transfer-first.json', 'skill-transfer.json', 'skill-transfer-third.json', 'skill-transfer-fourth.json', 'skill-transfer-fifth.json'):
+        skills = json.loads((SITE/sample).read_bytes())
+        requests = [t for r in skills['runs'] for p in r['phases'] for t in p['trials']]
+        check(len(requests) == 18, 'Missing skill observations')
+        for key in ('plain', 'written', 'learned'):
+            expected.append((sum(t[key]['text'] == t['expected'] for t in requests), len(requests)))
+    escape = (SITE/'escape-draft.json').read_bytes()
+    check(escape == (ROOT/'docs/escape-draft.json').read_bytes(), 'Wrong repeated Escape trials')
+    for stage in ('before', 'release'):
+        rows = list(json.loads(escape)[stage].values())
+        check(len(rows) == 3 and all(r['provider_calls'] == 1 and r['draft_preserved'] for r in rows),
+              'A draft or provider call changed')
+        expected.append((sum(row['finished'] for row in rows), len(rows)))
+    interrupted = json.loads((SITE/'countdown.json').read_bytes())
+    active = interrupted.pop('active_turn')
+    source = 'tests/active_turn_desktop.py'
+    check(interrupted['sources'].pop(source) == hashlib.sha256((ROOT/source).read_bytes()).hexdigest(),
+          'Changed active turn fixture')
+    check(interrupted == json.loads((ROOT/'docs/countdown-recovery.json').read_bytes()),
+          'Wrong desktop restart trials')
+    check(active['binary'] == interrupted['release'][0]['desktop_sha256']
+          and active['same_process'] is True and active['provider_calls'] == 1 and active['messages'] == 2
+          and active['ticks_after'] > active['ticks_before'] > 0 and active['restored_draft'] is True
+          and active['withdrawn_in_catalog'] is False, 'The original provider did not finish alone')
+    for key in ('before', 'release'):
+        expected.append((sum(t['recovered'] for t in interrupted[key]), len(interrupted[key])))
+    drafts = (SITE/'draft-restarts.json').read_bytes()
+    check(drafts == (ROOT/'docs/draft-restarts.json').read_bytes(), 'Wrong private draft tests')
+    for stage in ('before', 'release', 'retry'):
+        rows = list(json.loads(drafts)[stage].values())
+        check(len(rows) == 3 and all(not (r['messages'] or r['prompts'] or r['provider_calls'])
+                                     for r in rows), 'An editor sent a private draft')
+        expected.append((sum(r['saved'] and r['cleared'] and r['editable'] for r in rows), len(rows)))
+    first = (SITE/'first-send.json').read_bytes()
+    check(first == (ROOT/'docs/first-send.json').read_bytes(), 'Changed first send trials')
+    for stage in ('before','release'):
+        trials = [case for host in json.loads(first)[stage].values() for case in host.values()]
+        check(len(trials) == 5, 'Incomplete first send trials')
+        expected.append((sum(case['draft_restored'] is True and
+                             case['messages'] == case['prompts'] == case['provider_calls'] == 0
+                             for case in trials), len(trials)))
+    delivery = (SITE/'phone-delivery.json').read_bytes()
+    installed = json.loads((ROOT/'docs/installed-checks.json').read_text())
+    previous = json.loads((ROOT/'docs/browser-release-checks.json').read_text())
+    check(hashlib.sha256(delivery).hexdigest() == previous['phone_delivery']
+          and delivery == (ROOT/'docs/phone-delivery.json').read_bytes(), "Changed phone delivery trials")
+    races = json.loads(delivery)['clients']
+    for host in ('linux', 'mac'):
+        record = races[host]
+        check(len(record['trials']) == record['calls'] == record['prompts'] ==
+              record['lost_ack_rejections'] == 20, "Phone delivery totals changed")
+    timings = [median(row[metric] for row in races[host]['trials'])/1000
+               for metric in ('ack_us', 'rejected_us') for host in ('linux', 'mac')]
+    scale = max(5, 5 * math.ceil(max(timings)/5))
+    expected.extend((ms, scale) for ms in timings)
+    check(len(homepage.bars) == len(expected), "The measured series and chart bars differ in length")
+    for (name, caption, value, maximum), (score, scale) in zip(homepage.bars, expected, strict=True):
+        check_caption(name, caption, score, scale)
+        for actual, wanted in ((value, score), (maximum, scale)):
+            check(math.isclose(actual, wanted, rel_tol=0.0001, abs_tol=0.0005),
+                  f"{name} shows {actual}, data gives {wanted}")
+    check_rewind(homepage.path.read_text(), json.loads((ROOT / "docs/rewind-checks.json").read_text()))
+    run = title_run(current_run())
+    for name, digest in run["inputs"].items():
+        check(hashlib.sha256((ROOT/name).read_bytes()).hexdigest() == digest,
+              "Changed test evidence at "+name)
+    check(run["release_files"] == installed["release_files"], "Installed builds changed")
+    for group, suites in run["suites"].items():
+        check(sum(r["passed"] for r in suites) == run["rust_"+group], "Wrong Rust subtotal")
+    extras = [name for cases in run["cases"].values() for name in cases]
+    ignored = sum(r["ignored"] for suites in run["suites"].values() for r in suites)
+    check(len(set(extras)) == len(extras) == ignored == run["bin/test"]["ignored"],
+          "Missing separately configured Rust tests")
+    frames = run["frame_hashes"]
+    check(frames["linux"].keys() == frames["mac"].keys() and
+          {host:len(rows) for host,rows in frames.items()} == run["desktop_renders"],
+          "The installed builds rendered different samples")
+    results = run["bin/test"]
+    check(sum(run["additional_runs"].values()) == results["ignored_passed_separately"]
+          == results["ignored"], "Incomplete extra test coverage")
+    check(run["date"] == DATA["checks"]["date"], "Wrong test date")
+    checks = DATA["checks"]
+    check(checks["render_images"] == min(run["desktop_renders"].values()), "Desktop render count changed")
+    initial, again = json.loads((ROOT / "docs/desktop-phone-checks.json").read_text())["migration_rehearsal"]
+    check(initial["imported"] == checks["imported_messages"] and again["imported"] == 0, "Wrong import totals")
+    for figure in [f'{initial["imported"]:,}', checks["render_images"], len(list((ROOT / "bin").glob("check-*")))]:
+        check(f'<b>{figure}</b>' in homepage.path.read_text(), f"Missing test figure {figure}")
+    check(results == DATA["checks"]["rust"], "Published test results differ from the recorded run")
+    workspace, integrations = run["rust_workspace"], run["rust_integrations"]
+    check(results["rust_passed"] == workspace + integrations, "Test categories disagree with the total")
+    check(f"{workspace} tests passed in the workspace and {integrations} in the integrations" in
+          homepage.path.read_text(), "Published test breakdown differs from the recorded run")
+    total = results["rust_passed"] + results["ignored_passed_separately"]
+    check(f'id="test-count">{total}<' in homepage.path.read_text(), "Wrong test count")
+    laws = proof_count(homepage, results)
+    check(laws == checks["bend_laws"], "Published Bend law count differs from the proof files")
+    print(f"{len(pages)} pages checked, {len(expected)} chart values matched, {total} tests and {laws} laws accounted for")
+
+
+if __name__ == "__main__":
+    main()

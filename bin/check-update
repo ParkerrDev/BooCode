@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Upgrade a private Linux install twice and ensure an unrelated command survives."""
+import filecmp
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+release = root / 'target/release'
+archive = root / 'target/p3code-linux-x86_64.tar.gz'
+previous = Path(sys.argv[1]) if len(sys.argv) > 1 else release
+suffixes = ('', '-desktop', '-remote')
+
+with tempfile.TemporaryDirectory() as folder:
+    home = Path(folder)
+    package = home/'package'
+    binary = home/'.local/bin'
+    binary.mkdir(parents=True)
+    with tarfile.open(archive, 'r:gz') as tar:
+        tar.extractall(package, filter='data')
+    for suffix in suffixes:
+        shutil.copy2(previous/('omarchycode'+suffix), binary)
+    env = {'HOME':folder,'PATH':'/usr/bin:/bin','XDG_RUNTIME_DIR':folder}
+    command = package/'install'
+    bundle = home/'.local/share/omarchycode/integrations'
+    proxy = bundle/'bin/mcp-lazy'
+    proxy.parent.mkdir(parents=True)
+    marker = bundle/'.omarchycode-integrations'
+    marker.touch()
+    notification = bundle.parent/'crash/omarchy-notification-send'
+    notification.parent.mkdir()
+    old_action = Path(sys.argv[2]).read_bytes() if len(sys.argv) > 2 else b'User notification'
+    notification.write_bytes(old_action)
+    proxy.write_text('Previous proxy')
+    host = bundle/'bin/omarchycode-browser'
+    host.write_text('Previous host')
+    (bundle/'run').write_text('Previous dispatcher')
+    extension = bundle/'browser/extension'
+    extension.mkdir(parents=True)
+    for asset in (package/'extension').iterdir():
+        (extension/asset.name).write_text('Previous '+asset.name)
+    personal = extension/'local.txt'
+    personal.write_text('User file')
+    collision = binary/'p3code'
+    collision.write_text('Existing command')
+    assert subprocess.run([command], cwd=package, env=env, timeout=30).returncode
+    assert collision.read_text() == 'Existing command'
+    assert proxy.read_text() == 'Previous proxy'
+    assert host.read_text() == 'Previous host'
+    assert filecmp.cmp(previous/'omarchycode',binary/'omarchycode',shallow=False)
+    collision.unlink()
+    # Fail once just before publishing the new manifest. Restore every
+    # previous browser component even though the host has already moved.
+    fault = home/'fault'
+    fault.mkdir()
+    move = fault/'mv'
+    move.write_text('''#!/bin/sh
+case "$2" in
+  */new/manifest.json) exit 77 ;;
+esac
+exec /usr/bin/mv "$@"
+''')
+    move.chmod(0o700)
+    interrupted = subprocess.run([command], cwd=package, timeout=45,
+                                 env=dict(env, PATH=str(fault)+':'+env['PATH']))
+    assert interrupted.returncode == 77
+    assert notification.read_bytes() == old_action
+    assert host.read_text() == 'Previous host' and proxy.read_text() == 'Previous proxy'
+    assert (bundle/'run').read_text() == 'Previous dispatcher'
+    for asset in (package/'extension').iterdir():
+        assert (extension/asset.name).read_text() == 'Previous '+asset.name
+    assert not list(bundle.glob('.p3code.*'))
+    print('PASS interrupted browser upgrade restored the previous host, proxy and extension')
+    for _ in range(2):
+        subprocess.run([command],cwd=package,env=env,timeout=45,check=True)
+        assert filecmp.cmp(package/'mcp-lazy',proxy,shallow=False)
+        if len(sys.argv) > 2:
+            assert filecmp.cmp(package/notification.name,notification,shallow=False)
+            assert os.access(notification,os.X_OK)
+        else:
+            assert notification.read_bytes() == old_action
+        assert filecmp.cmp(package/'omarchycode-browser',host,shallow=False)
+        assert filecmp.cmp(package/'run',bundle/'run',shallow=False)
+        for asset in (package/'extension').iterdir():
+            assert filecmp.cmp(asset,extension/asset.name,shallow=False)
+        assert personal.read_text() == 'User file'
+        reply = subprocess.run([binary/'p3code','tool','browser','mcp'], env=env, check=True,
+                               input=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+                               capture_output=True, timeout=5)
+        schema = json.loads(reply.stdout)['result']['tools'][0]['inputSchema']
+        assert 'follow' in schema['properties']['action']['enum']
+        for suffix in suffixes:
+            alias = binary/('p3code'+suffix)
+            assert os.readlink(alias) == 'omarchycode'+suffix
+            assert filecmp.cmp(release/('omarchycode'+suffix),alias,shallow=False)
+    subprocess.run([sys.executable, '-B', root/'integrations/lazy/tests/starting.py',
+                    binary/'p3code', 'tool'], env=env, timeout=45, check=True)
+    marker.unlink()
+    notification.write_text('Customized')
+    proxy.write_text('Independent installation')
+    host.write_text('Independent host')
+    subprocess.run([command],cwd=package,env=env,timeout=45,check=True)
+    assert proxy.read_text() == 'Independent installation'
+    assert host.read_text() == 'Independent host'
+    assert notification.read_text() == 'Customized'
+    marker.touch()
+    worker = extension/'worker.js'
+    worker.unlink()
+    worker.symlink_to(personal)
+    subprocess.run([command],cwd=package,env=env,timeout=45,check=True)
+    assert host.read_text() == 'Independent host' and worker.is_symlink()
+    assert personal.read_text() == 'User file'
+    assert filecmp.cmp(package/'mcp-lazy',proxy,shallow=False)
+    print('PASS bundled browser upgrade, MCP vocabulary and custom extension protection')
+    other = home/'another-proxy'
+    proxy.write_text('Independent installation')
+    proxy.rename(other)
+    proxy.symlink_to(other)
+    subprocess.run([command],cwd=package,env=env,timeout=45,check=True)
+    assert proxy.is_symlink() and other.read_text() == 'Independent installation'
+    print('PASS bundled lazy proxy, unmarked directory and custom link')
+    for skill in ('skills/artificial-analysis/SKILL.md','skills/organize-threads/SKILL.md'):
+        assert filecmp.cmp(root/skill,home/'.local/share/omarchycode'/skill,shallow=False)
+    helper = home/'.local/share/omarchycode/refresh-watchers'
+    assert filecmp.cmp(root/'bin/refresh-watchers',helper,shallow=False)
+    subprocess.run([sys.executable, '-B', root/'tests/watchers.py', helper], check=True, timeout=45)
+    print('PASS Linux upgrade, reinstall, aliases, skill and collision protection')

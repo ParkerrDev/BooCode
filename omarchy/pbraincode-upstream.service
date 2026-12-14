@@ -1,15 +1,17 @@
 [Unit]
-Description=pBrainCode upstream commit reviews
-ConditionFileIsExecutable=%h/.local/bin/pbraincode
+Description=P3 Code upstream commit reviews
+ConditionFileIsExecutable=%h/.local/bin/tasto
 
 [Service]
 Type=exec
 Environment=PATH=%h/.cargo/bin:/usr/bin:/usr/share/omarchy/bin:%h/.local/bin
-ExecStart=%h/.local/bin/pbraincode upstream watch
+ExecStart=%h/.local/bin/tasto upstream watch
 NoNewPrivileges=yes
 UMask=0077
 Restart=on-failure
 RestartSec=30
+# A workspace from a newer version: stop instead of retrying every 30 s.
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=default.target

@@ -1,6 +1,6 @@
 use super::{
     Store, Studio,
-    check::{click, open},
+    check::{click, open, open_models},
 };
 use anyhow::{Context, Result};
 use rune::Runtime;
@@ -420,7 +420,7 @@ fn choosing_a_second_folder_keeps_the_unsent_draft() -> Result<()> {
     rt.frame(0.);
     click(&mut rt, "folder")?;
     click(&mut rt, "scope-1")?;
-    for _ in 0..120 {
+    for _ in 0..500 {
         rt.update(|studio, tx| {
             studio.poll(0., tx);
         });
@@ -506,7 +506,10 @@ fn profile_form_tests_without_saving_then_edits_and_disables_the_same_profile() 
     Ok(())
 }
 
-fn pump_until(rt: &mut Runtime<Studio>, condition: impl Fn(&Studio) -> bool) -> Result<()> {
+pub(crate) fn pump_until(
+    rt: &mut Runtime<Studio>,
+    condition: impl Fn(&Studio) -> bool,
+) -> Result<()> {
     for _ in 0..900 {
         rt.update(|studio, tx| {
             studio.poll(0., tx);
@@ -523,6 +526,28 @@ fn pump_until(rt: &mut Runtime<Studio>, condition: impl Fn(&Studio) -> bool) -> 
     )
 }
 
+fn start_four_agents(rt: &mut Runtime<Studio>) -> Result<()> {
+    for n in 1..=4 {
+        click(rt, &format!("pane-{n}/prompt"))?;
+        if n == 2 {
+            rt.state.attach_files(vec!["/tmp/review.png".into()]);
+            pump_until(rt, |s| !s.pending.write)?;
+            assert_eq!(rt.state.active.files.len(), 1, "{:?}", rt.state.note);
+            std::fs::remove_file("/tmp/review.png")?;
+        }
+        rt.paste(format!("task-{n}"));
+        rt.frame(0.);
+        rt.try_click(&format!("pane-{n}/send"))?;
+        assert!(
+            rt.state.pending.write,
+            "{:?} {:?}",
+            rt.state.note, rt.state.active.draft.text
+        );
+        pump_until(rt, |s| s.jobs.contains_key(&n))?;
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "bin/check-agents --desktop supplies a private network and four isolated Codex profiles"]
 fn four_installed_agents_in_rune() -> Result<()> {
@@ -535,16 +560,11 @@ fn four_installed_agents_in_rune() -> Result<()> {
     store.save_layout(&[1, 2, 3, 4])?;
     let make = || live_runtime(&store);
     let mut rt = make();
-    for n in 1..=4 {
-        click(&mut rt, &format!("pane-{n}/prompt"))?;
-        rt.paste(format!("task-{n}"));
-        rt.frame(0.);
-        click(&mut rt, &format!("pane-{n}/send"))?;
-        pump_until(&mut rt, |s| s.jobs.contains_key(&n))?;
-    }
+    start_four_agents(&mut rt)?;
     pump_until(&mut rt, |s| {
         s.jobs.len() == 4 && Path::new("/tmp/all-active").is_file()
     })?;
+    running_tool(&mut rt)?;
     let position = if std::env::var_os("OC_TEST_HISTORY").is_some() {
         Some(older_while_running(&mut rt)?)
     } else {
@@ -567,6 +587,7 @@ fn four_installed_agents_in_rune() -> Result<()> {
     pump_until(&mut rt, |s| {
         s.jobs.is_empty() && s.pending.layout == super::RequestState::Idle
     })?;
+    saved_tool(&mut rt, &store)?;
     rt.update(Studio::quit);
     drop(rt);
     let mut rt = make();
@@ -579,6 +600,84 @@ fn four_installed_agents_in_rune() -> Result<()> {
         let (_, actual) = rt.scroll_offset_f64(&key).context("restored history")?;
         assert!((actual - position).abs() < 2., "{actual} from {position}");
     }
+    installed_organizer(&mut rt, &store)
+}
+
+fn running_tool(rt: &mut Runtime<Studio>) -> Result<()> {
+    use omarchycode::ToolState;
+    pump_until(rt, |s| {
+        s.jobs.get(&3).is_some_and(|j| {
+            j.live
+                .tools
+                .front()
+                .is_some_and(|t| t.state == ToolState::Running)
+        })
+    })?;
+    assert!(rt.find("active-tool-3").is_some());
+    assert!(rt.find("active-tool-2").is_none());
+    click(rt, "working-tools-3")?;
+    assert!(rt.find("live-tools-3-0").is_some());
+    std::fs::write("/project/checked", "")?;
+    pump_until(rt, |s| {
+        s.jobs.get(&3).is_some_and(|j| {
+            j.live
+                .tools
+                .front()
+                .is_some_and(|t| t.state != ToolState::Running)
+        })
+    })?;
+    let live = &rt.state.jobs.get(&3).context("third job")?.live;
+    assert_eq!(live.tools.len(), 1);
+    let call = live.tools.front().context("finished shell call")?;
+    assert_eq!(call.state, ToolState::Completed, "{call:?}");
+    assert!(call.elapsed_ms.is_some());
+    assert!(rt.find("live-tools-3-0").is_some());
+    assert!(rt.find("live-tools-3-1").is_none());
+    Ok(())
+}
+
+fn saved_tool(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
+    let (page, _) = store.desktop_page(3, None)?;
+    let reply = page.last().context("third reply")?;
+    let work = reply.work.as_ref().context("third turn")?;
+    assert_eq!((work.tools, work.issues), (1, 0));
+    let calls = store.reply_tools(3, &work.turn)?;
+    let [tool] = calls.as_slice() else {
+        anyhow::bail!("Wrong persisted calls {calls:?}")
+    };
+    assert_eq!(tool.detail, "Exit 0");
+    assert!(!reply.body.contains("synthetic-private-result"));
+    pump_until(rt, |s| s.work.ready(reply.id))?;
+    assert!(rt.find(&format!("calls-{}-0", reply.id)).is_some());
+    click(rt, &format!("tools-{}", reply.id))?;
+    assert!(rt.find(&format!("calls-{}", reply.id)).is_none());
+    Ok(())
+}
+
+fn installed_organizer(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
+    click(rt, "pane-1/prompt")?;
+    let start = std::time::Instant::now();
+    click(rt, "organize")?;
+    settle_write(rt)?;
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    let elapsed = start.elapsed().as_micros();
+    assert!(rt.state.active.organizing(), "{:?}", rt.state.note);
+    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
+    let id = rt.state.active.target.thread.context("organizer")?;
+    let t = store.thread_by_id(id)?;
+    assert_eq!(t.provider, "Profile1");
+    assert_eq!(t.model.as_deref(), Some("fixture-1"));
+    assert!(store.messages(id)?.is_empty() && rt.state.jobs.is_empty());
+    std::fs::write("/tmp/organize-us", elapsed.to_string())?;
+    click(rt, "pane-1/send")?;
+    pump_until(rt, |s| !s.pending.write && s.jobs.is_empty())?;
+    let reply = store.messages(id)?.pop().context("missing response")?;
+    assert!(reply.organization, "{:?} {}", rt.state.note, reply.body);
+    let plan = Store::open()?.organization_plan(id, reply.id)?;
+    assert_eq!(plan.len(), 4);
+    assert!(plan.iter().all(|p| p.group == "Workspace"));
+    assert!(store.groups()?.is_empty());
     Ok(())
 }
 
@@ -697,9 +796,12 @@ fn live_brainshell_in_rune() -> Result<()> {
     rt.frame(0.);
     click(&mut rt, "pane-1/send")?;
     pump_until(&mut rt, |s| {
-        s.jobs
-            .get(&id)
-            .is_some_and(|job| job.output.contains("Tool read finished"))
+        s.jobs.get(&id).is_some_and(|job| {
+            job.live
+                .tools
+                .iter()
+                .any(|tool| tool.name == "read" && tool.state == omarchycode::ToolState::Completed)
+        })
     })?;
     pump_until(&mut rt, |s| {
         s.jobs.is_empty()
@@ -710,6 +812,7 @@ fn live_brainshell_in_rune() -> Result<()> {
     })?;
     let messages = store.messages(id)?;
     let answer = messages.last().context("No reply")?;
+    check_saved_tool(&mut rt, answer.id)?;
     assert!(
         answer
             .body
@@ -723,7 +826,45 @@ fn live_brainshell_in_rune() -> Result<()> {
             .and_then(|a| a.title.as_deref()),
         Some("read")
     );
-    deny_live_write(&mut rt, &store, id)
+    deny_live_write(&mut rt, &store, id)?;
+    local_skill_preview(&mut rt, &store, id)
+}
+
+fn check_saved_tool(rt: &mut Runtime<Studio>, id: i64) -> Result<()> {
+    let key = format!("tools-{id}");
+    click(rt, &key)?;
+    pump_until(rt, |s| s.work.has_read(id))?;
+    assert!(rt.find(&format!("calls-{id}-0")).is_some());
+    click(rt, &key)?;
+    assert!(rt.find(&format!("calls-{id}")).is_none());
+    Ok(())
+}
+
+fn local_skill_preview(rt: &mut Runtime<Studio>, store: &Store, source: i64) -> Result<()> {
+    settle_write(rt)?;
+    click(rt, "organize")?;
+    settle_write(rt)?;
+    rt.rest();
+    rt.frame(0.);
+    let thread = rt.state.active.target.thread.context("missing organizer")?;
+    assert_ne!(thread, source);
+    assert_eq!(
+        store.thread_by_id(thread)?.model,
+        store.thread_by_id(source)?.model
+    );
+    assert_eq!(rt.state.active.draft.text, omarchycode::organize::DRAFT);
+    assert!(store.messages(thread)?.is_empty());
+    click(rt, "pane-1/send")?;
+    pump_until(rt, |s| !s.pending.write && s.jobs.is_empty())?;
+    let reply = store
+        .messages(thread)?
+        .pop()
+        .context("no organization response")?;
+    assert!(reply.organization, "{}", reply.body);
+    let plan = store.organization_plan(thread, reply.id)?;
+    assert!(plan.iter().any(|p| p.id == source));
+    assert!(store.groups()?.is_empty());
+    Ok(())
 }
 
 fn deny_live_write(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<()> {
@@ -746,7 +887,7 @@ fn deny_live_write(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<(
     .with_context(|| {
         format!(
             "waiting for a write request. Last tool output {:?}",
-            rt.state.jobs.get(&id).map(|j| &j.output)
+            rt.state.jobs.get(&id).map(|j| &j.live.reply)
         )
     })?;
     settle_write(rt)?;
@@ -787,7 +928,8 @@ fn select_live_variant(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Resu
     rt.paste("Qwen4 35B A3B (Low)");
     rt.frame(0.);
     click(rt, "search")?;
-    pump_until(rt, |s| !s.pending.search)?;
+    assert!(rt.state.pending.benchmark.is_some() || rt.state.models.is_some());
+    pump_until(rt, |s| s.pending.benchmark.is_none())?;
     let list = rt
         .state
         .models
@@ -804,8 +946,19 @@ fn select_live_variant(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Resu
     );
     assert_eq!(entry.name, "Qwen4 35B A3B (Low)");
     assert!(entry.link.as_ref().context("mapping")?.saved().is_none());
+    // The network result arrives on a zero-time poll. Present the new rows before hit testing.
+    let first_frame = rt.find("variant-0");
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    let row = rt.find("variant-0");
     click(rt, "variant-0")?;
-    assert_eq!(rt.state.variant, Some(0));
+    assert_eq!(
+        rt.state.variant,
+        Some(0),
+        "row {first_frame:?} to {row:?}, panel {:?}, notice {:?}",
+        rt.state.panel,
+        rt.state.note
+    );
     rt.paste("local/measured");
     rt.frame(0.);
     click(rt, "set-model")?;
@@ -826,6 +979,7 @@ fn a_saved_variant_fills_the_model_field_and_never_runs_a_turn() -> Result<()> {
         id: Some("one".into()),
         name: "Measured".into(),
         url: "source".into(),
+        tasks: [None; 2],
         measurements: std::array::from_fn(|_| "n/a".into()),
         link: None,
     };
@@ -873,7 +1027,7 @@ fn a_saved_variant_fills_the_model_field_and_never_runs_a_turn() -> Result<()> {
     Ok(())
 }
 
-fn live_runtime(store: &Store) -> Runtime<Studio> {
+pub(crate) fn live_runtime(store: &Store) -> Runtime<Studio> {
     let state = Studio::open(Ok(store.clone()), String::new());
     let mut rt = Runtime::new(state, Studio::view, (1420., 900.), rune::Env::new(true, 1.));
     rt.frame(0.);
@@ -882,8 +1036,69 @@ fn live_runtime(store: &Store) -> Runtime<Studio> {
     rt
 }
 
+fn find_while_running(rt: &mut Runtime<Studio>, number: u16) -> Result<u128> {
+    let query = format!("prior-4-{number:04}");
+    let latest = rt.state.data.histories.get(&4).context("fourth page")?;
+    assert!(latest.before.is_none());
+    assert!(latest.messages.iter().all(|m| m.body != query));
+    click(rt, "pane-4/prompt")?;
+    click(rt, "find-in-thread")?;
+    let pasted = query.clone();
+    let start = std::time::Instant::now();
+    rt.paste(pasted);
+    rt.frame(0.);
+    assert_eq!(rt.presented_focus_key(), Some("thread-query"));
+    assert_eq!(rt.state.active.target.thread, Some(4));
+    let visible = |s: &Studio| {
+        s.data
+            .histories
+            .get(&4)
+            .and_then(|page| page.messages.iter().find(|m| m.body == query))
+            .is_some_and(|m| {
+                s.reading
+                    .get(&4)
+                    .is_some_and(|r| r.map.visible.contains(&m.id))
+            })
+    };
+    for _ in 0..480 {
+        rt.update(|s, tx| {
+            s.poll(0., tx);
+        });
+        rt.frame(0.016);
+        if visible(&rt.state) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(visible(&rt.state), "The selected hit never became visible");
+    let elapsed = start.elapsed().as_micros();
+    assert_eq!(rt.state.jobs.len(), 4);
+    assert_eq!(rt.presented_focus_key(), Some("thread-query"));
+    click(rt, "find-close")?;
+    click(rt, "latest-4")?;
+    settle_write(rt)?;
+    Ok(elapsed)
+}
+
+fn history_samples(rt: &mut Runtime<Studio>) -> Result<()> {
+    let warmup = find_while_running(rt, 11)?;
+    std::fs::write("/tmp/find-us", warmup.to_string())?;
+    if std::env::var_os("OC_HISTORY_SAMPLES").is_some() {
+        let mut samples = Vec::with_capacity(20);
+        for number in [
+            3607, 88, 1933, 1257, 2713, 683, 3950, 2375, 1609, 489, 3014, 148, 2044, 1363, 2549,
+            808, 3421, 1792, 970, 3237,
+        ] {
+            samples.push((number, find_while_running(rt, number)?));
+        }
+        std::fs::write("/tmp/history-us", serde_json::to_vec(&samples)?)?;
+    }
+    Ok(())
+}
+
 fn older_while_running(rt: &mut Runtime<Studio>) -> Result<(String, f64)> {
     settle_write(rt)?;
+    history_samples(rt)?;
     click(rt, "more-1")?;
     settle_write(rt)?;
     let first = rt.state.data.histories.get(&1).context("pane history")?;
@@ -967,6 +1182,8 @@ fn rune_binds_the_account_id_and_tracks_the_selected_record() -> Result<()> {
     rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "settings")?;
     click(&mut rt, "edit-Count")?;
+    assert!(rt.find("usage").is_none(), "optional fields start folded");
+    click(&mut rt, "profile-more")?;
     click(&mut rt, "usage")?;
     rt.paste(file.to_str().context("usage file")?);
     rt.frame(0.);
@@ -991,6 +1208,7 @@ fn rune_binds_the_account_id_and_tracks_the_selected_record() -> Result<()> {
         current(s).is_some_and(|line| line.contains("24% used"))
     })?;
     click(&mut rt, "edit-Count")?;
+    assert!(rt.find("usage").is_some(), "saved usage opens the fields");
     assert_eq!(
         rt.state.profile_from_form().usage_account.as_deref(),
         Some("b")
@@ -1023,9 +1241,17 @@ fn crash_report_opens_unsent_repair_without_disturbing_active_draft() -> Result<
     );
     click(&mut rt, "report-back")?;
     click(&mut rt, "report-repair")?;
+    settle_write(&mut rt)?;
+    assert_eq!(
+        rt.state.panel, None,
+        "no window between the click and the draft"
+    );
     assert_eq!(rt.state.active.target.thread, None);
-    assert!(rt.state.active.draft.text.contains("SIGABRT"));
-    assert!(rt.state.active.draft.text.contains("PID 780"));
+    let draft = &rt.state.active.draft.text;
+    assert!(draft.starts_with("A process crashed on this Omarchy machine and I want to know why."));
+    assert!(draft.contains("  PID:      780\n"));
+    assert!(draft.contains("  signal:   SIGABRT\n"));
+    assert!(draft.contains("Use the omarchy-diagnose-crash skill"));
     assert!(!rt.state.active.draft.text.contains("/opt/private"));
     assert_eq!(
         rt.state.others.get(&1).context("Draft lost")?.draft.text,
@@ -1288,7 +1514,7 @@ fn settings_search_restores_appearance_and_leaves_both_drafts_intact() -> Result
     click(&mut rt, "large-body")?;
     click(&mut rt, "wide-body")?;
     click(&mut rt, "clear-filter-field")?;
-    click(&mut rt, "category-4")?;
+    click(&mut rt, "category-workspace")?;
     click(&mut rt, "compact-rows")?;
     click(&mut rt, "close-panel")?;
     rt.state.save_workspace()?;
@@ -1346,7 +1572,7 @@ fn narrow_settings_can_cancel_an_edit_and_select_a_default_for_new_threads() -> 
             .iter()
             .any(|p| p.name == "Count" && p.command == "wc")
     );
-    click(&mut rt, "pane-1/providers")?;
+    open_models(&mut rt, 1)?;
     click(&mut rt, "choose-Echo")?;
     assert_eq!(rt.state.active.provider, "Echo");
     assert_eq!(rt.state.data.settings.provider.as_deref(), Some("Count"));
@@ -1359,7 +1585,7 @@ fn command_send_keeps_plain_enter_in_the_draft() -> Result<()> {
     let mut rt = workspace(&dir, 1)?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "settings")?;
-    click(&mut rt, "category-0")?;
+    click(&mut rt, "category-general")?;
     click(&mut rt, "command-send")?;
     click(&mut rt, "close-panel")?;
     rt.paste("one");
@@ -1407,7 +1633,7 @@ fn recent_models_stay_with_their_account_and_apply_to_the_correct_draft() -> Res
     click(&mut rt, "split")?;
     rt.paste("Second");
     rt.frame(0.);
-    click(&mut rt, "pane-2/providers")?;
+    open_models(&mut rt, 2)?;
     assert!(rt.find(&format!("model-{claude}")).is_none());
     click(&mut rt, "picker-filter")?;
     rt.paste("model-for");
@@ -1443,7 +1669,7 @@ fn disabling_the_default_keeps_theme_changes_available() -> Result<()> {
     click(&mut rt, "toggle-Count")?;
     settle_write(&mut rt)?;
     assert_eq!(rt.state.active.provider, "Echo");
-    click(&mut rt, "category-1")?;
+    click(&mut rt, "category-appearance")?;
     click(&mut rt, "theme-light")?;
     settle_write(&mut rt)?;
     let saved = Store::at(dir.path())?.settings()?;
@@ -1476,5 +1702,1254 @@ fn workspace_details_ignore_a_late_result_from_another_folder() -> Result<()> {
     click(&mut rt, "close-panel")?;
     assert!(rt.find("inspector-term").is_some());
     assert_eq!(rt.state.active.draft.text, "Keep this draft");
+    Ok(())
+}
+
+#[test]
+fn choosing_effort_and_favoriting_survives_a_window_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let mut rt = open(&dir, (1080., 740.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Claude"))?;
+    rt.paste("Unsent draft");
+    rt.frame(0.);
+    open_models(&mut rt, 1)?;
+    click(&mut rt, "tab-Claude")?;
+    click(&mut rt, "star-pick-Claude-claude-sonnet-5-5")?;
+    click(&mut rt, "pick-Claude-claude-sonnet-5-5")?;
+    click(&mut rt, "effort-3")?;
+    click(&mut rt, "apply-pick")?;
+    settle_write(&mut rt)?;
+    let id = rt.state.active.target.thread.context("thread")?;
+    assert_eq!(rt.state.active.provider, "Claude");
+    let row = store.thread_by_id(id)?;
+    assert_eq!(row.effort.as_deref(), Some("high"));
+    assert_eq!(row.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(rt.state.active.draft.text, "Unsent draft");
+    assert!(store.messages(id)?.is_empty());
+    rt.state.save_workspace()?;
+    drop(rt);
+    let mut rt = open(&dir, (1080., 740.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Claude"))?;
+    open_models(&mut rt, 1)?;
+    assert!(rt.find("pick-Claude-claude-sonnet-5-5").is_some());
+    assert!(rt.find("pick-Claude-claude-opus-5-5").is_none());
+    assert_eq!(rt.state.active.draft.text, "Unsent draft");
+    Ok(())
+}
+
+#[test]
+fn search_and_enter_select_the_model_without_submitting_a_prompt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (780., 590.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Claude"))?;
+    open_models(&mut rt, 1)?;
+    rt.paste("Claude opus");
+    rt.frame(0.);
+    assert!(rt.find("pick-Claude-claude-opus-5-5").is_some());
+    for key in [rune::Key::Right, rune::Key::Down, rune::Key::Enter] {
+        rt.key(rune::KeyEvent {
+            key,
+            mods: rune::Mods::NONE,
+        });
+        rt.frame(0.);
+    }
+    settle_write(&mut rt)?;
+    let id = rt
+        .state
+        .active
+        .target
+        .thread
+        .context("keyboard selection")?;
+    let store = Store::at(dir.path())?;
+    assert_eq!(
+        store.thread_by_id(id)?.model.as_deref(),
+        Some("claude-opus-5-5")
+    );
+    assert_eq!(store.thread_by_id(id)?.effort.as_deref(), Some("low"));
+    assert!(store.messages(id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn first_run_local_path_returns_to_the_original_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (540., 420.))?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Draft");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "Draft");
+    rt.update(|s, tx| {
+        s.show(super::Panel::Welcome, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "account-Codex")?;
+    assert!(rt.find("device-code").is_some());
+    click(&mut rt, "accounts-back")?;
+    click(&mut rt, "skip-setup")?;
+    assert!(rt.state.panel.is_none());
+    assert_eq!(rt.state.active.draft.text, "Draft");
+    // Interrupt the app before the normal quit handler gets a chance to save.
+    assert!(dir.path().join("desktop-1.json").is_file());
+    drop(rt);
+    let reopened = open(&dir, (540., 420.))?;
+    assert_eq!(reopened.state.active.draft.text, "Draft");
+    assert!(reopened.state.data.overview.threads.is_empty());
+    Ok(())
+}
+
+#[test]
+fn account_form_can_be_cancelled_without_creating_a_profile_or_losing_the_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1050., 735.))?;
+    rt.paste("Another draft");
+    rt.frame(0.);
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-accounts")?;
+    click(&mut rt, "new-Claude")?;
+    rt.paste("Research");
+    rt.frame(0.);
+    assert_eq!(rt.state.name.text, "Research");
+    click(&mut rt, "cancel-account")?;
+    assert!(rt.find("account-Claude").is_some());
+    click(&mut rt, "new-Codex")?;
+    assert_eq!(rt.state.name.text, "");
+    click(&mut rt, "cancel-account")?;
+    click(&mut rt, "close-panel")?;
+    assert_eq!(rt.state.active.draft.text, "Another draft");
+    assert!(!dir.path().join("providers.json").exists());
+    Ok(())
+}
+
+#[test]
+fn action_inspection_ignores_stale_revisions_and_other_projects() -> Result<()> {
+    use super::actions::Response;
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 0)?;
+    rt.update(|s, _| {
+        s.library.inspection = Some((7, None));
+        s.action_result(Response::Evidence(1, 7, "previous project".into()));
+        s.action_result(Response::Evidence(0, 6, "other revision".into()));
+        assert_eq!(s.library.inspection, Some((7, None)));
+        s.action_result(Response::Evidence(0, 7, "current".into()));
+        assert_eq!(s.library.inspection, Some((7, Some("current".into()))));
+        s.inspect_evidence(7);
+        assert!(s.library.inspection.is_none());
+    });
+    Ok(())
+}
+
+#[test]
+fn picker_shortcuts_follow_visible_rows_and_keep_focus_in_the_active_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1030., 770.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Claude"))?;
+    rt.paste("Unsent");
+    rt.frame(0.);
+    let before = rt.state.active.number;
+    open_models(&mut rt, 1)?;
+    let cmd = rune::Mods {
+        cmd: true,
+        ..rune::Mods::NONE
+    };
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Down,
+        mods: rune::Mods { shift: true, ..cmd },
+    });
+    rt.frame(0.);
+    assert!(rt.find("pick-Claude-claude-opus-5-5").is_some());
+    rt.paste("sonnet");
+    rt.frame(0.);
+    assert!(rt.find("pick-Claude-claude-opus-5-5").is_none());
+    assert!(rt.find("picker-account").is_some());
+    for digit in ['9', '1'] {
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Command(digit),
+            mods: cmd,
+        });
+        rt.frame(0.);
+    }
+    settle_write(&mut rt)?;
+    let id = rt.state.active.target.thread.context("selected thread")?;
+    let store = Store::at(dir.path())?;
+    assert_eq!(
+        store.thread_by_id(id)?.model.as_deref(),
+        Some("claude-sonnet-5-5")
+    );
+    assert!(store.messages(id)?.is_empty());
+    assert_eq!(rt.state.active.number, before);
+    assert_eq!(rt.state.active.draft.text, "Unsent");
+    Ok(())
+}
+
+#[test]
+fn attachments_return_to_their_own_pane_and_can_be_reused() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 2)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "pane-2/prompt")?;
+    let id = rt.state.active.target.thread.context("no thread")?;
+    let path = dir.path().join("check.txt");
+    std::fs::write(&path, "example")?;
+    rt.state.attach_files(vec![path.clone()]);
+    settle_write(&mut rt)?;
+    std::fs::remove_file(path)?;
+    assert!(rt.find("pane-2/remove-0").is_some());
+    assert!(rt.find("pane-1/remove-0").is_none());
+    drop(rt);
+    let mut rt = open(&dir, (1220., 790.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    assert!(rt.find("pane-2/remove-0").is_some());
+    click(&mut rt, "pane-2/send")?;
+    pump_until(&mut rt, |s| {
+        !s.pending.write
+            && s.jobs.is_empty()
+            && s.data
+                .histories
+                .get(&id)
+                .is_some_and(|h| h.messages.len() == 2)
+    })?;
+    let store = Store::at(dir.path())?;
+    let message = store.messages(id)?.first().context("user")?.id;
+    let file = store.attachments(message)?.pop().context("attachment")?;
+    assert!(rt.find(&format!("save-{}", file.id)).is_some());
+    assert!(rt.find("pane-2/remove-0").is_none());
+    click(&mut rt, &format!("reuse-{}", file.id))?;
+    settle_write(&mut rt)?;
+    assert_eq!(
+        rt.state.active.files.first().context("reattached")?.name,
+        "check.txt"
+    );
+    rt.try_click("pane-2/remove-0")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.files.len(), 0);
+    assert_eq!(store.attachments(message)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn migrated_favorites_work_offline_and_local_edits_survive_a_restart() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()?;
+    let store = Store::at(dir.path())?;
+    let source = dir.path().join("old");
+    std::fs::create_dir(&source)?;
+    let path = source.join("statev2.sqlite");
+    let prefs = serde_json::json!({
+        "favorites":[{"provider":"claudeAgent","model":"unlisted-model"}],
+        "providerInstances":{"opencode":{"config":{"customModels":[{"slug":"lab/new"}]}}}
+    });
+    std::fs::write(source.join("settings.json"), serde_json::to_vec(&prefs)?)?;
+    let setup=std::process::Command::new("python3").arg("-c").arg(
+        "import sqlite3,sys;sqlite3.connect(sys.argv[1]).executescript('CREATE TABLE projection_projects(project_id,title,workspace_root,deleted_at);CREATE TABLE orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,created_at,deleted_at);')").arg(&path).status()?;
+    assert!(setup.success());
+    store.migrate_with_preferences(&path, false, true)?;
+    let mut rt = open(&dir, (1000., 790.))?;
+    let key = ("Claude".to_owned(), "unlisted-model".to_owned());
+    let claude = store
+        .configured()?
+        .into_iter()
+        .find(|p| p.name == "Claude")
+        .context("claude")?;
+    assert!(rt.state.catalog_for(&claude).iter().any(|c| c.key() == key));
+    assert!(
+        rt.state
+            .prefs
+            .custom
+            .contains(&("OpenCode".to_owned(), "lab/new".to_owned()))
+    );
+    rt.update(|s, tx| {
+        s.handle_pick(
+            super::picker::Input::Favorite(key.0.clone(), key.1.clone()),
+            tx,
+        );
+    });
+    assert!(!rt.state.prefs.favorites.contains(&key));
+    rt.state.save_workspace()?;
+    drop(rt);
+    let restored = open(&dir, (1000., 790.))?;
+    assert!(!restored.state.prefs.favorites.contains(&key));
+    Ok(())
+}
+
+#[test]
+fn archived_agent_links_navigate_without_launching_or_losing_drafts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 2)?;
+    let app = Store::at(dir.path())?;
+    let db = dir.path().join("state.db");
+    let setup = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(
+            r#"import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("INSERT INTO t3_work VALUES(1,1,'plan1','plan','active','Check tests',NULL,NULL)")
+    db.execute("INSERT INTO t3_work VALUES(2,1,'agent1','agent','completed','Inspect tests',2,NULL)")"#,
+        )
+        .arg(db)
+        .status()?;
+    assert!(setup.success());
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Hold this draft");
+    rt.frame(0.);
+    click(&mut rt, "tree-1")?;
+    settle_write(&mut rt)?;
+    assert!(rt.find("past-1").is_some());
+    click(&mut rt, "past-2")?;
+    assert_eq!(rt.state.active.target.thread, Some(2));
+    click(&mut rt, "tree-2")?;
+    settle_write(&mut rt)?;
+    assert!(rt.find("past-1").is_none());
+    click(&mut rt, "past-2")?;
+    assert_eq!(rt.state.active.target.thread, Some(1));
+    assert_eq!(rt.state.active.draft.text, "Hold this draft");
+    assert!(rt.state.jobs.is_empty());
+    assert!(app.messages(1)?.is_empty() && app.messages(2)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn unreadable_import_preferences_do_not_block_session_recovery() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Still writing");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "Still writing");
+    rt.state.save_workspace()?;
+    drop(rt);
+    let status = std::process::Command::new("python3")
+        .arg("-c")
+        .arg("import sys,sqlite3;db=sqlite3.connect(sys.argv[1]);db.execute(\"INSERT INTO t3_configuration VALUES(1,'invalid','{}')\");db.commit()")
+        .arg(dir.path().join("state.db")).status()?;
+    assert!(status.success());
+    let restored = open(&dir, (1040., 790.))?;
+    assert_eq!(restored.state.active.draft.text, "Still writing");
+    assert!(restored.state.session.is_some());
+    Ok(())
+}
+
+#[test]
+fn picking_the_current_offline_model_retains_saved_effort() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let id = store.configure_model(
+        omarchycode::Target::blank(1),
+        "Claude",
+        Some("offline-check"),
+        Some("high"),
+    )?;
+    store.save_layout(&[id])?;
+    let mut rt = open(&dir, (1040., 790.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    open_models(&mut rt, 1)?;
+    rt.paste("offline-check");
+    rt.frame(0.);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::NONE,
+    });
+    rt.frame(0.);
+    settle_write(&mut rt)?;
+    assert!(rt.state.panel.is_none());
+    assert_eq!(store.thread_by_id(id)?.effort.as_deref(), Some("high"));
+    Ok(())
+}
+
+#[test]
+fn paired_preference_updates_preserve_drafts_and_resist_stale_refreshes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    settle_write(&mut rt)?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Private window draft");
+    rt.frame(0.);
+    let stale = rt.state.data.clone();
+    let store = Store::at(dir.path())?;
+    let mut peer = store.interface()?;
+    peer.value.chat.large = true;
+    peer.value
+        .models
+        .favorites
+        .insert(("Claude".into(), "offline".into()));
+    store.save_interface(peer.revision, &peer.value)?;
+    pump_until(&mut rt, |s| s.display.chat.large)?;
+    assert!(
+        rt.state
+            .prefs
+            .favorites
+            .contains(&("Claude".into(), "offline".into()))
+    );
+    rt.state.loaded(Ok(Box::new(stale)));
+    assert!(rt.state.display.chat.large);
+    assert_eq!(rt.state.active.draft.text, "Private window draft");
+    assert_eq!(store.prompts("")?, Vec::<String>::new());
+    Ok(())
+}
+
+async fn paired_gateway(
+    store: &Store,
+) -> Result<(
+    std::path::PathBuf,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+)> {
+    use omarchycode_remote::{Command, router};
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let root = store.directory();
+    let key = root.join("key");
+    fs::write(&key, "b".repeat(64))?;
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o600))?;
+    fs::write(root.join("sync-id"), [2u8; 16])?;
+    let Command::Serve(access) =
+        Command::parse([key.into_os_string(), "--sync".into()].into_iter())?
+    else {
+        anyhow::bail!("expected serve command")
+    };
+    let gateway = router(store.clone(), access, std::sync::Arc::default());
+    let socket = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+    let profile = root.join("remote.json");
+    let data = serde_json::json!({
+        "scope":"sync","workspace":"02".repeat(16),"secret":"b".repeat(64),
+        "local":format!("http://{}",socket.local_addr()?)
+    });
+    fs::write(&profile, serde_json::to_vec(&data)?)?;
+    fs::set_permissions(&profile, fs::Permissions::from_mode(0o600))?;
+    Ok((
+        profile,
+        tokio::spawn(async move { axum::serve(socket, gateway).await }),
+    ))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn device_review_requires_a_click_and_conflicts_require_a_second_choice() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let peer = tempfile::tempdir()?;
+    let local = Store::at(dir.path())?;
+    let remote = Store::at(peer.path())?;
+    local.save_settings(&omarchycode::Settings {
+        theme: "dark".into(),
+        provider: None,
+    })?;
+    remote.save_settings(&omarchycode::Settings {
+        theme: "light".into(),
+        provider: None,
+    })?;
+    let mut ui = remote.interface()?;
+    ui.value.models.order = vec![("Echo".into(), "peer".into())];
+    ui.value.chat.large = true;
+    let mut original = local.interface()?;
+    original.value.models.order = vec![("Echo".into(), "local".into())];
+    local.save_interface(original.revision, &original.value)?;
+    remote.save_interface(ui.revision, &ui.value)?;
+    remote.import_prompts(&["paired prompt".to_owned()])?;
+    let (path, host) = paired_gateway(&remote).await?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("my private draft");
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-devices")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    rt.update(|s, _| s.review_device(path));
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    assert!(!dir.path().join("sync-id").exists());
+    click(&mut rt, "device-sync")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    assert_eq!(local.settings()?.theme, "dark");
+    assert_eq!(local.prompts("")?, Vec::<String>::new());
+    click(&mut rt, "device-local")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    assert_eq!(remote.interface()?.value, ui.value);
+    assert_eq!(local.settings()?.theme, "dark");
+    click(&mut rt, "device-peer")?;
+    pump_until(&mut rt, |s| s.devices.ready() && s.display.chat.large)?;
+    host.abort();
+    assert_eq!(
+        remote.interface()?.value.models.order,
+        original.value.models.order
+    );
+    assert_eq!(local.settings()?.theme, "light");
+    assert_eq!(local.prompts("")?, ["paired prompt"]);
+    assert_eq!(local.prompts("")?, remote.prompts("")?);
+    assert_eq!(rt.state.active.draft.text, "my private draft");
+    Ok(())
+}
+
+#[test]
+fn device_access_can_be_reviewed_cancelled_and_revoked_individually() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    omarchycode_remote::devices(&store)?;
+    let db = rusqlite::Connection::open(dir.path().join("pairing.db"))?;
+    db.execute("INSERT INTO devices(issuer,digest,scope,workspace) VALUES('a','1','sync','test'),('b','2','view','test')",[])?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-devices")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    click(&mut rt, "revoke-2")?;
+    click(&mut rt, "keep-2")?;
+    assert_eq!(omarchycode_remote::devices(&store)?.len(), 2);
+    click(&mut rt, "revoke-1")?;
+    click(&mut rt, "disconnect-1")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    let rows = omarchycode_remote::devices(&store)?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.first().context("grant")?.0, 2);
+    assert!(rt.find("revoke-1").is_none());
+    assert!(rt.find("revoke-2").is_some());
+    Ok(())
+}
+
+#[test]
+fn bar_opens_provider_settings_or_a_fresh_draft_without_replacing_work() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let id = rt.state.active.target.thread.context("initial thread")?;
+    rt.update(|s, _| {
+        s.active.draft = rune::TextEdit::new("unfinished");
+        s.launch_agent("Count".into());
+    });
+    let original = rt.state.pane(1).context("original")?;
+    assert_eq!(original.target.thread, Some(id));
+    assert_eq!(original.draft.text, "unfinished");
+    assert_eq!(rt.state.active.provider, "Count");
+    assert!(rt.state.active.target.thread.is_none());
+    rt.update(|s, _| s.launch_agent("Missing".into()));
+    assert_eq!(rt.state.active.provider, "Count");
+    rt.update(|s, _| s.launch_agent(String::new()));
+    assert!(matches!(rt.state.panel, Some(super::Panel::Settings)));
+    assert!(matches!(rt.state.section, super::settings::Page::Providers));
+    Ok(())
+}
+
+fn file_workspace(dir: &TempDir) -> Result<(Store, i64, i64)> {
+    let store = Store::at(dir.path().join("history"))?;
+    let folder = dir.path().join("app");
+    std::fs::create_dir(&folder)?;
+    std::fs::write(folder.join("config"), "version one\n")?;
+    let project = store.project("Orchard", &[folder.display().to_string()])?;
+    let config = serde_json::json!([{"name":"Editor","command":"sh","args":["-c","cat >/dev/null; echo 'version two' >config; echo saved"]}]);
+    std::fs::write(
+        store.directory().join("providers.json"),
+        serde_json::to_vec(&config)?,
+    )?;
+    let thread = store.thread(project, "Editor", None)?;
+    store.save_layout(&[thread])?;
+    Ok((store, project, thread))
+}
+
+#[test]
+fn file_history_follows_the_pane_and_rechecks_the_reviewed_file() -> Result<()> {
+    use omarchycode::recovery::Side;
+    use std::{fs, sync::atomic::AtomicBool};
+    let dir = tempfile::tempdir()?;
+    let (store, project, thread) = file_workspace(&dir)?;
+    let mut rt = live_runtime(&store);
+    rt.update(|s, tx| s.show(super::Panel::Changes, tx));
+    rt.frame(0.);
+    rt.paste("proposed-branch");
+    click(&mut rt, "file-history")?;
+    pump_until(&mut rt, |s| s.files_history.page.is_some())?;
+    click(&mut rt, "capture")?;
+    pump_until(&mut rt, |s| {
+        s.files_history
+            .page
+            .as_ref()
+            .is_some_and(|p| p.roots.len() == 1)
+    })?;
+    click(&mut rt, "close-panel")?;
+    assert!(matches!(rt.state.panel, Some(super::Panel::Changes)));
+    assert_eq!(rt.state.field.text, "proposed-branch");
+    click(&mut rt, "close-panel")?;
+    store.run(thread, "Update config", &AtomicBool::new(false), |_| {})?;
+    let page = store.project_recovery(project, None)?;
+    let file = page.entries.first().context("captured change")?;
+    rt.update(|s, tx| s.show(super::Panel::Tree, tx));
+    pump_until(&mut rt, |s| s.tree.thread == thread && !s.pending.write)?;
+    click(&mut rt, "file-history")?;
+    pump_until(&mut rt, |s| s.files_history.page.is_some())?;
+    click(&mut rt, &format!("file-version-{}", file.id))?;
+    let at = |s: &Studio, side| {
+        s.files_history
+            .review
+            .as_ref()
+            .is_some_and(|r| r.current == Some(side))
+    };
+    pump_until(&mut rt, |s| at(s, Side::After))?;
+    let path = dir.path().join("app/config");
+    click(&mut rt, "restore-file")?;
+    pump_until(&mut rt, |s| at(s, Side::Before))?;
+    assert_eq!(fs::read(&path)?, b"version one\n");
+    click(&mut rt, "restore-file")?;
+    pump_until(&mut rt, |s| at(s, Side::After))?;
+    assert_eq!(fs::read(&path)?, b"version two\n");
+    fs::write(&path, "someone else")?;
+    click(&mut rt, "restore-file")?;
+    pump_until(&mut rt, |s| s.files_history.error.is_some())?;
+    assert!(rt.find("restore-file").is_none());
+    click(&mut rt, "recheck-file")?;
+    pump_until(&mut rt, |s| {
+        s.files_history
+            .review
+            .as_ref()
+            .is_some_and(|r| r.blocked.is_some())
+    })?;
+    assert_eq!(fs::read(path)?, b"someone else");
+    assert_eq!(store.messages(thread)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn quick_panels_resize_and_preserve_active_drafts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    let before = rt.state.splits.rail();
+    drag(&mut rt, "size-navigation", 40., 0.)?;
+    assert!(rt.state.splits.rail() > before);
+    click(&mut rt, "pane-1/prompt")?;
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("!".into()),
+        mods: rune::Mods::NONE,
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.panel, Some(super::Panel::Actions));
+    assert!(rt.find("quick-panel").is_some());
+    click(&mut rt, "close-panel")?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Existing draft");
+    rt.frame(0.);
+    for trigger in ["pane-1/prompts", "pane-1/model", "pane-1/actions"] {
+        click(&mut rt, trigger)?;
+        assert!(rt.find("quick-panel").is_some());
+        click(&mut rt, "close-panel")?;
+        assert_eq!(rt.state.active.draft.text, "Existing draft");
+    }
+    click(&mut rt, "actions")?;
+    assert!(rt.find("quick-panel").is_none());
+    assert_eq!(rt.state.panel, Some(super::Panel::Actions));
+    Ok(())
+}
+
+#[test]
+fn settings_import_and_project_editor_are_reachable_after_first_run() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    click(&mut rt, "manage-1")?;
+    assert!(rt.find("save-project").is_some());
+    click(&mut rt, "close-panel")?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "organize")?;
+    settle_write(&mut rt)?;
+    assert!(rt.state.active.organizing());
+    rt.update(|_, tx| tx.settle());
+    rt.frame(0.);
+    click(&mut rt, "organize-options")?;
+    assert!(rt.find("auto-sort").is_some());
+    click(&mut rt, "close-panel")?;
+    rt.update(|s, tx| {
+        s.show(super::Panel::Welcome, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "bring-history")?;
+    assert!(rt.find("import-T3").is_some() && rt.find("import-OpenCode").is_some());
+    click(&mut rt, "import-done")?;
+    click(&mut rt, "pair-device")?;
+    assert!(rt.find("pair-view").is_some());
+    Ok(())
+}
+
+#[test]
+fn quote_and_fork_a_saved_response_while_the_next_turn_runs() -> Result<()> {
+    use std::{
+        sync::{atomic::AtomicBool, mpsc},
+        time::Duration,
+    };
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(1, "First\nAnswer", &AtomicBool::new(false), |_| {})?;
+    let (notify, started) = mpsc::channel();
+    let (release, paused) = mpsc::channel();
+    let worker = store.clone();
+    let job = std::thread::spawn(move || {
+        worker.run_notified(
+            1,
+            "Follow-up",
+            &AtomicBool::new(false),
+            (
+                move |turn| {
+                    let _sent = notify.send(turn);
+                    let _wait = paused.recv_timeout(Duration::from_secs(15));
+                },
+                |_| {},
+            ),
+        )
+    });
+    let turn = started.recv_timeout(Duration::from_secs(5))?;
+    let mut rt = open(&dir, (1280., 780.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("My question");
+    rt.frame(0.);
+    assert!(rt.find("edit-2").is_none());
+    assert!(store.branch(2, Some(0), Some("edit"), false).is_err());
+    assert!(store.branch(2, Some(0), None, true).is_err());
+    assert!(store.branch(2, Some(1), None, false).is_err());
+    click(&mut rt, "reply-2")?;
+    assert_eq!(
+        rt.state.active.draft.text,
+        "> First\n> Answer\n\nMy question"
+    );
+    click(&mut rt, "fork-2")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.target.thread, Some(2));
+    assert_eq!(store.messages(2)?.len(), 2);
+    assert_eq!(store.inspect(1)?.turn, Some(turn));
+    release.send(())?;
+    job.join()
+        .map_err(|_| anyhow::anyhow!("Provider interrupted"))??;
+    assert_eq!(store.messages(1)?.len(), 4);
+    assert_eq!(store.messages(2)?.len(), 2);
+    assert!(
+        rt.state
+            .pane(1)
+            .context("original")?
+            .draft
+            .text
+            .ends_with("My question")
+    );
+    Ok(())
+}
+
+#[test]
+fn organizer_waits_for_send_and_keeps_the_source_draft_and_chosen_model() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let source = store.thread(1, "Codex", None)?;
+    store.save_layout(&[source])?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Claude"))?;
+    rt.paste("Work in progress");
+    rt.frame(0.);
+    click(&mut rt, "organize")?;
+    settle_write(&mut rt)?;
+    let id = rt.state.active.target.thread.context("organizer thread")?;
+    assert_ne!(source, id);
+    assert_eq!(
+        rt.state.display_title(&store.thread_by_id(id)?),
+        "Organize threads"
+    );
+    assert!(rt.find("pane-1/attach").is_none());
+    assert!(rt.state.panel.is_none());
+    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
+    assert_eq!(rt.state.active.draft.text, omarchycode::organize::DRAFT);
+    rt.paste(" Prefer topic names.");
+    rt.frame(0.);
+    open_models(&mut rt, 1)?;
+    click(&mut rt, "tab-Claude")?;
+    click(&mut rt, "pick-Claude-claude-sonnet-5-5")?;
+    click(&mut rt, "effort-3")?;
+    click(&mut rt, "apply-pick")?;
+    settle_write(&mut rt)?;
+    let row = store.thread_by_id(id)?;
+    assert_eq!(row.provider, "Claude");
+    assert_eq!(row.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(row.effort.as_deref(), Some("high"));
+    assert!(store.messages(id)?.is_empty());
+    assert!(rt.state.jobs.is_empty());
+    assert_eq!(store.prompts("")?, Vec::<String>::new());
+    rt.state.save_workspace()?;
+    drop(rt);
+    let mut rt = open(&dir, (1420., 900.))?;
+    assert!(rt.state.active.organizing());
+    assert!(rt.state.active.draft.text.ends_with(" Prefer topic names."));
+    assert_eq!(rt.state.active.provider, "Claude");
+    click(&mut rt, &format!("thread-{source}"))?;
+    assert_eq!(rt.state.active.draft.text, "Work in progress");
+    click(&mut rt, &format!("thread-{id}"))?;
+    assert!(rt.state.active.organizing());
+    assert!(store.messages(id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn organizer_uses_selected_profile_and_requires_review_before_changes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let receipt = root.join("received");
+    let script = r"import json,sys,pathlib
+data=sys.stdin.read()
+assert 'name: organize-threads' in data
+request=json.loads(data.splitlines()[-1])
+assert 'Prefer topic names' in request['request']
+assert len(request['threads'])==1
+assert request['threads'][0]['opening']=='Prompt 1'
+assert 'Reply 1' not in data
+pathlib.Path(sys.argv[1]).write_text('ok')
+print(json.dumps({'items':[{'id':1,'group':'Interface','title':'Refine navigation'}]}))";
+    drop(super::minimap::tests::fixture(&dir, 1, 1)?);
+    let store = Store::at(root)?;
+    store.add_profile(omarchycode::Profile {
+        name: "Sort".into(),
+        command: "python3".into(),
+        args: vec!["-c".into(), script.into(), receipt.display().to_string()],
+        home: None,
+        usage_file: None,
+        usage_account: None,
+    })?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "organize")?;
+    settle_write(&mut rt)?;
+    rt.paste(" Prefer topic names.");
+    rt.frame(0.);
+    open_models(&mut rt, 1)?;
+    click(&mut rt, "tab-Sort")?;
+    click(&mut rt, "choose-Sort")?;
+    if rt.find("apply-pick").is_some() {
+        click(&mut rt, "apply-pick")?;
+    }
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.provider, "Sort");
+    assert!(!receipt.exists());
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| {
+        !s.pending.write && s.jobs.is_empty() && s.pending.read == super::RequestState::Idle
+    })?;
+    assert!(receipt.exists(), "{:?}", rt.state.note);
+    assert!(store.groups()?.is_empty());
+    click(&mut rt, "review-sort-4")?;
+    pump_until(&mut rt, |s| s.library_ui.has_preview())?;
+    assert!(store.groups()?.is_empty());
+    click(&mut rt, "sort-apply")?;
+    pump_until(&mut rt, |s| s.data.groups.contains_key(&1))?;
+    assert_eq!(store.thread_by_id(1)?.title, "Refine navigation");
+    click(&mut rt, "undo-sort")?;
+    pump_until(&mut rt, |s| s.data.groups.is_empty())?;
+    assert_eq!(store.thread_by_id(1)?.title, "New thread");
+    Ok(())
+}
+
+#[test]
+fn organizer_review_preserves_skipped_threads_and_undo_targets_the_selection() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(super::minimap::tests::fixture(&dir, 3, 1)?);
+    let store = Store::at(dir.path())?;
+    let project = store.project("Second", &[dir.path().to_string_lossy().into_owned()])?;
+    let db = rusqlite::Connection::open(dir.path().join("state.db"))?;
+    db.execute("UPDATE threads SET project=? WHERE id=3", [project])?;
+    store.save_layout(&[1])?;
+    let mut rt = open(&dir, (1000., 760.))?;
+    rt.update(|s, tx| {
+        s.setup(std::sync::Arc::new(|| {}));
+        s.show(super::Panel::Organize, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "sort-offline")?;
+    pump_until(&mut rt, |s| s.library_ui.has_preview())?;
+    click(&mut rt, "sort-all")?;
+    click(&mut rt, "sort-project-1")?;
+    click(&mut rt, "sort-thread-2")?;
+    assert!(rt.find(&format!("sort-project-{project}")).is_some());
+    assert!(store.groups()?.is_empty());
+    click(&mut rt, "sort-apply")?;
+    pump_until(&mut rt, |s| {
+        !s.library_ui.has_preview() && s.data.groups.contains_key(&1)
+    })?;
+    assert_eq!(store.groups()?.len(), 1);
+    assert_eq!(store.thread_by_id(1)?.title, "Prompt 1");
+    for id in [2, 3] {
+        assert_eq!(store.thread_by_id(id)?.title, "New thread");
+    }
+    db.execute("UPDATE threads SET title='Untouched' WHERE id=2", [])?;
+    click(&mut rt, "undo-sort")?;
+    pump_until(&mut rt, |s| s.data.groups.is_empty())?;
+    assert_eq!(store.thread_by_id(1)?.title, "New thread");
+    assert_eq!(store.thread_by_id(2)?.title, "Untouched");
+    Ok(())
+}
+
+#[test]
+fn preset_slider_picks_a_stop_then_edits_undoes_and_resets_the_list() -> Result<()> {
+    use super::{Action, Panel, presets::Input};
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let profiles = serde_json::json!([
+        {"name":"Codex","command":"codex","home":dir.path().join("codex")},
+        {"name":"Claude","command":"claude","home":dir.path().join("claude")}
+    ]);
+    std::fs::write(
+        dir.path().join("providers.json"),
+        serde_json::to_vec(&profiles)?,
+    )?;
+    let mut rt = open(&dir, (1080., 740.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Claude"))?;
+    rt.paste("Unsent draft");
+    rt.frame(0.);
+    open_models(&mut rt, 1)?;
+    click(&mut rt, "tab-Claude")?;
+    click(&mut rt, "pick-Claude-claude-sonnet-5-5")?;
+    click(&mut rt, "apply-pick")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "pane-1/providers")?;
+    assert!(rt.find("model-presets").is_some());
+    let stops = rt.state.presets();
+    anyhow::ensure!(stops.len() >= 2, "expected a ladder, got {stops:?}");
+    let first = stops.first().context("first stop")?.clone();
+    assert_eq!(first.provider, "Claude");
+    rt.update(|s, tx| s.act(Action::Preset(Input::Select(0)), tx));
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.panel, Some(Panel::Presets));
+    let id = rt.state.active.target.thread.context("thread")?;
+    let row = store.thread_by_id(id)?;
+    assert_eq!(row.model.as_deref(), Some(first.model.as_str()));
+    assert_eq!(row.effort, first.effort);
+    assert_eq!(rt.state.preset_index(&stops), Some(0));
+    click(&mut rt, "presets-edit")?;
+    assert!(rt.find("preset-editor").is_some());
+    click(&mut rt, "preset-0-effort")?;
+    assert!(rt.find("preset-menu").is_some());
+    click(&mut rt, "preset-level-default")?;
+    assert!(rt.find("preset-menu").is_none());
+    assert_eq!(
+        rt.state.prefs.presets.first().context("saved")?.effort,
+        None
+    );
+    click(&mut rt, "presets-add")?;
+    assert_eq!(rt.state.prefs.presets.len(), stops.len().saturating_add(1));
+    click(&mut rt, "presets-undo")?;
+    assert_eq!(rt.state.prefs.presets.len(), stops.len());
+    click(&mut rt, "presets-reset")?;
+    assert_eq!(rt.state.prefs.presets, []);
+    assert_eq!(rt.state.presets(), stops);
+    click(&mut rt, "presets-done")?;
+    assert!(rt.find("model-presets").is_some());
+    assert_eq!(rt.state.active.draft.text, "Unsent draft");
+    assert!(store.messages(id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn fast_switch_is_saved_per_thread_and_only_offered_where_it_exists() -> Result<()> {
+    use super::{Action, presets::Input};
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let codex = store.thread(1, "Codex", None)?;
+    let claude = store.thread(1, "Claude", None)?;
+    store.save_layout(&[codex, claude])?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    let number = |s: &Studio, id: i64| {
+        s.panes()
+            .find(|p| p.target.thread == Some(id))
+            .map(|p| p.number)
+    };
+    let quick = number(&rt.state, codex).context("codex pane")?;
+    let other = number(&rt.state, claude).context("claude pane")?;
+    assert!(
+        rt.state
+            .fast_offered(rt.state.pane(quick).context("codex")?)
+    );
+    assert!(
+        !rt.state
+            .fast_offered(rt.state.pane(other).context("claude")?)
+    );
+    click(&mut rt, &format!("pane-{quick}"))?;
+    assert_eq!(rt.state.active.target.thread, Some(codex));
+    settle_write(&mut rt)?;
+    rt.update(|s, tx| {
+        s.panel = Some(super::Panel::Presets);
+        s.act(Action::Preset(Input::Fast), tx);
+    });
+    assert!(rt.state.fast_on(&rt.state.active));
+    settle_write(&mut rt)?;
+    assert!(store.thread_by_id(codex)?.fast);
+    assert!(!store.thread_by_id(claude)?.fast);
+    pump_until(&mut rt, |s| s.thread(codex).is_some_and(|t| t.fast))?;
+    rt.update(|s, tx| s.act(Action::Preset(Input::Fast), tx));
+    settle_write(&mut rt)?;
+    assert!(!store.thread_by_id(codex)?.fast);
+    Ok(())
+}
+
+#[test]
+fn undo_send_never_commits_a_turn_and_rewind_never_resends() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("wrong thread");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
+    click(&mut rt, "undo-send-1")?;
+    assert_eq!(rt.state.active.draft.text, "wrong thread");
+    assert!(rt.state.jobs.is_empty());
+    assert!(store.messages(1)?.is_empty() && store.prompts("wrong thread")?.is_empty());
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
+    click(&mut rt, "now-1")?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty()
+            && s.data
+                .histories
+                .get(&1)
+                .is_some_and(|h| h.messages.len() == 2)
+    })?;
+    click(&mut rt, "rewind-1")?;
+    settle_write(&mut rt)?;
+    let destination = rt.state.active.target.thread.context("clean thread")?;
+    assert_ne!(destination, 1);
+    assert!(store.messages(destination)?.is_empty() && rt.state.jobs.is_empty());
+    assert_eq!(store.messages(1)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn switching_provider_marks_the_handoff_and_preserves_the_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        "last answer",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    settle_write(&mut rt)?;
+    rt.paste("follow-up");
+    rt.frame(0.);
+    let file = dir.path().join("unsent.txt");
+    std::fs::write(&file, "saved file body")?;
+    rt.state.attach_files(vec![file.clone()]);
+    settle_write(&mut rt)?;
+    std::fs::remove_file(file)?;
+    open_models(&mut rt, 1)?;
+    assert!(rt.find("handoff-notice").is_none());
+    click(&mut rt, "tab-Count")?;
+    assert!(rt.find("handoff-notice").is_some());
+    click(&mut rt, "apply-pick")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.provider, "Count");
+    assert_eq!(rt.state.active.draft.text, "follow-up");
+    assert!(rt.find("pane-1/remove-0").is_some());
+    assert_eq!(rt.state.active.files.len(), 1);
+    let next = rt
+        .state
+        .active
+        .target
+        .thread
+        .context("transferred thread")?;
+    assert_ne!(next, 1);
+    let messages = store.messages(next)?;
+    assert_eq!(messages.len(), 2);
+    let last = messages.last().context("handoff boundary")?.id;
+    assert!(rt.find(&format!("handoff-{last}")).is_some());
+    assert!(rt.state.jobs.is_empty());
+    Ok(())
+}
+
+#[test]
+fn new_project_and_provider_templates_keep_the_composer_intact() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 0)?;
+    rt.paste("my draft");
+    rt.frame(0.);
+    rt.update(|s, tx| s.show(super::Panel::Project, tx));
+    rt.frame(0.);
+    click(&mut rt, "project-clone")?;
+    assert!(rt.find("project-url").is_some());
+    click(&mut rt, "project-new")?;
+    assert!(rt.find("project-url").is_none());
+    click(&mut rt, "project-local")?;
+    click(&mut rt, "close-panel")?;
+    rt.update(|s, tx| s.show(super::Panel::AddProfile, tx));
+    rt.frame(0.);
+    click(&mut rt, "template-hermes")?;
+    assert_eq!(
+        rt.state.profile_from_form().args,
+        ["--oneshot", "--query-file", "-"]
+    );
+    click(&mut rt, "template-pi")?;
+    assert_eq!(
+        rt.state.profile_from_form().args,
+        ["--print", "--no-session"]
+    );
+    click(&mut rt, "new-Codex")?;
+    assert!(rt.find("create-account").is_some());
+    assert_eq!(rt.state.active.draft.text, "my draft");
+    Ok(())
+}
+
+#[test]
+fn focused_composer_catches_escape_before_blur_during_both_stages() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("keep local");
+    rt.frame(0.);
+    for ready in [false, true] {
+        rt.key(rune::Key::Enter.into());
+        rt.frame(0.);
+        if ready {
+            pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
+        } else {
+            assert!(rt.state.pending.sending.is_some());
+        }
+        rt.key(rune::Key::Escape.into());
+        rt.frame(0.);
+        settle_write(&mut rt)?;
+        assert_eq!(rt.state.active.draft.text, "keep local");
+        assert!(rt.state.jobs.is_empty() && store.messages(1)?.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "bin/check-picker-login supplies the installed Codex CLI and an empty offline home"]
+fn official_codex_login_from_picker() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    anyhow::ensure!(std::env::var("P3_PICKER_LOGIN_TEST").as_deref() == Ok("1"));
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let original = store.profiles()?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("keep this draft");
+    rt.frame(0.);
+    open_models(&mut rt, 1)?;
+    click(&mut rt, "picker-add")?;
+    click(&mut rt, "new-Codex")?;
+    click(&mut rt, "create-account")?;
+    wait_for_login_control(&mut rt, "reopen-login")?;
+    let profiles = store.profiles()?;
+    assert_eq!(profiles.len(), original.len().saturating_add(1));
+    assert!(original.iter().all(|p| profiles.contains(p)));
+    let account = profiles
+        .iter()
+        .find(|p| p.name == "Codex 2")
+        .context("second account")?;
+    let home = account.home.as_ref().context("isolated folder")?;
+    assert_eq!(home.parent(), Some(dir.path()));
+    assert_eq!(home.metadata()?.permissions().mode() & 0o777, 0o700);
+    for attempt in 0..2 {
+        if attempt == 1 {
+            click(&mut rt, "sign-in")?;
+            wait_for_login_control(&mut rt, "reopen-login")?;
+        }
+        let links = rt.take_url_requests();
+        assert!(matches!(links.as_slice(), [url] if url.starts_with("https://auth.openai.com/")));
+        click(&mut rt, "reopen-login")?;
+        anyhow::ensure!(
+            rt.take_url_requests() == links,
+            "Reopen changed sign-in request"
+        );
+        click(&mut rt, "cancel-login")?;
+        wait_for_login_control(&mut rt, "sign-in")?;
+        assert!(matches!(
+            rt.state.accounts.known.get(&account.name),
+            Some(Ok(omarchycode::AccountStatus::SignedOut))
+        ));
+        assert!(rt.find("device-code").is_some());
+        assert!(rt.find("reopen-login").is_none());
+    }
+    assert_eq!(rt.state.active.draft.text, "keep this draft");
+    assert_eq!(store.profiles()?, profiles);
+    Ok(())
+}
+
+fn wait_for_login_control(rt: &mut Runtime<Studio>, control: &str) -> Result<()> {
+    for _ in 0..1200 {
+        rt.update(|s, tx| {
+            s.poll(0., tx);
+        });
+        rt.frame(0.);
+        if rt.find(control).is_some() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    anyhow::bail!("Missing account control {control}")
+}
+
+/// Dictation records, transcribes and puts the words in the draft, unsent.
+/// Escape throws a recording away and the device setting hides the button.
+#[test]
+fn dictation_fills_the_draft_without_sending_and_escape_discards() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin)?;
+    let record = bin.join("pw-record");
+    let transcribe = bin.join("voxtype");
+    // The recorder writes its file and waits for SIGINT, as pw-record does.
+    std::fs::write(
+        &record,
+        "#!/bin/sh\nfor last; do :; done\nprintf RIFF > \"$last\"\ntrap 'exit 0' INT\nwhile :; do sleep 0.02; done\n",
+    )?;
+    std::fs::write(
+        &transcribe,
+        "#!/bin/sh\n[ -s \"$3\" ] || exit 1\nprintf 'Loading audio file\\nProcessing 1 samples\\n\\nAdd a test for split panes.\\n'\n",
+    )?;
+    for tool in [&record, &transcribe] {
+        std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let store = Store::at(dir.path())?;
+    rt.update(|s, tx| {
+        s.speech
+            .dictation
+            .use_tools(record.clone(), transcribe.clone());
+        tx.settle();
+    });
+    rt.frame(0.);
+    let thread = rt.state.active.target.thread.context("thread")?;
+    rt.paste("Please");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/dictate")?;
+    assert!(rt.state.speech.dictation.recording_in(1));
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    click(&mut rt, "pane-1/dictate")?;
+    pump_until(&mut rt, |s| s.speech.dictation.transcribing.is_none())?;
+    assert_eq!(
+        rt.state.active.draft.text,
+        "Please Add a test for split panes."
+    );
+    assert_eq!(rt.state.panel, None);
+    assert!(
+        store.messages(thread)?.is_empty(),
+        "dictation must not send"
+    );
+    click(&mut rt, "pane-1/dictate")?;
+    assert!(rt.state.speech.dictation.recording());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::NONE,
+    });
+    rt.frame(0.);
+    assert!(!rt.state.speech.dictation.recording());
+    assert_eq!(
+        rt.state.active.draft.text,
+        "Please Add a test for split panes."
+    );
+    rt.update(|s, tx| s.dictate(crate::dictation::Input::Enable(false), tx));
+    rt.frame(0.);
+    assert!(rt.find("pane-1/dictate").is_none());
     Ok(())
 }

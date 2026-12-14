@@ -4,7 +4,7 @@ icon="$HOME/.local/share/icons/hicolor/scalable/apps/omarchycode.svg"
 mkdir -p "$(dirname "$icon")"
 tmp=$(mktemp "$icon.XXXXXXXX")
 trap 'rm -f "$tmp"' EXIT
-"$HOME/.local/bin/omarchycode" icon > "$tmp"
+"$HOME/.local/bin/tasto" icon > "$tmp"
 chmod 644 "$tmp"
 mv "$tmp" "$icon"
 if command -v gtk-update-icon-cache >/dev/null; then

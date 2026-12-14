@@ -1,0 +1,136 @@
+use crate::{
+    Shared,
+    access::read_key,
+    grants,
+    link::{self, Link, Scope},
+};
+use anyhow::{Context, Result, ensure};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+};
+use omarchycode::Store;
+use std::{path::PathBuf, time::Duration};
+use subtle::ConstantTimeEq;
+
+pub(super) fn proof(issuer: &str, workspace: &str, scope: Scope, challenge: &str) -> String {
+    let key = blake3::derive_key("P3 Code gateway check v1", issuer.as_bytes());
+    let msg = format!("{}:{workspace}:{challenge}", scope.name());
+    blake3::keyed_hash(&key, msg.as_bytes())
+        .to_hex()
+        .to_string()
+}
+
+pub(super) async fn check_gateway(
+    State(s): State<Shared>,
+    Path((scope, challenge)): Path<(String, String)>,
+) -> Result<String, StatusCode> {
+    let scope = Scope::parse(&scope).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if challenge.len() != 64 || !challenge.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if (scope == Scope::Sync && !s.access.sync) || (scope == Scope::Control && !s.access.control) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let ws = grants::workspace(&s.store).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(proof(&s.access.issuer(), &ws, scope, &challenge))
+}
+
+async fn verify(issuer: &str, link: &Link) -> Result<()> {
+    let nonce = grants::random()?;
+    let url = format!(
+        "{}/v2/pairing-check/{}/{nonce}",
+        link.local,
+        link.scope.name()
+    );
+    let mut reply = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .use_preconfigured_tls(link::tls()?)
+        .build()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?;
+    let mut received = Vec::new();
+    for _ in 0..=64 {
+        let Some(chunk) = reply.chunk().await? else {
+            break;
+        };
+        ensure!(
+            received.len().saturating_add(chunk.len()) <= 64,
+            "Invalid gateway reply"
+        );
+        received.extend_from_slice(&chunk);
+    }
+    let expected = proof(issuer, &link.workspace, link.scope, &nonce);
+    ensure!(
+        bool::from(expected.as_bytes().ct_eq(&received)),
+        "The gateway belongs to another workspace"
+    );
+    Ok(())
+}
+
+/// A short-lived invitation rendered without writing a secret to disk.
+pub struct Code {
+    pub side: usize,
+    pub pixels: Vec<bool>,
+    pub scope: &'static str,
+}
+
+fn local_name() -> Result<String> {
+    let output = std::process::Command::new("hostname").output()?;
+    ensure!(output.status.success(), "Cannot read the computer name");
+    let host = std::str::from_utf8(&output.stdout)?
+        .trim()
+        .split('.')
+        .next()
+        .context("Missing host name")?;
+    ensure!(
+        !host.is_empty()
+            && host.len() <= 63
+            && host.bytes().all(|v| v == b'-' || v.is_ascii_alphanumeric()),
+        "Invalid host name"
+    );
+    Ok(format!("https://{host}.local"))
+}
+
+/// Issue a single-use invitation only after checking ownership of the LAN gateway.
+/// # Errors
+/// Reports missing credentials, unreachable hosts and unsupported access levels.
+pub fn invitation(store: &Store, kind: &str) -> Result<Code> {
+    let home = PathBuf::from(std::env::var_os("HOME").context("Missing home folder")?);
+    let key = home.join(".config/omarchycode/remote.key");
+    let issuer = grants::fingerprint(
+        &read_key(&key).context("Set up this computer’s private gateway first.")?,
+    );
+    let link = Link {
+        certificate: None,
+        scope: Scope::parse(kind)?,
+        local: std::env::var("P3CODE_LAN").map_or_else(|_| local_name(), Ok)?,
+        fallback: std::env::var("P3CODE_FALLBACK").ok(),
+        workspace: grants::workspace(store)?,
+        secret: grants::random()?,
+    };
+    link.validate(false)?;
+    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(verify(&issuer,&link))
+        .context("Could not verify this computer’s private HTTPS gateway. Check the gateway and its sharing permissions.")?;
+    let raw = super::pairing::encode(&link);
+    let code = render(&raw, link.scope)?;
+    grants::issue(store, &issuer, link.scope, &link.secret)?;
+    Ok(code)
+}
+
+pub(super) fn render(raw: &str, scope: Scope) -> Result<Code> {
+    let code = qrcode::QrCode::new(raw.as_bytes())?;
+    Ok(Code {
+        scope: scope.name(),
+        side: code.width(),
+        pixels: code
+            .to_colors()
+            .iter()
+            .map(|v| *v == qrcode::Color::Dark)
+            .collect(),
+    })
+}

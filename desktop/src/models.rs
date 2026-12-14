@@ -1,6 +1,10 @@
+mod chart;
+mod map;
+pub(crate) mod plans;
+pub(crate) mod scores;
 use crate::{
     Action, Change, Panel, Studio,
-    controls::{CAPTION, CODE, Icon, LABEL, button, named, primary, scroll},
+    controls::{CODE, Icon, LABEL, small},
 };
 use omarchycode::{Comparison, Variant};
 use rune::{El, TextEdit, Tx, col, row, text};
@@ -8,7 +12,7 @@ use rune::{El, TextEdit, Tx, col, row, text};
 impl Studio {
     pub(super) fn copy_scores(&self, tx: &mut Tx) {
         if let Some(result) = &self.models {
-            tx.copy(result.report());
+            tx.copy(format!("{}\n{}", self.ranking.title(), result.report()));
         }
     }
 
@@ -16,9 +20,13 @@ impl Studio {
         &mut self,
         target: crate::Target,
         provider: &str,
+        request: u64,
         result: Result<Comparison, String>,
     ) {
-        self.pending.search = false;
+        if self.pending.benchmark != Some(request) {
+            return;
+        }
+        self.pending.benchmark = None;
         if self.panel == Some(Panel::Models)
             && target == self.active.target
             && provider == self.active.provider
@@ -35,6 +43,10 @@ impl Studio {
     }
 
     pub(super) fn clear_variant(&mut self) {
+        if self.panel != Some(Panel::Models) {
+            self.selector.reference = None;
+            self.selector.plans.visible = false;
+        }
         self.variant = None;
         self.name = TextEdit::new(
             self.active
@@ -47,29 +59,31 @@ impl Studio {
     }
 
     pub(super) fn pick_variant(&mut self, index: usize, tx: &mut Tx) {
-        if self.panel != Some(Panel::Models) || self.pending.search {
+        if self.panel != Some(Panel::Models) {
             return;
         }
-        let Some(link) = self
-            .models
-            .as_ref()
-            .and_then(|m| m.variants.get(index))
-            .and_then(|v| v.link.as_ref())
-            .filter(|l| l.provider() == self.active.provider)
-        else {
+        let Some(v) = self.models.as_ref().and_then(|m| m.variants.get(index)) else {
             return;
         };
         if self.variant == Some(index) {
             self.clear_variant();
         } else {
+            let id = v
+                .link
+                .as_ref()
+                .and_then(omarchycode::ModelLink::saved)
+                .map(str::to_owned)
+                .or_else(|| self.compatible(v).map(|m| m.0))
+                .unwrap_or_default();
             self.variant = Some(index);
-            self.name = TextEdit::new(link.saved().unwrap_or_default().to_owned());
+            self.name = TextEdit::new(id);
+            tx.scroll_into_view(format!("variant-details-{index}"));
         }
         tx.focus("name", false);
     }
 
     pub(super) fn set_model(&mut self) {
-        if self.panel != Some(Panel::Models) || self.busy() || self.pending.search {
+        if self.panel != Some(Panel::Models) || self.busy() {
             return;
         }
         let model = self.name.text.trim();
@@ -84,6 +98,17 @@ impl Studio {
             };
             if model.is_empty() {
                 self.note = Some("Enter the model ID used by this provider.".into());
+                return;
+            }
+            if let Some((id, level)) = self.compatible(variant)
+                && model == id
+            {
+                self.write(Change::Pick(
+                    self.active.target,
+                    self.active.provider.clone(),
+                    Some(id),
+                    level,
+                ));
                 return;
             }
             self.write(Change::Link(
@@ -104,187 +129,134 @@ impl Studio {
         ));
     }
 
+    pub(super) fn compare_model(&mut self, tx: &mut Tx) {
+        if self.panel == Some(Panel::Models) && self.selector.reference.take().is_none() {
+            self.selector.reference = self.selected_variant().cloned();
+            self.clear_variant();
+            tx.scroll_to_instant("results", 0., 0.);
+            tx.focus("field", false);
+        }
+    }
+
     pub(super) fn models(&self) -> El {
+        if self.selector.plans.visible {
+            return self.plans();
+        }
+        self.board()
+    }
+
+    fn board(&self) -> El {
         let c = self.data.colors;
-        let selected = self.selected_variant();
-        let provider = &self.active.provider;
-        let hint = selected.map_or_else(
-            || format!("{provider} · Select a result or enter a model ID. Clear the ID to use the default."),
-            |v| format!("{provider} · {} · Use the exact ID for this variant. Select it again to cancel.",v.name)
-        );
-        let action = if selected.is_some() {
-            "Save and apply"
-        } else {
-            "Apply to pane"
-        };
         let mut content = col()
             .grow(1.)
             .min_h(0.)
-            .gap(12.)
-            .child(self.search("Search language models"))
-            .child(
-                row()
-                    .center_y()
-                    .gap(8.)
-                    .child(self.provider_mark(provider, 18.))
-                    .child(
-                        text(hint)
-                            .font(LABEL)
-                            .color(c.muted)
-                            .min_w(0.)
-                            .shrink()
-                            .wrap_anywhere(),
-                    ),
-            )
-            .child(
-                row()
-                    .center_y()
-                    .gap(10.)
-                    .child(self.field("Provider model ID", true))
-                    .child(primary("set-model", action, c, Action::SetModel).disabled(
-                        self.busy()
-                            || self.pending.search
-                            || (selected.is_some() && self.name.text.trim().is_empty()),
-                    )),
-            );
+            .gap(8.)
+            .child(self.model_search())
+            .child(self.ranking_bar());
+        if let Some(reference) = &self.selector.reference
+            && self.variant.is_none()
+        {
+            content = content.child(self.compare_hint(reference));
+        }
         if let Some(result) = &self.models {
             content = content.child(self.measurements(result));
-        }
-        content
-    }
-
-    fn measurements(&self, result: &Comparison) -> El {
-        let c = self.data.colors;
-        let mut list = scroll("results").gap(16.);
-        let timestamp = if result.retrieved.ends_with("+00:00") {
-            result
-                .retrieved
-                .get(..19)
-                .map(|t| format!("{} UTC", t.replace('T', " ")))
-        } else {
-            None
-        };
-        let heading = format!(
-            "Highest Intelligence Index first · version {} · performance v3\n{} · {}",
-            result.version,
-            timestamp.as_ref().unwrap_or(&result.retrieved),
-            result.source
-        );
-        if let Some(note) = &result.warning {
-            list = list.child(
-                text(note.clone())
-                    .color(c.accent)
-                    .font(CAPTION)
-                    .wrap_anywhere(),
+        } else if self.pending.benchmark.is_some() {
+            content = content.child(
+                text("Loading the public leaderboard…")
+                    .font(LABEL)
+                    .color(c.muted),
             );
         }
-        list = list.child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(8.)
-                .child(
-                    text(heading)
-                        .grow(1.)
-                        .min_w(0.)
-                        .font(CAPTION)
-                        .color(c.muted)
-                        .wrap_anywhere(),
+        content.child(self.apply_row())
+    }
+
+    fn model_search(&self) -> El {
+        let c = self.data.colors;
+        row()
+            .center_y()
+            .gap(6.)
+            .child(
+                self.search("Filter measured models")
+                    .grow(1.)
+                    .shrink()
+                    .min_w(0.),
+            )
+            .child(
+                crate::controls::button(
+                    "model-plans",
+                    "Plans",
+                    c,
+                    Action::Pick(crate::picker::Input::Plans),
                 )
-                .child(named(
+                .help("Compare account intelligence, T3 usage and subscription value")
+                .child(text("Plans").font(LABEL).color(c.text)),
+            )
+            .child(
+                small(
                     "copy-results",
                     "Copy results",
                     Icon::Copy,
                     c,
                     Action::CopyModels,
-                )),
-        );
-        if result.variants.is_empty() {
-            list = list.child(
-                text("No measured models matched.")
-                    .font(LABEL)
-                    .color(c.text),
-            );
-        }
-        for (index, variant) in result.variants.iter().enumerate() {
-            list = list.child(self.measurement(index, variant));
-        }
-        list
+                )
+                .disabled(self.models.is_none()),
+            )
+            .child(small(
+                "open-analysis",
+                "Open Artificial Analysis in browser",
+                Icon::Expand,
+                c,
+                Action::Pick(crate::picker::Input::Website),
+            ))
     }
 
-    fn measurement(&self, index: usize, variant: &Variant) -> El {
+    fn apply_row(&self) -> El {
         let c = self.data.colors;
-        let selected = self.variant == Some(index);
-        let ink = if selected { c.accent } else { c.text };
-        let name = &variant.name;
-        let status = if selected {
-            "Selected"
-        } else if let Some(link) = &variant.link {
-            link.saved().unwrap_or("Select")
+        let selected = self.selected_variant();
+        let pair = selected.and_then(|v| self.compatible(v));
+        let caption = if let Some((id, Some(level))) = &pair
+            && id == self.name.text.trim()
+        {
+            format!("Use {}", crate::picker::effort_label(level))
+        } else if selected.is_some() {
+            "Save and apply".into()
         } else {
-            "No variant ID"
+            "Apply".into()
         };
-        let choice = button(
-            format!("variant-{index}"),
-            format!("{name} · {status}"),
-            c,
-            Action::PickVariant(index),
-        )
-        .w_full()
-        .disabled(variant.link.is_none())
-        .child(
-            text(name.clone())
-                .font(LABEL)
-                .grow(1.)
-                .min_w(0.)
-                .truncate()
-                .color(ink),
-        )
-        .child(
-            text(status.to_owned())
-                .font(CAPTION)
-                .shrink()
-                .truncate()
-                .color(ink),
-        );
-        let choice = if selected {
-            choice.fill(c.tint)
-        } else {
-            choice
-        };
-        col()
-            .w_full()
-            .gap(4.)
-            .child(choice.help(format!("{}\n{}", name, variant.url)))
-            .child(self.numbers(variant))
-    }
-
-    fn numbers(&self, variant: &Variant) -> El {
-        let c = self.data.colors;
-        let mut line = row().w_full().px(9.).flex_wrap().gap(8.);
-        let headings = [
-            "Index",
-            "Tokens/s",
-            "First token (s)",
-            "First answer (s)",
-            "Input $/1M",
-            "Output $/1M",
-        ];
-        for (label, value) in headings.iter().zip(&variant.measurements) {
-            line = line.child(
-                col()
-                    .w(98.)
+        let unavailable =
+            selected.is_some_and(|v| v.link.is_none() || self.name.text.trim().is_empty());
+        row()
+            .center_y()
+            .gap(8.)
+            .child(
+                self.provider_mark(&self.active.provider, 18.)
+                    .help(self.active.provider.clone()),
+            )
+            .child(match &pair {
+                // A matched row needs no typing: show the model it will use.
+                Some((id, _)) if id == self.name.text.trim() => row()
+                    .key("matched-model")
                     .grow(1.)
-                    .gap(2.)
-                    .child(text(*label).font(CAPTION).color(c.muted))
-                    .child(
-                        text(value.clone())
-                            .font(CODE)
-                            .color(c.text)
-                            .selectable(true),
-                    ),
-            );
-        }
-        line
+                    .min_w(0.)
+                    .shrink()
+                    .h(44.)
+                    .px(14.)
+                    .center_y()
+                    .radius(8.)
+                    .fill(c.surface)
+                    .border(1., c.line)
+                    .help("Matched from this benchmark row")
+                    .child(text(id.clone()).font(CODE).color(c.text).truncate()),
+                _ => self.field("Provider model ID", true),
+            })
+            .child(
+                crate::controls::button("set-model", caption.clone(), c, Action::SetModel)
+                    .fill(c.accent)
+                    .disabled(self.busy() || unavailable)
+                    .child(text(caption).font(LABEL).color(c.ink())),
+            )
     }
 }
+
+#[cfg(test)]
+mod tests;

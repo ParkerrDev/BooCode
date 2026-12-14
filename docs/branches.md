@@ -25,6 +25,44 @@ editing. In the editor, **Ctrl+U** clears the text, **Ctrl+B** branches,
 **Ctrl+S** retries and **Enter** saves in place. Open **Ctrl+K** and
 choose **Conversation branches** to switch.
 
+## Hand off a conversation
+
+In the desktop model list, choose another enabled provider on an idle
+top-level conversation and select **Hand off**. Or run
+`p3code handoff THREAD PROVIDER [MODEL [EFFORT]]`. The CLI returns a
+new thread ID. Inspect the branch before sending. The new provider
+receives context only when you send a message. The context builder reads
+up to 32 recent non-error messages, up to 32,768 characters per message
+and up to 96 KiB total. A message larger than either limit keeps its
+opening and its most recent text, with a notice in place of the omitted
+middle. This also applies to ordinary follow-ups. The stored transcript
+remains intact. Earlier attachments remain visible on the branch. The
+next send includes files still in your draft. Reattach any earlier files
+that the next provider should read.
+
+## Sent to the wrong thread
+
+During the three-second countdown, use **Undo send** or Escape. A queued
+follow-up can also be withdrawn while the provider keeps working.
+
+After delivery, **Rewind** opens a new branch just before the last local
+prompt. P3 Code sends nothing until you write again. If the turn is live,
+**Stop and rewind** requests cancellation of that specific turn.
+
+* **Desktop**. Use Rewind above the composer during a turn or beside the
+  latest reply afterward.
+* **Terminal**. Open Ctrl+K, type `rewind` and check the prompt before
+  pressing Enter. The branch needs a free pane. The terminal can stop
+  work it started in that pane.
+* **iPhone**. Open **Branches** on the latest page with control access.
+  Review the prompt, then tap **Rewind last turn** or **Stop and rewind**.
+  The live control requires permission to stop the turn.
+
+Return to the original conversation for your draft and paused follow-ups.
+If another device changes the conversation while you choose, refresh
+and review the prompt again. A provider may retain what it already
+received. Use file history separately to review and restore local changes.
+
 ## Scope
 
 Branches share project files. Returning to a conversation or undoing an
@@ -42,19 +80,63 @@ the catalog. Sending or editing a prompt does.
 
 ## Command line
 
-Use `pbraincode messages THREAD` to find a message ID. The examples below
+Use `tasto messages THREAD` to find a message ID. The examples below
 use message 42 and thread 7. A branch prints the new thread ID. Resend
 prints the ID on standard error and streams the response on standard output.
 
 ```sh
-pbraincode branch 42
-pbraincode branch 42 "Try a smaller change"
-pbraincode resend 42
-pbraincode branches 7
-pbraincode undo 42
-pbraincode redo 42
+tasto branch 42
+tasto branch 42 "Try a smaller change"
+tasto resend 42
+tasto branches 7
+tasto undo 42
+tasto redo 42
 ```
 
 Pass the last thread ID as a second argument to `branches` to read the
 next page of 100. The `origin`, `message`, `version` and `action` fields
 describe each connection in the tree.
+
+## Local file history
+
+File history is off by default. Turn it on before a turn to record changes
+in the project's current folders on this device. Review each file because
+the interval may include edits by someone else. Restoring a file leaves the
+conversation alone and never reruns a tool.
+
+- On desktop, open **Conversation history** for one conversation or **Project
+  changes** for the whole project. Choose **File history**, then **Turn on**.
+  Select a file to see both versions and the action available for the
+  current file. Use **All files** to go back.
+- In the terminal, press **Ctrl+K** and select **File history**. Press **C**
+  then **Enter** to change capture, **A** to switch scope or **Enter** on a
+  file to inspect it. **Ctrl+U** undoes the file change and **Ctrl+Y** redoes
+  it. Press **R** to check again after an outside edit. **Esc** goes back.
+- On the command line, run `tasto recovery enable PROJECT`. Use separate
+  project, thread and file IDs from the command output.
+
+Both interactive clients show a bounded preview of the changed lines.
+Binary files show size, permissions and a digest. Use `show` to read the
+complete text for a lengthy change. Restoring always affects the whole file.
+
+```sh
+tasto recovery list THREAD
+tasto recovery show FILE_ID
+tasto recovery undo FILE_ID
+tasto recovery redo FILE_ID
+```
+
+Undo restores the previous contents and mode. It removes a file created
+during the turn. Redo reapplies that change. Both require the exact expected
+version in the original project folder. Finish running turns first. The
+Git index stays intact. New folders, commits and external actions are
+outside this history.
+
+The local database stores both versions of changed files. Git ignores,
+common secret paths, symlinks, hard links and large files are skipped.
+Other files can contain secrets. Limits are 2 MiB per file, 32,768 paths
+and 64 MiB per scan, and 512 changes per turn. Inspect the warnings from
+`list` for incomplete captures. Retention is up to 50 recorded turns
+and 256 MiB per project. `tasto recovery disable PROJECT` stops recording.
+`tasto recovery clear PROJECT --confirm` drops the saved versions for that
+project and leaves its working files alone.

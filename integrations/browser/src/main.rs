@@ -2,6 +2,7 @@ const ORIGIN: &str = "chrome-extension://meipakhdphgdfhonfnkcmeeaobdpaljg/";
 
 mod frame;
 mod mcp;
+mod review;
 mod wire;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -47,7 +48,7 @@ fn install(browser: &str, home: &Path) -> Result<()> {
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{HOST}.json"));
     let record = json!({
-        "name": HOST, "description":"pBrainCode tab sharing", "type":"stdio",
+        "name": HOST, "description":"P3 Code tab sharing", "type":"stdio",
         "path":exe,"allowed_origins":[ORIGIN]
     });
     let mut manifest = NamedTempFile::new_in(&dir)?;
@@ -76,7 +77,9 @@ fn main() -> Result<()> {
             writeln!(io::stdout(), "{result}")?;
         }
         [] => {
-            bail!("choose install BROWSER, snapshot, click LINK_ID, up, down, top, bottom or mcp")
+            bail!(
+                "choose install BROWSER, snapshot, click LINK_ID, follow LINK_ID, up, down, top, bottom or mcp"
+            )
         }
         _ => bail!("invalid browser action"),
     }

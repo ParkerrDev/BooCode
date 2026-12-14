@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "working_tree": "Local changes on master",
+  "T3": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+  "rust": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "sha256": {
+    "linux-x86_64": {
+      "desktop": "1bb782c9599829f09e717401fdf709b11a2ef20c228e5a2d345faf4270b82fcd",
+      "cli": "8ad2a77f775d8c3952d588d6ac690b5bf635e4bc667051ec54a3c0f9baf1babd",
+      "package": "fba3a7ce65d821e5ac26f30d4f9551eb60716220f37aa11aeb43cf7140bba881",
+      "organize": "c3d6f0109172bfd45c30f5d13e69eecc48bb9f4e65af0868d69ffefcd724c31f",
+      "cite": "a7957540bbb3a969e050f91a9844ec2684b3c66cb384c602e96d38dc621e25e0",
+      "quote": "c4c9995dd05c6e24651cd11cbc539884ff150bd115b64f97f51aa05fea61563c"
+    },
+    "macos-aarch64": {
+      "desktop": "fdee5a3bc9fb03321c2476cbdd26e75568baae12130b27e674642775f390f723",
+      "cli": "e2c5fd301d4d26bc72b61479140f8ce6ea5ad3387298cbc8feffaff4457f7912",
+      "package": "548eb8d0d0e46ae87a51ca2e843b4b18a1503379d1c68bb9478ac77ea955112a",
+      "organize": "bf6cc790fc7480d58c0874c76cccdb82c24d5a13bdc7a94c5e0662815ff41547",
+      "cite": "fb76784cba2b3ef3263f193ae5d4ecfe8273357e3053173b101d9aa8f32502a1",
+      "quote": "d854a71bb6ce2969217ca35ef5894d3510a88bbc553b231fadc16a6e262087e8"
+    },
+    "organize-threads": "3306305f90acda90900e35aa6f06130ce5cfbbd05cc68bb82605137bb3eada0e"
+  },
+  "checks": {
+    "command": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+    "host": "strixy",
+    "provider": "codex-cli 0.177.3, four accounts and loopback Responses server in an isolated network",
+    "workload": "Four 4096-message threads, release Rune Runtime. Search under load. Stop one, finish three and restore, then open the organizer with the focus on pane 1. Timings include the test polling interval and exclude the organizer provider response.",
+    "draft": {
+      "median_ms": 83.53,
+      "samples_ms": [
+        83.53,
+        100.61,
+        89.82,
+        91.81,
+        80.38,
+        79.61,
+        88.71,
+        81.86,
+        81.6
+      ]
+    },
+    "find": {
+      "median_ms": 127.38,
+      "samples_ms": [
+        113.69,
+        150.18,
+        160.85,
+        120.68,
+        127.38,
+        128.92,
+        119.97,
+        130.26,
+        107.68
+      ]
+    }
+  },
+  "branch": {
+    "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+    "load": [
+      7.57958984375,
+      10.1708984375,
+      7.72216796875
+    ],
+    "messages": 1000,
+    "bytes_per_message": 256,
+    "median_ms": 5.2231955,
+    "p95_ms": 6.217741,
+    "samples_ms": [
+      5.087553,
+      6.029067,
+      4.219761,
+      6.013411,
+      6.006426,
+      5.91029,
+      4.789062,
+      5.230146,
+      6.010597,
+      6.217741,
+      6.693444,
+      4.04984,
+      5.328605,
+      4.898473,
+      5.951586,
+      5.785275,
+      4.842348,
+      6.0978,
+      5.006814,
+      3.90906,
+      5.167985,
+      5.216245,
+      6.067884,
+      4.739643,
+      5.034205,
+      5.201209,
+      5.100973,
+      4.737114,
+      6.007222,
+      5.7248
+    ]
+  }
+}

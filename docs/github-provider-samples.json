@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "working_tree": "Local changes on master",
+  "T3": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+  "rust": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "sha256": {
+    "linux-x86_64": {
+      "desktop": "a08a34c89f45b1c7c9914d855cdbc015bc0440fbd3ac92953d1a2f50e0fc1cfd",
+      "cli": "233df5858c83afc9cd710bf656b195fd4aa610f8a200fcc34cd11529a00f59a0",
+      "package": "d5d0620ea0b8116c373ab71e8bd99dc823df91e624a76904b1efd1a2ff6eda40",
+      "tool-activity": "94cb1c9b5457bcec838f8a949c1459ec9cb5ad3edf7cfb1ac031512ab1ee2010",
+      "live-selection": "6a52de97a7f37001a46907393020841dd6a54bb39844c8b4d4dab0ddbf59ad9e",
+      "organize": "c3d6f0109172bfd45c30f5d13e69eecc48bb9f4e65af0868d69ffefcd724c31f",
+      "organize-review": "41657b32988d27267d6f5d6b02f2d0a8e29e5dda8a7742db530562b4737dd573"
+    },
+    "macos-aarch64": {
+      "desktop": "6601f6d5921290db8e9e955fd7172915755f56ac42a4bfda1c3df426b86ca3fb",
+      "cli": "01daa2a1d819d2ef03128ffbad813c9561fefff252a11163990c239ae83bda29",
+      "package": "afcdd37b762110abf6136c8d5186957520b2175897f4ab98bb51526a4924f87c",
+      "tool-activity": "91c044eab06f6b43fbe7b54dda5ba101565280a1d439095e93bd154ec703001f",
+      "live-selection": "03f8ef9eec2e82d1e3afd99fb19dad29dfd5e39ac1600b8a8413a719a21cb0e2",
+      "organize": "bf6cc790fc7480d58c0874c76cccdb82c24d5a13bdc7a94c5e0662815ff41547",
+      "organize-review": "85797537964060f625fc383af39f33b3cd182c5689fefe2ea2b999b6525dff35"
+    },
+    "organize-threads": "3306305f90acda90900e35aa6f06130ce5cfbbd05cc68bb82605137bb3eada0e"
+  },
+  "organizer": {
+    "cli": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+    "fixture": "Four Codex processes with a loopback Responses server. 4,096 messages per pane. One release trial including polling.",
+    "organize_to_focused_draft_ms": 192.06,
+    "find_ms": 305.87,
+    "local_model": "qwen4-35b-a3b-geode-q4i",
+    "local_check": "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis",
+    "local_result": "Preview returned, no labels applied",
+    "summary_regression": {
+      "failure": "One complete local Qwen proposal had four labels and an explanatory paragraph. The old decoder rejected the reply. No plan was applied.",
+      "replay": "PASS four labels from captured local Qwen reply with summary, review before write, apply and undo",
+      "automated": "cargo test -p omarchycode --lib organize::tests",
+      "integration": "Three sequential bin/check-brainshell desktop checks with the local model and Artificial Analysis, each with a disposable store.",
+      "trials_passed": 3
+    }
+  },
+  "providers": {
+    "codex": {
+      "version": "0.177.3",
+      "test": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+      "observed": "Single running shell call in pane 3, expanded, completed with exit 0, saved once and still expanded. Pane 2 cancelled independently."
+    },
+    "claude_and_opencode": {
+      "test": "bin/check-tool-streams ~/.local/bin/p3code",
+      "method": "Installed clients with isolated loopback fixture, no upstream service. The model must receive a synthetic file via its tool. CLI, saved reply and history exclude that payload.",
+      "observed": [
+        "2.1.346 (Claude Code)",
+        "PASS Claude read, timing, one saved call, clean reply",
+        "opencode v2.5.1",
+        "PASS OpenCode read, timing, one saved call, clean reply",
+        "PASS Claude failed exit ignored, verified PR, failure delivered once in owner input",
+        "PASS Claude active failure after tool batch",
+        "PASS Claude no-tool turn kept failure for next request without extra inference",
+        "PASS Claude cancelled before model response, delivery retried once",
+        "PASS OpenCode failed exit ignored, verified PR, failure delivered once in owner input"
+      ]
+    },
+    "shell": {
+      "test": "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis",
+      "observed": "Read and reopen saved call, cancel a live turn and deny a write, local Qwen model."
+    }
+  },
+  "bin/test": {
+    "rust_passed": 248,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "branches": {
+    "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+    "load": [
+      10.76611328125,
+      9.70068359375,
+      7.46337890625
+    ],
+    "messages": 1000,
+    "bytes_per_message": 256,
+    "median_ms": 5.9898135,
+    "p95_ms": 8.752477,
+    "samples_ms": [
+      6.386431,
+      5.171511,
+      5.782473,
+      5.232112,
+      5.482514,
+      7.255443,
+      6.767231,
+      4.808312,
+      5.214888,
+      6.196276,
+      5.706084,
+      6.52043,
+      8.752477,
+      5.22572,
+      6.482205,
+      5.283346,
+      5.542441,
+      5.193806,
+      4.341272,
+      4.997672,
+      6.662967,
+      6.219122,
+      5.719844,
+      5.783351,
+      7.692359,
+      6.95011,
+      6.252994,
+      8.146302,
+      8.829136,
+      8.517502
+    ]
+  },
+  "desktop": {
+    "method": "Installed --check-ui and --check-render with temporary stores, built-in Rune pointer and keyboard input. The live fixture gates a local shell process across selection and completion. Expanded tool and organizer images use sample records.",
+    "frames_per_host": 41,
+    "linux": "Vulkan on Intel Graphics (RPL-S)",
+    "mac": "Metal on Apple M2"
+  },
+  "review": {
+    "page_size": 24,
+    "fixture": "4096 suggestions in a 560 by 480 point window, including a project split across pages. A separate fixture uses matching chat titles and two projects to test selective Apply and Undo.",
+    "checks": [
+      "organize::tests::legacy_plan_recovers_its_project_and_rejects_moves_before_apply",
+      "library::review::tests::selection_spans_pages_and_a_project_toggle_includes_its_offscreen_threads",
+      "tests::organizer_waits_for_send_and_keeps_the_source_draft_and_chosen_model",
+      "tests::organizer_review_preserves_skipped_threads_and_undo_targets_the_selection",
+      "tests::organizer_uses_selected_profile_and_requires_review_before_changes"
+    ]
+  },
+  "GH7": {
+    "test_file": "apps/server/src/orchestration-v2/PullRequestSyncReactor.test.ts",
+    "test_sha256": "7f0989092287cb862f5461f1abd747ddd1e4a669207412bc341728c15110c9aa",
+    "replay": "bin/check-pr-parity ~/.local/bin/p3code target/audit/t3",
+    "method": "Extract commands as inert data. Simulate provider events and read-only GitHub API replies. Compare exact linked URLs and requests. GitLab excluded.",
+    "original_linux": "GitHub cases passed 6 of 12",
+    "linux": [
+      "PASS a plain create",
+      "PASS a Codex shell wrapper after a push",
+      "PASS an older pull request read in the same command",
+      "Separate host, excluded: a GitLab merge request",
+      "PASS a create whose quoted heredoc body has a lone quote and mentions a listing command",
+      "PASS a create piped from a heredoc that mentions an older pull request",
+      "PASS a create chained after multiple heredocs on the opener line",
+      "PASS a create after a here-string writes its body file",
+      "PASS an escaped < before a heredoc keeps its create as data",
+      "PASS a read with no create",
+      "PASS a create command quoted in another program's query",
+      "PASS more URLs than create commands",
+      "PASS a create beside a command that lists other pull requests",
+      "GitHub cases passed 12 of 12"
+    ],
+    "mac": "GitHub cases passed 12 of 12",
+    "both_hosts": {
+      "test": "python3 tests/created.py ~/.local/bin/p3code",
+      "observed": "PASS: verified PR links, declined and stale commands, retries, cancellation, unlink races, duplicate delivery and existing owners"
+    },
+    "codex": {
+      "test": "bin/check-actions ~/.local/bin/p3code",
+      "observed": [
+        "PASS: real Codex accepted a steer and the next model input contained Merge conflict",
+        "PASS: real Codex accepted a steer and the next model input contained linux check",
+        "PASS: installed Codex tool event linked a simulated PR and received its failure in the next turn",
+        "PASS: master commit provenance, PR, ambiguity, project fallback, retries, restarts, attempts and isolated idle context"
+      ]
+    },
+    "github_public_read": {
+      "test": "bin/check-actions-live ~/.local/bin/p3code 48882722442",
+      "observed": "PASS https://github.com/cli/cli/actions/runs/48882722442/attempts/1 failed job supplied False"
+    },
+    "limits": "Installed provider clients used loopback inference on Linux and synthetic repository results. No live PR created. OpenCode notices delivered at the next prompt. The Mac ran the replay and race tests, not the live provider checks."
+  }
+}

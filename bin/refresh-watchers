@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Reload managed Linux watchers after atomic replacement of the CLI, only while idle."""
+from contextlib import ExitStack
+import fcntl
+import os
+from pathlib import Path
+import select
+import shutil
+import stat
+import subprocess
+import sys
+
+ROOT = Path.home()/'.local'
+CLI = ROOT/'bin/omarchycode'
+WATCHERS = {'upstream': ('upstream.lock', 'ports.lock'), 'alerts': ('actions.lock', 'reviews.lock')}
+
+
+def managed_process(unit):
+    result = subprocess.run(['systemctl', '--user', 'show', unit,
+                             '--property=ActiveState,FragmentPath,DropInPaths,MainPID'],
+                            text=True, capture_output=True, timeout=8)
+    if result.returncode:
+        return None
+    fields = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+    path = ROOT/'share/systemd/user'/unit
+    if (fields.get('ActiveState') != 'active' or fields.get('DropInPaths') != ''
+            or fields.get('FragmentPath') != str(path) or path.is_symlink()
+            or path.stat().st_uid != os.getuid() or not fields.get('MainPID', '').isdecimal()):
+        return None
+    pid = int(fields['MainPID'])
+    if pid <= 1:
+        return None
+    process = Path('/proc')/str(pid)
+    exe = process/'exe'
+    if exe.samefile(CLI) or os.readlink(exe) != f'{CLI} (deleted)':
+        return None
+    kind = unit.removeprefix('pbraincode-').removesuffix('.service')
+    expected = [os.fsencode(ROOT/'bin/tasto'), kind.encode(), b'watch', b'']
+    if (process/'cmdline').read_bytes().split(b'\0') != expected:
+        return None
+    return process
+
+
+def state_directory(process):
+    # The package installer uses a scratch store. Only the watcher's own path overrides apply.
+    keys = (b'TASTO_HOME', b'PBRAINCODE_HOME', b'OMARCHYCODE_HOME', b'HOME')
+    with (process/'environ').open('rb') as stream:
+        items = stream.read(2097153)
+    if len(items) > 2097152:
+        raise ValueError
+    paths = {key: value for key, _, value in (entry.partition(b'=') for entry in items.split(b'\0'))
+             if key in keys}
+    for key in keys:
+        if key in paths:
+            path = Path(os.fsdecode(paths[key]))
+            if not path.is_absolute():
+                raise ValueError
+            return path/'.local/share/omarchycode' if key == b'HOME' else path
+    raise ValueError
+
+
+def refresh(unit, locks):
+    worker = managed_process(unit)
+    if not worker:
+        return
+    store = state_directory(worker)
+    with ExitStack() as held:
+        old = os.pidfd_open(int(worker.name))
+        held.callback(os.close, old)
+        for name in locks:
+            fd = os.open(store/name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            held.callback(os.close, fd)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise ValueError
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if managed_process(unit) != worker:
+            return
+        with subprocess.Popen(['systemctl', '--user', 'try-restart', unit]) as change:
+            try:
+                # Release on exit of the old process. Holding until systemctl
+                # returns can prevent the new process from polling at startup.
+                control = os.pidfd_open(change.pid)
+                held.callback(os.close, control)
+                ready, _, _ = select.select([old, control], [], [], 30)
+                if old in ready:
+                    held.close()
+                if change.wait(timeout=10) or old not in ready:
+                    raise RuntimeError
+            except BaseException:
+                change.kill()
+                raise
+    print(f'Refreshed {unit}')
+
+
+if __name__ == '__main__' and sys.platform == 'linux' and shutil.which('systemctl') and hasattr(os, 'pidfd_open'):
+    if CLI.is_file() and (ROOT/'bin/tasto').is_symlink() and os.readlink(ROOT/'bin/tasto') == CLI.name:
+        for kind, locks in WATCHERS.items():
+            unit = f'pbraincode-{kind}.service'
+            try:
+                refresh(unit, locks)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f'Service refresh deferred for {unit} ({type(error).__name__}). '
+                      'Run ~/.local/share/omarchycode/refresh-watchers when idle.', file=sys.stderr)

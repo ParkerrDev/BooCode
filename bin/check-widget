@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Check real Omarchy panel interactions on a disposable agent desk."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+
+
+def workspace(*args):
+    return subprocess.check_output(["agent-ws", *args], text=True, timeout=20).strip()
+
+
+def prepare(folder):
+    root = Path(__file__).resolve().parents[1] / "omarchy"
+    shell = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy")) / "shell"
+    for name in ("Commons", "Ui", "plugins", "services"):
+        (folder / name).symlink_to(shell / name, target_is_directory=True)
+    shutil.copyfile(root / "tests/shell.qml", folder / "shell.qml")
+    fake = folder / "collector"
+    shutil.copyfile(root / "tests/collector.py", fake)
+    fake.chmod(0o700)
+    shutil.copytree(root / "parkerrdev.omarchycode", folder / "demo")
+    widget = folder / "demo/BarWidget.qml"
+    source = widget.read_text()
+    for command in ('home + "/.local/bin/tasto"', '"omarchy-agent-usage-update"'):
+        if source.count(command) != 1:
+            raise RuntimeError("Cannot isolate the widget's process launch")
+        source = source.replace(command, json.dumps(str(fake)))
+    widget.write_text(source)
+
+
+def check(folder, desk, capture):
+    log = folder / "log"
+    events = folder / "events"
+    events.touch()
+    workspace("run", "--desk", desk, "sh", "-c", 'exec qs -p "$1" >"$2" 2>&1', "check", folder, log)
+
+    def wait(predicate):
+        for _ in range(100):
+            if predicate():
+                time.sleep(.25)
+                return
+            time.sleep(.08)
+        raise RuntimeError(f"Timed out. Events {events.read_text()}\n{log.read_text()[-700:]}")
+
+    def calls():
+        return [json.loads(line) for line in events.read_text().splitlines()]
+
+    def step(name, *keys):
+        if keys:
+            workspace("key", desk, *keys)
+            time.sleep(.25)
+        if capture:
+            workspace("shot", desk, capture / f"{name}.png")
+
+    wait(lambda: log.exists() and "panel ready" in log.read_text())
+    step("panel")
+    reset = ["Tab"] * 5 + ["Return"]
+    review = ["reset-credit", "Codex"]
+    step("review", *reset)
+    wait(lambda: calls() == [review])
+    step("cancel", "Return")
+    if calls() != [review]:
+        raise RuntimeError("Default action spent a credit")
+    step("second", *reset)
+    wait(lambda: calls() == [review, review])
+    step("confirm", "Right", "Return")
+    redeemed = [review, review, review + ["--confirm", "123." + "a" * 64],
+                ["--force", "--limits-only", "codex"]]
+    wait(lambda: calls() == redeemed)
+    step("launch", *(["Tab"] * 6 + ["Return"]))
+    wait(lambda: calls() == [*redeemed, ["agents", "Codex"]])
+    print("PASS keyboard review, cancel, one reset, meter refresh and provider draft")
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--capture", type=Path)
+args = parser.parse_args()
+if args.capture:
+    args.capture = args.capture.resolve()
+    args.capture.mkdir()
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    prepare(folder)
+    desk = workspace("new", f"tasto-widget-{os.getpid()}")
+    try:
+        check(folder, desk, args.capture)
+    finally:
+        workspace("close", desk)

@@ -1,0 +1,374 @@
+{
+  "mac_model_tests": [
+    "models::plans::tests::fee_editor_preserves_the_prompt_and_ranks_after_subsidies",
+    "models::tests::a_frozen_stop_cannot_switch_to_a_newly_exhausted_account",
+    "models::tests::comparing_never_sends_and_apply_commits_the_exact_effort",
+    "models::tests::dragging_follows_the_pointer_and_escape_leaves_the_unsent_draft",
+    "models::tests::native_picker_keeps_identity_across_refresh_and_rejects_lost_options",
+    "models::tests::native_preset_options_follow_the_connection",
+    "models::tests::native_variants_keep_their_provider_id_and_reviewed_choices",
+    "models::tests::open_slider_accepts_late_scores_until_the_user_grabs_it",
+    "models::tests::presets_use_best_available_effort_and_keep_drag_targets_stable",
+    "models::tests::slider_keys_select_in_visual_order_without_sending",
+    "models::tests::unknown_efforts_and_duplicate_variants_stay_unscored",
+    "models::tests::unmeasured_defaults_skip_exhausted_and_disconnected_accounts"
+  ],
+  "date": "2026-12-13",
+  "base": "027573e",
+  "worktree": "Local changes on master",
+  "release_files": {
+    "linux": {
+      "omarchycode": "47d3c9dd053d4bdb5baecd7aa6fc5ce6c1879d1a24a46c634f6d82015c77a661",
+      "omarchycode-desktop": "d982e159ca7348b9cb9ec4970fad9b7ef91f4c670934ab23f57567c69b80146c",
+      "omarchycode-remote": "17c940dff97e84b3f861fe0901357d0817be0b80fe67c7c5ca9e36d55cb7b24b",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "fc85a6670298b6443b0b90efa8ba6f2597b6b5bdc0c247ce83dd065f09e6b5e8",
+      "omarchycode-desktop": "e52bb49dec4865c07feb863e407c5054e8cfad9d93f3d25a6c5ab84f9488b806",
+      "omarchycode-remote": "54a4d5ce25341e52fcf53a1f1b0836ad073643739f675fad3b80922c3a152c1e",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "rust_workspace": 393,
+  "rust_integrations": 24,
+  "additional_runs": {
+    "python3 -B tests/opencode_catalog.py": 1,
+    "cargo test --locked -p omarchycode --lib organize::tests -- --ignored --test-threads=1": 2,
+    "bin/check-agents ~/.local/bin/p3code --desktop --history": 1,
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis": 1,
+    "bin/check-picker-login": 1
+  },
+  "cases": {
+    "python3 -B tests/opencode_catalog.py": [
+      "models::tests::discover_and_run_native_variant"
+    ],
+    "cargo test --locked -p omarchycode --lib organize::tests -- --ignored --test-threads=1": [
+      "organize::tests::local_organizer_previews_without_writing",
+      "organize::tests::local_skill_batches_preserve_every_thread_through_review_and_undo"
+    ],
+    "bin/check-agents ~/.local/bin/p3code --desktop --history": [
+      "tests::four_installed_agents_in_rune"
+    ],
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis": [
+      "tests::live_brainshell_in_rune"
+    ],
+    "bin/check-picker-login": [
+      "tests::official_codex_login_from_picker"
+    ]
+  },
+  "suites": {
+    "workspace": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode)",
+        "passed": 73,
+        "ignored": 2
+      },
+      {
+        "target": "Running unittests src/bin/mac-launch.rs (target/debug/deps/mac_launch)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode)",
+        "passed": 10,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/attachments.rs (target/debug/deps/attachments)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/drafts.rs (target/debug/deps/drafts)",
+        "passed": 8,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/interface.rs (target/debug/deps/interface)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/link_sync.rs (target/debug/deps/link_sync)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/migration.rs (target/debug/deps/migration)",
+        "passed": 18,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/provider_sessions.rs (target/debug/deps/provider_sessions)",
+        "passed": 5,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/recovery.rs (target/debug/deps/recovery)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/workspace.rs (target/debug/deps/workspace)",
+        "passed": 38,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_desktop)",
+        "passed": 142,
+        "ignored": 4
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_phone)",
+        "passed": 41,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 35,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/sync.rs (target/debug/deps/sync)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode_remote",
+        "passed": 0,
+        "ignored": 0
+      }
+    ],
+    "integrations": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/mcp_lazy)",
+        "passed": 12,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/mcp_lazy)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/shim.rs (target/debug/deps/shim)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_browser)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_chat)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests mcp_lazy",
+        "passed": 0,
+        "ignored": 0
+      }
+    ]
+  },
+  "desktop_renders": {
+    "linux": 45,
+    "mac": 45
+  },
+  "frame_hashes": {
+    "linux": {
+      "accounts.png": "01a2889f7f68d14f6dee4aa03da013dd5da74920111ec02e14ee12f95ad064f9",
+      "actions.png": "f0db73e0b76f6c3d33975db85921c42000ac766be181190603db313d37c63975",
+      "attachments.png": "8ae49b797073d42c2225e4faeaac146e052277c4c9c412bd88747813d459b2e7",
+      "black.png": "fe16b214636d1e1db94debf28762fcc83a1f2342464ebed906d164f3019a911f",
+      "chat-black.png": "dd555bf1daba5ef76d90b7ea950227145b3c0e53ce85e2deb66ecafd35bd150b",
+      "chat-system.png": "18486fd195e7cf580088324d76ab927411303bc8edb947bf349c15834865e484",
+      "chooser.png": "a67f5c506bd2bc48d7f49a3f91634207d6e06799258d64584e48f0aa280cd646",
+      "cite.png": "489ea9b2fa498b9a0298647966b6c7825bf0cf3a274a0400d9c7521d4f9bd201",
+      "compact-devices.png": "e274c3c90cb5d8acc0ff19e17c108223982f4e535ac739e21e3638cfe052a1c8",
+      "compact-providers.png": "cd5e945046ebbd3da48379e19c90f623cf6dac688619caaaeaf63027d0c37c42",
+      "compact.png": "fba9f52d2bffaad8ea65907571e0f1678c4c97d81cb82bde5f2bd8c4cf72c01d",
+      "devices.png": "6b4b2600155164cb4e6233c8ab9c8e453d4249b853a1e3bfc847fc9220ba3840",
+      "edit-provider.png": "65a7a5d3fca21bd0fad09ba6617e7bf5d3f11279f9737656b3d9ad54589f229f",
+      "experiments.png": "09b3649db3676abd52b9ea94e95843c034fa3c8e9f42cc3f01781f4c14a9dfbc",
+      "file-black.png": "7816530ae2b8e38658d6ba7c1e3eb6f083b381f5b5d18d076a325d3c680724c1",
+      "file-system.png": "194308ee10ae76f14542f057559833fd5df982f0375676dff5d2bba73cfe2ede",
+      "files-black.png": "bd4a078cbfe383e9a6dae6bd1d836cc07eb87c198730afb3f4798a29c3914f38",
+      "files-system.png": "4d6fe33263fa3bacbd53f234e64281146235442827eb510295b647afd473e97e",
+      "find.png": "78ca9dddcf036a8dcef39e33d2be369ed891614b174c68ed94accb68bd93604f",
+      "github-views-black.png": "355c5714ee06196ad22a8b387a2ff56b1d5d92ae78f79c089f3113c4f7919a08",
+      "github-views-system.png": "d88154789883da9a403f86488d5fad3c35ae8994dc48fed4a944dca8840ec977",
+      "hermes-replay.png": "433e74e786c01120bd90df7813257278970d76535345f576fe3838f369864b14",
+      "inspector.png": "087f0f037b248593d9e009259e43809a60fd4951b7417a440229646a76427743",
+      "live-selection.png": "0bb260585fe1fe9c826078faa77e9379bfbd0d3dd134566f4a543e6bb068f3d9",
+      "mac-titlebar.png": "4a5d094efea66d5657edee7bff4d49e955bf0e0a24267496a8ece0e23427ec64",
+      "models.png": "7f307b9df3641f6694c7f55fda36b107b1121c585f1f7b2c868196c6c11e6bf1",
+      "new.png": "afe3d3e8e78df961bfefa37fcdaab7a7d6da6b42b9291b7d9ba93f8d0623cddb",
+      "organize-review.png": "be88af7f323a2f52cfe5d3fc9bb05bf2fcb6053a6983d6380ca85347308e6e4b",
+      "organize.png": "2d8e5de777042be2035deba3a4f9755837eaf4a3a7fe25510ea03de626973fec",
+      "panes-black.png": "8e1e4dc2aa1d1715410e7466aed69a4cf423bfee2da3cc76e1a7c0aff13d1b4c",
+      "panes-system.png": "ea3d42501da2fd7aa7e053b6306a319998b09467355e2d6f9d4fd057cdf18103",
+      "preset-editor.png": "3d2f2da3e9ab176bb121fa1537ab5633d4a47eee984f327ee2505e4f48b54a9a",
+      "presets.png": "8b8ce101b6f2868cf9f1cbbf5dd3690e18c855bebe79e5717c89371775db69b6",
+      "providers.png": "2117f949e0f1dbc637017231e29de566909a49532d5b399f508ee61c9c92912c",
+      "quote.png": "cad1f52fc82f86491263335502bebb66ca0561429c1ef6a6d8ef1cd55fd7b9de",
+      "read-aloud.png": "a48dd382a70dc0f169568b20a4b2f5e0addd553cdac1a4e34da347574a6c6360",
+      "read-here.png": "238b7fe499bb5a1a98358946a4d3ce5380557d0998d8913cdaa544146a1ca639",
+      "settings.png": "576a28221a7ef1bc6f4f23d96b8f951b288e7efdbe070df06d5f04c4c42d0a1e",
+      "sign-in.png": "125a1bd9eeabfeac09da86d65455085034496f678a32284ee54d3aa6716bfedd",
+      "system.png": "30b428b611d70553d6c22703c20b2c9bbb55cbb54b83cf38f94ecc94b6980956",
+      "tool-calls.png": "fc6359b911bff0eae9ca795886157580cbeb2ed8486415add3d555091bca70a0",
+      "turns.png": "7d8d150241c4cbd667312dc5b419a80ff21abb04f587831b5e3a12c4b9ea9857",
+      "usage.png": "68d41faf3cb406a0b4056df00995617cdca225cc3ebb3d7bb65603b390994f49",
+      "voice.png": "111d0cc2de92216cb3ba8673183e487363fa657e27fdd147ff4cf75195ea84d1",
+      "welcome.png": "2afdc0b6d7783f3cbc23a5d10ec865cc793539fc89778ce91f5a247760c1a0f6"
+    },
+    "mac": {
+      "accounts.png": "a33b5609771c684863baaa7d1f392c51cb948a54f18f17e4e01d994a9ecc7459",
+      "actions.png": "35c3a90ed7eccbec3349de354a7bd47041438bbc68c4022a3b66c1a59dfdd1ef",
+      "attachments.png": "948f06ee5a0ae17329bda2e7df3592aca17a994f7e906689c262c01401c0c165",
+      "black.png": "983c52b79c231595c668d51fc846cabfa9ba7c0e7bd16dfa4d8b7400e772a876",
+      "chat-black.png": "a822c5d039bf49cd398be8a13990677e615cf3c2187582d723a962deeab46d7b",
+      "chat-system.png": "4c60534f0ec9f2544c8a8f57494a5044d54cc06d8f800ecceb08ecb4eb572aa1",
+      "chooser.png": "21a125f458ccb7dad8440116f78af95c4e21de34d3784384107823c618425f09",
+      "cite.png": "c89f9e9d31defeb3266e08f130330e74e7cc773d80d648ae0b07c8cf85c2823a",
+      "compact-devices.png": "1ab026cfcc362fc1bfe4d5d9749e31bd5dcc11b936843b030edab31c323fca09",
+      "compact-providers.png": "f210f5b56e7e37c8d96ce9abbc187d6ad53240713e16eb1015399094a1d7c0b9",
+      "compact.png": "5fc2bc3326a54679b2ce12cf69908352c45c5805803ba7cf3a06b8781c2228b2",
+      "devices.png": "141e1f75d9be81a3164f8ec92182743d7f7ba52b0312e081b6598aa319dba45f",
+      "edit-provider.png": "2f71670220b781d4e6b852dfd354da9f348a1aa675861bd44b6a83d930a014fe",
+      "experiments.png": "ba21f36e4c79fdc16a93265ba638d889e88951dfd8fd4961cb811b2b8e854882",
+      "file-black.png": "f93346980c62f9bc86bbd31f365a9239826d51d41664584f9197ddb8308715fd",
+      "file-system.png": "51d2c7098b61abdc86915070506e897163e1773a6004d20ed0063a45afe67207",
+      "files-black.png": "983459b0cc717e7e0740c359dc2283cc127e33db4b6c3dc3a871939c9212bc73",
+      "files-system.png": "55a3ef9c0336e5ee06589d462d9d36ab6821a1d8b00d3cc0a2ee4728b3d37b2f",
+      "find.png": "31ce53c6e084bed2b7f02cbd8dcdf1f8d6f23174ff087c0a4c7c04434d59d3ee",
+      "github-views-black.png": "0f9ac7b17a23feff9d0064f1b2b0042dc2df782f2fda1d8e7703979203ff3bdd",
+      "github-views-system.png": "f72029fc774b8043e4562a10bf596354fac1a99c481db7edac5a73bde1858443",
+      "hermes-replay.png": "069120b493428550d198841599af1a7804c078d9ae7935438f43b56d38425ba5",
+      "inspector.png": "67810725659115ee7020c35eea5f9cecd71b0d96a3e97fa892e2b49eb41e06da",
+      "live-selection.png": "02b22ffda310da91ca587ec53c72a729cad78860f6a9e6a04ea367c757bbd46b",
+      "mac-titlebar.png": "d0fc531f4f4398b7c245e3d19005acfec0f434fa31d6506da43673ba13a4b717",
+      "models.png": "770937807b78f78236f9e0113c4eb792a712b4e2f973b69e9cab17ff5dc454dd",
+      "new.png": "6d3ed509056c11d11708de1fd46d077f069eefbd16c257228499407baa396446",
+      "organize-review.png": "8c53ee676be23977d05f46fded8d5d9118bb5deac1cbaf163aa955541d8a30fc",
+      "organize.png": "0f72506b6e8e2730901413dcc2b171bda7aa4d9ddf2d592100fbe71b6f23f4b3",
+      "panes-black.png": "6483683c6e434e917c9533cce780ab82e0d88188b8221d478a9c0d7666bbbb06",
+      "panes-system.png": "cf38e90171ea7064954d7e8c155c0716f4d9d9c554dd5cda5c5d1a734b45017b",
+      "preset-editor.png": "740242cdab1c449def8ebf6873102a19c9f48b71e7021beb14e847dc33657c6f",
+      "presets.png": "e5629ca28168b959f689da26166b517a7026def90cf4aa64958a01fb296b5869",
+      "providers.png": "d1df9bb58f5b91a8c2bb944f23e777d20486e233138e21f90c60066c11811053",
+      "quote.png": "31a11ca31ea74dca34ce568fbe1a510c67118fe08078bf538f9b44c54762bb00",
+      "read-aloud.png": "e9d4fef0abd03c476f01c1878e6a11d77a0f83947801bc0e0c3120ecf8a90423",
+      "read-here.png": "a7e21a40cea4d7fbb0ee31551d9268fa239e3bd5a895499c9a36244e0f4d9e06",
+      "settings.png": "58fefb7f579ec99cebf69e673d3208166d338e766d6193557b1f2f52fa5f451a",
+      "sign-in.png": "40ed4db3f640c60e84a96d67185c37d5fe28ecd35de9306b82b0f69b02cbab0b",
+      "system.png": "9c58c18a8ce07087426b56bdf20610688ce9568c4c208a5cdd90632d3f7ba385",
+      "tool-calls.png": "5879c5c9098262039f5d36856a963337f834a0c805992ebc38618d9ea92731dd",
+      "turns.png": "f623d9ca2f68dc170059f71a6aacf0e8e7c50d21e7b99fde15ced62eb4f08d4f",
+      "usage.png": "0557e43e9e6671aa56f31838537757daa02c632d64b60edf6feb031c98c60aaf",
+      "voice.png": "6f4566f517e1cf7e27f53ce27a6d0789bbcd62bf5f39a337ea9d609cca2b7633",
+      "welcome.png": "282be3ce3c23399e14642522cefd634deed8a01670cf097b1433169349fc4f76"
+    }
+  },
+  "inputs": {
+    "docs/installed-checks.json": "c86b31b2d880cfa48d15ae78702180c0f7f1a1862014a55899bee283d38f4e34",
+    "docs/phone-release-checks.json": "2c1ff3d4569b9e36597ed8f7f84e10f406dcc785f86f4be8edb104e7a02ddcae",
+    "docs/effort-live.json": "9ee76a29b89f7556cbb567dab9b6547340107ef48103e45578fe609e39a3c9ca",
+    "docs/desktop-recovery.json": "32c640b6fd1f36a5fc6d2b5d42a9b406f534d10414b36b9de5e362e6c3c847ef",
+    "docs/countdown-release-checks.json": "afc48d73380fa8d465fb2672aa22479618a2fa304bff0f6990ed9308a7403a7e",
+    "tests/effort_desktop.py": "665f821abb0a62498d90645e5bd7ab58809eb20d724472795b01c678cae0a2b3",
+    "tests/opencode_variant.py": "4deb5a4d473d3494102c14f842d2e4b11abf1ee7eca3664fb82423a3b6f5d5df",
+    "tests/action_learning_desktop.py": "06c7a2f6677e73f4158fb39f9d0f0bd9f822d481ef928321219607258b38d934",
+    "bin/check-knowledge": "47dab2b047c003b8352ad52b5f564d5ad221a44437679839fd406e0cea68d8f7",
+    "desktop/src/presets.rs": "f2db00cd22e46f93220f11bcd6bb16a73936eba722890bdeb14fe1dcb9069dd8",
+    "desktop/src/presets/view.rs": "0cf0cf808354acf4a735aaabf5d6888ecce8ef49a265207c71d0e6f066ff31dd",
+    "desktop/src/models/tests.rs": "cfe82c19e13b25861c2533fb1f15c5821dd78c7dd71da870dc73427caddab5cc",
+    "desktop/src/samples.rs": "14682f3eda80f42cfbf3280b7ee7de272aff906037cfa5b0d8b6de62a09dd82f",
+    "bin/apple-install": "72eadd5b22aeabb7c4f6d8205f38a9c2189b407d7b9fdc2e3d70e7473b74ebde",
+    "bin/check-mac": "8e4c46e955f2e4abd42ca5dd885937177bbfd772add3223bf8a507e3a091dac0",
+    "bin/test": "37b0da119f77f8bbdfec762b1952d33c3c69db379eb8251b1c889871b9441564",
+    "bin/check-agents": "d612e97350378092d319a887f1a4c2e1cb1c851f5cbb0f3cc67110f8685caf48",
+    "bin/check-brainshell": "704c580c09ab11b031851264cf48f28c98b868433a5fa4d95ee03dabf6dac17d",
+    "bin/check-picker-login": "64dac9b46dce18f7cd041f90ac0e2d7f8cbefc241b6fcf04b6eb97d831a5524b",
+    "tests/goal.py": "fb9d993ab24a4d52ad5937c7587fe09b31de51c1afe058c31dbb26bccfb4ecfc",
+    "bin/goal": "2ec3160b8e9dd5a1c305b40591885165b5632326cb61f44bdaaa1b12f0825bd9",
+    "remote/phone/src/tests/send_recovery.rs": "71c2dd41573e6166fb39e87f3795fb67ab84fde5bdca308bb4c056986b6e0593",
+    "tests/countdown_desktop.py": "6e859a37d63c83ba11060902c30cf1eda7cb1cda434b25f248f003a00e367b5f",
+    "tests/active_turn_desktop.py": "a4be1ebb18af4d5d7fbc4bf1887333b4ce8ac1379f5234ca323d028ee474f08f",
+    "website/countdown.json": "5be7d754043c71bb3ec963ecc92ce875056dae6e0dc9041f52ec7e6f14d6feae",
+    "tests/terminal.py": "725e3b7d72b336e8307a710efbebd6f005a41e6fdad445de0b52ff1bf00c0eef",
+    "docs/countdown-sync.json": "37f5cf1d5c765b95d93bdb8d5a46214945536456076f8da878c7ca92f387fda0",
+    "docs/countdown-recovery.json": "fae2b86aaa4485a508ecba9f6850c14635ee43eb77e54097873d7d92e3f49ac5",
+    "docs/skill-release-checks.json": "0f58fe187789b71677eeca14859a6621d808138a8c8830658bc3e0c02f08a27d",
+    "src/tui.rs": "88ad38e1a3ad3b0e1423cf5e01823b90f7ac019fdb4e24acc4764750be07e5ad",
+    "desktop/src/check.rs": "6f2e11701fda2a82072cea2d77837729aff4a2b5a38fe9602a31a7082ba73a46",
+    "tests/website.cjs": "d105c7161eed7eaa8dd8d3d8e7218ac4c8020a9022620f003f8f779df4cf59fd",
+    "tests/phone_delivery.py": "bdd3e9fa03c70db7241e1afdf4c2970df58ccec0d3b5d67159de5096d0da1101",
+    "docs/phone-delivery.json": "c95993446dbfc5595de2c1d083eb4214c9bf4afaf14521293f918e5c5438803f",
+    "website/phone-delivery.json": "c95993446dbfc5595de2c1d083eb4214c9bf4afaf14521293f918e5c5438803f",
+    "bin/check-website": "bde88dfb1b650b00c68ef948e8876f3960f933fbd290dd9250070ded5546bdb5",
+    "website/site.js": "3a52224ce06b7e846d18046e99e296d847ddcb17b34583086ab2f71812e37df0",
+    "website/style.css": "ef943dfcbb5148bd0a5b4821a5a613bacf8e3cb6b8aca403ff5f3935a4ae37e9",
+    "website/index.html": "0b4ce88cfee5c33dfb3ffda366ab31285ed3b32d39c4992a8e4ea13af9d5a1bd",
+    "docs/revision-history.json": "21bdac68fb1acad9d7f361a07cd60048c77d0953e725f3a3dc9fba328cf1a265",
+    "docs/revision-sync.json": "d63c99625d57f7e16057f718b021bc1a4d7d040ff834969c642ca3924d0854f5",
+    "tests/paired_recovery.py": "2e86f9bd83c4a2707a2652f88e35b353198da28be3255f40bc71c122e377e526",
+    "bin/bench-history": "1771a10081c2e03943ffa6a914222f618cd1c4b7aecdae47fb7aeb891b731413",
+    "tests/skill_revision.py": "ed10e6c78043332fc9876fc18b7a504130ffdf2a692857c36a990517b181f3f9",
+    "docs/skill-revision.json": "1504ab859b612c6db1d44791dee039bdda3edce3e390afdea2d4ef8c966fab3e",
+    "src/brain/skills/model.rs": "f18ccf4addf36e5a8348bbe115c8a76572555ad58c4728bd83f2f71b683af6db",
+    "tests/project_skills.py": "c1c8a81e0d64b2a10acaf8bdfa7d9d8aa2071ff6efeba0c1e484d0acd6f6dedb",
+    "bin/skill-results": "f162a572386927a6b0e1c8d9a47256d1bf57259add550c6b4adb411ed28721a2",
+    "website/skill-transfer-fifth.json": "0cb3ef4b473d78af7841c774fb8dd6cce7caef9af039323f632683eaa90f64be",
+    "docs/catalog-release-checks.json": "734d5f37dcf740234a5e759cebcb5f4529f4533186e50b5d885e2651e0b32a0a",
+    "docs/catalog-phone-delivery.json": "3ddaa2c02e2565d542b0f07ee65e7bfbe09a529ee9dd1d4827e6778cc666e31f",
+    "tests/opencode_catalog.py": "778c94dbbb471a650b07697196da7090e5a36a62937404dfa890e4b53edf996f",
+    "src/lib.rs": "8be21ec6f68960ec57afacbcd7b580d68047da81314c0e966a798ec684629ed1",
+    "src/provider/discovery.rs": "5624e821b9bcb31730dca985d7322a0429e20ad275bdeff2304f8a687b1d7456",
+    "src/provider/discovery/opencode.rs": "6f315175fdf28486ee6e62376abd55b977860556f76a44f808ec5bca476ebd58",
+    "desktop/src/picker/catalog.rs": "ddca8434f54de4f75f3ff4d046f1c72a98bc5b2d6a08692d44b6fcc6055ba39c",
+    "desktop/src/picker.rs": "c98b1592a91bd151d974a5f99eb8a37f0c735f1da044050a177458244c9897ce",
+    "desktop/src/picker/render.rs": "cc384ff04c5dec02584e7e517e2f3eacd845653108081088ccc7ec171a421369"
+  },
+  "mac_picker_tests": [
+    "picker::catalog::tests::only_public_models_from_the_selected_account_are_offered",
+    "picker::defaults::tests::isolated_config_and_explicit_overrides_resolve_together"
+  ],
+  "opencode_catalog": {
+    "command": "python3 -B tests/opencode_catalog.py",
+    "observations": [
+      "opencode v2.5.1",
+      "PASS lab/neon#very-quick [('title', 'neon', 'very-quick'), ('agent', 'neon', 'very-quick')]"
+    ]
+  },
+  "opencode": {
+    "command": "python3 -B tests/opencode_variant.py ~/.local/bin/p3code /tmp/p3-variants",
+    "observations": [
+      "opencode v2.5.1 test/neon#high [('agent', 'neon', 'high'), ('title', 'neon', 'low')] received high",
+      "opencode v2.5.1 test/neon#low [('title', 'neon', 'low'), ('agent', 'neon', 'low')] received low"
+    ],
+    "selected_frames": {
+      "high": "2ce339004b746e22e3dd8ca2fd37cc6db7caebeb48790c379d07305257c7d9a6",
+      "low": "9afec3b26fa19070ea9665ec2fcb32164ba651324d079903684b41cd3609d104"
+    }
+  },
+  "bin/test": {
+    "rust_passed": 417,
+    "ignored": 6,
+    "bend": 2,
+    "ignored_passed_separately": 6
+  }
+}

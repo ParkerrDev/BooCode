@@ -1,0 +1,374 @@
+{
+  "active": {
+    "binary": "febc18e2af43a743d311a98d95aa2677bdf30f3ced6656095163ebf6c3c26911",
+    "provider_calls": 1,
+    "same_process": true,
+    "ticks_before": 15,
+    "ticks_after": 20,
+    "messages": 2,
+    "restored_draft": true,
+    "withdrawn_in_catalog": false
+  },
+  "first": {
+    "linux": {
+      "send_now": {
+        "binary": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      },
+      "timer": {
+        "binary": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      },
+      "desktop": {
+        "binary": "febc18e2af43a743d311a98d95aa2677bdf30f3ced6656095163ebf6c3c26911",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      }
+    },
+    "mac": {
+      "send_now": {
+        "binary": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      },
+      "timer": {
+        "binary": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+        "draft_restored": true,
+        "messages": 0,
+        "prompts": 0,
+        "provider_calls": 0
+      }
+    }
+  },
+  "draft": {
+    "linux_desktop": {
+      "binary": "febc18e2af43a743d311a98d95aa2677bdf30f3ced6656095163ebf6c3c26911",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "linux_terminal": {
+      "binary": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "mac_terminal": {
+      "binary": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    }
+  },
+  "retry": {
+    "linux_desktop": {
+      "binary": "febc18e2af43a743d311a98d95aa2677bdf30f3ced6656095163ebf6c3c26911",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "linux_terminal": {
+      "binary": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "mac_terminal": {
+      "binary": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    }
+  },
+  "escape": {
+    "linux_desktop": {
+      "binary": "febc18e2af43a743d311a98d95aa2677bdf30f3ced6656095163ebf6c3c26911",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "find": true,
+        "models": true,
+        "help": true,
+        "draft": true
+      },
+      "finished": true,
+      "draft_preserved": true
+    },
+    "linux_terminal": {
+      "binary": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "draft": true
+      },
+      "finished": true,
+      "draft_preserved": true
+    },
+    "mac_terminal": {
+      "binary": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+      "provider_calls": 1,
+      "stayed_active": {
+        "undo": true,
+        "draft": true
+      },
+      "finished": true,
+      "draft_preserved": true
+    }
+  },
+  "races": {
+    "linux": {
+      "trials": [
+        {
+          "winner": 1,
+          "ack_us": 6808,
+          "rejected_us": 3763
+        },
+        {
+          "winner": 0,
+          "ack_us": 9403,
+          "rejected_us": 4598
+        },
+        {
+          "winner": 0,
+          "ack_us": 91475,
+          "rejected_us": 49292
+        },
+        {
+          "winner": 1,
+          "ack_us": 9880,
+          "rejected_us": 5137
+        },
+        {
+          "winner": 1,
+          "ack_us": 4512,
+          "rejected_us": 3249
+        },
+        {
+          "winner": 0,
+          "ack_us": 4902,
+          "rejected_us": 2855
+        },
+        {
+          "winner": 1,
+          "ack_us": 4960,
+          "rejected_us": 2819
+        },
+        {
+          "winner": 1,
+          "ack_us": 6343,
+          "rejected_us": 3005
+        },
+        {
+          "winner": 1,
+          "ack_us": 6402,
+          "rejected_us": 3303
+        },
+        {
+          "winner": 1,
+          "ack_us": 6136,
+          "rejected_us": 3081
+        },
+        {
+          "winner": 0,
+          "ack_us": 5912,
+          "rejected_us": 3308
+        },
+        {
+          "winner": 0,
+          "ack_us": 7633,
+          "rejected_us": 3842
+        },
+        {
+          "winner": 1,
+          "ack_us": 7715,
+          "rejected_us": 4913
+        },
+        {
+          "winner": 0,
+          "ack_us": 7294,
+          "rejected_us": 3651
+        },
+        {
+          "winner": 1,
+          "ack_us": 9489,
+          "rejected_us": 5057
+        },
+        {
+          "winner": 1,
+          "ack_us": 7393,
+          "rejected_us": 4134
+        },
+        {
+          "winner": 0,
+          "ack_us": 6993,
+          "rejected_us": 4604
+        },
+        {
+          "winner": 1,
+          "ack_us": 8216,
+          "rejected_us": 4307
+        },
+        {
+          "winner": 1,
+          "ack_us": 6527,
+          "rejected_us": 4552
+        },
+        {
+          "winner": 1,
+          "ack_us": 8926,
+          "rejected_us": 4678
+        }
+      ],
+      "calls": 20,
+      "prompts": 20,
+      "lost_ack_rejections": 20,
+      "rejected_edits": 1,
+      "rejected_provider_changes": 1,
+      "sha256": {
+        "omarchycode": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+        "omarchycode-remote": "496a93c643a5428d7d031042491d66fdc5779df89a1ba4f1acf41e64b3026f2e"
+      }
+    },
+    "mac": {
+      "trials": [
+        {
+          "winner": 1,
+          "ack_us": 5250,
+          "rejected_us": 2776
+        },
+        {
+          "winner": 1,
+          "ack_us": 6464,
+          "rejected_us": 2622
+        },
+        {
+          "winner": 0,
+          "ack_us": 6420,
+          "rejected_us": 2760
+        },
+        {
+          "winner": 1,
+          "ack_us": 6404,
+          "rejected_us": 2605
+        },
+        {
+          "winner": 0,
+          "ack_us": 6373,
+          "rejected_us": 2702
+        },
+        {
+          "winner": 1,
+          "ack_us": 6405,
+          "rejected_us": 2629
+        },
+        {
+          "winner": 0,
+          "ack_us": 4990,
+          "rejected_us": 2720
+        },
+        {
+          "winner": 1,
+          "ack_us": 6373,
+          "rejected_us": 2655
+        },
+        {
+          "winner": 1,
+          "ack_us": 4955,
+          "rejected_us": 2640
+        },
+        {
+          "winner": 0,
+          "ack_us": 6402,
+          "rejected_us": 2661
+        },
+        {
+          "winner": 1,
+          "ack_us": 6441,
+          "rejected_us": 2679
+        },
+        {
+          "winner": 0,
+          "ack_us": 4805,
+          "rejected_us": 2604
+        },
+        {
+          "winner": 0,
+          "ack_us": 4806,
+          "rejected_us": 2559
+        },
+        {
+          "winner": 1,
+          "ack_us": 4810,
+          "rejected_us": 4033
+        },
+        {
+          "winner": 1,
+          "ack_us": 4866,
+          "rejected_us": 2560
+        },
+        {
+          "winner": 1,
+          "ack_us": 4971,
+          "rejected_us": 2637
+        },
+        {
+          "winner": 0,
+          "ack_us": 6257,
+          "rejected_us": 2615
+        },
+        {
+          "winner": 1,
+          "ack_us": 6553,
+          "rejected_us": 2466
+        },
+        {
+          "winner": 0,
+          "ack_us": 5093,
+          "rejected_us": 2671
+        },
+        {
+          "winner": 1,
+          "ack_us": 4720,
+          "rejected_us": 3961
+        }
+      ],
+      "calls": 20,
+      "prompts": 20,
+      "lost_ack_rejections": 20,
+      "rejected_edits": 1,
+      "rejected_provider_changes": 1,
+      "sha256": {
+        "omarchycode": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+        "omarchycode-remote": "7793c256224ee59897eb49c80dc48415e6c8db28e77be35faaaa9c0125b505a9"
+      }
+    }
+  }
+}

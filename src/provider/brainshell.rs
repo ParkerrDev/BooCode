@@ -1,4 +1,4 @@
-use crate::Output;
+use crate::{Output, Tool, ToolState};
 
 #[derive(Default)]
 pub(super) struct Decoder {
@@ -46,7 +46,7 @@ impl Decoder {
         let line = std::mem::take(&mut self.pending);
         self.plain = false;
         if let Some(tool) = tool(&line) {
-            emit(tool);
+            emit(Output::Tool(&tool));
         } else if !summary(&line) {
             self.text(&line, emit);
             self.newlines = self.newlines.saturating_add(1);
@@ -61,7 +61,7 @@ impl Decoder {
     }
 }
 
-fn tool(line: &str) -> Option<Output<'_>> {
+fn tool(line: &str) -> Option<Tool> {
     let (name, rest) = line.strip_prefix("\x1b[36m▸ ")?.split_once("\x1b[0m ")?;
     let result = rest.strip_suffix(" lines\x1b[0m")?;
     let failed = result.contains("\x1b[31m✗ ");
@@ -76,7 +76,14 @@ fn tool(line: &str) -> Option<Output<'_>> {
     {
         return None;
     }
-    Some(Output::Tool { name, failed })
+    Some(Tool::new(
+        name,
+        if failed {
+            ToolState::Failed
+        } else {
+            ToolState::Completed
+        },
+    ))
 }
 
 fn summary(line: &str) -> bool {
@@ -125,8 +132,9 @@ mod tests {
                 Output::Permission(_)
                 | Output::Progress(_)
                 | Output::Preview(_)
+                | Output::Context(_)
                 | Output::Confirmed(_) => (),
-                Output::Tool { name, failed } => tools.push((name.to_owned(), failed)),
+                Output::Tool(t) => tools.push((t.name.clone(), t.state.problem())),
             };
             decoder.push(first, &mut emit);
             decoder.push(last, &mut emit);

@@ -16,6 +16,8 @@ trap 'rm -rf "$stage"' EXIT
 ./build "$stage/integration bundle"
 bundle="$stage/integration bundle"
 "$bundle/run" lazy --version
+python3 -B lazy/tests/starting.py "$bundle/run"
+python3 -B lazy/tests/profiles.py "$bundle/run"
 HOME="$stage" "$bundle/run" sync status
 "$bundle/run" workspace help >/dev/null
 python3 -B browser/tests/host.py "$bundle"

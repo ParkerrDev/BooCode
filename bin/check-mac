@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise a signed installation and failed upgrade in a disposable Mac home."""
 from pathlib import Path
+import json
+import sys
 import os
 import runpy
 import subprocess
@@ -12,15 +14,53 @@ os.umask(0o077)
 subprocess.run(['shasum','-a','256','-c','SHA256SUMS'], check=True)
 
 
+def attachments(home, command):
+    folder = home/'files'
+    folder.mkdir()
+    script = folder/'read.py'
+    script.write_text("""import json, os, sys
+from pathlib import Path
+[data] = json.loads(os.environ['OMARCHYCODE_ATTACHMENTS'])
+assert data['name'] == 'sample file.txt'
+assert data['path'] in sys.stdin.read()
+assert Path(data['path']).read_bytes() == b'original'
+Path('copy').write_text(data['path'])
+print('received')
+""")
+    source = folder/'sample file.txt'
+    source.write_bytes(b'original')
+
+    def cli(*args):
+        return subprocess.check_output([command,*map(str,args)],timeout=15).strip()
+
+    cli('provider','Files',sys.executable,script)
+    project = int(cli('project','Test files',folder))
+    thread = int(cli('new',project,'Files'))
+    assert cli('send-file',thread,source,'read') == b'received'
+    source.unlink()
+    assert not Path((folder/'copy').read_text()).parent.exists()
+    user, reply = json.loads(cli('messages',thread))
+    assert user['body']=='read' and reply['body'].strip()=='received'
+    [file] = json.loads(cli('attachments',user['id']))
+    cli('export-file',file['id'],source)
+    assert source.read_bytes()==b'original'
+    print('PASS: Mac file handoff, cleanup and export')
+
+
 def exercise(home):
+    os.environ.pop('TASTO_HOME', None)
     os.environ.pop('PBRAINCODE_HOME', None)
     os.environ.update(HOME=str(home), OMARCHYCODE_HOME=str(home/'workspace'), TMPDIR='/tmp')
     assert Path.home().resolve() == home.resolve()
     installer = runpy.run_path(str(root/'apple-install'))
     assert installer['HOME'] == home
     command = home/'.local/bin/omarchycode'
-    new_command = command.with_name('pbraincode')
-    app = home/'Applications/pBrainCode.app'
+    previous = command.with_name('pbraincode')
+    new_command = command.with_name('p3code')
+    tasto = command.with_name('tasto')
+    app = home/'Applications/Tasto.app'
+    branded = app.with_name('P3 Code.app')
+    old_app = app.with_name('pBrainCode.app')
     legacy = app.with_name('OmarchyCode.app')
     versions = home/'Library/Application Support/OmarchyCode/Backups'
     cli = installer['run']
@@ -33,8 +73,11 @@ def exercise(home):
         assert app.stat().st_ino == inode
         installer['verify'](app,'dev.parkerr.omarchycode')
         assert command.is_symlink() and command.resolve() == app/'Contents/MacOS/omarchycode'
+        assert branded.is_symlink() and branded.resolve(strict=True) == app
         assert legacy.is_symlink() and legacy.resolve() == app
-        assert new_command.resolve() == command.resolve()
+        assert old_app.is_symlink() and old_app.resolve() == app
+        assert previous.resolve() == tasto.resolve() == new_command.resolve() == command.resolve()
+        assert cli(previous, 'settings') == expected
         assert cli(command, 'settings') == expected == cli(new_command, 'settings')
 
     install(root/'terminal.py')
@@ -43,8 +86,22 @@ def exercise(home):
     expected = cli(command,'settings')
     assert b'black' in expected
     check_app(first)
+    branded.unlink()
+    branded.mkdir()
+    try:
+        install(root/'terminal.py')
+    except SystemExit as error:
+        if 'Existing P3 Code.app' not in str(error):
+            raise
+    else:
+        raise RuntimeError('Replaced an unrelated app')
+    branded.rmdir()
+    assert app.stat().st_ino == first
     legacy.unlink()
+    old_app.unlink()
+    previous.unlink()
     new_command.unlink()
+    tasto.unlink()
     command.unlink()
     app.rename(legacy)
     command.symlink_to(legacy/'Contents/MacOS/omarchycode')
@@ -53,9 +110,22 @@ def exercise(home):
     second = app.stat().st_ino
     assert second != first
     check_app(second)
-    [previous] = versions.glob('*/previous.bundle')
-    assert previous.stat().st_ino == first
-    installer['verify'](previous,'dev.parkerr.omarchycode')
+    [backup] = versions.glob('*/previous.bundle')
+    assert backup.stat().st_ino == first
+    installer['verify'](backup,'dev.parkerr.omarchycode')
+    # Recreate the two app names and command links from the pBrainCode installer.
+    for link in (branded, legacy, old_app, command, previous, tasto, new_command):
+        link.unlink()
+    app.rename(old_app)
+    legacy.symlink_to(old_app)
+    for link in (command, previous):
+        link.symlink_to(old_app/'Contents/MacOS/omarchycode')
+    install(root/'terminal.py')
+    third = app.stat().st_ino
+    assert third != second
+    check_app(third)
+    backups = set(versions.glob('*/previous.bundle'))
+    assert {item.stat().st_ino for item in backups} == {first, second}
     fault = home/'fail.py'
     fault.write_text('raise SystemExit("intentional terminal check failure")\n')
     try:
@@ -65,12 +135,30 @@ def exercise(home):
             raise
     else:
         raise RuntimeError('Upgrade survived a failed terminal check')
-    check_app(second)
-    assert list(versions.glob('*/previous.bundle')) == [previous]
+    check_app(third)
+    assert set(versions.glob('*/previous.bundle')) == backups
     bundle = app/'Contents/share/omarchycode/integrations'
     subprocess.run(['python3',root/'host.py',bundle],check=True,timeout=60)
     subprocess.run(['python3', root/'brain.py', new_command, '--live', '--bundled'], check=True, timeout=60)
+    subprocess.run(['python3', '-B', root/'action_requests.py', new_command], check=True, timeout=90)
+    subprocess.run(['python3', '-B', root/'tests/action_choices.py', new_command], check=True, timeout=120)
+    subprocess.run(['python3', '-B', root/'tests/project_skills.py', new_command], check=True, timeout=90)
+    subprocess.run(['python3', root/'action_learning.py', new_command], check=True, timeout=90)
+    subprocess.run(['python3', '-B', root/'action_naming.py', new_command], check=True, timeout=90)
+    subprocess.run(['python3', '-B', root/'branch_actions.py', new_command],
+                   check=True, timeout=90, stdout=subprocess.DEVNULL)
+    print('PASS issue branches, stale menus and rollback')
+    subprocess.run(['python3', '-B', root/'title_actions.py', new_command],
+                   check=True, timeout=90, stdout=subprocess.DEVNULL)
+    print('PASS release titles and terminal menu')
+    subprocess.run(['python3', '-B', root/'terminal_learning.py', new_command], check=True, timeout=60)
     subprocess.run(['python3', root/'structured.py', new_command], check=True, timeout=60)
+    subprocess.run(['python3', root/'handoff.py', new_command], check=True, timeout=60)
+    subprocess.run(['python3', '-B', root/'phone_grok.py', new_command], check=True, timeout=60)
+    subprocess.run(['python3', root/'terminal.py', new_command, '--grok-only'], check=True, timeout=60)
+    subprocess.run(['python3', root/'terminal.py', new_command, '--queue-files'], check=True, timeout=60)
+    subprocess.run(['python3', root/'watches.py', new_command], check=True, timeout=60)
+    attachments(home,new_command)
     print('PASS: isolated Mac install, legacy migration, backup, rollback, settings and native host')
 
 

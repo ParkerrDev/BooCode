@@ -6,12 +6,18 @@ use tokio::{
     process::Command,
 };
 
+mod plans;
+mod scores;
+pub use plans::{PlanReport, PlanUsage};
+
 const INDEX: &str = "evaluations.artificial_analysis_intelligence_index";
 const SPEED: &str = "performance_v3.mean_output_tokens_per_second";
 const FIRST: &str = "performance_v3.mean_time_to_first_token_seconds";
 const ANSWER: &str = "performance_v3.mean_time_to_first_answer_token_seconds";
 const INPUT: &str = "pricing.price_1m_input_tokens";
 const OUTPUT: &str = "pricing.price_1m_output_tokens";
+const FRONTIER: &str = "evaluations.frontiercode-2-0";
+const TERMINAL: &str = "evaluations.terminalbench-4-1";
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Comparison {
@@ -28,6 +34,9 @@ pub struct Variant {
     pub id: Option<String>,
     pub name: String,
     pub measurements: [String; 6],
+    /// Fractions from `FrontierCode` 2.0 and Terminal-Bench 4.1.
+    #[serde(default)]
+    pub tasks: [Option<f64>; 2],
     pub url: String,
     #[serde(skip)]
     pub link: Option<crate::ModelLink>,
@@ -38,7 +47,7 @@ impl Comparison {
     pub fn report(&self) -> String {
         let mut lines: Vec<_> = self.warning.iter().cloned().collect();
         lines.push(format!(
-            "Artificial Analysis · {}\n{}\nIntelligence Index, highest first · version {} · performance v3",
+            "Artificial Analysis · {}\n{}\nIntelligence Index · version {} · performance v3",
             self.retrieved, self.source, self.version
         ));
         if self.variants.is_empty() {
@@ -46,8 +55,9 @@ impl Comparison {
         }
         for v in &self.variants {
             let [index, speed, first, answer, input, output] = &v.measurements;
+            let [code, terminal] = v.tasks.map(percent);
             lines.push(format!(
-                "{}\nIndex {index} · {speed} tokens/s · first token {first} s · first answer {answer} s\nUSD per 1M tokens, input {input} / output {output}\n{}",
+                "{}\nIndex {index} · {speed} tokens/s · first token {first} s · first answer {answer} s\nUSD per 1M tokens, input {input} / output {output}\nFrontierCode 2.0 {code} · Terminal-Bench 4.1 {terminal}\n{}",
                 v.name, v.url
             ));
         }
@@ -63,10 +73,14 @@ impl Comparison {
             retrieved: text(data, "retrieved_at"),
             source: text(data, "source"),
             version: text(data, "intelligence_index_version"),
-            variants: rows.iter().take(12).map(variant).collect(),
+            variants: rows.iter().take(50).map(variant).collect(),
             warning: None,
         })
     }
+}
+
+fn percent(value: Option<f64>) -> String {
+    value.map_or_else(|| "n/a".into(), |n| format!("{:.1}%", n * 100.))
 }
 
 fn variant(model: &Value) -> Variant {
@@ -75,26 +89,30 @@ fn variant(model: &Value) -> Variant {
             && id.len() <= 128
             && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
     });
-    let value = |key: &str| {
+    let measurement = |key: &str| {
         model
             .get("values")
             .and_then(|v| v.get(key))
             .and_then(Value::as_f64)
-            .map_or_else(
-                || "n/a".to_owned(),
-                |n| {
-                    if n > 0. && n < 0.01 {
-                        n.to_string()
-                    } else {
-                        format!("{n:.2}")
-                    }
-                },
-            )
+            .filter(|n| n.is_finite() && *n >= 0.)
+    };
+    let value = |key: &str| {
+        measurement(key).map_or_else(
+            || "n/a".to_owned(),
+            |n| {
+                if n > 0. && n < 0.01 {
+                    n.to_string()
+                } else {
+                    format!("{n:.2}")
+                }
+            },
+        )
     };
     Variant {
         id: id.map(str::to_owned),
         name: text(model, "name"),
         measurements: [INDEX, SPEED, FIRST, ANSWER, INPUT, OUTPUT].map(value),
+        tasks: [FRONTIER, TERMINAL].map(|key| measurement(key).filter(|n| *n <= 1.)),
         url: text(model, "url"),
         link: None,
     }
@@ -105,7 +123,7 @@ impl crate::Store {
     /// # Errors
     /// Reports storage failures and unavailable results with no cached match.
     pub fn compare_models(&self, query: &str) -> Result<Comparison> {
-        self.lookup(query, fetch)
+        self.rank_models(query, Ranking::Intelligence)
     }
 
     fn lookup(
@@ -113,7 +131,6 @@ impl crate::Store {
         query: &str,
         fetch: impl FnOnce(&str) -> Result<Comparison>,
     ) -> Result<Comparison> {
-        check(query.len() <= 128, "Shorten the model name")?;
         let key = blake3::hash(query.as_bytes()).to_hex().to_string();
         let wait: i64 = self.db()?.query_row(
             "SELECT coalesce((SELECT until-unixepoch() FROM analysis_backoff),0)",
@@ -245,16 +262,15 @@ async fn leaderboard_version() -> Option<String> {
     page_version(&html)
 }
 
-fn fetch(query: &str) -> Result<Comparison> {
-    let args = json!({"text":query,"limit":12,"fields":[INDEX,SPEED,FIRST,ANSWER,INPUT,OUTPUT],"sort_by":INDEX,"order":"desc"});
+fn fetch(query: &str, rank: Ranking, pages: usize) -> Result<Comparison> {
+    let args = rank.request(query);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
-            let data = tokio::time::timeout(Duration::from_secs(35), request(args))
+            let mut result = tokio::time::timeout(Duration::from_secs(35), request(args, pages))
                 .await
                 .map_err(|_| Error::Invalid("Artificial Analysis timed out".into()))??;
-            let mut result = Comparison::parse(&data)?;
             if result.version == "n/a"
                 && result.source == BOARD
                 && let Ok(Some(label)) =
@@ -293,7 +309,7 @@ fn response(reply: &Value) -> Result<Value> {
     Err(Error::Invalid(clean(reason)))
 }
 
-async fn request(args: Value) -> Result<Value> {
+async fn request(mut args: Value, pages: usize) -> Result<Comparison> {
     let mut child = Command::new("artificial-analysis-mcp")
         .kill_on_drop(true)
         .stdin(Stdio::piped())
@@ -304,7 +320,7 @@ async fn request(args: Value) -> Result<Value> {
     let fail = || Error::Invalid("Artificial Analysis returned an incomplete response".into());
     let mut input = child.stdin.take().ok_or_else(fail)?;
     let mut lines = BufReader::new(child.stdout.take().ok_or_else(fail)?.take(2_097_152)).lines();
-    let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"omarchycode","version":"0.1"},"capabilities":{}}});
+    let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"tasto","version":"0.1"},"capabilities":{}}});
     input.write_all(format!("{init}\n").as_bytes()).await?;
     let init: Value = serde_json::from_str(&lines.next_line().await?.ok_or_else(fail)?)?;
     check(
@@ -312,15 +328,31 @@ async fn request(args: Value) -> Result<Value> {
         "Artificial Analysis initialization failed",
     )?;
     let ready = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
-    let call = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"query_models","arguments":args}});
-    input
-        .write_all(format!("{ready}\n{call}\n").as_bytes())
-        .await?;
-    for _ in 0..16 {
-        let reply: Value = serde_json::from_str(&lines.next_line().await?.ok_or_else(fail)?)?;
-        if reply.get("id").and_then(Value::as_u64) == Some(2) {
-            return response(&reply);
+    input.write_all(format!("{ready}\n").as_bytes()).await?;
+    let mut all: Option<Comparison> = None;
+    for id in 2..2_usize.saturating_add(pages.min(8)) {
+        let call = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"query_models","arguments":args}});
+        input.write_all(format!("{call}\n").as_bytes()).await?;
+        let mut page = None;
+        for _ in 0..16 {
+            let reply: Value = serde_json::from_str(&lines.next_line().await?.ok_or_else(fail)?)?;
+            if reply.get("id") == Some(&json!(id)) {
+                page = Some(response(&reply)?);
+                break;
+            }
         }
+        let page = page.ok_or_else(fail)?;
+        let rows = scores::append(&mut all, &page)?;
+        if id.saturating_sub(1) == pages || page.get("next_offset").is_none_or(Value::is_null) {
+            return all.ok_or_else(fail);
+        }
+        check(
+            page.get("next_offset") == Some(&json!(rows)),
+            "Invalid leaderboard offset",
+        )?;
+        args.as_object_mut()
+            .ok_or_else(fail)?
+            .insert("offset".into(), json!(rows));
     }
     Err(fail())
 }
@@ -463,5 +495,81 @@ mod tests {
         assert_eq!(store.snapshot()?.threads.len(), 1);
         assert!(store.messages(id)?.is_empty());
         Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Ranking {
+    #[default]
+    Intelligence,
+    Speed,
+    Latency,
+    Input,
+    Output,
+    Frontier,
+    Terminal,
+}
+
+impl Ranking {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Intelligence => "Intelligence",
+            Self::Speed => "Speed",
+            Self::Latency => "First answer",
+            Self::Input => "Input price",
+            Self::Output => "Output price",
+            Self::Frontier => "FrontierCode",
+            Self::Terminal => "Terminal-Bench",
+        }
+    }
+    fn sort(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Intelligence => (INDEX, "desc"),
+            Self::Speed => (SPEED, "desc"),
+            Self::Latency => (ANSWER, "asc"),
+            Self::Input => (INPUT, "asc"),
+            Self::Output => (OUTPUT, "asc"),
+            Self::Frontier => (FRONTIER, "desc"),
+            Self::Terminal => (TERMINAL, "desc"),
+        }
+    }
+    fn request(self, query: &str) -> Value {
+        let (field, order) = self.sort();
+        json!({"text":query,"limit":50,"fields":[INDEX,SPEED,FIRST,ANSWER,INPUT,OUTPUT,FRONTIER,TERMINAL],"sort_by":field,"order":order})
+    }
+    #[must_use]
+    pub fn title(self) -> String {
+        let direction = if self.sort().1 == "asc" {
+            "lowest first"
+        } else {
+            "highest first"
+        };
+        format!("{}, {direction}", self.label())
+    }
+}
+
+impl crate::Store {
+    /// Rank the public leaderboard before limiting results.
+    /// # Errors
+    /// Reports storage or source failures when no matching result was cached.
+    pub fn rank_models(&self, query: &str, rank: Ranking) -> Result<Comparison> {
+        check(
+            query.len() <= 128 && !query.contains('\0'),
+            "Shorten the model name",
+        )?;
+        if query.is_empty()
+            && rank == Ranking::Intelligence
+            && let Some(mut list) = self.recent_scores()?
+        {
+            list.variants.truncate(50);
+            return Ok(list);
+        }
+        let key = if rank == Ranking::Intelligence {
+            query.to_string()
+        } else {
+            format!("{}\0{query}", rank.sort().0)
+        };
+        self.lookup(&key, |_| fetch(query, rank, 1))
     }
 }

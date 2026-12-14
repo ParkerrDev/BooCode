@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Inventory the installed desktop archive and the pinned upstream source without executing either."""
+"""Read the installed archive and pinned Git objects, then check the installed CLI's version and help."""
+import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import struct
 import subprocess
-import sys
 
-root, archive = map(Path, sys.argv[1:])
-revision = subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
-if revision != "3cc5aa270d81899ec1b9820df9de7791886d0f6f":
-    raise SystemExit("Checkout does not match the December 11 baseline")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("root", type=Path)
+parser.add_argument("archive", type=Path)
+parser.add_argument("--changes", action="store_true", help="Compare the pinned upstream snapshots")
+args = parser.parse_args()
+docs = Path(__file__).resolve().parents[1] / "docs"
+revision = "3cc5aa270d81899ec1b9820df9de7791886d0f6f"
 tables = ("WS_METHODS", "ORCHESTRATION_V2_WS_METHODS")
+
+
+def git(*command):
+    return subprocess.check_output(["git", "-C", args.root, *command], text=True)
 
 
 def methods(source):
@@ -44,9 +52,53 @@ def installed_methods(package):
     return version, result
 
 
-contracts = root / "packages/contracts/src"
-upstream = methods((contracts / "rpc.ts").read_text()) | methods((contracts / "orchestrationV2.ts").read_text())
-with archive.open("rb") as package:
+def inventory(commit):
+    if not re.fullmatch('[0-9a-f]{40}', commit) or git("rev-parse", "--verify", commit+"^{commit}").strip() != commit:
+        raise SystemExit("Missing pinned T3 commit")
+    rpc = set()
+    for name in ("rpc", "orchestrationV2"):
+        rpc.update(methods(git("show", f"{commit}:packages/contracts/src/{name}.ts")))
+    guides = {p.stem for file in git("ls-tree", "--name-only", commit, "docs/user/").splitlines()
+              if (p := Path(file)).suffix == ".md" and p.stem not in {"README", "open-source-licenses"}}
+    if not guides or not {"orchestration.dispatchCommand", "projects.listEntries"} <= rpc:
+        raise SystemExit("Incomplete upstream contract or guide extraction")
+    return rpc, guides
+
+
+def changes(baseline):
+    if baseline != json.loads((docs/"t3-baseline.json").read_text()):
+        raise SystemExit("Installed build or original baseline changed. Review the differences before updating.")
+    pins = json.loads((docs/"desktop-phone-checks.json").read_text())
+    review = json.loads((docs/"t3-review.json").read_text())
+    with args.archive.open("rb") as package:
+        if hashlib.file_digest(package, "sha256").hexdigest() != review["installed_archive_sha256"]:
+            raise SystemExit("The installed archive changed. Check the build against docs/t3-review.json.")
+    tag = pins["t3_tag_0.1.16"]
+    if git("rev-parse", "--verify", "v0.1.16^{commit}").strip() != tag:
+        raise SystemExit("Release tag differs from the recorded commit")
+    result = {"baseline": revision, "installed": version, "transitions": [],
+              "installed_archive_sha256": review["installed_archive_sha256"]}
+    all_rpc, all_guides = upstream | installed, set(guides)
+    old, old_rpc, old_guides = revision, upstream, guides
+    for commit in (tag, pins["t3_reference"], review["commit"]):
+        rpc, sections = inventory(commit)
+        paths = git("diff", "--no-renames", "--name-only", old, commit, "--",
+                    "docs/user/", "packages/contracts/src/").splitlines()
+        result["transitions"].append({
+            "from": old, "to": commit,
+            "added_methods": sorted(rpc - old_rpc), "removed_methods": sorted(old_rpc - rpc),
+            "added_guides": sorted(sections - old_guides), "removed_guides": sorted(old_guides - sections),
+            "changed_files": paths,
+        })
+        all_rpc.update(rpc)
+        all_guides.update(sections)
+        old, old_rpc, old_guides = commit, rpc, sections
+    result["union"] = dict(methods=len(all_rpc), guides=len(all_guides), installed_commands=len(set(commands)))
+    return result
+
+
+upstream, guides = inventory(revision)
+with args.archive.open("rb") as package:
     version, installed = installed_methods(package)
 cli = subprocess.check_output(["t3", "--version"], text=True).strip()
 if cli != f"t3 v{version}":
@@ -55,16 +107,15 @@ help_text = subprocess.check_output(["t3", "--help"], text=True).split("SUBCOMMA
 commands = re.findall(r"^  ([a-z][a-z-]*)\s+", help_text, re.M)
 if "thread" not in commands:
     raise SystemExit("The CLI output format changed")
-for source in (installed, upstream):
-    if not {"orchestration.dispatchCommand", "projects.listEntries"}.issubset(source):
-        raise SystemExit("Incomplete contract extraction")
-docs = sorted(p.stem for p in (root / "docs/user").glob("*.md") if p.stem not in {"README","open-source-licenses"})
-print(json.dumps({
+if not {"orchestration.dispatchCommand", "projects.listEntries"} <= installed:
+    raise SystemExit("Incomplete installed contract extraction")
+record = {
     "source": revision,
     "installed": version,
     "both": sorted(upstream & installed),
     "upstream_only": sorted(upstream - installed),
     "installed_only": sorted(installed - upstream),
-    "guide_sections": docs,
+    "guide_sections": sorted(guides),
     "installed_commands": sorted(commands),
-}, indent=2))
+}
+print(json.dumps(changes(record) if args.changes else record, indent=2))

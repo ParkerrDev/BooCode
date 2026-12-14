@@ -1,6 +1,19 @@
+mod agents;
+mod files;
 #[path = "../../link.rs"]
 mod link;
+#[path = "../../live.rs"]
+mod live;
 mod net;
+mod outbox;
+mod queue_file;
+mod recovery;
+mod review;
+#[path = "../../../src/send_grace.rs"]
+mod send_grace;
+mod unsend;
+#[path = "../../upload.rs"]
+mod upload;
 mod view;
 
 use net::{Gateway, Query, Reply, Transcript, Workspace};
@@ -15,12 +28,29 @@ enum Page {
     #[default]
     Connect,
     Projects,
+    Agents,
     Provider(i64, Option<i64>),
     Chat,
+    Review,
+    Files,
+    Outbox,
+    QueueEdit(Instant),
     Catalog,
+    Drafts,
+    DraftEditor,
     Tree,
     Editor(i64, i64),
     Disconnect,
+}
+
+#[derive(Default)]
+struct Shelf {
+    rows: Vec<net::Draft>,
+    before: i64,
+    undo: Option<net::DraftUndo>,
+    editor: TextEdit,
+    edit_id: Option<String>,
+    discarding: bool,
 }
 
 #[derive(Default)]
@@ -30,12 +60,20 @@ struct State {
     invitation: Option<link::Link>,
     key: TextEdit,
     draft: TextEdit,
+    files: files::Files,
+    held: Option<unsend::Held>,
+    queues: BTreeMap<i64, outbox::Queue>,
+    queue_edit: Option<outbox::Edit>,
+    queue_file: queue_file::Archive,
+    shelf: Shelf,
+    recovery: recovery::Recovery,
     tree: Vec<net::Branch>,
     edits: TextEdit,
     prior: Option<net::Revision>,
     search: TextEdit,
     saved: BTreeMap<i64, String>,
     ws: Workspace,
+    folded: std::collections::BTreeSet<i64>,
     thread: i64,
     before: i64,
     newer: VecDeque<i64>,
@@ -104,16 +142,31 @@ impl State {
         if self.busy {
             return;
         }
+        let queued = matches!(&q, Query::Upload(send) if send.queued);
+        if !(queued
+            || matches!(
+                q,
+                Query::Messages(_, 0) | Query::Queued(..) | Query::Decision(_)
+            ))
+            || self.held.is_some()
+        {
+            self.pause_queue();
+        }
+        self.held = None;
         if let Some(connection) = self.gateway.clone() {
             self.busy = true;
             self.error.clear();
-            self.refresh = None;
+            if matches!(q, Query::Messages(..)) {
+                self.refresh = None;
+            }
             self.worker
                 .request(q, move |query| connection.execute(query));
         }
     }
 
     fn chat(&mut self, id: i64) {
+        self.pause_queue();
+        self.shelf = Shelf::default();
         self.thread = id;
         self.page = Page::Chat;
         self.reset_transcript();
@@ -122,6 +175,8 @@ impl State {
     }
 
     fn reset_transcript(&mut self) {
+        self.held = None;
+        self.refresh = None;
         self.before = 0;
         self.newer.clear();
         self.transcript = Transcript::default();
@@ -131,7 +186,21 @@ impl State {
         self.request(Query::Messages(self.thread, self.before));
     }
 
+    fn refresh_running(&mut self) {
+        // A foreground request supersedes this read. Keep the queue controls
+        // responsive and the refresh timer intact if that happens.
+        if let Some(connection) = self.gateway.clone() {
+            let page = if self.page == Page::Agents {
+                Query::Projects
+            } else {
+                Query::Messages(self.thread, self.before)
+            };
+            self.worker.request(page, move |q| connection.execute(q));
+        }
+    }
+
     fn save_draft(&mut self) {
+        self.persist_private();
         if self.draft.text.is_empty() {
             self.saved.remove(&self.thread);
         } else {
@@ -140,6 +209,13 @@ impl State {
     }
 
     fn back(&mut self) {
+        if matches!(self.page, Page::Review | Page::Agents) {
+            self.page = Page::Chat;
+            self.reload();
+            return;
+        }
+        self.pause_queue();
+        self.held = None;
         self.error.clear();
         if self.prior.take().is_some() {
             return;
@@ -151,10 +227,27 @@ impl State {
                 self.request(Query::Projects);
                 Page::Projects
             }
-            Page::Tree | Page::Catalog | Page::Editor(..) | Page::Provider(_, Some(_)) => {
-                Page::Chat
+            Page::QueueEdit(_) => {
+                self.edits.clear();
+                self.queue_edit = None;
+                Page::Outbox
             }
-            Page::Projects if self.saved.is_empty() => {
+            Page::DraftEditor => self.leave_editor(),
+            Page::Review
+            | Page::Agents
+            | Page::Files
+            | Page::Outbox
+            | Page::Drafts
+            | Page::Tree
+            | Page::Catalog
+            | Page::Editor(..)
+            | Page::Provider(_, Some(_)) => Page::Chat,
+            Page::Projects
+                if self.saved.is_empty()
+                    && !self.recovery.has_drafts()
+                    && self.queues.is_empty()
+                    && self.files.drafts.is_empty() =>
+            {
                 self.disconnect();
                 Page::Connect
             }
@@ -165,13 +258,17 @@ impl State {
 
     fn disconnect(&mut self) {
         self.error.clear();
+        let cleared = self.discard_queues();
         if self.paired() {
             self.request(Query::Disconnect);
         }
         self.saved.clear();
+        self.folded.clear();
         self.tree.clear();
+        self.shelf = Shelf::default();
         self.draft.clear();
         self.edits.clear();
+        self.queue_edit = None;
         self.prior = None;
         self.search.clear();
         self.key.clear();
@@ -179,6 +276,9 @@ impl State {
         self.gateway = None;
         self.reset_transcript();
         self.page = Page::Connect;
+        if !cleared {
+            self.error = "Disconnected. Could not remove all local drafts and follow-ups.".into();
+        }
     }
 
     fn show_messages(&mut self, before: i64, messages: Transcript, tx: &mut Tx) {
@@ -197,21 +297,35 @@ impl State {
             tx.scroll_to_bottom_instant("messages");
         }
         self.transcript = messages;
-        if self.transcript.running {
-            self.refresh = Some(Instant::now());
+        self.advance_queue();
+        if self.held.is_some() {
+            tx.wake_after(Duration::from_secs(1));
+        }
+        self.refresh = self.transcript.running.then(Instant::now);
+        if self.refresh.is_some() {
             tx.wake_after(Duration::from_secs(2));
         }
     }
 
     fn accept(&mut self, reply: Reply, tx: &mut Tx) {
         match reply {
+            Reply::Picked(id, files) => {
+                if self.thread == id && self.page == Page::Files && self.can_attach() {
+                    self.files.drafts.entry(id).or_default().extend(files);
+                    self.persist_private();
+                } else {
+                    self.collect_files();
+                }
+            }
             Reply::Disconnected => (),
             Reply::Paired(gateway) => {
                 self.gateway = Some(*gateway);
                 self.request(Query::Projects);
             }
+            Reply::Projects(ws) if self.page == Page::Agents => self.update_agents(ws, tx),
             Reply::Projects(ws) => {
-                self.ws = ws;
+                self.install_workspace(ws);
+                self.restore_queues();
                 self.page = Page::Projects;
                 self.key.clear();
                 tx.blur();
@@ -221,9 +335,10 @@ impl State {
                 self.search = TextEdit::new(search);
                 self.page = Page::Catalog;
             }
+            Reply::Drafts(project, operation, rows) => self.accept_drafts(project, operation, rows),
             Reply::Earlier(revision) => self.prior = Some(revision),
             Reply::Messages(id, before, messages) => {
-                if self.thread == id {
+                if self.thread == id && self.page != Page::Review {
                     self.show_messages(before, messages, tx);
                 }
             }
@@ -232,7 +347,7 @@ impl State {
                 self.page = Page::Tree;
             }
             Reply::Created(thread) => {
-                if matches!(self.page, Page::Editor(..)) {
+                if matches!(self.page, Page::Editor(..) | Page::Tree) {
                     self.save_draft();
                 }
                 let id = thread.id;
@@ -243,17 +358,101 @@ impl State {
                 self.page = Page::Chat;
                 self.reload();
             }
-            Reply::Sent(text) => {
-                if self.draft.text == text {
-                    self.draft.clear();
-                }
-                self.request(Query::Messages(self.thread, 0));
-                tx.scroll_to_bottom("messages");
-            }
+            Reply::Sent(id, item) => self.sent(id, &item, tx),
+            Reply::Delivered(id, body, prior, next) => self.delivered(id, &body, (prior, next), tx),
         }
     }
 
+    fn project(&self) -> Option<i64> {
+        self.ws
+            .threads
+            .iter()
+            .find(|t| t.id == self.thread)
+            .map(|t| t.project)
+    }
+
+    fn saved_prompts(&mut self, operation: net::DraftOperation) {
+        if let Some(project) = self.project() {
+            self.request(Query::Drafts(
+                project,
+                operation,
+                self.ws.draft_edits == Some(1),
+            ));
+        }
+    }
+
+    fn accept_drafts(
+        &mut self,
+        project: i64,
+        operation: net::DraftOperation,
+        page: net::DraftPage,
+    ) {
+        use net::DraftOperation;
+        if self.project() != Some(project) {
+            return;
+        }
+        let edited = matches!(
+            operation,
+            DraftOperation::Edit(..) | DraftOperation::Copy(_)
+        );
+        self.shelf = Shelf {
+            rows: page.rows,
+            undo: page.undo,
+            ..Shelf::default()
+        };
+        match operation {
+            DraftOperation::Save(body) if body == self.draft.text && self.selected().is_empty() => {
+                self.draft.clear();
+            }
+            DraftOperation::Remove(_, body) if self.ws.draft_edits != Some(1) => {
+                self.shelf.undo = Some(net::DraftUndo {
+                    id: body,
+                    edit: false,
+                });
+            }
+            DraftOperation::List(before) => self.shelf.before = before,
+            DraftOperation::Save(_)
+            | DraftOperation::Undo(_)
+            | DraftOperation::Forget(_)
+            | DraftOperation::Edit(..)
+            | DraftOperation::Copy(_)
+            | DraftOperation::Remove(..) => (),
+        }
+        self.page = Page::Drafts;
+        if edited {
+            self.store_private(None);
+        } else {
+            self.persist_private();
+        }
+    }
+
+    fn insert_prompt(&mut self, idx: usize, tx: &mut Tx) {
+        let body = if self.page == Page::Drafts {
+            self.shelf.rows.get(idx).map(|v| &v.body)
+        } else {
+            self.ws.prompts.get(idx)
+        };
+        let Some(body) = body else { return };
+        let mut combined = self.draft.text.clone();
+        if !combined.is_empty() {
+            combined.push('\n');
+        }
+        combined.push_str(body);
+        if combined.len() > send_grace::MAX_PROMPT_BYTES {
+            self.error = "Combined prompt is too long.".into();
+            return;
+        }
+        self.draft = TextEdit::new(combined);
+        self.persist_private();
+        self.page = Page::Chat;
+        tx.blur();
+    }
+
     fn failed(&mut self, error: &anyhow::Error) {
+        if self.page == Page::Files {
+            self.collect_files();
+        }
+        self.pause_queue();
         self.error = error.to_string();
         if self.page == Page::Connect && !self.paired() {
             self.gateway = None;
@@ -261,7 +460,11 @@ impl State {
     }
 
     fn poll(&mut self, tx: &mut Tx) -> bool {
+        let saved = self.poll_draft(tx);
         if let Some(result) = self.worker.take() {
+            if !self.busy {
+                self.refresh = None;
+            }
             self.busy = false;
             match result {
                 Ok(reply) => self.accept(reply, tx),
@@ -269,28 +472,40 @@ impl State {
             }
             return true;
         }
+        if self.held.is_some() {
+            return self.poll_send(Instant::now(), tx);
+        }
         if let Some(at) = self.refresh
-            && self.page == Page::Chat
+            && matches!(self.page, Page::Chat | Page::Agents)
             && !self.busy
+            && !self.worker.is_busy()
+            && tx.window_visible()
         {
             let wait = Duration::from_secs(2).saturating_sub(at.elapsed());
             if wait.is_zero() {
-                self.reload();
+                self.refresh_running();
                 return true;
             }
             tx.wake_after(wait);
         }
-        false
+        saved
     }
 }
 
 fn main() {
-    let mut spec = AppSpec::new("pBrainCode", (440.0, 956.0), State::initial, view::screen);
+    let mut spec = AppSpec::new("P3 Code", (440.0, 956.0), State::initial, view::screen);
+    spec.families = ("System Font", "ui-monospace");
     spec.setup = Some(|state, waker| state.worker.set_waker(waker));
     spec.poll = Some(|state, _, tx| state.poll(tx));
     #[cfg(target_os = "ios")]
     rune::prewarm_gpu_on(rune::GpuBackend::Metal);
-    rune::App::new(spec).on_open_url(State::scan).run();
+    rune::App::new(spec)
+        .on_open_url(State::scan)
+        .on_focus(State::attention)
+        .on_visibility(State::attention)
+        .on_network_change(|s, _, _| s.interrupt_send())
+        .on_key_capture(State::escape_send)
+        .run();
 }
 
 #[cfg(test)]

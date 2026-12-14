@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-13",
+  "platform": "Omarchy",
+  "sources": {
+    "tests/countdown_desktop.py": "6e859a37d63c83ba11060902c30cf1eda7cb1cda434b25f248f003a00e367b5f",
+    "tests/active_turn_desktop.py": "a4be1ebb18af4d5d7fbc4bf1887333b4ce8ac1379f5234ca323d028ee474f08f"
+  },
+  "release": [
+    {
+      "desktop_sha256": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+      "interrupt_ms": 1486,
+      "saved": true,
+      "recovered": true,
+      "messages": 0,
+      "provider_calls": 0
+    },
+    {
+      "desktop_sha256": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+      "interrupt_ms": 1747,
+      "saved": true,
+      "recovered": true,
+      "messages": 0,
+      "provider_calls": 0
+    },
+    {
+      "desktop_sha256": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+      "interrupt_ms": 911,
+      "saved": true,
+      "recovered": true,
+      "messages": 0,
+      "provider_calls": 0
+    }
+  ],
+  "active_turn": {
+    "binary": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+    "provider_calls": 1,
+    "same_process": true,
+    "ticks_before": 17,
+    "ticks_after": 25,
+    "messages": 2,
+    "restored_draft": true,
+    "withdrawn_in_catalog": false
+  }
+}

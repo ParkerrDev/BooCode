@@ -1,0 +1,74 @@
+{
+  "settings": {
+    "mac": {
+      "omarchycode": "795d317525886620e8ec383365ff53a26f8dd53bc206e8bf2014999d6b7980cf",
+      "omarchycode-remote": "18500fb21b8ce1d29bde17152eb255114f053736b7091b3296efd1d2c8a473ef"
+    },
+    "primary": {
+      "samples_ms": [
+        61.065,
+        52.378,
+        55.62,
+        53.111,
+        58.514,
+        59.327,
+        66.025,
+        54.218,
+        60.127,
+        64.369
+      ],
+      "median_ms": 58.921
+    },
+    "recovery_ms": 165.271,
+    "fallback": {
+      "samples_ms": [
+        54.293,
+        52.216,
+        63.265,
+        61.453,
+        65.736,
+        62.097,
+        63.956,
+        59.43,
+        63.232,
+        62.818
+      ],
+      "median_ms": 62.457
+    },
+    "return_ms": 62.957,
+    "linux": {
+      "omarchycode": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+      "omarchycode-remote": "c9f30abc41d204112e537d4386d3f0fe6d4d59ee765a0cb920b5486381830788"
+    }
+  },
+  "drafts": {
+    "mac": {
+      "omarchycode": "795d317525886620e8ec383365ff53a26f8dd53bc206e8bf2014999d6b7980cf",
+      "omarchycode-remote": "18500fb21b8ce1d29bde17152eb255114f053736b7091b3296efd1d2c8a473ef"
+    },
+    "initial_ms": 79.833,
+    "reconnect_ms": 78.382,
+    "replay": {
+      "samples_ms": [
+        66.208,
+        51.999,
+        46.802,
+        53.392,
+        67.652,
+        75.66,
+        77.375,
+        69.974,
+        65.772,
+        66.743
+      ],
+      "median_ms": 66.475
+    },
+    "remove_ms": 81.389,
+    "undo_ms": 80.568,
+    "race_ms": 85.715,
+    "linux": {
+      "omarchycode": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+      "omarchycode-remote": "c9f30abc41d204112e537d4386d3f0fe6d4d59ee765a0cb920b5486381830788"
+    }
+  }
+}

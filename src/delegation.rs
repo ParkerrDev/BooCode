@@ -151,10 +151,12 @@ impl Progress {
                     .bytes
                     .saturating_add(i64::try_from(s.len()).unwrap_or(i64::MAX));
             }
-            Output::Tool { .. } => self.tools = self.tools.saturating_add(1),
+            Output::Tool(tool) if tool.state != crate::ToolState::Running => {
+                self.tools = self.tools.saturating_add(1);
+            }
             _ => return,
         }
-        if !matches!(event, Output::Tool { .. })
+        if !matches!(event, Output::Tool(_))
             && self
                 .last
                 .is_some_and(|t| t.elapsed() < Duration::from_millis(250))

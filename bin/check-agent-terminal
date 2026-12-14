@@ -44,6 +44,11 @@ def exercise(desk, directory, args):
     wait_for('busy')
     keys('ctrl+b','1')
     workspace('type',desk,'keep')
+    keys('Return')
+    wait_for('queued')
+    capture('queued')
+    keys('Escape')
+    wait_for('withdrawn')
     keys('ctrl+b','Right','ctrl+b','Page_Up','Home')
     capture('busy')
     keys('ctrl+b','2','ctrl+z','ctrl+c')
@@ -69,4 +74,4 @@ with tempfile.TemporaryDirectory(prefix='oc-foot-') as tmp:
         exercise(desk, Path(tmp), args)
     finally:
         workspace('close', desk)
-print('PASS: foot on an agent desk, four Codex profiles, older history, draft, resize, zoom and independent stop')
+print('PASS: foot on an agent desk, four Codex profiles, queue and withdraw, older history, draft, resize, zoom and independent stop')

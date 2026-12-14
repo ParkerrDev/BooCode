@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-13",
+  "scope": "Local transcripts on both installed clients. One authenticated handoff on Omarchy with synthetic data. Timing includes provider response latency. The original interrupted Grok session remains unexplained.",
+  "inputs": {
+    "tests/grok_tool_inputs.py": "1ab456fdadd282ca42e1510deabd16936882d6165839a1e28c5395b2468811cf",
+    "tests/provider-fixture.py": "ca5f1d8b4d0fa7cea98e5009e9b801cfe22efe0b83b3c46dedc22fa71cc1b3b3",
+    "tests/phone_grok.py": "582bb50dd0dbb806f706ee845d81c3a28dd1fe186b596ec2483f4e0c8e05266b",
+    "tests/phone_review.py": "71c656997aed22c7f8981fcf09634608063db91d4fdafd1ba28056807f96faca",
+    "tests/terminal.py": "725e3b7d72b336e8307a710efbebd6f005a41e6fdad445de0b52ff1bf00c0eef",
+    "bin/verify-grok": "6febca55f50fc6a7c15d32407b02cae65ce66dc2100d500c1c5a0e99458d825a",
+    "src/provider/grok.rs": "5bbef3385ffa99417abf4612205bdc2331be796944a04356637a102942c52b98",
+    "src/provider/grok/reply.rs": "c69f4e759199748451f15fa805cd9d2d90cb061015abb9c104a4ee295147fbfc"
+  },
+  "offline": {
+    "command": "python3 -B tests/grok_tool_inputs.py ~/.local/bin/p3code",
+    "hosts": {
+      "linux": {
+        "omarchycode_sha256": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+        "results": [
+          "PASS ordinary Grok gateway, CLI and terminal queue recovery",
+          "PASS arguments Grok gateway, CLI and terminal queue recovery",
+          "PASS tool_input Grok gateway, CLI and terminal queue recovery"
+        ]
+      },
+      "mac": {
+        "omarchycode_sha256": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+        "results": [
+          "PASS ordinary Grok gateway, CLI and terminal queue recovery",
+          "PASS arguments Grok gateway, CLI and terminal queue recovery",
+          "PASS tool_input Grok gateway, CLI and terminal queue recovery"
+        ]
+      }
+    }
+  },
+  "live": {
+    "host": "linux",
+    "command": "bin/verify-grok --long",
+    "results": [
+      "Grok 8.88 s, saved assistant, 16 characters",
+      "PASS Grok, 1 completed tool call(s), exact saved reply and stdout, project unchanged",
+      "Codex 6.17 s, saved assistant, 29 characters",
+      "PASS 42 messages, retained earlier attachment, exact oldest and newest context values",
+      "PASS Codex received the answer after file removal, no tools and source thread unchanged"
+    ]
+  }
+}

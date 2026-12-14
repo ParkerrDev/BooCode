@@ -1,0 +1,884 @@
+{
+  "pilot": [
+    {
+      "phrase": "UI-91 restore themes",
+      "expected": "Restore themes (UI-91)",
+      "text": "Restore themes (UI-91)",
+      "input_tokens": 71,
+      "output_tokens": 9,
+      "correct": true,
+      "ms": 461.83
+    },
+    {
+      "phrase": "PDF-37 fix printing",
+      "expected": "Fix printing (PDF-37)",
+      "text": "PDF-37: Fix printing",
+      "input_tokens": 71,
+      "output_tokens": 8,
+      "correct": false,
+      "ms": 423.696
+    },
+    {
+      "phrase": "GH-43 show workspaces",
+      "expected": "Show workspaces (GH-43)",
+      "text": "Show workspaces in dashboard (GH-43)",
+      "input_tokens": 72,
+      "output_tokens": 12,
+      "correct": false,
+      "ms": 463.957
+    },
+    {
+      "phrase": "WEB-12 save templates",
+      "expected": "Save templates (WEB-12)",
+      "text": "WEB-12 Save Templates",
+      "input_tokens": 71,
+      "output_tokens": 7,
+      "correct": false,
+      "ms": 381.909
+    }
+  ],
+  "runs": [
+    {
+      "model": "qwen4-35b-a3b-geode-q4i",
+      "binary": "99d060a8c2015344a2eb7855eccc0a0cfcea60e0ad3443323e64f2040192b437",
+      "phases": [
+        {
+          "teaching": [
+            {
+              "phrase": "UI-91 restore themes",
+              "expected": "Restore themes (UI-91)",
+              "text": "Restore themes (UI-91)",
+              "input_tokens": 113,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 472.011
+            },
+            {
+              "phrase": "PDF-37 fix printing",
+              "expected": "Fix printing (PDF-37)",
+              "text": "Fix printing (PDF-37)",
+              "input_tokens": 113,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 512.336
+            }
+          ],
+          "results": [
+            {
+              "phrase": "SYNC-10 keep drafts",
+              "expected": "Keep drafts (SYNC-10)",
+              "model": {
+                "text": "Keep drafts (SYNC-10)",
+                "input_tokens": 113,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 520.085
+              },
+              "action": {
+                "text": "Keep drafts (SYNC-10)",
+                "ms": 4.42,
+                "program_ns": 3829,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.979,
+                "reviewed_ms": 16.356
+              }
+            },
+            {
+              "phrase": "MAC-306 resolve paths",
+              "expected": "Resolve paths (MAC-306)",
+              "action": {
+                "text": "Resolve paths (MAC-306)",
+                "ms": 6.061,
+                "program_ns": 4596,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 5.704,
+                "reviewed_ms": 13.998
+              },
+              "model": {
+                "text": "Resolve paths (MAC-306)",
+                "input_tokens": 114,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 487.172
+              }
+            },
+            {
+              "phrase": "CLI-7 display usage",
+              "expected": "Display usage (CLI-7)",
+              "model": {
+                "text": "Display usage (CLI-7)",
+                "input_tokens": 112,
+                "output_tokens": 8,
+                "correct": true,
+                "ms": 444.533
+              },
+              "action": {
+                "text": "Display usage (CLI-7)",
+                "ms": 5.579,
+                "program_ns": 5873,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.061,
+                "reviewed_ms": 15.739
+              }
+            },
+            {
+              "phrase": "P3-007 retry API",
+              "expected": "Retry API (P3-007)",
+              "action": {
+                "text": "Retry API (P3-007)",
+                "ms": 4.874,
+                "program_ns": 3160,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 4.899,
+                "reviewed_ms": 13.341
+              },
+              "model": {
+                "text": "Retry API (P3-007)",
+                "input_tokens": 115,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 487.295
+              }
+            },
+            {
+              "phrase": "OS-18 éditer le PDF",
+              "expected": "Éditer le PDF (OS-18)",
+              "model": {
+                "text": "Edit the PDF (OS-18)",
+                "input_tokens": 115,
+                "output_tokens": 10,
+                "correct": false,
+                "ms": 486.979
+              },
+              "action": {
+                "text": "Éditer le PDF (OS-18)",
+                "ms": 6.338,
+                "program_ns": 6395,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.045,
+                "reviewed_ms": 15.816
+              }
+            },
+            {
+              "phrase": "APP-23 cache cache keys",
+              "expected": "Cache cache keys (APP-23)",
+              "action": {
+                "text": "Cache cache keys (APP-23)",
+                "ms": 6.362,
+                "program_ns": 5335,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 5.717,
+                "reviewed_ms": 13.314
+              },
+              "model": {
+                "text": "Cache cache keys (APP-23)",
+                "input_tokens": 114,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 479.893
+              }
+            },
+            {
+              "phrase": "IO-404 update foo_bar.rs",
+              "expected": "Update foo_bar.rs (IO-404)",
+              "model": {
+                "text": "Update foo_bar.rs (IO-404)",
+                "input_tokens": 116,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 510.025
+              },
+              "action": {
+                "text": "Update foo_bar.rs (IO-404)",
+                "ms": 4.658,
+                "program_ns": 3357,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.95,
+                "reviewed_ms": 17.227
+              }
+            },
+            {
+              "phrase": "CORE-76 retain UTF8",
+              "expected": "Retain UTF8 (CORE-76)",
+              "action": {
+                "text": "Retain UTF8 (CORE-76)",
+                "ms": 4.738,
+                "program_ns": 3513,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.409,
+                "reviewed_ms": 15.927
+              },
+              "model": {
+                "text": "Retain UTF8 (CORE-76)",
+                "input_tokens": 114,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 476.178
+              }
+            }
+          ],
+          "skipped": [
+            "save title",
+            "AB-11",
+            "xY-7 show tabs",
+            "AB-9  show tabs",
+            "AB-5 fix CLI-12",
+            "UI-1 write files and then commit",
+            "IO-8 read\npush it",
+            "AB-11 foo. Delete it"
+          ]
+        },
+        {
+          "teaching": [
+            {
+              "phrase": "UI-91 restore themes",
+              "expected": "[UI-91] Restore themes",
+              "text": "[UI-91] Restore themes",
+              "input_tokens": 118,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 468.674
+            },
+            {
+              "phrase": "PDF-37 fix printing",
+              "expected": "[PDF-37] Fix printing",
+              "text": "[PDF-37] Fix printing",
+              "input_tokens": 118,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 448.316
+            }
+          ],
+          "results": [
+            {
+              "phrase": "SYNC-10 keep drafts",
+              "expected": "[SYNC-10] Keep drafts",
+              "action": {
+                "text": "[SYNC-10] Keep drafts",
+                "ms": 4.742,
+                "program_ns": 3943,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 8.63,
+                "reviewed_ms": 18.485
+              },
+              "model": {
+                "text": "[SYNC-10] Keep drafts",
+                "input_tokens": 118,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 478.094
+              }
+            },
+            {
+              "phrase": "MAC-306 resolve paths",
+              "expected": "[MAC-306] Resolve paths",
+              "model": {
+                "text": "[MAC-306] Resolve paths",
+                "input_tokens": 119,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 504.108
+              },
+              "action": {
+                "text": "[MAC-306] Resolve paths",
+                "ms": 5.158,
+                "program_ns": 3521,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.886,
+                "reviewed_ms": 14.785
+              }
+            },
+            {
+              "phrase": "CLI-7 display usage",
+              "expected": "[CLI-7] Display usage",
+              "action": {
+                "text": "[CLI-7] Display usage",
+                "ms": 4.312,
+                "program_ns": 5496,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 5.357,
+                "reviewed_ms": 11.225
+              },
+              "model": {
+                "text": "[CLI-7] Display usage",
+                "input_tokens": 117,
+                "output_tokens": 8,
+                "correct": true,
+                "ms": 446.096
+              }
+            },
+            {
+              "phrase": "P3-007 retry API",
+              "expected": "[P3-007] Retry API",
+              "model": {
+                "text": "[P3-007] Retry API",
+                "input_tokens": 120,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 445.474
+              },
+              "action": {
+                "text": "[P3-007] Retry API",
+                "ms": 5.313,
+                "program_ns": 3762,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.075,
+                "reviewed_ms": 12.902
+              }
+            },
+            {
+              "phrase": "OS-18 éditer le PDF",
+              "expected": "[OS-18] Éditer le PDF",
+              "action": {
+                "text": "[OS-18] Éditer le PDF",
+                "ms": 4.125,
+                "program_ns": 3079,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 5.69,
+                "reviewed_ms": 12.884
+              },
+              "model": {
+                "text": "[OS-18] Éditer le PDF",
+                "input_tokens": 120,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 462.572
+              }
+            },
+            {
+              "phrase": "APP-23 cache cache keys",
+              "expected": "[APP-23] Cache cache keys",
+              "model": {
+                "text": "[APP-23] Cache cache keys",
+                "input_tokens": 119,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 439.101
+              },
+              "action": {
+                "text": "[APP-23] Cache cache keys",
+                "ms": 5.236,
+                "program_ns": 3864,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.55,
+                "reviewed_ms": 12.135
+              }
+            },
+            {
+              "phrase": "IO-404 update foo_bar.rs",
+              "expected": "[IO-404] Update foo_bar.rs",
+              "action": {
+                "text": "[IO-404] Update foo_bar.rs",
+                "ms": 4.881,
+                "program_ns": 2475,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 5.424,
+                "reviewed_ms": 13.11
+              },
+              "model": {
+                "text": "[IO-404] Update foo_bar.rs",
+                "input_tokens": 121,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 489.912
+              }
+            },
+            {
+              "phrase": "CORE-76 retain UTF8",
+              "expected": "[CORE-76] Retain UTF8",
+              "model": {
+                "text": "[WEB-1] Save CSV",
+                "input_tokens": 119,
+                "output_tokens": 8,
+                "correct": false,
+                "ms": 526.229
+              },
+              "action": {
+                "text": "[CORE-76] Retain UTF8",
+                "ms": 4.594,
+                "program_ns": 3399,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.376,
+                "reviewed_ms": 14.007
+              }
+            }
+          ],
+          "skipped": [
+            "save title",
+            "AB-11",
+            "xY-7 show tabs",
+            "AB-9  show tabs",
+            "AB-5 fix CLI-12",
+            "UI-1 write files and then commit",
+            "IO-8 read\npush it",
+            "AB-11 foo. Delete it"
+          ]
+        }
+      ],
+      "rollback": [
+        "Keep drafts (SYNC-10)",
+        "Resolve paths (MAC-306)",
+        "Display usage (CLI-7)",
+        "Retry API (P3-007)",
+        "Éditer le PDF (OS-18)",
+        "Cache cache keys (APP-23)",
+        "Update foo_bar.rs (IO-404)",
+        "Retain UTF8 (CORE-76)"
+      ],
+      "provider_calls": 20
+    },
+    {
+      "model": "qwen4-35b-a3b-geode-q4i",
+      "binary": "99d060a8c2015344a2eb7855eccc0a0cfcea60e0ad3443323e64f2040192b437",
+      "phases": [
+        {
+          "teaching": [
+            {
+              "phrase": "UI-91 restore themes",
+              "expected": "Restore themes (UI-91)",
+              "text": "Restore themes (UI-91)",
+              "input_tokens": 113,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 441.067
+            },
+            {
+              "phrase": "PDF-37 fix printing",
+              "expected": "Fix printing (PDF-37)",
+              "text": "Fix printing (PDF-37)",
+              "input_tokens": 113,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 467.865
+            }
+          ],
+          "results": [
+            {
+              "phrase": "SYNC-10 keep drafts",
+              "expected": "Keep drafts (SYNC-10)",
+              "model": {
+                "text": "Keep drafts (SYNC-10)",
+                "input_tokens": 113,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 452.62
+              },
+              "action": {
+                "text": "Keep drafts (SYNC-10)",
+                "ms": 4.56,
+                "program_ns": 2565,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.055,
+                "reviewed_ms": 13.21
+              }
+            },
+            {
+              "phrase": "MAC-306 resolve paths",
+              "expected": "Resolve paths (MAC-306)",
+              "action": {
+                "text": "Resolve paths (MAC-306)",
+                "ms": 4.082,
+                "program_ns": 2604,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.339,
+                "reviewed_ms": 14.187
+              },
+              "model": {
+                "text": "# Release Title\n\n**Resolve paths (MAC-306)**",
+                "input_tokens": 114,
+                "output_tokens": 15,
+                "correct": false,
+                "ms": 499.766
+              }
+            },
+            {
+              "phrase": "CLI-7 display usage",
+              "expected": "Display usage (CLI-7)",
+              "model": {
+                "text": "Display usage (CLI-7)",
+                "input_tokens": 112,
+                "output_tokens": 8,
+                "correct": true,
+                "ms": 468.483
+              },
+              "action": {
+                "text": "Display usage (CLI-7)",
+                "ms": 6.643,
+                "program_ns": 5148,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.578,
+                "reviewed_ms": 17.532
+              }
+            },
+            {
+              "phrase": "P3-007 retry API",
+              "expected": "Retry API (P3-007)",
+              "action": {
+                "text": "Retry API (P3-007)",
+                "ms": 6.231,
+                "program_ns": 4658,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 8.047,
+                "reviewed_ms": 14.693
+              },
+              "model": {
+                "text": "Retry API (P3-007)",
+                "input_tokens": 115,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 488.223
+              }
+            },
+            {
+              "phrase": "OS-18 éditer le PDF",
+              "expected": "Éditer le PDF (OS-18)",
+              "model": {
+                "text": "Éditer le PDF (OS-18)",
+                "input_tokens": 115,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 503.919
+              },
+              "action": {
+                "text": "Éditer le PDF (OS-18)",
+                "ms": 7.111,
+                "program_ns": 6513,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 8.115,
+                "reviewed_ms": 15.393
+              }
+            },
+            {
+              "phrase": "APP-23 cache cache keys",
+              "expected": "Cache cache keys (APP-23)",
+              "action": {
+                "text": "Cache cache keys (APP-23)",
+                "ms": 4.45,
+                "program_ns": 3590,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.739,
+                "reviewed_ms": 14.622
+              },
+              "model": {
+                "text": "Cache cache keys (APP-23)",
+                "input_tokens": 114,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 471.617
+              }
+            },
+            {
+              "phrase": "IO-404 update foo_bar.rs",
+              "expected": "Update foo_bar.rs (IO-404)",
+              "model": {
+                "text": "Update foo_bar.rs (IO-404)",
+                "input_tokens": 116,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 494.158
+              },
+              "action": {
+                "text": "Update foo_bar.rs (IO-404)",
+                "ms": 5.34,
+                "program_ns": 6310,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.635,
+                "reviewed_ms": 14.991
+              }
+            },
+            {
+              "phrase": "CORE-76 retain UTF8",
+              "expected": "Retain UTF8 (CORE-76)",
+              "action": {
+                "text": "Retain UTF8 (CORE-76)",
+                "ms": 7.006,
+                "program_ns": 5310,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.14,
+                "reviewed_ms": 13.792
+              },
+              "model": {
+                "text": "Retain UTF8 (CORE-76)",
+                "input_tokens": 114,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 523.168
+              }
+            }
+          ],
+          "skipped": [
+            "save title",
+            "AB-11",
+            "xY-7 show tabs",
+            "AB-9  show tabs",
+            "AB-5 fix CLI-12",
+            "UI-1 write files and then commit",
+            "IO-8 read\npush it",
+            "AB-11 foo. Delete it"
+          ]
+        },
+        {
+          "teaching": [
+            {
+              "phrase": "UI-91 restore themes",
+              "expected": "[UI-91] Restore themes",
+              "text": "[UI-91] Restore themes",
+              "input_tokens": 118,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 484.324
+            },
+            {
+              "phrase": "PDF-37 fix printing",
+              "expected": "[PDF-37] Fix printing",
+              "text": "[PDF-37] Fix printing",
+              "input_tokens": 118,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 451.695
+            }
+          ],
+          "results": [
+            {
+              "phrase": "SYNC-10 keep drafts",
+              "expected": "[SYNC-10] Keep drafts",
+              "action": {
+                "text": "[SYNC-10] Keep drafts",
+                "ms": 5.234,
+                "program_ns": 3968,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.394,
+                "reviewed_ms": 13.153
+              },
+              "model": {
+                "text": "[SYNC-10] Keep drafts",
+                "input_tokens": 118,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 482.341
+              }
+            },
+            {
+              "phrase": "MAC-306 resolve paths",
+              "expected": "[MAC-306] Resolve paths",
+              "model": {
+                "text": "[MAC-306] Resolve paths",
+                "input_tokens": 119,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 483.877
+              },
+              "action": {
+                "text": "[MAC-306] Resolve paths",
+                "ms": 5.235,
+                "program_ns": 3608,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.324,
+                "reviewed_ms": 12.104
+              }
+            },
+            {
+              "phrase": "CLI-7 display usage",
+              "expected": "[CLI-7] Display usage",
+              "action": {
+                "text": "[CLI-7] Display usage",
+                "ms": 4.728,
+                "program_ns": 2552,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.357,
+                "reviewed_ms": 12.987
+              },
+              "model": {
+                "text": "[CLI-7] Display usage",
+                "input_tokens": 117,
+                "output_tokens": 8,
+                "correct": true,
+                "ms": 439.082
+              }
+            },
+            {
+              "phrase": "P3-007 retry API",
+              "expected": "[P3-007] Retry API",
+              "model": {
+                "text": "[P3-007] Retry API",
+                "input_tokens": 120,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 443.491
+              },
+              "action": {
+                "text": "[P3-007] Retry API",
+                "ms": 4.635,
+                "program_ns": 5168,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.706,
+                "reviewed_ms": 15.26
+              }
+            },
+            {
+              "phrase": "OS-18 éditer le PDF",
+              "expected": "[OS-18] Éditer le PDF",
+              "action": {
+                "text": "[OS-18] Éditer le PDF",
+                "ms": 3.8,
+                "program_ns": 3217,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.731,
+                "reviewed_ms": 14.858
+              },
+              "model": {
+                "text": "[OS-18] Éditer le PDF",
+                "input_tokens": 120,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 496.66
+              }
+            },
+            {
+              "phrase": "APP-23 cache cache keys",
+              "expected": "[APP-23] Cache cache keys",
+              "model": {
+                "text": "[APP-23] Cache cache keys",
+                "input_tokens": 119,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 466.573
+              },
+              "action": {
+                "text": "[APP-23] Cache cache keys",
+                "ms": 5.734,
+                "program_ns": 4174,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.752,
+                "reviewed_ms": 14.977
+              }
+            },
+            {
+              "phrase": "IO-404 update foo_bar.rs",
+              "expected": "[IO-404] Update foo_bar.rs",
+              "action": {
+                "text": "[IO-404] Update foo_bar.rs",
+                "ms": 4.116,
+                "program_ns": 3739,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 6.799,
+                "reviewed_ms": 14.035
+              },
+              "model": {
+                "text": "[IO-404] Update foo_bar.rs",
+                "input_tokens": 121,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 482.928
+              }
+            },
+            {
+              "phrase": "CORE-76 retain UTF8",
+              "expected": "[CORE-76] Retain UTF8",
+              "model": {
+                "text": "[WEB-1] Save CSV",
+                "input_tokens": 119,
+                "output_tokens": 8,
+                "correct": false,
+                "ms": 537.668
+              },
+              "action": {
+                "text": "[CORE-76] Retain UTF8",
+                "ms": 7.848,
+                "program_ns": 6550,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.079,
+                "reviewed_ms": 15.121
+              }
+            }
+          ],
+          "skipped": [
+            "save title",
+            "AB-11",
+            "xY-7 show tabs",
+            "AB-9  show tabs",
+            "AB-5 fix CLI-12",
+            "UI-1 write files and then commit",
+            "IO-8 read\npush it",
+            "AB-11 foo. Delete it"
+          ]
+        }
+      ],
+      "rollback": [
+        "Keep drafts (SYNC-10)",
+        "Resolve paths (MAC-306)",
+        "Display usage (CLI-7)",
+        "Retry API (P3-007)",
+        "Éditer le PDF (OS-18)",
+        "Cache cache keys (APP-23)",
+        "Update foo_bar.rs (IO-404)",
+        "Retain UTF8 (CORE-76)"
+      ],
+      "provider_calls": 20
+    }
+  ]
+}

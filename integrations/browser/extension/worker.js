@@ -3,7 +3,7 @@ import { clean, review } from "./page.mjs";
 let granted;
 const reviewPath = "confirm.html";
 const reviewSeconds = 45;
-const sharingTitle = "Sharing with pBrainCode. Click to stop.";
+const sharingTitle = "Sharing with P3 Code. Click to stop.";
 
 function label(tabId, text, title) {
   chrome.action.setBadgeText({ tabId, text }).catch(() => {});
@@ -31,34 +31,57 @@ function release(grant) {
   if (grant.documentId) page(grant, "end").catch(() => {});
 }
 
-function stop(grant, error) {
+function report(grant, request, status, closing = false) {
+  const id = request?.waiting;
+  if (!Number.isSafeInteger(id)) return false;
+  try {
+    grant.port.postMessage({ type: "review", id, result: { status } });
+    if (closing) {
+      // Wait for the native host to deliver the result before closing its pipe.
+      grant.receipt = id;
+      grant.disconnectTimer = setTimeout(() => grant.port.disconnect(), 1000);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function stop(grant, error, status = "stopped") {
   if (!grant || grant !== granted) return;
   granted = undefined;
   clearTimeout(grant.connectTimer);
+  clearTimeout(grant.checkTimer);
   release(grant);
+  const request = grant.pending || grant.reviewing;
   clearRequest(grant);
-  grant.port?.disconnect();
-  label(grant.tabId, error ? "!" : "", error || "Share this tab with pBrainCode");
+  if (!report(grant, request, status, true)) grant.port?.disconnect();
+  label(grant.tabId, error ? "!" : "", error || "Share this tab with P3 Code");
 }
 
-function deny(grant) {
+function deny(grant, status = "denied") {
+  const request = grant.pending;
   clearRequest(grant);
   grant.links = [];
   label(grant.tabId, "ON", sharingTitle);
+  if (status === "withdrawn") {
+    chrome.runtime.sendMessage({ withdrawn: request.link.id }).catch(() => {});
+  } else report(grant, request, status);
 }
 
-async function requestClick(grant, target) {
+async function requestClick(grant, target, waiting) {
   const link = grant.links.find(item => item.id === target);
   if (!link) return { error: "Request a current snapshot and use an exact link id." };
-  const request = { link, until: Date.now() + 1000 * reviewSeconds };
+  const request = { link, until: Date.now() + 1000 * reviewSeconds, waiting };
   grant.pending = request;
   await chrome.action.setPopup({ tabId: grant.tabId, popup: reviewPath });
-  if (grant !== granted || grant.pending !== request) return { error: "Request closed." };
+  if (grant !== granted || grant.pending !== request) return;
   label(grant.tabId, "?", "Review a link request");
   grant.timer = setTimeout(() => {
-    if (grant === granted && grant.pending === request) deny(grant);
+    if (grant === granted && grant.pending === request) deny(grant, "expired");
   }, request.until - Date.now());
-  return { result: { status: "pending", message: `Review the link in the extension within ${reviewSeconds} seconds.` } };
+  if (waiting === undefined)
+    return { result: { status: "pending", message: `Review the link in the extension within ${reviewSeconds} seconds.` } };
 }
 
 async function read(grant, action) {
@@ -71,7 +94,19 @@ async function read(grant, action) {
 }
 
 async function command(grant, { type, actions, id, action, target }) {
+  if (type === "received") {
+    if (grant.receipt !== undefined && grant.receipt === id) {
+      clearTimeout(grant.disconnectTimer);
+      grant.receipt = undefined;
+      grant.port.disconnect();
+    }
+    return;
+  }
   if (grant !== granted) return;
+  if (type === "withdraw") {
+    if (Number.isSafeInteger(id) && grant.pending?.waiting === id) deny(grant, "withdrawn");
+    return;
+  }
   if (!grant.actions || type) {
     if (type !== "ready" || grant.actions || !Array.isArray(actions)) {
       stop(grant, "Browser host disconnected. Click to share again.");
@@ -91,8 +126,13 @@ async function command(grant, { type, actions, id, action, target }) {
     return;
   }
   try {
-    const response = action === "click" ? await requestClick(grant, target) : await read(grant, action);
-    if (grant === granted) grant.port.postMessage({ id, ...response });
+    const response = action === "click" || action === "follow"
+      ? await requestClick(grant, target, action === "follow" ? id : undefined)
+      : await read(grant, action);
+    if (grant === granted && response) {
+      if (action === "follow") response.type = "review";
+      grant.port.postMessage({ id, ...response });
+    }
   } catch {
     stop(grant, "Could not read this page. Click to share again.");
   }
@@ -105,7 +145,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   const grant = granted;
   const request = grant?.pending;
   if (!request || request.until <= Date.now()) {
-    if (grant && request) deny(grant);
+    if (grant && request) deny(grant, "expired");
     respond({ status: "expired" });
     return false;
   }
@@ -121,15 +161,18 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.action === "stop") stop(grant);
   else if (message.action === "deny") deny(grant);
   else if (message.action === "approve") {
-    grant.reviewing = true;
+    grant.reviewing = request;
     clearRequest(grant);
-    page(grant, "open", request).then(({ result }) => {
-      stop(grant);
-      respond({ status: result ? "opened" : "changed" });
-    }).catch(() => {
-      stop(grant);
-      respond({ status: "changed" });
-    });
+    const until = Math.min(request.until, Date.now() + 4000);
+    const finish = status => {
+      if (grant !== granted) return;
+      stop(grant, null, status);
+      respond({ status });
+    };
+    grant.checkTimer = setTimeout(() => finish("changed"), until - Date.now());
+    page(grant, "open", { ...request, until })
+      .then(({ result }) => finish(result ? "opened" : "changed"))
+      .catch(() => finish("changed"));
     return true;
   }
   respond({ status: "closed" });
@@ -147,10 +190,10 @@ chrome.action.onClicked.addListener(async tab => {
     grant.documentId = documentId;
     if (grant !== granted) return release(grant);
     if (!result || !documentId) return stop(grant, "Only HTTP and HTTPS tabs can be shared.");
-    label(tab.id, "…", "Connecting to pBrainCode. Click to stop.");
+    label(tab.id, "…", "Connecting to P3 Code. Click to stop.");
     grant.port = chrome.runtime.connectNative("dev.parkerr.omarchycode");
     grant.connectTimer = setTimeout(() =>
-      stop(grant, "Browser host did not start. Reinstall the pBrainCode browser host."), 7000);
+      stop(grant, "Browser host did not start. Reinstall the P3 Code browser host."), 7000);
     grant.port.onMessage.addListener(message => command(grant, message));
     grant.port.onDisconnect.addListener(() => stop(grant, chrome.runtime.lastError?.message ||
       "Connection closed. Click to share again."));
@@ -165,5 +208,7 @@ function revoke(id) {
 chrome.tabs.onRemoved.addListener(revoke);
 chrome.tabs.onReplaced.addListener((_, removedId) => revoke(removedId));
 chrome.tabs.onUpdated.addListener((id, info) => {
+  // The approved navigation itself can start before executeScript resolves.
+  if (id === granted?.tabId && granted?.reviewing) return;
   if (info.status === "loading" || info.url) revoke(id);
 });

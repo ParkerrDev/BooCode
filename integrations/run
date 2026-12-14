@@ -4,7 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 name=${1:-list}
 if [ "$#" -gt 0 ]; then shift; fi
 
-fail() { printf 'omarchycode: %s\n' "$1" >&2; exit 2; }
+fail() { printf 'tasto: %s\n' "$1" >&2; exit 2; }
 external() {
   command -v "$1" >/dev/null || fail "$1 is unavailable on this device"
   exec "$@"
@@ -18,7 +18,7 @@ built() {
 case "$name" in
   list)
     printf '%s\n' 'sync      status | apply' 'lazy      --name SERVER -- COMMAND ...' \
-      'browser   install BROWSER | snapshot | click LINK_ID | up | down | top | bottom | mcp' \
+      'browser   install BROWSER | snapshot | click LINK_ID | follow LINK_ID | up | down | top | bottom | mcp' \
       'workspace help' 'shared    install | uninstall' 'chat      ask | turn | CHATGPT-AGENT-ARGS' \
       'elevate   mcp | doctor | help' 'openair   mcp | status | devices' 'brainshell --help' ;;
   sync)
@@ -56,5 +56,5 @@ case "$name" in
       *) fail 'choose openair mcp, status or devices' ;;
     esac ;;
   brainshell) external brainshell "$@" ;;
-  *) fail 'unknown integration. Run omarchycode tool list' ;;
+  *) fail 'unknown integration. Run tasto tool list' ;;
 esac

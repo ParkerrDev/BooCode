@@ -1,34 +1,22 @@
-use anyhow::{Result, bail, ensure};
-use omarchycode::{Settings, Store};
+use anyhow::{Result, ensure};
+use omarchycode::{
+    Settings, Store,
+    interface::receipt::{Commit, Side, Stamp},
+};
 use serde::{Deserialize, Serialize};
 
 use super::state::{Checkpoint, Identity};
 
-#[derive(Clone, Copy)]
-pub enum Resolve {
-    Stop,
-    Local,
-    Remote,
-}
+mod review;
+pub use review::{Conflict, Resolve};
 
 impl Resolve {
-    fn field<T: Clone + Eq>(self, name: &str, base: &T, local: &T, remote: &T) -> Result<T> {
-        if local == remote || remote == base {
-            return Ok(local.clone());
-        }
-        if local == base {
-            return Ok(remote.clone());
-        }
-        match self {
-            Self::Local => Ok(local.clone()),
-            Self::Remote => Ok(remote.clone()),
-            Self::Stop => bail!(
-                "Both devices changed {name}. Review settings, then rerun sync with --prefer-local or --prefer-remote."
-            ),
-        }
-    }
-
-    pub fn merge(self, baseline: &Settings, local: &Settings, peer: &Settings) -> Result<Settings> {
+    pub(super) fn merge(
+        self,
+        baseline: &Settings,
+        local: &Settings,
+        peer: &Settings,
+    ) -> Result<Settings> {
         Ok(Settings {
             theme: self.field("theme", &baseline.theme, &local.theme, &peer.theme)?,
             provider: self.field(
@@ -55,6 +43,14 @@ pub fn available(store: &Store, settings: &Settings) -> Result<bool> {
 #[serde(deny_unknown_fields)]
 pub struct Hello {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipts: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_projects: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_versions: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<omarchycode::interface::Snapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alert_receipts: Option<u8>,
     pub id: Identity,
     pub settings: Settings,
@@ -63,6 +59,10 @@ pub struct Hello {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Proposal {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stamp: Option<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<omarchycode::interface::Snapshot>,
     pub id: Identity,
     pub expected: Settings,
     pub next: Settings,
@@ -75,7 +75,20 @@ impl Proposal {
             self.next.provider.clone_from(&self.expected.provider);
         }
         ensure!(
-            store.compare_exchange_settings(&self.expected, &self.next)?,
+            match self.stamp {
+                None =>
+                    store.apply_preferences(&self.expected, &self.next, self.interface.as_ref())?,
+                Some(stamp) => store.commit_preferences(
+                    &self.expected,
+                    &self.next,
+                    self.interface.as_ref(),
+                    Commit {
+                        side: Side::Receiver,
+                        stamp,
+                        accepted_provider: supported
+                    },
+                )?,
+            },
             "Settings changed during sync. Run sync again."
         );
         Ok(supported)
@@ -91,38 +104,47 @@ impl super::Peer {
         resolve: Resolve,
     ) -> Result<bool> {
         let local = store.settings()?;
+        let ui = hello
+            .interface
+            .as_ref()
+            .map(|_| store.interface())
+            .transpose()?;
+        let resolve = resolve.for_pair((
+            &local,
+            &ui,
+            &hello.settings,
+            &hello.interface,
+            hello.id,
+            &checkpoint.position.agreed,
+        ))?;
+        let updates = super::interface::merge(ui, checkpoint, hello.interface.clone(), resolve)?;
         let agreed = &mut checkpoint.position.agreed;
-        if local == hello.settings {
+        if local == hello.settings && updates.is_none() {
             if *agreed != local {
                 *agreed = local;
                 checkpoint.save()?;
             }
             return Ok(true);
         }
-        let mut next = resolve.merge(agreed, &local, &hello.settings)?;
-        let known = available(store, &next)?;
-        if !known {
-            next.provider.clone_from(&hello.settings.provider);
-        }
+        let next = resolve.merge(agreed, &local, &hello.settings)?;
+        let interface = hello
+            .interface
+            .as_ref()
+            .zip(updates.as_ref())
+            .map(|(peer, pair)| omarchycode::interface::Snapshot {
+                revision: peer.revision,
+                value: pair.local.value.clone(),
+            });
+        let plan =
+            super::receipt::Plan::prepare(store, checkpoint, &hello, (local, next), updates)?;
         let proposal = Proposal {
+            stamp: plan.stamp,
+            interface,
             id: hello.id,
             expected: hello.settings,
-            next: next.clone(),
+            next: plan.target(),
         };
         let accepted: bool = self.post(super::SYNC, &proposal).await?;
-        let shared = known && accepted;
-        if !shared {
-            next.provider.clone_from(&local.provider);
-        }
-        ensure!(
-            store.compare_exchange_settings(&local, &next)?,
-            "Local settings changed during sync. Run sync again."
-        );
-        agreed.theme = next.theme;
-        if shared {
-            agreed.provider = next.provider;
-        }
-        checkpoint.save()?;
-        Ok(shared)
+        plan.complete(store, checkpoint, accepted)
     }
 }

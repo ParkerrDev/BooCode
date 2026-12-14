@@ -26,10 +26,13 @@ def simulator(cmd, *args):
     return result.stdout
 
 
-def wait_for(pattern):
+def wait_for(pattern, *, launching=False):
     for _ in range(30):
         tree = simulator('snapshot', '--text')
         if 'front dev.parkerr.OmarchyCode.Rune' not in tree:
+            if launching:
+                time.sleep(.2)
+                continue
             raise RuntimeError('Open the Rune phone app on the simulator first')
         found = re.search(pattern, tree, re.MULTILINE)
         if found:
@@ -134,60 +137,743 @@ def branch_history(cli):
 
 def open_invitation(link):
     simulator('open-url', link.decode().strip())
-    first = wait_for('Open in “pBrainCode”[?]|id=pair ')
+    first = wait_for('Open in “(?:P3 Code|Tasto|pBrainCode)”[?]|id=pair ')
     if 'Open in' in first.group(0):
-        button = wait_for(r'^(@e\d+) button "Open" ')
-        simulator('tap', button.group(1))
+        # SpringBoard can expose the button while the alert still animates.
+        for _ in range(3):
+            time.sleep(.5)
+            tree = simulator('snapshot', '--text')
+            if 'id=pair ' in tree or 'system (SBAlertItemWindow) on top:' not in tree:
+                return
+            if not re.search('Open in “(?:P3 Code|Tasto|pBrainCode)”[?]',tree):
+                raise RuntimeError("Unexpected simulator alert")
+            button = re.search(r'^(@e\d+) button "Open" ',tree,re.MULTILINE)
+            if button:
+                simulator('tap', button.group(1))
 
 
-def pair_phone(cli):
-    qr = state / 'phone.svg'
+def pair_phone(cli, rejoin=False):
+    qr = state / (f'rejoin-{time.monotonic_ns()}.svg' if rejoin else 'phone.svg')
     cli('remote', 'invite', token, 'control', endpoint, qr)
     png = subprocess.check_output(['magick', qr, 'png:-'], timeout=12)
     link = subprocess.check_output(['zbarimg', '--quiet', '--raw', '-'],
                                    input=png, stderr=subprocess.PIPE, timeout=12)
-    wait_for('id=server')
+    wait_for('Open the pairing QR on your computer')
     open_invitation(link)
     wait_for('id=pair')
-    assert not cli('remote','devices').strip()
-    tap('cancel-pair')
-    wait_for('id=server')
-    assert not cli('remote','devices').strip()
-    open_invitation(link)
+    if not rejoin:
+        assert not cli('remote','devices').strip()
+        tap('cancel-pair')
+        wait_for('Open the pairing QR on your computer')
+        assert not cli('remote','devices').strip()
+        open_invitation(link)
     wait_for('Pair for control access')
     tap('pair')
     wait_for('id=thread-1')
     assert 'control' in cli('remote','devices')
-    print('PASS: QR link opened the phone app, cancelled safely and paired after a tap')
+    if not rejoin:
+        print('PASS: QR link opened the phone app, cancelled safely and paired after a tap')
 
 
-def manual(key):
-    server = wait_for(r'^@e\d+ .+ id=server .+$').group(0)
-    if 'value=' not in server:
-        tap('server')
-        try:
-            simulator('type', endpoint, '--keys')
-        except RuntimeError:
-            server = wait_for(r'^@e\d+ .+ id=server .+$').group(0)
-            if 'value=' in server:
-                raise
-            tap('server')
-            simulator('type', endpoint, '--keys')
-        wait_for('value="' + re.escape(endpoint) + '" id=server')
-    elif f'value="{endpoint}"' not in server:
-        raise RuntimeError('Clear the simulator address first')
-    if 'value=' in wait_for(r'^@e\d+ .+ id=key .+$').group(0):
-        raise RuntimeError('Clear the simulator key first')
-    tap('key')
-    simulator('type', key, '--keys')
-    tap('connect')
+def saved_project_draft():
+    tap('catalog')
+    tap('save-draft')
+    wait_for('id=draft-0 ')
+    with sqlite3.connect(state / 'state.db') as db:
+        query = 'SELECT body FROM project_drafts WHERE project=1 AND body IS NOT NULL'
+        assert db.execute(query).fetchall() == [('Check the workspace',)]
+        tap('draft-edit-0')
+        type_in('draft-body', 'later')
+        tap('commit-draft')
+        wait_for('id=restore-draft ')
+        revised, = db.execute(query).fetchall()
+        assert 'later' in revised[0] and 'Check the workspace' in revised[0]
+        tap('back')
+        tap('catalog')
+        tap('project-drafts')
+        tap('restore-draft')
+        wait_for('id=draft-edit-0 ')
+        assert db.execute(query).fetchall() == [('Check the workspace',)]
+        tap('draft-remove-0')
+        wait_for('id=restore-draft ')
+        assert db.execute(query).fetchall() == []
+        tap('back')
+        tap('catalog')
+        tap('project-drafts')
+        tap('restore-draft')
+        wait_for('id=draft-0 ')
+    db.close()
+    tap('back')
+    tap('catalog')
+    tap('project-drafts')
+    tap('draft-0')
+    wait_for('value="Check the workspace" id=draft')
+    print('PASS: save, edit, remove, reopen and undo both changes to a project draft through the computer')
 
 
-def exercise(cli, key):
-    if sys.argv[1:] == ['--qr']:
-        pair_phone(cli)
-    else:
-        manual(key)
+def withdraw_phone_message(cli):
+    initial = json.loads(cli('messages', '1'))
+    tap('send')
+    tap('undo-send')
+    wait_for('value="Check the workspace" id=draft')
+    tap('send')
+    wait_for('id=undo-send ')
+    tap('back')
+    tap('thread-1')
+    wait_for('value="Check the workspace" id=draft')
+    tap('send')
+    wait_for('id=undo-send ')
+    simulator('swipe', 'home')
+    # Stay in the background through all three original deadlines.
+    time.sleep(3.2)
+    assert 'front com.apple.springboard' in simulator('snapshot', '--text')
+    simulator('launch', 'dev.parkerr.OmarchyCode.Rune')
+    wait_for('value="Check the workspace" id=draft')
+    wait_for('Send canceled')
+    assert json.loads(cli('messages', '1')) == initial
+    tap('send')
+    tap('send-now')
+    wait_for('id=edit-4')
+    print('PASS: Undo, Back and backgrounding prevented delivery, then Send now sent it')
+
+
+def return_to_running_chat(cli):
+    tap('catalog')
+    tap('prompt-0')
+    tap('send')
+    tap('send-now')
+    wait_for('id=stop ')
+    tap('catalog')
+    wait_for('id=search-all ')
+    turn = json.loads(cli('inspect', '2'))['turn']
+    assert turn
+    cli('stop', '2', turn)
+    tap('back')
+    wait_for('id=send ')
+    assert json.loads(cli('inspect', '2'))['status'] == 'stopped'
+    print('PASS: returning from Prompts picked up a stop from the computer without Refresh')
+
+
+def capture(name):
+    if directory := os.environ.get('P3_PHONE_SHOTS'):
+        simulator('screenshot', '--out', str(Path(directory)/f'{name}.png'))
+
+
+def followups(cli):
+    thread = cli('new', '1', 'Second').strip()
+    release = state/'finish'
+    process = subprocess.Popen([binary, 'send', thread, 'Original'], cwd=folder, env=env,
+                               stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(80):
+            if json.loads(cli('inspect', thread))['turn']:
+                break
+            time.sleep(.05)
+        tap('refresh')
+        tap(f'thread-{thread}')
+        wait_for('id=stop ')
+        type_in('draft', 'Late')
+        tap('queue')
+        wait_for('1 queued')
+        tap('withdraw-last')
+        wait_for('value="Late" id=draft')
+        assert json.loads(cli('inspect', thread))['status'] == 'running'
+        assert json.loads(cli('prompts', 'Late')) == []
+        tap('queue')
+        wait_for('1 queued')
+        type_in('draft', 'Soon')
+        tap('queue')
+        wait_for('2 queued')
+        type_in('draft', 'Unsent')
+        capture('queued')
+        tap('follow-ups')
+        tap('earlier-1')
+        wait_for(r'1\. Soon')
+        capture('order')
+        tap('edit-queued-0')
+        wait_for('value="Soon" id=queue-body')
+        simulator('type', 'er', '--keys')
+        wait_for('value="Sooner" id=queue-body')
+        capture('queue-editor')
+        tap('queue-save')
+        wait_for(r'1\. Sooner')
+        tap('edit-queued-1')
+        wait_for('value="Late" id=queue-body')
+        simulator('type', 'st', '--keys')
+        wait_for('value="Latest" id=queue-body')
+        tap('back')
+        wait_for(r'2\. Late"')
+        tap('back')
+        wait_for('value="Unsent" id=draft')
+        wait_for('2 paused')
+        assert json.loads(cli('inspect', thread))['status'] == 'running'
+        assert json.loads(cli('prompts', 'Soon')) == []
+        print('PASS: saved the first edit, canceled the second and kept the draft and active turn')
+        tap('toggle-queue')
+        wait_for('2 queued')
+        simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+        wait_for('Open the pairing QR on your computer', launching=True)
+        release.touch()
+        assert process.wait(timeout=10) == 0
+        pair_phone(cli, rejoin=True)
+        tap(f'thread-{thread}')
+        wait_for('2 paused')
+        wait_for('value="Unsent" id=draft')
+        type_in('draft', 'Keep writing')
+        time.sleep(3.2)
+        assert len(json.loads(cli('messages', thread))) == 2
+        capture('restored')
+        print('PASS: after a process restart and new pairing, both follow-ups waited for resume')
+        tap('toggle-queue')
+        wait_for('id=undo-send ')
+        capture('countdown')
+        wait_for('id=send ')
+        wait_for('value="UnsentKeep writing" id=draft')
+        rows = json.loads(cli('messages', thread))
+        assert [m['body'] for m in rows if m['role'] == 'user'] == ['Original', 'Sooner', 'Late']
+        assert len(rows) == 6
+        tap('back')
+        wait_for(f'id=thread-{thread}')
+        print('PASS: phone Undo left original active, reordered follow-ups sent once and typing survived')
+    finally:
+        release.touch()
+        process.wait(timeout=10)
+
+
+def rewind(cli):
+    cli('send', '1', 'Wrong finished')
+    tap('thread-1')
+    wait_for('Wrong finished')
+    tap('branches')
+    wait_for('Rewind last turn')
+    capture('rewind-complete')
+    tap('rewind')
+    wait_for('id=send ')
+    original = json.loads(cli('messages', '1'))
+    family = json.loads(cli('branches', '1'))
+    assert len(family) == 2 and family[1]['origin'] == 1
+    clean = json.loads(cli('messages', str(family[1]['thread'])))
+    assert len(original) == 4 and len(clean) == 2
+    assert [m['body'] for m in clean] == [m['body'] for m in original[:2]]
+    tap('back')
+    wait_for('id=thread-1')
+    print('PASS: completed turn rewound to the preceding exchange, original kept')
+
+    thread = cli('new', '1', 'Second').strip()
+    tap('refresh')
+    tap(f'thread-{thread}')
+    type_in('draft', 'Wrong chat')
+    tap('send')
+    tap('send-now')
+    wait_for('id=stop ')
+    type_in('draft', 'Later')
+    tap('queue')
+    wait_for('1 queued')
+    type_in('draft', 'Still typing')
+    tap('branches')
+    wait_for('Stop and rewind')
+    wait_for('Wrong chat')
+    capture('rewind-live')
+    tap('rewind')
+    wait_for('id=send ')
+    family = json.loads(cli('branches', thread))
+    assert len(family) == 2 and family[1]['origin'] == int(thread)
+    assert not json.loads(cli('messages', str(family[1]['thread'])))
+    tap('branches')
+    tap(f'branch-{thread}')
+    wait_for('1 paused')
+    wait_for('value="Still typing" id=draft')
+    wait_for('id=queue ')
+    wait_for('Stopped')
+    assert json.loads(cli('inspect', thread))['status'] == 'stopped'
+    assert json.loads(cli('prompts', 'Later')) == []
+    capture('rewind-original')
+    tap('back')
+    wait_for('id=thread-1')
+    print('PASS: live turn stopped, new branch empty, original queue paused and draft restored')
+
+
+def picker(front, pattern, count=1):
+    for _ in range(40):
+        tree = simulator('snapshot', '--text')
+        found = re.findall(r'^(@e\d+) ' + pattern, tree, re.MULTILINE)
+        if f'app {front}:' in tree and len(found) == count:
+            return found
+        time.sleep(.2)
+    raise RuntimeError(f'Expected {count} matches for {pattern} in {front}')
+
+
+def pick_samples(key, indices):
+    # Use the six stock images on a fresh iOS 27.2 simulator.
+    tap(key)
+    front = 'com.apple.mobileslideshow.photospicker'
+    grid = r'image "Photo" id=PXGGridLayout-Info'
+    picker(front, grid, 6)
+    time.sleep(1)  # Wait for the system sheet to stop moving.
+    samples = picker(front, grid, 6)
+    expected = [samples[index] for index in indices]
+    for sample in expected:
+        simulator('tap', sample)
+    selected = picker(front, grid + r' \[selected\]', len(indices))
+    assert selected == expected
+    simulator('tap', picker(front, 'button "Done" id=Add')[0])
+
+
+def sample_photos():
+    pick_samples('pick-photos', [4,5])
+    wait_for('id=remove-file-1 ', launching=True)
+    wait_for('IMG_0001.jpeg')
+    wait_for('IMG_0002.jpeg')
+
+
+def photos_on_disk(thread, names):
+    with sqlite3.connect(state / 'state.db') as db:
+        files = db.execute('SELECT a.name,a.mime,a.bytes,length(a.content),substr(a.content,1,3) '
+                           'FROM attachments a JOIN messages m ON a.message=m.id '
+                           'WHERE m.thread=? AND m.role="user" ORDER BY a.id', (thread,)).fetchall()
+        assert db.execute('SELECT count(*) FROM draft_files').fetchone()[0] == 0
+    db.close()
+    assert sorted(row[0] for row in files) == sorted(names)
+    assert all(mime == 'image/jpeg' and size == actual > 0 and head == bytes([255,216,255])
+               for _, mime, size, actual, head in files)
+
+
+def check_originals():
+    pick_samples('pick-photos', [0])
+    result = wait_for(r'id=(originals|remove-file-0) ', launching=True)
+    if result.group(1) == 'originals':
+        capture('conversion')
+        pick_samples('originals', [0])
+        wait_for('id=remove-file-0 ', launching=True)
+        print('PASS: Photos conversion failed, choosing the original recovered the file')
+    capture('original')
+    tap('remove-file-0')
+
+
+def send_photo(cli):
+    tap('thread-1')
+    tap('attach')
+    tap('pick-files')
+    cancel = picker('com.apple.DocumentManagerUICore.Service', 'button "Cancel"')
+    simulator('tap', cancel[0])
+    wait_for('id=pick-photos ', launching=True)
+    check_originals()
+    sample_photos()
+    capture('picked')
+    tap('remove-file-0')
+    tap('back')
+    wait_for('IMG_0002.jpeg')
+    type_in('draft', 'Review this')
+    tap('send')
+    tap('undo-send')
+    wait_for('value="Review this" id=draft')
+    wait_for('IMG_0002.jpeg')
+    assert len(json.loads(cli('messages','1'))) == 2
+    photos_on_disk(1, [])
+    capture('phone-undo')
+    simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+    wait_for('Open the pairing QR on your computer', launching=True)
+    pair_phone(cli, rejoin=True)
+    tap('thread-1')
+    wait_for('value="Review this" id=draft')
+    wait_for('IMG_0002.jpeg')
+    photos_on_disk(1, [])
+    capture('recovered-photo')
+    tap('send')
+    tap('send-now')
+    wait_for('id=edit-4 ')
+    photos_on_disk(1, ['IMG_0002.jpeg'])
+    capture('delivered')
+    tap('back')
+    wait_for('id=thread-1 ')
+    print('PASS: Files cancel, two photos, remove one, Undo and restart kept text and photo locally, Send now stored one JPEG')
+
+
+def queue_photos(cli):
+    thread = cli('new', '1', 'Second').strip()
+    release = state/'finish'
+    process = subprocess.Popen([binary, 'send', thread, 'First'], cwd=folder, env=env,
+                               stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(80):
+            if json.loads(cli('inspect', thread))['turn']:
+                break
+            time.sleep(.05)
+        tap('refresh')
+        tap(f'thread-{thread}')
+        wait_for('id=stop ')
+        tap('attach')
+        sample_photos()
+        tap('back')
+        type_in('draft', 'Compare photos')
+        tap('queue')
+        wait_for('1 queued')
+        tap('withdraw-last')
+        wait_for('value="Compare photos" id=draft')
+        wait_for('IMG_0001.jpeg and 1 more')
+        assert json.loads(cli('inspect', thread))['status'] == 'running'
+        photos_on_disk(thread, [])
+        tap('queue')
+        wait_for('1 queued')
+        tap('follow-ups')
+        tap('edit-queued-0')
+        wait_for('Keeping 2 files')
+        simulator('type', ' again', '--keys')
+        wait_for('value="Compare photos again" id=queue-body')
+        capture('queue-files')
+        tap('queue-save')
+        wait_for('Compare photos again')
+        tap('back')
+        wait_for('1 paused')
+        photos_on_disk(thread, [])
+        simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+        wait_for('Open the pairing QR on your computer', launching=True)
+        release.touch()
+        assert process.wait(timeout=10) == 0
+        pair_phone(cli, rejoin=True)
+        tap(f'thread-{thread}')
+        wait_for('1 paused')
+        time.sleep(3.2)
+        photos_on_disk(thread, [])
+        capture('photos-paused')
+        tap('toggle-queue')
+        wait_for('id=undo-send ')
+        capture('photos-countdown')
+        wait_for('id=send ')
+        rows = json.loads(cli('messages', thread))
+        assert [m['body'] for m in rows if m['role']=='user'] == ['First', 'Compare photos again']
+        photos_on_disk(thread, ['IMG_0001.jpeg','IMG_0002.jpeg'])
+        tap('back')
+        wait_for(f'id=thread-{thread}')
+        print('PASS: withdrawal kept both files and the active turn, editing kept the files, resume sent the revised prompt and both JPEGs once after pairing')
+    finally:
+        release.touch()
+        process.wait(timeout=10)
+
+
+def live_tools(cli):
+    cli('provider', 'Review', 'bs', 'run', '--ask', '--quiet')
+    thread = cli('new', '1', 'Review').strip()
+    cli('model', thread, 'local/test')
+    tap('refresh')
+    tap(f'thread-{thread}')
+    for case in ('deny', 'approve', 'stale'):
+        mode = 'deny' if case == 'stale' else case
+        (state/'mode').write_text(mode)
+        type_in('draft', mode)
+        tap('send')
+        tap('send-now')
+        wait_for('id=review-tool ')
+        wait_for('1/1 tool finished')
+        wait_for('intermediate')
+        timer = json.loads(cli('inspect', thread))['turn']
+        ticket = json.loads(cli('permission', thread))['ticket']
+        if mode == 'approve':
+            tap('back')
+            wait_for('Review requested')
+            tap(f'thread-{thread}')
+            wait_for('id=review-tool ')
+            capture('live')
+        tap('review-tool')
+        wait_for('write example.txt')
+        if mode == 'approve':
+            capture('review')
+            tap('allow-once')
+        elif case == 'stale':
+            cli('deny', thread, ticket)
+            tap('allow-once')
+            wait_for('no longer pending')
+            tap('refresh')
+        else:
+            tap('back')
+            type_in('draft', 'Unsent')
+            tap('review-tool')
+            tap('decline')
+            wait_for('value="Unsent" id=draft')
+        wait_for('id=send ')
+        assert not json.loads(cli('permission', thread))
+        assert json.loads(cli('messages', thread))[-1]['body'] == 'final '+mode
+        assert timer and json.loads(cli('inspect', thread))['status'] == 'idle'
+        if mode == 'approve':
+            assert (state/'example.txt').read_text() == 'approved'
+        elif case == 'deny':
+            assert not (state/'example.txt').exists()
+            tap('back')
+            thread = cli('new', '1', 'Review').strip()
+            cli('model', thread, 'local/test')
+            tap('refresh')
+            tap(f'thread-{thread}')
+    tap('back')
+    tap('back')
+    tap('disconnect')
+    wait_for('Open the pairing QR on your computer')
+    print('PASS: streamed preview, tool count, project review, draft, decline, allow once and stale decision')
+
+
+def recovery(cli):
+    global job
+    second = cli('new', '1', 'Echo').strip()
+    cli('drafts', '1', 'save', body='Local version')
+    original, = json.loads(cli('drafts','1'))['rows']
+    tap('refresh')
+    tap(f'thread-{second}')
+    type_in('draft', 'Other thread')
+    tap('back')
+    tap('thread-1')
+    type_in('draft', 'Private text')
+    tap('catalog')
+    tap('project-drafts')
+    tap('draft-edit-0')
+    job.terminate()
+    job.wait(timeout=8)
+    type_in('draft-body', ' offline')
+    tap('commit-draft')
+    wait_for(r'id=commit-draft (?!\[disabled\])')
+    wait_for('offline.*id=draft-body')
+    time.sleep(.8)
+    simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+    wait_for('Open the pairing QR on your computer', launching=True)
+    assert 'Private text' not in simulator('snapshot', '--text')
+    assert json.loads(cli('drafts','1'))['rows'] == [original]
+    cli('drafts','1','edit',original['id'],body='Computer version')
+    job = start_gateway()
+    pair_phone(cli, rejoin=True)
+    tap(f'thread-{second}')
+    wait_for('value="Other thread" id=draft')
+    tap('back')
+    tap('thread-1')
+    wait_for('value="Private text" id=draft')
+    tap('catalog')
+    tap('project-drafts')
+    wait_for('Computer version')
+    wait_for('id=resume-edit ')
+    capture('recover-list')
+    tap('drop-edit')
+    wait_for('id=confirm-drop ')
+    tap('keep-edit')
+    tap('resume-edit')
+    wait_for('offline.*id=draft-body')
+    wait_for('Original version missing')
+    assert 'id=commit-draft ' not in simulator('snapshot','--text')
+    capture('recover-edit')
+    tap('copy-draft')
+    wait_for('id=draft-edit-1 ')
+    rows = json.loads(cli('drafts','1'))['rows']
+    assert len(rows) == 2 and any(r['body']=='Computer version' for r in rows)
+    assert any('offline' in r['body'] and 'Local version' in r['body'] for r in rows)
+    tap('back')
+    wait_for('value="Private text" id=draft')
+    type_in('draft', ' remains')
+    wait_for('value="Private text remains" id=draft')
+    time.sleep(.85)
+    simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+    wait_for('Open the pairing QR on your computer', launching=True)
+    pair_phone(cli, rejoin=True)
+    tap('thread-1')
+    wait_for('value="Private text remains" id=draft')
+    tap('back')
+    wait_for('id=thread-1 ')
+    tap('back')
+    tap('disconnect')
+    wait_for('Open the pairing QR on your computer')
+    pair_phone(cli, rejoin=True)
+    tap('thread-1')
+    assert 'Private text' not in wait_for(r'^@e\d+ .+ id=draft .+$').group(0)
+    assert len(json.loads(cli('messages','1')))==2 and not json.loads(cli('messages',second))
+    assert not json.loads(cli('prompts','Private text')) and not json.loads(cli('prompts','offline'))
+    tap('back')
+    wait_for('id=thread-1 ')
+    tap('back')
+    wait_for('Open the pairing QR on your computer')
+    print('PASS offline edit, competing host revision, two unsent drafts, app restart, fresh pairing, copy, disconnect and no dispatch')
+
+
+def interrupted_send(cli):
+    tap('thread-1')
+    wait_for('id=edit-2')
+    draft = 'Unsent phone message'
+    type_in('draft', draft)
+    tap('send')
+    wait_for('id=undo-send ')
+    cli('send', '1', 'Reply from another client')
+    wait_for('Conversation changed or busy')
+    wait_for(f'value="{draft}" id=draft')
+    assert json.loads(cli('prompts', draft)) == []
+    original = json.loads(cli('messages', '1'))
+    assert len(original) == 4 and original[2]['body'] == 'Reply from another client'
+    print('PASS a competing desktop turn blocked the stale phone send and kept the draft')
+    tap('refresh')
+    wait_for('id=edit-4')
+    started = time.monotonic()
+    tap('send')
+    wait_for('id=undo-send ')
+    simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+    wait_for('Open the pairing QR on your computer', launching=True)
+    pair_phone(cli, rejoin=True)
+    tap('thread-1')
+    wait_for(f'value="{draft}" id=draft')
+    time.sleep(3.2)
+    assert time.monotonic() - started > 3
+    assert json.loads(cli('messages', '1')) == original
+    assert json.loads(cli('prompts', draft)) == []
+    tap('send')
+    tap('send-now')
+    wait_for('id=edit-6')
+    accepted = json.loads(cli('messages', '1'))
+    assert len(accepted) == 6 and accepted[4]['body'] == draft
+    tap('back')
+    tap('back')
+    wait_for('Open the pairing QR on your computer')
+    print('PASS restart and fresh pairing restored the unsent message, then Send now delivered it once')
+
+
+def pending_after_change(cli):
+    thread = cli('new', '1', 'Second').strip()
+    release = state/'finish'
+    process = subprocess.Popen([binary, 'send', thread, 'Original'], cwd=folder, env=env,
+                               stdout=subprocess.DEVNULL)
+
+    def accepted(*expected):
+        rows = json.loads(cli('messages', thread))
+        assert [m['body'] for m in rows if m['role'] == 'user'] == ['Original', 'Desktop', *expected]
+        assert len(rows) == 2 * (2 + len(expected))
+        assert not json.loads(cli('prompts', 'Save this for later'))
+
+    try:
+        for _ in range(80):
+            if json.loads(cli('inspect', thread))['turn']:
+                break
+            time.sleep(.05)
+        tap('refresh')
+        tap(f'thread-{thread}')
+        wait_for('id=stop ')
+        tap('attach')
+        sample_photos()
+        tap('back')
+        type_in('draft', 'Compare photos')
+        tap('queue')
+        wait_for('1 queued')
+        type_in('draft', 'Save this for later')
+        tap('queue')
+        wait_for('2 queued')
+        type_in('draft', 'My separate draft')
+        release.touch()
+        assert process.wait(timeout=10) == 0
+        wait_for('id=undo-send ')
+        cli('send', thread, 'Desktop')
+        wait_for('Conversation changed or busy')
+        wait_for('2 paused')
+        accepted()
+        photos_on_disk(thread, [])
+        assert not json.loads(cli('prompts', 'Compare photos'))
+        print('PASS the desktop won the race and no phone prompts or JPEGs were stored')
+        simulator('launch', 'dev.parkerr.OmarchyCode.Rune', '--terminate')
+        wait_for('Open the pairing QR on your computer', launching=True)
+        pair_phone(cli, rejoin=True)
+        tap(f'thread-{thread}')
+        wait_for('value="My separate draft" id=draft')
+        wait_for('2 paused')
+        capture('conflict')
+        tap('follow-ups')
+        wait_for('2 files')
+        wait_for('Save this for later')
+        capture('review')
+        tap('back')
+        tap('send-draft')
+        tap('undo-send')
+        wait_for('value="My separate draft" id=draft')
+        wait_for('2 paused')
+        time.sleep(3.2)
+        accepted()
+        photos_on_disk(thread, [])
+        tap('send-draft')
+        tap('send-now')
+        wait_for('id=withdraw-last ')
+        wait_for(r'id=send-draft \[disabled\]')
+        wait_for('Review 2 paused')
+        accepted('My separate draft')
+        photos_on_disk(thread, [])
+        print('PASS after restart, Undo kept both follow-ups paused and only the separate draft sent')
+        tap('follow-ups')
+        tap('withdraw-0')
+        wait_for('value="Compare photos" id=draft')
+        wait_for('IMG_0001.jpeg and 1 more')
+        capture('take-back')
+        tap('send-draft')
+        tap('send-now')
+        wait_for(r'id=send-draft \[disabled\]')
+        wait_for('Review 1 paused')
+        time.sleep(3.2)
+        accepted('My separate draft', 'Compare photos')
+        photos_on_disk(thread, ['IMG_0001.jpeg','IMG_0002.jpeg'])
+        tap('withdraw-last')
+        wait_for('value="Save this for later" id=draft')
+        tap('back')
+        tap('back')
+        tap('disconnect')
+        wait_for('Open the pairing QR on your computer')
+        print('PASS Take back delivered both JPEGs once and the other follow-up stayed local')
+    finally:
+        release.touch()
+        process.wait(timeout=10)
+
+
+def exercise(cli):
+    pair_phone(cli)
+    if '--pending-only' in sys.argv:
+        pending_after_change(cli)
+        return
+    if '--countdown-only' in sys.argv:
+        interrupted_send(cli)
+        return
+    if '--recovery-only' in sys.argv:
+        recovery(cli)
+        return
+    if '--draft-only' in sys.argv:
+        tap('thread-1')
+        type_in('draft', 'Check the workspace')
+        saved_project_draft()
+        tap('catalog')
+        tap('project-drafts')
+        tap('draft-edit-0')
+        type_in('draft-body', 'offline')
+        saved, = json.loads(cli('drafts','1'))['rows']
+        cli('drafts','1','remove',saved['id'])
+        tap('commit-draft')
+        wait_for('Draft changed or undo expired')
+        wait_for('offline.*id=draft-body')
+        tap('copy-draft')
+        wait_for('id=draft-0 ')
+        tap('forget-draft')
+        wait_for('id=draft-0 ')
+        result = json.loads(cli('drafts','1'))
+        assert result['undo'] is None and 'offline' in result['rows'][0]['body']
+        tap('back')
+        wait_for('value="Check the workspace" id=draft')
+        tap('back')
+        tap('back')
+        tap('disconnect')
+        wait_for('Open the pairing QR on your computer')
+        print('PASS: a stale phone edit stays editable, save a copy and forget preserve the composer')
+        return
+    if '--live-only' in sys.argv:
+        live_tools(cli)
+        return
+    if '--files-only' in sys.argv:
+        send_photo(cli)
+        queue_photos(cli)
+        tap('back')
+        wait_for('Open the pairing QR on your computer')
+        return
+    if '--rewind-only' in sys.argv or '--queue-only' in sys.argv:
+        if '--rewind-only' in sys.argv:
+            rewind(cli)
+        else:
+            followups(cli)
+        tap('back')
+        tap('disconnect')
+        wait_for('Open the pairing QR on your computer')
+        return
     wait_for('Weekly 35% used, 65% left')
     wait_for('Free resets: 2')
     wait_for('Offline')
@@ -217,8 +903,8 @@ def exercise(cli, key):
     wait_for('Check the workspace')
     tap('prompt-0')
     wait_for('value="Check the workspace" id=draft')
-    tap('send')
-    wait_for('id=edit-4')
+    saved_project_draft()
+    withdraw_phone_message(cli)
     messages = json.loads(cli('messages', '1'))
     assert len(messages) == 4
     assert messages[1]['version'] == 2 and messages[1]['body'] == 'Check the workspace'
@@ -235,6 +921,7 @@ def exercise(cli, key):
     threads = json.loads(cli('status'))['threads']
     assert threads[0]['parent'] == 1 and threads[0]['status'] == 'stopped'
     assert threads[1]['status'] == 'idle'
+    return_to_running_chat(cli)
     tap('back')
     wait_for('id=thread-2')
     local = subprocess.Popen([binary, 'send', '2', 'Review desktop task'], cwd=folder, env=env,
@@ -259,15 +946,23 @@ def exercise(cli, key):
     wait_for('id=thread-2')
     page_history(cli)
     branch_history(cli)
+    followups(cli)
     tap('back')
     tap('disconnect')
-    wait_for('id=connect')
+    wait_for('Open the pairing QR on your computer')
     print('PASS: usage, free resets, offline, stale edit, refresh, history, draft retention, undo, full prompt search and reuse, send, delegation, gateway and desktop cancellation, disconnect')
 
 
 with tempfile.TemporaryDirectory() as folder:
     state = Path(folder)
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, TASTO_HOME=folder, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    options = []
+    if '--live-only' in sys.argv:
+        stub = state/'bs'
+        stub.write_text(f'#!{sys.executable}\n'+(root/'tests/structured.py').read_text())
+        stub.chmod(0o700)
+        env['PATH'] = folder + os.pathsep + env['PATH']
+        options.append('--review-tools')
     observed = state / 'observed.json'
     observed.write_text(json.dumps({'limits':[{'label':'Weekly','percent':.35}],
                                     'resetCredits':{'available':2}}))
@@ -275,15 +970,17 @@ with tempfile.TemporaryDirectory() as folder:
     offline.write_text(json.dumps({'offline':True,'limits':[{'percent':1}]}))
     (state / 'providers.json').write_text(json.dumps([
         {'name':'Echo','command':'cat','usage_file':str(observed)},
-        {'name':'Second','command':'sh','usage_file':str(offline),'args':['-c','cat; sleep 120']}
+        {'name':'Second','command':'sh','usage_file':str(offline),
+         'args':['-c','cat; i=0; while [ ! -f "$1" ] && [ "$i" -lt 2400 ]; do sleep .1; i=$((i+1)); done; test -f "$1"',
+                 'phone-check', str(state/'finish')]}
     ]))
     key = secrets.token_hex(32)
     token = state / 'key'
     token.touch(mode=0o600)
     token.write_text(key)
 
-    def cli(*args):
-        return subprocess.check_output([binary, *args], cwd=folder, env=env, text=True)
+    def cli(*args, body=None):
+        return subprocess.check_output([binary, *args], cwd=folder, env=env, text=True, input=body)
 
     cli('new','1','Echo')
     cli('send','1','Check the workspace')
@@ -292,12 +989,16 @@ with tempfile.TemporaryDirectory() as folder:
                          ((f'Recent sample {i}',) for i in range(105)))
     data.close()
     cli('settings','black')
-    job = subprocess.Popen([gateway, token, '--control', '--stop-local', '--port', '27128'], cwd=folder, env=env)
-    try:
+    def start_gateway():
+        process = subprocess.Popen([gateway, token, '--control', '--stop-local', *options, '--port', '27128'], cwd=folder, env=env)
         time.sleep(.5)
-        if job.poll() is not None:
+        if process.poll() is not None:
             raise RuntimeError('Test gateway could not start')
-        exercise(cli, key)
+        return process
+
+    job = start_gateway()
+    try:
+        exercise(cli)
     finally:
         job.terminate()
         job.wait(timeout=8)

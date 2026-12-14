@@ -3,6 +3,102 @@ use omarchycode::Store;
 use rusqlite::Connection;
 use std::{fs, path::Path, sync::atomic::AtomicBool};
 
+#[test]
+fn interrupted_name_upgrade_keeps_old_formats_and_can_retry() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    Store::at(dir.path())?;
+    let db = Connection::open(dir.path().join("state.db"))?;
+    db.execute_batch(
+        "PRAGMA user_version=3;
+         DROP TABLE name_formats;
+         CREATE TABLE name_formats(revision INTEGER PRIMARY KEY, project INTEGER, root TEXT,
+         identity TEXT, action TEXT CHECK(action IN ('name-file','name-branch','name-identifier')),
+         parent INTEGER, model TEXT, source TEXT, created INTEGER);
+         CREATE INDEX formats_by_folder ON name_formats(project,root,identity,action,revision);
+         INSERT INTO name_formats VALUES(1000000000001,1,'folder','id','name-file',0,'{}','Demo',27);
+         CREATE TABLE name_formats_v3(unfinished TEXT);",
+    )?;
+    let version = || db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0));
+    let rows = || {
+        db.query_row(
+            "SELECT count(*) FROM name_formats WHERE revision=1000000000001 AND project=1
+         AND root='folder' AND identity='id' AND action='name-file' AND parent=0 AND model='{}'
+         AND source='Demo' AND created=27",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    assert!(Store::at(dir.path()).is_err());
+    assert_eq!((version()?, rows()?), (3, 1));
+    db.execute_batch("DROP TABLE name_formats_v3; UPDATE name_formats SET revision=42;")?;
+    // Fail during the copy, after the original table was renamed.
+    assert!(Store::at(dir.path()).is_err());
+    assert_eq!(version()?, 3);
+    assert!(!db.table_exists(None, "name_formats_v3")?);
+    db.execute_batch("UPDATE name_formats SET revision=1000000000001;")?;
+    for _ in 0..2 {
+        Store::at(dir.path())?;
+        assert_eq!((version()?, rows()?), (4, 1));
+    }
+    db.execute_batch("INSERT INTO name_formats VALUES(1000000000002,1,'folder','id','name-release',0,'{}','Demo',28)")?;
+    Ok(())
+}
+
+#[test]
+fn newer_workspace_is_rejected_before_schema_changes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Connection::open(dir.path().join("state.db"))?;
+    db.execute_batch("PRAGMA user_version=99; CREATE TABLE future(data TEXT);")?;
+    assert!(Store::at(dir.path()).is_err());
+    assert!(!db.table_exists(None, "projects")?);
+    assert!(db.table_exists(None, "future")?);
+    Ok(())
+}
+
+/// A service started against a newer workspace exits once with `EX_CONFIG`,
+/// which its unit lists in `RestartPreventExitStatus`, and leaves the file
+/// as it was. The compatible version then reads the same data.
+#[test]
+fn an_older_client_stops_once_and_leaves_the_newer_workspace_intact() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let project = store.snapshot()?.projects.first().context("project")?.id;
+    drop(store);
+    let path = dir.path().join("state.db");
+    Connection::open(&path)?.execute_batch("PRAGMA user_version=5;")?;
+    let before = fs::read(&path)?;
+    for _ in 0..2 {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_omarchycode"))
+            .args(["alerts", "watch"])
+            .env("OMARCHYCODE_HOME", dir.path())
+            .env_remove("HOME")
+            .env_remove("TASTO_HOME")
+            .env_remove("PBRAINCODE_HOME")
+            .output()?;
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(omarchycode::INCOMPATIBLE_EXIT))
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("compatible version"));
+        assert_eq!(
+            fs::read(&path)?,
+            before,
+            "the refused start changed the workspace"
+        );
+    }
+    for unit in ["alerts", "upstream"] {
+        let text = fs::read_to_string(format!("omarchy/pbraincode-{unit}.service"))?;
+        assert!(
+            text.contains("RestartPreventExitStatus=78"),
+            "{unit} would retry"
+        );
+    }
+    Connection::open(&path)?.execute_batch("PRAGMA user_version=4;")?;
+    let projects = Store::at(dir.path())?.snapshot()?.projects;
+    assert!(projects.iter().any(|p| p.id == project));
+    Ok(())
+}
+
 fn checkout(db: &Connection, path: &Path) -> Result<()> {
     db.execute(
         "UPDATE orchestration_v2_projection_threads SET payload_json=json_object('worktreePath',?)",
@@ -389,5 +485,233 @@ fn archived_text_cannot_block_a_later_reusable_prompt() -> Result<()> {
     let next = s.prompts_after(*cursor, 10)?;
     assert_eq!(next.len(), 1);
     assert_eq!(next.first().context("edited prompt")?.1, "usable revision");
+    Ok(())
+}
+
+#[test]
+fn configuration_migration_keeps_commands_inert_and_respects_local_changes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let db = fixture(root)?;
+    db.execute("UPDATE orchestration_v2_projection_threads SET default_provider='codex', payload_json=?",
+        [r#"{"modelSelection":{"instanceId":"codex","model":"gpt-example","options":[{"id":"reasoningEffort","value":"medium"}]}}"#])?;
+    let file = root.join("source.sqlite");
+    let store = Store::at(root.join("dest"))?;
+    let settings = root.join("settings.json");
+    fs::write(
+        &settings,
+        r#"{"defaultTheme":"dark","favorites":[{"provider":"claudeAgent","model":"opus"}],"providerInstances":{"opencode":{"config":{"commandPath":"/untrusted","customModels":[{"slug":"x/model"}]}}}}"#,
+    )?;
+    fs::write(
+        root.join("client-settings.json"),
+        r#"{"sendShortcut":"mod-enter","chatWidth":"full"}"#,
+    )?;
+    let original = store.configured()?;
+    let before = store.interface()?;
+    let imported = store.migrate_with_preferences(&file, true, true)?;
+    assert_eq!((imported.configurations, imported.models), (2, 1));
+    let prefs = store.t3_preferences()?.context("settings")?;
+    assert_eq!(prefs.favorites, [("Claude".into(), "opus".into())]);
+    assert_eq!(prefs.custom, [("OpenCode".into(), "x/model".into())]);
+    assert_eq!(prefs.command_send, Some(true));
+    assert_eq!(prefs.wide, Some(true));
+    let after = store.interface()?;
+    assert!(after.revision > before.revision);
+    assert!(after.value.chat.command_send);
+    assert!(
+        after
+            .value
+            .models
+            .favorites
+            .contains(&("Claude".into(), "opus".into()))
+    );
+    assert!(
+        after
+            .value
+            .models
+            .custom
+            .contains(&("OpenCode".into(), "x/model".into()))
+    );
+    assert_eq!(store.settings()?.theme, "dark");
+    assert_eq!(original, store.configured()?);
+    let thread = store.snapshot()?.threads.pop().context("missing thread")?;
+    assert_eq!(thread.model.as_deref(), Some("gpt-example"));
+    assert_eq!(thread.effort.as_deref(), Some("medium"));
+    store.set_model(thread.id, None)?;
+    let next = store.migrate_with_preferences(&file, true, true)?;
+    assert_eq!((next.configurations, next.models, next.imported), (0, 0, 0));
+    assert_eq!(store.interface()?, after);
+    assert!(store.thread_by_id(thread.id)?.model.is_none());
+    Ok(())
+}
+
+#[test]
+fn invalid_settings_cannot_publish_partial_history() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let _db = fixture(root)?;
+    let store = Store::at(root.join("dest"))?;
+    let path = root.join("settings.json");
+    fs::write(&path, "{broken")?;
+    let db = root.join("source.sqlite");
+    assert!(store.migrate_with_preferences(&db, true, true).is_err());
+    assert!(store.snapshot()?.threads.is_empty());
+    assert!(store.t3_preferences()?.is_none());
+    assert_eq!(store.migrate_t3(&db, true)?.imported, 1);
+    Ok(())
+}
+
+#[test]
+fn alternate_providers_keep_their_models_without_invoking_the_cli() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let db = fixture(root)?;
+    db.execute_batch(
+        r#"
+        UPDATE orchestration_v2_projection_threads SET default_provider='grok',
+        payload_json='{"modelSelection":{"instanceId":"grok","model":"grok-4.7",
+        "options":[{"id":"reasoningEffort","value":"low"}]}}';
+        INSERT INTO orchestration_v2_projection_threads VALUES(
+        't2','project','check','antigravity',2,NULL,
+        '{"modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen",
+        "options":[{"id":"thought_level","value":"medium"}]}}');
+    "#,
+    )?;
+    let path = root.join("dest");
+    let store = Store::at(&path)?;
+    fs::write(
+        path.join("providers.json"),
+        r#"[{"name":"Grok","command":"grok","args":["--prompt-file","/dev/stdin"]},{"name":"Antigravity","command":"agy","args":["--disable-slash-commands"]}]"#,
+    )?;
+    fs::write(root.join("settings.json"), "{}")?;
+    let result = store.migrate_with_preferences(&root.join("source.sqlite"), false, true)?;
+    assert_eq!(result.models, 2);
+    assert_eq!(store.thread_by_id(1)?.model.as_deref(), Some("grok-4.7"));
+    assert_eq!(store.thread_by_id(1)?.effort.as_deref(), Some("low"));
+    assert_eq!(store.thread_by_id(2)?.effort.as_deref(), Some("medium"));
+    assert_eq!(
+        store.thread_by_id(2)?.model.as_deref(),
+        Some("gemini-4-hydrogen")
+    );
+    Ok(())
+}
+
+#[test]
+fn plans_and_agent_links_are_history_only_and_page_in_both_directions() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let source = fixture(root.path())?;
+    source.execute_batch(r#"
+        INSERT INTO orchestration_v2_projection_threads VALUES('kid','project','child','Echo',2,NULL,'{}');
+        INSERT INTO orchestration_v2_projection_threads VALUES('gone','project','removed','Echo',3,1,'{}');
+        CREATE TABLE orchestration_v2_projection_plans AS SELECT 'thread' thread_id,'p' plan_id,
+         'active' status,'{"steps":[{"text":"Read files","status":"pending"}]}' payload_json;
+        CREATE TABLE orchestration_v2_projection_subagents AS SELECT 'thread' thread_id,hex(zeroblob(367)) subagent_id,
+         'running' status,'Echo' provider,'{"title":"Inspect","prompt":"private"}' payload_json,'kid' child_thread_id;
+        INSERT INTO orchestration_v2_projection_subagents VALUES('gone','skip','done','Echo','{}','kid');
+    "#)?;
+    let store = Store::at(root.path().join("app"))?;
+    let path = root.path().join("source.sqlite");
+    assert_eq!(store.migrate_t3(&path, false)?.work, 0);
+    assert_eq!(store.migrate_t3(&path, true)?.work, 2);
+    assert_eq!(store.migrate_t3(&path, true)?.work, 0);
+    let first = store.past_work(1, None)?;
+    let agent = first.first().context("missing agent")?;
+    assert_eq!(agent.detail, "Inspect");
+    assert_eq!(agent.related, Some(2));
+    assert_eq!(first.last().context("plan")?.detail, "pending · Read files");
+    let reverse = store.past_work(2, None)?;
+    assert_eq!(reverse.len(), 1);
+    assert_eq!(reverse.first().context("parent")?.related, Some(1));
+    assert!(store.children(1, None)?.is_empty());
+    assert!(store.messages(2)?.is_empty());
+    assert!(store.thread_by_id(2)?.parent.is_none());
+    source.execute_batch("UPDATE orchestration_v2_projection_subagents SET status='completed'")?;
+    assert_eq!(store.migrate_t3(&path, true)?.work, 1);
+    source.execute_batch("UPDATE orchestration_v2_projection_subagents SET status='running'")?;
+    assert_eq!(store.migrate_t3(&path, true)?.work, 0);
+    for n in 1..=25 {
+        source.execute("INSERT INTO orchestration_v2_projection_plans SELECT thread_id,?,status,payload_json FROM orchestration_v2_projection_plans WHERE plan_id='p'",[n.to_string()])?;
+    }
+    assert_eq!(store.migrate_t3(&path, true)?.work, 25);
+    let page = store.past_work(1, None)?;
+    assert_eq!(page.len(), 25);
+    let last = store.past_work(1, Some(page.last().context("cursor")?.id))?;
+    assert_eq!(last.first().context("missing task")?.status, "completed");
+    assert_eq!(last.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn config_requires_a_private_workspace_before_importing_any_data() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let _db = fixture(root)?;
+    fs::write(root.join("settings.json"), "{}")?;
+    let store = Store::at(root.join("dest"))?;
+    fs::set_permissions(store.directory(), fs::Permissions::from_mode(0o755))?;
+    let source = root.join("source.sqlite");
+    assert!(store.migrate_with_preferences(&source, true, true).is_err());
+    assert!(store.t3_preferences()?.is_none());
+    assert!(store.snapshot()?.threads.is_empty());
+    fs::set_permissions(store.directory(), fs::Permissions::from_mode(0o700))?;
+    assert_eq!(
+        store
+            .migrate_with_preferences(&source, true, true)?
+            .imported,
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn work_rejects_stale_agent_updates_and_accepts_a_newer_retry() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = fixture(temp.path())?;
+    db.execute_batch("CREATE TABLE orchestration_v2_projection_subagents(thread_id,subagent_id,status,provider,payload_json,child_thread_id)")?;
+    let store = Store::at(temp.path().join("dest"))?;
+    let source = temp.path().join("source.sqlite");
+    for (time, status, changed) in [
+        ("2026-12-02T08:00:00Z", "completed", 1),
+        ("2026-12-01T08:00:00Z", "running", 0),
+        ("2026-12-03T08:00:00Z", "running", 1),
+    ] {
+        db.execute("DELETE FROM orchestration_v2_projection_subagents", [])?;
+        db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES('thread','first',?,'Echo',json_object('updatedAt',?),NULL)",[status,time])?;
+        assert_eq!(store.migrate_t3(&source, true)?.work, changed);
+        let expected = if changed == 0 { "completed" } else { status };
+        assert_eq!(
+            store.past_work(1, None)?.first().context("record")?.status,
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_codex_instance_uses_the_linked_account_directory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let db = fixture(root)?;
+    db.execute_batch(
+        r#"UPDATE orchestration_v2_projection_threads SET default_provider='codex_team',
+        payload_json='{"modelSelection":{"instanceId":"codex_team","model":"gpt-example"}}';"#,
+    )?;
+    let store = Store::at(root.join("dest"))?;
+    let second = store.create_account("Codex", "Work")?;
+    let settings = serde_json::json!({"providerInstances":{"codex_team":{
+    "driver":"codex","enabled":true,"displayName":"Other","config":{
+        "homePath":root,"shadowHomePath":second.home,"binaryPath":"untrusted","customModels":["gpt-example"]
+    }}}});
+    fs::write(root.join("settings.json"), serde_json::to_vec(&settings)?)?;
+    let result = store.migrate_with_preferences(&root.join("source.sqlite"), false, true)?;
+    assert_eq!(result.models, 1);
+    let t = store.thread_by_id(1)?;
+    assert_eq!(t.provider, "Work");
+    assert_eq!(t.model.as_deref(), Some("gpt-example"));
+    assert_eq!(
+        store.t3_preferences()?.context("settings")?.custom,
+        vec![("Work".into(), "gpt-example".into())]
+    );
     Ok(())
 }

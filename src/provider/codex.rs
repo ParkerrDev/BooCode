@@ -1,4 +1,4 @@
-//! A dedicated, ephemeral app-server session can steer an enrolled Codex turn.
+mod activity;
 use crate::{Output, Result, check, rpc::invalid, run::Request, turn::Watch};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -8,7 +8,7 @@ use tokio::{
 };
 
 pub(super) fn active(req: &Request) -> bool {
-    if req.profile.command != "codex" || req.watch.as_ref().is_none_or(|w| w.inbox.is_none()) {
+    if req.profile.command != "codex" || req.watch.is_none() {
         return false;
     }
     let [exec, skip, sandbox, write, rest @ ..] = req.profile.args.as_slice() else {
@@ -18,8 +18,32 @@ pub(super) fn active(req: &Request) -> bool {
         && skip == "--skip-git-repo-check"
         && sandbox == "--sandbox"
         && write == "workspace-write"
-        && (matches!(rest,[end] if end=="-")
-            || matches!(rest,[flag,_,end] if flag=="--model" && end=="-"))
+        && known_options(rest)
+}
+
+/// The options this app adds itself: a model, then reasoning effort and service tier.
+fn known_options(rest: &[String]) -> bool {
+    let rest = match rest {
+        [flag, _, tail @ ..] if flag == "--model" => tail,
+        other => other,
+    };
+    let Some((end, pairs)) = rest.split_last() else {
+        return false;
+    };
+    end == "-"
+        && pairs.len() <= 4
+        && pairs.chunks(2).all(|pair| {
+            matches!(pair, [flag, value] if flag == "-c"
+                && (value.starts_with("model_reasoning_effort=") || value.starts_with("service_tier=")))
+        })
+}
+
+fn setting<'a>(req: &'a Request, key: &str) -> Option<&'a str> {
+    req.profile
+        .args
+        .iter()
+        .find_map(|a| a.strip_prefix(key))
+        .map(|s| s.trim_matches('"'))
 }
 
 async fn send(input: &mut ChildStdin, body: Value) -> Result<()> {
@@ -35,12 +59,28 @@ fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
 }
 
 fn start(req: &Request) -> Value {
-    let model = match req.profile.args.as_slice() {
-        [.., flag, model, _] if flag == "--model" => Some(model),
-        _ => None,
+    let args = &req.profile.args;
+    let model = args
+        .iter()
+        .position(|a| a == "--model")
+        .and_then(|i| args.get(i.saturating_add(1)));
+    let mut config = if req.lean {
+        crate::harness::codex_overrides()
+    } else {
+        json!({})
     };
-    let config =
-        (req.roots.len() > 1).then(|| json!({"sandbox_workspace_write.writable_roots":req.roots}));
+    if req.roots.len() > 1
+        && let Some(map) = config.as_object_mut()
+    {
+        map.insert(
+            "sandbox_workspace_write.writable_roots".into(),
+            json!(req.roots),
+        );
+    }
+    let config = config
+        .as_object()
+        .is_some_and(|m| !m.is_empty())
+        .then_some(config);
     json!({"id":2,"method":"thread/start","params":{"cwd":req.roots.first(),"ephemeral":true,
         "sandbox":"workspace-write","approvalPolicy":"never","model":model,"config":config}})
 }
@@ -53,6 +93,8 @@ struct Session {
     waiting: Option<(u32, String)>,
     next: u32,
     rejected: bool,
+    measured: bool,
+    checks: crate::github::created::Checks,
 }
 
 impl Session {
@@ -74,6 +116,18 @@ impl Session {
         .await?;
         self.waiting = Some((id, key));
         Ok(())
+    }
+
+    fn inputs(req: &Request, text: &str) -> Vec<Value> {
+        let mut items = vec![json!({"type":"text","text":text})];
+        if let Some(files) = &req.files {
+            items.extend(
+                files
+                    .images()
+                    .map(|path| json!({"type":"localImage","path":path})),
+            );
+        }
+        items
     }
 
     async fn response(
@@ -112,12 +166,15 @@ impl Session {
             }
             2 => {
                 self.thread = field(data, "/result/thread/id")?.into();
-                send(
-                    stdin,
-                    json!({"id":3,"method":"turn/start","params":{
-                    "threadId":self.thread,"input":[{"type":"text","text":input}]}}),
-                )
-                .await?;
+                let mut params = json!({"threadId":self.thread,
+                    "effort":setting(req, "model_reasoning_effort="),
+                    "input":Self::inputs(req,input)});
+                if let (Some(tier), Some(map)) =
+                    (setting(req, "service_tier="), params.as_object_mut())
+                {
+                    map.insert("serviceTier".into(), json!(tier));
+                }
+                send(stdin, json!({"id":3,"method":"turn/start","params":params})).await?;
             }
             3 => self.turn = field(data, "/result/turn/id")?.into(),
             _ => return Err(invalid("Unexpected Codex response")),
@@ -125,7 +182,39 @@ impl Session {
         Ok(())
     }
 
-    fn notice(&mut self, data: &Value, emit: &mut impl FnMut(Output<'_>)) -> Result<bool> {
+    fn command(&mut self, watch: &Watch, item: &Value, emit: &mut impl FnMut(Output<'_>)) {
+        if item.get("status").and_then(Value::as_str) == Some("completed")
+            && item.get("exitCode").and_then(Value::as_i64) == Some(0)
+            && let (Ok(id), Ok(input), Ok(output)) = (
+                field(item, "/id"),
+                field(item, "/command"),
+                field(item, "/aggregatedOutput"),
+            )
+            && let Some(pr) = crate::github::created::Intent::parse(id, input)
+                .and_then(|intent| intent.completed(output))
+        {
+            self.checks.verify(watch, pr, emit);
+        }
+    }
+
+    /// The first usage report of a turn describes its first model request.
+    fn measure(&mut self, data: &Value, emit: &mut impl FnMut(Output<'_>)) {
+        if let Some(tokens) = data
+            .pointer("/params/tokenUsage/last/inputTokens")
+            .and_then(Value::as_u64)
+            .filter(|_| !self.measured)
+        {
+            self.measured = true;
+            emit(Output::Context(tokens));
+        }
+    }
+
+    fn notice(
+        &mut self,
+        watch: &Watch,
+        data: &Value,
+        emit: &mut impl FnMut(Output<'_>),
+    ) -> Result<bool> {
         if self.turn.is_empty()
             || data.pointer("/params/threadId").and_then(Value::as_str) != Some(&self.thread)
         {
@@ -148,6 +237,7 @@ impl Session {
             return Ok(false);
         }
         match data.get("method").and_then(Value::as_str) {
+            Some("thread/tokenUsage/updated") => self.measure(data, emit),
             Some("item/agentMessage/delta") => {
                 if let Some(text) = data.pointer("/params/delta").and_then(Value::as_str) {
                     emit(Output::Preview(text));
@@ -163,6 +253,19 @@ impl Session {
                     "Reply exceeds size limit",
                 )?;
                 answer.clone_into(&mut self.answer);
+            }
+            Some(method @ ("item/started" | "item/completed")) => {
+                let completed = method == "item/completed";
+                if let Some(item) = data.pointer("/params/item")
+                    && let Some(tool) = activity::from_item(item, completed)
+                {
+                    emit(Output::Tool(&tool));
+                    if completed
+                        && item.get("type").and_then(Value::as_str) == Some("commandExecution")
+                    {
+                        self.command(watch, item, emit);
+                    }
+                }
             }
             _ => (),
         }
@@ -181,21 +284,27 @@ pub(super) async fn communicate(
     let out = child.stdout.take().ok_or_else(super::missing)?;
     let mut lines = BufReader::new(out.take(33_554_433)).lines();
     let mut state = Session::default();
-    send(&mut stdin,json!({"id":1,"method":"initialize","params":{
-        "clientInfo":{"name":"pbraincode","title":"pBrainCode","version":env!("CARGO_PKG_VERSION")}}})).await?;
+    send(
+        &mut stdin,
+        json!({"id":1,"method":"initialize","params":{
+        "clientInfo":{"name":"tasto","title":"P3 Code","version":env!("CARGO_PKG_VERSION")}}}),
+    )
+    .await?;
     let mut timer = tokio::time::interval(Duration::from_millis(500));
     for _ in 0..262_144 {
         let line = tokio::select! {
+            ()=state.checks.next(watch,&mut emit), if state.checks.pending()=>continue,
             result=lines.next_line()=>result?.ok_or_else(||invalid("Codex closed before completion"))?,
-            _=timer.tick()=>{state.steer(watch,&mut stdin).await?; continue}
+            _=timer.tick(),if watch.inbox.is_some()=>{state.steer(watch,&mut stdin).await?; continue}
         };
         let data: Value = serde_json::from_str(&line)?;
         if data.get("id").is_some() && data.get("method").is_some() {
             send(&mut stdin,json!({"id":data.get("id"),"error":{"code":-32601,"message":"Request not authorized"}})).await?;
         } else if data.get("id").is_some() {
             state.response(req, &data, input, &mut stdin).await?;
-        } else if state.notice(&data, &mut emit)? {
+        } else if state.notice(watch, &data, &mut emit)? {
             drop(stdin);
+            state.checks.finish(watch, &mut emit).await;
             let _shutdown = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
             if child.id().is_some() {
                 let _reaped = child.kill().await;

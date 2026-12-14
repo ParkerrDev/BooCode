@@ -10,6 +10,10 @@ const MIN_HEIGHT: f32 = 232.;
 pub struct Splits {
     columns: f32,
     rows: f32,
+    #[serde(default)]
+    rail: Option<f32>,
+    #[serde(default)]
+    inspector: Option<f32>,
 }
 
 impl Default for Splits {
@@ -17,6 +21,8 @@ impl Default for Splits {
         Self {
             columns: 0.5,
             rows: 0.5,
+            rail: None,
+            inspector: None,
         }
     }
 }
@@ -207,5 +213,53 @@ impl Studio {
             strip = strip.child(tab);
         }
         strip
+    }
+}
+
+impl Splits {
+    pub fn rail(self) -> f32 {
+        self.rail.unwrap_or(crate::sidebar::WIDTH).clamp(210., 384.)
+    }
+    pub fn inspector(self) -> f32 {
+        self.inspector.unwrap_or(265.).clamp(220., 460.)
+    }
+}
+
+impl Studio {
+    pub fn edge(&self, right: bool) -> El {
+        let c = self.data.colors;
+        let (id, label) = if right {
+            ("size-inspector", "Resize workspace panel")
+        } else {
+            ("size-navigation", "Resize sidebar")
+        };
+        el().key(id)
+            .role("separator")
+            .label(label)
+            .help("Drag to resize · Double click to reset")
+            .w(5.)
+            .h_full()
+            .center()
+            .cursor(Cursor::ResizeColumn)
+            .hit()
+            .hover(c.signal)
+            .child(el().w(1.).h_full().fill(c.line))
+            .on_drag(move |app: &mut Self, d: &mut Drag, tx| {
+                let split = &mut app.splits;
+                if d.phase == Phase::Down {
+                    d.data = if right {
+                        split.inspector()
+                    } else {
+                        split.rail()
+                    };
+                }
+                if right {
+                    split.inspector =
+                        (d.clicks != 2).then(|| (d.data - d.dx).round().clamp(220., 460.));
+                } else {
+                    split.rail = (d.clicks != 2).then(|| (d.data + d.dx).round().clamp(210., 384.));
+                }
+                tx.settle();
+            })
     }
 }

@@ -36,9 +36,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(inbox('list')) == []
     assert json.loads(inbox('list', '--all'))[0]['status'] == 'closed'
     assert issue != inbox('capture', 59, 'editor', 'SIGABRT')
-    for exe, source in [('/usr/bin/omarchy-menu', 'Omarchy'), ('omarchycode-desktop', 'pBrainCode')]:
+    for exe, source in [('/usr/bin/omarchy-menu', 'Omarchy'), ('omarchycode-desktop', 'P3 Code'), ('tasto', 'P3 Code'), ('p3code', 'P3 Code'), ('pbraincode', 'P3 Code')]:
         other = inbox('capture', 61, exe, 11)
         assert json.loads(inbox('show', other))['source'] == source
+    assert inbox('suggest', 'p3code', 'panel') == inbox('suggest', 'tasto', 'panel') == inbox('suggest', 'pbraincode', 'panel')
     suspect = inbox('suggest', 'omarchy', 'screensaver')
     assert json.loads(inbox('show', suspect))['status'] == 'open'
     inbox('suggest', 'random/repo', 'injected', ok=False)

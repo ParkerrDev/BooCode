@@ -2,33 +2,78 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
+python3 tests/goal.py
+python3 tests/desktop_results.py
+python3 tests/composer_results.py
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo test --workspace --locked --all-features
 cargo build --locked -p omarchycode -p omarchycode-desktop -p omarchycode-remote
 target/debug/omarchycode-desktop --check-ui
 python3 tests/terminal.py target/debug/omarchycode
+python3 tests/terminal.py target/debug/omarchycode --queue-files
+(
+  trial=$(mktemp -d)
+  trap 'rm -f "$trial"/{send,escape,draft,retry}/result.json; rmdir "$trial"/{send,escape,draft,retry} "$trial"' EXIT
+  python3 -B tests/first_send.py target/debug/omarchycode "$trial/send"
+  python3 -B tests/escape_draft.py target/debug/omarchycode "$trial/escape"
+  python3 -B tests/escape_stop.py target/debug/omarchycode
+  python3 -B tests/draft_restart.py target/debug/omarchycode "$trial/draft"
+  python3 -B tests/draft_restart.py target/debug/omarchycode "$trial/retry" --retry
+)
+python3 -B tests/phone_delivery.py target/debug/omarchycode > /dev/null
 python3 tests/analysis.py target/debug/omarchycode
 python3 tests/brain.py target/debug/omarchycode
+python3 -B tests/branch_actions.py target/debug/omarchycode > /dev/null
+python3 -B tests/title_actions.py target/debug/omarchycode > /dev/null
+if command -v pbraincode-engine >/dev/null; then
+  python3 -B tests/action_requests.py target/debug/omarchycode
+  python3 -B tests/action_choices.py target/debug/omarchycode
+  python3 -B tests/action_failures.py target/debug/omarchycode
+  python3 -B tests/project_skills.py target/debug/omarchycode
+  python3 -B tests/skill_outputs.py target/debug/omarchycode
+  python3 tests/action_learning.py target/debug/omarchycode --engine "$(command -v pbraincode-engine)"
+  python3 -B tests/action_naming.py target/debug/omarchycode --engine "$(command -v pbraincode-engine)"
+  python3 -B tests/terminal_learning.py target/debug/omarchycode "$(command -v pbraincode-engine)"
+fi
+python3 tests/handoff.py target/debug/omarchycode
 python3 tests/structured.py target/debug/omarchycode
+python3 tests/phone_review.py target/debug/omarchycode
+python3 -B tests/phone_grok.py target/debug/omarchycode
+python3 -B tests/terminal.py target/debug/omarchycode --grok-only
 python3 tests/delegation.py target/debug/omarchycode
 python3 tests/github.py target/debug/omarchycode
+python3 tests/created.py target/debug/omarchycode
+python3 tests/first_request.py target/debug/omarchycode
+python3 tests/watches.py target/debug/omarchycode
 python3 tests/incidents.py target/debug/omarchycode
 python3 tests/signing.py
 python3 tests/upstream.py target/debug/omarchycode
 if command -v magick >/dev/null && command -v zbarimg >/dev/null; then
   python3 tests/pairing.py target/debug/omarchycode
 fi
+if [[ $(uname -s) == Linux && -x /usr/bin/codex && -x /usr/bin/bwrap ]]; then
+  bin/check-picker-login
+fi
+if [[ $(uname -s) == Linux && -x /usr/bin/opencode && -x /usr/bin/bwrap ]]; then
+  python3 -B tests/opencode_catalog.py
+fi
 if [[ $(uname -s) == Linux && -x /usr/bin/codex && -x /usr/bin/bwrap && -x /usr/bin/zstd ]]; then
   bin/check-actions target/debug/omarchycode
+fi
+if [[ $(uname -s) == Linux && -x /usr/bin/claude && -x /usr/bin/opencode && -x /usr/bin/bwrap ]]; then
+  bin/check-tool-streams target/debug/omarchycode
 fi
 tests/shell.sh target/debug/omarchycode
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs target/debug/omarchycode
-shellcheck openair/package openair/adapter/activity bin/{apple-stage,build-pbrain,check-folder-terminal,check-mount,install,port-ci,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
+python3 tests/reset_credit.py target/debug/omarchycode
+shellcheck openair/package openair/adapter/activity bin/{apple-stage,build-pbrain,check-folder-terminal,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
 fi
 bend proofs/revisions.bend --verdict
 bend proofs/workspace.bend --verdict
+python3 tests/rewind_proof.py
+python3 tests/receipt_proof.py
 integrations/check

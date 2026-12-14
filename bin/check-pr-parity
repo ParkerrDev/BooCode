@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Replay T3's GitHub creation cases as data through an isolated Codex event stream."""
+import ast
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+CODEX = '''
+import json, sys
+from pathlib import Path
+def emit(**fields):
+    print(json.dumps(fields),flush=True)
+assert sys.argv[1:]==["app-server"]
+info=json.loads((Path.home()/"case").read_text())
+for line in sys.stdin:
+    msg=json.loads(line)
+    if msg.get("method")=="initialized": continue
+    if msg.get("method")!="turn/start":
+        emit(id=msg["id"],result={"thread":{"id":"t"}})
+        continue
+    emit(id=msg["id"],result={"turn":{"id":"n"}})
+    for item in [
+        dict(type="commandExecution",id="call",command=info["input"],aggregatedOutput=info["output"],status="completed",exitCode=0),
+        dict(type="agentMessage",id="answer",text="Finished")
+    ]:
+        emit(method="item/completed",params=dict(threadId="t",turnId="n",item=item))
+    emit(method="turn/completed",params=dict(threadId="t",turn=dict(id="n",status="completed")))
+    break
+'''
+
+GH = '''
+import sys,json
+from pathlib import Path
+assert sys.argv[1:6]==["api","--hostname","github.com","--method","GET"]
+_,owner,repo,kind,n=sys.argv[6].split("/")
+assert kind=="pulls"
+with (Path.home()/"gets").open("a") as log:
+    print(f"https://github.com/{owner}/{repo}/pull/{n}",file=log)
+print(json.dumps([dict(number=int(n),title="Example",status="open",head="a"*40,detail="")]))
+'''
+
+
+def literal(value):
+    value=value.strip()
+    if value.startswith("`") and value.endswith("`"):
+        return value[1:-1]
+    if value.endswith('.join("\\n")'):
+        return "\n".join(ast.literal_eval(value.removesuffix('.join("\\n")')))
+    if value[:1] not in ("'",'"'):
+        raise ValueError("Expected a string literal")
+    return ast.literal_eval(value)
+
+
+def fixture(t3):
+    src=t3/"apps/server/src/orchestration-v2/PullRequestSyncReactor.test.ts"
+    body=src.read_text().split('])("links what the command created: $name"',1)[0].rsplit("it.effect.each([",1)[-1]
+    rows=re.findall(r'\{\s*name:\s*(.*?),\s*input:\s*(.*?),\s*output:\s*(.*?),\s*linked:\s*(\[[\d, ]*\]),?\s*\}',body,re.S)
+    assert rows and len(rows)==body.count("linked:"), "Unexpected change in upstream cases"
+    for name,command,output,expected in rows:
+        command,output=literal(command),literal(output)
+        if "gitlab.com/" in output:
+            print("Separate host, excluded:",literal(name))
+            continue
+        expect={int(n) for n in json.loads(expected)}
+        links=[line.strip().lower() for line in output.splitlines()
+               if re.fullmatch("https://github.com/[^/]+/[^/]+/pull/[0-9]+",line.strip())
+               and int(line.split("/")[-1]) in expect]
+        assert len(links)==len(expect)
+        yield literal(name),dict(input=command,output=output),links
+
+
+def exercise(app,t3,root):
+    env=dict(HOME=str(root),PATH=f"{root}:/usr/bin:/bin",OMARCHYCODE_HOME=str(root/"state"))
+    for name,source in [("codex",CODEX),("gh",GH)]:
+        (root/name).write_text(f"#!{sys.executable}\n"+source)
+        (root/name).chmod(0o700)
+    project=root/"project"
+    project.mkdir()
+
+    def call(*args):
+        return subprocess.run([app,*map(str,args)],cwd=project,env=env,text=True,timeout=12,
+                              capture_output=True,check=True).stdout
+
+    failed=total=0
+    for name,record,expected in fixture(t3):
+        total+=1
+        (root/"case").write_text(json.dumps(record))
+        (root/"gets").write_text("")
+        thread=int(call("new",1,"Codex"))
+        assert call("send",thread,"Test").strip()=="Finished"
+        links=[x["url"] for x in json.loads(call("github","links",thread))]
+        gets=(root/"gets").read_text().splitlines()
+        if sorted(links)==sorted(expected)==sorted(gets):
+            print("PASS",name)
+        else:
+            print("FAIL",name,"expected",expected,"reads",gets,"links",links)
+            failed+=1
+    print("GitHub cases passed", total-failed, "of",total)
+    if failed or total<12:
+        raise SystemExit(1)
+
+
+with tempfile.TemporaryDirectory() as work:
+    exercise(Path(sys.argv[1]).resolve(strict=True),Path(sys.argv[2]),Path(work))

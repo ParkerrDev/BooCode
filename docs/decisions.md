@@ -7,6 +7,21 @@ T3 installation has its own SQLite schema, attachments and provider state.
 Opening that database read-write would tie the new app to a running server's
 migrations. Keep it separate. Import history explicitly and retain source IDs.
 
+## Preserve older rules across the release title upgrade
+
+An older client reads every saved format before showing project history.
+Adding a new rule directly to that list prevented the client from opening
+even an unrelated filename rule. Store the title rule under a versioned
+field with empty legacy lists. The earlier client sees a retired rule.
+The current client verifies the typed record before using it. Existing
+records retain their original encoding and revision numbers.
+
+Schema 4 expands the allowed formats. Copy the old table inside one
+transaction, check the version again after acquiring the write lock and
+advance it only after the copy succeeds. The [upgrade test](../tests/title_upgrade.py)
+opens a version 3 project from eight clients and runs both versions.
+The [migration test](../tests/migration.rs) covers an interrupted copy.
+
 ## Own each turn once
 
 An editable transcript, reusable prompts and child tasks must agree on which
@@ -61,6 +76,15 @@ Omarchy through its theme hook regardless of the local app preference.
 - Reading and then saving settings in separate transactions lets a remote
   write erase a simultaneous local change. Compare the expected state inside
   the write transaction and use the same validation as a local save.
+- A receipt can be lost between a gateway commit and a local checkpoint.
+  Keep a private copy of the proposal before sending. Commit the receipt
+  with the preferences and check its predecessor in the same transaction.
+  After interruption, settle the request before comparing newer edits
+  against the accepted values. Retire a missing request so a delayed
+  packet cannot overwrite the next agreement.
+- In Devices, show each conflict with both values. Tie each answer to the
+  field and the reviewed snapshots. A changed snapshot invalidates the
+  review. The two CLI flags intentionally resolve all conflicting fields.
 - Messages imported from T3 can exceed the size allowed for new prompts.
   Distinguish archival data from text accepted for execution.
 
@@ -79,6 +103,47 @@ Omarchy through its theme hook regardless of the local app preference.
   and export only to a new user-chosen file.
 - Separate imported activity from agent context. Completed commands, failures
   and earlier approval requests are history. Import cannot schedule actions.
+
+## T3 preferences and recovery
+
+Use `bin/check-migration "$HOME/.t3/userdata/statev2.sqlite" "$HOME/.local/bin/tasto" --config`
+to rehearse in temporary storage. It takes a SQLite snapshot, compares
+project roots and file contents, imports twice and checks integrity.
+The temporary copy needs space for the source, attachments and new database.
+Keep a private SQLite backup of Tasto's state and a copy of its profile
+and window JSON before a live migration. The default store lives under
+`~/.local/share/omarchycode`.
+
+Run `tasto import-t3 "$HOME/.t3/userdata/statev2.sqlite" --archive --config`.
+The source opens read-only. `--archive` includes attachment bytes and
+activity summaries. The archive also stores historical task titles,
+plan steps and bidirectional links to available agent conversations.
+These links grant no permission to send a message or read live agent
+context. Use `tasto t3-work THREAD [BEFORE]` to page through those
+records. `--config` stores the first local snapshot of the
+adjacent settings, client settings, desktop settings and keybindings JSON
+files. These documents can contain private configuration. The settings
+import requires a mode 0700 directory and an ordinary database file with
+one link and the same owner. Keep backups private. No account credentials
+are installed from these files.
+Tasto initializes shared display preferences from the primary window and
+merges favorite, hidden and custom model lists and order, plus supported
+send, width and text preferences. A first configuration import into an
+already open workspace updates the same revisioned store. Repeating it
+leaves later changes intact. An existing local
+theme takes precedence. Per-thread model and effort settings apply only to
+matching configured providers. Add trusted profiles before importing.
+Use `tasto model THREAD ID EFFORT` to set both later without sending a turn.
+
+Import preserves unsupported preferences as data. It does not install
+shortcuts or executable commands, reconnect login sessions, resume running
+jobs or reproduce pending permissions. Keep T3 available for those states.
+Repeat imports add missing records and leave local edits alone. A failed
+transaction rolls back. To restore the entire previous workspace, first
+close Tasto and its services and move the current store aside intact,
+including all WAL files. Restore the backed-up database and profile and
+window files together into a private directory at the same path. Keep
+post-import work in the saved store until the recovery is verified.
 
 ## Restore terminals and desktop windows independently
 
@@ -140,3 +205,70 @@ Omarchy through its theme hook regardless of the local app preference.
   last revision on undo used to discard the only copy of the edited reply.
   Keep undo and redo conditional on the displayed version. A resend creates
   a separate conversation. Changing the visible transcript never runs tools.
+
+## December 12, 2026. Sending, accounts and the phone
+
+- Hold ordinary desktop requests locally for three seconds. A channel
+  separates the composer from provider execution. Closing the channel
+  without releasing the request keeps it out of the provider and history.
+  Escape must reach this handler before the focused editor can blur.
+- A second Escape after taking back the last follow-up must leave the
+  original reply running. Treat text, pending files and desktop quotes
+  as work in progress. The **Stop** button and terminal **Ctrl+C** remain
+  available with a draft open.
+- After dispatch, preserve the original and fork just before the last
+  prompt. A fresh branch cannot reuse provider state from the original.
+  A stop request cannot guarantee cancellation of external effects.
+- Treat an account handoff as a fork. Carry the transcript and the folder
+  but leave provider sessions and outstanding permissions behind. Mark
+  the boundary in the transcript and wait for a user send.
+- Link T3 Codex profiles through local account folders, preferring an
+  explicit shadow folder. Ignore imported executable settings. Key the
+  local quota cache by account location. Read only display fields from
+  the rate limit response. Keep authorization with the provider.
+- Use Grok's stdio protocol for the standard adapter. It supports a
+  decision on the requested action during the turn. Returning success
+  from a headless process cannot establish whether a tool actually ran.
+- Make saved drafts explicit. Project names must be unique on both ends
+  before computers exchange drafts. Keep unsaved text local. Direct phone
+  pairing uses a short-lived invitation and an ephemeral HTTPS listener
+  started from Devices.
+- Keep P3 Code and its existing installation identifiers. Boo appears in
+  the website illustration. Pure black with selected pink accents is the
+  default for new workspaces. System remains available in Appearance.
+
+## December 12, 2026. Follow-ups during a live turn
+
+- Let a thread's pane own a bounded list of follow-ups, including its files
+  and quotes. The old busy check silently ignored Enter and the Stop button
+  was the only action. A queued message must stay separate from both the
+  running provider and the text the user types next.
+- Release a follow-up through the existing hold only on successful completion
+  in that same open pane. A cancelled job, a failed job, a closed thread or a
+  restored session needs a fresh decision. Never interpret a local command
+  from a queue or move it to a handoff branch.
+- Keep the deadline in a common Rust source. A dedicated timer per pane
+  would race Escape and make tests dependent on sleeps. Drive deadlines
+  in the client's input loop. In the terminal, editing during the hold
+  returns to the draft before applying the edit.
+
+## December 13, 2026. Agent groups on iPhone
+
+- Use the parent thread ID already sent by the gateway. The old phone
+  thread type dropped that field. Projects and the focused Agents view
+  now use the same traversal and disclosure controls. Each project gets
+  its own group of threads and the workspace shares one review index.
+- Visit each thread at most once, using an explicit stack. An imported
+  cycle or a parent outside the current index must leave the thread
+  reachable. Limit visual indentation after three levels so the title
+  still fits. Show thread numbers there to identify deeper relationships.
+- Use the existing chat for Stop. A cached running label can go stale.
+  The latest transcript tells the phone which turn it may cancel.
+  A change of access returns the connection to view only. Keep private
+  text and require a new control connection before offering actions.
+- Keep the same countdown and queue rules across destinations. Opening
+  a group pauses queued sends. A switch saves the draft first. Opening
+  the current thread again keeps the page the reader had open.
+- Keep the iPhone simulator and physical installation checks separate.
+  A Python simulator test and a successful Xcode signature can both
+  pass when the physical device is unavailable.

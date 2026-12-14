@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Time paired CLI turns, including file staging, provider reads and local storage."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def measure(binary, root):
+    env = dict(os.environ, HOME=str(root), TASTO_HOME=str(root), TMPDIR=str(root))
+    env.pop("OMARCHYCODE_ATTACHMENTS", None)
+    def cli(*args):
+        return subprocess.check_output([binary, *args], cwd=root, env=env, text=True, timeout=20).strip()
+
+    script = root / 'provider.py'
+    script.write_text("""import hashlib, json, os, pathlib, sys
+sys.stdin.read()
+files = json.loads(os.environ.get("OMARCHYCODE_ATTACHMENTS", "[]"))
+print(hashlib.sha256(pathlib.Path(files[0]["path"]).read_bytes()).hexdigest() if files else "empty")
+""")
+    profiles = [{"name":"Read","command":sys.executable,"args":[str(script)]}]
+    (root / 'providers.json').write_text(json.dumps(profiles))
+    data = bytes(range(256)) * 4096
+    expected = hashlib.sha256(data).hexdigest()
+    source = root / 'input.bin'
+    source.write_bytes(data)
+    plain, attached = [], []
+    for i in range(31):
+        for with_file in (bool(i % 2), not i % 2):
+            thread = cli('new', '1', 'Read')
+            command = ['send-file', thread, str(source)] if with_file else ['send', thread]
+            start = time.monotonic_ns()
+            output = cli(*command, 'read')
+            elapsed = (time.monotonic_ns() - start) / 1_000_000
+            if output != (expected if with_file else 'empty') or list(root.glob('tasto-files-*')):
+                raise RuntimeError('Bad receipt or leftover provider files')
+            if i:
+                (attached if with_file else plain).append(elapsed)
+    for label, samples in [('plain',plain),('1 MiB',attached)]:
+        print(f'{label} · {len(samples)} trials · median {statistics.median(samples):.2f} ms · p95 {sorted(samples)[28]:.2f} ms')
+    differences = [a - p for a, p in zip(attached, plain)]
+    print(f'Paired median difference {statistics.median(differences):.2f} ms')
+    print(json.dumps(dict(plain_ms=plain, attached_ms=attached)))
+
+
+if __name__ == '__main__':
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    print(platform.platform(), hashlib.sha256(binary.read_bytes()).hexdigest())
+    with tempfile.TemporaryDirectory() as directory:
+        measure(binary, Path(directory))

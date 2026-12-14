@@ -108,21 +108,32 @@ fn diff(root: &Path) -> Result<String> {
 }
 
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let seconds = if args.first() == Some(&"fetch") {
+    let seconds = if matches!(args.first(), Some(&"fetch" | &"clone")) {
         180
     } else {
         30
     };
+    let out = bounded(root, args, seconds, 131_073)?;
+    if out.len() > 131_072 {
+        return Ok(format!(
+            "{}\n[Truncated at 128 KiB]",
+            String::from_utf8_lossy(&out)
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+pub(super) fn bounded(root: &Path, args: &[&str], seconds: u64, limit: u64) -> Result<Vec<u8>> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
-            tokio::time::timeout(Duration::from_secs(seconds), output(root, args))
+            tokio::time::timeout(Duration::from_secs(seconds), output(root, args, limit))
                 .await
                 .map_err(|_| Error::Invalid("Git timed out".into()))?
         })
 }
-async fn output(root: &Path, args: &[&str]) -> Result<String> {
+async fn output(root: &Path, args: &[&str], limit: u64) -> Result<Vec<u8>> {
     let mut child = Command::new("git")
         .current_dir(root)
         .args([
@@ -141,9 +152,9 @@ async fn output(root: &Path, args: &[&str]) -> Result<String> {
         .spawn()?;
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let mut stdout = child.stdout.take().ok_or_else(missing)?.take(131_073);
+    let mut stdout = child.stdout.take().ok_or_else(missing)?.take(limit);
     let mut stderr = child.stderr.take().ok_or_else(missing)?.take(8193);
-    let (n, m) = tokio::try_join!(
+    let (_n, m) = tokio::try_join!(
         async {
             let n = stdout.read_to_end(&mut out).await?;
             drop(stdout);
@@ -160,11 +171,73 @@ async fn output(root: &Path, args: &[&str]) -> Result<String> {
     if !status.success() {
         return Err(Error::Invalid(String::from_utf8_lossy(&err).trim().into()));
     }
-    if n > 131_072 {
-        return Ok(format!(
-            "{}\n[Truncated at 128 KiB]",
-            String::from_utf8_lossy(&out)
-        ));
+    Ok(out)
+}
+
+fn remote_path(raw: &str) -> Result<&str> {
+    let Some((host, path)) = raw.strip_prefix("https://").and_then(|s| s.split_once('/')) else {
+        return Err(Error::Invalid("Enter an HTTPS Git URL".into()));
+    };
+    check(
+        raw.len() <= 2048
+            && !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
+            && path.split('/').all(|part| {
+                !matches!(part, "" | "." | "..")
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c))
+            }),
+        "Use an HTTPS repository URL without credentials or query parameters",
+    )?;
+    Ok(path)
+}
+
+impl Store {
+    /// Create a Git repository in a new folder or clone a remote into it.
+    /// # Errors
+    /// Refuses an existing destination, invalid names and credential-bearing URLs.
+    pub fn new_repository(&self, parent: &str, name: &str, remote: Option<&str>) -> Result<i64> {
+        let repo = remote.map(remote_path).transpose()?;
+        let folder = if name.trim().is_empty() {
+            let leaf = repo
+                .and_then(|path| path.rsplit('/').next())
+                .unwrap_or_default();
+            leaf.strip_suffix(".git").unwrap_or(leaf)
+        } else {
+            name.trim()
+        };
+        check(
+            !folder.is_empty()
+                && folder.len() <= 128
+                && !folder.starts_with(['.', '-'])
+                && !folder.contains(['/', '\\'])
+                && !folder.chars().any(char::is_control),
+            "Use one folder name without a leading dot or dash",
+        )?;
+        let parent = Path::new(parent);
+        check(
+            parent.is_absolute() && parent.is_dir(),
+            "Choose an existing parent folder",
+        )?;
+        let root = parent.canonicalize()?.join(folder);
+        let path = root
+            .to_str()
+            .ok_or_else(|| Error::Invalid("Folder name needs UTF-8".into()))?;
+        std::fs::create_dir(&root)
+            .map_err(|error| Error::Invalid(format!("Could not create {folder}. {error}")))?;
+        let created = if let Some(url) = remote {
+            git(&root, &["clone", "--quiet", "--", url, "."])
+        } else {
+            git(&root, &["init", "-b", "master"])
+        };
+        if let Err(error) = created {
+            // Remove only an empty directory. Preserve any files created in the meantime.
+            let _empty = std::fs::remove_dir(&root);
+            return Err(error);
+        }
+        self.project(folder, &[path.to_owned()])
     }
-    Ok(String::from_utf8_lossy(&out).into_owned())
 }

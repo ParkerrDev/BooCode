@@ -1,5 +1,5 @@
 //! Review default-branch commits without giving the reviewer tools or workspace access.
-mod agent;
+pub(crate) mod agent;
 mod feed;
 use crate::{Result, Store, check, rpc::invalid};
 use rusqlite::{OptionalExtension, params};

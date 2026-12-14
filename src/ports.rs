@@ -75,7 +75,7 @@ fn watch(store: &Store) -> Result<()> {
 fn notify(message: &str) {
     if let Ok(app) = std::env::current_exe() {
         let _status = Command::new("omarchy-notification-send")
-            .args(["--app-name", "pBrainCode", "pBrainCode", message, "--exec"])
+            .args(["--app-name", "P3 Code", "P3 Code", message, "--exec"])
             .arg(app)
             .args(["upstream", "open"])
             .status();

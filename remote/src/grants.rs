@@ -67,6 +67,9 @@ fn expire_phones(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Returns the issued grant IDs, scopes and Unix creation times after expiring phone access.
+/// # Errors
+/// Reports failures reading or updating the local pairing database.
 pub fn devices(store: &Store) -> Result<Vec<(i64, String, i64)>> {
     let db = database(store)?;
     expire_phones(&db)?;
@@ -76,16 +79,44 @@ pub fn devices(store: &Store) -> Result<Vec<(i64, String, i64)>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
+/// Offer just one thread's GitHub URLs to a paired sync device.
+/// # Errors
+/// Fails for a revoked device, another workspace or a non-sync grant.
+pub fn offer_links(store: &Store, id: i64, thread: i64) -> Result<String> {
+    let mut db = database(store)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let digest: String = tx
+        .query_row(
+            "SELECT digest FROM devices WHERE id=? AND scope='sync' AND workspace=?",
+            params![id, workspace(store)?],
+            |r| r.get(0),
+        )
+        .context("Choose a paired sync device")?;
+    let channel = store.offer_links(thread, id, &digest)?;
+    tx.commit()?;
+    Ok(channel)
+}
+
+/// Revoke one grant, or clear outstanding invitations with ID zero.
+/// # Errors
+/// Reports a missing grant or a failure to update the pairing database.
 pub fn revoke(store: &Store, id: i64) -> Result<()> {
-    let sql = if id == 0 {
-        "DELETE FROM invitations WHERE ?=0"
+    let db = database(store)?;
+    if id == 0 {
+        ensure!(
+            db.execute("DELETE FROM invitations", [])? > 0,
+            "No matching invitation"
+        );
     } else {
-        "DELETE FROM devices WHERE id=?"
-    };
-    ensure!(
-        database(store)?.execute(sql, [id])? > 0,
-        "No matching device or invitation"
-    );
+        let peer: String = db
+            .query_row(
+                "DELETE FROM devices WHERE id=? RETURNING digest",
+                [id],
+                |r| r.get(0),
+            )
+            .context("No matching device")?;
+        store.revoke_links(&peer)?;
+    }
     Ok(())
 }
 
@@ -155,6 +186,7 @@ pub async fn unpair(
             "DELETE FROM devices WHERE issuer=? AND digest=? AND workspace=?",
             params![issuer, digest, workspace(&store)?],
         )?;
+        store.revoke_links(&digest)?;
         Ok::<_, anyhow::Error>(())
     })
     .await
@@ -184,13 +216,22 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
         || path.starts_with("/v1/history/");
     let allowed = path == crate::link::UNPAIR
         || match grant {
-            Scope::Sync => matches!(path, "/v2/sync" | "/v2/sync/prompts" | "/v2/sync/alerts"),
+            Scope::Sync => matches!(
+                path,
+                "/v2/sync"
+                    | crate::sync::receipt::PATH
+                    | crate::sync::drafts::PATH
+                    | "/v2/sync/prompts"
+                    | "/v2/sync/alerts"
+                    | crate::sync::links::PATH
+            ),
             Scope::View => visible,
             Scope::Control => {
                 visible
                     || matches!(
                         path,
                         "/v1/thread"
+                            | "/v1/drafts"
                             | "/v1/revision"
                             | "/v1/prompts"
                             | "/v1/undo"
@@ -198,11 +239,31 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
                             | "/v1/branches"
                             | "/v1/redo"
                             | "/v1/stop"
+                            | "/v1/decision"
+                            | "/v1/rewind"
                             | "/v1/run"
+                            | crate::upload::PATH
                             | "/v1/edit"
                     )
             }
         };
     ensure!(allowed, "Insufficient permissions");
     Ok(grant)
+}
+
+pub(super) fn phone_connected(store: &Store, issuer: &str) -> Result<bool> {
+    Ok(database(store)?.query_row(
+        "SELECT EXISTS(SELECT 1 FROM devices WHERE issuer=? AND created>unixepoch()-?)",
+        params![issuer, PHONE_LIFETIME],
+        |r| r.get(0),
+    )?)
+}
+
+pub(super) fn end_phone(store: &Store, issuer: &str) -> Result<()> {
+    let mut db = database(store)?;
+    let tx = db.transaction()?;
+    tx.execute("DELETE FROM invitations WHERE issuer=?", [issuer])?;
+    tx.execute("DELETE FROM devices WHERE issuer=?", [issuer])?;
+    tx.commit()?;
+    Ok(())
 }

@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-13",
+  "host": "Omarchy",
+  "before": {
+    "cli": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+    "reviews": 327,
+    "records": "be1396bbb2844bfb28c74ac16cbfeddb584d50e4ed7c1f388129564152ef0a9b",
+    "services": {
+      "alerts": {
+        "sha256": "eb552ce9cefe5f5ec21979ba6c5fdddfd13244d76e2611da0fc45df9b8444d72",
+        "current": false,
+        "unit": "7bc0520c3905530fa6a9c3a639b852073f8f1e5831b1b7373726e0e89d3c5e3c"
+      },
+      "upstream": {
+        "sha256": "047bf96b4dc6466727aaf9fb09043b38623b0c98392c5b4779af07d523d51e50",
+        "current": false,
+        "unit": "bf32e16c2d10aab606373c411efaeb980d7f96b724356a6331fe1c1ab75445c5"
+      }
+    }
+  },
+  "after": {
+    "cli": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+    "reviews": 327,
+    "records": "be1396bbb2844bfb28c74ac16cbfeddb584d50e4ed7c1f388129564152ef0a9b",
+    "services": {
+      "alerts": {
+        "sha256": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "current": true,
+        "unit": "7bc0520c3905530fa6a9c3a639b852073f8f1e5831b1b7373726e0e89d3c5e3c"
+      },
+      "upstream": {
+        "sha256": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "current": true,
+        "unit": "bf32e16c2d10aab606373c411efaeb980d7f96b724356a6331fe1c1ab75445c5"
+      }
+    },
+    "preserved": 327
+  },
+  "second_refresh": "no restarts",
+  "after_new_reviews": {
+    "cli": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+    "reviews": 329,
+    "records": "2ac887575ffbf48ce2b2e74c826384721d7c3eb884aeeb7cb2c8ae79c2dc1410",
+    "services": {
+      "alerts": {
+        "sha256": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "current": true,
+        "unit": "7bc0520c3905530fa6a9c3a639b852073f8f1e5831b1b7373726e0e89d3c5e3c"
+      },
+      "upstream": {
+        "sha256": "c523e9e502142310924724fcf5bd5bf642bdad66e7e7fae7edea381b96e58a81",
+        "current": true,
+        "unit": "bf32e16c2d10aab606373c411efaeb980d7f96b724356a6331fe1c1ab75445c5"
+      }
+    },
+    "preserved": 327
+  },
+  "package_sha256": "75e5b8aad31d76b2797ff62c73bb58f641fb95c43f71e38ab452324d1a769722",
+  "inputs": {
+    "bin/refresh-watchers": "3c5c28ed8318eec18ca0e12c13d29fb68ebd5d02576b009f00024e1c740196f5",
+    "bin/check-update": "7c6a25cdf06c00599ca570bc8a012969178d62b4cbc5ceb38ceccb9983def2d7",
+    "bin/package-update": "ed89f1afc2d34ee8b63fe6281ca470a1f51cbcd74ba106fd35f990cc8ab24e5b",
+    "bin/install": "462589037bba50082a3fc32f798f30570a832e51209906ffcd2a151635420a7b",
+    "bin/update-linux": "0b49ece95a0232dfb7a73063cd9fa0f28a269836ae6ff4647b85b71006ae2f11",
+    "tests/upstream.py": "2c94007c330bebeba5ed2fd84540c9dd9e8d494359630c232f0276a9bc1aac86",
+    "tests/watchers.py": "b996e989870dff7fcc6d0b1b09a821920aa28aaa18fcb1e898c73dd2d240d3c1",
+    "omarchy/pbraincode-alerts.service": "7bc0520c3905530fa6a9c3a639b852073f8f1e5831b1b7373726e0e89d3c5e3c",
+    "omarchy/pbraincode-upstream.service": "bf32e16c2d10aab606373c411efaeb980d7f96b724356a6331fe1c1ab75445c5"
+  }
+}

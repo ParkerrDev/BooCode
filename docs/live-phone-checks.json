@@ -1,0 +1,155 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "additional_runs": {
+    "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "proofs": {
+    "laws": 21,
+    "rewind_laws": 4,
+    "faults_rejected": 5,
+    "command": "python3 tests/rewind_proof.py"
+  },
+  "desktop_renders": {
+    "Linux Vulkan": 45,
+    "Mac Metal": 45
+  },
+  "install": {
+    "Omarchy": "Installed binaries matched optimized build and passed the terminal check. Backup retained.",
+    "macOS": "Three isolated installs, migration and rollback, local install, signature, OpenAir and installed terminal check passed.",
+    "paired": [
+      "bin/check-lan mac",
+      "bin/check-device-sync mac"
+    ],
+    "grok_fixture": {
+      "systems": [
+        "Omarchy",
+        "macOS"
+      ],
+      "command": "python3 -B tests/phone_grok.py ~/.local/bin/p3code",
+      "checks": [
+        "single approval",
+        "single denial",
+        "stale answer on a later request",
+        "empty reply reported",
+        "same thread continued"
+      ]
+    }
+  },
+  "worktree": "Local master with live phone activity, exact tool decisions and same-process notification.",
+  "bin/test": {
+    "rust_passed": 346,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "rust_workspace": 322,
+  "rust_integrations": 24,
+  "phone": {
+    "profile": "iPhone 18 Pro Max simulator, iOS 27.2",
+    "connection": "Decoded QR and HTTP on loopback with disposable provider and test data",
+    "checks": [
+      "bin/check-phone --live-only",
+      "bin/check-phone"
+    ],
+    "results": [
+      "QR link opened the phone app, cancelled safely and paired after a tap",
+      "streamed preview, tool count, project review, draft, decline, allow once and stale decision",
+      "QR link opened the phone app, cancelled safely and paired after a tap",
+      "save, remove, undo and reopen a project draft through the computer",
+      "Undo, Back and backgrounding prevented delivery, then Send now sent it",
+      "returning from Prompts picked up a stop from the computer without Refresh",
+      "three pages, edit and undo an older reply, return to latest with unsent draft",
+      "redo, branch, regenerate and return to the original four messages",
+      "after a process restart and new pairing, both follow-ups waited for resume",
+      "phone Undo left original active, reordered follow-ups sent once and typing survived",
+      "usage, free resets, offline, stale edit, refresh, history, draft retention, undo, full prompt search and reuse, send, delegation, gateway and desktop cancellation, disconnect"
+    ],
+    "hardware": "Xcode verified the ARM64 build. Physical iPhone paired, connection unavailable during this run."
+  },
+  "scope": [
+    "Direct control sessions may review their gateway runs. Configured hosts require both control and review-tools.",
+    "The simulator used the structured bs test provider. The phone checks do not establish support for arbitrary provider approval dialogs.",
+    "The full simulator regression used the polling build. The focused review check also ran with notification enabled.",
+    "No measurement of physical iPhone, user reaction time, internet transport, or live model inference."
+  ],
+  "sha256": {
+    "before_mac": {
+      "omarchycode": "ef40c958fc710912568e452b67d95f92d93af8397f08a8063a46dc38147ee569",
+      "omarchycode-desktop": "96f2e2f81ff5b0349f8d4560e27542fd400d58486b83805818284b5842ef52b0",
+      "omarchycode-remote": "c86277c2e7161b45982f3c577c44cee95f0b292efe0104006d2deedfb510e3af"
+    },
+    "before_linux": {
+      "omarchycode": "59ac8765f91d89d1b67dd188f30593fabe8a35c7b2040bef1249c72fccced24e",
+      "omarchycode-desktop": "c9569aee5ab96a1151f0e559518d2cb0e3a8066366b728459baa33f48243f22e",
+      "omarchycode-remote": "993431b9ca1dad0f35c8d8c69a70812ddece208642431c2807ffa9112919bb35"
+    },
+    "installed_mac": {
+      "omarchycode": "8ea3ee210dfecef9829e0c12cae341cfbc49bac903f89ccca4aef292ac2acde3",
+      "omarchycode-desktop": "4c3df86ed568babe8d8aecbfb82154e8d7cf671fddc029e007c68fb776513150",
+      "omarchycode-remote": "dcaf9c8ba9cdbcff8f882398bb2f6da9b2c8514955692206b539fb8b2a12038f"
+    },
+    "installed_linux": {
+      "omarchycode": "da8f8ccddb74f27147ed78e4f34e224f4659bdab4f51011baedbbc5a6f56efc6",
+      "omarchycode-desktop": "2759df73aa65ef58b0de8bc24e9ff114128c1ed3493a6704095b4c5568a9e367",
+      "omarchycode-remote": "715d17e686c19e2f4660f2ea92da51d7cdef89f3ba9a5b5a0d52c7ca17eb5427"
+    },
+    "arm64_mac_package_before_signing": "732fc6cf7785cf7e399ab77c3c86f0de3efb6118e512e63718022333e8cb2886",
+    "arm64_unsigned_ipa": "b82da635ec0238c8bc100f91191056aeeb5b5795f6cf6c98848455663351759c",
+    "before_sources": {
+      "Cargo.toml": "a0c0b7741d703d0a29fcc108d0061917cc001ce2475198e3e054e300d63e2abf",
+      "src/store.rs": "90bb72cde2641d31aadd4a418295c9652f6d062906bc115cd26ac519d7ef8749",
+      "src/turn.rs": "e3923b826937d2134ac895ba88e1d993d4bf23b1763b118fe4c6d3d3f05134d5"
+    },
+    "sources": {
+      "Cargo.toml": "af78a22b88b6e7ba172a03542fd023c300224c9670cce8ad596e16380de725ea",
+      "Cargo.lock": "52ce4463581cb95fd4c39173551c7a7f085713b1e87e37cfff6fa0d57a95ba2a",
+      "src/store.rs": "2d6c061831583f47e1afa2c18413d5eeac364867e38323c1383dd72ba4f8affc",
+      "src/turn.rs": "b694a2ed8f8537ee3b8f5daf5a4c6465bf5cad4c59a007dc0a464d1fd79aa995",
+      "desktop/src/devices.rs": "6bdc34b568015bdf6f4ccb0d21d4544eb55e16d28ca667ce78e6f3d0829ed36f",
+      "remote/live.rs": "19dd49deb9a2e65e1919e543cbf1abf12863300031277feb7f7d746fbcc16f1d",
+      "remote/src/access.rs": "feb223a64d5be36c956f5f75c23affb96560d945a2777d8503b9dfa027fba24e",
+      "remote/src/activity.rs": "da3255e52f874c1b2a7768ef0455cf07bf63c536ac4a64cba63fa5bd2775d4e0",
+      "remote/src/api.rs": "fc8254b602813faf8f9f88f0fe59813e62f1f913e624fec4af33d89072283646",
+      "remote/src/cli.rs": "628993717d915067b15d6d3d0eeaf9ed5e4a11cfee38ff172dea7e898ffd8e13",
+      "remote/src/direct.rs": "068e3242cecbe3af70a8b5f9464c46b8d3b87f59beb5dec2e976a757d9173419",
+      "remote/src/grants.rs": "8e4a24097d0d36daa5395caa80927dce1972687df6323a63b114d7554dc32980",
+      "remote/src/jobs.rs": "f906609cf8e8c35e98ea100cd3e55095105bc7db622c29a17b2279c29bd55a6e",
+      "remote/src/lib.rs": "b069247871007a15991e0d0684309fefd9a44cf146b4eadab78694b603e71669",
+      "remote/src/tests.rs": "4691219989c5718e0f867d84692e50a0654a64ca17f08e1f66aa60b12f8816b1",
+      "remote/src/tests/activity.rs": "7a6dbc66831dd5b02a2c8aa172eb2058759bd72543ae60ac3aacb34fbae8e02a",
+      "remote/phone/src/main.rs": "9b6f5d87b2ad8b4162658cebdc39ffec1092857ac5a6f242d3758b65f2957d00",
+      "remote/phone/src/net.rs": "726f56b22ae5750afffdde2203bdcf79edb37d014715cc96de8196e906fdc93b",
+      "remote/phone/src/review.rs": "00ade9d00a02aefa6f7570b4bfe9e486f0e0a448b56837152c5fd2a15165a2b3",
+      "remote/phone/src/view.rs": "c2c38b0163503a017d37831481b1f58eb1af64a8baa63d9c6a594bb171e173fe",
+      "remote/phone/src/tests.rs": "547b973f209878becf2b52975952865c909d84497da9bd99bf3d4e4e4d9cee4a",
+      "bin/check-phone": "d179705417a0fad7ab8214d42ebbcb5e32219010a2f8e8e126edcb7639653967",
+      "bin/apple-stage": "6d8d35baf380414bace498db1294b01ec15b45aac5d418ebdf99b761c1ac32ed",
+      "bin/test": "fd41aa5e4f8b69cf9501a61eaed9446a3634d867acbb1cfbb871122f61d2a890",
+      "bin/goal": "3ad911807cea28b2fb44113ac52d550b2e27f94bbd6214e66bb37db12da79595",
+      "tests/goal.py": "84465460069dc8a1534c4716e909c29611fff43b6bf68ee82ec79d2478767249",
+      "tests/structured.py": "b9221f6ceaa9671aa0d86446deb838c80c7f2dae64c00e919ce9b86b0558849e",
+      "tests/phone_review.py": "71c656997aed22c7f8981fcf09634608063db91d4fdafd1ba28056807f96faca",
+      "tests/provider-fixture.py": "13e4d8284c34b56486c3da4b0f92e0fe4222c6068e3023fb6f8f2d59b3391b9d",
+      "tests/phone_grok.py": "e2010f3ebefff3ab4c74d84412c14b3dad167d510d31c56c011b9ef5cdf89400",
+      "website/tool-review.json": "cf5a8acfb4b95848b717f495ce71f9bd270ea77e0cc0d516bd63f9a453b1c0cb",
+      "bin/check-website": "3c063cc17edf998a6dfd6958ed7e422b6d910ad352c9186b2206c4acfbdf12a7",
+      "tests/website.cjs": "6d743b7b5a3e5e30f6b0e837b9ca442a2fc13a9edb8536924fd18a6c31638360",
+      "website/index.html": "5d36942815fcdd0e46881d0b408c32d6f44ddbb1e58e17c022cca72f3e15ab30",
+      "website/docs.html": "dc9d0562c05b126f62ce88e97898daf099691c9d8458a00094e7a66454ebd93c",
+      "website/style.css": "dc7b4dbeefec7648a99bb53ccc2dddd821795859e3e8a5c4f597022a0a4353d7",
+      "website/measurements.json": "723851f429d944618daf7d91408e6e871f6299a4b6ba8efe26c15887071c5482",
+      "docs/phone-composer.md": "92158c32021b5e7ee001aba77c08b619afa58627f5578c395141be8c21125bb2",
+      "remote/README.md": "391f5bde2971abb8acf90d79fe7e33013ee862945584e2ea00af538a4f0446f5"
+    }
+  },
+  "website": {
+    "command": "bin/check-website-ui",
+    "widths": 16,
+    "chart_values": 128,
+    "tests": 350,
+    "laws": 21
+  }
+}

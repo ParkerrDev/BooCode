@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-13",
+  "scope": "Five fresh projects per platform with seven learned counts. Trial checks require a missing-input failure per count, an explicit retry after restoring files, a subsequent replay and no provider calls after teaching. Paired comparisons alternate release order on 164 requests. Three repeats compare the installed build with its predecessor. One pair each measures the initial implementation against the other two. Timings include CLI startup and local engine work. A separate three-trial repeat uses the same binaries and cases.",
+  "inputs": [
+    "tests/action_failures.py",
+    "tests/action_failures_desktop.py",
+    "src/brain.rs",
+    "src/brain/attempts.rs",
+    "src/brain/menu.rs",
+    "src/brain/suggest.rs",
+    "src/brain/reduction.rs",
+    "src/schema.sql",
+    "desktop/src/actions.rs",
+    "desktop/src/actions/draft.rs",
+    "src/brain/decisions.rs"
+  ],
+  "samples": {
+    "retries-linux.json": "67bd00a344fcc7e0394943c1a6961012760334e361fc3f22b8568fd73f3d8671",
+    "retries-mac.json": "c543e83ad67c6b019015cc035c2ef613271a1d67b8dde673d5d84fc773c3d308",
+    "../website/retry-paired.json": "a8661828d18e10dbfdd7f8509157522795781a2c1d235f844740ed231a7e7895",
+    "retry-sync.json": "2b88bbde30bc686a35f5d55fb4f8015f45567bf262192bd3f8f3d7d83b858d42",
+    "pre-retry-checks.json": "68432b9e446db2b5e7ac8a749b40f492b3aa3c091cb7ff51a72703b9047e7e86",
+    "retry-first-paired.json": "a195267d6a1d99235ca4e93ee4794fa0360e87cd1ee6cbd7358e29f4fbf7c91d",
+    "retry-tuned-paired.json": "b9baa9e6787e914abf016d7eed18c75acba42dd7853e27219188f732b2f0a2c9",
+    "first-retry-checks.json": "28edc685d665ef706009d9a249317c08fd1b2af11fe9e909b5174ed6045c4055",
+    "retry-repeat.json": "57ff19abc1236139c5f67e71ce8aa60305996dd7dc8f15c27f8652c2a9a43b7d"
+  },
+  "commands": [
+    "python3 -B tests/action_failures.py CLI --output NEW_FILE",
+    "bin/bench-requests PREVIOUS NEXT ENGINE NEW_FILE",
+    "bin/retry-results",
+    "bin/retry-results --compare PREVIOUS NEXT ENGINE NEW_FILE",
+    "bin/check-website-ui",
+    "bin/check-agents ~/.local/bin/p3code --desktop",
+    "cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored --test-threads=1",
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis"
+  ],
+  "verification": {
+    "workspace_passed": 364,
+    "integrations_passed": 24,
+    "separate_passed": 5,
+    "retry_cases_per_host": 35,
+    "example_widths": [
+      320,
+      390,
+      1390
+    ],
+    "chart_widths": [
+      390,
+      1390
+    ],
+    "mac_install": "Ad hoc local signature. Rehearsal included migration, backup and rollback.",
+    "physical_iphone": "Paired. No available Xcode tunnel."
+  },
+  "reproduction": {
+    "bin/retry-results": "2f3a3b850b97306098b57fb316b4615932418c6caf58472848e498cd033c9d42",
+    "bin/bench-requests": "d0d633cbcb5c8e9ccb368f593f8f3fe73c2fac0e92ea9dd942e096b7920715b4",
+    "bin/check-website": "747cf5011f9c7f9ffc56b6dba55afb801f215be5b8e8384dd9d8854d8c632422",
+    "bin/check-website-ui": "bc46ab83d1120850493b2bf9f45e6b80001372bf4a82f0aebd1b1d7614546896",
+    "tests/website.cjs": "7cfdee4e501c0944950a3b09fc2ccba25f152de39749a2cb257384aa34b2408a",
+    "website/index.html": "240231ddeca62111fc89a05c4de41209f2859c09933d98cd778cbcaa17d8da72",
+    "website/docs.html": "794dcabfabfd079805863e0aa4e36c1199ae8752b2974023e52e0ffe5da0e7a1",
+    "website/style.css": "543a7cc74f6e0dce340630cca90ccadb842a19a43700835605d142c62f6567d5",
+    "website/site.js": "e6e7bd3b75e95c8cd2c21631c29b71b046f980a4649612f80fd87a6bbd3033d3"
+  }
+}

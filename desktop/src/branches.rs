@@ -1,13 +1,53 @@
 use crate::{
-    Action, Change, Done, Panel, Studio, Target,
+    Action, Change, Panel, Studio, Target,
     controls::{CAPTION, Icon, LABEL, button, named, scroll},
 };
 use rune::{El, TextEdit, Tx, col, row, text};
 
+#[derive(Clone, Debug, Default)]
+pub struct Tree {
+    pub thread: i64,
+    branches: Vec<omarchycode::Branch>,
+    pub past: Vec<omarchycode::PastWork>,
+    before: Option<i64>,
+}
+
+impl Tree {
+    pub fn read(
+        store: &omarchycode::Store,
+        thread: i64,
+        after: i64,
+        before: Option<i64>,
+    ) -> omarchycode::Result<Self> {
+        let branches = if before.is_some() {
+            Vec::new()
+        } else {
+            store.branches(thread, after)?
+        };
+        let past = if after > 0 {
+            Vec::new()
+        } else {
+            store.past_work(thread, before)?
+        };
+        Ok(Self {
+            thread,
+            branches,
+            past,
+            before,
+        })
+    }
+}
+
 impl Studio {
     pub fn load_tree(&mut self, after: i64) {
         if let Some(thread) = self.active.target.thread {
-            self.write(Change::Tree(thread, after));
+            self.write(Change::Tree(thread, after, None));
+        }
+    }
+
+    pub fn load_past(&mut self, before: i64) {
+        if let Some(thread) = self.active.target.thread {
+            self.write(Change::Tree(thread, 0, Some(before)));
         }
     }
 
@@ -22,15 +62,49 @@ impl Studio {
         self.write(Change::Branch(
             id,
             version,
-            self.editing.text.clone(),
+            Some(self.editing.text.clone()),
             resend,
         ));
+    }
+
+    pub fn respond(&mut self, id: i64, version: i64, tx: &mut Tx) {
+        let Some(reply) = self
+            .active
+            .target
+            .thread
+            .and_then(|key| self.data.histories.get(&key))
+            .and_then(|h| {
+                h.messages
+                    .iter()
+                    .find(|m| m.id == id && m.version == version && m.role == "assistant")
+            })
+        else {
+            self.note = Some("The response changed. Reopen the conversation.".into());
+            return;
+        };
+        let mut chars = reply.body.trim().chars();
+        let mut excerpt: String = chars.by_ref().take(600).collect();
+        if chars.next().is_some() {
+            excerpt.push('…');
+        }
+        let quote = format!("> {}\n\n", excerpt.replace('\n', "\n> "));
+        let draft = &mut self.active.draft;
+        if quote.len().saturating_add(draft.text.len()) > omarchycode::MAX_PROMPT_BYTES {
+            self.note = Some("Shorten the draft before adding a quotation.".into());
+            return;
+        }
+        draft.set_selection(0, 0);
+        draft.insert(&quote);
+        let end = draft.text.len();
+        draft.set_selection(end, end);
+        self.draft_changed(tx);
+        self.focus_editor(tx);
     }
 
     pub fn open_branch(
         &mut self,
         thread: omarchycode::Thread,
-        prompt: Option<String>,
+        start: omarchycode::BranchStart,
         tx: &mut Tx,
     ) {
         let id = thread.id;
@@ -43,9 +117,14 @@ impl Studio {
             return;
         }
         self.active.provider = provider;
-        if let Some(prompt) = prompt {
+        if let Some(prompt) = start.prompt {
+            self.active.files = start.files;
             self.active.draft = TextEdit::new(prompt.clone());
-            self.changed(Done::Start(id, prompt), tx);
+            self.write(Change::Start(
+                self.active.target,
+                self.active.provider.clone(),
+                crate::worker::Submission::new(&self.active, prompt),
+            ));
         }
     }
 
@@ -102,34 +181,121 @@ impl Studio {
                 .child(
                     text(title)
                         .font(LABEL)
-                        .color(if current { c.accent } else { c.text })
+                        .color(if current { c.signal } else { c.text })
                         .truncate(),
                 )
                 .child(text(origin).font(CAPTION).color(c.muted).truncate()),
         )
     }
 
+    fn past_view(&self, mut list: El) -> El {
+        let c = self.data.colors;
+        if self.tree.past.is_empty() {
+            return list;
+        }
+        list = list.child(
+            text("From T3 Code")
+                .font(crate::controls::TITLE)
+                .color(c.muted)
+                .px(9.),
+        );
+        for record in self.tree.past.iter().take(25) {
+            list = list.child(self.past_row(record));
+        }
+        if self.tree.past.len() == 25
+            && let Some(last) = self.tree.past.last()
+        {
+            list = list.child(named(
+                "past-more",
+                "More history",
+                Icon::Down,
+                c,
+                Action::PastPage(last.id),
+            ));
+        }
+        list
+    }
+
+    fn past_row(&self, entry: &omarchycode::PastWork) -> El {
+        let c = self.data.colors;
+        let label = match entry.kind.as_str() {
+            "plan" => "Plan",
+            "parent" => "Parent conversation",
+            _ => "Agent",
+        };
+        let meta = format!("{label}  ·  {}", entry.status);
+        let key = format!("past-{}", entry.id);
+        if let Some(t) = &entry.link {
+            let target = Target {
+                project: t.project,
+                thread: Some(t.id),
+                parent: None,
+            };
+            return button(key, entry.detail.clone(), c, Action::Select(target))
+                .h(54.)
+                .child(self.provider_mark(&t.provider, 17.))
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .gap(5.)
+                        .child(
+                            text(entry.detail.clone())
+                                .font(LABEL)
+                                .color(c.text)
+                                .truncate(),
+                        )
+                        .child(text(meta).font(CAPTION).color(c.muted).truncate()),
+                )
+                .child(Icon::Branch.draw(15., c.muted));
+        }
+        col()
+            .key(key)
+            .padding(9.)
+            .gap(5.)
+            .child(text(meta).font(CAPTION).color(c.muted))
+            .child(text(entry.detail.clone()).font(LABEL).color(c.text).wrap())
+    }
+
     pub fn tree_view(&self) -> El {
         let c = self.data.colors;
-        let mut list = scroll("tree-list").gap(8.);
+        let mut list = scroll(format!(
+            "tree-list-{}-{}",
+            self.tree.thread,
+            self.tree.before.unwrap_or_default()
+        ))
+        .gap(8.);
         if self.pending.write {
-            return list.child(text("Loading branches…").font(LABEL).color(c.muted));
+            return list.child(text("Loading history…").font(LABEL).color(c.muted));
         }
-        if self.tree.is_empty() {
-            return list
-                .child(text("No more branches.").font(LABEL).color(c.muted))
+        list = list.child(
+            row()
+                .gap(8.)
+                .flex_wrap()
                 .child(named(
-                    "tree-start",
-                    "First page",
-                    Icon::Back,
+                    "fork-now",
+                    "Fork now",
+                    Icon::Branch,
                     c,
-                    Action::TreePage(0),
-                ));
+                    Action::Library(crate::library::Input::Snapshot(None)),
+                ))
+                .child(named(
+                    "merge-now",
+                    "Merge with…",
+                    Icon::People,
+                    c,
+                    Action::Show(Panel::Combine),
+                )),
+        );
+        list = list.child(self.history_link());
+        let branches = &self.tree.branches;
+        if branches.is_empty() && self.tree.past.is_empty() {
+            list = list.child(text("No more history.").font(LABEL).color(c.muted));
         }
-        for branch in &self.tree {
+        for branch in branches {
             list = list.child(self.branch_row(branch));
         }
-        if self.tree.first().is_some_and(|b| b.origin.is_some()) {
+        if branches.is_empty() || branches.first().is_some_and(|b| b.origin.is_some()) {
             list = list.child(named(
                 "tree-start",
                 "First page",
@@ -138,8 +304,8 @@ impl Studio {
                 Action::TreePage(0),
             ));
         }
-        if self.tree.len() == 100
-            && let Some(last) = self.tree.last()
+        if branches.len() == 100
+            && let Some(last) = branches.last()
         {
             list = list.child(named(
                 "tree-more",
@@ -149,6 +315,44 @@ impl Studio {
                 Action::TreePage(last.thread),
             ));
         }
-        list
+        self.past_view(list)
+    }
+}
+
+impl Studio {
+    /// T3 Code's work log row: a swap icon in a 24 slot, the label, then
+    /// the providers at 70% with an arrow between them.
+    pub fn handoff_divider(&self, id: i64, from: &str, to: &str) -> El {
+        let c = self.data.colors;
+        let end = |name: &str| {
+            row()
+                .center_y()
+                .gap(6.)
+                .min_w(0.)
+                .shrink()
+                .child(self.provider_mark(name, 14.))
+                .child(text(name.to_owned()).font(LABEL).color(c.text).truncate())
+        };
+        let detail = row()
+            .center_y()
+            .gap(6.)
+            .min_w(0.)
+            .shrink()
+            .group_opacity(0.7, 0.7)
+            .child(end(from))
+            .child(Icon::Forward.draw(12., c.muted))
+            .child(end(to));
+        row()
+            .w_full()
+            .max_w(self.column_width())
+            .key(format!("handoff-{id}"))
+            .center_y()
+            .gap(6.)
+            .py(2.)
+            .min_h(24.)
+            .child(row().w(24.).h(24.).center().child(Icon::Swap.draw(16., c.muted)))
+            .child(text("Context handoff").font(LABEL).color(c.muted))
+            .child(detail)
+            .help("The new branch keeps the transcript. Your next send shares recent text with this provider.")
     }
 }

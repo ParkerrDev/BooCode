@@ -1,12 +1,17 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "120",
-  "name": "pBrainCode",
+  "name": "P3 Code",
   "description": "Share tab text with local agents. Review any requested link before opening.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwqoyf45wFJrY395EFaAsplg409sN6IJ2gcfsnnmBe8iMZdo2P+DX1GzT1HTS4ElkDedqnuxikXuCNw/D7F0INNp7E1kBh3tLR3Cp3kCAp0s+4frozJ2dLamfkcY0bzBT4DZDQeUOPJg7So1CNvq7R7AUj+m/0aXDAgEIshZ9tUiq4Q/dDasaPnvLpXNUhh0oG9T6aEwrivF9rt8szZeKLHq9PkDcGGcMNreDFNtGjJbWFg1ce5e5MM00g7gTfzx9XyRqYiZnB/Brd762pPO7vf2x94VI2KEnfhyQSxxmNLokkWRoUQetJX+aQvdMX2nldA6vsbphBACIFwvgizOmpwIDAQAB",
   "icons": { "128": "icon.png" },
   "permissions": ["activeTab", "scripting", "nativeMessaging"],
   "background": { "service_worker": "worker.js", "type": "module" },
-  "action": { "default_title": "Share this tab with pBrainCode" }
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Shift+Y" }
+    }
+  },
+  "action": { "default_title": "Share this tab with P3 Code" }
 }

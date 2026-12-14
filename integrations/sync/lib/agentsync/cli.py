@@ -12,8 +12,8 @@ from pathlib import Path
 from . import hub, install, instructions, mcp, publish
 from .core import DATA_DIR, HUB, Report, SyncError, load_machine, load_state, save_state
 
-USAGE = """omarchycode tool sync status    show the last synchronization report
-omarchycode tool sync apply      synchronize with the configured trusted hub
+USAGE = """tasto tool sync status    show the last synchronization report
+tasto tool sync apply      synchronize with the configured trusted hub
 """
 
 
@@ -62,7 +62,7 @@ def show(report: Report, reached: list[str]) -> None:
 def status() -> int:
     last = load_state().get("last")
     if not last:
-        print("agent-sync has not run here yet: omarchycode tool sync apply")
+        print("agent-sync has not run here yet: tasto tool sync apply")
         return 0
     print(f"Last sync attempt {last['at']}. Hubs reached: {', '.join(last['reached']) or 'none'}")
     for line in last.get("problems", []):

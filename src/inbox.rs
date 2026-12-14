@@ -13,8 +13,8 @@ pub fn run(args: &[String]) -> Result<()> {
             use omarchycode::incidents::Destination;
             let target = match source.as_str() {
                 "omarchy" => Destination::Omarchy,
-                "pbraincode" => Destination::Code,
-                _ => bail!("Choose omarchy or pbraincode"),
+                "p3code" | "tasto" | "pbraincode" | "omarchycode" => Destination::Code,
+                _ => bail!("Choose omarchy or tasto"),
             };
             store.suggest(target, component)?.to_string()
         }
@@ -35,24 +35,22 @@ pub fn run(args: &[String]) -> Result<()> {
         [op] if op == "open" => return show(0),
         [op, id] if op == "open" => return show(store.incident(id.parse()?)?.id),
         _ => bail!(
-            "Use inbox list [--all], suggest omarchy|pbraincode COMPONENT, capture PID EXE SIGNAL, show ID, draft ID, open [ID] or dismiss ID COUNT"
+            "Use inbox list [--all], suggest omarchy|tasto COMPONENT, capture PID EXE SIGNAL, show ID, draft ID, open [ID] or dismiss ID COUNT"
         ),
     };
     writeln!(io::stdout(), "{out}")?;
     Ok(())
 }
 
-pub fn diagnose(pid: u32) -> Result<()> {
-    if let Some(item) = Store::open()?
-        .incidents(false)?
-        .iter()
-        .find(|i| i.pid == Some(pid))
-    {
-        return show(item.id);
-    }
-    open(format!(
-        "Use the omarchy-diagnose-crash skill to diagnose PID {pid} on this machine. Report evidence and suggested fixes before changing anything."
-    ))
+/// Open P3 Code with Omarchy's crash prompt and the core dump's logs in the
+/// composer, unsent. Optional facts come from the crash notification.
+pub fn diagnose(args: &[String]) -> Result<()> {
+    let pid = args
+        .first()
+        .context("Give the PID from coredumpctl list")?
+        .parse()?;
+    let fact = |i: usize| args.get(i).map(String::as_str);
+    open(omarchycode::incidents::Crash::gather(pid, fact(1), fact(2), fact(3)).prompt())
 }
 
 fn show(id: i64) -> Result<()> {

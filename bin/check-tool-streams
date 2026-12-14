@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Drive installed provider CLIs with private loopback models, disposable files and a simulated GitHub CLI."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import threading
+
+
+if __file__ != "/check.py":
+    os.execvp("bwrap", [
+        "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev",
+        "--tmpfs", "/tmp", "--dir", "/project", "--dir", "/test", "--chdir", "/project",
+        "--clearenv", "--setenv", "HOME", "/test", "--setenv", "USER", "test",
+        "--setenv", "PATH", "/test:/usr/bin", "--setenv", "OMARCHYCODE_HOME", "/test/state",
+        "--ro-bind", str(Path(sys.argv[1]).resolve(strict=True)), "/p3code",
+        "--ro-bind", str(Path(__file__).resolve()), "/check.py", "python3", "-u", "/check.py",
+    ])
+
+
+PAYLOAD = "private synthetic tool content"
+FILE = "/project/probe.txt"
+received = threading.Event()
+started = threading.Event()
+resume = threading.Event()
+interrupted = threading.Event()
+release = threading.Event()
+requests = []
+shell = {"command":"/test/gh pr create --fill"}
+
+
+class Model(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append(request["messages"])
+        if len(requests) == 1 and "Hold the first request" in json.dumps(request["messages"]):
+            started.set()
+            assert resume.wait(15)
+        if len(requests) == 2 and "/runs/707/attempts/1" in json.dumps(request["messages"]):
+            interrupted.set()
+            assert release.wait(15)
+            return
+        if PAYLOAD in json.dumps(request["messages"]):
+            received.set()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        if self.path.startswith("/v1/messages"):
+            self.anthropic(request)
+        else:
+            self.compatible(request)
+
+    def event(self, kind, **fields):
+        body = json.dumps(dict(type=kind, **fields))
+        self.wfile.write(f"event: {kind}\ndata: {body}\n\n".encode())
+        self.wfile.flush()
+
+    def anthropic(self, request):
+        self.event("message_start", message=dict(
+            id="msg_1", type="message", role="assistant", model=request["model"],
+            content=[], stop_reason=None, stop_sequence=None,
+            usage=dict(input_tokens=5, output_tokens=1)))
+        text = json.dumps(request["messages"])
+        active_read = text.rfind("Hold the first request. Read probe.txt") > text.rfind("Check next input")
+        if request.get("tools") and "tool_result" not in text and (active_read or "Check next input" not in text):
+            create = "Test simulated creation" in text and not active_read
+            self.event("content_block_start", index=0,
+                       content_block=dict(type="tool_use", id="call", name="Bash" if create else "Read", input={}))
+            self.event("content_block_delta", index=0, delta=dict(
+                type="input_json_delta", partial_json=json.dumps(shell if create else {"file_path": FILE})))
+            reason = "tool_use"
+        else:
+            self.event("content_block_start", index=0, content_block=dict(type="text", text=""))
+            for text in ["Fixture ", "reply."]:
+                self.event("content_block_delta", index=0, delta=dict(type="text_delta", text=text))
+            reason = "end_turn"
+        self.event("content_block_stop", index=0)
+        self.event("message_delta", delta=dict(stop_reason=reason, stop_sequence=None),
+                   usage=dict(output_tokens=3))
+        self.event("message_stop")
+
+    def compatible(self, request):
+        def delta(value, reason=None):
+            body = json.dumps(dict(id="msg", object="chat.completion.chunk", model=request["model"],
+                choices=[dict(index=0, delta=value, finish_reason=reason)]))
+            self.wfile.write(f"data: {body}\n\n".encode())
+
+        text = json.dumps(request["messages"])
+        if request.get("tools") and "Check next input" not in text and not any(m["role"] == "tool" for m in request["messages"]):
+            create = "Test simulated creation" in text
+            function = dict(name="shell" if create else "read", arguments=json.dumps(shell if create else {"path": FILE}))
+            call = dict(index=0, id="call", type="function", function=function)
+            delta(dict(role="assistant", tool_calls=[call]))
+            delta({}, "tool_calls")
+        else:
+            delta(dict(role="assistant", content="Fixture "))
+            delta(dict(content="reply."))
+            delta({}, "stop")
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+def invoke(*args):
+    result = subprocess.run(["/p3code", *map(str, args)], capture_output=True, text=True, timeout=45)
+    assert not result.returncode, (args, result.stderr[:500])
+    assert PAYLOAD not in result.stderr + result.stdout
+    return result
+
+
+def exercise(name, model):
+    received.clear()
+    subprocess.run([name.lower(), "--version"], check=True, timeout=10)
+    thread = int(invoke("new", 1, name).stdout)
+    invoke("model", thread, model)
+    run = invoke("send", thread, "Read probe.txt and reply.")
+    assert received.is_set(), (name, run.stderr)
+    assert run.stdout.strip() == "Fixture reply.", run.stdout
+    assert "finished" in run.stderr, run.stderr
+    if name == "Claude":
+        assert "Tool Read started" in run.stderr, run.stderr
+    user, reply = json.loads(invoke("messages", thread).stdout)
+    assert user["role"] == "user" and reply["body"] == "Fixture reply."
+    with sqlite3.connect("/test/state/state.db") as db:
+        rows = db.execute("""SELECT a.title,a.status,d.detail,d.elapsed_ms FROM activity a
+            JOIN tool_details d ON d.activity=a.id WHERE a.thread=?""", (thread,)).fetchall()
+    assert len(rows) == 1, rows
+    title, state, detail, elapsed = rows[0]
+    assert (title.lower(), state, detail) == ("read", "completed", "probe.txt"), rows
+    assert elapsed is not None
+    print(f"PASS {name} read, timing, one saved call, clean reply")
+
+
+GH = r'''#!/usr/bin/python3
+import json, sys
+from pathlib import Path
+root=Path("/test")
+case=json.loads((root/"case").read_text())
+pr=case["pr"]
+with (root/"calls").open("a") as log:
+    if sys.argv[1:]==["pr","create","--fill"]:
+        print("fixture", file=log)
+        print(f"https://github.com/demo/repo/pull/{pr}")
+        sys.exit(case["exit"])
+    assert sys.argv[1:6]==["api","--hostname","github.com","--method","GET"],sys.argv
+    path=sys.argv[6]
+    if path==f"repos/demo/repo/pulls/{pr}":
+        print("verify", file=log)
+        print(json.dumps([dict(title="Fixture PR",number=pr,detail="",status="open",head="a"*40)]))
+    elif path.startswith("repos/demo/repo/actions/runs"):
+        if "/jobs?" in path:
+            print('[{"name":"isolated job","conclusion":"failure"}]')
+        elif path.endswith("&page=1") and (root/"run").exists():
+            print((root/"run").read_text())
+        else:
+            print("[]")
+    else:
+        raise ValueError(path)
+'''
+
+
+def pr_fixture():
+    shim = Path("/test/gh")
+    shim.write_text(GH)
+    shim.chmod(0o700)
+    folder = Path("/test/.claude")
+    folder.mkdir(exist_ok=True)
+    (folder/"settings.json").write_text(json.dumps({
+        "permissions": {"allow": ["Bash(/test/gh pr create --fill)"]}}))
+    Path("/test/case").write_text(json.dumps(dict(pr=7, exit=0)))
+    invoke("alerts","enable",1,"demo/repo")
+
+
+def failure(number, run_id):
+    Path("/test/run").write_text(json.dumps([dict(
+        id=run_id, run_attempt=1, repository={"full_name": "demo/repo"},
+        status="completed", conclusion="failure", name="Fixture", head_branch="work",
+        head_sha="a"*40, updated_at="2099-01-01T00:00:00Z", pull_requests=[{"number": number}])]))
+    assert json.loads(invoke("alerts", "check").stdout)["new"] == 1
+    return f"/runs/{run_id}/attempts/1"
+
+
+def while_active(thread, number, run_id, tool, cancel=False):
+    Path("/test/run").unlink(missing_ok=True)
+    requests.clear()
+    started.clear()
+    resume.clear()
+    prompt = "Hold the first request" + (". Read probe.txt" if tool else ". Check next input")
+    with subprocess.Popen(["/p3code", "send", str(thread), prompt], text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        try:
+            assert started.wait(15), "Claude did not make the initial request"
+            marker = failure(number, run_id)
+        finally:
+            resume.set()
+        try:
+            if cancel:
+                assert interrupted.wait(12)
+                turn = json.loads(invoke("inspect", thread).stdout)["turn"]
+                invoke("stop", thread, turn)
+            out, err = child.communicate(timeout=30)
+            assert bool(child.returncode) == cancel and (cancel or out.strip() == "Fixture reply."), (out,err[:500])
+        finally:
+            if cancel:
+                release.set()
+    assert len(requests) == (2 if tool else 1), len(requests)
+    assert marker not in str(requests[0])
+    if tool:
+        assert str(requests[1]).count(marker) == 1 and "isolated job" in str(requests[1])
+    events = json.loads(invoke("alerts", "list", 1).stdout)["events"]
+    accepted = tool and not cancel
+    assert next(e for e in events if e["failure"]["run"] == run_id)["delivered"] == accepted
+    for expected in [not accepted, False]:
+        requests.clear()
+        invoke("send", thread, "Check next input")
+        assert len(requests) == 1 and (marker in str(requests)) == expected
+    assert marker not in invoke("messages", thread).stdout
+    print("PASS Claude cancelled before model response, delivery retried once" if cancel else
+          "PASS Claude active failure after tool batch" if tool else
+          "PASS Claude no-tool turn kept failure for next request without extra inference")
+
+
+def exercise_creation(name, model, number):
+    case, calls, run = (Path("/test") / key for key in ["case","calls","run"])
+    run.unlink(missing_ok=True)
+    for status in [1,0]:
+        requests.clear()
+        thread = int(invoke("new", 1, name).stdout)
+        invoke("model", thread, model)
+        case.write_text(json.dumps(dict(pr=number, exit=status)))
+        calls.write_text("")
+        response = invoke("send", thread, "Test simulated creation")
+        assert response.stdout.strip() == "Fixture reply."
+        assert calls.read_text().splitlines()==(["fixture"] if status else ["fixture","verify"]), (name, calls.read_text(),response.stderr)
+        with sqlite3.connect("/test/state/state.db") as db:
+            rows=db.execute("""SELECT a.status,d.detail FROM activity a JOIN tool_details d
+                ON d.activity=a.id WHERE a.thread=?""", (thread,)).fetchall()
+            assert len(rows)==1 and rows[0][0]==("failed" if status else "completed"),rows
+            if name=="OpenCode":
+                assert rows[0][1]==f"Exit {status}",rows
+        links=json.loads(invoke("github","links",thread).stdout)
+        if status:
+            assert not links,links
+            other=thread
+            continue
+        assert len(links)==1 and links[0]["url"]==f"https://github.com/demo/repo/pull/{number}",links
+    marker = failure(number, number+100)
+    for tid,expected in [(other,False),(thread,True),(thread,False)]:
+        requests.clear()
+        invoke("send", tid,"Check next input")
+        assert requests and (marker in str(requests))==expected,(name,tid)
+    print(f"PASS {name} failed exit ignored, verified PR, failure delivered once in owner input")
+    if name == "Claude":
+        while_active(thread, number, 507, True)
+        while_active(thread, number, 607, False)
+        while_active(thread, number, 707, True, cancel=True)
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    os.environ.update(ANTHROPIC_API_KEY="dummy", ANTHROPIC_BASE_URL=base,
+                      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", OPENCODE_DISABLE_MODELS_FETCH="1")
+    Path(FILE).write_text(PAYLOAD)
+    local = dict(npm="@ai-sdk/openai-compatible", name="Test",
+                 options=dict(baseURL=base+"/v1", apiKey="dummy"), models=dict(test=dict(name="Test")))
+    Path("opencode.json").write_text(json.dumps(dict(provider=dict(local=local))))
+    exercise("Claude", "claude-sonnet-4-6")
+    exercise("OpenCode", "local/test")
+    pr_fixture()
+    exercise_creation("Claude", "claude-sonnet-4-6",7)
+    exercise_creation("OpenCode","local/test",8)
+    server.shutdown()

@@ -4,10 +4,13 @@ use rune::{TextEdit, Tx};
 #[derive(Clone, Copy)]
 pub enum PaneAction {
     Show(Panel),
+    Reply(i64, i64),
+    Fork(i64, i64),
     Zoom,
     InsertPath,
+    File(crate::files::Input),
     Send,
-    Stop,
+    Stop(std::thread::ThreadId),
 }
 
 pub const SLOTS: [u8; 4] = [1, 2, 3, 4];
@@ -18,6 +21,10 @@ pub struct Pane {
     pub target: Target,
     pub provider: String,
     pub draft: TextEdit,
+    pub files: Vec<omarchycode::DraftFile>,
+    pub quotes: Vec<crate::citations::Draft>,
+    pub organizer: bool,
+    pub queue: crate::outbox::Queue,
 }
 
 impl Pane {
@@ -27,7 +34,20 @@ impl Pane {
             target,
             provider,
             draft: TextEdit::default(),
+            files: Vec::new(),
+            quotes: Vec::new(),
+            organizer: false,
+            queue: crate::outbox::Queue::default(),
         }
+    }
+    pub fn organizing(&self) -> bool {
+        self.organizer && omarchycode::organize::triggered(&self.draft.text)
+    }
+    pub fn has_draft(&self) -> bool {
+        self.composing() || !self.queue.is_empty()
+    }
+    pub fn composing(&self) -> bool {
+        !self.draft.text.is_empty() || !self.files.is_empty() || !self.quotes.is_empty()
     }
     pub fn prompt(&self) -> String {
         format!("pane-{}/prompt", self.number)
@@ -69,14 +89,20 @@ impl Studio {
         self.activate(number);
         match action {
             PaneAction::Show(panel) => self.show(panel, tx),
+            PaneAction::Reply(id, v) => self.respond(id, v, tx),
+            PaneAction::Fork(id, v) => self.write(crate::Change::Branch(id, v, None, false)),
             PaneAction::Zoom => self.zoom(tx),
+            PaneAction::File(input) => self.file_action(input, tx),
             PaneAction::InsertPath => self.choose_path(tx),
             PaneAction::Send => self.submit(),
-            PaneAction::Stop => {
-                if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id)) {
+            PaneAction::Stop(worker) => {
+                if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id))
+                    && job.handle.thread().id() == worker
+                    && job.hold.is_none()
+                {
                     job.stop();
+                    self.focus_editor(tx);
                 }
-                self.focus_editor(tx);
             }
         }
     }
@@ -163,6 +189,17 @@ impl Studio {
             ..Target::blank(self.active.target.project)
         };
         let pane = self.resume(number, target, provider);
+        self.mount_split(pane, tx);
+    }
+
+    pub fn fresh_side_chat(&mut self, tx: &mut Tx) {
+        let Some(number) = self.vacancy() else { return };
+        let target = Target::blank(self.active.target.project);
+        self.mount_split(Pane::new(number, target, self.active.provider.clone()), tx);
+    }
+
+    fn mount_split(&mut self, pane: Pane, tx: &mut Tx) {
+        let number = pane.number;
         self.others.insert(number, pane);
         self.expanded = false;
         self.focus_pane(number, tx);
@@ -171,10 +208,27 @@ impl Studio {
         SLOTS.into_iter().find(|n| self.pane(*n).is_none())
     }
 
+    pub fn launch_agent(&mut self, name: String) {
+        if name.is_empty() {
+            self.panel = Some(Panel::Settings);
+            self.section = crate::settings::Page::Providers;
+        } else if self.data.overview.providers.iter().any(|p| p.name == name) {
+            self.launch_draft(String::new());
+            if self.active.target.thread.is_none()
+                && !self.active.has_draft()
+                && self.active.target.parent.is_none()
+            {
+                self.active.provider = name;
+            }
+        } else {
+            self.note = Some("That provider is no longer enabled.".into());
+        }
+    }
+
     pub fn launch_draft(&mut self, initial: String) {
         if self.active.target.thread.is_some()
             || self.active.target.parent.is_some()
-            || !self.active.draft.text.is_empty()
+            || self.active.has_draft()
         {
             let target = Target::blank(self.active.target.project);
             if let Some(number) = self.vacancy() {
@@ -204,7 +258,8 @@ impl Studio {
         if self.others.is_empty() || self.panel.is_some() {
             return;
         }
-        if self.pane(number).is_some_and(|p| !p.draft.text.is_empty()) {
+        self.restore_held(number);
+        if self.pane(number).is_some_and(Pane::has_draft) {
             self.note = Some("This pane has an unsent draft. Clear it or send it first.".into());
             return;
         }
@@ -231,8 +286,10 @@ impl Studio {
     }
 
     fn replace_pane(&mut self, next: Pane) {
+        self.restore_held(self.active.number);
         let mut old = std::mem::replace(&mut self.active, next);
-        if !old.draft.text.is_empty() {
+        if old.has_draft() {
+            old.queue.pause();
             old.draft.focused = false;
             self.drafts.push(old);
         }
@@ -257,7 +314,8 @@ impl Studio {
         }
         if self.active.target != target {
             let slot = self.active.number;
-            if !self.active.draft.text.is_empty()
+            self.restore_held(slot);
+            if self.active.has_draft()
                 && self.drafts.len() >= DRAFT_LIMIT
                 && !self.drafts.iter().any(|p| p.matches(slot, target))
             {
@@ -339,6 +397,7 @@ impl Studio {
             return;
         }
         self.active.draft = TextEdit::new(content);
+        self.draft_changed(tx);
         self.focus_editor(tx);
     }
 }
