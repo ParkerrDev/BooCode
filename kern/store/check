@@ -13,3 +13,4 @@ trap 'rm -rf "$build"' EXIT
 STORE_TMP="$build" python3 -B "$here/compare.py" "$build/store" "$here/reference"
 STORE_TMP="$build" python3 -B "$here/replay.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/writes.py" "$build/store" "$KERN_TREE"
+STORE_TMP="$build" python3 -B "$here/revisions.py" "$build/store" "$KERN_TREE"

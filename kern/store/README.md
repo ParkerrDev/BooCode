@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py and writes.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py and revisions.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -86,6 +86,47 @@ A failed validation leaves even a torn log untouched. Storage failures after
 the append can leave an uncertain commit. The tests simulate truncation.
 Physical power loss remains untested. The writer rejects exhausted signed ids and versions.
 
+### Undo, redo and conditional edits
+
+| Command | Rust call |
+| --- | --- |
+| `store DIR edit MESSAGE VERSION` with the new body on stdin | `Store::revise_if_unchanged(message, version, Some(body))` |
+| `store DIR undo MESSAGE [VERSION]` | `Store::undo` or `Store::revise_if_unchanged(message, version, None)` |
+| `store DIR redo MESSAGE [VERSION]` | `Store::redo` with the optional version |
+
+Omitting the version skips the version check. A supplied version must
+equal the replayed message version, initially zero. The exclusive lock
+covers replay, the running-thread and version checks, history changes and
+the single synced KTL1 append. Stale calls fail before body validation or
+history lookup. Success is silent. A refused revision exits 2 and writes
+the error to stderr.
+
+Undo pops the newest revision for that message and saves the current
+text for redo. Redo moves text in the opposite direction. A new edit after
+undo discards that message's redo stack. Restores use the saved text
+directly, including historical whitespace. A same-body restore still moves
+history and runs the title and reusable prompt rules. Only a changed body
+advances the message version, clears its session and, for non-error rows,
+invalidates the affected contexts. Forked messages have independent history.
+Their source and branch origin stay intact.
+
+[The Rust example](../../examples/store_reference/revisions.rs) creates a
+real fork, runs 36 calls and checks that no rejected write committed.
+[The freezer](freeze_revisions.py) compares all 87 imported tables between
+checkpoints. The first record in `reference/revisions.ktl` prepares the
+fixture from `reference/store`. The remaining 19 records hold just the
+changed rows after each successful Rust call. `reference/revisions.txt`
+contains the command, hex input and Rust outcome, separated by tabs.
+
+[The revision check](revisions.py) starts a fresh process for each call,
+replays the entire log and compares all changed tables after each commit.
+It checks interleaved histories, repeated undo and redo, a divergent edit,
+parent and child contexts, an error row, a fork, sessions and catalog order.
+It compares the final parent and fork transcripts. All 17 refusals must
+match Rust's error text and preserve every log byte, including a torn tail.
+Four writers race the same version for each of edit, undo and redo. Each
+race must yield one commit and three stale-version errors.
+
 ### Title and history writes
 
 `store DIR title THREAD MESSAGE` reads text from stdin and changes only the
@@ -118,7 +159,7 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 
 ### Reproducing the checks
 
-The Rust baseline is `bf27a81` with its locked dependencies. Run on x86-64
+The Rust baseline is `b367e01` with its locked dependencies. Run on x86-64
 Linux with a checkout of Kern containing 364b3e3 and 133c6d7. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task needs only its directory and the native tables and log.
@@ -127,7 +168,8 @@ The standalone task needs only its directory and the native tables and log.
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
 bin/guard cargo test --locked --test workspace edit_undo_and_catalog_survive_restart -- --exact
 bin/guard cargo test --locked --test workspace t3_import_preserves_local_edits_and_skips_incomplete_rows -- --exact
-bin/guard cargo clippy --locked -p omarchycode --all-targets --all-features -- -D warnings
+bin/guard cargo test --locked --test workspace -- a_stale_editor_cannot_undo_or_overwrite_another_clients_change redo_is_persistent_ordered_and_rejects_a_stale_or_diverged_editor
+bin/guard cargo clippy --locked --example store_reference --example store_import -- -D warnings
 bin/guard python3 -B tests/boundaries.py
 bin/guard kern/store/refresh --check
 bin/guard kern/store/check
@@ -172,5 +214,6 @@ uses tag 6.
 
 ## Next
 
-1. Undo, redo and conditional revisions.
-2. Compaction (under the exclusive lock, as `forms/log.md` describes), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.
+Compaction under the exclusive lock, then schema changes, history search
+and recovery. Compare each with Rust on the same inputs, including corrupt
+and locked stores.

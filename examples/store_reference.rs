@@ -5,6 +5,9 @@
 //! `<case>.out` file per case and `cases.txt` into OUT. Answers are Kern
 //! table bodies: a header line, one line per row, text in JSON string
 //! syntax, `~` for null and 0 or 1 for booleans.
+#[path = "store_reference/revisions.rs"]
+mod revisions;
+
 use anyhow::{Context, Result, ensure};
 use omarchycode::{Message, Store, Thread};
 use rusqlite::{Connection, functions::FunctionFlags, params};
@@ -489,5 +492,6 @@ fn main() -> Result<()> {
     edit_cases(&store, out)?;
     connect(home)?.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     fs::copy(home.join("state.db"), home.join("edited.db"))?;
-    message_cases(&store, out)
+    message_cases(&store, out)?;
+    revisions::freeze(&store, out)
 }
