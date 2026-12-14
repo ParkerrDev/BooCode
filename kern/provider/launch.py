@@ -1,7 +1,8 @@
 """Send native launch records and compare the child's observations to Rust."""
 from difflib import unified_diff
 from pathlib import Path
-from struct import pack
+from struct import pack, unpack_from
+from tempfile import TemporaryFile
 import subprocess
 import sys
 
@@ -171,6 +172,72 @@ def invalid(files):
     return len(cases) + 2
 
 
+def preview_traces():
+    cases = [
+        ("claude", "split", ["π", "draft\n"]),
+        ("claude", "tools", []),
+        ("claude", "missing", ["draft only"]),
+        ("codex", "live", ["preview"]),
+        ("codex", "approval", []),
+        ("codex", "tools", []),
+        ("grok", "complete", ["I'll read the file.", "exact", " reply"]),
+        ("grok", "permission", ["I need to edit a file.", "declined"]),
+        ("grok", "foreign", ["only", " this 🦀"]),
+    ]
+    for provider, case, deltas in cases:
+        root = BASE / provider / case
+        root.mkdir(parents=True)
+        child = HERE / ("grok_fixture.py" if provider == "grok" else "fixture.py")
+        data = packet(roots=[root], prompt=case + ' "π"\n')
+        p = subprocess.run([RUN, provider, child, "5000", "--preview"], input=data, env={},
+                           cwd=BASE, capture_output=True, timeout=8)
+        trace = (HERE / "reference" / f"{provider}-{case}.out").read_bytes()
+        assert (p.returncode, p.stdout) == (int(case == "missing"), trace), (provider, case, p)
+        expected = bytearray()
+        offset = 0
+        for text in deltas:
+            body = text.encode()
+            expected.extend(pack("<II", offset, len(body)) + body)
+            offset += len(body)
+        assert p.stderr == expected, (provider, case, p.stderr)
+    print(f"ok   preview ({len(cases)} unchanged Rust traces, only assistant deltas)")
+
+
+def preview_limits():
+    child = BASE / "deltas"
+    child.write_text("""#!/usr/bin/python3 -I
+import json
+import sys
+case = sys.stdin.read()
+texts = ["a" * 4087 + "🦀" + "b" * 70000] if case == "bytes" else ["π"] * 513
+for text in texts:
+    print(json.dumps(dict(type="stream_event", event=dict(delta=dict(type="text_delta", text=text)))))
+print('{"type":"result","subtype":"success","result":"confirmed"}')
+""")
+    child.chmod(0o700)
+    for case, expected in (("bytes", "a" * 4087 + "🦀" + "b" * (65536-4091)), ("frames", "π" * 512)):
+        # A file gives deterministic writable polls throughout the cap test.
+        with TemporaryFile(dir=BASE) as sink:
+            p = subprocess.run([RUN, "claude", child, "5000", "--preview"], input=packet(prompt=case),
+                               env={}, cwd=BASE, stdout=subprocess.PIPE, stderr=sink, timeout=8)
+            assert p.returncode == 0 and p.stdout.endswith(b"confirmed 9:confirmed\nidle\n")
+            sink.seek(0)
+            raw = sink.read(69633)
+        assert len(raw) <= 69632
+        pos = 0
+        prefix = bytearray()
+        while pos < len(raw):
+            offset, size = unpack_from("<II", raw, pos)
+            pos += 8
+            assert offset == len(prefix) and 1 <= size <= 4088 and pos + size <= len(raw)
+            part = raw[pos:pos+size]
+            part.decode("utf-8")
+            prefix.extend(part)
+            pos += size
+        assert prefix == expected.encode(), (case, len(prefix))
+    print("ok   preview (UTF-8 frame boundary, byte and frame caps)")
+
+
 BASE.mkdir()
 for folder in [*ROOTS, HOME, STAGED]:
     folder.mkdir()
@@ -183,3 +250,5 @@ for (provider, case), reference in references.items():
     compare(provider, case, files, reference)
 boundaries()
 print(f"ok   launch ({len(references)} Rust traces, {invalid(files)} invalid records, limits, cancellation)")
+preview_traces()
+preview_limits()
