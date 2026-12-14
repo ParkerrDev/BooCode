@@ -197,7 +197,7 @@ strings in place so a long reply needs only one copy.
 Starter buttons fit one row. Histories are idle,
 unpaged and free of live jobs. The comparisons cover geometry, text widths,
 picks and editor snapshots. They do not establish parity for color, opacity,
-rich text, glyph placement or every label. Edit history,
+rich text, glyph placement or every label. Persistent undo history,
 attachments, quotes, inspector, other pages and popups remain open.
 
 ## Pointer checks
@@ -263,9 +263,53 @@ allocates the field buffer to match its 1 MiB text arena so scanning
 never starts partway through a long grapheme. `grapheme_test.py` compares
 six live keyboard actions at 228 carets with the Rust capture, including
 the selection, removed bytes and surviving text. Visual bidi movement,
-IME, soft-line motion, undo and submit remain open.
+IME, soft-line motion and submit remain open.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
+
+### Undo and redo
+
+Ctrl+Z and Ctrl+Shift+Z dispatch command 11 with `z` and modifier 2 or
+3. Both use the normal private autosave path. Event 12 accepts one typed
+scalar, including a space or a multibyte character. Event 14 remains a
+paste. Each editor retains up to 128 changes and 1 MiB of changed UTF-8
+bytes, as in Rune `30b9bd6` (`rune-edit/src/history.rs`). Each step stores
+the replaced and inserted spans, the directed selection before the edit
+and the caret afterward. Undo and redo check the expected length and span
+before applying a step. New edits drop redo. Empty stacks do nothing.
+
+Typing continues across spaces and title switches. Adjacent Backspace
+and Delete operations join each other and subsequent typing. Deletion
+after typing starts another step. Motion, pointer selection, Select All,
+undo and redo close the run. Paste and Shift+Enter each stand alone
+because `desktop/src/view.rs` inserts the newline programmatically.
+
+`undo_test.py` replays all 86 actions from [the Rust split editor](reference/split-black.undo.kn)
+through both batch and live input. It compares every draft, active pane,
+anchor and focus, including reversed multibyte selections, combining
+marks, emoji, two independent stacks and editing after undo. Additional
+checks cover pointer placement, the 128-step limit, the byte budget,
+malformed keys and nine damaged history blocks. The captures use the
+same guarded reference command as the scenes.
+
+The host requests query 28 with modifier 1 for a workspace change. The
+original length-prefixed session is followed by a second private block
+up to 4,208,744 bytes. Its size and row count precede one entry per
+thread in the original order. Each entry holds a 64-bit thread id, then
+32-bit step count, cursor, run state and byte length, then packed changes.
+Each change has seven 32-bit words followed by removed and inserted text.
+The replacement task checks thread ids and replays both directions in
+scratch space before showing its first frame. Query 28 with modifier 0
+and the original `--resume` path still transfer only current drafts.
+
+The live test reorders threads, replaces an empty pane, opens a split,
+and preserves both stacks and the active typing run on surviving threads.
+A new occupant starts empty. If restoring text would exceed the 256 KiB
+shared draft and update budget, undo or redo stays pending until retried
+with space available. The check fills the budget, frees another editor
+and retries. Closed threads and process restarts discard history. Private
+autosave exports only the current text and selection. Applying a recovered
+draft starts a fresh stack.
 
 ## Offline window
 

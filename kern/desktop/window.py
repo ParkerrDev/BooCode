@@ -342,6 +342,8 @@ def run(scene, recovery=None):
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
         if flags & Gdk.ModifierType.CONTROL_MASK:
+            if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+                return dispatch(11, 2 + shift, 0, 0, "z")
             if keyval == Gdk.KEY_a:
                 return dispatch(11, 2, 0, 0, "a")
             if editable and not captured:
@@ -362,9 +364,9 @@ def run(scene, recovery=None):
             return dispatch(keys[keyval], shift)
         char = Gdk.keyval_to_unicode(keyval)
         if 32 <= char <= 126:
-            return dispatch(14 if char == 32 else 12, 0, 0, 0, chr(char))
+            return dispatch(12, 0, 0, 0, chr(char))
         if char > 126 and chr(char).isprintable():
-            return dispatch(14, 0, 0, 0, chr(char))
+            return dispatch(12, 0, 0, 0, chr(char))
         return False
 
     def activate(app):

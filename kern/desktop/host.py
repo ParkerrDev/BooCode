@@ -131,10 +131,13 @@ class Window:
         return action, tuple(map(int, args))
 
     def handover(self):
-        self.request(28, 0, 0, 0, "")
+        self.request(28, 1, 0, 0, "")
+        return self._block(40, 262296) + self._block(8, 4208744)
+
+    def _block(self, minimum, maximum):
         prefix = self.task.stdout.read(4)
         size = int.from_bytes(prefix, "little")
-        if len(prefix) != 4 or not 40 <= size <= 262296:
+        if len(prefix) != 4 or not minimum <= size <= maximum:
             raise ValueError("Invalid editor state size.")
         data = prefix + self.task.stdout.read(size - 4)
         if len(data) != size:
@@ -180,7 +183,17 @@ def deadline(task):
 @contextmanager
 def connect(scene, *, preview=None, state=None):
     with scene_file(scene, preview) as (path, handles):
-        cmd = [HERE / "build/desktop", path, "--live" if state is None else "--resume"]
+        mode = "--live" if state is None else "--resume"
+        if state is not None:
+            end = int.from_bytes(state[:4], "little")
+            if not 40 <= end <= min(len(state), 262296):
+                raise ValueError("Invalid workspace handover size.")
+            if end < len(state):
+                size = int.from_bytes(state[end:end+4], "little")
+                if not 8 <= size <= 4208744 or end + size != len(state):
+                    raise ValueError("Invalid editor history size.")
+                mode = "--resume-edits"
+        cmd = [HERE / "build/desktop", path, mode]
         child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, pass_fds=handles)
     with child as task:

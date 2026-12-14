@@ -39,6 +39,10 @@ def reopen(scene, catalog, body):
         assert source.action(16, len(body)) == ("fits", ())
         source.send(14, 0, 0, 0, body.decode())
         assert source.record()[1] == b"ab" + body
+        source.send(11, 2, 0, 0, "z")
+        assert source.record()[1] == b"abc" and (source.anchor, source.focus) == (3, 2)
+        source.send(11, 3, 0, 0, "z")
+        assert source.record()[1] == b"ab" + body
         assert source.action(16, 131072) == ("limit", ())
 
 
@@ -79,6 +83,16 @@ def revision(scene):
             with closing(catalog.page(*catalog.change(w, "copy"))) as copied:
                 assert copied.window.record(1)[1] == body + b" local"
                 assert copied.window.record(2)[1] == b"other window"
+                # Identical text in the next editor cannot use the
+                # previous draft's stack, even when its bytes match.
+                q = copied.window
+                q.send(32, 1)
+                q.send(11, 2, 0, 0, "a")
+                q.send(14, 0, 0, 0, "other window")
+                q.send(32, 0)
+                q.send(32, 2)
+                q.send(11, 2, 0, 0, "z")
+                assert q.record()[1] == b"other window"
             assert source.editors() == before
     reopen(scene, catalog, body + b" local")
     with closing(catalog.page()) as page:
