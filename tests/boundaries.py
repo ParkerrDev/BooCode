@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-CLASSES = ('Packaging', 'Platform binding', 'Extension glue', 'Proof', 'Dev tool',
+CLASSES = ('Kern', 'Packaging', 'Platform binding', 'Extension glue', 'Proof', 'Dev tool',
            'Documentation', 'Belongs in Rust')
 
 

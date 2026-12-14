@@ -1,6 +1,6 @@
 # Platform boundaries
 
-P3 Code's application logic, rendering, orchestration, storage, device sync
+The shipping build's application logic, rendering, orchestration, storage, device sync
 and integrated services are Rust. The core, CLI and terminal are in
 [`src`](../src), the Rune desktop is in [`desktop`](../desktop), the gateway
 and iPhone client are in [`remote`](../remote), and the lazy MCP proxy,
@@ -18,6 +18,8 @@ decides, so specific rows come before general ones.
 
 ## Classes
 
+- **Kern** implements the [rewrite](../kern). The Rust build supplies the
+  reference behavior while the two versions run side by side in tests.
 - **Packaging** builds, installs, signs, upgrades or describes the product.
   It runs once from a checkout or an update package, or it is an asset.
 - **Platform binding** is a format or entry point that the host dictates:
@@ -31,6 +33,16 @@ decides, so specific rows come before general ones.
 - **Documentation** is prose, screenshots and recorded evidence.
 - **Belongs in Rust** is run-time product logic that is still outside Rust.
   Each one is open.
+
+## Kern port
+
+| Files | Class | Purpose |
+| --- | --- | --- |
+| `kern/*/reference/*` | Dev tool | Frozen inputs, outputs, font metrics and imported tables for comparisons with Rust. |
+| `kern/*.kn` | Kern | Application source, including the desktop layout, domain rules and native storage. |
+| `kern/check`, `kern/*/check`, `kern/env.sh`, `kern/store/refresh`, `kern/*.py` | Dev tool | Build the port, compare it with Rust, refresh fixtures and inventory Rune calls. |
+| `kern/desktop/.gitignore` | Packaging | Keep local desktop builds out of version control. |
+| `kern/rune-needs.md`, `kern/rune-needs/usage.txt` | Documentation | Rune features and their use in the Rust desktop. |
 
 ## Runs while P3 Code is in use
 
