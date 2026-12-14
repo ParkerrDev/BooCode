@@ -1931,6 +1931,52 @@ a branch eligible, so copying always requires an explicit choice. The
 two stores still commit separately. Next, compare handoff counts on
 the desktop and terminal using the same long histories and attachments.
 
+### What crosses a provider handoff, December 14
+
+At `c04449c09bc88abd4f014482f1f18c1d3c1a8e6e`, the desktop and terminal
+use the [same Slop code](../kern/accounts/transfer.kn) to count branch
+messages and files, preview text context and read the launch setting.
+The desktop rechecks the counts, mode and prior selection before changing
+panes. A changed file count, launch setting or profile prevented a stale
+choice. The desktop now offers the stock OpenCode preset. A synthetic
+child received the preserved draft. Adding a usage file made that
+preset save only and prevented delivery.
+
+The [four Rust captures](../kern/accounts/reference/transfer.out) each
+used 45 messages, an attached file and a two-line private draft. Both
+interfaces matched every full request digest and saved the same transfer
+counts. Neither sent a file. Each branch retained its own file record.
+Byte counts below cover the history portion of the text request.
+
+| History | Messages shared | Bytes shared |
+| --- | ---: | ---: |
+| Short messages | 32 | 848 |
+| Long messages | 29 | 96,205 |
+| Last message with 40,000 four-byte characters | 1 | 98,301 |
+| Errors only | 0 | 0 |
+
+On published Slop `7790686d2a5d858bc051ba5b19024f2956132db1`,
+`slop` and `kern` produced identical renderers, desktop pickers and
+nine terminal executables. The guarded desktop suite, account suite,
+fresh Rust account captures and terminal provider PTYs passed. The
+terminal binaries matched those tested on `54e79ac`. Clippy for the
+new example, formatting, ShellCheck and inventory passed. GTK, real
+providers and devices were outside this run.
+
+In [50 alternating pairs](../kern/desktop/README.md#choose-a-provider)
+against `7b5d861` with the same compiler, median desktop picker reads
+in ms were 0.528 to 0.521 for short messages, 1.665 to 1.855 for long
+messages, 1.691 to 2.014 for the oversized message and 0.547 to 0.542
+for errors. Timings include process startup and pipes, excluding paint.
+On disk the terminal median for 50 opens with 64 choices was 3.189 ms.
+Moving down took 0.126 ms.
+
+A1-T11 remains partial. The new preview still builds a request to count
+history. Next, avoid this extra work and repeat the matched timings.
+Private and shared commits remain separate. Sending attachments, live
+Grok results, multiple Codex launches and official sign-in from the
+picker still need evidence.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
