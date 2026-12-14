@@ -1,0 +1,175 @@
+  proc claudePart(i,assistant) {
+    let at=parts[i].type.start;
+    let n=parts[i].type.length;
+    detailLen=0;
+    if assistant==1 && same(at,n,put(lit,0,"tool_use"))==1 {
+      if parts[i].name.length<=0 { return 12; }
+      titleLen=label(parts[i].name.start,parts[i].name.length);
+      copybytes(title,0,cleaned,0,titleLen);
+      if is(title,titleLen,"Read") || is(title,titleLen,"read") || is(title,titleLen,"Write") ||
+         is(title,titleLen,"write") || is(title,titleLen,"Edit") || is(title,titleLen,"edit") {
+        detailLen=filename(parts[i].input.file_path.start,parts[i].input.file_path.length);
+      }
+      return activity(parts[i].id.start,parts[i].id.length,1);
+    }
+    if assistant==0 && same(at,n,put(lit,0,"tool_result"))==1 {
+      titleLen=put(title,0,"Tool");
+      var state=2;
+      if parts[i].is_error.kind==3 || rows[0].tool_use_result.exitCode!=0 { state=3; }
+      if rows[0].tool_use_result.interrupted.kind==3 { state=5; }
+      return activity(parts[i].tool_use_id.start,parts[i].tool_use_id.length,state);
+    }
+    return 0;
+  }
+
+  proc claudeTools(assistant) {
+    if rows[0].message.content.kind!=6 { return 0; }
+    let n=rows[0].message.content.length;
+    if decodeMore(rows[0].message.content.start,n)!=0 { return 19; }
+    try let count=json(parts,text,cursor,nested,0,n) else { return 11; }
+    var i=0;
+    while i<count && i<len(parts) {
+      let code=claudePart(i,assistant);
+      if code!=0 { return code; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Store costs as microdollars. Accept nonnegative fixed-point amounts.
+  proc cost(at,n,kind) {
+    if kind!=2 || n<=0 || text[at]==45 { say("?"); return 0; }
+    var i=at;
+    var value=0;
+    var places=6;
+    var fraction=0;
+    while i<at+n {
+      let b=text[i];
+      if b==46 {
+        fraction=1;
+      } else {
+        if b<48 || b>57 || places==0 || value>1000000000000 { return 19; }
+        value=value*10+b-48;
+        places=places-fraction;
+      }
+      i=i+1;
+    }
+    while places>0 {
+      if value>1000000000000 { return 19; }
+      value=value*10;
+      places=places-1;
+    }
+    number(1,value);
+    byte(1,10);
+    return 0;
+  }
+
+  proc earlier(i,j) {
+    let a=models[i].name.length;
+    let b=models[j].name.length;
+    var n=a;
+    if b<n { n=b; }
+    let diff=cmpbytes(text,models[i].name.start,text,models[j].name.start,n);
+    if diff<0 || (diff==0 && a<b) { return 1; }
+    return 0;
+  }
+
+  proc listed() {
+    if rows[0].modelUsage.kind!=5 { return 0; }
+    let n=rows[0].modelUsage.length;
+    if decodeMore(rows[0].modelUsage.start,n)!=0 { return -1; }
+    try let count=jsonmap(models,text,cursor,nested,0,n) else { return -1; }
+    if count>len(models) { return -1; }
+    var used=0;
+    var i=0;
+    while i<count {
+      if bit(models[i].present,18u)==18u {
+        var j=used;
+        while j>0 && earlier(i,order[j-1])==1 { order[j]=order[j-1]; j=j-1; }
+        order[j]=i;
+        used=used+1;
+      }
+      i=i+1;
+    }
+    return used;
+  }
+
+  proc usage() {
+    let n=listed();
+    if n<0 { return 19; }
+    if n>0 {
+      write(1,lit,0,put(lit,0,"usage "));
+      number(1,n);
+      byte(1,10);
+      var j=0;
+      while j<n {
+        let i=order[j];
+        if setModel(models[i].name.start,models[i].name.length)!=0 { return 19; }
+        modelName();
+        counts(models[i].inputTokens,models[i].cacheReadInputTokens,models[i].cacheCreationInputTokens,
+               models[i].outputTokens,0u);
+        if cost(models[i].costUSD.start,models[i].costUSD.length,models[i].costUSD.kind)!=0 { return 19; }
+        j=j+1;
+      }
+      return 0;
+    }
+    if bit(rows[0].present,256u)==0u { say("usage 0"); return 0; }
+    say("usage 1");
+    modelName();
+    if bit(rows[0].usage.present,9u)==9u {
+      counts(rows[0].usage.input_tokens,rows[0].usage.cache_read_input_tokens,
+             rows[0].usage.cache_creation_input_tokens,rows[0].usage.output_tokens,0u);
+    } else {
+      byte(1,63);
+      byte(1,32);
+    }
+    return cost(rows[0].total_cost_usd.start,rows[0].total_cost_usd.length,rows[0].total_cost_usd.kind);
+  }
+
+  proc firstRequest() {
+    if bit(rows[0].event.message.usage.present,1u)==0u { return 0; }
+    let a=rows[0].event.message.usage.input_tokens;
+    let b=rows[0].event.message.usage.cache_read_input_tokens;
+    let c=rows[0].event.message.usage.cache_creation_input_tokens;
+    let limit=18446744073709551615u;
+    if a<=limit-b && a+b<=limit-c { return context(a+b+c); }
+    return 0;
+  }
+
+  proc claude() {
+    borrow e = rows {
+      let at=e[0].type.start;
+      let n=e[0].type.length;
+      if n<=0 { return 12; }
+      if same(at,n,put(lit,0,"system"))==1 || same(at,n,put(lit,0,"command_lifecycle"))==1 {
+        if same(at,n,put(lit,0,"system"))==1 && same(e[0].subtype.start,e[0].subtype.length,put(lit,0,"init"))==1 {
+          return setModel(e[0].model.start,e[0].model.length);
+        }
+        return 0;
+      }
+      if finished==1 { return 14; }
+      if same(at,n,put(lit,0,"assistant"))==1 { return claudeTools(1); }
+      if same(at,n,put(lit,0,"user"))==1 { return claudeTools(0); }
+      if same(at,n,put(lit,0,"stream_event"))==1 {
+        if measured==0 && same(e[0].event.type.start,e[0].event.type.length,put(lit,0,"message_start"))==1 {
+          return firstRequest();
+        }
+        if same(e[0].event.delta.type.start,e[0].event.delta.type.length,put(lit,0,"text_delta"))==1 {
+          return preview(e[0].event.delta.text.start,e[0].event.delta.text.length);
+        }
+      }
+      if same(at,n,put(lit,0,"result"))==1 {
+        if e[0].subtype.length<=0 { return 12; }
+        if same(e[0].subtype.start,e[0].subtype.length,put(lit,0,"success"))==0 || e[0].is_error.kind==3 {
+          return 15;
+        }
+        size=e[0].result.length;
+        if size<=0 { return 12; }
+        if size>len(answer) { return 13; }
+        copybytes(answer,0,text,e[0].result.start,size);
+        finished=1;
+        return usage();
+      }
+    }
+    return 0;
+  }

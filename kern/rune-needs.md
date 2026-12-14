@@ -8,11 +8,10 @@ upstream revision `6310d14246e7dc3955f74990ef5604388c18e086`. The P3 pin is 6,20
 commits behind it on a separate history line (P3's pin is a dated commit from
 2026-12-12, Kern's from 2026-12-14). Pieces below note where the two differ.
 
-Kern Rune pieces are pure i64 functions with external laws. A host (C on GTK, AppKit or
-Win32) owns the element tree, text buffers and drawing, and calls a Kern module for
-decisions. Each piece's interface is documented in its `rune/<piece>/README.md` in the
-Kern tree. Library sources are joined into one module source; function names carry the
-piece's prefix so they do not collide.
+The host owns the element tree, shaping and drawing. Rune in Kern supplies
+pure decisions with external laws and bounded tasks for rows, paragraphs and
+windows. Each public interface lives in its own Rune README. The
+[desktop mapping and checks](rune-needs/README.md) stay here.
 
 The survey script is [rune-needs/survey.py](rune-needs/survey.py). It counts every
 `rune::` and `rune_kit_core::` path and every builder method of Rune's element type that
@@ -25,13 +24,13 @@ sidebar, panels). P2 is secondary or host-only.
 
 | Need | Where P3 uses it | Kern `rune/` today | Priority |
 | --- | --- | --- | --- |
-| Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 60 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `flex` resolves two children, `layout` centers a pair, `aspect` transfers a ratio | P0: an N-child line is missing |
-| Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `text` maps caret offsets; `justify` fits lines; shaping and measuring stay with the host | P0: greedy line breaking is missing |
-| Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `edit` (two carets, snapping), `ime`, `clipboard`, `text` offsets | P0: the key to caret and deletion step and field scrolling are missing |
-| Scroll containers: default and stick to bottom, scroll anchoring, scroll to an offset or a key with a margin, center a highlighted row, tail gap, scroll source | `reading.rs` (conversation), `find.rs`, `citations/jump.rs`, `minimap.rs`, 7 lists with `ScrollSpec::default()` | `scroll` reveals and centers one row; `damage` copies regions | P0: stick to bottom and anchoring are missing |
+| Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 60 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `line` resolves a forward line with bounds, margins, gaps and fractional factors | P0, integrate with tree measurement |
+| Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `greedy` wraps shaped atoms, `text` maps caret offsets and `justify` fits lines | P0, host shaping and selection |
+| Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `field` handles keys and edits, `field_scroll` shifts text and reveals the caret | P0, wire into focus and IME |
+| Scroll containers: default and stick to bottom, scroll anchoring, scroll to an offset or a key with a margin, center a highlighted row, tail gap, scroll source | `reading.rs` (conversation), `find.rs`, `citations/jump.rs`, `minimap.rs`, 7 lists with `ScrollSpec::default()` | `scroll` reveals and centers a row, `stick` handles settling and anchoring | P0, spring transitions remain |
 | Pointer and keyboard routing: press, secondary press, drag with phases and click count, hover, cursor, focus order, key events with modifiers | `grid.rs` dividers, `sidebar.rs`, `presets`, `minimap/controls.rs`, every button | `routing` (press cancel, capture, gestures), `focus`, `controls` | P1: double click count and drag deltas need a check |
-| Overlays: pinned layers, popovers placed against an anchor with side, alignment, gap and fit, modal layers, tooltips (`help`) | `references.rs`, `models/browse.rs`, `view.rs` dialogs, `experiments.rs`, 36 files use `help` | none | P0 |
-| Virtualized list with variable row heights | Not called directly at P3's pin; the conversation stream is a scroll column. Long threads need it for speed | none | P1 |
+| Overlays: pinned layers, popovers placed against an anchor with side, alignment, gap and fit, modal layers, tooltips (`help`) | `references.rs`, `models/browse.rs`, `view.rs` dialogs, `experiments.rs`, 36 files use `help` | `anchor` handles placement and fit | P0, host layers remain |
+| Virtualized list with variable row heights | Not called directly at P3's pin; the conversation stream is a scroll column. Long threads need it for speed | `virtual` selects visible and overscan rows with spacers | P1, integrate measured heights |
 | SVG icons: path data with M L H V Q C S A Z, absolute and relative, stroked 1.65 wide with round caps on a 24 unit box | `controls.rs` (63 icons), `identity.rs` provider marks | `paint` draws strokes; the compiler's `icon` form reads straight outlines | P1: path parsing, arcs and curve flattening are missing |
 | Markdown documents (`rune_kit_core::Markdown`, `MarkdownStyle`, `markdown::find`, highlights, folding search) | `view.rs` prose, `find/index.rs`, `find/view.rs`, `citations/selection.rs` | none | P1: block scanning first, inline spans later |
 | Color: sRGB from an integer, hex, alpha, mix, luminance | `theme.rs`, `identity.rs`, `statistics.rs`, 17 files | `color` parses hex and interpolates in linear light | P1: luminance check |
@@ -62,11 +61,11 @@ interface in the piece's README in the Kern tree.
 | Need | State | Kern piece | Kern commit |
 | --- | --- | --- | --- |
 | Text field key step | done: keys, caret and word motion, Backspace clusters, single-caret edits | `rune/field` | 4acfdab |
-| Field scrolling | open | | |
+| Field scrolling | single-line shift and per-axis reveal | `rune/field_scroll` | 49d700e, 76da79e |
 | Popover placement | done: `anchored`, `anchored_fit`, `anchored_round`, margin | `rune/anchor` | ef205a9 |
 | Stick to bottom and anchoring | done: settle offset, follow bit, anchor scan, tail gap; spring-decided shrinks flagged | `rune/stick` | 32937f8 |
-| N-child flex line | open | | |
-| Greedy line breaking | open | | |
+| N-child flex line | one forward line, up to 4096 children | `rune/line` | ce2410c |
+| Greedy line breaking | shaped atoms with regular, explicit and emergency breaks | `rune/greedy` | 5f912a7 |
 | SVG path data | open | | |
 | Markdown blocks | open | | |
-| Virtualized list window | open | | |
+| Virtualized list window | flat visible and overscan ranges and spacers | `rune/virtual` | de65d6f |

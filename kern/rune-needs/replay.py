@@ -1,0 +1,164 @@
+"""Compare the shared layout tasks to Rune and the Rust desktop's frozen boxes."""
+import argparse
+from hashlib import sha256
+import os
+from pathlib import Path
+from struct import iter_unpack
+import subprocess
+import sys
+import tomllib
+from tempfile import TemporaryDirectory
+
+from desktop.compare import milli, rune_boxes
+from rune.harness import ROOT, TARGETS
+from rune.line.cases import encode, rows
+from rune.line.test_line import DIGEST, source
+
+HERE = Path(__file__).resolve().parent
+RUNE = ROOT / "rune"
+PIN = "30b9bd61eef04f10d510a97c65446ed38aa895b8"
+PANES = HERE / "reference/panes.kn"
+
+
+def output(*cmd, data=b""):
+    return subprocess.run(cmd, input=data, capture_output=True, check=True, timeout=60).stdout
+
+
+def pane_rows():
+    # grid.rs multiplies the share by 100. The limits below are synthetic.
+    for width in (240, 680, 1154, 1420):
+        for shares in ((25, 50, 25), (10, 20, 30, 40), (1, 99)):
+            items = [(160*64, 80*64, (300 if i == 0 else 1200)*64, share*1024, 1024, 0, 0)
+                     for i, share in enumerate(shares)]
+            yield encode(width*64, 6*64, items)
+
+
+def frozen_panes(binary):
+    lines = ["table panes {", "  sample child extent_bits origin_bits"]
+    for case, data in enumerate(pane_rows()):
+        for i, (width, x) in enumerate(iter_unpack("<II", output(binary, data=data))):
+            lines.append(f"  {case} {i} {width} {x}")
+    return "\n".join([*lines, "}", ""])
+
+
+def scene_rows(scene):
+    reference = HERE.parent / "desktop/reference"
+    boxes, _ = rune_boxes(reference / f"{scene}.boxes.kn")
+    state = (reference / f"{scene}.kn").read_text().split("table window {")[1]
+    width, _, rail, _, sidebar = map(int, state.splitlines()[2].split()[:5])
+    def fixed(w):
+        return (w, 0, -1, 0, 0, 0, 0)
+
+    fill = (0, 0, -1, 1024, 1024, 0, 0)
+    show = sidebar and width >= 900000
+    children = [("workspace/main", fill)]
+    if show:
+        children.insert(0, ("workspace/project-sidebar", fixed(rail*64//1000)))
+    yield boxes, 0, width*64//1000, 0, children
+    if show:
+        base = "workspace/project-sidebar/rail/"
+        title = base + "rail-title/"
+        actions = base + "#2/"
+        brand = sum(round(36*w*64/146) for w in (176, 183))
+        button = fixed(32*64)
+        inner = rail*64//1000 - (5+24)*64
+        yield boxes, 18, inner-12*64, 9, [
+            (title+"#0", fixed(brand)), (title+"#1", fill), (title+"sidebar", button)]
+        yield boxes, 12, inner, 4, [
+            (actions+"new", fill), (actions+"prompts", button), (actions+"models", button)]
+
+
+def desktop(command):
+    count = 0
+    for scene in ("chat-black", "chat-light", "compact-black"):
+        for boxes, origin, width, gap, children in scene_rows(scene):
+            raw = encode(width, gap*64, [child for _, child in children])
+            result = subprocess.run(command, input=raw, capture_output=True, check=True, timeout=5)
+            assert not result.stderr
+            for (path, _), (w, x) in zip(children, iter_unpack("<ff", result.stdout), strict=True):
+                _, left, _, size, _ = boxes[path]
+                actual = milli(round((origin+x)*64)), milli(round(w*64))
+                if actual != (left, size):
+                    raise AssertionError((scene, path, actual, (left, size)))
+                count += 1
+    return count
+
+
+def check_desktop(folder):
+    src = folder / "desktop_line.kn"
+    src.write_text(source())
+    for fixture in (PANES, RUNE/"greedy/reference.kn", RUNE/"virtual/reference.kn"):
+        output(ROOT/"kern-cross", "check", fixture)
+    expected = [tuple(map(int, line.split()[2:])) for line in PANES.read_text().splitlines()[2:-1]]
+    assert len(expected) == 36
+    data = b"".join(pane_rows())
+    for arch, runner in TARGETS:
+        binary = folder / arch
+        subprocess.run([ROOT / "kern-cross", "build", src, "--target", arch, "--io",
+                        "-o", binary], check=True, timeout=30)
+        actual = output(*runner, binary, data=data)
+        assert list(iter_unpack("<II", actual)) == expected
+        count = desktop([*runner, binary])
+        assert count == 17
+        print(arch, count, "desktop boxes and", len(expected), "pane boxes", flush=True)
+
+
+def verify_rust(folder):
+    # Use already built, locked desktop dependencies. Never write to that target.
+    deps = Path(os.environ.get("P3_DESKTOP_DEPS",
+                Path.home()/".cache/p3-agents/desktop/target/debug/deps"))
+    def probe(area, names):
+        flags = []
+        for name in names:
+            libraries = list(deps.glob(f"lib{name}-*.rlib"))
+            if len(libraries) != 1:
+                raise ValueError(f"expected one {name} build in {deps}, got {len(libraries)}")
+            lib, = libraries
+            depinfo = deps / (lib.stem[3:] + ".d")
+            if name.startswith("rune_") and str(checkout/"crates") not in depinfo.read_text():
+                raise ValueError(f"wrong Rune build in {depinfo}")
+            if name == "taffy" and "/taffy-0.15.1/" not in depinfo.read_text():
+                raise ValueError(f"wrong Taffy build in {depinfo}")
+            flags.extend(["--extern", f"{name}={lib}"])
+        exe = folder / area
+        subprocess.run(["rustc", "+stable", "--edition=2024", "-L", f"dependency={deps}",
+                        *flags, RUNE/area/"oracle.rs", "-o", exe], check=True, timeout=90)
+        return exe
+
+    checkout, = (Path.home()/".cargo/git/checkouts").glob(f"rune-*/{PIN[:7]}")
+    if output("git", "-C", checkout, "rev-parse", "HEAD").decode().strip() != PIN:
+        raise ValueError("wrong Rune checkout")
+    line = probe("line", ["rune_taffy", "taffy"])
+    assert frozen_panes(line) == PANES.read_text()
+    assert sha256(output(line, data=b"".join(encode(*r) for r in rows()))).hexdigest() == DIGEST
+    greedy = probe("greedy", ["rune_text", "rune_core", "parley"])
+    fresh = output(sys.executable, RUNE/"greedy/freeze.py", data=output(greedy))
+    assert fresh == (RUNE/"greedy/reference.kn").read_bytes()
+    for area in ("field_scroll", "virtual"):
+        fresh = output(sys.executable, RUNE/area/"capture.py", checkout)
+        assert fresh == (RUNE/area/"reference.kn").read_bytes()
+    print("Rust references match", PIN, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rust", action="store_true")
+    args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("checks require Python assertions")
+    packages = tomllib.loads((HERE.parents[1]/"Cargo.lock").read_text())["package"]
+    rune, = [pkg for pkg in packages if pkg["name"] == "rune"]
+    if not rune["source"].endswith("#" + PIN):
+        raise SystemExit("check the desktop Rune revision")
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        if args.rust:
+            verify_rust(folder)
+        for test in ("line/test_line", "greedy/test_greedy", "field_scroll/test_offset",
+                     "virtual/test_virtual"):
+            subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)
+        check_desktop(folder)
+
+
+if __name__ == "__main__":
+    main()
