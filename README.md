@@ -737,10 +737,29 @@ Files are stored inside the private database in plaintext. The archive
 accepts regular files up to 64 MiB from the adjacent attachments directory.
 Check the unavailable count for missing files. A failed import rolls back
 as one transaction. Export never overwrites an existing file. Activity
-summaries are historical. Live jobs, original provider sessions, raw tool
-output and pending decisions remain in T3. Ctrl+G offers **Open in T3**
-for the current project, and `p3code t3` passes arguments to an installed
-T3 CLI. The two applications keep separate histories.
+summaries are historical.
+
+Every import also records unfinished T3 work, and none of it runs here.
+Queued and running turns, requests waiting for an answer, side effects in
+flight, goals, background tasks and planned continuations after a usage
+limit arrive as **paused** records. A later import marks each one with
+T3's final status once T3 finishes it. Provider sessions arrive as
+references you can resume in the provider's own CLI. Scheduled tasks keep
+their title, prompt and timing but stay paused, and webhook tokens stay in
+T3. Settings and thread or project fields without a P3 Code equivalent are
+kept as data and counted.
+
+```sh
+p3code t3-work THREAD           # plans, agents, sessions and paused work
+p3code t3-schedules [PROJECT]
+p3code t3-unsupported           # what still needs T3, by settings key or field
+p3code t3-state thread|project ID
+```
+
+[What still requires T3](docs/decisions.md#what-still-requires-t3) lists
+each remaining dependency and why. Ctrl+G offers **Open in T3** for the
+current project, and `p3code t3` passes arguments to an installed T3 CLI.
+The two applications keep separate histories.
 
 This is an early replacement. Full T3 feature parity, automatic network
 pairing, integrated terminal emulation, native PR workflows, background

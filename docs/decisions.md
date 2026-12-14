@@ -145,6 +145,70 @@ including all WAL files. Restore the backed-up database and profile and
 window files together into a private directory at the same path. Keep
 post-import work in the saved store until the recovery is verified.
 
+## Outstanding T3 work and sessions
+
+Every import, with or without `--archive`, reads unfinished work in the
+same read-only snapshot and the same write transaction as the history.
+A failure anywhere rolls all of it back, and a process killed inside the
+transaction leaves the workspace as it was.
+
+- Open work becomes a `paused` record in `t3_work`, which grants no
+  permission to act. The kinds are `run` (queued, preparing, starting,
+  running or waiting turns), `request` (approvals and questions still
+  waiting), `effect` (pending or running outbox entries), `goal` (goals
+  not yet complete), `background` (provider background tasks) and
+  `resume` (an automatic continuation planned after a usage limit
+  resets). A queued turn's prompt is already in the imported history.
+  It is never sent again, and no effect is replayed.
+- A later import gives a paused record T3's final status once T3 reports
+  it finished, such as `completed`, `resolved` or `succeeded`. Work that
+  leaves T3 without a status, such as a finished background task,
+  becomes `closed`. If T3 reopens an item, the record returns to paused.
+  A record is never deleted, so nothing disappears silently.
+- Each provider thread becomes a `session` record. It is `resumable` when
+  T3 stored a native ID made of letters, digits and `-_.:`, and
+  `unavailable` otherwise. Codex and Claude records include the command
+  that resumes them in the provider's own CLI. P3 Code continues an
+  imported conversation from its imported history, not from the native
+  session. A session that moves to another conversation in T3 stops the
+  import for review.
+- Scheduled tasks go to `t3_schedules` with their title, prompt, timing,
+  mode, model selection, T3 enabled flag and run count. A webhook trigger
+  is recorded as present, but its token and secret are not copied. A task
+  that moves to another project stops the import for review.
+- Thread and project fields without a P3 Code equivalent are kept in
+  `t3_thread_state` and `t3_project_state`. Guest share links are counted
+  but not copied. `t3_unsupported` counts each such field and, with
+  `--config`, each settings key that is not applied. The inventory is
+  rebuilt from the source on every import.
+- A repeat `--config` import reports `stale_settings` when T3's settings
+  changed after the first stored snapshot. The snapshot and every local
+  setting stay as they are.
+
+## What still requires T3
+
+| State | Why it stays in T3 | Visible in P3 Code |
+| --- | --- | --- |
+| Running and queued turns | The provider process belongs to T3. Resending would repeat side effects. | `run` records, paused |
+| Waiting approvals and questions | Only the T3 provider turn that asked can receive the answer. | `request` records, paused |
+| Outbox side effects in flight | Only T3 can finish or roll back its own checkpoints, turns and cleanups. | `effect` records, paused |
+| Background tasks | The processes run under T3's provider runtime. P3 Code cannot attach to them. | `background` records, paused |
+| Continuations after a usage limit | P3 Code never continues a conversation automatically. | `resume` records, paused |
+| Goals | P3 Code has no goal runner yet. | `goal` records, paused |
+| Scheduled tasks and webhooks | P3 Code has no scheduler, and webhook credentials are not copied. | `t3-schedules` |
+| Provider-native sessions | P3 Code drives providers from its own history. | `session` records, resumable in the provider CLI |
+| Pins, settling, snoozes, branches, pull request links, runtime and interaction modes, lineage | No equivalent fields yet. | `t3-state`, `t3-unsupported` |
+| Project scripts, icons, default models, pins and archives | Scripts are executable and are not installed. The rest has no equivalent yet. | `t3-state project`, `t3-unsupported` |
+| Desktop settings, keybindings, provider instance commands and other unmapped settings keys | Shortcuts and commands are never installed from an import. | `t3-unsupported` with `--config` |
+| Settings changed after the first snapshot | The first snapshot is kept so that later local changes survive. | `stale_settings` in the report |
+| File checkpoints, context handoffs, run nodes, raw provider events and MCP app context | These reference T3's snapshot store and live runtime. Activity summaries are imported instead. | Not imported |
+| Pull request review progress, guest shares, sign-in sessions, pairing links and peer environment links | Review state belongs to T3's interface, and the rest are credentials. | Not imported |
+
+A T3 conversation whose Codex or Claude session also exists under
+`~/.codex` or `~/.claude` can be imported a second time by the native
+importers as a separate conversation. The session records make the pair
+visible, but the importers do not merge them yet.
+
 ## Restore terminals and desktop windows independently
 
 - Opening a second terminal used to overwrite the global pane list. Reuse
