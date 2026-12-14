@@ -16,6 +16,7 @@ threads messages thread_models thread_effort thread_folders thread_speed
 conversation_branches thread_merges message_versions context_versions revisions
 prompts provider_transfers transfer_details prompt_models message_citations
 attachments reply_turns live_turns
+redo_edits organization_plans github_links panes
 """.split())
 
 
