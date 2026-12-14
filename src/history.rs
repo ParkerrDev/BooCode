@@ -6,10 +6,15 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 mod archive;
+mod pending;
 mod preferences;
+mod schedules;
+mod unsupported;
 mod work;
 pub use archive::{Activity, Attachment};
 pub use preferences::T3Preferences;
+pub use schedules::Schedule;
+pub use unsupported::Unsupported;
 pub use work::PastWork;
 
 const MAX_THREAD_MESSAGES: u32 = 1_000_000;
@@ -25,6 +30,16 @@ pub struct ImportReport {
     pub events: usize,
     pub worktrees: usize,
     pub incomplete: usize,
+    /// Provider-native sessions added or changed, kept as resumable references.
+    pub sessions: usize,
+    /// Outstanding T3 work added as paused, or closed because T3 finished it.
+    pub outstanding: usize,
+    /// Scheduled tasks added or changed. P3 Code never runs them.
+    pub schedules: usize,
+    /// Settings keys and fields that still need T3, counted once each.
+    pub unsupported: usize,
+    /// Settings documents that changed in T3 after the first stored snapshot.
+    pub stale_settings: usize,
 }
 
 impl Store {
@@ -67,8 +82,14 @@ impl Store {
             let mut report = ImportReport::default();
             if let Some(data) = &config {
                 report.configurations = data.store(db)?;
+                report.stale_settings = data.stale(db)?;
+                data.record_unsupported(db)?;
             }
             threads(&read, db, &files, &mut report, config.as_ref())?;
+            report.sessions = pending::sessions(&read, db)?;
+            report.outstanding = pending::outstanding(&read, db)?;
+            report.schedules = schedules::import(&read, db)?;
+            report.unsupported = unsupported::import(&read, db)?;
             if archive {
                 report.events = archive::activity(&read, db)?;
                 report.work = work::import(&read, db)?;

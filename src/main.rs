@@ -112,7 +112,10 @@ Usage: p3code [COMMAND]
                                 Save and edit read plain text from stdin
   preferences [apply]           Show model and display preferences or read a revised snapshot from stdin
   import-t3 DATABASE [--archive] [--config]  Copy history, files and preferences
-  t3-work THREAD [BEFORE]       Read archived plans and related T3 agents
+  t3-work THREAD [BEFORE]       Read plans, agents, sessions and paused T3 work
+  t3-schedules [PROJECT]        List paused T3 scheduled tasks
+  t3-unsupported                List T3 settings and fields kept only as data
+  t3-state thread|project ID    Show preserved T3 state for one record
   activity THREAD [BEFORE]      Page through historical events
   attachments MESSAGE           List files on a message
   export-file ID NEW_PATH       Save one archived file
@@ -480,9 +483,8 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         }
         "find" => json!(store.find_threads(&args.join(" "))?),
         "prompts" => json!(store.prompts(&args.join(" "))?),
-        "import-t3" | "activity" | "attachments" | "export-file" | "t3-work" => {
-            archive(store, cmd, args)?
-        }
+        "import-t3" | "activity" | "attachments" | "export-file" | "t3-work" | "t3-schedules"
+        | "t3-unsupported" | "t3-state" => archive(store, cmd, args)?,
         "settings" => workspace_settings(store, args)?,
         "provider" | "account" => {
             add(store, cmd, args)?;
@@ -726,6 +728,9 @@ fn archive(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
         }
         "activity" => json!(store.activity(id()?, args.get(1).map(|v| v.parse()).transpose()?)?),
         "t3-work" => json!(store.past_work(id()?, args.get(1).map(|v| v.parse()).transpose()?)?),
+        "t3-schedules" => json!(store.t3_schedules(args.first().map(|v| v.parse()).transpose()?)?),
+        "t3-unsupported" => json!(store.t3_unsupported()?),
+        "t3-state" => json!(store.t3_state(first()?, arg(args, 1)?.parse()?)?),
         "attachments" => json!(store.attachments(id()?)?),
         "export-file" => {
             store.export_attachment(id()?, Path::new(arg(args, 1)?))?;
