@@ -1,0 +1,613 @@
+# Window-local text queue. A host supplies monotonic milliseconds and
+# collision-free handles for route and predecessor identities.
+include "text/props/white_space.kn"
+
+task {
+  buf header[256];
+  buf response[384];
+  buf literal[24];
+  buf incoming[262145];
+  var line;
+  var cursor;
+  var verb;
+  var now;
+  var clock_ms;
+  var pane;
+  var thread;
+  var key;
+  var arg1;
+  var route;
+  var after;
+  var size;
+  var terminal;
+  var serial;
+
+  # Physical slots map to stable state. A move never copies a timer.
+  words slot[5];
+  words identity[5];
+  words phase[5];
+  words token[5];
+  words started[5];
+  words following[5];
+  words stopping[5];
+  words gate[5];
+  words version[5];
+  words draft_version[5];
+  words retry[5];
+  words count[5];
+  words running[5];
+  words selected[5];
+  var p;
+  var base;
+
+  # Four groups of twelve slices: composer, job, nine queue entries,
+  # one scratch. The ninth is reserved for unsent recovery.
+  buf body[12582960];
+  words length[48];
+  words destination[48];
+  words previous[48];
+  words awaiting[48];
+
+  proc offset(r) { return r*262145; }
+
+  proc next_id() {
+    if serial==9223372036854775807 { fail("send: identity space exhausted"); }
+    serial=serial+1;
+    return serial;
+  }
+
+  proc set_text(r) {
+    copybytes(body,offset(r),incoming,0,size);
+    length[r]=size;
+    return 0;
+  }
+
+  proc copy_row(dst,src) {
+    copybytes(body,offset(dst),body,offset(src),length[src]);
+    length[dst]=length[src];
+    destination[dst]=destination[src];
+    previous[dst]=previous[src];
+    awaiting[dst]=awaiting[src];
+    return 0;
+  }
+
+  proc draft_changed() {
+    draft_version[p]=next_id();
+    retry[p]=0;
+    destination[base]=0;
+    previous[base]=0;
+    awaiting[base]=0;
+    return 0;
+  }
+
+  proc clear_draft() {
+    length[base]=0;
+    return draft_changed();
+  }
+
+  proc changed() {
+    version[p]=next_id();
+    if count[p]==0 { running[p]=0; selected[p]=0; }
+    if selected[p]>=count[p] && count[p]>0 { selected[p]=count[p]-1; }
+    return 0;
+  }
+
+  proc pause() {
+    running[p]=0;
+    return changed();
+  }
+
+  proc remove(i) {
+    var j=i;
+    while j+1<count[p] {
+      copy_row(base+2+j,base+3+j);
+      j=j+1;
+    }
+    count[p]=count[p]-1;
+    return changed();
+  }
+
+  proc idle() {
+    phase[p]=0;
+    token[p]=0;
+    following[p]=0;
+    stopping[p]=0;
+    length[base+1]=0;
+    destination[base+1]=0;
+    previous[base+1]=0;
+    return 0;
+  }
+
+  # Terminal keeps a pending follow-up in the queue until release.
+  proc queued_timer() {
+    if terminal==1 && following[p]==1 && phase[p]<4 { return 1; }
+    return 0;
+  }
+
+  proc put_back(bound) {
+    if count[p]>=9 { fail("send: no recovery slot"); }
+    var i=count[p];
+    while i>0 {
+      copy_row(base+2+i,base+1+i);
+      i=i-1;
+    }
+    copy_row(base+2,base+1);
+    if bound==0 { destination[base+2]=0; previous[base+2]=0; }
+    count[p]=count[p]+1;
+    selected[p]=0;
+    return pause();
+  }
+
+  # A failed checkout or unsent job cannot overwrite newer typing.
+  proc recover(unsent) {
+    if queued_timer()==1 { pause(); return idle(); }
+    if terminal==1 && phase[p]<4 { return idle(); }
+    if length[base]>0 || (terminal==0 && unsent==1 && following[p]==1) {
+      var bound=following[p];
+      if terminal==1 { bound=1; }
+      put_back(bound);
+    } else {
+      copy_row(base,base+1);
+      draft_changed();
+      retry[p]=token[p];
+      pause();
+    }
+    return idle();
+  }
+
+  proc width(i) {
+    if body[i]<128 { return 1; }
+    if body[i]<224 { return 2; }
+    if body[i]<240 { return 3; }
+    return 4;
+  }
+
+  proc blank(i) {
+    let n=width(i);
+    var c=body[i];
+    if n==4 { return 0; }
+    if n==3 { c=((c-224)*64+body[i+1]-128)*64+body[i+2]-128; }
+    if n==2 { c=(c-192)*64+body[i+1]-128; }
+    if is_white_space(c) { return 1; }
+    return 0;
+  }
+
+  # 0 invalid, 1 ordinary, 2 local command, 3 organizer trigger.
+  proc classify(r) {
+    if length[r]>131072 { return 0; }
+    var i=offset(r);
+    let end=i+length[r];
+    while i<end && blank(i)==1 { i=i+width(i); }
+    if i==end { return 0; }
+    let first=i;
+    while i<end && blank(i)==0 { i=i+width(i); }
+    let n=i-first;
+    if (n==put(literal,0,"/brain") || n==put(literal,0,"/github")) &&
+       cmpbytes(body,first,literal,0,n)==0 { return 2; }
+    if n==put(literal,0,"$organize-threads") && cmpbytes(body,first,literal,0,n)==0 { return 3; }
+    return 1;
+  }
+
+  proc saving(is_follow) {
+    phase[p]=1;
+    following[p]=is_follow;
+    token[p]=next_id();
+    return put(response,0,"save");
+  }
+
+  proc arm() {
+    phase[p]=2;
+    started[p]=now;
+    return put(response,0,"held");
+  }
+
+  proc advance() {
+    if running[p]==0 || count[p]==0 { return put(response,0,"idle"); }
+    if gate[p]!=0 { pause(); return put(response,0,"paused"); }
+    if destination[base+2]==0 { pause(); return put(response,0,"review"); }
+    let result=saving(1);
+    if terminal==1 { selected[p]=0; return arm(); }
+    copy_row(base+1,base+2);
+    remove(0);
+    return result;
+  }
+
+  proc enqueue(kind) {
+    if kind==2 { return put(response,0,"command"); }
+    if count[p]>=8 { return put(response,0,"full"); }
+    if terminal==0 && (stopping[p]==1 || phase[p]<4 ||
+        (phase[p]==4 && following[p]==1)) { return put(response,0,"busy"); }
+    if count[p]==0 && phase[p]>=4 && stopping[p]==0 { running[p]=1; }
+    let row=base+2+count[p];
+    copy_row(row,base);
+    destination[row]=route;
+    previous[row]=after;
+    if phase[p]==4 { awaiting[row]=token[p]; }
+    if terminal==1 && queued_timer()==0 { selected[p]=count[p]; }
+    count[p]=count[p]+1;
+    changed();
+    clear_draft();
+    return put(response,0,"queued");
+  }
+
+  proc start(again) {
+    if arg1!=draft_version[p] { return put(response,0,"stale"); }
+    if again==1 {
+      if key==0 || key!=retry[p] || phase[p]!=0 { return put(response,0,"stale"); }
+    } else {
+      if key!=token[p] { return put(response,0,"stale"); }
+    }
+    let kind=classify(base);
+    if kind==0 { return put(response,0,"invalid"); }
+    if gate[p]!=0 { return put(response,0,"blocked"); }
+    if terminal==1 && phase[p]==2 && following[p]==0 {
+      phase[p]=3;
+      return put(response,0,"ready");
+    }
+    if terminal==1 && following[p]==0 && (phase[p]==1 || phase[p]==3) { return put(response,0,"busy"); }
+    if kind==2 && phase[p]==0 && (terminal==0 || count[p]==0) {
+      return put(response,0,"local");
+    }
+    if route==0 { return put(response,0,"target"); }
+    if phase[p]!=0 || (terminal==1 && count[p]>0 && again==0) { return enqueue(kind); }
+    if count[p]>=9 { return put(response,0,"full"); }
+    let job=base+1;
+    if terminal==0 { copy_row(job,base); clear_draft(); }
+    destination[job]=route;
+    previous[job]=after;
+    retry[p]=0;
+    return saving(0);
+  }
+
+  # Verify the captured destination only when a saved release is requested.
+  # The caller must repeat this check inside its eventual transaction.
+  proc release() {
+    var row=base+1;
+    if queued_timer()==1 { row=base+2; }
+    if route!=destination[row] || after!=previous[row] {
+      let mismatch=route!=destination[row];
+      recover(1);
+      if mismatch { return put(response,0,"route"); }
+      return put(response,0,"intervening");
+    }
+    if terminal==1 {
+      if following[p]==1 {
+        copy_row(base+1,base+2);
+        remove(0);
+      } else {
+        let job=base+1;
+        copybytes(body,offset(job),body,offset(base),length[base]);
+        length[job]=length[base];
+        clear_draft();
+      }
+    }
+    phase[p]=4;
+    return put(response,0,"released");
+  }
+
+  proc acknowledge() {
+    if arg1==0 || arg1==previous[base+1] { return put(response,0,"invalid"); }
+    var i=0;
+    while i<count[p] {
+      let r=base+2+i;
+      var follow=0;
+      if terminal==0 && following[p]==0 {
+        if awaiting[r]==token[p] { follow=1; }
+      } else {
+        if previous[r]==previous[base+1] { follow=1; }
+      }
+      if follow==1 && destination[r]!=0 { previous[r]=arg1; }
+      awaiting[r]=0;
+      i=i+1;
+    }
+    phase[p]=5;
+    return put(response,0,"active");
+  }
+
+  proc finish(success) {
+    if success==0 || stopping[p]==1 {
+      if running[p]==1 { pause(); }
+      if terminal==0 && success==0 && stopping[p]==0 && length[base]==0 {
+        copy_row(base,base+1);
+        draft_changed();
+        retry[p]=token[p];
+      }
+      idle();
+      return put(response,0,"idle");
+    }
+    idle();
+    return advance();
+  }
+
+  proc left() {
+    if phase[p]==1 { return 3000; }
+    if phase[p]!=2 && phase[p]!=3 { return 0-1; }
+    let elapsed=clock_ms-started[p];
+    if elapsed>=3000 { return 0; }
+    return 3000-elapsed;
+  }
+
+  proc job_event() {
+    if key==0 || key!=token[p] { return put(response,0,"stale"); }
+    if is(header,verb,"stop") {
+      if phase[p]<4 {
+        if queued_timer()==1 { pause(); idle(); }
+        else { recover(0); }
+        return put(response,0,"cancelled");
+      }
+      if stopping[p]==1 { return put(response,0,"stale"); }
+      stopping[p]=1;
+      pause();
+      return put(response,0,"stopping");
+    }
+    if phase[p]<4 {
+      if is(header,verb,"cancel") || is(header,verb,"failed") {
+        if queued_timer()==1 && is(header,verb,"cancel") && length[base]==0 {
+          copy_row(base,base+2);
+          draft_changed();
+          remove(0);
+        }
+        recover(0);
+        return put(response,0,"cancelled");
+      }
+      if is(header,verb,"saved") && phase[p]==1 { return arm(); }
+      if gate[p]!=0 && (is(header,verb,"tick") || is(header,verb,"now") ||
+         is(header,verb,"release")) {
+        if queued_timer()==1 && left()==0 { pause(); idle(); return put(response,0,"paused"); }
+        return put(response,0,"blocked");
+      }
+      if phase[p]==2 && (is(header,verb,"tick") || is(header,verb,"now")) {
+        if is(header,verb,"tick") && left()>0 { return put(response,0,"held"); }
+        phase[p]=3;
+        return put(response,0,"ready");
+      }
+      if phase[p]==3 && is(header,verb,"release") { return release(); }
+    }
+    if phase[p]==4 {
+      if is(header,verb,"ack") { return acknowledge(); }
+      if is(header,verb,"reject") { recover(1); return put(response,0,"recovered"); }
+    }
+    if phase[p]==5 {
+      if is(header,verb,"done") { return finish(1); }
+      if is(header,verb,"error") { return finish(0); }
+    }
+    return put(response,0,"stale");
+  }
+
+  # Opening an editor revokes the timer before the host shows the text.
+  # The queue version returned here guards a later replacement.
+  proc begin_edit(i) {
+    selected[p]=i;
+    if terminal==0 && phase[p]>0 && phase[p]<4 {
+      put_back(1);
+      idle();
+      selected[p]=i+1;
+      return 0;
+    }
+    if queued_timer()==1 { idle(); }
+    return pause();
+  }
+
+  proc amend(i) {
+    if terminal==0 && phase[p]>0 && phase[p]<4 && (following[p]==0 || count[p]>=9) {
+      return put(response,0,"busy");
+    }
+    if is(header,verb,"begin") {
+      begin_edit(i);
+      return put(response,0,"editing");
+    }
+    set_text(base+11);
+    let kind=classify(base+11);
+    if kind==0 { return put(response,0,"invalid"); }
+    if kind!=1 { return put(response,0,"command"); }
+    begin_edit(i);
+    set_text(base+2+selected[p]);
+    return put(response,0,"paused");
+  }
+
+  proc queue_event() {
+    if key!=version[p] || count[p]==0 { return put(response,0,"stale"); }
+    if gate[p]!=0 { return put(response,0,"blocked"); }
+    if is(header,verb,"pause") {
+      if queued_timer()==1 { idle(); }
+      pause();
+      return put(response,0,"paused");
+    }
+    if is(header,verb,"resume") {
+      if running[p]==1 || stopping[p]==1 { return put(response,0,"busy"); }
+      running[p]=1;
+      changed();
+      if phase[p]==0 { return advance(); }
+      return put(response,0,"queued");
+    }
+    if arg1>=count[p] { return put(response,0,"index"); }
+    if is(header,verb,"amend") || is(header,verb,"begin") { return amend(arg1); }
+    if is(header,verb,"withdraw") {
+      if queued_timer()==1 { idle(); }
+      if length[base]!=0 { pause(); return put(response,0,"occupied"); }
+      copy_row(base,base+2+arg1);
+      draft_changed();
+      if terminal==1 {
+        running[p]=0;
+        selected[p]=arg1;
+        if arg1>0 { selected[p]=arg1-1; }
+      }
+      remove(arg1);
+      return put(response,0,"withdrawn");
+    }
+    var to=arg1;
+    if is(header,verb,"earlier") { to=arg1-1; }
+    else {
+      if is(header,verb,"later") { to=arg1+1; }
+      else {
+        if terminal==0 || !is(header,verb,"select") { return put(response,0,"invalid"); }
+      }
+    }
+    if queued_timer()==1 { idle(); pause(); }
+    if to<0 || to>=count[p] { return put(response,0,"index"); }
+    if to!=arg1 {
+      copy_row(base+11,base+2+to);
+      copy_row(base+2+to,base+2+arg1);
+      copy_row(base+2+arg1,base+11);
+    }
+    if terminal==1 { selected[p]=to; }
+    changed();
+    return put(response,0,"moved");
+  }
+
+  proc open_pane() {
+    if thread==0 || identity[p]!=0 { return put(response,0,"scope"); }
+    var i=1;
+    while i<=4 {
+      if identity[i]==thread { return put(response,0,"scope"); }
+      i=i+1;
+    }
+    identity[p]=thread;
+    gate[p]=0;
+    changed();
+    draft_changed();
+    return put(response,0,"opened");
+  }
+
+  proc event() {
+    if now<clock_ms { return put(response,0,"clock"); }
+    clock_ms=now;
+    if utf8(incoming,0,size)!=size || findbyte(incoming,0,size,0)!=size {
+      return put(response,0,"invalid");
+    }
+    if size!=0 && !is(header,verb,"edit") && !is(header,verb,"amend") {
+      return put(response,0,"invalid");
+    }
+    if is(header,verb,"open") { return open_pane(); }
+    if identity[p]!=thread || thread==0 { return put(response,0,"scope"); }
+    if is(header,verb,"view") { return put(response,0,"view"); }
+    if is(header,verb,"move") {
+      if arg1<1 || arg1>4 || key!=identity[slot[arg1]] { return put(response,0,"scope"); }
+      slot[pane]=slot[arg1];
+      slot[arg1]=p;
+      pane=arg1;
+      return put(response,0,"moved");
+    }
+    if is(header,verb,"close") {
+      if phase[p]!=0 || count[p]!=0 || length[base]!=0 { return put(response,0,"busy"); }
+      identity[p]=0;
+      return put(response,0,"closed");
+    }
+    if is(header,verb,"gate") {
+      if arg1>1 { return put(response,0,"invalid"); }
+      gate[p]=arg1;
+      return put(response,0,"ok");
+    }
+    if is(header,verb,"edit") {
+      if key!=draft_version[p] { return put(response,0,"stale"); }
+      if terminal==1 && following[p]==0 && phase[p]<4 { idle(); }
+      set_text(base);
+      draft_changed();
+      return put(response,0,"edited");
+    }
+    if is(header,verb,"start") { return start(0); }
+    if is(header,verb,"retry") { return start(1); }
+    if is(header,verb,"pause") || is(header,verb,"resume") || is(header,verb,"amend") ||
+        is(header,verb,"withdraw") || is(header,verb,"earlier") || is(header,verb,"later") ||
+        is(header,verb,"select") || is(header,verb,"begin") { return queue_event(); }
+    return job_event();
+  }
+
+  proc number_field(n,x) {
+    return putnum(response,put(response,n," "),x);
+  }
+
+  proc emit(n) {
+    response[n]=10;
+    write(1,response,0,n+1);
+    return 0;
+  }
+
+  proc row(r) {
+    let n=putnum(response,0,destination[r]);
+    emit(number_field(number_field(n,previous[r]),length[r]));
+    write(1,body,offset(r),length[r]);
+    return 0;
+  }
+
+  proc reply(n) {
+    var end=number_field(n,pane);
+    end=number_field(end,identity[p]);
+    end=number_field(end,token[p]);
+    end=number_field(end,phase[p]);
+    let ms=left();
+    end=number_field(end,ms);
+    end=number_field(end,(ms+999)/1000);
+    end=number_field(end,version[p]);
+    end=number_field(end,running[p]);
+    end=number_field(end,count[p]);
+    end=number_field(end,selected[p]);
+    end=number_field(end,stopping[p]);
+    end=number_field(end,retry[p]);
+    end=number_field(end,draft_version[p]);
+    end=number_field(end,gate[p]);
+    emit(number_field(end,following[p]));
+    if is(response,n,"view") {
+      var i=0;
+      while i<count[p]+2 { row(base+i); i=i+1; }
+    }
+    return 0;
+  }
+
+  proc decimal() {
+    if cursor>=line { fail("send: incomplete event"); }
+    let end=findbyte(header,cursor,line-cursor,32);
+    try let x=parse64(header,cursor,end-cursor) else { fail("send: invalid number"); }
+    if x<0 { fail("send: negative field"); }
+    cursor=end+1;
+    return x;
+  }
+
+  proc read_event() {
+    line=0;
+    var complete=0;
+    while line<len(header) && complete==0 {
+      if read(0,header,line,1)==0 {
+        if line==0 { return 0; }
+        fail("send: incomplete header");
+      }
+      if header[line]==10 { complete=1; }
+      else { line=line+1; }
+    }
+    if line==len(header) { fail("send: long header"); }
+    verb=findbyte(header,0,line,32);
+    cursor=verb+1;
+    now=decimal();
+    pane=decimal();
+    thread=decimal();
+    key=decimal();
+    arg1=decimal();
+    route=decimal();
+    after=decimal();
+    size=decimal();
+    if cursor!=line+1 || pane<1 || pane>4 || size>len(incoming) { fail("send: bad frame"); }
+    p=slot[pane];
+    base=(p-1)*12;
+    var n=0;
+    while n<size {
+      let got=read(0,incoming,n,size-n);
+      if got==0 { fail("send: incomplete body"); }
+      n=n+got;
+    }
+    return 1;
+  }
+
+  proc main() {
+    if argc()!=2 { return 64; }
+    let n=arg(1,header);
+    if is(header,n,"terminal") { terminal=1; }
+    else { if !is(header,n,"desktop") { return 64; } }
+    var i=1;
+    while i<=4 { slot[i]=i; i=i+1; }
+    while read_event()==1 {
+      let result=event();
+      reply(result);
+    }
+    return 0;
+  }
+}
