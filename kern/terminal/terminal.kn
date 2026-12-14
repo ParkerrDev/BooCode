@@ -57,6 +57,15 @@ task {
   words caption_end[128];
   words caption_message[128];
   words visible_reply[4];
+  buf provider_view[4736];
+  var provider_panel;
+  var provider_size;
+  var provider_count_;
+  var provider_pick;
+  var provider_effect;
+  var provider_width;
+  var provider_height;
+  var provider_dest;
   var launch_opened;
   var launch_focus;
   var launch_key;
@@ -253,6 +262,8 @@ task {
 # @rewind@
 # @saved_view@
 # @launch@
+# @provider_io@
+# @providers@
 # @screen@
 # @keys@
 
@@ -324,7 +335,7 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if launch_event(events)==0 && rewind_event(events)==0 && review_event(events)==0 {
+      if provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 && review_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
           var i=12;
@@ -332,7 +343,11 @@ task {
         }
       }
       if rw_slot<0 { rw_slot=0; }
-      if launch_opened<0 { launch_opened=0; }
+      if provider_panel<0 { provider_panel=0; }
+      if launch_opened<0 {
+        launch_opened=0;
+        if provider_panel==4 { providers_read(1); }
+      }
       if picking==1 && filter_dirty==1 { search(); }
       preserve();
       service_jobs();

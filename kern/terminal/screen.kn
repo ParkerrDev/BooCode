@@ -123,7 +123,8 @@
     if i==1 { page_n=put(page_text,0,"Zoom or restore"); }
     if i==2 { page_n=put(page_text,0,"Reload workspace"); }
     if i==3 && rw_args>0 { page_n=put(page_text,0,"Rewind last turn"); }
-    if i>=4 && i==matches_n-1 { page_n=put(page_text,0,"Launch settings"); return 0; }
+    if i==6 { page_n=put(page_text,0,"Providers"); }
+    if i==5 || (i==4 && rw_args==0) { page_n=put(page_text,0,"Launch settings"); return 0; }
     if i==4 || (i==3 && rw_args==0) { page_n=put(page_text,0,"Saved tools"); }
     return 0;
   }
@@ -174,6 +175,13 @@
   proc hint() {
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
+    if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==24 { return put(page_text,0,"Open with --edit to change providers"); }
+    if notice==25 { return put(page_text,0,"Finish sends and clear queues before changing providers"); }
+    if notice==26 { return put(page_text,0,"Provider changed. No message sent"); }
+    if notice==27 { return put(page_text,0,"Handoff ready. Original kept. No message sent"); }
+    if notice==28 { return put(page_text,0,"Provider saved. Reopen with its executable to send"); }
+    if notice==29 { return put(page_text,0,"Provider saved. No terminal launcher for this profile"); }
     if notice==20 { return put(page_text,0,"Finish sends and clear queues before Rewind"); }
     if notice==21 { return put(page_text,0,"Rewind unavailable. Check the last turn, saved panes and delivery sessions"); }
     if notice==22 { return put(page_text,0,"Rewind cancelled. Reload and review the latest turn"); }
@@ -204,7 +212,7 @@
     if notice==4 { return put(page_text,0,"Search is limited to 512 bytes"); }
     if picking==1 { return put(page_text,0," ↑↓ Select   Enter open   Esc back   Type to filter"); }
     if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
-    if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if sending==1 {
       let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
@@ -227,6 +235,7 @@
     csi(); used=put(frame,used,"0m");
     csi(); used=put(frame,used,"2J");
     if launch_opened==1 { return launch_screen(); }
+    if provider_panel>0 { return providers_screen(); }
     if saved_opened==1 { return saved_screen(); }
     if rw_slot>0 { return rewind_screen(); }
     if reviewing>0 { return review_screen(); }

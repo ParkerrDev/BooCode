@@ -1,6 +1,7 @@
 """Build the terminal and its private session, controller and watcher tools."""
 from importlib.util import module_from_spec, spec_from_file_location
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -74,7 +75,8 @@ def program():
         ),
     }
     for part in ("clusters", "private", "live", "firsts", "view", "delivery", "queue", "text", "editor",
-                 "history", "review", "rewind_io", "rewind", "launch", "screen", "keys"):
+                 "history", "review", "rewind_io", "rewind", "launch", "provider_io",
+                 "providers", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -143,11 +145,64 @@ def rewind_task(root, binary):
                     "--io", "--files", "-o", binary], check=True, timeout=90)
 
 
+def provider_task(root, binary):
+    # Use the very same selection, handoff and atomic pane replacement as
+    # the desktop. Only this private helper speaks the terminal protocol.
+    task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"]()
+    fields, logic = (HERE / "provider_store.kn").read_text().split("# @procedures@")
+    guard = (HERE / "rewind_guard.kn").read_text()
+    fields += guard[:guard.index("  proc quiet_slot(")]
+    private = (HERE.parent / "recovery/session.kn").read_text()
+    send = (HERE.parent / "send/snapshot.kn").read_text()
+    locks = (section(private, "  proc safe(", "  proc reserve(")
+             + section(guard, "  proc quiet_slot(", "  proc quiet_workspace("))
+    snapshot = section(send, "  proc cell(", "  proc num(") + section(send, "  proc scope_check(", "  proc load_text(")
+    panes = section((HERE.parent / "desktop/picker_store.kn").read_text(),
+                    "  proc picker_prepare(", "  # The transaction is already")
+    # Any enabled profile can be saved. Execution still uses the watcher.
+    panes = change(panes, "current==chosen || profile_mode()==0", "current==chosen")
+    panes = change(change(panes, "argc()-14", "argc()-8"), "number_arg(14+i)", "number_arg(6+i)")
+    task = change(task, "  var dir_n;", fields.replace("metadata", "slot_meta") + "  var dir_n;")
+    helper = snapshot.replace("cell(", "slot_cell(") + locks.replace("metadata", "slot_meta") + panes
+    # The preview already includes the full file table, including bytes.
+    file_row, = (line for line in task.splitlines() if line.startswith("    br_attachments=br_table("))
+    task = change(task, file_row, "    if provider_task==0 { " + file_row.strip() + " }")
+    at = logic.index("  proc provider_decision(")
+    task = change(task, "  proc choice_commit(", helper + logic[:at] + "\n  proc choice_commit(")
+    task = change(task, "  proc selection_cmd(", logic[at:] + "\n  proc selection_cmd(")
+    for marker, before in (
+        ("    var cmd=0;", """
+    if is(want,c,"provider-view") && argc()==5 {
+      if arg(4,workspace_id)!=32 { fail("Invalid workspace."); }
+      provider_task=1;
+      return selection_cmd(number_arg(3),0);
+    }
+    if is(want,c,"provider-apply") && argc()>=9 && argc()<=12 {
+      quiet_delivery();
+      provider_task=2;
+      return selection_cmd(number_arg(3),1);
+    }"""),
+        ("    if save==0 { return choice_display(thread,project,version,a,current,action,last,context); }",
+         "    if provider_task!=0 { return provider_decision(t,thread,project,version,a,current,action,last,context); }"),
+        ('    tx_row(put(want,0,"provider_choices"),2,thread);',
+         "    if provider_task==2 && dest!=thread { picker_replace(dest); }"),
+        ("    if t<0 || tab_rows[t]==0 {", "    if provider_task==2 { provider_stage(dest); }"),
+        ('    out_n=put(out,0,"thread version");',
+         "    if provider_task==2 { head[0]=1; write(1,head,0,1); return 0; }"),
+    ):
+        task = change(task, marker, before + "\n" + marker)
+    path = root / "picker.kn"
+    path.write_text(task)
+    subprocess.run([os.environ["KERN"], "--json", "build", path, "--include", os.environ["KERN_TREE"],
+                    "--io", "--files", "-o", binary], check=True, timeout=90)
+
+
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) == 2 else HERE / ".build/terminal"
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         rewind_task(Path(folder), target.with_name("rewind"))
+        provider_task(Path(folder), target.with_name("picker"))
         task = Path(folder) / "viewer.kn"
         task.write_text(program())
         subprocess.run([HERE.parent / "watch/build.sh", target.parent.absolute()], check=True)

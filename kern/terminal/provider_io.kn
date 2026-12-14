@@ -1,0 +1,159 @@
+  # Use the terminal installation next to its configured Rewind helper.
+  # A pane name or provider command can never choose an executable here.
+  proc picker_args(save) {
+    let end=rw_path_arg(0,rw_args);
+    if end<1 { return 0; }
+    var n=end;
+    while n>0 && rw_spec[n-1]!=47 { n=n-1; }
+    if n<1 || n+6>4095 { return 0; }
+    n=rw_path_arg(rw_next(put(rw_spec,n,"picker")),1);
+    if n<0 { return 0; }
+    if save==1 { n=rw_next(put(rw_spec,n,"provider-apply")); }
+    else { n=rw_next(put(rw_spec,n,"provider-view")); }
+    n=rw_next(putnum(rw_spec,n,ids[active]));
+    if save==1 {
+      n=rw_next(putnum(rw_spec,n,provider_pick));
+      n=rw_next(putnum(rw_spec,n,provider_size));
+      var i=0;
+      while i<pane_count {
+        n=rw_next(putnum(rw_spec,n,ids[i]));
+        i=i+1;
+      }
+      n=rw_path_arg(n,rw_args+1);
+      if n<0 { return 0; }
+    }
+    copybytes(rw_spec,n,workspace,0,32);
+    return rw_next(n+32);
+  }
+
+  proc picker_row(i) { return 128+72*i; }
+
+  proc picker_mode(i) { return load32(provider_view,picker_row(i)+8); }
+
+  proc picker_flags(i) { return load32(provider_view,picker_row(i)+12); }
+
+  proc picker_name_ok(offset) {
+    let n=load32(provider_view,offset);
+    let at=offset+4;
+    if n<1 || n>48 || utf8(provider_view,at,n)!=at+n { return 0; }
+    copybytes(page_text,0,provider_view,at,n);
+    var i=0;
+    while i<n {
+      let c=scalar(i);
+      if unsafe_char(c)==1 { return 0; }
+      i=i+step_n;
+    }
+    return 1;
+  }
+
+  proc picker_read() {
+    var size=0;
+    while size<4737 {
+      let got=rw_read(size,4737);
+      if got<0 { return 0; }
+      if got==0 {
+        if size<128 { return 0; }
+        let count=load32(rw_result,116);
+        if count>64 || size!=picker_row(count) { return 0; }
+        copybytes(provider_view,0,rw_result,0,size);
+        provider_count_=count; provider_size=size;
+        return 1;
+      }
+      size=size+got;
+    }
+    return 0;
+  }
+
+  proc picker_valid() {
+    let row=lookup(thread_table,ids[active]);
+    if row<0 || load32(provider_view,36)!=1 ||
+       bitcast_i64(load64(provider_view,0))!=ids[active] ||
+       bitcast_i64(load64(provider_view,8))!=projects[active] { return 0; }
+    let a=cell(thread_table,4,row);
+    if picker_name_ok(64)==0 || cl[a]!=load32(provider_view,64) ||
+       cmpbytes(provider_view,68,arena,cv[a],cl[a])!=0 { return 0; }
+    provider_effect=load32(provider_view,32);
+    let last=bitcast_i64(load64(provider_view,40));
+    if provider_effect>3 || last<0 || load32(provider_view,120)>32 ||
+       load32(provider_view,124)>98304 { return 0; }
+    if latest[row]>0 {
+      if last!=integer_at(messages,0,latest[row]-1) { return 0; }
+    } else { if last!=0 { return 0; } }
+    var i=0;
+    var previous=0;
+    while i<provider_count_ {
+      let at=picker_row(i);
+      let ordinal=load32(provider_view,at+16);
+      let key=picker_mode(i);
+      if ordinal<=previous || ordinal>64 || picker_name_ok(at+20)==0 ||
+         key>4 || key==3 || picker_flags(i)>7 { return 0; }
+      previous=ordinal; i=i+1;
+    }
+    return 1;
+  }
+
+  # Don't overwrite a private editor left behind by a workspace restore.
+  # A staged successor should have no saved composer under its own ID.
+  proc picker_vacant(dest) {
+    wire_n=putnum(wire,put(wire,0,"get "),projects[active]);
+    append_number(dest); append_number(0); append_number(active+1);
+    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
+    let count=token();
+    if token_at!=reply_n+1 { fail("terminal: invalid session reply"); }
+    if count==0 { return 1; }
+    if count!=1 || reply_line(rx)==0 { fail("terminal: invalid editor count"); }
+    var i=0;
+    while i<6 {
+      if token()<0 { fail("terminal: invalid saved editor"); }
+      i=i+1;
+    }
+    let n=token();
+    if n<0 || n>131072 || token_at!=reply_n+1 { fail("terminal: invalid editor size"); }
+    i=0;
+    while i<n {
+      let got=read(rx,shadow,i,n-i);
+      if got==0 { fail("terminal: incomplete editor"); }
+      i=i+got;
+    }
+    return 0;
+  }
+
+  proc picker_publish() {
+    var at=0;
+    while at<provider_size {
+      var n=provider_size-at;
+      if n>4096 { n=4096; }
+      if rw_ready(rw_fds[1],1)!=1 { return 0; }
+      try write(rw_fds[1],provider_view,at,n) else { return 0; }
+      at=at+n;
+    }
+    at=0;
+    while at<8 {
+      let got=rw_read(at,8);
+      if got<=0 { return 0; }
+      at=at+got;
+    }
+    let dest=bitcast_i64(load64(rw_result,0));
+    if provider_effect==2 {
+      if dest<=0 || lookup(thread_table,dest)>=0 || picker_vacant(dest)==0 { return 0; }
+    } else { if dest!=ids[active] { return 0; } }
+    if rw_ready(rw_fds[1],1)!=1 { return 0; }
+    rw_ack=2;
+    rw_result[0]=1;
+    try write(rw_fds[1],rw_result,0,1) else { return 0; }
+    if rw_read(0,2)!=1 || rw_result[0]!=1 || rw_read(1,2)!=0 { return 0; }
+    provider_dest=dest;
+    return 1;
+  }
+
+  proc picker_exchange(save) {
+    if rw_args==0 || rw_ack!=0 || blocked==1 { return 0; }
+    let n=picker_args(save);
+    if n==0 { return 0; }
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+10000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    if save==1 { return rw_finish(pid,picker_publish()); }
+    if rw_finish(pid,picker_read())==0 { return 0; }
+    return picker_valid();
+  }

@@ -1,6 +1,6 @@
-# Kern terminal
+# P3 Code terminal
 
-The terminal opens an explicit local Kern workspace read-only by default.
+The terminal opens an explicit local workspace read-only by default.
 An optional plain text composer saves private drafts. Both modes leave
 sending disabled. A separate opt-in enables text turns and follow-ups.
 The last saved pane has focus. Supply one through four
@@ -10,10 +10,12 @@ shortcut. Opening, closing and resizing panes are local to this process.
 In an editor, confirming [Rewind](#rewind-transaction) creates a branch
 and replaces the selected pane in the saved workspace. Confirming a
 [launch setting](#first-request-and-launch-settings) changes how future
-turns start in this workspace.
+turns start in this workspace. The [provider picker](#change-providers)
+can switch a blank thread or branch a conversation for another provider.
 No mode discovers provider programs, accounts or a default project.
 
-From the P3 root, build with the same Kern compiler as the store.
+From the P3 root, build with the same Slop compiler as the store.
+`kern/env.sh` accepts `SLOP` or `KERN` for the executable.
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
@@ -42,7 +44,8 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind and Providers. |
+| Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
 | Ctrl+B then t | Inspect saved tool calls in the focused conversation. |
 | Ctrl+B then r | Review the last saved text turn in an editor. |
@@ -55,6 +58,52 @@ product and its existing terminal command remain available.
 | Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
+
+## Change providers
+
+Open an editor with `--edit`. Press Ctrl+B then p, or choose **Providers**
+from Ctrl+K. The first row names the current provider. Use the arrows,
+Home, End, PgUp or PgDn to choose another enabled profile. Ctrl+R reloads
+the choices. The panel needs 54 columns and 14 rows.
+
+| What you see | What confirmation changes |
+| --- | --- |
+| Empty conversation | Switch the provider on this thread and clear its model and effort overrides. |
+| Branch | Keep the original conversation. Copy the history, files and citations into a new branch and replace the focused pane. Keep a private copy of the draft and selection on both threads. |
+| Pending handoff | Change the recipient on this branch. Choosing the sender again cancels the pending transfer. |
+
+Read both counts on a branch. **Branch** includes the full local history
+and files. **Next send** estimates the history for a text turn at the
+time of review. The store uses up to 32 recent messages and 98,304 bytes,
+skipping errors and shortening long messages. The byte count includes
+each role label and line ending. It excludes the request headings and
+your draft. No files are sent. Later edits can change this preview.
+
+For Codex and Claude Code, h opens [Launch settings](#first-request-and-launch-settings)
+on the selected command. A saved setting applies throughout this workspace,
+even if you cancel the provider change. Esc returns to the list.
+
+Press Enter to review the destination, then Ctrl+P separately to confirm.
+Esc cancels. A paste or resize disarms confirmation. Changing providers
+never sends a message. A **Save only** choice has no terminal launcher.
+The terminal keeps the single trusted executable supplied with `--send`.
+To send with a different supported preset, reopen with its name and
+executable. Grok works on existing configured threads. The built-in
+profile list omits Grok. This picker cannot sign in or create accounts.
+
+The [native helper](provider_store.kn) uses the [same transaction](../accounts/selection.kn)
+as the desktop. The [terminal](provider_io.kn) checks the workspace,
+saved pane order, selection version, context revision, enabled choices
+and proposed destination. It refuses to replace an existing private
+draft on a new branch. Finish active sends and resolve pending queues
+first. Other sessions using the same private directory must release
+their delivery locks. If the choice goes stale, reload and review it.
+
+The shared transaction and the new private draft checkpoint have
+separate acknowledgements. If confirmation is lost, reopen and inspect
+the saved panes before sending. The terminal blocks delivery and never
+retries automatically. The original thread retains the last saved draft
+even if the new branch has no private copy.
 
 ## First request and launch settings
 
@@ -663,6 +712,7 @@ From the P3 root with the exports above, run
 export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
 bin/guard cargo test --locked --offline --bin omarchycode -- tui::grid::tests::splits_tile tui::transcript::tests tui::outbox::tests
 bin/guard kern/send/check --rust
+bin/guard kern/accounts/check --check-rust
 bin/guard kern/store/refresh --check-harness
 bin/guard kern/provider/check --rust
 bin/guard kern/terminal/check --rust
@@ -670,6 +720,22 @@ bin/guard rustfmt --edition 2024 --check kern/terminal/reference.rs
 bin/guard shellcheck -x -P SCRIPTDIR kern/terminal/check
 bin/guard python3 -B tests/boundaries.py
 ```
+
+[Provider tests](providers_test.py) compare five changes across 15 tables
+with the Rust [selection fixture](../accounts/reference/selection.out).
+They check simultaneous confirmations, lost replies, private recovery,
+64 profiles, a changed pane order and a second session's delivery lock.
+Two disposable terminals hand off 45 messages and a file to Claude.
+An offline child checks the actual text request against the preview.
+The test checks the saved transfer counts, reply, original draft
+and retained files separately.
+
+For picker timings, create an empty private directory, link its `.build`
+to the absolute terminal build directory, and run
+`bin/guard python3 -B kern/terminal/providers_test.py DIR --measure`.
+The test measures 50 opens and 50 moves at 120 by 22 cells with four
+choices, then 64. Each open includes a workspace reload and a new
+helper process. Both timings include pipe transport and frame decoding.
 
 The geometry test, all three Rust transcript tests and both outbox tests passed.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and

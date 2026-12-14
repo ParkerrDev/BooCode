@@ -1,12 +1,7 @@
   # The saved layout must match every visible pane. An idle terminal may
   # release its own delivery lock, never another session's or a queued job's.
-  proc start_rewind() {
-    if rw_args==0 || pane_count==0 || queue_edit!=0 || reviewing!=0 { return 0; }
-    if rw_ack==1 { return 0; }
-    preserve();
-    if blocked==1 { return 0; }
-    notice=20;
-    if busy_panes()!=0 { return 0; }
+  proc panes_idle() {
+    if busy_panes()!=0 || queue_edit!=0 || reviewing!=0 { return 0; }
     var p=0;
     while p<pane_count {
       if job_phase[p]!=0 || queue_n[p]!=0 || following[p]!=0 || delivery[p]==5 || offer_n[p]!=0 {
@@ -14,10 +9,23 @@
       }
       p=p+1;
     }
+    return 1;
+  }
+
+  proc park_delivery() {
     if sending==1 {
       action(active,put(wire,0,"park"));
       if !is(wire,result_n,"parked") { return 0; }
     }
+    return 1;
+  }
+
+  proc start_rewind() {
+    if rw_args==0 || pane_count==0 || queue_edit!=0 || reviewing!=0 || rw_ack!=0 { return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    notice=20;
+    if panes_idle()==0 || park_delivery()==0 { return 0; }
     notice=21;
     if rw_exchange(0)==0 { return 0; }
     rw_slot=active+1;
