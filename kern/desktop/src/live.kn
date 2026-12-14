@@ -214,6 +214,7 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
+    if key == 40 { return reply_apply(mods, x, y); }
     if key == 31 {
       let changed = restore_editor(mods, x, y);
       clear_edits(mods - 1);
@@ -326,6 +327,7 @@
           }
           refresh();
         }
+        reply_pending = 0;
         frame_out();
       }
     }
@@ -340,6 +342,7 @@
     }
     state_tables();
     read_panes();
+    if argc() == 7 && is(path, arg(2, path), "--reply-source") { return reply_source(); }
     init_splits();
     base_ap = ap;
     if argc() > 2 {

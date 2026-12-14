@@ -36,6 +36,17 @@
     return tool(putnum(ar, end, id));
   }
 
+  # The response tool and the inserted excerpt use Rust str::trim.
+  proc reply_start(s, end) {
+    var p = s;
+    while p < end {
+      let next = decode(p);
+      if !is_white_space(cp) { return p; }
+      p = next;
+    }
+    return end;
+  }
+
   # message_actions: ghost buttons 2 apart.
   proc message_actions(r, id, first) {
     row();
@@ -53,7 +64,7 @@
     let bc = msg_col(put(name, 0, "body"));
     let body = text_s(st_messages, r, bc);
     let n = text_n(st_messages, r, bc);
-    if user == 0 && error == 0 && role_is(r, 1) == 1 && blank_line(body, body + n) == 0 {
+    if user == 0 && error == 0 && role_is(r, 1) == 1 && reply_start(body, body + n) < body + n {
       tool_id(id, put(ar, ap, "reply-"));
     }
     if user == 0 {

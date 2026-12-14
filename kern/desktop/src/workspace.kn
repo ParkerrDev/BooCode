@@ -79,6 +79,15 @@
 
   proc workspace_action() {
     let key = load32(packet, 4);
+    if key == 40 {
+      if workspace_key(0, put(name, 0, "workspace")) == 0 ||
+         find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
+      return reply_pick(load32(packet, 8), load32(packet, 12));
+    }
+    if key == 41 {
+      if load32(packet, 8) == reply_pending { reply_pending = 0; }
+      return workspace_reply(put(out, 0, "cancelled"));
+    }
     if limit_clock >= 0 { return limits_action(key); }
     if key == 16 {
       if revision_depth > 0 || (shelf_rows >= 0 && sent_table < 0 && shelf_edit == 0) {

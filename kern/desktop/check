@@ -8,6 +8,7 @@ cd "$here"
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B words.py
   python3 -B navigation_reference.py | cmp - reference/navigation/keys.kn
+  python3 -B reply_reference.py | cmp - reference/reply/actions.kn
 fi
 python3 build.py
 ../watch/build.sh "$here/build"
@@ -25,6 +26,7 @@ timeout 80s python3 -B navigation_test.py || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
 timeout 60s python3 -B undo_test.py || status=1
+timeout 90s python3 -B reply_test.py || status=1
 timeout 60s python3 -B grapheme_test.py || status=1
 timeout 120s python3 -B word_test.py || status=1
 timeout 40s python3 -B live_test.py || status=1
