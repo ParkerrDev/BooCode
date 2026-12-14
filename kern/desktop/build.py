@@ -45,6 +45,7 @@ FRAGMENTS = (
     "caret",
     "navigation",
     "input",
+    "reply",
     "harness_actions",
     "shelf_actions",
     "statistics_actions",
@@ -98,7 +99,7 @@ def source():
     libraries.extend(line for line in (rune / "font/unicode.kn").read_text().splitlines()
                      if line.startswith("layout Font"))
     libraries.extend(f'include "text/{part}.kn"' for part in
-                     ("case", "props/alphabetic", "props/numeric"))
+                     ("case", "props/alphabetic", "props/numeric", "props/white_space"))
     # The multiline composer only needs vertical reveal.
     offsets = (rune / "field_scroll/offset.kn").read_text()
     libraries.append(offsets[offsets.index("fn field_reveal("):])

@@ -17,3 +17,12 @@
   buf visual_text[65536];
   var visual_limit;
   var visual_face;
+  # Only a pending click. After insertion the private draft owns the quote.
+  # Each scalar needs at most four bytes, even LF with a two-byte prefix.
+  buf reply_quote[2407];
+  var reply_serial;
+  var reply_pending;
+  var reply_slot;
+  var reply_thread;
+  var reply_id;
+  var reply_version;

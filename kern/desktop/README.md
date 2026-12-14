@@ -47,6 +47,7 @@ lines and compares the boxes with the reference.
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
+| `reply.kn` | `branches.rs` Studio::respond | Verify an assistant response and prepend its quotation as a private edit |
 | `navigation.kn` | Rune TextEdit and TextFlow | Move on measured lines and query strict neighbors |
 | `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
 | `workspace.kn` | `layout.rs`, `session.rs` | Route pane actions and transfer editor state by thread |
@@ -74,6 +75,7 @@ bin/guard kern/desktop/check
 | `split-black.edits.kn` | Input events and Rust snapshots after each step |
 | `geometry.kn` | Rust text and triples of x, y (64ths of a point) and UTF-8 byte offset |
 | `carets.kn` | Plain field text, directed range, scroll and exact reply bytes from the Rust capture |
+| `reply/actions.kn` | Private Reply, Undo and Redo byte counts, SHA-256 digests, directed selections and refusals |
 | `navigation/keys.kn` | Rune visual key sequences, directed selections, affinity, x and strict neighbors |
 | `split-black.pointer.kn` | Rust presses in two prompts with the resulting pane, anchor and focus |
 | `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
@@ -257,7 +259,7 @@ Starter buttons fit one row. Histories are idle,
 unpaged and free of live jobs. The comparisons cover geometry, text widths,
 picks and editor snapshots. They do not establish parity for color, opacity,
 rich text, glyph placement or every label. Persistent undo history,
-attachments, quotes, inspector, other pages and popups remain open.
+attachments, structured citations, inspector, other pages and popups remain open.
 
 ## Pointer checks
 
@@ -659,6 +661,94 @@ divider restoration, two competing windows and a changed message version.
 It rejects a broken renderer handover and a closed confirmation pipe. It
 interrupts a child write at four offsets, checks the original threads and
 layout, retries to the exact original record and refuses a damaged checksum.
+
+### Reply to a message
+
+[Studio::respond](../../desktop/src/branches.rs) inserts a visible Markdown
+quotation at the **start** of the private draft. The button appears on
+nonblank assistant responses, including saved responses in another pane.
+It takes the original Markdown, trims Unicode whitespace, keeps the first
+600 Unicode scalars and appends `…` only if more remain. Each LF starts
+another line with `> `. Two LFs separate the excerpt from the previous
+draft. The prefix can use at most 2,407 bytes. The original draft survives
+even if it had a selection. The caret moves to the end of the whole draft.
+
+The text in the composer is the indication. There is no second target,
+chip or hidden citation. Ctrl+Z immediately after Reply cancels the edit
+and leaves the caret at byte zero. Ctrl+Shift+Z restores it with the caret
+just after the quote. These positions follow Rune's selection at insertion
+time. Repeated replies prepend independent edits. The ordinary private
+editor handover carries the text, selection and undo stack by thread.
+Recovery saves text and selection. Pending clicks never enter either block.
+
+**GTK integration.** [Reply](reply.py) uses the existing renderer pipe.
+The parent owns the GTK binding. In the writable workspace, for a primary
+click on a control, before dispatching event 13, use the following steps.
+
+1. On the input thread call `pending = Reply.pick(scene, window, x, y)`
+   using logical window points. A `None` result leaves normal click routing
+   in charge. The existing `window.action(0, x, y)` still returns `pass` on
+   Reply, so the hook can also run in that branch. Skip detached pages.
+2. Consume a matched click. Run `pending.check` on the worker and await
+   its result. It reads a fresh `desktop-view` under the store read lock.
+   The compiled task's `--reply-source SLOT THREAD MESSAGE VERSION` checks
+   the displayed slot, thread, assistant role, positive message id,
+   revision and nonblank body. The adapter compares all original body bytes.
+3. On the input thread call `pending.apply(window)` with the **current**
+   window. It consumes the new frame itself. On success focus the composer,
+   clear its manual scroll override, use query 36 to reveal the caret,
+   call `autosave.changed()` when enabled and queue a redraw. On cancellation
+   or a failed check call `pending.cancel(window)`. Report a validation,
+   store or timeout error without replaying the click or saving an edit.
+   Canceling after successful insertion uses normal Undo.
+
+| Host call | Wire result |
+| --- | --- |
+| `window.action(40, x, y)` | `pass`, `stale` or `reply TICKET SLOT THREAD MESSAGE VERSION ROW` for the visible button. Read the displayed bytes via `window.record(ROW)[1]`. |
+| `window.action(41, ticket)` | `cancelled`, with no frame. Only a matching pending ticket is cleared. |
+| `window.send(40, ticket)` | One normal frame. The task consumes the ticket, rechecks the target and applies a single edit. |
+| `window.action(19)` immediately after event 40 | `warning 0` on success, 5 for a stale or invalid pick, 6 for insufficient space. Reading consumes the warning. |
+
+The first two calls use packet 27. Event 40 takes zero x, y and text
+length. Tickets are single use within one renderer. Another pick or frame
+invalidates the last ticket. The adapter also checks frame identity across
+renderer replacements. The validation is stricter than Rust's in-memory
+lookup. A reordered pane, changed version, same-version body change or
+stream-only replacement requires a fresh pick. The read lock ends at
+snapshot creation. A later external edit cannot change the saved excerpt.
+On failure Kern leaves the active pane unchanged. Rust activates the
+clicked pane before checking. In addition to Rust's 131,072-byte combined
+limit, the desktop checks its shared 256 KiB live text budget and reserves
+64 KiB for layout in the 1 MiB arena.
+
+**Delivery boundary.** Reply never sends, schedules a turn or writes a
+public message. A later explicit submission should take the current plain
+draft once, including any edits to the visible quote. It must neither
+rebuild the prefix nor add structured citations. Rust's selected-excerpt
+and comment workflow is a separate action.
+
+[reply_reference.py](reply_reference.py) compiles the unchanged
+`Studio::respond` method from P3 `82cc580` with the locked Rune editor
+`30b9bd6` and the product prompt limit. The disposable harness substitutes
+in-memory history and focus and autosave callbacks. [reply_test.py](reply_test.py)
+checks 11 traces after Reply, Undo and Redo, including scalar boundaries,
+CRLF, a reversed selection, exact capacity, overflow and stale versions.
+It compares 17 matching single-excerpt cases from the core Rust quote
+fixtures. The compiled workspace tests also cover cancellation, ticket
+reuse, body changes, a second editor's committed revision, large ids,
+pane reorder, shared capacity, first-context controls and unchanged store
+bytes. They use offscreen frames and synthetic private tables. No GTK
+events or provider calls are exercised.
+
+From the repository root, regenerate and compare the evidence and run
+the complete suite with the shared Kern checkout.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard python3 -B kern/desktop/reply_reference.py | cmp - kern/desktop/reference/reply/actions.kn
+bin/guard kern/desktop/check
+```
 
 ### Edit a message
 
