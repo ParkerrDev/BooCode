@@ -1,8 +1,8 @@
 # Usage statistics
 
-[statistics.kn](statistics.kn) adds one command to a separate build of
-the native store. The command reads a consistent snapshot of local reply
-history. It never opens a provider profile or contacts a provider.
+[statistics.kn](statistics.kn) adds two read commands to a separate build of
+the native store. Both read a consistent snapshot of local reply history
+without opening a provider profile or contacting a provider.
 
 ## Run on synthetic data
 
@@ -23,10 +23,44 @@ diff -u kern/statistics/reference/day.out "$work/day.out"
 Kern forms library, whitespace data and statistics sources under one
 temporary include root. It checks that each insertion point occurs once.
 The ordinary store build is unchanged. The staged binary retains the
-other store commands. The desktop should invoke only the fixed
-`statistics` verb for this query.
+other store commands. The desktop invokes the fixed `usage-page` verb.
 
-## Desktop contract
+## Writable desktop
+
+Run `bin/guard kern/desktop/check` to build the desktop and both helpers
+and run the offscreen regressions. In a writable workspace, choose **Usage**
+in the toolbar or press Ctrl+U. Escape, Ctrl+U and the close button return
+to the same prompt, selection and undo history. The report covers all
+local threads, including replies from closed profiles.
+
+The initial range is 30 days. Choose 24h, 7d, 30d or 90d to read a fresh
+snapshot. Selecting the current range refreshes it. Providers and Models
+rank by processed tokens. The Timeline table starts with the most recent
+period. Its chart runs oldest to newest when there are positive token
+counts. It also appears on Overview at heights of 540 points and above.
+Previous and Next navigate within the same snapshot. A failed query leaves the old view open.
+
+[usage.py](../desktop/usage.py) passes the clock and range to a separate
+`build/statistics DIR usage-page RANGE NOW [ZONE]` process. The command
+uses the same query, lock and bounds as the tagged report below.
+[page.kn](page.kn) emits five native tables in one response.
+
+| Table | Contents |
+| --- | --- |
+| `usage` | One total row, with null token fields when no tokens were measured |
+| `first_context` | Count and average tokens, Default then Lean. Zero samples means an unknown average |
+| `timeline` | Local label, source row count, processed tokens and reported microdollars across retained providers |
+| `by_provider`, `by_model` | Provider, optional model, replies, processed tokens, reported microdollars, unpriced and unreported counts |
+
+The page preserves measured zero, unknown tokens, unreported cost and
+idle periods separately. Partial ranked totals carry an asterisk. Cost
+uses two to six decimal places. The host accepts up to 896 KiB of tables
+to reserve room for workspace declarations and labels. Labels show up to
+64 Unicode scalars and can truncate to fit the column. At most 32 rows
+render on a page. No transcript, editor history or provider configuration
+is sent to the report renderer.
+
+## Tagged report contract
 
 `store DIR statistics RANGE NOW [ZONE]` takes a range and an inclusive end
 time in Unix seconds. Pass `month` for the initial range. Without a zone
@@ -126,7 +160,8 @@ Only the three needed tables are retained. No credentials, account
 configuration or local conversation data enter the comparison.
 
 The staged binary also runs the existing store query comparisons.
-The statistics check compares 12 reports on imported tables, on a partially logged
+The statistics check compares both formats against 12 Rust reports on
+imported tables, on a partially logged
 store with a torn tail and on an empty store populated entirely by the
 log. It also probes deletions, damaged tables and logs, concurrent locks,
 capacity boundaries and oversized output. The Rust run compares 30 more

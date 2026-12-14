@@ -147,11 +147,9 @@
       if days<width { done=1; } else { days=days-width; m=m+2; }
     }
     room(32);
-    out_n=put(out,out_n,"period ");
     emit(34); emit_int(year); emit(45); twoDigits(m/2+1); emit(45); twoDigits(days+1);
     if interval==3600 {
       emit(32); twoDigits((stamp+31536000)%86400/3600); emit(58); twoDigits(0);
     }
-    emit(34); emit(10);
-    return 0;
+    return emit(34);
   }

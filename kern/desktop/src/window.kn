@@ -3,6 +3,7 @@
   # everything.
 
   proc workspace() {
+    if usage_table >= 0 { return usage_view(); }
     if revision_table >= 0 { return revision_view(); }
     if shelf_rows >= 0 { return shelf_view(); }
     let width_ = win_points(put(name, 0, "width"));
@@ -28,6 +29,7 @@
       onboarding();
     } else {
       toolbar(width_, rail);
+      if find_table(put(name, 0, "activation")) >= 0 { usage_button(made, width_); }
       tiles(available);
     }
     up();

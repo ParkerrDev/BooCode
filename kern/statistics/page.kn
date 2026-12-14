@@ -1,0 +1,94 @@
+  # Desktop projection of the same locked snapshot as the tagged report.
+  # A missing measurement stays null even when its numeric sum is zero.
+  proc usageTokens(g) {
+    if totals[g].measured==0 { return fieldInt(-1); }
+    return fieldInt(totals[g].processed);
+  }
+
+  proc usageRanks(start,count) {
+    room(128);
+    if start==1 { out_n=put(out,out_n,"table by_provider {"); }
+    else { out_n=put(out,out_n,"table by_model {"); }
+    emit(10);
+    out_n=put(out,out_n,"provider model replies tokens cost unpriced unreported");
+    emit(10);
+    var i=start;
+    while i<start+count {
+      let g=ranking[i];
+      let r=totals[g].source;
+      emit_cell_text(tab_first[usageTable]+3,r);
+      emit(32);
+      if g<=64 || cl[cell(usageTable,2,r)]==0 { emit(126); }
+      else { emit_cell_text(tab_first[usageTable]+2,r); }
+      fieldInt(totals[g].replies);
+      usageTokens(g);
+      fieldInt(reportedCost(g));
+      fieldInt(totals[g].unpriced);
+      fieldInt(totals[g].unreported);
+      emit(10);
+      i=i+1;
+    }
+    emit(125);
+    return emit(10);
+  }
+
+  # Idle periods have no rows. A cost-only period has rows but no tokens.
+  proc usagePeriod(i) {
+    var g=0;
+    var rows=0;
+    var tokens=0;
+    var micros=0;
+    var measured=0;
+    var priced=0;
+    while g<providers {
+      let p=g*periods+i;
+      rows=rows+points[p].rows;
+      tokens=tokens+points[p].tokens;
+      if points[p].measured==1 { measured=1; }
+      if points[p].priced==1 && points[p].cost<4294967296000000 {
+        micros=micros+points[p].cost;
+        priced=1;
+      }
+      g=g+1;
+    }
+    periodLabel(i);
+    fieldInt(rows);
+    if measured==0 { tokens=-1; }
+    if priced==0 { micros=-1; }
+    fieldInt(tokens);
+    fieldInt(micros);
+    return emit(10);
+  }
+
+  proc usagePage() {
+    scene_mode=1;
+    out_n=put(out,0,"table usage {");
+    emit(10);
+    out_n=put(out,out_n,"threads replies unreported unpriced input cached created output reasoning tokens cost savings");
+    emit(10);
+    summary(0,1);
+    emit(125); emit(10);
+    out_n=put(out,out_n,"table first_context {");
+    emit(10);
+    out_n=put(out,out_n,"count average");
+    emit(10);
+    var i=0;
+    while i<2 {
+      emit_int(firstCount[i]);
+      if firstCount[i]==0 { fieldInt(-1); }
+      else { fieldInt(firstSum[i]/firstCount[i]); }
+      emit(10);
+      i=i+1;
+    }
+    emit(125); emit(10);
+    out_n=put(out,out_n,"table timeline {");
+    emit(10);
+    out_n=put(out,out_n,"period rows tokens cost");
+    emit(10);
+    i=0;
+    while i<periods { usagePeriod(i); i=i+1; }
+    emit(125); emit(10);
+    usageRanks(1,providers);
+    usageRanks(65,modelCount);
+    return flush();
+  }

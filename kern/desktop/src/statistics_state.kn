@@ -1,0 +1,20 @@
+  proc usage_tables() {
+    let view = find_table(put(name, 0, "usage_view"));
+    usage_first = find_table(put(name, 0, "first_context"));
+    usage_periods = find_table(put(name, 0, "timeline"));
+    usage_providers = find_table(put(name, 0, "by_provider"));
+    usage_models = find_table(put(name, 0, "by_model"));
+    if view < 0 || usage_first < 0 || usage_periods < 0 || usage_providers < 0 || usage_models < 0 {
+      fail("incomplete usage page");
+    }
+    if tb_rows[usage_table] != 1 || tb_rows[view] != 1 || tb_rows[usage_first] != 2 ||
+       tb_rows[usage_providers] > 64 || tb_rows[usage_models] > 256 || ap > 983040 {
+      fail("invalid usage page");
+    }
+    usage_tab = int_cell(view, 0, column(view, put(name, 0, "tab")));
+    let n = tb_rows[usage_periods];
+    if usage_tab < 0 || usage_tab > 3 || (n != 7 && n != 24 && n != 30 && n != 90) {
+      fail("invalid usage selection");
+    }
+    return 0;
+  }
