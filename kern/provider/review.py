@@ -11,6 +11,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 RUN = Path(sys.argv[1]).resolve()
+RECEIPT = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else None
 BASE = RUN.parent / "reviews"
 TURN = b"ab" * 16
 OTHER = b"cd" * 16
@@ -54,6 +55,7 @@ class Driver:
         self.proc = proc
         self.buf = b""
         self.trace = bytearray()
+        self.raw = bytearray()
         self.tickets = []
         self.deadline = time.monotonic() + 9
 
@@ -63,6 +65,7 @@ class Driver:
             if not poll.select(max(0, self.deadline - time.monotonic())):
                 raise AssertionError(f"review stalled {self.buf[:120]!r}")
         more = os.read(self.proc.stdout.fileno(), 65536)
+        self.raw += more
         self.buf += more
         return bool(more)
 
@@ -161,6 +164,12 @@ def exercise(case):
             assert status == 1 and driver.tickets and not err, (status, err)
             return
         assert not proc.stderr.read()
+        if RECEIPT:
+            receipt = subprocess.run([RECEIPT, "grok", "default", str(status)],
+                                     input=driver.raw, env={}, capture_output=True, timeout=3)
+            assert receipt.returncode == 0 and not receipt.stderr, (case, receipt)
+            assert all(ticket not in receipt.stdout for ticket in driver.tickets)
+            assert b"Permission requested" not in receipt.stdout
         if case in CASES:
             expected = (REFERENCE / f"{case}.out").read_bytes()
             if case == "ambiguous":

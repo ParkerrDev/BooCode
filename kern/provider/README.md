@@ -3,8 +3,9 @@
 Run `bin/guard kern/provider/check` from the repository root on x86-64 Linux.
 The check builds `provider.kn` with `--include kern/provider --io --spawn`
 and compares stdout, stderr and status against 79 frozen Rust stream traces
-and 57 Rust launch traces. The interactive pipe tests use 16 additional
-Rust review traces plus eight expiry and failure cases and seven invalid
+and 57 Rust launch traces. It also builds the [reply reducer](#reply-receipt)
+and compares 16 receipts to rows saved by Rust. The interactive pipe tests
+use 16 additional Rust review traces plus eight expiry and failure cases and seven invalid
 launches. Two intentional differences are described below.
 Eight additional launch checks reject unknown protocols, relative paths,
 invalid timeouts, non-UTF-8 prompts and missing executables or directories.
@@ -122,6 +123,100 @@ gets up to two seconds to shut down. Additional Kern tests close the
 child input pipe before a required RPC response and check the error
 and release of a child-held lock. The Grok child also sends a plausible
 answer and `end_turn` in the same write as the unanswered request.
+
+## Reply receipt
+
+Use [receipt.kn](receipt.kn) after one runner exits. Keep draining the
+runner during the turn, including during Grok review. Give the reducer a
+private copy of that turn's stdout, the harness and mode captured at
+launch, and the **runner** exit code. Do not infer the mode from the
+prompt, a token count, or a setting read after the turn.
+
+```sh
+. kern/env.sh
+work=$(mktemp -d /var/tmp/provider.XXXXXXXX)
+bin/guard "$KERN" --json build kern/provider/receipt.kn --include "$PWD/kern/provider" --io -o "$work/receipt"
+bin/guard "$work/receipt" claude default 0 < kern/provider/reference/claude-tools.out > "$work/turn.bin"
+```
+
+The three arguments are `claude|codex|grok`, `default|lean` and
+`0|1|124|130`. Use the lean bit of `Launch.flags` for Claude and Codex.
+Use default for Grok and the legacy invocation. The reducer has no spawn
+or file access. It reads through EOF, validates the whole transcript and
+writes a single binary receipt. Accept it only after reducer exit 0,
+complete lengths and EOF. Reducer exit 64 means bad arguments, 65 means
+invalid or incomplete events and 1 indicates I/O failure. A failed
+provider turn can have a valid receipt. Startup errors 64 and 127 have
+no terminal event and need separate handling by the caller.
+
+### Store contract, version 1
+
+[receipt_wire.kn](receipt_wire.kn) defines the little-endian layouts.
+Read one 56-byte `Receipt`, then `bodyBytes` of UTF-8, then `retained`
+tool records with their text and `models` usage records with their text.
+Text lengths count bytes, without padding or terminators. The maximum
+receipt is 4,212,792 bytes. [receipt.py](receipt.py) decodes the records
+and projects them onto the Rust rows.
+
+| Receipt fields in order | Store mapping |
+| --- | --- |
+| `version`, `harness`, `lean`, `outcome` (u32 each) | Version 1. Harness 1, 2, 3 maps to `claude`, `codex`, `grok` in `reply_usage.harness`. Lean is 0 or 1 even without context. Outcome is the runner exit code. |
+| `bodyBytes`, `hasContext` (u32 each), `context` (u64) | Use the final body for `messages.body`. Only when `hasContext=1`, insert `reply_context(message,tokens,lean)` with `min(context,100000000)`. The receipt preserves the first actual measurement including zero. |
+| `reportedModels` (i32), `models` (u32) | The former is -1 for no usage event, 0 for an empty report or 1 to 8 for the last report's row count. The latter counts rows ready for `reply_usage`. |
+| `tools`, `issues`, `failures`, `retained` (u32 each) | Write the full count to `reply_turns.tools` and positive issues to `turn_issues.problems`. Failures count explicit failed, declined and interrupted calls. Issues also count unfinished calls. Retain the newest 1,024 calls in start order. |
+
+Outcome 0 requires a confirmed body and `idle`. Save an assistant reply
+and mark the thread idle. Other outcomes save an error reply. Code 1
+uses the failure reason, even after confirmation. Code 130 uses `Stopped`
+and marks the thread stopped. Codes 1 and 124 mark it failed. The timeout
+body is `Agent timed out` because the stream carries no deadline. Previews,
+progress, review text and tickets never supply the body.
+
+Each 16-byte `ReceiptTool` has four u32 fields, `number`, `state`,
+`nameBytes`, `detailBytes`, followed by the name and detail. Use activity
+source `local:{turn}:{number-1}`, kind `tool_call`, title from the name,
+and status 2 completed, 3 failed, 4 declined or 5 interrupted. The
+last includes unfinished calls. Save the original one-based number and
+detail in `tool_details`. Replays do not create extra calls or issues.
+A late finish updates its original call and replaces only nonempty detail.
+
+Each 56-byte `ReceiptUsage` contains seven i64 fields, `modelBytes`, `input`,
+`cached`, `cache_write`, `output`, `reasoning`, `cost_micros`, followed by
+the model name (0 to 200 bytes). Map -1 to null and preserve zero.
+Reasoning is already in output. A token above 10^12 or reasoning above
+output makes all five counts unknown. Cost is independent, bounded to
+10^12 microdollars. A later report replaces every earlier row. The first
+row for each model in that report wins, with a missing name keyed as
+empty text. An assistant reply or an explicitly empty report gets one
+unknown row if no model remains. A stopped or failed turn without any
+usage report gets none.
+
+The store caller owns thread, turn, prompt, reply ID, elapsed time and
+wall-clock timestamps. Bind each transcript to its original live turn.
+Check the same thread and unfilled reply under the store lock before
+committing all rows together. The reducer does not write the store or
+estimate timings. Per-tool elapsed time remains unknown without a
+separate clock at event capture.
+
+### Limits and evidence
+
+A transcript fits in 64 MiB and at most 524,288 top-level events including
+one terminal event. A confirmed reply fits in 2 MiB. Labels use the
+runner's 256-scalar limit and the registry accepts 4,096 distinct calls.
+Malformed UTF-8, embedded NUL, malformed counts, mismatched exit status,
+uncleared tickets and trailing data invalidate the transcript. Failure
+reasons are uncounted in the existing protocol, so the reducer rejects
+multiline reasons and reasons beyond 4 KiB.
+
+The ignored fixture in `src/provider/kern_reference/receipt.rs` runs
+`Store::run_notified` from P3 `ae92c95` against isolated Python children.
+It reads the committed rows after `Reported::observe`, `work::Log` and
+`Store::finish`. Each default and lean pair uses the same prompt. Children
+check the real flags or RPC configuration and vary synthetic measurements
+accordingly. These numbers test attribution. They do not measure real
+savings. Native tests replay the stream fixtures and raw review frames, then
+inject duplicate and late reports, stale tool completions, malformed
+frames, oversized fields and contradictory outcomes.
 
 ## Grok stdio
 

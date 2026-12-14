@@ -1,0 +1,5 @@
+idle|assistant|final|3|2|~|~
+1|completed|Read|sample.rs
+2|failed|Edit|
+3|interrupted|Bash|
+claude|test-one|12|21|9|8|0|125000
