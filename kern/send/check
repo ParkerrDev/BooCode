@@ -12,3 +12,5 @@ fi
 "$KERN" --json build "$here/controller.kn" --io --include "$KERN_TREE" -o "$work/send"
 python3 -B "$here/compare.py" "$work/send"
 python3 -B "$here/controls.py" "$work/send"
+python3 -B "$here/build.py" "$work/durable"
+python3 -B "$here/replay.py" "$work"

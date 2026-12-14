@@ -1,0 +1,14 @@
+  # Values interned here are local to this pipe. The snapshot always
+  # contains their full lowercase hexadecimal values.
+  buf digests[262208];
+  var digest_count;
+  buf tickets[160];
+  buf random_bytes[16];
+  buf alphabet[16];
+  words unresolved[5];
+  words claim[5];
+  buf schema[192];
+  buf own_path[4352];
+  buf committed[16777217];
+  var committed_n;
+  var row_count;
