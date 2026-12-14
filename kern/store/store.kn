@@ -89,8 +89,7 @@ task(1) {
     return log_load();
   }
 
-  proc log_append(start,n) {
-    tx_frame(start,n,1);
+  proc publish_frame(start,n) {
     let gn=put(path,put(path,dir_n,"/"),"log.ktl");
     try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); }
     if log_valid<log_size {
@@ -112,6 +111,11 @@ task(1) {
     try sync(fd) else { fail("store: the change did not reach storage"); }
     try close(fd) else { fail("store: cannot close the change log"); }
     return 0;
+  }
+
+  proc log_append(start,n) {
+    tx_frame(start,n,1);
+    return publish_frame(start,n);
   }
 
   proc tx_commit() {
@@ -1211,7 +1215,7 @@ task(1) {
     return tx_integer(last);
   }
 
-  proc insert_thread(id,project,parent,n) {
+  proc insert_thread(id,project,parent,n,child) {
     let title=arena_used;
     let status=put(arena,title,"New thread");
     let provider=put(arena,status,"idle");
@@ -1220,11 +1224,31 @@ task(1) {
     tx_begin();
     tx_row(put(want,0,"threads"),7,id);
     tx_integer(project);
-    if argc()==6 { tx_integer(parent); } else { tx_cell(1,0,-1); }
+    if child==1 { tx_integer(parent); } else { tx_cell(1,0,-1); }
     tx_text(title,status-title);
     tx_text(provider,n);
     tx_text(status,provider-status);
     return tx_text(0,-1);
+  }
+
+  proc plan_thread(t,project,parent,n,child) {
+    let id=next_key(t);
+    if child==1 {
+      let folders=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
+      let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
+      let history=layout(side(put(want,0,"handoff_revisions")),put(query,0,"rowid child message version"),15);
+      let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+      let m=write_messages();
+      if lookup(h,id)>=0 || lookup(folders,id)>=0 { fail("store: conflicting child metadata"); }
+      insert_thread(id,project,parent,n,child);
+      let folder=lookup(folders,parent);
+      if folder>=0 {
+        tx_row(put(want,0,"thread_folders"),2,id);
+        saved_text(cell(folders,1,folder));
+      }
+      freeze_handoff(id,parent,m,versions,history);
+    } else { insert_thread(id,project,parent,n,child); }
+    return id;
   }
 
   proc thread_cmd(project) {
@@ -1245,22 +1269,7 @@ task(1) {
       if r<0 || integer_at(t,1,r)!=project { fail("Parent must belong to this project"); }
     }
     if lookup(projects,project)<0 { fail("FOREIGN KEY constraint failed"); }
-    let id=next_key(t);
-    if argc()==6 {
-      let folders=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
-      let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
-      let history=layout(side(put(want,0,"handoff_revisions")),put(query,0,"rowid child message version"),15);
-      let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
-      let m=write_messages();
-      if lookup(h,id)>=0 || lookup(folders,id)>=0 { fail("store: conflicting child metadata"); }
-      insert_thread(id,project,parent,n);
-      let folder=lookup(folders,parent);
-      if folder>=0 {
-        tx_row(put(want,0,"thread_folders"),2,id);
-        saved_text(cell(folders,1,folder));
-      }
-      freeze_handoff(id,parent,m,versions,history);
-    } else { insert_thread(id,project,parent,n); }
+    let id=plan_thread(t,project,parent,n,argc()-5);
     tx_commit();
     out_n=put(out,0,"id");
     emit(10);
@@ -1285,6 +1294,22 @@ task(1) {
     return flush();
   }
 
+  proc plan_layout(panes,count) {
+    let n=put(want,0,"panes");
+    var i=0;
+    while i<tab_rows[panes] {
+      tx_row(n,0,integer_at(panes,0,i));
+      i=i+1;
+    }
+    i=0;
+    while i<count {
+      tx_row(n,2,i);
+      tx_integer(picks[i]);
+      i=i+1;
+    }
+    return 0;
+  }
+
   proc save_layout_cmd() {
     let count=argc()-3;
     if count>4 { fail("Choose at most four panes"); }
@@ -1305,25 +1330,13 @@ task(1) {
       i=i+1;
     }
     tx_begin();
-    let n=put(want,0,"panes");
-    i=0;
-    while i<tab_rows[panes] {
-      tx_row(n,0,integer_at(panes,0,i));
-      i=i+1;
-    }
-    i=0;
-    while i<count {
-      tx_row(n,2,i);
-      tx_integer(picks[i]);
-      i=i+1;
-    }
+    plan_layout(panes,count);
     return tx_commit();
   }
 
   # Project the open panes under a single read lock. The scene contains
   # only the selected conversations, never roots, credentials or attachments.
-  proc scene_select(t,p) {
-    let rows=argc()-3;
+  proc scene_select(t,p,rows) {
     var count=rows;
     var saved=-1;
     if rows==0 {
@@ -1375,7 +1388,7 @@ task(1) {
     return emit_text(cv[a],cl[a]);
   }
 
-  proc scene_overview(p,t,tm,count) {
+  proc scene_overview(p,t,tm,count,desktop) {
     room(64);
     out_n=put(out,out_n,"table projects {"); emit(10);
     out_n=put(out,out_n,"id name"); emit(10);
@@ -1392,8 +1405,14 @@ task(1) {
     out_n=put(out,out_n,"table threads {"); emit(10);
     out_n=put(out,out_n,"id project title provider model status"); emit(10);
     i=tab_rows[t]-1;
+    var recent=0;
     while i>=0 {
-      if selected_row(i,count,0)==1 {
+      var show=selected_row(i,count,0);
+      if desktop==1 && show==0 && recent<6 && cl[cell(t,3,i)]<=512 {
+        let project=lookup(p,integer_at(t,1,i));
+        if selected_row(project,count,1)==1 { show=1; recent=recent+1; }
+      }
+      if show==1 {
         let id=integer_at(t,0,i);
         emit_int(id); emit(32);
         emit_int(integer_at(t,1,i)); emit(32);
@@ -1428,7 +1447,7 @@ task(1) {
     return 0;
   }
 
-  proc scene_history(m,id) {
+  proc scene_history(m,id,versions) {
     var i=0;
     var rows=0;
     while i<tab_rows[m] {
@@ -1441,7 +1460,13 @@ task(1) {
         emit_int(id); emit(32);
         emit_int(integer_at(m,0,i)); emit(32);
         scene_text(m,2,i); emit(32);
-        scene_text(m,3,i); emit(10);
+        scene_text(m,3,i);
+        if versions>=0 {
+          let r=lookup(versions,integer_at(m,0,i));
+          emit(32);
+          if r<0 { emit_int(0); } else { emit_int(integer_at(versions,1,r)); }
+        }
+        emit(10);
         rows=rows+1;
       }
       i=i+1;
@@ -1449,26 +1474,43 @@ task(1) {
     return 0;
   }
 
-  proc workspace_cmd() {
-    read_lock();
-    log_load();
+  proc scene_render(desktop,focus) {
     let t=write_threads();
     let p=layout(projects_table(),put(query,0,"id name roots source"),1);
-    let count=scene_select(t,p);
+    var rows=argc()-3;
+    if desktop==1 { rows=0; }
+    let count=scene_select(t,p,rows);
     let tm=layout(side(put(want,0,"thread_models")),put(query,0,"thread model"),1);
     let m=write_messages();
     scene_mode=1;
-    scene_overview(p,t,tm,count);
+    var versions=0-1;
+    if desktop==1 {
+      versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+      room(80);
+      out_n=put(out,out_n,"table activation {"); emit(10);
+      out_n=put(out,out_n,"thread"); emit(10);
+      emit_int(focus); emit(10); emit(125); emit(10);
+    }
+    scene_overview(p,t,tm,count,desktop);
     scene_panes(t,count);
     room(64);
     out_n=put(out,out_n,"table messages {"); emit(10);
-    out_n=put(out,out_n,"thread id role body"); emit(10);
+    out_n=put(out,out_n,"thread id role body");
+    if desktop==1 { out_n=put(out,out_n," version"); }
+    emit(10);
     var i=0;
     while i<count {
-      scene_history(m,integer_at(t,0,picks[i]));
+      scene_history(m,integer_at(t,0,picks[i]),versions);
       i=i+1;
     }
     emit(125); emit(10);
+    return 0;
+  }
+
+  proc workspace_cmd(desktop) {
+    read_lock();
+    log_load();
+    scene_render(desktop,0);
     return flush();
   }
 
@@ -1487,7 +1529,8 @@ task(1) {
     if is(want,c,"thread") && (argc()==5 || argc()==6) { return thread_cmd(number_arg(3)); }
     if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
     if is(want,c,"save-layout") { return save_layout_cmd(); }
-    if is(want,c,"workspace") { return workspace_cmd(); }
+    if is(want,c,"workspace") { return workspace_cmd(0); }
+    if is(want,c,"desktop-view") && argc()==3 { return workspace_cmd(1); }
     if is(want,c,"threads") && argc()==3 { cmd=1; }
     if is(want,c,"messages") && argc()==4 { cmd=2; }
     if is(want,c,"find") && argc()==4 { cmd=3; }

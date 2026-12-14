@@ -211,6 +211,11 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
+    if key == 29 {
+      if mods < 1 || mods > tb_rows[st_panes] { fail("invalid pane focus"); }
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(mods - 1);
+      return 1;
+    }
     if key == 25 || key == 26 {
       if y != 0 {
         fail("invalid history flags");
@@ -266,14 +271,18 @@
     return flush();
   }
 
-  proc live() {
+  proc live(resume_) {
     init_carets();
     let base = base_ap;
+    if resume_ == 1 { resume_session(); }
+    refresh();
     frame_out();
     while receive() == 1 {
-      if load32(packet, 0) == 18 {
-        reveal_caret();
-      } else {
+      let key = load32(packet, 0);
+      if key == 18 { reveal_caret(); }
+      if key == 27 { workspace_action(); }
+      if key == 28 { export_session(); }
+      if key != 18 && key != 27 && key != 28 {
         let before_ = base_ap;
         if live_event() == 1 {
           if base_ap != before_ {
@@ -299,10 +308,11 @@
     base_ap = ap;
     if argc() > 2 {
       let n = arg(2, path);
-      if is(path, n, "--live") {
+      if is(path, n, "--live") || is(path, n, "--resume") {
+        var resume_ = 0;
+        if is(path, n, "--resume") { resume_ = 1; }
         index_history();
-        refresh();
-        return live();
+        return live(resume_);
       }
       fail("unknown desktop option");
     }

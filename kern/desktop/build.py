@@ -32,6 +32,7 @@ FRAGMENTS = (
     "hit",
     "window",
     "input",
+    "workspace",
     "measure",
     "live",
 )

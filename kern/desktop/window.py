@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Linux host for the offline Kern desktop. Native windows require explicit launch."""
 import argparse
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 
-from host import HERE, Workspace, connect
+from host import HERE, Display, Workspace
 from paint import Painter
 
 
@@ -12,15 +14,129 @@ def run(scene):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
-    from gi.repository import Gdk, Gio, Gtk
+    from gi.repository import Gdk, Gio, GLib, Gtk
 
     app = Gtk.Application(application_id="app.p3.KernDesktop", flags=Gio.ApplicationFlags.NON_UNIQUE)
     painter = Painter(scene)
     pointer = [0, 0]
     captured = None
+    editable = isinstance(scene, Workspace) and scene.editable
+    busy = False
+    pending = deque()
+    notice_id = 0
     area = Gtk.DrawingArea()
     area.set_focusable(True)
     area.set_size_request(480, 360)
+    notice = Gtk.Label()
+    notice.add_css_class("osd")
+    notice.set_halign(Gtk.Align.CENTER)
+    notice.set_valign(Gtk.Align.START)
+    notice.set_margin_top(58)
+    notice.set_max_width_chars(52)
+    notice.set_wrap(True)
+    notice.set_can_target(False)
+    notice.set_visible(False)
+
+    def dismiss():
+        nonlocal notice_id
+        notice_id = 0
+        notice.set_visible(False)
+        return False
+
+    def notify(text):
+        nonlocal notice_id
+        if notice_id:
+            GLib.source_remove(notice_id)
+        notice.set_text(text)
+        notice.set_visible(True)
+        notice_id = GLib.timeout_add(5000, dismiss)
+
+    def confirm(shell, question, detail, choices, accept):
+        dialog = Gtk.AlertDialog(message=question, detail=detail, modal=True)
+        dialog.set_buttons(choices)
+        dialog.set_default_button(0)
+        dialog.set_cancel_button(0)
+
+        def answered(source, result):
+            try:
+                choice = source.choose_finish(result)
+            except GLib.Error:
+                return
+            if choice == 1:
+                accept()
+
+        dialog.choose(shell, None, answered)
+
+    def close_request(shell):
+        if busy:
+            notify("Wait for the current change to finish before closing.")
+            return True
+        if editable and window.action(12)[0] == "draft":
+            confirm(shell, "Discard unsent drafts?", "Closing this window clears unsent text in all panes.",
+                    ["Keep editing", "Discard drafts"], shell.destroy)
+            return True
+        return False
+
+    def failed_change(error):
+        # A queued shortcut or deletion might apply to the wrong thread.
+        # Offer only newly typed text and leave the original editor intact.
+        letters = []
+        while pending:
+            _, keyval, _, flags = pending.popleft()
+            if flags & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
+                        Gdk.ModifierType.SUPER_MASK):
+                continue
+            char = chr(Gdk.keyval_to_unicode(keyval))
+            if char.isprintable():
+                letters.append(char)
+        if letters:
+            confirm(area.get_root(), "Insert the text you typed in the current pane?",
+                    f"{error}\n\n{''.join(letters)}", ["Discard new typing", "Insert here"],
+                    lambda: dispatch(14, 0, 0, 0, "".join(letters)))
+        else:
+            notify(str(error))
+
+    def loaded(future):
+        nonlocal display, window, busy
+        busy = False
+        area.set_cursor_from_name(None)
+        try:
+            replacement = future.result()
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            failed_change(error)
+        else:
+            previous, display = display, replacement
+            window = display.window
+            painter.prompts.clear()
+            painter.offsets.clear()
+            previous.close()
+            notice.set_visible(False)
+        resize(area, area.get_width(), area.get_height())
+        area.queue_draw()
+        while pending and not busy:
+            key(*pending.popleft())
+        return False
+
+    def action(shortcut=0, x=0, y=0):
+        nonlocal busy
+        if not editable:
+            return False
+        name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "pass":
+            return False
+        if name == "focus":
+            return dispatch(29, *args)
+        if name in ("change", "reload"):
+            busy = True
+            area.set_cursor_from_name("progress")
+            future = worker.submit(Display, scene, window.handover(), args if name == "change" else None)
+            future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
+            return True
+        notify({"draft": "This pane has an unsent draft. Clear it before replacing the pane.",
+                "full": "Close a pane to open another.",
+                "last": "Keep at least one pane open.",
+                "missing": "That pane is not open."}[name])
+        return True
 
     def dispatch(*event):
         window.send(*event)
@@ -28,12 +144,14 @@ def run(scene):
         return True
 
     def resize(_, width, height):
-        if width >= 320 and height >= 240 and window.tree[0].rect[2:] != (width, height):
+        if not busy and width >= 320 and height >= 240 and window.tree[0].rect[2:] != (width, height):
             cancel()
             dispatch(16, 0, width, height)
 
     def click(gesture, count, x, y):
         nonlocal captured
+        if busy:
+            return
         area.grab_focus()
         captured = window.divider(x, y)
         if captured:
@@ -41,7 +159,9 @@ def run(scene):
             dispatch(21, min(count, 3), int(x), int(y))
             return
         extend = bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
-        dispatch(*painter.pointer_event(window, x, y, extend))
+        event = painter.pointer_event(window, x, y, extend)
+        if event[0] != 13 or not action(0, x, y):
+            dispatch(*event)
 
     def release(_, count, x, y):
         nonlocal captured
@@ -58,24 +178,38 @@ def run(scene):
             area.set_cursor_from_name(None)
 
     def move(_, x, y):
+        if busy:
+            return
         area.set_cursor_from_name(captured or window.divider(x, y))
         if captured:
             dispatch(22, 0, int(x), int(y))
         pointer[:] = max(0, int(x)), max(0, int(y))
 
     def scroll(_, dx, dy):
-        return bool(dy) and dispatch(17, int(dy < 0), *pointer)
+        return not busy and bool(dy) and dispatch(17, int(dy < 0), *pointer)
 
     def key(_, keyval, code, flags):
+        if busy:
+            if len(pending) < 256:
+                pending.append((None, keyval, code, flags))
+            else:
+                notify("Input paused while the workspace is busy.")
+            return True
         if captured and keyval == Gdk.KEY_Escape:
             cancel()
             return True
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
+        if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
+            return False
         if flags & Gdk.ModifierType.CONTROL_MASK:
             if keyval == Gdk.KEY_a:
                 return dispatch(11, 2, 0, 0, "a")
-            return False
-        if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
+            if editable and not captured:
+                if shift:
+                    return keyval == Gdk.KEY_T and action(2)
+                keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
+                        Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
+                return keyval in keys and action(keys[keyval])
             return False
         if shift and keyval == Gdk.KEY_Return:
             return dispatch(15, 1)
@@ -91,13 +225,21 @@ def run(scene):
 
     def activate(app):
         title = "P3 Code (read-only snapshot)" if isinstance(scene, Workspace) else "P3 Code (offline)"
+        if editable:
+            title = "P3 Code (local workspace)"
         shell = Gtk.ApplicationWindow(application=app, title=title)
+        shell.connect("close-request", close_request)
         shell.set_default_size(1420, 900)
-        shell.set_child(area)
+        overlay = Gtk.Overlay()
+        overlay.set_child(area)
+        overlay.add_overlay(notice)
+        shell.set_child(overlay)
         shell.present()
         area.grab_focus()
 
-    with connect(scene) as window:
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        display = Display(scene)
+        window = display.window
         area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
         area.connect("resize", resize)
         press = Gtk.GestureClick()
@@ -120,26 +262,33 @@ def run(scene):
         keyboard.connect("key-pressed", key)
         area.add_controller(keyboard)
         app.connect("activate", activate)
-        return app.run([])
+        try:
+            return app.run([])
+        finally:
+            display.close()
 
 
 if __name__ == "__main__":
     names = sorted(p.name.removesuffix(".boxes.kn") for p in (HERE / "reference").glob("*.boxes.kn"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", choices=names, nargs="?")
-    parser.add_argument("--store", type=Path, help="Open a snapshot of a Kern store's saved panes")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
+    modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
     parser.add_argument("--thread", type=int, action="append", default=[],
                         help="Choose a thread instead of the saved layout. Repeat for up to four panes.")
     args = parser.parse_args()
     if not (HERE / "build/desktop").is_file():
         parser.error("build the Kern task with kern/desktop/check first")
-    if args.store and args.scene:
+    directory = args.store or args.workspace
+    if directory and args.scene:
         parser.error("choose either a sample scene or a store")
     if args.thread and not args.store:
         parser.error("--thread requires --store")
-    if args.store and not (HERE / "build/store").is_file():
+    if directory and not (HERE / "build/store").is_file():
         parser.error("build the store with kern/desktop/check first")
-    scene = Workspace(args.store, tuple(args.thread)) if args.store else args.scene or "split-black"
+    scene = (Workspace(directory, tuple(args.thread), bool(args.workspace))
+             if directory else args.scene or "split-black")
     try:
         raise SystemExit(run(scene))
     except (OSError, ValueError, subprocess.SubprocessError) as error:

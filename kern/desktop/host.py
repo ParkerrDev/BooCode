@@ -1,10 +1,11 @@
 """Pipe adapter for a single long-lived Kern desktop task."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import os
 from pathlib import Path
 import struct
 import subprocess
+from threading import Timer
 
 HERE = Path(__file__).resolve().parent
 
@@ -13,6 +14,11 @@ HERE = Path(__file__).resolve().parent
 class Workspace:
     directory: Path
     threads: tuple = ()
+    editable: bool = False
+
+    def __post_init__(self):
+        if self.editable and self.threads:
+            raise ValueError("A writable window needs the saved pane order.")
 
 
 def layout_file(scene):
@@ -24,18 +30,25 @@ def layout_file(scene):
 
 
 @contextmanager
-def scene_file(scene):
+def scene_file(scene, preview=None):
     layout = layout_file(scene)
     if not isinstance(scene, Workspace):
         yield layout, ()
         return
     # The store exits and releases its shared lock before the event loop.
     # Pass the snapshot as an anonymous file, never as a named transcript.
-    cmd = [HERE / "build/store", scene.directory, "workspace", *map(str, scene.threads)]
+    command = "desktop-view" if scene.editable else "workspace"
+    cmd = [HERE / "build/store", scene.directory, command, *map(str, scene.threads)]
     with os.fdopen(os.memfd_create("p3-workspace"), "wb") as state:
         state.write(layout.read_bytes())
         state.flush()
-        subprocess.run(cmd, stdout=state, timeout=15, check=True)
+        if preview is None:
+            result = subprocess.run(cmd, stdout=state, stderr=subprocess.PIPE, timeout=15)
+            if result.returncode:
+                raise ValueError(result.stderr.decode(errors="replace").strip() or "Cannot load workspace.")
+        else:
+            state.write(preview)
+            state.flush()
         if state.tell() >= 1048576:
             raise ValueError("Workspace exceeds the desktop text limit. Open fewer threads.")
         yield Path(f"/proc/self/fd/{state.fileno()}"), (state.fileno(),)
@@ -109,15 +122,55 @@ class Window:
         self.request(key, mods, x, y, value)
         self.receive()
 
+    def action(self, shortcut=0, x=0, y=0):
+        self.request(27, shortcut, x, y, "")
+        response = self.task.stdout.readline(512)
+        if not response.endswith(b"\n"):
+            raise ValueError("Incomplete workspace command.")
+        action, *args = response.decode("ascii").split()
+        return action, tuple(map(int, args))
+
+    def handover(self):
+        self.request(28, 0, 0, 0, "")
+        prefix = self.task.stdout.read(4)
+        size = int.from_bytes(prefix, "little")
+        if len(prefix) != 4 or not 40 <= size <= 262296:
+            raise ValueError("Invalid editor state size.")
+        data = prefix + self.task.stdout.read(size - 4)
+        if len(data) != size:
+            raise ValueError("Incomplete editor state.")
+        return data
+
 
 @contextmanager
-def connect(scene):
-    with scene_file(scene) as (path, handles):
-        cmd = [HERE / "build/desktop", path, "--live"]
-        child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=handles)
+def deadline(task):
+    timer = Timer(15, task.kill)
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+
+
+@contextmanager
+def connect(scene, *, preview=None, state=None):
+    with scene_file(scene, preview) as (path, handles):
+        cmd = [HERE / "build/desktop", path, "--live" if state is None else "--resume"]
+        child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, pass_fds=handles)
     with child as task:
         try:
-            yield Window(task)
+            with deadline(task):
+                if state is not None:
+                    task.stdin.write(state)
+                    task.stdin.flush()
+                try:
+                    window = Window(task)
+                except ValueError as error:
+                    task.kill()
+                    reason = task.stderr.read().decode(errors="replace").strip()
+                    raise ValueError(reason or str(error)) from error
+            yield window
         finally:
             task.stdin.close()
             task.stdout.close()
@@ -129,3 +182,49 @@ def connect(scene):
                 raise
         if task.returncode:
             raise subprocess.CalledProcessError(task.returncode, cmd)
+
+
+@contextmanager
+def staged_change(scene, args):
+    """Keep the lock only until a complete replacement frame has loaded."""
+    if not isinstance(scene, Workspace) or not scene.editable:
+        raise ValueError("This snapshot is read-only.")
+    cmd = [HERE / "build/store", scene.directory, "pane-change", *map(str, args)]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as task, deadline(task):
+        try:
+            prefix = task.stdout.read(4)
+            if len(prefix) != 4:
+                reason = task.stderr.read().decode(errors="replace").strip()
+                raise ValueError(reason or "Workspace busy. Try again.")
+            size = int.from_bytes(prefix, "little")
+            if not 0 < size < 1048576:
+                raise ValueError("Invalid workspace preview.")
+            preview = task.stdout.read(size)
+            if len(preview) != size:
+                raise ValueError("Incomplete workspace preview.")
+            yield preview
+            task.stdin.write(b"\1")
+            task.stdin.flush()
+            if task.wait(timeout=15):
+                reason = task.stderr.read().decode(errors="replace").strip()
+                raise ValueError(reason or "Save interrupted. Reload to check the workspace.")
+        finally:
+            if task.poll() is None:
+                task.kill()
+
+
+class Display:
+    """A renderer with its own lifetime. Keep the old one until commit succeeds."""
+
+    def __init__(self, scene, state=None, args=None):
+        with ExitStack() as cleanup:
+            if args is None:
+                self.window = cleanup.enter_context(connect(scene, state=state))
+            else:
+                with staged_change(scene, args) as preview:
+                    self.window = cleanup.enter_context(connect(scene, preview=preview, state=state))
+            self._cleanup = cleanup.pop_all()
+
+    def close(self):
+        self._cleanup.close()

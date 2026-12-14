@@ -27,8 +27,9 @@ def store_source(source):
     # the private include root. Fail the build if an insertion site moves.
     hooks = (
         ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
-        ('  proc main() {', '  include "branch.kn"\n  include "commands.kn"'),
-        ('    var cmd=0;', '''    let branch_verb=br_command(c);
+        ('  proc main() {', '  include "branch.kn"\n  include "commands.kn"\n  include "panes.kn"'),
+        ('    var cmd=0;', '''    if is(want,c,"pane-change") { return pane_change(); }
+    let branch_verb=br_command(c);
     if branch_verb>=0 { return br_execute(branch_verb); }'''),
     )
     for marker, hook in hooks:
@@ -45,6 +46,7 @@ def build(root, output, planner=False):
         args.append(root / "branch_driver.kn")
     else:
         shutil.copyfile(HERE / "commands.kn", root / "commands.kn")
+        shutil.copyfile(HERE / "panes.kn", root / "panes.kn")
         task = root / "store.kn"
         task.write_text(store_source(STORE.read_text()))
         args.extend([task, "--files"])

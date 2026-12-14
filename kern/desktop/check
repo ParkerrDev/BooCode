@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 cd "$here"
 python3 build.py
-"$KERN" --json build ../store/store.kn --io --files --include "$KERN_TREE" -o build/store
+python3 -B ../branch/build.py build/store
 status=0
 for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light unequal-light clamped-light history-black tabs-black zoom-black draft-black empty-light welcome-black; do
   python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
@@ -19,6 +19,7 @@ timeout 40s python3 -B drag_test.py || status=1
 timeout 40s python3 -B history_test.py || status=1
 timeout 40s python3 -B paint_test.py || status=1
 timeout 40s python3 -B workspace_test.py || status=1
+timeout 55s python3 -B panes_test.py || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status
