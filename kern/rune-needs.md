@@ -64,7 +64,7 @@ interface in the piece's README in the Kern tree.
 | Text field key step | done: keys, caret and word motion, Backspace clusters, single-caret edits | `rune/field` | 4acfdab |
 | Field scrolling | open | | |
 | Popover placement | done: `anchored`, `anchored_fit`, `anchored_round`, margin | `rune/anchor` | ef205a9 |
-| Stick to bottom and anchoring | open | | |
+| Stick to bottom and anchoring | done: settle offset, follow bit, anchor scan, tail gap; spring-decided shrinks flagged | `rune/stick` | 32937f8 |
 | N-child flex line | open | | |
 | Greedy line breaking | open | | |
 | SVG path data | open | | |
