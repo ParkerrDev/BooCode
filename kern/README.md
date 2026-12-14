@@ -24,7 +24,16 @@ Each folder has an executable `check` script. It builds the folder's Kern source
 ```sh
 kern/check          # every folder
 kern/core/check     # one folder
+kern/verify         # recheck the Rust references first
 ```
+
+`kern/verify` uses the build guard and two Cargo jobs by default. It
+recreates the core cases, synthetic store, imported tables and desktop
+scenes in a temporary directory and compares them with the checked-in
+files before running `kern/check`. The desktop generator needs an offscreen
+GPU backend. Run from a checkout with the locked Rune revision available.
+Use a temporary directory outside any Git checkout. On Linux an empty
+`.git` in an ancestor also interferes with the Rust recovery tests.
 
 [`env.sh`](env.sh) finds the compiler through `KERN`, then `kern` on `PATH`, then the local Kern checkout. It exports `KERN` (the compiler) and `KERN_TREE` (the checkout, for `native/` and `rune/`).
 

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Recreate the Rust evidence outside the checkout before testing Kern.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ -z ${P3_VERIFY_GUARDED:-} ]]; then
+  P3_VERIFY_GUARDED=1 exec bin/guard kern/verify
+fi
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-reference.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+export TMPDIR="$work" P3_KERN_REFERENCE="$work/desktop"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+unset KERN_CORE_STATE
+
+cargo run --locked --example kern_core_reference -- "$work/core"
+diff -qr kern/core/reference "$work/core"
+kern/store/refresh --check
+mkdir "$P3_KERN_REFERENCE"
+cargo test --locked -p omarchycode-desktop kern_ -- --ignored --test-threads 1
+# The generator also renders PNGs and instance buffers for local inspection.
+for file in kern/desktop/reference/*.kn; do
+  cmp "$file" "$P3_KERN_REFERENCE/${file##*/}"
+done
+for file in "$P3_KERN_REFERENCE"/*.kn; do
+  test -f "kern/desktop/reference/${file##*/}"
+done
+kern/check

@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
 # Rebuild the synthetic SQLite store with the Rust code, freeze the Rust
 # store's answers and import the store into Kern tables. Run only when the
-# Rust behavior changes on purpose. Never point this at real user data.
+# Rust behavior changes on purpose. With --check, only compare in a fresh
+# directory. Never point this at real user data.
 set -euo pipefail
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check ]]; then
+  echo "usage: kern/store/refresh [--check]" >&2
+  exit 64
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/store-refresh.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$root"
-bin/guard cargo build --example store_reference --example store_import
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+[[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
+bin/guard cargo build --locked --example store_reference --example store_import
 mkdir -p "$work/project" "$work/home"
 (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
-  "$root/target/debug/examples/store_reference" "$work/data" "$work/reference")
-"$root/target/debug/examples/store_import" "$work/data/state.db" "$work/reference/store"
+  "$CARGO_TARGET_DIR/debug/examples/store_reference" "$work/data" "$work/reference")
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/state.db" "$work/reference/store"
+if [[ ${1:-} == --check ]]; then
+  diff -qr "$here/reference" "$work/reference"
+  exit 0
+fi
 rm -rf "$here/reference"
 mv "$work/reference" "$here/reference"
-echo "refreshed $(wc -l < "$here/reference/cases.txt") cases and $(ls "$here/reference/store" | wc -l) tables"
+tables=("$here"/reference/store/*.ktb)
+echo "refreshed $(wc -l < "$here/reference/cases.txt") cases and ${#tables[@]} tables"
