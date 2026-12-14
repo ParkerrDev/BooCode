@@ -1162,6 +1162,65 @@ GTK. Only the renderer changed between runs.
 Mixed-text review and confirmation were slower. Two pairs with
 variable process and storage costs cannot establish a speed advantage.
 
+### Rewind with saved files and quotes, December 14
+
+Private `bf84dfdc510a8a6da480f7aabb4e794424c82607` on `kern-port`
+passed the guarded desktop, terminal and branch suites with shared
+Kern `c101cc471e118d25aa06b2ca3f7e2df9faec5168`. I built both compilers
+from an export in `/var/tmp` using `make -j2 kern kern-cross` and checked
+`packaging/kern.lock`. The original shared checkout stayed untouched.
+
+The [desktop](../kern/desktop/README.md#reviewing-a-rewind) and
+[terminal](../kern/terminal/README.md#rewind-transaction) now show how
+many files and visible quotes copy to the branch and how many stay
+only with the last turn. Both matched the [eight Rust attachment
+rows](../kern/desktop/reference/rewind_material.kn), including binary
+bytes, an unavailable import, an empty file and the original citation
+sources. The tests changed bytes on both sides of a 128 KiB boundary
+and changed file and citation metadata during review. Each stale
+confirmation left the workspace unchanged. A stopped turn with files
+rejected late assistant, failure and stop callbacks before and after
+publication. The terminal also exercised one visible prompt row at
+56 columns by eight rows.
+
+The Rust generators reproduced all 67 top-level desktop reference files.
+The desktop matched 17 scenes, 7,079 boxes, 985 text widths and 5,010
+pointer picks. The 18 focused desktop Rewind tests passed. Terminal
+checks included 96 Rust pane rectangles and 853 Unicode break cases.
+The branch suite checked 69 persistent calls, five compactions and 76
+interrupted replacements. Five focused Rust tests, strict probe Clippy,
+rustfmt, ShellCheck and the repository inventory passed. Use the
+two-job offline environment above and the [desktop regeneration
+steps](../kern/desktop/README.md#reference).
+
+```sh
+P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check
+bin/guard kern/terminal/check --rust
+bin/guard kern/branch/check
+bin/guard cargo test --locked --offline -p omarchycode --lib --test workspace --test attachments -- rewind_ citation::tests::
+bin/guard python3 -B kern/desktop/measure_rewind_files.py
+bin/guard python3 -B tests/boundaries.py
+bin/guard bin/goal
+```
+
+The [file timing check](../kern/desktop/measure_rewind_files.py) changed
+one retained blob in the same fixture. Each size had one warmup and
+five measurements in alternating order. Medians include process startup,
+review or checked publication and pipe transport. They exclude GTK
+and painting. These are local costs without a matched Rust timing.
+
+| Blob bytes | Review ms | Confirm ms | Review bytes |
+| ---: | ---: | ---: | ---: |
+| 0 | 1.337 | 4.653 | 369 |
+| 131073 | 5.943 | 11.309 | 369 |
+| 1048576 | 29.058 | 34.047 | 369 |
+
+**A1-T10 remains partial.** These checks used offscreen renderers,
+disposable terminals and synthetic providers on Linux x86-64. A saved
+final result is required. Stop a running turn separately. Copied records
+must fit in a 16 MiB transaction. Sending new files and structured
+citations, live cross-device interruption and iPhone checks remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
