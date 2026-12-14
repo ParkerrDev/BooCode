@@ -50,7 +50,11 @@ mod work;
 pub use work::{Tool, ToolState, Work};
 pub mod upstream;
 pub use accounts::{Profile, UsageAccount, UsageWindow};
-pub use analysis::{Comparison, PlanReport, PlanUsage, Ranking, Variant};
+pub use analysis::{
+    Comparison, Entry as SourceEntry, Listing as SourceListing, Metric as SourceMetric, PlanReport,
+    PlanUsage, Ranking, Reading as SourceReading, Source as ModelSource, Variant,
+    number as source_number,
+};
 pub use model::ModelLink;
 pub use run::{DeliveryTarget, Output};
 use serde::{Deserialize, Serialize};
