@@ -1044,11 +1044,9 @@ synthetic children. ShellCheck and the file inventory passed. The
 inventory now counts 30,181 nonblank Kern lines and 5,177 Python host
 lines. The new transaction contributes to source size before UI adoption.
 
-**A1-T10 remains partial.** The terminal still needs a review screen,
-explicit keyboard confirmation, recovery of the original editor and
-a way to coordinate with its own delivery controller. The command
-currently refuses any open delivery slot in that private directory.
-Active turns, attachments and citations remain outside this path.
+At this checkpoint **A1-T10 was partial**. The [terminal integration
+below](#terminal-rewind-and-shared-rune-december-14) adds keyboard
+review, editor recovery and coordination with the delivery controller.
 
 At `c9c91ba`, the [history comparison](../kern/desktop/measure_history.py)
 ran the same desktop binary on both sides to test reproducibility.
@@ -1061,6 +1059,108 @@ the draft, selection and measured history. Across the four runs,
 opening took 2.20 to 2.37 seconds and resizing took 1.81 to 2.21 seconds.
 These observations exclude GTK and establish no speed advantage.
 Reduce cold measurement and reflow cost before comparing two revisions.
+
+### Terminal Rewind and shared Rune, December 14
+
+Private `8d494f6` and `34af55e` on `kern-port` were checked against
+shared Kern master `7f138ba73cdc53751e71ff4cb99920560d285b03`,
+a descendant of `5980465`. The earlier Rune stress and desktop runs also
+passed at `5980465`. For the second run I exported the pinned commit
+from the shared checkout to a private directory under `/var/tmp`,
+ran `make -j2 kern kern-cross`, verified `packaging/kern.lock` and
+used the shared Z3 environment. The local SHA-256 values were
+`315b6b267e1babfcabcd12f3e585ea65d7f06c9e340927564e1cde7d57b50a39`
+for the compiler and
+`fc239da6b880657c545a33a0f04620c176b324e963b77af1587e945ed1d1bd12`
+for the cross compiler. The builds include debug paths.
+
+* [Rune replay](../kern/rune-needs/README.md#reference-differences-and-replay)
+  passed on Linux x86-64 and emulated ARM64. New hard-break coverage
+  matched 441 layouts and 315,534 key transitions per text profile
+  across CPU targets. These are Kern regression results. The Rust
+  probe only supports the default mode.
+* The [desktop](../kern/desktop/README.md) matched all 17 reference
+  scenes, 7,079 boxes, 985 text widths and 5,010 pointer picks. The
+  median warm split resize was 2.46 ms over 20 samples including the
+  pipe and Python decoding. This excludes GTK and painting. There was
+  no matched speed comparison.
+* [Terminal Rewind](../kern/terminal/README.md#rewind-transaction)
+  now opens from Ctrl+K or Ctrl+B then r in an editor. Ctrl+R after
+  the last page commits the branch and saved pane replacement together.
+  The original draft and directed selection survived restart. The
+  [disposable terminal tests](../kern/terminal/rewind_test.py) covered
+  stopped and failed turns, a completed offline send, a full four-pane
+  layout, a 128 KiB prompt, stale replies, competing locks and an
+  incorrect pane proposal. Losing the final status after publication
+  initially displayed a cancellation. The corrected terminal reports
+  uncertainty and blocks sends and further rewinds until restart.
+
+Reproduce with `KERN_TREE` set to the built tree, `KERN` set to its
+`kern` executable and the two-job offline settings in the
+[terminal guide](../kern/terminal/README.md). Run each command separately.
+
+```sh
+bin/guard kern/rune-needs/check --rust --rtl-stress
+P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check
+bin/guard kern/terminal/check --rust
+bin/guard kern/branch/check
+bin/guard kern/send/check --rust
+bin/guard python3 -B tests/boundaries.py
+```
+
+The terminal matched 96 Rust pane rectangles, 11 transcript views and
+17 screens from 18 editor snapshots. The branch suite passed 69
+persistent calls and 76 interrupted replacements. The send suite
+matched 27 desktop and 26 terminal snapshots. Six Rust terminal tests,
+rustfmt and ShellCheck passed.
+The inventory counted 30,490 nonblank Kern lines and 5,187 Python
+host lines. This measures source mix only. The completion percentage
+remains unknown.
+
+**A1-T10 remains partial.** This path requires Linux x86-64, one trusted
+private directory, matching saved pane order and finished text turns.
+It replaces the selected pane, while the Rust terminal adds a pane.
+Exercise attachments and citations next, then check a late reply after
+Stop. No live provider or physical device was exercised.
+
+#### x86 runtime follow-up
+
+The same private code at `34af55e` was rebuilt with shared Kern
+`7680533280cdf4302723c424a33fc0cfd7ed4a89` after the x86 byte
+operation change. The rebuilt compiler SHA-256 was
+`b6b1c7972f041f7d223e68aab0d490ab8345dc67f9298c80446935fdd0edd45f`.
+The compiler input manifest and guarded desktop check above passed,
+including all 17 scenes and 5,010 pointer picks. In a fresh private
+directory the three terminal tests below passed, including 265 Rust
+edge and deletion checks and 853 Unicode 18 break cases. There are
+16 known Backspace differences where the Kern terminal deletes a
+whole grapheme and the Rust terminal removes a scalar.
+
+Keep the earlier desktop renderer with its adjacent `.faces` and
+`.words` files as `$baseline` before rebuilding the desktop.
+
+```sh
+work=$(mktemp -d /var/tmp/p3-runtime.XXXXXXXX)
+bin/guard python3 -B kern/terminal/build.py "$work/.build/terminal"
+for check in rewind_test compare grapheme_test; do
+  bin/guard python3 -B "kern/terminal/$check.py" "$work"
+done
+bin/guard python3 -B kern/desktop/measure_history.py "$baseline" --pairs 2 --rows 1000
+```
+
+Both alternating pairs produced identical frames, selections and
+branches for each 1,000-row history. Medians in milliseconds exclude
+GTK. Only the renderer changed between runs.
+
+| Text | Kern | Open | Resize | Review | Confirm |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ASCII | `7f138ba` | 2387.92 | 2053.32 | 23.42 | 158.20 |
+| ASCII | `7680533` | 2244.74 | 1920.01 | 22.35 | 139.79 |
+| Mixed | `7f138ba` | 1978.87 | 2052.47 | 83.77 | 27.15 |
+| Mixed | `7680533` | 1881.25 | 1957.18 | 88.46 | 34.24 |
+
+Mixed-text review and confirmation were slower. Two pairs with
+variable process and storage costs cannot establish a speed advantage.
 
 ### Physical iPhone installation, December 14
 
