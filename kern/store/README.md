@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py and drafts.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py and turns.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -149,6 +149,93 @@ returned IDs, errors, tables, the sidebar and a saved four-pane workspace.
 It repeats with compaction between calls, retries nine interrupted writes
 and races four children of the same parent. Coverage includes an empty
 history, a final error row and a grandchild with an inherited folder.
+
+### Saved text turns
+
+Use one process per command. Each successful call holds `DIR/lock`
+exclusively from replay through a single synced KTL1 frame. The process
+then writes one Kern table row with its header. It never starts a provider.
+Send the exact UTF-8 body on stdin and close the pipe. There is no added
+newline. Validation failures exit 2 with a diagnostic, empty stdout and
+the old log intact. If the caller loses the response after a commit,
+inspect the store before retrying.
+
+| Command after `store DIR` | Stdin | Result columns |
+| --- | --- | --- |
+| `begin THREAD [PROVIDER]` | Prompt of 1 to 131072 bytes | `thread turn prompt provider root lean request` |
+| `finish THREAD TURN assistant MS` | Confirmed text up to 2 MiB | `thread turn reply status` |
+| `finish THREAD TURN stopped MS` | Empty | `thread turn reply status` |
+| `finish THREAD TURN failed MS` | Error text up to 2 MiB | `thread turn reply status` |
+| `recover THREAD TURN` | Empty | `thread turn reply status` with null reply |
+
+`turn` is 32 lowercase hexadecimal digits from 16 random bytes. `prompt`
+and `reply` are integer message IDs. Keep the thread and turn together for
+every callback. `MS` is nonnegative elapsed work time in milliseconds,
+clamped to 4294967295. Text must be nonblank and free of NUL. The first
+word of a prompt cannot be `/brain` or `/github`.
+
+Begin updates the title for the first user prompt, marks the thread
+running, moves the prompt to the end of the catalog and saves the message,
+selection, live turn and unanswered work row together. The request uses
+up to 32 previous non-error messages and 96 KiB of formatted history.
+Long bodies keep up to 8192 opening and 24576 closing scalars, with the
+same omission marker and UTF-8 byte budget as Rust. Pending provider
+handoffs record the actual history count and bytes with zero files.
+Inserting messages leaves edit, redo and context versions alone.
+
+For a [watched request](../provider/README.md#boundary), supply the
+expected provider (`Claude` or `Codex`) to begin. This also refuses a
+provider mismatch or a complete request over 131072 bytes before commit.
+Use the returned `request` as the prompt, `root` as the only directory,
+`lean` as flag 1 when set, and zero files, model, effort and home.
+Without a provider argument the storage command accepts the built-in
+profile set, and the full request may exceed the watched input limit.
+The caller owns the executable, deadline, cancellation and result stream.
+
+Finish requires the same live turn, an unanswered work row and the
+original unedited prompt at the end of that thread with its selection.
+It saves the reply and elapsed time with zero tools. An assistant reply
+sets `idle` and saves one usage row with the default harness, current
+Unix seconds and unknown counts. A stop saves error text `Stopped` and
+status `stopped`. Failure saves the supplied error and status `failed`.
+All outcomes remove just that live turn and its permission, progress
+and GitHub creation rows. A stale callback cannot finish a replacement.
+
+The watcher should hold an exclusive advisory flock on
+`DIR/thread-THREAD.lock` before begin and through finish. Keep the file
+in place across runs. On restart, read `store DIR table live_turns 1`
+and call recover for each abandoned thread and exact turn. Recovery
+tries the thread lock without waiting and refuses a held lock or stale ID.
+An unwatched turn has no protection from explicit recovery. Recovery
+cleans up like a stop but leaves the prompt and unanswered work row
+without adding a message or resending anything. There is no automatic
+sweep or cleanup of a running thread missing its live ID.
+
+The supported input is a saved top-level thread with default settings
+and one registered canonical directory. Begin checks every component
+without following symlinks and verifies the stored device and inode.
+It refuses roots requiring JSON escapes, multiple roots, missing
+identities, thread folder or model settings, effort, fast service,
+enabled project CI, thread watches and project file recovery. Custom
+profiles, delegated runs, queued delivery, attachments, quotes, tool
+activity, session updates, reported usage, first-request metadata,
+automatic Action learning and the separate post-failure incident
+transaction remain outside this text-only interface.
+
+[The Rust example](../../examples/store_reference/turns.rs) uses only
+a disposable echo and a failing executable. It captures six committed
+starts inside `run_notified`, six finishes, six invalid calls, a busy
+call during every turn and reopening an interrupted start. The
+[freezer](freeze_turns.py) compares all 87 imported tables. It substitutes
+the temporary project path and identity, random IDs, elapsed time and
+usage timestamp, and checks the independent failure incident separately.
+[The native tests](turns.py) compare the exact echoed requests and
+changed tables across restarts, including a handoff with edited history,
+reused prompts, compaction between calls and a recovered turn. They
+exercise four concurrent starts, competing finishes and recovery, held
+locks, stale callbacks, cleanup scoped to one turn, six torn starts, five
+torn finishes, corrupt final frames, the 32-message limit, lean mode and
+the prompt, request and reply bounds. Only synthetic stores are used.
 
 ### Explicit project drafts
 
@@ -317,12 +404,13 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. The 26 supported tables are the eight
+change, including overwritten puts and deletes. The 31 supported tables are the eight
 changed by edits plus `conversation_branches`, `handoff_revisions`,
 `thread_speed`, `thread_folders`, `handoffs`, `panes`, `project_drafts`,
 `draft_families`, `draft_undo` and nine more for
 [branch metadata and attachments](../branch/README.md#compaction-and-limits).
-All use a single leading integer key,
+Turns add `reply_turns`, `reply_usage`, `bs_permissions`, `child_progress`
+and `github_creations`. All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
 column order, types, nullability and keys. They do not enforce all SQL
 constraints or foreign keys for raw `append` calls.
@@ -374,15 +462,17 @@ changes to the directory.
 
 ### Reproducing the checks
 
-The Rust baseline is `c04174a` with its locked dependencies. Run on x86-64
+The Rust baseline is `ae92c95` with its locked dependencies. Run on x86-64
 Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task uses its directory, native tables and log, plus
-`/dev/urandom` for new draft IDs.
+`/dev/urandom` for new draft, workspace and turn IDs. Turn start also
+checks the registered project directory.
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
 bin/guard cargo test --locked --test drafts
+bin/guard cargo test --locked --test workspace reopening_reclaims_an_abandoned_turn_without_replaying_its_prompt -- --exact
 bin/guard cargo test --locked --test workspace layouts_are_atomic_and_local -- --exact
 bin/guard cargo test --locked --test workspace edit_undo_and_catalog_survive_restart -- --exact
 bin/guard cargo test --locked --test workspace t3_import_preserves_local_edits_and_skips_incomplete_rows -- --exact
