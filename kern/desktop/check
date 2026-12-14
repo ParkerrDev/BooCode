@@ -10,7 +10,8 @@ if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B navigation_reference.py | cmp - reference/navigation/keys.kn
 fi
 python3 build.py
-python3 -B ../branch/build.py build/store
+../watch/build.sh "$here/build"
+python3 -B ../send/build.py build/durable
 python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0
@@ -34,6 +35,7 @@ timeout 40s python3 -B workspace_test.py || status=1
 timeout 55s python3 -B panes_test.py || status=1
 timeout 60s python3 -B revision_test.py || status=1
 timeout 45s python3 -B recovery_test.py || status=1
+timeout 90s python3 -B delivery_test.py || status=1
 timeout 55s python3 -B catalog_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1
 timeout 60s python3 -B sent_test.py || status=1
