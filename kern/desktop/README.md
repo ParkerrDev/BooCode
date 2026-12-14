@@ -47,6 +47,7 @@ lines and compares the boxes with the reference.
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
+| `navigation.kn` | Rune TextEdit and TextFlow | Move on measured lines and query strict neighbors |
 | `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
 | `workspace.kn` | `layout.rs`, `session.rs` | Route pane actions and transfer editor state by thread |
 | `shelf.kn`, `shelf_actions.kn` | `drafts.rs` | Browse a project's saved drafts, preview, insert, edit, copy, remove and undo |
@@ -73,6 +74,7 @@ bin/guard kern/desktop/check
 | `split-black.edits.kn` | Input events and Rust snapshots after each step |
 | `geometry.kn` | Rust text and triples of x, y (64ths of a point) and UTF-8 byte offset |
 | `carets.kn` | Plain field text, directed range, scroll and exact reply bytes from the Rust capture |
+| `navigation/keys.kn` | Rune visual key sequences, directed selections, affinity, x and strict neighbors |
 | `split-black.pointer.kn` | Rust presses in two prompts with the resulting pane, anchor and focus |
 | `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
 | `fonts.kn` | Rust advances and pair adjustments for the differential test only |
@@ -372,14 +374,16 @@ a key needing measured geometry leaves the selection in place and
 This path covers plain left-to-right fields. Host key bindings and
 scroll application are separate from the offscreen tests.
 
-[navigation_test.py](navigation_test.py) replays 923 steps in 182 traces
+[navigation_test.py](navigation_test.py) replays 955 steps in 190 traces
 from 13 synthetic fields with the pinned Rust editor, including directed
 selections, marks, mixed scripts, CRLF, blank lines, hanging spaces,
-word and emergency wraps. It compares all 12 integers after each step
-and checks the query 36 caret row and x. Additional cases cover pointer
-affinity, reflow, long prompts, thread handover, undo and redo, read-only
-revision selection and invalid packets. To refresh the comparison, run
-these commands from the repository root with the shared Kern checkout.
+word and emergency wraps. Eight traces start from a trailing click at
+a soft wrap, including four with a reversed selection. The test compares
+all 12 integers after each step and checks the query 36 caret row and x.
+Additional cases cover pointer affinity, reflow, long prompts, thread
+handover, undo and redo, read-only revision selection and invalid packets.
+The guarded reference suite regenerates the navigation capture. To check
+it separately, run these commands from the repository root.
 
 ```sh
 source kern/env.sh

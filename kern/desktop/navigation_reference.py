@@ -54,11 +54,18 @@ def probe(folder):
 
 def traces(text, start):
     for seq in SEQUENCES:
-        yield start, start, seq
+        yield start, start, 0, seq
     size = len(text.encode())
     for a, b in ((0, size), (size, 0)):
-        yield a, b, ((2, 1), (3, 1), (4, 1), (5, 0), (3, 0))
-    yield 0, 0, ((5, 0), (4, 0), (3, 0), (3, 0), (2, 1), (2, 1), (2, 1))
+        yield a, b, 0, ((2, 1), (3, 1), (4, 1), (5, 0), (3, 0))
+    yield 0, 0, 0, ((5, 0), (4, 0), (3, 0), (3, 0), (2, 1), (2, 1), (2, 1))
+
+    # Byte 99 is shared by the first two lines. Hit the preceding
+    # trailing edge with both a caret and a reversed selection.
+    if text == "abcdefgh" * 58:
+        for anchor in (99, 105):
+            for key in (2, 3, 4, 5):
+                yield anchor, 99, 1, ((key, 1), (3, 1), (2, 0), (5, 0))
 
 
 def capture(exe):
@@ -67,14 +74,14 @@ def capture(exe):
         data = text.encode()
         cases = list(traces(text, start))
         request.extend(pack("<4i", len(data), WIDTH, 1, len(cases)) + data)
-        for a, b, seq in cases:
-            request.extend(pack("<4i", a, b, 0, len(seq)))
+        for a, b, side, seq in cases:
+            request.extend(pack("<4i", a, b, side, len(seq)))
             for key, mods in seq:
                 request.extend(pack("<ii", key, mods))
     raw = subprocess.check_output([exe], input=request, timeout=30)
     p = 0
     yield "table navigation {"
-    yield "  text anchor focus actions snapshots"
+    yield "  text anchor focus side actions snapshots"
     for text, start in SAMPLES:
         count, = unpack_from("<i", raw, p)
         assert 1 <= count <= 4097
@@ -82,11 +89,11 @@ def capture(exe):
         while unpack_from("<i", raw, p)[0]:
             p += 8
         p += 4
-        for a, b, seq in traces(text, start):
+        for a, b, side, seq in traces(text, start):
             end = p + 48*len(seq)
             actions = " ".join(f"{key} {mods}" for key, mods in seq)
             snaps = " ".join(str(v) for v, in iter_unpack("<i", raw[p:end]))
-            yield f'  {json.dumps(text, ensure_ascii=False)} {a} {b} "{actions}" "{snaps}"'
+            yield f'  {json.dumps(text, ensure_ascii=False)} {a} {b} {side} "{actions}" "{snaps}"'
             p = end
     assert p == len(raw)
     yield "}"

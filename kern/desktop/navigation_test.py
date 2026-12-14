@@ -35,20 +35,28 @@ def blocks(text, size):
 
 def replay():
     rows = Path("reference/navigation/keys.kn").read_text().split("\n")[2:-2]
-    assert len(rows) == 182
+    assert len(rows) == 190
     previous = None
     total = 0
     with connect("split-black") as w:
         for row in rows:
             text, end = json.JSONDecoder().raw_decode(row.lstrip())
-            a, b, rest = row.lstrip()[end:].split(maxsplit=2)
+            a, b, side, rest = row.lstrip()[end:].split(maxsplit=3)
             keys, end = json.JSONDecoder().raw_decode(rest)
             expected = blocks(json.loads(rest[end:]), 12)
             if text != previous:
                 replace(w, text)
                 previous = text
                 assert field(w)[2] == 780*64
-            select(w, int(a), int(b))
+            if side == "1":
+                x, y, width, *_ = field(w)
+                if a != b:
+                    select(w, int(a), int(a))
+                w.send(38 if a == b else 39, 0, x+width-1, y)
+                assert visual(w)[:4] == (int(a), int(b), 1, -1)
+            else:
+                assert side == "0"
+                select(w, int(a), int(b))
             for i, ((key, mods), snapshot) in enumerate(zip(blocks(keys, 2), expected, strict=True)):
                 w.send(key, mods)
                 actual = visual(w)
@@ -59,6 +67,7 @@ def replay():
                 assert header[6:8] == (snapshot[4], int(x*64 + 0.5)), (text[:32], snapshot, header)
                 total += 1
             assert w.record()[1] == text.encode()
+    assert total == 955
     return total
 
 
