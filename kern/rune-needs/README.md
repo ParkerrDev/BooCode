@@ -31,6 +31,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | a5c1fd5, rune/linebreak | 122867 scalar flags, 1044 wraps, 450 also measured from Inter | 8 boundary paragraphs, 26 rejections and 2 shaping errors |
 | 8e85897, rune/grapheme | rune-edit, 28742 caret positions under Unicode 17 and 29047 under 18, 1368 TextEdit results per version | 13 boundaries and 20 rejections |
 | 57e1ddd, rune/bidi | Parley Analyzer and Rune layout_rich_with, 7601 paragraphs, 315 measured layouts and 534 visual lines per pin | 12 controls, 27 rejections, 4 mutations and 20000 optional stress cases per pin |
+| 5dd91ec, rune/bidi_hit | both pins, 2624 carets, 24707 hits, 15456 directed selections | 49 refusals, 4 mutations and 400 optional stress layouts per pin |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -177,9 +178,10 @@ the original logical UTF-8 bytes and the editor's byte offsets.
    `bd_index(first,last,level,offset)` returns a logical index into
    **bd_atoms**, separate from the desktop's measured atoms. Join by
    byte range `[s+start,s+stop)`. Keep each shaped cluster intact.
-   Odd levels traverse from the high logical end. Use those directions
-   for leading and trailing edges before implementing hit testing or
-   caret motion. The [visual line](#visual-line-navigation) x helpers
+   Odd levels traverse from the high logical end. The
+   [pointer path](#mixed-direction-pointer-and-selection-geometry)
+   also resolves the leading and trailing edges. The
+   [visual line](#visual-line-navigation) x helpers
    still require LTR geometry.
 
 The limits are 65536 bytes, 65537 rows, 125 explicit levels, bracket
@@ -220,6 +222,79 @@ The seven upstream tests selected by `cargo test --locked --offline
 -- bidi` passed on the shared pin. For that test build the source export
 needs the pinned Geist files from www and site. The probe itself only
 needs the embedded fonts.
+
+## Mixed-direction pointer and selection geometry
+
+Use `rune/bidi_hit` with version **18** when measured plain text is
+available. The host still owns focus, editing, scroll offsets and clip
+rectangles. This milestone leaves the current desktop path in place.
+
+1. Follow `rune/bidi_hit/hit.kn` for imports, reusing the existing
+   grapheme and bidi scratch once per task. Omit the stream driver.
+   [visual_atoms and visual_lines](../desktop/src/navigation.kn)
+   already describe the units and untrimmed stops the adapter needs.
+   Supply `bh_atoms[i].stop` and `.width` from the logical grapheme end
+   and binary32 advance bits. A ligature needs its measured shares.
+   The source slice starts at `ntext_s[hit]`. Keep all bytes relative
+   to this slice including both bytes of CRLF.
+2. For each `bh_lines[row]` set `stop` and the binary32 bits of
+   `origin,advance,top,bottom,y0,y1,newline`. Use the aligned left
+   edge, full untrimmed width, block bounds, enclosing content bounds
+   and explicit newline width (one quarter of ascent plus descent).
+   Include the empty row after a terminal break. Use zero newline
+   width for other rows. Copy the original bytes to `gb_text` before
+   calling `bh_prepare(n,mode,18,count,lines)`. Mode 0 is automatic,
+   1 is LTR, 2 is RTL. Reflow after changes to direction, shaping,
+   width or the shared buffers. Do not reuse the LTR cache as a bidi
+   geometry cache.
+3. In [pointer_byte](../desktop/src/geometry.kn) retain picking,
+   clipping and `field_frame`. Pass local pixel coordinates directly to
+   `bh_hit` before rounding to a row. For the existing 64ths input use
+   `f32(x-snap(nfx[hit]))/f32(64)` and
+   `f32(y-snap(nfy[hit])-field_origin)/f32(64)`. Include the horizontal
+   inset once in the row origin. Pass the caret stroke as f32 pixels.
+4. Use `bh_result[0].at` and `.side` for the return byte and `hit_side`.
+   [place_caret](../desktop/src/live.kn) already preserves the anchor
+   on extension and resets the preferred column. A double click can
+   use `.before` when nonnegative for [word_stops](../desktop/src/input.kn).
+   That cluster can differ from the insertion byte at a direction seam.
+5. For painting call `bh_caret(carets[r],visual_side[r],stroke)`.
+   Use the returned row and rectangle. The same-row visual neighbors
+   include affinity and return -1 at either edge. Call
+   `bh_select(anchors[r],carets[r])` and paint exactly that many
+   `bh_boxes`, translating each rectangle back into the clipped frame.
+   A contiguous logical selection can have gaps on screen.
+
+Validate measurement support before entering the task. The limit is
+65536 bytes, 65537 rows and one measured advance per grapheme. Keep
+the existing long-field and unsupported-font handling. The API refuses
+interior grapheme bytes, invalid geometry and inconsistent layouts.
+Valid scalar offsets inside a grapheme need a caller policy before
+placement. This geometry assumes contiguous visual advances. It does
+not implement Arabic shaping, new font coverage, inline objects,
+justification, cross-row arrow policy, IME or live pointer delivery.
+
+### Mixed-direction replay
+
+`kern/rune-needs/check --rust` builds the probe against the desktop pin
+and replays both frozen profiles. The public test also ran with both
+fresh probes using `rune/bidi_hit/test_hit.py --rust17 EXE17 --rust18
+EXE18 --stress` and the Kern root on PYTHONPATH. Both pins returned
+identical bytes on the default corpus. The inputs store logical
+measurements from Rune's embedded Inter path, never visual ordering
+or hit answers. TextFlow caret, hit and visual_line, visual_step and
+range_boxes provide the answers. Rectangle coordinates compare as
+binary32. Each profile checks 134 layouts and 213 rows on both CPUs.
+
+The seeded extension first found 28 mismatching layouts involving
+tabs. Rune shapes each tab as a space before bidi resolution. Applying
+the substitution during preparation preserves the source offsets.
+Of 400 layouts per pin, 398 matched all 7852 placements, 68238 hits and
+48148 selections. Two layouts split a trailing space and U+200C into
+separate shaping clusters. The test requires refusal because the split
+would expose an interior grapheme byte. The nine strict laws cover
+integer decisions and all four mutants returned E34. The task loops
+and floating-point arithmetic rely on differential replay.
 
 ## Visual line navigation
 
