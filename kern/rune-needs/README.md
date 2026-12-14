@@ -33,6 +33,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 57e1ddd, rune/bidi | Parley Analyzer and Rune layout_rich_with, 7601 paragraphs, 315 measured layouts and 534 visual lines per pin | 12 controls, 27 rejections, 4 mutations and 20000 optional stress cases per pin |
 | 5dd91ec, rune/bidi_hit | both pins, 2624 carets, 24707 hits, 15456 directed selections | 49 refusals, 4 mutations and 400 optional stress layouts per pin |
 | ac6cb04, rune/rtl | both pins, 15024 exact glyph layouts plus 1060 symbol fallbacks per pin | 15 malformed cases, 6 mutations, 338 geometry queries per profile and 49656 optional stress layouts per pin |
+| 7b08811, rune/rtl_wrap | both pins, 260 measured layouts, 750 rows and 63965 editing queries per pin | 20 malformed requests, 9 fallbacks, 7 mutations and 300 optional stress layouts with 86468 queries per pin |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -374,11 +375,99 @@ advance and x adjustments after reh or zain. Tatweel changed ordering
 in isolated tests. Mixed mathematical operators changed run spacing.
 Both remain on fallback, as do arbitrary mark stacks, Latin or Hebrew
 letters, Persian extensions, isolates and hard breaks. Other fonts,
-rich spans, wrap-aware shaping, rasterization and real desktop delivery
+rich spans, rasterization and real desktop delivery
 remain open. Twelve strict laws check integer decisions. Four law
 mutants failed with E34. Two task mutants changed a mark anchor and
 a contextual form. Font parsing, loops and floating-point operations
 are tested by replay.
+
+## Wrapped RTL fields
+
+Use shared `rune/rtl_wrap/wrap.kn` for plain multiline fields with the
+[checked face pair](#glyph-replay-and-limits). It prepares painting and
+editing in one call. The desktop has not switched to it. Enable only
+where the entire field can use weight 400, scale one, start alignment
+and Rune's default line height of 1.25 times the pixel size.
+
+1. Branch before [shape](../desktop/src/text.kn) divides the text into
+   spans. Initialize the separate two-face bank as above. Keep one copy
+   of each shared buffer and include. Copy `ntext_n[hit]` UTF-8 bytes
+   from `ar` at `ntext_s[hit]` to `gb_text`. Keep editing positions
+   relative to the slice. Use `rw_prepare(n,mode,18,pixels,width,1)` for
+   wrap-anywhere, or 0 for ordinary wrapping. Use mode 0 auto, 1 LTR or
+   2 RTL. Require integral size 1 through 128 and content width 1 through
+   65535 pixels after subtracting left and right padding. Fall back
+   before calling if these conditions fail or the text exceeds 4096 bytes.
+2. A nonzero status invalidates the whole result. Codes 1 through 4
+   match the single-line shaper. Code 5 covers empty text and missing
+   line geometry. Keep the existing path for unsupported fields, including
+   mixed Latin letters and Arabic, Hebrew, tabs, CRLF, isolates and
+   stacked marks. The mixed cases tested here use Arabic letters,
+   Western and Arabic-Indic digits, punctuation, spaces and LF. Use
+   separate preparations for independent paragraph directions.
+3. On success `rw_reply[0].lines` includes an empty row after a final LF.
+   Use `bh_lines` for byte stops, press bands and enclosing paint bounds.
+   Update the field's height from the layout before computing scroll
+   limits. For each row iterate `rw_order[first,last)` using the bounds
+   and baseline from `rw_rows[row]`. Start each slot at its own x. Read
+   `rt_clusters[slot.atom]` for the face, original byte range and count
+   and draw consecutive `rt_glyphs` from `slot.glyph`. Decode coordinates,
+   advances and offsets from binary32 bits. These clusters are logical.
+   The slot sequence gives their visual order. Keep the original bytes
+   and the entire index together or prepare again after scratch reuse.
+   Reflow on edits, size, font, direction, width or wrapping changes.
+4. In [pointer_byte](../desktop/src/geometry.kn) keep picking, clipping,
+   scroll and short-field centering. Translate to the same content
+   origin used for painting. With the horizontal inset in 64ths pass
+   `f32(x-snap(nfx[hit])-inset)/f32(64)` and
+   `f32(y-snap(nfy[hit])-field_origin)/f32(64)` directly to `bh_hit`
+   with a pixel stroke. Skip the fixed-step row division and any
+   second call to `bh_prepare`. Quantized row bands can have a pixel
+   of overlap or gap. Keep `bh_result[0].at` and `.side` together,
+   and use `.before` for the clicked cluster when present.
+5. Preserve the selection anchor during a drag. Use `bh_caret` with the
+   stored byte and affinity. Paint every box from `bh_select(anchor,focus)`
+   translated and clipped in the same frame. Copy the active results
+   before the next query. Cross-row keyboard navigation and preferred x
+   for mixed runs remain separate work.
+
+With `بب بب بب` at 16 px, auto direction and width 40 the stops are 5,
+10 and 14. Byte 5 upstream is near x = 14.048 on row 0. Downstream
+it is at x = 40 on row 1. A hit at (16,23) returns byte 10 upstream
+and cluster byte 9. Selecting [0,10) gives two boxes meeting at y = 20.
+The integration check replays both affinities and every pair of
+selection endpoints for each default layout.
+
+### Multiline comparison
+
+`kern/rune-needs/check --rust` builds the desktop probe from shared
+`rune/bidi_hit/oracle.rs` and compares the new path against that pin
+and frozen captures on both CPUs. The checked run reused offline
+libraries with `P3_DESKTOP_DEPS="$HOME/.cache/p3-agents/desktop/target/debug/deps"`.
+For both fresh pins build the same probe as in shared
+`rune/bidi_hit/README.md` for the first pin and with the desktop
+`rune_text`, `rune_core` and `parley` libraries as in [replay.py](replay.py)
+for the second. With those two executables in the local cache run
+
+```sh
+. kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export RUNE_ROOT="$HOME/.cache/p3-agents/rune/r6310"
+probes="$HOME/.cache/p3-agents/rune/work/rtl_wrap"
+PYTHONPATH="$KERN_TREE" bin/guard python3 -B -m rune.rtl_wrap.test_wrap \
+  --rust17 "$probes/ref17" --rust18 "$probes/ref18" --stress
+```
+
+On each pin and CPU the two batches matched 560 layouts, including
+427 multiline, 1569 rows, 10692 carets, 80529 hits and 59212 directed
+selections. Rust measured line metrics, glyphs, cluster origins and
+editing results independently. Kern received only fonts, input bytes,
+options and queries. Thirteen strict laws check break decisions,
+row indices and rounding. Five pure mutations failed with E34. Two
+task mutations changed the aligned origin or paint bounds and failed
+both layout and geometry comparisons. Capacity controls include 4096
+LFs and 2048 separately wrapped letters. A truncated query on fallback
+also fails. These tests do not verify rasterization or desktop dispatch.
 
 ## Visual line navigation
 

@@ -250,6 +250,11 @@ def main():
             rtl.extend(["--rust18", folder/"rtl"])
         subprocess.run(rtl, cwd=ROOT, check=True,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)))
+        wrapped = [sys.executable, "-B", RUNE/"rtl_wrap/test_wrap.py"]
+        if args.rust:
+            wrapped.extend(["--rust18", folder/"bidi_hit"])
+        subprocess.run(wrapped, cwd=ROOT, check=True,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)))
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
             navigation.extend(["--rust18", folder/"visual"])
