@@ -1485,6 +1485,44 @@ were needed in the shared checkout.
   used. Next, connect these updates to the writable desktop and check that
   only the matching saved reply inherits an open list.
 
+### Live activity in the Slop desktop, December 14
+
+At private `593b3779c57075daf86141c2fb05b4fb8f8f3cb8` the writable
+[desktop](../kern/desktop/README.md#live-tool-activity) displays the newest
+running tool and pages through the latest 64. It validates the entire
+batch against the pane, thread, ticket, turn and byte offset. Expanding
+the count during a send carries the choice into the matching stored
+reply on completion, failure or Stop. Only the saved rows survive restart.
+
+* The full `P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check` passed
+  on public Slop `9902cf3e00486549f3beea3b163cf337e563dcfb`. All 17
+  scenes, 7,079 boxes, 985 text widths, 5,010 pointer picks and 15 Rust
+  work captions matched. Provider and repository checks passed. The
+  `kern` alias produced identical desktop, store, provider, watcher and
+  receipt binaries. No shared edits were needed.
+* Split streams, a closed reader, independent permission decisions,
+  rejected identities and malformed batches preserved the saved reply.
+  The two-pane tests covered late results, cancellation, 480 and 1,420
+  pixel paint and editor isolation. The 8,192-event replay took 0.87 ms
+  median per batch of 256 updates across 32 batches on strixy. This
+  includes the renderer pipe, layout and Python decoding. A separate run
+  took 1.12 ms. Both exclude provider time, GTK, drawing and polling.
+  Six saved list loads and layouts took 2.69 ms median in the full run.
+  No external application was benchmarked here.
+* On an isolated 1,600 by 1,000 GTK desk, I sent a synthetic two-call
+  turn, typed another draft and expanded the running list. One call
+  failed and one completed. Both displayed 3.9s and saved 3,915 ms.
+  The final reply replaced the text preview with the list open. I closed
+  the desk and reopened the workspace and private session with delivery
+  disabled. The draft and both saved durations were intact. Both desks
+  are closed.
+
+Tool previews are best effort and bounded to 512 KiB per turn. The
+provider can supply a result without a start, leaving time unknown.
+The host still uses Python for pipes, scheduling and GTK. Live provider
+accounts, other platforms, running time in the heading, progress notes
+and terminal display remain unverified or open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
