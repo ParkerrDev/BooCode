@@ -43,10 +43,17 @@ pub struct Shared {
 /// A provider change shown in a transcript right after the message it follows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Transfer {
-    pub from: Endpoint,
+    /// The provider the thread moved from.
+    pub sender: String,
+    /// The models whose prompts the shared context covers, oldest first, as
+    /// in T3 Code's `fromModelSelections`. A pending row names only the
+    /// latest, as T3's does.
+    pub from: Vec<Endpoint>,
     pub to: Endpoint,
     pub state: TransferState,
     pub shared: Option<Shared>,
+    /// Sends that carried the context: more than one after a failed send.
+    pub attempts: u32,
 }
 
 /// The selection a prompt was sent with.
@@ -108,7 +115,8 @@ pub(crate) fn record_send(
          VALUES(?1,?2,?3,?4) ON CONFLICT(message) DO UPDATE SET
          shared_messages=excluded.shared_messages,shared_bytes=excluded.shared_bytes,
          shared_files=excluded.shared_files",
-        params![message, shared.messages, bytes, shared.files],
+        // The file check after this one gives an oversized draft its message.
+        params![message, shared.messages, bytes, shared.files.min(1024)],
     )?;
     Ok(())
 }
@@ -133,21 +141,98 @@ fn shared(messages: Option<u32>, bytes: Option<i64>, files: Option<u32>) -> Opti
 
 fn transfer_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Transfer)> {
     let sent: bool = r.get(5)?;
+    let sender: String = r.get(1)?;
     Ok((
         r.get(0)?,
         Transfer {
-            from: Endpoint {
-                provider: r.get(1)?,
+            from: vec![Endpoint {
+                provider: sender.clone(),
                 model: r.get(2)?,
-            },
+            }],
+            sender,
             to: Endpoint {
                 provider: r.get(3)?,
                 model: r.get(4)?,
             },
             state: state(sent, r.get(6)?, r.get(8)?, r.get(7)?),
             shared: shared(r.get(9)?, r.get(10)?, r.get(11)?),
+            attempts: r.get(12)?,
         },
     ))
+}
+
+const TRANSFERS: &str = "SELECT p.message,p.sender,d.sender_model,p.recipient,
+   CASE WHEN f.id IS NULL THEN (SELECT model FROM thread_models WHERE thread=?1)
+        ELSE (SELECT model FROM prompt_models WHERE message=f.id) END,
+   f.id IS NOT NULL,
+   EXISTS(SELECT 1 FROM messages a WHERE a.thread=?1 AND a.id>p.message AND a.role='assistant'),
+   (SELECT e.body='Stopped' FROM messages e WHERE e.thread=?1 AND e.id>p.message
+      AND e.role='error' ORDER BY e.id DESC LIMIT 1),
+   t.status='running',d.shared_messages,d.shared_bytes,d.shared_files,
+   (SELECT count(*) FROM messages u WHERE u.thread=?1 AND u.role='user' AND u.id>p.message
+      AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.thread=?1 AND a.role='assistant'
+        AND a.id>p.message AND a.id<u.id))
+ FROM provider_transfers p JOIN messages m ON m.id=p.message JOIN threads t ON t.id=m.thread
+ LEFT JOIN transfer_details d ON d.message=p.message
+ LEFT JOIN messages f ON f.id=(SELECT min(id) FROM messages
+   WHERE thread=?1 AND id>p.message AND role='user')
+ WHERE m.thread=?1 AND (?2 IS NULL OR m.id<?2) AND p.sender!=p.recipient
+ ORDER BY m.id DESC LIMIT 128";
+
+/// Prompts up to a handoff that the recipient never answered, within the
+/// recent messages a send shares: T3 Code's runs since the target last saw
+/// the thread.
+const COVERED: &str = "SELECT p.provider,p.model FROM messages u
+   JOIN prompt_models p ON p.message=u.id
+ WHERE u.thread=?1 AND u.id<=?2 AND u.role='user'
+   AND u.id>=coalesce((SELECT min(id) FROM (SELECT id FROM messages
+     WHERE thread=?1 AND id<=?2 AND role!='error' ORDER BY id DESC LIMIT 32)),0)
+   AND u.id>coalesce((SELECT max(v.id) FROM messages v JOIN prompt_models q ON q.message=v.id
+     WHERE v.thread=?1 AND v.id<=?2 AND q.provider=?3 AND EXISTS(SELECT 1 FROM messages a
+       WHERE a.thread=?1 AND a.role='assistant' AND a.id>v.id AND a.id<=?2
+       AND NOT EXISTS(SELECT 1 FROM messages w WHERE w.thread=?1 AND w.role='user'
+         AND w.id>v.id AND w.id<a.id))),0)
+ ORDER BY u.id LIMIT 32";
+
+/// The distinct models the shared context covers, oldest first and at most
+/// eight, and the model of the latest prompt.
+fn covered(
+    db: &Connection,
+    (thread, message): (i64, i64),
+    recipient: &str,
+) -> Result<(Vec<Endpoint>, Option<Endpoint>)> {
+    let mut query = db.prepare_cached(COVERED)?;
+    let rows = query.query_map(params![thread, message, recipient], |r| {
+        Ok(Endpoint {
+            provider: r.get(0)?,
+            model: r.get(1)?,
+        })
+    })?;
+    let (mut models, mut latest) = (Vec::new(), None);
+    for row in rows.take(32) {
+        let end = row?;
+        if models.len() < 8 && !models.contains(&end) {
+            models.push(end.clone());
+        }
+        latest = Some(end);
+    }
+    Ok((models, latest))
+}
+
+/// Name the covered models on each row. Rows from before prompts recorded
+/// their model keep the sender and its model.
+fn name_sources(db: &Connection, thread: i64, rows: &mut BTreeMap<i64, Transfer>) -> Result<()> {
+    for (message, t) in rows.iter_mut().take(128) {
+        let (models, latest) = covered(db, (thread, *message), &t.to.provider)?;
+        if t.state == TransferState::Pending {
+            if let Some(end) = latest.filter(|e| e.provider == t.sender) {
+                t.from = vec![end];
+            }
+        } else if !models.is_empty() {
+            t.from = models;
+        }
+    }
+    Ok(())
 }
 
 impl Store {
@@ -156,24 +241,11 @@ impl Store {
     /// Returns a storage error if the transcript cannot be read.
     pub fn transfers(&self, thread: i64, before: Option<i64>) -> Result<BTreeMap<i64, Transfer>> {
         let db = self.db()?;
-        let mut query = db.prepare(
-            "SELECT p.message,p.sender,d.sender_model,p.recipient,
-               CASE WHEN f.id IS NULL THEN (SELECT model FROM thread_models WHERE thread=?1)
-                    ELSE (SELECT model FROM prompt_models WHERE message=f.id) END,
-               f.id IS NOT NULL,
-               EXISTS(SELECT 1 FROM messages a WHERE a.thread=?1 AND a.id>p.message AND a.role='assistant'),
-               (SELECT e.body='Stopped' FROM messages e WHERE e.thread=?1 AND e.id>p.message
-                  AND e.role='error' ORDER BY e.id DESC LIMIT 1),
-               t.status='running',d.shared_messages,d.shared_bytes,d.shared_files
-             FROM provider_transfers p JOIN messages m ON m.id=p.message JOIN threads t ON t.id=m.thread
-             LEFT JOIN transfer_details d ON d.message=p.message
-             LEFT JOIN messages f ON f.id=(SELECT min(id) FROM messages
-               WHERE thread=?1 AND id>p.message AND role='user')
-             WHERE m.thread=?1 AND (?2 IS NULL OR m.id<?2) AND p.sender!=p.recipient
-             ORDER BY m.id DESC LIMIT 128",
-        )?;
+        let mut query = db.prepare(TRANSFERS)?;
         let rows = query.query_map(params![thread, before], transfer_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows = rows.collect::<rusqlite::Result<_>>()?;
+        name_sources(&db, thread, &mut rows)?;
+        Ok(rows)
     }
 
     /// The selection each prompt on a page was sent with, and the prompt before the page.
@@ -230,7 +302,10 @@ impl Store {
                 old.parent.is_none() && old.provider == expected && expected != provider,
                 "Reopen the original thread to hand it off",
             )?;
-            check(old.status != "running", "Stop the agent before handing it off")?;
+            check(
+                old.status != "running",
+                "Stop the agent before handing it off",
+            )?;
             let last: i64 = db
                 .query_row(
                     "SELECT max(id) FROM messages WHERE thread=?",
@@ -249,7 +324,12 @@ impl Store {
                 retarget(db, (origin, last), provider)?;
                 origin
             } else {
-                branch(db, (origin, last), (expected, provider), old.model.as_deref())?
+                branch(
+                    db,
+                    (origin, last),
+                    (expected, provider),
+                    old.model.as_deref(),
+                )?
             };
             select(db, id, model, effort)?;
             Ok(id)
@@ -345,7 +425,8 @@ mod tests {
         let branch = store.handoff(id, "Echo", "Pi", (Some("lab/pi-2"), None))?;
         let rows = store.transfers(branch, None)?;
         let row = rows.values().next().ok_or(Error::Invalid("row".into()))?;
-        assert_eq!(row.from.model.as_deref(), Some("echo-1"));
+        let from: Vec<_> = row.from.iter().map(|e| e.model.as_deref()).collect();
+        assert_eq!((row.sender.as_str(), from), ("Echo", vec![Some("echo-1")]));
         assert_eq!(row.to.model.as_deref(), Some("lab/pi-2"));
         // An unknown destination leaves the pending row where it was.
         assert!(store.handoff(branch, "Pi", "Nope", (None, None)).is_err());

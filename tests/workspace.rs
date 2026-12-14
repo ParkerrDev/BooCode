@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use omarchycode::{Error, Profile, Settings, Store, TransferState};
+use omarchycode::{Error, Profile, Settings, Store, Transfer, TransferState};
 use std::{
     fs,
     sync::{
@@ -1196,7 +1196,10 @@ fn handoff_keeps_the_original_and_sends_current_context_only_on_request() -> Res
     let last = store.messages(next)?.last().context("reply")?.id;
     let row = store.transfers(next, None)?;
     let row = row.get(&last).context("handoff row")?;
-    assert_eq!((row.from.provider.as_str(), row.to.provider.as_str()), ("Echo", "Other"));
+    assert_eq!(
+        (row.sender.as_str(), row.to.provider.as_str()),
+        ("Echo", "Other")
+    );
     assert_eq!(row.state, TransferState::Pending);
     assert!(store.transfers(next, Some(last))?.is_empty());
     let text = send(&store, next, "second")?;
@@ -1236,37 +1239,102 @@ fn a_pending_handoff_retargets_in_place_and_shows_failure_until_a_retry_answers(
             .get(&last)
             .map(|t| (t.to.provider.clone(), t.state)))
     };
-    assert_eq!(state(branch)?, Some(("Flaky".into(), TransferState::Pending)));
+    assert_eq!(
+        state(branch)?,
+        Some(("Flaky".into(), TransferState::Pending))
+    );
     // Choosing again before a send moves the same row, as T3's pending row does.
-    assert_eq!(store.handoff(branch, "Flaky", "Missing", (None, None))?, branch);
-    assert_eq!(state(branch)?, Some(("Missing".into(), TransferState::Pending)));
+    assert_eq!(
+        store.handoff(branch, "Flaky", "Missing", (None, None))?,
+        branch
+    );
+    assert_eq!(
+        state(branch)?,
+        Some(("Missing".into(), TransferState::Pending))
+    );
     // Back to the provider it came from, the row hides.
-    assert_eq!(store.handoff(branch, "Missing", "Echo", (None, None))?, branch);
+    assert_eq!(
+        store.handoff(branch, "Missing", "Echo", (None, None))?,
+        branch
+    );
     assert_eq!(store.thread_by_id(branch)?.provider, "Echo");
     assert!(store.transfers(branch, None)?.is_empty());
-    assert_eq!(store.handoff(branch, "Echo", "Flaky", (None, None))?, branch);
-    assert_eq!(state(branch)?, Some(("Flaky".into(), TransferState::Pending)));
+    assert_eq!(
+        store.handoff(branch, "Echo", "Flaky", (None, None))?,
+        branch
+    );
+    assert_eq!(
+        state(branch)?,
+        Some(("Flaky".into(), TransferState::Pending))
+    );
     assert_eq!(store.messages(branch)?.len(), 2);
-    assert!(send(&store, branch, "FAIL now").is_err());
-    assert_eq!(state(branch)?, Some(("Flaky".into(), TransferState::Failed)));
-    let failed = store.transfers(branch, None)?;
-    let shared = failed.get(&last).and_then(|t| t.shared).context("shared")?;
-    assert_eq!(shared.messages, 2);
-    // A later send carries the context again. Once it answers, the row clears.
-    let reply = send(&store, branch, "retry")?;
-    assert!(reply.contains("user: FAIL now") && reply.ends_with("retry"));
-    assert_eq!(state(branch)?, Some(("Flaky".into(), TransferState::Answered)));
-    let answered = store.transfers(branch, None)?;
-    let shared = answered.get(&last).and_then(|t| t.shared).context("shared")?;
-    assert_eq!(shared.messages, 3);
-    let prompts = store.prompt_models(branch, None)?;
-    let providers: Vec<_> = prompts.values().map(|p| p.provider.as_str()).collect();
-    // The copied first prompt keeps the provider it went to.
-    assert_eq!(providers, ["Echo", "Flaky", "Flaky"]);
+    fails_then_answers(&store, branch, last)?;
     // The source thread kept its own provider and transcript.
     assert_eq!(store.thread_by_id(id)?.provider, "Echo");
     assert_eq!(store.messages(id)?.len(), 2);
     assert_eq!(store.transfers(id, None)?.len(), 0);
+    Ok(())
+}
+
+/// The first send after a handoff to Flaky fails, and the row shows it
+/// until a later send carries the context again and is answered.
+fn fails_then_answers(store: &Store, branch: i64, last: i64) -> Result<()> {
+    let row = || -> Result<Option<Transfer>> { Ok(store.transfers(branch, None)?.remove(&last)) };
+    assert!(send(store, branch, "FAIL now").is_err());
+    let failed = row()?.context("failed row")?;
+    assert_eq!(failed.state, TransferState::Failed);
+    assert_eq!(failed.shared.map(|s| s.messages), Some(2));
+    let reply = send(store, branch, "retry")?;
+    assert!(reply.contains("user: FAIL now") && reply.ends_with("retry"));
+    let answered = row()?.context("answered row")?;
+    assert_eq!(answered.to.provider, "Flaky");
+    assert_eq!(answered.state, TransferState::Answered);
+    assert_eq!(answered.shared.map(|s| s.messages), Some(3));
+    assert_eq!(answered.attempts, 2);
+    let prompts = store.prompt_models(branch, None)?;
+    let providers: Vec<_> = prompts.values().map(|p| p.provider.as_str()).collect();
+    // The copied first prompt keeps the provider it went to.
+    assert_eq!(providers, ["Echo", "Flaky", "Flaky"]);
+    Ok(())
+}
+
+/// Another copy of Echo under `name`.
+fn echo_as(store: &Store, name: &str) -> Result<()> {
+    let mut echo = store.configured()?.into_iter().next().context("echo")?;
+    echo.name = name.into();
+    Ok(store.add_profile(echo)?)
+}
+
+#[test]
+fn a_sent_handoff_names_every_provider_the_shared_context_covers() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    echo_as(&store, "Other")?;
+    echo_as(&store, "Third")?;
+    send(&store, id, "one")?;
+    send(&store, id, "two")?;
+    let from = |thread: i64| -> Result<Vec<String>> {
+        let rows = store.transfers(thread, None)?;
+        let row = rows.values().next_back().context("row")?;
+        Ok(row.from.iter().map(|e| e.provider.clone()).collect())
+    };
+    let first = store.handoff(id, "Echo", "Other", (None, None))?;
+    send(&store, first, "three")?;
+    assert_eq!(from(first)?, ["Echo"]);
+    // Pending, the row names the latest model only, as T3's pending row does.
+    let second = store.handoff(first, "Other", "Third", (None, None))?;
+    assert_eq!(from(second)?, ["Other"]);
+    // Sent, it names each model whose prompts the shared context holds, once.
+    send(&store, second, "four")?;
+    assert_eq!(from(second)?, ["Echo", "Other"]);
+    let rows = store.transfers(second, None)?;
+    assert_eq!(
+        rows.values().map(|t| t.attempts).collect::<Vec<_>>(),
+        [1, 1]
+    );
+    // Back to a provider that already answered, only the turns since count.
+    let third = store.handoff(second, "Third", "Echo", (None, None))?;
+    send(&store, third, "five")?;
+    assert_eq!(from(third)?, ["Other", "Third"]);
     Ok(())
 }
 
@@ -1279,7 +1347,10 @@ fn a_stopped_handoff_send_stays_neutral() -> Result<()> {
     let outcome = store.run(branch, "stop me", &AtomicBool::new(true), |_| {});
     assert!(matches!(outcome, Err(Error::Stopped)));
     let rows = store.transfers(branch, None)?;
-    assert_eq!(rows.get(&last).map(|t| t.state), Some(TransferState::Stopped));
+    assert_eq!(
+        rows.get(&last).map(|t| t.state),
+        Some(TransferState::Stopped)
+    );
     Ok(())
 }
 
