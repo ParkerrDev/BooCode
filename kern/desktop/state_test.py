@@ -71,6 +71,9 @@ def check(path):
         (split.replace(b'  7 201 ', b'  7 201 "user" "hi"\n' * 129 + b'  7 201 '), b"too many messages"),
         (scene.replace(b'  1 1 8 "Claude" "" ~ ~', b'  1 1 8 "Claude" "" ~ ~\n' * 5), b"one to four panes"),
     ]
+    for share in (b"0 1056964608", b"1056964608 1062836635", b"-1 1", b"2143289344 0"):
+        invalid.append((split + b"\ntable splits {\n  columns rows\n  " + share + b"\n}\n", b"split share"))
+    invalid.append((split + b"\ntable splits {\n  columns rows\n  1 2\n  3 4\n}\n", b"split table"))
     for data, reason in invalid:
         result = run(path, data)
         if result.returncode <= 0 or result.stdout or reason not in result.stderr:

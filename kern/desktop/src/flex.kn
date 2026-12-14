@@ -367,7 +367,11 @@
     }
     line_items[i].basis = snap(nbase[c]);
     line_items[i].low = snap(lo);
-    line_items[i].grow = i64(ngrow[c] * f32(1024));
+    let weight = ngrow[c] * f32(1024);
+    if floor64(f64(weight)) != f64(weight) {
+      return 0;
+    }
+    line_items[i].grow = i64(weight);
     line_items[i].shrink = i64(nshrink[c] * f32(1024));
     line_items[i].before = snap(before_);
     line_items[i].after = 0;

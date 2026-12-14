@@ -161,9 +161,29 @@
     return countbyte(ar, s, n, 10) + 1;
   }
 
-  proc note_line(s, n, f) {
+  proc adjustment(f, left, right): f64 {
+    if left < 0 || right < 0 {
+      return f64(0);
+    }
+    let k = get32(pairs, f * 65536 + left * 256 + right, 0);
+    return f64(from_bits32(u64(k)));
+  }
+
+  # A hanging space retains the preceding glyph's kerning adjustment.
+  proc note_line(s, n, f, end) {
     tall = tall + line_h(s, n, f);
-    let w = run_width(span(s, n, f));
+    var width_ = span(s, n, f);
+    let at = s + n;
+    if n > 0 && at < end && ar[at] == 32 && ar[at - 1] < 128 {
+      var face = f;
+      if f < 0 && rf[at] == rf[at - 1] {
+        face = rf[at];
+      }
+      if face >= 0 {
+        width_ = width_ + adjustment(face, glyph(ar[at - 1]), glyph(32));
+      }
+    }
+    let w = run_width(width_);
     if w > widest {
       widest = w;
     }
@@ -177,7 +197,7 @@
     # One word per atom. Include the preceding space run in its advance
     # so trailing blanks hang at a soft break. Keep fractional pair widths.
     let units = f64(1048576);
-    var limit = i64(f64(w) * units);
+    var limit = i64(floor64(f64(w) * units));
     if limit < 0 {
       limit = 0;
     }
@@ -205,7 +225,7 @@
         fit = q;
         if q >= end || ar[q] == 10 {
           count = count + 1;
-          note_line(line, fit - line, f);
+          note_line(line, fit - line, f, end);
           if q >= end {
             done = 1;
           } else {
@@ -220,13 +240,13 @@
           }
           if p >= end {
             count = count + 1;
-            note_line(line, fit - line, f);
+            note_line(line, fit - line, f, end);
             done = 1;
           }
         }
       } else {
         count = count + 1;
-        note_line(line, fit - line, f);
+        note_line(line, fit - line, f, end);
         line = line + stop;
         used = 0;
       }
@@ -236,14 +256,6 @@
 
   # End elision for the sample faces. Rune keeps the longest prefix
   # followed by an ellipsis within half a pixel and trims trailing blanks.
-  proc adjustment(f, left, right): f64 {
-    if left < 0 || right < 0 {
-      return f64(0);
-    }
-    let k = get32(pairs, f * 65536 + left * 256 + right, 0);
-    return f64(from_bits32(u64(k)));
-  }
-
   proc elided(s, n, f, width_: f32): f32 {
     let dots = glyph(8230);
     let suffix = f64(adv[f * 128 + dots]);

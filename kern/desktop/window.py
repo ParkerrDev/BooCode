@@ -15,6 +15,7 @@ def run(scene):
     app = Gtk.Application(application_id="app.p3.KernDesktop", flags=Gio.ApplicationFlags.NON_UNIQUE)
     painter = Painter(scene)
     pointer = [0, 0]
+    captured = None
     area = Gtk.DrawingArea()
     area.set_focusable(True)
     area.set_size_request(480, 360)
@@ -26,20 +27,47 @@ def run(scene):
 
     def resize(_, width, height):
         if width >= 320 and height >= 240 and window.tree[0].rect[2:] != (width, height):
+            cancel()
             dispatch(16, 0, width, height)
 
     def click(gesture, count, x, y):
+        nonlocal captured
         area.grab_focus()
+        captured = window.divider(x, y)
+        if captured:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            dispatch(21, min(count, 3), int(x), int(y))
+            return
         extend = bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
         dispatch(*painter.pointer_event(window, x, y, extend))
 
+    def release(_, count, x, y):
+        nonlocal captured
+        if captured:
+            captured = None
+            dispatch(23, 0, int(x), int(y))
+            area.set_cursor_from_name(window.divider(x, y))
+
+    def cancel(*_):
+        nonlocal captured
+        if captured:
+            captured = None
+            dispatch(24)
+            area.set_cursor_from_name(None)
+
     def move(_, x, y):
+        area.set_cursor_from_name(captured or window.divider(x, y))
+        if captured:
+            dispatch(22, 0, int(x), int(y))
         pointer[:] = max(0, int(x)), max(0, int(y))
 
     def scroll(_, dx, dy):
         return bool(dy) and dispatch(17, int(dy < 0), *pointer)
 
     def key(_, keyval, code, flags):
+        if captured and keyval == Gdk.KEY_Escape:
+            cancel()
+            return True
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
         if flags & Gdk.ModifierType.CONTROL_MASK:
             if keyval == Gdk.KEY_a:
@@ -72,6 +100,11 @@ def run(scene):
         press = Gtk.GestureClick()
         press.set_button(1)
         press.connect("pressed", click)
+        press.connect("released", release)
+        press.connect("cancel", cancel)
+        focus = Gtk.EventControllerFocus()
+        focus.connect("leave", cancel)
+        area.add_controller(focus)
         area.add_controller(press)
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", move)

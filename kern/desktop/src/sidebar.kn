@@ -264,6 +264,7 @@
   # grid.rs edge: the 5 point resize handle with its 1 point line.
   proc edge(end) {
     node(4);
+    divider_axis[cur] = 3;
     keyed(cur, end);
     width(cur, 5);
     full_h(cur);
