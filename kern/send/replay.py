@@ -441,6 +441,51 @@ def private_files():
 
 
 
+def capacity():
+    path = ROOT / "all-panes"
+    text = ("🦀" * 32767).encode() + b"\r\n\t!"
+    draft = text + b"\n" + text
+    assert len(text) == 131072 and len(draft) == 262145
+    tickets = {}
+    with window(path) as w:
+        for pane in range(1, 5):
+            w.call("open", "opened", pane=pane, thread=100 + pane)
+            w.hold(text)
+            w.release()
+            tickets[pane] = w.ticket()
+            for i in range(8):
+                w.queue(text[:-1] + bytes([65 + i]))
+            w.call("edit", "edited", draft)
+        assert len(set(tickets.values())) == 4
+    file = image(path)
+    before = file.read_bytes()
+    table = decode(before)
+    assert len(table.rows) == 41
+    jobs = [i for i, row in enumerate(table.rows) if row[7] == 2]
+    for column in (8, 11):
+        rows = list(table.rows)
+        row = rows[jobs[1]]
+        rows[jobs[1]] = row[:column] + (rows[jobs[0]][column],) + row[column + 1:]
+        file.write_bytes(encode(Table(table.columns, tuple(rows))))
+        refuse(path, reason=b"duplicate release")
+    file.write_bytes(before)
+    with window(path) as w:
+        for pane in range(4, 0, -1):
+            w.call("view", "view", pane=pane, thread=100 + pane)
+            assert w.ticket() == tickets[pane]
+            assert w.bodies()[:2] == [draft, text]
+            w.receipt(tickets[1 if pane != 1 else 2], "stale", accepted=False)
+            w.receipt(tickets[pane], "recovered", accepted=False)
+            assert w.state.count == 9
+    with window(path) as w:
+        for pane in range(1, 5):
+            w.call("view", "view", pane=pane, thread=100 + pane)
+            assert w.bodies() == [draft, b"", text] + [
+                text[:-1] + bytes([65 + i]) for i in range(8)]
+            assert not w.state.running and w.state.token == 0
+    print("ok   four pending releases, duplicate tokens and tickets, 36 paused items and byte ceilings")
+
+
 def interruptions():
     from build import build, source
 
@@ -509,4 +554,5 @@ if __name__ == "__main__":
     terminal()
     invalid()
     private_files()
+    capacity()
     interruptions()
