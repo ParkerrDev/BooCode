@@ -24,6 +24,7 @@ pub struct Accounts {
     confirm: bool,
     challenge: Option<omarchycode::Challenge>,
     pub limits: crate::limits::State,
+    pub statistics: crate::statistics::State,
 }
 
 #[derive(Clone)]

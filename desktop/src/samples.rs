@@ -141,6 +141,7 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         click(&mut rt, "inspector")?;
         pages(&mut rt, &mut capture)?;
         drop(rt);
+        statistics_samples(&root, &store, &mut capture)?;
         let mut small = conversation(&root, (680., 640.))?;
         capture(&mut small, "compact", 680, 640)?;
         click(&mut small, "settings-bar")?;
@@ -152,6 +153,11 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         });
         small.frame(0.);
         capture(&mut small, "compact-devices", 680, 640)?;
+        attach_worker(&mut small, &store);
+        click(&mut small, "category-usage")?;
+        click(&mut small, "usage-metric-tokens")?;
+        crate::check::wait_until(&mut small, |s| s.accounts.statistics.ready())?;
+        capture(&mut small, "compact-usage", 680, 640)?;
     }
     Ok(())
 }
@@ -361,6 +367,98 @@ fn limits_samples(
     rt.frame(0.);
     capture(rt, "usage-reset", 1420, 900)?;
     click(rt, "limits-cancel")?;
+    Ok(())
+}
+
+/// One deterministic month of replies as the providers would report them:
+/// Codex without cost, Claude Code and `OpenCode` with it, Brainshell with nothing.
+fn seed_usage(store: &Store, now: i64) -> Result<()> {
+    use omarchycode::statistics::{ModelUsage, Tokens};
+    let threads = store.snapshot()?.threads;
+    let find = |name: &str| threads.iter().find(|t| t.provider == name).map(|t| t.id);
+    let mut seed: u64 = 7;
+    for day in 0..30_i64 {
+        for (name, harness, model, rate) in [
+            ("Codex", "codex", "gpt-5.4", None),
+            ("Claude", "claude", "claude-sonnet-4-6", Some(2.8)),
+            ("OpenCode", "opencode", "anthropic/claude-opus-4-6", Some(11.)),
+        ] {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let quiet = seed.wrapping_shr(60) < 4 && harness != "codex";
+            let Some(thread) = find(name).filter(|_| !quiet) else {
+                continue;
+            };
+            let scale = (seed.wrapping_shr(40) % 9).saturating_add(3);
+            let codex = harness == "codex";
+            let tokens = Tokens {
+                uncached: scale.saturating_mul(4_100),
+                cached: scale.saturating_mul(52_000),
+                cache_write: if codex { 0 } else { scale.saturating_mul(2_600) },
+                output: scale.saturating_mul(1_900),
+                reasoning: if codex { scale.saturating_mul(700) } else { 0 },
+            };
+            let size = f64::from(u32::try_from(scale).unwrap_or(0));
+            let rows = [ModelUsage {
+                model: Some(model.into()),
+                tokens: Some(tokens),
+                cost_usd: rate.map(|r: f64| r * size * 0.06),
+            }];
+            let at = now
+                .saturating_sub(day.saturating_mul(86_400))
+                .saturating_sub(i64::try_from(seed % 30_000).unwrap_or(0));
+            let first = codex.then(|| omarchycode::FirstRequest {
+                tokens: u64::try_from(day).unwrap_or(0).saturating_mul(310).saturating_add(14_000),
+                lean: day % 2 == 0,
+            });
+            store.record_reply((thread, "Done"), (harness, at), &rows, first)?;
+        }
+    }
+    let shell = store.thread(1, "Brainshell", None)?;
+    store.record_reply((shell, "Done"), ("bs", now.saturating_sub(3_600)), &[], None)?;
+    Ok(())
+}
+
+/// Renders start without the worker the app starts with; pages that read
+/// the store in the background need one.
+fn attach_worker(rt: &mut Runtime<Studio>, store: &Store) {
+    rt.state.worker = Some(crate::worker::Worker::new(
+        store.clone(),
+        std::sync::Arc::new(|| {}),
+    ));
+}
+
+/// The Usage page's cost and token views, tall enough to show the whole page.
+fn statistics_samples(
+    root: &TempDir,
+    store: &Store,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    seed_usage(store, crate::limits::now())?;
+    let rt = &mut conversation(root, (1420., 1400.))?;
+    attach_worker(rt, store);
+    rt.update(|s, tx| {
+        s.show(Panel::Settings, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(rt, "category-usage")?;
+    click(rt, "usage-metric-tokens")?;
+    crate::check::wait_until(rt, |s| s.accounts.statistics.ready())?;
+    capture(rt, "usage-tokens", 1420, 1400)?;
+    click(rt, "usage-metric-cost")?;
+    capture(rt, "usage-cost", 1420, 1400)?;
+    click(rt, "usage-breakdown-day")?;
+    click(rt, "usage-range-7-days")?;
+    crate::check::wait_until(rt, |s| s.accounts.statistics.ready())?;
+    capture(rt, "usage-cost-week", 1420, 1400)?;
+    click(rt, "usage-breakdown-model")?;
+    click(rt, "usage-range-past-24h")?;
+    crate::check::wait_until(rt, |s| s.accounts.statistics.ready())?;
+    click(rt, "usage-metric-tokens")?;
+    capture(rt, "usage-day", 1420, 1400)?;
+    click(rt, "usage-metric-limits")?;
     Ok(())
 }
 

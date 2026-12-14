@@ -8,15 +8,6 @@ const TWO_DAYS_AGO: i64 = NOW - 2 * 86_400;
 const THREE_DAYS_AGO: i64 = NOW - 3 * 86_400;
 const FORTY_DAYS_AGO: i64 = NOW - 40 * 86_400;
 
-fn reply(store: &Store, thread: i64) -> anyhow::Result<i64> {
-    let db = store.db()?;
-    db.execute(
-        "INSERT INTO messages(thread,role,body) VALUES(?,'assistant','done')",
-        [thread],
-    )?;
-    Ok(db.last_insert_rowid())
-}
-
 fn used(model: &str, uncached: u64, output: u64, cost: Option<f64>) -> ModelUsage {
     ModelUsage {
         model: Some(model.into()),
@@ -73,42 +64,15 @@ fn statistics_keep_unreported_and_unpriced_replies_apart() -> anyhow::Result<()>
         store.thread(1, "Claude", None)?,
     );
     let now = NOW;
-    let a = reply(&store, codex)?;
-    store.record_reply_usage(a, ("codex", MINUTE_AGO), &[used("gpt-5", 100, 20, None)])?;
-    let b = reply(&store, codex)?;
-    store.record_reply_usage(b, ("codex", TWO_DAYS_AGO), &[used("gpt-5", 300, 40, None)])?;
-    let c = reply(&store, claude)?;
-    store.record_reply_usage(
-        c,
-        ("claude", THREE_DAYS_AGO),
-        &[used("sonnet", 10, 5, Some(1.25))],
-    )?;
-    let d = reply(&store, claude)?;
-    store.record_reply_usage(d, ("claude", THREE_DAYS_AGO), &[])?;
-    let old = reply(&store, claude)?;
-    store.record_reply_usage(
-        old,
-        ("claude", FORTY_DAYS_AGO),
-        &[used("sonnet", 9, 9, Some(9.))],
-    )?;
-    store.write(|db| {
-        Store::save_first_request(
-            db,
-            a,
-            crate::FirstRequest {
-                tokens: 18_000,
-                lean: false,
-            },
-        )?;
-        Store::save_first_request(
-            db,
-            b,
-            crate::FirstRequest {
-                tokens: 9_000,
-                lean: true,
-            },
-        )
-    })?;
+    let first = |tokens, lean| Some(crate::FirstRequest { tokens, lean });
+    let gpt = |uncached, output| [used("gpt-5", uncached, output, None)];
+    store.record_reply((codex, "a"), ("codex", MINUTE_AGO), &gpt(100, 20), first(18_000, false))?;
+    store.record_reply((codex, "b"), ("codex", TWO_DAYS_AGO), &gpt(300, 40), first(9_000, true))?;
+    let sonnet = [used("sonnet", 10, 5, Some(1.25))];
+    store.record_reply((claude, "c"), ("claude", THREE_DAYS_AGO), &sonnet, None)?;
+    store.record_reply((claude, "d"), ("claude", THREE_DAYS_AGO), &[], None)?;
+    let old = [used("sonnet", 9, 9, Some(9.))];
+    store.record_reply((claude, "e"), ("claude", FORTY_DAYS_AGO), &old, None)?;
 
     let week = store.usage_statistics(Range::Week, now)?;
     assert_eq!(week.periods.len(), 7);

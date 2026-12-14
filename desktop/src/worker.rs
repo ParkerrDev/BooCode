@@ -360,6 +360,10 @@ pub enum Event {
     /// A transcript for a pane, or why there is none.
     Dictated(u8, Result<String, String>),
     Reset(crate::limits::Reply),
+    Statistics(
+        omarchycode::statistics::Range,
+        Box<Result<omarchycode::statistics::Statistics, String>>,
+    ),
     ThreadMatches(Option<crate::find::Matches>),
     Preview(i64, i64, Option<omarchycode::TurnPreview>),
     Update(crate::update::State),

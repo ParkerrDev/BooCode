@@ -128,16 +128,30 @@ impl Store {
         Ok(())
     }
 
-    /// Record a reply's reported usage at a given time, for imports and checks.
+    /// Append a finished reply with what its provider reported at `at` (Unix
+    /// seconds), for imports and render checks. Returns the reply's message.
     /// # Errors
-    /// Rejects unknown messages and malformed numbers.
-    pub fn record_reply_usage(
+    /// Rejects unknown threads and malformed numbers.
+    pub fn record_reply(
         &self,
-        message: i64,
+        (thread, body): (i64, &str),
         (harness, at): (&str, i64),
         rows: &[ModelUsage],
-    ) -> Result<()> {
-        self.write(|db| Self::save_usage(db, message, (harness, Some(at)), rows))
+        first: Option<crate::FirstRequest>,
+    ) -> Result<i64> {
+        crate::store::validate(body)?;
+        self.write(|db| {
+            db.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,'assistant',?)",
+                params![thread, body],
+            )?;
+            let message = db.last_insert_rowid();
+            Self::save_usage(db, message, (harness, Some(at)), rows)?;
+            if let Some(first) = first {
+                Self::save_first_request(db, message, first)?;
+            }
+            Ok(message)
+        })
     }
 }
 

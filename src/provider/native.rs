@@ -422,4 +422,27 @@ mod tests {
         assert!(answer.finish().is_err());
         Ok(())
     }
+
+    #[test]
+    fn opencode_steps_add_up_to_one_turn_report() -> Result<()> {
+        let mut answer = Answer::default();
+        let mut reports = Vec::new();
+        let mut emit = |event: Output<'_>| {
+            if let Output::Usage(rows) = event {
+                reports.push(rows.to_vec());
+            }
+        };
+        let step = |reason: &str, cost: f64| {
+            json!({"type":"step_finish","part":{"reason":reason,"cost":cost,
+                "tokens":{"input":10,"output":4,"reasoning":1,"cache":{"read":100,"write":0}}}})
+        };
+        answer.opencode(&step("tool-calls", 0.), &mut emit)?;
+        answer.opencode(&step("stop", 0.25), &mut emit)?;
+        let row = reports.last().and_then(|r| r.first()).cloned();
+        let tokens = row.as_ref().and_then(|r| r.tokens).unwrap_or_default();
+        assert_eq!(reports.len(), 1);
+        assert_eq!((tokens.uncached, tokens.cached, tokens.output), (20, 200, 10));
+        assert_eq!(row.and_then(|r| r.cost_usd), Some(0.25));
+        Ok(())
+    }
 }
