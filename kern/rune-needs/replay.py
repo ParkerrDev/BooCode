@@ -11,6 +11,7 @@ import tomllib
 from tempfile import TemporaryDirectory
 
 from desktop.compare import milli, rune_boxes
+from fonts import MONO, check_fonts
 from rune.harness import ROOT, TARGETS
 from rune.line.cases import encode, rows
 from rune.line.test_line import DIGEST, source
@@ -117,10 +118,10 @@ def desktop_libraries():
             for name in record["filenames"] if name.endswith(".rlib")]
 
 
-def verify_rust(folder):
+def verify_rust(folder, checkout):
     artifacts = desktop_libraries()
 
-    def probe(area, names):
+    def probe(area, names, src=None):
         flags = []
         directories = set()
         for name in names:
@@ -139,12 +140,11 @@ def verify_rust(folder):
             flags.extend(["-L", f"dependency={directory}"])
         exe = folder / area
         subprocess.run(["rustc", "+stable", "--edition=2024",
-                        *flags, RUNE/area/"oracle.rs", "-o", exe], check=True, timeout=90)
+                        *flags, src or RUNE/area/"oracle.rs", "-o", exe],
+                       env=dict(os.environ, RUNE_ASSETS=str(checkout/"crates/rune/assets"),
+                                RUNE_MONO=str(MONO.resolve())), check=True, timeout=90)
         return exe
 
-    checkout, = (Path.home()/".cargo/git/checkouts").glob(f"rune-*/{PIN[:7]}")
-    if output("git", "-C", checkout, "rev-parse", "HEAD").decode().strip() != PIN:
-        raise ValueError("wrong Rune checkout")
     line = probe("line", ["rune_taffy", "taffy"])
     assert frozen_panes(line) == PANES.read_text()
     assert sha256(output(line, data=b"".join(encode(*r) for r in rows()))).hexdigest() == DIGEST
@@ -154,7 +154,13 @@ def verify_rust(folder):
     for area in ("field_scroll", "virtual"):
         fresh = output(sys.executable, RUNE/area/"capture.py", checkout)
         assert fresh == (RUNE/area/"reference.kn").read_bytes()
+    font = probe("font", ["rune_text", "rune_core", "parley"])
+    assert output(font) == (RUNE/"font/reference.kn").read_bytes()
+    desktop = probe("desktop_fonts", ["rune_text", "rune_core"], HERE/"desktop_fonts.rs")
+    live = subprocess.run([desktop], stdout=subprocess.PIPE, check=True, timeout=180).stdout
+    assert len(live) == 89100*4
     print("Rust references match", PIN, flush=True)
+    return live
 
 
 def main():
@@ -167,13 +173,19 @@ def main():
     rune, = [pkg for pkg in packages if pkg["name"] == "rune"]
     if not rune["source"].endswith("#" + PIN):
         raise SystemExit("check the desktop Rune revision")
+    checkout, = (Path.home()/".cargo/git/checkouts").glob(f"rune-*/{PIN[:7]}")
+    if output("git", "-C", checkout, "rev-parse", "HEAD").decode().strip() != PIN:
+        raise ValueError("wrong Rune checkout")
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        if args.rust:
-            verify_rust(folder)
+        live = verify_rust(folder, checkout) if args.rust else None
         for test in ("line/test_line", "greedy/test_greedy", "field_scroll/test_offset",
                      "virtual/test_virtual"):
             subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)
+        output(ROOT/"kern-cross", "check", RUNE/"font/reference.kn")
+        subprocess.run([sys.executable, "-B", RUNE/"font/test_font.py"], cwd=ROOT,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)), check=True)
+        check_fonts(folder, checkout, live)
         check_desktop(folder)
 
 

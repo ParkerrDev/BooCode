@@ -8,7 +8,7 @@ upstream revision `6310d14246e7dc3955f74990ef5604388c18e086`. The P3 pin is 6,20
 commits behind it on a separate history line (P3's pin is a dated commit from
 2026-12-12, Kern's from 2026-12-14). Pieces below note where the two differ.
 
-The host owns the element tree, shaping and drawing. Rune in Kern supplies
+The host owns the element tree, fallback shaping and drawing. Rune in Kern supplies
 pure decisions with external laws and bounded tasks for rows, paragraphs and
 windows. Each public interface lives in its own Rune README. The
 [desktop mapping and checks](rune-needs/README.md) stay here.
@@ -25,7 +25,7 @@ sidebar, panels). P2 is secondary or host-only.
 | Need | Where P3 uses it | Kern `rune/` today | Priority |
 | --- | --- | --- | --- |
 | Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 60 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `line` resolves a forward line with bounds, margins, gaps and fractional factors | P0, integrate with tree measurement |
-| Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `greedy` wraps shaped atoms, `text` maps caret offsets and `justify` fits lines | P0, host shaping and selection |
+| Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `font` measures static Latin runs from font files, `greedy` wraps shaped atoms, `text` maps caret offsets and `justify` fits lines | P0, integrate native measurements, fallback and selection |
 | Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `field` handles keys and edits, `field_scroll` shifts text and reveals the caret | P0, wire into focus and IME |
 | Scroll containers: default and stick to bottom, scroll anchoring, scroll to an offset or a key with a margin, center a highlighted row, tail gap, scroll source | `reading.rs` (conversation), `find.rs`, `citations/jump.rs`, `minimap.rs`, 7 lists with `ScrollSpec::default()` | `scroll` reveals and centers a row, `stick` handles settling and anchoring | P0, spring transitions remain |
 | Pointer and keyboard routing: press, secondary press, drag with phases and click count, hover, cursor, focus order, key events with modifiers | `grid.rs` dividers, `sidebar.rs`, `presets`, `minimap/controls.rs`, every button | `routing` (press cancel, capture, gestures), `focus`, `controls` | P1: double click count and drag deltas need a check |
@@ -65,6 +65,7 @@ interface in the piece's README in the Kern tree.
 | Popover placement | done: `anchored`, `anchored_fit`, `anchored_round`, margin | `rune/anchor` | ef205a9 |
 | Stick to bottom and anchoring | done: settle offset, follow bit, anchor scan, tail gap; spring-decided shrinks flagged | `rune/stick` | 32937f8 |
 | N-child flex line | one forward line, up to 4096 children | `rune/line` | ce2410c |
+| Native font measurement | static TrueType, Latin clusters, kerning and contextual substitutions for the nine sample styles, desktop wiring pending | `rune/font` | 4074c5e |
 | Greedy line breaking | shaped atoms with regular, explicit and emergency breaks | `rune/greedy` | 5f912a7 |
 | SVG path data | open | | |
 | Markdown blocks | open | | |
