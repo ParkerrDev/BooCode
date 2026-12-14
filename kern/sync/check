@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-sync.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$here"
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  python3 -B freeze.py "$work"
+  cmp reference/keys.kn "$work/rust/keys.kn"
+  for file in draft_sync.{in,out} draft_pages.{in,out}; do
+    cmp "../core/reference/$file" "$work/rust/$file"
+  done
+fi
+python3 -B build.py "$work/sync"
+timeout 90s python3 -B compare.py "$work"
+"$KERN" build ../store/store.kn --include "$KERN_TREE" --files --io -o "$work/store"
+python3 -B ../projects/build.py "$work/projects"
+timeout 90s python3 -B peers.py "$work"

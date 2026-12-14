@@ -1,0 +1,74 @@
+"""Compose only the local draft exchange entry points with the store and core."""
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def once(source, marker, replacement):
+    if source.count(marker) != 1:
+        raise ValueError(f"expected one insertion site for {marker!r}")
+    return source.replace(marker, replacement)
+
+
+def procedure(source, name):
+    marker = f"  proc {name}("
+    if source.count(marker) != 1:
+        raise ValueError(f"expected one procedure {name}")
+    start = source.index(marker)
+    end = source.index("\n", start)
+    if not source[start:end].endswith(" }"):
+        end = source.index("\n  }", end)+4
+    return source[start:end]
+
+
+def merge(core):
+    names = ("digit", "alower", "hexval", "hex_field", "equals_field", "remember_draft",
+             "prior_draft", "merge_draft")
+    # The store uses arena for text and out for the pending reply. Keep
+    # merge diagnostics separate until the incoming page has committed.
+    source = "\n".join(procedure(core, name) for name in names)
+    words = (*names, "nchanges", "changes", "fs", "fl", "absent", "count", "o")
+    source = re.sub(r"\b(" + "|".join(words) + r")\b", r"peer_\1", source)
+    return source.replace("inp[", "arena[").replace("cmpbytes(inp,s,inp,", "cmpbytes(arena,s,arena,").replace(
+        "put(out,peer_o,", "put(query,peer_o,")
+
+
+def source():
+    store = (HERE.parent / "store/store.kn").read_text()
+    core = (HERE.parent / "core/core.kn").read_text()
+    layout, = (s for s in core.splitlines() if s.startswith("layout DraftChange "))
+    keys = (Path(os.environ["KERN_TREE"]) / "forms/native/keys.kn").read_text()
+    constants = store[store.index("list incident_write_iv {"):store.index("# Rust char::is_alphanumeric")]
+    fields = "incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
+    globals_ = []
+    for name in fields.split():
+        line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)
+        globals_.append(line)
+    names = """read_up_to slurp log_load exclusive begin_write publish_frame read_lock
+        flush room emit emit_int hex keyed_table side projects_table column_kind typed_layout
+        layout cell integer_at draft_key draft_find draft_index same_text check_log_tail
+        char_size whitespace trimmed_start number_arg validate_prompt draft_put draft_commit
+        incident_write_rotate incident_write_mix incident_write_digest"""
+    methods = "\n".join(procedure(store, name) for name in names.split())
+    # No local undo or compaction state in the exchange task.
+    start = methods.index("    i=0;\n    while i<tab_rows[draft_undo] {")
+    methods = methods[:start] + methods[methods.index("    return 0;", start):]
+    methods = once(methods, '    replay(draft_undo,put(want,0,"draft_undo"),1);', '')
+    return "\n".join(['include "text/props/white_space.kn"', constants, layout, "task(1) {",
+                      *globals_, (HERE / "state.kn").read_text(), '  include "forms/native/write.kn"',
+                      '  include "forms/native/row.kn"', procedure(keys, "keyed"), methods,
+                      (HERE / "projects.kn").read_text(), merge(core), (HERE / "page.kn").read_text(),
+                      (HERE / "sync.kn").read_text()])
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as work:
+        task = Path(work) / "sync.kn"
+        task.write_text(source())
+        subprocess.run([os.environ["KERN"], "build", task, "--files", "--io",
+                        "--include", os.environ["KERN_TREE"], "-o", sys.argv[1]], check=True)

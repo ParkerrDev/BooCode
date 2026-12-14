@@ -1,0 +1,166 @@
+  # A page echoes the complete approved scope. A different set of
+  # projects must start a different pair of cursors.
+  proc peer_field(a) {
+    if a<0 || cl[a]<0 {
+      store32(out,out_n,4294967295);
+      out_n=out_n+4;
+      return 0;
+    }
+    store32(out,out_n,cl[a]);
+    copybytes(out,out_n+4,arena,cv[a],cl[a]);
+    out_n=out_n+4+cl[a];
+    return 0;
+  }
+
+  proc peer_export(after) {
+    out_n=put(out,out_n,"DSC1");
+    store64(out,out_n,u64(after));
+    out_n=out_n+8;
+    peer_manifest();
+    let at=out_n;
+    out_n=at+4;
+    var count=0;
+    var body_size=0;
+    var i=0;
+    while i<tab_rows[draft_rows] && count<32 {
+      let seq=integer_at(draft_rows,0,i);
+      if seq>after {
+        let key=peer_key(integer_at(draft_rows,1,i));
+        if key>=0 {
+          let body=cell(draft_rows,3,i);
+          if cl[body]>=0 {
+            validate_prompt(cv[body],cl[body]);
+            body_size=body_size+cl[body];
+          }
+          if body_size>393216 { store32(out,at,count); return 0; }
+          store64(out,out_n,u64(seq));
+          copybytes(out,out_n+8,arena,key,64);
+          out_n=out_n+72;
+          peer_field(cell(draft_rows,2,i));
+          peer_field(body);
+          var family=-1;
+          if flags[i]>=0 { family=cell(draft_links,2,flags[i]); }
+          peer_field(family);
+          count=count+1;
+        }
+      }
+      i=i+1;
+    }
+    store32(out,at,count);
+    return 0;
+  }
+
+  proc peer_read_field(f) {
+    let n=peer_u32();
+    if n==4294967295 { peer_fl[f]=-1; return 0; }
+    peer_fs[f]=peer_take(n);
+    peer_fl[f]=n;
+    return 0;
+  }
+
+  proc peer_cell(f,a) {
+    peer_fs[f]=cv[a];
+    peer_fl[f]=cl[a];
+    return 0;
+  }
+
+  # Bring an existing version into core's tentative log only on first
+  # use. Later changes to this ID see the earlier decisions in the page.
+  proc peer_prior(b) {
+    let old=peer_prior_draft(b+2);
+    if old>=0 { return old; }
+    let r=draft_find(peer_fs[b+2]);
+    if r<0 { return -1; }
+    let base=b+160;
+    peer_fs[base]=integer_at(draft_rows,0,r);
+    peer_fs[base+1]=integer_at(draft_rows,1,r);
+    peer_cell(base+2,cell(draft_rows,2,r));
+    peer_cell(base+3,cell(draft_rows,3,r));
+    peer_fl[base+4]=-1;
+    if flags[r]>=0 {
+      peer_cell(base+4,cell(draft_links,2,flags[r]));
+      peer_links[peer_nchanges]=integer_at(draft_links,0,flags[r]);
+    }
+    peer_remember_draft(base);
+    return peer_nchanges-1;
+  }
+
+  # Family rowids can be reused after deleting the largest link. Count
+  # only links still live after this page's earlier replacements.
+  proc peer_link_id() {
+    var last=tab_rows[draft_links]-1;
+    while last>=0 && flags[picks[last]]<0 { last=last-1; }
+    var high=0;
+    if last>=0 { high=integer_at(draft_links,0,last); }
+    var i=0;
+    borrow log = peer_changes {
+      while i<peer_nchanges {
+        if log[i].live==1 && peer_links[i]>high { high=peer_links[i]; }
+        i=i+1;
+      }
+    }
+    if high>=9223372036854775807 { fail("Draft family keys exhausted"); }
+    return high+1;
+  }
+
+  proc peer_merge(b) {
+    let old=peer_prior(b);
+    let before=peer_nchanges;
+    if peer_merge_draft(b)==0 { write(2,query,0,peer_o); fail(""); }
+    if before==peer_nchanges { return 0; }
+    if old>=0 {
+      var prev=0;
+      borrow log = peer_changes { prev=log[old].base; }
+      tx_row(put(want,0,"project_drafts"),0,peer_fs[prev]);
+      if peer_fl[prev+4]>=0 {
+        tx_row(put(want,0,"draft_families"),0,peer_links[old]);
+        if prev>=160 { flags[draft_find(peer_fs[b+2])]=-1; }
+      }
+    }
+    if peer_high>=9223372036854775807 { fail("Draft sequence exhausted"); }
+    peer_high=peer_high+1;
+    peer_fs[b]=peer_high;
+    draft_put(peer_fs[b+1],peer_high,peer_fs[b+2],peer_fs[b+3],peer_fl[b+3]);
+    if peer_fl[b+4]>=0 {
+      let link=peer_link_id();
+      peer_links[before]=link;
+      tx_row(put(want,0,"draft_families"),3,link);
+      tx_text(peer_fs[b+2],32);
+      tx_text(peer_fs[b+4],32);
+    }
+    return 0;
+  }
+
+  proc peer_import(after,scope_bytes) {
+    let header=peer_take(4);
+    if cmpbytes(arena,header,head,0,put(head,0,"DSC1"))!=0 { fail("Invalid draft page"); }
+    if peer_i64()!=after { fail("Stale draft cursor"); }
+    if cmpbytes(arena,peer_take(scope_bytes),arena,0,scope_bytes)!=0 { fail("Project changed. Sync again."); }
+    let rows=peer_u32();
+    if rows>32 { fail("Invalid draft page"); }
+    if tab_rows[draft_rows]>0 { peer_high=integer_at(draft_rows,0,tab_rows[draft_rows]-1); }
+    var next=after;
+    var total=0;
+    var b=0;
+    tx_begin();
+    while b<5*rows {
+      let seq=peer_i64();
+      let key=peer_take(64);
+      peer_read_field(b+2);
+      peer_read_field(b+3);
+      peer_read_field(b+4);
+      if seq<=next || peer_hex_field(b+2,32)==0 { fail("Invalid draft change"); }
+      peer_fs[b+1]=peer_owner(key);
+      if peer_fl[b+3]>=0 {
+        validate_prompt(peer_fs[b+3],peer_fl[b+3]);
+        total=total+peer_fl[b+3];
+        if total>393216 { fail("Draft page too large"); }
+      }
+      peer_merge(b);
+      next=seq;
+      b=b+5;
+    }
+    if peer_at!=peer_end { fail("Invalid draft page"); }
+    draft_commit();
+    return next;
+  }

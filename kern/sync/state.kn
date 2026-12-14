@@ -1,0 +1,16 @@
+  words peer_keys[2048];
+  words peer_ids[2048];
+  words peer_selected[2048];
+  words peer_order[2048];
+  var peer_count_keys;
+  var peer_scope;
+  var peer_at;
+  var peer_end;
+  # One incoming row and at most one preexisting save per change.
+  buf peer_changes: DraftChange[64];
+  words peer_fs[320];
+  words peer_fl[320];
+  words peer_links[64];
+  var peer_nchanges;
+  var peer_o;
+  var peer_high;
