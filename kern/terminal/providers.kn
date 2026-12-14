@@ -56,6 +56,7 @@
       dirty=1;
       preserve();
     }
+    copy_origin[active]=0;
     rw_ack=0; provider_panel=0;
     inspect_job(active);
     notice=26;
@@ -68,7 +69,33 @@
     return 0;
   }
 
+  # An interrupted private checkpoint leaves the original session key
+  # intact. Copy only after a dedicated key in the visible provider panel.
+  proc provider_copy(n) {
+    if provider_panel!=1 || provider_effect!=3 || copy_origin[active]==0 || n!=1 ||
+       packet[12]!=25 || blocked==1 || escape!=0 || pending_n!=0 || paste!=0 ||
+       screen_w<54 || screen_h<14 || screen_w!=provider_width || screen_h!=provider_height { return 0; }
+    let p=active;
+    let source=copy_origin[p];
+    provider_panel=3;
+    snapshot(0);
+    provider_panel=0;
+    notice=31;
+    if source!=copy_origin[p] || copy_n==0 || sizes[p]!=0 || panes_idle()==0 || picker_valid()==0 {
+      copy_origin[p]=0;
+      return 1;
+    }
+    copybytes(gb_text,p*131072,shadow,0,copy_n);
+    sizes[p]=copy_n; marks[p]=copy_mark; carets[p]=copy_caret;
+    reset_edges(p); recover_selection(p);
+    copy_origin[p]=0; dirty=1;
+    preserve();
+    notice=30;
+    return 1;
+  }
+
   proc provider_event(n) {
+    if provider_copy(n)==1 { return 1; }
     if provider_panel!=2 { return 0; }
     var sized=0;
     if provider_width==screen_w && provider_height==screen_h { sized=1; }
@@ -165,6 +192,9 @@
       return provider_line(screen_h-1,1,put(page_text,0,"Ctrl+R reload   Esc back"));
     }
     provider_line(1,2,provider_name_line(64,put(page_text,0,"Now   ")));
+    if provider_panel==1 && provider_effect==3 && copy_origin[active]>0 {
+      provider_line(2,1,putnum(page_text,put(page_text,0,"Ctrl+Y copy private draft from "),copy_origin[active]));
+    }
     if provider_count_==0 {
       provider_line(3,0,put(page_text,0,"No other enabled providers."));
       return provider_line(screen_h-1,2,put(page_text,0,"Ctrl+R reload   Esc back"));

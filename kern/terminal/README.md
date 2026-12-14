@@ -105,6 +105,23 @@ the saved panes before sending. The terminal blocks delivery and never
 retries automatically. The original thread retains the last saved draft
 even if the new branch has no private copy.
 
+### Recover a draft after a handoff
+
+Reopen the same private directory and terminal slot. On an empty
+branch, **Draft on thread** identifies an available original. Open
+**Providers** with Ctrl+B then p. Check the thread number and press
+Ctrl+Y in the list to copy its saved text and selection into the empty
+editor. Esc leaves it alone. No provider change, launch or send follows.
+Outside the list, Ctrl+Y keeps its separate delivery recovery behavior.
+
+This is a copy of the original thread's **current saved draft**. The
+terminal cannot tell an interrupted copy from an intentional clear.
+It checks the workspace, project, threads, handoff, sender, recipient,
+last message and source revision again before copying. It leaves
+newer typing intact. A later message, a return to the original provider,
+a busy pane or a source draft over 128 KiB prevents recovery here.
+Open the original conversation to inspect it separately.
+
 ## First request and launch settings
 
 A muted line under a measured reply shows the token count of the first
@@ -728,7 +745,10 @@ They check simultaneous confirmations, lost replies, private recovery,
 Two disposable terminals hand off 45 messages and a file to Claude.
 An offline child checks the actual text request against the preview.
 The test checks the saved transfer counts, reply, original draft
-and retained files separately.
+and retained files separately. It also drops a successful handoff
+acknowledgement and opens the branch before the private copy exists.
+Recovery tests cover a reversed multibyte selection, changed messages,
+a paused queue in another pane, a second window and the 128 KiB limit.
 
 For picker timings, create an empty private directory, link its `.build`
 to the absolute terminal build directory, and run

@@ -191,13 +191,16 @@ def context(store, units):
     return len(parts), b"".join(reversed(parts))
 
 
-def delivery(root):
+def setup_cli(root):
     d.CLI = root / "cli/terminal"
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     (d.CLI / ".build").symlink_to(d.BIN)
     for name in ("terminal.py", "transport.py"):
         copyfile(HERE / name, d.CLI / name)
+
+
+def delivery(root):
     child = root / "capture"
     child.write_text("""#!/usr/bin/env python3
 from pathlib import Path
@@ -368,9 +371,14 @@ with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as pro
     assert len(d.rows(store, "provider_transfers")) == 1
     assert saved(private, store)[62][-1] == "draft"
     before = (store / "log.ktl").read_bytes()
-    with editor(private, store) as send:
-        send()
-        assert "Now   Codex" in text(send(OPEN))
+    with window(cli, *d.args(store, private, child=child, profile="Codex")) as w:
+        assert "Draft on thread 62" in text(w.screen())
+        shown = text(w.screen(OPEN, marker=b"Ctrl+Y copy private draft from 62"))
+        assert "Now   Codex" in shown
+        restored = w.screen(d.CHECK, marker=b"Draft copied")
+        assert "draft" in text(restored, 60)
+        w.finish(0, QUIT)
+    assert saved(private, store)[63][-1] == "draft"
     assert (store / "log.ktl").read_bytes() == before
     no_tickets(store)
     print("terminal providers: lost acknowledgement, one handoff, old draft retained and no replay")
@@ -447,6 +455,134 @@ def measure(root):
               f"{median(opens)/1e6:.3f}", f"{median(moves)/1e6:.3f}")
 
 
+def orphan(root, name):
+    # Model exit between the helper's real commit and the terminal's
+    # private checkpoint. No terminal is present to copy the draft.
+    store, private = d.fixture(root, "resume-"+name)
+    d.command(store, "message", 62, "sent", "user", data=b"previous")
+    with editor(private, store) as send:
+        send()
+        send(TAB+b"other thread"+TAB)
+        send("keep\n猫".encode()+SHIFT_LEFT, selected=("猫",))
+    workspace = d.command(store, "workspace-id").decode().strip()
+    view = profiles(store, "provider-view", 62, workspace)
+    result = profiles(store, "provider-apply", 62, 0, len(view), 61, 62, private, workspace,
+                      data=view+b"\x01")
+    assert result == pack("<QB", 63, 1)
+    assert set(saved(private, store)) == {61, 62}
+    return store, private
+
+
+def recover_copy(root):
+    store, private = orphan(root, "selection")
+    before = saved(private, store)
+    log = (store / "log.ktl").read_bytes()
+    with editor(private, store) as send:
+        assert "Draft on thread 62" in text(send())
+        assert "Ctrl+Y copy private draft from 62" in text(send(OPEN))
+        for keys in (PASTE+d.CHECK+PASTE_END, d.CHECK+d.SEND, d.CHECK*2):
+            assert "copy private draft" in text(send(keys))
+        send(ENTER)
+        assert "copy private draft" in text(send(d.CHECK))
+        send(d.CHECK, 53, 14)
+        assert "copy private draft" in text(send(d.CHECK))
+        assert saved(private, store) == before
+        assert "Draft copied" in text(send(d.CHECK, selected=("猫",)))
+        after = saved(private, store)
+        assert after[61] == before[61] and after[62] == before[62]
+        assert after[63][2:] == before[62][2:]
+        assert "copy private draft" not in text(send(OPEN))
+        send(d.CHECK)
+    assert (store / "log.ktl").read_bytes() == log
+    d.command(store, "compact")
+    with editor(private, store) as send:
+        result = send(selected=("猫",))
+        assert "Draft on thread" not in text(result)
+        send(b"new")
+        assert saved(private, store)[63][-1] == "keep\nnew"
+    assert saved(private, store)[62] == before[62]
+
+    for change in ("source", "destination", "newer", "cancelled"):
+        store, private = orphan(root, change)
+        if change == "cancelled":
+            with editor(private, store) as send:
+                send()
+                choose(send, "Claude", "Return to the sender")
+        with editor(private, store) as send:
+            first = text(send())
+            if change == "cancelled":
+                assert "Draft on thread" not in first
+                assert "copy private draft" not in text(send(OPEN))
+                continue
+            if change == "newer":
+                send(b"newer")
+                assert "copy private draft" not in text(send(OPEN))
+                send(d.CHECK)
+                assert saved(private, store)[63][-1] == "newer"
+                continue
+            assert "copy private draft" in text(send(OPEN))
+            thread = 62 if change == "source" else 63
+            d.command(store, "message", thread, "changed", "user", data=b"later")
+            before = saved(private, store)
+            log = (store / "log.ktl").read_bytes()
+            assert "Handoff changed" in text(send(d.CHECK))
+            assert saved(private, store) == before and (store / "log.ktl").read_bytes() == log
+            assert "copy private draft" not in text(send(OPEN))
+    print("terminal providers: explicit recovery, directed selection, stale sources, newer drafts and cancellation")
+
+
+def queued_copy(root):
+    from queue_test import finish, prompts
+    store, private = orphan(root, "held")
+    args = d.args(store, private, child=HERE / "follow_child.py")
+    with window(d.CLI, *args) as w:
+        assert "Draft on thread 62" in text(w.screen())
+        w.screen(TAB+d.SEND, marker=b"Sending in")
+        d.wait(w, b"Accepted")
+        w.screen(b"queued"+d.SEND, marker=b"Queued 1/1")
+        w.screen(d.STOP+TAB, marker=b"Paused 1/1")
+        finish(store, 1)
+        d.wait(w, b"Completed")
+        panel = w.screen(OPEN, marker=b"Finish sends")
+        assert "copy private draft" not in text(panel)
+        w.finish(0, QUIT)
+    assert prompts(private) == ["queued"]
+    assert saved(private, store)[62][-1] == "keep\n猫"
+    assert 63 not in saved(private, store)
+    print("terminal providers: paused follow-up in another pane prevented draft copy")
+
+
+def copy_limits(root):
+    store, private = orphan(root, "limits")
+    path = image(private, store)
+    workspace = (store / "sync-id").read_bytes().hex()
+    for size in (131073, 131072):
+        revision = decode(path.read_bytes()).rows[0][4]
+        body = b"x"*(size-3)+"猫".encode()
+        line = f"put {revision} 3 62 0 2 {size} {size-3} {size}\n".encode()
+        result = subprocess.run([d.BIN / "session", private, workspace, "terminal", "1"],
+                                input=line+body, capture_output=True, check=True, timeout=5)
+        assert f"ok {revision+1} 2\n".encode() in result.stdout
+        with editor(private, store) as send:
+            current = text(send())
+            with editor(private, store) as other:
+                assert "Draft on thread" not in text(other())
+                assert "copy private draft" not in text(other(OPEN))
+            if size > 131072:
+                assert "Draft on thread" not in current
+                assert "copy private draft" not in text(send(OPEN))
+                send(d.CHECK)
+                assert 63 not in saved(private, store)
+            else:
+                assert "Draft on thread 62" in current
+                send(OPEN)
+                assert "Draft copied" in text(send(d.CHECK, selected=None))
+                assert saved(private, store)[63][-3:] == (size, size-3, body.decode())
+        assert saved(private, store)[62][-1].encode() == body
+    no_tickets(store)
+    print("terminal providers: exact 128 KiB recovery, oversized draft retained and another window isolated")
+
+
 def main(root):
     d.BIN = root / ".build"
     terminal.TASK = d.BIN / "terminal"
@@ -454,8 +590,12 @@ def main(root):
         return measure(root)
     root = root / "provider-cases"
     root.mkdir()
+    setup_cli(root)
     rust(root)
     controls(root)
+    copy_limits(root)
+    queued_copy(root)
+    recover_copy(root)
     lost_reply(root)
     conflicts(root)
     occupied(root)

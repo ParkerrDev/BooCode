@@ -92,32 +92,6 @@
     return 1;
   }
 
-  # Don't overwrite a private editor left behind by a workspace restore.
-  # A staged successor should have no saved composer under its own ID.
-  proc picker_vacant(dest) {
-    wire_n=putnum(wire,put(wire,0,"get "),projects[active]);
-    append_number(dest); append_number(0); append_number(active+1);
-    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
-    let count=token();
-    if token_at!=reply_n+1 { fail("terminal: invalid session reply"); }
-    if count==0 { return 1; }
-    if count!=1 || reply_line(rx)==0 { fail("terminal: invalid editor count"); }
-    var i=0;
-    while i<6 {
-      if token()<0 { fail("terminal: invalid saved editor"); }
-      i=i+1;
-    }
-    let n=token();
-    if n<0 || n>131072 || token_at!=reply_n+1 { fail("terminal: invalid editor size"); }
-    i=0;
-    while i<n {
-      let got=read(rx,shadow,i,n-i);
-      if got==0 { fail("terminal: incomplete editor"); }
-      i=i+got;
-    }
-    return 0;
-  }
-
   proc picker_publish() {
     var at=0;
     while at<provider_size {
@@ -135,7 +109,7 @@
     }
     let dest=bitcast_i64(load64(rw_result,0));
     if provider_effect==2 {
-      if dest<=0 || lookup(thread_table,dest)>=0 || picker_vacant(dest)==0 { return 0; }
+      if dest<=0 || lookup(thread_table,dest)>=0 || draft_present(active,dest)==1 { return 0; }
     } else { if dest!=ids[active] { return 0; } }
     if rw_ready(rw_fds[1],1)!=1 { return 0; }
     rw_ack=2;

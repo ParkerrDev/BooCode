@@ -87,6 +87,39 @@
     return 0;
   }
 
+  # Only an unedited tip copied by a provider handoff can suggest a
+  # source. Ordinary branches and later turns never borrow another draft.
+  proc handoff_source(p,r,branches,moves) {
+    if sizes[p]!=0 || parents[p]!=0 || latest[r]==0 || branches<0 || moves<0 { return 0; }
+    let id=ids[p];
+    let b=lookup(branches,id);
+    if b<0 || label_eq(cell(branches,5,b),put(want,0,"branch"))==0 { return 0; }
+    let origin=integer_at(branches,2,b);
+    let from=lookup(thread_table,origin);
+    if origin==id || from<0 || parent_id(from)!=0 || projects[p]!=integer_at(thread_table,1,from) { return 0; }
+    if label_eq(cell(thread_table,5,r),put(want,0,"idle"))==0 ||
+       label_eq(cell(thread_table,5,from),put(want,0,"idle"))==0 { return 0; }
+    let old=integer_at(branches,3,b);
+    let row=lookup(messages,old);
+    if row<0 || latest[from]!=row+1 { return 0; }
+    let prior_version=lookup(rw_versions,old);
+    var version=0;
+    if prior_version>=0 { version=integer_at(rw_versions,1,prior_version); }
+    if version!=integer_at(branches,4,b) { return 0; }
+    let copied=latest[r]-1;
+    let tip=integer_at(messages,0,copied);
+    let transfer=lookup(moves,tip);
+    if transfer<0 || lookup(rw_versions,tip)>=0 || same_text(cell(moves,1,transfer),cell(moves,2,transfer))==1 ||
+       same_text(cell(moves,1,transfer),cell(thread_table,4,from))==0 ||
+       same_text(cell(moves,2,transfer),cell(thread_table,4,r))==0 { return 0; }
+    let prefix_n=putnum(want,put(want,0,"fork:"),id);
+    let n=putnum(want,put(want,prefix_n,":"),old);
+    if label_eq(cell(messages,4,copied),n)==0 || same_text(cell(messages,2,copied),cell(messages,2,row))==0 ||
+       same_text(cell(messages,3,copied),cell(messages,3,row))==0 { return 0; }
+    if draft_present(p,origin)==1 && copy_n>0 { return origin; }
+    return 0;
+  }
+
   proc snapshot(initial) {
     view_fd=-1;
     read_lock();
@@ -105,6 +138,15 @@
     if sending==1 { check_live(); }
     if saved_opened==1 { saved_index(); }
     if launch_opened==1 { launch_snapshot(); }
+    var moves= -1;
+    var branches= -1;
+    let probe=rw_args>0 && rw_ack==0 && (initial==1 || provider_panel==3);
+    if probe {
+      moves=profile_image(put(want,0,"provider_transfers"),put(query,0,"message sender recipient"),1);
+      if moves>=0 && tab_rows[moves]>0 {
+        branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
+      }
+    }
     if view_fd>=0 { close(view_fd); }
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;
@@ -114,6 +156,7 @@
       if editing==1 && (projects[p]!=integer_at(thread_table,1,r) || parents[p]!=parent_id(r)) {
         fail("terminal: editor identity changed");
       }
+      if probe && (initial==1 || p==active) { copy_origin[p]=handoff_source(p,r,branches,moves); }
       p=p+1;
     }
     return 0;

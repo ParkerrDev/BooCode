@@ -176,6 +176,8 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==30 { return put(page_text,0,"Draft copied. Original kept. No message sent   ^Q quit"); }
+    if notice==31 { return put(page_text,0,"Handoff changed. Check the original draft   ^Q quit"); }
     if notice==24 { return put(page_text,0,"Open with --edit to change providers"); }
     if notice==25 { return put(page_text,0,"Finish sends and clear queues before changing providers"); }
     if notice==26 { return put(page_text,0,"Provider changed. No message sent"); }
@@ -214,6 +216,10 @@
     if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
     if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if pane_count>0 && copy_origin[active]>0 && sizes[active]==0 && panes_idle()==1 {
+      let end=putnum(page_text,put(page_text,0," Draft on thread "),copy_origin[active]);
+      return put(page_text,end,"   Ctrl+B p to review   ^Q quit");
+    }
     if sending==1 {
       let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
       if pane_count>0 && queue_controls(active)==1 {

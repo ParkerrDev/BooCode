@@ -112,6 +112,7 @@
   proc recover(p,r) {
     if editing==0 { return 0; }
     projects[p]=integer_at(thread_table,1,r); parents[p]=parent_id(r);
+    copy_origin[p]=0;
     reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
     wire_n=put(wire,0,"get ");
     editor_key(p);
@@ -139,6 +140,44 @@
       fail("terminal: invalid recovery");
     }
     return recover_selection(p);
+  }
+
+  # Probe a session key without opening a pane, rewriting the saved layout
+  # or taking the original editor out of recovery. Oversized parked drafts
+  # still occupy their keys but cannot be copied into this terminal.
+  proc draft_present(p,id) {
+    copy_n=0;
+    wire_n=putnum(wire,put(wire,0,"get "),projects[p]);
+    append_number(id); append_number(0); append_number(p+1);
+    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
+    let count=token();
+    if token_at!=reply_n+1 { fail("terminal: invalid session reply"); }
+    if count==0 { return 0; }
+    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=id || token()!=0 {
+      fail("terminal: wrong saved editor");
+    }
+    let old=token();
+    copy_mark=token(); copy_caret=token();
+    let n=token();
+    if old<1 || old>4 || n<0 || n>16777216 || token_at!=reply_n+1 {
+      fail("terminal: invalid saved editor");
+    }
+    var i=0;
+    while i<n {
+      var at=i;
+      if n>len(shadow) { at=0; }
+      var left=n-i;
+      if left>len(shadow) { left=len(shadow); }
+      let got=read(rx,shadow,at,left);
+      if got==0 { fail("terminal: incomplete editor"); }
+      i=i+got;
+    }
+    if n<=len(shadow) && copy_mark>=0 && copy_mark<=n && copy_caret>=0 && copy_caret<=n &&
+       utf8(shadow,0,n)==n && findbyte(shadow,0,n,0)==n {
+      if (copy_mark==n || shadow[copy_mark]<128 || shadow[copy_mark]>=192) &&
+         (copy_caret==n || shadow[copy_caret]<128 || shadow[copy_caret]>=192) { copy_n=n; }
+    }
+    return 1;
   }
 
   proc checkpoint() {
@@ -176,6 +215,7 @@
   }
 
   proc shift_editor(p) {
+    copy_origin[p]=copy_origin[p+1];
     queue_n[p]=queue_n[p+1]; queue_version[p]=queue_version[p+1];
     queue_index[p]=queue_index[p+1]; queue_run[p]=queue_run[p+1];
     following[p]=following[p+1]; preview_n[p]=preview_n[p+1];
