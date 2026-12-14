@@ -11,10 +11,53 @@ while the workflow inventory is being reconciled.
 Checks refer to strixy on December 11, 2026 unless otherwise stated. This
 inventory is still expanding. Only rows with a reproducible pass count.
 
-As of December 13 the tables below list 42 top-level checks. Five are
-verified and 37 are partial. The partial rows include work blocked on
-physical interaction, provider access or upstream comparison. The tables
-group many workflows together. They do not measure a percentage of effort.
+As of December 14 the tables below list 42 top-level checks. After
+checking the recorded inputs, `bin/goal` counts four verified, 37 partial
+and one stale. The tables group many workflows together. They do not
+measure a percentage of effort.
+
+## Kern integration, December 14
+
+The [saved goal](goal.md) includes the Kern rewrite on `kern-port`.
+The Rust product remains the working reference. Master remains the final
+target. At `0fed338`, `kern/verify` regenerated the Rust inputs and passed
+all five suites on strixy. Formatting, the file inventory and Clippy for
+the core and store examples passed.
+
+* [Core](../kern/core/README.md) matched 21,226 cases plus 26 branch
+  commits and 36 refusals. [Storage](../kern/store/README.md) matched
+  the 25 query cases, 20 compaction checkpoints across 87 tables and
+  recovery after 48 interrupted replacements.
+* [Desktop](../kern/desktop/README.md#offline-window) matched 7,079 boxes,
+  985 text widths and 5,010 pointer picks in 17 scenes. The separate
+  [Rune font check](../kern/rune-needs/README.md#native-font-measurements)
+  matched 697 labels on Linux x86-64 and emulated ARM64, including two
+  clipped to zero width. On an isolated Wayland desk, resizing two imported
+  panes by 180 points and toggling zoom retained both drafts and the split.
+  The snapshot is opt-in and read-only. Reopening discards local typing.
+* [Providers](../kern/provider/README.md) matched 79 stream and 57 launch
+  traces across Claude, Codex and Grok using offline fixtures. Grok still
+  declines permission requests. Interactive approval is open.
+
+The [proof recheck](preference-recovery-checks.json) passed 26 Bend laws
+and rejected 10 faulty variants. Only the proof guide had changed. D4-C
+remains stale after storage and sync changes and the removal of three
+test drivers. In a separate LAN trial, the Mac paired with strixy, rejected
+a reused invitation and read a test conversation and drafts. The simulator
+also loaded desktop text. The physical iPhone was unavailable. Repeat
+interrupted exchanges, conflicting edits, recovery and revocation with
+the current builds before renewing D4-C.
+
+`bin/goal --benchmarks` now checks independent records after a failure.
+It exits unsuccessfully for nine groups with changed or missing inputs.
+These cover Rewind under load, installed builds, uploads, sync, choices,
+retries, skills, countdown and phone agents. In the older Rust comparison
+Phoenix won the first group's p95 for both single and repeated edits.
+Rerun matched workloads on the Kern product before claiming a speed lead.
+
+Next, connect durable pane changes and branch writes to the desktop,
+verify restart and conflict behavior, and test native text measurement
+in the live window. Retain the originals until recovery is verified.
 
 ## Daily workflow audit
 

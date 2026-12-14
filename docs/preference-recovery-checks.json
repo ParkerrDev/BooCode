@@ -86,7 +86,7 @@
     "sources": {
       "proofs/workspace.bend": "ed076f7be572bb2fb948cd6e1328ce9b96fe56363ef8bdaa865afaac55a65546",
       "proofs/revisions.bend": "805ad3dda420dc250fa28540393c7907645f6f4da88a3894166b24b2de776ad6",
-      "proofs/README.md": "901c4e981933218ab5b4db4e89bbd20861084e701bb839ff206bfc60c31f485a",
+      "proofs/README.md": "79a52fac7e490ee5c4d4685d727ca7eadf175e521b08ebd6ca485040aa1fad3c",
       "tests/receipt_proof.py": "4f2e0a76442b78d619a55228c3bb55cdc8c13e8fdc804a7d9cdf3f910187b43d",
       "tests/rewind_proof.py": "3a42e9e83e25b900d4b1866ff4ec24775807aa100491f314e93a7b73dd76f635",
       "src/store.rs": "79bd28c9ddd5bf02fa9916bdef4fac9155d62952af55eeef98a0539f2472fa2e",
@@ -339,5 +339,19 @@
     },
     "trials": "installed-sync.json",
     "observations": "Both hosts used the release title build for interrupted settings and draft sync, overlapping changes, removal and recovery. The earlier sync trials keep their original build identifiers."
+  },
+  "proof_recheck": {
+    "date": "2026-12-14",
+    "revision": "869fa1db4b49cac5cffc087600ef466f889e2e76",
+    "previous_readme_sha256": "901c4e981933218ab5b4db4e89bbd20861084e701bb839ff206bfc60c31f485a",
+    "commands": [
+      "bend proofs/revisions.bend --verdict",
+      "bend proofs/workspace.bend --verdict",
+      "python3 -B tests/rewind_proof.py",
+      "python3 -B tests/receipt_proof.py"
+    ],
+    "laws": 26,
+    "faults_rejected": 10,
+    "scope": "The proof guide lost two links to the retired phone script. The laws and fault tests are unchanged. This recheck covers the abstract invariants only. It does not repeat the device or storage regressions."
   }
 }

@@ -2,7 +2,9 @@
 """Read the P3 Code goal and its evidence without starting another run."""
 import argparse
 from collections import Counter
+from contextlib import redirect_stdout
 import hashlib
+from io import StringIO
 import json
 import math
 from pathlib import Path
@@ -501,9 +503,11 @@ def rewind_load(previous):
     installed = browser_release()["release_files"]
     runs, inputs = record["runs"], record["inputs"]
     files = ("bin/bench-rewind","tests/rewind_load.py","tests/naming_model.py","bin/check-phone")
+    changed = changed_inputs(files, inputs)
+    if changed:
+        raise ValueError("Changed or missing loaded Rewind inputs " + ", ".join(changed))
     if (record["configurations"] != expected or set(runs) != set(expected)
-            or len(record["phone"]["results"]) != 3 or not record["model"]
-            or changed_inputs(files, inputs)):
+            or len(record["phone"]["results"]) != 3 or not record["model"]):
         raise ValueError("Incomplete loaded Rewind experiment")
     for name in expected:
         row = runs[name]
@@ -1091,6 +1095,47 @@ def agent_timings():
         raise ValueError('Phone tree timing samples changed')
 
 
+def benchmark_reports(checks, selected):
+    """Keep checking independent records when a workload can no longer be reproduced."""
+    def script(name, entry="report"):
+        return lambda: runpy.run_path(str(DOCS.parent / "bin" / name))[entry]()
+
+    groups = {
+        "Rewind": rewind_timings,
+        "History": history_timings,
+        "Installed builds": installed_timings,
+        "Paired Rewind": script("paired-rewind"),
+        "Uploads": upload_timings,
+        "Tool review": review_timings,
+        "Sync": sync_timings,
+        "Learning": learning_timings,
+        "Naming": naming_timings,
+        "Branches": script("branch-results"),
+        "Titles": script("title-results"),
+        "T3.5 setup": lambda: check_t35_setup(selected["F2-4"]),
+        "Composer": lambda: composer_timings(checks),
+        "Requests": script("request-results", "display"),
+        "Choices": script("bench-choices"),
+        "Retries": script("retry-results"),
+        "Skills": script("skill-results"),
+        "Countdown": countdown_recovery,
+        "Phone delivery": phone_delivery,
+        "Phone agents": agent_timings,
+    }
+    failures = []
+    for name, verify in groups.items():
+        # Some reporters print measurements before checking all the input hashes.
+        try:
+            with redirect_stdout(StringIO()) as output:
+                verify()
+        except (OSError, ValueError, TypeError, KeyError, IndexError, SystemExit,
+                subprocess.SubprocessError) as error:
+            failures.append(f"{name} ({error})")
+        else:
+            print(output.getvalue(), end="")
+    return failures
+
+
 def benchmarks(checks):
     desktop = comparison("website/desktop-input.jsonl")
     original = comparison("website/e3-original.jsonl", "--terminal")
@@ -1133,33 +1178,16 @@ def benchmarks(checks):
     counts = loaded["completed_trials"]
     print(f'Separate run under load completed {len(counts["pBrainCode"])}/{loaded["runs"]} for P3'
           f' and {len(counts["T1 Code"])}/{loaded["runs"]} for T1. See docs/startup.md.')
-    rewind_timings()
-    history_timings()
-    installed_timings()
-    runpy.run_path(str(DOCS.parent/'bin/paired-rewind'))['report']()
-    upload_timings()
-    review_timings()
-    sync_timings()
-    learning_timings()
-    naming_timings()
-    runpy.run_path(str(DOCS.parent/'bin/branch-results'))['report']()
-    runpy.run_path(str(DOCS.parent/'bin/title-results'))['report']()
-    check_t35_setup(selected["F2-4"])
-    composer_timings(checks)
-    runpy.run_path(str(DOCS.parent/'bin/request-results'))['display']()
-    runpy.run_path(str(DOCS.parent/'bin/bench-choices'))['report']()
-    runpy.run_path(str(DOCS.parent/'bin/retry-results'))['report']()
-    runpy.run_path(str(DOCS.parent/'bin/skill-results'))['report']()
-    countdown_recovery()
-    phone_delivery()
-    agent_timings()
-    print("\nFull comparison coverage")
+    failures = benchmark_reports(checks, selected)
+    print("\nRecorded comparison coverage")
     for key, item in checks.items():
         if "evidence" in item:
             ref = selected.get(key)
             build = f'{ref.get("release", ref["revision"][:12])}  {ref["platform"]}' if ref else ""
             print(f'{key:6} {item["state"]:9} {item["detail"]:17} {build}'.rstrip())
     print("See docs/comparison-builds.md for the selected sources and artifacts.")
+    if failures:
+        raise ValueError("Unverified benchmark groups\n  " + "\n  ".join(failures))
 
 
 def main():
