@@ -75,8 +75,16 @@ impl Studio {
         self.experiments.open = false;
         self.panel = Some(panel);
         self.prepare_panel(panel, tx);
-        if panel == Panel::Models && self.worker.is_some() && self.library_ui.interactive {
-            self.submit();
+        if panel == Panel::Models {
+            self.selector.sources.reset();
+            match self.selector.sources.current {
+                omarchycode::ModelSource::Analysis => {
+                    if self.worker.is_some() && self.library_ui.interactive {
+                        self.submit();
+                    }
+                }
+                other => self.load_source(other, false),
+            }
         }
     }
     fn prepare_panel(&mut self, panel: Panel, tx: &mut Tx) {
@@ -312,7 +320,7 @@ impl Studio {
                 Some(prior) => ("Earlier versions", self.history_view(prior)),
                 None => ("Edit message", self.edit_form(panel, id)),
             },
-            Panel::Models => ("Artificial Analysis", self.models()),
+            Panel::Models => ("Model scores", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
             Panel::Quit => ("Close P3 Code?", self.quit_view()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
@@ -1024,6 +1032,12 @@ impl Studio {
 
 impl Studio {
     fn search_for(&mut self, panel: Panel, value: String) {
+        // Other model sources filter as you type; only Artificial Analysis searches.
+        if panel == Panel::Models
+            && self.selector.sources.current != omarchycode::ModelSource::Analysis
+        {
+            return;
+        }
         if panel == Panel::Models && self.variant.is_some() {
             self.clear_variant();
         }

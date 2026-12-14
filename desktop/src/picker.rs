@@ -12,6 +12,7 @@ pub struct Selector {
     pub defaults: Defaults,
     pub plans: crate::models::plans::Plans,
     pub scores: crate::models::scores::Scores,
+    pub sources: crate::models::sources::Sources,
     pub reference: Option<omarchycode::Variant>,
     /// Show measurements as an intelligence map instead of a ranked list.
     pub map: bool,
@@ -36,6 +37,7 @@ pub enum Input {
     Refresh,
     Compare,
     Website,
+    Sources(crate::models::sources::Step),
     Plans,
     Plan(crate::models::plans::Command),
     Map(bool),
@@ -407,6 +409,7 @@ impl Studio {
             Input::Plan(cmd) => return self.plan_input(cmd, tx),
             Input::Plans => return self.toggle_plans(),
             Input::Map(on) => self.selector.map = on,
+            Input::Sources(step) => return self.source_step(step, tx),
             Input::Website => {
                 if tx
                     .open_url_redacted("https://artificialanalysis.ai/leaderboards/models")
