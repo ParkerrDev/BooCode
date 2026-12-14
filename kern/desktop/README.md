@@ -1931,8 +1931,10 @@ loading the desktop tree, expanding details and painting.
 ### Live tool activity
 
 During explicitly enabled delivery, the newest running tool appears
-under the provider. Click the count to see the latest 64 calls, four
-at a time. Click again to collapse. Calls can finish out of order.
+under the provider. The heading reports elapsed time from watcher startup
+and switches to “Waiting for approval” during a Grok review. Click the
+count to see the latest 64 calls, four at a time. Click again to
+collapse. Calls can finish out of order.
 Opening the list during work keeps it open when that turn finishes,
 fails or stops. The new list comes entirely from the saved reply.
 
@@ -1952,6 +1954,13 @@ only the latest 64 labels. A late result can update the issue count after
 its label has left the list. Each observed start has at most one result.
 A result without a start has no duration.
 
+Event 86 uses the same identity with no additional payload. It carries
+elapsed whole seconds in the third word and a pending review flag in
+the fourth. Polls send this event only on a changed second or review
+state. A delayed poll can skip seconds. The renderer rejects backward
+clock updates. The heading cannot grant permission. Final elapsed
+time always comes from the stored turn.
+
 During automatic refresh the worker can send event 85 with the pane
 number and 32 turn bytes. A match in the new snapshot requests the
 same versioned read as a click on a saved count. The host checks the
@@ -1962,6 +1971,28 @@ unavailable read leaves the list closed.
 Run `bin/guard kern/desktop/check` to exercise split pipes, private
 review routing, completion, cancellation, reverse order, stale updates,
 paging, maximum batches and offscreen painting with disposable stores.
+
+To compare the same desktop source with two compiler builds, first run
+the desktop check above. From the repository root, use absolute paths
+to both compilers and source `kern/env.sh` so both use the same Rune tree.
+
+```sh
+. kern/env.sh
+bin/guard python3 -B kern/desktop/measure_activity.py "$BASELINE_COMPILER" "$KERN"
+```
+
+Add `--opt` to compile both with optimization or `--opt-second` to
+optimize just the second. To check the cost of optimization alone,
+pass the same compiler twice with `--opt-second`. Reverse the two
+paths on a second run to check process order effects. Neither the
+comparison nor its optional flags change the installed desktop.
+
+The [comparison](measure_activity.py) uses two disposable workspaces
+with one and 2,048 earlier messages in the active pane. For each size
+it alternates 64 pairs of clock or review changes and 64 pairs of
+126 tool events. It checks the full decoded tree, scroll and selection
+after each pair. Times include pipe transfer, native layout and host
+decoding. They exclude process startup, polling, providers and GTK.
 
 ### In-progress assistant text
 
@@ -2023,7 +2054,7 @@ places it after history and suppresses it when the matching answer
 arrives. Kern keeps up to 64 KiB per pane, including up to three bytes
 of a pending scalar. Rust can retain 2 MiB. A filled buffer or low
 layout arena space shows “Preview limit”. The live block uses the
-provider mark and a static working label. The existing Markdown subset
+provider mark and a working label. The existing Markdown subset
 applies through 4 KiB and 32 lines when there is room, then wrapped
 plain text takes over. [Tool events](#live-tool-activity) and permission
 prompts use separate records. The preview has no message id, turn marker,
