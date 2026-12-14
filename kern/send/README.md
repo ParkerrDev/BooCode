@@ -543,3 +543,154 @@ missing evidence, replay after interrupted compaction, direct compactor
 refusal, a blocked count update after commit and a closed decision pipe.
 All children use synthetic fixtures. No live service, desktop wiring or
 physical power interruption was tested.
+
+## Desktop transport
+
+[delivery.py](../desktop/delivery.py) is an opt-in pipe adapter. No GTK
+imports, shortcuts, event sources or executable discovery are required.
+A host that does not enable delivery should never construct it. Build
+the desktop, session, composed store, watcher and private send controller
+as in [desktop/check](../desktop/check). Use the same trusted build
+directory for the window and worker.
+
+```python
+from delivery import Delivery, Outcome, Phase, editors
+
+# One serialized worker per writable Workspace and its existing Recovery.
+delivery = Delivery(scene, recovery, executables=enabled_paths, timeout_ms=60_000)
+
+# Capture this on the UI thread, after Recovery.restore.
+editor = editors(window.editors())[window.active - 1]
+
+# Worker calls. Keep the returned Pane per thread.
+attached = delivery.attach(editor)
+target = delivery.target(editor)
+# Only after an explicit user request and with a fresh editor snapshot.
+update = delivery.act(editor, attached.pane, "submit")
+
+# UI thread. Never apply a reply to a replacement workspace or window.
+if update.change is not None:
+    applied = update.change.apply(window)
+```
+
+Pass a nonempty mapping from explicitly enabled names (`Claude`, `Codex`,
+`Grok`) to absolute paths to trusted executables. There is no default.
+Choose a timeout of 1 through 3600000 ms. The default clock returns
+monotonic milliseconds. The constructor checks the private session and
+the native workspace ID, and opens the bound controller on that exact
+private directory, workspace and window slot. Call `delivery.close()`
+on the worker before closing Recovery. It asks outstanding watchers to
+stop, reaps them and closes the controller. It never restarts delivery.
+
+Use a single worker shared with Recovery. Sequence calls per editor,
+including timer and watcher events. Flush pending autosave before a
+submit, avoid sending an old autosave snapshot after a delivery change
+and schedule autosave for subsequent edits. Do not block GTK waiting for
+a child. Keep the original window generation, thread and latest immutable
+`Pane` object for each callback. Ignore old generations. Pass the latest
+pane object unchanged to `act`. An old object gets `blocked/stale`.
+The private slot follows the thread across a layout swap. It need not
+equal the current screen position. `detach(pane)` only releases an idle,
+empty binding. Four private bindings fit in one window.
+
+[editors](../desktop/delivery_editor.py) decodes the compiled editor
+snapshot and verifies the UTF-8 selections. A change addresses one pane
+by project, thread, parent, slot, text and selection. Its `apply` returns
+false if any changed or the text would exceed the open editor budget.
+Keep the visible text in that case. Retain the returned native draft
+for review, reattach to inspect a conflict and sync the newest snapshot
+before further user actions. A single-editor checkpoint preserves other
+editors. The two private files have independent publication points.
+A recovery error during Undo still cancels the countdown. Keep the
+window open on a failed save and recheck its draft before closing.
+
+### Events and results
+
+`delivery.target(editor)` reads `store DIR send-target THREAD desktop`.
+One locked snapshot returns the columns `workspace project thread pane
+provider route predecessor`. The adapter checks the open top-level
+identity and opt-in provider, then returns a typed `Target`. The store
+initializes the ledger on the first query. The original query taking a
+provider name retains its three columns. The host never supplies a
+digest, profile choice, turn ID or prompt for release. Both submit and
+release query the destination. The store binds the actual transaction
+to the saved route, predecessor, thread, workspace, ticket and prompt.
+
+Each `act(editor, pane, action, *, index=0, text="")` returns an immutable
+`Update(outcome, pane, reason, turn, change, reopen)`. Use the outcome and phase
+for control flow. The reason is diagnostic. An `Entry` carries exact text
+and opaque handles local to the current controller. The `Pane` contains
+the draft, job, queue, remaining milliseconds and seconds, version,
+retry token, phase, running and stopping flags.
+
+| Host action | Meaning |
+| --- | --- |
+| `attach(editor)` | Inspect the thread after private restore. A recovered timer becomes a draft or paused row. No launch happens on attach. |
+| `sync` | Publish changed editor text. The session remains responsible for selection-only autosaves. |
+| `submit` | Start a three second hold or queue a follow-up. Apply a clear only after the private checkpoints succeed. A local command returns `blocked` with reason `local`. |
+| `tick`, `now`, `undo` | Schedule ticks only while `Phase.HELD`. Use `left_ms` for the deadline. Send Now releases early. Undo recovers the original text or parks it ahead of newer typing. |
+| `poll`, `stop` | Poll while a watcher is starting, accepted or stopping. A stop request keeps polling until the authoritative result arrives. Before launch it cancels the hold. |
+| `begin`, `amend`, `withdraw`, `discard`, `earlier`, `later` | Use a zero-based queue index. Begin pauses before showing the editor. Use the new selected index and pass the replacement as `text` to amend. Withdraw requires an empty draft. |
+| `pause`, `resume` | Control queue advancement. A successful watch may arm the next held job. Inspect `pane.phase` even on `completed`. A row without a target needs review and withdrawal. |
+| `retry` | Explicitly start a fresh hold for an unchanged eligible draft. Never schedule it automatically. |
+| `preserve` | Resolve `draft-conflict` by parking the old private draft without a target and keeping current typing. Native `shelve` requires the exact draft and queue versions, an idle pane, eligible text and recovery space. If blocked, retain both copies for manual review. |
+| `reconcile` | Resolve an abandoned phase 4 release only. Obtain a store decision before allowing another send. This can seal a ticket and preclude any future launch on it. |
+
+`starting` means one packet was handed off. `accepted` requires both a
+watcher announcement and a matching store proof. Refresh the transcript
+by the returned turn. Final outcomes are `completed`, `failed` and
+`stopped`. A confirmed failure can restore the prompt if the editor is
+empty. An accepted turn with lost completion yields `interrupted` and
+its turn ID. The native `interrupted` event checks the active token
+and pauses the queue. Inspect the store for the actual turn status.
+A proven absence returns `recovered`. Missing or contradictory evidence
+returns `uncertain`. Preserve the private ticket and inspect it again
+after repairing the evidence. Never infer absence from silence, a
+timeout, a child exit or an empty editor. A broken controller exchange
+in `act` closes the adapter and returns `uncertain` with `reopen=True`.
+Other transport calls may raise `OSError`, `ValueError` or
+`subprocess.SubprocessError`. Retain the UI draft, close the adapter,
+discard handles and reopen the same slot. No exception grants retry
+authority.
+
+### Desktop transport checks
+
+From the P3 root on x86-64 Linux, based on `56ec063`, run
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
+source kern/env.sh
+bin/guard python3 -B tests/boundaries.py
+bin/guard kern/send/check --rust
+bin/guard kern/watch/check
+bin/guard kern/desktop/check
+# Repeat the focused check after the desktop build.
+bin/guard bash -ec 'cd kern/desktop; timeout 90s python3 -B delivery_test.py'
+```
+
+The integrated run used shared Kern master with local changes and
+compiler SHA-256
+`d7f5ceee48de117a2c41f475809ccf5f11c9bca2f0e0a5aa5a0c14bd4e8b3996`.
+The inventory, 53 Rust send snapshots, five restart comparisons, handoff
+races, 16 watcher outcomes and headless desktop suite passed.
+
+The eight [delivery scenarios](../desktop/delivery_test.py) use actual
+compiled Workspace, Recovery, queue, watcher, receipt and store tasks.
+They cover independent timers and watchers, Undo with overlapping UTF-8
+edits, lost focus and selection, a stale clear after more typing, moved
+panes, conflicting restart copies, queue amendment, invalid frames,
+cancellation and explicit retry. They check changed lean mode, a new
+predecessor, stale layout, disabled paths, a foreign recovery session
+and a failed private checkpoint. A failed watcher launch seals absence.
+A lost acknowledgement survives compaction and restart. Missing evidence
+stays uncertain until restored. A lost completion pauses delivery.
+A killed controller invalidates old callbacks.
+
+Only synthetic offline children were used. The desktop adapter tests
+use the Claude fixture protocol. The native handoff suite covers all
+three profiles. The adapter accepts top-level text sends only, up to
+131072 UTF-8 bytes per prompt and 262144 bytes across visible editors.
+The host still owns GTK wiring, event scheduling, conflict presentation,
+storage of opt-in settings, transcript refresh and inspection of interrupted
+turns. There is no live provider or GUI verification.
