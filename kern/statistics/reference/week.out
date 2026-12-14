@@ -1,0 +1,85 @@
+usage 1 7 8 10 2
+total 2 15 5 10 73 31 17 24 8 145 1137347 ~
+first 0 2 6
+first 1 4 50000012
+period "2024-03-04"
+period "2024-03-05"
+period "2024-03-06"
+period "2024-03-07"
+period "2024-03-08"
+period "2024-03-09"
+period "2024-03-10"
+provider "claude" 2 3 2 2 18 31 17 24 8 90 762346
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 90 762346
+provider "codex" 1 6 0 6 35 0 0 0 0 35 ~
+point 7 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 14 0
+point 14 0
+provider "a" 1 1 0 1 10 0 0 0 0 10 250000
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 10 250000
+provider "z" 1 1 0 1 10 0 0 0 0 10 125000
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 10 125000
+provider "cost only" 1 1 1 0 0 0 0 0 0 0 1
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 1
+provider "retired \"π\"" 1 1 1 0 0 0 0 0 0 0 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+provider "unknown" 1 1 1 0 0 0 0 0 0 0 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+provider "zero" 1 1 0 0 0 0 0 0 0 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+model "claude" "quoted\n\"π\\" 1 0 13 31 17 24 8 85 12346
+model "codex" "edge" 5 5 35 0 0 0 0 35 ~
+model "a" "tie-a" 1 0 5 0 0 0 0 5 250000
+model "z" "tie-a" 1 0 5 0 0 0 0 5 125000
+model "a" "tie-b" 1 1 5 0 0 0 0 5 ~
+model "z" "tie-b" 1 1 5 0 0 0 0 5 ~
+model "claude" "second" 1 1 4 0 0 0 0 4 ~
+model "claude" "zero" 2 1 1 0 0 0 0 1 0
+model "codex" ~ 1 1 0 0 0 0 0 0 ~
+model "zero" ~ 1 0 0 0 0 0 0 0 0

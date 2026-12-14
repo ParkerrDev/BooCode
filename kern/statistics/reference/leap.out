@@ -1,0 +1,292 @@
+usage 1 30 8 10 2
+total 2 18 5 13 94 31 17 24 8 166 1137347 ~
+first 0 2 6
+first 1 4 50000012
+period "2024-02-10"
+period "2024-02-11"
+period "2024-02-12"
+period "2024-02-13"
+period "2024-02-14"
+period "2024-02-15"
+period "2024-02-16"
+period "2024-02-17"
+period "2024-02-18"
+period "2024-02-19"
+period "2024-02-20"
+period "2024-02-21"
+period "2024-02-22"
+period "2024-02-23"
+period "2024-02-24"
+period "2024-02-25"
+period "2024-02-26"
+period "2024-02-27"
+period "2024-02-28"
+period "2024-02-29"
+period "2024-03-01"
+period "2024-03-02"
+period "2024-03-03"
+period "2024-03-04"
+period "2024-03-05"
+period "2024-03-06"
+period "2024-03-07"
+period "2024-03-08"
+period "2024-03-09"
+period "2024-03-10"
+provider "claude" 2 3 2 2 18 31 17 24 8 90 762346
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 90 762346
+provider "codex" 1 9 0 9 56 0 0 0 0 56 ~
+point 14 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 14 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 14 0
+point 14 0
+provider "a" 1 1 0 1 10 0 0 0 0 10 250000
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 10 250000
+provider "z" 1 1 0 1 10 0 0 0 0 10 125000
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 10 125000
+provider "cost only" 1 1 1 0 0 0 0 0 0 0 1
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 1
+provider "retired \"π\"" 1 1 1 0 0 0 0 0 0 0 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+provider "unknown" 1 1 1 0 0 0 0 0 0 0 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+provider "zero" 1 1 0 0 0 0 0 0 0 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+model "claude" "quoted\n\"π\\" 1 0 13 31 17 24 8 85 12346
+model "codex" "edge" 8 8 56 0 0 0 0 56 ~
+model "a" "tie-a" 1 0 5 0 0 0 0 5 250000
+model "z" "tie-a" 1 0 5 0 0 0 0 5 125000
+model "a" "tie-b" 1 1 5 0 0 0 0 5 ~
+model "z" "tie-b" 1 1 5 0 0 0 0 5 ~
+model "claude" "second" 1 1 4 0 0 0 0 4 ~
+model "claude" "zero" 2 1 1 0 0 0 0 1 0
+model "codex" ~ 1 1 0 0 0 0 0 0 ~
+model "zero" ~ 1 0 0 0 0 0 0 0 0
