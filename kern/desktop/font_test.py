@@ -100,12 +100,39 @@ def coverage(path):
         probe(path, style, ["x"], limit, wrap, reject=True)
 
 
+def bank_errors(folder):
+    # Exercise the executable's sibling lookup without changing the build.
+    task = folder / "desktop"
+    task.symlink_to(Path("build/desktop").resolve())
+    faces = task.with_suffix(".faces")
+    data = Path("build/desktop.faces").read_bytes()
+    for damaged in [data[:2], pack("<i", 3), data[:4] + pack("<i", 8388609), data[:-1]]:
+        faces.write_bytes(damaged)
+        result = subprocess.run([task, "reference/labels.kn", "--measure"],
+                                capture_output=True, timeout=5)
+        assert result.returncode == 2 and result.stderr and not result.stdout, result
+    faces.write_bytes(data)
+    result = subprocess.run([task, "reference/labels.kn", "--measure"],
+                            capture_output=True, timeout=5, check=True)
+    assert len(result.stdout.splitlines()) == 77 and not result.stderr
+
+
 def caret():
     with connect("split-black") as window:
         def prompt(pane):
             return next(n for n in window.tree if n.key == f"pane-{pane}/prompt")
 
         left = prompt(1)
+        # Match the actual live prompt width with a new Rust label. This
+        # path reuses the same arena for edits between successive frames.
+        rows = Path("reference/labels.kn").read_text().splitlines()
+        sample = next(line for line in rows if line.startswith("  1 380 0 "))
+        label, width, _ = sample.split(maxsplit=3)[3].rsplit(maxsplit=2)
+        label = json.loads(label)
+        window.send(11, 2, value="a")
+        window.send(14, value=label)
+        line = next(row for row in window.layout.splitlines() if row.split("\t")[2] == "pane-2/prompt")
+        assert prompt(2).text == label and milli(int(line.split("\t")[-1])) == int(width)
         draft = "Été office 漢😀"
         window.send(11, 2, value="a")
         window.send(14, value=draft)
@@ -143,6 +170,7 @@ if __name__ == "__main__":
     frozen()
     with TemporaryDirectory() as temp:
         path = Path(temp) / "runs.kn"
+        bank_errors(path.parent)
         coverage(path)
         alphabet(path)
     caret()

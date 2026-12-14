@@ -139,8 +139,10 @@ separate paint host uses Pango for drawing and pointer geometry.
 printable scalars in every style. The 77 new Rust text elements cover
 accented words, punctuation, clipping, very narrow labels, soft wraps,
 hard lines and a trailing newline. The test also checks unsupported
-scripts, combining marks, emoji, long runs, five invalid style requests
-and selection replacement in a live split pane. The probe returns width
+scripts, combining marks, emoji, long runs, five invalid style requests,
+four damaged font banks and a valid relocated bank. In a live split pane
+it compares the width of a newly inserted label to Rust and checks UTF-8
+selection replacement while the other draft stays unchanged. The probe returns width
 in 64ths, line count, original binary32 advance bits, cluster count and
 fallback count. Its timing run excludes GTK, Cairo and Pango.
 
