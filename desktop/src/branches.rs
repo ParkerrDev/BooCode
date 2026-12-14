@@ -221,7 +221,15 @@ impl Studio {
         let label = match entry.kind.as_str() {
             "plan" => "Plan",
             "parent" => "Parent conversation",
-            _ => "Agent",
+            "agent" => "Agent",
+            "session" => "Provider session",
+            "run" => "Run",
+            "request" => "Waiting request",
+            "effect" => "Side effect",
+            "goal" => "Goal",
+            "background" => "Background task",
+            "resume" => "Limit continuation",
+            _ => "T3 record",
         };
         let meta = format!("{label}  ·  {}", entry.status);
         let key = format!("past-{}", entry.id);
