@@ -41,7 +41,7 @@ class Screen:
             update, grant = self.outbox.poll(editor, self.schedule.needs_binding(editor.thread))
         else:
             update = self.outbox.act(editor, command)
-        self.schedule.accept(update, self.window, grant)
+        self.schedule.accept(update, self.window, grant, command)
         self.schedule.paint(self.window)
         if update.change:
             self.save()

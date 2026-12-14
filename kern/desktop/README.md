@@ -935,9 +935,42 @@ This path supports top-level text turns up to 128 KiB with explicit
 Claude, Codex or Grok executables. The watcher timeout is 60 seconds.
 [In-progress assistant text](#in-progress-assistant-text) appears in
 the sending pane when the provider supplies it. Custom profile launches,
-attachments, tool activity and queue reordering in GTK remain open. The private files are unencrypted.
+attachments and tool activity remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
+
+### Queued follow-ups
+
+The row above each composer shows one queued prompt at a time. Select
+the position to cycle through the queue. The arrows move the visible
+prompt, the pencil edits it and the curved arrow returns it to an empty
+composer. The regular **Edit next** button still takes the first item.
+A return with newer typing pauses the queue and leaves both texts intact.
+
+| In the sending pane | Action |
+| --- | --- |
+| Ctrl+J, Ctrl+Shift+J | Show the next or previous prompt |
+| Ctrl+Shift+Up, Ctrl+Shift+Down | Move this prompt earlier or later |
+| Ctrl+E | Edit this prompt separately |
+| Ctrl+Shift+E | Return this prompt to the composer |
+
+Opening an edit pauses the queue. A follow-up in its countdown returns
+to the front first. The active provider can finish while you edit.
+Enter adds a line, Ctrl+S saves and Escape cancels. Neither closing nor
+saving restarts delivery. Use **Resume** when ready. The editor holds
+up to 128 KiB. Its unsaved changes are temporary. A stale save leaves
+the editor open so you can copy the text.
+
+The [host](queue_page.py) sends packet 65 with the visible pane,
+status, one-based position times 16 plus queue length and the trimmed
+140-scalar preview. ASCII and C1 controls become spaces. No preview
+goes into the workspace or editor handover. Text originally typed in
+the composer can still appear in its private undo history. The worker
+checks the original thread, slot, version, index and queue contents
+before submitting a native command. A recovered prompt without a
+destination still requires an explicit return and a fresh submission.
+Run `bin/guard python3 -B kern/desktop/queue_test.py` after building
+the desktop with `kern/env.sh` sourced.
 
 ### Grok permission requests
 

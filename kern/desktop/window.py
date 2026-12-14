@@ -21,6 +21,7 @@ from paint import Painter
 from recovery import Autosave, Recovery
 from reply import Reply
 from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
+from queue_page import QueueAction, QueuePage, Queued, StaleQueue
 from project_form import ProjectForm, ProjectPage, fields
 
 
@@ -193,7 +194,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             for update in result if attaching else (result,):
                 if update.change:
                     ime.cancel()
-                schedule.accept(update, original, grant)
+                schedule.accept(update, original, grant, command)
                 if update.change:
                     painter.scrolled.clear()
                     autosave.changed()
@@ -203,6 +204,20 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 if update.reopen:
                     disabled = True
             schedule.paint(original, reset=attaching)
+            if isinstance(command, QueueAction):
+                if command.action == "begin" and result.reason == "editing":
+                    source = command.editing(result)
+                    opening = worker.submit(QueuePage, scene, source)
+                    opening.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+                    return False
+                if command.action == "amend" and result.reason == "paused":
+                    if pending:
+                        notify("The earlier edit was saved. Copy any newer typing before closing.")
+                    else:
+                        switch_page(None)
+                        return False
+        except StaleQueue as error:
+            notify(str(error))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             disabled = True
             notify(f"Delivery paused. {error}")
@@ -215,6 +230,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             notify("Reopen a private workspace with an enabled provider to send.")
             return True
         original = display.window
+        if command in ("withdraw", "pause", "resume"):
+            # The existing Edit next button and Escape both address the front.
+            thread = editors(original.editors())[slot - 1].thread
+            update = schedule.current.get(thread)
+            if not update or not update.pane.count:
+                return True
+            command = Queued.capture(slot, update.pane, 0).request(command)
 
         def start(error):
             if error and command not in ("stop", "undo", "poll"):
@@ -546,6 +568,28 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if isinstance(page, QueuePage):
+            if name == "amend":
+                return delivery(page.amendment(), page.source.slot)
+            if name == "back":
+                if page.changed():
+                    confirm(area.get_root(), "Discard this edit?", "The queued prompt will stay unchanged.",
+                            ["Keep editing", "Discard edit"], lambda: switch_page(None))
+                else:
+                    switch_page(None)
+            return name != "pass"
+        if name == "queued":
+            try:
+                command = schedule.queued(window, *args)
+            except StaleQueue as error:
+                notify(str(error))
+                return True
+            if command:
+                return delivery(command, command.source.slot)
+            area.queue_draw()
+            return True
+        if name == "ignore":
+            return True
         if name == "new-project":
             busy = True
             future = worker.submit(ProjectForm(scene, args).page)
@@ -747,7 +791,16 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                            Gdk.ModifierType.SUPER_MASK)
         editing = saving_edit is not None and keyval != Gdk.KEY_Escape and (
             not control or (keyval == Gdk.KEY_a and control == Gdk.ModifierType.CONTROL_MASK))
+        queue_key = None
+        if outbox and control == Gdk.ModifierType.CONTROL_MASK and not page and not captured:
+            if flags & Gdk.ModifierType.SHIFT_MASK:
+                queue_key = {Gdk.KEY_J: 66, Gdk.KEY_Up: 67, Gdk.KEY_Down: 68, Gdk.KEY_E: 70}.get(keyval)
+            else:
+                queue_key = {Gdk.KEY_j: 65, Gdk.KEY_e: 69}.get(keyval)
         if busy and not editing:
+            if queue_key or (isinstance(page, QueuePage) and control and keyval == Gdk.KEY_s):
+                notify("Wait for the queue to update before trying again.")
+                return True
             if (outbox and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
                     and not flags & Gdk.ModifierType.SHIFT_MASK):
                 notify("Wait for this change to finish, then press Enter again.")
@@ -782,6 +835,10 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
+        if queue_key:
+            return action(queue_key)
+        if isinstance(page, QueuePage) and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            return action(13) if control else dispatch(15, 1)
         if isinstance(page, ProjectPage):
             if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
                 if control:

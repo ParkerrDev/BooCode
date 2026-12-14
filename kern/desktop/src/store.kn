@@ -91,6 +91,10 @@
   words focus_pane[4096];
   words outbox_state[4];
   words outbox_count[4];
+  words follow_position[4];
+  words follow_size[4];
+  buf follow_text[2240];
+  var follow_table;
   words anchors[4];
   words carets[4];
   words nclip[4096];

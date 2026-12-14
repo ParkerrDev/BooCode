@@ -48,6 +48,7 @@ timeout 60s python3 -B revision_test.py || status=1
 timeout 45s python3 -B recovery_test.py || status=1
 timeout 90s python3 -B delivery_test.py || status=1
 timeout 90s python3 -B outbox_test.py || status=1
+timeout 60s python3 -B queue_test.py || status=1
 timeout 65s python3 -B preview_test.py || status=1
 timeout 55s python3 -B catalog_test.py || status=1
 timeout 45s python3 -B draft_peer_test.py || status=1

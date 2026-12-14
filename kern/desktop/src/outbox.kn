@@ -22,6 +22,57 @@
     return up();
   }
 
+  # The queue stays in the send controller. Keep just the visible excerpt,
+  # never a second copy in a draft, a revision or a renderer handover.
+  proc follow_update(r, state, packed) {
+    let count = packed % 16;
+    let position = packed / 16;
+    let size_ = load32(packet, 16);
+    if state < 1 || state > 11 || state == 7 || state == 8 ||
+       position < 1 || position > count || count > 9 || size_ > 560 {
+      fail("invalid follow-up preview");
+    }
+    follow_position[r] = position;
+    follow_size[r] = size_;
+    copybytes(follow_text, r * 560, drafts, 0, size_);
+    return count;
+  }
+
+  proc follow_line(r, n) {
+    let position = follow_position[r];
+    if position == 0 { return 0; }
+    let count = outbox_count[r];
+    row();
+    keyed(cur, put(ar, pane_key(n), "/queue"));
+    full_w(cur);
+    center_y(cur);
+    height(cur, 32);
+    if count > 1 {
+      button(put(ar, pane_key(n), "/queue-next"));
+      padx(cur, 5);
+      height(cur, 30);
+      text(0, putnum(ar, put(ar, putnum(ar, ap, position), " / "), count));
+      draw_icon(13);
+      up();
+    }
+    let size_ = follow_size[r];
+    copybytes(ar, ap, follow_text, r * 560, size_);
+    text(1, ap + size_);
+    grow(made);
+    shrink(made);
+    min_w0(made);
+    truncate(made);
+    if count > 1 {
+      if position > 1 { small(put(ar, pane_key(n), "/queue-up")); }
+      else { leaf(0); size(made, 32, 32); }
+      if position < count { small(put(ar, pane_key(n), "/queue-down")); }
+      else { leaf(0); size(made, 32, 32); }
+    }
+    small(put(ar, pane_key(n), "/queue-edit"));
+    small(put(ar, pane_key(n), "/queue-withdraw"));
+    return up();
+  }
+
   proc outbox_line(r, n) {
     let state = outbox_state[r];
     let count = outbox_count[r];
@@ -68,5 +119,6 @@
       outbox_button(n, 4);
       outbox_button(n, 5);
     }
-    return up();
+    up();
+    return follow_line(r, n);
   }

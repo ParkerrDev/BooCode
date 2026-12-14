@@ -307,3 +307,32 @@
     up();
     return up();
   }
+
+  proc follow_editor() {
+    let w = win(put(name, 0, "width")) / 1000;
+    var margin = 18;
+    if w > 796 { margin = (w - 760) / 2; }
+    let slot_ = int_cell(follow_table, 0, column(follow_table, put(name, 0, "slot")));
+    let position = int_cell(follow_table, 0, column(follow_table, put(name, 0, "position")));
+    col();
+    keyed(cur, put(ar, ap, "queued-edit"));
+    full_w(cur);
+    full_h(cur);
+    gap(cur, 12);
+    pad(cur, margin, 22, margin, 20);
+    text(8, putnum(ar, put(ar, ap, "Edit queued prompt "), position));
+    let end = putnum(ar, put(ar, ap, "Pane "), slot_);
+    text(1, put(ar, end, " · The queue stays paused until you resume it."));
+    page_editor();
+    row();
+    full_w(cur);
+    gap(cur, 8);
+    button(put(ar, ap, "draft-cancel"));
+    shelf_label(put(ar, ap, "Cancel"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "draft-commit"));
+    shelf_label(put(ar, ap, "Save changes"));
+    up();
+    return up();
+  }

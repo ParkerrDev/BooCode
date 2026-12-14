@@ -5,6 +5,7 @@ from delivery import Delivery, Outcome, Phase, editors
 from delivery_wire import ERRORS, now_ms
 from host import Display
 from preview import LiveReply, Preview
+from queue_page import ACTIONS, Queued, QueueAction, StaleQueue, excerpt
 
 BUTTONS = ("submit", "undo", "now", "stop", "withdraw", "resume", "preserve", "reconcile", "pause")
 WATCH = (Phase.RELEASED, Phase.ACTIVE)
@@ -82,8 +83,15 @@ class Outbox:
         if current is None:
             raise ValueError("Reopen the workspace to restore the private send queue.")
         if status(current) == 7 and command != "reconcile":
+            if isinstance(command, QueueAction):
+                raise StaleQueue()
             return current
-        update = self.delivery.act(editor, current.pane, command)
+        if isinstance(command, QueueAction):
+            command.check(editor, current.pane)
+            update = self.delivery.act(editor, current.pane, command.action,
+                                       index=command.source.index, text=command.text)
+        else:
+            update = self.delivery.act(editor, current.pane, command)
         self.bound[editor.thread] = update
         return update
 
@@ -162,6 +170,7 @@ class Schedule:
         self.current = {}
         self.due = {}
         self.last = {}
+        self.positions = {}
         self.slots = {}
         self.replies = {}
         self.refresh = False
@@ -215,8 +224,10 @@ class Schedule:
             self.refresh = True
         reply.receive(window, update, grant)
 
-    def accept(self, update, window, grant=None):
+    def accept(self, update, window, grant=None, command=None):
         p = update.pane
+        if isinstance(command, QueueAction) and update.reason in ("moved", "editing", "withdrawn"):
+            self.positions[p.thread] = command.selection(update)
         self.current[p.thread] = update
         self.due.pop(p.thread, None)
         if update.change and not update.change.apply(window):
@@ -232,11 +243,23 @@ class Schedule:
         elif p.phase in WATCH:
             self.due[p.thread] = self.clock() + 125
 
+    def queued(self, window, key, slot, index):
+        thread = next((t for t, pane in self.slots.items() if pane == slot), None)
+        _, source = self.last.get(thread, (None, None))
+        if not source or source.slot != slot or source.index != index:
+            raise StaleQueue()
+        if key in (65, 66):
+            self.positions[thread] = (index + (1 if key == 65 else -1)) % len(source.entries)
+            self.paint(window)
+            return None
+        return source.request(ACTIONS[key])
+
     def paint(self, window, reset=False):
         visible = editors(window.editors())
         self.slots = {editor.thread: editor.pane for editor in visible}
         if reset:
             self.last.clear()
+            self.positions = {t: i for t, i in self.positions.items() if t in self.slots}
             self.current = {e.thread: self.current[e.thread] for e in visible if e.thread in self.current}
             self.replies = {t: reply for t, reply in self.replies.items() if t in self.current}
             for reply in self.replies.values():
@@ -246,6 +269,18 @@ class Schedule:
             if update is None:
                 continue
             labels = controls(update)
-            if self.last.get(editor.thread, (0, 0)) != labels:
-                window.send(44, editor.pane, *labels)
-            self.last[editor.thread] = labels
+            state, count = labels
+            source = None
+            if count and state not in (7, 8, 12):
+                index = min(count - 1, self.positions.get(editor.thread, 0))
+                self.positions[editor.thread] = index
+                source = Queued.capture(editor.pane, update.pane, index)
+            else:
+                self.positions.pop(editor.thread, None)
+            if self.last.get(editor.thread, ((0, 0), None)) != (labels, source):
+                if source:
+                    packed = (source.index + 1) * 16 + count
+                    window.send(65, editor.pane, state, packed, excerpt(source.entries[source.index].text))
+                else:
+                    window.send(44, editor.pane, *labels)
+            self.last[editor.thread] = labels, source

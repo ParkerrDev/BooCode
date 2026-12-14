@@ -142,7 +142,7 @@
       }
       return 1;
     }
-    if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 {
+    if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 && key != 65 {
       fail("unexpected window text");
     }
     if (key != 31 && size_ > 65536 && ((key != 14 && key != 45) || size_ > 131072)) ||
@@ -237,7 +237,7 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
-    if im_ticket > 0 && key != 17 && key != 44 {
+    if im_ticket > 0 && key != 17 && key != 44 && key != 65 {
       let marked = im_n;
       im_reset(6, 0);
       if key == 15 { return 1; }
@@ -267,12 +267,16 @@
       replace_range(r, 2, 0, 0, 2);
       return 1;
     }
-    if key == 44 {
-      if mods < 1 || mods > tb_rows[st_panes] || x > 12 || y > 9 || (x >= 9 && x <= 11 && y == 0) ||
-         find_table(put(name, 0, "activation")) < 0 { fail("invalid outbox status"); }
+    if key == 44 || key == 65 {
+      if mods < 1 || mods > tb_rows[st_panes] ||
+         find_table(put(name, 0, "activation")) < 0 { fail("invalid outbox pane"); }
+      var count = y;
+      follow_position[mods-1] = 0;
+      if key == 65 { count = follow_update(mods - 1, x, y); }
+      if x > 12 || count > 9 || (x >= 9 && x <= 11 && count == 0) { fail("invalid outbox status"); }
       if x != 5 && x != 10 { preview_retire(mods - 1); }
       outbox_state[mods-1] = x;
-      outbox_count[mods-1] = y;
+      outbox_count[mods-1] = count;
       return 1;
     }
     if key == 31 {

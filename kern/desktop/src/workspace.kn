@@ -26,6 +26,29 @@
     return workspace_reply(op);
   }
 
+  proc follow_request(r, action_) {
+    let position = follow_position[r];
+    if position == 0 || (action_ == 67 && position == 1) ||
+       (action_ == 68 && position == outbox_count[r]) {
+      return workspace_reply(put(out, 0, "ignore"));
+    }
+    let end = putnum(out, put(out, 0, "queued "), action_);
+    let slot_ = putnum(out, put(out, end, " "), r + 1);
+    return workspace_reply(putnum(out, put(out, slot_, " "), position - 1));
+  }
+
+  proc follow_action(key) {
+    if key == 0 {
+      let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
+      if workspace_key(hit, put(name, 0, "draft-commit")) == 1 { return workspace_reply(put(out, 0, "amend")); }
+      if workspace_key(hit, put(name, 0, "draft-cancel")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    }
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 13 { return workspace_reply(put(out, 0, "amend")); }
+    return workspace_reply(put(out, 0, "pass"));
+  }
+
   proc workspace_click(x, y) {
     let hit = pick(f32(x), f32(y));
     if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
@@ -53,6 +76,11 @@
         if im_ticket > 0 { return workspace_reply(put(out, 0, "ignore")); }
         return workspace_reply(putnum(out, put(out, 0, "delivery 0 "), i + 1));
       }
+      if workspace_key(hit, put(name, pos, "/queue-next")) == 1 { return follow_request(i, 65); }
+      if workspace_key(hit, put(name, pos, "/queue-up")) == 1 { return follow_request(i, 67); }
+      if workspace_key(hit, put(name, pos, "/queue-down")) == 1 { return follow_request(i, 68); }
+      if workspace_key(hit, put(name, pos, "/queue-edit")) == 1 { return follow_request(i, 69); }
+      if workspace_key(hit, put(name, pos, "/queue-withdraw")) == 1 { return follow_request(i, 70); }
       let command = workspace_id(hit, put(name, pos, "/delivery-"));
       if command >= 1 && command <= 8 {
         let end = putnum(out, put(out, 0, "delivery "), command);
@@ -114,12 +142,14 @@
       editor_warning = 0;
       return workspace_reply(putnum(out, put(out, 0, "warning "), warning));
     }
+    if follow_table >= 0 { return follow_action(key); }
     if usage_table >= 0 { return usage_action(key); }
     if reports_table >= 0 { return report_action(key); }
     if harness_table >= 0 { return harness_action(key); }
     if revision_table >= 0 { return revision_action(key); }
     if shelf_rows >= 0 { return shelf_action(key); }
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
+    if key >= 65 && key <= 70 { return follow_request(active_row(), key); }
     if key == 50 { return picker_open(active_row()); }
     if key == 85 { return usage_open(); }
     if key == 73 { return workspace_reply(put(out, 0, "reports")); }

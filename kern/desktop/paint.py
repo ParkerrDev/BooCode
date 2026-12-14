@@ -22,6 +22,8 @@ ROOT = HERE.parents[1]
 ICONS = dict(re.findall(r'^    (\w+), "[^"]+", "([^"]+)";',
                        (ROOT / "desktop/src/controls.rs").read_text(), re.M))
 SYMBOLS = {
+    "queue-next": "ArrowRight", "queue-up": "Up", "queue-down": "Down",
+    "queue-edit": "Edit", "queue-withdraw": "UndoEdit",
     "draft": "Prompt", "edit-draft": "Edit", "remove-draft": "Trash",
     "sidebar": "Sidebar", "find": "Search", "new": "New", "new-bar": "New",
     "prompts": "Catalog", "models": "Models", "actions": "Actions", "organize": "Organize",
@@ -227,7 +229,7 @@ def run(ctx, n, window, ink, muted, accent, painter):
                 offset = min(limit, max(0, offset + delta))
         painter.offsets[n.key] = offset
         page = window.tree[0].key
-        detached = page in ("revision", "project-drafts") or (
+        detached = page in ("revision", "project-drafts", "queued-edit") or (
             page == "new-project" and n.key == "pane-2/prompt")
         top = y + (0 if detached else max(0, (view - height) / 2)) - offset
         painter.prompts.append((n, ctx.clip_extents(), layout, top))
