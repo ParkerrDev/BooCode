@@ -4,8 +4,8 @@
 # Rust behavior changes on purpose. With --check, only compare in a fresh
 # directory. Never point this at real user data.
 set -euo pipefail
-if (( $# > 1 )) || [[ $# == 1 && $1 != --check ]]; then
-  echo "usage: kern/store/refresh [--check]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-receipts ]]; then
+  echo "usage: kern/store/refresh [--check|--check-receipts]" >&2
   exit 64
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,8 +16,17 @@ cd "$root"
 . "$here/../env.sh"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
-bin/guard cargo build --locked --example store_reference --example store_import
-mkdir -p "$work/project" "$work/home"
+bin/guard cargo build --locked --example store_reference_receipts --example store_import
+mkdir -p "$work/project" "$work/home" "$work/reference/receipts"
+(cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+  "$CARGO_TARGET_DIR/debug/examples/store_reference_receipts" "$work/receipt-data")
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/receipt-data/state.db" "$work/receipt-images"
+cp "$work/receipt-images"/{reply_usage,reply_context}.ktb "$work/reference/receipts/"
+if [[ ${1:-} == --check-receipts ]]; then
+  diff -qr "$here/reference/receipts" "$work/reference/receipts"
+  exit 0
+fi
+bin/guard cargo build --locked --example store_reference
 (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
   "$CARGO_TARGET_DIR/debug/examples/store_reference" "$work/data" "$work/reference")
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" "$work/reference/store"
