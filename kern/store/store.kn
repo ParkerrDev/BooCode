@@ -923,6 +923,7 @@ task(1) {
     if tabs_used>prior { load_drafts(); }
     prepare_table(put(want,0,"incidents"),
       put(query,0,"id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue"),5089,6240);
+    prepare_table(put(want,0,"provider_choices"),put(query,0,"thread version"),3,0);
     let before_profiles=tabs_used;
     prepare_table(put(want,0,"provider_profiles"),put(query,0,"id version name command argc home usage_file usage_account"),19,224);
     prepare_table(put(want,0,"provider_args"),put(query,0,"id value"),1,0);

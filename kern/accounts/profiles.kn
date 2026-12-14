@@ -136,8 +136,8 @@
 
   proc profile_mode() {
     let end=pf[2]+pf[3];
-    if same(pf[2],end,put(lit,0,"claude"))==1 { return 1; }
-    if same(pf[2],end,put(lit,0,"codex"))==1 { return 2; }
+    if profile_same(pf[2],end,put(lit,0,"claude"))==1 { return 1; }
+    if profile_same(pf[2],end,put(lit,0,"codex"))==1 { return 2; }
     return 0;
   }
 
@@ -294,6 +294,12 @@
     return 0;
   }
 
+  proc load_definitions() {
+    profile_tables();
+    if profile_count==0 { defaults(); } else { saved_profiles(); }
+    return validate_profiles();
+  }
+
   # 1 list, 2 picker, 3 export, 4 resolve, 5 import, 6 add, 7 update,
   # 8 hide, 9 show and 10 get. Mutations never select or start an executable.
   proc metadata_cmd(kind) {
@@ -301,9 +307,7 @@
     if kind>=5 && kind<=7 { n=read_up_to(0,1048582); }
     if kind>=5 && kind<=9 { begin_write(); check_log_tail(); }
     else { read_lock(); log_load(); }
-    profile_tables();
-    if profile_count==0 { defaults(); } else { saved_profiles(); }
-    if validate_profiles()!=0 { return 2; }
+    if load_definitions()!=0 { return 2; }
     if kind==1 || kind==2 { return list_profiles(kind-1,-1); }
     if kind==3 {
       emit(61);
