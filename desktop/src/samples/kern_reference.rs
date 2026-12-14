@@ -1004,3 +1004,145 @@ fn kern_font_labels() -> Result<()> {
     std::fs::write(Path::new(&dir).join("labels.kn"), out)?;
     Ok(())
 }
+
+/// Load the same four static fonts as the desktop. Keep this text system
+/// isolated so the machine's installed fallback families cannot enter a run.
+fn unicode_faces() -> Result<[Vec<u8>; 4]> {
+    let assets = if let Some(root) = std::env::var_os("P3_RUNE_ROOT") {
+        Path::new(&root).join("crates/rune/assets")
+    } else {
+        let home = std::env::var_os("HOME").context("missing home directory")?;
+        std::fs::read_dir(Path::new(&home).join(".cargo/git/checkouts"))?
+            .take(4096)
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("rune-"))
+            .map(|entry| entry.path().join("30b9bd6/crates/rune/assets"))
+            .find(|path| path.is_dir())
+            .context("missing pinned rune checkout")?
+    };
+    let mono = std::env::var_os("P3_RUNE_MONO")
+        .unwrap_or_else(|| "/usr/share/fonts/liberation/LiberationMono-Regular.ttf".into());
+    Ok([
+        std::fs::read(assets.join("Inter-Regular.ttf"))?,
+        std::fs::read(assets.join("Inter-Medium.ttf"))?,
+        std::fs::read(assets.join("Inter-SemiBold.ttf"))?,
+        std::fs::read(mono)?,
+    ])
+}
+
+fn unicode_record(
+    system: &mut rune::text::TextSystem,
+    fonts: &[Vec<u8>],
+    style: rune::TextStyle,
+    text: &str,
+) -> Result<String> {
+    let raw = system.layout_rich(text, &[], style, 1., None);
+    let mut record = String::new();
+    for (i, _) in text.char_indices().take(128) {
+        let cluster = rune::text::parley::Cluster::from_byte_index(&raw, i)
+            .context("missing unicode cluster")?;
+        let range = cluster.text_range();
+        if range.start == i {
+            let run = cluster.run();
+            let face = fonts
+                .iter()
+                .position(|font| font.as_slice() == run.font().data.as_ref())
+                .context("unexpected unicode face")?;
+            let glyph = cluster.glyphs().next().context("missing cluster glyph")?;
+            write!(
+                record,
+                " {} {face} {} {}",
+                range.end,
+                glyph.id,
+                cluster.advance().to_bits()
+            )?;
+        }
+    }
+    Ok(format!("{}{}", raw.full_width().to_bits(), record))
+}
+
+#[test]
+#[ignore = "writes isolated unicode font measurements; set P3_KERN_REFERENCE"]
+fn kern_unicode() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let fonts = unicode_faces()?;
+    let mut config = rune::text::FontConfig::new()
+        .system_fonts(false)
+        .bundled_fonts(false)
+        .families("Inter, Liberation Mono", "Liberation Mono, Inter");
+    for font in &fonts {
+        config = config.with_font(font.clone());
+    }
+    let mut system = rune::text::TextSystem::with_config(config);
+    let mut out = String::from("table labels {\n  style width wrap text record\n");
+    for n in [1, 2, 4, 5, 8] {
+        let style = face_style(*FACES.get(n).context("missing unicode style")?);
+        for text in [
+            "e\u{301}",
+            "x\u{301}",
+            "x\u{30b}",
+            "a\u{323}\u{301}",
+            "a\u{301}\u{323}",
+            "q\u{301}\u{300}",
+            "\u{301}",
+            "A\u{301}V",
+            "κόσμος",
+            "α\u{301}",
+            "Привет",
+            "и\u{306}",
+            "AΩb",
+            "ŉ",
+            "ȷ",
+            "A中B",
+            "𠀀",
+            "中",
+            "A中Ωȷŉ",
+        ] {
+            let record = unicode_record(&mut system, &fonts, style, text)?;
+            writeln!(
+                out,
+                "  {n} 380 0 {} {}",
+                cell(Some(text))?,
+                cell(Some(&record))?
+            )?;
+        }
+    }
+    out.push_str("}\n");
+    std::fs::write(Path::new(&dir).join("unicode.kn"), out)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "writes wrapped and clipped unicode labels; set P3_KERN_REFERENCE"]
+fn kern_unicode_layout() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let mut out = String::from("table labels {\n  style width wrap text tw th\n");
+    for n in [1, 2, 4, 5, 8] {
+        let style = face_style(*FACES.get(n).context("missing unicode style")?);
+        for (width, wrap, text) in [
+            (4_u16, false, "e\u{301}"),
+            (4, false, "x\u{301}y"),
+            (35, false, "e\u{301}te\u{301} cafe\u{301}"),
+            (66, false, "κόσμος Привет"),
+            (
+                48,
+                true,
+                "e\u{301}te\u{301} a\u{323}\u{301} x\u{301} cafe\u{301}",
+            ),
+            (65, true, "Привет κόσμος\nα\u{301} и\u{306}"),
+        ] {
+            let [w, h] = label_size(text, style, f32::from(width), wrap)?;
+            writeln!(
+                out,
+                "  {n} {width} {} {} {} {}",
+                i64::from(wrap),
+                cell(Some(text))?,
+                milli(w),
+                milli(h)
+            )?;
+        }
+    }
+    out.push_str("}\n");
+    std::fs::write(Path::new(&dir).join("marked.kn"), out)?;
+    Ok(())
+}

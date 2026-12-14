@@ -1,5 +1,6 @@
 """Desktop layout and input only. Never import the GTK or Pango host."""
 from itertools import product
+from math import ceil
 import json
 from pathlib import Path
 import re
@@ -40,10 +41,10 @@ def probe(path, style, texts, width=16384, wrap=0, reject=False):
     return rows
 
 
-def frozen():
-    path = Path("reference/labels.kn")
+def frozen(name, count):
+    path = Path("reference") / name
     labels = path.read_text().splitlines()[2:-1]
-    assert len(labels) == 77
+    assert len(labels) == count
     errors = []
     for row, metrics in zip(labels, measure(path), strict=True):
         width, lines, _, _, missing = metrics
@@ -52,6 +53,61 @@ def frozen():
             errors.append((row, milli(width), lines, missing))
     if errors:
         raise AssertionError((len(errors), errors[:6]))
+
+
+def unicode_records():
+    path = Path("reference/unicode.kn")
+    labels = path.read_text().splitlines()[2:-1]
+    assert len(labels) == 95
+    for row, got in zip(labels, measure(path), strict=True):
+        expected = tuple(map(int, row.split('"')[-2].split()))
+        assert got == expected, (row, got)
+
+
+def boundaries(path):
+    # The first two need another family. A marked Han base and a dotless
+    # j with double acute have no complete face in this bank.
+    marks = ["x\u030b", "ŉ", "漢\u0301", "ȷ\u030b", "ȷ", "e" + "\u0301" * 7,
+             "e" + "\u0301" * 8, "e", "\u0301\u0301", " \u0301", "\n\u0301",
+             "x\u030b", "x\u034f", "x", "𠀀", "\n"]
+    rows = probe(path, 1, marks)
+    assert [row[-1] for row in rows] == [1, 1, 1, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0]
+    assert [row[3] for row in rows] == [1] * 9 + [2, 2] + [1] * 5
+    assert rows[0] == rows[11] and rows[2][0] == rows[14][0] == 588
+    assert rows[3][0] == rows[4][0] and rows[6][0] == rows[7][0] and rows[12][0] == rows[13][0]
+    assert rows[8][0] == rows[15][0] == 0 and rows[15][1] == 2
+
+    # Liberation Mono covers every supported mark on x. Inter must
+    # yield the whole cluster when it cannot compose or map one.
+    marks = [*range(768, 789), 795, *range(803, 820), 834, 837]
+    for style in (1, 5):
+        records = probe(path, style, ("x" + chr(mark) for mark in marks))
+        assert all(row[3] == 1 and row[0] > 0 for row in records)
+        if style == 5:
+            assert all(row[4] == 0 for row in records)
+        else:
+            assert any(row[4] == 1 for row in records)
+
+    # Compare the UTF-8 stops and glyphs around the 1024-byte work
+    # boundary with the same sequence well inside a run. Keep the
+    # surrounding letters identical to exercise kerning at both edges.
+    samples = ["AV", "A\u0301V", "x\u030b", "q\u0301\u0300", "é", "漢", "𠀀", "Ω", "Пр"]
+    labels = [("0" * size + sample + "00") for sample in samples
+              for size in (8, 1022, 1023, 1024, 4095)]
+    entries = [f'  1 16384 0 "{text}" ""' for text in labels]
+    path.write_text("table labels {\n  style width wrap text record\n" + "\n".join(entries) + "\n}\n")
+    for label, record in zip(labels, measure(path), strict=True):
+        prefix = len(label) - len(label.lstrip("0"))
+        clusters = list(zip(*[iter(record[1:])] * 4, strict=True))
+        tail = [(stop - prefix, *fields) for stop, *fields in clusters[prefix-1:]]
+        if prefix == 8:
+            expected = tail
+        assert tail == expected, (label[-10:], prefix, tail, expected)
+        assert clusters[-1][0] == len(label.encode())
+    # A pathological sequence consumes one bounded cluster. Continue
+    # shaping the next label and never send the excess marks to Rune.
+    huge, after = probe(path, 1, ["e" + "\u0301" * 32000, "x\u030b"])
+    assert huge[3:] == (1, 1) and after == rows[0]
 
 
 def alphabet(path):
@@ -91,11 +147,11 @@ def coverage(path):
             assert row[0] > 0 and row[3:] == (1, 0), (style, c, row)
     cases = ["", "漢", "😀", "漢😀", "a", "a\u0301", "👩\u200d💻", "א", "\t", "\u00ad"]
     rows = probe(path, 1, cases)
-    assert [row[-1] for row in rows] == [0, 1, 1, 2, 0, 1, 3, 1, 1, 1]
-    assert [row[0] for row in rows] == [0, 896, 896, 1792, rows[4][0], rows[4][0], 1792, 896, 896, 896]
+    assert [row[-1] for row in rows] == [0, 1, 1, 2, 0, 0, 3, 1, 1, 1]
+    assert [row[0] for row in rows] == [0, 588, 896, 1484, rows[4][0], rows[4][0], 1792, 896, 896, 896]
     long = probe(path, 1, ["é" * 32768, "漢" * 16000, "fi " * 3000], 84, 1)
     assert long[0][3:] == (32768, 0) and long[1][3:] == (16000, 16000)
-    assert long[1][1] == 2667 and long[2][1] > 100 and long[2][4] == 0
+    assert long[1][1] == 1778 and long[2][1] > 100 and long[2][4] == 0
     for style, limit, wrap in [(-1, 10, 0), (11, 10, 0), (1, -1, 0), (1, 16385, 1), (1, 12, 2)]:
         probe(path, style, ["x"], limit, wrap, reject=True)
 
@@ -122,6 +178,10 @@ def caret():
         def prompt(pane):
             return next(n for n in window.tree if n.key == f"pane-{pane}/prompt")
 
+        def prompt_width():
+            row = next(row for row in window.layout.splitlines() if row.split("\t")[2] == "pane-2/prompt")
+            return int(row.split("\t")[-1])
+
         left = prompt(1)
         # Match the actual live prompt width with a new Rust label. This
         # path reuses the same arena for edits between successive frames.
@@ -131,8 +191,20 @@ def caret():
         label = json.loads(label)
         window.send(11, 2, value="a")
         window.send(14, value=label)
-        line = next(row for row in window.layout.splitlines() if row.split("\t")[2] == "pane-2/prompt")
-        assert prompt(2).text == label and milli(int(line.split("\t")[-1])) == int(width)
+        assert prompt(2).text == label and milli(prompt_width()) == int(width)
+
+        # Deliver a fallback mark separately, then replace the selection
+        # with a missing glyph and a complete mark in the same window.
+        reference = Path("reference/unicode.kn").read_text().splitlines()[2:-1]
+        for text in ["x\u030b", "中", "x\u0301", "x\u030b"]:
+            row = next(r for r in reference if r.startswith(f'  1 380 0 "{text}" '))
+            advance = value(int(row.split('"')[-2].split()[0]))
+            window.send(11, 2, value="a")
+            for char in text:
+                window.send(14, value=char)
+            assert prompt(2).text == text and window.focus == len(text.encode())
+            assert prompt_width() == ceil((advance - .001) * 64)
+            assert prompt(1) == left
         draft = "Été office 漢😀"
         window.send(11, 2, value="a")
         window.send(14, value=draft)
@@ -167,12 +239,15 @@ def timing():
 
 
 if __name__ == "__main__":
-    frozen()
+    frozen("labels.kn", 77)
+    frozen("marked.kn", 30)
+    unicode_records()
     with TemporaryDirectory() as temp:
         path = Path(temp) / "runs.kn"
         bank_errors(path.parent)
         coverage(path)
+        boundaries(path)
         alphabet(path)
     caret()
-    print("desktop fonts: 77 Rune labels, 108900 advances and pairs, 198 scalars per style, fallback and caret passed")
+    print("desktop fonts: 107 Rune labels, 95 Unicode runs, 108900 advances and pairs, 198 scalars per style, fallback and caret passed")
     timing()

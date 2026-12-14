@@ -108,50 +108,68 @@ all four hashes as in [the Rune checks](../rune-needs/fonts.py). Keep the
 executable and its `.faces` sibling together. Each task loads them once.
 The build and live process never read the Rust metric lists.
 
-The desktop requests one of eleven styles and preserves the original
-binary32 size for the fractional monogram and inline code styles. Weights
-560 through 700 in these styles select SemiBold. Rune returns byte spans
-and advances after substitution and positioning. Rich text shapes each
-style separately. Each inline code pad is 3.5 points and a line containing
-inline code uses the Rust probe's 23.797 points. Elision measures the
-prefix with its ellipsis, trims trailing ASCII spaces and clips the first
-scalar when a nonzero box is too narrow. Soft breaks follow ASCII spaces
-and hyphens. A long unbroken Latin word can overflow.
+Rune's `unicode_measure(4, 2, 0)` from Kern `eb958ce` now measures both
+live and batch text. The desktop selects Inter first for sans and
+Liberation Mono first for code. It selects the weight in each family
+independently. Weights 560 through 700 in the eleven styles select
+Inter SemiBold. The fractional styles keep their original binary32 sizes.
+The first face covering the base and all its marks wins. Both style and
+original bytes must match a cached run. Each process has one immutable
+bank, family order per style and missing-glyph policy. The 509 slots hold
+runs up to 256 bytes, with arena offsets rebuilt on each hit.
 
-For bounded substitution work the task splits long runs near 1,024 bytes
-at a word or line boundary when available, otherwise at a UTF-8 boundary.
-Shaping context stops there. Short runs up to 256 bytes share 509 slots.
-A hit requires matching style, length and bytes. Arena offsets are rebuilt
-on every use. The scratch cluster count is bounded by the 1 MiB text arena
-plus one suffix.
+The supported subset includes Latin, Greek, Cyrillic, selected punctuation,
+Han including Extension B and 41 combining marks. Rune orders and composes
+up to seven marks on a base. An unmapped unmarked scalar uses the primary
+face's glyph zero advance. LF has no glyph. Mono uses two cells for Han
+and the non-ASCII cell rule for marked ASCII bases. Inline code retains
+3.5 points of padding on each side and the measured 23.797 point line
+height. Soft breaks follow spaces and hyphens and precede Han clusters.
+A long unbroken Latin word can overflow.
 
-The supported repertoire is printable ASCII, Latin-1 from U+00A0
-through U+00FF except U+00AD, U+2013, U+2014, U+2018, U+2019, U+201C, U+201D,
-U+2022, U+2026 and line feed. Other scalars keep their original bytes and
-reserve one em each, with a soft break before each estimated cell.
-U+0300 through U+036F, U+200D and U+FE00 through U+FE0F reserve zero.
-These estimates do not model bidi order, graphemes, script shaping or a
-fallback font. Caret events still address UTF-8 scalar boundaries. The
-separate paint host uses Pango for drawing and pointer geometry.
+An incomplete marked cluster would stop Rune's input stream. The desktop
+checks coverage first. If neither face covers the cluster, a mark in
+U+0300 through U+036F is unsupported or the seven-mark limit is exceeded,
+it keeps the base advance and the entire original byte interval. Other
+unsupported bases reserve one em each. Standalone unsupported combining
+marks in that block, U+200D and U+FE00 through U+FE0F reserve zero.
+These estimates preserve input bytes. Full normalization, bidi, joining
+scripts, emoji sequences, font discovery, grapheme editing and Unicode
+line breaking remain open. Pango still draws text and supplies pointer
+geometry. The native comparison excludes rasterization and mark offsets.
 
-`font_test.py` uses the desktop task's `--measure` option to compare
-1,089 advances and 107,811 ordered pairs with Rust, then tests all 198
-printable scalars in every style. The 77 new Rust text elements cover
-accented words, punctuation, clipping, very narrow labels, soft wraps,
-hard lines and a trailing newline. The test also checks unsupported
-scripts, combining marks, emoji, long runs, five invalid style requests,
-four damaged font banks and a valid relocated bank. In a live split pane
-it compares the width of a newly inserted label to Rust and checks UTF-8
-selection replacement while the other draft stays unchanged. The probe returns width
-in 64ths, line count, original binary32 advance bits, cluster count and
-fallback count. Its timing run excludes GTK, Cairo and Pango.
+The desktop splits near 1,024 bytes for bounded substitution work. It
+prefers a recent word boundary and shapes through the next cluster for
+pair positioning, then rewinds whole clusters before continuing. This
+keeps bases and marks together, including during elision. Longer contextual
+substitutions across chunks or rich style changes can still differ. The
+scratch cluster count is bounded by the 1 MiB text arena plus one suffix.
 
-One guarded x86-64 run of `split-black` measured 31.58 ms median for five
+`font_test.py` calls the desktop task with `--measure`. Normal rows report
+width in 64ths, lines, raw binary32 advance bits, cluster count and count
+of secondary, missing or estimated clusters. The five-column `record`
+form reports raw total advance bits followed by each exclusive UTF-8 byte
+end, selected face index, first glyph id and cluster advance bits.
+
+* [unicode.kn](reference/unicode.kn) freezes 95 Rust runs over five styles
+  with system and bundled font discovery disabled. Checks cover both
+  family orders, composition, stacked and reordered marks, missing Han,
+  mixed scripts and mono cell widths.
+* [marked.kn](reference/marked.kn) adds 30 Rust wrapping and elision
+  cases to 77 labels, 1,089 advances and 107,811 ordered pairs. The
+  original 198 printable scalars still run in all eleven styles.
+* The suite checks all 41 marks on x in both families, seven and eight
+  marks, an incomplete cluster, 32,000 marks followed by another label,
+  and nine sequences at five offsets around chunk boundaries. It also
+  tests four damaged banks, relocation and five invalid style requests.
+  In the live split pane, separately inserted marks change font selection
+  without changing the adjacent draft. Widths match the Rust records.
+
+One guarded x86-64 run of `split-black` measured 31.69 ms median for five
 process starts including layout and output to a null sink. Twenty warmed
-resizes alternating 2,240 and 2,239 points measured 10.47 ms median
-including pipe transport and Python frame decoding. Before caching short
-runs the same measurements were 64.22 and 39.83 ms. These are observations
-on this machine. The check prints timings without a performance threshold.
+resizes alternating 2,240 and 2,239 points measured 10.09 ms median with
+pipe transport and Python frame decoding. These observations exclude GTK,
+Cairo and Pango. The check prints timings without a performance threshold.
 
 ## Ported
 
