@@ -283,6 +283,7 @@ def report():
     check_recovery_inputs(checks)
     counts, changed, added = sources()
     workflow = (DOCS / "goal.md").read_text().partition("## December 12 daily workflows and Actions\n")[2]
+    workflow = workflow.split("\n## ", 1)[0]
     daily = re.findall(r"^- \*\*([\w-]+)\.\*\*", workflow, re.M)
     if not daily or len(set(daily)) != len(daily):
         raise SystemExit("Daily workflows are missing or repeated")

@@ -429,6 +429,15 @@ stable IDs and count like every other outcome.
 - **G13-t3-parity.** T3 Code's message buttons, new project sources and
   context handoff row, measured against the upstream source.
 - **G13-name.** BooCode and ParrotCode are the name candidates. Parker picks.
+- **G13-tests.** Every test in the suite gives a clear signal. A build or test
+  run can never starve the desktop: `bin/test` runs under `bin/guard`, and
+  the agents' slice has a memory ceiling well under the machine's memory.
+  Heavy Rust work can run on the Mac with `bin/test --rust-on mac`.
+- **G13-models.** The Artificial Analysis button in the sidebar opens its own
+  page or window, where the rankings can be searched and read at length.
+  Smaller details stay in popups. Slopalytics, Artificial Analysis and
+  Hugging Face are first-class model sources. Intelligence numbers on models
+  are gray, because red reads as a warning.
 
 Standing rules for all of the above: no em dashes or their stand-ins, lowercase
 commit messages authored as ParkerrDev on master, no assistant attribution,
