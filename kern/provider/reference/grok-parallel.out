@@ -1,0 +1,11 @@
+preview 19:I'll read the file.
+preview 2:
+
+
+tool 1 Running 15:Read sample.txt 0:
+tool 2 Running 9:Search π 0:
+tool 2 Failed 9:Search π 0:
+preview 15:one read failed
+tool 1 Completed 15:Read sample.txt 0:
+confirmed 15:one read failed
+idle

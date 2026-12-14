@@ -52,3 +52,19 @@ layout Attachment { bytes: u32, mime: Text, name: Text, path: Text }
 layout StartTurn { id: i64, method: Text, params: TurnArgs }
 layout Denial { code: i64, message: Text }
 layout Reject { id: Value, error: Denial }
+
+# Grok agent stdio. A null id, result or error is distinct from an absent key.
+layout GrokUpdate { sessionUpdate: Text, content: Delta, status: Text, title: Text, toolCallId: Text }
+layout GrokOptions { kind: Text, optionId: Text }
+layout GrokParams { sessionId: Text, update: Value, toolCall: Value, options: Value, present: u64 }
+layout GrokEvent { id: Value, method: Text, params: GrokParams, result: Value, error: Value, present: u64 }
+layout GrokResult { protocolVersion: u64, sessionId: Text, stopReason: Text, message: Text }
+layout GrokClient { name: Text, version: Text }
+layout GrokArgs {
+  protocolVersion: u32, clientCapabilities: Value, clientInfo: GrokClient,
+  cwd: Text, mcpServers: Value, sessionId: Text, prompt: Value, present: u64
+}
+layout GrokRequest { jsonrpc: Text, id: u32, method: Text, params: GrokArgs }
+layout GrokChoice { outcome: Text, optionId: Text, present: u64 }
+layout GrokDecision { outcome: GrokChoice }
+layout GrokResponse { jsonrpc: Text, id: Value, result: GrokDecision, error: Denial, present: u64 }

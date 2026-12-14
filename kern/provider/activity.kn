@@ -1,4 +1,17 @@
 
+  # Only a new Grok call or permission request divides the answer.
+  proc boundary() {
+    requested=1;
+    if size>0 {
+      size=0;
+      write(1,lit,0,put(lit,0,"preview 2:"));
+      byte(1,10);
+      byte(1,10);
+      byte(1,10);
+    }
+    return 0;
+  }
+
   # Keep call numbers stable across replays and out-of-order completions.
   # 1 running, 2 completed, 3 failed, 4 declined, 5 interrupted.
   proc activity(at,n,state) {
@@ -9,6 +22,7 @@
     }
     if i==tools {
       if tools==len(history) || labelEnd+n+titleLen>len(labels) { return 19; }
+      if rpc==2 { boundary(); }
       history[i].key.start=labelEnd;
       history[i].key.length=n;
       copybytes(labels,labelEnd,text,at,n);

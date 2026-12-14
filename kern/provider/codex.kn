@@ -136,12 +136,8 @@
     if threadLen>len(threadId) { return 19; }
     copybytes(threadId,0,text,notices[0].result.thread.id.start,threadLen);
     if setModel(notices[0].result.model.start,notices[0].result.model.length)!=0 { return 19; }
-    promptRow[0].type.length=put(wire,0,"text");
-    promptRow[0].text.start=32;
-    promptRow[0].text.length=promptLen;
-    copybytes(wire,32,promptText,0,promptLen);
-    nested[0]=91;
-    try let first=jsonwrite(nested,1,promptRow,0,wire) else { return 19; }
+    let first=promptItem();
+    if first<0 { return 19; }
     let end=images(first);
     if end<0 || end+threadLen+64>len(wire) { return 19; }
     nested[end]=93;

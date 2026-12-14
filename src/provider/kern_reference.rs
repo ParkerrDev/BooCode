@@ -13,6 +13,7 @@ use std::{
 
 mod launch;
 
+const GROK: &[u8] = include_bytes!("../../kern/provider/grok_fixture.py");
 const CASES: &str = include_str!("../../kern/provider/reference/cases.txt");
 const FIXTURE: &[u8] = include_bytes!("../../kern/provider/fixture.py");
 
@@ -35,7 +36,12 @@ fn freeze() -> Result<()> {
 fn isolated(dest: &Path, suite: &str, fixture: &[u8]) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?;
-    for name in ["claude", "codex"] {
+    for name in ["claude", "codex", "grok"] {
+        let fixture = if name == "grok" && suite == "stream" {
+            GROK
+        } else {
+            fixture
+        };
         let path = root.join(name);
         fs::write(&path, fixture)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
@@ -54,17 +60,39 @@ fn isolated(dest: &Path, suite: &str, fixture: &[u8]) -> Result<()> {
     Ok(())
 }
 
+// Install the desktop Grok preset in each temporary fixture store.
+fn fixture_store(root: &Path) -> Result<Store> {
+    let store = Store::at(root.join("state"))?;
+    store.add_profile(crate::Profile {
+        name: "Grok".into(),
+        command: "grok".into(),
+        args: vec!["--prompt-file".into(), "/dev/stdin".into()],
+        home: None,
+        usage_file: None,
+        usage_account: None,
+    })?;
+    Ok(store)
+}
+
 fn record(dest: &Path) -> Result<()> {
     let root = env::current_dir()?;
     ensure!(env::var_os("PATH").as_deref() == Some(root.as_os_str()));
-    let store = Store::at(root.join("state"))?;
+    let store = fixture_store(&root)?;
     ensure!(CASES.lines().count() <= 256);
     fs::write(dest.join("cases.txt"), CASES)?;
     for line in CASES.lines().take(256) {
         let (command, case) = line.split_once(' ').context("bad fixture")?;
-        ensure!(matches!(command, "claude" | "codex"));
+        ensure!(matches!(command, "claude" | "codex" | "grok"));
         ensure!(case.bytes().all(|c| c.is_ascii_lowercase()));
-        ensure!(fs::read(root.join(command))? == FIXTURE);
+        let grok = command == "grok";
+        ensure!(fs::read(root.join(command))? == if grok { GROK } else { FIXTURE });
+        let cwd = if grok {
+            let path = root.join(case);
+            fs::create_dir(&path)?;
+            path
+        } else {
+            root.clone()
+        };
         let profile = store
             .configured()?
             .into_iter()
@@ -83,13 +111,19 @@ fn record(dest: &Path) -> Result<()> {
             link_pulls: false,
             lean: false,
             profile,
-            roots: vec![root.display().to_string()],
+            roots: vec![cwd.display().to_string()],
             text,
             thread: 1,
             watch,
         };
         let mut trace = fs::File::create_new(dest.join(format!("{command}-{case}.out")))?;
         run(&req, &mut trace, case == "cancel")?;
+        if grok {
+            let result = fs::read_to_string(dest.join(format!("grok-{case}.out")))?;
+            let disconnected =
+                result.ends_with("failed Grok disconnected before finishing the turn\n");
+            ensure!(disconnected == (case == "disconnected"), "Grok {case}");
+        }
     }
     Ok(())
 }

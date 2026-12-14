@@ -54,7 +54,7 @@ def packet(*, version=1, flags=0, thread=17, roots=ROOTS[:1], files=(),
 
 def launch(provider, data, child=HERE / "launch_fixture.py"):
     # Sentinels detect accidental inheritance, including another provider's home.
-    env = dict(CODEX_HOME="unused", CLAUDE_CONFIG_DIR="unused", OMARCHYCODE_ATTACHMENTS="unused")
+    env = dict(GROK_HOME="unused", CODEX_HOME="unused", CLAUDE_CONFIG_DIR="unused", OMARCHYCODE_ATTACHMENTS="unused")
     return subprocess.run([RUN, provider, child, "5000"], input=data, env=env,
                           cwd=BASE, capture_output=True, timeout=8)
 
@@ -135,7 +135,7 @@ def boundaries():
         path.touch()
         files.append(("π" * 125 + '"' + ".txt", "text/plain", path, 0))
     data = packet(model="x" * 192, effort="max", roots=roots, files=files, prompt="\x01" * 131072)
-    for provider in ("claude", "codex"):
+    for provider in ("claude", "codex", "grok"):
         result = launch(provider, data)
         if result.returncode or result.stderr or not result.stdout.endswith(b"idle\n"):
             raise AssertionError(f"{provider} limits: {result.returncode} {result.stdout[:500]!r} {result.stderr!r}")
@@ -176,7 +176,7 @@ for folder in [*ROOTS, HOME, STAGED]:
     folder.mkdir()
 files = stage()
 folder = HERE / "reference" / "launch"
-references = {(p, case): folder / f"{p}-{case}.out" for p in ("claude", "codex") for case in CASES}
+references = {(p, case): folder / f"{p}-{case}.out" for p in ("claude", "codex", "grok") for case in CASES}
 if set(references.values()) != set(folder.iterdir()):
     raise SystemExit("launch cases and reference files disagree")
 for (provider, case), reference in references.items():

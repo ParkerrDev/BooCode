@@ -10,8 +10,8 @@ HERE = Path(__file__).resolve().parent
 RUN = Path(sys.argv[1]).resolve()
 
 
-def check_group():
-    with (RUN.parent / "live-group").open("rb") as lock:
+def check_group(cwd):
+    with (cwd / "live-group").open("rb") as lock:
         for _ in range(100):
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -24,7 +24,13 @@ def check_group():
 def exercise(provider, case, expected):
     prompt = case + ' "π"\n' + ("x" * 96000 if case in ("pressure", "earlyclose") else "")
     deadline = "500" if case == "timeout" else "5000"
-    args = [RUN, provider, HERE / "fixture.py", deadline, prompt, RUN.parent]
+    cwd = RUN.parent
+    fixture = HERE / "fixture.py"
+    if provider == "grok":
+        cwd = RUN.parent / case
+        cwd.mkdir()
+        fixture = HERE / "grok_fixture.py"
+    args = [RUN, provider, fixture, deadline, prompt, cwd]
     with subprocess.Popen(args, cwd=RUN.parent, env={}, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as proc:
         prefix = b""
@@ -48,8 +54,8 @@ def exercise(provider, case, expected):
             proc.kill()
             proc.wait()
             raise
-        if (case == "cancel" and provider == "claude") or case == "brokenrpc":
-            check_group()
+        if (case == "cancel" and provider in ("claude", "grok")) or case == "brokenrpc":
+            check_group(cwd)
         status = {b"idle": 0, b"stopped": 130, b"timeout": 124}.get(expected.splitlines()[-1], 1)
         if (prefix + out, err, proc.returncode) != (expected, b"", status):
             raise AssertionError(f"{provider} {case}: expected {status} {expected[:500]!r}, "
@@ -80,4 +86,6 @@ for line in cases:
     expected = (HERE / "reference" / f"{provider}-{case}.out").read_bytes()
     exercise(provider, case, expected)
 exercise("codex", "brokenrpc", b"failed Provider pipe unavailable\n")
+exercise("grok", "brokenrpc", b"failed Provider pipe unavailable\n")
+exercise("grok", "interactive", (HERE / "reference" / "grok-permission.out").read_bytes())
 print(f"ok   provider ({len(cases)} Rust traces, {invalid_arguments()} launch checks, RPC cleanup)")
