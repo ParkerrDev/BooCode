@@ -1637,6 +1637,42 @@ and best effort. No live accounts were used. The combined terminal
 preview stops at 64 KiB. Next expose saved tool results independently
 of a running process and verify restart, stale data and paging.
 
+### Saved terminal tool history, December 14
+
+Private `9043e5d8ae6e03488ab3d4568cb859d15fe4c68a` adds [Saved tools](../kern/terminal/README.md#saved-tools)
+in the terminal viewer and editor. Ctrl+B then t opens the latest reply
+with calls. Left and Right change replies. The store and terminal share
+the native selection and label reader. The screen holds a consistent
+snapshot without retaining the lock. Reopening or Ctrl+R refreshes it.
+
+The guarded terminal suite passed in three consecutive groups using the
+same generated binaries and fresh Rust references. The tests matched
+64 retained rows out of 70. They covered 132,608 bytes of maximum-size
+records, duplicate links, stale data, narrow wraps, missing versus zero
+timers, control filtering, paste isolation and a backward selection after
+restart. The synthetic Claude case went from live text to saved calls,
+through compaction and back into a read-only viewer with identical
+results. A stopped run reopened with two interrupted calls. A new
+50-open run at 120 by 22 measured 0.113 ms median for the 70-call
+fixture on strixy. The first run measured 0.198 ms. Both include the
+locked read, rendering, pipe and test decoder. Neither measures a real
+emulator or a live provider.
+
+The native store matched 12 fresh Rust activity cases. The full store,
+branch and desktop suites passed. The desktop covered all 17 existing
+scenes, live approvals and saved calls. I verified Slop
+`56dce30dc600e76215ca1dbdb23a0569faf455dc` on public master after
+the first build at `5379aca`. Both targets matched the packaging lock.
+All eight Linux terminal binaries matched across the two Slop revisions
+and the latest `kern` alias, including the watcher. The public checkout
+had concurrent changes and was left alone.
+
+The inspector opens while delivery is idle. It shows the latest 64
+retained calls per reply. Tool-only and text previews are still optional.
+The goal audit remains at four verified, 37 partial and one stale row.
+Terminal attachments, account switching, live-provider evidence and
+a matched comparison with other products remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
