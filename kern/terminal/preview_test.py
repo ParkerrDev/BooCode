@@ -9,6 +9,7 @@ import delivery_test as d
 from compare import END, HERE, HOME, LEFT, ORACLE, PAGE_UP, QUIT, TAB
 from delivery_test import SEND, fixture, rows, wait
 from editor_test import ALL, saved
+from forms.storage import decode
 from pty_test import window
 from queue_test import EDIT, STOP, prompts
 
@@ -33,9 +34,13 @@ def text(screen, x=0):
 
 def absent(private, *strings):
     for image in private.glob("*.ktb"):
-        data = image.read_bytes()
-        for s in strings:
-            assert s.encode() not in data, image.name
+        # "waiting" is both a synthetic preview and a send column name.
+        for row in decode(image.read_bytes()).rows:
+            for value in row:
+                if isinstance(value, str):
+                    assert all(s not in value for s in strings), image.name
+                elif isinstance(value, bytes):
+                    assert all(s.encode() not in value for s in strings), image.name
 
 
 def launch(w, case):

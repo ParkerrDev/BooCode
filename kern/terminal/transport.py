@@ -15,6 +15,9 @@ from delivery_review import Decision, DecisionResult
 sys.path.pop(0)
 wire.BIN = HERE / ".build"
 
+# Older codecs have no PRESETS and their desktop target omits OpenCode.
+# The explicit thread query below carries the profile in its arguments.
+PRESETS = getattr(wire, "PRESETS", ("Claude", "Codex", "Grok", "OpenCode"))
 TARGET = re.compile(rb'workspace route predecessor\n"(' + wire.HEX + rb')" "(' +
                     wire.HASH + rb')" (?:~|"(' + wire.HASH + rb')")\n')
 QUEUE = {"pause", "resume", "select", "earlier", "later", "withdraw", "begin", "amend"}
@@ -24,6 +27,8 @@ EVENTS = QUEUE | {"edit", "start", "saved", "tick", "cancel", "release", "stop",
 
 class Transport:
     def __init__(self, directory, private, workspace, provider, executable, preview=False, review_grok=False):
+        if provider not in PRESETS:
+            raise ValueError("Unknown delivery preset")
         if type(review_grok) is not bool or (review_grok and provider != "Grok"):
             raise ValueError("Only Grok supports review")
         self.store = Path(directory).absolute()

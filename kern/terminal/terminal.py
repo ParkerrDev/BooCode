@@ -137,15 +137,22 @@ def connection(private, slot, store):
                 worker.kill()
 
 
+def delivery_api():
+    # Viewer and editor-only sessions do not import the delivery stack.
+    sys.path.insert(0, str(TASK.parent.parent))
+    try:
+        import transport
+        return transport
+    finally:
+        sys.path.pop(0)
+
+
 @contextmanager
 def launch(private, slot, args, delivery=None):
     with connection(private, slot, args[0]) as (extra, pipes):
         adapter = None
         if delivery:
-            sys.path.insert(0, str(TASK.parent.parent))
-            from transport import Transport
-            sys.path.pop(0)
-            adapter = Transport(args[0], private, extra[-1], *delivery)
+            adapter = delivery_api().Transport(args[0], private, extra[-1], *delivery)
             mode = "--deliver-review" if adapter.review_grok else "--deliver"
             extra = [mode, *extra[1:], delivery[0]]
         command = [TASK, args[0], *extra, *args[1:]]
@@ -171,7 +178,7 @@ def main(args):
                 raise ValueError
             profile, program = args[index+1:index+3]
             path = Path(program)
-            if (profile not in ("Claude", "Codex", "Grok") or not path.is_absolute()
+            if (not path.is_absolute() or profile not in delivery_api().PRESETS
                     or not path.is_file() or not os.access(path, os.X_OK)):
                 raise ValueError
             preview = args[index+3] == "--preview"

@@ -24,8 +24,8 @@ def pending(private, slot=1):
     return [row for row in table.rows if row[7] == 3]
 
 
-def prompts(private):
-    return [row[-1] for row in pending(private)]
+def prompts(private, slot=1):
+    return [row[-1] for row in pending(private, slot)]
 
 
 def client(store, private, *ids):
