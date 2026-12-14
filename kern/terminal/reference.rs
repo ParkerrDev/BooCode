@@ -32,7 +32,7 @@ impl Grid {
 struct Desk {
     grid: Grid,
     active: usize,
-    panes: Vec<()>,
+    panes: Vec<Editor>,
     zoom: bool,
 }
 
@@ -41,6 +41,140 @@ mod grid {
     // @geometry@
 }
 // @clip@
+
+#[derive(Clone, Default)]
+struct Editor {
+    draft: String,
+    hold: Option<()>,
+}
+
+struct Save;
+impl Save {
+    fn edited(&self) {}
+}
+
+struct Input {
+    store: omarchycode::Store,
+    panes: Vec<Editor>,
+    active: usize,
+    draft_save: Save,
+}
+
+impl Input {
+    // @next@
+
+    fn paste(&mut self, text: &str) -> Result<()> {
+        // @paste@
+
+        Ok(())
+    }
+
+    fn clear_draft(&mut self) -> Result<()> {
+        // @clear@
+        Ok(())
+    }
+
+    fn type_key(&mut self, code: KeyCode) -> Result<()> {
+        let p = self.panes.get_mut(self.active).context("active pane")?;
+        let ctrl = false;
+        match code {
+            // @typing@
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+// @draft@
+
+fn compose(root: &Path, out: &mut impl Write) -> Result<()> {
+    let mut input = Input {
+        store: sample::load(&root.join("writing"))?,
+        panes: vec![Editor::default(); 2],
+        active: 1,
+        draft_save: Save,
+    };
+    let mut desk = Desk {
+        grid: Grid {
+            saved: Layout {
+                columns: 50,
+                rows: 50,
+            },
+        },
+        active: 1,
+        panes: input.panes.clone(),
+        zoom: false,
+    };
+    for (op, w, h) in [
+        ("start", 120, 22),
+        ("type", 120, 22),
+        ("back", 120, 22),
+        ("back", 120, 22),
+        ("tab", 120, 22),
+        ("paste", 120, 22),
+        ("resize", 18, 18),
+        ("resize", 12, 9),
+        ("zoom", 12, 9),
+        ("lf", 12, 9),
+        ("type", 12, 9),
+        ("resize", 8, 4),
+        ("tab", 8, 4),
+        ("zoom", 100, 13),
+        ("split", 100, 13),
+        ("tab", 120, 22),
+        ("clear", 120, 22),
+        ("tab", 120, 22),
+    ] {
+        match op {
+            "type" => {
+                for c in "墨😀e\u{301}".chars() {
+                    input.type_key(KeyCode::Char(c))?;
+                }
+            }
+            "back" => input.type_key(KeyCode::Backspace)?,
+            "tab" => input.next_pane(),
+            "paste" => input.paste(" 😀\twide\nline 2\nthree\nfour\nfive 321 café  ")?,
+            "lf" => input.paste("\n")?,
+            "clear" => input.clear_draft()?,
+            "zoom" => desk.zoom = !desk.zoom,
+            "split" => {
+                desk.grid.resize(KeyCode::Left);
+            }
+            _ => (),
+        }
+        draw(&input, &mut desk, op, (w, h), out)?;
+    }
+    Ok(())
+}
+
+fn draw(
+    input: &Input,
+    desk: &mut Desk,
+    op: &str,
+    (w, h): (u16, u16),
+    out: &mut impl Write,
+) -> Result<()> {
+    desk.active = input.active;
+    writeln!(out, "@ {op} {w} {h}")?;
+    for (i, r) in desk.geometry((w, h))? {
+        let pane = input.panes.get(i).context("pane")?;
+        let rows = draft_rows(&pane.draft, r.w, r.h, input.active == i);
+        let start =
+            r.y.checked_add(r.h)
+                .context("bottom")?
+                .checked_sub(u16::try_from(rows.len())?)
+                .context("height")?;
+        for (j, text) in rows.iter().enumerate() {
+            writeln!(
+                out,
+                "{} {} |{text}|",
+                r.x,
+                start.checked_add(u16::try_from(j)?).context("row")?
+            )?;
+        }
+    }
+    Ok(())
+}
 
 fn geometry(out: &mut impl Write) -> Result<()> {
     for count in 1..=4_usize {
@@ -52,7 +186,7 @@ fn geometry(out: &mut impl Write) -> Result<()> {
                 },
             },
             active: count.saturating_sub(1),
-            panes: vec![(); count],
+            panes: vec![Editor::default(); count],
             zoom: false,
         };
         for (w, h) in [(8, 4), (40, 13), (99, 18), (100, 6), (101, 24), (157, 31)] {
@@ -167,6 +301,10 @@ fn main() -> Result<()> {
     widths(&mut width)?;
     width.flush()?;
     geometry(&mut File::create(root.join("geometry.out"))?)?;
+    compose(
+        root.parent().context("fixture root")?,
+        &mut File::create(root.join("editor.out"))?,
+    )?;
     transcript::capture(
         root.parent().context("fixture root")?,
         &mut File::create(root.join("history.out"))?,
