@@ -330,24 +330,34 @@ impl Studio {
             ))
     }
 
-    /// A thread in the sidebar, with its menu behind a hover button and a right click.
+    /// A thread in the sidebar, with its menu behind a hover button and a right click. The
+    /// row, not the thread's button, shows hover and selection, so they span the menu button.
     fn thread_row(&self, t: &Thread) -> El {
-        let item = self.thread_item(t).grow(1.).min_w(0.).shrink();
         if self.data.workspace.is_none() {
-            return item;
+            return self.thread_item(t);
         }
         let c = self.data.colors;
         let id = t.id;
         let open = self.references.menu == Some(id);
         let menu = crate::references::Input::Menu(Some(id));
-        let item = item.on_secondary_press(move |s: &mut Self, _, tx| {
-            s.references.menu = None;
-            s.act(Action::Reference(menu), tx);
-        });
+        let item = self
+            .thread_button(t, false)
+            .hover(c.text.alpha(0.))
+            .grow(1.)
+            .min_w(0.)
+            .shrink()
+            .on_secondary_press(move |s: &mut Self, _, tx| {
+                s.references.menu = None;
+                s.act(Action::Reference(menu), tx);
+            });
+        let selected = self.active.target.thread == Some(id) && self.active.target.parent.is_none();
         row()
             .key(format!("thread-row-{id}"))
             .hover_group()
             .center_y()
+            .radius(7.)
+            .hover(c.text.alpha(0.07))
+            .fill(c.text.alpha(if selected { 0.09 } else { 0. }))
             .child(item)
             .child(
                 small(
@@ -376,6 +386,11 @@ impl Studio {
     }
 
     pub fn thread_item(&self, t: &Thread) -> El {
+        self.thread_button(t, true)
+    }
+
+    /// A thread's button, shaded when it is the active thread and `shade` is set.
+    fn thread_button(&self, t: &Thread, shade: bool) -> El {
         let c = self.data.colors;
         let target = Target {
             project: t.project,
@@ -389,7 +404,7 @@ impl Studio {
         let mut item = button(format!("thread-{}", t.id), title, c, Action::Select(target))
             .help(format!("{} · {title}", t.provider))
             .h(if dense { 34. } else { 54. });
-        if selected {
+        if selected && shade {
             item = item.fill(c.text.alpha(0.09));
         }
         if t.parent.is_some() {

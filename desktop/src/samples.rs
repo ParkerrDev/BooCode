@@ -125,6 +125,9 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
             chat_samples(&mut rt, &root, &store, &mut capture)?;
         }
         drop(rt);
+        if theme == "black" {
+            reference_sample(&mut conversation(&root, (1420., 900.))?, &mut capture)?;
+        }
         history_samples(&root, theme, &mut capture)?;
         store.save_layout(&ids)?;
         let mut panes = conversation(&root, (1420., 900.))?;
@@ -186,8 +189,43 @@ fn chat_samples(
     rt.frame(0.);
     capture(rt, "attachments", 1420, 900)?;
     timeline_sample(rt)?;
-    capture(rt, "turns", 1420, 900)?;
-    Ok(())
+    capture(rt, "turns", 1420, 900)
+}
+
+/// The thread menu on a thread with a pull request, and a pasted thread link as a chip.
+/// Nothing is copied: this runtime would write to the real clipboard.
+fn reference_sample(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let ids: Vec<i64> = rt
+        .state
+        .data
+        .overview
+        .threads
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    let (Some(&linked), Some(&plain)) = (ids.get(1), ids.get(4)) else {
+        anyhow::bail!("Missing sample threads");
+    };
+    rt.update(move |s, tx| {
+        let threads = s.data.overview.threads.iter_mut();
+        if let Some(t) = threads.take(64).find(|t| t.id == linked) {
+            t.pull = Some("https://github.com/harbor/app/pull/128".into());
+        }
+        tx.settle();
+    });
+    let link = rt.state.thread_link(plain).context("Missing workspace")?;
+    click(rt, "pane-1/prompt")?;
+    rt.paste(format!("Compare with {link} before merging"));
+    rt.frame(0.);
+    click(rt, &format!("thread-more-{linked}"))?;
+    for _ in 0..4 {
+        rt.frame(0.04);
+    }
+    anyhow::ensure!(rt.find("thread-menu-reference").is_some(), "Missing menu");
+    capture(rt, "thread-reference", 1420, 900)
 }
 
 fn activity_sample(
