@@ -212,8 +212,19 @@ task {
     if load32(packet,32)!=1 || lean>1 || bitcast_i64(load64(packet,40))!=thread { return 1; }
     let prompt=load32(packet,68);
     if prompt<1 || prompt>131072 || received<76+prompt { return 1; }
-    let root=load32(packet,72+prompt);
-    if root<1 || root>4095 || received!=76+prompt+root { return 1; }
+    let roots=load32(packet,48);
+    if roots<1 || roots>32 || load32(packet,52)!=0 || load32(packet,56)!=0 ||
+       load32(packet,60)!=0 || load32(packet,64)!=0 { return 1; }
+    var cursor=72+prompt;
+    var i=0;
+    while i<roots {
+      if cursor+4>received { return 1; }
+      let size=load32(packet,cursor);
+      if size<1 || size>4095 || cursor+4+size>received { return 1; }
+      cursor=cursor+4+size;
+      i=i+1;
+    }
+    if cursor!=received { return 1; }
     count=received-32;
     copybytes(packet,0,packet,32,count);
     return 0;

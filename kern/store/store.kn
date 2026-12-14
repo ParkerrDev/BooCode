@@ -276,6 +276,9 @@ task(1) {
   words incident_write_m[16];
 
   var dir_n;
+  words turn_paths[32];
+  var turn_path_count;
+  var allow_root_list;
   buf out[1048576];
   var scene_mode;
   var out_n;
@@ -737,6 +740,33 @@ task(1) {
     return 0;
   }
 
+  # Local projects and their ordered roots only append. An interrupted
+  # checkpoint can leave the same rows installed already, byte for byte.
+  proc check_project_insert(t,o,previous,integers) {
+    if op_kind[o]!=1 { fail("store: unsupported table deletion"); }
+    let a=op_first[o];
+    let id=ocv[a];
+    if id<=previous { fail("store: unordered project insert"); }
+    let r=lookup(t,id);
+    if r<0 {
+      if tab_rows[t]>0 && id<=integer_at(t,0,tab_rows[t]-1) { fail("store: unexpected project key"); }
+      return id;
+    }
+    var c=0;
+    while c<tab_width[t] {
+      let j=cell(t,c,r);
+      if bit(shr(integers,c),1)==1 {
+        if cv[j]!=ocv[a+c] { fail("store: conflicting project key"); }
+      } else {
+        if cl[j]!=ocl[a+c] || (cl[j]>0 && cmpbytes(arena,cv[j],arena,ocv[a+c],cl[j])!=0) {
+          fail("store: conflicting project row");
+        }
+      }
+      c=c+1;
+    }
+    return id;
+  }
+
   # Prepare every image before publishing any of them. Reserve enough
   # capacity to replay the same log over any prefix of replacements.
   proc prepare_typed(nn,columns,integers,nullable,blobs) {
@@ -773,10 +803,13 @@ task(1) {
     let drafts=is(want,nn,"project_drafts");
     let links=is(want,nn,"draft_families");
     let undo=is(want,nn,"draft_undo");
+    let local_rows=is(want,nn,"projects") || is(want,nn,"folder_identities");
+    var prior_key=0;
     if panes { check_panes(t,-1); }
     o=0;
     while o<count {
       check_change(sel[o],tab_width[t],integers,nullable,blobs);
+      if local_rows { prior_key=check_project_insert(t,sel[o],prior_key,integers); }
       if panes { check_position(ocv[op_first[sel[o]]]); }
       if op_kind[sel[o]]==1 && (drafts || links || undo) {
         let a=op_first[sel[o]];
@@ -883,6 +916,8 @@ task(1) {
 
   proc prepare_images() {
     # Masks select integer, nullable and (for attachments) binary columns, low bit first.
+    prepare_table(put(want,0,"projects"),put(query,0,"id name roots source"),1,8);
+    prepare_table(put(want,0,"folder_identities"),put(query,0,"rowid project path identity"),3,0);
     prepare_table(put(want,0,"threads"),put(query,0,"id project parent title provider status source"),7,68);
     prepare_table(put(want,0,"messages"),put(query,0,"id thread role body source"),3,16);
     prepare_table(put(want,0,"prompts"),put(query,0,"id body"),1,0);
@@ -2308,7 +2343,7 @@ task(1) {
     return 0;
   }
 
-  # One canonical, already registered project directory. Walk from /
+  # Each canonical, already registered project directory. Walk from /
   # without following links, then compare Rust's decimal dev:ino.
   proc check_identity(a,identity) {
     let start=cv[a];
@@ -2335,30 +2370,66 @@ task(1) {
     return 0;
   }
 
+  proc remember_root(a,identity) {
+    if turn_path_count>=len(turn_paths) { fail("store: too many project folders"); }
+    if turn_path_count>0 && allow_root_list==0 { fail("store: turn needs one registered project folder"); }
+    var i=0;
+    while i<turn_path_count {
+      if same_text(a,turn_paths[i])==1 { fail("store: duplicate project folder"); }
+      i=i+1;
+    }
+    check_identity(a,identity);
+    turn_paths[turn_path_count]=a;
+    turn_path_count=turn_path_count+1;
+    return 0;
+  }
+
+  proc emit_turn_paths() {
+    var i=0;
+    while i<turn_path_count {
+      let a=turn_paths[i];
+      if i>0 { emit(44); }
+      emit_text(cv[a],cl[a]);
+      i=i+1;
+    }
+    return 0;
+  }
+
   proc turn_root(project) {
+    turn_path_count=0;
     let p=layout(projects_table(),put(query,0,"id name roots source"),1);
     let r=lookup(p,project);
     if r<0 { fail("store: missing project"); }
     let roots=cell(p,2,r);
+    let native_roots=matches(roots,put(want,0,"folder_identities"));
     let f=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
     var i=0;
     while i<tab_rows[f] {
       if integer_at(f,1,i)==project {
         let a=cell(f,2,i);
         let n=cl[a];
-        if n>=1 && n<=4095 && cl[roots]==n+4 {
+        if native_roots==1 {
+          remember_root(a,cell(f,3,i));
+        }
+        if native_roots==0 && n>=1 && n<=4095 && cl[roots]==n+4 {
           let off=cv[roots];
           if arena[off]==91 && arena[off+1]==34 && arena[off+n+2]==34 && arena[off+n+3]==93 &&
              cmpbytes(arena,off+2,arena,cv[a],n)==0 && findbyte(arena,cv[a],n,34)==cv[a]+n &&
              findbyte(arena,cv[a],n,92)==cv[a]+n {
-            check_identity(a,cell(f,3,i));
+            remember_root(a,cell(f,3,i));
             return a;
           }
         }
       }
       i=i+1;
     }
-    fail("store: turn needs one registered project folder");
+    if turn_path_count==0 { fail("store: turn needs one registered project folder"); }
+    # Match the provider's rootList capacity including brackets and prefix.
+    if out_n!=0 { fail("store: unexpected root output"); }
+    emit_turn_paths();
+    if out_n>131051 { fail("store: project folder list too long"); }
+    out_n=0;
+    return turn_paths[0];
   }
 
   # Selecting metadata never authorizes running a configured command.

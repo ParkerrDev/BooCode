@@ -45,14 +45,19 @@ def store_source(source):
     if is(want,c,"diagnose") && argc()==5 { return crash_prompt(number_arg(3),number_arg(4)); }
     if is(want,c,"revision") && argc()==7 { return revision_page(); }
     if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
-    if is(want,c,"send-target") && argc()==5 { return send_target(number_arg(3)); }
+    if is(want,c,"send-target") && argc()==5 {
+      allow_root_list=1;
+      return send_target(number_arg(3));
+    }
     if is(want,c,"send-resolve") && argc()==4 { return send_resolve(number_arg(3)); }
     if is(want,c,"watch-release") && argc()==5 {
+      allow_root_list=1;
       watch_packet=2;
       send_prefix(1);
       return begin_turn(number_arg(3));
     }
     if is(want,c,"watch-start") && argc()==5 {
+      allow_root_list=1;
       watch_packet=1;
       return begin_turn(number_arg(3));
     }

@@ -468,8 +468,9 @@ replays the log, checks workspace identity and ticket uniqueness and
 roots and context revision. The predecessor is BLAKE3 of the turn joined
 to the latest user message, if present. Native lean mode adds `/lean`
 to the route input so enabling or disabling it also requires review.
-Only the watcher's existing Claude, Codex and Grok presets and one
-verified project root are supported. Executable paths and timeouts
+The watcher supports the existing Claude, Codex and Grok presets,
+one imported root or 1 to 32 native project folders. Reordering even
+the additional folders changes the destination. Executable paths and timeouts
 remain trusted host choices. The Rust serialization is reproduced only
 in memory for digest compatibility.
 

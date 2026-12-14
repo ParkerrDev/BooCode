@@ -272,11 +272,13 @@ cleans up like a stop but leaves the prompt and unanswered work row
 without adding a message or resending anything. There is no automatic
 sweep or cleanup of a running thread missing its live ID.
 
-The supported input is a saved top-level thread with default settings
-and one registered canonical directory. Begin checks every component
-without following symlinks and verifies the stored device and inode.
-It refuses roots requiring JSON escapes, multiple roots, missing
-identities, thread folder or model settings, effort, fast service,
+Standalone `begin` takes a saved top-level thread with default settings
+and one registered canonical directory. Imported projects must have one
+root without JSON escapes. For [native projects](../projects/README.md)
+the composed [watcher](../watch/README.md) supports 1 to 32 ordered roots.
+Both paths check every directory component without following symlinks
+and verify the saved device and inode. They refuse missing identities,
+thread folder or model settings, effort, fast service,
 enabled project CI, thread watches and project file recovery. Custom
 profiles, delegated runs, queued delivery, attachments, quotes,
 session updates, automatic Action learning and the separate post-failure incident
@@ -635,7 +637,7 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. The 40 supported tables are the eight
+change, including overwritten puts and deletes. The 43 supported tables are the eight
 changed by edits plus `conversation_branches`, `handoff_revisions`,
 `thread_speed`, `thread_folders`, `handoffs`, `panes`, `project_drafts`,
 `draft_families`, `draft_undo` and nine more for
@@ -643,7 +645,10 @@ changed by edits plus `conversation_branches`, `handoff_revisions`,
 Turns add `reply_turns`, `reply_usage`, `bs_permissions`, `child_progress`
 and `github_creations`. Receipts and launch settings add `reply_context`,
 `turn_issues`, `activity`, `tool_details` and `harness_modes`. Profiles add
-`provider_profiles`, `provider_args` and `disabled`. Local reports use `incidents`.
+`provider_profiles`, `provider_args`, `provider_choices` and `disabled`.
+Local reports use `incidents`. The compactor accepts ordered inserts to
+`projects` and `folder_identities`. Previously installed rows must match
+exactly, including after interrupted compaction.
 All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
 column order, types, nullability and keys. They do not enforce all SQL

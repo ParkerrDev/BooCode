@@ -62,6 +62,17 @@ unusable transcript saves a generic failure. A rejected finish leaves
 the store authoritative. The private exchange never writes raw provider
 output, prompt text or search terms to a named temporary file.
 
+## Local project folders
+
+A [native project](../projects/README.md) contributes 1 to 32 ordered
+directories. The store checks every saved identity before committing
+the turn. The first folder sets the working directory. The provider
+receives the full list via `OMARCHYCODE_ROOTS` and a prompt prefix
+when there is more than one folder. That prefix stays out of saved
+prompt text. The encoded list including brackets may use up to 131053
+bytes. Imported projects still need a single supported directory.
+The path checks do not lock out subsequent filesystem changes.
+
 ## Bound releases
 
 For private queued or delayed text append `bound` to the watch command.

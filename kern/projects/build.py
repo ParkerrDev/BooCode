@@ -15,9 +15,7 @@ def build(output):
         ("  var dir_n;", fields),
         ("  proc main() {", "  proc " + commands),
         ('    if recognized!=ops_used { fail("store: unsupported table in change log"); }',
-         '''    prepare_table(put(want,0,"projects"),put(query,0,"id name roots source"),1,8);
-    prepare_table(put(want,0,"folder_identities"),put(query,0,"rowid project path identity"),3,0);
-    prepare_table(put(want,0,"send_tickets"),put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn"),1145,0);'''),
+         '    prepare_table(put(want,0,"send_tickets"),put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn"),1145,0);'),
         ("    var cmd=0;", '''    if is(want,c,"create") && argc()==3 { return project_create(0); }
     if is(want,c,"open") { return project_create(1); }
     if is(want,c,"roots") && argc()==4 { return project_roots(number_arg(3)); }'''),

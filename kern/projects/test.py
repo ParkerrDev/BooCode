@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.environ["KERN_TREE"])
-from forms.log import apply, read
+from forms.log import Delete, Put, apply, read, record
 from forms.storage import decode, encode
 from forms.table import Table, parse
 
@@ -189,9 +189,27 @@ def recovery(body):
         shutil.copyfile(db / f"{name}.ktb", partial / f"{name}.ktb")
         assert run(partial, "desktop-view", binary=WORK / "store") == scene
         assert read_changes(partial) == logical
-    run(partial, "compact")
+    run(partial, "compact", binary=WORK / "store")
     assert tables(partial) == logical and log.read_bytes() == b"KTL1"
-    print(f"projects: unmodified reader, {len(data)} torn prefixes, retry, damage and mixed compaction images")
+    print(f"projects: shared reader, {len(data)} torn prefixes, retry, damage and mixed compaction images")
+
+
+def append_only():
+    db = fixture("conflicts")
+    for name in ("projects", "folder_identities"):
+        first = tables(db)[name].rows[0]
+        changed = list(first)
+        changed[2] = "replacement"
+        insert = Put(name, 1, (100, *first[1:]))
+        for ops, error in (
+            ([Delete(name, first[:1])], "unsupported table deletion"),
+            ([Put(name, 1, tuple(changed))], "conflicting project row"),
+            ([insert, insert], "unordered project insert"),
+            ([insert, Put(name, 1, first)], "unordered project insert"),
+        ):
+            (db / "log.ktl").write_bytes(b"KTL1" + record(ops))
+            run(db, "compact", error=error, binary=WORK / "store")
+    print("projects: shared compactor refused replacement, deletion, duplicate and unordered keys")
 
 
 ROOT.mkdir()
@@ -204,5 +222,6 @@ rust_cases()
 invalid(request)
 defaults()
 recovery(request)
+append_only()
 assert all(not list(p.iterdir()) for p in ROOT.iterdir() if p.is_dir())
 interrupted()

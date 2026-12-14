@@ -27,7 +27,8 @@
       if out[i]==39 { out[i]=34; }
       i=i+1;
     }
-    emit_text(cv[root],cl[root]);
+    if turn_path_count<1 || turn_paths[0]!=root { fail("send: missing project folders"); }
+    emit_turn_paths();
     emit(93); emit(44); emit_int(revision); emit(93);
     # Native watched turns also pin a non-default launch mode.
     if lean==1 { out_n=put(out,out_n,"/lean"); }
