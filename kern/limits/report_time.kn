@@ -1,0 +1,152 @@
+  # RFC 3339 to whole UTC seconds. A bad timestamp stays unknown. A real
+  # pre-epoch reset has already expired, even though it cannot be displayed.
+  proc digits(at, n) {
+    var v = 0;
+    var i = at;
+    while i < at + n {
+      let b = arena[i];
+      if b < 48 || b > 57 { return -1; }
+      v = v * 10 + b - 48;
+      i = i + 1;
+    }
+    return v;
+  }
+
+  proc year_days(y) {
+    let v = y - 1;
+    return 365 * v + v / 4 - v / 100 + v / 400;
+  }
+
+  proc month_length(y, m) {
+    let k = put(lit, 0, "312831303130313130313031");
+    let i = 2 * (m - 1);
+    if i < 0 || i >= k { fail("invalid month"); }
+    if m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { return 29; }
+    return (lit[i] - 48) * 10 + lit[i + 1] - 48;
+  }
+
+  proc date_days(s) {
+    let y = digits(s, 4);
+    let m = digits(s + 5, 2);
+    let d = digits(s + 8, 2);
+    if y < 0 || m < 1 || m > 12 || d < 1 { return -10000000; }
+    if d > month_length(y, m) { return -10000000; }
+    var days = year_days(y) - year_days(1970);
+    var i = 1;
+    while i < m {
+      days = days + month_length(y, i);
+      i = i + 1;
+    }
+    return days + d - 1;
+  }
+
+  proc zone_seconds(s, end) {
+    if s + 1 == end && (arena[s] == 90 || arena[s] == 122) { return 0; }
+    if s + 6 != end || arena[s + 3] != 58 || (arena[s] != 43 && arena[s] != 45) { return 86400; }
+    let h = digits(s + 1, 2);
+    let m = digits(s + 4, 2);
+    if h < 0 || h > 23 || m < 0 || m > 59 { return 86400; }
+    let seconds = h * 3600 + m * 60;
+    if arena[s] == 45 { return 0 - seconds; }
+    return seconds;
+  }
+
+  proc timestamp(s, n) {
+    if n < 20 || clean(s, n, 64) == 0 { return -1; }
+    # The pinned time parser permits any single printable separator.
+    if arena[s + 4] != 45 || arena[s + 7] != 45 || arena[s + 13] != 58 ||
+       arena[s + 16] != 58 || arena[s + 10] > 126 { return -1; }
+    let d = date_days(s);
+    let h = digits(s + 11, 2);
+    let m = digits(s + 14, 2);
+    let sec = digits(s + 17, 2);
+    if d == -10000000 || h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 60 { return -1; }
+    var i = s + 19;
+    if arena[i] == 46 {
+      i = i + 1;
+      let start = i;
+      while i < s + n && arena[i] >= 48 && arena[i] <= 57 { i = i + 1; }
+      if i == start { return -1; }
+    }
+    let zone = zone_seconds(i, s + n);
+    if zone == 86400 { return -1; }
+    var utc = d * 86400 + h * 3600 + m * 60 + sec - zone;
+    if sec == 60 {
+      # Rust represents a month-end UTC leap second by the preceding second.
+      if utc % 86400 != 0 { return -1; }
+      let day = digits(s + 8, 2);
+      if utc == d * 86400 {
+        if day != 1 { return -1; }
+      } else {
+        if day != month_length(digits(s, 4), digits(s + 5, 2)) { return -1; }
+      }
+      utc = utc - 1;
+    }
+    if utc < 0 { return -2; }
+    if utc > 4294967295 { return -1; }
+    return utc;
+  }
+
+  # The JSON decoder already checked the syntax. Keep a u64 significand
+  # and decimal exponent, then round the binary64 product as Rust does.
+  proc percent(s, n) {
+    var i = s;
+    let end = s + n;
+    if arena[i] == 45 { i = i + 1; }
+    var value = 0u;
+    var scale = 0;
+    var fraction = 0;
+    var full = 0;
+    while i < end && arena[i] != 69 && arena[i] != 101 {
+      if arena[i] == 46 { fraction = 1; }
+      else {
+        let digit = u64(arena[i] - 48);
+        if full == 1 || value > (18446744073709551615u - digit) / 10u {
+          full = 1;
+          scale = scale + 1;
+        } else { value = value * 10u + digit; }
+        scale = scale - fraction;
+      }
+      i = i + 1;
+    }
+    if value == 0u { return 0; }
+    if i < end {
+      i = i + 1;
+      var sign = 1;
+      if arena[i] == 45 { sign = -1; }
+      if arena[i] == 45 || arena[i] == 43 { i = i + 1; }
+      var exp = 0;
+      while i < end && exp < 1000000 {
+        exp = exp * 10 + arena[i] - 48;
+        i = i + 1;
+      }
+      scale = scale + sign * exp;
+    }
+    if scale > 0 { return -1; }
+    if arena[s] == 45 {
+      # A negative number rounding to binary64 negative zero is in range.
+      if scale < -343 { return 0; }
+      if scale > -324 { return -1; }
+      var magnitude = f64(value);
+      while scale < -324 { magnitude = magnitude / f64(10); scale = scale + 1; }
+      # Half the smallest subnormal in units of 10^-324.
+      if magnitude <= f64(24703282292062327) / f64(10000000000000000) { return 0; }
+      return -1;
+    }
+    if scale < -22 { return 0; }
+    var factor = f64(1);
+    while scale < 0 { factor = factor * f64(10); scale = scale + 1; }
+    let v = f64(value) / factor;
+    if v > f64(1) { return -1; }
+    let product = v * f64(100);
+    # Compare directly with exact half-points. Adding 0.5 first can
+    # round a value just below a tie up to the next integer.
+    var lo = 0;
+    var hi = 100;
+    while lo < hi {
+      let mid = (lo + hi) / 2;
+      if product < f64(2 * mid + 1) / f64(2) { hi = mid; }
+      else { lo = mid + 1; }
+    }
+    return lo;
+  }

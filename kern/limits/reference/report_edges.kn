@@ -1,0 +1,58 @@
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Quoted \"name\" \\ #" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 1" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 2" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 3" 1 1 ~ "Current" ~ ~
+  0 "Case 4" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 5" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 6" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 7" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 8" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 9" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 10" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 11" 1 1 ~ "Account unavailable" ~ ~
+  0 "Case 12" 1 1 ~ "Offline" ~ ~
+  0 "Case 13" 1 1 "Free" "Current" ~ ~
+  0 "Case 14" 1 1 ~ "Offline" ~ ~
+  0 "Case 15" 1 1 ~ "Current" ~ ~
+  0 "Case 16" 1 1 ~ "Invalid reading" ~ ~
+  0 "Case 17" 1 1 "Edu" "Current" ~ ~
+  0 "Case 18" 1 1 ~ "Stale" ~ ~
+  0 "Case 19" 1 1 ~ "Stale" ~ ~
+  0 "Case 20" 1 1 "Plus" "Current" ~ ~
+  0 "Case 21" 1 1 ~ "Current" 0 ~
+  0 "Case 22" 1 1 ~ "Stale" ~ ~
+  0 "Case 23" 1 1 ~ "Current" ~ ~
+  0 "Case 24" 1 1 ~ "Current" ~ ~
+  0 "Case 25" 1 1 ~ "Current" ~ ~
+  0 "Case 26" 1 1 ~ "Current" ~ ~
+  0 "Case 27" 1 1 ~ "Stale" ~ ~
+  0 "Case 28" 1 1 ~ "Current" ~ ~
+  0 "Case 29" 1 1 ~ "Current" ~ ~
+  0 "Case 30" 1 1 ~ "Current" ~ ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+  24 "Limit" 20 ~ ~ 0
+  26 "Limit" 0 ~ ~ 0
+  26 "Limit" 0 ~ ~ 0
+  26 "Limit" 1 ~ ~ 0
+  26 "Limit" 28 ~ ~ 0
+  26 "Limit" 57 ~ ~ 0
+  26 "Limit" 100 ~ ~ 0
+  27 "Limit" 100 ~ 1893456001 0
+  27 "Limit" 100 ~ 1893456001 0
+  27 "Limit" 100 ~ 1893486601 0
+  27 "Limit" 100 ~ ~ 0
+  27 "Limit" 100 ~ 4294967295 0
+  27 "Limit" 100 ~ ~ 0
+  30 "Limit" 0 ~ ~ 0
+  30 "Limit" 0 ~ ~ 0
+  31 "Limit" 20 ~ 1925028000 0
+  31 "Limit" 20 ~ 1925028000 0
+  31 "Limit" 20 ~ ~ 0
+  31 "Limit" 20 ~ 1988150399 0
+  31 "Limit" 20 ~ 1959206399 0
+  31 "Limit" 20 ~ ~ 0
+}
