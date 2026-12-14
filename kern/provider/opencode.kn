@@ -1,0 +1,171 @@
+  proc saturated(a:u64,b:u64):u64 {
+    if a>18446744073709551615u-b { return 18446744073709551615u; }
+    return a+b;
+  }
+
+  # JSON already validated the number. Sum positive costs in dollars,
+  # rounding only the cumulative report to the nearest even microdollar.
+  proc openCost(at,n,kind) {
+    if kind!=2 || n<=0 || text[at]==45 { return 0; }
+    var value=0;
+    var scale=0;
+    var fraction=0;
+    var i=at;
+    while i<at+n && text[i]!=69 && text[i]!=101 {
+      if text[i]==46 { fraction=1; }
+      else {
+        if value>=100000000000000000 { return 19; }
+        value=value*10+text[i]-48;
+        scale=scale-fraction;
+      }
+      i=i+1;
+    }
+    if value==0 { return 0; }
+    if i<at+n {
+      i=i+1;
+      if text[i]==43 { i=i+1; }
+      try let power=parse64(text,i,at+n-i) else { return 19; }
+      if power>100000000 || power< -100000000 { return 19; }
+      scale=scale+power;
+    }
+    if scale>6 || scale< -324 { return 19; }
+    var amount=f64(value);
+    while scale>0 { amount=amount*f64(10); scale=scale-1; }
+    var factor=f64(1);
+    while scale<0 {
+      if scale< -300 { amount=amount/f64(10); }
+      else { factor=factor*f64(10); }
+      scale=scale+1;
+    }
+    openSpent=openSpent+amount/factor;
+    if openSpent>f64(1000000) { return 19; }
+    return 0;
+  }
+
+  proc openStep() {
+    borrow event = rows {
+      let at=event[0].part.reason.start;
+      let n=event[0].part.reason.length;
+      if n<=0 { return 12; }
+      if same(at,n,put(lit,0,"stop"))==1 || same(at,n,put(lit,0,"end_turn"))==1 {
+        finished=1;
+      } else {
+        if same(at,n,put(lit,0,"tool-calls"))==0 { return 44; }
+        finished=0;
+      }
+      if bit(event[0].part.tokens.present,3u)==3u {
+        openTotal[0].present=3u;
+        openTotal[0].input=saturated(openTotal[0].input,event[0].part.tokens.input);
+        openTotal[0].cache.read=saturated(openTotal[0].cache.read,event[0].part.tokens.cache.read);
+        openTotal[0].cache.write=saturated(openTotal[0].cache.write,event[0].part.tokens.cache.write);
+        let reasoning=event[0].part.tokens.reasoning;
+        openTotal[0].reasoning=saturated(openTotal[0].reasoning,reasoning);
+        let output=saturated(event[0].part.tokens.output,reasoning);
+        openTotal[0].output=saturated(openTotal[0].output,output);
+        if openCost(event[0].part.cost.start,event[0].part.cost.length,event[0].part.cost.kind)!=0 { return 19; }
+      }
+    }
+    if finished==0 { return 0; }
+    say("usage 1");
+    modelName();
+    if openTotal[0].present==0u { say("? ?"); return 0; }
+    counts(openTotal[0].input,openTotal[0].cache.read,openTotal[0].cache.write,
+           openTotal[0].output,openTotal[0].reasoning);
+    if openSpent==f64(0) { say("?"); return 0; }
+    let bias=f64(4503599627370496);
+    number(1,i64(openSpent*f64(1000000)+bias-bias));
+    byte(1,10);
+    return 0;
+  }
+
+  proc openStatus(at,n) {
+    if n<=0 { return 12; }
+    if same(at,n,put(lit,0,"pending"))==1 || same(at,n,put(lit,0,"running"))==1 { return 1; }
+    if same(at,n,put(lit,0,"completed"))==1 { return 2; }
+    if same(at,n,put(lit,0,"error"))==1 || same(at,n,put(lit,0,"failed"))==1 { return 3; }
+    if same(at,n,put(lit,0,"denied"))==1 { return 4; }
+    if same(at,n,put(lit,0,"cancelled"))==1 { return 5; }
+    return 45;
+  }
+
+  proc openExit() {
+    var exit=rows[0].part.state.metadata.exit;
+    if bit(rows[0].part.state.metadata.present,2u)!=0u {
+      if bit(rows[0].part.state.metadata.metadata.present,1u)==0u { return 2; }
+      exit=rows[0].part.state.metadata.metadata.exit;
+    } else {
+      if bit(rows[0].part.state.metadata.present,1u)==0u { return 2; }
+    }
+    detailLen=putnum(detail,put(detail,0,"Exit "),exit);
+    if exit!=0 { return 3; }
+    return 2;
+  }
+
+  proc openTool() {
+    if bit(rows[0].part.present,1u)==0u { return 1; }
+    var state=openStatus(rows[0].part.state.status.start,rows[0].part.state.status.length);
+    if state>5 { return state; }
+    if rows[0].part.tool.length<=0 { return 12; }
+    titleLen=label(rows[0].part.tool.start,rows[0].part.tool.length);
+    copybytes(title,0,cleaned,0,titleLen);
+    detailLen=0;
+    if is(title,titleLen,"Read") || is(title,titleLen,"read") || is(title,titleLen,"Write") ||
+       is(title,titleLen,"write") || is(title,titleLen,"Edit") || is(title,titleLen,"edit") {
+      if bit(rows[0].part.state.input.present,1u)==0u {
+        detailLen=filename(rows[0].part.state.input.filePath.start,rows[0].part.state.input.filePath.length);
+      } else {
+        if rows[0].part.state.input.path.kind==1 {
+          detailLen=filename(rows[0].part.state.input.path.start,rows[0].part.state.input.path.length);
+        }
+      }
+    }
+    if state==2 && (is(title,titleLen,"shell") || is(title,titleLen,"bash")) {
+      state=openExit();
+      if state>5 { return state; }
+    }
+    if rows[0].part.callID.length>0 {
+      return activity(rows[0].part.callID.start,rows[0].part.callID.length,state);
+    }
+    return activity(rows[0].part.id.start,rows[0].part.id.length,state);
+  }
+
+  proc openText(at,n) {
+    if n<=0 { return 12; }
+    finished=0;
+    if size>0 {
+      if size>len(answer)-2 { return 13; }
+      # A separate preview event joins consecutive text parts. Preserve
+      # the decoded delta even when it starts at byte zero of the arena.
+      let a=text[0];
+      let b=text[1];
+      text[0]=10;
+      text[1]=10;
+      let code=preview(0,2);
+      text[0]=a;
+      text[1]=b;
+      if code!=0 { return code; }
+      answer[size]=10;
+      answer[size+1]=10;
+      size=size+2;
+    }
+    if n>len(answer)-size { return 13; }
+    let code=preview(at,n);
+    if code!=0 { return code; }
+    copybytes(answer,size,text,at,n);
+    size=size+n;
+    return 0;
+  }
+
+  proc opencode() {
+    let start=rows[0].type.start;
+    let width=rows[0].type.length;
+    if width<=0 { return 12; }
+    if same(start,width,put(lit,0,"step_start"))==1 { finished=0; return 0; }
+    if same(start,width,put(lit,0,"step_finish"))==1 { return openStep(); }
+    if same(start,width,put(lit,0,"tool_use"))==1 { finished=0; return openTool(); }
+    if same(start,width,put(lit,0,"text"))==1 {
+      return openText(rows[0].part.text.start,rows[0].part.text.length);
+    }
+    if same(start,width,put(lit,0,"error"))==1 { return 46; }
+    return 0;
+  }
