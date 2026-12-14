@@ -1,0 +1,147 @@
+  # view.rs bubble and its parts: a user's prompt in a bubble over its
+  # action row, or a reply under its provider's name over its actions.
+  # The samples have no edits, saved work, attachments or quotes, so their
+  # rows (edit_history, saved_work, sent_files, quoted_bubble's excerpts)
+  # are not ported yet.
+
+  proc msg_col(name_end) {
+    return column(st_messages, name_end);
+  }
+
+  # Whether message row r's role is role 0 user, 1 assistant or 2 error.
+  proc role_is(r, role) {
+    let c = msg_col(put(name, 0, "role"));
+    var n = put(name, 0, "user");
+    if role == 1 {
+      n = put(name, 0, "assistant");
+    }
+    if role == 2 {
+      n = put(name, 0, "error");
+    }
+    return same(text_s(st_messages, r, c), text_n(st_messages, r, c), n);
+  }
+
+  # controls::tool: a 28 by 24 button with a 12 point icon, keyed with the
+  # text just put at ap up to end.
+  proc tool(end) {
+    button(end);
+    padx(cur, 0);
+    size(cur, 28, 24);
+    center(cur);
+    draw_icon(12);
+    return up();
+  }
+
+  proc tool_id(id, end) {
+    return tool(putnum(ar, end, id));
+  }
+
+  # message_actions: ghost buttons 2 apart.
+  proc message_actions(r, id) {
+    row();
+    center_y(cur);
+    gap(cur, 2);
+    let user = role_is(r, 0);
+    let error = role_is(r, 2);
+    if user == 1 {
+      tool_id(id, put(ar, ap, "edit-"));
+    }
+    tool_id(id, put(ar, ap, "copy-"));
+    if error == 0 {
+      tool_id(id, put(ar, ap, "fork-"));
+    }
+    let bc = msg_col(put(name, 0, "body"));
+    let body = text_s(st_messages, r, bc);
+    let n = text_n(st_messages, r, bc);
+    if user == 0 && error == 0 && role_is(r, 1) == 1 && blank_line(body, body + n) == 0 {
+      tool_id(id, put(ar, ap, "reply-"));
+    }
+    if user == 0 {
+      tool_id(id, put(ar, ap, "edit-"));
+    }
+    return up();
+  }
+
+  # view.rs user_bubble: the prompt right-aligned, at most 640 wide.
+  proc user_bubble(s, n) {
+    row();
+    full_w(cur);
+    nmaxw[cur] = f32(810);
+    njust[cur] = 2;
+    leaf(0);
+    width(made, 28);
+    col();
+    shrink(cur);
+    min_w0(cur);
+    nmaxw[cur] = f32(640);
+    pad(cur, 16, 11, 16, 11);
+    text_at(3, s, n);
+    nwrap[made] = 1;
+    up();
+    return up();
+  }
+
+  # view.rs prose: plain wrapped text, or the markdown document.
+  proc prose(s, n, id) {
+    col();
+    keyed(cur, putnum(ar, put(ar, ap, "response-"), id));
+    full_w(cur);
+    nmaxw[cur] = f32(810);
+    if formatted(s, n) == 1 {
+      document(s, n);
+    } else {
+      text_at(3, s, n);
+      nwrap[made] = 1;
+    }
+    return up();
+  }
+
+  # The head of a reply: the provider's mark and name.
+  proc reply_head(ps, pn) {
+    row();
+    center_y(cur);
+    gap(cur, 6);
+    height(cur, 26);
+    full_w(cur);
+    provider_mark(ps, pn, 16);
+    text_at(2, ps, pn);
+    truncate(made);
+    shrink(made);
+    min_w0(made);
+    return up();
+  }
+
+  # The head under a prompt: a spacer and the prompt's actions.
+  proc prompt_head(r, id) {
+    row();
+    center_y(cur);
+    gap(cur, 4);
+    height(cur, 26);
+    full_w(cur);
+    leaf(0);
+    grow(made);
+    message_actions(r, id);
+    return up();
+  }
+
+  # view.rs bubble for message row r of a pane whose provider is ar[ps, ps+pn).
+  proc bubble(r, ps, pn) {
+    let id = int_cell(st_messages, r, msg_col(put(name, 0, "id")));
+    let bc = msg_col(put(name, 0, "body"));
+    let s = text_s(st_messages, r, bc);
+    let n = text_n(st_messages, r, bc);
+    col();
+    keyed(cur, putnum(ar, put(ar, ap, "message-"), id));
+    nmaxw[cur] = f32(810);
+    full_w(cur);
+    gap(cur, 6);
+    if role_is(r, 0) == 1 {
+      user_bubble(s, n);
+      prompt_head(r, id);
+    } else {
+      reply_head(ps, pn);
+      prose(s, n, id);
+      message_actions(r, id);
+    }
+    return up();
+  }

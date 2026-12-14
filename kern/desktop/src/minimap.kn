@@ -1,0 +1,155 @@
+  # minimap.rs: the turn map beside a thread's timeline. The Rust view
+  # sizes it from the timeline its previous frame laid out and marks the
+  # messages that frame showed; the Kern window lays out once to learn both
+  # (tl_w, tl_h and mvis), then again with the map.
+
+  # Rust's f32::round, halves away from zero.
+  proc round_pt(v: f32): f32 {
+    if v < f32(0) {
+      return -f32(floor64(f64(-v) + f64(1) / f64(2)));
+    }
+    return f32(floor64(f64(v) + f64(1) / f64(2)));
+  }
+
+  proc floor_pt(v: f32): f32 {
+    return f32(floor64(f64(v)));
+  }
+
+  # The turns are the prompts among the shown messages.
+  proc turn_count() {
+    var count = 0;
+    var k = 0;
+    while k < mcount {
+      count = count + muser[k];
+      k = k + 1;
+    }
+    return count;
+  }
+
+  # The message index of turn i.
+  proc turn_at(i) {
+    var seen = 0;
+    var k = 0;
+    while k < mcount {
+      if muser[k] == 1 {
+        if seen == i {
+          return k;
+        }
+        seen = seen + 1;
+      }
+      k = k + 1;
+    }
+    return -1;
+  }
+
+  # State::current: the turn holding the first message shown, or -1.
+  proc current_turn(count) {
+    var top = -1;
+    var k = 0;
+    while k < mcount {
+      if mvis[k] == 1 && (top < 0 || mid[k] < top) {
+        top = mid[k];
+      }
+      k = k + 1;
+    }
+    if top < 0 {
+      return -1;
+    }
+    var first = 0;
+    while first < count && mid[turn_at(first)] < top {
+      first = first + 1;
+    }
+    if first < count && mvis[turn_at(first)] == 1 {
+      return first;
+    }
+    return first - 1;
+  }
+
+  # An element placed at (x, y) in its parent, w by h.
+  proc placed(role, x: f32, y: f32, w: f32, h: f32) {
+    node(role);
+    npin[cur] = 2;
+    nax[cur] = x;
+    nay[cur] = y;
+    nw[cur] = w;
+    nh[cur] = h;
+    return 0;
+  }
+
+  # Strip::y: where mark index of count sits down a strip tall_ high.
+  proc mark_y(index, count, tall_: f32): f32 {
+    var steps = count - 1;
+    if steps < 1 {
+      steps = 1;
+    }
+    return round_pt(f32(index) / f32(steps) * tall_);
+  }
+
+  # The marks layer: one tick per mark, none selected.
+  proc marks(count, tall_: f32) {
+    var many = i64(floor_pt(tall_ / f32(5))) + 1;
+    if many < 2 {
+      many = 2;
+    }
+    if many > count {
+      many = count;
+    }
+    placed(0, f32(0), f32(5), f32(24), tall_);
+    var n = 0;
+    while n < many {
+      placed(0, f32(0), mark_y(n, many, tall_) - f32(1), f32(8), f32(2));
+      keyed(cur, putnum(ar, put(ar, ap, "tick-"), n));
+      up();
+      n = n + 1;
+    }
+    return up();
+  }
+
+  proc turn_arrow(down, y: f32) {
+    placed(1, f32(-7), y, f32(22), f32(22));
+    if down == 1 {
+      keyed(cur, put(ar, ap, "turn-next"));
+    } else {
+      keyed(cur, put(ar, ap, "turn-previous"));
+    }
+    center(cur);
+    draw_icon(16);
+    return up();
+  }
+
+  # with_minimap's map for thread, once the first layout sized the timeline.
+  proc turn_map(thread) {
+    let count = turn_count();
+    if count < 2 || tl_h < f32(44) || tl_w < f32(64) {
+      return 0;
+    }
+    let gutter = fmax(floor_pt((tl_w - f32(810)) / f32(2)), f32(18));
+    var left = f32(32);
+    var wide = fmin(gutter - left, f32(40));
+    if gutter < f32(46) {
+      left = f32(0);
+      wide = f32(8);
+    }
+    let tall_ = fmin(f32(count - 1) * f32(8), fmin(fmax(tl_h - f32(236), f32(64)), tl_h - f32(16)));
+    let top = round_pt((tl_h - tall_) / f32(2));
+    placed(0, left, top - f32(5), wide, tall_ + f32(10));
+    keyed(cur, putnum(ar, put(ar, ap, "turn-map-"), thread));
+    node(6);
+    keyed(cur, put(ar, ap, "turns"));
+    nw[cur] = wide;
+    nh[cur] = tall_ + f32(10);
+    if gutter >= f32(48) {
+      marks(count, tall_);
+    }
+    up();
+    let current = current_turn(count);
+    if wide >= f32(14) && top >= f32(34) && current >= 0 {
+      if current >= 1 {
+        turn_arrow(0, f32(-27));
+      }
+      if current + 1 < count && mvis[mcount - 1] == 0 {
+        turn_arrow(1, tall_ + f32(13));
+      }
+    }
+    return up();
+  }

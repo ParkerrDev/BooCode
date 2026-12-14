@@ -25,8 +25,10 @@
   var cells;
 
   # Faces: advances by face and glyph index, pair adjustments by
-  # face * 65536 + first * 256 + second, both as binary32.
-  words adv:f32[1024];
+  # face * 65536 + first * 256 + second, both as binary32. Rich text keeps
+  # the face of each byte of ar in rf.
+  words adv:f32[2048];
+  buf rf[1048576];
   map32 pairs[16384];
   var cp;
 
@@ -77,10 +79,37 @@
   words nfy:f32[4096];
   words nfrozen[4096];
   words nbase:f32[4096];
+  # Margin above a column's child, the offset of an absolute child (npin 2),
+  # and a column scrolled to its end (nscroll 1).
+  words nmt:f32[4096];
+  words nax:f32[4096];
+  words nay:f32[4096];
+  words nscroll[4096];
+  # The widest line of a wrapping text, as Rune reports its text size.
+  words ntw:f32[4096];
   var nodes;
   var cur;
   var made;
   var widest:f32;
+  var tall:f32;
+  # The arena end once the state is read, where each build starts again.
+  var base_ap;
+  # The timeline box of the first build, which the turn map reads as the
+  # Rust view reads the size its previous frame laid out.
+  var tl_node;
+  var tl_w:f32;
+  var tl_h:f32;
+  # The messages of the shown stream: node, id, whether a prompt, and
+  # whether the first layout showed it.
+  var stream_node;
+  words mnode[128];
+  words mid[128];
+  words muser[128];
+  words mvis[128];
+  var mcount;
+  # A text cell's start and length, for procs that read one.
+  var cell_s;
+  var cell_n;
 
   # The state tables the view reads.
   var st_window;

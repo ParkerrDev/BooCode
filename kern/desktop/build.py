@@ -20,6 +20,10 @@ FRAGMENTS = (
     "identity",
     "sidebar",
     "toolbar",
+    "markdown",
+    "messages",
+    "minimap",
+    "pane",
     "window",
 )
 

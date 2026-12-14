@@ -198,6 +198,22 @@
     return nshrink[c] * (nbase[c] - pads);
   }
 
+  # The top margins of n's flowing children, which take room in a column.
+  proc margins(n, axis): f32 {
+    var sum = f32(0);
+    if axis == 0 {
+      return sum;
+    }
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        sum = sum + nmt[c];
+      }
+      c = nnext[c];
+    }
+    return sum;
+  }
+
   # Sets base and hypothetical sizes; returns the count of flowing children.
   proc flex_start(n, axis, inner: f32) {
     var count = 0;
@@ -316,7 +332,7 @@
     if count == 0 {
       return 0;
     }
-    let gaps = ngap[n] * f32(count - 1);
+    let gaps = ngap[n] * f32(count - 1) + margins(n, axis);
     var hyp = f32(0);
     var c = nfirst[n];
     while c >= 0 {
@@ -413,6 +429,13 @@
       if npin[c] == 1 {
         nfw[c] = nfw[n];
       }
+      if npin[c] == 2 {
+        var w = nmaxc[c];
+        if nw[c] >= f32(0) {
+          w = nw[c];
+        }
+        nfw[c] = clamp_w(c, w);
+      }
       c = nnext[c];
     }
     return 0;
@@ -422,10 +445,15 @@
     var h = f32(0);
     if ntext_n[n] >= 0 {
       var lines = hard_lines(ntext_s[n], ntext_n[n]);
+      ntw[n] = f32(-1);
       if nwrap[n] == 1 {
         lines = wrap_lines(ntext_s[n], ntext_n[n], nface[n], nfw[n] - npl[n] - npr[n]);
+        ntw[n] = widest;
       }
       h = nline[n] * f32(lines);
+      if nface[n] < 0 {
+        h = tall;
+      }
     } else {
       var count = 0;
       var c = nfirst[n];
@@ -434,7 +462,7 @@
           if ncol[n] == 0 {
             h = fmax(h, nch[c]);
           } else {
-            h = h + nch[c];
+            h = h + nmt[c] + nch[c];
           }
           count = count + 1;
         }
@@ -468,7 +496,7 @@
     if count > 1 {
       gaps = ngap[n] * f32(count - 1);
     }
-    let free = inner - used - gaps;
+    let free = inner - used - gaps - margins(n, axis);
     var at = origin;
     var extra = f32(0);
     if njust[n] == 1 {
@@ -486,6 +514,7 @@
         if axis == 0 {
           nfx[c] = at;
         } else {
+          at = at + nmt[c];
           nfy[c] = at;
         }
         at = at + get_main(c, axis) + ngap[n] + extra;
@@ -518,6 +547,31 @@
     return 0;
   }
 
+  # A column scrolled to its end (ScrollSpec::stick_bottom): its children
+  # move up by what reaches past its bottom, counting the top padding but
+  # not the bottom one, as Rune measures the scroll range.
+  proc stick_bottom(n) {
+    var end = nfy[n];
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        end = fmax(end, nfy[c] + nfh[c]);
+      }
+      c = nnext[c];
+    }
+    let over = end - nfy[n] - nfh[n];
+    if over > f32(0) {
+      c = nfirst[n];
+      while c >= 0 {
+        if npin[c] == 0 {
+          nfy[c] = nfy[c] - over;
+        }
+        c = nnext[c];
+      }
+    }
+    return 0;
+  }
+
   # Heights and positions of n's children once n's box is known.
   proc place(n) {
     let iw = nfw[n] - npl[n] - npr[n];
@@ -537,7 +591,13 @@
         nfx[c] = nfx[n];
         nfy[c] = nfy[n];
         nfh[c] = nfh[n];
-      } else {
+      }
+      if npin[c] == 2 {
+        nfx[c] = nfx[n] + nax[c];
+        nfy[c] = nfy[n] + nay[c];
+        nfh[c] = nch[c];
+      }
+      if npin[c] == 0 {
         if ncol[n] == 0 {
           nfy[c] = oy + cross_offset(c, n, ih - nfh[c]);
         } else {
@@ -545,6 +605,9 @@
         }
       }
       c = nnext[c];
+    }
+    if nscroll[n] == 1 {
+      stick_bottom(n);
     }
     return 0;
   }

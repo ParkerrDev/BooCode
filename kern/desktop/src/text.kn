@@ -37,27 +37,54 @@
     return p + 4;
   }
 
-  # The unrounded advance of ar[s, s+n) in face f.
+  # Rich text (face -1) takes each byte's face from rf. Faces 7 and 8 are
+  # markdown's strong and inline code runs; face 15 marks the two narrow
+  # spaces each side of inline code, which rune-kit sizes to its
+  # inline_code_pad of 3.5. Runs shape apart, so no pair spans two.
   proc span(s, n, f): f64 {
     var w = f64(0);
     var p = s;
     var prev = -1;
+    var face = f;
     let end = s + n;
     while p < end {
+      if f < 0 && rf[p] != face {
+        face = rf[p];
+        prev = -1;
+      }
       p = decode(p);
-      let g = glyph(cp);
-      if g >= 0 {
-        w = w + f64(adv[f * 128 + g]);
-        if prev >= 0 {
-          let k = get32(pairs, f * 65536 + prev * 256 + g, 0);
-          if k != 0 {
-            w = w + f64(from_bits32(u64(k)));
+      if face == 15 {
+        w = w + f64(7) / f64(4);
+      } else {
+        let g = glyph(cp);
+        if g >= 0 {
+          w = w + f64(adv[face * 128 + g]);
+          if prev >= 0 {
+            let k = get32(pairs, face * 65536 + prev * 256 + g, 0);
+            if k != 0 {
+              w = w + f64(from_bits32(u64(k)));
+            }
           }
         }
+        prev = g;
       }
-      prev = g;
     }
     return w;
+  }
+
+  # The height of one line of ar[s, s+n): rich lines holding inline code
+  # take the height Rune measured for them (reference/fonts.kn).
+  proc line_h(s, n, f): f32 {
+    if f < 0 {
+      var p = s;
+      while p < s + n {
+        if rf[p] == 8 {
+          return f32(markdown_code_line[0]) / f32(1000);
+        }
+        p = p + 1;
+      }
+    }
+    return f32(22);
   }
 
   # At magnitude 2^52 every binary64 number is already integral.
@@ -135,6 +162,7 @@
   }
 
   proc note_line(s, n, f) {
+    tall = tall + line_h(s, n, f);
     let w = run_width(span(s, n, f));
     if w > widest {
       widest = w;
@@ -149,6 +177,7 @@
     let limit = f64(w);
     var count = 0;
     widest = f32(0);
+    tall = f32(0);
     var line = s;
     var fit = -1;
     var p = s;

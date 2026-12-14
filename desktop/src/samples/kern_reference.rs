@@ -197,7 +197,10 @@ fn frame(rt: &mut Runtime<Studio>, path: &Path, size: (u32, u32)) -> Result<()> 
 fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     let root = tempfile::tempdir()?;
     let (_store, _ids) = fixture(&root, theme)?;
-    let points = (f32::from(u16::try_from(size.0)?), f32::from(u16::try_from(size.1)?));
+    let points = (
+        f32::from(u16::try_from(size.0)?),
+        f32::from(u16::try_from(size.1)?),
+    );
     let mut rt = conversation(&root, points)?;
     rt.settle_all();
     rt.frame(0.);
@@ -205,8 +208,14 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
         "# The {name} sample, theme {theme}, frozen from the Rust desktop by\n\
          # desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.\n\n"
     );
-    std::fs::write(dir.join(format!("{name}.kn")), head.clone() + &state(&rt, points, theme)?)?;
-    std::fs::write(dir.join(format!("{name}.boxes.kn")), head + &boxes(&rt)? + &texts(&rt)?)?;
+    std::fs::write(
+        dir.join(format!("{name}.kn")),
+        head.clone() + &state(&rt, points, theme)?,
+    )?;
+    std::fs::write(
+        dir.join(format!("{name}.boxes.kn")),
+        head + &boxes(&rt)? + &texts(&rt)?,
+    )?;
     std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
     frame(&mut rt, &dir.join(format!("{name}.png")), size)
 }
@@ -226,9 +235,10 @@ fn kern_reference() -> Result<()> {
 }
 
 /// Faces the Kern window measures text in: (size, weight, mono). The samples
-/// lay out with Rune's own faces: `check::open` drops its fonts guard before
-/// the first layout, so these are measured without one too.
-const FACES: [(f32, f32, bool); 7] = [
+/// lay out with the desktop's families but without its bundled font:
+/// `check::open` drops its fonts guard before the scenes are laid out, so
+/// these are measured the same way.
+const FACES: [(f32, f32, bool); 9] = [
     (12., 400., false),
     (14., 400., false),
     (14., 500., false),
@@ -236,6 +246,8 @@ const FACES: [(f32, f32, bool); 7] = [
     (14., 600., false),
     (13., 400., true),
     (12., 400., true),
+    (14., 670., false),
+    (14. * 0.9, 400., true),
 ];
 
 fn face_style(face: (f32, f32, bool)) -> rune::TextStyle {
@@ -258,7 +270,9 @@ fn pairs(style: rune::TextStyle, adv: &[f32]) -> Result<Vec<(u32, u32)>> {
     for (i, a) in set.iter().enumerate() {
         for (j, b) in set.iter().enumerate() {
             let both = rune::text::advance(&format!("{a}{b}"), style);
-            let (Some(x), Some(y)) = (adv.get(i), adv.get(j)) else { continue };
+            let (Some(x), Some(y)) = (adv.get(i), adv.get(j)) else {
+                continue;
+            };
             let d = both - x - y;
             if d.abs() >= 1e-4 {
                 out.push(((u32::try_from(i)? << 8) | u32::try_from(j)?, d.to_bits()));
@@ -272,15 +286,19 @@ fn pairs(style: rune::TextStyle, adv: &[f32]) -> Result<Vec<(u32, u32)>> {
 /// words: `face_N_adv` holds f32 bits, `face_N_pairs_K` packs a pair key
 /// above its bits. Returns the number of pair lists.
 fn face_metrics(n: usize, style: rune::TextStyle, out: &mut String) -> Result<usize> {
-    let adv: Vec<f32> =
-        glyphs().iter().map(|c| rune::text::advance(&c.to_string(), style)).collect();
+    let adv: Vec<f32> = glyphs()
+        .iter()
+        .map(|c| rune::text::advance(&c.to_string(), style))
+        .collect();
     let words: Vec<String> = adv.iter().map(|a| a.to_bits().to_string()).collect();
     writeln!(out, "list face_{n}_adv {{ {} }}", words.join(" "))?;
     let all = pairs(style, &adv)?;
     let mut lists = 0_usize;
     for (k, chunk) in all.chunks(256).enumerate() {
-        let words: Vec<String> =
-            chunk.iter().map(|(key, bits)| ((u64::from(*key) << 32) | u64::from(*bits)).to_string()).collect();
+        let words: Vec<String> = chunk
+            .iter()
+            .map(|(key, bits)| ((u64::from(*key) << 32) | u64::from(*bits)).to_string())
+            .collect();
         writeln!(out, "list face_{n}_pairs_{k} {{ {} }}", words.join(" "))?;
         lists = k.saturating_add(1);
     }
@@ -288,10 +306,40 @@ fn face_metrics(n: usize, style: rune::TextStyle, out: &mut String) -> Result<us
     Ok(lists)
 }
 
+fn probe_view(_: &(), _: &mut rune::Cx<()>) -> rune::El {
+    let style = rune_kit_core::MarkdownStyle::neutral(true)
+        .body_font(crate::controls::BODY)
+        .code_block_font(crate::controls::CODE);
+    rune::col()
+        .w(400.)
+        .child(rune_kit_core::Markdown::new("x `y`").render(&style))
+}
+
+/// A runtime with the desktop's font families, as the scenes set them.
+/// Text measured while it lives resolves faces as the scenes do.
+fn families() -> Runtime<()> {
+    let mut rt = Runtime::new((), probe_view, (400., 200.), rune::Env::new(true, 1.));
+    rt.set_font_families(crate::typography::FAMILIES.0, crate::typography::FAMILIES.1);
+    rt
+}
+
+/// The height Rune gives one line of message text that holds inline code.
+/// Parley sizes such a line from the inline boxes of each run; the Kern
+/// port takes this measured height instead of modelling them.
+fn code_line(rt: &mut Runtime<()>) -> Result<f32> {
+    rt.frame(0.);
+    rt.elements()
+        .iter()
+        .find_map(|e| e.text_size.filter(|_| e.role == "text"))
+        .map(|[_, h]| h)
+        .context("the probe laid out no text")
+}
+
 #[test]
 #[ignore = "writes the kern/desktop text metrics; set P3_KERN_REFERENCE"]
 fn kern_text_metrics() -> Result<()> {
     let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let mut rt = families();
     let mut out = String::from(
         "# Text metrics frozen from Rune's shaper by desktop/src/samples/kern_reference.rs.\n\
          # face_N_adv: advance of each glyph_codes character, f32 bits.\n\
@@ -309,6 +357,11 @@ fn kern_text_metrics() -> Result<()> {
         )?;
     }
     table.push_str("}\n");
+    writeln!(
+        table,
+        "\ntable markdown {{\n  code_line\n  {}\n}}",
+        milli(code_line(&mut rt)?)
+    )?;
     let chars: Vec<String> = glyphs().iter().map(|c| u32::from(*c).to_string()).collect();
     writeln!(out, "list glyph_codes {{ {} }}\n", chars.join(" "))?;
     std::fs::write(std::path::Path::new(&dir).join("fonts.kn"), out + &table)?;

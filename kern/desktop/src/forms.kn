@@ -56,7 +56,6 @@
       return c - 55;
     }
     fail("a text cell has a bad unicode escape");
-    return 0;
   }
 
   proc hex4(p) {
@@ -166,7 +165,6 @@
     }
     try let v = parse64(ar, p, we - p) else {
       fail("a cell is neither text, an integer nor ~");
-      return we;
     }
     ck[c] = 0;
     ca[c] = v;
@@ -230,7 +228,6 @@
   proc read_file(i) {
     try let n = arg(i, path) else {
       fail("no state file argument");
-      return 0;
     }
     let fd = open(path, n);
     var total = 0;
@@ -267,7 +264,6 @@
       i = i + 1;
     }
     fail("a state table lacks a column the view reads");
-    return 0;
   }
 
   proc cell_at(t, row, c) {
