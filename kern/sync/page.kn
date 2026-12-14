@@ -41,6 +41,7 @@
           var family=-1;
           if flags[i]>=0 { family=cell(draft_links,2,flags[i]); }
           peer_field(family);
+          pair_last=seq;
           count=count+1;
         }
       }

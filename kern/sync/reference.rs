@@ -15,6 +15,9 @@ mod workspace;
 
 fn projects() -> Result<String> {
     let w = workspace::Workspace::new()?;
+    let identity = w.store.workspace_id()?.to_be_bytes();
+    ensure!(fs::read(w.store.directory().join("sync-id"))? == identity);
+    ensure!(w.store.workspace_id()?.to_be_bytes() == identity);
     let root = tempfile::tempdir()?;
     let paths = [root.path().to_str().context("temporary folder")?.to_owned()];
     let long = "é".repeat(64);

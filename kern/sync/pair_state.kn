@@ -1,0 +1,20 @@
+  # The ordered identities stay fixed even on a reverse page.
+  words pair_fd[2];
+  words pair_id[2];
+  words pair_cursor[2];
+  words pair_map[2];
+  words pair_prior[2];
+  words pair_current[2];
+  words pair_file[2];
+  words pair_length[2];
+  words pair_digest[2];
+  var pair_uid;
+  var pair_scope;
+  var pair_epoch;
+  var pair_generation;
+  var pair_header;
+  var pair_active;
+  var pair_start;
+  var pair_size;
+  var pair_last;
+  buf pair_arg[64];
