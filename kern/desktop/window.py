@@ -7,7 +7,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 import subprocess
 
-from host import HERE, Display, Workspace
+from host import HERE, Display, Workspace, read_calls
 from catalog import Catalog
 from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
@@ -174,6 +174,17 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         area.queue_draw()
         while pending and not busy:
             key(*pending.popleft())
+
+    def show_calls(future, original):
+        try:
+            data = future.result()
+            if window is original:
+                window.install_calls(data)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            resume(error)
+        else:
+            resume()
+        return False
 
     def quoted(future, request):
         try:
@@ -788,6 +799,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             else:
                 future = worker.submit(reports_page, scene)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        if name == "reply-tools":
+            busy = True
+            original = window
+            area.set_cursor_from_name("progress")
+            future = worker.submit(read_calls, scene, args)
+            future.add_done_callback(lambda f: GLib.idle_add(show_calls, f, original))
             return True
         if name == "diagnose":
             return change_workspace(None, report=args)

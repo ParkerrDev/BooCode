@@ -1,8 +1,6 @@
   # view.rs bubble and its parts: a user's prompt in a bubble over its
   # action row, or a reply under its provider's name over its actions.
-  # The samples have no edits, saved work, attachments or quotes, so their
-  # rows (edit_history, saved_work, sent_files, quoted_bubble's excerpts)
-  # are not ported yet.
+  # Only writable snapshots carry saved activity and context captions.
 
   proc msg_col(name_end) {
     return column(st_messages, name_end);
@@ -47,7 +45,7 @@
     return end;
   }
 
-  # Desktop snapshots have no work ids. Only the locked reader can
+  # Only the locked reader can
   # certify this visible pair as a completed local turn.
   proc rewind_last(r) {
     if r < 0 || r >= tb_rows[st_panes] || outbox_state[r] != 0 ||
@@ -195,6 +193,7 @@
       prompt_head(r, id);
     } else {
       reply_head(ps, pn);
+      saved_header(r, id);
       prose(s, n, id);
       let first = first_for(r, id);
       first_caption(first, id);

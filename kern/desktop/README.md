@@ -53,6 +53,7 @@ lines and compares the boxes with the reference.
 | `history.kn` | `reading.rs`, Rune scroll anchoring and row windows | Live row measurements, visible range and spacers |
 | `history_transfer.kn` | Private renderer handover | Rechecks previously measured row heights on Rewind |
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
+| `activity.kn`, `activity_actions.kn` | `work/view.rs`, `work/rows.rs` | Saved call counts, timings, paging and reply validation |
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
@@ -1274,8 +1275,9 @@ The host separately checks thread, project, parent and pane.
 This path supports top-level text turns up to 128 KiB with explicit
 Claude, Codex, Grok or OpenCode executables. The watcher timeout is 60 seconds.
 [In-progress assistant text](#in-progress-assistant-text) appears in
-the sending pane when the provider supplies it. Custom profile launches,
-attachments and tool activity remain open. The private files are unencrypted.
+the sending pane when the provider supplies it. [Saved calls](#saved-tool-activity)
+appear after the transcript refresh. Live tool events, attachments and
+custom profile launches remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
 
@@ -1835,8 +1837,8 @@ transcript text and never goes into a recovery file or shared table.
 then this third block. Only the previous in-memory renderer supplies
 heights. A new branch has different message IDs, so the recipient
 checks the position, body bytes, role, provider and content width.
-It measures missing rows, changed rows and replies with a first-request
-caption directly. An incompatible pane width invalidates all its rows.
+It measures missing rows, changed rows and replies with first-request or
+saved tool captions directly. An incompatible pane width invalidates all its rows.
 The renderer recomputes the prefix positions, viewport and visible
 tree. A normal cold start still measures the entire history.
 
@@ -1872,6 +1874,54 @@ and scroll offset. A separate synthetic case uses 2,048 prompts on each
 side, bounds the initial mount to 20 messages, changes heights in both
 panes, switches to tabs and back and seeks to the final prompt. Refusals
 cover excess and duplicate rows, invalid pane, wrong thread and bad flags.
+
+### Saved tool activity
+
+In a writable workspace, click a reply's tool count to see what ran.
+Click it again to collapse. The count includes calls outside the list.
+**Older** and **Newer** page through up to 64 saved calls, four at a time.
+Each pane can keep one reply open. The newest page opens first. Above
+the answer, elapsed time appears after two seconds or whenever the turn
+has tools. Each call shows its saved display label and outcome. Missing
+durations stay blank. A measured zero reads `<1 ms`. Current native
+receipts lack per-call timing. A count without saved rows shows
+“No saved tool details”.
+
+The [workspace snapshot](../store/README.md#saved-tool-activity) contains
+the summary. On expansion, event 27 returns `reply-tools THREAD MESSAGE
+VERSION RECORD`. The GTK worker reads that reply outside the window loop.
+If the originating renderer is still current, the host forwards the
+binary result in event 83 with the payload size in the fifth word.
+The renderer checks the pending selection, message version, thread,
+turn, record, original counts and elapsed time. It validates the full
+list before replacing the previous expansion. A four-byte little-endian
+one precedes the new frame. Zero rejects the result without a frame.
+The next workspace action or a response retires the pending selection.
+
+Paging and collapsing stay local. Reloading closes all lists. No activity
+goes into draft recovery or editor handover. Both the history height
+cache and the new renderer skip height reuse for measured replies.
+Short windows keep the collapse button visible when the list is taller
+than the available space. The desktop supports 98,304 cells within the
+existing 1 MiB snapshot limit. A full store can still exceed that byte
+limit. External changes need a refresh.
+
+After building, source `kern/env.sh` and run
+`bin/guard python3 -B kern/desktop/work_test.py --rust`. This compiles the
+original Rust count and duration helpers and checks the display against
+them. The tests exercise a synthetic watched provider, malformed packets,
+per-pane expansion, measured and cold layouts, the 132,688-byte maximum
+response and 8,192 messages across four panes. The checks use pipes and
+offscreen paint. Real provider calls, live tool rows, platform clicks,
+screen readers and the Rust view's scrollable icon list remain separate.
+
+For a paired snapshot measurement, build the standalone store from
+`5ac2772` and this revision with the same compiler. Supply both executable
+paths to `bin/guard python3 -B kern/desktop/work_test.py --compare-store BEFORE AFTER`.
+The test verifies byte equality outside the new table, warms both readers
+twice, alternates launch order and reports the median of 20 runs for
+each reader. Timing includes process launch and pipes. It excludes loading
+the desktop tree, expanding details and painting.
 
 ### In-progress assistant text
 

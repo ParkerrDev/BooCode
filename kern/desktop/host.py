@@ -21,6 +21,16 @@ class Workspace:
             raise ValueError("A writable window needs the saved pane order.")
 
 
+def read_calls(scene, args):
+    if not isinstance(scene, Workspace) or not scene.editable or len(args) != 4:
+        raise ValueError("Select a saved reply to see its tool calls.")
+    task = subprocess.run([HERE / "build/store", scene.directory, "reply-tools", *map(str, args)],
+                          stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    if task.returncode or task.stderr or not 80 <= len(task.stdout) <= 132688:
+        raise ValueError("Could not read saved tools. Refresh the workspace and try again.")
+    return task.stdout
+
+
 def layout_file(scene):
     if isinstance(scene, Path):
         return scene
@@ -221,6 +231,15 @@ class Window:
             raise ValueError("Incomplete workspace command.")
         action, *args = response.decode("ascii").split()
         return action, tuple(map(int, args))
+
+    def install_calls(self, data):
+        if not 80 <= len(data) <= 132688:
+            raise ValueError("Invalid tool list size.")
+        self.task.stdin.write(struct.pack("<5I", 83, 0, 0, 0, len(data)) + data)
+        self.task.stdin.flush()
+        if self.task.stdout.read(4) != bytes((1, 0, 0, 0)):
+            raise ValueError("Tool history changed. Refresh the workspace and try again.")
+        self.receive()
 
     def handover(self):
         self.request(28, 1, 0, 0, "")

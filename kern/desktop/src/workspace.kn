@@ -97,6 +97,12 @@
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
       i = i + 1;
     }
+    let tools = workspace_id(hit, put(name, 0, "tools-"));
+    if tools > 0 { return calls_action(tools, 0); }
+    let older = workspace_id(hit, put(name, 0, "older-tools-"));
+    if older > 0 { return calls_action(older, -1); }
+    let newer = workspace_id(hit, put(name, 0, "newer-tools-"));
+    if newer > 0 { return calls_action(newer, 1); }
     let rewind_id = workspace_id(hit, put(name, 0, "rewind-"));
     if rewind_id > 0 { return rewind_open(pane_by_id(rewind_id)); }
     let copied = workspace_id(hit, put(name, 0, "copy-"));
@@ -122,6 +128,7 @@
   }
 
   proc workspace_action() {
+    calls_pending = 0;
     let key = load32(packet, 4);
     if rewind_table >= 0 { return rewind_action(key); }
     if key == 40 {

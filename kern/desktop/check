@@ -59,6 +59,9 @@ timeout 90s python3 -B delivery_test.py || status=1
 timeout 90s python3 -B outbox_test.py || status=1
 timeout 60s python3 -B queue_test.py || status=1
 timeout 65s python3 -B preview_test.py || status=1
+work_args=()
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then work_args+=(--rust); fi
+timeout 75s python3 -B work_test.py "${work_args[@]}" || status=1
 timeout 55s python3 -B catalog_test.py || status=1
 timeout 45s python3 -B draft_peer_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1

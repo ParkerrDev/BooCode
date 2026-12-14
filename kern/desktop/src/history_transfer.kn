@@ -1,9 +1,9 @@
   # A branch gets new message IDs. Reuse only exact row contents and
   # style at the same position, from the previous in-memory renderer.
-  # Rows with an extra first-request caption are always measured anew.
+  # Measure rows with saved activity or first-request captions anew.
   proc transferable_role(i) {
     let row_ = history_row[i];
-    if first_for(row_, history_id[i]) >= 0 { return 0; }
+    if saved_for(history_id[i]) >= 0 || first_for(row_, history_id[i]) >= 0 { return 0; }
     if role_is(row_, 0) == 1 { return 1; }
     if role_is(row_, 1) == 1 { return 2; }
     if role_is(row_, 2) == 1 { return 3; }

@@ -243,6 +243,7 @@
       at = skip(at, end);
       var count = 0;
       while at < end && ar[at] != 125 {
+        if cells >= len(ck) { fail("too many desktop cells"); }
         at = skip(read_cell(at, end, cells), end);
         cells = cells + 1;
         count = count + 1;
