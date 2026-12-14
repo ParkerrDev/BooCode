@@ -240,6 +240,38 @@ mod sample {
 mod transcript {
     // @transcript@
 
+    pub fn preview(path: &std::path::Path, out: &mut impl std::io::Write) -> Result<()> {
+        let store = super::sample::load(&path.join("preview-store"))?;
+        let mut history = Transcript::load(&store, 5, Location::default())?;
+        let prompt = "scene";
+        let provider = "Claude";
+        let mut reply = format!("\nYou   {prompt}\n{provider}   ");
+        reply.push_str("π🦀\nfirst\nsecond\nthird\nfourth\nfifth\nsixth\nseventh");
+        for (w, h, op) in [
+            (51, 12, "start"),
+            (12, 3, "narrow"),
+            (12, 3, "up"),
+            (12, 3, "grow"),
+            (24, 3, "wide"),
+            (24, 3, "end"),
+            (7, 6, "tiny"),
+            (7, 6, "home"),
+        ] {
+            match op {
+                "up" => history.scroll(&store, 5, true)?,
+                "grow" => reply.push_str("\nmore\nab\u{1b}[2J\r\n猫🌳tail"),
+                "end" => history.latest(&store, 5)?,
+                "home" => history.home(),
+                _ => {}
+            }
+            writeln!(out, "@ {w} {h} {op}")?;
+            for line in history.lines(&reply, w, h)? {
+                writeln!(out, "|{line}|")?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn capture(path: &std::path::Path, out: &mut impl std::io::Write) -> Result<()> {
         let store = super::sample::load(&path.join("scratch"))?;
         let mut history = Transcript::load(&store, 2, Location::default())?;
@@ -304,6 +336,10 @@ fn main() -> Result<()> {
     compose(
         root.parent().context("fixture root")?,
         &mut File::create(root.join("editor.out"))?,
+    )?;
+    transcript::preview(
+        root.parent().context("fixture root")?,
+        &mut File::create(root.join("preview.out"))?,
     )?;
     transcript::capture(
         root.parent().context("fixture root")?,

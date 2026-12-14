@@ -18,6 +18,10 @@ def section(path, begin, end):
 
 def build():
     source = (HERE / "reference.rs").read_text()
+    prefix = section("tui.rs", "self.reply = format!", ";\n")
+    expected = prefix.replace("self.reply =", "let mut reply =").replace(
+        r'\n{}   ", self.provider', r'\n{provider}   "')
+    assert source.count(expected) == 1, "Review the Rust reply prefix"
     for name, body in {
         "store": section("../examples/store_reference.rs", "const THREADS:", "// A parent, three handoff"),
         "geometry": section("tui/grid.rs", "impl Desk {\n    pub(super) fn geometry", "\nimpl Desk {\n    pub fn restore"),
