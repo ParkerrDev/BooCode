@@ -3,6 +3,7 @@
   # everything.
 
   proc workspace() {
+    if rewind_table >= 0 { return rewind_view(); }
     if follow_table >= 0 { return follow_editor(); }
     if search_table >= 0 { return search_view(); }
     if picker_table >= 0 { return picker_view(); }
