@@ -43,12 +43,9 @@ ownership. It leaves ambiguous settings in place.
 Run the [activation checks](../tests/activation.py) with
 `python3 -B tests/activation.py`. They use disposable homes and stand-ins
 for shell and service commands. To [test notification routing](../tests/crash_route.py),
-run `python3 -B tests/crash_route.py ~/.local/bin/p3code`. To exercise the
-[installed desktop](../tests/crash_desktop.py), use a fresh output directory
-with `python3 -B tests/crash_desktop.py /tmp/p3-crash-review`. This uses the
-installed notification adapter with a local capture program in place of
-the notification display, two simulated reports, and a private 1600 by
-1000 agent desk. See the [results](activation-checks.json).
+run `python3 -B tests/crash_route.py ~/.local/bin/p3code`. The
+[recorded results](activation-checks.json) also cover an earlier run on the
+installed desktop with two simulated reports on a private agent desk.
 
 ### Capture a report manually
 

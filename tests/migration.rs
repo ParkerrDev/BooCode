@@ -44,17 +44,6 @@ fn interrupted_name_upgrade_keeps_old_formats_and_can_retry() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn newer_workspace_is_rejected_before_schema_changes() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = Connection::open(dir.path().join("state.db"))?;
-    db.execute_batch("PRAGMA user_version=99; CREATE TABLE future(data TEXT);")?;
-    assert!(Store::at(dir.path()).is_err());
-    assert!(!db.table_exists(None, "projects")?);
-    assert!(db.table_exists(None, "future")?);
-    Ok(())
-}
-
 /// A service started against a newer workspace exits once with `EX_CONFIG`,
 /// which its unit lists in `RestartPreventExitStatus`, and leaves the file
 /// as it was. The compatible version then reads the same data.

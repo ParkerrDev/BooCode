@@ -130,14 +130,10 @@ This bundle never enrolls devices or imports login material. It can resolve
 existing local secret references. Shared OAuth registrations need the original
 enrolled agent-sync service.
 
-Run `bin/check-device-sync mac` from the repository on Omarchy to test
-the two installed bundles. Use the Mac's SSH alias in place of `mac` if
-needed. Both hosts need Git, Python 3.11 or later for the TOML checks
-and a working `~/.local/bin/tasto`. The test creates its own temporary
-homes and private Git hub on the Mac, exercises conflicting manifest edits
-and verifies that paths and secret values stay local. It uses inert client
-executables to check the configuration writers. It leaves real accounts
-and their provider directories alone.
+The two-machine check, `bin/check-device-sync`, left the suite on
+December 13, 2026. Restore it from commit 20ef2c9 to exercise both
+installed bundles over SSH; `integrations/sync/tests/test_sync.py` covers
+the hub round trip, preserved local files and secret handling locally.
 
 ## Web chat and desktops
 

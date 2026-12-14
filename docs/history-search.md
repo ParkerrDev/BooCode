@@ -138,11 +138,9 @@ Both groups with inference were slower. Neither reproduced the full
 slowdown seen during the release checks. Background work by other
 processes and resource contention can still affect these times.
 
-Run `python3 -B tests/history_load.py` to verify the query order, build
-identities, timing samples and overlap. To repeat on the same build with
-the local model running, use
-`python3 -B tests/history_load.py --measure /tmp/p3-search-load.json`
-with a new path.
+The load harness, `tests/history_load.py`, left the suite on December 13,
+2026 because it measures machine timing rather than behavior. Restore it
+from commit 20ef2c9 to repeat the run.
 
 ## Narrower search query experiment
 
@@ -169,17 +167,9 @@ workload showed a consistent improvement in p95. The experiment also
 changed two things at once. Measure statement caching and the smaller
 query separately before adopting either.
 
-Use `python3 -B tests/history_scan.py` to check the recorded builds and
-recompute the table. For a new comparison, build the desktop tests with
-`cargo test --release --locked -p omarchycode-desktop --no-run` and save
-the test executable. Apply `git apply docs/history-scan.patch` in a scratch
-copy of the same source tree and repeat the build. Run the comparison
-with the installed CLI and two new output paths.
-
-```sh
-python3 -B tests/history_scan.py --measure "$BEFORE" "$EXPERIMENT" /tmp/search.json
-python3 -B tests/history_scan.py --load --measure "$BEFORE" "$EXPERIMENT" /tmp/search-load.json
-```
+The comparison harness, `tests/history_scan.py`, left the suite on
+December 13, 2026. Restore it from commit 20ef2c9 to recompute the table
+or measure a new pair of builds.
 
 ## Reproduction
 

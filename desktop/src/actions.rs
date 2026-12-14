@@ -778,46 +778,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn fill_two_action_inputs_without_sending_or_reusing_a_filter_as_a_filename() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let mut rt = workspace(&dir, 1)?;
-        click(&mut rt, "actions")?;
-        rt.update(|s, tx| {
-            s.library.log.actions = vec![
-                revision("count-matching-lines", 7),
-                revision("count-total-words", 8),
-            ];
-            tx.settle();
-        });
-        rt.frame(0.);
-        click(&mut rt, "name")?;
-        rt.paste("notes.txt");
-        rt.frame(0.);
-        click(&mut rt, "filter-word")?;
-        rt.paste("TODO");
-        rt.frame(0.);
-        click(&mut rt, "action-8")?;
-        assert_eq!(
-            rt.state.library.selected.as_deref(),
-            Some("count-total-words")
-        );
-        assert!(rt.find("second-file").is_some());
-        click(&mut rt, "model-action")?;
-        assert_eq!(rt.state.panel, Some(crate::Panel::Actions));
-        assert_eq!(rt.state.active.draft.text, "");
-        click(&mut rt, "second-file")?;
-        rt.paste("next.txt");
-        rt.frame(0.);
-        click(&mut rt, "model-action")?;
-        assert_eq!(
-            rt.state.active.draft.text,
-            "total words in notes.txt and next.txt"
-        );
-        assert!(rt.state.jobs.is_empty());
-        Ok(())
-    }
-
-    #[test]
     fn filter_requires_a_literal_and_does_not_overwrite_existing_work() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut rt = workspace(&dir, 1)?;

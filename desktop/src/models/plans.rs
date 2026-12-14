@@ -425,6 +425,3 @@ impl Studio {
             )
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -62,7 +62,6 @@ use the previous installation's CLI with its sibling `pbraincode-engine`.
 ```sh
 python3 -B tests/title_actions.py ~/.local/bin/p3code --pilot
 python3 -B tests/title_actions.py ~/.local/bin/p3code --model
-python3 -B tests/title_choices.py ~/.local/bin/p3code
 python3 -B tests/title_actions.py ~/.local/bin/p3code
 python3 -B tests/title_upgrade.py /path/to/previous/omarchycode ~/.local/bin/p3code
 python3 -B tests/action_learning_desktop.py ~/.local/bin/p3code /tmp/p3-title --title
@@ -95,5 +94,4 @@ selection used zero. Eight invalid title requests skipped inference.
 
 The median through selection and replay was 21.48 ms locally and 432.54 ms
 with confirmation. These timings include CLI startup during a workspace test
-run. They are separate from the full-title trials above. Run
-`bin/check-website` to verify the observed selections and token counts.
+run. They are separate from the full-title trials above.

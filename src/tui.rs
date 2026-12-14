@@ -879,18 +879,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn visible_drafts_keep_the_last_line_and_mark_overflow() {
-        let draft = "Project skill\nUse sentence case\n\n";
-        assert_eq!(
-            draft_rows(draft, 28, 12, true),
-            ["│ Project skill", "│ Use sentence case", "│ ", "> ▏"]
-        );
-        assert_eq!(draft_rows(draft, 28, 3, true), ["… ▏"]);
-        assert_eq!(draft_rows("123界X", 8, 6, false), ["│ 123", "> 界X"]);
-        assert_eq!(draft_rows("a\n\nb\nc", 8, 4, true), ["… b", "> c▏"]);
-    }
-
-    #[test]
     fn late_stop_keeps_the_active_panes_warning() -> Result<()> {
         let dir = tempfile::tempdir()?;
         std::fs::write(

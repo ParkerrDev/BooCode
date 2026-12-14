@@ -756,33 +756,24 @@ model, automatic polling, commit and PR ownership, retries and idle delivery.
 Run `bin/check-tool-streams ~/.local/bin/p3code` with Claude Code and
 OpenCode installed under /usr to check PR ownership, failure delivery,
 Claude cancellation and the no-tool path with isolated local models.
-Run `bin/check-pr-parity ~/.local/bin/p3code /path/to/t3code` against the
-[pinned T3 tests](docs/github.md#parity-checks) to replay the GitHub
-creation examples without executing their shell commands.
-For a live read-only check, `bin/check-actions-live ~/.local/bin/p3code`
-replays a recent public GitHub CLI failure in a disposable workspace.
-It requires a failed run among the latest 100 completed runs.
 
 `bin/check-knowledge ~/.local/bin/p3code` exercises installed pbrain
-with temporary project data. Use `bin/check-cross ~/.local/bin/p3code`
-on Linux with Bubblewrap, pbrain and bs installed for two-way reuse
-without external network access. The tests remove their provider before
-replaying a held-out file.
+with temporary project data.
 
 Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
 desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
 isolated terminal session, the integration checks and the Bend laws.
+It runs inside `bin/guard`: lower CPU and disk priority, and on Linux a
+20 GB memory ceiling, so a build or test cannot starve the desktop.
+`bin/test --rust-on mac` sends the Rust half (format, Clippy, Rust tests,
+the desktop UI check) to another machine through `bin/offload` and runs
+the Linux checks here at the same time.
 The [proof notes](proofs/README.md) map each abstract law to Rust regression
 tests and describe what the models leave out.
 On Linux with Bubblewrap, zstd and an installed Codex CLI under /usr, run
 `bin/check-agents target/release/omarchycode` to exercise four independent
 CLI processes in a network namespace against a local Responses test server.
-Append `--desktop` to drive the same four agents through Rune. With Brainshell
-installed and a local model serving tool calls on `127.0.0.1:8082/v1`, run
-`bin/check-brainshell target/release/omarchycode` to check cancellation,
-file reads and recovery using an isolated home and disposable project.
-The check uses the first model advertised by that server. Append `--desktop`
-to exercise the same model in Rune. Brainshell tool results appear live in
+Append `--desktop` to drive the same four agents through Rune. Brainshell tool results appear live in
 the pane and on the CLI's standard error stream. Conversation history and subsequent
 turns use the answer text without the timing footer. Run
 `p3code activity THREAD` to inspect the saved tool names and outcomes.

@@ -101,7 +101,7 @@ supplied the whole new rule. Approved skills went from 34 to 32 correct
 answers out of 36. The updated build missed four release titles. Three
 of those replies included extra commentary.
 
-In the [three new projects](../tests/skill_changes.py), only one part of
+In the three new projects, only one part of
 the rule changed. Shelf labels switched separators, one build status
 changed color and a contributor credit switched from a full given name
 to an initial. The written control had the complete rule each time. Both
@@ -116,13 +116,11 @@ the same machine. Review time and the cost of teaching and proposing a
 rule are separate from the time to use it.
 
 Run `bin/skill-results` to check the [raw observations](../website/skill-comparison.json),
-including teaching corrections and retries. For a new comparison, put each
-CLI beside its matching `pbraincode-engine` and supply an unused file.
-
-```sh
-python3 -B tests/skill_compare.py "$PREVIOUS_CLI" ~/.local/bin/p3code /tmp/skill-comparison.json
-python3 -B tests/skill_outputs.py ~/.local/bin/p3code
-```
+including teaching corrections and retries. The comparison harness,
+`tests/skill_compare.py`, left the suite on December 13, 2026 because it
+depends on a local model's output; restore it from commit 20ef2c9 for a
+new comparison. `python3 -B tests/skill_outputs.py ~/.local/bin/p3code`
+still checks the reply schema.
 
 ## Reproduce the checks
 

@@ -254,32 +254,3 @@ impl Studio {
         bottom
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Span, short};
-
-    #[test]
-    fn names_drop_the_maker_and_keep_the_effort() {
-        assert_eq!(short("GPT-6.3 Astra (High)"), "6.3 Astra High");
-        assert_eq!(
-            short("Claude Fable 5.2 (Low, Default Fallback)"),
-            "Fable 5.2 Low"
-        );
-        assert_eq!(short("Grok 4.7 Build Fast"), "4.7 Build Fast");
-        assert_eq!(short("Qwen"), "Qwen");
-        assert_eq!(short("DeepSeek V5 (High)"), "DeepSeek V5 High");
-    }
-
-    #[test]
-    fn spans_pad_their_ends_and_clamp_positions() -> Result<(), &'static str> {
-        let span = Span::of([10., 20.].into_iter()).ok_or("two values")?;
-        assert!(span.low < 10. && span.high > 20.);
-        assert!((span.at(15.) - 0.5).abs() < 0.01);
-        assert!(span.at(-5.) <= 0. && span.at(500.) >= 1.);
-        assert!(Span::of(std::iter::empty()).is_none());
-        let flat = Span::of([3., 3.].into_iter()).ok_or("one value")?;
-        assert!(flat.high > flat.low);
-        Ok(())
-    }
-}

@@ -197,40 +197,39 @@ message or undo file changes.
 
 ## Checks
 
-Run `cargo test --locked -p omarchycode-phone` and follow the
-[simulator instructions](../remote/README.md#reproduce-the-simulator-control-check).
-The simulator uses temporary projects and a loopback gateway. The
-interaction test compares conversation history before and after canceled
-sends, then checks for one new prompt and one reply. The second provider
-keeps a turn open so the test can stop it from the computer while the phone
-shows Prompts.
+Run `cargo test --locked -p omarchycode-phone`. The simulator walkthrough
+left the suite on December 13, 2026 (see
+[phone and two-machine checks](../remote/README.md#phone-and-two-machine-checks));
+the results below come from its last runs. It used temporary projects and
+a loopback gateway. The interaction test compared conversation history
+before and after canceled sends, then checked for one new prompt and one
+reply. The second provider kept a turn open so the test could stop it from
+the computer while the phone showed Prompts.
 
-Run `bin/check-phone --countdown-only` to make another client send
-during the countdown. The phone must keep its draft and the host must
-have no record of that prompt. Then the test closes the app mid-countdown,
-pairs again, waits past the deadline and checks that **Send now** adds
-the message once.
+The countdown check made another client send during the countdown.
+The phone kept its draft and the host had no record of that prompt. The
+test then closed the app mid-countdown, paired again, waited past the
+deadline and checked that **Send now** added the message once.
 
-Run `bin/check-phone --pending-only` with the simulator's stock photos
-to send from the desktop during a queued upload countdown. The test
-checks the host database, restarts the app, pairs again and checks Undo
-on a separate draft. It then sends that draft, takes back the first
-follow-up, sends its two JPEGs and verifies that the other message
-remains local. The [old composer](../website/images/queue-before.png)
+The pending check used the simulator's stock photos to send from the
+desktop during a queued upload countdown. It checked the host database,
+restarted the app, paired again and checked Undo on a separate draft. It
+then sent that draft, took back the first follow-up, sent its two JPEGs
+and verified that the other message remained local. The [old composer](../website/images/queue-before.png)
 could only queue the draft. The [new composer](../website/images/queue-restart.png)
 separates the draft from the paused queue. [Take back](../website/images/queue-photos.png)
 restores the attachments.
 
-Run `bin/check-phone --recovery-only` to stop the gateway while editing,
-restart the app and pair after a competing change. The test checks two
-conversations, canceling a discard, keeping both versions and a second
-restart with the composer still focused. It then disconnects and checks
-the original messages and prompt history. `bin/check-phone --draft-only`
-covers the conflict while the editor is open. The
+The recovery check stopped the gateway while editing, restarted the app
+and paired after a competing change. It checked two conversations,
+canceling a discard, keeping both versions and a second restart with the
+composer still focused. It then disconnected and checked the original
+messages and prompt history. A draft check covered the conflict while the
+editor was open. The
 [recovery record](phone-recovery-checks.json) separates the simulator
 from the physical iPhone checks.
 
-In the [three-client test](../remote/README.md#check-a-project-draft-on-three-clients),
+In the three-client test,
 the phone saved a shared draft, then kept a new message private through
 a restart. After a failed sync and a route change, **Project drafts**
 showed both offline edits. Removing one on the Mac left a single version.
@@ -240,7 +239,7 @@ change. The test used the iOS simulator and the installed builds on
 Omarchy and Mac. No messages or catalog prompts were created.
 
 On December 13, 2026 the iPhone 18 Pro Max simulator on iOS 27.2
-passed all ten focused scenarios. The [agent check](../tests/phone_agents.py)
+passed all ten focused scenarios. The agent check
 used the installed Omarchy gateway. It stopped one child, watched a second
 finish and checked two drafts while switching chats. The
 [test record](phone-recovery-checks.json) identifies each build.
@@ -266,14 +265,12 @@ provider kept working. It reordered two messages, saved one edit,
 canceled another and checked a separate unsent draft. It restarted the
 app, paired again and verified both stayed paused past the countdown. Resume
 delivered each exactly once and preserved the text still in the editor.
-Run `bin/check-phone --queue-only` to repeat it. Run
-`bin/check-phone --rewind-only` to check the retained history, live
-cancellation, paused queue and draft on return. The simulator used
-a decoded QR link and loopback HTTP. Run `bin/check-phone --files-only`
-on the six-photo stock simulator to check Files cancellation, selection,
-photo conversion recovery, Undo and a queued pair of JPEGs. The
-test edits the text, restarts, pairs again and checks for both files
-with the revised message after Resume.
+A rewind check covered the retained history, live cancellation, paused
+queue and draft on return. The simulator used a decoded QR link and
+loopback HTTP. A files check on the six-photo stock simulator covered
+Files cancellation, selection, photo conversion recovery, Undo and a
+queued pair of JPEGs. It edited the text, restarted, paired again and
+checked for both files with the revised message after Resume.
 The [release record](phone-files-checks.json) includes the boundary tests.
 Physical camera pairing, real network transitions and a
 hardware keyboard still need device checks.

@@ -117,21 +117,10 @@ overall accuracy. The description remains experimental.
 | Shared mobile terminal, held back | Skip | Skip | No matching phone terminal. |
 | Herdr preview documentation, held back | Skip | Skip | No client behavior changed in the sample. |
 
-`python3 -B tests/review_architecture.py --check` validates the recorded
-inputs and pair structure offline. On the original review host, use
-`--verify-samples` to match the model, saved decisions and commit sample
-hashes. To repeat the inference locally, use the following commands.
-Only the comparison contains the hashes and recommendations. The four
-temporary files also contain model prose. Outputs may vary between runs.
-
-```sh
-work=$(mktemp -d)
-python3 -B tests/review_architecture.py --replay --baseline > "$work/tuning-baseline.jsonl"
-python3 -B tests/review_architecture.py --replay > "$work/tuning-candidate.jsonl"
-python3 -B tests/review_architecture.py --replay --holdout --baseline > "$work/holdout-baseline.jsonl"
-python3 -B tests/review_architecture.py --replay --holdout > "$work/holdout-candidate.jsonl"
-python3 -B tests/review_architecture.py --compare "$work"
-```
+The replay harness, `tests/review_architecture.py`, left the suite on
+December 13, 2026 because its results follow the local model's output.
+Restore it from commit 20ef2c9 to validate the recorded inputs or repeat
+the inference.
 
 ### Four T3 reviews from December 13
 

@@ -24,7 +24,11 @@ pub fn open(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
     Ok(rt)
 }
 
+/// Click `id` where it rests. Animations finish first, so a page sliding in
+/// or a row moving to its new place never takes a click meant for another.
 pub fn click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
+    rt.settle_all();
+    rt.frame(0.);
     let (x, y) = rt
         .find(id)
         .with_context(|| format!("no element for {id}"))?;

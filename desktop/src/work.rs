@@ -237,13 +237,4 @@ impl State {
     pub fn ready(&self, id: i64) -> bool {
         matches!(self.expanded.get(&id), Some(Some(Ok(_))))
     }
-
-    #[cfg(test)]
-    pub fn has_read(&self, id: i64) -> bool {
-        let Some(Some(Ok(rows))) = self.expanded.get(&id) else {
-            return false;
-        };
-        rows.iter()
-            .any(|tool| tool.name == "read" && tool.state == ToolState::Completed)
-    }
 }

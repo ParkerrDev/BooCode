@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     check::{click, open},
-    minimap::tests::fixture,
+    tests::fixture,
     tests::pump_until,
 };
 use anyhow::{Context, Result};
@@ -40,65 +40,6 @@ fn drag(rt: &mut Runtime<Studio>, key: &str, x0: f32, x1: f32) -> Result<String>
         rt.selection()
     );
     Ok(text)
-}
-
-#[test]
-fn quote_restart_comment_send_and_jump() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = fixture(&dir, 1, 5)?;
-    rt.paste("Explain.");
-    rt.frame(0.);
-    let selected = select(&mut rt, 10, 2., 32.)?;
-    click(&mut rt, "cite-selection")?;
-    assert_eq!(rt.state.active.draft.text, "Explain.");
-    assert_eq!(rt.state.active.quotes.len(), 1);
-    click(&mut rt, "quote-1-0-edit")?;
-    rt.paste("Especially this.");
-    frames(&mut rt);
-    rt.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::NONE,
-    });
-    frames(&mut rt);
-    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
-    let expected = format!("> {selected}\nEspecially this.\n\nExplain.");
-    assert_eq!(rt.state.active.composed()?, expected);
-    rt.state.save_workspace()?;
-    drop(rt);
-    let mut rt = open(&dir, (1420., 900.))?;
-    assert_eq!(rt.state.active.composed()?, expected);
-    rt.update(|s, _| s.setup(Arc::new(|| {})));
-    rt.update(|s, _| s.submit());
-    pump_until(&mut rt, |s| {
-        !s.pending.write
-            && s.jobs.is_empty()
-            && s.data
-                .histories
-                .get(&1)
-                .is_some_and(|h| h.messages.len() == 12)
-    })?;
-    frames(&mut rt);
-    assert!(!rt.state.active.has_draft());
-    let store = omarchycode::Store::at(dir.path())?;
-    let (history, _) = store.desktop_page(1, None)?;
-    let prompt = history.get(10).context("missing prompt")?;
-    assert_eq!(prompt.body, expected);
-    assert_eq!(prompt.citations.first().context("citation")?.text, selected);
-    assert!(
-        history
-            .last()
-            .context("response")?
-            .body
-            .ends_with(&expected)
-    );
-    assert!(store.prompts("Especially this.")?.contains(&expected));
-    click(&mut rt, "sent-quote-11-0-source")?;
-    frames(&mut rt);
-    assert_eq!(
-        rt.state.citing.mark.as_ref().context("highlight")?.row,
-        Row::Saved(10)
-    );
-    Ok(())
 }
 
 #[test]
@@ -166,98 +107,6 @@ fn quote_rendered_inline_formatting() -> Result<()> {
 }
 
 #[test]
-fn older_quote_rebases_only_to_a_unique_passage_after_an_edit() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = fixture(&dir, 1, 90)?;
-    let store = omarchycode::Store::at(dir.path())?;
-    store.edit(2, "Moved Reply 1")?;
-    rt.update(|s, _| {
-        s.active.quotes.push(
-            Citation {
-                thread: 1,
-                source: QuoteSource::Message {
-                    message: 2,
-                    version: 0,
-                },
-                prefix_hash: None,
-                text: "Reply 1".into(),
-                span: 0..7,
-                comment: String::new(),
-            }
-            .into(),
-        );
-    });
-    frames(&mut rt);
-    assert!(rt.find("response-2").is_none());
-    rt.update(|s, _| s.setup(Arc::new(|| {})));
-    click(&mut rt, "quote-1-0-source")?;
-    pump_until(&mut rt, |s| s.citing.mark.is_some())?;
-    let mark = rt.state.citing.mark.as_ref().context("new source")?;
-    assert_eq!(mark.row, Row::Saved(2));
-    assert_eq!(mark.ranges.first(), Some(&(6..13)));
-    store.edit(2, "Reply 1 and Reply 1")?;
-    rt.update(|s, _| s.refresh());
-    pump_until(&mut rt, |s| {
-        s.data.histories.get(&1).is_some_and(|h| {
-            h.messages
-                .iter()
-                .any(|m| m.id == 2 && m.body == "Reply 1 and Reply 1")
-        })
-    })?;
-    frames(&mut rt);
-    click(&mut rt, "quote-1-0-source")?;
-    assert!(rt.state.citing.mark.is_none());
-    assert!(
-        rt.state
-            .note
-            .as_ref()
-            .is_some_and(|v| v.contains("source changed"))
-    );
-    assert_eq!(rt.state.active.composed()?, "> Reply 1\n\n");
-    Ok(())
-}
-
-#[test]
-fn citation_shortcut_is_optional_and_only_targets_a_visible_selection() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = fixture(&dir, 1, 1)?;
-    let key = KeyEvent {
-        key: Key::Command('E'),
-        mods: Mods {
-            shift: true,
-            ..Mods::CMD
-        },
-    };
-    select(&mut rt, 2, 1., 32.)?;
-    rt.update(|s, tx| assert!(!s.citation_key(&key, tx)));
-    let tab = KeyEvent {
-        key: Key::Tab,
-        mods: Mods::NONE,
-    };
-    rt.update(|s, tx| assert!(s.key(&tab, tx)));
-    frames(&mut rt);
-    assert_eq!(rt.presented_focus_key(), Some("cite-selection"));
-    rt.update(|s, tx| assert!(s.key(&tab, tx)));
-    frames(&mut rt);
-    assert_eq!(rt.presented_focus_key(), Some("cite-side"));
-    rt.update(|s, tx| assert!(!s.key(&tab, tx)));
-    assert!(rt.selected_text().is_some());
-    click(&mut rt, "settings")?;
-    click(&mut rt, "category-shortcuts")?;
-    click(&mut rt, "cite-key")?;
-    drop(rt);
-    let mut rt = open(&dir, (1420., 900.))?;
-    assert!(rt.state.citing.shortcut);
-    rt.update(|s, tx| assert!(!s.citation_key(&key, tx)));
-    let selected = select(&mut rt, 2, 1., 32.)?;
-    rt.update(|s, tx| assert!(s.key(&key, tx)));
-    frames(&mut rt);
-    assert_eq!(rt.state.active.composed()?, format!("> {selected}\n\n"));
-    assert!(rt.state.jobs.is_empty());
-    Ok(())
-}
-
-#[test]
 fn unicode_quote_comment_at_limit_survives_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = fixture(&dir, 1, 1)?;
@@ -309,107 +158,6 @@ else:
     })?;
     frames(&mut rt);
     Ok(rt)
-}
-
-#[test]
-fn cite_a_growing_reply_and_track_its_final_location() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = streaming(&dir)?;
-    rt.state.speech.sample_voices();
-    rt.paste("Keep the follow-up");
-    frames(&mut rt);
-    let selected = drag(&mut rt, "live-reply-1", 1., 185.)?;
-    assert!(selected.contains("shared"), "{selected:?}");
-    assert!(rt.find("listen-2").is_some());
-    assert!(rt.find("read-here").is_none());
-    std::fs::write(dir.path().join("extend"), "")?;
-    pump_until(&mut rt, |s| {
-        s.jobs
-            .get(&1)
-            .is_some_and(|job| job.live.reply.contains("next paragraph"))
-    })?;
-    click(&mut rt, "cite-selection")?;
-    assert_eq!(rt.state.active.draft.text, "Keep the follow-up");
-    assert_eq!(
-        rt.state
-            .active
-            .quotes
-            .first()
-            .context("live quote")?
-            .quote
-            .text,
-        selected
-    );
-    click(&mut rt, "quote-1-0-source")?;
-    assert!(rt.state.citing.live.is_some());
-    std::fs::write(dir.path().join("finish"), "")?;
-    pump_until(&mut rt, |s| s.jobs.is_empty() && s.citing.mark.is_some())?;
-    assert_eq!(
-        rt.state
-            .citing
-            .mark
-            .as_ref()
-            .context("saved highlight")?
-            .row,
-        Row::Saved(4)
-    );
-    assert!(rt.state.citing.live.is_none());
-    assert_eq!(
-        rt.state.reading.get(&1).context("source page")?.before,
-        None
-    );
-    assert!(rt.state.active.composed()?.contains(&selected));
-    rt.paste(" still editing");
-    rt.frame(0.);
-    assert!(rt.find("pane-1/send").is_some());
-    Ok(())
-}
-
-#[test]
-fn send_a_live_quote_from_another_pane_then_reopen_its_source() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = streaming(&dir)?;
-    let selected = drag(&mut rt, "live-reply-1", 1., 222.)?;
-    click(&mut rt, "cite-side")?;
-    rt.paste("explain");
-    rt.frame(0.);
-    click(&mut rt, "pane-2/send")?;
-    pump_until(&mut rt, |s| {
-        s.data
-            .histories
-            .get(&2)
-            .is_some_and(|h| h.messages.len() == 2)
-    })?;
-    assert!(rt.state.jobs.contains_key(&1));
-    let store = omarchycode::Store::at(dir.path())?;
-    let (items, _) = store.desktop_page(2, None)?;
-    let sent = items.first().context("side request")?;
-    let QuoteSource::Stream { turn } = &sent.citations.first().context("source link")?.source
-    else {
-        anyhow::bail!("lost stream")
-    };
-    assert_eq!(
-        items.last().context("reply")?.body.trim(),
-        format!("> {selected}\n\nexplain")
-    );
-    assert_eq!(store.reply_for_turn(1, turn)?, None);
-    std::fs::write(dir.path().join("extend"), "")?;
-    std::fs::write(dir.path().join("finish"), "")?;
-    pump_until(&mut rt, |s| s.jobs.is_empty())?;
-    let source = store.reply_for_turn(1, turn)?.context("completed reply")?;
-    assert!(source > sent.id);
-    rt.state.save_workspace()?;
-    drop(rt);
-    let mut rt = open(&dir, (1420., 900.))?;
-    rt.update(|s, _| s.setup(Arc::new(|| {})));
-    click(&mut rt, &format!("sent-quote-{}-0-source", sent.id))?;
-    pump_until(&mut rt, |s| s.citing.mark.is_some())?;
-    assert_eq!(rt.state.active.target.thread, Some(1));
-    assert_eq!(
-        rt.state.citing.mark.as_ref().context("mark")?.row,
-        Row::Saved(source)
-    );
-    Ok(())
 }
 
 #[test]

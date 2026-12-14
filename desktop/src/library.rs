@@ -443,10 +443,3 @@ impl Studio {
         }
     }
 }
-
-#[cfg(test)]
-impl Library {
-    pub fn has_preview(&self) -> bool {
-        !self.preview.is_empty() && !self.busy
-    }
-}

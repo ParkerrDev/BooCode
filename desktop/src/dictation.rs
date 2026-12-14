@@ -86,12 +86,6 @@ impl State {
         }
     }
 
-    /// Use these programs instead of looking on PATH.
-    #[cfg(test)]
-    pub fn use_tools(&mut self, record: PathBuf, transcribe: PathBuf) {
-        self.tools = Discovery::Found(Tools { record, transcribe });
-    }
-
     pub fn available(&self) -> bool {
         matches!(self.tools, Discovery::Found(_))
     }

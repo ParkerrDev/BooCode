@@ -9,9 +9,8 @@ The Netlify project keeps the name `pbraincode` so existing links still work. Pu
 ## Local checks
 
 The testing section shows 26 laws across the two Bend files in `bin/test`.
-Run the verdicts before updating the count. `bin/check-website` checks
-declarations, links and named Rust cases against the
-[regression table](../proofs/README.md). The four queue laws model one
+Run the verdicts before updating the count, and keep the
+[regression table](../proofs/README.md) in step with the named Rust cases. The four queue laws model one
 countdown under the assumptions listed there.
 
 In [Undo send](../website/index.html#undo-example), queue a follow-up
@@ -21,19 +20,17 @@ used disposable provider processes on the desktop and in two terminals.
 The animation illustrates that behavior. The [release checks](escape-checks.json)
 record which builds ran the tests.
 
-Run `bin/check-website` with Python 3.10 or later and Node.js. It validates both pages, local assets and fragments, checks JavaScript syntax, recalculates the chart bars from [measurements.json](../website/measurements.json), [desktop input observations](../website/desktop-input.jsonl) and [terminal input observations](../website/e3-terminal.jsonl) and compares the test count to the recorded run. It works offline.
-
-On Omarchy, run `bin/check-website-ui` with agent-ws, Chromium, Node.js and playwright-core installed. The script also recognizes the copy of playwright-core installed with the system Playwright CLI. Set `CHROMIUM` to use a different Chromium executable. The [browser check](../tests/website.cjs) opens a private desk, loads the local site with reduced motion and remote requests blocked, and checks for overflow from 320 to 1920 pixels. It exercises all six selections in each interactive comparison, the arrow keys and accessible labels. It also types into the word counter, verifies the learning diagram, scrolls through the four poses of Boo and exercises reduced motion. When WebGL is available it dispatches a context loss event and verifies the software renderer draws visible pixels. The command prints the directory with both screenshot sizes and closes the desk.
+The scripted site checks, `bin/check-website` and `bin/check-website-ui`,
+left the suite on December 13, 2026. Restore them from commit 20ef2c9 to
+recompute the published chart bars or test the layout at every width.
 
 For a visual check, scroll through the portrait, follow **Try an Action**, change the note and follow the link to the learning diagram. The count should match in both places. Open the menu on a short screen. Use the arrow keys to move through chart choices. The tool names in the comparison table should open the corresponding measurements. Check the page with reduced motion and with WebGL disabled.
 
 The [agent tree example](../website/index.html#phone-agents) uses
 three captures of a simulator connected to the installed Linux gateway.
-Run `P3_PHONE_SHOTS="$directory" python3 -B tests/phone_agents.py` with
-an existing private output directory. The site uses the family, folded
-and stopped images. The scenario keeps a sibling job running, checks
-its turn on the computer and reopens two unsent drafts. The browser
-check covers each image and its caption at three widths.
+The site uses the family, folded and stopped images. The scenario kept a
+sibling job running, checked its turn on the computer and reopened two
+unsent drafts.
 
 ## Actions and the workspace
 

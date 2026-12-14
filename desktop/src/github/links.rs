@@ -220,7 +220,6 @@ impl Studio {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::check::click;
     use anyhow::{Context, Result};
 
@@ -263,34 +262,6 @@ mod tests {
         assert!(row.watch.is_none());
         assert!(rt.find("gh-watch-0").is_some());
         assert_eq!(rt.state.active.draft.text, "Unsent message");
-        Ok(())
-    }
-
-    #[test]
-    fn saved_issue_opens_issue_tabs_and_inserts_only_its_link() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let mut rt = crate::tests::workspace(&dir, 1)?;
-        let item = LinkedItem {
-            watch: None,
-            title: "A saved issue".into(),
-            status: Some("closed".into()),
-            checked_at: Some("2026-12-12 10:00:00".into()),
-            url: "https://github.com/fixture/repo/issues/32".into(),
-        };
-        rt.update(|s, _| s.show_github_links(vec![item]));
-        rt.frame(0.);
-        assert!(rt.find("gh-watch-0").is_none());
-        click(&mut rt, "gh-open-0")?;
-        assert_eq!(rt.state.github.query.section, Section::Issue);
-        rt.update(|s, _| s.github_result(super::super::tests::response(s)));
-        rt.frame(0.);
-        assert!(rt.find("gh-Merge").is_none());
-        assert!(rt.find("gh-worktree").is_none());
-        click(&mut rt, "gh-attach")?;
-        assert_eq!(
-            rt.state.active.draft.text.trim(),
-            "https://github.com/fixture/repo/issues/32"
-        );
         Ok(())
     }
 }

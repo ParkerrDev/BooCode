@@ -100,24 +100,13 @@ removes the suffix. For example, choosing `very-quick` on `lab/neon` saves
 `lab/neon#very-quick` with no separate effort flag. Reordering the list
 keeps the selected name. Removing a pending choice requires a fresh pick.
 
-Run `python3 -B tests/opencode_catalog.py` on Omarchy to start two
-disposable connections with the same model name, select a newly discovered
-variant in Rune and check the actual request at a loopback server. These
-are synthetic connections inside one OpenCode installation. Separate
-OpenCode login homes are still unsupported. A second home timed out when
-querying the shared service, and the standalone API returned no metadata.
-
-To check the installed desktop and OpenCode v2.5.1, start with an unused
-directory on Omarchy. The [test](../tests/opencode_variant.py) needs
-Pillow, Bubblewrap and the agent workspace. It chooses a preset, checks
-that no message was sent, closes the window and reads the same thread
-from the CLI. A local [compatible provider](https://opencode.ai/docs/providers/)
-in an isolated network receives the explicit test request. The test
-distinguishes OpenCode's title requests from assistant turns.
-
-```sh
-python3 -B tests/opencode_variant.py ~/.local/bin/p3code /tmp/p3-variants
-```
+The OpenCode variant checks, `tests/opencode_catalog.py` and
+`tests/opencode_variant.py`, left the suite on December 13, 2026 because
+they need an installed OpenCode, Bubblewrap and agent desks. They used
+synthetic connections inside one OpenCode installation. Separate OpenCode
+login homes are still unsupported: a second home timed out when querying
+the shared service, and the standalone API returned no metadata. Restore
+the checks from commit 20ef2c9 to repeat them.
 
 ## Local checks
 

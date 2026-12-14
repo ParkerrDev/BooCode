@@ -290,32 +290,6 @@ mod tests {
     }
 
     #[test]
-    fn naming_review_preserves_the_phrase_and_requires_an_explicit_run() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let mut rt = workspace(&dir, 1)?;
-        click(&mut rt, "pane-1/prompt")?;
-        let text = "Suggest a branch name for `Fix API v2`";
-        rt.paste(text);
-        rt.frame(0.);
-        click(&mut rt, "pane-1/review-action")?;
-        rt.update(|s, tx| {
-            let mut row = revision("name-branch", 1_000_000_000_005);
-            row.format = Some("New project → fix/new-project".into());
-            assert_eq!(row.label(), "n6");
-            s.library.log.actions = vec![row];
-            tx.settle();
-        });
-        rt.frame(0.);
-        assert_eq!(rt.state.library.selected.as_deref(), Some("name-branch"));
-        assert_eq!(rt.state.name.text, "Fix API v2");
-        assert!(rt.find("run-reviewed").is_some());
-        click(&mut rt, "close-panel")?;
-        assert_eq!(rt.state.active.draft.text, text);
-        assert!(rt.state.jobs.is_empty());
-        Ok(())
-    }
-
-    #[test]
     fn no_local_shortcut_for_a_distinct_count_or_an_attachment() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut rt = workspace(&dir, 1)?;

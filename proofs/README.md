@@ -27,7 +27,7 @@ The tests exercise the actual storage and process boundaries.
 | changed_turn_prevents_rewind | A mismatch preserves the original turn and creates no branch. | [rewind_preview_expires_after_new_turn_or_edit_even_when_text_is_restored](../tests/workspace.rs) |
 | unowned_live_turn_prevents_rewind | A live turn without stop permission stays active even with a matching request. | [rewind_can_only_interrupt_an_owned_matching_turn](../remote/src/tests.rs) |
 | finished_rewind_keeps_exact_prefix | The branch contains precisely the earlier messages. The original includes the request and reply. | [rewind_keeps_the_original_but_sends_only_the_earlier_context](../tests/workspace.rs) and [rewind_preserves_only_earlier_attachments_without_sending_them_again](../tests/attachments.rs) |
-| live_rewind_stops_and_parks_original_queue | A permitted live rewind marks the source as stopping and keeps the original queue paused with its draft. | [rewind_of_a_running_first_turn_does_not_leak_the_title_or_wait_for_a_reply](../tests/workspace.rs), [terminal](../tests/terminal.py) and [phone](../bin/check-phone) |
+| live_rewind_stops_and_parks_original_queue | A permitted live rewind marks the source as stopping and keeps the original queue paused with its draft. | [rewind_of_a_running_first_turn_does_not_leak_the_title_or_wait_for_a_reply](../tests/workspace.rs), [terminal](../tests/terminal.py) and phone |
 
 The receipt model considers one request in one direction between two
 workspaces. It assumes unique identifiers, a checked predecessor and a
@@ -52,7 +52,7 @@ send. The next countdown requires a new opportunity. The model assumes
 an accurate destination comparison and treats a successful gateway write
 and acknowledgment as one step. The independent editor represents the
 draft at the time of a timer event. Ordinary unsaved drafts are lost on
-process exit. The [simulator test](../bin/check-phone) types a new draft
+process exit. The simulator test types a new draft
 after reconnecting and checks it again after both deliveries.
 
 [Revisions](revisions.bend) assumes a successful write and no concurrent edit.

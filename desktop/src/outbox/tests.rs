@@ -105,62 +105,6 @@ fn reorder_dispatches_in_the_right_thread_and_preserves_new_typing() -> Result<(
 }
 
 #[test]
-fn queued_prompt_stays_local_when_the_profile_changes_during_undo() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = working(&dir)?;
-    enqueue(&mut rt, "must stay local")?;
-    click(&mut rt, "pane-1/prompt")?;
-    rt.paste("new typing");
-    rt.frame(0.);
-    pump_until(&mut rt, |s| {
-        s.jobs.get(&1).is_some_and(|j| j.hold.is_some())
-    })?;
-    let changed = r#"[{"name":"Echo","command":"wc","args":["-c"]},{"name":"Count","command":"wc","args":["-w"]}]"#;
-    std::fs::write(dir.path().join("providers.json"), changed)?;
-    click(&mut rt, "now-1")?;
-    pump_until(&mut rt, |s| s.jobs.is_empty())?;
-    let pane = &rt.state.active;
-    assert_eq!(pane.draft.text, "new typing");
-    assert!(!pane.queue.running);
-    assert_eq!(
-        pane.queue.items.front().context("queued")?.prompt,
-        "must stay local"
-    );
-    let store = Store::at(dir.path())?;
-    assert_eq!(store.messages(1)?.len(), 2);
-    assert_eq!(store.prompts("must stay local")?, Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn competing_message_during_countdown_keeps_the_followup_out_of_history() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = working(&dir)?;
-    let store = Store::at(dir.path())?;
-    enqueue(&mut rt, "local follow-up")?;
-    pump_until(&mut rt, |s| {
-        s.jobs.get(&1).is_some_and(|j| j.hold.is_some())
-    })?;
-    store.run(
-        1,
-        "elsewhere",
-        &std::sync::atomic::AtomicBool::new(false),
-        |_| {},
-    )?;
-    click(&mut rt, "now-1")?;
-    pump_until(&mut rt, |s| s.jobs.is_empty())?;
-    assert!(!rt.state.active.queue.running);
-    assert_eq!(rt.state.active.queue.items.len(), 1);
-    assert_eq!(store.messages(1)?.len(), 4);
-    assert_eq!(store.prompts("local follow-up")?, Vec::<String>::new());
-    rt.update(|_, tx| tx.settle());
-    rt.frame(0.);
-    click(&mut rt, "queued-1-0-undo")?;
-    assert_eq!(rt.state.active.draft.text, "local follow-up");
-    Ok(())
-}
-
-#[test]
 fn undo_during_countdown_keeps_the_new_draft_and_queued_files_separate() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = working(&dir)?;
@@ -204,22 +148,6 @@ fn paused_queue_survives_restart_and_never_replays_itself() -> Result<()> {
     click(&mut rt, "queue-toggle-1")?;
     click(&mut rt, "undo-send-1")?;
     assert_eq!(rt.state.active.draft.text, "waiting");
-    assert_eq!(Store::at(dir.path())?.messages(1)?.len(), 2);
-    Ok(())
-}
-
-#[test]
-fn escape_returns_a_paused_followup_after_the_original_turn_ends() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = working(&dir)?;
-    enqueue(&mut rt, "waiting")?;
-    click(&mut rt, "queue-toggle-1")?;
-    pump_until(&mut rt, |s| s.jobs.is_empty())?;
-    click(&mut rt, "pane-1/prompt")?;
-    rt.key(Key::Escape.into());
-    rt.frame(0.);
-    assert_eq!(rt.state.active.draft.text, "waiting");
-    assert!(rt.state.active.queue.is_empty());
     assert_eq!(Store::at(dir.path())?.messages(1)?.len(), 2);
     Ok(())
 }

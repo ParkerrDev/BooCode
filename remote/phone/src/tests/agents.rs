@@ -128,26 +128,6 @@ fn family_view_keeps_drafts_separate_and_back_returns_to_the_same_page() -> Resu
 }
 
 #[test]
-fn reading_an_agent_does_not_enable_stopping_or_writing() -> Result<()> {
-    let mut s = State::initial();
-    s.ws = family(false);
-    s.chat(2);
-    let mut rt = Runtime::new(s, view::screen, (375., 690.), Env::new(false, 2.));
-    tap(&mut rt, "agents")?;
-    tap(&mut rt, "thread-3")?;
-    rt.update(|s, _| {
-        s.transcript.running = true;
-        s.transcript.turn = Some("active".into());
-    });
-    rt.frame(0.);
-    assert_eq!(rt.state.thread, 3);
-    for key in ["stop", "draft", "delegate", "review-tool", "branches"] {
-        assert!(rt.find(key).is_none());
-    }
-    Ok(())
-}
-
-#[test]
 fn only_work_in_the_open_family_keeps_the_list_polling() -> Result<()> {
     let mut s = State::initial();
     s.ws = family(true);

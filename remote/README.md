@@ -469,99 +469,23 @@ Run `cargo test -p omarchycode-remote -p omarchycode-phone` and
 `cargo clippy -p omarchycode-remote -p omarchycode-phone --all-targets --no-deps -- -D warnings`.
 Tests use temporary stores and local programs without contacting providers.
 
-### Reproduce the simulator control check
+### Phone and two-machine checks
 
-Start the simulator, run the simulator test command above, and leave the
-app on **Pair your computer**. From this repository run the following commands.
+`bin/check-phone`, `tests/phone_trio.py`, `bin/check-lan` and
+`tests/paired_recovery.py` drove the iPhone simulator or a second machine
+over SSH with fixed waits. They left the suite on December 13, 2026; the
+[recorded results](../docs/phone-recovery-checks.json) stay. Restore them
+from commit 20ef2c9 to repeat a walkthrough. The rules they exercised run
+in the Rust tests under `remote/src/tests` and `remote/phone/src/tests`.
 
-```sh
-cargo build --locked -p omarchycode -p omarchycode-desktop -p omarchycode-remote
-bin/check-phone
-```
-
-The [release title checks](../docs/phone-recovery-checks.json) use this
-package selection for the general walkthrough and every focused
-`bin/check-phone` run. The [previous release](../docs/phone-agent-release/phone-recovery-checks.json)
-used this build for Photos and `cargo build --workspace --locked` for the
-other cases. Including the phone crate changes the gateway's dependency
-features. Finish each build before running its check.
-
-The check uses the QR path. Run it with ImageMagick and ZBar
-available. It decodes a generated code, opens the invitation in the
-simulator and checks that cancellation creates no grant. It then confirms
-pairing and runs the same conversation checks. The loopback simulator test
-does not exercise a physical iPhone's HTTPS trust settings.
-
-The check uses only the virtual phone and a temporary loopback gateway on
-port 27128. It verifies conflict rejection, refresh, undo, prompt insertion,
-saving a project draft, removing and restoring it, sending, delegation
-to a second fixture, independent cancellation and disconnect. Run
-`bin/check-phone --queue-only` to check Undo, reordering, saving
-and canceling edits, restarting the app, pairing again, resuming and
-preserving a separate draft.
-Run `bin/check-phone --countdown-only` to check a competing turn, a
-restart during Undo and a single delivery after pairing again. Run
-`bin/check-phone --recovery-only` for offline recovery across two chats,
-or `bin/check-phone --draft-only` for a conflicting project draft.
-Run `bin/check-phone --rewind-only` to test a completed turn and
-an in-progress turn with an unsent draft and a queued follow-up.
-Run `bin/check-phone --live-only` to see a local test provider stream text,
-finish a tool and request a file write. It checks both decisions, draft
-retention and a late response after a desktop denial. For a repeatable
-gateway timing without the simulator, run
+For a repeatable gateway timing without the simulator, run
 `python3 tests/phone_review.py target/release/omarchycode --runs 20`.
 This uses two loopback listeners and a disposable project.
-Use `bin/check-phone --files-only` on a fresh iOS 27.2 simulator with
-the six stock photos. It opens the native file and photo pickers and
-checks Undo, local copies, queue recovery and stored JPEGs against the
-disposable gateway. Keep personal photos off this test simulator.
-Use `bin/check-phone --pending-only` with those same stock photos to
-exercise a competing desktop send, a restart and individual recovery of
-paused follow-ups with files. See [the composer](../docs/phone-composer.md#when-another-device-sends-first).
-Temporary data and the key are discarded on exit. Stop a
-simulator started for this check with `simbox native stop iphone18max`.
 
-### Check a project draft on three clients
-
-With the simulator at **Pair your computer**, run
-`python3 -B tests/phone_trio.py mac`. The test uses the installed
-`~/.local/bin/p3code` on Omarchy and an already trusted Mac SSH host.
-It creates temporary workspaces and pairs the simulator for control and
-the Mac for sync. It never opens the regular app database.
-
-The phone saves a shared draft and starts a second private message.
-Both computers edit the saved draft offline. After interrupting the
-first sync and switching SSH tunnels, the test pairs the phone again.
-It opens the project drafts on the phone after each change and compares
-the displayed versions with both computers. It checks removal and Undo
-from the Mac, then a deletion racing a new edit. Each step must keep
-the private text in the phone editor and the prompt catalog empty.
-
-To test on a computer without the simulator, use
+To test delivery on one computer, use
 `python3 -B tests/phone_delivery.py ~/.local/bin/p3code --runs 20`.
 Two local gateways try to deliver different messages based on the
 same chat. The check requires one saved prompt and one provider call.
 It also retries after discarding a receipt, edits the latest reply and
 changes provider settings. Each stale request must stay out of the chat.
 
-### Verify across a private LAN
-
-With both local user installs present and a trusted SSH alias for the paired
-Mac, run `bin/check-lan mac` from strixy. It starts a loopback-only gateway
-over an encrypted SSH reverse forward and creates disposable workspaces.
-It uses test prompts, local providers and a read-only GitHub fixture.
-Both machines queue the same run. After the host delivers it and syncs,
-the peer checks that its next offline turn omits the alert. The peer
-receives a single-use test key through stdin. The test checks both directions
-of catalog exchange, offline writes, a failed offline sync, restart, independent
-preference changes, duplicate delivery, remote task control and key revocation.
-The tunnel and gateway close after the check. It leaves the ordinary
-workspaces and remote-access settings unchanged.
-
-Run `python3 tests/paired_recovery.py mac` for the interrupted settings
-check. It uses the same tools and disposable data. A test database trigger
-interrupts the Mac immediately after Linux accepts a change. Both computers
-hold pending writes while the test switches SSH forwards. The test restarts
-the gateway, checks edits and deletions, times repeated syncs, exercises a
-conflict, restores the original route and revokes access. Both routes use
-the same LAN.

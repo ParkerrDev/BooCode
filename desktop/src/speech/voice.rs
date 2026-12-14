@@ -13,8 +13,6 @@ pub(super) enum Source {
     Apple(Option<String>),
     Espeak(PathBuf),
     Piper(PathBuf, PathBuf),
-    #[cfg(test)]
-    Test(PathBuf),
 }
 
 #[derive(Clone, Debug)]
@@ -59,12 +57,6 @@ impl Voice {
                     .arg(output);
                 cmd
             }
-            #[cfg(test)]
-            Source::Test(path) => {
-                let mut cmd = Command::new(path);
-                cmd.arg("prepare").arg(output);
-                cmd
-            }
         }
     }
 
@@ -78,12 +70,6 @@ impl Voice {
     }
 
     pub(super) fn player(&self, audio: &Path) -> Result<Command> {
-        #[cfg(test)]
-        if let Source::Test(exe) = &self.source {
-            let mut cmd = Command::new(exe);
-            cmd.arg("play").arg(audio);
-            return Ok(cmd);
-        }
         let player = if matches!(self.source, Source::Apple(_)) || cfg!(target_os = "macos") {
             "/usr/bin/afplay"
         } else if Path::new("/usr/bin/pw-play").is_file() {

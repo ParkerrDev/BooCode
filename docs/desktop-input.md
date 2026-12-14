@@ -82,7 +82,7 @@ the composer changes from empty to the exact phrase to the phrase
 followed by one lowercase w. The runner closes its private desk.
 
 To verify the published figures, run `bin/input-results
-website/desktop-input.jsonl --verify` and `bin/check-website`. The
+website/desktop-input.jsonl --verify`. The
 [build manifest](desktop-input-build.json) identifies the local binary.
 The checker requires a complete group of pairs in the recorded order.
 The [regressions](../tests/desktop_results.py) include a slower p95

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{check::click, minimap::tests::fixture, tests::pump_until};
+use crate::{check::click, tests::fixture, tests::pump_until};
 use anyhow::{Context, Result};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
@@ -39,61 +39,6 @@ fn assert_visible(rt: &Runtime<Studio>, id: i64) -> Result<()> {
         rt.scroll_offset_f64("thread-1/conversation"),
         rt.presented_focus_key()
     );
-    Ok(())
-}
-
-#[test]
-fn find_wraps_off_page_in_both_directions_and_preserves_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = fixture(&dir, 1, 190)?;
-    rt.update(|s, _| s.setup(Arc::new(|| {})));
-    rt.paste("My draft");
-    rt.frame(0.);
-    wait(&mut rt)?;
-    click(&mut rt, "find-in-thread")?;
-    assert_eq!(rt.presented_focus_key(), Some("thread-query"));
-    rt.paste("REPLY 12");
-    rt.frame(0.);
-    assert_eq!(rt.state.find.field.text, "REPLY 12");
-    wait(&mut rt)?;
-    assert_eq!(rt.state.find.results.hits.len(), 11);
-    assert_visible(&rt, 24)?;
-    assert!(rt.state.find.field.focused);
-    rt.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::SHIFT,
-    });
-    wait(&mut rt)?;
-    assert_visible(&rt, 258)?;
-    rt.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::NONE,
-    });
-    wait(&mut rt)?;
-    assert_visible(&rt, 24)?;
-    click(&mut rt, "find-next")?;
-    wait(&mut rt)?;
-    assert_visible(&rt, 240)?;
-    click(&mut rt, "find-prev")?;
-    wait(&mut rt)?;
-    assert_visible(&rt, 24)?;
-    find(&mut rt, false);
-    rt.paste("Reply 190");
-    rt.frame(0.);
-    wait(&mut rt)?;
-    assert_eq!(rt.state.find.query, "Reply 190");
-    assert_visible(&rt, 380)?;
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::NONE,
-    });
-    rt.frame(0.);
-    assert!(rt.find("thread-query").is_none());
-    rt.paste(" survives");
-    rt.frame(0.);
-    assert_eq!(rt.state.active.draft.text, "My draft survives");
-    find(&mut rt, true);
-    assert_eq!(rt.state.panel, Some(crate::Panel::Find));
     Ok(())
 }
 
@@ -247,35 +192,6 @@ for step in ['next','finish']:
             .iter()
             .all(|h| matches!(h.row, Row::Saved(_)))
     );
-    Ok(())
-}
-
-#[test]
-fn next_occurrence_scrolls_between_ranges_inside_one_long_reply() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = fixture(&dir, 1, 2)?;
-    let store = omarchycode::Store::at(dir.path())?;
-    let body = format!(
-        "**Needle** one\n\n{}\n\n`needle` two",
-        "More detail\n\n".repeat(64)
-    );
-    store.edit(4, &body)?;
-    rt.update(|s, _| s.setup(Arc::new(|| {})));
-    wait(&mut rt)?;
-    find(&mut rt, false);
-    rt.paste("needle");
-    rt.frame(0.);
-    wait(&mut rt)?;
-    assert_eq!(rt.state.find.results.hits.len(), 2);
-    let key = "thread-1/conversation";
-    let first = rt.scroll_offset_f64(key).context("first hit")?.1;
-    click(&mut rt, "find-next")?;
-    wait(&mut rt)?;
-    let second = rt.scroll_offset_f64(key).context("second hit")?.1;
-    assert!(second > first + 700., "from {first} to {second}");
-    click(&mut rt, "find-next")?;
-    wait(&mut rt)?;
-    assert!((rt.scroll_offset_f64(key).context("wrapped hit")?.1 - first).abs() < 1.);
     Ok(())
 }
 

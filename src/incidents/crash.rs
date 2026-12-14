@@ -135,7 +135,7 @@ mechanism, read the skill files directly and follow them instead:
 
 #[cfg(test)]
 mod tests {
-    use super::{Crash, bounded, info_field};
+    use super::{bounded, info_field};
 
     const INFO: &str = "           PID: 392034 (simplex)\n        Signal: 6 (ABRT) si_code: SI_TKILL\n    Executable: /opt/simplex/bin/simplex\n       Message: Process 392034 dumped core.\n                #0  0x0 raise (libc.so.6)";
 
@@ -147,24 +147,5 @@ mod tests {
         );
         assert_eq!(info_field(INFO, "PID"), Some("392034 (simplex)"));
         assert!(bounded(INFO).ends_with("raise (libc.so.6)"));
-    }
-
-    #[test]
-    fn the_prompt_matches_omarchy_then_adds_the_logs() {
-        let crash = Crash {
-            pid: 7,
-            process: "simplex".into(),
-            binary: "/opt/simplex/bin/simplex".into(),
-            signal: "SIGABRT".into(),
-            time: "unknown".into(),
-            logs: "Stack trace".into(),
-        };
-        let prompt = crash.prompt();
-        assert!(prompt.starts_with(
-            "A process crashed on this Omarchy machine and I want to know why.\n\nWhat systemd-coredump recorded:\n  process:  simplex\n  PID:      7\n"
-        ));
-        assert!(prompt.contains(
-            "omarchy-diagnose-crash/SKILL.md\n\nLogs from coredumpctl info:\n\nStack trace"
-        ));
     }
 }

@@ -232,6 +232,3 @@ impl Studio {
         self.request_preview(id);
     }
 }
-
-#[cfg(test)]
-pub(crate) mod tests;

@@ -393,60 +393,7 @@ impl Studio {
         let c = self.data.colors;
         let mut list = col().gap(2.);
         for (index, a) in accounts.iter().enumerate().take(32) {
-            let detail = match (&a.plan, a.signed_in) {
-                (_, false) => "Signed out".to_owned(),
-                (Some(plan), true) if a.status == "Current" => plan.clone(),
-                (Some(plan), true) => format!("{plan} · {}", a.status),
-                (None, true) if a.status == "Current" => String::new(),
-                (None, true) => a.status.clone(),
-            };
-            let mut line = row()
-                .key(format!("limits-row-{}", a.name))
-                .h(36.)
-                .gap(10.)
-                .center_y()
-                .child(badge(c, index))
-                .child(
-                    text(a.name.clone())
-                        .font(LABEL)
-                        .color(c.text)
-                        .truncate()
-                        .shrink(),
-                )
-                .child(
-                    text(detail)
-                        .font(CAPTION)
-                        .color(c.muted)
-                        .truncate()
-                        .shrink(),
-                )
-                .child(el().grow(1.));
-            if !a.signed_in {
-                line = line.child(outline(
-                    format!("limits-sign-in-{}", a.name),
-                    "Sign in",
-                    c,
-                    act(Input::SignIn(a.name.clone())),
-                ));
-            }
-            line = line
-                .child(text("Model picker").font(CAPTION).color(c.muted))
-                .child(
-                    button(
-                        format!("limits-picker-{}", a.name),
-                        if a.enabled {
-                            "Hide from model picker"
-                        } else {
-                            "Show in model picker"
-                        },
-                        c,
-                        Action::Enabled(a.name.clone(), !a.enabled),
-                    )
-                    .px(4.)
-                    .h(28.)
-                    .child(switch(c, a.enabled)),
-                );
-            list = list.child(line);
+            list = list.child(self.linked_row(index, a));
         }
         list.child(row().pt(4.).child(named(
             "limits-manage",
@@ -457,7 +404,63 @@ impl Studio {
         )))
     }
 
-    /// T3's alert dialog for spending a reset credit.
+    /// One linked account: badge, name, plan, sign in and the model picker switch.
+    fn linked_row(&self, index: usize, a: &UsageAccount) -> El {
+        let c = self.data.colors;
+        let detail = match (&a.plan, a.signed_in) {
+            (_, false) => "Signed out".to_owned(),
+            (Some(plan), true) if a.status == "Current" => plan.clone(),
+            (Some(plan), true) => format!("{plan} · {}", a.status),
+            (None, true) if a.status == "Current" => String::new(),
+            (None, true) => a.status.clone(),
+        };
+        let mut line = row()
+            .key(format!("limits-row-{}", a.name))
+            .h(36.)
+            .gap(10.)
+            .center_y()
+            .child(badge(c, index))
+            .child(
+                text(a.name.clone())
+                    .font(LABEL)
+                    .color(c.text)
+                    .truncate()
+                    .shrink(),
+            )
+            .child(
+                text(detail)
+                    .font(CAPTION)
+                    .color(c.muted)
+                    .truncate()
+                    .shrink(),
+            )
+            .child(el().grow(1.));
+        if !a.signed_in {
+            line = line.child(outline(
+                format!("limits-sign-in-{}", a.name),
+                "Sign in",
+                c,
+                act(Input::SignIn(a.name.clone())),
+            ));
+        }
+        line.child(text("Model picker").font(CAPTION).color(c.muted))
+            .child(
+                button(
+                    format!("limits-picker-{}", a.name),
+                    if a.enabled {
+                        "Hide from model picker"
+                    } else {
+                        "Show in model picker"
+                    },
+                    c,
+                    Action::Enabled(a.name.clone(), !a.enabled),
+                )
+                .px(4.)
+                .h(28.)
+                .child(switch(c, a.enabled)),
+            )
+    }
+
     /// T3's dimmed backdrop under the dialog.
     pub fn reset_scrim(&self, width: f32, height: f32) -> Option<El> {
         self.accounts.limits.review.as_ref()?;

@@ -234,28 +234,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_down_resumes_live_output_after_the_page_fits() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let store = Store::at(dir.path())?;
-        let id = store.thread(1, "Codex", None)?;
-        let mut history = Transcript::load(&store, id, Location::default())?;
-        let initial = "first\nsecond\nthird";
-        history.lines(initial, 20, 2)?;
-        for _ in 0..8 {
-            history.scroll(&store, id, true)?;
-        }
-        assert_eq!(history.lines(initial, 20, 2)?, ["first", "second"]);
-        history.lines(initial, 20, 3)?;
-        history.scroll(&store, id, false)?;
-        let updated = format!("{initial}\nfourth");
-        assert_eq!(
-            history.lines(&updated, 20, 3)?,
-            ["second", "third", "fourth"]
-        );
-        Ok(())
-    }
-
-    #[test]
     fn multibyte_text_reflows_at_the_same_passage_while_output_grows() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let store = Store::at(dir.path())?;

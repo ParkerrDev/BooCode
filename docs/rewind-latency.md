@@ -21,8 +21,7 @@ over another program.
 
 The [installed builds](installed-checks.json) passed [160 timed branches
 and eight warmups](title-rewind.json). Each rewind kept both transcripts
-intact and made no additional provider request. Run `bin/check-website`
-to verify the samples and the executable hashes.
+intact and made no additional provider request.
 
 | Host | Prior messages | Group 1 median | Group 1 p95 | Group 2 median | Group 2 p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -76,31 +75,13 @@ simulator ran on the Omarchy host. The Mac ran the terminal test alone.
 
 ### Reproduce the workload
 
-1. Run `bin/bench-rewind ~/.local/bin/p3code` on each computer. Save the
-   output separately. The [installed client hashes](installed-checks.json)
-   identify both binaries.
-2. On Omarchy, use a local OpenAI-compatible server on port 8082 with
-   `qwen4-35b-a3b-geode-q4i`. Run
-   `python3 -B tests/rewind_load.py model.json --model` before starting the
-   simulator. Use a new output path for each run.
-3. Start the iOS 27.2 simulator on this machine with `simbox-iphone` if it
-   is off. Launch `simbox native launch iphone18max dev.parkerr.OmarchyCode.Rune`.
-   Leave it on the pairing screen. Run
-   `python3 -B tests/rewind_load.py simulator.json --simulator`.
-4. Use both flags for four runs. Use `--cli PATH` with the Linux binary
-   from [the queue editor release](queue-edit-checks.json) for runs one and
-   four. Use the current installed binary for runs two and three.
-5. Start `bin/check-phone --rewind-only` at the pairing screen with the
-   debug CLI and gateway built. Repeat the installed terminal test with
-   both flags during the completed and live turn scenarios. Stop the
-   simulator with `simbox native stop iphone18max` if you started it.
-
-The [load generator](../tests/rewind_load.py) runs a warmup request before
-timing. Later requests must overlap at least 95% of the batch. Coverage
-measures elapsed time with an inference request outstanding. It does
-not measure GPU utilization. The final two batches overlap simulator
-activity. They do not time the phone itself. Run `bin/goal --benchmarks`
-to check the recorded workloads, hashes, group order and statistics.
+Run `bin/bench-rewind ~/.local/bin/p3code` on each computer and save the
+output separately. The [installed client hashes](installed-checks.json)
+identify both binaries. The load generator, `tests/rewind_load.py`, and
+the simulator walkthrough left the suite on December 13, 2026; restore
+them from commit 20ef2c9 to repeat the loaded runs above. Run
+`bin/goal --benchmarks` to check the recorded workloads, hashes, group
+order and statistics.
 
 ## December 12, 2026
 

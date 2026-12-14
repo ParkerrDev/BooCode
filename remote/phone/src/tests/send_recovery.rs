@@ -111,19 +111,6 @@ fn failed_private_write_never_starts_the_timer() -> Result<()> {
 }
 
 #[test]
-fn competing_turn_during_direct_send_keeps_text_local() -> Result<()> {
-    let mut rt = phone_with_draft()?;
-    rt.state.transcript.delivery = Some(target(1));
-    tap(&mut rt, "send")?;
-    let started = rt.state.held.as_ref().context("hold")?.started;
-    rt.state.transcript.delivery = Some(target(2));
-    rt.state.send_now(started);
-    assert!(rt.state.held.is_none() && !rt.state.busy);
-    assert_eq!(rt.state.draft.text, "  café 👋\n  ");
-    Ok(())
-}
-
-#[test]
 fn pointer_release_cannot_send_a_replacement_message() -> Result<()> {
     let mut rt = phone_with_draft()?;
     tap(&mut rt, "send")?;

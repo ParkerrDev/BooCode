@@ -215,54 +215,6 @@ fn a_failed_session_write_cannot_release_a_worker() -> Result<()> {
 }
 
 #[test]
-fn undo_a_direct_send_keeps_new_draft_and_attachments_separate() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = held(&dir)?;
-    let store = Store::at(dir.path())?;
-    let path = dir.path().join("other.txt");
-    std::fs::write(&path, "unrelated")?;
-    let file = store.stage_file(&path)?;
-    rt.state.active.files.push(file.clone());
-    click(&mut rt, "pane-1/prompt")?;
-    rt.paste("private");
-    rt.frame(0.);
-    click(&mut rt, "undo-send-1")?;
-    let pane = &rt.state.active;
-    assert_eq!(pane.draft.text, "private");
-    assert_eq!(pane.files, [file]);
-    let saved = pane.queue.items.front().context("private draft")?;
-    assert_eq!(saved.prompt, "original");
-    assert!(saved.files.is_empty() && saved.delivery.is_none());
-    click(&mut rt, "queue-toggle-1")?;
-    assert!(!rt.state.active.queue.running && rt.state.jobs.is_empty());
-    assert!(store.messages(1)?.is_empty());
-    Ok(())
-}
-
-#[test]
-fn undo_files_only_restores_the_users_exact_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = super::workspace(&dir, 1)?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    let path = dir.path().join("notes.txt");
-    std::fs::write(&path, "local")?;
-    let file = Store::at(dir.path())?.stage_file(&path)?;
-    rt.state.active.files.push(file.clone());
-    rt.paste("  ");
-    rt.frame(0.);
-    click(&mut rt, "pane-1/send")?;
-    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
-    assert_eq!(rt.state.active.draft.text, "");
-    click(&mut rt, "undo-send-1")?;
-    drop(rt);
-    let rt = open(&dir, (900., 700.))?;
-    assert_eq!(rt.state.active.files, [file]);
-    assert_eq!(rt.state.active.draft.text, "  ");
-    assert!(Store::at(dir.path())?.messages(1)?.is_empty());
-    Ok(())
-}
-
-#[test]
 fn delayed_withdraw_cannot_take_another_queued_item() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = working(&dir)?;

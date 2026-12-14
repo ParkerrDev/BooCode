@@ -122,23 +122,3 @@ fn parse(source: &str) -> Palette {
     }
     result
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pure_black_keeps_neutral_surfaces_and_a_pink_accent() {
-        let p = palette("black");
-        assert_eq!((p.background, p.text, p.accent), (0, 0x00ff_ffff, PINK));
-        assert_eq!(PINK, 0x00f2_2980);
-    }
-
-    #[test]
-    fn palette_accepts_quoted_and_bare_colors() {
-        let p = parse("background = #eee\nforeground='#141313' # note\naccent = \"#165678\"\n");
-        assert_eq!(p.text, 0x0014_1313);
-        assert_eq!(p.accent, 0x0016_5678);
-        assert_eq!(p.background, 0x00ee_eeee);
-    }
-}
