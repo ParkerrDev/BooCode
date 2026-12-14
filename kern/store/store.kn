@@ -2290,6 +2290,18 @@ task(1) {
     return 0;
   }
 
+  # Only for roles matched against their three literals and hexadecimal
+  # turn keys checked by calls_turn. All other fields need JSON escaping.
+  proc scene_identifier(a) {
+    let n=cl[a];
+    room(n+2);
+    out[out_n]=34;
+    copybytes(out,out_n+1,arena,cv[a],n);
+    out[out_n+n+1]=34;
+    out_n=out_n+n+2;
+    return 0;
+  }
+
   proc scene_history(m,id,versions) {
     var i=0;
     var rows=0;
@@ -2302,7 +2314,7 @@ task(1) {
         }
         emit_int(id); emit(32);
         emit_int(integer_at(m,0,i)); emit(32);
-        scene_text(m,2,i); emit(32);
+        scene_identifier(a); emit(32);
         scene_text(m,3,i);
         if versions>=0 {
           let r=lookup(versions,integer_at(m,0,i));
@@ -2835,6 +2847,19 @@ task(1) {
     return mode_list();
   }
 
+  # In append-only histories the first key often gives the exact row.
+  # Confirm it before use. Imported gaps still need an ordered lookup.
+  proc scene_lookup(m,id) {
+    if tab_rows[m]==0 { return -1; }
+    let base=col_cells[tab_first[m]];
+    let first=cv[base];
+    if first>0 && id>=first {
+      let r=id-first;
+      if r<tab_rows[m] && cv[base+r]==id { return r; }
+    }
+    return lookup(m,id);
+  }
+
   # The workspace already limits every thread to one page. Join the
   # sparse measurements once in message order, including staged pane edits.
   # Leave snapshots without measurements byte-for-byte unchanged.
@@ -2844,7 +2869,7 @@ task(1) {
     var r=0;
     while r<tab_rows[saved] {
       let id=integer_at(saved,0,r);
-      let row=lookup(m,id);
+      let row=scene_lookup(m,id);
       if row>=0 {
         let thread=integer_at(m,1,row);
         var i=0;
@@ -2896,6 +2921,7 @@ task(1) {
   }
 
   proc calls_problems(t,size,key,total) {
+    if tab_rows[t]==0 { return 0; }
     var r=hash_head[slot(cv[key],32,size)]-1;
     var found=0;
     var issues=0;
@@ -2948,7 +2974,7 @@ task(1) {
         var j=0;
         while j<count && integer_at(t,0,picks[j])!=owner { j=j+1; }
         if j<count {
-          let row=lookup(m,cv[answer]);
+          let row=scene_lookup(m,cv[answer]);
           if row>=0 && integer_at(m,1,row)==owner &&
              matches(cell(m,2,row),put(want,0,"user"))==0 {
             if flags[row]!= -1 { flags[row]=-2; } else { flags[row]=r; }
@@ -2975,7 +3001,7 @@ task(1) {
           }
           emit_int(integer_at(m,0,i)); emit(32); emit_int(integer_at(w,0,r)); emit(32);
           emit_int(elapsed); emit(32); emit_int(total); emit(32); emit_int(issues); emit(32);
-          emit_text(cv[key],32); emit(10);
+          scene_identifier(key); emit(10);
         }
       }
       i=i+1;

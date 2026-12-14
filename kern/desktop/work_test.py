@@ -272,12 +272,13 @@ def history(root):
           f"median load and layout {median(elapsed)*1000:.2f} ms ({len(elapsed)} runs)")
 
 
-def compare_snapshots(scene, baseline, current):
+def compare_snapshots(scene, baseline, current, *, exact=False):
     # Alternate launch order and check identical inputs. Strip only the new
     # summary when comparing the two outputs. Include process and pipe cost.
     clocks = {binary: [] for binary in (baseline, current)}
     outputs = {}
-    for i in range(22):
+    pairs = 100 if exact else 20
+    for i in range(pairs+2):
         for binary in ((baseline, current) if i % 2 else (current, baseline)):
             start = perf_counter()
             output = subprocess.check_output([binary, scene.directory, "desktop-view"], timeout=10)
@@ -285,10 +286,13 @@ def compare_snapshots(scene, baseline, current):
             if i >= 2:
                 clocks[binary].append(elapsed*1000)
             assert outputs.setdefault(binary, output) == output
-    head, tail = outputs[current].split(b"table saved_work {\n")
-    assert head + tail.split(b"\n}\n", 1)[1] == outputs[baseline]
+    if exact:
+        assert outputs[baseline] == outputs[current]
+    else:
+        head, tail = outputs[current].split(b"table saved_work {\n")
+        assert head + tail.split(b"\n}\n", 1)[1] == outputs[baseline]
     before, after = (median(clocks[binary]) for binary in (baseline, current))
-    print(f"desktop-view: 20 pairs of 8192 messages, median {before:.3f} to {after:.3f} ms, "
+    print(f"desktop-view: {pairs} pairs of 8192 messages, median {before:.3f} to {after:.3f} ms, "
           f"{len(outputs[baseline])} to {len(outputs[current])} bytes")
 
 
@@ -312,6 +316,10 @@ def capacity(root):
     replace(d, "reply_context", [(i, 3500, 0) for i in range(2, 8193, 2)])
     if sys.argv[1:2] == ["--compare-store"]:
         compare_snapshots(scene, Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
+    if sys.argv[1:2] == ["--compare-exact"]:
+        for every in (0, 5):
+            replace(d, "turn_issues", [(i//2, f"{i:032x}", 1) for i in range(2, 8193, 10)] if every else [])
+            compare_snapshots(scene, Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), exact=True)
     with connect(scene) as w:
         for reply in (2048, 4096, 6144, 8192):
             assert present(w, f"first-request-{reply}")

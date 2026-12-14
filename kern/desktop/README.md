@@ -1912,16 +1912,21 @@ original Rust count and duration helpers and checks the display against
 them. The tests exercise a synthetic watched provider, malformed packets,
 per-pane expansion, measured and cold layouts, the 132,688-byte maximum
 response and 8,192 messages across four panes. The checks use pipes and
-offscreen paint. Real provider calls, live tool rows, platform clicks,
-screen readers and the Rust view's scrollable icon list remain separate.
+offscreen paint. A separate [GTK check](../../docs/progress.md#saved-history-performance-and-gtk-december-14)
+exercised clicks and keyboard input on a disposable workspace. Real
+provider calls, live tool rows, screen readers and the Rust view's
+scrollable icon list remain separate.
 
 For a paired snapshot measurement, build the standalone store from
 `5ac2772` and this revision with the same compiler. Supply both executable
 paths to `bin/guard python3 -B kern/desktop/work_test.py --compare-store BEFORE AFTER`.
 The test verifies byte equality outside the new table, warms both readers
 twice, alternates launch order and reports the median of 20 runs for
-each reader. Timing includes process launch and pipes. It excludes loading
-the desktop tree, expanding details and painting.
+each reader. Use `--compare-exact BEFORE AFTER` with the `e319787` reader
+and a newer version to check every byte including the summary. It measures
+100 alternating pairs without issue rows, then 100 with issues on one
+reply in five. Both tests include process launch and pipes. They exclude
+loading the desktop tree, expanding details and painting.
 
 ### In-progress assistant text
 

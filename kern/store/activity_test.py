@@ -116,6 +116,27 @@ def check(binary, directory, rust):
                                     capture_output=True, timeout=10, check=True)
             assert result == json.loads(oracle.stdout), (count, result[4][:2], oracle.stdout[:160])
 
+    # A guessed offset can be inside the array and still refer to the
+    # wrong row. Out-of-order turns and missing replies must not leak
+    # across this gap. Preserve ordinary body escaping for both views.
+    tricky = 'a"b\n\\漢字'
+    large = 2**63 - 1
+    replace(directory, "messages", [(10, 1, "user", "hello", None), (12, 1, "assistant", tricky, None),
+                                    (13, 1, "error", "stopped", None), (large, 1, "assistant", "end", None)])
+    replace(directory, "reply_turns", [(1, OTHER, 1, 10, large, 5000, 1),
+                                       (2, "b"*32, 1, 10, 11, 5000, 1), (8, TURN, 1, 10, 12, 2012, 64)])
+    replace(directory, "reply_context", [(11, 33, 1), (12, 90, 0), (large, 100, 1)])
+    view = run("desktop-view").decode()
+    assert json.dumps(tricky, ensure_ascii=False) in view and b"saved_work" not in run("workspace")
+    summary = parse(view.split("table saved_work {", 1)[1].split("}", 1)[0].strip()).rows
+    assert summary == ((12, 8, 2012, 64, 1, TURN), (large, 1, 5000, 1, 1, OTHER))
+    firsts = parse(view.split("table firsts {", 1)[1].split("}", 1)[0].strip()).rows
+    assert [(row[1], row[3]) for row in firsts] == [(12, 90), (large, 100)]
+    replace(directory, "messages", [(10, 1, 'user"', "malformed role", None)])
+    run("desktop-view", reject=True)
+    run("workspace", reject=True)
+    setup(directory, sample(2))
+    replace(directory, "reply_context", [])
     for args in ((2, 12, 2, 8), (1, 12, 1, 8), (1, 12, 2, 6), (1, 11, 0, 8), (1, 12, 2, 0)):
         run("reply-tools", *args, reject=True)
     with (directory / "lock").open("a") as lock:

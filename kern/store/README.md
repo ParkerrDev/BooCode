@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py, receipts.py, harness.py, incidents.py and the [profile checks](../accounts/README.md) |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py, receipts.py, activity_test.py, harness.py, incidents.py and the [profile checks](../accounts/README.md) |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -390,7 +390,10 @@ The writable `desktop-view` includes an optional `saved_work` table before
 Rows are sorted by message ID. The store joins issues by turn and projects
 saved replies in open threads with calls or at least 2,000 ms of work.
 An unfinished turn, ambiguous reply or invalid turn key gets no header.
-This summary does not scan the activity or tool detail tables.
+This summary does not scan the activity or tool detail tables. For
+consecutive IDs the reader checks the predicted row against the real
+message ID. Gaps fall back to a binary search. Only the three validated
+roles and hexadecimal turn keys bypass general JSON string escaping.
 
 Use `store DIR reply-tools THREAD MESSAGE VERSION RECORD` to expand one
 reply. The reader checks the message owner, role, version and saved turn
