@@ -3,7 +3,7 @@
 import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 import subprocess
 
@@ -22,7 +22,7 @@ from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refres
 from project_form import ProjectForm, ProjectPage, fields
 
 
-def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None):
+def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None, create=None):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -208,7 +208,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         return True
 
     def delivery_tick():
-        if busy or captured or disabled:
+        if not outbox or busy or captured or disabled:
             return True
         due = schedule.next()
         if due:
@@ -223,10 +223,33 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             change_workspace(None, transcript=True)
         return True
 
-    def loaded(future):
-        nonlocal display, window, revision, page
+    def first_project(form, request):
+        replacement = form.submit(None, request)
+        # The workspace exists only after the native preview commits. Session
+        # setup is separate so a private directory error cannot repeat init.
+        session = None
         try:
-            replacement = future.result()
+            session = create()
+            box = Outbox(scene, session, executables) if executables else None
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return replacement, session, None, str(error)
+        return replacement, session, box, None
+
+    def save_timer():
+        if recovery:
+            return Autosave(recovery, worker, GLib, lambda: display.window.editors(), notify,
+                            save=outbox.save if outbox else None)
+        return None
+
+    def loaded(future):
+        nonlocal display, window, revision, page, recovery, outbox, autosave
+        warning = None
+        try:
+            if display is None:
+                replacement, recovery, outbox, warning = future.result()
+                autosave = save_timer()
+            else:
+                replacement = future.result()
             if schedule.current:
                 try:
                     schedule.check_layout(replacement.window.editors())
@@ -249,8 +272,12 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             painter.prompts.clear()
             painter.offsets.clear()
             painter.scrolled.clear()
-            previous.close()
+            if previous:
+                previous.close()
             notice.set_visible(False)
+            if warning:
+                service = "Delivery" if recovery else "Private autosave and delivery"
+                notify(f"Workspace created. {service} unavailable. {warning}")
             if completed_edit and pending:
                 failed_change("The message was saved before this text was typed.")
             if outbox and not disabled:
@@ -363,7 +390,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if error:
                 resume(error)
                 return
-            if project is not None:
+            if project is not None and display is None:
+                future = worker.submit(first_project, page.form, project)
+            elif project is not None:
                 future = worker.submit(page.form.submit, display.window.handover(), project)
             elif transcript:
                 future = worker.submit(refreshed, scene, display.window.handover(), display.window.editors())
@@ -477,12 +506,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     return True
                 return change_workspace(None, project=request)
             if name == "back":
+                leave = area.get_root().destroy if display is None else lambda: switch_page(None)
                 if window.action(12)[0] == "draft":
                     confirm(area.get_root(), "Discard this project form?",
                             "Your folders and conversations will stay unchanged.",
-                            ["Keep editing", "Discard form"], lambda: switch_page(None))
+                            ["Keep editing", "Discard form"], leave)
                 else:
-                    switch_page(None)
+                    leave()
             return name != "pass"
         if name == "delivery":
             return delivery(BUTTONS[args[0]], args[1])
@@ -787,17 +817,21 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         area.grab_focus()
 
     with ThreadPoolExecutor(max_workers=1) as worker:
-        display = Display(scene, recovery=recovery) if initial is None else open_draft(scene, recovery, initial)
-        window = display.window
+        if create is not None:
+            display = None
+            page = ProjectForm(scene, None).page()
+            window = page.window
+        else:
+            display = Display(scene, recovery=recovery) if initial is None else open_draft(scene, recovery, initial)
+            window = display.window
         outbox = None
-        if executables:
+        if executables and display:
             try:
                 outbox = worker.submit(Outbox, scene, recovery, executables).result()
             except (ValueError, OSError, subprocess.SubprocessError):
                 display.close()
                 raise
-        autosave = Autosave(recovery, worker, GLib, lambda: display.window.editors(), notify,
-                            save=outbox.save if outbox else None) if recovery else None
+        autosave = save_timer()
         if autosave and initial is not None:
             autosave.changed()
         area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
@@ -823,7 +857,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         area.add_controller(keyboard)
         app.connect("activate", activate)
         clock_id = GLib.timeout_add_seconds(30, limits_tick)
-        delivery_id = GLib.timeout_add(50, delivery_tick) if outbox else None
+        delivery_id = GLib.timeout_add(50, delivery_tick) if executables else None
         try:
             if outbox:
                 delivery("attach")
@@ -840,7 +874,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 held_edit.close()
             if page:
                 page.close()
-            display.close()
+            if display:
+                display.close()
 
 
 if __name__ == "__main__":
@@ -850,6 +885,7 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
     modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
+    modes.add_argument("--new-workspace", type=Path, help="Choose the first project for a new local store")
     readings = parser.add_mutually_exclusive_group()
     readings.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
     readings.add_argument("--limits-report", nargs=5, action="append",
@@ -868,17 +904,16 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not (HERE / "build/desktop").is_file():
         parser.error("build the Kern task with kern/desktop/check first")
-    directory = args.store or args.workspace
+    writable = args.workspace or args.new_workspace
+    directory = args.store or writable
     if directory and args.scene:
         parser.error("choose either a sample scene or a store")
     if args.thread and not args.store:
         parser.error("--thread requires --store")
-    if (args.limits_snapshot or args.limits_report) and not args.workspace:
-        parser.error("usage readings require --workspace")
-    if args.recovery and not args.workspace:
-        parser.error("--recovery requires --workspace")
+    if (args.limits_snapshot or args.limits_report or args.recovery) and not writable:
+        parser.error("usage readings and recovery require --workspace or --new-workspace")
     if args.delivery and not args.recovery:
-        parser.error("--delivery requires --workspace and --recovery")
+        parser.error("--delivery requires a writable workspace and --recovery")
     diagnose = args.diagnose is not None or args.diagnose_report is not None
     if diagnose and not args.workspace:
         parser.error("diagnosis requires --workspace")
@@ -886,16 +921,22 @@ if __name__ == "__main__":
         parser.error("--slot requires --recovery")
     if directory and not (HERE / "build/store").is_file():
         parser.error("build the store with kern/desktop/check first")
-    scene = (Workspace(directory, tuple(args.thread), bool(args.workspace))
+    scene = (Workspace(directory.absolute(), tuple(args.thread), bool(writable))
              if directory else args.scene or "split-black")
     try:
         readings = (limits.Reports(tuple(map(tuple, args.limits_report)))
                     if args.limits_report else args.limits_snapshot)
         enabled = programs(args.delivery)
         initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
-        if args.recovery:
-            with closing(Recovery(scene, args.recovery, args.slot or 0)) as session:
-                raise SystemExit(run(scene, session, initial, limits_snapshot=readings, executables=enabled))
-        raise SystemExit(run(scene, initial=initial, limits_snapshot=readings))
+        with ExitStack() as leases:
+            def open_session():
+                if args.recovery:
+                    return leases.enter_context(closing(Recovery(scene, args.recovery, args.slot or 0)))
+                return None
+
+            create = open_session if args.new_workspace else None
+            session = None if create else open_session()
+            raise SystemExit(run(scene, session, initial, limits_snapshot=readings,
+                                 executables=enabled, create=create))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))

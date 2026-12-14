@@ -44,7 +44,8 @@ def staged(directory, threads, request):
     title, paths = struct.unpack_from("<II", request)
     if title > 128 or paths > 131072 or len(request) != 8 + title + paths:
         raise ValueError("Invalid project fields.")
-    args = [HERE / "build/projects", directory, "open", *map(str, threads)]
+    command = ["init"] if threads is None else ["open", *map(str, threads)]
+    args = [HERE / "build/projects", directory, *command]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as task, deadline(task):
         try:
@@ -78,19 +79,28 @@ class ProjectPage(Display):
 @dataclass(frozen=True)
 class ProjectForm:
     scene: Workspace
-    threads: tuple
+    threads: tuple | None
 
     def __post_init__(self):
         if not isinstance(self.scene, Workspace) or not self.scene.editable:
             raise ValueError("This snapshot is read-only.")
-        if not 1 <= len(self.threads) <= 3 or any(t <= 0 for t in self.threads):
+        if self.threads is None:
+            target = self.scene.directory
+            if not target.is_absolute() or not target.parent.is_dir():
+                raise ValueError("Choose a new workspace under an existing directory.")
+            if target.is_symlink() or target.exists():
+                raise ValueError("Workspace path already exists. To reopen a store, use --workspace.")
+        elif not 1 <= len(self.threads) <= 3 or any(t <= 0 for t in self.threads):
             raise ValueError("Choose a workspace with room for another pane.")
 
     def page(self):
         return ProjectPage(self)
 
     def submit(self, state, request):
-        if not handover_matches(state, self.threads):
+        if self.threads is None:
+            if state is not None:
+                raise ValueError("A new workspace cannot inherit a different window.")
+        elif not handover_matches(state, self.threads):
             raise ValueError("Workspace changed. Reopen the project form.")
         with ExitStack() as cleanup:
             with staged(self.scene.directory, self.threads, request) as preview:

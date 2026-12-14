@@ -10,7 +10,7 @@ from harness_test import draw
 from host import Workspace, connect
 from panes_test import STORE, check_order, click, editors, fixture, image, point, store
 from delivery_test import rows, session
-from project_form import ProjectForm, fields
+from project_form import ProjectForm, fields, staged
 from reply_test import pick, setup
 from forms.log import read
 from forms.storage import decode, encode
@@ -246,11 +246,45 @@ def delivery(root, count):
     assert all(not list(p.iterdir()) for p in paths)
 
 
+def first_workspace(root):
+    scene = Workspace(root / "new local store", editable=True)
+    first = ProjectForm(scene, None)
+    with closing(first.page()) as page:
+        w = page.window
+        w.send(14, value="First project")
+        w.send(29, 2)
+        w.send(14, value=f"{root / '雪'}\n{root / 'one folder'}")
+        request = fields(w)
+        refuse("cannot inherit", first.submit, b"", request)
+        with patch("project_form.Display", side_effect=ValueError("bad renderer")):
+            refuse("bad renderer", first.submit, None, request)
+        assert not scene.directory.exists() and fields(w) == request
+        with closing(first.submit(None, request)) as opened:
+            assert opened.window.active == 1 and editors(opened.window) == [""]
+            assert any(node.text == "First project" for node in opened.window.tree)
+        assert fields(w) == request
+    check_order(scene, 1)
+    assert len(list(scene.directory.glob("*.ktb"))) == 87
+    before = image(scene)
+    refuse("already exists", ProjectForm, scene, None)
+    try:
+        with staged(scene.directory, None, request):
+            raise AssertionError("Existing workspace allowed a second preview")
+    except ValueError:
+        pass
+    assert before == image(scene)
+    with connect(scene) as reopened:
+        assert editors(reopened) == [""] and reopened.action(79) == ("new-project", (1,))
+    assert all(not rows(scene, table) for table in ("messages", "prompts", "reply_turns"))
+    print("projects: first native workspace, renderer refusal, restart and no overwrite")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         root = Path(directory)
         create(root)
         refusals(root)
+        first_workspace(root)
         for size in (1, 2, 32):
             delivery(root, size)
     print("projects: 1, 2 and 32 verified folders, changed identities and reordered destinations")
