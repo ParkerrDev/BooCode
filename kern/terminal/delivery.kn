@@ -26,7 +26,7 @@
     let request_n=token();
     let seconds=token();
     if request_n<0 || request_n>len(offer_input) || seconds<0 { fail("terminal: invalid review length"); }
-    if live_n<0 || live_n>len(live_input) { fail("terminal: invalid preview length"); }
+    if live_n<0 || live_n>len(preview_input) { fail("terminal: invalid preview length"); }
     if job_phase[p]<0 || job_phase[p]>5 || job_key[p]<0 || remains[p]<0 ||
        queue_n[p]<0 || queue_n[p]>9 || queue_version[p]<0 || queue_index[p]<0 ||
        (queue_n[p]>0 && queue_index[p]>=queue_n[p]) ||

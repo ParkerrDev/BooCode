@@ -31,7 +31,17 @@ task {
   words live_size[4];
   buf live_proof[384];
   buf live_text[262144];
-  buf live_input[65632];
+  buf preview_input[65632];
+  words live_position[4];
+  words live_bytes[4];
+  words live_frames[4];
+  words live_full[4];
+  words tool_total[4];
+  words tool_bytes[4];
+  buf tool_state[16384];
+  buf tool_check[4096];
+  buf calls_input[2048];
+  buf tool_line[1056];
 
   var reviews;
   words offer_n[4];
@@ -181,6 +191,7 @@ task {
 # @scanner@
 # @clusters@
 # @private@
+# @tool_event@
 # @live@
 # @view@
 # @delivery@

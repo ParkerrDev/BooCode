@@ -23,7 +23,7 @@ def delta(text, kind="text_delta"):
 
 assert sys.argv[1:] == ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 case = sys.stdin.read().splitlines()[-1]
-assert case in {"scene", "left", "right", "second", "bad", "closed", "slow", "wrong", "off", "late"}
+assert case in {"scene", "left", "right", "second", "bad", "closed", "slow", "wrong", "off", "late", "activity", "tool-only"}
 wait("go")
 if case == "scene":
     packet = delta("secret thinking", "thinking_delta") + delta("π🦀") + delta(
@@ -34,6 +34,19 @@ if case == "scene":
     os.write(1, packet[cut:])
     wait("grow")
     os.write(1, delta("\nmore\nab\x1b[2J\r\n猫🌳tail"))
+elif case in {"activity", "tool-only"}:
+    if case == "activity":
+        os.write(1, delta("before π\n"))
+    for key, name in (("x", "Read"), ("y", "猫")):
+        tool = dict(type="tool_use", id=key, name=name, input=dict(file_path="/private/" + key + ".rs"))
+        print(json.dumps(dict(type="assistant", message=dict(content=[tool]))), flush=True)
+    wait("grow")
+    os.write(1, delta("between\n"))
+    for key in ("y", "y", "x"):
+        result = dict(type="tool_result", tool_use_id=key, content="private output")
+        print(json.dumps(dict(type="user", message=dict(content=[result]),
+                              tool_use_result=dict(exitCode=3 if key == "y" else 0))), flush=True)
+    os.write(1, delta("after π"))
 elif case in {"slow", "closed"}:
     sys.stdout.buffer.write(delta("x" * 200000))
     sys.stdout.buffer.flush()

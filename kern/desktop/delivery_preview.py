@@ -10,7 +10,11 @@ MAX_ACTIVITY = 512 * 1024
 class Preview:
     def __init__(self, activity=False):
         self.magic = b"P3P2" if activity else b"P3P1"
-        self.activity = b""
+        self.activity = self.events = b""
+        # A terminal consumes ordered deltas. The desktop consumes a
+        # cumulative assistant prefix and a separate activity batch.
+        self.ordered = False
+        self.position = 0
         self.tool_count = self.tool_bytes = 0
         self.reader = None
         self.pending = bytearray()
@@ -32,13 +36,13 @@ class Preview:
             except OSError:
                 pass
             self.reader = None
-        self.activity = b""
+        self.activity = self.events = b""
         self.pending.clear()
         self.text = ""
 
     def read(self, turn):
         """Consume at most one chunk per accepted poll. Drop a broken channel."""
-        self.activity = b""
+        self.activity = self.events = b""
         if self.reader is None:
             return None
         try:
@@ -88,10 +92,18 @@ class Preview:
             text = self.pending[FRAME.size:end].decode("utf-8")
             if "\0" in text:
                 raise ValueError("Invalid preview text.")
-            additions.append(text)
+            if self.ordered:
+                frames.extend(self.pending[:end])
+            else:
+                additions.append(text)
             del self.pending[:end]
             self.size += size
             self.frames += 1
+        if self.ordered:
+            if frames:
+                self.events = self.position.to_bytes(4, "little") + frames
+                self.position += len(frames)
+            return None
         self.activity = bytes(frames)
         if additions:
             self.text += "".join(additions)

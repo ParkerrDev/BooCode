@@ -82,13 +82,14 @@ def stock(root):
             w.screen(paste(prompt.encode()) + SEND, marker=b"Sending in")
             result = None
             if case == "stopmeta":
-                live = wait(w, b"OpenCode   waiting")
+                live = wait(w, b"waiting")
+                assert "OpenCode   Tool read started\nwaiting" in text(live), text(live)
                 assert "Accepted" in text(live) and "^P Review" not in text(live)
                 ticket, = rows(store, "send_tickets")
                 assert rows(store, "live_turns")[0][:2] == (61, ticket[12])
                 w.screen("keep é👋🏿".encode() + LEFT + BACK, marker=b"keep ")
                 result = w.screen(d.STOP, marker=b"Stopp")
-                assert "OpenCode   waiting" not in text(result)
+                assert "Tool read started" not in text(result) and "waiting" not in text(result)
                 assert saved(private, store, 3)[61][-3:] == (5, 5, "keep 👋🏿")
             if result is None or marker.decode() not in text(result):
                 result = wait(w, marker)
@@ -97,7 +98,7 @@ def stock(root):
         body = compare_receipt(store, case, address, prompt)
         assert body in text(result) and "OpenCode   " not in text(result)
         if case == "stopmeta":
-            absent(private, "waiting")
+            absent(private, "waiting", "Tool read started")
             with (root / "oc-stopmeta-project/live-group").open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if case == "exit":

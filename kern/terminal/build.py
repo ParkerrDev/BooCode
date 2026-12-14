@@ -38,6 +38,7 @@ def program():
     components = {
         "scanner": section(scan, "  proc gb_entry(", "  proc gb_delete("),
         "width": (HERE / "reference/width.kn").read_text(),
+        "tool_event": (HERE.parent / "desktop/src/tool_event.kn").read_text(),
         "readers": (
             read
             + lock

@@ -82,7 +82,7 @@ class Transport:
         return result
 
     def live(self, pane, result):
-        """Authenticate before reading. Never wait for a prefix or its continuation."""
+        """Read an ordered event batch only after acceptance of the bound turn."""
         binding = self.confirmed.get(self.thread)
         if not binding:
             return b""
@@ -96,12 +96,13 @@ class Transport:
             return receipt
         if result != "waiting" or watch.preview.reader is None:
             return b""
-        prefix = watch.preview.read(watch.turn)
+        watch.preview.read(watch.turn)
         if watch.preview.reader is None:
             if not watch.reviews:
                 self.confirmed.pop(self.thread)
             return b"!"
-        return receipt + prefix.encode() if prefix else b""
+        events = watch.preview.events
+        return receipt + events if events else b""
 
     def current_review(self, pane):
         binding = self.confirmed.get(self.thread)
@@ -180,7 +181,7 @@ class Transport:
         if verb == "dispatch":
             packet = pipe.packet(pane, "dispatch")
             try:
-                options = {"preview": True} if self.preview else {}
+                options = {"preview": True, "activity": True} if self.preview else {}
                 if self.review_grok:
                     if not 1 <= index <= 4:
                         raise ValueError("Invalid review pane")
@@ -188,6 +189,7 @@ class Transport:
                     options["review_ms"] = 60_000
                 self.watches[thread] = wire.Watch(self.store, thread, self.provider,
                                                   self.executable, 60_000, packet, **options)
+                self.watches[thread].preview.ordered = self.preview
             except wire.ERRORS:
                 return "lost"
             return "watching"

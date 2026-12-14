@@ -323,19 +323,27 @@ already written. Permission tickets, descriptions and choices stay out
 of drafts, queues, session files and the delivery ledger. Nothing
 reopens or replays an unanswered request on restart.
 
-### Live assistant text
+### Live assistant text and tool calls
 
 Add `--preview` immediately after the executable to display provisional
-assistant text for this process's direct turns and queued follow-ups.
+assistant text and tool calls for direct turns and queued follow-ups.
+Each call appears in arrival order with the same short status as the
+Rust terminal. A tool can appear before the first word of an answer.
+Running and final statuses are separate lines. Arguments, result bodies
+and raw identifiers stay out of these lines.
 Leaving it out keeps ordinary bound delivery. Viewer and editor-only
 invocations reject the flag. Each launch requests a fresh channel.
 A fast turn may go straight to its saved result.
 
-The adapter uses the [bound preview pipe](../watch/README.md#live-assistant-preview).
+The adapter uses the [bound activity pipe](../watch/README.md#live-tool-activity).
 It reads only after the watcher, store proof and native controller agree
 on acceptance. The existing nonblocking reader consumes up to 16 KiB
 once per waiting poll. The producer can drop the stream when the pipe
-fills. Each prefix is capped at 65,536 bytes or 512 records. There is no
+fills. The source can emit 65,536 assistant bytes across 512 records,
+plus two events per call for up to 4,096 calls. The adapter forwards
+up to 512 KiB of complete tool records. Further tool records can drop
+while text continues. The combined terminal preview retains the first
+65,536 bytes, stopping before a split scalar or tool line. There is no
 acknowledgement or retry for previews. A missing, closed or malformed
 channel leaves the delivery result on its independent receipt path.
 
@@ -352,8 +360,10 @@ prompt once as `You`, followed by the provider and its growing text.
 The same control filter, cell widths and byte anchors apply to ordinary
 history and previews. PgUp holds the passage through growth and resize.
 End follows the tail again. Older pages omit previews. A prefix that
-would exceed the formatted page budget is omitted. Only assistant text
-is shown. Tool, reasoning and permission events have no assistant preview.
+would exceed the formatted page budget is omitted. Reasoning and permission
+events remain separate. The watcher can save measured call durations
+even if the reader drops events. A launch without an activity pipe
+retains the untimed receipt format.
 
 Stop, failure, loss of the reader, completion and exit discard live text.
 The saved transcript supplies the final reply or error, even when it
@@ -481,8 +491,11 @@ The viewer and editor retain their original frame contract.
 
 For `active` the optional live payload is the 64-byte query digest and
 32-byte turn ID from the verified receipt. A subsequent `waiting` update
-repeats that binding followed by the entire UTF-8 prefix. Kern verifies
-that each update extends the preceding bytes exactly. Zero bytes carry
+repeats that binding, a little-endian u32 cursor and complete P3P2 frames
+in arrival order. The cursor counts all previously forwarded frame bytes
+including headers. The assistant offset counts only assistant payloads.
+Slop checks both offsets and uses the same [event checks](../desktop/src/tool_event.kn)
+as the desktop for label limits, transitions and timing. Zero bytes carry
 no update. A single `!` retires the preview. The independent review can
 remain active after preview loss. No provider input is parsed as a command
 or written directly to the terminal.
@@ -764,6 +777,18 @@ and the actual compiled watcher. Its disposable PTYs cover the following.
 - Withhold settlement, substitute a foreign digest, and withhold the final
   callback across a reload. Check that a late prefix cannot replace the
   final stored message.
+
+[activity_test.py](activity_test.py) compares six lines covering five
+[actual Rust states](reference/activity.out). It splits the input at
+every byte, checks the 512 KiB ceiling and verifies that a broken batch
+cannot change delivery. Two synthetic final states use the copied test
+adapter. The Claude fixture covers interleaved text, concurrent tools,
+repeated results, cancellation, measured times and draft isolation.
+
+Run `bin/guard python3 -B kern/terminal/preview_bench.py` for 100
+alternating pairs per batch size. It compares cumulative UTF-8 and
+ordered delta serialization for the same 64 KiB assistant stream.
+Timing excludes subprocesses, pipe I/O, native parsing and paint.
 
 [review_test.py](review_test.py) uses the [offline Grok peer](../provider/review_fixture.py).
 The two simultaneous requests use a disposable copy with separate child

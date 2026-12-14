@@ -393,6 +393,22 @@ fn widths(out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
+fn activity(out: &mut impl Write) -> Result<()> {
+    use omarchycode::{Output, Tool, ToolState};
+    for (name, state) in [
+        ("Read", ToolState::Running),
+        ("猫", ToolState::Running),
+        ("猫", ToolState::Failed),
+        ("Read", ToolState::Completed),
+        ("Edit", ToolState::Declined),
+        ("Check", ToolState::Interrupted),
+    ] {
+        let tool = Tool::new(name, state).describe("not part of the transcript");
+        out.write_all(Output::Tool(&tool).display().as_bytes())?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let directory = std::env::args().nth(1).context("missing fixture path")?;
     let root = Path::new(&directory);
@@ -404,6 +420,7 @@ fn main() -> Result<()> {
         root.parent().context("fixture root")?,
         &mut File::create(root.join("editor.out"))?,
     )?;
+    activity(&mut File::create(root.join("activity.out"))?)?;
     transcript::preview(
         root.parent().context("fixture root")?,
         &mut File::create(root.join("preview.out"))?,

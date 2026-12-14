@@ -29,6 +29,7 @@ FRAGMENTS = (
     "activity",
     "messages",
     "minimap",
+    "tool_event",
     "preview",
     "history",
     "outbox",
