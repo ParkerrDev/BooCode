@@ -41,7 +41,8 @@ timeout 60s python3 -B statistics_test.py || status=1
     cargo build --locked --offline --bin omarchycode || exit 1
     rust+=("${CARGO_TARGET_DIR:-target}/debug/omarchycode")
   fi
-  timeout 120s python3 -B kern/desktop/diagnose_test.py "${rust[@]}"
+  timeout 120s python3 -B kern/desktop/diagnose_test.py "${rust[@]}" || exit 1
+  timeout 120s python3 -B kern/desktop/reports_test.py "${rust[@]}"
 ) || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1

@@ -71,13 +71,42 @@ def prompt(scene, facts=None, report=None):
     return query(scene, "diagnose", pid, mask, data=body).decode()
 
 
+def reports_page(scene):
+    if not scene.editable:
+        raise ValueError("Open a writable workspace to diagnose a report.")
+    table = query(scene, "reports")
+    if not table.startswith(b"table reports {") or len(table) > 786432:
+        raise ValueError("Could not load local reports.")
+    return Display(scene, page=(HERE / "catalog.kn").read_bytes() + table)
+
+
+def diagnose_report(scene, window, target):
+    if not scene.editable or len(target) != 5 or any(type(x) is not int for x in target):
+        raise ValueError("Choose a local report.")
+    raw = query(scene, "report-target", *target)
+    pid, sep, detail = raw.partition(b"\n")
+    if not sep or pid != str(target[3]).encode():
+        raise ValueError("Invalid report target.")
+    if pid == b"0":
+        text = detail.decode()
+    else:
+        text = prompt(scene, (pid.decode(), None, None, detail.decode() or None))
+        if query(scene, "report-target", *target) != raw:
+            raise ValueError("Report changed. Reload the reports and try again.")
+    return insert_draft(scene, window, text)
+
+
 def open_draft(scene, recovery, text):
+    with closing(Display(scene, recovery=recovery)) as previous:
+        return insert_draft(scene, previous.window, text)
+
+
+def insert_draft(scene, window, text):
     """Accept a new pane only after its preview holds the entire prompt."""
     data = text.encode()
     if not scene.editable or not 0 < len(data) <= 131072 or b"\0" in data:
         raise ValueError("Cannot open this draft in the workspace.")
-    with closing(Display(scene, recovery=recovery)) as previous, ExitStack() as cleanup:
-        window = previous.window
+    with ExitStack() as cleanup:
         name, args = window.action(1)
         if name == "full":
             name, args = window.action(4)

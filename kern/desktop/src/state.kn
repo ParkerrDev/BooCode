@@ -4,6 +4,7 @@
     usage_table = find_table(put(name, 0, "usage"));
     if usage_table >= 0 { usage_tables(); }
     harness_table = find_table(put(name, 0, "harness"));
+    reports_table = find_table(put(name, 0, "reports"));
     firsts_table = find_table(put(name, 0, "firsts"));
     if firsts_table >= 0 {
       let c = column(firsts_table, put(name, 0, "message"));

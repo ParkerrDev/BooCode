@@ -25,6 +25,9 @@
   var usage_start;
   var usage_size;
   var harness_table;
+  var reports_table;
+  var reports_start;
+  var reports_size;
   var firsts_table;
   var revision_table;
   var revision_depth;

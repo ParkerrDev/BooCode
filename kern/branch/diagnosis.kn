@@ -1,13 +1,12 @@
-  # Resolve the report PID and signal under
-  # the read lock, then release it before asking the journal for text.
-  proc crash_report(id) {
-    if id<1 { fail("Choose a crash report."); }
+  # Match Store::incidents(false). Keep only the newest 100 open rows.
+  proc report_table() {
     read_lock();
     log_load();
-    let t=layout(side(put(want,0,"incidents")),
+    return layout(side(put(want,0,"incidents")),
       put(query,0,"id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue"),5089);
-    let r=lookup(t,id);
-    if r<0 || cl[cell(t,5,r)]<0 { fail("No recorded crash for this report."); }
+  }
+
+  proc crash_fields(t,r) {
     let pid=integer_at(t,5,r);
     if pid<=0 || pid>4294967295 { fail("Invalid crash PID."); }
     emit_int(pid); emit(10);
@@ -20,6 +19,16 @@
       out_n=out_n+n;
     }
     return flush();
+  }
+
+  # Resolve the report PID and signal under
+  # the read lock, then release it before asking the journal for text.
+  proc crash_report(id) {
+    if id<1 { fail("Choose a crash report."); }
+    let t=report_table();
+    let r=lookup(t,id);
+    if r<0 || cl[cell(t,5,r)]<0 { fail("No recorded crash for this report."); }
+    return crash_fields(t,r);
   }
 
   # A request carries six length-prefixed UTF-8 values. Supplied facts

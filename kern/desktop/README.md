@@ -125,8 +125,11 @@ original bytes must match a cached run. Each process has one immutable
 bank, family order per style and missing-glyph policy. The same 131,072
 entries now hold 383 short runs up to 256 bytes and 31 long runs up to
 1,056 bytes. The latter allow a complete lookahead cluster at a split.
-Arena offsets are rebuilt on each hit. The font checks include deliberately
-colliding long strings, multiple styles and the split boundaries.
+Each lookup tries up to six slots in its own size class. A miss fills
+the first empty slot or replaces the original slot if all six are full.
+Arena offsets are rebuilt on each hit. The font checks wrap both slot
+ranges, evict two of eight colliding strings in each and compare with
+cold single-string measurements. They also cover styles and split points.
 
 The supported subset includes Latin, Greek, Cyrillic, selected punctuation,
 Han including Extension B and 41 combining marks. Rune orders and composes
@@ -475,6 +478,15 @@ reads a word-editing warning.
 
 ### Crash diagnosis
 
+Click **Reports** in the sidebar or press Ctrl+I in a writable workspace.
+**Diagnose with AI** opens the chosen report directly in a new unsent
+draft. An application crash uses the journal path below. Reports without
+a recorded PID use the local incident text and skip the journal. The list
+shows the newest 100 open, submitting or unconfirmed reports. Page buttons
+use the same snapshot. Ctrl+R reloads it. Escape returns to the editor.
+An occurrence, status, PID or timestamp change requires reloading before
+diagnosis. The host rechecks the selection after gathering the journal.
+
 Use a disposable [local workspace](#local-workspace) with a saved layout.
 The direct path takes the same four facts as Omarchy's crash notification.
 The second path reads the PID and recorded signal from an imported report.
@@ -505,8 +517,15 @@ accepts two optional variables in the watcher's environment.
 `P3_KERN_DESKTOP` names the absolute path to this built checkout's
 executable `window.py`. `P3_KERN_WORKSPACE` names an absolute store
 directory. Missing paths keep the existing Rust click action. Rust still
-captures the report. The Kern desktop reads imported reports by ID.
-The native inbox list and automatic report exchange remain open.
+captures the report. The Kern desktop reads imported reports. Automatic
+report exchange, dismissal, issue search and publication are outside
+this view. No Diagnose action publishes or dismisses anything.
+
+`reports_test.py` exercises the list, paging, selection, private drafts
+and stale data. For a fresh comparison pass the Rust CLI path as the
+first argument. The test inserts synthetic rows into a disposable Rust
+store and compares `inbox list` and a non-crash `inbox draft` with the
+frozen digest. The crash prompt checks use `diagnose_test.py`.
 
 [diagnose_test.py](diagnose_test.py) checks 15 frozen Rust prompt hashes,
 including supplied fields, absent and damaged input, Unicode limits,
@@ -700,6 +719,10 @@ build and workload. Timing includes the input event, frame transfer and
 decoding, and a query for visible caret and selection geometry. Draft
 bytes, the complete tree and visible geometry must agree on every step.
 The host does not paint those frames.
+
+Add `--probes` to compare one candidate with six while keeping the
+1,056-byte span limit in both binaries. In that run, `base` means one
+candidate and `new` means six. Neither build allocates a larger cache.
 
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,

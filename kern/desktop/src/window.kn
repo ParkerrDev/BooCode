@@ -3,6 +3,7 @@
   # everything.
 
   proc workspace() {
+    if reports_table >= 0 { return reports_view(); }
     if harness_table >= 0 { return harness_view(); }
     if usage_table >= 0 { return usage_view(); }
     if revision_table >= 0 { return revision_view(); }

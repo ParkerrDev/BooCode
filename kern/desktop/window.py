@@ -9,7 +9,7 @@ import subprocess
 
 from host import HERE, Display, Workspace
 from catalog import Catalog
-from diagnose import open_draft, prompt
+from diagnose import diagnose_report, open_draft, prompt, reports_page
 from harness import Harness
 from revision import Revision
 from usage import usage_page
@@ -145,10 +145,13 @@ def run(scene, recovery=None, initial=None):
         else:
             previous, display = display, replacement
             completed_edit = revision is not None
-            if revision or (page and window.tree[0].key == "harness-settings"):
+            diagnosis = page is not None and window.tree[0].key == "reports"
+            if revision or diagnosis or (page and window.tree[0].key == "harness-settings"):
                 page.close()
                 page = revision = None
             window = display.window
+            if diagnosis and autosave:
+                autosave.changed()
             painter.prompts.clear()
             painter.offsets.clear()
             painter.scrolled.clear()
@@ -247,18 +250,21 @@ def run(scene, recovery=None, initial=None):
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
-    def change_workspace(request, body=None, *, launch=None):
+    def change_workspace(request, body=None, *, launch=None, report=None):
         nonlocal busy
 
         def transition(error):
             if error:
                 resume(error)
                 return
-            state = display.window.handover()
-            if launch is not None:
-                future = worker.submit(Harness(scene).apply, state, launch, recovery)
+            if report is not None:
+                future = worker.submit(diagnose_report, scene, display.window, report)
             else:
-                future = worker.submit(Display, scene, state, request, recovery, body=body)
+                state = display.window.handover()
+                if launch is not None:
+                    future = worker.submit(Harness(scene).apply, state, launch, recovery)
+                else:
+                    future = worker.submit(Display, scene, state, request, recovery, body=body)
             future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
 
         busy = True
@@ -331,6 +337,14 @@ def run(scene, recovery=None, initial=None):
             future = worker.submit(usage_page, scene, *args)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
             return True
+        if name == "reports":
+            busy = True
+            area.set_cursor_from_name("progress")
+            future = worker.submit(reports_page, scene)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        if name == "diagnose":
+            return change_workspace(None, report=args)
         if name == "redraw":
             return dispatch(16, 0, *map(int, window.tree[0].rect[2:]))
         if revision or name == "message":
@@ -473,6 +487,9 @@ def run(scene, recovery=None, initial=None):
             if control != Gdk.ModifierType.CONTROL_MASK or keyval not in (
                     Gdk.KEY_h, Gdk.KEY_r, Gdk.KEY_1, Gdk.KEY_2, Gdk.KEY_q):
                 return True
+        if page and window.tree[0].key == "reports" and keyval != Gdk.KEY_Escape:
+            if control != Gdk.ModifierType.CONTROL_MASK or keyval not in (Gdk.KEY_i, Gdk.KEY_r, Gdk.KEY_q):
+                return True
         if captured and keyval == Gdk.KEY_Escape:
             cancel()
             return True
@@ -509,7 +526,7 @@ def run(scene, recovery=None, initial=None):
                     area.get_root().close()
                     return True
                 keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
-                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72,
+                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72, Gdk.KEY_i: 73,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
             return False
