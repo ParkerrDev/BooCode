@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 # the program is those files followed by core.kn.
 parts=()
 for part in case.kn props/alphabetic.kn props/lowercase.kn props/uppercase.kn \
-  props/numeric.kn props/white_space.kn; do
+  props/cased.kn props/case_ignorable.kn props/numeric.kn props/white_space.kn; do
   if [ ! -f "$KERN_TREE/text/$part" ]; then
     echo "FAIL core.kn: $KERN_TREE/text/$part not found; set KERN_TREE to a Kern checkout"; exit 1
   fi

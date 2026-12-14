@@ -10,6 +10,14 @@ table palettes {
   16777215 16119285 15461355 1381653 5592405 13421772 2580653 12334389  # light
 }
 
+# providers.json: one record a profile. Text is a decoded string (length
+# -1 when absent); Any keeps any value with its kind (0 null or absent, 1
+# string, 6 array).
+layout Text { start: i64, length: i64 }
+layout Any { start: i64, length: i64, kind: u8 }
+layout Profile { name: Text, command: Text, args: Any, home: Any, usage_file: Any, usage_account: Any }
+layout Wrapped { v: Text }
+
 task {
   buf inp[16777216];
   buf out[16777216];
@@ -25,6 +33,25 @@ task {
   buf word[16];
   words pal[8];
   var o;
+  var used;
+
+  # The settings file reader: the file, a scratch copy for decoding one
+  # string, the arena offset, the profiles and their arguments.
+  buf src[1048577];
+  buf wrap[1048584];
+  words cursor[1];
+  buf rows: Profile[65536];
+  buf one: Wrapped[1];
+  words pfirst[65536];
+  words pcount[65536];
+  words astart[524288];
+  words alen[524288];
+  words lows[64];
+  words lowl[64];
+  words pf[16];
+  var nargs;
+  var dstart;
+  var dlen;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -1235,6 +1262,413 @@ task {
     return 1;
   }
 
+  # JSON scanning over src, which json() has already accepted.
+  proc jws(i,e) {
+    var j=i;
+    while j<e && (src[j]==32 || src[j]==9 || src[j]==10 || src[j]==13) { j=j+1; }
+    return j;
+  }
+
+  # Just past the string that starts at i.
+  proc jstr(i,e) {
+    var j=i+1;
+    while j<e && src[j]!=34 {
+      if src[j]==92 { j=j+1; }
+      j=j+1;
+    }
+    return j+1;
+  }
+
+  # Just past the value that starts at i.
+  proc jskip(i,e) {
+    let b=src[i];
+    if b==34 { return jstr(i,e); }
+    var j=i;
+    if b==123 || b==91 {
+      var depth=0;
+      while j<e {
+        let c=src[j];
+        if c==34 {
+          j=jstr(j,e);
+        } else {
+          if c==123 || c==91 { depth=depth+1; }
+          if c==125 || c==93 { depth=depth-1; }
+          j=j+1;
+          if depth==0 { return j; }
+        }
+      }
+      return j;
+    }
+    while j<e && src[j]!=44 && src[j]!=93 && src[j]!=125 && src[j]!=32 && src[j]!=9 && src[j]!=10 && src[j]!=13 {
+      j=j+1;
+    }
+    return j;
+  }
+
+  # Decodes the JSON string src[i,j), quotes included, into the arena in
+  # inp: sets dstart and dlen. Returns 0 when it does not decode.
+  proc jtext(i,j) {
+    wrap[0]=123;
+    wrap[1]=34;
+    wrap[2]=118;
+    wrap[3]=34;
+    wrap[4]=58;
+    copybytes(wrap,5,src,i,j-i);
+    wrap[5+j-i]=125;
+    try let k=json(one,inp,cursor,wrap,0,6+j-i) else { return 0; }
+    if k!=1 { return 0; }
+    borrow w = one {
+      dstart=w[0].v.start;
+      dlen=w[0].v.length;
+    }
+    if dlen<0 { return 0; }
+    return 1;
+  }
+
+  # The member a decoded key names: 0 name, 1 command, 2 args, 3 home,
+  # 4 usage_file, 5 usage_account, or -1.
+  proc member(s,e) {
+    if same(s,e,put(lit,0,"name"))==1 { return 0; }
+    if same(s,e,put(lit,0,"command"))==1 { return 1; }
+    if same(s,e,put(lit,0,"args"))==1 { return 2; }
+    if same(s,e,put(lit,0,"home"))==1 { return 3; }
+    if same(s,e,put(lit,0,"usage_file"))==1 { return 4; }
+    if same(s,e,put(lit,0,"usage_account"))==1 { return 5; }
+    return -1;
+  }
+
+  # The array of strings at src[i]: each one decoded and kept as an
+  # argument of profile r. Returns the end of the array, or -1.
+  proc jargs(r,i,e) {
+    if src[i]!=91 { return -1; }
+    pfirst[r]=nargs;
+    var j=jws(i+1,e);
+    while j<e && src[j]!=93 {
+      if src[j]!=34 { return -1; }
+      let end=jstr(j,e);
+      if jtext(j,end)==0 { return -1; }
+      if nargs==len(astart) { fail("providers: too many arguments"); }
+      astart[nargs]=dstart;
+      alen[nargs]=dlen;
+      nargs=nargs+1;
+      pcount[r]=pcount[r]+1;
+      j=jws(end,e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    return j+1;
+  }
+
+  # The object at src[i] for profile r: known members once each, args an
+  # array of strings. Returns the end of the object, or -1.
+  proc jprofile(r,i,e) {
+    if src[i]!=123 { return -1; }
+    pfirst[r]=nargs;
+    pcount[r]=0;
+    var seen=0;
+    var j=jws(i+1,e);
+    while j<e && src[j]!=125 {
+      let kend=jstr(j,e);
+      if jtext(j,kend)==0 { return -1; }
+      let m=member(dstart,dstart+dlen);
+      if m<0 { return -1; }
+      let flag=shl(1,m);
+      if bit(seen,flag)!=0 { return -1; }
+      seen=seen+flag;
+      let v=jws(jws(kend,e)+1,e);
+      var vend=0;
+      if m==2 { vend=jargs(r,v,e); } else { vend=jskip(v,e); }
+      if vend<0 { return -1; }
+      j=jws(vend,e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    return j+1;
+  }
+
+  # Copies profile r's decoded fields into pf.
+  proc load(r) {
+    borrow p = rows {
+      pf[0]=p[r].name.start;
+      pf[1]=p[r].name.length;
+      pf[2]=p[r].command.start;
+      pf[3]=p[r].command.length;
+      pf[4]=p[r].args.kind;
+      pf[5]=p[r].home.start;
+      pf[6]=p[r].home.length;
+      pf[7]=p[r].home.kind;
+      pf[8]=p[r].usage_file.start;
+      pf[9]=p[r].usage_file.length;
+      pf[10]=p[r].usage_file.kind;
+      pf[11]=p[r].usage_account.start;
+      pf[12]=p[r].usage_account.length;
+      pf[13]=p[r].usage_account.kind;
+    }
+    return 0;
+  }
+
+  # Profile r has the JSON types serde wants.
+  proc typed(r) {
+    load(r);
+    if pf[1]<0 || pf[3]<0 { return 0; }
+    if pf[4]!=0 && pf[4]!=6 { return 0; }
+    if pf[7]>1 || pf[10]>1 || pf[13]>1 { return 0; }
+    return 1;
+  }
+
+  # A capital sigma at i in [s,e) lowercases to a final sigma: a cased
+  # letter before it and none after, case-ignorable characters skipped.
+  proc final_sigma(s,e,i) {
+    var j=i;
+    var before=0;
+    while j>s && before==0 {
+      j=back(j);
+      let c=cp(j);
+      if !is_case_ignorable(c) {
+        before=2;
+        if is_cased(c) { before=1; }
+      }
+    }
+    if before!=1 { return 0; }
+    var k=i+2;
+    while k<e {
+      let c=cp(k);
+      if !is_case_ignorable(c) {
+        if is_cased(c) { return 0; }
+        return 1;
+      }
+      k=k+clen(k);
+    }
+    return 1;
+  }
+
+  # Writes the full lowercase of [s,e), as Rust's str::to_lowercase.
+  proc lowered(s,e) {
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      if c==931 {
+        if final_sigma(s,e,i)==1 { enc(962); } else { enc(963); }
+      } else {
+        let l=lower(c);
+        if l>=0 {
+          enc(l);
+        } else {
+          enc(lower_more_a[-1-l]);
+          if lower_more_b[-1-l]!=0 { enc(lower_more_b[-1-l]); }
+          if lower_more_c[-1-l]!=0 { enc(lower_more_c[-1-l]); }
+        }
+      }
+      i=i+clen(i);
+    }
+    return 0;
+  }
+
+  # Keeps the lowercase name [s,e) as name n, after the arena: 0 when an
+  # earlier name has the same lowercase.
+  proc unique(n,s,e) {
+    let from=o;
+    lowered(s,e);
+    let k=o-from;
+    o=from;
+    let at=cursor[0];
+    if at+k>len(inp) { fail("providers: arena full"); }
+    copybytes(inp,at,out,from,k);
+    cursor[0]=at+k;
+    var j=0;
+    while j<n {
+      if lowl[j]==k && cmpbytes(inp,lows[j],inp,at,k)==0 { return 0; }
+      j=j+1;
+    }
+    lows[n]=at;
+    lowl[n]=k;
+    return 1;
+  }
+
+  proc absolute(s,n) {
+    if n>=1 && inp[s]==47 { return 1; }
+    return 0;
+  }
+
+  # A collector account ID: 1 to 128 bytes, no outer white space, no
+  # control characters.
+  proc valid_id(s,e) {
+    if e-s<1 || e-s>128 || lstrip(s,e)!=s || rstrip(s,e)!=e { return 0; }
+    var i=s;
+    while i<e {
+      if control(cp(i))==1 { return 0; }
+      i=i+clen(i);
+    }
+    return 1;
+  }
+
+  # The command and arguments of the loaded profile r.
+  proc command_ok(r) {
+    let s=pf[2];
+    let e=s+pf[3];
+    if lstrip(s,e)==e || e-s>4096 || findbyte(inp,s,e-s,0)<e { return 0; }
+    if pcount[r]>64 { return 0; }
+    var a=pfirst[r];
+    while a<pfirst[r]+pcount[r] {
+      if alen[a]>4096 || findbyte(inp,astart[a],alen[a],0)<astart[a]+alen[a] { return 0; }
+      a=a+1;
+    }
+    return 1;
+  }
+
+  proc home_ok() {
+    if pf[7]==0 { return 1; }
+    if absolute(pf[5],pf[6])==0 { return 0; }
+    let s=pf[2];
+    let e=s+pf[3];
+    if same(s,e,put(lit,0,"claude"))==1 || same(s,e,put(lit,0,"codex"))==1 || same(s,e,put(lit,0,"grok"))==1 {
+      return 1;
+    }
+    return 0;
+  }
+
+  # accounts::validate over k profiles: 0 and the reason, or 1.
+  proc profiles_ok(k) {
+    if k<1 || k>64 {
+      o=put(out,o,"Use 1 to 64 providers");
+      return 0;
+    }
+    var r=0;
+    while r<k {
+      load(r);
+      if valid_name(pf[0],pf[0]+pf[1])==0 || unique(r,pf[0],pf[0]+pf[1])==0 {
+        o=put(out,o,"Use a unique provider name of up to 48 characters");
+        return 0;
+      }
+      if command_ok(r)==0 {
+        o=put(out,o,"Check the provider command and arguments");
+        return 0;
+      }
+      if pf[10]==1 && absolute(pf[8],pf[9])==0 {
+        o=put(out,o,"Use an absolute usage file path");
+        return 0;
+      }
+      if pf[13]==1 && valid_id(pf[11],pf[11]+pf[12])==0 {
+        o=put(out,o,"Use the exact collector account ID, up to 128 characters");
+        return 0;
+      }
+      if home_ok()==0 {
+        o=put(out,o,"Use an absolute account home for Codex, Claude or Grok");
+        return 0;
+      }
+      r=r+1;
+    }
+    return 1;
+  }
+
+  # A string as its byte length, a colon and its bytes.
+  proc piece(s,n) {
+    o=putnum(out,o,n);
+    chr(58);
+    emit(s,n);
+    return 0;
+  }
+
+  # An optional string of kind k: the piece, or - when absent.
+  proc maybe(s,n,k) {
+    chr(32);
+    if k==1 { piece(s,n); } else { chr(45); }
+    return 0;
+  }
+
+  proc render(k) {
+    var r=0;
+    while r<k {
+      load(r);
+      piece(pf[0],pf[1]);
+      chr(32);
+      piece(pf[2],pf[3]);
+      chr(32);
+      chr(91);
+      var a=pfirst[r];
+      while a<pfirst[r]+pcount[r] {
+        if a>pfirst[r] { chr(32); }
+        piece(astart[a],alen[a]);
+        a=a+1;
+      }
+      chr(93);
+      maybe(pf[5],pf[6],pf[7]);
+      maybe(pf[8],pf[9],pf[10]);
+      maybe(pf[11],pf[12],pf[13]);
+      chr(10);
+      r=r+1;
+    }
+    return 0;
+  }
+
+  # A literal of n bytes in lit as a piece.
+  proc lp(n) {
+    o=putnum(out,o,n);
+    chr(58);
+    copybytes(out,o,lit,0,n);
+    o=o+n;
+    return 0;
+  }
+
+  proc sp() {
+    chr(32);
+    return 0;
+  }
+
+  # The built-in profiles of accounts::builtins, used without a file.
+  proc builtins() {
+    lp(put(lit,0,"Codex")); sp(); lp(put(lit,0,"codex")); o=put(out,o," [");
+    lp(put(lit,0,"exec")); sp(); lp(put(lit,0,"--skip-git-repo-check")); sp();
+    lp(put(lit,0,"--sandbox")); sp(); lp(put(lit,0,"workspace-write")); sp();
+    lp(put(lit,0,"-")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"Claude")); sp(); lp(put(lit,0,"claude")); o=put(out,o," [");
+    lp(put(lit,0,"-p")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"OpenCode")); sp(); lp(put(lit,0,"opencode")); o=put(out,o," [");
+    lp(put(lit,0,"run")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"Brainshell")); sp(); lp(put(lit,0,"bs")); o=put(out,o," [");
+    lp(put(lit,0,"--ask")); sp(); lp(put(lit,0,"--quiet")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"ChatGPT")); sp(); lp(put(lit,0,"tasto")); o=put(out,o," [");
+    lp(put(lit,0,"tool")); sp(); lp(put(lit,0,"chat")); sp(); lp(put(lit,0,"ask"));
+    o=put(out,o,"] - - -"); chr(10);
+    return 1;
+  }
+
+  proc invalid_json() {
+    o=put(out,o,"Invalid JSON");
+    return 1;
+  }
+
+  # providers_file: Store::configured on file and the bytes of
+  # providers.json, or none.
+  proc providers_file(ss,sn,s,n) {
+    if same(ss,ss+sn,put(lit,0,"none"))==1 { return builtins(); }
+    if same(ss,ss+sn,put(lit,0,"file"))==0 { return 0; }
+    var m=n;
+    if m>1048577 { m=1048577; }
+    copybytes(src,0,inp,s,m);
+    cursor[0]=used;
+    nargs=0;
+    try let k=json(rows,inp,cursor,src,0,m) else { return invalid_json(); }
+    var at=jws(0,m);
+    if at>=m || src[at]!=91 { return invalid_json(); }
+    at=jws(at+1,m);
+    var r=0;
+    while at<m && src[at]!=93 {
+      if r>=k { return invalid_json(); }
+      let end=jprofile(r,at,m);
+      if end<0 { return invalid_json(); }
+      at=jws(end,m);
+      if at<m && src[at]==44 { at=jws(at+1,m); }
+      r=r+1;
+    }
+    if r!=k { return invalid_json(); }
+    r=0;
+    while r<k {
+      if typed(r)==0 { return invalid_json(); }
+      r=r+1;
+    }
+    if profiles_ok(k)==1 { render(k); }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -1252,7 +1686,8 @@ task {
     if id==14 { return preset(fs[0],fl[0],fs[1],fl[1],fs[2],fl[2]); }
     if id==15 { return pref_limits(); }
     if id==16 { return quote_location(); }
-    return quote_prefix();
+    if id==17 { return quote_prefix(); }
+    return providers_file(fs[0],fl[0],fs[1],fl[1]);
   }
 
   proc main() {
@@ -1278,12 +1713,13 @@ task {
     if is(name,m,"pref_limits") { id=15; fields=5; }
     if is(name,m,"quote_location") { id=16; fields=7; }
     if is(name,m,"quote_prefix") { id=17; fields=35; }
+    if is(name,m,"providers_file") { id=18; fields=2; text=0; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
     nvars=put(vars,nvars,"thinking reasoning build code image vision audio live custom tools ");
     nvars=put(vars,nvars,"exp experimental chat tts stt non transcribe ");
-    var used=0;
+    used=0;
     var n=read(0,inp,0,len(inp));
     while n>0 {
       used=used+n;
