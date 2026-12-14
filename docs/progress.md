@@ -165,6 +165,33 @@ then passed on the Mac in 59 s: 344 passed, 3 ignored.
 workflow, so the December 13 requests broke its audit. It now stops at the
 next heading.
 
+## G13-models. Three model sources on one page, December 13
+
+The sidebar's **Model scores** button opens a page, not a popup, and
+intelligence and other neutral scores are muted gray; green marks only the
+better of two compared numbers and red only errors. The page switches between
+Artificial Analysis, Slopalytics and Hugging Face. Each source can be
+filtered, ranked by any column and compared model against model, and every
+number names its source and date. A number a source does not give reads
+**not reported**, and those models are listed after the ranked ones.
+
+Slopalytics has no API. P3 Code reads the data literal embedded in its page
+script without running it, plus its public T3 Code usage file, and says so on
+the page. Hugging Face publishes no overall intelligence score, so its page
+ranks by providers, prices, speed, context, model card benchmarks and
+downloads, and says that too. [Model rankings](model-rankings.md) lists every
+address, format and field read. Copies are cached for six hours, read again
+while the page stays open, and kept on screen with a red line when a later
+read fails.
+
+Merged at `77ab4df`, the full `bin/test` passed in 175 s: 407 Rust tests, 2
+ignored, 0 failed, with the build limits holding (no more than three
+compilers at once, and no memory or disk pressure on the desktop). The render
+check wrote `slopalytics-page.png`, `huggingface-page.png` and
+`huggingface-compare.png`, which show the switch, the source and date line,
+gray scores and a comparison popup. Long notes in the comparison popup are
+cut off at the box edge.
+
 ## T3 parity. Message buttons and new projects, December 13
 
 Compared against T3 Code at `25673d88` (`MessageCopyButton.tsx`,
