@@ -22,7 +22,7 @@ from paint import Painter
 from recovery import Autosave, Recovery
 from reply import Reply
 from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
-from queue_page import QueueAction, QueuePage, Queued, StaleQueue
+from queue_page import QueueAction, QueuePage, StaleQueue
 from project_form import ProjectForm, ProjectPage, fields
 
 
@@ -90,6 +90,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def draw(_, ctx, width, height):
         painter.draw(ctx, window)
+        if not page and outbox:
+            schedule.drawn()
         ime.place(painter.ime_cursor, Gdk.Rectangle)
 
     def confirm(shell, question, detail, choices, accept):
@@ -234,11 +236,12 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         original = display.window
         if command in ("withdraw", "pause", "resume"):
             # The existing Edit next button and Escape both address the front.
-            thread = editors(original.editors())[slot - 1].thread
-            update = schedule.current.get(thread)
-            if not update or not update.pane.count:
+            try:
+                source = schedule.visible(slot)
+            except StaleQueue as error:
+                notify(str(error))
                 return True
-            command = Queued.capture(slot, update.pane, 0).request(command)
+            command = source.front().request(command)
 
         def start(error):
             if error and command not in ("stop", "undo", "poll"):
@@ -849,7 +852,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             else:
                 queue_key = {Gdk.KEY_j: 65, Gdk.KEY_e: 69}.get(letter)
         if busy and not editing:
-            if queue_key or (isinstance(page, QueuePage) and control and keyval == Gdk.KEY_s):
+            if (queue_key or (outbox and not page and keyval == Gdk.KEY_Escape)
+                    or (isinstance(page, QueuePage) and control and keyval == Gdk.KEY_s)):
                 notify("Wait for the queue to update before trying again.")
                 return True
             if ((outbox or isinstance(page, SearchPage)) and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)

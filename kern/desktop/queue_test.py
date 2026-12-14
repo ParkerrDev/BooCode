@@ -14,6 +14,7 @@ from queue_page import QueuePage, StaleQueue, excerpt
 
 
 def request(view, name, slot=1):
+    view.schedule.drawn()
     event = click(view.window, f"pane-{slot}/queue-{name}") if isinstance(name, str) else view.window.action(name)
     assert event[0] == "queued", event
     return view.schedule.queued(view.window, *event[1])
@@ -144,6 +145,10 @@ class QueueTest(unittest.TestCase):
             late = request(v, 69)
             self.assertRaises(StaleQueue, v.act, late, 2)
             v.act(request(v, 68))
+            # Both previews have the same text. GTK still shows the prior
+            # version until it paints, so even a valid new index must wait.
+            self.assertRaises(StaleQueue, v.schedule.queued, v.window, 69, 1, 2)
+            self.assertRaises(StaleQueue, v.schedule.visible, 1)
             self.assertRaises(StaleQueue, v.act, late)
             self.assertRaises(StaleQueue, v.act, replace(late, source=replace(late.source, index=-1)))
             self.finish()

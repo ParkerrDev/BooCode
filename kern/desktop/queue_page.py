@@ -1,5 +1,5 @@
 """One private editor per displayed follow-up. The controller owns all queue mutations."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from delivery_wire import Entry
 from host import Display, HERE
@@ -32,6 +32,9 @@ class Queued:
         if not 1 <= slot <= 4 or not 0 <= index < len(pane.queue) <= 9:
             raise StaleQueue()
         return cls(slot, pane.thread, pane.version, pane.queue, index)
+
+    def front(self):
+        return replace(self, index=0)
 
     def request(self, action, text=""):
         return QueueAction(self, action, text)

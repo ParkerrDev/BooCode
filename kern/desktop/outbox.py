@@ -170,6 +170,7 @@ class Schedule:
         self.current = {}
         self.due = {}
         self.last = {}
+        self.presented = {}
         self.positions = {}
         self.slots = {}
         self.replies = {}
@@ -243,13 +244,23 @@ class Schedule:
         elif p.phase in WATCH:
             self.due[p.thread] = self.clock() + 125
 
-    def queued(self, window, key, slot, index):
+    def drawn(self):
+        # A native frame can advance before GTK has painted the new row.
+        self.presented = self.last.copy()
+
+    def visible(self, slot):
         thread = next((t for t, pane in self.slots.items() if pane == slot), None)
         _, source = self.last.get(thread, (None, None))
-        if not source or source.slot != slot or source.index != index:
+        if not source or source.slot != slot or self.presented.get(thread) != self.last[thread]:
+            raise StaleQueue()
+        return source
+
+    def queued(self, window, key, slot, index):
+        source = self.visible(slot)
+        if source.index != index:
             raise StaleQueue()
         if key in (65, 66):
-            self.positions[thread] = (index + (1 if key == 65 else -1)) % len(source.entries)
+            self.positions[source.thread] = (index + (1 if key == 65 else -1)) % len(source.entries)
             self.paint(window)
             return None
         return source.request(ACTIONS[key])
@@ -259,6 +270,7 @@ class Schedule:
         self.slots = {editor.thread: editor.pane for editor in visible}
         if reset:
             self.last.clear()
+            self.presented.clear()
             self.positions = {t: i for t, i in self.positions.items() if t in self.slots}
             self.current = {e.thread: self.current[e.thread] for e in visible if e.thread in self.current}
             self.replies = {t: reply for t, reply in self.replies.items() if t in self.current}
