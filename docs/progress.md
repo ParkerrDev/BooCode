@@ -4,7 +4,7 @@
 
 Earlier entries use the product and command names from the tested builds.
 
-The [goal](goal.md) tracks work on master. The initial checkout is `9e51313`.
+The [goal](goal.md) targets master. The initial checkout is `9e51313`.
 The [completion rule](goal.md#completion-rule) targets 100% with a minimum
 of 99.5% overall and in each category. Completion is currently unknown
 while the workflow inventory is being reconciled.
@@ -20,20 +20,30 @@ measure a percentage of effort.
 
 The [saved goal](goal.md) includes the Kern rewrite on `kern-port`.
 The Rust product remains the working reference. Master remains the final
-target. At `0fed338`, `kern/verify` regenerated the Rust inputs and passed
-all five suites on strixy. Formatting, the file inventory and Clippy for
-the core and store examples passed.
+target. At `eb9d99b`, `kern/verify` regenerated the Rust inputs and passed
+all six suites on strixy. Formatting, ShellCheck, the file inventory and
+Clippy for the desktop tests and the core and store examples passed.
 
-* [Core](../kern/core/README.md) matched 21,226 cases plus 26 branch
-  commits and 36 refusals. [Storage](../kern/store/README.md) matched
+* [Core](../kern/core/README.md) matched 21,226 cases. The expanded
+  [branch trace](../kern/branch/README.md) matched 32 commits and 37
+  refusals. All 18 branch tables compacted separately and together.
+  Reopening and retrying after 76 forced stops preserved every expected
+  table byte, including binary attachments. [Storage](../kern/store/README.md) matched
   the 25 query cases, 20 compaction checkpoints across 87 tables and
-  recovery after 48 interrupted replacements.
+  recovery after 48 interrupted replacements. The store also matched 19
+  pane layout calls and 15 thread creation calls. After a parent and child
+  were created and saved in reverse order, the desktop opened both in
+  the correct positions after compaction.
 * [Desktop](../kern/desktop/README.md#offline-window) matched 7,079 boxes,
   985 text widths and 5,010 pointer picks in 17 scenes. The separate
   [Rune font check](../kern/rune-needs/README.md#native-font-measurements)
   matched 697 labels on Linux x86-64 and emulated ARM64, including two
   clipped to zero width. On an isolated Wayland desk, resizing two imported
   panes by 180 points and toggling zoom retained both drafts and the split.
+  The live task now reads four static font faces. It matched 77 Rust labels
+  and 108,900 advances and pairs. The median of 20 warm resizes was
+  11.32 ms including pipe transport and Python decoding, excluding painting.
+  Full Unicode shaping, fallback and grapheme editing remain open.
   The snapshot is opt-in and read-only. Reopening discards local typing.
 * [Providers](../kern/provider/README.md) matched 79 stream and 57 launch
   traces across Claude, Codex and Grok using offline fixtures. Grok still
@@ -55,9 +65,9 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, connect durable pane changes and branch writes to the desktop,
-verify restart and conflict behavior, and test native text measurement
-in the live window. Retain the originals until recovery is verified.
+Next, connect pane and branch writes to the desktop, check conflicts
+between live editors and add provider delivery to a saved conversation.
+Retain the originals until recovery is verified.
 
 ## Daily workflow audit
 
