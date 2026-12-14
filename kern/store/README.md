@@ -244,6 +244,14 @@ same omission marker and UTF-8 byte budget as Rust. Pending provider
 handoffs record the actual history count and bytes with zero files.
 Inserting messages leaves edit, redo and context versions alone.
 
+Both [provider pickers](../accounts/README.md#handoff-preview) use the
+same history scan in count-only mode. It measures the cut points and
+formatted byte length without copying message bodies into a request.
+Bodies up to 32,768 bytes always fit the per-message scalar limit, so
+the scan skips counting their individual characters. Larger bodies use
+the UTF-8 boundaries above. [Turn tests](turns.py) check the byte and
+scalar cutoffs, including exact fits and a cut inside a four-byte scalar.
+
 For a [watched request](../provider/README.md#boundary), supply the
 expected provider (`Claude`, `Codex`, `OpenCode` or an existing `Grok` preset)
 to begin. This also refuses a

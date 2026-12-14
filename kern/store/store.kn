@@ -2529,41 +2529,57 @@ task(1) {
     return at+1;
   }
 
-  # Materialize at most one candidate beyond the 96 KiB history budget.
-  # Opening and ending limits count Unicode scalars. The final cut counts bytes.
-  proc history_line(role,body) {
-    let start=arena_used;
-    let end=cv[body]+cl[body];
+  # Measure and write from the same UTF-8 boundaries. A picker needs only
+  # the size. Neither the draft nor a second copy of the history is needed.
+  proc history_line(role,body,materialize) {
     if cl[body]<0 || cl[role]<1 || cl[role]>16 { fail("store: invalid history message"); }
-    copybytes(arena,start,arena,cv[role],cl[role]);
-    let text=put(arena,start+cl[role],": ");
+    let end=cv[body]+cl[body];
     var left=cv[body];
-    var count=0;
-    while left<end && count<8192 { left=left+char_size(left); count=count+1; }
-    var right=end;
-    count=0;
-    while right>left && count<24576 {
-      right=right-1;
-      while arena[right]>=128 && arena[right]<192 { right=right-1; }
-      count=count+1;
+    var right=left;
+    # 32768 bytes fit both the scalar and byte limits, including the
+    # longest role prefix. Copy such a body directly without a scalar walk.
+    if cl[body]>32768 {
+      var count=0;
+      while left<end && count<8192 { left=left+char_size(left); count=count+1; }
+      right=end;
+      count=0;
+      while right>left && count<24576 {
+        right=right-1;
+        while arena[right]>=128 && arena[right]<192 { right=right-1; }
+        count=count+1;
+      }
     }
     let opening=left-cv[body];
-    copybytes(arena,text,arena,cv[body],opening);
-    var at=text+opening;
-    if right>left || at-start+end-right+1>98304 {
-      at=turn_lf(put(arena,turn_lf(at),"[Middle of message omitted]"));
-      let limit=98304-(at-start)-1;
+    let prefix=cl[role]+2+opening;
+    var marker=0;
+    if right>left || prefix+end-right+1>98304 {
+      marker=put(want,0,"[Middle of message omitted]");
+      let limit=98304-prefix-marker-3;
       if end-right>limit {
         right=end-limit;
         while arena[right]>=128 && arena[right]<192 { right=right+1; }
       }
     }
+    var size=prefix+end-right+1;
+    if marker>0 { size=size+marker+2; }
+    if materialize==0 { return size; }
+    let start=arena_used;
+    copybytes(arena,start,arena,cv[role],cl[role]);
+    let text=put(arena,start+cl[role],": ");
+    copybytes(arena,text,arena,cv[body],opening);
+    var at=text+opening;
+    if marker>0 {
+      copybytes(arena,turn_lf(at),want,0,marker);
+      at=turn_lf(at+1+marker);
+    }
     copybytes(arena,at,arena,right,end-right);
     arena_used=turn_lf(at+end-right);
-    return arena_used-start;
+    if arena_used-start!=size { fail("store: inconsistent history length"); }
+    return size;
   }
 
-  proc turn_context(m,thread,n) {
+  proc turn_history(m,thread,materialize) {
+    var messages_=0;
     let moves=layout(side(put(want,0,"provider_transfers")),put(query,0,"message sender recipient"),1);
     first_user=1;
     var answered=0;
@@ -2571,20 +2587,25 @@ task(1) {
     var i=tab_rows[m]-1;
     while i>=0 {
       if integer_at(m,1,i)==thread {
-        let id=integer_at(m,0,i);
+        messages_=messages_+1;
         let role=cell(m,2,i);
-        if matches(role,put(want,0,"user"))==1 { first_user=0; }
-        if answered==0 && pending_transfer==0 {
-          let r=lookup(moves,id);
-          if r>=0 && same_text(cell(moves,1,r),cell(moves,2,r))==0 { pending_transfer=id; }
+        if materialize==1 {
+          if matches(role,put(want,0,"user"))==1 { first_user=0; }
+          if answered==0 && pending_transfer==0 {
+            let id=integer_at(m,0,i);
+            let r=lookup(moves,id);
+            if r>=0 && same_text(cell(moves,1,r),cell(moves,2,r))==0 { pending_transfer=id; }
+          }
+          if matches(role,put(want,0,"assistant"))==1 { answered=1; }
         }
-        if matches(role,put(want,0,"assistant"))==1 { answered=1; }
         if full==0 && shared_count<32 && matches(role,put(want,0,"error"))==0 {
           let off=arena_used;
-          let size=history_line(role,cell(m,3,i));
+          let size=history_line(role,cell(m,3,i),materialize);
           if size+shared_bytes>98304 { full=1; } else {
-            flags[shared_count]=off;
-            picks[shared_count]=size;
+            if materialize==1 {
+              flags[shared_count]=off;
+              picks[shared_count]=size;
+            }
             shared_bytes=shared_bytes+size;
             shared_count=shared_count+1;
           }
@@ -2592,10 +2613,15 @@ task(1) {
       }
       i=i-1;
     }
+    return messages_;
+  }
+
+  proc turn_context(m,thread,n) {
+    if turn_history(m,thread,1)<shared_count { fail("store: inconsistent history count"); }
     let start=arena_used;
     if shared_count>0 {
       arena_used=turn_lf(put(arena,start,"Conversation history for context:"));
-      i=shared_count-1;
+      var i=shared_count-1;
       while i>=0 {
         copybytes(arena,arena_used,arena,flags[i],picks[i]);
         arena_used=arena_used+picks[i];

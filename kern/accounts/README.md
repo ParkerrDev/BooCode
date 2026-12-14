@@ -170,10 +170,10 @@ visibility. Changes to unrelated profiles do not invalidate the choice.
 The [desktop](../desktop/README.md#choose-a-provider) and
 [terminal](../terminal/README.md) add [shared Slop procedures](transfer.kn)
 to their own picker builds. They count saved messages and attachments
-on the selected thread. They call the store's text request builder with
-an empty draft to count the history a new turn would include. The preview
-excludes the private composer and file contents. The native helper reads
-the local attachment table to count file records.
+on the selected thread. The store measures the history a new turn
+would include without constructing a request or reading the private
+composer. It reads the local attachment table to count records. File
+contents stay out of both the preview and the outgoing text.
 
 A choice is a separate action from sending. Both interfaces check the pane
 order and the reviewed selection under an exclusive lock before committing

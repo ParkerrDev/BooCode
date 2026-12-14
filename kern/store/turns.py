@@ -166,6 +166,35 @@ def invalid(work):
                        "\n[Middle of message omitted]\n" + "x"*24576 + "\n\nCurrent request:\nnext")
 
 
+def context_edges(work):
+    store, before = prepare(work, "context-edges")
+    start = before["messages"].rows[-1][0] + 1
+    marker = "\n[Middle of message omitted]\n"
+    # A byte count below the scalar limit is enough to skip scanning.
+    # Just above it, ASCII and multi-byte messages behave differently.
+    cases = [(s, s) for s in ("x"*32767, "x"*32768, "🦀"*8192, "猫"*10923, "猫"*32764)]
+    cases.extend([
+        ("A"*8192+"Q"+"Z"*24576, "A"*8192+marker+"Z"*24576),
+        ("A"*8192+"π"*4+"Z"*24576, "A"*8192+marker+"Z"*24576),
+        ("π"*32768, "π"*32768),
+        ("🐟"*8192+"x"*24576, "🐟"*8192+"x"*24576),
+    ])
+    # "assistant: " and one final LF take 12 bytes. Fit exactly,
+    # exceed by one and cut through each byte position of a final scalar.
+    head = "🦀"*8192
+    for extra in range(5):
+        body = head + "🐟"*16381 + "x"*extra
+        room = 98304 - 12 - len((head + marker).encode()) - extra
+        expected = body if extra == 0 else head + marker + "🐟"*(room//4) + "x"*extra
+        cases.append((body, expected))
+    for body, expected in cases:
+        msg = Put("messages", 1, (start, 61, "assistant", body, None))
+        (store / "log.ktl").write_bytes(MAGIC + record([msg]))
+        request = accepted(run(store, "begin", "61", data=b"next"))[-1]
+        assert request == f"Conversation history for context:\nassistant: {expected}\n\nCurrent request:\nnext", len(body)
+    print(f"turns: {len(cases)} history lengths at the scalar and UTF-8 byte boundaries passed")
+
+
 def race(store, commands):
     with ExitStack() as stack:
         children = []
@@ -292,6 +321,7 @@ if __name__ == "__main__":
         calls(work, False)
         calls(work, True)
         invalid(work)
+        context_edges(work)
         contention(work)
         interrupted(work)
         cleanup(work)

@@ -7,23 +7,14 @@
   # The desktop and terminal show the same history budget as begin. Count
   # files for the local copy separately. The watcher only carries text.
   proc transfer_counts(thread) {
-    local_messages=0;
+    local_messages=turn_history(br_messages,thread,0);
     local_files=0;
     var i=0;
-    while i<tab_rows[br_messages] {
-      if integer_at(br_messages,1,i)==thread { local_messages=local_messages+1; }
-      i=i+1;
-    }
-    i=0;
     while i<tab_rows[br_attachments] {
       let m=lookup(br_messages,integer_at(br_attachments,1,i));
       if m>=0 && integer_at(br_messages,1,m)==thread { local_files=local_files+1; }
       i=i+1;
     }
-    # Preview the next text request with the same cutoffs as store begin.
-    # These counts exclude the user's private draft and role headers around
-    # the complete context. The per-message role labels are included.
-    if local_messages>0 && turn_context(br_messages,thread,0)<0 { fail("Context unavailable."); }
     return load_modes(mode_table());
   }
 
