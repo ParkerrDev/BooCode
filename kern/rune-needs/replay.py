@@ -91,17 +91,25 @@ def desktop(command):
     return count
 
 
+def cross_compiler():
+    for name in ("slop-cross", "kern-cross"):
+        path = ROOT/name
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    raise SystemExit(f"Build slop-cross or kern-cross in {ROOT}")
+
+
 def check_desktop(folder):
     src = folder / "desktop_line.kn"
     src.write_text(source())
     for fixture in (PANES, RUNE/"greedy/reference.kn", RUNE/"virtual/reference.kn"):
-        output(ROOT/"kern-cross", "check", fixture)
+        output(cross_compiler(), "check", fixture)
     expected = [tuple(map(int, line.split()[2:])) for line in PANES.read_text().splitlines()[2:-1]]
     assert len(expected) == 36
     data = b"".join(pane_rows())
     for arch, runner in TARGETS:
         binary = folder / arch
-        subprocess.run([ROOT / "kern-cross", "build", src, "--target", arch, "--io",
+        subprocess.run([cross_compiler(), "build", src, "--target", arch, "--io",
                         "-o", binary], check=True, timeout=30)
         actual = output(*runner, binary, data=data)
         assert list(iter_unpack("<II", actual)) == expected
@@ -293,10 +301,10 @@ def main():
             subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)
         subprocess.run([sys.executable, "-B", RUNE/"linebreak/test_linebreak.py"], cwd=ROOT,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)), check=True)
-        output(ROOT/"kern-cross", "check", RUNE/"font/reference.kn")
+        output(cross_compiler(), "check", RUNE/"font/reference.kn")
         subprocess.run([sys.executable, "-B", RUNE/"font/test_font.py"], cwd=ROOT,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)), check=True)
-        output(ROOT/"kern-cross", "check", RUNE/"font/unicode_reference.kn")
+        output(cross_compiler(), "check", RUNE/"font/unicode_reference.kn")
         subprocess.run([sys.executable, "-B", RUNE/"font/test_unicode.py"], cwd=ROOT,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)), check=True)
         check_fonts(folder, checkout, live)

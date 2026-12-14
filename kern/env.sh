@@ -1,17 +1,40 @@
-# Source this file to find the Kern compiler and checkout.
-# Order: $KERN, then kern on PATH, then the local Kern checkout.
-
-if [ -z "${KERN:-}" ]; then
-  if command -v kern >/dev/null 2>&1; then
-    KERN=$(command -v kern)
-  else
-    KERN="$HOME/.t3/scratch/2026-12-12-build-this-language-extremely-hard-96aab769/kern"
+# Source before changing directories. Keep the private build variable names
+# while either public compiler spelling is in use.
+p3_find_compiler() {
+  local compiler=${SLOP:-${KERN:-}} tree=${SLOP_TREE:-${KERN_TREE:-}}
+  local name candidate directory
+  if [[ -z $compiler && -z $tree ]]; then
+    for name in slop kern; do
+      candidate=$(type -P "$name") || continue
+      # An unrelated screen selection utility is also called slop.
+      if [[ $name == slop && ! -d $(dirname "$candidate")/rune ]]; then continue; fi
+      compiler=$candidate
+      break
+    done
+    if [[ -z $compiler ]]; then
+      tree="$HOME/.t3/scratch/2026-12-12-build-this-language-extremely-hard-96aab769"
+    fi
   fi
-fi
-if [ ! -x "$KERN" ]; then
-  echo "kern: compiler not found; set KERN to the kern binary" >&2
-  return 1 2>/dev/null || exit 1
-fi
-KERN_TREE=${KERN_TREE:-$(cd "$(dirname "$KERN")" && pwd)}
-P3_KERN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export KERN KERN_TREE P3_KERN
+  if [[ -z $compiler ]]; then
+    for name in slop kern; do
+      if [[ -f $tree/$name && -x $tree/$name ]]; then
+        compiler=$tree/$name
+        break
+      fi
+    done
+  fi
+  if [[ ! -f $compiler || ! -x $compiler ]]; then
+    echo "P3 Code needs a compiler. Set SLOP or KERN to the executable." >&2
+    return 1
+  fi
+  directory=$(cd "$(dirname "$compiler")" && pwd) || return 1
+  KERN_TREE=$(cd "${tree:-$directory}" && pwd) || return 1
+  KERN="$directory/${compiler##*/}"
+  SLOP=$KERN
+  SLOP_TREE=$KERN_TREE
+  P3_KERN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || return 1
+  export SLOP SLOP_TREE KERN KERN_TREE P3_KERN
+}
+
+p3_find_compiler || return 1
+unset -f p3_find_compiler

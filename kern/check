@@ -3,6 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/env.sh"
+python3 -B "$here/compiler_test.py"
 status=0
 for check in "$here"/*/check; do
   [ -x "$check" ] || continue

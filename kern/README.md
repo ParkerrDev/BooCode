@@ -54,7 +54,29 @@ Kern's cross compiler, its solver and qemu-aarch64-static.
 Use a temporary directory outside any Git checkout. On Linux an empty
 `.git` in an ancestor also interferes with the Rust recovery tests.
 
-[`env.sh`](env.sh) finds the compiler through `KERN`, then `kern` on `PATH`, then the local Kern checkout. It exports `KERN` (the compiler) and `KERN_TREE` (the checkout, for `native/` and `rune/`).
+### Slop compiler compatibility
+
+P3 Code keeps its private `kern/` directory and command paths during the
+rename. [The build environment](env.sh) accepts either executable.
+To use a particular checkout, set `SLOP_TREE` or `KERN_TREE` to its root.
+It prefers `slop` there and accepts `kern`. For a specific executable,
+set `SLOP` or `KERN` before sourcing the script. Relative paths become
+absolute before any check changes directories.
+
+```sh
+SLOP_TREE=/path/to/checkout
+export SLOP_TREE
+source kern/env.sh
+bin/guard python3 -B kern/compiler_test.py
+```
+
+When both names are set, the Slop spelling takes priority. The script
+exports both pairs with the resolved paths. Without overrides it tries
+`slop` beside a Rune tree on `PATH`, then `kern` on `PATH`, then the
+local shared checkout. Rune replay tries `slop-cross` and `kern-cross`
+in that order. Use the compiler and libraries from the same revision.
+The discovery check runs the selected build under both names in private
+temporary directories and compares its core output with Rust.
 
 ## Rules
 
