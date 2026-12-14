@@ -97,6 +97,8 @@
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
       i = i + 1;
     }
+    let rewind_id = workspace_id(hit, put(name, 0, "rewind-"));
+    if rewind_id > 0 { return rewind_open(pane_by_id(rewind_id)); }
     let copied = workspace_id(hit, put(name, 0, "copy-"));
     if copied > 0 {
       let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), copied);
@@ -121,6 +123,7 @@
 
   proc workspace_action() {
     let key = load32(packet, 4);
+    if rewind_table >= 0 { return rewind_action(key); }
     if key == 40 {
       if workspace_key(0, put(name, 0, "workspace")) == 0 ||
          find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
@@ -152,6 +155,11 @@
     if shelf_rows >= 0 { return shelf_action(key); }
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
     if key >= 65 && key <= 70 { return follow_request(active_row(), key); }
+    if key == 71 {
+      let slot_ = load32(packet, 8);
+      if slot_ == 0 { return rewind_open(active_row()); }
+      return rewind_open(slot_-1);
+    }
     if key == 60 { return search_open(); }
     if key == 50 { return picker_open(active_row()); }
     if key == 85 { return usage_open(); }

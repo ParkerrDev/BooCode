@@ -47,6 +47,19 @@
     return end;
   }
 
+  # Desktop snapshots have no work ids. Only the locked reader can
+  # certify this visible pair as a completed local turn.
+  proc rewind_last(r) {
+    if r < 0 || r >= tb_rows[st_panes] || outbox_state[r] != 0 ||
+       outbox_count[r] != 0 || preview_state[r] == 1 || history_count[r] < 2 { return -1; }
+    let last = r * 2048 + history_count[r] - 1;
+    let t = thread_index(pane_thread(r));
+    let c = column(st_threads, put(name, 0, "status"));
+    if t < 0 || same(text_s(st_threads, t, c), text_n(st_threads, t, c), put(name, 0, "idle")) != 1 ||
+       role_is(history_row[last], 1) != 1 || role_is(history_row[last-1], 0) != 1 { return -1; }
+    return last;
+  }
+
   # message_actions: ghost buttons 2 apart.
   proc message_actions(r, id, first) {
     row();
@@ -68,6 +81,18 @@
       tool_id(id, put(ar, ap, "reply-"));
     }
     if user == 0 {
+      if find_table(put(name, 0, "activation")) >= 0 && role_is(r, 1) == 1 {
+        let thread = int_cell(st_messages, r, msg_col(put(name, 0, "thread")));
+        let pane = row_of(st_panes, column(st_panes, put(name, 0, "thread")), thread);
+        if pane >= 0 && history_count[pane] > 0 && history_row[pane*2048+history_count[pane]-1] == r &&
+           rewind_last(pane) >= 0 {
+          button(putnum(ar, put(ar, ap, "rewind-"), thread));
+          height(cur, 24);
+          padx(cur, 4);
+          text(0, put(ar, ap, "Rewind"));
+          up();
+        }
+      }
       first_switch(first, id);
       tool_id(id, put(ar, ap, "edit-"));
     }

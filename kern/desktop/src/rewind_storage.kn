@@ -1,0 +1,7 @@
+  var rewind_table;
+  var rewind_body;
+  var rewind_first;
+  var rewind_size;
+  var rewind_lines;
+  var rewind_pending;
+  words rewind_stops[131075];

@@ -237,6 +237,13 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
+    if rewind_table >= 0 {
+      if rewind_pending < 0 { return 0; }
+      rewind_pending = 0;
+      if key == 75 && x == 0 && y == 0 { return rewind_move(mods); }
+      if key != 16 { return 0; }
+    }
+    if key == 75 { return 0; }
     if im_ticket > 0 && key != 17 && key != 44 && key != 65 {
       let marked = im_n;
       im_reset(6, 0);
@@ -449,6 +456,7 @@
     }
     state_tables();
     read_panes();
+    rewind_init();
     search_init();
     if argc() == 7 && is(path, arg(2, path), "--reply-source") { return reply_source(); }
     init_splits();

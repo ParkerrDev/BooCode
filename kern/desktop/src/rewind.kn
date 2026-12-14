@@ -1,0 +1,133 @@
+  proc rewind_value(n) {
+    return int_cell(rewind_table, 0, column(rewind_table, n));
+  }
+
+  proc rewind_init() {
+    rewind_table = find_table(put(name, 0, "rewind"));
+    let order = find_table(put(name, 0, "rewind_order"));
+    if rewind_table < 0 && order < 0 { return 0; }
+    if rewind_table < 0 || order < 0 || tb_rows[rewind_table] != 1 ||
+       tb_rows[order] < 1 || tb_rows[order] > 4 || tb_rows[st_panes] != 1 ||
+       tb_rows[st_messages] != 0 || find_table(put(name, 0, "activation")) >= 0 {
+      fail("invalid rewind review");
+    }
+    let slot_ = rewind_value(put(name, 0, "slot"));
+    let thread = rewind_value(put(name, 0, "thread"));
+    let prompt = rewind_value(put(name, 0, "prompt"));
+    let turn = cell_at(rewind_table, 0, column(rewind_table, put(name, 0, "turn")));
+    rewind_body = cell_at(rewind_table, 0, column(rewind_table, put(name, 0, "body")));
+    if slot_ < 1 || slot_ > tb_rows[order] || thread <= 0 ||
+       int_cell(order, slot_-1, column(order, put(name, 0, "thread"))) != thread ||
+       rewind_value(put(name, 0, "branch")) <= thread || prompt <= 0 ||
+       rewind_value(put(name, 0, "reply")) <= prompt || rewind_value(put(name, 0, "revision")) < 0 ||
+       rewind_value(put(name, 0, "version")) < 0 || rewind_value(put(name, 0, "edited")) < 0 ||
+       cb[turn] <= 0 || cb[rewind_body] <= 0 { fail("invalid rewind target"); }
+    search_label_ok(turn, 256);
+    return search_label_ok(rewind_body, 131072);
+  }
+
+  # Remember exclusive byte ends so pagination never splits a cluster or
+  # omits trailing spaces. Use the same break rules as the plain editor.
+  proc rewind_wrap(w) {
+    let s = ca[rewind_body];
+    let n = cb[rewind_body];
+    let analyzed = prepare_wrap(s, n, 1);
+    if analyzed == 0 && n <= len(lb_text) { fail("cannot measure rewind prompt"); }
+    let limit = wrap_limit(f32(w));
+    rewind_stops[0] = s;
+    rewind_lines = 1;
+    var stop = next_break(s, n, 0, limit, 1);
+    while stop > 0 {
+      rewind_stops[rewind_lines] = atoms[stop-1].stop;
+      rewind_lines = rewind_lines + 1;
+      stop = next_break(s, n, stop, limit, 1);
+    }
+    rewind_stops[rewind_lines] = s+n;
+    if rewind_first >= rewind_lines { rewind_first = 0; }
+    return 0;
+  }
+
+  proc rewind_move(direction) {
+    if direction == 1 && rewind_first > 0 {
+      rewind_first = rewind_first - rewind_size;
+      if rewind_first < 0 { rewind_first = 0; }
+      return 1;
+    }
+    if direction == 2 && rewind_first + rewind_size < rewind_lines {
+      rewind_first = rewind_first + rewind_size;
+      return 1;
+    }
+    return 0;
+  }
+
+  proc rewind_prompt(w, h) {
+    rewind_wrap(w - 24);
+    rewind_size = (h - 210) / 22;
+    if rewind_size < 1 { rewind_size = 1; }
+    if rewind_size > 24 { rewind_size = 24; }
+    rewind_first = rewind_first / rewind_size * rewind_size;
+    col();
+    full_w(cur);
+    paint_kind[cur] = 2;
+    pad(cur, 8, 4, 8, 4);
+    var i = rewind_first;
+    while i < rewind_lines && i < rewind_first + rewind_size {
+      let s = rewind_stops[i];
+      var end = rewind_stops[i+1];
+      if end > s && ar[end-1] == 10 { end = end - 1; }
+      if end > s && ar[end-1] == 13 { end = end - 1; }
+      text_at(3, s, end-s);
+      keyed(made, putnum(ar, put(ar, ap, "rewind-line-"), i));
+      height(made, 22);
+      i = i + 1;
+    }
+    up();
+    if rewind_lines <= rewind_size { return 0; }
+    usage_line(34);
+    if rewind_first > 0 {
+      button(put(ar, ap, "rewind-prev"));
+      usage_label(put(ar, ap, "Previous"));
+    }
+    leaf(0);
+    grow(made);
+    let page = putnum(ar, ap, 1 + rewind_first / rewind_size);
+    usage_text(0, putnum(ar, put(ar, page, " / "), 1 + (rewind_lines-1)/rewind_size));
+    leaf(0);
+    grow(made);
+    if i < rewind_lines {
+      button(put(ar, ap, "rewind-next"));
+      usage_label(put(ar, ap, "Next"));
+    }
+    return up();
+  }
+
+  proc rewind_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    let h = win(put(name, 0, "height")) / 1000;
+    var margin = 12;
+    if w > 744 { margin = (w - 720) / 2; }
+    col();
+    full_w(cur);
+    full_h(cur);
+    keyed(cur, put(ar, ap, "rewind-review"));
+    pad(cur, margin, 8, margin, 8);
+    gap(cur, 3);
+    usage_text(5, put(ar, ap, "Rewind before this prompt?"));
+    usage_text(0, putnum(ar, put(ar, ap, "Original thread "), rewind_value(put(name, 0, "thread"))));
+    usage_text(0, putnum(ar, put(ar, ap, "New branch "), rewind_value(put(name, 0, "branch"))));
+    rewind_prompt(w - 2 * margin, h);
+    usage_text(0, put(ar, ap, "The original stays in history. Nothing is resent."));
+    usage_text(0, put(ar, ap, "You can't recall the prompt from the provider."));
+    usage_text(0, put(ar, ap, "File changes and external actions remain."));
+    usage_line(34);
+    gap(cur, 8);
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "rewind-cancel"));
+    usage_text(2, put(ar, ap, "Cancel"));
+    up();
+    button(put(ar, ap, "rewind-confirm"));
+    usage_label(put(ar, ap, "Create branch"));
+    up();
+    return up();
+  }

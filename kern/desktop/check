@@ -8,6 +8,7 @@ cd "$here"
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B words.py
   python3 -B search_reference.py
+  python3 -B rewind_reference.py
   python3 -B ime_reference.py | cmp - reference/ime/events.kn
   python3 -B navigation_reference.py | cmp - reference/navigation/keys.kn
   python3 -B preview_reference.py | cmp - reference/preview/live.kn
@@ -21,6 +22,7 @@ python3 -B ../send/build.py build/durable
 python3 -B ../accounts/build.py build/accounts
 "$KERN" build ../limits/report.kn --io --include ../limits -o build/limits-report
 python3 -B search_build.py
+python3 -B rewind_build.py
 python3 -B picker_build.py
 python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
@@ -57,6 +59,7 @@ timeout 45s python3 -B draft_peer_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1
 timeout 60s python3 -B picker_test.py || status=1
 timeout 75s python3 -B search_test.py || status=1
+timeout 90s python3 -B rewind_test.py || status=1
 timeout 60s python3 -B sent_test.py || status=1
 timeout 60s python3 -B statistics_test.py || status=1
 (

@@ -40,6 +40,7 @@ FRAGMENTS = (
     "statistics_rows",
     "reports",
     "search",
+    "rewind",
     "picker",
     "limits",
     "limits_profiles",
@@ -57,6 +58,7 @@ FRAGMENTS = (
     "shelf_actions",
     "statistics_actions",
     "report_actions",
+    "rewind_actions",
     "search_actions",
     "picker_actions",
     "limits_actions",
@@ -123,7 +125,8 @@ def source():
     line_atoms = (rune / "linebreak/paragraph_storage.kn").read_text()
     line_atoms = line_atoms[:line_atoms.index("  buf lb_ends:")]
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    imports = [(HERE / "src/search_storage.kn").read_text(),
+    imports = [(HERE / "src/rewind_storage.kn").read_text(),
+               (HERE / "src/search_storage.kn").read_text(),
                (HERE / "src/ime_storage.kn").read_text(),
                (HERE / "src/preview_storage.kn").read_text(),
                (HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),

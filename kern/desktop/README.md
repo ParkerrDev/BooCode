@@ -982,6 +982,99 @@ export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=
 P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check
 ```
 
+### Reviewing a rewind
+
+The last assistant reply in a writable idle pane offers **Rewind** when
+the preceding message is a user prompt. The desktop snapshot has no
+work ids. The [private reader](rewind_store.kn) checks for a completed
+local turn before opening the review. Imported or copied messages without
+that record, active work, quoted turns and turns with files cannot be
+rewound here. A queue, outbox state or pending composition also blocks
+the action. This path never requests a stop, starts a provider, resends
+text or inserts the prompt into a composer.
+
+The Rust desktop selects the new thread in the source pane. It keeps
+the original in history. The [review](src/rewind.kn) adds a separate
+confirmation step and shows the original and proposed branch ids.
+It displays the entire prompt, beyond the Rust store preview's 96
+characters. The new branch starts before that prompt with an empty
+composer. A first turn produces a branch titled `New thread`. The review
+explains that a prompt already sent to a provider cannot be recalled
+and that file changes and external actions remain.
+
+Keep one [Rewind](rewind.py) instance per workspace, constructed with
+`owner = Rewind(search)` using the same Search owner that holds parked
+editors. Serialize calls on the workspace worker. Keep the original
+Display alive, and let `source` refer to its Window. The GTK integration
+owns shortcuts, in-flight send checks, private checkpoints and swapping
+displays. No GTK binding is installed by this adapter.
+
+| Host input | Native request | Host response |
+| --- | --- | --- |
+| Click `rewind-ID` or request the active turn | `source.action(0, x, y)` or `source.action(71)` | For `rewind`, call `page = owner.open(source, args)`. For `unavailable`, wait for an idle completed turn. |
+| Resize | `page.window.send(16, 0, width, height)` | Paint the new frame. |
+| Previous or Next | `page.window.action(0, x, y)` | For `page`, call `page.window.send(75, *args)`. Direction 1 goes back, 2 goes forward. |
+| Escape or Cancel | `page.window.action(15)` or click `rewind-cancel` | For `back`, call `owner.close(page)` and reveal the source unchanged. |
+| Create branch | Click `rewind-confirm` | Only for `confirm-rewind`, use the confirmation sequence below. |
+
+Consume other input on the page. Return and typing do nothing. Keep
+this page out of send, draft recovery and editor state. The open action
+carries the one-based slot, prompt id and version, reply id and version,
+then the saved order of thread ids. The adapter rechecks that slot with
+`source.action(71, slot)`, including when the clicked pane is inactive.
+The detached renderer reports original thread, proposed branch, prompt
+and context revision via action 71. Action 74 consumes the pending
+confirmation click once. The adapter owns both internal queries.
+
+1. Recheck the host's in-flight send guard and flush private recovery for
+   the source. Call `replacement = owner.confirm(page, source, args, recovery)`
+   with the original page and the exact confirmation tuple. Serialize
+   the entire operation with input, reloads and other pane operations.
+2. On success install the returned Display, retire the old Display and
+   resume private checkpoints. On refusal keep the original open and
+   report the error. Close the page with `owner.close(page)` in either
+   case. Review again before another attempt. If acknowledgment was
+   interrupted, reload the durable order before retrying.
+3. Return to the original via Search. Its parked draft, selection and
+   undo history use the same 64-editor session budget as other switches.
+   After restart private recovery restores saved text and selection.
+   Undo history remains local to the session.
+
+The [desktop composition](rewind_build.py) uses the normal checked
+planner with stopping disabled. It loads the branch tables once per
+request. The lock is released before the user reads the review. Confirmation
+rebuilds the complete native forms under the write lock and compares
+them byte for byte, including the pane order, slot, turn, text, message
+versions, context revision and prospective branch id. The branch and
+pane change share one log frame. The host starts a replacement renderer
+and verifies the editor blocks and focus before acknowledging that
+frame. EOF, refusal or a failed renderer before acknowledgment publishes
+nothing. A short final record is ignored and repaired on the next
+successful write. A lost response after acknowledgment can leave the
+whole frame committed. The original messages remain in either case.
+
+Prompts are limited to 131072 UTF-8 bytes, turn ids to 256 bytes and
+the private review to 790528 bytes. The renderer uses measured editor
+breaks, mounting at most 24 lines per page. Existing scene, history,
+store and editor limits apply. This path has no attachment or citation
+review, external rollback or provider recall.
+
+The [Rust capture](rewind_reference.rs) uses disposable desktop pages,
+`rewind_preview` and `rewind_checked` with synthetic rows. It checks
+both prefix lengths, original histories, stale edits and live refusal.
+[Offscreen tests](rewind_test.py) compare the [frozen cases](reference/rewind.kn),
+exercise 320 by 240 and 1440 by 900 reviews, multibyte paging, cancellation,
+one-shot confirmation, busy and malformed input, competing edits and
+layouts, four panes with 64-bit ids, renderer failure, truncated log
+records, private recovery and undo. Run from the repository root.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard kern/desktop/check
+bin/guard python3 -B kern/desktop/rewind_reference.py
+```
+
 ### Sending a prompt
 
 Delivery is off by default. For a writable workspace, add a separate
