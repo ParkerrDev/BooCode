@@ -61,6 +61,7 @@ python3 tests/github.py "$app"
 python3 tests/created.py "$app"
 python3 tests/first_request.py "$app"
 python3 tests/watches.py "$app"
+python3 -B tests/claude_notices.py "$app"
 python3 tests/incidents.py "$app"
 python3 tests/signing.py
 python3 tests/upstream.py "$app"
