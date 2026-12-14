@@ -141,9 +141,11 @@
     return p + 1;
   }
 
-  # Decodes the string whose quote is at p into the arena as cell c.
+  # Decode in place. No escape expands beyond its encoded byte count,
+  # so the write cursor stays behind the unread input and table headers.
   proc string_cell(p, end, c) {
-    let start = ap;
+    let tail = ap;
+    ap = p;
     var at = p + 1;
     var going = 1;
     while going == 1 && at < end {
@@ -168,8 +170,9 @@
       fail("a text cell has no closing quote");
     }
     ck[c] = 1;
-    ca[c] = start;
-    cb[c] = ap - start;
+    ca[c] = p;
+    cb[c] = ap - p;
+    ap = tail;
     return at;
   }
 

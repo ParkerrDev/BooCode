@@ -6,7 +6,7 @@ import re
 import cairo
 import gi
 
-from host import HERE
+from host import HERE, layout_file
 
 gi.require_foreign("cairo")
 gi.require_version("Pango", "1.0")
@@ -41,11 +41,14 @@ def rgb(color):
 
 @lru_cache(maxsize=128)
 def symbol(key, provider, dark, color):
-    if provider:
-        name = {"Claude": "claudeAgent", "Codex": "codex", "OpenCode": "opencode"}[provider]
+    if provider == "antigravity":
+        return Rsvg.Handle.new_from_file(str(ROOT / "desktop/providers/antigravity.svg"))
+    if provider in {"claudeAgent", "codex", "opencode", "cursor", "grok", "kiro", "muse", "openrouter", "pi"}:
         mode = "dark" if dark else "light"
-        return Rsvg.Handle.new_from_file(str(ROOT / f"desktop/providers/{name}-{mode}.svg"))
-    if key.startswith("account-"):
+        return Rsvg.Handle.new_from_file(str(ROOT / f"desktop/providers/{provider}-{mode}.svg"))
+    if provider == "terminal":
+        name = "Terminal"
+    elif key.startswith("account-"):
         name = "Chevron"
     elif key.endswith("/providers"):
         name = "Down"
@@ -137,7 +140,7 @@ def run(ctx, n, window, ink, muted, accent, offsets, prompts):
 
 class Painter:
     def __init__(self, scene):
-        state = (HERE / "reference" / f"{scene}.kn").read_text()
+        state = layout_file(scene).read_text()
         self.offsets = {}
         self.prompts = []
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))

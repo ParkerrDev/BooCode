@@ -73,6 +73,8 @@ def source():
     libraries = [f'include "rune/{part}.kn"' for part in (
         "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
     )]
+    libraries.extend(f'include "text/{part}.kn"' for part in
+                     ("case", "props/alphabetic", "props/numeric"))
     # The multiline composer only needs vertical reveal.
     offsets = (rune / "field_scroll/offset.kn").read_text()
     libraries.append(offsets[offsets.index("fn field_reveal("):])

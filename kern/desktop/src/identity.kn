@@ -1,95 +1,100 @@
   # identity.rs: monograms and provider marks.
 
-  proc alnum(c) {
-    if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c >= 128 {
-      return 1;
+  # Rust uppercases the chosen Unicode scalars, including expansions.
+  proc initial(c) {
+    var i = 0;
+    while i < len(upper_more) && upper_more_code[i] <= c {
+      if upper_more_code[i] == c {
+        emit_utf8(upper_more_a[i]);
+        if upper_more_b[i] != 0 { emit_utf8(upper_more_b[i]); }
+        if upper_more_c[i] != 0 { emit_utf8(upper_more_c[i]); }
+        return 0;
+      }
+      i = i + 1;
     }
-    return 0;
+    i = 0;
+    while i < len(upper_runs) && upper_runs_first[i] <= c {
+      if c <= upper_runs_last[i] && (c - upper_runs_first[i]) % upper_runs_step[i] == 0 {
+        return emit_utf8(c + upper_runs_delta[i]);
+      }
+      i = i + 1;
+    }
+    return emit_utf8(c);
   }
 
-  proc upper(c) {
-    if c >= 97 && c <= 122 {
-      return c - 32;
-    }
-    return c;
-  }
-
-  # Initials of ar[s, s+n) put at ap: the first letter of the first two
-  # words, or the first two letters of a one-word name at 19 points or more.
+  # First letters of two words, or two letters of one word on larger marks.
   proc initials(s, n, size_) {
-    var e = ap;
-    var count = 0;
+    var first = -1;
+    var second = -1;
     var word = 0;
     var p = s;
-    while p < s + n && count < 2 {
-      if alnum(ar[p]) == 1 {
-        if word == 0 {
-          ar[e] = upper(ar[p]);
-          e = e + 1;
-          count = count + 1;
+    while p < s + n {
+      p = decode(p);
+      if is_alphabetic(cp) || is_numeric(cp) {
+        if first < 0 {
+          first = cp;
+        } else {
+          if word == 0 {
+            initial(first);
+            return initial(cp);
+          }
+          if second < 0 { second = cp; }
         }
         word = 1;
       } else {
         word = 0;
       }
-      p = p + 1;
     }
-    if count == 1 && size_ >= 19 {
-      e = ap;
-      count = 0;
-      p = s;
-      while p < s + n && count < 2 {
-        if alnum(ar[p]) == 1 {
-          ar[e] = upper(ar[p]);
-          e = e + 1;
-          count = count + 1;
-        }
-        p = p + 1;
-      }
-    }
-    if count == 0 {
-      ar[e] = 63;
-      e = e + 1;
-    }
-    return e;
+    if first < 0 { return emit_utf8(63); }
+    initial(first);
+    if size_ >= 19 && second >= 0 { initial(second); }
+    return 0;
   }
 
-  # identity::monogram at 20 points, the one size the frozen faces cover.
   proc monogram(s, n, size_) {
-    if size_ != 20 {
-      fail("monograms are measured at 20 points only");
-    }
     node(0);
     size(cur, size_, size_);
     center(cur);
-    text(4, initials(s, n, size_));
+    let start = ap;
+    initials(s, n, size_);
+    text_at(4, start, ap - start);
     truncate(made);
     return up();
   }
 
-  # Whether a provider named ar[s, s+n) has artwork (identity.rs).
+  # Match identity.rs for provider names. Custom profiles use initials.
   proc artwork(s, n) {
     if same_ci(s, n, put(name, 0, "codex")) + same_ci(s, n, put(name, 0, "openai"))
-      + same_ci(s, n, put(name, 0, "chatgpt")) + same_ci(s, n, put(name, 0, "claude"))
-      + same_ci(s, n, put(name, 0, "anthropic")) + same_ci(s, n, put(name, 0, "opencode"))
-      + same_ci(s, n, put(name, 0, "cursor")) + same_ci(s, n, put(name, 0, "grok"))
-      + same_ci(s, n, put(name, 0, "kiro")) + same_ci(s, n, put(name, 0, "openrouter"))
-      + same_ci(s, n, put(name, 0, "pi")) + same_ci(s, n, put(name, 0, "muse"))
-      + same_ci(s, n, put(name, 0, "agy")) + same_ci(s, n, put(name, 0, "antigravity"))
-      + same_ci(s, n, put(name, 0, "bs")) + same_ci(s, n, put(name, 0, "brainshell")) > 0 {
-      return 1;
+      + same_ci(s, n, put(name, 0, "chatgpt")) > 0 { return put(ar, ap, "codex"); }
+    if same_ci(s, n, put(name, 0, "claude")) + same_ci(s, n, put(name, 0, "anthropic")) > 0 {
+      return put(ar, ap, "claudeAgent");
     }
-    return 0;
+    if same_ci(s, n, put(name, 0, "opencode")) == 1 { return put(ar, ap, "opencode"); }
+    if same_ci(s, n, put(name, 0, "cursor")) + same_ci(s, n, put(name, 0, "cursor-agent"))
+      + same_ci(s, n, put(name, 0, "grok-build")) > 0 { return put(ar, ap, "cursor"); }
+    if same_ci(s, n, put(name, 0, "grok")) == 1 { return put(ar, ap, "grok"); }
+    if same_ci(s, n, put(name, 0, "kiro")) + same_ci(s, n, put(name, 0, "kiro-cli")) > 0 {
+      return put(ar, ap, "kiro");
+    }
+    if same_ci(s, n, put(name, 0, "openrouter")) == 1 { return put(ar, ap, "openrouter"); }
+    if same_ci(s, n, put(name, 0, "pi")) == 1 { return put(ar, ap, "pi"); }
+    if same_ci(s, n, put(name, 0, "muse")) == 1 { return put(ar, ap, "muse"); }
+    if same_ci(s, n, put(name, 0, "agy")) + same_ci(s, n, put(name, 0, "antigravity")) > 0 {
+      return put(ar, ap, "antigravity");
+    }
+    if same_ci(s, n, put(name, 0, "bs")) + same_ci(s, n, put(name, 0, "brainshell"))
+      + same_ci(s, n, put(name, 0, "pbrainshell")) > 0 { return put(ar, ap, "terminal"); }
+    return ap;
   }
 
   proc provider_mark(s, n, size_) {
-    if artwork(s, n) == 1 {
-      draw_icon(size_);
-      art_s[made] = s;
-      art_n[made] = n;
-      return 0;
-    }
-    return monogram(s, n, size_);
+    let end = artwork(s, n);
+    if end == ap { return monogram(s, n, size_); }
+    draw_icon(size_);
+    art_s[made] = ap;
+    art_n[made] = end - ap;
+    ap = end;
+    return 0;
   }
 
   proc plain_brand(h) {

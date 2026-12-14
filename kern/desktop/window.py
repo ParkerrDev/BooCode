@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Linux host for the offline Kern desktop. Native windows require explicit launch."""
 import argparse
+from pathlib import Path
+import subprocess
 
-from host import HERE, connect
+from host import HERE, Workspace, connect
 from paint import Painter
 
 
@@ -88,7 +90,8 @@ def run(scene):
         return False
 
     def activate(app):
-        shell = Gtk.ApplicationWindow(application=app, title="P3 Code (offline)")
+        title = "P3 Code (read-only snapshot)" if isinstance(scene, Workspace) else "P3 Code (offline)"
+        shell = Gtk.ApplicationWindow(application=app, title=title)
         shell.set_default_size(1420, 900)
         shell.set_child(area)
         shell.present()
@@ -123,8 +126,21 @@ def run(scene):
 if __name__ == "__main__":
     names = sorted(p.name.removesuffix(".boxes.kn") for p in (HERE / "reference").glob("*.boxes.kn"))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=names, default="split-black", nargs="?")
+    parser.add_argument("scene", choices=names, nargs="?")
+    parser.add_argument("--store", type=Path, help="Open a snapshot of a Kern store's saved panes")
+    parser.add_argument("--thread", type=int, action="append", default=[],
+                        help="Choose a thread instead of the saved layout. Repeat for up to four panes.")
     args = parser.parse_args()
     if not (HERE / "build/desktop").is_file():
         parser.error("build the Kern task with kern/desktop/check first")
-    raise SystemExit(run(args.scene))
+    if args.store and args.scene:
+        parser.error("choose either a sample scene or a store")
+    if args.thread and not args.store:
+        parser.error("--thread requires --store")
+    if args.store and not (HERE / "build/store").is_file():
+        parser.error("build the store with kern/desktop/check first")
+    scene = Workspace(args.store, tuple(args.thread)) if args.store else args.scene or "split-black"
+    try:
+        raise SystemExit(run(scene))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.error(str(error))

@@ -1,4 +1,4 @@
-  # Text arena: the state file, the strings decoded from it, then the keys
+  # Text arena: the state file with strings decoded in place, then the keys
   # and labels the view sets. A text is a start offset and a byte length.
   buf ar[1048576];
   var ap;

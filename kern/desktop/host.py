@@ -1,11 +1,42 @@
 """Pipe adapter for a single long-lived Kern desktop task."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import struct
 import subprocess
 
 HERE = Path(__file__).resolve().parent
+
+
+@dataclass(frozen=True)
+class Workspace:
+    directory: Path
+    threads: tuple = ()
+
+
+def layout_file(scene):
+    if isinstance(scene, Workspace):
+        return HERE / "workspace.kn"
+    return HERE / "reference" / f"{scene}.kn"
+
+
+@contextmanager
+def scene_file(scene):
+    layout = layout_file(scene)
+    if not isinstance(scene, Workspace):
+        yield layout, ()
+        return
+    # The store exits and releases its shared lock before the event loop.
+    # Pass the snapshot as an anonymous file, never as a named transcript.
+    cmd = [HERE / "build/store", scene.directory, "workspace", *map(str, scene.threads)]
+    with os.fdopen(os.memfd_create("p3-workspace"), "wb") as state:
+        state.write(layout.read_bytes())
+        state.flush()
+        subprocess.run(cmd, stdout=state, timeout=15, check=True)
+        if state.tell() >= 1048576:
+            raise ValueError("Workspace exceeds the desktop text limit. Open fewer threads.")
+        yield Path(f"/proc/self/fd/{state.fileno()}"), (state.fileno(),)
 
 
 @dataclass(frozen=True)
@@ -28,7 +59,10 @@ class Window:
 
     def receive(self):
         stream = self.task.stdout
-        count, self.active, self.anchor, self.focus = map(int, stream.readline().split())
+        header = stream.readline()
+        if not header:
+            raise ValueError("The Kern desktop closed before returning a frame.")
+        count, self.active, self.anchor, self.focus = map(int, header.split())
         if not 1 <= count <= 4096:
             raise ValueError("bad desktop tree size")
         self.tree = []
@@ -76,8 +110,10 @@ class Window:
 
 @contextmanager
 def connect(scene):
-    cmd = [HERE / "build/desktop", HERE / "reference" / f"{scene}.kn", "--live"]
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as task:
+    with scene_file(scene) as (path, handles):
+        cmd = [HERE / "build/desktop", path, "--live"]
+        child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=handles)
+    with child as task:
         try:
             yield Window(task)
         finally:
