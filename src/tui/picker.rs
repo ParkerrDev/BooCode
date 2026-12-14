@@ -1,6 +1,7 @@
 mod files;
 mod limits;
 mod list;
+mod threads;
 use super::{Desk, clip, rgb, wrap};
 use anyhow::{Context, Result, ensure};
 use crossterm::{
@@ -72,6 +73,8 @@ pub struct Picker {
     loaded: Option<String>,
     title: String,
     attaching: bool,
+    /// The Conversations list, where Ctrl+R copies a reference and Ctrl+L a link.
+    threads: bool,
     items: Vec<Item>,
     selection: usize,
     query: String,
@@ -92,6 +95,7 @@ impl Picker {
             list: None,
             rewind: None,
             attaching: false,
+            threads: false,
             limits: None,
             files: None,
             pages: Pages::default(),
@@ -256,7 +260,9 @@ impl Picker {
         if let Some(files) = &self.files {
             return files.hint();
         }
-        if self.limits.is_some() {
+        if self.threads {
+            " Type to filter   Enter open   Ctrl+R copy reference   Ctrl+L copy link   Esc close"
+        } else if self.limits.is_some() {
             " Up/Down scroll   PgUp/PgDn page   R refresh   Esc close"
         } else if !self.providers.is_empty() {
             " Ctrl+L full limits   Up/Down select   Enter run   Esc close"
@@ -441,9 +447,12 @@ impl Desk {
             }
             'p' => menu.source = Some(Search::Prompts),
             't' => {
+                menu.threads = true;
                 for t in self.store.snapshot()?.threads {
+                    let pull = t.pull.as_deref().map(threads::pull);
+                    let label = format!("{}  /  {}   {}", t.provider, t.id, t.title);
                     menu.items.push(Item::new(
-                        &format!("{}  /  {}   {}", t.provider, t.id, t.title),
+                        &(label + &pull.unwrap_or_default()),
                         Action::Open(t.id),
                     ));
                 }
@@ -501,6 +510,12 @@ impl Desk {
 
     fn menu_key(&mut self, key: KeyEvent) -> Result<()> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl
+            && let KeyCode::Char(copy @ ('r' | 'l')) = key.code
+            && self.picker.as_ref().is_some_and(|p| p.threads)
+        {
+            return self.copy_thread(copy == 'l');
+        }
         if let Some(menu) = &mut self.picker
             && (menu.prior.is_some()
                 || ctrl && key.code == KeyCode::Char('r') && menu.edit.is_some())

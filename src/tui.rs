@@ -5,6 +5,7 @@ mod picker;
 mod transcript;
 use anyhow::{Context, Result, ensure};
 use crossterm::{
+    clipboard::CopyToClipboard,
     cursor,
     event::{
         self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
@@ -55,6 +56,8 @@ struct Desk {
     store: Store,
     tx: SyncSender<Update>,
     notice: String,
+    /// Text the next paint copies to the terminal's clipboard.
+    clipboard: Option<String>,
     exit: Exit,
 }
 #[derive(PartialEq)]
@@ -160,6 +163,7 @@ impl Desk {
             store: store.clone(),
             tx,
             notice: String::new(),
+            clipboard: None,
             exit: Exit::Open,
         })
     }
@@ -386,21 +390,35 @@ impl Desk {
                 self.notice.clear();
                 self.handle(key)?;
             }
-            Event::Paste(text) => {
-                if let Some(picker) = &mut self.picker {
-                    return picker.paste(&text);
-                }
-                let pane = self.panes.get_mut(self.active).context("Select a pane")?;
-                ensure!(
-                    text.len().saturating_add(pane.draft.len()) <= omarchycode::MAX_PROMPT_BYTES,
-                    "Paste exceeds 128 KiB"
-                );
-                pane.hold = None;
-                pane.draft.push_str(&text);
-                self.draft_save.edited();
-            }
+            Event::Paste(text) => self.paste(&text)?,
             Event::Mouse(mouse) if self.picker.is_none() => self.mouse(mouse, size)?,
             _ => (),
+        }
+        Ok(())
+    }
+
+    /// Pasted text into the open list or the draft. A link to a thread here becomes a
+    /// Markdown link that names the thread, as the desktop's chip is sent.
+    fn paste(&mut self, text: &str) -> Result<()> {
+        if let Some(picker) = &mut self.picker {
+            return picker.paste(text);
+        }
+        let text = self.store.name_thread_links(text);
+        let pane = self.panes.get_mut(self.active).context("Select a pane")?;
+        ensure!(
+            text.len().saturating_add(pane.draft.len()) <= omarchycode::MAX_PROMPT_BYTES,
+            "Paste exceeds 128 KiB"
+        );
+        pane.hold = None;
+        pane.draft.push_str(&text);
+        self.draft_save.edited();
+        Ok(())
+    }
+
+    /// Writes what Copy reference or Copy link took to the terminal's clipboard, with OSC 52.
+    fn flush_clipboard(&mut self, out: &mut impl Write) -> Result<()> {
+        if let Some(text) = self.clipboard.take() {
+            queue!(out, CopyToClipboard::to_clipboard_from(text))?;
         }
         Ok(())
     }
@@ -556,6 +574,7 @@ impl Desk {
     fn paint(&mut self) -> Result<()> {
         let (w, h) = terminal::size()?;
         let mut out = io::stdout().lock();
+        self.flush_clipboard(&mut out)?;
         if let Some(hint) = self.resize_hint((w, h)) {
             queue!(
                 out,
