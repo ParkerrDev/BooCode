@@ -85,7 +85,7 @@ fn state(row: &rusqlite::Row<'_>, names: &[String], counts: &mut Tally) -> Resul
     let mut state = Map::new();
     for (index, name) in names.iter().enumerate().take(256) {
         let value = row.get_ref(index)?;
-        if name == "payload_json" {
+        if name == "payload_json" && value != ValueRef::Null {
             let raw = value.as_str().map_err(|e| Error::Invalid(e.to_string()))?;
             check(raw.len() <= MAX_STATE, "T3 payload exceeds 1 MiB")?;
             if let Value::Object(payload) = serde_json::from_str(raw)? {
