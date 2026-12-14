@@ -1523,6 +1523,83 @@ The host still uses Python for pipes, scheduling and GTK. Live provider
 accounts, other platforms, running time in the heading, progress notes
 and terminal display remain unverified or open.
 
+### Live hard breaks and the x86 runtime, December 14
+
+I verified the published compiler revisions in clean exports on strixy.
+Both builds used at most two jobs under the guard with scratch data in
+`/var/tmp`. The compiler input manifests passed.
+
+* `kern/rune-needs/check --rust --rtl-stress` passed against Slop
+  `9902cf3e00486549f3beea3b163cf337e563dcfb`. Profile 18 compared the
+  actual Rust editor `30b9bd61eef04f10d510a97c65446ed38aa895b8` with
+  both Linux targets. Profile 17 used the frozen reference. The hard-break
+  run matched 441 layouts, 8,106 carets, 68,577 hits, 49,431 selections
+  and 315,534 keyboard transitions per profile and target. The larger
+  punctuation test retained 16 explicit fallbacks. ARM64 used emulation.
+* The later x86 runtime in Slop `478360b4bcad20aae4d0cac1415de31de7ed3cf1`
+  contained the same Rune source. I rebuilt the desktop, watcher, runner,
+  reducer and store using both `slop` and `kern`. Each pair matched
+  byte for byte. The full guarded desktop check with fresh Rust comparisons,
+  provider checks and 28 watcher outcomes passed. The x86 compiler digest
+  was `f96745d5ee02bc08873437adef91b20d142ceb14cfb01493b9f684123551736b`.
+  The cross compiler digest was `880ed2017753a289667f25e198c71449ec1d7d465d4881c512f9dd65b0a52fee`.
+  I did not repeat the entire cross-target stress run on the x86 change.
+
+### Live desktop status, December 14
+
+Private `1893d667008dbf827a74736462fb288325094b3e` matches the Rust
+`working_status` clock and waiting text in 15 comparisons, including minute
+and hour boundaries. The host samples the monotonic clock at watcher
+startup and sends only changes in elapsed seconds or approval state. The
+renderer binds updates to the current turn. A stale time, invalid flag,
+different pane or late callback cannot change the heading. Polling may
+skip elapsed seconds. Stop still removes the preview and uses the existing
+stop control. Final elapsed time comes from the saved reply.
+
+I verified a synthetic Grok review in an isolated GTK session on strixy.
+Ctrl+G opened the request for pane one while its header said “Waiting for
+approval”. I chose Deny. The heading cleared, the reply said “denied” and
+the saved list showed the separate Lookup call. No real account, provider
+or external action was involved. The desk is closed.
+
+### Paired live activity measurements, December 14
+
+Private `a039acdca066715595440e37e96a5946d6ab9ded` adds the
+[paired replay](../kern/desktop/README.md#live-tool-activity).
+I used the same desktop source, Rune includes, fonts and synthetic
+messages for every build. Here A is Slop `9902cf3`, B is `478360b`.
+Each cell gives the first and second process medians in milliseconds
+for 64 pairs. Each process received identical events. The timed section
+covers pipe transfer, layout and decoding. Startup, the watcher, the
+125 ms poll interval and GTK paint are excluded.
+
+| First / second | Status, 1 message | 126 events, 1 message | Status, 2,048 messages | 126 events, 2,048 messages |
+| --- | ---: | ---: | ---: | ---: |
+| A / B | 1.062 / 1.027 | 1.080 / 1.054 | 1.562 / 1.775 | 1.541 / 1.810 |
+| B / A | 1.008 / 1.024 | 1.041 / 1.051 | 1.513 / 1.500 | 1.501 / 1.501 |
+| Optimized A / optimized B | 1.191 / 1.196 | 1.208 / 1.182 | 1.407 / 1.404 | 1.419 / 1.411 |
+| Optimized B / optimized A | 0.958 / 0.941 | 0.968 / 0.957 | 2.230 / 2.227 | 2.245 / 2.235 |
+| B / optimized B | 0.980 / 0.997 | 1.032 / 1.001 | 1.418 / 1.462 | 1.466 / 1.485 |
+
+Every compared tree, scroll position and selection matched. Both default
+builds emitted the same 958,952-byte binary. The longer-history difference
+in the first pair disappeared on reversal for tool updates. The x86
+change applies to optimized tasks. Those builds differed in bytes and
+both measured 927,720 bytes. On B the optimized binary saved 31,232
+bytes and lost three of four latency comparisons against its default.
+This replay establishes no consistent speed lead. I left the build
+flags unchanged.
+
+The guarded `kern/terminal/check --rust` also passed on B with the
+shared adapter. It covered 96 rectangles, 11 transcript views, eight
+streaming views, grapheme edits, interrupted sends, queue recovery,
+Grok review and OpenCode. The terminal still uses the original text
+preview protocol. Native live tool display there, matched comparisons
+against other products and cross-device checks remain open. The inventory
+covered all 1,898 tracked non-Rust files. The goal audit still reports
+four verified rows, 37 partial and one stale. Source counts cannot
+establish a completion percentage.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
