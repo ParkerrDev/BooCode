@@ -1,0 +1,54 @@
+  proc search_open() {
+    op = putnum(out, put(out, 0, "find "), active_row()+1);
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      op = putnum(out, put(out, op, " "), pane_thread(r));
+      r = r + 1;
+    }
+    return workspace_reply(op);
+  }
+
+  proc search_pick(r) {
+    if search_current() == 0 || r < search_start || r >= search_start + search_size ||
+       r >= tb_rows[search_rows] { return workspace_reply(put(out, 0, "ignore")); }
+    # A failed click must leave Enter on the visibly highlighted row.
+    search_pending = r + 1;
+    op = putnum(out, put(out, 0, "open-thread "), r + 1);
+    return workspace_reply(putnum(out, put(out, op, " "), search_id(r)));
+  }
+
+  proc search_action(key) {
+    let rank = load32(packet, 8);
+    if key == 60 && rank > 0 {
+      if rank != search_pending || load32(packet, 12) != 0 {
+        return workspace_reply(put(out, 0, "ignore"));
+      }
+      return search_pick(rank - 1);
+    }
+    search_pending = 0;
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 60 || key == 7 { return workspace_reply(put(out, 0, "lookup")); }
+    if key == 18 {
+      if search_current() == 0 || (search_limit() == 30 && search_moved == 0) {
+        return workspace_reply(put(out, 0, "lookup"));
+      }
+      return search_pick(search_choice);
+    }
+    if key >= 61 && key <= 64 {
+      return workspace_reply(putnum(out, put(out, 0, "move "), key-60));
+    }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
+    if workspace_key(hit, put(name, 0, "search-back")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "search")) == 1 { return workspace_reply(put(out, 0, "lookup")); }
+    if workspace_key(hit, put(name, 0, "search-prev")) == 1 { return workspace_reply(put(out, 0, "move 3")); }
+    if workspace_key(hit, put(name, 0, "search-next")) == 1 { return workspace_reply(put(out, 0, "move 4")); }
+    let id = workspace_id(hit, put(name, 0, "thread-"));
+    var r = search_start;
+    while r < tb_rows[search_rows] && r < search_start + search_size {
+      if search_id(r) == id { return search_pick(r); }
+      r = r + 1;
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

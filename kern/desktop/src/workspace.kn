@@ -52,6 +52,7 @@
   proc workspace_click(x, y) {
     let hit = pick(f32(x), f32(y));
     if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
+    if workspace_key(hit, put(name, 0, "find")) == 1 { return search_open(); }
     if workspace_key(hit, put(name, 0, "usage")) == 1 { return usage_open(); }
     if workspace_key(hit, put(name, 0, "inbox")) == 1 { return workspace_reply(put(out, 0, "reports")); }
     let r = active_row();
@@ -143,6 +144,7 @@
       return workspace_reply(putnum(out, put(out, 0, "warning "), warning));
     }
     if follow_table >= 0 { return follow_action(key); }
+    if search_table >= 0 { return search_action(key); }
     if usage_table >= 0 { return usage_action(key); }
     if reports_table >= 0 { return report_action(key); }
     if harness_table >= 0 { return harness_action(key); }
@@ -150,6 +152,7 @@
     if shelf_rows >= 0 { return shelf_action(key); }
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
     if key >= 65 && key <= 70 { return follow_request(active_row(), key); }
+    if key == 60 { return search_open(); }
     if key == 50 { return picker_open(active_row()); }
     if key == 85 { return usage_open(); }
     if key == 73 { return workspace_reply(put(out, 0, "reports")); }

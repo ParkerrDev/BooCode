@@ -39,6 +39,7 @@ FRAGMENTS = (
     "statistics",
     "statistics_rows",
     "reports",
+    "search",
     "picker",
     "limits",
     "limits_profiles",
@@ -56,6 +57,7 @@ FRAGMENTS = (
     "shelf_actions",
     "statistics_actions",
     "report_actions",
+    "search_actions",
     "picker_actions",
     "limits_actions",
     "workspace",
@@ -121,7 +123,8 @@ def source():
     line_atoms = (rune / "linebreak/paragraph_storage.kn").read_text()
     line_atoms = line_atoms[:line_atoms.index("  buf lb_ends:")]
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    imports = [(HERE / "src/ime_storage.kn").read_text(),
+    imports = [(HERE / "src/search_storage.kn").read_text(),
+               (HERE / "src/ime_storage.kn").read_text(),
                (HERE / "src/preview_storage.kn").read_text(),
                (HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),
                storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',

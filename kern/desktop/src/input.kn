@@ -24,6 +24,7 @@
       fail("invalid editor range");
     }
     let size_ = n - removed + added;
+    if search_table >= 0 && size_ > 512 { editor_warning = 3; return 0; }
     if live_base > 0 && fits_edit(r, size_) == 0 { editor_warning = 3; return 0; }
     if base_ap + size_ > len(ar) {
       fail("draft exceeds arena");

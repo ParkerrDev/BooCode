@@ -59,7 +59,7 @@
     col();
     paint_kind[cur] = 2;
     grow(cur);
-    if sent_table < 0 { full_w(cur); } else { min_w0(cur); }
+    if sent_table < 0 && search_table < 0 { full_w(cur); } else { min_w0(cur); }
     shrink(cur);
     min_h0(cur);
     pad(cur, 14, 8, 14, 8);
