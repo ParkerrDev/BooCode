@@ -13,6 +13,7 @@ root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/store-refresh.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$root"
+. "$here/../env.sh"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
 bin/guard cargo build --locked --example store_reference --example store_import
@@ -21,7 +22,8 @@ mkdir -p "$work/project" "$work/home"
   "$CARGO_TARGET_DIR/debug/examples/store_reference" "$work/data" "$work/reference")
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" "$work/reference/store"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/edited.db" "$work/reference/edited"
-"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/state.db" "$work/reference/inserted"
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/inserted.db" "$work/reference/inserted"
+python3 -B "$here/freeze_revisions.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
 for table in "$work"/reference/inserted/*.ktb; do
   if cmp -s "$work/reference/edited/${table##*/}" "$table"; then
     rm "$table"
