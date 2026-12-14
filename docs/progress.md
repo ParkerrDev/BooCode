@@ -422,6 +422,17 @@ tests and eight delivery scenarios passed again. Running the Reply test
 from the repository root initially missed its fixtures. It now locates
 them relative to the desktop and passes from the root too.
 
+At `4b7aefd`, the [read-only terminal](../kern/terminal/README.md)
+joined the local workspace. On the same fixed build,
+`bin/guard kern/terminal/check --rust` matched 96 pane rectangles,
+11 transcript views and all 60 thread labels. A disposable pseudo-terminal
+exercised search, resize, zoom, history paging and paste isolation.
+Termios, screen, cursor and paste modes were restored on normal exit,
+signals, invalid startup and failed reload. Both original Rust terminal
+tests, rustfmt, ShellCheck and the 1,678-file inventory passed. This
+suite ran separately after the twelve above. Physical terminals, editing,
+private persistence and delivery remain unverified in the Kern terminal.
+
 ### Clearing a submitted draft
 
 After the desktop check, run
@@ -570,7 +581,7 @@ Rerun matched workloads on the Kern product before claiming a speed lead.
 Next, connect provider review events and partial replies to the desktop.
 The watcher currently refreshes on acceptance and completion. Check
 changing a thread's profile, importing quota readings, multi-folder project
-creation and terminal navigation. Then repeat transcript edits and catalog
+creation and private terminal editing. Then repeat transcript edits and catalog
 synchronization across peers. Verify live accounts and credits separately
 from offline readings. Retain the originals until recovery is verified.
 
