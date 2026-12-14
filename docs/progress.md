@@ -1261,6 +1261,93 @@ still uses its existing visual navigation path. Integrating mixed
 direction selection into that path and testing actual pointer and
 keyboard input on devices remain open.
 
+### Slop compiler discovery and mixed desktop editing, December 14
+
+Private `18aae111928beffd375cd8aa34a99358acdb5293` adds
+[compiler discovery](../kern/README.md#slop-compiler-compatibility).
+Private `ee27877785af6f86e56a389a493146d5c0192d7b` integrates
+[mixed fields](../kern/desktop/README.md#mixed-arabic-and-latin-fields).
+P3 Code keeps its name, private remote, `kern-port` branch and existing
+command paths. No fonts or app sources went into the public checkout.
+
+I used isolated exports of three pushed public revisions. All compiler
+input manifests passed. The shared Rune code was identical.
+
+| Public master revision | Verification |
+| --- | --- |
+| `8ada99d423eac21a71216eaee20f3140bc60a7a2` | Initial desktop integration and full guarded Rust and Rune stress replay |
+| `484f6d0bd48e41a1e256959764e3a83f344d29f3` | Updated native compiler, full Rune stress replay, private desktop, core and terminal checks |
+| `d399a684ebf1289bff7fa6768aa949b8d7aac8a8` | Published Slop toolchain and compatibility links |
+
+`kern/rune-needs/check --rust --rtl-stress` passed on the first two exports.
+Both revisions ran the live hard-break comparison against Rust profile
+18 and frozen profile 17 on Linux x86-64 and emulated ARM64. Each
+profile and CPU matched 441 layouts, 8,106 carets, 68,577 pointer hits,
+49,431 directed selections and 315,534 key transitions. The punctuation
+stress set still had 16 explicit ligature fallbacks.
+
+The second export built `kern` and `kern-cross`. I gave the same builds
+local `slop` and `slop-cross` names in that export. The discovery test
+ran the Rust body validation cases under each executable name, including
+a path with spaces. It also rejected a missing explicit path and ignored
+an unrelated command named `slop`. For each name I sourced
+`kern/env.sh` in the export with the corresponding relative path,
+changed back to P3 Code, compiled the assembled desktop and ran
+`kern/terminal/build.py` into a fresh directory. The desktop, terminal,
+durable controller, provider, receipt, Rewind, session, store and watcher
+matched byte for byte across all nine outputs. These were same-build
+aliases in a private staging directory.
+
+After the [Slop rename](https://github.com/ParkerrDev/slop/commit/d399a684ebf1289bff7fa6768aa949b8d7aac8a8)
+reached public master I ran `make -j2 slop slop-cross` in its export.
+The official build created both pairs of names as hard links. Discovery
+and the two core smoke replays passed again. Fresh builds through
+`SLOP=./slop` and `KERN=./kern` matched each other and the previous
+nine binaries byte for byte. This includes the actual desktop binary
+used in the full offscreen suite. The public change touched only the
+README inside Rune. On this final revision I reran the full core
+check, both targets' desktop and pane layout checks, the hard-break
+replay with freshly linked Rust probes and the mixed desktop comparison.
+All passed. The full terminal suite and the full Rune stress set ran on
+the preceding revision.
+
+`P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check` passed all 17 scenes,
+7,079 boxes, 985 text widths and 5,010 picks. The first run exposed
+a fractional width conversion and a difference between logical and visual
+arrow movement. I rounded the native wrap limit down before integer
+conversion. The four-face replay still matches all 1,368 original logical
+actions. With the reviewed Arabic font, 1,340 actions stayed identical.
+The remaining 28 matched the pinned Rust editor's visual arrow behavior,
+including host offsets inside marked graphemes.
+
+[The mixed editor replay](../kern/desktop/mixed_test.py) compared 28
+wide and narrow layouts with the original Rust probes at
+`30b9bd61eef04f10d510a97c65446ed38aa895b8`. All 828 visible glyph
+placements, 720 pointer hits, 1,372 key transitions and 553 selection
+rectangles matched. Offscreen checks covered disjoint highlights, the
+rightmost caret, split-pane focus changes, width changes, aborting a
+bad signed column transfer, undo and fallback. The ordinary split
+fixture measured 15.79 ms median for startup and layout over five runs,
+and 1.34 ms for warm resize including pipe transfer and Python decoding
+over 20 runs. These timings exclude GTK and do not establish a speed
+advantage over another app.
+
+`bin/guard kern/core/check` passed 21,226 cases and all 69 branch
+operations. `bin/guard kern/terminal/check --rust` passed with disposable
+PTYs and offline providers. It covered 96 Rust rectangles, 11 transcript
+views, 18 composer snapshots, 853 grapheme cases, Rewind, restart,
+queues, previews, review and OpenCode. The 16 known differences from
+Rust's scalar Backspace remain. ShellCheck and the repository inventory
+passed.
+
+This closes part of the desktop integration gap above. The native mixed
+path requires the reviewed faces and a supported regular field up to
+4,096 UTF-8 bytes. Hebrew, unsupported combinations, mixed preedit and
+longer drafts still need fallback. Test actual GTK input, display scaling
+and Arabic input methods on devices next. The desktop and terminal still
+use Python hosts. `bin/goal` reports four verified rows, 37 partial and
+one stale. Overall completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
