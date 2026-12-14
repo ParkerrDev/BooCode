@@ -102,7 +102,6 @@
     if escape==1 {
       if b==91 || b==79 { escape=2; return 0; }
       timeout_escape(); late_escape=0;
-      if b==27 { escape=1; }
       return 0;
     }
     if seq_n<len(sequence) { sequence[seq_n]=b; seq_n=seq_n+1; }
@@ -153,10 +152,12 @@
       late_escape=0;
       if b==91 { escape=2; seq_n=0; return 0; }
     }
-    if b==17 || b==3 { return key(b); }
-    if escape>0 { return escape_byte(b); }
     if b<128 || b>=192 { pending_n=0; }
+    # A fresh ESC starts a new sequence even after a truncated CSI.
+    # Otherwise the old prefix can consume a bracketed paste opener.
     if b==27 { escape=1; seq_n=0; return 0; }
+    if b==17 || b==3 { escape=0; return key(b); }
+    if escape>0 { return escape_byte(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
     if picking!=1 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
     if pending_n==0 && b>=128 && b<192 { return 0; }

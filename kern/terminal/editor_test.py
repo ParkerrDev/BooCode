@@ -145,6 +145,10 @@ def paste(root):
         for _ in range(32):
             send(b"y"*4096)
         assert "limit" in send(QUIT+END)[0, 21][1]
+        send(b"\x1b[20")
+        send(BEGIN+CLEAR+b"paste"+END)
+        assert saved(private, store)[11][-1] == "safe\x15paste"
+        send(ALL+b"safe")
         send(BEGIN+b"discarded"+QUIT)
     assert saved(private, store)[11][-1] == "safe"
     print("terminal editor: inert fragmented paste, controls, invalid text, 128 KiB limit and incomplete EOF")
@@ -193,7 +197,8 @@ def windows(root):
     assert saved(private, store, 2) == {}
     with window(root, *args, store, "2") as w:
         assert w.screen()[0, 20][1] == "> rest!▏"
-        w.finish(0, CLOSE)
+        w.screen(BEGIN+QUIT+CLEAR)
+        w.finish(128+signal.SIGHUP, sig=signal.SIGHUP)
     other = synthetic(root, "elsewhere")
     with window(root, *args, other, "2") as w:
         assert w.screen()[0, 20][1] == "> ▏"
@@ -252,6 +257,41 @@ def refusal(root):
     print("terminal PTY: unsafe paths, stale save, interrupted worker, corruption, changed parent and sync id")
 
 
+def worker_exit(root):
+    store = synthetic(root, "lost-worker")
+    private = root / "lost-worker-session"
+    with editor(private, store, 2) as send:
+        send(b"original")
+    before = image(private, store).read_bytes()
+    cmd = [root / ".build/session", private, identity(store), "terminal", "1"]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+        pipes = worker.stdin.fileno(), worker.stdout.fileno()
+        task_args = [terminal.TASK, store, "--edit", *map(str, pipes), identity(store), "2"]
+        with subprocess.Popen(task_args, pass_fds=pipes, restore_signals=False,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as task:
+            def exchange(data):
+                task.stdin.write(pack("<III", 120, 22, len(data))+data)
+                task.stdin.flush()
+                size, _ = unpack("<II", task.stdout.read(8))
+                return frame(task.stdout.read(size))
+            try:
+                assert exchange(b"")[0, 20][1] == "> original▏"
+                worker.kill()
+                worker.wait(timeout=3)
+                rows = exchange(b" interrupted")
+                assert rows[0, 20][1] == "> original interrupted▏"
+                assert "Save unconfirmed" in rows[0, 21][1]
+                task.stdin.close()
+                assert task.wait(timeout=3) == 0
+            finally:
+                if task.poll() is None:
+                    task.kill()
+                if worker.poll() is None:
+                    worker.kill()
+    assert before == image(private, store).read_bytes()
+    print("terminal editor: broken recovery pipe preserves in-memory and last acknowledged drafts")
+
+
 def oversized(root):
     store = synthetic(root, "large-draft")
     private = root / "large-session"
@@ -278,4 +318,5 @@ if __name__ == "__main__":
     shutil.copyfile(HERE / "terminal.py", root / "terminal.py")
     windows(root)
     refusal(root)
+    worker_exit(root)
     oversized(root)
