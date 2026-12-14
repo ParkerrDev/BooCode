@@ -122,7 +122,8 @@
     if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 {
       fail("unexpected window text");
     }
-    if (key != 31 && size_ > 65536) || size_ > len(drafts) || size_ > len(ar) - base_ap {
+    if (key != 31 && size_ > 65536 && (key != 14 || size_ > 131072)) ||
+       size_ > len(drafts) || size_ > len(ar) - base_ap {
       fail("window event too large");
     }
     # Keep the current frame intact until a text event is accepted.
@@ -212,6 +213,7 @@
     let x = load32(packet, 8);
     let y = load32(packet, 12);
     if key == 31 { return restore_editor(mods, x, y); }
+    if key == 32 { return shelf_begin(mods); }
     if key == 29 {
       if mods < 1 || mods > tb_rows[st_panes] { fail("invalid pane focus"); }
       ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(mods - 1);
@@ -236,6 +238,7 @@
       ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = y * 1000;
       return 1;
     }
+    if shelf_rows >= 0 && (shelf_edit == 0 || key == 17) { return 0; }
     if key == 17 && mods <= 1 {
       wheel(x, y, mods);
       return 1;
@@ -284,7 +287,8 @@
       if key == 27 { workspace_action(); }
       if key == 28 { export_session(); }
       if key == 30 { export_editors(); }
-      if key != 18 && key != 27 && key != 28 && key != 30 {
+      if key == 33 { shelf_record(load32(packet, 4)); }
+      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 {
         let before_ = base_ap;
         if live_event() == 1 {
           if base_ap != before_ {

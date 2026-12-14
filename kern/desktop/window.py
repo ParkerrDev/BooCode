@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 
 from host import HERE, Display, Workspace
+from catalog import Catalog
 from paint import Painter
 from recovery import Autosave, Recovery
 
@@ -25,6 +26,7 @@ def run(scene, recovery=None):
     editable = isinstance(scene, Workspace) and scene.editable
     busy = False
     pending = deque()
+    page = catalog = None
     notice_id = 0
     area = Gtk.DrawingArea()
     area.set_focusable(True)
@@ -74,6 +76,8 @@ def run(scene, recovery=None):
         if busy:
             notify("Wait for the current change to finish before closing.")
             return True
+        if page:
+            return action(15)
         if autosave:
             def saved(error):
                 nonlocal busy
@@ -143,11 +147,91 @@ def run(scene, recovery=None):
             resume()
         return False
 
+    def switch_page(next_page):
+        nonlocal window, page
+        previous, page = page, next_page
+        window = (page or display).window
+        painter.prompts.clear()
+        painter.offsets.clear()
+        notice.set_visible(False)
+        if previous:
+            previous.close()
+        resume()
+
+    def show_page(future):
+        try:
+            replacement = future.result()
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            resume(error)
+        else:
+            switch_page(replacement)
+        return False
+
+    def save_prompt(future, source, body):
+        try:
+            future.result()
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            resume(error)
+        else:
+            if window is source and window.record()[1] == body:
+                dispatch(11, 2, 0, 0, "a")
+                dispatch(6)
+            notify("Saved in Project drafts.")
+            resume()
+        return False
+
+    def handle_catalog(name, args):
+        nonlocal busy, catalog
+        if name == "empty":
+            notify("Type a prompt before saving it.")
+            return True
+        if name == "ignore":
+            return True
+        if name == "back":
+            switch_page(None)
+            return True
+        if name == "cancel":
+            if window.action(12)[0] == "draft":
+                confirm(area.get_root(), "Discard changes to this draft?", "The saved version will stay in the list.",
+                        ["Keep editing", "Discard changes"], lambda: dispatch(32, 0))
+            else:
+                dispatch(32, 0)
+            return True
+        if name == "revise":
+            return dispatch(32, *args)
+        if name == "insert":
+            body = window.record(args[0])[1]
+            if display.window.action(16, len(body))[0] != "fits":
+                notify("This draft will not fit. Shorten the current prompt first.")
+                return True
+            switch_page(None)
+            return dispatch(14, 0, 0, 0, body.decode())
+        busy = True
+        area.set_cursor_from_name("progress")
+        if name == "catalog":
+            slot, project, saving = args
+            dispatch(29, slot)
+            catalog = Catalog(scene, project, window.record(18)[1].decode())
+            if saving:
+                source = window
+                body = window.record()[1]
+                future = worker.submit(catalog.request, "save", None, body)
+                future.add_done_callback(lambda f: GLib.idle_add(save_prompt, f, source, body))
+                return True
+            command = ("list",)
+        else:
+            command = catalog.change(window, name, *args)
+        future = worker.submit(catalog.page, *command)
+        future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+        return True
+
     def action(shortcut=0, x=0, y=0):
         nonlocal busy
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if page or name in ("catalog", "empty"):
+            return handle_catalog(name, args)
         if name == "pass":
             return False
         if name == "focus":
@@ -176,7 +260,7 @@ def run(scene, recovery=None):
 
     def dispatch(*event):
         window.send(*event)
-        if autosave and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20):
+        if autosave and not page and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20):
             autosave.changed()
         area.queue_draw()
         return True
@@ -236,6 +320,8 @@ def run(scene, recovery=None):
         if captured and keyval == Gdk.KEY_Escape:
             cancel()
             return True
+        if page and keyval == Gdk.KEY_Escape:
+            return action(15)
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
@@ -249,6 +335,7 @@ def run(scene, recovery=None):
                     area.get_root().close()
                     return True
                 keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
+                        Gdk.KEY_s: 13, Gdk.KEY_p: 14,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
             return False
@@ -283,7 +370,7 @@ def run(scene, recovery=None):
     with ThreadPoolExecutor(max_workers=1) as worker:
         display = Display(scene, recovery=recovery)
         window = display.window
-        autosave = Autosave(recovery, worker, GLib, lambda: window.editors(), notify) if recovery else None
+        autosave = Autosave(recovery, worker, GLib, lambda: display.window.editors(), notify) if recovery else None
         area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
         area.connect("resize", resize)
         press = Gtk.GestureClick()
@@ -311,6 +398,8 @@ def run(scene, recovery=None):
         finally:
             if autosave:
                 autosave.cancel()
+            if page:
+                page.close()
             display.close()
 
 

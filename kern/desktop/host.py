@@ -152,6 +152,20 @@ class Window:
             raise ValueError("Incomplete private editor data.")
         return data
 
+    def record(self, row=0):
+        self.request(33, row, 0, 0, "")
+        header = self.task.stdout.readline(64)
+        if not header.endswith(b"\n"):
+            raise ValueError("Incomplete draft header.")
+        version, size = header.split(b" ", 1)
+        n = int(size)
+        if len(version) != (0 if row in (0, 18) else 32) or not 0 <= n <= 262144:
+            raise ValueError("Invalid draft record.")
+        body = self.task.stdout.read(n)
+        if len(body) != n:
+            raise ValueError("Incomplete draft text.")
+        return version.decode("ascii"), body
+
 
 @contextmanager
 def deadline(task):
@@ -228,10 +242,10 @@ def staged_change(scene, args):
 class Display:
     """A renderer with its own lifetime. Keep the old one until commit succeeds."""
 
-    def __init__(self, scene, state=None, args=None, recovery=None):
+    def __init__(self, scene, state=None, args=None, recovery=None, *, page=None):
         with ExitStack() as cleanup:
             with ExitStack() as transaction:
-                preview = None
+                preview = page
                 if args is not None:
                     preview = transaction.enter_context(staged_change(scene, args))
                 self.window = cleanup.enter_context(connect(scene, preview=preview, state=state))

@@ -1,34 +1,3 @@
-  # The renderer owns hit testing, focus, unsent drafts and pane identity.
-  # Only a desktop-view snapshot carries an activation and message versions.
-  proc pane_by_id(id) {
-    return row_of(st_panes, column(st_panes, put(name, 0, "thread")), id);
-  }
-
-  proc workspace_key(hit, length_) {
-    return same(nkey_s[hit], nkey_n[hit], length_);
-  }
-
-  proc workspace_id(hit, length_) {
-    let size_ = nkey_n[hit] - length_;
-    let at = nkey_s[hit];
-    if size_ <= 0 || cmpbytes(ar, at, name, 0, length_) != 0 { return 0; }
-    try let id = parse64(ar, at + length_, size_) else { return 0; }
-    return id;
-  }
-
-  proc workspace_reply(end) {
-    out[end] = 10;
-    op = end + 1;
-    return flush();
-  }
-
-  proc workspace_focus(row_) {
-    if row_ < 0 || row_ >= tb_rows[st_panes] {
-      return workspace_reply(put(out, 0, "missing"));
-    }
-    return workspace_reply(putnum(out, put(out, 0, "focus "), row_ + 1));
-  }
-
   # 1 split, 2 child, 3 close, 4 new, 5 fork, 6 select. The store
   # validates the complete order and the fork version while locked.
   proc workspace_request(kind, r, id, version) {
@@ -59,6 +28,7 @@
     let hit = pick(f32(x), f32(y));
     if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
     let r = active_row();
+    if workspace_key(hit, put(name, 0, "prompts")) == 1 { return shelf_request(r, 0); }
     if workspace_key(hit, put(name, 0, "split")) == 1 { return workspace_request(1, r, 0, 0); }
     if workspace_key(hit, put(name, 0, "delegate")) == 1 { return workspace_request(2, r, 0, 0); }
     if workspace_key(hit, put(name, 0, "new")) == 1 || workspace_key(hit, put(name, 0, "new-bar")) == 1 {
@@ -71,6 +41,8 @@
     while i < tb_rows[st_panes] {
       let number_ = pane_number(i);
       let pos = putnum(name, put(name, 0, "pane-"), number_);
+      if workspace_key(hit, put(name, pos, "/prompts")) == 1 { return shelf_request(i, 0); }
+      if workspace_key(hit, put(name, pos, "/save-draft")) == 1 { return shelf_request(i, 1); }
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
       i = i + 1;
     }
@@ -86,8 +58,12 @@
   }
 
   proc workspace_action() {
-    if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
     let key = load32(packet, 4);
+    if shelf_rows >= 0 { return shelf_action(key); }
+    if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
+    if key == 13 { return shelf_request(active_row(), 1); }
+    if key == 14 { return shelf_request(active_row(), 0); }
+    if key == 16 { return shelf_capacity(load32(packet, 8)); }
     if key == 12 {
       var i = 0;
       while i < tb_rows[st_panes] {

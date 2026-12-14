@@ -16,6 +16,10 @@
   words tb_head[64];
   words tb_cell[64];
   var tables;
+  var shelf_rows;
+  var shelf_undo;
+  var shelf_edit;
+  var shelf_cursor;
   words hd_s[1024];
   words hd_n[1024];
   var heads;

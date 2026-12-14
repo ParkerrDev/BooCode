@@ -1,6 +1,10 @@
   # The sample state the view reads: the tables of the state file.
 
   proc state_tables() {
+    shelf_rows = find_table(put(name, 0, "drafts"));
+    shelf_undo = find_table(put(name, 0, "undo"));
+    if shelf_rows >= 0 && (shelf_undo < 0 || find_table(put(name, 0, "shelf")) < 0 ||
+       tb_rows[shelf_rows] > 16 || tb_rows[shelf_undo] > 1) { fail("invalid draft page"); }
     st_window = find_table(put(name, 0, "window"));
     st_projects = find_table(put(name, 0, "projects"));
     st_threads = find_table(put(name, 0, "threads"));

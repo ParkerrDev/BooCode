@@ -1,0 +1,128 @@
+  proc shelf_request(r, saving) {
+    let project = int_cell(st_panes, r, column(st_panes, put(name, 0, "project")));
+    if saving == 1 && cb[draft_cell(r)] == 0 { return workspace_reply(put(out, 0, "empty")); }
+    op = putnum(out, put(out, 0, "catalog "), r + 1);
+    op = putnum(out, put(out, op, " "), project);
+    return workspace_reply(putnum(out, put(out, op, " "), saving));
+  }
+
+  proc shelf_capacity(n) {
+    let size_ = cb[draft_cell(active_row())];
+    var used = 0;
+    var i = 0;
+    while i < tb_rows[st_panes] {
+      used = used + cb[draft_cell(i)];
+      i = i + 1;
+    }
+    if n <= 0 || size_ + n > 131072 || used + n > len(drafts) ||
+       base_ap + size_ + 2 * n + 65536 > len(ar) {
+      return workspace_reply(put(out, 0, "limit"));
+    }
+    return workspace_reply(put(out, 0, "fits"));
+  }
+
+  proc shelf_field(t, i, key_) {
+    if i < 0 || i >= tb_rows[t] { fail("unknown saved draft"); }
+    return cell_at(t, i, column(t, key_));
+  }
+
+  proc shelf_begin(i) {
+    if shelf_rows < 0 { fail("no project drafts"); }
+    let cell = draft_cell(0);
+    shelf_edit = i;
+    if i == 0 {
+      cb[cell] = 0;
+    } else {
+      let body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+      ca[cell] = ca[body];
+      cb[cell] = cb[body];
+    }
+    anchors[0] = cb[cell];
+    carets[0] = cb[cell];
+    return 1;
+  }
+
+  # Row zero reads the active text, 1 through 16 read project drafts,
+  # 17 reads only the undo ID and 18 reads the active project name.
+  proc shelf_record(i) {
+    var id = -1;
+    var body = -1;
+    if i == 0 || i == 18 {
+      if i == 0 { body = draft_cell(active_row()); }
+      if i == 18 {
+        let project = int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "project")));
+        let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
+        if r >= 0 { body = cell_at(st_projects, r, column(st_projects, put(name, 0, "name"))); }
+      }
+    } else {
+      if shelf_rows < 0 { fail("expected project drafts"); }
+      if i == 17 {
+        id = shelf_field(shelf_undo, 0, put(name, 0, "id"));
+      } else {
+        id = shelf_field(shelf_rows, i - 1, put(name, 0, "id"));
+        body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+      }
+    }
+    op = 0;
+    if id >= 0 {
+      if cb[id] != 32 { fail("invalid draft version"); }
+      copybytes(out, 0, ar, ca[id], 32);
+      op = 32;
+    }
+    var size_ = 0;
+    if body >= 0 { size_ = cb[body]; }
+    op = putnum(out, put(out, op, " "), size_);
+    out[op] = 10;
+    if size_ > 0 { copybytes(out, op + 1, ar, ca[body], size_); }
+    op = op + 1 + size_;
+    return flush();
+  }
+
+  proc shelf_action(key) {
+    if key == 12 {
+      if shelf_edit > 0 {
+        let saved = shelf_field(shelf_rows, shelf_edit - 1, put(name, 0, "body"));
+        let current = draft_cell(0);
+        if cb[current] != cb[saved] || cmpbytes(ar, ca[current], ar, ca[saved], cb[current]) != 0 {
+          return workspace_reply(put(out, 0, "draft"));
+        }
+      }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 15 {
+      if shelf_edit > 0 { return workspace_reply(put(out, 0, "cancel")); }
+      return workspace_reply(put(out, 0, "back"));
+    }
+    if shelf_edit > 0 && key == 13 {
+      return workspace_reply(putnum(out, put(out, 0, "commit "), shelf_edit));
+    }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    if workspace_key(hit, put(name, 0, "close")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "draft-cancel")) == 1 { return workspace_reply(put(out, 0, "cancel")); }
+    if workspace_key(hit, put(name, 0, "draft-commit")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "commit "), shelf_edit));
+    }
+    if workspace_key(hit, put(name, 0, "draft-copy")) == 1 { return workspace_reply(put(out, 0, "copy")); }
+    if workspace_key(hit, put(name, 0, "draft-newest")) == 1 { return workspace_reply(put(out, 0, "list 0")); }
+    if workspace_key(hit, put(name, 0, "draft-older")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "list "), shelf_cursor));
+    }
+    if workspace_key(hit, put(name, 0, "draft-undo")) == 1 { return workspace_reply(put(out, 0, "undo")); }
+    if workspace_key(hit, put(name, 0, "draft-forget")) == 1 { return workspace_reply(put(out, 0, "forget")); }
+    var i = 0;
+    while i < tb_rows[shelf_rows] {
+      if workspace_key(hit, putnum(name, put(name, 0, "draft-"), i)) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "insert "), i + 1));
+      }
+      if workspace_key(hit, putnum(name, put(name, 0, "edit-draft-"), i)) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "revise "), i + 1));
+      }
+      if workspace_key(hit, putnum(name, put(name, 0, "remove-draft-"), i)) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "remove "), i + 1));
+      }
+      i = i + 1;
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

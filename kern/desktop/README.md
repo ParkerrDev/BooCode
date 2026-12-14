@@ -47,6 +47,7 @@ lines and compares the boxes with the reference.
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
 | `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
 | `workspace.kn` | `layout.rs`, `session.rs` | Route pane actions and transfer editor state by thread |
+| `shelf.kn`, `shelf_actions.kn` | `drafts.rs` | Browse a project's saved drafts, preview, insert, edit, copy, remove and undo |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -331,6 +332,8 @@ threads from the open projects.
 | Close | Ctrl+W | Remove the pane and keep its thread |
 | Select | Ctrl+1 through Ctrl+4 | Focus an open pane |
 | Reload | Ctrl+R | Read current history and the saved order |
+| Save for later | Ctrl+S | Save this pane's prompt as a project draft |
+| Project drafts | Ctrl+P | Browse drafts for the active project |
 | Quit | Ctrl+Q | Confirm before discarding unsent text, or finish the private checkpoint when enabled |
 
 Click a sidebar thread to focus it or open it in the active pane. Fork
@@ -353,6 +356,35 @@ divider restoration, two competing windows and a changed message version.
 It rejects a broken renderer handover and a closed confirmation pipe. It
 interrupts a child write at four offsets, checks the original threads and
 layout, retries to the exact original record and refuses a damaged checksum.
+
+### Project drafts
+
+Click the save icon beside the prompt tools or press Ctrl+S. The desktop
+passes the selected pane's plain text to the [project draft store](../store/README.md#explicit-project-drafts).
+It clears the prompt only after a successful save and a byte-for-byte
+match with the submitted text. Whitespace-only prompts stay in place.
+Open the catalog icon in a pane or press Ctrl+P to browse its project.
+Select a row to insert the saved text at the caret or over the selection.
+The draft stays available for reuse. The combined prompt must fit 128 KiB
+and the remaining editor budget.
+
+The pencil opens a separate Kern editor. Ctrl+S saves the edit against
+the original version. If another window changed it, the local text stays
+open and **Save a copy** preserves both versions. Escape cancels the edit
+or returns from the list. Discarding unsaved changes needs confirmation.
+Remove and edit offer ten minutes of Undo. Forget drops that recovery copy.
+Project edits stay separate from the conversation's private autosave.
+In-progress edits to a saved version live only in the catalog renderer.
+
+`catalog.py` transports complete Kern forms rows through an anonymous file.
+The renderer reads up to 16 rows, reducing the page for large bodies and
+short windows. Older drafts continues after the last visible sequence.
+Newest returns to the beginning. The preview shows up to 150 scalars
+with line breaks flattened. Insert and edit use the full original bytes.
+`catalog_test.py` exercises restart, project isolation, selection, two
+competing edits, save as copy, removal, Undo, Forget, a 128 KiB draft
+and paging at 480 by 360 and 1600 by 1200. Search, sent prompts, rich
+references, attachments and peer delivery remain open in this view.
 
 ### Private recovery
 
@@ -423,7 +455,8 @@ A click inside a pane activates it, including a press on a nested button.
 Navigation puts the prompt 24 points from the top where the range permits.
 Map previews, dragging, keyboard navigation and paged history remain open.
 A live request carries five little-endian unsigned words (key, modifiers,
-x, y and payload length) followed by up to 65,536 bytes of UTF-8. Event
+x, y and payload length) followed by up to 65,536 bytes of UTF-8 for a
+normal event. Event 14 accepts up to 131,072 bytes for insertion. Event
 16 sets window dimensions and 17 scrolls the viewport at the pointer.
 Query 18 sends a viewport-relative caret top biased by 2147483647,
 caret height and viewport height in 64ths, with a zero payload length.
@@ -433,7 +466,9 @@ word. The next two words are the pointer position in logical points.
 Query 27 asks for a workspace action, 28 transfers the private state
 between renderers, and 29 focuses a slot. Query 30 exports only the
 editor rows for recovery. Event 31 restores one empty editor and permits
-a payload up to the full shared draft budget.
+a payload up to the full shared draft budget. Event 32 opens or cancels
+a saved draft edit. Query 33 reads a version and length-delimited text
+for the host to pass between the project view and the store.
 Drafts and updated messages share 256 KiB of scratch space and compact after each edit.
 `paint_test.py` draws each scene to a Cairo image in memory and rejects
 blank frames. A twelve-line insertion checks that only the active editor

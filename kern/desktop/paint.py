@@ -18,6 +18,7 @@ ROOT = HERE.parents[1]
 ICONS = dict(re.findall(r'^    (\w+), "[^"]+", "([^"]+)";',
                        (ROOT / "desktop/src/controls.rs").read_text(), re.M))
 SYMBOLS = {
+    "draft": "Prompt", "edit-draft": "Edit", "remove-draft": "Trash",
     "sidebar": "Sidebar", "find": "Search", "new": "New", "new-bar": "New",
     "prompts": "Catalog", "models": "Models", "actions": "Actions", "organize": "Organize",
     "project": "Add", "manage": "Edit", "fold": "Down", "thread-more": "More",
