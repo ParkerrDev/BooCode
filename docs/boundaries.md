@@ -20,6 +20,8 @@ decides, so specific rows come before general ones.
 
 - **Kern** implements the [rewrite](../kern). The Rust build supplies the
   reference behavior while the two versions run side by side in tests.
+- **Kern host** runs alongside the native tasks. It includes Python code
+  for drawing, input, window state, process control and terminal I/O.
 - **Packaging** builds, installs, signs, upgrades or describes the product.
   It runs once from a checkout or an update package, or it is an asset.
 - **Platform binding** is a format or entry point that the host dictates:
@@ -36,10 +38,24 @@ decides, so specific rows come before general ones.
 
 ## Kern port
 
+The [inventory check](../tests/boundaries.py) follows local Python imports
+from the desktop and terminal entry points, including conditional imports.
+It flags any difference between that set and the host rows below. It
+counts nonblank lines in those files and the tracked Kern sources outside
+reference directories. This includes comments, tables and native command
+drivers. It excludes build scripts, Python test programs, Rust, external
+Rune and platform libraries. The result describes the languages in this
+checkout. Work that has no implementation contributes no lines.
+
 | Files | Class | Purpose |
 | --- | --- | --- |
 | `kern/*/reference/*` | Dev tool | Frozen inputs, outputs, font metrics and imported tables for comparisons with Rust. |
 | `kern/*.kn` | Kern | Application source, including the desktop layout, domain rules and native storage. |
+| `kern/desktop/window.py`, `kern/desktop/host.py`, `kern/desktop/paint.py`, `kern/desktop/gtk_ime.py`, `kern/desktop/ime.py` | Kern host | GTK, input methods, drawing and renderer transport. |
+| `kern/desktop/catalog.py`, `kern/desktop/diagnose.py`, `kern/desktop/project_form.py`, `kern/desktop/recovery.py`, `kern/desktop/reply.py`, `kern/desktop/revision.py`, `kern/desktop/rewind.py`, `kern/desktop/search.py` | Kern host | Workspace pages, message actions and private sessions. |
+| `kern/desktop/limits.py`, `kern/desktop/codex_limits.py`, `kern/desktop/picker.py`, `kern/desktop/harness.py`, `kern/desktop/usage.py` | Kern host | Provider settings and asynchronous usage displays. |
+| `kern/desktop/delivery.py`, `kern/desktop/delivery_editor.py`, `kern/desktop/delivery_preview.py`, `kern/desktop/delivery_review.py`, `kern/desktop/delivery_wire.py`, `kern/desktop/grok_review.py`, `kern/desktop/outbox.py`, `kern/desktop/preview.py`, `kern/desktop/queue_page.py` | Kern host | Send scheduling, previews, queues and permission controls. |
+| `kern/terminal/terminal.py`, `kern/terminal/transport.py` | Kern host | POSIX terminal, keyboard input and delivery transport. |
 | `kern/check`, `kern/verify`, `kern/*/check`, `kern/env.sh`, `kern/store/refresh`, `kern/watch/build.sh`, `kern/*.py` | Dev tool | Build the port, compare it with Rust, refresh fixtures and inventory Rune calls. |
 | `kern/store/.gitattributes` | Dev tool | Treat binary table fixtures as binary data in Git. |
 | `kern/desktop/.gitignore` | Packaging | Keep local desktop builds out of version control. |

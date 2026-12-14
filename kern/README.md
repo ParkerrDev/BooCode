@@ -17,7 +17,7 @@ This folder holds the rewrite of P3 Code in [Kern](https://github.com/ParkerrDev
 | [send](send) | Countdown, queued follow-ups and private interrupted release recovery | `src/send_grace.rs`, `desktop/src/session.rs` |
 | [statistics](statistics) | Usage, cost, model rankings and first-request averages | `src/statistics.rs` |
 | [accounts](accounts) | Local provider definitions, picker visibility and version checks | `src/accounts.rs` |
-| [limits](limits) | Pooled usage windows, account cards and reset review with offline readings | `desktop/src/limits.rs` |
+| [limits](limits) | Pooled usage windows, account cards, optional Codex queries and offline reset review | `desktop/src/limits.rs` |
 | [rune-needs](rune-needs) | Layout, text measurement, navigation and direction checks for shared Rune | Both pinned Rune versions |
 | [terminal](terminal) | Split panes, search, wrapped history, private editing, recovery and opt-in text delivery | `src/tui` |
 | [desktop](desktop) | The desktop window, built on the Rune port in Kern | `desktop/src` |
@@ -29,6 +29,13 @@ Kern replaces SQLite, JSON, CSV and TOON with its own data forms, tables and que
 New language features, runtime pieces and Rune widgets belong in the Kern repository. Kern is public and this repository is private, so nothing about P3 goes into Kern: Kern changes are general capabilities with their own Kern tests and documentation.
 
 ## Build and check
+
+The [desktop host](desktop/window.py) still uses Python, GTK, Cairo and
+Pango. Python also connects the [terminal](terminal/terminal.py) to POSIX.
+Run `bin/guard python3 -B tests/boundaries.py` for the current source
+counts and [counting method](../docs/boundaries.md#kern-port).
+The [completion rule](../docs/goal.md#completion-rule) measures verified
+workflows, including work that has no Kern source yet.
 
 Each folder has an executable `check` script. It builds the folder's Kern sources and compares their results with reference outputs frozen from the Rust code.
 
