@@ -48,6 +48,7 @@ mod harness;
 mod session;
 pub use harness::{FirstRequest, LEAN_HARNESSES};
 mod store;
+pub mod thread_link;
 mod timeline;
 pub use timeline::TurnPreview;
 mod turn;
@@ -123,6 +124,9 @@ pub struct Thread {
     pub fast: bool,
     #[serde(skip)]
     pub folder: Option<String>,
+    /// The most recently linked pull request, which Copy reference copies.
+    #[serde(skip)]
+    pub pull: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Message {

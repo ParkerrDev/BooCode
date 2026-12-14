@@ -17,15 +17,18 @@ macro_rules! icons {
         pub enum Icon { $($symbol),+ }
 
         impl Icon {
-            pub fn draw(self, size: f32, color: Color) -> El {
-                let symbol = match self {
+            pub fn symbol(self) -> &'static rune::Icon {
+                match self {
                     $(Self::$symbol => &rune::Icon {
                         name: $name,
                         view: 24.,
                         body: concat!(r#"<path d=""#, $path, r#"" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>"#)
                     }),+
-                };
-                icon(symbol, size).color(color)
+                }
+            }
+
+            pub fn draw(self, size: f32, color: Color) -> El {
+                icon(self.symbol(), size).color(color)
             }
         }
     };
@@ -50,6 +53,8 @@ icons! {
     SaveFile, "Save file", "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4";
     Clip, "Attach files", "M20 11 11 20a6 6 0 0 1-8-8l9-9a4 4 0 1 1 6 6l-9 9a2 2 0 1 1-3-3l8-8";
     Copy, "Copy", "M9 9h12v12H9zM5 15H3V3h12v2";
+    Link, "Link", "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1";
+    More, "More", "M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2ZM12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2ZM19 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2Z";
     Devices, "Devices", "M11 16H4q-2 0-2-2V6q0-2 2-2h14q2 0 2 2v1M9 16v4m-4 0h6m5-10h5q1 0 1 1v9q0 1-1 1h-5q-1 0-1-1v-9q0-1 1-1Zm2.4 8.5h.2";
     Up, "Previous turn", "M6 15l6-6 6 6";
     Down, "Down", "M6 9l6 6 6-6";

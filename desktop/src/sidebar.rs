@@ -168,7 +168,7 @@ impl Studio {
         .gap(2.);
         if recent {
             for thread in self.data.overview.threads.iter().take(256) {
-                list = list.child(self.thread_item(thread));
+                list = list.child(self.thread_row(thread));
             }
             if self.data.overview.threads.is_empty() {
                 list = list.child(
@@ -220,7 +220,7 @@ impl Studio {
                 );
             }
             for thread in threads {
-                list = list.child(self.thread_item(thread));
+                list = list.child(self.thread_row(thread));
             }
         }
         list
@@ -328,6 +328,31 @@ impl Studio {
                 c,
                 Action::Fold(project.id),
             ))
+    }
+
+    /// A thread in the sidebar, with its menu behind a hover button and a right click.
+    fn thread_row(&self, t: &Thread) -> El {
+        let item = self.thread_item(t).grow(1.).min_w(0.).shrink();
+        if self.data.workspace.is_none() {
+            return item;
+        }
+        let c = self.data.colors;
+        let id = t.id;
+        let open = self.references.menu == Some(id);
+        let menu = crate::references::Input::Menu(Some(id));
+        let item = item.on_secondary_press(move |s: &mut Self, _, tx| {
+            s.references.menu = None;
+            s.act(Action::Reference(menu), tx);
+        });
+        row()
+            .key(format!("thread-row-{id}"))
+            .hover_group()
+            .center_y()
+            .child(item)
+            .child(
+                small(format!("thread-more-{id}"), "Thread actions", Icon::More, c, Action::Reference(menu))
+                    .group_opacity(if open { 1. } else { 0. }, 1.),
+            )
     }
 
     pub fn display_title<'a>(&self, t: &'a Thread) -> &'a str {

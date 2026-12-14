@@ -21,6 +21,8 @@ pub struct Data {
     pub usage: Vec<omarchycode::UsageAccount>,
     pub harness: BTreeMap<String, bool>,
     pub histories: BTreeMap<i64, History>,
+    /// This workspace's identity, which thread links carry.
+    pub workspace: Option<u128>,
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +87,7 @@ impl Data {
             colors: theme::Colors::current(&settings.theme),
             settings,
             histories,
+            workspace: store.workspace_id().ok(),
         })
     }
 }

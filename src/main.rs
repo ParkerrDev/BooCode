@@ -20,8 +20,8 @@ use std::{
 const HELP: &str = "P3 Code
 Usage: p3code [COMMAND]
 
-  open [DRAFT]                  Desktop
-  tui [THREAD...]               Terminal panes
+  open [DRAFT|LINK]             Desktop, or the thread a p3code://thread link names
+  tui [THREAD|LINK...]          Terminal panes
   experiments [list|run [1..3]|replay ID|hermes|license]
   experiments apply ID DIGEST --approve
   experiments undo VERSION --approve
@@ -667,7 +667,12 @@ fn agents(store: &Store, args: &[String]) -> Result<()> {
 }
 fn open(draft: String) -> Result<()> {
     let mut cmd = Command::new(sibling("omarchycode-desktop")?);
-    if !draft.is_empty() {
+    if draft.trim_start().starts_with(omarchycode::thread_link::PREFIX) {
+        let thread = Store::open()?.thread_argument(&draft)?;
+        cmd.env("OMARCHYCODE_THREAD", thread.to_string());
+    } else if draft.starts_with("p3code://") {
+        bail!("p3code open takes thread links. Open other p3code links on the device they name");
+    } else if !draft.is_empty() {
         cmd.env("OMARCHYCODE_DRAFT", draft);
     }
     Err(cmd.exec()).context("Could not launch desktop")

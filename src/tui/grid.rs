@@ -170,8 +170,8 @@ impl Desk {
         });
         let ids = if !args.is_empty() {
             args.iter()
-                .map(|arg| arg.parse())
-                .collect::<Result<Vec<i64>, _>>()?
+                .map(|arg| self.store.thread_argument(arg))
+                .collect::<omarchycode::Result<Vec<i64>>>()?
         } else if self.grid.session.primary && !needs_drafts {
             self.store.layout()?
         } else {

@@ -315,7 +315,8 @@ impl Store {
             "SELECT id,project,parent,title,provider,status,
                (SELECT model FROM thread_models WHERE thread=threads.id),
                (SELECT path FROM thread_folders WHERE thread=threads.id), (SELECT level FROM thread_effort WHERE thread=threads.id),
-               EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id) FROM threads WHERE id=?",
+               EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id),
+               (SELECT url FROM github_links WHERE thread=threads.id AND url LIKE 'https://github.com/%/pull/%' ORDER BY rowid DESC LIMIT 1) FROM threads WHERE id=?",
         )?.query_row([id], thread_row)?)
     }
     /// Read the project and thread index and most recent reusable prompts.
@@ -339,7 +340,8 @@ impl Store {
                 "SELECT id,project,parent,title,provider,status,
                (SELECT model FROM thread_models WHERE thread=threads.id),
                (SELECT path FROM thread_folders WHERE thread=threads.id), (SELECT level FROM thread_effort WHERE thread=threads.id),
-               EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id) FROM threads
+               EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id),
+               (SELECT url FROM github_links WHERE thread=threads.id AND url LIKE 'https://github.com/%/pull/%' ORDER BY rowid DESC LIMIT 1) FROM threads
              WHERE id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)
              OR id IN (SELECT thread FROM panes) ORDER BY id DESC",
             )?
@@ -709,6 +711,7 @@ fn thread_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
         folder: r.get(7)?,
         effort: r.get(8)?,
         fast: r.get(9)?,
+        pull: r.get(10)?,
     })
 }
 
