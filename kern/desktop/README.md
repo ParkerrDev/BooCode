@@ -122,8 +122,11 @@ independently. Weights 560 through 700 in the eleven styles select
 Inter SemiBold. The fractional styles keep their original binary32 sizes.
 The first face covering the base and all its marks wins. Both style and
 original bytes must match a cached run. Each process has one immutable
-bank, family order per style and missing-glyph policy. The 509 slots hold
-runs up to 256 bytes, with arena offsets rebuilt on each hit.
+bank, family order per style and missing-glyph policy. The same 131,072
+entries now hold 383 short runs up to 256 bytes and 31 long runs up to
+1,056 bytes. The latter allow a complete lookahead cluster at a split.
+Arena offsets are rebuilt on each hit. The font checks include deliberately
+colliding long strings, multiple styles and the split boundaries.
 
 The supported subset includes Latin, Greek, Cyrillic, selected punctuation,
 Han including Extension B and 41 combining marks. Rune orders and composes
@@ -453,6 +456,23 @@ the first window retains its snapshot. It creates a parent and child,
 saves the child first, compacts the store and checks both messages appear
 in the correct panes after reopening.
 
+### Usage and launch choices
+
+In a writable workspace, click **Usage** or press Ctrl+U to open the
+[usage report](../statistics/README.md). Choose 24 hours, 7, 30 or 90
+days. Selecting a range refreshes the report. Switching between Overview,
+Providers, Models and Timeline keeps the same snapshot. Unreported cost,
+unreported cache savings and measured zero have distinct meanings.
+
+Press Ctrl+H to see the launch choices for future turns. Ctrl+1 switches
+Codex and Ctrl+2 switches Claude Code. A reply with a measurement shows
+the first request's token count and the mode used at that time. The
+adjacent button changes future launches. The [store](../store/README.md#writable-desktop)
+checks the saved mode and reply version before writing. Escape returns
+to the original editor. Both views preserve the draft and undo history.
+The host sends action 85 for Usage and 72 for launch settings. Action 19
+reads a word-editing warning.
+
 ### Crash diagnosis
 
 Use a disposable [local workspace](#local-workspace) with a saved layout.
@@ -671,6 +691,16 @@ presentation and thread pool scheduling. Each row discards four warmups
 and reports a median and nearest-rank p95. This measures a local cost.
 Comparisons against Rust and other products require equivalent workloads.
 
+To isolate long-run reuse, source `kern/env.sh` and run
+`bin/guard python3 -B kern/desktop/measure_runs.py`. It compiles the
+same source twice, changing only the maximum cacheable span from 256
+to 1,056 bytes. Both builds keep the same short-run index. The benchmark
+alternates order, discards three warmups and measures 20 insertions per
+build and workload. Timing includes the input event, frame transfer and
+decoding, and a query for visible caret and selection geometry. Draft
+bytes, the complete tree and visible geometry must agree on every step.
+The host does not paint those frames.
+
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
 zoom, tab activation, restoration after resize and ignored typing on the
@@ -793,10 +823,14 @@ round trips with query 34, invalid grapheme interiors, page alignment,
 pane focus, malformed packets and a 32,769-line field. Run the
 [reference commands](#reference) to regenerate and compare the captures.
 
-Only visible lines are returned. Shaping still covers the whole field,
-with the same draft, script and long-input limits as query 34. One
-left-to-right selection interval per line is supported. Pixel snapping
-for painting, IME, bidi, multiple carets and host adoption remain separate.
+The GTK host uses these positions to draw the active field. It paints
+each visible UTF-8 span at Rune's baseline with Pango, with the clipped
+selection behind the text. Only an empty selection shows a caret.
+Scrolling by hand suppresses reveal until the next edit or caret move.
+Pango handles the entire field if the native query declines the layout.
+Shaping still covers the whole field, with the same draft, script and
+long-input limits as query 34. One left-to-right selection interval per
+line is supported. IME, bidi, multiple carets and pixel parity remain open.
 
 ## Shared Rune layout
 
@@ -812,7 +846,7 @@ the shared decisions against the full Rust scenes on every run.
   break flags. `greedy_mark` and `greedy_break` (`5f912a7`) choose breaks
   in units of 1/16384 point. The desktop handles trailing blanks, hard
   lines and the padding on each side of inline code.
-* `field_reveal` (`49d700e`, `76da79e`) uses Pango's shaped caret and
+* `field_reveal` (`49d700e`, `76da79e`) uses the complete caret line and
   the clipped composer height at scale one. The host keeps one vertical
   offset per pane and clamps it to the text height. These composers wrap.
   Horizontal `field_shift` belongs with future single-line fields.

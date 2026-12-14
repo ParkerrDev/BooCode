@@ -169,8 +169,8 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   matched 53 Rust snapshots and five private recovery cases. Ten forced
   stops during release and confirmation recovered a complete snapshot.
   Checks covered 36 recovered entries and 26 damaged files. Restart does
-  not resend. A release with no confirmed outcome still needs a durable
-  match to the accepted store turn before the desktop can use it.
+  not resend. The later bound watcher check covers releases with no
+  confirmed outcome.
 * **G13, launch and usage.** At `ac2db6f` the [store commands](../kern/store/README.md#first-requests-and-launch-settings)
   distinguish a missing measurement from zero, return first context by
   reply and reject a changed launch setting or reply version. A setting
@@ -179,8 +179,9 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   matched 12 Rust reports and 30 additional local-time comparisons,
   including clock changes. Combining the store and statistics exposed
   colliding names. `1730ebf` separated them and the same comparisons passed.
-  The usage page, per-reply captions, settings controls, custom profiles,
-  live savings and linked account reset credits still need evidence.
+  See the desktop checks below for the usage page, per-reply captions
+  and settings. Custom profiles, live savings and linked account reset
+  credits still need evidence.
 * **Desktop input.** At `1cc7c00` [pointer placement](../kern/desktop/README.md#native-pointer-geometry)
   matched 1,276 positions and eight split-pane presses. GTK uses native
   positions when available and Pango for unsupported layouts. A scroll
@@ -203,6 +204,83 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   the start was `c9fba433a5f5d29682a0ba99f2bcdc58c85e949766b1b962dca7e66fa1113239`
   and at the end was `99dbc5536fdf75d0cc43c35cad162ffa94b46676d71447c0218b24b7c4a916fd`.
   Repeat with a fixed compiler before using this as release evidence.
+
+### Crash drafts, usage and launch choices
+
+These checks cover the writable Linux desktop through `56ec063`. The GTK
+trial ran in an isolated Wayland session with disposable tables. No
+installed launcher, real provider or account was changed.
+
+* **G13-diagnose.** At `ead03da` the [notification adapter](../omarchy/crash/omarchy-notification-send)
+  can open [an unsent draft](../kern/desktop/README.md#crash-diagnosis)
+  with the PID and crash details. Set both absolute paths in the adapter
+  guide to opt in. Rust remains the default and still records incidents.
+  The Kern window can also read a single imported report by ID. Each
+  journal command has a three-second deadline and a 1 MiB limit. The
+  draft includes up to 120 complete log lines within 16 KiB.
+  `diagnose_test.py` checked 15 Rust prompts, missing and invalid input,
+  an occupied four-pane layout and rollback on insufficient editor space.
+  A successful preview saved only the thread and layout in the workspace.
+  The prompt stayed private. The native inbox list and automatic report
+  exchange remain open.
+* **G13-statistics, context and launch.** `d095f8a` and `e3a31c9` connect
+  [Usage and launch choices](../kern/desktop/README.md#usage-and-launch-choices).
+  Ctrl+U opens totals, providers, models and a timeline for four ranges.
+  Ctrl+H opens the launch settings. Each measured reply retains its
+  original first-request count and mode. The switch next to it checks the
+  reply version and prior setting before changing future launches.
+  A missing measurement has no caption. A measured zero stays visible.
+  GTK clipped a provider name during the first trial. At `56ec063` the
+  paint check examines Pango's actual ellipsis flag for labels at
+  1,420 by 900, 480 by 360 and 320 by 240. The repeated window trial
+  showed both provider names and both launch choices in full.
+* **Replaying the window trial.** Copy `kern/store/reference/store` and
+  overlay `kern/store/reference/harness/*.ktb`. Save layout `1 2`, opt
+  into private recovery and use a synthetic `coredumpctl` for PID 843.
+  The diagnosis opened directly in a third pane. Append ` edited` to
+  the prompt. Open the empty Usage report and return. In launch settings,
+  Ctrl+1 changed Codex from lean to default. Ctrl+Z in the draft removed
+  only the appended text. Append usage rows for the last six hours with
+  `(message, input, cached, output, cost in millionths)` equal to
+  `(1,230,11,27,155050)`, `(3,900,140,230,220000)` and
+  `(4,500,220,10,70000)`. The 30-day and 24-hour reports showed three
+  replies in two threads, 2,268 tokens and $0.44505. The breakdown was
+  371 cached, 1,630 uncached and 267 output tokens. The day chart had
+  three bars. Cache savings remained unreported and the lean first
+  request average was zero. Click the Claude reply switch and reopen
+  slot 1. Both choices and the unsent crash draft survived restart.
+  These totals do not measure savings with live providers.
+* **B1, release recovery.** At `24cde2d` the [bound watcher](../kern/send/README.md#bound-watcher)
+  records a ticket, destination, predecessor, exact prompt and turn in
+  one store transaction. Checks covered competing watchers, stop before
+  dispatch, interrupted acknowledgements, compaction and a late launch
+  after confirmed absence. Uncertain evidence blocks a retry. Recovery
+  never starts a provider. An interrupted accepted turn can still need
+  explicit recovery. GTK dispatch, ticket pruning and physical power
+  loss remain open.
+* **Caret geometry.** `7c764cc` matched 369 Rust replies covering 1,022
+  visible lines and retained 1,276 pointer comparisons. At `bd07a5c`
+  GTK paints [native line spans, caret and selection](../kern/desktop/README.md#native-caret-and-selection-geometry)
+  on Rune baselines. Manual scrolling suppresses reveal until the next
+  edit or caret move. Pango handles unsupported layouts. The separate
+  [visual navigation check](../kern/rune-needs/README.md#visual-line-navigation)
+  at `054b2c5` matched 156,024 transitions and 125,328 more with font
+  measurement across both pins on each of x86-64 and emulated ARM64.
+  Desktop visual navigation, bidi, IME and pixel parity remain open.
+
+At `56ec063`, `kern/verify` passed all ten suites. All 64 frozen desktop
+files matched fresh Rust generation. Three catalog tests, the crash route
+test, 14 activation tests, ShellCheck, formatting, strict Clippy for the
+desktop, library, tests and affected examples, and inventory passed.
+This rerun used a fixed copy of the shared Kern tools and Rune sources
+with the `87a4417` visual API. SHA-256 fingerprints for the copied tools
+were
+
+| Tool | SHA-256 |
+| --- | --- |
+| Kern | `99dbc5536fdf75d0cc43c35cad162ffa94b46676d71447c0218b24b7c4a916fd` |
+| Kern cross compiler | `125a0f10735f9b4351f93b5b7432ed962d45682eafb3b45e983b66c49956533a` |
+| Z3 | `da6ff4e0768c4deb4fff02b9feb77d7f0a300fcef85dccb96dff896330e874fa` |
 
 ### Kern workspace timings
 
@@ -260,6 +338,36 @@ Commit latency varied most between the two prompt trials. The script
 times the local store, renderer and host together. These runs cannot
 attribute the variation to one component or establish a competitor lead.
 
+### Long composer spans
+
+At `393baaf` the renderer split the existing 131,072-entry buffer into
+383 short slots and 31 slots for up to 1,056 bytes. A full 1,024-byte
+span and the next cluster can now be reused. The desktop diagnosis test,
+including the refusal with two full 128 KiB editors, took 36.040 seconds
+with the earlier renderer and 1.270 seconds after the cache and caret
+changes. These times include Rust capture, journal calls and process
+startup. Several changes separate the two binaries.
+
+To isolate the cache limit, run
+`bin/guard python3 -B kern/desktop/measure_runs.py` twice with
+[`kern/env.sh` loaded](../kern/desktop/README.md#workspace-timing).
+Both builds use the same short index. The table gives median and p95
+in milliseconds for 20 insertions per build after three warmups, with
+alternating order. Each includes frame transfer, decoding and a visible
+geometry query. Both builds returned identical drafts, trees and
+geometry on every step.
+
+| Input | 256 bytes, trial 1 | 1,056 bytes, trial 1 | 256 bytes, trial 2 | 1,056 bytes, trial 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Short prompt | 3.403 / 3.528 | 3.312 / 3.518 | 4.170 / 4.334 | 3.894 / 4.295 |
+| 4,096 repeated letters | 171.812 / 178.832 | 5.788 / 6.993 | 178.308 / 202.607 | 6.177 / 7.597 |
+| 90 stack frames | 177.297 / 202.908 | 7.886 / 8.991 | 175.717 / 186.211 | 7.635 / 8.766 |
+| Mixed Unicode | 20.947 / 23.307 | 20.761 / 24.770 | 20.942 / 23.664 | 20.668 / 22.426 |
+
+Mixed text gained little at the median and lost at p95 in the first
+trial. These are warm local renderer timings. They exclude GTK painting,
+input devices and any competing app.
+
 ### Other verification and next work
 
 The [proof recheck](preference-recovery-checks.json) passed 26 Bend laws
@@ -278,12 +386,11 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, bind durable release tickets to store acceptance and reconcile
-uncertain releases before connecting the desktop countdown to the watcher.
-Exercise approvals, cancellation and restart without automatic resends.
-Show usage and first-request measurements in the live desktop. Repeat
-transcript edits and catalog synchronization across peers. Retain the
-originals until recovery is verified.
+Next, connect the desktop countdown to the bound watcher. Exercise
+approvals, cancellation and restart without automatic resends. Check
+account visibility, provider windows and reset credits separately from
+recorded usage. Repeat transcript edits and catalog synchronization
+across peers. Retain the originals until recovery is verified.
 
 ## Daily workflow audit
 
