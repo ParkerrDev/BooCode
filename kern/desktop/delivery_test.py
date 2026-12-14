@@ -146,7 +146,10 @@ def send(root):
         turn, = rows(scene, "reply_turns")
         assert turn[1] == result.turn and turn[2] == 61 and turn[4]
         assert rows(scene, "send_tickets")[0][11] == 'paired "π"\n'
-        assert s.d.target(s.editor()).predecessor
+        target = s.d.target(s.editor())
+        assert (target.workspace, target.project, target.thread, target.pane, target.provider) == (
+            s.r.args[1], 3, 61, 1, "Claude")
+        assert target.predecessor and target.route == rows(scene, "send_tickets")[0][7]
     print("delivery: full watched turn, accepted sibling, completion and undo passed")
 
 
@@ -213,6 +216,10 @@ print('{"type":"result","subtype":"success","result":"final"}')
         old = s.step("submit", "queued").pane
         s.step("begin", "ready")
         assert s.step("amend", "blocked", text="/brain").reason == "command"
+        assert s.step("discard", "blocked", index=-1).reason == "index"
+        for bad in ("\ud800", "a\0b", "雪" * 100000, "a" * 131073):
+            blocked = s.step("amend", "blocked", text=bad)
+            assert blocked.pane.queue[0].text == NEXT and not blocked.reopen
         assert s.d.act(s.editor(), old, "amend", text="obsolete").reason == "stale"
         assert s.step("amend", "ready", text=FIRST).pane.queue[0].text == FIRST
         first = s.poll("accepted")
@@ -290,11 +297,19 @@ def cancel(root):
     with session(scene) as s:
         launch(s, 'stopmeta "π"\n')
         accepted = s.poll("accepted")
+        s.step("attach", "ready", 2)
+        s.type('paired "π"\n', 2)
+        s.step("submit", "held", 2)
+        s.step("now", "starting", 2)
+        assert set(s.d._watch) == {61, 62}
         s.type(TYPING)
-        s.step("stop", "stopping")
+        assert s.step("stop", "stopping").turn == accepted.turn
         result = s.poll("stopped")
         assert result.turn == accepted.turn and s.editor().text == TYPING
-        assert not s.d._watch and not result.pane.retry
+        assert not result.pane.retry and set(s.d._watch) == {62}
+        other = s.poll("accepted", 2)
+        assert s.poll("completed", 2).turn == other.turn != accepted.turn
+        assert not s.d._watch
     scene = workspace(root, "error")
     with session(scene) as s:
         prompt = 'exit "π"\n'

@@ -33,6 +33,10 @@ class Phase(IntEnum):
 
 @dataclass(frozen=True)
 class Target:
+    workspace: str
+    project: int
+    thread: int
+    pane: int
     provider: str
     route: str
     predecessor: str | None
@@ -87,7 +91,8 @@ def target(directory, workspace, editor):
     if (identity.decode(), int(project), int(thread), int(pane), 0) != (
             workspace, editor.project, editor.thread, editor.pane, editor.parent):
         raise ValueError("The workspace or pane changed. Reload before sending.")
-    return Target(provider.decode(), route.decode(), pred.decode() if pred else None)
+    return Target(workspace, editor.project, editor.thread, editor.pane,
+                  provider.decode(), route.decode(), pred.decode() if pred else None)
 
 
 def exact(task, n, limit):

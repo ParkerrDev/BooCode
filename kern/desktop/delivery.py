@@ -94,6 +94,8 @@ class Delivery:
 
     def _publish(self, pane, outcome, reason="", turn=None, change=None):
         self._current[pane.thread] = pane
+        if pane.phase == Phase.ACTIVE and pane.thread in self._watch:
+            turn = self._watch[pane.thread].turn
         return Update(outcome, pane, reason, turn, change)
 
     def attach(self, editor: Editor) -> Update:
@@ -157,15 +159,29 @@ class Delivery:
             return Update(Outcome.BLOCKED, current or pane, "stale")
         if action not in ACTIONS:
             raise ValueError("Unknown delivery action.")
+        # Reject values that cannot fit a native request before touching
+        # the live controller. Kern checks the queue index and text policy.
+        if action in QUEUE and (type(index) is not int or not 0 <= index < 2**63):
+            return Update(Outcome.BLOCKED, pane, "index")
+        data = b""
+        if action == "amend":
+            if not isinstance(text, str) or len(text) > 262145:
+                return Update(Outcome.BLOCKED, pane, "invalid")
+            try:
+                data = text.encode()
+            except UnicodeEncodeError:
+                return Update(Outcome.BLOCKED, pane, "invalid")
+            if len(data) > 262145:
+                return Update(Outcome.BLOCKED, pane, "invalid")
         try:
-            return self._act(editor, pane, action, index, text)
+            return self._act(editor, pane, action, index, data)
         except ERRORS as error:
             # A broken request/reply pair may have crossed a commit boundary.
             # No later callback can reuse this process or its handles.
             self.close()
             return Update(Outcome.UNCERTAIN, pane, str(error), reopen=True)
 
-    def _act(self, editor, pane, action, index, text):
+    def _act(self, editor, pane, action, index, data):
         warning = ""
         if pane.thread in self._conflicts:
             if action == "reconcile" and pane.phase == Phase.RELEASED:
@@ -204,7 +220,6 @@ class Delivery:
             key = pane.token if action == "submit" else pane.retry
             result, pane = self._pipe.event(pane, verb, key=key, arg=pane.revision, **handles)
         elif action in QUEUE:
-            data = text.encode() if action == "amend" else b""
             result, pane = self._pipe.event(pane, action, key=pane.version, arg=index, data=data)
         else:
             verb = "cancel" if action == "undo" else action
