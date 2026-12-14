@@ -18,7 +18,9 @@
         if selection==1 && pane_count>0 { zoom=1-zoom; }
         if selection==2 { snapshot(0); notice=3; }
       } else {
+        let old_count=pane_count;
         open_thread(integer_at(thread_table,0,matches[selection]));
+        if pane_count>old_count { inspect_job(active); }
         if notice!=1 { picking=0; }
       }
     }
@@ -42,6 +44,10 @@
 
   proc key(code) {
     notice=0;
+    if sending==1 && code==7 && pane_count>0 && picking==0 {
+      prefix=0;
+      return stop_job(active);
+    }
     if blocked==1 {
       if warned==1 && code==17 { quitting=1; }
       if code==9 && pane_count>0 { active=(active+1)%pane_count; }
@@ -53,6 +59,7 @@
     }
     if code==27 { picking=0; prefix=0; return 0; }
     if too_small()==1 { return 0; }
+    if (code==15 || code==11 || code==23) && busy_panes()==1 { notice=7; return 0; }
     if code==15 || code==18 || code==23 || code==11 {
       preserve();
       if blocked==1 { return 0; }
@@ -78,6 +85,10 @@
       if code==122 { zoom=1-zoom; }
       if (code>=321 && code<=324) || code==48 { resize_split(code); }
       return 0;
+    }
+    if sending==1 {
+      if code==19 { return submit(active); }
+      if code==25 && delivery[active]==5 { return resolve_job(active,0); }
     }
     if code==9 { active=(active+1)%pane_count; }
     if code==26 { zoom=1-zoom; }
@@ -117,7 +128,10 @@
       if sequence[2]==50 && ((b>=65 && b<=68) || b==70 || b==72) { return key(b+356); }
       if sequence[2]==53 && (b==70 || b==72) { return key(b+456); }
     }
-    if is(sequence,seq_n,"200~") { paste=1; paste_n=0; insert_n=0; prefix=0; }
+    if is(sequence,seq_n,"200~") {
+      if pane_count>0 && delivery[active]==1 { cancel_job(active,10); }
+      paste=1; paste_n=0; insert_n=0; prefix=0;
+    }
     return 0;
   }
 
@@ -156,7 +170,7 @@
     # A fresh ESC starts a new sequence even after a truncated CSI.
     # Otherwise the old prefix can consume a bracketed paste opener.
     if b==27 { escape=1; seq_n=0; return 0; }
-    if b==17 || b==3 { escape=0; return key(b); }
+    if b==17 || b==3 || (b==7 && sending==1) { escape=0; return key(b); }
     if escape>0 { return escape_byte(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
     if picking!=1 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }

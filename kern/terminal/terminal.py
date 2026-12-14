@@ -59,11 +59,16 @@ def session():
 def exchange(task, size, data=b"", expired=False):
     task.stdin.write(pack("<III", *size, 4097 if expired else len(data)) + data)
     task.stdin.flush()
-    header = task.stdout.read(8)
-    if len(header) != 8:
-        raise OSError("terminal task stopped")
-    length, pending = unpack("<II", header)
-    if length > 4194304 or pending > 2:
+    transport = getattr(task, "transport", None)
+    while True:
+        header = task.stdout.read(8)
+        if len(header) != 8:
+            raise OSError("terminal task stopped")
+        length, pending = unpack("<II", header)
+        if length != 0xffffffff or not transport:
+            break
+        transport.relay(task, pending)
+    if length > 4194304 or pending > (5 if transport else 2):
         raise OSError("invalid frame")
     frame = task.stdout.read(length)
     if len(frame) != length:
@@ -78,7 +83,7 @@ def interact(task):
     while length:
         # Reading the PTY size also works on a slave without a controlling
         # process group, which receives no SIGWINCH.
-        ready, _, _ = select.select([0, task.stdout], [], [], .05 if pending else .15)
+        ready, _, _ = select.select([0, task.stdout], [], [], .05 if pending & 1 else .15)
         current = os.get_terminal_size(0)
         if task.stdout in ready:
             raise OSError("terminal task stopped")
@@ -88,7 +93,7 @@ def interact(task):
                 return
             length, pending = exchange(task, current, data)
         elif current != size or pending:
-            length, pending = exchange(task, current, expired=bool(pending))
+            length, pending = exchange(task, current, expired=bool(pending & 1))
         size = current
 
 
@@ -133,34 +138,60 @@ def connection(private, slot, store):
 
 
 @contextmanager
-def launch(private, slot, args):
+def launch(private, slot, args, delivery=None):
     with connection(private, slot, args[0]) as (extra, pipes):
+        adapter = None
+        if delivery:
+            sys.path.insert(0, str(TASK.parent.parent))
+            from transport import Transport
+            sys.path.pop(0)
+            adapter = Transport(args[0], private, extra[-1], *delivery)
+            extra = ["--deliver", *extra[1:], delivery[0]]
         command = [TASK, args[0], *extra, *args[1:]]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, pass_fds=pipes, restore_signals=False) as task:
             try:
+                task.transport = adapter
                 yield task
             finally:
                 if task.poll() is None:
                     task.kill()
+                if adapter:
+                    adapter.close()
 
 
 def main(args):
     try:
+        delivery = None
+        if "--send" in args:
+            index = args.index("--send")
+            if (index not in (2, 4) or args[0] != "--edit" or len(args) < index+4
+                    or (index == 4 and args[2] != "--slot")):
+                raise ValueError
+            profile, program = args[index+1:index+3]
+            path = Path(program)
+            if (profile not in ("Claude", "Codex", "Grok") or not path.is_absolute()
+                    or not path.is_file() or not os.access(path, os.X_OK)):
+                raise ValueError
+            delivery = profile, path
+            args = args[:index] + args[index+3:]
         private, slot, args = options(args)
     except ValueError:
-        print("usage: terminal.py [--edit PRIVATE [--slot N]] STORE [THREAD ...]", file=sys.stderr)
+        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable]] STORE [THREAD ...]", file=sys.stderr)
         return 64
     if not os.isatty(0) or not os.isatty(1) or os.fstat(0).st_rdev != os.fstat(1).st_rdev:
         print("Use one terminal for input and output.", file=sys.stderr)
         return 64
     try:
-        with session(), launch(private, slot, args) as task:
+        with session(), launch(private, slot, args, delivery) as task:
             interact(task)
             return task.wait(timeout=2)
     except Interrupted as error:
         return 128 + error.args[0]
     except (OSError, ValueError, termios.error, subprocess.SubprocessError):
+        if delivery:
+            print("Delivery interrupted. Reopen the same slot to check before sending.", file=sys.stderr)
+            return 2
         if private is not None:
             print("Cannot edit. Check the workspace, thread IDs, private directory and session slot.", file=sys.stderr)
             return 2

@@ -35,6 +35,7 @@
     let tail=sizes[p]-b;
     if a+n+tail>131072 { notice=5; return 0; }
     if a==b && n==0 { return 0; }
+    if delivery[p]==1 { cancel_job(p,10); }
     let base=p*131072;
     copybytes(drafts,base+a+n,drafts,base+b,tail);
     copybytes(drafts,base+a,inserted,0,n);

@@ -1,12 +1,13 @@
-# Offline terminal
+# Kern terminal
 
 The terminal opens an explicit local Kern workspace read-only by default.
-An optional plain text composer saves private drafts. Sending is disabled
-in both modes. The last saved pane has focus. Supply one through four
+An optional plain text composer saves private drafts. Both modes leave
+sending disabled. A separate opt-in enables direct text turns.
+The last saved pane has focus. Supply one through four
 distinct positive thread IDs to choose a different order. Without a
 layout it opens the newest thread, or shows an empty screen with a reload
 shortcut. Opening, closing and resizing panes are local to this process.
-No provider command, account, profile, default project or network is used.
+No mode discovers provider programs, accounts or a default project.
 
 From the P3 root, build with the same Kern compiler as the store.
 
@@ -16,11 +17,12 @@ source kern/env.sh
 bin/guard python3 -B kern/terminal/build.py
 ```
 
-The POSIX entry point accepts either invocation.
+Choose one invocation of the POSIX entry point.
 
 ```text
 kern/terminal/terminal.py STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] STORE [THREAD ...]
+kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable STORE [THREAD ...]
 ```
 
 Choose a dedicated local directory outside the store for PRIVATE, under
@@ -87,8 +89,8 @@ looks like typing and the first literal closing marker ends the paste.
 
 ### Recovery contract
 
-The build also compiles the existing store and recovery tasks. Only
-edit mode calls `store STORE workspace-id`. This may create the 16-byte
+The build compiles the composed store, private recovery, durable send
+controller, watcher, runner and receipt reducer. Both editing modes call `store STORE workspace-id`. This may create the 16-byte
 `sync-id` in a writable workspace. The host starts
 `session PRIVATE WORKSPACE terminal SLOT` and passes the two pipe
 descriptors and the lowercase hex workspace ID to the terminal task.
@@ -102,7 +104,7 @@ parent must match. A changed pane position is allowed. A refresh with
 a vanished thread or changed identity fails closed. A corrupt session
 or oversized recovered editor stops startup without rewriting the file.
 
-A dirty input packet triggers one synchronous revision-checked
+A dirty input packet triggers a synchronous revision-checked
 `checkpoint` of all open panes before the next frame. Closing, reloading
 or entering a list flushes earlier edits in that packet first. Empty
 drafts clear their own keys. All other parked threads survive. This
@@ -114,8 +116,85 @@ panes and Ctrl+Q leaves without retrying. Unsaved changes can be lost
 on exit. There is no automatic merge or second writer takeover.
 
 The session limit is 68 editors and 16 MiB including encoding. Local
-focus, scroll, zoom and pane order are transient. The editor never
+focus, scroll, zoom and pane order are transient. Editing alone never
 publishes project drafts, changes transcripts or submits prompts.
+
+## Opt-in direct text turns
+
+`--send` requires `--edit` and one exact profile name, `Claude`, `Codex`
+or `Grok`, followed by an absolute executable file with execute permission.
+The executable must be trusted. There is no PATH lookup or fallback.
+Only existing top-level threads with that profile and settings supported
+by the [bound watcher](../watch/README.md#bound-releases) can send.
+The executable runs in the project with the watcher's normal permissions
+and a provider deadline of 60 seconds. A real program could change
+files or use the network. The tests use only a disposable project and a synthetic
+child. Use the check below to reproduce them.
+
+| Key | Action with delivery enabled |
+| --- | --- |
+| Ctrl+S | Start the focused draft's three second countdown. Repeating the key during progress has no effect. |
+| Ctrl+G | Undo before release, or request Stop from a starting or accepted watcher. |
+| Ctrl+Y | Check an unconfirmed ticket with the store. Never launch it. |
+| Enter | Insert a newline. |
+| Tab or Ctrl+B then a number | Move focus while another pane counts down or runs. |
+| Ctrl+Q | Exit, cancelling holds and requesting Stop on open watchers. |
+
+Each header shows its own countdown and outcome. Editing the held text
+or beginning a bracketed paste cancels that countdown. A hold stays in
+the composer. A released turn frees the composer for new typing, which
+is checkpointed independently. The last saved session slot and thread
+identify the recovery to reopen. Completion refreshes the snapshot while
+keeping the user's scroll position and focus. An older history page
+stays open until End. Opening lists and closing panes wait while any
+turn is held or running. Switching, zoom, split resizing and history
+navigation remain available.
+
+[delivery.kn](delivery.kn) drives the existing [native send
+controller](../send/README.md#bound-watcher) with client `terminal`
+and the private session's slot. [transport.py](transport.py) uses
+the existing [wire adapter](../desktop/delivery_wire.py) in this
+standalone process. It supplies monotonic time, typed events and
+bounded pipes to the terminal build's controller, store and watcher.
+The controller owns the timer, token, thread claim and durable ticket.
+The store owns acceptance. A target query can initialize the store's
+ticket table. Sealed absence records the decision without prompt text.
+The terminal shows stored replies through its normal control filter.
+Raw provider output never reaches the PTY.
+
+1. Checkpoint the editor and bind by thread. Resolve the configured
+   target and intern the full route and predecessor. Start only a
+   direct job. The controller's local commands (`/brain` and `/github`),
+   blank drafts and unsupported targets stay in the editor. Other text
+   uses the normal prompt path. There is no organizer flag.
+2. At the deadline checkpoint the cleared editor while the held text
+   is still durable. Resolve the target again. A mismatch or competing
+   claim restores the original text and selection. Only a fresh
+   `released` result permits `dispatch`. Pass that one packet intact
+   to the bound watcher. The store checks the route and predecessor
+   again inside its acceptance transaction.
+3. On `started`, compare the watcher's turn ID with the store's
+   `send-resolve` reply and pass its 160 bytes to `settle`. Follow
+   the watcher until its matching final row or an interruption. Stop
+   is a request. An accepted user turn stays in history even if stopped.
+4. Reopen the same slot and thread after interruption. A held draft
+   never auto-arms. A released ticket stays unconfirmed until Ctrl+Y.
+   This probe can permanently seal absence. A sealed absence restores
+   the unsent draft. Proof of acceptance consumes the ticket without
+   restoring or resending the prompt. Missing evidence leaves it
+   unconfirmed. The terminal also reports an interruption if settlement
+   succeeds without a live completion callback. Check the history and
+   reload with Ctrl+R. An accepted turn whose watcher disappeared can require
+   separate store recovery after its thread lock clears.
+
+If a durable draft differs from the private editor, both copies survive
+and sending pauses on that thread. Review the local text before clearing
+anything. Opening a slot with an empty editor can restore a durable draft.
+There is no automatic merge, retry, queue editing or watcher reattachment.
+A preexisting queue needs separate review. Each private send slot can
+bind up to four threads.
+Attachments, provider prompts for approval, streaming previews, account
+selection and project creation remain outside this terminal.
 
 ## Native view
 
@@ -162,7 +241,7 @@ must fit 4 MiB. Rows with extreme zero-width runs are clipped after a
 bounded byte budget. Invalid IDs, malformed data and oversized pages
 fail closed.
 
-## Host boundary and future sending
+## Host boundary
 
 [terminal.py](terminal.py) owns termios, raw bytes, window-size polling,
 alternate screen, bracketed paste mode and cursor visibility. The task
@@ -178,36 +257,22 @@ every 150 ms when idle. Private recovery uses its own pipes. The task
 takes the store path, optional `--edit TX RX WORKSPACE` and up to four
 thread IDs. TX writes session requests and RX reads replies.
 
+Only the opt-in host passes `--deliver TX RX WORKSPACE PROFILE` in
+place of the task's `--edit` arguments. Bit 2 in the frame's pending
+field requests another event after 150 ms of inactivity. Between input
+and screen the task can emit a length of 0xffffffff, followed by a u32
+header length, ASCII fields `verb slot thread token byte-count` and
+exact draft bytes. The adapter returns `result phase token seconds
+queue-count byte-count` plus LF and any recovered UTF-8 bytes. The
+host consumes these control records privately. The viewer and editor
+retain their original frame contract.
+
 The host saves the slave's exact termios state. Its cleanup path restores
 that state, resets styling, shows the cursor, disables bracketed paste
 and leaves the alternate screen on quit, trapped exit signals and task
 failure. SIGTSTP exits cleanly. SIGKILL, abrupt loss of the terminal,
 preexisting hidden cursor or alternate screen modes, and suspend/resume
 are outside that guarantee.
-
-The input protocol has no send operation. A future client needs a separate
-explicitly enabled, versioned channel. Follow the [durable send
-API](../send/README.md#durable-window-api) and [bound watcher
-protocol](../send/README.md#bound-watcher).
-
-1. Reuse the private terminal session's slot. Launch
-   `durable PRIVATE WORKSPACE terminal SLOT bound`. Match the native
-   thread IDs in the ready reply before binding or moving slots.
-2. Forward composer edits with the current send controller revision.
-   Resolve the profile, route and predecessor with
-   `send-target THREAD PROVIDER`. Local pane
-   order may differ from the desktop layout. No current input submits.
-3. Checkpoint before arming a hold. Bind clock events to the private
-   slot, thread and token. The terminal keeps the direct hold in the
-   composer. Typing cancels it. Recheck the target before release.
-4. Forward only a fresh dispatch packet to the bound watcher. On an
-   interrupted acknowledgement use a probe, the store's `send-resolve`
-   decision and native `settle`. Never replay an old ticket. Reload the
-   transcript on acceptance and completion. Keep uncertain turns paused.
-
-Mouse input, files, send, provider actions, handoff annotations,
-clipboard operations and desktop integration are outside this client.
-No actual terminal or live service was used.
 
 ## Reproduction and results
 
@@ -223,7 +288,7 @@ bin/guard python3 -B tests/boundaries.py
 ```
 
 The original two Rust tests passed. The isolated [reference](reference.rs)
-uses the Rust 2024 edition and locked dev dependencies at P3 `4b7aefd`,
+uses the Rust 2024 edition and locked dev dependencies at P3 `d2f6269`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -259,11 +324,34 @@ an incomplete escape sequence. They checked literal control bytes, NUL,
 malformed UTF-8, the exact 128 KiB limit, overflow, EOF and SIGHUP
 during paste. The PTY cases checked terminal restoration on exit.
 
+[delivery_test.py](delivery_test.py) passed six disposable PTY scenarios.
+They exercised the compiled terminal, session, controller, store, watcher
+and receipt path with the [synthetic child](../provider/fixture.py)
+using the Claude preset. No live provider or real terminal was used.
+Codex and Grok share this transport and were not run in this suite.
+
+- A repeated send key produced one ticket and one reply turn. The saved
+  prompt and turn ID matched, other-pane typing survived and the reply
+  appeared on completion.
+- Editor-only mode ignored Send. Two holds, explicit Undo, typing,
+  bracketed controls, a local command, SIGTERM and quitting before the
+  deadline created no turn.
+- A changed lean setting and a new predecessor blocked separate holds.
+  A child thread and a different profile were refused.
+- An occupied slot failed. Two private slots on one thread could type
+  independently. The second release failed while the first ran. Stop
+  kept the accepted turn and the newer draft.
+- A disposable adapter suppressed watcher callbacks after dispatch.
+  The real child completed. Reopening blocked Send, withheld ticket
+  evidence kept the result uncertain and restoring it allowed Ctrl+Y
+  to reconcile exactly one turn. New typing survived both restarts.
+- Removing the watcher in a disposable build sealed absence, left no
+  shared prompt and recovered the exact text in the private editor.
+
 The checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `ac6cb04` and concurrent local
+x86-64 Linux with shared Kern master `4a7f3b3` and concurrent local
 changes. The compiler SHA-256 was
-`1fefc0c35d7dc7000bdb1955aaa8472e4cc0b46ae57ea3f5c847cb0c1a447533`.
+`7855ce671e7ce2bd88c9547a46f2233f485c4521eee4a0a36a4d1973d93118ea`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
-terminal operations missing from the task interface. This directory is
-self-contained and has its own check. The parent can register it in the
-combined check when integrating the client.
+terminal operations missing from the task interface. The terminal check
+uses its own temporary build directory and leaves sibling builds untouched.
