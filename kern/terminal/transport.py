@@ -4,12 +4,14 @@ import os
 import re
 import sys
 from types import SimpleNamespace
+from time import monotonic_ns
 
 # This module runs only in the standalone terminal process. Reuse the
 # existing durable packet, store proof and watcher codecs with local binaries.
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "desktop"))
 import delivery_wire as wire
+from delivery_review import Decision, DecisionResult
 sys.path.pop(0)
 wire.BIN = HERE / ".build"
 
@@ -21,7 +23,9 @@ EVENTS = QUEUE | {"edit", "start", "saved", "tick", "cancel", "release", "stop",
 
 
 class Transport:
-    def __init__(self, directory, private, workspace, provider, executable, preview=False):
+    def __init__(self, directory, private, workspace, provider, executable, preview=False, review_grok=False):
+        if type(review_grok) is not bool or (review_grok and provider != "Grok"):
+            raise ValueError("Only Grok supports review")
         self.store = Path(directory).absolute()
         self.args = (private, workspace, "terminal")
         self.provider = provider
@@ -32,6 +36,9 @@ class Transport:
         self.watches = {}
         self.preview = preview
         self.confirmed = {}
+        self.review_grok = review_grok
+        self.positions = {}
+        self.offers = {}
 
     def close(self):
         try:
@@ -65,7 +72,7 @@ class Transport:
         if len(proof) != 160 or (watch and proof[64:96] != watch.turn.encode()):
             return "uncertain"
         result = self.event(pane, "settle", key=pane.token, data=proof)
-        if result == "active" and watch and watch.preview.reader is not None:
+        if result == "active" and watch and (watch.preview.reader is not None or watch.reviews):
             self.confirmed[pane.thread] = (watch, pane.token, proof[:96])
         return result
 
@@ -82,13 +89,57 @@ class Transport:
             return b"!"
         if result == "active":
             return receipt
-        if result != "waiting":
+        if result != "waiting" or watch.preview.reader is None:
             return b""
         prefix = watch.preview.read(watch.turn)
         if watch.preview.reader is None:
-            self.confirmed.pop(self.thread)
+            if not watch.reviews:
+                self.confirmed.pop(self.thread)
             return b"!"
         return receipt + prefix.encode() if prefix else b""
+
+    def current_review(self, pane):
+        binding = self.confirmed.get(self.thread)
+        if not self.review_grok or not binding or not pane or self.panes.get(self.thread) is not pane:
+            return None
+        watch, token, receipt = binding
+        if (self.watches.get(self.thread) is not watch or watch.thread != self.thread
+                or pane.thread != self.thread or pane.token != token or pane.stopping
+                or pane.phase != wire.Phase.ACTIVE or not watch.reviews):
+            return None
+        request = watch.reviews.current
+        if (not request or request.thread != self.thread or request.turn != watch.turn
+                or request.turn.encode() != receipt[64:]):
+            return None
+        return request
+
+    def offer(self, pane):
+        request = self.current_review(pane)
+        if request is None:
+            self.offers.pop(self.thread, None)
+            return b"", 0
+        previous = self.offers.get(self.thread)
+        if previous and previous[0] is not request and previous[0].ticket == request.ticket:
+            return b"", 0
+        left = request.expires_ns - monotonic_ns()
+        if left <= 0:
+            return b"", 0
+        receipt = self.confirmed[self.thread][2]
+        packet = receipt + request.ticket.encode("ascii") + request.description.encode()
+        self.offers[self.thread] = (request, packet)
+        return packet, (left + 999_999_999) // 1_000_000_000
+
+    def answer(self, pane, index, data, decision):
+        # Pass the original identity-bearing object to the single-write codec.
+        shown = self.offers.get(self.thread)
+        if (type(decision) is not Decision or not shown or data != shown[1]
+                or self.positions.get(self.thread) != (index, pane.slot)
+                or shown[0] is not self.current_review(pane)):
+            return "stale"
+        del self.offers[self.thread]
+        watch = self.watches[self.thread]
+        result = watch.reviews.decide(watch.task, shown[0], decision)
+        return "answered" if result is DecisionResult.SENT else "refused"
 
     def request(self, verb, key, version, index, data):
         thread = self.thread
@@ -110,10 +161,18 @@ class Transport:
                 pipe.threads[pane.slot-1] = 0
                 del self.panes[thread]
             return status
+        if verb in ("allow-once", "deny"):
+            decision = Decision.ALLOW_ONCE if verb == "allow-once" else Decision.DENY
+            return self.answer(pane, index, data, decision)
         if verb == "dispatch":
             packet = pipe.packet(pane, "dispatch")
             try:
                 options = {"preview": True} if self.preview else {}
+                if self.review_grok:
+                    if not 1 <= index <= 4:
+                        raise ValueError("Invalid review pane")
+                    self.positions[thread] = (index, pane.slot)
+                    options["review_ms"] = 60_000
                 self.watches[thread] = wire.Watch(self.store, thread, self.provider,
                                                   self.executable, 60_000, packet, **options)
             except wire.ERRORS:
@@ -173,6 +232,10 @@ class Transport:
         if max(len(text), len(preview)) > 131072:
             raise ValueError("Oversized durable text")
         live = self.live(pane, result)
-        response = " ".join(map(str, (result, *state, len(text), len(preview), len(live)))) + "\n"
-        task.stdin.write(response.encode("ascii") + text + preview + live)
+        offer, seconds = self.offer(pane)
+        if self.thread not in self.watches:
+            self.positions.pop(self.thread, None)
+        fields = (result, *state, len(text), len(preview), len(live), len(offer), seconds)
+        response = " ".join(map(str, fields)) + "\n"
+        task.stdin.write(response.encode("ascii") + text + preview + live + offer)
         task.stdin.flush()

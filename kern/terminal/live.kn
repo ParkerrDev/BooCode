@@ -1,7 +1,20 @@
 # Keep only the current accepted turn's in-memory assistant prefix.
   # A slot cannot move while it is running. Still bind the slot to its
   # thread, job token and the store's exact query digest and turn ID.
+  proc dismiss_review() {
+    reviewing=0; review_choice=0; review_armed=0;
+    review_top=0; review_end=0; review_total=0;
+    return 0;
+  }
+
+  proc clear_offer(p) {
+    if reviewing==p+1 { dismiss_review(); }
+    offer_n[p]=0; offer_left[p]=0;
+    return 0;
+  }
+
   proc clear_live(p) {
+    clear_offer(p);
     live_thread[p]=0; live_token[p]=0;
     live_prompt[p]=0; live_size[p]=0;
     return 0;
@@ -30,6 +43,8 @@
     }
     if live_bound(p)==0 || is(wire,result_n,"stopping") { return clear_live(p); }
     if n==0 { return 0; }
+    # Losing the optional preview reader cannot revoke a separate review.
+    if reviews==1 && n==1 && live_input[0]==33 { live_size[p]=0; return 0; }
     if n<=96 || !is(wire,result_n,"waiting") || cmpbytes(live_input,0,live_proof,p*96,96)!=0 {
       return clear_live(p);
     }
@@ -40,6 +55,32 @@
     if live_size[p]==0 { refresh_needed=1; }
     copybytes(live_text,off,live_input,96,size);
     live_size[p]=size;
+    return 0;
+  }
+
+  # One immutable offer includes the accepted digest, turn, single-use
+  # ticket and complete description. Any replacement closes the old view.
+  proc receive_offer(p,n,seconds) {
+    var i=0;
+    while i<n {
+      let got=read(0,offer_input,i,n-i);
+      if got==0 { fail("terminal: truncated permission request"); }
+      i=i+got;
+    }
+    if n==0 || reviews==0 || live_bound(p)==0 || seconds<=0 || seconds>60 ||
+       n<=128 || cmpbytes(offer_input,0,live_proof,p*96,96)!=0 ||
+       utf8(offer_input,128,n-128)!=n || findbyte(offer_input,128,n-128,0)!=n {
+      return clear_offer(p);
+    }
+    let off=p*8320;
+    if offer_n[p]!=n || cmpbytes(offers,off,offer_input,0,n)!=0 {
+      clear_offer(p);
+      copybytes(offers,off,offer_input,0,n);
+      offer_n[p]=n;
+      if notice==14 || notice==15 { notice=0; }
+      refresh_needed=1;
+    }
+    offer_left[p]=seconds;
     return 0;
   }
 
@@ -87,7 +128,7 @@
     var tickets=-1;
     var p=0;
     while p<pane_count {
-      if live_size[p]>0 {
+      if live_size[p]>0 || offer_n[p]>0 {
         if live<0 {
           live=layout(side(put(want,0,"live_turns")),put(query,0,"thread turn openair_stop stopping"),13);
           tickets=layout(side(put(want,0,"send_tickets")),

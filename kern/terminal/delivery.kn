@@ -1,6 +1,8 @@
 # Only --deliver may ask the POSIX adapter for a controller or watcher.
   # A status word and the native view accompany every synchronous reply.
   proc request_job(p,n,amount,version,index) {
+    var deciding=0;
+    if is(wire,n,"allow-once") || is(wire,n,"deny") { deciding=1; }
     wire_n=n;
     append_number(slot_id);
     append_number(ids[p]);
@@ -11,7 +13,8 @@
     store32(frame,4,wire_n);
     write(1,frame,0,8);
     write(1,wire,0,wire_n);
-    if amount>0 { write(1,drafts,p*131072,amount); }
+    if deciding==1 { write(1,offers,p*8320,amount); }
+    else { if amount>0 { write(1,drafts,p*131072,amount); } }
     if reply_line(0)==0 { fail("terminal: delivery interrupted"); }
     result_n=findbyte(wire,0,reply_n,32);
     token_at=result_n+1;
@@ -20,6 +23,9 @@
     queue_run[p]=token(); following[p]=token();
     shadow_n=token(); preview_n[p]=token();
     let live_n=token();
+    let request_n=token();
+    let seconds=token();
+    if request_n<0 || request_n>len(offer_input) || seconds<0 { fail("terminal: invalid review length"); }
     if live_n<0 || live_n>len(live_input) { fail("terminal: invalid preview length"); }
     if job_phase[p]<0 || job_phase[p]>5 || job_key[p]<0 || remains[p]<0 ||
        queue_n[p]<0 || queue_n[p]>9 || queue_version[p]<0 || queue_index[p]<0 ||
@@ -45,7 +51,8 @@
     if utf8(preview,off,i)!=off+i || findbyte(preview,off,i,0)!=off+i {
       fail("terminal: invalid queued text");
     }
-    return receive_live(p,live_n);
+    receive_live(p,live_n);
+    return receive_offer(p,request_n,seconds);
   }
 
   proc relay(p,n,amount) { return request_job(p,n,amount,queue_version[p],0); }
@@ -230,7 +237,7 @@
       return cancel_job(p,11);
     }
     if job_phase[p]!=4 { fail("terminal: missing release ticket"); }
-    action(p,put(wire,0,"dispatch"));
+    request_job(p,put(wire,0,"dispatch"),0,0,p+1);
     if is(wire,result_n,"lost") { return resolve_job(p,0); }
     if !is(wire,result_n,"watching") { fail("terminal: interrupted dispatch"); }
     delivery[p]=2;
@@ -253,6 +260,7 @@
     action(p,put(wire,0,"poll"));
     if is(wire,result_n,"waiting") { return 0; }
     if is(wire,result_n,"started") { return resolve_job(p,1); }
+    if notice==14 || notice==15 { notice=0; }
     refresh_needed=1;
     if is(wire,result_n,"lost") {
       if job_phase[p]==4 { return resolve_job(p,0); }

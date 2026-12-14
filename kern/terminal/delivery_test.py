@@ -28,9 +28,9 @@ def rows(store, name):
     return parse(command(store, "table", name, 1).decode()).rows
 
 
-def fixture(root, name, profile="Claude"):
+def fixture(root, name, profile="Claude", *, folder=None):
     store = synthetic(root, name)
-    project = root / ("paired" if profile == "Grok" else name + "-project")
+    project = root / (folder or ("paired" if profile == "Grok" else name + "-project"))
     project.mkdir()
     stat = project.stat()
     # Imported project rows retain the store fixture's boundary representation.

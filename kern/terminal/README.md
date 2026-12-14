@@ -22,7 +22,7 @@ Choose one invocation of the POSIX entry point.
 ```text
 kern/terminal/terminal.py STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] STORE [THREAD ...]
-kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] STORE [THREAD ...]
+kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] [--review-grok] STORE [THREAD ...]
 ```
 
 Choose a dedicated local directory outside the store for PRIVATE, under
@@ -197,8 +197,69 @@ and reopening the slot to recover the other copy. There is no automatic
 merge, retry or watcher reattachment. Each private send slot can bind up
 to four threads, including closed panes with pending work.
 
-Attachments, provider approval prompts, account selection and project
-creation remain outside this terminal.
+Attachments, account selection and project creation remain outside
+this terminal. Only Grok has an opt-in permission review.
+
+### Grok permission review
+
+Grok denies permission requests by default. Enable review only with
+a trusted executable. Allowing a request can let it act on your files.
+
+```text
+kern/terminal/terminal.py --edit PRIVATE --send Grok /absolute/executable --review-grok STORE THREAD
+```
+
+For assistant previews too, put `--preview` before `--review-grok`.
+The flag is specific to Grok and applies to direct turns and queued
+follow-ups launched in this process. Each request expires within the
+remaining 60-second turn deadline. There is no extension while reading.
+
+A pending request shows **^P Review** on its pane. It never opens itself
+or takes focus. Switch to that pane before opening it. The composer and
+any queued edit stay in place behind the review.
+
+| Key | In the review |
+| --- | --- |
+| Ctrl+P | Open the current request from its pane. |
+| Up, Down, PgUp, PgDn, Home | Read the complete request. PgDn advances at most one displayed page per input batch. |
+| Ctrl+D | Deny this request. The provider may continue. |
+| Ctrl+L, then Ctrl+T | On the last page select **Allow once**, then wait for **Confirm allow once** before confirming. |
+| Esc | Dismiss without answering. Reopen while the same request is pending. |
+| Tab | Dismiss and switch panes. A temporary queue editor retains focus. |
+| Ctrl+C | Cancel the turn and discard a pending choice. |
+| Ctrl+Q | Exit and request Stop. |
+
+[review.kn](review.kn) shows the original pane number, thread ID and
+remaining seconds separately from the untrusted description. At least
+52 columns and seven rows are required to answer. Resizing resets the
+view and cancels confirmation. Each logical line starts with `|`, with
+`+` for a wrapped continuation. Backslashes double and non-ASCII or
+control characters appear as `\u{hex}`. LF starts a new line. This
+reversible display preserves every byte of the valid UTF-8 description,
+including trailing spaces, without executing terminal escapes. The
+bound reader accepts at most 8,192 description bytes. There is no
+truncated approval path or persistent permission choice.
+
+Each action requires a separate raw key record. A quiet input poll
+separates selection from confirmation. A second quiet poll after
+confirmation lets Stop or other input revoke the pending allow before
+the write. The poll interval is 150 ms. Enter, Y, N, Alt+Y, Alt+N,
+bracketed paste, provider text and preview frames cannot answer. As
+with the editor, use a trusted terminal with bracketed paste. A PTY
+cannot distinguish a program injecting timed raw keystrokes from
+someone pressing those keys.
+
+Before answering, Kern polls again and checks the active turn, prompt
+and delivery ticket against a fresh locked snapshot. A changed offer
+dismisses the review, even if its description is identical. The host
+checks the original watcher, pane position, controller slot, thread,
+token, turn and exact request object. The [bound review channel](../watch/README.md#bound-grok-review)
+checks the ticket and monotonic deadline again. **Decision sent** reports
+one pipe write. The saved reply or error remains authoritative. Failed
+writes are never retried. Closing the terminal cannot recall a choice
+already written. Permission tickets, descriptions and choices stay out
+of drafts, queues, session files and the delivery ledger. Nothing
+reopens or replays an unanswered request on restart.
 
 ### Live assistant text
 
@@ -230,7 +291,7 @@ The same control filter, cell widths and byte anchors apply to ordinary
 history and previews. PgUp holds the passage through growth and resize.
 End follows the tail again. Older pages omit previews. A prefix that
 would exceed the formatted page budget is omitted. Only assistant text
-is shown. Tool, reasoning and permission events have no preview here.
+is shown. Tool, reasoning and permission events have no assistant preview.
 
 Stop, failure, loss of the reader, completion and exit discard live text.
 The saved transcript supplies the final reply or error, even when it
@@ -344,14 +405,15 @@ takes the store path, optional `--edit TX RX WORKSPACE` and up to four
 thread IDs. TX writes session requests and RX reads replies.
 
 Only the opt-in host passes `--deliver TX RX WORKSPACE PROFILE` in
-place of the task's `--edit` arguments. Bit 2 in the frame's pending
+place of the task's `--edit` arguments. Explicit Grok review uses
+`--deliver-review` in place of `--deliver`. Bit 2 in the frame's pending
 field requests another event after 150 ms of inactivity. Between input
 and screen the task can emit a length of 0xffffffff, followed by a u32
 header length, ASCII fields `verb slot thread token version index byte-count`
-and exact draft bytes. The adapter returns `result phase token seconds
-count version selected running following draft-bytes queue-bytes live-bytes`
-plus LF, any recovered draft, the selected queued text and the live
-payload, in that order. The lengths count bytes. The host consumes these
+and the payload. The adapter returns `result phase token seconds
+count version selected running following draft-bytes queue-bytes live-bytes
+offer-bytes seconds-left` plus LF, any recovered draft, the selected queued
+text, the live payload and the offer, in that order. The lengths count bytes. The host consumes these
 control records privately. Rebuild the task alongside the adapter.
 The viewer and editor retain their original frame contract.
 
@@ -359,8 +421,16 @@ For `active` the optional live payload is the 64-byte query digest and
 32-byte turn ID from the verified receipt. A subsequent `waiting` update
 repeats that binding followed by the entire UTF-8 prefix. Kern verifies
 that each update extends the preceding bytes exactly. Zero bytes carry
-no update. A single `!` retires the binding. No provider input is parsed
-as a command or written directly to the terminal.
+no update. A single `!` retires the preview. The independent review can
+remain active after preview loss. No provider input is parsed as a command
+or written directly to the terminal.
+
+An offer repeats the 96-byte binding followed by the 32-byte permission
+ticket and exact description. An empty offer clears the previous one.
+The index field on `dispatch` and on both decision verbs identifies the
+one-based terminal pane. The payload of `deny` or `allow-once` echoes
+the complete displayed offer. The host never looks up a new ticket to
+answer in place of that echo.
 
 The host saves the slave's exact termios state. Its cleanup path restores
 that state, resets styling, shows the cursor, disables bracketed paste
@@ -385,7 +455,7 @@ bin/guard python3 -B tests/boundaries.py
 
 The geometry test, all three Rust transcript tests and both outbox tests passed.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and
-locked dev dependencies at P3 `90fc9e7`,
+locked dev dependencies at P3 `10a7529`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -485,14 +555,49 @@ and the actual compiled watcher. Its disposable PTYs cover the following.
   callback across a reload. Check that a late prefix cannot replace the
   final stored message.
 
-Codex and Grok coverage is a single direct turn each without previews.
-Stream, queue, failure and interruption scenarios use the Claude
-protocol fixture. No live services or real terminals were used.
+[review_test.py](review_test.py) uses the [offline Grok peer](../provider/review_fixture.py).
+The two simultaneous requests use a disposable copy with separate child
+cleanup locks. With one shared lock, the second offer could appear only
+after the first expired. Both must now be visible before focus changes.
+
+- Compare repeated requests and the maximum description to the frozen
+  Rust permission strings. Exercise one allow, a fresh denial, scrolling,
+  narrow refusal, resizing, repeated keys and split paste markers.
+- Follow an allowed turn with a queued turn showing the same description.
+  Require a new review, deny it and check both saved replies and the
+  newer draft.
+- Check closed defaults, invalid flags, synthetic preview lookalikes,
+  embedded terminal commands and spoofed choice labels.
+- Check expiry, blocked writes, copied objects, mismatched panes, tokens,
+  turns and tickets, replacement immediately before a write, Stop and
+  SIGTERM. Verify the paused queue and private draft after reopening.
+
+The Rust provider freeze matched the checked-in traces. The provider
+review replay passed 16 Rust cases, eight failure and expiry checks and
+seven invalid launches. To reproduce those focused checks, run the
+following with the same environment as above.
+
+```sh
+bin/guard bash -euc '
+work=$(mktemp -d "$TMPDIR/p3-review.XXXXXXXX")
+trap "rm -r \"$work\"" EXIT
+export TMPDIR="$work" P3_PROVIDER_REFERENCE="$work/provider-ref"
+cargo test --locked --offline -p omarchycode --lib -- --ignored --exact provider::kern_reference::freeze
+diff -ru kern/provider/reference "$P3_PROVIDER_REFERENCE"
+kern/watch/build.sh "$work/.build"
+python3 -I kern/provider/review.py "$work/.build/provider" "$work/.build/receipt"
+'
+```
+
+Codex has one direct smoke turn. Grok review tests use synthetic direct
+turns with and without preview and a queued turn with preview. The
+general queue tests use the Claude protocol fixture. No live services
+or real terminals were used.
 
 The terminal checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `d44d199` and concurrent local
+x86-64 Linux with shared Kern master `3005ef5` and concurrent local
 changes. The compiler SHA-256 was
-`8915c453052433919f5b4d03db902eb9cc7f06fafd5c1ee3613bbd515ea89da4`.
+`09f5291923005593b5af3fffeba359495fb91d7ce0f96d2de400c06ca58039d3`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.

@@ -41,7 +41,10 @@
       else { page_n=put(page_text,page_n,"s   ^G Undo"); }
     }
     if state==2 { page_n=put(page_text,page_n,"Starting"); }
-    if state==3 { page_n=put(page_text,page_n,"Accepted"); }
+    if state==3 {
+      page_n=put(page_text,page_n,"Accepted");
+      if review_ready(p)==1 { page_n=put(page_text,page_n,"   ^P Review"); }
+    }
     if state==2 || state==3 {
       if queue_n[p]>0 { page_n=put(page_text,page_n,"   ^C Stop"); }
       else { page_n=put(page_text,page_n,"   ^G Stop"); }
@@ -160,6 +163,12 @@
 
   proc hint() {
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
+    if notice==14 { return put(page_text,0,"Decision sent. Waiting for Grok"); }
+    if notice==15 { return put(page_text,0,"Request changed or closed. No retry"); }
+    if pane_count>0 && review_ready(active)==1 && picking==0 && prefix==0 {
+      let end=putnum(page_text,put(page_text,0," ^P Review Grok request   "),offer_left[active]);
+      return put(page_text,end,"s left   ^C Stop   ^Q quit");
+    }
     if notice==8 { return put(page_text,0,"Queue full, invalid prompt or unavailable target. Draft kept"); }
     if notice==9 { return put(page_text,0,"Queue unchanged. Withdraw and review the saved text"); }
     if notice==10 { return put(page_text,0,"Queue paused. Keep or clear the current draft first"); }
@@ -201,6 +210,7 @@
   proc paint() {
     csi(); used=put(frame,used,"0m");
     csi(); used=put(frame,used,"2J");
+    if reviewing>0 { return review_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

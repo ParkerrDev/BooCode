@@ -33,11 +33,13 @@
     first_id=2;
     if argc()>2 {
       let n=arg(2,query);
-      if is(query,n,"--edit") || is(query,n,"--deliver") {
+      if is(query,n,"--deliver-review") { reviews=1; sending=1; }
+      if is(query,n,"--edit") || is(query,n,"--deliver") || reviews==1 {
         if is(query,n,"--deliver") { sending=1; }
         if argc()<6 { fail("terminal: missing session"); }
         first_id=6+sending; editing=1;
         if sending==1 { provider_n=arg(6,provider_name); }
+        if reviews==1 && !is(provider_name,provider_n,"Grok") { fail("terminal: invalid review profile"); }
         tx=number_arg(3); rx=number_arg(4);
         if tx<3 || rx<3 || tx==rx || arg(5,workspace)!=32 { fail("terminal: invalid session"); }
         if status_word()!=1 { fail("terminal: private session unavailable"); }
