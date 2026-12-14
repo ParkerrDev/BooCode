@@ -24,7 +24,8 @@ def single(x):
 
 STYLES = [(12, 400, False), (14, 400, False), (14, 500, False),
           (20*single(.49), 700, False), (14, 600, False), (13, 400, True),
-          (12, 400, True), (14, 670, False), (14*single(.9), 400, True)]
+          (12, 400, True), (14, 670, False), (14*single(.9), 400, True),
+          (27, 560, False), (26, 620, False)]
 
 
 def records(name, source):
@@ -132,5 +133,5 @@ def check_fonts(folder, checkout, live):
         assert rust is None or next(rust, None) is None
         count, clipped = check_labels(command, [*fonts, mono])
         assert (count, clipped) == (697, 41), (count, clipped)
-        print(arch, "32 Rune runs, 891 desktop glyphs, 88209 pairs and", count,
+        print(arch, "32 Rune runs, 1089 desktop glyphs, 107811 pairs and", count,
               "unwrapped desktop labels including", clipped, "ellipses", flush=True)

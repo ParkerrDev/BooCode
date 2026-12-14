@@ -48,6 +48,8 @@ fn main() -> io::Result<()> {
         TextStyle::new(12., 400.).mono(),
         TextStyle::new(14., 670.),
         TextStyle::new(14. * 0.9, 400.).mono(),
+        TextStyle::new(27., 560.),
+        TextStyle::new(26., 620.),
     ] {
         widths(&mut system, style, &mut out)?;
     }
