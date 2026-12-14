@@ -43,7 +43,11 @@ Clippy for the desktop tests and the core and store examples passed.
   The live task now reads four static font faces. It matched 77 Rust labels
   and 108,900 advances and pairs. The median of 20 warm resizes was
   11.32 ms including pipe transport and Python decoding, excluding painting.
-  Full Unicode shaping, fallback and grapheme editing remain open.
+  At `4bc5bcc`, `kern/rune-needs/check --rust` also matched 48 Unicode
+  runs, 22 combining-mark paragraphs, 108,900 widths and 697 labels on
+  both CPU targets. The [opt-in fallback interface](../kern/rune-needs/README.md#unicode-and-fallback)
+  needs Kern `eb958ce`. Desktop adoption, bidirectional text, joining
+  scripts, emoji sequences and grapheme editing remain open.
   The snapshot is opt-in and read-only. Reopening discards local typing.
 * [Providers](../kern/provider/README.md) matched 79 stream and 57 launch
   traces across Claude, Codex and Grok using offline fixtures. Grok still
