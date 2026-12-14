@@ -2395,7 +2395,7 @@ task(1) {
     return 0;
   }
 
-  proc turn_root(project) {
+  proc turn_root(project,single) {
     turn_path_count=0;
     let p=layout(projects_table(),put(query,0,"id name roots source"),1);
     let r=lookup(p,project);
@@ -2403,9 +2403,12 @@ task(1) {
     let roots=cell(p,2,r);
     let native_roots=matches(roots,put(want,0,"folder_identities"));
     let f=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
+    var registered=0;
     var i=0;
     while i<tab_rows[f] {
       if integer_at(f,1,i)==project {
+        registered=registered+1;
+        if single==1 && registered>1 { fail("store: turn needs one registered project folder"); }
         let a=cell(f,2,i);
         let n=cl[a];
         if native_roots==1 {
@@ -2417,7 +2420,7 @@ task(1) {
              cmpbytes(arena,off+2,arena,cv[a],n)==0 && findbyte(arena,cv[a],n,34)==cv[a]+n &&
              findbyte(arena,cv[a],n,92)==cv[a]+n {
             remember_root(a,cell(f,3,i));
-            return a;
+            if single==0 { return a; }
           }
         }
       }
@@ -2457,6 +2460,8 @@ task(1) {
       return preset_arg(r,0,put(want,0,"-p"));
     }
     if is(source_key,n,"OpenCode") && matches(cmd,put(want,0,"opencode"))==1 && k==1 {
+      # The stock route represents neither a usage file nor an account.
+      if argc()==5 && (cl[cell(profile_rows,6,r)]>=0 || cl[cell(profile_rows,7,r)]>=0) { return 0; }
       return preset_arg(r,0,put(want,0,"run"));
     }
     if is(source_key,n,"Brainshell") && matches(cmd,put(want,0,"bs"))==1 && k==2 {
@@ -2502,7 +2507,8 @@ task(1) {
       if integer_at(roots,1,i)==project { fail("store: turn requires file recovery"); }
       i=i+1;
     }
-    return turn_root(project);
+    # Apply the same limit at target capture, bound release and direct start.
+    return turn_root(project,matches(provider,put(want,0,"OpenCode")));
   }
 
   proc turn_lf(at) {
@@ -2976,7 +2982,8 @@ task(1) {
   # request against its stdin contract before saving anything.
   proc watch_target(provider,n) {
     try let size=arg(4,want) else { fail("store: invalid watched provider"); }
-    if (!is(want,size,"Claude") && !is(want,size,"Codex") && !is(want,size,"Grok")) || matches(provider,size)==0 {
+    if (!is(want,size,"Claude") && !is(want,size,"Codex") && !is(want,size,"Grok") &&
+        !is(want,size,"OpenCode")) || matches(provider,size)==0 {
       fail("store: watched provider unavailable or changed");
     }
     if n>131072 { fail("store: watched request exceeds 131072 bytes with history"); }
@@ -3191,10 +3198,15 @@ task(1) {
     let n=received[0].bodyBytes;
     let reported=received[0].reportedModels;
     let count=received[0].models;
-    if received[0].version!=1 || h<1 || h>3 || lean<0 || lean>1 || lean!=received[0].lean ||
-       (h==3 && lean!=0) || received[0].hasContext>1 ||
+    if received[0].version!=1 || h<1 || h>4 || lean<0 || lean>1 || lean!=received[0].lean ||
+       (h>=3 && lean!=0) || received[0].hasContext>1 ||
        (received[0].hasContext==0 && received[0].context!=0u) {
       fail("store: invalid receipt header or launch mode");
+    }
+    # OpenCode emits a single cumulative row at a completed step. A failure
+    # or stop can precede that step. It never supplies first-request context.
+    if h==4 && (received[0].hasContext!=0 || (reported!=1 && (outcome==0 || reported!= -1))) {
+      fail("store: invalid OpenCode report");
     }
     var fallback=0;
     if outcome==0 || reported==0 { fallback=1; }
@@ -3267,7 +3279,8 @@ task(1) {
     let h=received[0].harness;
     if (h==1 && matches(provider,put(want,0,"Claude"))==1) ||
        (h==2 && matches(provider,put(want,0,"Codex"))==1) ||
-       (h==3 && matches(provider,put(want,0,"Grok"))==1) { return 0; }
+       (h==3 && matches(provider,put(want,0,"Grok"))==1) ||
+       (h==4 && matches(provider,put(want,0,"OpenCode"))==1) { return 0; }
     fail("store: receipt provider changed");
   }
 

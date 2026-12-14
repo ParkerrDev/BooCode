@@ -263,12 +263,20 @@ task {
     let next=end(putnum(spec,at,thread));
     copybytes(spec,next,profile,0,name_n);
     if invoke(0,end(next+name_n),n,15000)!=0 || received<78 { return 1; }
+    # The turn is copied into the announcement, preview and finish argv.
+    var digit=0;
+    while digit<32 {
+      let b=packet[digit];
+      if !(b>=48 && b<=57) && !(b>=97 && b<=102) { return 1; }
+      digit=digit+1;
+    }
     copybytes(key,0,packet,0,32);
     lean=load32(packet,36);
     if load32(packet,32)!=1 || lean>1 || bitcast_i64(load64(packet,40))!=thread { return 1; }
     let prompt=load32(packet,68);
     if prompt<1 || prompt>131072 || received<76+prompt { return 1; }
     let roots=load32(packet,48);
+    if is(harness,name_n,"opencode") && (lean!=0 || roots!=1) { return 1; }
     if roots<1 || roots>32 || load32(packet,52)!=0 || load32(packet,56)!=0 ||
        load32(packet,60)!=0 || load32(packet,64)!=0 { return 1; }
     var cursor=72+prompt;
@@ -359,6 +367,14 @@ task {
     return 0;
   }
 
+  proc select_harness(n) {
+    if is(profile,n,"Claude") { return put(harness,0,"claude"); }
+    if is(profile,n,"Codex") { return put(harness,0,"codex"); }
+    if is(profile,n,"Grok") { return put(harness,0,"grok"); }
+    if is(profile,n,"OpenCode") { return put(harness,0,"opencode"); }
+    fail("watch: unsupported provider");
+  }
+
   proc main() {
     if argc()<7 || argc()>11 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview] [review MS]]"); }
     if argc()>7 {
@@ -382,14 +398,7 @@ task {
     if thread<=0 || limit<=0 || limit>3600000 || path_arg(5)<2 { fail("watch: invalid launch"); }
     name_n=arg(4,profile);
     if reviewMs!=0 && !is(profile,name_n,"Grok") { fail("watch: review requires Grok"); }
-    if is(profile,name_n,"Claude") { name_n=put(harness,0,"claude"); }
-    else {
-      if is(profile,name_n,"Codex") { name_n=put(harness,0,"codex"); }
-      else {
-        if !is(profile,name_n,"Grok") { fail("watch: unsupported provider"); }
-        name_n=put(harness,0,"grok");
-      }
-    }
+    name_n=select_harness(name_n);
     var size=0;
     while size<4 {
       let got=read(0,control,size,4-size);

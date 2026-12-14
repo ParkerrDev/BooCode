@@ -470,7 +470,9 @@ to the latest user message, if present. Native lean mode adds `/lean`
 to the route input so enabling or disabling it also requires review.
 The watcher supports the existing Claude, Codex and Grok presets,
 one imported root or 1 to 32 native project folders. Reordering even
-the additional folders changes the destination. Executable paths and timeouts
+the additional folders changes the destination. The [OpenCode preset](../watch/README.md#opencode-adapter)
+requires one folder, default mode and an explicit offline child.
+Executable paths and timeouts
 remain trusted host choices. The Rust serialization is reproduced only
 in memory for digest compatibility.
 
@@ -690,7 +692,7 @@ A killed controller invalidates old callbacks.
 
 Only synthetic offline children were used. The desktop adapter tests
 use the Claude fixture protocol. The native handoff suite covers all
-three profiles. The adapter accepts top-level text sends only, up to
+four profiles. The adapter accepts top-level text sends only, up to
 131072 UTF-8 bytes per prompt and 262144 bytes across visible editors.
 The host still owns GTK wiring, event scheduling, conflict presentation,
 storage of opt-in settings, transcript refresh and inspection of interrupted

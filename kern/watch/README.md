@@ -15,13 +15,15 @@ bin/guard kern/watch/check
 
 The check builds four native programs in a disposable directory, installs
 a synthetic project identity in a copy of the imported Rust tables and
-runs fake Claude, Codex and Grok children. No personal data or credentials
-are needed. [The comparison](compare.py) checks the actual prompt, work
+runs fake Claude, Codex, Grok and OpenCode children. No personal data
+or credentials are needed. [The comparison](compare.py) checks the actual prompt, work
 duration, mode and turn joins. It projects the resulting tables onto the
-16 [frozen Rust outcomes](../provider/reference/receipt), then compacts
-and reopens them. It exercises cancellation with a descendant, a closed
-output reader, a competing watcher, a changed launch setting, a late
-callback, a missing executable, timeout and pipe pressure.
+16 [original Rust outcomes](../provider/reference/receipt) and 12 stock
+[OpenCode turns](../provider/reference/opencode/turns), then compacts and
+reopens them. The store also checks the standalone model override.
+The watcher tests cover cancellation with a descendant, a closed output
+reader, a competing watcher, a changed launch setting, a late callback,
+a missing executable, timeout and pipe pressure.
 
 ## Desktop pipe
 
@@ -33,8 +35,8 @@ watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS
 ```
 
 Use absolute paths for the binary directory, store and provider executable.
-THREAD is positive. PROVIDER is Claude, Codex or Grok and must still match
-the saved profile. TIMEOUT_MS is 1 through 3600000. The provider clears
+THREAD is positive. PROVIDER is Claude, Codex, Grok or OpenCode and
+must still match the saved profile. TIMEOUT_MS is 1 through 3600000. The provider clears
 the environment. Grok interactive review is disabled in this path.
 
 1. Write the four-byte little-endian prompt length followed by exactly
@@ -85,6 +87,46 @@ release can produce a launch record. A duplicate, stale target or sealed
 absence fails before the runner. Resolve any uncertain start through the
 store and pass the resulting receipt back to the controller. Never
 fall back to an unbound invocation for the same job.
+
+## OpenCode adapter
+
+The offline preset uses exactly `OpenCode` in the thread, target and watch
+command, `opencode` in the runner and usage rows, and harness 4 in receipt
+version 1. The host must opt in with an absolute path to a trusted
+synthetic executable. Never look up a command in PATH or launch one
+from profile metadata. The caller controls the executable outside the
+route digest. The cleared child environment does not isolate a live CLI.
+
+```text
+watch BIN_DIR STORE_DIR THREAD OpenCode FIXTURE_PATH TIMEOUT_MS bound preview
+```
+
+* Capture `send-target THREAD desktop` for the original pane or
+  `send-target THREAD OpenCode` for an explicit thread. Keep the original
+  workspace, route and predecessor through release. After any refusal
+  resolve the original ticket. Never rewrite the route for a pending send.
+* The built-in or configured stock profile must be enabled with command
+  `opencode`, sole argument `run`, and absent home, usage file and account.
+  The project must have exactly one registered folder with a matching
+  identity. No thread folder, model, effort, tier, files or lean mode.
+  The watcher passes the prompt with history on stdin. The root is the
+  working directory and sole entry in `OMARCHYCODE_ROOTS`. The thread ID
+  goes in `OMARCHYCODE_THREAD`.
+  The child sees `run --format json`. No approvals or review channel.
+* Require `started THREAD TURN 0` and a matching accepted ticket before
+  showing preview. Omit `preview` for ordinary bound delivery. Use the
+  same one-byte stop and authoritative final table as above. Ignore
+  previews after cancellation, rebinding or failure. Reopen the saved
+  reply for final text. A missing acknowledgement needs a probe, even
+  when the watcher never returned a launch record.
+* Keep the preset disabled in the host until its explicit executable
+  mapping, target parser and result checks all support this name.
+  Removing the mapping disables new sends. Preserve unresolved tickets
+  and recover abandoned turns under the existing lock protocol.
+
+Run `bin/guard kern/send/check --rust` for the independent Rust destination
+hashes and [bound recovery cases](../send/opencode.py). The native suite
+does not launch the desktop, terminal or a real provider.
 
 ## Live assistant preview
 

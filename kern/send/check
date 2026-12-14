@@ -24,3 +24,4 @@ bin="$work/handoff"
 cp "$work/durable" "$bin/"
 if [[ -x "$work/targets" ]]; then cp "$work/targets" "$bin/"; fi
 STORE_TMP="$bin" timeout 90s python3 -B "$here/handoff.py" "$bin" "$KERN_TREE"
+STORE_TMP="$bin" timeout 45s python3 -B "$here/opencode.py" "$bin" "$KERN_TREE"

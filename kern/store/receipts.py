@@ -19,7 +19,7 @@ REDUCER = Path(os.environ["STORE_TMP"]) / "receipt"
 HEADER = Struct("<6IQi5I")
 TOOL = Struct("<4I")
 USAGE = Struct("<7q")
-PROFILES = {"claude": "Claude", "codex": "Codex", "grok": "Grok"}
+PROFILES = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "opencode": "OpenCode"}
 EFFECTS = ("messages", "threads", "live_turns", "reply_turns", "reply_context", "reply_usage",
            "activity", "tool_details", "turn_issues")
 OK = b"confirmed 2:ok\nidle\n"
@@ -109,6 +109,8 @@ def project(saved, key, prompt, reply, status, earliest):
 
 
 def transcript(harness, case, lean):
+    if harness == "opencode":
+        return (FROZEN / "opencode/streams" / f"{case}.out").read_bytes()
     # Replay the recorded streams. The paired and cancellation fixtures
     # only have frozen database rows, so feed equivalent synthetic events.
     if harness == "codex" and case == "paired":
@@ -127,6 +129,8 @@ def transcript(harness, case, lean):
 def rust_receipts(work):
     files = sorted((FROZEN / "receipt").glob("*.out"))
     assert len(files) == 16
+    files.extend(sorted((FROZEN / "opencode/turns").glob("*.out")))
+    assert len(files) == 29
     for path in files:
         harness, case, mode = path.stem.split("-")
         lean = int(mode == "lean")
@@ -202,7 +206,8 @@ def invalid(work):
         rejected(store, *args, data=wire[:size])
     wrong = [
         wire + b"x", wire + wire, packet(version=2), packet(harness=0), packet(harness=4),
-        packet(harness=2), packet(lean=1), packet(lean=2), packet(context=1), packet(measured=2),
+        packet(harness=2), packet(harness=4, reported=1), packet(lean=1), packet(lean=2),
+        packet(context=1), packet(measured=2),
         packet(report=-2), packet(report=9), packet(rows=0), packet(report=1, rows=2),
         packet(report=0, rows=0), packet(outcome=1, rows=1), packet(outcome=64),
         packet(outcome=130), packet(outcome=124), packet(b"bad\nreason", outcome=1),
@@ -252,6 +257,28 @@ def invalid(work):
     compact(store)
     verify_images(store, compacted)
     print(f"receipts: {len(wire)} truncated prefixes, {len(wrong)} malformed packets, identity and conflict checks passed")
+
+
+def opencode_invalid(work):
+    store, _ = setup(work, "opencode-invalid", "opencode")
+    args, _ = begin(store, "opencode")
+    wire = reduce(transcript("opencode", "usage", 0), "opencode")
+    for bad in (
+        wire[:-1], wire + b"x", packet(), packet(harness=5, reported=1),
+        packet(harness=4), packet(harness=4, reported=0),
+        packet(harness=4, reported=2, models=[(b"", (0,)*6)]),
+        packet(harness=4, reported=1, measured=1), packet(harness=4, reported=1, context=9),
+        packet(harness=4, reported=0, outcome=1),
+    ):
+        rejected(store, *args, data=bad)
+    rejected(store, *args[:-1], "1", data=packet(harness=4, reported=1, lean=1))
+    before = image(store)
+    changed = Put("threads", 1, (61, 3, None, "synthetic", "Claude", "running", None))
+    (store / "log.ktl").write_bytes(before + record([changed]))
+    rejected(store, *args, data=wire, reason=STALE)
+    (store / "log.ktl").write_bytes(before)
+    assert finish(store, args, wire)[1] == "idle"
+    rejected(store, *args, data=wire, reason=STALE)
 
 
 def outcomes(work):
@@ -370,8 +397,9 @@ if __name__ == "__main__":
         rust_receipts(work)
         measured(work)
         invalid(work)
+        opencode_invalid(work)
         outcomes(work)
         limits(work)
         interrupted(work)
         contention(work)
-    print("receipts: 16 Rust finishes, fresh usage and context, outcomes, limits, races and interruptions passed")
+    print("receipts: 29 Rust finishes including 13 OpenCode, usage and context, outcomes, limits, races and interruptions passed")
