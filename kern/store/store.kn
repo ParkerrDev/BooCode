@@ -19,6 +19,237 @@ layout ReceiptUsage {
   output: i64, reasoning: i64, cost_micros: i64
 }
 
+# A report's canonical fingerprint input always fits one BLAKE3 chunk.
+list incident_write_iv {
+  1779033703 3144134277 1013904242 2773480762 1359893119 2600822924 528734635 1541459225
+}
+list incident_write_order {
+  0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+  2 6 3 10 7 0 4 13 1 11 12 5 9 14 15 8
+  3 4 10 12 13 2 7 14 6 5 9 0 11 15 8 1
+  10 7 12 9 14 3 13 15 4 0 11 2 5 8 1 6
+  12 13 9 11 15 10 14 8 7 2 5 3 0 1 6 4
+  9 14 11 5 8 12 15 1 13 3 0 10 2 6 4 7
+  11 15 5 0 1 9 8 6 14 10 2 12 3 4 7 13
+}
+
+# Rust char::is_alphanumeric ranges, (start << 16) + length.
+# store/refresh checks this table against the reference compiler.
+table incident_write_alnum {
+  a b c d
+  3145738 4259866 6357018 11141121
+  11665410 11862017 12124162 12320771
+  12582935 14155807 16253386 46530572
+  48234501 49020929 49152001 54853633
+  56819730 58064898 58327044 58654721
+  59113473 59244547 59506689 59637780
+  61014099 66519179 76152998 87097382
+  89718785 90177577 95420430 96403457
+  96534530 96731138 96927745 97517595
+  99549188 101711883 102760504 106496017
+  107872358 114622472 115408904 116195344
+  117374977 118489136 122486885 130023467
+  133431298 133824513 134217752 135921683
+  138412057 140509195 141557784 143196167
+  144113665 144703530 148111372 149094407
+  149946444 154992656 156106755 156565519
+  157679626 158400531 159711240 160366594
+  160628758 162136071 162660353 162922500
+  163381256 164036610 164298754 164495361
+  165085185 165412866 165609477 166068236
+  166985734 167510017 167837699 168099846
+  168755202 169017366 170524679 171048962
+  171245570 171442178 171835397 172425218
+  172687362 173080577 173604868 173932545
+  174456848 176226307 176488457 177143811
+  177405974 178913287 179437570 179634181
+  180158473 180813827 181075970 181403649
+  182452228 182845450 184090628 184614915
+  184877064 185532418 185794582 187301895
+  187826178 188022789 188547080 189202434
+  189464578 190185474 190578690 190775301
+  191234058 191954951 193069058 193265670
+  193855491 194117636 194576386 194772993
+  194904066 195231746 195559427 195952652
+  197001221 197525507 197787651 198180865
+  198639617 199622669 201326605 202244099
+  202506263 204079120 205324296 205914115
+  206176259 206897154 207093763 207355906
+  207618052 208011274 209190919 209715204
+  210042888 210632707 210894871 212467722
+  213188613 213712904 214302723 214564867
+  215285762 215744515 216006660 216399882
+  217120771 218103821 219021315 219283497
+  222101512 222691331 222953475 223215617
+  223608848 224788499 226099206 226557955
+  226820114 228196376 229834761 230490113
+  230686727 231669766 232128513 232259592
+  233177098 233963522 234946618 239075335
+  239927297 240123914 243335170 243531777
+  243662853 244056088 245694465 245825555
+  247136259 247463941 247857153 248315905
+  248512522 249298948 251658241 253755412
+  255852552 256442404 259063827 260571152
+  261685284 268435511 272105473 272302095
+  273678414 278921254 281477121 281870337
+  282066987 284950861 306839556 307232775
+  307757057 307888132 308281385 311033860
+  311427105 313655300 314048519 314572801
+  314703876 315097103 316145721 319946756
+  320340035 325648404 327155728 329252950
+  335020038 335610476 376373265 377552922
+  379584587 384696331 385875988 387907605
+  390070292 392167437 393084931 393347074
+  394264628 397803539 399966209 400293889
+  400556042 401604618 403701770 404750425
+  411041835 414187590 419430431 421527564
+  422576137 424017960 426770437 427819052
+  430964762 433061899 436207644 438304831
+  442564628 444596234 445644810 447152129
+  448724994 449576963 452984884 456458255
+  457506824 458227722 461373482 464257082
+  468123659 469762103 473956362 474808369
+  478150667 479199275 482148355 485031940
+  485359622 485818370 486146049 486539456
+  500367394 503316758 521666566 522190886
+  524812294 525336584 525926401 526057473
+  526188545 526319647 528482357 532021255
+  532545537 532807683 533069831 533725188
+  534118406 534773773 535953411 536215559
+  544210946 544473094 545193995 546308109
+  553779201 554106881 554303498 555024385
+  555286533 556007425 556138497 556269569
+  556400644 556728331 557580292 558170117
+  558759937 558891066 610271292 615907402
+  662044702 738197733 753598468 754057218
+  754778113 754974758 757530625 757923841
+  758120504 762249217 763363351 765460487
+  765984775 766509063 767033351 767557639
+  768081927 768606215 769130503 769654816
+  774832129 805634051 807469065 808517637
+  808976389 809566294 815595523 815857754
+  821821444 822411307 825294942 831651844
+  832569376 837812240 840957962 843579400
+  844169231 847249418 850460687 872421824
+  1308645005 2765094958 2768240909 2786066460
+  2789212207 2792620040 2793341041 2803302409
+  2804023399 2810904658 2817589269 2819031073
+  2821718022 2822766644 2826960964 2831482881
+  2832203786 2834432006 2835021825 2835152942
+  2838495267 2841640989 2843738163 2847145996
+  2848915467 2850029599 2852126775 2856321038
+  2857369610 2858418199 2860122181 2864709633
+  2864840705 2866479107 2866806800 2867986436
+  2868969478 2869493766 2870018054 2871001095
+  2871525383 2872049707 2874933262 2876244091
+  2884632586 2885692324 3618635799 3620405297
+  4177527150 4201644138 4211081223 4212326405
+  4212981772 4213833741 4214751237 4215144449
+  4215275522 4215472130 4215668844 4224909675
+  4249878592 4254203958 4260364300 4268752901
+  4269146247 4279238666 4280352794 4282449946
+  4284874841 4290904070 4291428358 4291952646
+  4292476931 4294967308 4295819290 4297588755
+  4298899458 4299096079 4300210190 4303356027
+  4312203309 4315938873 4320788482 4336910365
+  4339007537 4343267355 4345298980 4348248094
+  4350541867 4353687582 4355784740 4358406152
+  4358995973 4362076318 4372561930 4373610532
+  4376231972 4378853416 4381999156 4386193419
+  4386979855 4388028423 4388552706 4388749323
+  4389535759 4390584327 4391108610 4391436340
+  4395630903 4416602134 4418699272 4420796422
+  4421255210 4424073225 4429185030 4429709313
+  4429840428 4432789506 4433117185 4433313815
+  4434952223 4437114918 4440129545 4443865107
+  4445175810 4445634593 4448059418 4450156570
+  4454350904 4458283028 4459724850 4463067138
+  4463525896 4464115715 4464377885 4466933769
+  4469030943 4471128096 4475322376 4475912220
+  4478140421 4479516726 4483710998 4485283867
+  4487381018 4490592263 4496293961 4504682547
+  4508876851 4512677934 4516216842 4517265446
+  4519952385 4520345623 4536139807 4538236970
+  4541054978 4541382658 4542562310 4546232323
+  4546625576 4549771286 4551933956 4553965586
+  4558159900 4561305623 4563402822 4568776734
+  4570808325 4571791417 4576116737 4577034265
+  4579131402 4580180019 4583718922 4584636420
+  4585422883 4587913217 4588568640 4592828420
+  4593680397 4594597889 4594925588 4596957202
+  4598202402 4600561665 4601020420 4605345799
+  4605870081 4606001156 4606328847 4607377418
+  4608491577 4612685834 4613734404 4614062088
+  4614717442 4614979606 4616486919 4617011202
+  4617207813 4617732104 4618387458 4618649602
+  4618977281 4619436033 4619829255 4622123018
+  4622843905 4623040513 4623171622 4625727498
+  4626448385 4626644993 4626776068 4627103746
+  4627431425 4627562497 4630511682 4634902531
+  4635164676 4635754506 4636737539 4638900290
+  4643356674 4643553281 4644143114 4655677494
+  4659347463 4661444614 4664066111 4668260353
+  4668522497 4669308938 4672454710 4676124673
+  4676648970 4677697556 4680843291 4682743822
+  4683989004 4685037575 4697620537 4708106323
+  4714332168 4714987521 4715184136 4715773954
+  4715970590 4718002178 4718264322 4718526468
+  4719640586 4724883464 4725538862 4728684550
+  4729143297 4729274370 4731174963 4734648330
+  4736417864 4741464065 4742709321 4754243592
+  4760535073 4763680778 4764729353 4765384749
+  4768399367 4768923649 4769972253 4772200478
+  4774297622 4775804942 4781506567 4782030850
+  4782227500 4785307649 4785438722 4785635331
+  4785897473 4786094082 4786749450 4787798022
+  4788256770 4788453413 4790943746 4791140356
+  4791468033 4791992330 4793040940 4796186634
+  4812963863 4815061009 4816240681 4819124227
+  4820303882 4826595329 4827643925 4831839130
+  4898947183 4907335876 5092933729 5100274736
+  5171642374 5173677979 5435818567 5922357295
+  5925502986 6039798329 6077546527 6079643658
+  6080692303 6085935114 6086983710 6090129456
+  6094323716 6095372298 6096093191 6096617493
+  6098321427 6127878189 6131023882 6144655447
+  6150946841 6152716313 6157238347 6162415673
+  6166609937 6171918338 6172114945 6172966919
+  6174022870 6660489248 6668943475 7246708740
+  7247036423 7247560706 7247757603 7267811329
+  7269777411 7270105089 7271088132 7271874956
+  7449084011 7456423949 7457472521 7458521098
+  7459438593 7733248010 7830765588 7832862740
+  7841251353 7851737173 7857373255 7862091778
+  7862353921 7862550530 7862812676 7863140364
+  7863992321 7864123399 7864647745 7868973060
+  7869366280 7869956103 7870480412 7872380932
+  7872708613 7873101825 7873363975 7873888596
+  7896301593 7898005529 7899709471 7901806617
+  7903510559 7905607705 7907311647 7909408793
+  7911112735 7913209881 7914913800 7915569202
+  8036286495 8038711302 8053063687 8053587985
+  8054833159 8055357442 8055554053 8056209470
+  8062435329 8069840941 8073445383 8074035210
+  8074952705 8096055326 8099201068 8102346762
+  8133804060 8135901194 8150581278 8152678411
+  8166309919 8168407062 8170373122 8185184263
+  8185708548 8186036226 8186232847 8187281605
+  8200323081 8204058692 8208711681 8208973825
+  8209301514 8261795899 8265728003 8265990148
+  8271233069 8274247695 8287944708 8288272411
+  8290107394 8290304001 8290500609 8290631690
+  8291352580 8291680257 8291811329 8292270081
+  8292597761 8292728833 8292859905 8292990979
+  8293253122 8293449729 8293646337 8293777409
+  8293908481 8294039553 8294170625 8294301698
+  8294498305 8294694916 8295022599 8295546884
+  8295874564 8296202241 8296333322 8297054225
+  8298496003 8298758149 8299151377 8338276365
+  8341422106 8343519258 8345616410 8521777162
+  8589977312 11391734046 11679045262 12057582897
+  12548309614 12750684702 12884906827 13208920362
+}
+
 task(1) {
   buf received: Receipt[1];
   buf receipt_tools: ReceiptTool[1024];
@@ -38,6 +269,11 @@ task(1) {
   words profile_first[64];
   var issue_id;
   var activity_id;
+
+  # One-chunk BLAKE3. Use a separate state from the composed send
+  # command so that direct store builds have no private include root.
+  words incident_write_v[16];
+  words incident_write_m[16];
 
   var dir_n;
   buf out[1048576];
@@ -685,6 +921,8 @@ task(1) {
     prepare_table(put(want,0,"draft_families"),put(query,0,"rowid draft family"),1,0);
     prepare_table(put(want,0,"draft_undo"),put(query,0,"project original replacement family body expires"),33,4);
     if tabs_used>prior { load_drafts(); }
+    prepare_table(put(want,0,"incidents"),
+      put(query,0,"id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue"),5089,6240);
     let before_profiles=tabs_used;
     prepare_table(put(want,0,"provider_profiles"),put(query,0,"id version name command argc home usage_file usage_account"),19,224);
     prepare_table(put(want,0,"provider_args"),put(query,0,"id value"),1,0);
@@ -3202,6 +3440,365 @@ task(1) {
     return flush();
   }
 
+  proc incident_write_rotate(a,b,k) {
+    let x=i64(bxor(u64(a),u64(b)));
+    return shr(x,k)+shl(bit(x,shl(1,k)-1),32-k);
+  }
+
+  proc incident_write_mix(a,b,c,d,j) {
+    var i=0;
+    while i<2 {
+      let word=incident_write_m[incident_write_order[j+i]];
+      incident_write_v[a]=bit(incident_write_v[a]+incident_write_v[b]+word,4294967295);
+      incident_write_v[d]=incident_write_rotate(incident_write_v[d],incident_write_v[a],16-i*8);
+      incident_write_v[c]=bit(incident_write_v[c]+incident_write_v[d],4294967295);
+      incident_write_v[b]=incident_write_rotate(incident_write_v[b],incident_write_v[c],12-i*5);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc incident_write_digest(start,n) {
+    if n<1 || n>1024 { fail("store: invalid report fingerprint span"); }
+    var i=0;
+    while i<8 { incident_write_v[i]=incident_write_iv[i]; i=i+1; }
+    var block_at=start;
+    while block_at<start+n {
+      var width=start+n-block_at;
+      if width>64 { width=64; }
+      i=width;
+      while i<64 { arena[block_at+i]=0; i=i+1; }
+      i=0;
+      while i<16 { incident_write_m[i]=load32(arena,block_at+4*i); i=i+1; }
+      i=0;
+      while i<4 { incident_write_v[8+i]=incident_write_iv[i]; i=i+1; }
+      incident_write_v[12]=0;
+      incident_write_v[13]=0;
+      incident_write_v[14]=width;
+      var mode=0;
+      if block_at==start { mode=1; }
+      if block_at+width==start+n { mode=mode+10; }
+      incident_write_v[15]=mode;
+      var j=0;
+      while j<112 {
+        incident_write_mix(0,4,8,12,j);
+        incident_write_mix(1,5,9,13,j+2);
+        incident_write_mix(2,6,10,14,j+4);
+        incident_write_mix(3,7,11,15,j+6);
+        incident_write_mix(0,5,10,15,j+8);
+        incident_write_mix(1,6,11,12,j+10);
+        incident_write_mix(2,7,8,13,j+12);
+        incident_write_mix(3,4,9,14,j+14);
+        j=j+16;
+      }
+      i=0;
+      while i<8 {
+        incident_write_v[i]=i64(bxor(u64(incident_write_v[i]),u64(incident_write_v[8+i])));
+        i=i+1;
+      }
+      block_at=block_at+width;
+    }
+    i=0;
+    while i<32 {
+      let b=bit(shr(incident_write_v[i/4],8*(i%4)),255);
+      arena[start+2*i]=hex(b/16);
+      arena[start+2*i+1]=hex(b%16);
+      i=i+1;
+    }
+    arena_used=start+64;
+    return start;
+  }
+
+  proc incident_write_range(i) {
+    let row=i/4;
+    if i%4==0 { return incident_write_alnum_a[row]; }
+    if i%4==1 { return incident_write_alnum_b[row]; }
+    if i%4==2 { return incident_write_alnum_c[row]; }
+    return incident_write_alnum_d[row];
+  }
+
+  proc incident_write_allowed(i,width) {
+    let b=arena[i];
+    if width==1 {
+      if (b>=48 && b<=57) || (b>=65 && b<=90) || (b>=97 && b<=122) ||
+         b==46 || b==95 || b==45 { return 1; }
+      return 0;
+    }
+    var scalar=bit(b,shr(127,width));
+    var p=i+1;
+    while p<i+width {
+      scalar=scalar*64+arena[p]-128;
+      p=p+1;
+    }
+    var lo=0;
+    var hi=len(incident_write_alnum_a)*4;
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      let pair=incident_write_range(mid);
+      let start=shr(pair,16);
+      if scalar<start { hi=mid; } else {
+        if scalar-start<bit(pair,65535) { return 1; }
+        lo=mid+1;
+      }
+    }
+    return 0;
+  }
+
+  # Limit before filtering. Replaced scalars and spaces collapse to a
+  # single separator only when followed by another visible character.
+  proc incident_write_label(start,end) {
+    let dst=arena_used;
+    var i=start;
+    var count=0;
+    var space=0;
+    while i<end && count<64 {
+      let width=char_size(i);
+      if incident_write_allowed(i,width)==1 {
+        if space==1 { tx_byte(32); }
+        copybytes(arena,arena_used,arena,i,width);
+        arena_used=arena_used+width;
+        space=0;
+      } else {
+        if arena_used>dst { space=1; }
+      }
+      i=i+width;
+      count=count+1;
+    }
+    if arena_used==dst { arena_used=put(arena,dst,"Application"); }
+    return 0;
+  }
+
+  # Path::file_name skips trailing slash and dot components. A final
+  # parent component has no filename. Never open the supplied path.
+  proc incident_write_file(n) {
+    var end=n;
+    while end>0 {
+      let slash=rfindbyte(arena,0,end,47);
+      var start=0;
+      if slash<end { start=slash+1; }
+      let size=end-start;
+      if size==2 && arena[start]==46 && arena[start+1]==46 { return 0; }
+      if size!=0 && (size!=1 || arena[start]!=46) {
+        copybytes(source_key,0,arena,start,size);
+        return size;
+      }
+      if start==0 { return 0; }
+      end=start-1;
+    }
+    return 0;
+  }
+
+  proc incident_write_prefix(size,n) {
+    if size>=n && cmpbytes(arena,0,query,0,n)==0 { return 1; }
+    return 0;
+  }
+
+  proc incident_write_origin(size,n) {
+    if is(source_key,n,"p3code") || is(source_key,n,"p3code-desktop") || is(source_key,n,"p3code-remote") ||
+       is(source_key,n,"tasto") || is(source_key,n,"tasto-desktop") || is(source_key,n,"tasto-remote") ||
+       is(source_key,n,"pbraincode") || is(source_key,n,"pbraincode-desktop") || is(source_key,n,"pbraincode-remote") ||
+       is(source_key,n,"omarchycode") || is(source_key,n,"omarchycode-desktop") || is(source_key,n,"omarchycode-remote") ||
+       is(source_key,n,"omarchycode-browser") || is(source_key,n,"omarchycode-chat") || is(source_key,n,"mcp-lazy") {
+      return 1;
+    }
+    if incident_write_prefix(size,put(query,0,"/usr/bin/omarchy-"))==1 ||
+       incident_write_prefix(size,put(query,0,"/usr/share/omarchy/"))==1 { return 2; }
+    return 0;
+  }
+
+  proc incident_write_number(n,limit) {
+    var i=0;
+    if n>0 && query[0]==43 { i=1; }
+    var value=0;
+    while i<n {
+      let b=query[i];
+      if b<48 || b>57 { return 0; }
+      value=value*10+b-48;
+      if value>limit { return 0; }
+      i=i+1;
+    }
+    return value;
+  }
+
+  proc incident_write_signal(n) {
+    if is(query,n,"-") { return put(arena,arena_used,"unknown"); }
+    if n>=4 && n<=15 && is(query,3,"SIG") {
+      var i=3;
+      while i<n {
+        let b=query[i];
+        if (b<65 || b>90) && (b<48 || b>57) { fail("Check the PID and signal"); }
+        i=i+1;
+      }
+    } else {
+      if n>512 || incident_write_number(n,64)==0 { fail("Check the PID and signal"); }
+    }
+    copybytes(arena,arena_used,query,0,n);
+    return arena_used+n;
+  }
+
+  # Only the sanitized fields enter the hash. They cannot contain
+  # quotes, backslashes or controls, so the legacy tuple needs no escapes.
+  proc incident_write_key(origin,source,component,symptom) {
+    let start=arena_used;
+    tx_byte(91); tx_byte(34);
+    if origin==1 { arena_used=put(arena,arena_used,"pBrainCode"); } else {
+      copybytes(arena,arena_used,arena,source,component-source);
+      arena_used=arena_used+component-source;
+    }
+    tx_byte(34); tx_byte(44); tx_byte(34);
+    copybytes(arena,arena_used,arena,component,symptom-component);
+    arena_used=arena_used+symptom-component;
+    tx_byte(34); tx_byte(44); tx_byte(34);
+    copybytes(arena,arena_used,arena,symptom,start-symptom);
+    arena_used=arena_used+start-symptom;
+    tx_byte(34);
+    arena_used=put(arena,arena_used,",null]");
+    return incident_write_digest(start,arena_used-start);
+  }
+
+  proc incident_write_table() {
+    begin_write();
+    check_log_tail();
+    return layout(side(put(want,0,"incidents")),
+      put(query,0,"id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue"),5089);
+  }
+
+  proc incident_write_active(t,key) {
+    var i=0;
+    var found=-1;
+    while i<tab_rows[t] {
+      let a=cell(t,1,i);
+      if cl[a]==64 && cmpbytes(arena,cv[a],arena,key,64)==0 &&
+         matches(cell(t,10,i),put(want,0,"open"))==1 {
+        if found>=0 { fail("store: duplicate open reports"); }
+        found=i;
+      }
+      i=i+1;
+    }
+    return found;
+  }
+
+  proc incident_write_count(t,r) {
+    let n=integer_at(t,7,r);
+    if n<1 || n>2147483647 { fail("store: invalid report count"); }
+    return n;
+  }
+
+  proc incident_write_commit(id,count) {
+    tx_commit();
+    out_n=put(out,0,"id occurrences");
+    emit(10); emit_int(id); emit(32); emit_int(count); emit(10);
+    return flush();
+  }
+
+  # Copy original cells with their types, including optional integers.
+  proc incident_write_keep(t,r,start,end) {
+    var i=start;
+    while i<end {
+      let a=cell(t,i,r);
+      if cl[a]>=0 && bit(5089,shl(1,i))!=0 { tx_integer(cv[a]); }
+      else { saved_text(a); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc incident_write_record(pid,source,component,symptom,key) {
+    let t=incident_write_table();
+    let r=incident_write_active(t,key);
+    var id=0;
+    var count=1;
+    if r>=0 {
+      id=integer_at(t,0,r);
+      count=incident_write_count(t,r);
+      if count<2147483647 { count=count+1; }
+    } else {
+      if tab_rows[t]>0 && integer_at(t,0,tab_rows[t]-1)==9223372036854775807 {
+        fail("store: report ids exhausted");
+      }
+      id=next_key(t);
+    }
+    let now=store_clock();
+    let status=arena_used;
+    arena_used=put(arena,status,"open");
+    tx_begin();
+    tx_row(put(want,0,"incidents"),13,id);
+    tx_text(key,64);
+    tx_text(source,component-source);
+    if r>=0 { incident_write_keep(t,r,3,5); } else {
+      tx_text(component,symptom-component);
+      tx_text(symptom,key-symptom);
+    }
+    if pid==0 { tx_text(0,-1); } else { tx_integer(pid); }
+    if r>=0 { incident_write_keep(t,r,6,7); } else { tx_text(0,-1); }
+    tx_integer(count);
+    if r>=0 { tx_integer(integer_at(t,8,r)); } else { tx_integer(now); }
+    tx_integer(now);
+    if r>=0 { incident_write_keep(t,r,10,13); } else {
+      tx_text(status,4);
+      tx_text(0,-1);
+      tx_text(0,-1);
+    }
+    return incident_write_commit(id,count);
+  }
+
+  proc incident_write_capture(suggest) {
+    var pid=0;
+    var origin=0;
+    try let n=arg(4,source_key) else { fail("store: report label too long"); }
+    copybytes(arena,0,source_key,0,n);
+    unicode(0,n);
+    var size=n;
+    if suggest==1 {
+      try let k=arg(3,query) else { fail("Choose omarchy or tasto"); }
+      if is(query,k,"omarchy") { origin=2; } else {
+        if !is(query,k,"p3code") && !is(query,k,"tasto") && !is(query,k,"pbraincode") &&
+           !is(query,k,"omarchycode") { fail("Choose omarchy or tasto"); }
+        origin=1;
+      }
+      if trimmed_start(0,n)==n { fail("Specify the affected component"); }
+    } else {
+      try let p=arg(3,query) else { fail("Check the PID and signal"); }
+      pid=incident_write_number(p,2147483647);
+      if pid==0 { fail("Check the PID and signal"); }
+      size=incident_write_file(n);
+      origin=incident_write_origin(n,size);
+      copybytes(arena,0,source_key,0,size);
+    }
+    let source=size;
+    if origin==0 { arena_used=put(arena,source,"Application"); }
+    if origin==1 { arena_used=put(arena,source,"P3 Code"); }
+    if origin==2 { arena_used=put(arena,source,"Omarchy"); }
+    let component=arena_used;
+    incident_write_label(0,size);
+    let symptom=arena_used;
+    if suggest==1 { arena_used=put(arena,symptom,"Suspected bug"); } else {
+      try let k=arg(5,query) else { fail("Check the PID and signal"); }
+      arena_used=put(arena,symptom,"Process terminated by signal ");
+      arena_used=incident_write_signal(k);
+    }
+    let key=incident_write_key(origin,source,component,symptom);
+    return incident_write_record(pid,source,component,symptom,key);
+  }
+
+  proc incident_write_dismiss(id,count) {
+    let t=incident_write_table();
+    let r=lookup(t,id);
+    if r<0 || incident_write_count(t,r)!=count { fail("The report changed. Reload it."); }
+    let a=cell(t,10,r);
+    if matches(a,put(want,0,"open"))==0 && matches(a,put(want,0,"unconfirmed"))==0 {
+      fail("The report changed. Reload it.");
+    }
+    let status=arena_used;
+    arena_used=put(arena,status,"closed");
+    tx_begin();
+    tx_row(put(want,0,"incidents"),13,id);
+    incident_write_keep(t,r,1,10);
+    tx_text(status,6);
+    incident_write_keep(t,r,11,13);
+    return incident_write_commit(id,count);
+  }
+
   proc main() {
     crc_init();
     if argc()<3 {
@@ -3213,6 +3810,9 @@ task(1) {
     dir_n=n;
     try let c=arg(2,want) else { fail("store: unknown command"); }
     # Decide the command before anything reuses want.
+    if is(want,c,"capture-crash") && argc()==6 { return incident_write_capture(0); }
+    if is(want,c,"suggest-incident") && argc()==5 { return incident_write_capture(1); }
+    if is(want,c,"dismiss-incident") && argc()==5 { return incident_write_dismiss(number_arg(3),number_arg(4)); }
     var cmd=0;
     if is(want,c,"thread") && (argc()==5 || argc()==6) { return thread_cmd(number_arg(3)); }
     if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
