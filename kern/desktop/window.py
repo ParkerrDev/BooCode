@@ -15,6 +15,7 @@ from gtk_ime import InputMethod
 from grok_review import DecisionResult, Requests, ReviewButton, decide
 from picker import Picker
 from revision import Revision
+from rewind import Rewind, RewindPage
 from search import Search, SearchPage
 from usage import usage_page
 import limits
@@ -41,6 +42,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     busy = False
     schedule = Schedule()
     search = Search(scene)
+    rewind = Rewind(search)
     reviews = None
     send_options = dict(preview=True, review_ms=60_000 if grok_review else None)
     disabled = False
@@ -337,7 +339,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     replacement.close()
                     raise
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            resume(error)
+            if isinstance(page, RewindPage):
+                switch_page(None)
+                notify(str(error))
+            else:
+                resume(error)
         else:
             ime.focus(None)
             previous, display = display, replacement
@@ -345,12 +351,16 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             diagnosis = page is not None and window.tree[0].key == "reports"
             picked = isinstance(page, Picker)
             searched = isinstance(page, SearchPage)
-            if revision or diagnosis or picked or searched or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
+            rewound = isinstance(page, RewindPage)
+            if rewound:
+                rewind.close(page)
+                page = None
+            elif revision or diagnosis or picked or searched or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
                 page.close()
                 page = revision = None
             window = display.window
             input_focus()
-            if (diagnosis or picked or searched) and autosave:
+            if (diagnosis or picked or searched or rewound) and autosave:
                 autosave.changed()
             painter.prompts.clear()
             painter.offsets.clear()
@@ -381,6 +391,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         notice.set_visible(False)
         if isinstance(previous, SearchPage):
             search.close(previous)
+        elif isinstance(previous, RewindPage):
+            rewind.close(previous)
         elif previous and previous is not held_edit:
             previous.close()
         resume()
@@ -612,11 +624,52 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return True
         return name != "pass"
 
+    def handle_rewind(name, args):
+        nonlocal busy
+        if name == "back":
+            switch_page(None)
+            return True
+        if name == "page":
+            return dispatch(75, *args)
+        if name not in ("rewind", "confirm-rewind"):
+            return True
+        source = display.window
+        thread = args[4 + args[0]] if name == "rewind" else args[0]
+        if schedule.in_flight(thread):
+            notify("Undo or stop the send before rewinding this thread.")
+            return True
+        busy = True
+        area.set_cursor_from_name("progress")
+        if name == "rewind":
+            ime.cancel()
+            future = worker.submit(rewind.open, source, args)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+
+        def publish(error):
+            if error:
+                switch_page(None)
+                notify(str(error))
+                return
+            future = worker.submit(rewind.confirm, page, source, args, recovery)
+            future.add_done_callback(lambda f: GLib.idle_add(loaded, f))
+
+        if autosave:
+            autosave.flush(publish)
+        else:
+            publish(None)
+        return True
+
     def action(shortcut=0, x=0, y=0):
         nonlocal busy
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "rewind" or isinstance(page, RewindPage):
+            return handle_rewind(name, args)
+        if shortcut == 71 and name == "unavailable":
+            notify("Rewind needs an idle thread with a completed text turn and no queued prompts.")
+            return True
         if name == "find" or isinstance(page, SearchPage):
             return handle_search(name, args)
         if isinstance(page, QueuePage):
@@ -750,7 +803,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def click(gesture, count, x, y):
         nonlocal captured
-        if busy or (count > 1 and isinstance(page, Picker)):
+        if busy or (count > 1 and isinstance(page, (Picker, RewindPage))):
             return
         ime.cancel()
         area.grab_focus()
@@ -793,6 +846,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return False
         if isinstance(page, SearchPage):
             return action(63 if dy < 0 else 64)
+        if isinstance(page, RewindPage):
+            return dispatch(75, 1 if dy < 0 else 2)
         if painter.wheel(window, *pointer, dy):
             area.queue_draw()
             return True
@@ -842,6 +897,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         # Apply new typing to the same editor, never to the returned list.
         control = flags & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
                            Gdk.ModifierType.SUPER_MASK)
+        if isinstance(page, RewindPage):
+            if not busy and not control:
+                if keyval == Gdk.KEY_Escape:
+                    return action(15)
+                if keyval in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
+                    return dispatch(75, 1 if keyval == Gdk.KEY_Page_Up else 2)
+            return True
         editing = saving_edit is not None and keyval != Gdk.KEY_Escape and (
             not control or (keyval == Gdk.KEY_a and control == Gdk.ModifierType.CONTROL_MASK))
         # Some Wayland keymaps report a lowercase symbol even with Shift held.
@@ -951,6 +1013,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     return True
                 if shift and letter == Gdk.KEY_f and (not page or isinstance(page, SearchPage)):
                     return action(60)
+                if shift and letter == Gdk.KEY_r and not page:
+                    return action(71)
                 if shift:
                     return letter == Gdk.KEY_t and action(2)
                 if keyval == Gdk.KEY_q:
@@ -1093,7 +1157,7 @@ if __name__ == "__main__":
                           metavar=("NAME", "ENABLED", "SIGNED_IN", "SELECTOR", "FILE"),
                           help="Read one nonsecret offline report on Ctrl+L or reload. Repeat for each account.")
     parser.add_argument("--delivery", action="append", default=[], metavar="NAME=/PATH",
-                        help="Enable text delivery via this explicit Claude, Codex or Grok executable")
+                        help="Enable text delivery via this explicit Claude, Codex, Grok or OpenCode executable")
     parser.add_argument("--review-grok", action="store_true",
                         help="Offer single-use Grok permission reviews during explicitly enabled delivery")
     parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")

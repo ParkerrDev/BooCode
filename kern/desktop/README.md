@@ -1009,6 +1009,12 @@ The comparison excludes Python result decoding, window layout and paint.
 
 ### Reviewing a rewind
 
+Click **Rewind** under the latest assistant reply or press Ctrl+Shift+R
+in its pane. Use Page Up, Page Down or the wheel to read a long prompt.
+Escape or **Cancel** returns to the original conversation. Only a click
+on **Create branch** confirms the change. Typing and Enter have no effect
+in this review. Find the original conversation with Ctrl+Shift+F.
+
 The last assistant reply in a writable idle pane offers **Rewind** when
 the preceding message is a user prompt. The desktop snapshot has no
 work ids. The [private reader](rewind_store.kn) checks for a completed
@@ -1031,8 +1037,8 @@ Keep one [Rewind](rewind.py) instance per workspace, constructed with
 `owner = Rewind(search)` using the same Search owner that holds parked
 editors. Serialize calls on the workspace worker. Keep the original
 Display alive, and let `source` refer to its Window. The GTK integration
-owns shortcuts, in-flight send checks, private checkpoints and swapping
-displays. No GTK binding is installed by this adapter.
+in [window.py](window.py) owns shortcuts, in-flight send checks, private
+checkpoints and swapping displays.
 
 | Host input | Native request | Host response |
 | --- | --- | --- |
@@ -1142,12 +1148,35 @@ draft and directed selection before clearing it in a single native edit.
 The host separately checks thread, project, parent and pane.
 
 This path supports top-level text turns up to 128 KiB with explicit
-Claude, Codex or Grok executables. The watcher timeout is 60 seconds.
+Claude, Codex, Grok or OpenCode executables. The watcher timeout is 60 seconds.
 [In-progress assistant text](#in-progress-assistant-text) appears in
 the sending pane when the provider supplies it. Custom profile launches,
 attachments and tool activity remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
+
+### OpenCode offline delivery
+
+Use a disposable workspace with a built-in OpenCode thread and a single
+registered project folder. Choose the absolute path to a trusted offline
+executable. The desktop never searches PATH or starts a program named
+by a saved profile. To try the [test peer](../provider/opencode_fixture.py),
+run the following command from the repository root.
+
+```sh
+kern/desktop/window.py --workspace /path/to/disposable-store \
+  --recovery /path/to/private-editors --slot 1 \
+  --delivery "OpenCode=$PWD/kern/provider/opencode_fixture.py"
+```
+
+Type `usage "π"`, add one newline with Shift+Enter, then press Enter.
+The saved answer is `final`. In a second empty thread, repeat with
+`stopmeta "π"`. After the preview shows `waiting`, press Escape to stop.
+Reopening the private slot does not launch another turn. This tests
+the [bound watcher](../watch/README.md#opencode-adapter) and saved
+measurements. A cleared child environment does not isolate a live
+service. Live accounts, approvals, session resumption, model overrides
+and extra folders are outside this preset.
 
 ### Queued follow-ups
 
