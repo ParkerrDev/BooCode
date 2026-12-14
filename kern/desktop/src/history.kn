@@ -129,7 +129,13 @@
     if found == 1 {
       shift = shift + history_top[base + anchor_ - 1];
     }
-    let limit = virtual_camera(history_end[r], view, 0, 1);
+    # The detached live block participates in scrolling without occupying
+    # a saved row, message id or turn marker. Its first pass has the final width.
+    var extent = history_end[r];
+    if preview_state[r] == 1 {
+      extent = extent + 18 * 64 + snap(nch[preview_node[r]]);
+    }
+    let limit = virtual_camera(extent, view, 0, 1);
     var request = offsets[r];
     var follow = 0;
     if request < 0 {
@@ -174,6 +180,11 @@
   proc mount_history(r, ps, pn) {
     let start = first_row[r];
     let end = stop_row[r];
+    if start == mcount {
+      # A long preview alone can fill the viewport. There is no row
+      # history_top[base + count], including at the 2048-row bound.
+      return spacer(history_end[r] - 12 * 64);
+    }
     if start > 0 {
       spacer(history_top[mbase + start] - 30 * 64);
     }

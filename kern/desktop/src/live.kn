@@ -119,6 +119,16 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
+    if key >= 46 && key <= 48 {
+      if size_ > len(preview_input) { fail("preview packet too large"); }
+      got = 0;
+      while got < size_ {
+        let n = read(0, preview_input, got, size_ - got);
+        if n == 0 { fail("short preview packet"); }
+        got = got + n;
+      }
+      return 1;
+    }
     if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 {
       fail("unexpected window text");
     }
@@ -234,6 +244,7 @@
     if key == 44 {
       if mods < 1 || mods > tb_rows[st_panes] || x > 12 || y > 9 || (x >= 9 && x <= 11 && y == 0) ||
          find_table(put(name, 0, "activation")) < 0 { fail("invalid outbox status"); }
+      if x != 5 && x != 10 { preview_retire(mods - 1); }
       outbox_state[mods-1] = x;
       outbox_count[mods-1] = y;
       return 1;
@@ -342,7 +353,18 @@
       if key == 34 { pointer_query(); }
       if key == 36 { caret_query(); }
       if key == 37 { visual_query(); }
-      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 {
+      if key >= 46 && key <= 48 {
+        let result = preview_event(key);
+        store32(out, 0, result);
+        write(1, out, 0, 4);
+        if result > 0 {
+          refresh();
+          reply_pending = 0;
+          frame_out();
+        }
+      }
+      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
+         (key < 46 || key > 48) {
         let before_ = base_ap;
         if live_event() == 1 {
           if base_ap != before_ {

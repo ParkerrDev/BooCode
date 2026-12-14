@@ -1188,6 +1188,75 @@ side, bounds the initial mount to 20 messages, changes heights in both
 panes, switches to tabs and back and seeks to the final prompt. Refusals
 cover excess and duplicate rows, invalid pane, wrong thread and bad flags.
 
+### In-progress assistant text
+
+The [preview adapter](preview.py) and renderer handle a single active
+turn per visible or hidden pane. The watcher and GTK event loop still
+need to supply the deltas. The adapter never starts or stops a job.
+
+1. On the serialized worker, call `Preview.accept(outbox, editor, update)`
+   after a poll returns an accepted update. Use the exact object returned
+   by the outbox and the editor from the current workspace snapshot.
+   The method checks the active controller token, saved pane order and
+   matching open native turn. A stale, stopped or completed job returns
+   `None`. Treat a failed store read as unavailable preview and keep
+   polling delivery. Check once per binding, outside the paint loop.
+2. Pass the result to the renderer owner only while the same delivery
+   is current. Use the refreshed workspace showing the saved prompt and
+   running thread. After `schedule.paint(window, reset=True)`, call
+   `preview.bind(window)`. Skip the preview if it returns false. Keep
+   each handle bound to that window and that watcher turn. Check
+   `preview.thread`, `preview.turn` and `preview.token` when routing
+   queued callbacks. Never route a chunk by the currently focused pane.
+3. Call `preview.append(window, byte_offset, chunk)` in order. Start at
+   zero, use nonempty bytes of at most 16 KiB, and advance by the raw
+   byte count on success. Coalesce small deltas before dispatch. Each
+   successful call receives a complete frame. Queue a redraw without
+   requesting a draft save. Stop preview updates on false or
+   `preview.full`. Keep draining the watcher normally.
+4. On terminal, cancellation or loss of the binding, call
+   `preview.clear(window)` before the final transcript refresh and
+   discard the handle. Event 44 also retires a bound preview when the
+   active state ends, including Stop. A redundant clear returns false.
+   Each renderer slot binds once. On a renderer replacement, discard
+   pending callbacks, obtain a fresh acceptance and replay from offset
+   zero only if the same turn is still running. No preview enters the
+   handover. Serialize all pipe operations with normal window events.
+
+The private little-endian packet uses five u32 fields for event, one-based
+pane, byte offset, reserved zero and payload length. Every payload starts
+with positive i64 thread and delivery token followed by the 32 lowercase
+ASCII hex bytes of the turn. Bind (46) and clear (48) have offset zero
+and no further bytes. Append (47) adds 1 to 16,384 bytes. The u32 reply
+is 0 for refusal with no frame, 1 for success or 2 for a full prefix.
+Both successes include the normal frame. A truncated or oversized
+envelope ends the renderer. Use the adapter instead of Window.send.
+The renderer trusts the serialized worker for durable acceptance and
+checks the snapshot, controls, identity and offset locally. Store checks
+are separate reads and the pipe carries no independent store authority.
+
+[Live::apply](../../desktop/src/work.rs) accumulates text, clipping at
+UTF-8 boundaries. [Studio::live_messages](../../desktop/src/view.rs)
+places it after history and suppresses it when the matching answer
+arrives. Kern keeps up to 64 KiB per pane, including up to three bytes
+of a pending scalar. Rust can retain 2 MiB. A filled buffer or low
+layout arena space shows “Preview limit”. The live block uses the
+provider mark and a static working label. The existing Markdown subset
+applies through 4 KiB and 32 lines when there is room, then wrapped
+plain text takes over. Elapsed time, tools and permission prompts are
+outside this renderer path. The preview has no message id, turn marker,
+selection, quote, copy or edit actions. Only the final saved message
+can supply these actions.
+
+The desktop check runs `preview_test.py`. The frozen probe compiles the
+Rust reducer and live row builder against a recording element stub.
+It compares text and row presence, including suppression and scalar
+clipping. Regenerate with `python3 -B preview_reference.py` under the
+guard. The offscreen suite checks the compiled delivery fixture,
+native completion, splits with 1 and 2,048 rows, following and held
+scroll, tab changes, reflow, undo, private handovers, Markdown, byte
+splits, stale identities, malformed packets and the exact prefix limit.
+
 ## Kern gaps
 
 | Gap | Workaround here | Status |
