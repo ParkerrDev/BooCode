@@ -192,6 +192,87 @@ check wrote `slopalytics-page.png`, `huggingface-page.png` and
 gray scores and a comparison popup. Long notes in the comparison popup are
 cut off at the box edge.
 
+## A1-guide-thread-sidebar. Thread references, December 13
+
+P3 Code now copies and opens thread references the way T3 Code does,
+matched against T3's thread menu at upstream commit `dfe224e`. A thread link
+reads `p3code://thread/WORKSPACE/ID`, where WORKSPACE is the store's random
+`sync-id`, so a link opens only in the workspace that made it; a link to
+another workspace or a deleted thread says so and opens nothing. Each sidebar
+thread has a Thread actions button, named with the thread's title, and a
+right-click menu with Copy reference and Copy link. Copy reference copies the
+thread's latest linked pull request, or the thread link when there is none,
+and confirms with "PR link copied" or "Thread copied". Ctrl Shift C copies the
+open thread's reference, and F1 lists it. The menu waits for the workspace
+identity to load, so it never offers a link nothing can open.
+
+A link to a thread in this workspace pasted into a composer becomes a chip
+with the thread's title and icon. Clicking it opens the thread, Backspace
+removes it whole, and sent prompts and drafts carry it as `[title](link)`,
+which a restored draft turns back into a chip. `p3code open LINK` and
+`p3code tui LINK` open the thread a link names. In the terminal the
+Conversations list shows each thread's pull request, Ctrl+R copies the
+reference and Ctrl+L the link through OSC 52, and a pasted link becomes a
+Markdown link with the thread's title.
+
+Rune runtime tests with a memory clipboard copy both kinds of thread and
+paste them back: a PR URL stays plain text, a thread link becomes one chip
+sent as `[title](link)` ([test](../desktop/src/references/tests.rs)). Terminal
+tests check the exact OSC 52 bytes ([test](../src/tui/picker/threads/tests.rs)).
+Merged at `7120b00`, the full `bin/test` passed. Open: the mobile group parts
+of this guide item; a system handler for `p3code://` (it changes MIME defaults
+and would start a second window, so it waits for a decision); T3's Copy other
+submenu, opening T3-format links from imported history, and Copy reference on
+the iPhone. OSC 52 is checked byte for byte but not in a live terminal, Ctrl
+Shift C through the key handler rather than a real window, and the chip's
+screen reader name is the title alone, because Rune's inline pills have no
+label hook at the pinned revision.
+
+## G13-statistics. Usage statistics, December 13
+
+Settings, Usage now matches T3 Code's Usage page at `dfe224ef`
+(`UsagePage.tsx`, `UsageProviderChart.tsx`, `UsageModelDialog.tsx` and the
+usage helpers). Its tabs are Limits, Cost and Tokens, in T3's order. Cost and
+Tokens cover the past 24 hours or 7, 30 or 90 days (30 by default), bucketed
+by local hour or day. The page shows the total with its thread count, each
+provider's value and share, a chart of smooth lines that never dip below
+zero, processed, cached and uncached input, output, the tokens by type, and a
+breakdown by model or by day. Hovering the chart shows each provider's value
+and the total for that period. Clicking a model opens its cost, tokens, cost
+per million tokens, cache hit rate and tokens by type. The page reads the
+store each time it opens and on refresh, and keeps the old figures dimmed
+until the new ones arrive.
+
+Every number is one a provider reported when its reply finished. Each reply
+keeps a `reply_usage` row per model: uncached, cached and cache write input,
+output with reasoning inside, and cost in millionths of a dollar only where
+reported. Codex gives its turn total with no cost, Claude Code its per-model
+usage and cost, and OpenCode its step reports, added up, with a zero cost
+counted as unknown as in T3. A reply with no report keeps a row without
+numbers, so the page counts it as not reported rather than zero. Where T3
+estimates from its own price list, P3 Code keeps no prices and says the
+number was not reported: Codex replies read Unpriced, Cache savings reads Not
+reported with a tooltip saying why, and the Cost tab shows tokens by type
+where T3 shows cost by type. Grok, Antigravity, Brainshell and custom
+commands report no turn totals, and an info icon beside the total says how
+many replies that leaves out.
+
+Merged at `f96777d`, the full `bin/test` passed in 399 s with 425 Rust
+tests, 2 ignored, 0 failed, and no memory or disk pressure on the desktop.
+The render check
+wrote `usage-tokens.png`, `usage-cost.png`, `usage-cost-week.png`,
+`usage-day.png`, `usage-chart-hover.png`, `usage-model.png` and
+`compact-usage.png` from a seeded month of Codex, Claude Code, OpenCode and
+Brainshell replies. Open: history imported from T3 or run before this change
+is not counted, because T3 reads each provider's own transcripts; cache
+savings, cost by type and Codex costs need a price list; Brainshell's usage
+event looks like a context reading rather than a turn's spend, and its
+stripped binary could not confirm it, so nothing is counted; T3's Usage
+shortcuts (C, T, L, Ctrl Shift 1 to 4), the remembered tab and period, the
+per-model chart in the model panel and cost columns in the Tokens day
+breakdown are not ported; and no live account has been checked, only the
+fake harness in `tests/first_request.py` and unit tests.
+
 ## T3 parity. Message buttons and new projects, December 13
 
 Compared against T3 Code at `25673d88` (`MessageCopyButton.tsx`,
@@ -2275,7 +2356,7 @@ still match, then added the third. The table lists checks still to run.
 | A1-guide-providers-claude | Claude | Exercise MCP sign-in, cancellation and project browser overrides. Send a correction during a long command or child job. P3 Code never steers a Claude turn: a follow-up waits in the queue for the next turn. Pull request updates reach Claude during a turn through its PostToolBatch hook. Passed December 13 with a scripted Claude: an update Claude ended before reading stayed undelivered, went out once with the next turn and was not repeated, and one read during the turn was not sent again ([test](../tests/claude_notices.py)). Still open: moving a shell command or subagent to the background after three seconds, which needs Claude Code's control for it and a live account. |
 | A1-guide-providers-codex | Codex | Exercise MCP sign-in and verify the provider management permission on the computer and a linked device. |
 | A1-guide-subagents | Subagents | [Phone group navigation](delegation.md#on-iphone) passed with 35 agents in the simulator. Exercise timeline links on desktop and phone, including a physical phone and active provider accounts. |
-| A1-guide-thread-sidebar | Sidebar | Exercise mobile group creation, membership, collapse, rename, ungrouping and attention markers. Check settled groups disappear from the picker and reappear on reopen. P3 Code has no Copy reference yet: no thread menu, thread link format, link handler or composer chip. Add a thread link that P3 Code resolves and shows as a chip, then test copying a PR reference and an unlinked thread. |
+| A1-guide-thread-sidebar | Sidebar | Exercise mobile group creation, membership, collapse, rename, ungrouping and attention markers. Check settled groups disappear from the picker and reappear on reopen. Copy reference, Copy link, the `p3code://thread` link and the composer chip are built and tested ([thread references](#a1-guide-thread-sidebar-thread-references-december-13)); the system link handler waits for a decision. |
 | A1-guide-updating | Update recovery | Passed December 13 on Omarchy. A workspace marked as newer stops the CLI with exit 78 before any change. Both services list `RestartPreventExitStatus=78`, and a transient systemd unit stopped once (`NRestarts=0`) with the file hash unchanged. The compatible version then read the same data ([test](../tests/migration.rs)). Builds before this change have no version check and cannot be fixed retroactively. |
 | A1-guide-voice-input | Voice | Partial, December 13. Dictation added on Omarchy: the microphone button or Ctrl Shift D records with `pw-record` and voxtype's downloaded model transcribes it into the draft, unsent. Escape discards the recording. **Settings > Voice > Dictation on this device** turns it off per device and hides the button. Each transcription is its own process, so the model leaves memory when it ends and stays on disk ([test](../desktop/src/tests.rs)). Voxtype transcribed a synthesized clip correctly on strixy. Still open: a live microphone take, the Mac (Apple Speech) and the phone. |
 | A1-method-issues.summaries | GitLab issue summaries | Test a single project with one key, 64 keys and an absent issue. Reject 65 keys. Keep missing results unknown and check fallback when the linked host lacks support. |
