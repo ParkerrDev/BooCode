@@ -440,6 +440,104 @@ available after removing the selection. If the window changes frames or
 starts another operation before the clipboard returns, paste stops and
 asks you to try again at the current selection.
 
+### Input method composition
+
+[Composition](ime.py) is a synchronous adapter for the active composer
+in a writable workspace. Use it on the same serialized stream as the
+other window commands. The platform owns the input context and focus.
+
+1. On preedit start, keep `h = Composition.begin(window)`. A direct
+   commit without preedit can begin once in the same filtered key event.
+   `None` means the editor or selection is unavailable. Never begin again
+   on behalf of a callback from a cancelled context.
+2. Pass the whole replacement mark to `h.preedit(window, text, cursor)`.
+   The zero-based cursor counts Unicode characters, as in GTK. An omitted
+   cursor goes at the end. A fourth argument supplies a second endpoint.
+   A forward range marks the clause being converted. An empty string
+   clears the visible mark and retains the ticket for a following commit.
+3. On commit call `h.commit(window, text)` once. Only `True` warrants a
+   private autosave. `False` means an accepted empty or unchanged edit.
+   `None` means refusal. For refusal or a failed preedit, cancel the
+   handle and reset the platform context. Never retry against a new pane.
+4. Call `h.cancel(window)` before focus loss, layout changes, pointer
+   selection, handover or closing. Invalidate the callback binding before
+   resetting the input context, since reset may emit signals. An end
+   without commit cancels after the current filtered event has completed.
+   Retire the handle on either successful commit or cancellation.
+5. Filter key events before editor shortcuts and send. Consume Return
+   and keypad Enter for the whole composing event, including when the
+   filter synchronously commits. Escape cancels. While marked, native
+   undo or redo cancels the mark and closes the typing group. Do not
+   send another undo or autosave for this cancellation. The native send
+   button and shared draft save are suppressed while a ticket is open.
+   The host must also guard its direct keyboard delivery path.
+
+After accepted updates, clear the active prompt's manual scroll override
+and queue a redraw. After drawing, `painter.ime_cursor` gives the caret
+rectangle in logical window coordinates or `None` when unavailable.
+Use the rectangle to position the candidate window. Native geometry
+supplies the visible rows and the caret. The existing Pango fallback
+also draws the mark and exposes a caret. Never recover draft contents
+from the prompt node or frame header. While marked these show the
+projection and its collapsed display cursor. Queries 28, 30 and 33
+continue to read only the committed model and directed selection.
+
+Packets use the existing five little-endian u32 words and UTF-8 payload.
+For 55 through 58, read one u32 reply. Zero refuses without a frame.
+
+| Event | Three arguments before payload length | Success |
+| --- | --- | --- |
+| 55 | Active pane number, committed anchor, committed focus | Nonzero renderer ticket, no frame |
+| 56 | Ticket, first byte, second byte | 1 and frame |
+| 57 | Ticket, 0, 0 | 2 for changed bytes or 1 for unchanged, then frame |
+| 58 | Ticket, 0, 0 | 1 and frame |
+| 59 | 0, 0, 0 | Six u32 words, no frame |
+
+Only 56 and 57 take text. Both cursor bytes are relative to the mark,
+or both `0xffffffff` for absent. Query 59 returns three half-open byte
+ranges in the displayed string, the exact mark, the underline expanded
+to grapheme edges and the expanded conversion target. Missing ranges
+are zero pairs. Paint kind 9 on the active prompt requests underlines.
+Query 36 measures them at the caret's current scroll. Visual navigation
+query 37 is unavailable during a mark. Ordinary edit, pane, pointer and
+resize commands invalidate the ticket even if the selection later
+returns to the same bytes. Scrolling and outbox status can redraw it.
+
+[The native task](src/ime.kn) uses shared Rune `ime_step`, `ime_floor`
+and `ime_clause`. The task owns the display splice, memory bounds,
+ticket and editor integration. It refuses NUL, invalid UTF-8, a selection
+inside a grapheme, marks over 16 KiB, projections or drafts over 128 KiB,
+and edits that exceed the existing aggregate or arena limits. Truncated
+packets and payloads over 128 KiB close the pipe. Cursor bytes floor to
+UTF-8 and Unicode 18 grapheme boundaries. A commit that joins with the
+suffix advances the caret to the end of the joined grapheme, including
+on redo. This is stricter than Rune's scalar offsets. Losing focus
+cancels here even where Rune would finish by committing. The adapter
+does not implement surrounding text, reconversion, platform clause lists,
+secure fields, detached pages or platform key filtering.
+
+[The capture](ime_reference.py) compiles the locked Rune `30b9bd6`
+TextEdit and its runtime caret function without a window. [The replay](ime_test.py)
+checks [33 states](reference/ime/events.kn) across five traces, including
+reversed selection, kana coalescing, CRLF and lone CR, empty updates,
+cancellation and undo. Additional offscreen tests cover renderer and
+pane changes, stale callbacks, malformed packets, grapheme joins,
+scroll reveal, fallback painting and unchanged store and handover bytes.
+From the repository root, run the following with the shared compiler
+available and the guard's default single slot.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard bash -euo pipefail -c '
+  cd kern/desktop
+  python3 -B ime_reference.py | cmp - reference/ime/events.kn
+  python3 -B build.py
+  ../watch/build.sh "$PWD/build"
+  timeout 60s python3 -B ime_test.py
+'
+```
+
 ### Undo and redo
 
 Ctrl+Z and Ctrl+Shift+Z dispatch command 11 with `z` and modifier 2 or

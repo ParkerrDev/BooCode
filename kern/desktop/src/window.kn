@@ -47,6 +47,11 @@
     cur = -1;
     nodes = 0;
     ap = base_ap;
+    # Reserve the projected prompt before laying out variable length history.
+    if im_n > 0 {
+      copybytes(ar, ap, im_display, 0, im_size);
+      ap = ap + im_size;
+    }
     var r = 0;
     while r < tb_rows[st_panes] {
       tl_node[r] = -1;

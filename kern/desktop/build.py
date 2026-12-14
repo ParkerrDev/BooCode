@@ -49,6 +49,7 @@ FRAGMENTS = (
     "caret",
     "navigation",
     "input",
+    "ime",
     "reply",
     "harness_actions",
     "shelf_actions",
@@ -93,7 +94,7 @@ def styles():
 def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     libraries = [f'include "rune/{part}.kn"' for part in (
-        "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
         "visual/rules", "visual/layout",
         "field/word", "word/data", "word/rules", "word/layout",
         "linebreak/data", "linebreak/rules", "linebreak/layout",
@@ -118,7 +119,8 @@ def source():
     line_atoms = (rune / "linebreak/paragraph_storage.kn").read_text()
     line_atoms = line_atoms[:line_atoms.index("  buf lb_ends:")]
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    imports = [(HERE / "src/preview_storage.kn").read_text(),
+    imports = [(HERE / "src/ime_storage.kn").read_text(),
+               (HERE / "src/preview_storage.kn").read_text(),
                (HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),
                storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
                'include "rune/linebreak/storage.kn"', line_atoms,

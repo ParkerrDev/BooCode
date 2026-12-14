@@ -1,0 +1,167 @@
+  # A ticket captures a specific directed selection in one live renderer.
+  # Every ordinary edit, selection or layout command retires it, even
+  # when the command would restore the same offsets or pane number.
+  proc im_begin(slot_, a, b, n) {
+    let r = active_row();
+    if im_ticket != 0 || im_serial >= 4294967295 || n != 0 ||
+       slot_ != pane_number(r) || a != anchors[r] || b != carets[r] ||
+       active_field() < 0 || pane_thread(r) <= 0 || drag_axis != 0 ||
+       workspace_key(0, put(name, 0, "workspace")) == 0 ||
+       find_table(put(name, 0, "activation")) < 0 { return 0; }
+    let cell = draft_cell(r);
+    let size_ = cb[cell];
+    if size_ > len(im_display) { return 0; }
+    copybytes(gb_text, 0, ar, ca[cell], size_);
+    if field_range(size_, lesser(a,b), greater(a,b)) == 0 { return 0; }
+    im_serial = im_serial + 1;
+    im_ticket = im_serial;
+    im_row = r;
+    im_thread = pane_thread(r);
+    im_anchor = a;
+    im_focus = b;
+    im_start = lesser(a,b);
+    im_stop = greater(a,b);
+    return im_ticket;
+  }
+
+  proc im_reset(event, n) {
+    if ime_step(im_n, event, n, 0, 2) == 1 {
+      var i = 0;
+      while i < im_size {
+        im_display[i] = 0;
+        ar[base_ap+i] = 0;
+        i = i + 1;
+      }
+    }
+    im_size = 0;
+    im_n = ime_step(im_n, event, n, 0, 0);
+    if event != 0 { im_ticket = 0; }
+    return 0;
+  }
+
+  proc im_floor(n, p) {
+    if p >= n { return ime_floor(n, p, -1, -1, -1); }
+    var back = -1;
+    var prior = -1;
+    if p > 0 { back = im_input[p-1]; }
+    if p > 1 { prior = im_input[p-2]; }
+    return ime_floor(n, p, im_input[p], back, prior);
+  }
+
+  # Scan from the full prefix. A composition can join the grapheme
+  # before it (a mark), or after it (a joiner or regional indicator).
+  proc im_boundary(n, at, up_) {
+    var p = 0;
+    while p < at {
+      let stop = gb_scan(p, n, 18, 1);
+      if stop > at && up_ == 0 { return p; }
+      p = stop;
+    }
+    return p;
+  }
+
+  proc im_mark(x, y, n) {
+    if n > 16384 || (x == 4294967295 && y != x) || (y == 4294967295 && x != y) { return 0; }
+    let cell = draft_cell(im_row);
+    let size_ = cb[cell] - (im_stop - im_start) + n;
+    if n > 0 && (size_ > len(im_display) || base_ap + size_ + 65536 > len(ar)) { return 0; }
+    im_reset(0, n);
+    if im_n == 0 { return 1; }
+    im_size = size_;
+    copybytes(im_display, 0, ar, ca[cell], im_start);
+    copybytes(im_display, im_start, im_input, 0, n);
+    copybytes(im_display, im_start+n, ar, ca[cell]+im_stop, cb[cell]-im_stop);
+    copybytes(gb_text, 0, im_display, 0, size_);
+    let a = im_floor(n, x);
+    let b = im_floor(n, y);
+    im_cursor = im_boundary(size_, im_start+b, 0);
+    im_left = im_boundary(size_, im_start, 0);
+    im_right = im_boundary(size_, im_start+n, 1);
+    im_target = 0;
+    im_end = 0;
+    # The desktop pin's preedit_target only exposes a forward range.
+    if a < b {
+      var index = 0;
+      if a > 0 { index = 1; }
+      var right = -1;
+      if b < n { right = im_input[b]; }
+      let converted = ime_clause(n, a, b, index, 2);
+      if ime_take(n, 1, 0, converted, a, b, im_input[a], right) == 1 {
+        im_target = im_boundary(size_, im_start+a, 0);
+        im_end = im_boundary(size_, im_start+b, 1);
+      }
+    }
+    return 1;
+  }
+
+  # Rune drops CR before LF and preserves a lone CR. Preflight the
+  # entire edit before clearing the projection or disturbing history.
+  proc im_commit(n) {
+    if ime_step(im_n, 1, n, 0, 1) != 1 { return 0; }
+    if n == 0 { im_reset(1, 0); return 1; }
+    var used = 0;
+    var kind = 1;
+    var i = 0;
+    while i < n {
+      let c = im_input[i];
+      if c == 13 || c == 10 { kind = 0; }
+      if c != 13 || i + 1 == n || im_input[i+1] != 10 {
+        im_input[used] = c;
+        used = used + 1;
+      }
+      i = i + 1;
+    }
+    let r = im_row;
+    let cell = draft_cell(r);
+    let size_ = cb[cell] - (im_stop - im_start) + used;
+    if size_ > len(im_display) || base_ap + size_ + used + 65536 > len(ar) ||
+       fits_edit(r, size_) == 0 { return 0; }
+    var result = 2;
+    if used == im_stop - im_start && cmpbytes(ar, ca[cell]+im_start, im_input, 0, used) == 0 {
+      result = 1;
+    }
+    im_reset(1, n);
+    let s = base_ap + size_;
+    copybytes(ar, s, im_input, 0, used);
+    replace_range(r, 11, s, used, kind);
+    copybytes(gb_text, 0, ar, ca[cell], size_);
+    let pos = im_boundary(size_, carets[r], 1);
+    if pos != carets[r] {
+      anchors[r] = pos;
+      carets[r] = pos;
+      if result == 2 {
+        store32(changes, change_at[r*129+edit_cursor[r]-1]+24, pos);
+      }
+    }
+    return result;
+  }
+
+  proc im_event(key, ticket, x, y, n) {
+    if key == 55 { return im_begin(ticket, x, y, n); }
+    if ticket == 0 || ticket != im_ticket || active_row() != im_row ||
+       pane_thread(im_row) != im_thread || anchors[im_row] != im_anchor ||
+       carets[im_row] != im_focus || utf8(im_input, 0, n) != n ||
+       findbyte(im_input, 0, n, 0) != n { return 0; }
+    if key == 56 { return im_mark(x, y, n); }
+    if x != 0 || y != 0 { return 0; }
+    if key == 57 { return im_commit(n); }
+    if key != 58 || n != 0 { return 0; }
+    im_reset(6, 0);
+    return 1;
+  }
+
+  proc im_ranges() {
+    var i = 0;
+    while i < 24 { out[i] = 0; i = i + 1; }
+    if im_n > 0 && load32(packet, 4) == 0 && load32(packet, 8) == 0 &&
+       load32(packet, 12) == 0 && load32(packet, 16) == 0 {
+      store32(out, 0, im_start);
+      store32(out, 4, im_start+im_n);
+      store32(out, 8, im_left);
+      store32(out, 12, im_right);
+      store32(out, 16, im_target);
+      store32(out, 20, im_end);
+    }
+    write(1, out, 0, 24);
+    return 0;
+  }
