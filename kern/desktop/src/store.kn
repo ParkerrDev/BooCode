@@ -16,6 +16,14 @@
   words tb_head[64];
   words tb_cell[64];
   var tables;
+  var usage_table;
+  var usage_first;
+  var usage_periods;
+  var usage_providers;
+  var usage_models;
+  var usage_tab;
+  var usage_start;
+  var usage_size;
   var revision_table;
   var revision_depth;
   var sent_table;

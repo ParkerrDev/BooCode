@@ -1,0 +1,246 @@
+  # The host rounds glyph advances to pixels. Allow for that rounding
+  # in intrinsic labels so a one-digit amount never becomes an ellipsis.
+  proc usage_text(style, end) {
+    text(style, end);
+    npr[made] = f32(6);
+    if style == 6 { width(made, 8 * ntext_n[made] + 1); }
+    return 0;
+  }
+
+  proc usage_label(end) {
+    paint_kind[cur] = 2;
+    usage_text(2, end);
+    return up();
+  }
+
+  # Append to the just-built writable toolbar, before any tiles are opened.
+  proc usage_button(bar, w: f32) {
+    cur = bar;
+    if w < f32(600) {
+      gap(cur, 1);
+      padx(cur, 6);
+    }
+    button(put(ar, ap, "usage"));
+    usage_label(put(ar, ap, "Usage"));
+    return up();
+  }
+
+  proc usage_value(t, r, length_) {
+    let c = column(t, length_);
+    if is_null(t, r, c) == 1 { return -1; }
+    let v = int_cell(t, r, c);
+    if v < 0 { fail("invalid usage value"); }
+    return v;
+  }
+
+  proc usage_total(length_) {
+    return usage_value(usage_table, 0, length_);
+  }
+
+  # Keep all six microdollar digits when significant, and at least two.
+  proc usage_number(at, v, money) {
+    if v < 0 {
+      if money == 1 { return put(ar, at, "Unreported"); }
+      return put(ar, at, "Unknown");
+    }
+    if money == 0 { return putnum(ar, at, v); }
+    var p = putnum(ar, put(ar, at, "$"), v / 1000000);
+    p = put(ar, p, ".");
+    var unit = 100000;
+    while unit > 0 && (unit >= 10000 || v % (unit * 10) != 0) {
+      ar[p] = 48 + v / unit % 10;
+      p = p + 1;
+      unit = unit / 10;
+    }
+    return p;
+  }
+
+  proc usage_choice(end, selected) {
+    if selected == 1 {
+      paint_kind[cur] = 2;
+      usage_text(5, end);
+    } else { usage_text(1, end); }
+    return up();
+  }
+
+  proc usage_range(n) {
+    button(putnum(ar, put(ar, ap, "range-"), n));
+    let pos = putnum(ar, ap, n);
+    var end = put(ar, pos, "d");
+    if n == 24 { end = put(ar, pos, "h"); }
+    var selected = 0;
+    if tb_rows[usage_periods] == n { selected = 1; }
+    return usage_choice(end, selected);
+  }
+
+  proc usage_section(i) {
+    button(putnum(ar, put(ar, ap, "section-"), i));
+    var selected = 0;
+    if i == usage_tab { selected = 1; }
+    if i == 0 { return usage_choice(put(ar, ap, "Overview"), selected); }
+    if i == 1 { return usage_choice(put(ar, ap, "Providers"), selected); }
+    if i == 2 { return usage_choice(put(ar, ap, "Models"), selected); }
+    return usage_choice(put(ar, ap, "Timeline"), selected);
+  }
+
+  proc usage_line(h) {
+    row();
+    full_w(cur);
+    height(cur, h);
+    return center_y(cur);
+  }
+
+  proc usage_header() {
+    usage_line(36);
+    gap(cur, 4);
+    usage_text(8, put(ar, ap, "Usage"));
+    leaf(0);
+    grow(made);
+    usage_range(24);
+    usage_range(7);
+    usage_range(30);
+    usage_range(90);
+    small(put(ar, ap, "close"));
+    up();
+    usage_line(36);
+    gap(cur, 4);
+    usage_section(0);
+    usage_section(1);
+    usage_section(2);
+    usage_section(3);
+    return up();
+  }
+
+  proc usage_period(i) {
+    let c = column(usage_periods, put(name, 0, "period"));
+    text_at(0, text_s(usage_periods, i, c), text_n(usage_periods, i, c));
+    npr[made] = f32(6);
+    return 0;
+  }
+
+  # One bar per local period, with no interpolation across idle hours.
+  proc usage_chart(h) {
+    let count = tb_rows[usage_periods];
+    var peak = 0;
+    var i = 0;
+    while i < count {
+      let v = usage_value(usage_periods, i, put(name, 0, "tokens"));
+      if v > peak { peak = v; }
+      i = i + 1;
+    }
+    if peak == 0 { return 0; }
+    usage_line(24);
+    usage_text(0, put(ar, ap, "Processed tokens"));
+    leaf(0);
+    grow(made);
+    usage_text(0, putnum(ar, put(ar, ap, "Peak "), peak));
+    up();
+    usage_line(h);
+    nalign[cur] = 3;
+    gap(cur, 2);
+    i = 0;
+    while i < count {
+      let v = usage_value(usage_periods, i, put(name, 0, "tokens"));
+      leaf(0);
+      grow(made);
+      height(made, 0);
+      if v > 0 {
+        keyed(made, putnum(ar, put(ar, ap, "tick-usage-"), i));
+        nh[made] = fmax(f32(1), round_pt(f32(v) / f32(peak) * f32(h)));
+      }
+      i = i + 1;
+    }
+    up();
+    usage_line(22);
+    usage_period(0);
+    leaf(0);
+    grow(made);
+    usage_period(count - 1);
+    return up();
+  }
+
+  proc usage_pair(w, end, value, money) {
+    row();
+    center_y(cur);
+    width(cur, w);
+    usage_text(0, end);
+    shrink(made);
+    truncate(made);
+    leaf(0);
+    grow(made);
+    usage_text(2, usage_number(ap, value, money));
+    return up();
+  }
+
+  proc usage_headline(w, end, v, money) {
+    col();
+    width(cur, w);
+    usage_text(0, end);
+    let finish = usage_number(ap, v, money);
+    if (finish - ap) * 18 > w { usage_text(5, finish); }
+    else { usage_text(8, finish); }
+    return up();
+  }
+
+  proc usage_first_average(w, i) {
+    var end = put(ar, ap, "Default");
+    if i == 1 { end = put(ar, ap, "Lean"); }
+    let count = usage_value(usage_first, i, put(name, 0, "count"));
+    end = putnum(ar, put(ar, end, " ("), count);
+    return usage_pair(w, put(ar, end, ")"), usage_value(usage_first, i, put(name, 0, "average")), 0);
+  }
+
+  proc usage_overview(w, h) {
+    let half = (w - 28) / 2;
+    var step = 24;
+    if h >= 460 { step = 34; }
+    usage_line(54);
+    gap(cur, 28);
+    usage_headline(half, put(ar, ap, "Processed tokens"), usage_total(put(name, 0, "tokens")), 0);
+    let cost = usage_total(put(name, 0, "cost"));
+    var label = put(ar, ap, "Reported cost");
+    if cost >= 0 && usage_total(put(name, 0, "unpriced")) > 0 {
+      label = put(ar, label, " (partial)");
+    }
+    usage_headline(half, label, cost, 1);
+    up();
+    usage_line(step);
+    gap(cur, 28);
+    usage_pair(half, put(ar, ap, "Threads"), usage_total(put(name, 0, "threads")), 0);
+    usage_pair(half, put(ar, ap, "Replies"), usage_total(put(name, 0, "replies")), 0);
+    up();
+    usage_line(step);
+    gap(cur, 28);
+    usage_pair(half, put(ar, ap, "Uncached input"), usage_total(put(name, 0, "input")), 0);
+    usage_pair(half, put(ar, ap, "Cached input"), usage_total(put(name, 0, "cached")), 0);
+    up();
+    usage_line(step);
+    gap(cur, 28);
+    usage_pair(half, put(ar, ap, "Cache writes"), usage_total(put(name, 0, "created")), 0);
+    usage_pair(half, put(ar, ap, "Cache savings"), usage_total(put(name, 0, "savings")), 1);
+    up();
+    usage_line(step);
+    gap(cur, 28);
+    usage_pair(half, put(ar, ap, "Output"), usage_total(put(name, 0, "output")), 0);
+    usage_pair(half, put(ar, ap, "Of which reasoning"), usage_total(put(name, 0, "reasoning")), 0);
+    up();
+    usage_line(step);
+    gap(cur, 28);
+    usage_pair(half, put(ar, ap, "Replies missing usage"), usage_total(put(name, 0, "unreported")), 0);
+    usage_pair(half, put(ar, ap, "Rows missing cost"), usage_total(put(name, 0, "unpriced")), 0);
+    up();
+    usage_line(step + 6);
+    usage_text(5, put(ar, ap, "Average first context · tokens (replies)"));
+    up();
+    usage_line(step);
+    gap(cur, 28);
+    usage_first_average(half, 0);
+    usage_first_average(half, 1);
+    up();
+    if h >= 540 {
+      var chart = h - 490;
+      if chart > 172 { chart = 172; }
+      usage_chart(chart);
+    }
+    return 0;
+  }

@@ -7,6 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 python3 build.py
 python3 -B ../branch/build.py build/store
+python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0
 for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light unequal-light clamped-light history-black tabs-black zoom-black draft-black empty-light welcome-black; do
@@ -27,6 +28,7 @@ timeout 60s python3 -B revision_test.py || status=1
 timeout 45s python3 -B recovery_test.py || status=1
 timeout 55s python3 -B catalog_test.py || status=1
 timeout 60s python3 -B sent_test.py || status=1
+timeout 60s python3 -B statistics_test.py || status=1
 python3 -B compare_test.py || status=1
 python3 -B state_test.py || status=1
 exit $status

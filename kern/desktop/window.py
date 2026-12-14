@@ -10,6 +10,7 @@ import subprocess
 from host import HERE, Display, Workspace
 from catalog import Catalog
 from revision import Revision
+from usage import usage_page
 from paint import Painter
 from recovery import Autosave, Recovery
 
@@ -312,6 +313,13 @@ def run(scene, recovery=None):
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "usage":
+            busy = True
+            future = worker.submit(usage_page, scene, *args)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        if name == "redraw":
+            return dispatch(16, 0, *map(int, window.tree[0].rect[2:]))
         if revision or name == "message":
             return handle_message(name, args)
         if page or name in ("catalog", "empty"):
@@ -401,6 +409,13 @@ def run(scene, recovery=None):
         shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
+        if page and window.tree[0].key == "usage":
+            if flags & Gdk.ModifierType.CONTROL_MASK:
+                if keyval == Gdk.KEY_q:
+                    area.get_root().close()
+                if keyval == Gdk.KEY_u:
+                    return action(19)
+            return True
         if flags & Gdk.ModifierType.CONTROL_MASK:
             if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
                 return dispatch(11, 2 + shift, 0, 0, "z")
@@ -413,7 +428,7 @@ def run(scene, recovery=None):
                     area.get_root().close()
                     return True
                 keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7,
-                        Gdk.KEY_s: 13, Gdk.KEY_p: 14,
+                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 19,
                         Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
                 return keyval in keys and action(keys[keyval])
             return False
