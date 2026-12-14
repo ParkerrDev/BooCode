@@ -614,6 +614,199 @@ The project digest covers the exact name only. Unrelated projects can
 share a name. Explicit scope approval and durable peer checkpoints
 remain necessary for device integration. D4-C stays stale.
 
+### Search and queued prompts, December 14
+
+In `4b27cef`, `a9e13c6` and `6cd12b9` the writable Linux desktop can
+[move, edit or withdraw a queued prompt](../kern/desktop/README.md#queued-follow-ups)
+without replacing newer typing. The row shows one prompt at a time.
+The GTK host checks the last painted row and the worker checks its
+thread, pane, queue version and contents. Starting an edit pauses the
+queue. A pending follow-up countdown returns to the front. Saving
+does not resume delivery. At `46b9316` typing during a successful save
+keeps the editor open against the acknowledged queue version. Replaying
+the same acknowledgement fails. The separate editor survives a stale save
+while the window is open. Its unsaved changes do not survive a restart.
+
+* Run `bin/guard cargo test --locked --offline -p omarchycode-desktop outbox::tests`
+  for 22 Rust reference tests. After the desktop build, source `kern/env.sh`
+  and run `bin/guard python3 -B kern/desktop/queue_test.py`. The Kern cases
+  cover 480 and 1420 pixel layouts, two equal prompts, a held follow-up,
+  128 KiB text, rejection of local commands, reopening, independent
+  drafts and private history. The original composer undo stack can
+  contain text typed before submission. Neither the separate queue edit
+  nor the normalized preview changes that stack.
+* [Workspace search](../kern/desktop/README.md#workspace-search)
+  in `0f1b625` and `a9e13c6` checks the query, rank, thread ID and current
+  pane order. A result already visible focuses its pane. An active send
+  prevents replacement of its pane. Returning through Search or a sidebar
+  click restores a parked editor and its directed selection and undo
+  history. Run `bin/guard python3 -B kern/desktop/search_test.py` for 17
+  reference cases, three viewport sizes, stale results, competing writes,
+  private recovery and refused previews. The limit is 500 results over
+  4096 recent threads and a 512-byte query. Query and pane updates have
+  separate locks. Search holds up to 64 displaced editors in memory.
+* For the GTK trial use an isolated Wayland desk, a fresh
+  [delivery fixture](../kern/desktop/delivery_test.py) with two Claude
+  panes, its `preview_child` executable, private slot 1, the simple GTK
+  input method and Cairo. Extend only the test child's marker wait to
+  55 seconds. Send `initial`, queue two follow-ups, type a new unsent
+  draft, move the second prompt earlier with Ctrl+J and Ctrl+Shift+Up,
+  edit with Ctrl+E and save with Ctrl+S. Release the fixture's two
+  markers. The first trial found that Ctrl+Shift+F sent a lowercase
+  key symbol on this desk. The automation typed into the composer and
+  submitted a second synthetic prompt, which was stopped. The fix
+  accepts both letter cases. It also aligns the detached editor's
+  caret and first line at the top.
+* On retest, Ctrl+Shift+F opened Search. Find `alpha search`, press
+  Down and Enter, search for `initial` and return to the original pane.
+  The draft and paused queue survived. Ctrl+Shift+E refused to overwrite
+  that draft. After clearing the composer and withdrawing the selected
+  item, quit and reopen the same slot. The withdrawn text returned
+  in the composer and the remaining item stayed paused. A second
+  isolated desk verified editing, Search, Escape and **Edit next**
+  with the painted version check enabled. No real account was used.
+
+**A1-T10 stays open.** The desktop path covers text only. Attachments,
+post-dispatch rewind in the native desktop, actual provider interruption
+and matching phone behavior need separate evidence.
+
+### Watchers, terminal and offline sync, December 14
+
+* In `ad73237` the standalone [OpenCode runner](../kern/provider/README.md#opencode)
+  matched 27 fresh Rust streams, 14 launches and 13 stored turn
+  measurements under `bin/guard kern/provider/check --rust`. The
+  fixtures exercise malformed and split UTF-8, cancellation, process
+  cleanup and missing versus zero usage. This revision has no bound
+  OpenCode watcher or desktop preset. It does not verify sign-in,
+  resuming a remote session or live model behavior.
+* `d5cc1b1` adds [terminal previews](../kern/terminal/README.md#live-assistant-text)
+  for direct and queued text turns. The host accepts only the bound
+  turn's provisional text, at most 64 KiB or 512 records. The final
+  transcript still comes from the store. `d5b51cc` adds
+  [Grok review](../kern/terminal/README.md#grok-permission-review).
+  Review needs an explicit flag and a trusted executable. Ordinary
+  delivery still denies requests. Ctrl+L and then Ctrl+T can confirm
+  one request on its last page. Stop, expiry and a pane change cancel
+  pending confirmation. A decision already delivered cannot be recalled.
+  Use `bin/guard kern/terminal/check --rust` for synthetic PTY coverage.
+  Physical terminals and live providers remain unverified.
+* `2c303af` adds [approved local pairs](../kern/sync/README.md#checkpointed-offline-draft-exchange).
+  Two private workspaces share an explicit project manifest and keep
+  separate evidence of their cursors. `P3_VERIFY_GUARDED=1 bin/guard kern/sync/check`
+  exercised interrupted acknowledgements, repeated pages, stale
+  generations, workspace rollback, identity swaps, private permissions
+  and the 4096-record limit. A trusted caller must keep its last
+  accepted epoch and generation outside the pair to detect a rollback
+  of both stores. This is local exchange. Transport, discovery,
+  authentication and device approval still need work. D4-C stays stale.
+* At `a633953` run `bin/guard python3 -B kern/desktop/draft_peer_test.py`
+  after the desktop build. It repeats the two-catalog trial above
+  with explicit approval of Alpha, distinct workspace identities,
+  pinned generations, both exchange directions and a second pass with
+  no changes. Both independent versions survived compaction and restart.
+  Deleting one left the same surviving version on both sides. Neither
+  paused send file changed and neither private draft entered a page.
+
+### Mixed direction text and build inputs, December 14
+
+At `4b33891` the ordinary [multiline Rune replay](../kern/rune-needs/README.md#mixed-arabic-and-latin)
+matched 454 mixed Arabic and Latin layouts per Rust pin on both x86-64
+and emulated ARM64. Each comparison covered 274 multiline layouts,
+7176 carets, 51851 pointer hits and 30072 selections, alongside the
+260 earlier layouts. Both targets detected 13 mutations and passed 20
+refusal cases. Run `bin/guard kern/rune-needs/check --rust`. The larger
+`--rtl-stress` comparison is a separate run. These comparisons
+exercise the library in isolation.
+Hebrew lacks a reviewed face. Accented Latin, unsupported ligatures,
+Inter spans above 512 graphemes and live desktop adoption remain open.
+
+The first integration run failed with E17 in the wrapped RTL laws.
+The temporary copy had the newer wrapping library and older shaping
+helpers. For the rerun, extract `rune forms native text` together from
+shared Kern `9b32e59`. All 828 regular files in those directories
+matched the archive byte for byte. Set `KERN_TREE` to that directory
+and `KERN` to its native compiler. Keep the cross compiler and Z3
+available there. The compiler binaries came from the shared checkout
+with local changes. Their SHA-256 values were
+`8915c453052433919f5b4d03db902eb9cc7f06fafd5c1ee3613bbd515ea89da4`
+and `f9bae59c532ff0a6ae13ae0162b7094a4f8dd7482219edfc90c00314c421a175`
+for native and cross respectively. A clean compiler rebuild from
+the library revision alone has not been verified.
+
+For the product sources through `a633953`, the complete rerun passed
+all 15 suites in `bin/guard kern/verify`. It regenerated the Rust
+references on strixy with `TMPDIR=/var/tmp`, `CARGO_NET_OFFLINE=true`,
+`CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2`. The terminal replay
+included all seven preview scenarios and nine Grok review scenarios.
+The desktop replay included all 17 original scenes, 7079 layout boxes,
+985 widths and 5010 pointer hits. The incident and send references,
+three Rust catalog tests, 22 Rust outbox tests, the crash-to-draft
+route, 14 activation tests, ShellCheck, formatting, strict Clippy
+and the 1833-file non-Rust inventory also passed.
+
+`bin/goal` reports four verified, 37 partial and one stale top-level
+check. `bin/goal --benchmarks` still flags nine groups with changed or
+missing inputs. These are Rewind, installed builds, uploads, sync,
+choices, retries, skills, countdown and phone agents. No category or
+overall completion percentage follows from the new results.
+
+Next, exercise idle branch rewind and provider interruption separately,
+connect the OpenCode runner to bound delivery, and repeat offline draft
+reconciliation after lost replies. Mixed direction desktop adoption,
+trusted transport, live account usage and Mac and physical iPhone
+checks need independent evidence. Keep the Rust reference available
+until these workflows can be compared.
+
+### Thread search timing, December 14
+
+At `983b31b` [the timing driver](../kern/desktop/measure_search.py)
+recreated the SQLite store and checked the answers against the same
+60-thread, 1188-message snapshot in native tables. All three programs
+returned the ordered IDs for 16 accepted inputs and refused 513 bytes.
+The CLI measurements include starting a process, opening the store and
+collecting output. The desktop reader also checks the pane order and
+returns a bounded page of labels. Neither CLI does those two extra jobs.
+Python parsing, display layout, input and painting are outside the timer.
+
+[Raw samples and executable hashes](kern-search-timings.kn) cover two
+runs on strixy, Linux x86-64, Intel Core i9-14900HX, Btrfs in `/var/tmp`.
+After the desktop build, source `kern/env.sh`, set `TMPDIR=/var/tmp`
+and `CARGO_BUILD_JOBS=2`, and run the commands below.
+
+```sh
+bin/guard cargo build --locked --offline --example store_reference
+bin/guard cargo build --locked --offline --release --bin omarchycode
+bin/guard python3 -B kern/desktop/measure_search.py
+bin/guard python3 -B kern/desktop/measure_search.py
+```
+
+Each cell reports median / p95 / median absolute deviation in milliseconds.
+There were four warmups and 40 timed searches per query and executable,
+with the order rotating and alternating. The empty query matches all
+threads. The remaining inputs are `needle`, 😀, `zzz-no-match` and 512
+ASCII a characters.
+
+| Run | Query | Rust CLI | Kern CLI | Kern desktop reader |
+| --- | --- | ---: | ---: | ---: |
+| 1 | empty | 3.474 / 3.878 / 0.118 | 1.074 / 1.224 / 0.060 | 1.138 / 1.416 / 0.057 |
+| 1 | needle | 3.615 / 3.846 / 0.152 | 1.069 / 1.354 / 0.035 | 1.144 / 1.527 / 0.119 |
+| 1 | emoji | 2.535 / 3.714 / 0.456 | 0.916 / 1.093 / 0.170 | 0.949 / 1.302 / 0.274 |
+| 1 | none | 3.899 / 4.129 / 0.099 | 1.041 / 1.183 / 0.047 | 1.068 / 1.482 / 0.107 |
+| 1 | 512 | 3.885 / 4.153 / 0.078 | 1.037 / 1.154 / 0.026 | 1.076 / 1.382 / 0.061 |
+| 2 | empty | 3.549 / 3.864 / 0.207 | 1.109 / 1.268 / 0.051 | 1.185 / 1.420 / 0.067 |
+| 2 | needle | 3.615 / 3.905 / 0.165 | 1.092 / 1.397 / 0.091 | 1.153 / 1.527 / 0.108 |
+| 2 | emoji | 3.726 / 4.019 / 0.139 | 1.063 / 1.213 / 0.043 | 1.233 / 1.553 / 0.179 |
+| 2 | none | 4.055 / 4.998 / 0.256 | 1.082 / 1.338 / 0.066 | 1.180 / 1.491 / 0.135 |
+| 2 | 512 | 3.730 / 4.508 / 0.327 | 1.088 / 1.235 / 0.096 | 1.123 / 1.443 / 0.099 |
+
+The Kern CLI had the lower median and p95 on each input in both trials.
+The desktop reader had a higher median and p95 than the Kern CLI on
+all ten rows. The first emoji trial varied most for all three programs.
+Only the two CLI calls have equivalent output responsibilities. These
+exploratory results do not establish interactive performance or a lead
+over T3 or its derivatives. Cold caches, concurrent streams, idle and
+loaded resource measurements and other platforms remain open.
+
 ### Direct input method commits
 
 After the desktop check run
