@@ -650,7 +650,9 @@ impl Studio {
         for message in messages.iter().take(128) {
             let bubble = self.bubble(pane, message, busy);
             stream = stream.child(Self::observe_message(id, message.id, bubble));
-            if let Some(transfer) = batch.transfers.get(&message.id) {
+            if let Some(transfer) = batch.transfers.get(&message.id)
+                && self.shows_handoff(transfer)
+            {
                 stream = stream.child(self.handoff_row(message.id, transfer));
             }
         }
@@ -811,7 +813,7 @@ impl Studio {
                 .thread
                 .and_then(|id| self.data.histories.get(&id))
                 .and_then(|h| h.transfers.range(message.id..).next())
-                .map_or(&pane.provider, |(_, t)| &t.from.provider);
+                .map_or(&pane.provider, |(_, t)| &t.sender);
             head = head.gap(6.).child(self.provider_mark(provider, 16.)).child(
                 text(provider.clone())
                     .font(TITLE)
