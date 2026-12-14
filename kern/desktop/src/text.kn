@@ -219,3 +219,45 @@
     }
     return count;
   }
+
+  # End elision for the sample faces. Rune keeps the longest prefix
+  # followed by an ellipsis within half a pixel and trims trailing blanks.
+  proc adjustment(f, left, right): f64 {
+    if left < 0 || right < 0 {
+      return f64(0);
+    }
+    let k = get32(pairs, f * 65536 + left * 256 + right, 0);
+    return f64(from_bits32(u64(k)));
+  }
+
+  proc elided(s, n, f, width_: f32): f32 {
+    let dots = glyph(8230);
+    let suffix = f64(adv[f * 128 + dots]);
+    var best = suffix;
+    var prefix = f64(0);
+    var prev = -1;
+    var p = s;
+    while p < s + n {
+      let start = p;
+      p = decode(p);
+      let g = glyph(cp);
+      if g >= 0 {
+        prefix = prefix + adjustment(f, prev, g) + f64(adv[f * 128 + g]);
+      }
+      if start == s && p == s + n && width_ > f32(0) {
+        return run_width(prefix);
+      }
+      let cut = prefix + adjustment(f, g, dots) + suffix;
+      if start == s && width_ > f32(0) {
+        best = cut;
+      }
+      if cut > f64(width_) + f64(1) / f64(2) {
+        return run_width(best);
+      }
+      if cp != 32 && p < s + n {
+        best = cut;
+      }
+      prev = g;
+    }
+    return run_width(best);
+  }

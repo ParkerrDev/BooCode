@@ -5,7 +5,7 @@ usage: compare.py BINARY STATE BOXES [PREFIX...]
 Runs BINARY on the STATE file, rebuilds each element's Rune path from the
 parent, key and child index it prints, and checks every box under the given
 path prefixes (all boxes without any) against BOXES, exactly, in thousandths
-of a point, and the widest line of each wrapping text against the text size
+of a point, and each text width against the text size
 Rune reported for it. A prefix starting with = names one path only. Prints
 the differences and exits 1 if there are any."""
 
@@ -13,10 +13,11 @@ import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 from fractions import Fraction
 
 ROLES = ("group", "button", "text", "icon", "separator", "textbox", "slider", "code")
-ROW = re.compile(r'^  (\d+) ("(?:[^"\\]|\\.)*") (?:"(?:[^"\\]|\\.)*"|~) "(\w+)" (-?\d+) (-?\d+) (-?\d+) (-?\d+) ', re.M)
+ROW = re.compile(r'^  (\d+) ("(?:[^"\\]|\\.)*") (?:"(?:[^"\\]|\\.)*"|~) "(\w+)" (-?\d+) (-?\d+) (-?\d+) (-?\d+) \d+ (?:"(?:[^"\\]|\\.)*"|~)$')
 TEXT = re.compile(r'^  (\d+) (?:"(?:[^"\\]|\\.)*"|~)(?: -?\d+){4} (-?\d+) -?\d+ \d (\d)$', re.M)
 
 
@@ -41,18 +42,26 @@ def milli(sixty_fourths):
 
 
 def kern_boxes(binary, state):
-    """Boxes by path, and the widest line of each wrapping text by path."""
+    """Boxes by path, and each text width by path."""
     done = subprocess.run([binary, state], capture_output=True, timeout=60)
     if done.returncode != 0:
         sys.exit(f"{binary} failed ({done.returncode}): {done.stderr.decode(errors='replace')}")
+    return parse_kern(done.stdout.decode())
+
+
+def parse_kern(output):
     paths, children, boxes, widths = [], {}, {}, {}
-    for line in done.stdout.decode().splitlines():
+    for line in output.splitlines():
         parent, role, key, x, y, w, h, tw = line.split("\t")
         parent = int(parent)
+        if not (0 <= int(role) < len(ROLES)) or not (0 <= parent < len(paths) if paths else parent == -1):
+            raise ValueError(f"invalid parent or role in {line}")
         index = children.get(parent, 0)
         children[parent] = index + 1
         name = segment(None if key == "~" else key, index)
         path = name if parent < 0 else paths[parent] + "/" + name
+        if path in boxes:
+            raise ValueError(f"duplicate Kern path {path}")
         paths.append(path)
         boxes[path] = (ROLES[int(role)], milli(int(x)), milli(int(y)), milli(int(w)), milli(int(h)))
         if int(tw) >= 0:
@@ -61,14 +70,39 @@ def kern_boxes(binary, state):
 
 
 def rune_boxes(path):
-    """Boxes by path, and the text width Rune reported for each wrapping text."""
-    head, _, tail = open(path).read().partition("table texts")
-    paths, boxes = {}, {}
-    for m in ROW.finditer(head):
+    return parse_rune(Path(path).read_text())
+
+
+def rows(body, pattern):
+    header, *lines = body.strip().splitlines()
+    if not header.startswith("n ") or not lines:
+        raise ValueError("empty reference table")
+    for line in lines:
+        match = pattern.fullmatch(line)
+        if not match:
+            raise ValueError(f"invalid reference row {line}")
+        yield match
+
+
+def parse_rune(source):
+    _, body = source.split("table boxes {")
+    head, tail = body.split("\n}\n\ntable texts {")
+    if not tail.rstrip().endswith("}"):
+        raise ValueError("unterminated reference")
+    paths, boxes, widths = [], {}, {}
+    for m in rows(head, ROW):
         p = json.loads(m.group(2))
-        paths[m.group(1)] = p
+        if p in boxes:
+            raise ValueError(f"duplicate Rune path {p}")
+        if int(m.group(1)) != len(paths):
+            raise ValueError(f"out of sequence box {p}")
+        paths.append(p)
         boxes[p] = (m.group(3), *(int(m.group(i)) for i in range(4, 8)))
-    widths = {paths[m.group(1)]: int(m.group(2)) for m in TEXT.finditer(tail) if m.group(3) == "1"}
+    for m in rows(tail.rstrip()[:-1], TEXT):
+        p = paths[int(m.group(1))]
+        if p in widths:
+            raise ValueError(f"duplicate Rune text {p}")
+        widths[p] = int(m.group(2))
     return boxes, widths
 
 
@@ -103,12 +137,15 @@ def main():
     our_boxes, our_widths = kern_boxes(binary, state)
     their_boxes, their_widths = rune_boxes(reference)
     pick = lambda table: {p: v for p, v in table.items() if within(p, prefixes)}
+    order = list(pick(our_boxes)) == list(pick(their_boxes))
+    if not order:
+        print("  element order differs")
     boxes = differ(pick(our_boxes), pick(their_boxes), "box")
     widths = differ(pick(our_widths), pick(their_widths), "text width")
     total = len(pick(their_boxes))
     texts = len(pick(their_widths))
-    print(f"{reference}: {total - boxes} of {total} boxes and {texts - widths} of {texts} wrapped text widths match")
-    sys.exit(1 if boxes or widths else 0)
+    print(f"{reference}: {total - boxes} of {total} boxes and {texts - widths} of {texts} text widths match")
+    sys.exit(1 if boxes or widths or not order else 0)
 
 
 if __name__ == "__main__":

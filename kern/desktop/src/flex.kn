@@ -445,7 +445,10 @@
     var h = f32(0);
     if ntext_n[n] >= 0 {
       var lines = hard_lines(ntext_s[n], ntext_n[n]);
-      ntw[n] = f32(-1);
+      ntw[n] = nmaxc[n] - npl[n] - npr[n];
+      if nclip[n] == 1 && nwrap[n] == 0 && ntw[n] > nfw[n] + f32(1) / f32(2) {
+        ntw[n] = elided(ntext_s[n], ntext_n[n], nface[n], nfw[n]);
+      }
       if nwrap[n] == 1 {
         lines = wrap_lines(ntext_s[n], ntext_n[n], nface[n], nfw[n] - npl[n] - npr[n]);
         ntw[n] = widest;

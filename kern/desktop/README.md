@@ -6,8 +6,8 @@ what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `./check` to build the Kern task and compare every element's path,
-role and box as well as each wrapped text width in all three scenes.
-It also tests malformed inputs and the history limit.
+role, box, tree order and every measured text width in all three scenes.
+It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
 
@@ -69,7 +69,7 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Single pane, history, turn map and composer | `grid.rs`, `view.rs`, `minimap.rs` | Whole scenes total 691 boxes and 24 wrapped text widths |
+| Single pane, history, turn map and composer | `grid.rs`, `view.rs`, `minimap.rs` | Whole scenes total 691 boxes and 112 text widths |
 
 The layout task accepts one populated pane with up to 128 messages and
 4,096 elements. It rejects longer histories before emitting any layout.
