@@ -2131,6 +2131,86 @@ before considering a combined operation. Preserve stale revision checks
 and the separate confirmation read. Live provider and attachment gaps
 from the preceding entry remain open.
 
+### One private read for the opening panes, December 14
+
+Private `424ed99c143d0be79e943d8e9be3aaee22e16389` changes both clients to use the
+[Slop opening request](../kern/recovery/README.md#opening-all-panes-together).
+The slot locks immediately. The first pane batch establishes the
+revision from one validated snapshot. The old desktop read each saved
+editor twice. A four-pane terminal read the same table five times.
+Subsequent loads, provider handoff checks, reconnects and saves still
+read current state. The snapshot schema and the original session
+protocol are unchanged.
+
+On strixy, the initial 4,194,486-byte fixture showed 4,194,854 bytes
+read at reservation and a further 4,194,526 bytes during pane restore.
+The paired benchmarks below ran the old and new protocols in the same
+binaries. Each size used three warmup pairs and 20 timed pairs with
+alternating order. Results are medians in milliseconds. Process read
+counts include control messages and runtime overhead.
+
+| Client | Open panes | Snapshot bytes | Separate reads | Single read |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop | 2 | 205 | 1.861 | 1.811 |
+| Desktop | 2 | 262,323 | 4.987 | 3.330 |
+| Desktop | 2 | 1,048,758 | 13.253 | 5.939 |
+| Desktop | 2 | 4,194,486 | 51.819 | 16.331 |
+| Terminal | 1 | 227 | 1.456 | 1.358 |
+| Terminal | 2 | 227 | 1.492 | 1.457 |
+| Terminal | 4 | 227 | 1.510 | 1.497 |
+| Terminal | 1 | 262,382 | 4.193 | 3.067 |
+| Terminal | 2 | 262,382 | 5.464 | 3.194 |
+| Terminal | 4 | 262,382 | 9.173 | 3.247 |
+| Terminal | 1 | 1,048,815 | 8.356 | 7.728 |
+| Terminal | 2 | 1,048,815 | 12.570 | 7.902 |
+| Terminal | 4 | 1,048,815 | 21.557 | 7.993 |
+
+The [desktop run](../kern/desktop/README.md#private-recovery) times
+the private session, timer and restore with an existing renderer.
+At 1 MiB the session read 1,049,162 bytes, down from 2,097,923.
+The [terminal run](../kern/terminal/README.md) times the session and
+terminal processes through receipt of the first frame. With four panes
+at 1 MiB the session read 1,049,249 bytes, down from 5,244,494. Every
+first frame matched byte for byte, including a directed multibyte
+selection. Differences for tiny snapshots are too small to establish
+a consistent speedup. Neither test times display painting or measures
+a lead over another product.
+
+The native compiler and runtime came from published Slop
+`17a804818aad012c787dbd61f881d962d4605202`. The compiler, runtime,
+forms, text and Rune inputs matched published `4592a4b`.
+`./slop` and `./kern` produced identical desktop renderers, face packs,
+pickers and all nine terminal executables. The private session executable
+also matched between clients. All work stayed in the private checkout
+and disposable directories.
+
+* `bin/guard kern/recovery/check --rust` passed both opening modes,
+  competing slots, a replaced snapshot before open, a stale write after
+  open, malformed requests, saved Rust histories, 16 MiB limits and
+  interrupted writes. A local mutation that reread the editor table
+  before matching panes failed both clients' read count assertions.
+* `bin/guard kern/desktop/check` passed all 17 scenes and 5,010 pointer
+  checks. On an isolated Wayland desk I reopened an interrupted handoff,
+  copied from thread 62 using Ctrl+M, closed the desktop, reopened the
+  same slot and pressed Ctrl+2. The original and recovered 17-byte
+  drafts retained anchor 17 and caret 14. The neighboring pane kept
+  its 19 bytes. Neither private table changed on reopen. All 93 shared
+  files retained their checksums. The desk was closed.
+* `bin/guard kern/terminal/check --rust` passed all 14 suites against
+  the fresh fixtures, including 16 malformed opening responses, PTY
+  restoration, interrupted delivery, queued edits, previews and review.
+  These were local synthetic children. No live provider or real account
+  was used. The editor table remains unencrypted and owner-only.
+
+Reproduce timings with `bin/guard python3 -B kern/desktop/recovery_test.py --measure`
+and the [terminal benchmark instructions](../kern/terminal/README.md).
+The guarded inventory reports 33,516 nonblank Slop lines and 5,659 host
+lines. `bin/goal` remains at four verified, 37 partial and one stale row.
+A1-T11 remains partial. Next, profile the extra private lookups for
+pending handoffs in several panes. They still revalidate the source
+separately from the opening read. Live sign-in and provider execution
+remain separate checks.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
