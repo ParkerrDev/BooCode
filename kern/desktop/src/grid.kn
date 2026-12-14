@@ -8,6 +8,7 @@
     while r < tb_rows[st_panes] {
       let n = pane_number(r);
       button(putnum(ar, put(ar, ap, "tab-"), n));
+      focus_pane[cur] = n;
       min_w0(cur);
       shrink(cur);
       pane_text(r, put(name, 0, "provider"));

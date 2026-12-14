@@ -240,6 +240,87 @@ fn hits(rt: &Runtime<Studio>, size: (f32, f32)) -> Result<String> {
     Ok(out)
 }
 
+fn input(rt: &mut Runtime<Studio>, key: u8, mods: u8, value: &str) -> Result<(i32, i32)> {
+    use rune::{Key, Mods};
+    let at = if key == 13 {
+        let (x, y) = rt.find(value).context("missing title button")?;
+        rt.pointer_down(x.floor(), y.floor());
+        rt.pointer_up(x.floor(), y.floor());
+        (
+            x.floor().to_i32().context("x")?,
+            y.floor().to_i32().context("y")?,
+        )
+    } else {
+        if key == 14 {
+            rt.paste(value);
+        } else {
+            let input = match key {
+                0 => Key::Left,
+                1 => Key::Right,
+                6 => Key::Backspace,
+                7 => Key::Delete,
+                11 => Key::Command('a'),
+                12 => Key::Text(value.into()),
+                15 => Key::Enter,
+                _ => anyhow::bail!("unknown sample key"),
+            };
+            let flags = match mods {
+                1 => Mods::SHIFT,
+                2 => Mods::CMD,
+                _ => Mods::NONE,
+            };
+            rt.key(rune::KeyEvent {
+                key: input,
+                mods: flags,
+            });
+        }
+        (0, 0)
+    };
+    Ok(at)
+}
+
+/// Record a real sequence of clicks and editor events without sending.
+fn edits(rt: &mut Runtime<Studio>) -> Result<String> {
+    let mut out = String::from("table edits {\n  key mods x y value pane anchor focus draft\n");
+    for (key, mods, value) in [
+        (13, 0, "pane-1/title"),
+        (0, 1, ""),
+        (12, 0, "?"),
+        (0, 0, ""),
+        (6, 0, ""),
+        (13, 0, "pane-2/title"),
+        (11, 2, "a"),
+        (14, 0, "Review both panes"),
+        (15, 1, ""),
+        (12, 0, "X"),
+        (0, 0, ""),
+        (7, 0, ""),
+        (13, 0, "pane-1/title"),
+        (1, 0, ""),
+        (14, 0, " now"),
+        (6, 0, ""),
+        (13, 0, "pane-2/title"),
+    ] {
+        let (x, y) = input(rt, key, mods, value)?;
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        let p = &rt.state.active;
+        let text = if key == 13 { "" } else { value };
+        writeln!(
+            out,
+            "  {key} {mods} {x} {y} {} {} {} {} {}",
+            cell(Some(text))?,
+            p.number,
+            p.draft.anchor,
+            p.draft.focus,
+            cell(Some(&p.draft.text))?
+        )?;
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
 fn instances(rt: &Runtime<Studio>) -> Vec<u8> {
     let mut out = Vec::with_capacity(rt.instances().len().saturating_mul(128));
     for i in rt.instances() {
@@ -367,33 +448,55 @@ impl View {
     }
 }
 
-fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let (store, ids) = fixture(&root, theme)?;
-    store.save_layout(ids.get(..view.count()).context("sample layout")?)?;
+fn point_size(size: (u32, u32)) -> Result<(f32, f32)> {
     let points = (
         f32::from(u16::try_from(size.0)?),
         f32::from(u16::try_from(size.1)?),
     );
-    let mut rt = conversation(&root, points)?;
-    view.prepare(&mut rt)?;
-    rt.settle_all();
-    rt.frame(0.);
+    Ok(points)
+}
+
+fn save(
+    rt: &mut Runtime<Studio>,
+    dir: &Path,
+    name: &str,
+    theme: &str,
+    size: (u32, u32),
+) -> Result<()> {
+    let points = point_size(size)?;
     let head = format!(
         "# The {name} sample, theme {theme}, frozen from the Rust desktop by\n\
          # desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.\n\n"
     );
     std::fs::write(
         dir.join(format!("{name}.kn")),
-        head.clone() + &state(&rt, points, theme)?,
+        head.clone() + &state(rt, points, theme)?,
     )?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)?,
+        head + &boxes(rt)? + &texts(rt)?,
     )?;
-    std::fs::write(dir.join(format!("{name}.hits.kn")), hits(&rt, points)?)?;
-    std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
-    frame(&mut rt, &dir.join(format!("{name}.png")), size)
+    std::fs::write(dir.join(format!("{name}.hits.kn")), hits(rt, points)?)?;
+    std::fs::write(dir.join(format!("{name}.instances")), instances(rt))?;
+    frame(rt, &dir.join(format!("{name}.png")), size)?;
+    Ok(())
+}
+
+fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, ids) = fixture(&root, theme)?;
+    store.save_layout(ids.get(..view.count()).context("sample layout")?)?;
+    let points = point_size(size)?;
+    let mut rt = conversation(&root, points)?;
+    view.prepare(&mut rt)?;
+    rt.settle_all();
+    rt.frame(0.);
+    save(&mut rt, dir, name, theme, size)?;
+    if view == View::Split {
+        std::fs::write(dir.join(format!("{name}.edits.kn")), edits(&mut rt)?)?;
+        save(&mut rt, dir, "edited-black", theme, size)?;
+    }
+    Ok(())
 }
 
 #[test]

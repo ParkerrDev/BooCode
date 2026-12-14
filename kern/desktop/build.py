@@ -28,6 +28,7 @@ FRAGMENTS = (
     "welcome",
     "hit",
     "window",
+    "input",
 )
 
 
@@ -68,9 +69,10 @@ def source():
     # and checks the tail gap. It has no preceding frame to anchor yet.
     stick = "\n".join(part for part in re.split(r"(?m)(?=^fn )", stick)
                       if not part.startswith(("fn stick_candidate(", "fn stick_follows(")))
+    field = [(rune / "field" / f"{part}.kn").read_text() for part in ("key", "move")]
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
     body.insert(1, loader(fonts))
-    return "\n".join((stick, fonts, "task {", *body, "}", ""))
+    return "\n".join((stick, *field, fonts, "task {", *body, "}", ""))
 
 
 def main():

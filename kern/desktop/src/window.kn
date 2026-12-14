@@ -49,12 +49,12 @@
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
 
-  proc main() {
-    load_faces();
-    read_file(1);
-    state_tables();
-    read_panes();
-    base_ap = ap;
+  proc refresh() {
+    var slot_ = 0;
+    while slot_ < tb_rows[st_panes] {
+      tl_w[slot_] = f32(0);
+      slot_ = slot_ + 1;
+    }
     build();
     var r = 0;
     var again = 0;
@@ -70,10 +70,5 @@
     if again == 1 {
       build();
     }
-    let queries = find_table(put(name, 0, "probes"));
-    if queries >= 0 {
-      return probes(queries);
-    }
-    emit();
     return 0;
   }

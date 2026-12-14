@@ -6,13 +6,13 @@ what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
-role, box, tree order and every measured text width in all ten scenes.
+role, box, tree order and every measured text width in all eleven scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
 
 `build.py` joins the fragments in `src/` into one Kern task (Kern has no
-imports yet) with the shared Rune functions from `rune/stick/stick.kn`
+imports yet) with Rune functions from `rune/stick` and `rune/field`
 and the declarations in `reference/fonts.kn`, and compiles it
 with `$KERN build --io`. The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
@@ -39,6 +39,7 @@ lines and compares the boxes with the reference.
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
+| `input.kn` | `layout.rs`, `view.rs`, Rune field keys | Focus pane titles and tabs, apply single-caret edits and refresh layout |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -60,6 +61,7 @@ bin/guard kern/desktop/check
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
 | `SCENE.hits.kn` | Integer coordinates with the picked element index or -1 for a miss |
+| `split-black.edits.kn` | Input events and Rust snapshots after each step |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, and the faces table |
 
 The Rust product at `bf27a81` uses Rune `30b9bd6`. On Linux the ignored tests
@@ -70,6 +72,7 @@ use temporary stores, synthetic conversations and the offscreen renderer.
 | `chat-black`, `chat-light` | 1420 by 900 | Single populated conversation |
 | `compact-black` | 680 by 640 | No sidebar, shortened folder and title |
 | `split-black` | 2240 by 550 | Two drafts and maps, first timeline at 41 points, second following |
+| `edited-black` | 2240 by 550 | Both drafts after an editing replay |
 | `grid-light` | 1500 by 1000 | Four headers, three histories, one blank pane, both divider axes |
 | `tabs-black` | 620 by 700 | Two tabs with pane two active |
 | `zoom-black` | 1420 by 900 | Pane two maximized |
@@ -92,7 +95,7 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 2,317 boxes and 365 text widths across ten complete scenes |
+| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 2,702 boxes and 423 text widths across eleven complete scenes |
 
 The pane table holds the draft, optional parent and vertical offset per slot.
 An absent offset means follow the tail. Rune `stick_settle` and `stick_far`
@@ -115,13 +118,32 @@ actions, rendering and a running window remain open.
 ## Pointer checks
 
 `hit_test.py` passes just the coordinates from the frozen hit table to the
-Kern task as `table probes` with columns `x y`. It compares all 1,696 hits
+Kern task as `table probes` with columns `x y`. It compares all 1,974 hits
 and misses against Rune, including controls covered by a scroll clip,
 draggable header backgrounds and out-of-window points. Each scene includes
 the floored center of every element with repeated coordinates removed and
 four boundary probes. The picker walks the tree backwards and checks parent
 clips. It assumes rectangular targets in normal paint order. Rounded corners,
 overlays, hover changes, pointer capture and drag gestures remain open.
+
+## Editor replay
+
+`input_test.py` feeds only the five input columns of the Rust trace as
+`table events`. The task dispatches clicks through the hit tree. For every
+step it returns the active pane number, byte anchor, byte focus, byte count
+and draft bytes, followed after the last step by the complete tree. All 17
+snapshots and the resulting tree are checked against Rust, including the
+widths of both edited prompts. Missed titles, malformed keys, Enter without
+Shift and excess events must fail without partial output.
+
+Rune `field_key`, `field_move` and `field_edit` (Kern `4acfdab`) handle the
+Linux key decisions. The replay starts at the end of each draft. It covers
+Left, Shift+Left, Right, Backspace, Delete, Select All and printable ASCII.
+Event 13 clicks a title or tab, 14 inserts pasted text and 15 with Shift
+inserts a newline. Arrow and deletion targets are scalar boundaries.
+Grapheme clusters, IME, soft-line motion, undo and submit remain open.
+Each request accepts up to 256 events, with separate 1 MiB limits on the
+arena including intermediate drafts and on the buffered snapshot stream.
 
 ## Kern gaps
 

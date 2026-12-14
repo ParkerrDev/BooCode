@@ -1,0 +1,182 @@
+  # Plain composer edits. Rune field_key, field_move and field_edit decide
+  # actions and ranges from the same snapshot. The task owns the bytes.
+  proc draft_cell(r) {
+    return cell_at(st_panes, r, column(st_panes, put(name, 0, "draft")));
+  }
+
+  proc adjacent(s, n, pos, right) {
+    var at = pos;
+    if right == 1 {
+      if at < n {
+        at = decode(s + at) - s;
+      }
+    } else {
+      if at > 0 {
+        at = at - 1;
+        while at > 0 && ar[s + at] >= 128 && ar[s + at] < 192 {
+          at = at - 1;
+        }
+      }
+    }
+    return at;
+  }
+
+  proc replace_draft(r, action, s, length_) {
+    let cell = draft_cell(r);
+    let old = ca[cell];
+    let n = cb[cell];
+    let a = anchors[r];
+    let b = carets[r];
+    var dest = length_;
+    if action != 11 {
+      dest = adjacent(old, n, b, action - 2);
+    }
+    let start = field_edit(n, a, b, action, dest, 0, 0);
+    let removed = field_edit(n, a, b, action, dest, 0, 1);
+    let added = field_edit(n, a, b, action, dest, 0, 2);
+    let next = field_edit(n, a, b, action, dest, 0, 3);
+    if start < 0 || removed < 0 || added < 0 || next < 0 {
+      fail("invalid editor range");
+    }
+    let size_ = n - removed + added;
+    if base_ap + size_ > len(ar) {
+      fail("draft exceeds arena");
+    }
+    let after = start + removed;
+    let insert = copy_at(base_ap, old, start);
+    let tail = copy_at(insert, s, added);
+    let end = copy_at(tail, old + after, n - after);
+    ca[cell] = base_ap;
+    cb[cell] = size_;
+    base_ap = end;
+    anchors[r] = next;
+    carets[r] = next;
+    return 0;
+  }
+
+  proc edit_key(r, key, mods, s, n) {
+    if key == 14 && mods == 0 {
+      return replace_draft(r, 11, s, n);
+    }
+    if key == 15 && mods == 1 {
+      if base_ap >= len(ar) {
+        fail("draft exceeds arena");
+      }
+      ar[base_ap] = 10;
+      base_ap = base_ap + 1;
+      return replace_draft(r, 11, base_ap - 1, 1);
+    }
+    var ch = 0;
+    if key == 11 || key == 12 {
+      if n != 1 {
+        fail("expected one key");
+      }
+      ch = ar[s];
+    }
+    let code = field_key(key, ch, mods, 0, 3);
+    if code < 0 || field_held(mods, 0) < 0 {
+      fail("invalid editor key");
+    }
+    let action = code / 1000;
+    let unit = (code % 1000) / 10;
+    let cell = draft_cell(r);
+    let size_ = cb[cell];
+    if action == 5 {
+      anchors[r] = 0;
+      carets[r] = size_;
+      return 0;
+    }
+    if action == 1 && unit < 2 {
+      let a = anchors[r];
+      let b = carets[r];
+      let dest = adjacent(ca[cell], size_, b, unit);
+      anchors[r] = field_move(size_, a, b, unit, code % 10, dest, 0);
+      carets[r] = field_move(size_, a, b, unit, code % 10, dest, 1);
+      return 0;
+    }
+    if action == 11 || ((action == 2 || action == 3) && unit == 0) {
+      return replace_draft(r, action, s, n);
+    }
+    fail("unsupported editor action");
+  }
+
+  proc apply_event(t, i) {
+    let key = int_cell(t, i, column(t, put(name, 0, "key")));
+    let mods = int_cell(t, i, column(t, put(name, 0, "mods")));
+    let c = column(t, put(name, 0, "value"));
+    if key == 13 && mods == 0 {
+      let x = int_cell(t, i, column(t, put(name, 0, "x")));
+      let y = int_cell(t, i, column(t, put(name, 0, "y")));
+      let hit = pick(f32(x), f32(y));
+      if hit < 0 || focus_pane[hit] == 0 {
+        fail("expected a pane title or tab");
+      }
+      let active = cell_at(st_window, 0, column(st_window, put(name, 0, "pane")));
+      ca[active] = focus_pane[hit];
+    } else {
+      edit_key(active_row(), key, mods, text_s(t, i, c), text_n(t, i, c));
+    }
+    return refresh();
+  }
+
+  # Each snapshot has a length-prefixed draft so tabs and newlines survive.
+  proc snapshot(r) {
+    let cell = draft_cell(r);
+    let n = cb[cell];
+    if op + n + 96 > len(out) {
+      fail("editor replay too large");
+    }
+    op = putnum(out, op, pane_number(r));
+    tab();
+    op = putnum(out, op, anchors[r]);
+    tab();
+    op = putnum(out, op, carets[r]);
+    tab();
+    op = putnum(out, op, n);
+    out[op] = 10;
+    copybytes(out, op + 1, ar, ca[cell], n);
+    op = op + 1 + n;
+    return 0;
+  }
+
+  proc replay(t) {
+    if tb_rows[t] > 256 {
+      fail("too many editor events");
+    }
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      if ck[cell] != 1 {
+        fail("expected a draft");
+      }
+      anchors[r] = cb[cell];
+      carets[r] = cb[cell];
+      r = r + 1;
+    }
+    var i = 0;
+    while i < tb_rows[t] {
+      apply_event(t, i);
+      snapshot(active_row());
+      i = i + 1;
+    }
+    return flush();
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    state_tables();
+    read_panes();
+    base_ap = ap;
+    refresh();
+    let events = find_table(put(name, 0, "events"));
+    if events >= 0 {
+      replay(events);
+    }
+    let queries = find_table(put(name, 0, "probes"));
+    if queries >= 0 {
+      return probes(queries);
+    }
+    emit();
+    return 0;
+  }

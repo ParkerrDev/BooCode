@@ -211,6 +211,7 @@
     center_y(cur);
     gap(cur, 3);
     button(put(ar, pane_key(n), "/title"));
+    focus_pane[cur] = n;
     grow(cur);
     shrink(cur);
     min_w0(cur);
