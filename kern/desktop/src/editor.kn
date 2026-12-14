@@ -40,6 +40,27 @@
     return next;
   }
 
+  # Another editor or a streamed message may have consumed space
+  # since the step was saved. Leave the cursor in place until it fits.
+  proc fits_edit(r, size_) {
+    if live_base == 0 { return 1; }
+    var used = size_;
+    var i = 0;
+    while i < tb_rows[st_panes] {
+      if i != r { used = used + cb[draft_cell(i)]; }
+      i = i + 1;
+    }
+    let bc = msg_col(put(name, 0, "body"));
+    i = 0;
+    while i < tb_rows[st_messages] {
+      let cell = cell_at(st_messages, i, bc);
+      if ca[cell] >= live_base { used = used + cb[cell]; }
+      i = i + 1;
+    }
+    if used > len(drafts) || base_ap + size_ > len(ar) { return 0; }
+    return 1;
+  }
+
   proc recall_edit(r, redo) {
     edit_run[r] = 0;
     let i = edit_cursor[r] + redo - 1;
@@ -50,6 +71,7 @@
     copybytes(gb_text, 0, ar, ca[cell], n);
     let next = patch_edit(at, n, redo);
     if next < 0 { return clear_edits(r); }
+    if fits_edit(r, next) == 0 { return 0; }
     if base_ap + next > len(ar) { fail("draft exceeds arena"); }
     copybytes(ar, base_ap, gb_text, 0, next);
     ca[cell] = base_ap;

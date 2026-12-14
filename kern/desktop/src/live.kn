@@ -212,7 +212,11 @@
     let mods = load32(packet, 4);
     let x = load32(packet, 8);
     let y = load32(packet, 12);
-    if key == 31 { return restore_editor(mods, x, y); }
+    if key == 31 {
+      let changed = restore_editor(mods, x, y);
+      clear_edits(mods - 1);
+      return changed;
+    }
     if key == 29 {
       if mods < 1 || mods > tb_rows[st_panes] { fail("invalid pane focus"); }
       ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(mods - 1);
@@ -276,14 +280,19 @@
   proc live(resume_) {
     init_carets();
     let base = base_ap;
-    if resume_ == 1 { resume_session(); }
+    live_base = base;
+    if resume_ > 0 { resume_session(); }
+    if resume_ == 2 { resume_changes(); }
     refresh();
     frame_out();
     while receive() == 1 {
       let key = load32(packet, 0);
       if key == 18 { reveal_caret(); }
       if key == 27 { workspace_action(); }
-      if key == 28 { export_session(); }
+      if key == 28 {
+        export_session();
+        if load32(packet, 4) == 1 { export_changes(); }
+      }
       if key == 30 { export_editors(); }
       if key != 18 && key != 27 && key != 28 && key != 30 {
         let before_ = base_ap;
@@ -311,9 +320,10 @@
     base_ap = ap;
     if argc() > 2 {
       let n = arg(2, path);
-      if is(path, n, "--live") || is(path, n, "--resume") {
+      if is(path, n, "--live") || is(path, n, "--resume") || is(path, n, "--resume-edits") {
         var resume_ = 0;
         if is(path, n, "--resume") { resume_ = 1; }
+        if is(path, n, "--resume-edits") { resume_ = 2; }
         index_history();
         return live(resume_);
       }

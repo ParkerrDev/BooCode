@@ -196,7 +196,7 @@ strings in place so a long reply needs only one copy.
 Starter buttons fit one row. Histories are idle,
 unpaged and free of live jobs. The comparisons cover geometry, text widths,
 picks and editor snapshots. They do not establish parity for color, opacity,
-rich text, glyph placement or every label. Edit history,
+rich text, glyph placement or every label. Persistent undo history,
 attachments, quotes, inspector, other pages and popups remain open.
 
 ## Pointer checks
@@ -287,8 +287,28 @@ because `desktop/src/view.rs` inserts the newline programmatically.
 through both batch and live input. It compares every draft, active pane,
 anchor and focus, including reversed multibyte selections, combining
 marks, emoji, two independent stacks and editing after undo. Additional
-checks cover pointer placement, the 128-step limit and malformed keys.
-The captures use the same guarded reference command as the scenes.
+checks cover pointer placement, the 128-step limit, the byte budget,
+malformed keys and nine damaged history blocks. The captures use the
+same guarded reference command as the scenes.
+
+The host requests query 28 with modifier 1 for a workspace change. The
+original length-prefixed session is followed by a second private block
+up to 4,208,744 bytes. Its size and row count precede one entry per
+thread in the original order. Each entry holds a 64-bit thread id, then
+32-bit step count, cursor, run state and byte length, then packed changes.
+Each change has seven 32-bit words followed by removed and inserted text.
+The replacement task checks thread ids and replays both directions in
+scratch space before showing its first frame. Query 28 with modifier 0
+and the original `--resume` path still transfer only current drafts.
+
+The live test reorders threads, replaces an empty pane, opens a split,
+and preserves both stacks and the active typing run on surviving threads.
+A new occupant starts empty. If restoring text would exceed the 256 KiB
+shared draft and update budget, undo or redo stays pending until retried
+with space available. The check fills the budget, frees another editor
+and retries. Closed threads and process restarts discard history. Private
+autosave exports only the current text and selection. Applying a recovered
+draft starts a fresh stack.
 
 ## Offline window
 

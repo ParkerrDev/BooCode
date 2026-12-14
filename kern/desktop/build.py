@@ -34,6 +34,7 @@ FRAGMENTS = (
     "editor",
     "input",
     "workspace",
+    "editor_transfer",
     "measure",
     "live",
 )

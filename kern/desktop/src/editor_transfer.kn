@@ -1,0 +1,125 @@
+  # A second length-prefixed block follows the original session when
+  # requested. All offsets inside a change refer to its own document.
+  proc export_changes() {
+    store32(edit_wire, 4, tb_rows[st_panes]);
+    var p = 8;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let first = r * 129;
+      let size_ = change_at[first+edit_count[r]] - change_at[first];
+      store64(edit_wire, p, u64(pane_thread(r)));
+      store32(edit_wire, p+8, edit_count[r]);
+      store32(edit_wire, p+12, edit_cursor[r]);
+      store32(edit_wire, p+16, edit_run[r]);
+      store32(edit_wire, p+20, size_);
+      copybytes(edit_wire, p+24, changes, change_at[first], size_);
+      p = p + 24 + size_;
+      r = r + 1;
+    }
+    store32(edit_wire, 0, p);
+    write(1, edit_wire, 0, p);
+    return 0;
+  }
+
+  proc take_changes(start, end) {
+    var p = start;
+    while p < end {
+      let got = read(0, edit_wire, p, end - p);
+      if got == 0 { fail("incomplete editor history"); }
+      p = p + got;
+    }
+    return 0;
+  }
+
+  proc edit_boundary(pos, n) {
+    if pos > n || (pos < n && gb_text[pos] >= 128 && gb_text[pos] < 192) {
+      fail("invalid history selection");
+    }
+    return 0;
+  }
+
+  proc check_selection(at, size_, after) {
+    if after == 1 {
+      return edit_boundary(load32(changes, at+24), size_);
+    }
+    edit_boundary(load32(changes, at+16), size_);
+    return edit_boundary(load32(changes, at+20), size_);
+  }
+
+  # Walk each direction from the transferred draft in scratch space.
+  # Before replacing bytes check the span, its content and the current
+  # selection endpoints. Every replacement is already validated UTF-8.
+  proc check_chain(r, redo) {
+    let cell = draft_cell(r);
+    var n = cb[cell];
+    copybytes(gb_text, 0, ar, ca[cell], n);
+    var i = edit_cursor[r] + redo - 1;
+    while i >= 0 && i < edit_count[r] {
+      let at = change_at[r*129+i];
+      edit_boundary(load32(changes, at), n);
+      check_selection(at, n, 1 - redo);
+      n = patch_edit(at, n, redo);
+      if n < 0 || n > len(drafts) { fail("stale editor history"); }
+      check_selection(at, n, redo);
+      i = i + 2 * redo - 1;
+    }
+    return 0;
+  }
+
+  proc import_changes(r, p, size_) {
+    let count = load32(edit_wire, p+8);
+    let cursor = load32(edit_wire, p+12);
+    let run = load32(edit_wire, p+16);
+    if count > 128 || cursor > count || run > 2 ||
+       (run > 0 && (cursor == 0 || cursor != count)) ||
+       size_ > 1048576 + count * 28 { fail("invalid editor history"); }
+    let first = r * 129;
+    let base = change_at[first];
+    copybytes(changes, base, edit_wire, p+24, size_);
+    var i = 0;
+    while i < count {
+      let at = change_at[first+i];
+      if at + 28 > base + size_ { fail("missing editor change"); }
+      let mid = at + 28 + load32(changes, at+4);
+      let end = mid + load32(changes, at+8);
+      if end > base + size_ || utf8(changes, at+28, mid-at-28) != mid ||
+         utf8(changes, mid, end-mid) != end { fail("invalid editor change"); }
+      change_at[first+i+1] = end;
+      i = i + 1;
+    }
+    if change_at[first+count] != base + size_ { fail("trailing editor changes"); }
+    edit_count[r] = count;
+    edit_cursor[r] = cursor;
+    edit_run[r] = run;
+    check_chain(r, 0);
+    return check_chain(r, 1);
+  }
+
+  # resume_session has checked the original block, still in out.
+  # Bind the second block to its thread order, then find surviving
+  # threads by id in the replacement. A new occupant never inherits edits.
+  proc resume_changes() {
+    take_changes(0, 4);
+    let end = load32(edit_wire, 0);
+    if end < 8 || end > len(edit_wire) { fail("invalid editor history size"); }
+    take_changes(4, end);
+    let count = load32(edit_wire, 4);
+    if count != load32(out, 4) { fail("editor history count mismatch"); }
+    var p = 8;
+    var at = 40;
+    var i = 0;
+    while i < count {
+      if p + 24 > end { fail("missing thread history"); }
+      let thread = bitcast_i64(load64(edit_wire, p));
+      if thread != bitcast_i64(load64(out, at)) { fail("editor history thread mismatch"); }
+      let size_ = load32(edit_wire, p+20);
+      if size_ > 1052160 || p + 24 + size_ > end { fail("truncated editor history"); }
+      let r = pane_by_id(thread);
+      if r >= 0 { import_changes(r, p, size_); }
+      p = p + 24 + size_;
+      at = at + 28 + load32(out, at+24);
+      i = i + 1;
+    }
+    if p != end { fail("unexpected editor history"); }
+    return 0;
+  }
