@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../env.sh"
+export TMPDIR="${TMPDIR:-/var/tmp}" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d "$TMPDIR/kern-recovery.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  cd "$here/../.."
+  cargo run --locked --offline --example kern_core_reference_recovery -- "$work/reference"
+  diff -qr "$here/reference" "$work/reference"
+fi
+"$KERN" --json build "$here/session.kn" --io --files --include "$KERN_TREE" -o "$work/session"
+python3 -B "$here/compare.py" "$work"

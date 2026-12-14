@@ -1,0 +1,191 @@
+# Private composer recovery
+
+[session.kn](session.kn) keeps unsent editor text and directed selections
+on this device. It runs as a child of one desktop window. It never opens
+the shared store, changes project drafts, appends a message or dispatches
+a prompt. The desktop can use the pipe API below without linking Rust or
+running Python.
+
+## Build and try it
+
+From the repository root on x86-64 Linux, with a private scratch directory
+outside the checkout, run
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d /var/tmp/p3-recovery.XXXXXXXX)
+bin/guard "$KERN" build kern/recovery/session.kn --io --files --include "$KERN_TREE" -o "$work/session"
+id=0123456789abcdef0123456789abcdef
+printf 'put 0 1 42 0 1 5 0 5\nhello' | bin/guard "$work/session" "$work/private" "$id" desktop 0
+printf 'list\n' | bin/guard "$work/session" "$work/private" "$id" desktop 1
+```
+
+The second process prints
+
+```text
+ready 1 1 1
+rows 1 1
+1 42 0 1 5 0 5
+hello
+```
+
+The five bytes of `hello` have no trailing delimiter. The anchor is at
+the end and the caret at the start.
+
+## Window API
+
+Start `session DIR WORKSPACE CLIENT SLOT` once per window with stdin and
+stdout pipes. Use a dedicated, stable local directory under a trusted
+parent. The last path component must be a real directory without a
+trailing slash. The process creates it if missing. Pass the workspace's
+128-bit ID as 32 lowercase hex digits, preserving leading zeroes. Pass
+`desktop` or `terminal` as the client. The namespaces are independent.
+
+Slot 0 reserves the first free slot from 1 through 16. An explicit slot
+reserves only that slot and fails immediately if occupied. The process
+holds an exclusive lock until exit. Close stdin at a command boundary
+and wait for exit to release it. For a reconnect, request the original
+slot explicitly. Never move to a different slot to retry a failed save.
+
+Read `ready SLOT REV COUNT` before issuing commands. The initial revision
+of an absent snapshot is zero. Send one command at a time. Each header
+is ASCII decimal fields separated by single spaces and terminated by LF,
+with at most 383 bytes before LF. Text immediately follows its header
+as exactly N UTF-8 bytes. Tabs, newlines and carriage returns are data.
+
+| Command | Effect |
+| --- | --- |
+| `list` | Read all editors in snapshot order |
+| `get P T B S` | Read the matching editor, if present |
+| `put REV P T B S A C N` then text | Insert or update one editor, retaining the others |
+| `clear REV P T B S` | Remove just the matching editor |
+| `replace REV COUNT` then COUNT rows | Atomically replace all editors, including parked drafts. Zero rows clears the window |
+
+A row has header `P T B S A C N` and N text bytes.
+
+- P is a positive project ID. T is a thread ID and B the parent ID.
+  Zero means absent. Match all three. For a new conversation (T zero),
+  also match pane number S from 1 through 4. An existing thread can
+  move to another pane without leaving a duplicate.
+- A and C are the anchor and caret, respectively. Both are zero-based
+  UTF-8 byte boundaries in the exact text supplied. Either direction is
+  valid. Send `-1 -1` to default both to the end. Preserve the editor's
+  offsets across display transformations such as rendering chips.
+- An empty `put` keeps an editor with an empty selection. Use `clear`
+  to forget it. Whitespace is preserved.
+
+Reads return `rows REV COUNT` followed by COUNT rows. A miss returns
+zero rows. Writes require the last observed window revision. An accepted
+write returns `ok REV COUNT` after publication and advances the revision
+once, even for a clear of an absent key. The revision survives an empty
+snapshot. A stale request returns `conflict REV COUNT` with the current
+state unchanged. The process has consumed the input and accepts another
+command. Read `list`, keep the local edit and resolve the conflict before
+sending another write. Blindly substituting the new revision can lose
+someone else's edits.
+
+Invalid input, a busy explicit slot, corrupt state or a storage error
+ends the process with status 2 and a diagnostic on stderr. Keep the
+window's in-memory text. Reopen the same slot and read the snapshot
+before retrying. A process can stop after rename but before `ok`.
+In that case compare the observed revision and content with the pending
+save. A missing acknowledgement alone cannot establish failure.
+
+### Autosave
+
+Run `session timer` on a separate pair of pipes for the window's
+[DraftSave](../../src/session/drafts.rs) schedule. Each input line
+`EVENT NOW` uses a nonnegative monotonic millisecond timestamp. The
+response is one integer line giving the remaining delay, -1 for idle
+or 0 for due. Event 1 records an edit, 0 polls, 2 acknowledges a
+successful save and 3 records failure. Schedule a wakeup for the
+returned delay. Checkpoint after 400 ms of quiet or 2 seconds from
+the first edit, whichever arrives first. Failure schedules a 5-second
+retry. A new edit starts a fresh burst after failure. Only acknowledge
+a save for the editor generation actually written. If a newer edit
+arrived in flight, keep it pending.
+
+## Native format and durability
+
+Each window has a KTB1 table named `WORKSPACE.CLIENT.SLOT.ktb`, a
+persistent `.lock` sibling and a temporary `.pending` sibling with the
+same stem. The directory must be mode 0700. All three files must be
+regular, single-link, mode 0600 and owned by the directory owner.
+Final symlinks are rejected. Parent directories and cooperating writers
+must remain trusted and stable. Owner-only permissions do not encrypt
+the contents or protect them from another process running as that user.
+
+The ordered KTB1 columns are
+
+```text
+version workspace client window revision project thread parent pane anchor caret draft
+```
+
+`workspace`, `client` and `draft` are text. All other cells are signed
+64-bit integers. No cell is null. Every row repeats the format version
+1, workspace, client, slot and positive revision. Row zero has zeroes
+in the six editor integers and an empty draft. It keeps the revision
+and scope even after a clear. Each remaining row holds one editor.
+A mismatched identity, unsupported version, invalid checksum, repeated
+key, malformed selection or unexpected layout stops recovery before
+any replacement.
+
+Under the window lock, the task validates and encodes the complete
+candidate in memory. It creates a fresh private staging file in the same
+directory, writes and syncs it, closes it, renames it over the old
+snapshot and syncs the directory. A failed or interrupted save can leave
+an owner-only staging file. Reads ignore it. The next save checks and
+removes it before staging. A corrupt committed file is never silently
+overwritten.
+
+## Rust comparison and limits
+
+[The Rust fixture](../../examples/kern_core_reference_recovery.rs) uses
+the real [Session](../../src/session.rs) reserve, save, load and drop
+operations in two disposable stores, and the product timer source with
+controlled timestamps. The private fixture payload uses Rust `Target`
+and follows [pane matching](../../desktop/src/layout.rs). The existing
+[desktop session](../../desktop/src/session.rs) restores the caret at
+the end. Directed selection and revision checks are native extensions.
+The fixture carries those fields through Rust serialization. Dedicated
+native controls exercise malformed offsets and stale writes.
+
+The window holds at most 68 editors, corresponding to four open and
+64 parked panes. This is a text recovery layer, independent of pane
+layout. It does not restore attachments, quotes, rich marks, queued sends,
+timers, focus or provider state. The terminal namespace has the same
+editor API, without the terminal grid's additional validation. There is
+no legacy session import or desktop hookup in this change. KTB1 text
+rejects NUL. Both expanded draft bytes and the encoded image are bounded
+by 16 MiB. Rust's legacy serialized limit can fit a different amount of
+text. A crash before a checkpoint can still lose the newest edits.
+
+### Checks
+
+Verified against P3 `c04174a` with the Rust fixture at `2f726d4`.
+The shared Kern checkout was at `ae5d6dc` with local changes. The tested
+compiler's SHA-256 was
+`e9c41264b6a21acf9b1e2f54e985933274aeed47a103fa42129fe624506b8b58`.
+This layer needed no Kern compiler or runtime changes.
+
+```sh
+bin/guard cargo test --locked --offline --test workspace -- simultaneous_sessions_and_a_failed_save_preserve_the_first_draft
+bin/guard cargo test --locked --offline --lib -- session::drafts::tests
+bin/guard rustfmt --edition 2024 --check examples/kern_core_reference_recovery.rs
+bin/guard cargo clippy --locked --offline --example kern_core_reference_recovery -- -D warnings
+bin/guard kern/recovery/check --rust
+bin/guard python3 -B tests/boundaries.py
+```
+
+The default check uses frozen data. With `--rust` or inside `kern/verify`
+it also regenerates and compares every file. [compare.py](compare.py)
+checks seven window histories, both exhausted client namespaces, 37
+timing observations, concurrent slot exclusion, stale edits and clears,
+18 invalid requests, four invalid identities, 14 corrupt snapshots,
+three swapped scopes, private file modes and links, revision exhaustion,
+68 editors and the 16 MiB boundary. A child-only file size limit forces
+a short write. A disposable instrumented build is killed after write,
+file sync, close, rename and directory sync. Each restart must return
+the complete old or new two-editor transaction. Physical power loss
+and other platforms have not been tested.
