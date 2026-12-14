@@ -18,13 +18,17 @@ layout Any { start: i64, length: i64, kind: u8 }
 layout Profile { name: Text, command: Text, args: Any, home: Any, usage_file: Any, usage_account: Any }
 layout Wrapped { v: Text }
 
+layout DraftChange { base: i64, live: u8 }
+
 task {
   buf inp[16777216];
   buf out[16777216];
   buf name[64];
   buf pre[16];
-  words fs[40];
-  words fl[40];
+  words fs[170];
+  words fl[170];
+  buf changes: DraftChange[33];
+  var nchanges;
   buf lit[64];
   words ps[32];
   words pe[32];
@@ -1820,6 +1824,157 @@ task {
     return 1;
   }
 
+  proc draft_row(seq,f) {
+    chr(10); o=putnum(out,o,seq); chr(58); piece(fs[f],fl[f]);
+    return 0;
+  }
+
+  # One project with at most one prior live save. A replacement consumes
+  # one sequence for the tombstone and a second for the new body.
+  proc draft_op() {
+    let live=fl[1];
+    let held=field_is(2,put(lit,0,"edit"));
+    var active=0;
+    if count(4)>0 && field_is(2,put(lit,0,"none"))==0 { active=1; }
+    let restore=field_is(0,put(lit,0,"undo"));
+    if restore==1 || field_is(0,put(lit,0,"forget"))==1 {
+      if active==0 || field_is(5,put(lit,0,"retired"))==0 {
+        o=put(out,o,"Undo expired. Reopen project drafts.");
+        return 1;
+      }
+      active=0;
+      if restore==1 {
+        o=put(out,o,"none");
+        draft_row(1+2*held,3);
+        return 1;
+      }
+    }
+    let edit=field_is(0,put(lit,0,"edit"));
+    let save=field_is(0,put(lit,0,"save"));
+    let remove=field_is(0,put(lit,0,"remove"));
+    if edit==1 || remove==1 {
+      if live==0 || field_is(5,put(lit,0,"live"))==0 {
+        o=put(out,o,"Draft changed elsewhere. Save a copy to keep this text.");
+        return 1;
+      }
+    }
+    if (save==1 || edit==1) && fits_text(fs[6],fl[6],131072)==0 { return body_valid(fs[6],fl[6]); }
+    let changed=1-equals_field(fs[6],fl[6],1);
+    if remove==1 || (edit==1 && changed==1) {
+      emit(fs[5],fl[5]); sp(); o=putnum(out,o,edit);
+      if edit==1 { draft_row(3,6); }
+      return 1;
+    }
+    let before=count(7);
+    if before<0 { o=put(out,o,"Invalid draft cursor"); return 1; }
+    if active==1 { o=put(out,o,"retired "); o=putnum(out,o,held); }
+    else { o=put(out,o,"none"); }
+    if save==1 && changed==1 {
+      if live==0 { draft_row(1,6); } else { draft_row(2,6); }
+    }
+    if live>0 && before!=1 { draft_row(1,1); }
+    return 1;
+  }
+
+  # Each group is (sequence, mapped project, id, optional body, family).
+  # Buffer tentative changes until the entire page passes. Pointers are
+  # field indices, including the original row at offset zero.
+  proc remember_draft(base) {
+    borrow var log = changes {
+      log[nchanges].base=base;
+      log[nchanges].live=1;
+    }
+    nchanges=nchanges+1;
+    return 0;
+  }
+
+  proc prior_draft(id) {
+    var i=0;
+    borrow log = changes {
+      while i<nchanges {
+        let key=log[i].base+2;
+        if log[i].live==1 && equals_field(fs[key],fl[key],id)==1 { return i; }
+        i=i+1;
+      }
+    }
+    return -1;
+  }
+
+  proc merge_draft(base) {
+    let id=base+2;
+    let body=base+3;
+    let parent=base+4;
+    if absent(parent)==0 {
+      if absent(body)==1 || hex_field(parent,32)==0 || equals_field(fs[parent],fl[parent],id)==1 {
+        o=put(out,o,"Invalid draft family"); return 0;
+      }
+    }
+    let i=prior_draft(id);
+    if i>=0 {
+      var old=0;
+      borrow log = changes { old=log[i].base; }
+      if count(old+1)!=count(base+1) { o=put(out,o,"Saved draft belongs to another project"); return 0; }
+      if absent(old+3)==1 { return 1; }
+      if equals_field(fs[body],fl[body],old+3)==1 {
+        if absent(parent)==1 || equals_field(fs[parent],fl[parent],old+4)==1 { return 1; }
+        if absent(old+4)==0 { o=put(out,o,"Conflicting draft family"); return 0; }
+      } else {
+        if absent(body)==0 { o=put(out,o,"Conflicting draft contents"); return 0; }
+      }
+      borrow var log = changes { log[i].live=0; }
+    }
+    remember_draft(base);
+    return 1;
+  }
+
+  proc import_page() {
+    var next=count(0);
+    if next<0 || fl[165]>0 { o=put(out,o,"Invalid draft page"); return 0; }
+    var total=0;
+    var b=5;
+    while b<165 && fl[b]>0 {
+      if count(b)<=next || hex_field(b+2,32)==0 { o=put(out,o,"Invalid draft change"); return 0; }
+      if count(b+1)<1 || count(b+1)>2 { o=put(out,o,"Unexpected draft project"); return 0; }
+      if absent(b+3)==0 {
+        let s=fs[b+3]+1;
+        let n=fl[b+3]-1;
+        if fits_text(s,n,131072)==0 {
+          return 1-body_valid(s,n);
+        }
+        total=total+n;
+        if total>393216 { o=put(out,o,"Draft page too large"); return 0; }
+      }
+      if merge_draft(b)==0 { return 0; }
+      next=count(b);
+      b=b+5;
+    }
+    o=putnum(out,o,next);
+    return 1;
+  }
+
+  proc draft_sync() {
+    nchanges=0;
+    if count(1)>0 { remember_draft(0); }
+    if import_page()==0 {
+      nchanges=0;
+      if count(1)>0 { remember_draft(0); }
+    }
+    var i=0;
+    borrow log = changes {
+      while i<nchanges {
+        if log[i].live==1 {
+          let b=log[i].base;
+          chr(10); o=putnum(out,o,i+1); sp();
+          emit(fs[b+1],fl[b+1]); sp(); emit(fs[b+2],fl[b+2]); sp();
+          emit(fs[b+4],fl[b+4]); sp();
+          if absent(b+3)==1 { chr(45); } else { piece(fs[b+3]+1,fl[b+3]-1); }
+        }
+        i=i+1;
+      }
+    }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -1842,6 +1997,8 @@ task {
     if id==19 { return message_action(); }
     if id==20 { return snapshot_title(); }
     if id==21 { return send_grace(); }
+    if id==22 { return draft_op(); }
+    if id==23 { return draft_sync(); }
     return 0;
   }
 
@@ -1872,6 +2029,8 @@ task {
     if is(name,m,"message_action") { id=19; fields=11; }
     if is(name,m,"snapshot_title") { id=20; fields=3; }
     if is(name,m,"send_grace") { id=21; fields=4; }
+    if is(name,m,"draft_op") { id=22; fields=8; }
+    if is(name,m,"draft_sync") { id=23; fields=170; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

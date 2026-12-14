@@ -31,6 +31,8 @@ thousands of cases.
 | `message_action` | `src/branches.rs` point, revise, branch and retry, `src/store.rs` title | 486 |
 | `snapshot_title` | `src/branches.rs` snapshot_branch | 52 |
 | `send_grace` | `src/send_grace.rs` and the countdown decisions in `src/tui/hold.rs` | 324 |
+| `draft_op` | `src/drafts/edit.rs` manage_drafts | 344 |
+| `draft_sync` | `src/drafts.rs` import_drafts and merge | 386 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -65,6 +67,26 @@ No provider runs. The Kern task returns decisions and has no database.
   `SEND_GRACE` with a simulated clock. It projects one event on a pending
   send, including escape, second submit, closed desk and deadline ticks.
   It does not run the TUI, save a session, arm a real timer or dispatch.
+
+## Draft decisions
+
+- `draft_op` projects one operation with zero or one live save and an
+  optional undo. The inputs describe current text, undo kind, prior
+  text, seconds until expiry, target, replacement and list cursor.
+  The ids `live` and `retired` stand in for random keys. Outputs include
+  undo availability, sequence numbers and byte-exact visible text.
+  Tests distinguish expiry at zero, repeated saves, stale targets,
+  invalid edits, forgetting and undoing edits versus removals.
+- `draft_sync` starts with at most one known row and two mapped projects.
+  Its header and up to 33 groups each use five fields (cursor or
+  sequence, project, id, tagged body and family). An empty sequence ends
+  the page. Each new Kern record points into this input. Rejecting a page
+  discards all pending records. The check compares the returned cursor
+  or error and all committed rows, including tombstones, after each case.
+  It covers 32 changes, 384 KiB of text, malformed hex, replay,
+  family upgrades, conflicting parents, ownership, deletion and rollback.
+  The Rust wire decoder constructs private Change fields in the fixture.
+  Project hashing, project discovery and persistent undo are host work.
 
 ## Reference cases
 

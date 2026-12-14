@@ -21,6 +21,17 @@ CONTROLS = [
     ("send_grace", "3000-elapsed", "2999-elapsed"),
     ("send_grace", 'put(lit,0,"escape")', 'put(lit,0,"cancel")'),
     ("send_grace", 'put(lit,0,"submit")', 'put(lit,0,"enter")'),
+    ("draft_op", "count(4)>0", "count(4)>=0"),
+    ("draft_op", "live>0 && before!=1", "live>0 && before!=2"),
+    ("draft_op", "1+2*held", "1+held"),
+    ("draft_op", "save==1 && changed==1", "save==1 && changed==0"),
+    ("draft_sync", "fl[165]>0", "fl[160]>0"),
+    ("draft_sync", "count(b)<=next", "count(b)<next"),
+    ("draft_sync", "total>393216", "total>=393216"),
+    ("draft_sync", "hex_field(parent,32)", "hex_field(parent,31)"),
+    ("draft_sync", "if absent(old+3)==1", "if absent(old+3)==0"),
+    ("draft_sync", "if absent(old+4)==0", "if absent(old+4)==1"),
+    ("draft_sync", "if import_page()==0", "if import_page()==1"),
 ]
 
 

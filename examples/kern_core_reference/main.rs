@@ -16,6 +16,8 @@ use std::{fs, path::Path};
 mod cases;
 mod checks;
 mod conversation;
+mod draft_ops;
+mod draft_sync;
 mod links;
 mod names;
 mod prefs;
@@ -103,6 +105,8 @@ fn main() -> Result<()> {
     fs::create_dir_all(dir)?;
     let mut pieces = vec![(Rule::text("pull_label", 1, pull_label), pull_inputs())];
     conversation::freeze(dir)?;
+    draft_ops::freeze(dir)?;
+    draft_sync::freeze(dir)?;
     pieces.extend(links::pieces());
     pieces.extend(names::pieces());
     pieces.extend(checks::pieces());
