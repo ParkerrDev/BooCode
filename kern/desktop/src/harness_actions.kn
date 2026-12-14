@@ -1,0 +1,45 @@
+  # The store rechecks the displayed choice. A reply shortcut additionally
+  # carries the saved pane, message and revision from that same snapshot.
+  proc harness_write(key, expected, mode, i) {
+    op = putnum(out, put(out, 0, "set-harness "), key);
+    op = putnum(out, put(out, op, " "), expected);
+    op = putnum(out, put(out, op, " "), mode);
+    if i >= 0 {
+      let t = firsts_table;
+      op = putnum(out, put(out, op, " "), int_cell(t, i, column(t, put(name, 0, "thread"))));
+      op = putnum(out, put(out, op, " "), int_cell(t, i, column(t, put(name, 0, "message"))));
+      op = putnum(out, put(out, op, " "), int_cell(t, i, column(t, put(name, 0, "version"))));
+    }
+    return workspace_reply(op);
+  }
+
+  proc harness_switch(id) {
+    let r = row_of(st_messages, msg_col(put(name, 0, "id")), id);
+    if r < 0 { fail("missing switch target"); }
+    let i = first_for(r, id);
+    if i < 0 { fail("missing first request"); }
+    let key = harness_key(firsts_table, i);
+    let current = harness_mode(firsts_table, i, column(firsts_table, put(name, 0, "current")));
+    return harness_write(key, current, 1 - current, i);
+  }
+
+  proc harness_action(shortcut) {
+    if shortcut == 15 || shortcut == 72 { return workspace_reply(put(out, 0, "back")); }
+    if shortcut == 7 { return workspace_reply(put(out, 0, "harness")); }
+    if shortcut == 8 || shortcut == 9 {
+      let key = 10 - shortcut;
+      let current = harness_current(key);
+      return harness_write(key, current, 1 - current, -1);
+    }
+    if shortcut == 0 {
+      let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit >= 0 && nrole[hit] == 1 {
+        if workspace_key(hit, put(name, 0, "harness-back")) == 1 { return workspace_reply(put(out, 0, "back")); }
+        if workspace_key(hit, put(name, 0, "harness-codex-default")) == 1 { return harness_write(2, harness_current(2), 0, -1); }
+        if workspace_key(hit, put(name, 0, "harness-codex-lean")) == 1 { return harness_write(2, harness_current(2), 1, -1); }
+        if workspace_key(hit, put(name, 0, "harness-claude-default")) == 1 { return harness_write(1, harness_current(1), 0, -1); }
+        if workspace_key(hit, put(name, 0, "harness-claude-lean")) == 1 { return harness_write(1, harness_current(1), 1, -1); }
+      }
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

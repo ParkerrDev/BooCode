@@ -316,8 +316,14 @@ needed for the receipt checks.
 
 ### First requests and launch settings
 
-Use these commands with empty stdin. They leave the existing `desktop-view`,
-`begin`, `finish` and `finish-receipt` tables unchanged.
+Use these commands with empty stdin. The writable `desktop-view` adds an
+optional `firsts` table after the existing tables, using the same columns
+as `first-requests`. It covers measured replies in the open panes in
+ascending message ID order, including error replies. The store joins the
+records, versions and effective choices under the same lock as the pane
+snapshot, including during a staged pane change. Unmeasured histories
+omit this table. Plain `workspace` snapshots and the turn commands keep
+their original formats.
 
 | Command after `store DIR` | Result |
 | --- | --- |
@@ -373,6 +379,31 @@ update, a damaged frame and eight interrupted compaction steps. Paired
 synthetic receipts exercise each mode of both harnesses. Their counts
 are test inputs and give no estimate of live token savings. Rendering,
 profile resolution and launching providers remain outside the store.
+
+#### Writable desktop
+
+In a writable workspace, open Settings, Providers or the pane provider
+control, or press Ctrl+H. Choose Harness default or P3 Code lean for
+Codex or Claude Code. The filled choice is current. On this page Ctrl+1
+switches Codex, Ctrl+2 switches Claude Code, Ctrl+R refreshes the choices
+and Escape goes back. A successful save returns to the conversation.
+The desktop passes the expected choice on every save.
+
+The [native view](../desktop/src/harness.kn) shows the exact first-request
+count below each measured reply. It uses the saved launch, even when the
+adjacent button offers that same launch for next time. The button submits
+the thread, message and version along with the expected choice. Reload
+after a conflict. The [transport](../desktop/harness.py) hands the
+existing private editors and undo stacks to the refreshed workspace.
+A failure to reopen the workspace after a successful save leaves the
+choice on disk and the old workspace open.
+
+Run `bin/guard kern/desktop/check` for the [headless tests](../desktop/harness_test.py)
+and the original Rust scenes. The desktop retains its existing 1 MiB
+scene arena, 65536 form cells and 2048 live messages per pane. Measured
+rows share these limits. The check uses synthetic stores, the native
+event pipe and in-memory painting. GTK events, real launches and custom
+profile resolution are outside this check.
 
 ### Explicit project drafts
 

@@ -1,0 +1,152 @@
+  # A caption describes a saved request. Only the adjacent switch reads
+  # today's choice. The sparse table is sorted independently of pane order.
+  proc first_for(r, id) {
+    if firsts_table < 0 { return -1; }
+    let t = firsts_table;
+    let c = column(t, put(name, 0, "message"));
+    var lo = 0;
+    var hi = tb_rows[t];
+    while lo < hi {
+      let mid = (lo + hi) / 2;
+      if int_cell(t, mid, c) < id { lo = mid + 1; } else { hi = mid; }
+    }
+    if lo == tb_rows[t] || int_cell(t, lo, c) != id { return -1; }
+    if int_cell(t, lo, column(t, put(name, 0, "thread"))) !=
+       int_cell(st_messages, r, column(st_messages, put(name, 0, "thread"))) ||
+       int_cell(t, lo, column(t, put(name, 0, "version"))) !=
+       int_cell(st_messages, r, column(st_messages, put(name, 0, "version"))) {
+      fail("stale first request");
+    }
+    return lo;
+  }
+
+  proc harness_key(t, r) {
+    let c = column(t, put(name, 0, "command"));
+    if is_null(t, r, c) == 1 { return 0; }
+    let s = text_s(t, r, c);
+    let n = text_n(t, r, c);
+    if same(s, n, put(name, 0, "claude")) == 1 { return 1; }
+    if same(s, n, put(name, 0, "codex")) == 1 { return 2; }
+    fail("unsupported harness");
+  }
+
+  proc harness_mode(t, r, c) {
+    let value = int_cell(t, r, c);
+    if value != 0 && value != 1 { fail("invalid launch choice"); }
+    return value;
+  }
+
+  proc mode_label(at, lean) {
+    if lean == 1 { return put(ar, at, "P3 Code lean"); }
+    return put(ar, at, "Harness default");
+  }
+
+  proc first_caption(i, id) {
+    if i < 0 { return 0; }
+    let t = firsts_table;
+    let tokens = int_cell(t, i, column(t, put(name, 0, "tokens")));
+    if tokens < 0 || tokens > 100000000 { fail("invalid first request"); }
+    let lean = harness_mode(t, i, column(t, put(name, 0, "lean")));
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "first-request-"), id));
+    full_w(cur);
+    let at = putnum(ar, put(ar, ap, "First request · "), tokens);
+    var end = put(ar, at, " tokens · ");
+    if tokens == 1 { end = put(ar, at, " token · "); }
+    text(0, mode_label(end, lean));
+    nwrap[made] = 1;
+    min_w0(made);
+    shrink(made);
+    return up();
+  }
+
+  proc first_switch(i, id) {
+    if i < 0 || harness_key(firsts_table, i) == 0 { return 0; }
+    let current = harness_mode(firsts_table, i, column(firsts_table, put(name, 0, "current")));
+    button(putnum(ar, put(ar, ap, "harness-switch-"), id));
+    paint_kind[cur] = 2;
+    height(cur, 24);
+    padx(cur, 8);
+    text(0, mode_label(put(ar, ap, "Use "), 1 - current));
+    return up();
+  }
+
+  # A page owns its own renderer. Keep the workspace editors untouched.
+  proc harness_current(key) {
+    let t = harness_table;
+    if tb_rows[t] != 2 || harness_key(t, key - 1) != key { fail("invalid harness list"); }
+    return harness_mode(t, key - 1, column(t, put(name, 0, "lean")));
+  }
+
+  proc harness_option(key, option, active) {
+    var at = put(ar, ap, "harness-codex-");
+    if key == 1 { at = put(ar, ap, "harness-claude-"); }
+    if option == 0 { button(put(ar, at, "default")); }
+    else { button(put(ar, at, "lean")); }
+    center(cur);
+    padx(cur, 10);
+    height(cur, 32);
+    var style = 1;
+    if active == option {
+      paint_kind[cur] = 2;
+      style = 5;
+    }
+    text(style, mode_label(ap, option));
+    return up();
+  }
+
+  proc harness_group(key) {
+    let active = harness_current(key);
+    col();
+    full_w(cur);
+    gap(cur, 6);
+    row();
+    gap(cur, 10);
+    center_y(cur);
+    if key == 2 {
+      text(5, put(ar, ap, "Codex"));
+      text(0, put(ar, ap, "Switch with Ctrl+1"));
+    } else {
+      text(5, put(ar, ap, "Claude Code"));
+      text(0, put(ar, ap, "Switch with Ctrl+2"));
+    }
+    up();
+    row();
+    gap(cur, 4);
+    harness_option(key, 0, active);
+    harness_option(key, 1, active);
+    up();
+    return up();
+  }
+
+  proc harness_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    var margin = 18;
+    if w > 596 { margin = (w - 560) / 2; }
+    let compact = win(put(name, 0, "height")) < 320000;
+    col();
+    keyed(cur, put(ar, ap, "harness-settings"));
+    full_w(cur);
+    full_h(cur);
+    pad(cur, margin, 16, margin, 16);
+    gap(cur, 14);
+    row();
+    full_w(cur);
+    center_y(cur);
+    text(8, put(ar, ap, "Future turns"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "harness-back"));
+    paint_kind[cur] = 2;
+    text(1, put(ar, ap, "Back"));
+    up();
+    up();
+    if !compact {
+      text(1, put(ar, ap, "Harness default runs as installed. P3 Code lean keeps instructions and built-in tools, leaving out MCP servers, plugins, apps and skills."));
+      full_w(made);
+      nwrap[made] = 1;
+    }
+    harness_group(2);
+    harness_group(1);
+    return up();
+  }
