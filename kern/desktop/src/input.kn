@@ -113,10 +113,13 @@
     if index < 0 || index >= count {
       fail("missing turn");
     }
-    let base = 128 * r;
-    let message = mnode[base + turn_index[base + index]];
-    let delta = nfy[message] - nfy[stream_node[r]] - f32(24);
-    let next = scroll_y[r] + snap(delta);
+    let base = 2048 * r;
+    let at = base + turn_index[base + index];
+    var next = history_top[at] - 24 * 64;
+    if history_count[r] <= 32 {
+      let delta = nfy[mnode[at]] - nfy[stream_node[r]] - f32(24);
+      next = scroll_y[r] + snap(delta);
+    }
     offsets[r] = next;
     if next < 0 {
       offsets[r] = 0;

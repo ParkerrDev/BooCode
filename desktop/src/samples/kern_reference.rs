@@ -632,6 +632,138 @@ fn grid_drags(rt: &mut Runtime<Studio>, dir: &Path, size: (u32, u32)) -> Result<
     Ok(())
 }
 
+/// Record the rows intersecting each real conversation after a history change.
+fn visible_rows(rt: &Runtime<Studio>, step: usize, out: &mut String) -> Result<()> {
+    let elements = rt.elements();
+    anyhow::ensure!(elements.len() <= 4096);
+    for pane in rt.state.panes().take(2) {
+        let thread = pane.target.thread.context("missing history")?;
+        let key = format!("thread-{thread}/conversation");
+        let [_, top, _, height] = elements
+            .iter()
+            .take(4096)
+            .find(|e| e.key.as_deref() == Some(&key))
+            .context("conversation")?
+            .rect;
+        let (.., offset) = rt.scroll_offset_f64(&key).context("history offset")?;
+        let offset = (offset * 1000.).round().to_i64().context("offset range")?;
+        let path = format!("/timeline-{thread}/");
+        for e in elements
+            .iter()
+            .take(4096)
+            .filter(|e| e.path.contains(&path))
+        {
+            let Some(id) = e.key.as_deref().and_then(|k| k.strip_prefix("message-")) else {
+                continue;
+            };
+            let [x, y, w, h] = e.rect;
+            if y < top + height && y + h > top {
+                writeln!(
+                    out,
+                    "  {step} {} {offset} {id} {} {} {} {}",
+                    pane.number,
+                    milli(x),
+                    milli(y),
+                    milli(w),
+                    milli(h)
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn long_history(rt: &mut Runtime<Studio>) -> Result<[i64; 2]> {
+    let thread = |n| {
+        rt.state
+            .pane(n)
+            .and_then(|p| p.target.thread)
+            .context("thread")
+    };
+    let ids = [thread(1)?, thread(2)?];
+    let templates = super::dialogue();
+    let mut prepared = Vec::new();
+    for (id, base) in ids.into_iter().zip([1000_i64, 2000]) {
+        let mut messages = Vec::with_capacity(64);
+        for index in 1_i64..=64 {
+            let i = usize::try_from(index.saturating_sub(1) % 2)?;
+            let mut message = templates.get(i).context("message")?.clone();
+            message.id = base.saturating_add(index);
+            message.body = format!("History row {}", message.id);
+            if index % 6 == 0 {
+                message.body.push_str("\nSecond line\nThird line");
+            }
+            messages.push(message);
+        }
+        prepared.push((id, messages));
+    }
+    rt.update(move |s, tx| {
+        for (id, messages) in prepared.into_iter().take(2) {
+            if let Some(h) = s.data.histories.get_mut(&id) {
+                h.messages = messages;
+            }
+            if let Some(read) = s.reading.get_mut(&id) {
+                read.map.visible.clear();
+            }
+        }
+        tx.settle();
+    });
+    rt.frame(0.);
+    rt.settle_all();
+    let [left, right] = ids;
+    rt.update(|_, tx| {
+        tx.scroll_to_instant(format!("thread-{left}/conversation"), 0., 3101.);
+        tx.scroll_to_bottom_instant(format!("thread-{right}/conversation"));
+    });
+    rt.frame(0.);
+    rt.settle_all();
+    rt.frame(0.);
+    Ok(ids)
+}
+
+fn stream_history(rt: &mut Runtime<Studio>, dir: &Path, size: (u32, u32)) -> Result<()> {
+    let [left, right] = long_history(rt)?;
+    save(rt, dir, "history-black", "black", size)?;
+    let mut updates = String::from("table updates {\n  key pane id body\n");
+    let mut visible = String::from("table visible {\n  step pane offset id x y w h\n");
+    visible_rows(rt, 0, &mut visible)?;
+    for (index, (pane, id, body)) in [
+        (1, 1002, "Earlier reply\nMore text\nThird line\nFourth line"),
+        (2, 2064, "Reply in progress\nMore text\nMore text"),
+        (1, 1002, "Short again"),
+        (1, 1064, "Tail\nAnother line"),
+        (2, 2064, "Done"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let thread = if pane == 1 { left } else { right };
+        rt.update(|s, tx| {
+            if let Some(message) = s
+                .data
+                .histories
+                .get_mut(&thread)
+                .and_then(|h| h.messages.iter_mut().take(128).find(|m| m.id == id))
+            {
+                message.body = body.into();
+            }
+            tx.settle();
+        });
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        writeln!(updates, "  25 {pane} {id} {}", cell(Some(body))?)?;
+        visible_rows(rt, index.saturating_add(1), &mut visible)?;
+    }
+    updates.push_str("}\n");
+    visible.push_str("}\n");
+    std::fs::write(
+        dir.join("history-black.updates.kn"),
+        updates + "\n" + &visible,
+    )?;
+    Ok(())
+}
+
 fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, ids) = fixture(&root, theme)?;
@@ -649,6 +781,7 @@ fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> R
         std::fs::write(dir.join(format!("{name}.edits.kn")), edits(&mut rt)?)?;
         save(&mut rt, dir, "edited-black", theme, size)?;
         navigate(&mut rt, dir, size)?;
+        stream_history(&mut rt, dir, size)?;
     }
     Ok(())
 }

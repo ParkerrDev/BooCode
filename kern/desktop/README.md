@@ -6,7 +6,7 @@ out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `bin/guard kern/desktop/check` from the project root to build the Kern task and compare every element's path,
-role, box, tree order and every measured text width in all sixteen scenes.
+role, box, tree order and every measured text width in all seventeen scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
 ## How it works
@@ -14,7 +14,7 @@ It rejects duplicate paths and text ids, malformed inputs and excess history.
 `build.py` assembles the private fragments in `src/` and the font loader
 from `reference/fonts.kn`. The compiler imports the shared Rune sources
 with `--include "$KERN_TREE"`. The build script still selects the used
-parts of the stick, field scroll and line storage files.
+parts of the field scroll and line storage files.
 The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
 in 64ths of a point. `compare.py` rebuilds Rune's element paths from those
@@ -36,6 +36,7 @@ lines and compares the boxes with the reference.
 | `grid.kn` | `grid.rs` | Rows, columns, dividers, tabs and zoom |
 | `pane.kn` | `view.rs` | Headers, conversations, draft welcome, prompt editors and tools |
 | `welcome.kn` | `accounts.rs` | Onboarding header, card and enabled provider rows |
+| `history.kn` | `reading.rs`, Rune scroll anchoring and row windows | Live row measurements, visible range and spacers |
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
@@ -76,6 +77,7 @@ use temporary stores, synthetic conversations and the offscreen renderer.
 | `edited-black` | 2240 by 550 | Both drafts after an editing replay |
 | `tail-black`, `previous-black`, `next-black` | 2240 by 550 | Return to end and turn arrows in the left pane after editing both drafts |
 | `unequal-light`, `clamped-light` | 1500 by 1000 | Four panes after real pointer drags, including both axis limits |
+| `history-black` | 2240 by 550 | Two 64-message timelines, one detached at 3,101 points and one following the tail |
 | `grid-light` | 1500 by 1000 | Four headers, three histories, one blank pane, both divider axes |
 | `tabs-black` | 620 by 700 | Two tabs with pane two active |
 | `zoom-black` | 1420 by 900 | Pane two maximized |
@@ -98,7 +100,7 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
-| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 4,912 boxes and 748 text widths across sixteen complete scenes |
+| Panes, history, maps, drafts and onboarding | `grid.rs`, `view.rs`, `reading.rs`, `minimap.rs`, `accounts.rs` | 7,079 boxes and 985 text widths across seventeen complete scenes |
 
 The pane table holds the draft, optional parent and vertical offset per slot.
 An absent offset means follow the tail. Rune `stick_settle` and `stick_far`
@@ -108,7 +110,7 @@ messages. Mutations check that changing a draft or offset leaves the other
 pane unchanged. The check also exercises 22 state refusals, the 128-message
 boundary, equivalent escapes, malformed reference rows and duplicate paths.
 
-The layout task accepts one to four ordered slots, up to 128 messages
+The full-tree comparison accepts one to four ordered slots, up to 128 messages
 per visible timeline and 4,096 elements across the window. It rejects longer histories before emitting any layout.
 The state file, decoded strings and labels share a 1 MiB arena. The font
 metrics cover the sample characters and elision fits one scalar at a time.
@@ -121,7 +123,7 @@ attachments, quotes, inspector, other pages and popups remain open.
 ## Pointer checks
 
 `hit_test.py` passes just the coordinates from the frozen hit table to the
-Kern task as `table probes` with columns `x y`. It compares all 3,556 hits
+Kern task as `table probes` with columns `x y`. It compares all 5,010 hits
 and misses against Rune, including controls covered by a scroll clip,
 draggable header backgrounds and out-of-window points. Each scene includes
 the floored center of every element with repeated coordinates removed and
@@ -214,7 +216,7 @@ caret height and viewport height in 64ths, with a zero payload length.
 It returns the signed vertical delta in 128ths on its own line. Events
 19 and 20 place or extend the caret at the UTF-8 byte offset in the second
 word. The next two words are the pointer position in logical points.
-The four drafts share 256 KiB of scratch space and compact after each edit.
+Drafts and updated messages share 256 KiB of scratch space and compact after each edit.
 `paint_test.py` draws each scene to a Cairo image in memory and rejects
 blank frames. A twelve-line insertion checks that only the active editor
 scrolls and that returning to the first byte reveals the first line.
@@ -243,10 +245,37 @@ the shared decisions against the full Rust scenes on every run.
   offset per pane and clamps it to the text height. These composers wrap.
   Horizontal `field_shift` belongs with future single-line fields.
 * `virtual_camera` and `virtual_skip` (`de65d6f`) clamp wheel offsets and
-  determine which messages intersect each pane for its turn map. This
-  uses measured boxes, with zero overscan. The reference mounts every
-  message. Deferred mounting needs checks for anchoring across streamed
-  changes in row height.
+  partition measured rows. `stick_candidate` and `stick_settle` (`32937f8`)
+  keep the first visible message at the same point when earlier rows change.
+
+## Live history
+
+The full-tree comparison preserves the Rust reference limit of 128 rows
+per conversation. Live mode uses a measured window above 32 rows, up to
+2,048 ordered positive message ids per pane. At a new width the task sizes
+each bubble separately, reusing its temporary nodes. It caches heights
+in 64ths of a point, builds prefix positions and uses binary searches for
+the viewport and half a viewport of overscan on each side. Two optional
+spacers preserve the omitted extent and the 18-point gaps. The turn map
+can seek to prompts outside this range. Initial measurement and reflow
+are linear in history length. Edits invalidate only the changed height.
+The prefix pass and turn index still scan the history.
+
+Event 25 replaces the body of an existing message and 26 appends a UTF-8
+chunk. Send pane number, message id and zero after the event code. The
+body limit is 65,536 bytes. The live frame header appends each pane's
+vertical offset in slot order in 64ths of a point. Updates are in memory
+and can address a hidden pane. Provider delivery, adding or removing rows,
+paging and retention of interactive state in unmounted bubbles remain open.
+
+`history_test.py` checks the initial mounted paths, order, roles, boxes and
+text widths against the full Rust tree, excluding the range spacers.
+`history-black.updates.kn` records five body changes and 45 visible rows
+across the six snapshots. The replay compares each message id, rectangle
+and scroll offset. A separate synthetic case uses 2,048 prompts on each
+side, bounds the initial mount to 20 messages, changes heights in both
+panes, switches to tabs and back and seeks to the final prompt. Refusals
+cover excess and duplicate rows, invalid pane, wrong thread and bad flags.
 
 ## Kern gaps
 

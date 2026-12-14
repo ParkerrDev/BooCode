@@ -28,7 +28,7 @@ class Window:
 
     def receive(self):
         stream = self.task.stdout
-        count, self.active, self.anchor, self.focus = map(int, stream.readline().split())
+        count, self.active, self.anchor, self.focus, *self.scroll = map(int, stream.readline().split())
         if not 1 <= count <= 4096:
             raise ValueError("bad desktop tree size")
         self.tree = []
@@ -76,7 +76,8 @@ class Window:
 
 @contextmanager
 def connect(scene):
-    cmd = [HERE / "build/desktop", HERE / "reference" / f"{scene}.kn", "--live"]
+    state = scene if isinstance(scene, Path) else HERE / "reference" / f"{scene}.kn"
+    cmd = [HERE / "build/desktop", state, "--live"]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as task:
         try:
             yield Window(task)

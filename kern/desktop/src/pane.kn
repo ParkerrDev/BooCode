@@ -5,14 +5,6 @@
     return putnum(ar, put(ar, ap, "pane-"), n);
   }
 
-  # Text cell c of pane row r into (cell_s, cell_n).
-  proc pane_text(r, end) {
-    let c = column(st_panes, end);
-    cell_s = text_s(st_panes, r, c);
-    cell_n = text_n(st_panes, r, c);
-    return 0;
-  }
-
   # Each stream restores its own offset or follows the end.
   proc stream(pane, thread, ps, pn) {
     col();
@@ -27,15 +19,23 @@
     truncate(cur);
     nscroll[cur] = pane + 1;
     stream_node[pane] = cur;
-    mbase = 128 * pane;
+    mbase = 2048 * pane;
     let tc = column(st_messages, put(name, 0, "thread"));
     let ic = column(st_messages, put(name, 0, "id"));
     mcount = 0;
     turn_counts[pane] = 0;
+    if history_count[pane] > 32 {
+      mcount = history_count[pane];
+      stream_count[pane] = mcount;
+      if tl_w[pane] > f32(0) {
+        mount_history(pane, ps, pn);
+      }
+      return up();
+    }
     var r = 0;
     while r < tb_rows[st_messages] {
       if int_cell(st_messages, r, tc) == thread {
-        if mcount >= len(mid) {
+        if mcount >= 128 {
           fail("too many messages for the timeline");
         }
         bubble(r, ps, pn);
@@ -56,7 +56,7 @@
   # Which messages the first layout shows, as Rust's intersection
   # observers record them for the next frame.
   proc observe(r) {
-    let base = r * 128;
+    let base = r * 2048;
     let top = nfy[stream_node[r]];
     let view = snap(nfh[stream_node[r]]);
     let offset = scroll_y[r];
