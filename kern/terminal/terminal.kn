@@ -1,0 +1,132 @@
+# Offline reader. Only the host owns terminal modes and the resize signal.
+include "text/case.kn"
+# @width@
+task {
+  var dir_n;
+  buf query[1024];
+  var view_fd;
+
+  var thread_table;
+  var messages;
+  var files;
+  var pane_count;
+  var active;
+  var zoom;
+  var columns;
+  var split_rows;
+  var screen_w;
+  var screen_h;
+  var picking;
+  var prefix;
+  var selection;
+  var matches_n;
+  var notice;
+  var quitting;
+  var escape;
+  var paste;
+  var filter_dirty;
+  var needle_n;
+  buf needle[512];
+  words matches[4100];
+  words ids[4];
+  words anchor[4];
+  words before[4];
+  words older[4];
+  words depth[4];
+  words newer[1024];
+  words px[4];
+  words py[4];
+  words pw[4];
+  words ph[4];
+  buf packet[4108];
+  buf frame[4194304];
+  var used;
+  buf page_text[4194304];
+  var page_n;
+
+  words latest[1048576];
+  words prior[1048576];
+  words file_head[1048576];
+  words next_file[1048576];
+  words pull[1048576];
+  var step_n;
+  words thresholds[1280];
+  words advances[1280];
+  words pattern[1024];
+  words fallback[1024];
+  var pattern_n;
+  var matched;
+  words batch[128];
+  words starts[4194306];
+  var rows_n;
+  var first_line;
+  var bottom;
+  buf digits[16];
+  var span_start;
+  var span_size;
+  buf sequence[32];
+  var seq_n;
+  var paste_n;
+  buf paste_end[6];
+  buf pending[4];
+  var pending_n;
+  include "forms/native/log.kn"
+  include "forms/native/keys.kn"
+# @readers@
+# @view@
+# @text@
+# @history@
+# @screen@
+# @keys@
+
+  proc receive(start,n) {
+    var i=start;
+    while i<start+n {
+      let got=read(0,packet,i,start+n-i);
+      if got==0 {
+        if i==0 { return 0; }
+        fail("terminal: incomplete event");
+      }
+      i=i+got;
+    }
+    return 1;
+  }
+
+  proc main() {
+    if argc()<2 || argc()>6 { fail("terminal: choose a store and up to four threads"); }
+    try let n=arg(1,path) else { fail("terminal: invalid store"); }
+    if n==0 || n>4095 { fail("terminal: invalid store"); }
+    dir_n=n;
+    columns=50;
+    split_rows=50;
+    paste_end[0]=27;
+    let stop_n=put(paste_end,1,"[201~");
+    let digit_n=put(digits,0,"0123456789abcdef");
+    if stop_n!=6 || digit_n!=16 { fail("terminal: invalid constants"); }
+    init_width();
+    crc_init();
+    snapshot(1);
+    while receive(0,12)==1 {
+      screen_w=load32(packet,0);
+      screen_h=load32(packet,4);
+      let events=load32(packet,8);
+      if screen_w>65535 || screen_h>65535 || events>4097 { fail("terminal: invalid event"); }
+      if screen_w>512 { screen_w=512; }
+      if screen_h>256 { screen_h=256; }
+      if events==4097 { timeout_escape(); }
+      else {
+        if receive(12,events)!=1 { fail("terminal: missing input"); }
+        var i=12;
+        while i<12+events && quitting==0 { input_byte(packet[i]); i=i+1; }
+      }
+      if picking==1 && filter_dirty==1 { search(); }
+      used=8;
+      if quitting==0 { paint(); }
+      store32(frame,0,used-8);
+      store32(frame,4,escape);
+      write(1,frame,0,used);
+      if quitting==1 { return 0; }
+    }
+    return 0;
+  }
+}
