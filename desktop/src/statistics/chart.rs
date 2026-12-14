@@ -9,8 +9,11 @@ const TOP: f32 = 8.;
 const AXIS: f32 = 56.;
 const TICKS: f64 = 4.;
 const TINY: TextStyle = TextStyle::new(10., 450.);
+/// The most periods a range has: 90 days.
+const MAX_PERIODS: usize = 90;
 
 pub struct Series {
+    pub name: String,
     pub color: Color,
     pub values: Vec<f64>,
 }
@@ -40,29 +43,31 @@ fn y_at(value: f64, top: f64, height: f32) -> f32 {
     TOP + (1. - share) * (height - TOP)
 }
 
-fn plot(c: Colors, series: Vec<Series>, top: f64, ticks: Vec<f64>) -> El {
+fn plot(c: Colors, series: &[Series], top: f64, ticks: Vec<f64>) -> El {
     let grid = c.line.alpha(0.6);
+    // Larger lines first, as T3 draws them, so a small provider stays on top.
+    let mut lines: Vec<(Color, Vec<f64>)> =
+        series.iter().map(|s| (s.color, s.values.clone())).collect();
+    lines.sort_by(|a, b| sum(&b.1).total_cmp(&sum(&a.1)));
     canvas_with(move |[w, h], _| {
         let mut shape = Shape::new();
         for tick in &ticks {
             let y = y_at(*tick, top, h);
             shape = shape.line([0., y], [w, y], 1., LineCap::Butt, grid);
         }
-        for line in &series {
-            let count = line.values.len().saturating_sub(1).max(1);
+        for (color, values) in &lines {
+            let count = values.len().saturating_sub(1).max(1);
             let step = w / count.to_f32().unwrap_or(1.);
-            let points: Vec<[f32; 2]> = line
-                .values
+            let points: Vec<[f32; 2]> = values
                 .iter()
                 .enumerate()
                 .map(|(i, v)| [i.to_f32().unwrap_or(0.) * step, y_at(*v, top, h)])
                 .collect();
-            let mut area = points.clone();
+            let line = super::curve::smooth(&points);
+            let mut area = line.clone();
             area.push([w, h]);
             area.push([0., h]);
-            shape = shape
-                .fill(area, line.color.alpha(0.12))
-                .stroke(points, 2., line.color);
+            shape = shape.fill(area, color.alpha(0.12)).stroke(line, 2., *color);
         }
         shape
     })
@@ -71,17 +76,59 @@ fn plot(c: Colors, series: Vec<Series>, top: f64, ticks: Vec<f64>) -> El {
     .h(HEIGHT)
 }
 
+/// What one period's hover shows, as T3's chart tooltip: each provider's
+/// value, then the total.
+fn readout(series: &[Series], i: usize, period: &str, format: fn(f64) -> String) -> String {
+    let mut parts = vec![super::period_title(period)];
+    let mut total = 0.;
+    for s in series {
+        let value = s.values.get(i).copied().unwrap_or_default();
+        total += value;
+        parts.push(format!("{} {}", s.name, format(value)));
+    }
+    parts.push(format!("Total {}", format(total)));
+    parts.join(" · ")
+}
+
+/// One hover zone per period, centred on its point, over the plot.
+fn zones(c: Colors, series: &[Series], periods: &[String], format: fn(f64) -> String) -> El {
+    let last = periods.len().saturating_sub(1);
+    let mut strip = row().h(HEIGHT);
+    for (i, period) in periods.iter().enumerate().take(MAX_PERIODS) {
+        let weight = if last > 0 && (i == 0 || i == last) {
+            0.5
+        } else {
+            1.
+        };
+        let note = readout(series, i, period, format);
+        strip = strip.child(
+            el().key(format!("usage-chart-{i}"))
+                .grow(weight)
+                .min_w(0.)
+                .h(HEIGHT)
+                .label(note.clone())
+                .help(note)
+                .hover(c.text.alpha(0.05)),
+        );
+    }
+    strip
+}
+
 fn axis(c: Colors, top: f64, ticks: &[f64], format: fn(f64) -> String) -> El {
     let mut labels = el().w(AXIS).h(HEIGHT);
     for tick in ticks.iter().take(9) {
-        let label = if *tick <= 0. { "0".into() } else { format(*tick) };
+        let label = if *tick <= 0. {
+            "0".into()
+        } else {
+            format(*tick)
+        };
         let y = y_at(*tick, top, HEIGHT) - 6.;
-        labels = labels.child(
-            text(label)
-                .font(TINY)
-                .color(c.muted)
-                .pin(None, Some(y), Some(0.), None),
-        );
+        labels = labels.child(text(label).font(TINY).color(c.muted).pin(
+            None,
+            Some(y),
+            Some(0.),
+            None,
+        ));
     }
     labels
 }
@@ -113,17 +160,18 @@ pub fn chart(
             .color(c.muted)
     };
     let last = periods.len().saturating_sub(1);
+    let area = el()
+        .grow(1.)
+        .min_w(0.)
+        .h(HEIGHT)
+        .child(plot(c, &series, top, ticks))
+        .child(zones(c, &series, periods, format).pin(Some(0.), Some(0.), Some(0.), Some(0.)));
     col()
         .key("usage-chart")
         .role("img")
         .label(label)
         .gap(4.)
-        .child(
-            row()
-                .gap(8.)
-                .child(side)
-                .child(plot(c, series, top, ticks)),
-        )
+        .child(row().gap(8.).child(side).child(area))
         .child(
             row()
                 .pl(AXIS + 8.)
@@ -133,6 +181,10 @@ pub fn chart(
                 .child(el().grow(1.))
                 .child(edge(last)),
         )
+}
+
+fn sum(values: &[f64]) -> f64 {
+    values.iter().sum()
 }
 
 #[cfg(test)]
