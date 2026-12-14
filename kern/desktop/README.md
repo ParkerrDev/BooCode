@@ -780,10 +780,11 @@ reads a word-editing warning.
 In a writable workspace, press **Ctrl+M** for the active pane or click
 the model icon immediately to the left of a pane's provider name. The
 adjacent chevron still opens harness settings. The list shows the saved
-provider and offers other enabled Claude and Codex profiles using the
-[accounts support flag](../accounts/README.md#interface). Custom
-definitions say **Save only**. Selecting one saves the choice without
-enabling execution. Ctrl+L manages visibility.
+provider and offers enabled Claude, Codex and OpenCode profiles.
+Built-in presets show **Harness default** or **P3 Code lean**. OpenCode
+uses its default launch. A changed or custom preset marked **Save only**
+can be selected without enabling execution. Sending still requires
+a configured executable. Ctrl+L manages Codex visibility.
 
 Choose a row to review it. **Done** changes an empty idle local thread
 to the provider default. With saved messages, **Hand off** opens a new
@@ -793,6 +794,14 @@ pending handoff moves it on that branch. Choosing its sender shows
 [Rust picker cases](../../desktop/src/handoff/tests.rs). No choice sends
 a prompt. Individual models, effort selection and custom launches stay
 outside this picker.
+
+**Branch** counts all saved messages and files kept locally.
+**Next send** shows the history that would accompany a text request
+right now. Errors are skipped. Up to 32 recent messages can fit
+within a budget of 98,304 bytes. A long message can be shortened. Counts include
+role labels and line breaks and exclude the request headings and your draft.
+Files stay local. A save-only profile shows the same estimate under
+**Text context**. Later edits can change the actual request.
 
 Cancel or Escape returns from review to the list. Back or Escape closes
 the list. Ctrl+M closes either screen. Ctrl+R refreshes choices. After
@@ -806,13 +815,16 @@ name as decimal bytes. Only the confirmed choice emits `assign-provider`.
 
 - `picker-view THREAD PROJECT PROVIDER` checks the originating pane's
   project and provider and reads the [selection](../accounts/README.md#desktop-picker-contract)
-  and candidate rows under one shared lock. Candidate columns are
-  `name version mode preset returning`. Mode 1 means Claude and 2 means
-  Codex. The two bits identify an exact preset and the pending sender.
-- `picker-assign` takes the same arguments as `assign` followed by all
-  one to four pane IDs in saved order. The [native writer](picker_store.kn)
-  checks that order, the thread, history and both profile versions under
-  the exclusive lock. A fork updates its pane in the same KTL1 frame.
+  and [transfer counts](../accounts/README.md#handoff-preview) under one
+  shared lock. The `transfer_preview` row is `messages files shared bytes`.
+  Candidate columns are `name version mode preset returning lean`.
+  Modes 1, 2 and 4 mean Claude, Codex and OpenCode. The remaining bits
+  identify an exact preset, the pending sender and a lean launch.
+- `picker-assign` takes the arguments of `assign`, the four preview
+  counts, the selected lean bit, then one to four pane IDs in saved order.
+  The [native writer](picker_store.kn) checks these values, the thread,
+  history and both profile versions under the exclusive lock. A fork
+  updates its pane in the same KTL1 frame.
   The preview carries the destination ID as a little-endian i64, then a
   little-endian u32 byte count and the writable workspace tables.
 - The [host](picker.py) keeps the workspace alive and changes the selected
@@ -838,6 +850,12 @@ The tests exercise 320, 480 and 1420 point widths, Unicode, 64 profiles,
 hidden and unsupported commands, stale choices and layout, simultaneous
 handoffs, cancellation, a failed renderer, undo and redo in split panes,
 compaction and private recovery. They use offscreen Cairo surfaces.
+The offline watcher verifies an OpenCode preset change and four
+[handoffs compared with Rust](../accounts/reference/transfer.out).
+To compare native view times with a prior picker executable, run
+`bin/guard python3 -B kern/desktop/picker_test.py --measure /path/to/prior/picker`.
+Each history gets four warmup pairs then 50 timed pairs with alternating
+order. Times include process startup and pipes and exclude the renderer.
 GTK window interaction and real provider runs are untested.
 
 ### Crash diagnosis

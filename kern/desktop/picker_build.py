@@ -9,16 +9,16 @@ HERE = Path(__file__).resolve().parent
 
 
 def source():
-    task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"]()
+    task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"](picker=True)
     hooks = [
-        ("  var dir_n;", "  var picker_mode;\n  var picker_panes;\n  var picker_slot;"),
+        ("  var dir_n;", "  var picker_mode;"),
         ("  proc choice_commit(t,thread,version,dest) {", (HERE / "picker_store.kn").read_text()),
         ("    if save==0 { return choice_display(thread,project,version,a,current,action,last,context); }",
          """    if picker_mode==1 {
       return picker_view(thread,project,version,a,current,action,last,context);
     }"""),
         ("    if current!=chosen && action==2 { dest=choice_fork(thread,last,a); }",
-         "    if picker_mode==2 { picker_prepare(thread,current,chosen); }"),
+         "    if picker_mode==2 { picker_check(thread,current,chosen); }"),
         ('    tx_row(put(want,0,"provider_choices"),2,thread);',
          "    if picker_mode==2 && dest!=thread { picker_replace(dest); }"),
         ("    if t<0 || tab_rows[t]==0 {", "    if picker_mode==2 { picker_preview(dest); }"),
@@ -28,7 +28,7 @@ def source():
       picker_mode=1;
       return selection_cmd(number_arg(3),0);
     }
-    if is(want,c,"picker-assign") && argc()>=15 && argc()<=18 {
+    if is(want,c,"picker-assign") && argc()>=20 && argc()<=23 {
       picker_mode=2;
       return selection_cmd(number_arg(3),1);
     }"""),

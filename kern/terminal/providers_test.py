@@ -20,6 +20,9 @@ from launch_test import ENTER, ESC, RELOAD, replace
 from preview_test import text
 from pty_test import window
 
+sys.path.insert(0, str(HERE.parent / "accounts"))
+import transfer_cases as transfer
+
 OPEN, CONFIRM, MENU = B+b"p", b"\x10", b"\x0b"
 CUSTOM = "Café 工作"
 SOURCE = HERE.parent / "accounts/reference/selection.out"
@@ -170,27 +173,6 @@ def controls(root):
     print("terminal providers: viewer, menu, profile settings, paste, resize and separate confirmation")
 
 
-def context(store, units):
-    entries = [(1, 61, "user", "other thread", None)]
-    expected = []
-    for i in range(2, 47):
-        role = "error" if i % 7 == 0 else ("assistant" if i % 2 == 0 else "user")
-        content = f"turn {i}\n"+"猫"*units
-        entries.append((i, 62, role, content, None))
-        if role != "error":
-            expected.append(f"{role}: {content}\n".encode())
-    replace(store, "messages", entries)
-    for name in ("message_versions", "message_citations", "context_versions"):
-        replace(store, name, [])
-    replace(store, "attachments", [(1, 46, "file", "report", "text/plain", 2, b"ok")])
-    parts = []
-    for line in reversed(expected[-32:]):
-        if sum(map(len, parts))+len(line) > 98304:
-            break
-        parts.append(line)
-    return len(parts), b"".join(reversed(parts))
-
-
 def setup_cli(root):
     d.CLI = root / "cli/terminal"
     d.CLI.mkdir(parents=True)
@@ -201,16 +183,8 @@ def setup_cli(root):
 
 
 def delivery(root):
-    child = root / "capture"
-    child.write_text("""#!/usr/bin/env python3
-from pathlib import Path
-import sys
-with Path(__file__).with_name("received").open("xb") as out:
-    out.write(sys.stdin.buffer.read())
-print('{"type":"result","subtype":"success","result":"received"}')
-""")
-    child.chmod(0o700)
-    draft = "new request π\nsecond line".encode()
+    child = transfer.capture(root)
+    draft = transfer.DRAFT.encode()
     for pick, result in ((HOME, b"Reopen with its executable"), (END, b"No terminal launcher")):
         store, private = d.fixture(root, f"unmapped-{len(result)}")
         profiles(store, "add", data=definition(CUSTOM))
@@ -224,17 +198,16 @@ print('{"type":"result","subtype":"success","result":"received"}')
         assert not (root / "received").exists()
         assert saved(private, store)[62][-1].encode() == draft
         no_tickets(store)
-    for units in (3, 1100):
-        store, private = d.fixture(root, f"handoff-{units}", profile="Codex")
-        count, history = context(store, units)
-        assert (count == 32) == (units == 3)
+    for case, count, size, digest in transfer.reference():
+        store, private = d.fixture(root, f"handoff-{case}", profile="Codex")
+        transfer.seed(store, case)
         sample = root / "received"
         with window(d.CLI, *d.args(store, private, child=child)) as w:
             w.screen()
             w.screen(d.paste(draft))
             shown = text(w.screen(OPEN, marker=b"Providers   Thread"))
             assert "Branch   Messages 45   Files 1" in shown, shown
-            assert f"Next send   Messages {count}   Bytes {len(history)}   Files 0" in shown, shown
+            assert f"Next send   Messages {count}   Bytes {size}   Files 0" in shown, shown
             w.screen(ENTER, marker=b"confirm without sending")
             w.screen(CONFIRM, marker=b"Handoff ready")
             assert not sample.exists() and draft not in (store/"log.ktl").read_bytes()
@@ -243,16 +216,14 @@ print('{"type":"result","subtype":"success","result":"received"}')
             w.screen(OPEN, marker=b"Finish sends")
             d.wait(w, b"Completed")
             w.finish(0, QUIT)
-        expected = b"Conversation history for context:\n"+history+b"\nCurrent request:\n"+draft
-        assert sample.read_bytes() == expected
-        sample.unlink()
+        transfer.verify(root, digest)
         detail, = d.rows(store, "transfer_details")
-        assert detail[-3:] == (count, len(history), 0), detail
+        assert detail[-3:] == (count, size, 0), detail
         turn, = d.rows(store, "reply_turns")
         assert turn[2] == 63 and d.rows(store, "messages")[-1][1:4] == (63, "assistant", "received")
         assert len(d.command(store, "table", "attachments", 1).splitlines()) == 3
         assert saved(private, store)[62][-1].encode() == draft
-        print("terminal providers: offline Claude received", count, "messages,", len(history), "bytes and no files")
+        print("terminal providers: offline Claude received", count, "messages,", size, "bytes and no files")
 
 
 def conflicts(root):
@@ -433,7 +404,7 @@ def capacity(root):
 def measure(root):
     for count in (4, 64):
         store, private = d.fixture(root, f"bench-{count}")
-        context(store, 1100)
+        transfer.seed(store, "bytes")
         if count == 64:
             full_list(store)
         opens, moves = [], []

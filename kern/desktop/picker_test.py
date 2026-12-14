@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -15,7 +16,12 @@ from panes_test import check_order, click, fixture, image, point, store
 from picker import Picker
 from recovery import Recovery
 from forms.log import read
-from forms.table import parse
+from forms.storage import decode, encode
+from forms.table import Table, parse
+import delivery_test as delivery
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "accounts"))
+import transfer_cases as transfer
 
 CUSTOM = "Café 工作"
 BACK = ("back", ())
@@ -58,7 +64,7 @@ def draw(scene, w, width, height):
     show = PangoCairo.show_layout
 
     def visible(ctx, layout):
-        if layout.get_text() == CUSTOM:
+        if layout.get_text() == CUSTOM or layout.get_text().startswith(("Branch ·", "Next send ·", "Text context ·")):
             assert not layout.is_ellipsized()
         show(ctx, layout)
 
@@ -72,20 +78,32 @@ def draw(scene, w, width, height):
     assert len(set(surface.get_data().cast("I")[::47])) > 3
 
 
-def review(page, name, heading, confirm):
+def quantity(amount, unit):
+    return f"{amount} {unit}" + ("s" if amount != 1 else "")
+
+
+def review(page, name, heading, confirm, counts=(2, 0, 2, 56), lean=0):
     p = page.window
     repaint(p, click(p, button(p, name)))
     assert heading in labels(p), labels(p)
     assert button(p, confirm) == "picker-confirm"
     assert p.action(18) == IGNORE
-    if confirm == "Hand off":
-        assert any("32 recent messages (96 KiB)" in t for t in labels(p))
-    else:
-        assert not any("32 recent messages" in t for t in labels(p))
+    custom = "Custom profile. Sending is unavailable." in labels(p)
     if name == CUSTOM:
-        assert "Custom profile. Sending is unavailable." in labels(p)
+        assert custom
     result, args = click(p, "picker-confirm")
-    assert result == "assign-provider" and bytes(args[7:]).decode() == name
+    assert result == "assign-provider" and bytes(args[12:]).decode() == name
+    if args[2] == 1:
+        counts = (0, 0, 0, 0)
+        assert not any(t.startswith("Next send") for t in labels(p))
+    else:
+        local, files, shared, size = counts
+        assert f"Branch · {quantity(local, 'message')} · {quantity(files, 'file')}" in labels(p)
+        title = "Text context" if custom else "Next send"
+        assert f"{title} · {quantity(shared, 'message')} · {quantity(size, 'byte')} · 0 files" in labels(p)
+    if not custom:
+        assert ("P3 Code lean" if lean else "Harness default") in labels(p)
+    assert tuple(args[7:12]) == (*counts, lean), args
     return args
 
 
@@ -129,11 +147,16 @@ def handoff(root):
         assert p.action(7) == click(p, "picker-reload") == ("picker-reload", ())
         for size in ((1420, 900), (480, 360), (320, 240)):
             draw(scene, p, *size)
-            assert "Codex" in labels(p) and CUSTOM in labels(p)
-            assert not {"Hidden", "Other", "OpenCode", "ChatGPT", "Brainshell"} & set(labels(p))
+            assert {"Codex", "OpenCode", "Harness default"} <= set(labels(p)), labels(p)
+            assert not {"Hidden", "Other", "ChatGPT", "Brainshell"} & set(labels(p))
+            if CUSTOM not in labels(p):
+                repaint(p, click(p, "picker-next"))
+            assert "Codex · Save only" in labels(p)
             review(page, CUSTOM, f"Hand off to {CUSTOM} on a new branch", "Hand off")
             draw(scene, p, *size)
             repaint(p, click(p, "picker-cancel"))
+            if "Codex" not in labels(p):
+                repaint(p, click(p, "picker-prev"))
             review(page, "Codex", "Hand off to Codex on a new branch", "Hand off")
             repaint(p, p.action(15))
         assert before == image(scene) and state == w.handover()
@@ -230,6 +253,7 @@ def stale(root):
                 assert switched.window.editors() == w.editors()
                 assert switched.window.handover()[40:] == before[40:]
                 assert "Codex default" in labels(switched.window)
+                query(scene, "hide", "OpenCode", "0")
                 with closing(Picker(scene, switched.window.action(50)[1])) as empty:
                     assert any("No other supported" in t for t in labels(empty.window))
                     assert click(empty.window, "picker-back") == BACK
@@ -300,6 +324,116 @@ def competing(root):
         assert not parse(store(scene, "messages", 64).decode()).rows
 
 
+def proof(root):
+    scene = workspace(root, "proof")
+    with connect(scene) as w:
+        edit(w)
+        opening = w.action(50)[1]
+        state = w.handover()
+        with closing(Picker(scene, opening)) as page:
+            choice = review(page, "Codex", "Hand off to Codex on a new branch", "Hand off")
+            for i in range(7, 12):
+                changed = list(choice)
+                changed[i] += 1
+                with refused(scene, w, "changed elsewhere"):
+                    page.apply(state, changed)
+            store(scene, "harness", "codex", "lean")
+            with refused(scene, w, "changed elsewhere"):
+                page.apply(state, choice)
+        with closing(Picker(scene, opening)) as page:
+            assert "P3 Code lean" in labels(page.window)
+            choice = review(page, "Codex", "Hand off to Codex on a new branch", "Hand off", lean=1)
+            path = scene.directory / "attachments.ktb"
+            table = decode(path.read_bytes())
+            next_id = max((r[0] for r in table.rows), default=0) + 1
+            file = (next_id, choice[3], "file", "report", "text/plain", 2, b"ok")
+            path.write_bytes(encode(Table(table.columns, (*table.rows, file))))
+            with refused(scene, w, "changed elsewhere"):
+                page.apply(state, choice)
+        with closing(Picker(scene, opening)) as page:
+            choice = review(page, "Codex", "Hand off to Codex on a new branch", "Hand off",
+                            counts=(2, 1, 2, 56), lean=1)
+            with closing(page.apply(state, choice)) as switched:
+                assert switched.window.record()[1] == w.record()[1]
+    print("picker: refused changed launch settings, file count and all five altered preview fields")
+
+
+def deliver(scene, child, provider, draft):
+    with delivery.session(scene, executable=child, provider=provider) as s:
+        assert s.editor(2).text == draft
+        s.step("attach", "ready", 2)
+        s.step("submit", "held", 2)
+        s.step("now", "starting", 2)
+        accepted = s.poll("accepted", 2)
+        assert s.poll("completed", 2).turn == accepted.turn
+
+
+def opencode(root):
+    scene = delivery.workspace(root, "opencode")
+    draft = 'usage "π"\n'
+    with connect(scene) as w:
+        w.send(29, 2)
+        w.send(14, value=draft)
+        with closing(Picker(scene, w.action(50)[1])) as page:
+            choice = review(page, "OpenCode", "Use OpenCode", "Done")
+            assert choice[6] == 4
+            with closing(page.apply(w.handover(), choice)) as changed:
+                with closing(Recovery(scene, delivery.private(scene), 1)) as rec:
+                    rec.save(changed.window.editors())
+    deliver(scene, delivery.CLIENT.with_name("opencode_fixture.py"), "OpenCode", draft)
+    assert delivery.rows(scene, "messages")[-1][1:4] == (62, "assistant", "final")
+    held = delivery.workspace(root, "opencode-saved")
+    with connect(held) as w:
+        w.send(29, 2)
+        with closing(Picker(held, w.action(50)[1])) as page:
+            choice = review(page, "OpenCode", "Use OpenCode", "Done")
+            query(held, "update", "OpenCode", "0", data=b"=8:OpenCode 8:opencode [3:run] - 11:/usage.json -\n")
+            with refused(held, w, "changed elsewhere"):
+                page.apply(w.handover(), choice)
+        with closing(Picker(held, w.action(50)[1])) as page:
+            assert "OpenCode · Save only" in labels(page.window)
+            choice = review(page, "OpenCode", "Use OpenCode", "Done")
+            assert "Custom profile. Sending is unavailable." in labels(page.window)
+            with closing(page.apply(w.handover(), choice)) as changed:
+                assert changed.window.active == 2
+        with delivery.session(held, executable=delivery.CLIENT.with_name("opencode_fixture.py"),
+                              provider="OpenCode") as s:
+            s.type(draft, 2)
+            s.step("attach", "ready", 2)
+            s.step("submit", "blocked", 2)
+    assert not delivery.rows(held, "reply_turns")
+    print("picker: OpenCode received the draft offline, changed profile remained save only")
+
+
+def requests(root):
+    child = transfer.capture(root)
+    for case, count, size, digest in transfer.reference():
+        scene = delivery.workspace(root, "handoff-" + case, provider="Codex")
+        transfer.seed(scene.directory, case)
+        with connect(scene) as w:
+            w.send(29, 2)
+            w.send(14, value=transfer.DRAFT)
+            with closing(Picker(scene, w.action(50)[1])) as page:
+                draw(scene, page.window, 320, 240)
+                choice = review(page, "Claude", "Hand off to Claude on a new branch",
+                                "Hand off", counts=(45, 1, count, size))
+                draw(scene, page.window, 320, 240)
+                with closing(page.apply(w.handover(), choice)) as changed:
+                    assert changed.window.record()[1] == transfer.DRAFT.encode()
+                    with closing(Recovery(scene, delivery.private(scene), 1)) as rec:
+                        rec.save(changed.window.editors())
+        check_order(scene, 61, 63)
+        assert not (root / "received").exists()
+        assert transfer.DRAFT.encode() not in (scene.directory / "log.ktl").read_bytes()
+        deliver(scene, child, "Claude", transfer.DRAFT)
+        transfer.verify(root, digest)
+        detail, = delivery.rows(scene, "transfer_details")
+        assert detail[-3:] == (count, size, 0), detail
+        assert len(store(scene, "table", "attachments", 1).splitlines()) == 3
+        assert delivery.rows(scene, "messages")[-1][1:4] == (63, "assistant", "received")
+        print(f"picker: {case} matched Rust request with {count} messages, {size} bytes and no files")
+
+
 def unavailable(root):
     scene = workspace(root, "unavailable")
     store(scene, "thread", 1, "Claude", 61)
@@ -313,11 +447,44 @@ def unavailable(root):
                 assert p.action(15) == BACK
 
 
+def measure(root, prior):
+    from statistics import median
+    from time import perf_counter_ns
+
+    current = Path(__file__).parent / "build/picker"
+    for case, count, size, _ in transfer.reference():
+        scene = delivery.workspace(root, case, provider="Codex")
+        transfer.seed(scene.directory, case)
+        args = (scene.directory, "picker-view", "62", "3", "Codex")
+        samples = {"prior": [], "current": []}
+        commands = (("prior", prior), ("current", current))
+        for pair in range(54):
+            for label, program in (commands if pair % 2 else reversed(commands)):
+                start = perf_counter_ns()
+                snapshot = subprocess.run([program, *args], input=b"", capture_output=True,
+                                          check=True, timeout=10).stdout
+                elapsed = perf_counter_ns() - start
+                assert snapshot.startswith(b"table picker {\n")
+                if label == "current":
+                    assert f"\n45 1 {count} {size}\n".encode() in snapshot
+                if pair >= 4:
+                    samples[label].append(elapsed)
+        print(case, "50 picker-view pairs, median ms",
+              *(f"{k} {median(v)/1e6:.3f}" for k, v in samples.items()))
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--measure":
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
+            measure(Path(folder), Path(sys.argv[2]).resolve())
+        sys.exit(0)
     with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
         handoff(Path(folder))
         stale(Path(folder))
         paging(Path(folder))
         competing(Path(folder))
         unavailable(Path(folder))
+        proof(Path(folder))
+        opencode(Path(folder))
+        requests(Path(folder))
     print("picker: handoff, retarget, return, drafts, undo, 64 profiles, stale choices, races and cancellation passed")

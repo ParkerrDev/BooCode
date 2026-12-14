@@ -1,0 +1,67 @@
+  var picker_panes;
+  var picker_slot;
+  var local_messages;
+  var local_files;
+
+# @procedures@
+  # The desktop and terminal show the same history budget as begin. Count
+  # files for the local copy separately. The watcher only carries text.
+  proc transfer_counts(thread) {
+    local_messages=0;
+    local_files=0;
+    var i=0;
+    while i<tab_rows[br_messages] {
+      if integer_at(br_messages,1,i)==thread { local_messages=local_messages+1; }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[br_attachments] {
+      let m=lookup(br_messages,integer_at(br_attachments,1,i));
+      if m>=0 && integer_at(br_messages,1,m)==thread { local_files=local_files+1; }
+      i=i+1;
+    }
+    # Preview the next text request with the same cutoffs as store begin.
+    # These counts exclude the user's private draft and role headers around
+    # the complete context. The per-message role labels are included.
+    if local_messages>0 && turn_context(br_messages,thread,0)<0 { fail("Context unavailable."); }
+    return load_modes(mode_table());
+  }
+
+  proc transfer_mode() {
+    if profile_same(pf[2],pf[2]+pf[3],put(lit,0,"opencode"))==1 { return 4; }
+    return profile_mode();
+  }
+
+  proc transfer_lean(mode) {
+    if mode==1 || mode==2 { return mode_value[mode]; }
+    return 0;
+  }
+
+  proc transfer_preset(mode) {
+    if mode==0 || (mode==4 && (pf[10]==1 || pf[13]==1)) { return 0; }
+    if pf[1]<1 || pf[1]>48 { fail("Invalid profile name."); }
+    copybytes(source_key,0,arena,pf[0],pf[1]);
+    return preset_ok(pf[1]);
+  }
+
+  proc picker_prepare(thread,current,chosen,first,count) {
+    if current==chosen { fail("Choose another supported provider."); }
+    picker_panes=panes_table();
+    check_panes(picker_panes,br_threads);
+    if tab_rows[picker_panes]!=count { fail("Workspace changed. Reload before choosing."); }
+    picker_slot=-1;
+    var i=0;
+    while i<tab_rows[picker_panes] {
+      let id=number_arg(first+i);
+      if integer_at(picker_panes,1,i)!=id { fail("Workspace changed. Reload before choosing."); }
+      if id==thread { picker_slot=i; }
+      i=i+1;
+    }
+    if picker_slot<0 { fail("The selected thread is no longer open."); }
+    return 0;
+  }
+
+  proc picker_replace(dest) {
+    tx_row(put(want,0,"panes"),2,integer_at(picker_panes,0,picker_slot));
+    return tx_integer(dest);
+  }

@@ -1,28 +1,20 @@
   var provider_task;
-  var picker_panes;
-  var picker_slot;
   buf listing[4736];
   buf selection_proof[4736];
   words provider_rows[64];
 
 # @procedures@
   proc provider_candidates(current,sender) {
-    load_modes(mode_table());
     var n=0;
     var i=0;
     while i<definitions {
       load_profile(i);
       if i!=current && disabled_at(i)<0 {
         let at=128+72*n;
-        if pf[1]<1 || pf[1]>48 { fail("Invalid profile name."); }
-        copybytes(source_key,0,arena,pf[0],pf[1]);
-        var mode=profile_mode();
-        if profile_same(pf[2],pf[2]+pf[3],put(lit,0,"opencode"))==1 { mode=4; }
-        var traits_=0;
-        if mode>0 && preset_ok(pf[1])==1 { traits_=1; }
-        if mode==4 && (pf[10]==1 || pf[13]==1) { traits_=0; }
+        let mode=transfer_mode();
+        var traits_=transfer_preset(mode);
         if sender>=0 && br_equal(sender,pf[0],pf[1])==1 { traits_=traits_+2; }
-        if (mode==1 || mode==2) && mode_value[mode]!=0 { traits_=traits_+4; }
+        if transfer_lean(mode)!=0 { traits_=traits_+4; }
         provider_rows[n]=i;
         store64(listing,at,u64(versions_meta[i]));
         store32(listing,at+8,mode);
@@ -42,20 +34,7 @@
   # settings leave the helper. Never pass profile arguments to exec.
   proc provider_list(thread,project,version,a,current,action,last,context) {
     if cl[a]>48 { fail("Unsupported provider name."); }
-    br_attachments=br_table(put(want,0,"attachments"),put(br_columns,0,"id message source name mime bytes content"),35,64);
-    var messages_=0;
-    var files_=0;
-    var i=0;
-    while i<tab_rows[br_messages] {
-      if integer_at(br_messages,1,i)==thread { messages_=messages_+1; }
-      i=i+1;
-    }
-    i=0;
-    while i<tab_rows[br_attachments] {
-      let m=lookup(br_messages,integer_at(br_attachments,1,i));
-      if m>=0 && integer_at(br_messages,1,m)==thread { files_=files_+1; }
-      i=i+1;
-    }
+    transfer_counts(thread);
     store64(listing,0,u64(thread));
     store64(listing,8,u64(project));
     store64(listing,16,u64(version));
@@ -66,14 +45,10 @@
     store32(listing,36,1);
     store64(listing,40,u64(last));
     store64(listing,48,u64(context));
-    # Preview the next text request with the same cutoffs as store begin.
-    # These counts exclude the user's private draft and role headers around
-    # the complete context. The per-message role labels are included.
-    if messages_>0 && turn_context(br_messages,thread,0)<0 { fail("Context unavailable."); }
     store32(listing,120,shared_count);
     store32(listing,124,shared_bytes);
-    store32(listing,56,messages_);
-    store32(listing,60,files_);
+    store32(listing,56,local_messages);
+    store32(listing,60,local_files);
     store32(listing,64,cl[a]);
     copybytes(listing,68,arena,cv[a],cl[a]);
     var sender=-1;
@@ -108,7 +83,7 @@
     if cmpbytes(selection_proof,0,listing,0,size)!=0 { fail("Provider list changed."); }
     let chosen=provider_rows[index];
     load_profile(chosen);
-    picker_prepare(thread,current,chosen);
+    picker_prepare(thread,current,chosen,6,argc()-8);
     var dest=thread;
     if action==2 { dest=choice_fork(thread,last,a); }
     else {

@@ -742,8 +742,12 @@ bin/guard python3 -B tests/boundaries.py
 with the Rust [selection fixture](../accounts/reference/selection.out).
 They check simultaneous confirmations, lost replies, private recovery,
 64 profiles, a changed pane order and a second session's delivery lock.
-Two disposable terminals hand off 45 messages and a file to Claude.
-An offline child checks the actual text request against the preview.
+Four disposable terminals hand off 45 messages and a file to Claude.
+They share the [desktop cases](../accounts/transfer_cases.py) for the
+message limit, byte limit, a single oversized message and an all-error
+history. The preview and the offline child's full input must match the
+[Rust captures](../accounts/reference/transfer.out). Regenerate the
+comparison with `bin/guard kern/accounts/check --check-rust`.
 The test checks the saved transfer counts, reply, original draft
 and retained files separately. It also drops a successful handoff
 acknowledgement and opens the branch before the private copy exists.

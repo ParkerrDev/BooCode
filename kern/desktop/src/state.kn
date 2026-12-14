@@ -8,6 +8,7 @@
     if usage_table >= 0 { usage_tables(); }
     harness_table = find_table(put(name, 0, "harness"));
     picker_table = find_table(put(name, 0, "picker"));
+    transfer_preview = find_table(put(name, 0, "transfer_preview"));
     candidates = find_table(put(name, 0, "candidates"));
     reports_table = find_table(put(name, 0, "reports"));
     firsts_table = find_table(put(name, 0, "firsts"));

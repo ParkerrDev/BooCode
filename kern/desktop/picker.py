@@ -7,6 +7,7 @@ from harness import COMMAND
 from host import Display, HERE, Workspace, deadline
 
 TOOL = HERE / "build/picker"
+PICKER_COMMAND = {**COMMAND, 4: "opencode"}
 
 
 def provider(octets):
@@ -99,12 +100,14 @@ class Picker(Display):
             raise ValueError("Missing provider picker.")
 
     def apply(self, state, args):
-        version, profile, action, last, revision, next_version, mode, *octets = args
-        if (action not in (1, 2, 3) or mode not in COMMAND or not -1 <= profile < 2**63 or
+        version, profile, action, last, revision, next_version, mode, *fields = args
+        counts, octets = fields[:5], fields[5:]
+        if (action not in (1, 2, 3) or mode not in PICKER_COMMAND or not -1 <= profile < 2**63 or
+                len(counts) != 5 or not all(type(i) is int and 0 <= i < 2**63 for i in counts) or
                 not all(type(i) is int and 0 <= i < 2**63 for i in (version, last, revision, next_version))):
             raise ValueError("Invalid provider choice.")
         request = (self.thread, self.project, version, self.current, profile, action, last,
-                   revision, provider(octets), next_version, COMMAND[mode], *self.threads)
+                   revision, provider(octets), next_version, PICKER_COMMAND[mode], *counts, *self.threads)
         with ExitStack() as cleanup:
             with staged(self.scene.directory, request) as (dest, preview):
                 if (action == 2) != (dest != self.thread):

@@ -17,15 +17,16 @@ def procedure(source, name):
     return source[at:source.index("\n  }", at) + 4]
 
 
-def handoff(core):
+def handoff(core, picker):
     # Keep the fork planner's sources, ancestry, files and linked metadata.
-    # Only a fork needs to load attachments, revisions and other copy inputs.
+    # A picker needs the files at preview time. A plain selection can defer them.
     plan = (core / "branch.kn").read_text()
     tables = (core / "branch_tables.kn").read_text()
     loader = procedure(tables, "br_load")
     early = []
-    for field in ("threads", "messages", "branches", "context", "versions", "transfers",
-                  "live", "models", "effort", "speed"):
+    fields = ("threads", "messages", "branches", "context", "versions", "transfers",
+              "live", "models", "effort", "speed")
+    for field in fields + (("attachments",) if picker else ()):
         line, = (line for line in loader.splitlines() if line.startswith(f"    br_{field}=br_table("))
         early.append(line)
     tables = tables.replace(loader, "\n".join([
@@ -47,7 +48,7 @@ def handoff(core):
     return plan
 
 
-def source():
+def source(*, picker=False):
     # Use the same Unicode tables, Final_Sigma, optional fields, argument
     # bounds and built-ins as the legacy reader. Adapt just its arena names.
     core = (HERE.parent / "core/core.kn").read_text()
@@ -69,10 +70,13 @@ def source():
     # Keep the ordinary store entry points so a host can use this binary
     # for both the profile commands and the existing store operations.
     planner = HERE.parent / "core"
+    fields, preview = "", ""
+    if picker:
+        fields, preview = (HERE / "transfer.kn").read_text().split("# @procedures@")
     hooks = (
-        ("  var dir_n;", (HERE / "fields.kn").read_text() + (planner / "branch_state.kn").read_text()),
+        ("  var dir_n;", (HERE / "fields.kn").read_text() + (planner / "branch_state.kn").read_text() + fields),
         ("  proc main() {", "\n".join([(HERE / "record.kn").read_text(), helpers,
-                                         (HERE / "profiles.kn").read_text(), handoff(planner),
+                                         (HERE / "profiles.kn").read_text(), handoff(planner, picker), preview,
                                          (HERE / "selection.kn").read_text()])),
         ("    var cmd=0;", """    if is(want,c,"selection") && argc()==4 { return selection_cmd(number_arg(3),0); }
     if is(want,c,"assign") && argc()==14 { return selection_cmd(number_arg(3),1); }

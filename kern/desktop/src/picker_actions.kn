@@ -33,6 +33,11 @@
     op = putnum(out, put(out, op, " "), picker_value(put(name, 0, "revision")));
     op = putnum(out, put(out, op, " "), candidate_value(r, put(name, 0, "version")));
     op = putnum(out, put(out, op, " "), candidate_value(r, put(name, 0, "mode")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "messages")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "files")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "shared")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "bytes")));
+    op = putnum(out, put(out, op, " "), candidate_value(r, put(name, 0, "lean")));
     return picker_reply(candidate_name(r));
   }
 

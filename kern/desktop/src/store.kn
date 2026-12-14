@@ -26,6 +26,7 @@
   var usage_size;
   var harness_table;
   var picker_table;
+  var transfer_preview;
   var candidates;
   var picker_choice;
   var picker_start;

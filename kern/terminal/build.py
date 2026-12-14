@@ -148,7 +148,7 @@ def rewind_task(root, binary):
 def provider_task(root, binary):
     # Use the very same selection, handoff and atomic pane replacement as
     # the desktop. Only this private helper speaks the terminal protocol.
-    task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"]()
+    task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"](picker=True)
     fields, logic = (HERE / "provider_store.kn").read_text().split("# @procedures@")
     guard = (HERE / "rewind_guard.kn").read_text()
     fields += guard[:guard.index("  proc quiet_slot(")]
@@ -157,16 +157,8 @@ def provider_task(root, binary):
     locks = (section(private, "  proc safe(", "  proc reserve(")
              + section(guard, "  proc quiet_slot(", "  proc quiet_workspace("))
     snapshot = section(send, "  proc cell(", "  proc num(") + section(send, "  proc scope_check(", "  proc load_text(")
-    panes = section((HERE.parent / "desktop/picker_store.kn").read_text(),
-                    "  proc picker_prepare(", "  # The transaction is already")
-    # Any enabled profile can be saved. Execution still uses the watcher.
-    panes = change(panes, "current==chosen || profile_mode()==0", "current==chosen")
-    panes = change(change(panes, "argc()-14", "argc()-8"), "number_arg(14+i)", "number_arg(6+i)")
     task = change(task, "  var dir_n;", fields.replace("metadata", "slot_meta") + "  var dir_n;")
-    helper = snapshot.replace("cell(", "slot_cell(") + locks.replace("metadata", "slot_meta") + panes
-    # The preview already includes the full file table, including bytes.
-    file_row, = (line for line in task.splitlines() if line.startswith("    br_attachments=br_table("))
-    task = change(task, file_row, "    if provider_task==0 { " + file_row.strip() + " }")
+    helper = snapshot.replace("cell(", "slot_cell(") + locks.replace("metadata", "slot_meta")
     at = logic.index("  proc provider_decision(")
     task = change(task, "  proc choice_commit(", helper + logic[:at] + "\n  proc choice_commit(")
     task = change(task, "  proc selection_cmd(", logic[at:] + "\n  proc selection_cmd(")

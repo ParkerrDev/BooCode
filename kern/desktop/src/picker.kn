@@ -4,6 +4,12 @@
     return int_cell(picker_table, 0, column(picker_table, n));
   }
 
+  proc picker_count(n) {
+    let t = transfer_preview;
+    if t < 0 || tb_rows[t] != 1 { fail("missing transfer preview"); }
+    return int_cell(t, 0, column(t, n));
+  }
+
   proc candidate_value(r, n) {
     return int_cell(candidates, r, column(candidates, n));
   }
@@ -14,6 +20,11 @@
     return a;
   }
 
+  proc picker_launch(r, at) {
+    if candidate_value(r, put(name, 0, "lean")) == 1 { return put(ar, at, "P3 Code lean"); }
+    return put(ar, at, "Harness default");
+  }
+
   proc picker_option(r) {
     let a = candidate_name(r);
     button(putnum(ar, put(ar, ap, "picker-option-"), r + 1));
@@ -22,18 +33,19 @@
     height(cur, 36);
     let mode = candidate_value(r, put(name, 0, "mode"));
     let mark = ap;
-    if mode == 1 { ap = put(ar, ap, "Claude"); } else { ap = put(ar, ap, "Codex"); }
-    provider_mark(mark, ap - mark, 18);
+    if mode == 4 { ap = put(ar, ap, "OpenCode"); }
+    else { if mode == 1 { ap = put(ar, ap, "Claude"); } else { ap = put(ar, ap, "Codex"); } }
+    let mark_n = ap - mark;
+    provider_mark(mark, mark_n, 18);
     text_at(2, ca[a], cb[a]);
     truncate(made);
     min_w0(made);
     shrink(made);
     grow(made);
     if candidate_value(r, put(name, 0, "preset")) == 0 {
-      if mode == 1 {
-        usage_text(0, put(ar, ap, "Claude · Save only"));
-      } else { usage_text(0, put(ar, ap, "Codex · Save only")); }
-    } else { usage_text(0, put(ar, ap, "Default")); }
+      let at = copy_at(ap, mark, mark_n);
+      usage_text(0, put(ar, at, " · Save only"));
+    } else { usage_text(0, picker_launch(r, ap)); }
     return up();
   }
 
@@ -42,6 +54,31 @@
     full_w(made);
     nwrap[made] = 1;
     return 0;
+  }
+
+  proc picker_items(at, count, kind) {
+    var end = putnum(ar, at, count);
+    if kind == 1 { end = put(ar, end, " message"); }
+    if kind == 2 { end = put(ar, end, " file"); }
+    if kind == 3 { end = put(ar, end, " byte"); }
+    if count != 1 { end = put(ar, end, "s"); }
+    return end;
+  }
+
+  proc picker_summary(preset) {
+    let rows_ = picker_count(put(name, 0, "messages"));
+    let files_ = picker_count(put(name, 0, "files"));
+    let shared_rows = picker_count(put(name, 0, "shared"));
+    let bytes_ = picker_count(put(name, 0, "bytes"));
+    if rows_ < 1 || files_ < 0 || shared_rows < 0 || shared_rows > 32 || shared_rows > rows_ ||
+       bytes_ < 0 || bytes_ > 98304 { fail("invalid transfer preview"); }
+    let branch = picker_items(put(ar, ap, "Branch · "), rows_, 1);
+    picker_note(1, picker_items(put(ar, branch, " · "), files_, 2));
+    var label = put(ar, ap, "Next send · ");
+    if preset == 0 { label = put(ar, ap, "Text context · "); }
+    let count = picker_items(label, shared_rows, 1);
+    let amount = picker_items(put(ar, count, " · "), bytes_, 3);
+    return picker_note(1, put(ar, amount, " · 0 files"));
   }
 
   proc picker_review(r, action) {
@@ -53,15 +90,13 @@
     at = copy_at(at, ca[a], cb[a]);
     if action == 2 { at = put(ar, at, " on a new branch"); }
     picker_note(5, at);
-    if action == 1 { picker_note(1, put(ar, ap, "Use the provider default and keep the draft in this pane.")); }
-    if action == 2 { picker_note(0, put(ar, ap, "The original thread stays in your history.")); }
-    if action > 1 && returning == 0 {
-      picker_note(0, put(ar, ap, "Your next send shares up to 32 recent messages (96 KiB) and the files in your draft."));
-    }
+    let preset = candidate_value(r, put(name, 0, "preset"));
+    if action == 1 { picker_note(1, put(ar, ap, "Your draft stays in this pane.")); }
+    if action == 2 { picker_note(0, put(ar, ap, "The original stays in your history.")); }
     if returning == 1 { picker_note(0, put(ar, ap, "Cancel the pending handoff and keep this branch.")); }
-    if candidate_value(r, put(name, 0, "preset")) == 0 {
-      picker_note(0, put(ar, ap, "Custom profile. Sending is unavailable."));
-    }
+    if action > 1 { picker_summary(preset); }
+    if preset == 0 { picker_note(0, put(ar, ap, "Custom profile. Sending is unavailable.")); }
+    else { picker_note(0, picker_launch(r, ap)); }
     usage_line(36);
     gap(cur, 8);
     leaf(0);
@@ -93,7 +128,7 @@
     gap(cur, 6);
     if picker_choice > 0 {
       if h >= 320 {
-        pad(cur, margin, (h - 172) / 2, margin, 10);
+        pad(cur, margin, (h - 224) / 2, margin, 10);
         gap(cur, 12);
       }
       picker_review(picker_choice - 1, action);

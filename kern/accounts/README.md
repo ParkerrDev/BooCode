@@ -165,6 +165,22 @@ lock the writer checks these fields, the project, saved name, current
 profile version, action and requested profile name, version, command and
 visibility. Changes to unrelated profiles do not invalidate the choice.
 
+## Handoff preview
+
+The [desktop](../desktop/README.md#choose-a-provider) and
+[terminal](../terminal/README.md) add [shared Slop procedures](transfer.kn)
+to their own picker builds. They count saved messages and attachments
+on the selected thread. They call the store's text request builder with
+an empty draft to count the history a new turn would include. The preview
+excludes the private composer and file contents. The native helper reads
+the local attachment table to count file records.
+
+A choice is a separate action from sending. Both interfaces check the pane
+order and the reviewed selection under an exclusive lock before committing
+a replacement. The desktop checks the selected launch mode and both sets
+of counts. The terminal checks the entire list. A later send validates
+the destination again and builds its request from the current conversation.
+
 ## Storage and limits
 
 The five Rust built-ins are implicit at version zero until the first
@@ -220,8 +236,8 @@ includes the native tests.
 [Picker tests](selection_test.py) compare 15 tables with the
 [frozen results](reference/selection.out) of an isolated
 [Rust example](../../examples/store_reference_selection.rs), with and
-without compaction after each call. Both Rust commands above cover both
-examples. Cases include a Unicode profile, hidden choices, restoring a
+without compaction after each call. Both Rust commands above include the
+selection example. Cases include a Unicode profile, hidden choices, restoring a
 built-in, a revised reply with a citation, an attached prompt, retargeting
 and returning to the sender. Additional checks cover missing and updated
 definitions, blocked execution, same-name resets, version exhaustion,
@@ -232,3 +248,12 @@ in a handoff compaction. Inspection skips attachment contents. A fork
 requires all copy tables and must fit the existing 16 MiB transaction
 and store memory limits. Desktop integration and custom execution remain
 outside this command.
+
+The [Rust handoff example](../../examples/store_reference_transfer.rs)
+switches a disposable Codex conversation to a local echo executable.
+It records the actual request and the store's transfer row for four
+histories. The [paired tests](transfer_cases.py) keep only the counts
+and SHA-256 of each request in [transfer.out](reference/transfer.out).
+Run `bin/guard kern/accounts/check --check-rust` to verify these values.
+The desktop and terminal tests each send the same draft through an
+offline child and compare its input with the frozen digest.
