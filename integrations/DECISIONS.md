@@ -29,7 +29,7 @@ embedded in the bundle.
 | ParkerrDev/elevate-mcp | `a44dbb5c97472f90620c438610ec30abd5c32632` | Protocol adapter to the installed broker. No privileged implementation copied. |
 | ParkerrDev/chatgpt-agent | `eeed65976611ec6b173535f8a6c83c0efa988e7a` | Rust offline turn extraction and a provider for the installed chat helper. |
 | ParkerrDev/agent-browser | `45c0bf4c288f7f33dd99f3707564b5f0cc8135a0` | Native framing and tests in a separately permissioned extension. |
-| ParkerrDev/agent-workspace | `b9b5bc9e5cf7f287562d3c4c9832aed4ac105652` | Desk and window controls shared with dot-code. MIT notice in workspace/LICENSE. |
+| ParkerrDev/agent-workspace | `b9b5bc9e5cf7f287562d3c4c9832aed4ac105652` | Desk and window controls shared with dot-code, now ported to Rust in `src/agent_workspace`. The desk configuration stays here. MIT notice in workspace/LICENSE. |
 | ParkerrDev/shared-workspaces | `b9a31f054d588cda38b380e6b0c0763bea4d6ed8` | Layout, keybindings, reversible installer and tests. MIT notice in shared/LICENSE. |
 | TheSethRose/browser-control | `ccc45a17065eacf2fc56fa1cb7e07036c766e499` | Adapted control character, prompt marker and payment number sanitizers from src/safety.ts. MIT notice in browser/LICENSE. |
 

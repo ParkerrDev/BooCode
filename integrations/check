@@ -9,7 +9,6 @@ node browser/tests/popup.mjs
 node browser/tests/extension.mjs
 if [ "$(uname -s)" = Linux ]; then
   bash shared/tests/run.sh
-  bash -n workspace/bin/agent-ws
 fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -19,7 +18,9 @@ bundle="$stage/integration bundle"
 python3 -B lazy/tests/starting.py "$bundle/run"
 python3 -B lazy/tests/profiles.py "$bundle/run"
 HOME="$stage" "$bundle/run" sync status
-"$bundle/run" workspace help >/dev/null
+# The CLI runs the workspace itself and reads the bundled desk configuration.
+test -f "$bundle/workspace/hypr/desk.lua"
+if "$bundle/run" workspace help 2>/dev/null; then exit 1; fi
 python3 -B browser/tests/host.py "$bundle"
 
 cat >"$stage/elevate" <<'SH'
