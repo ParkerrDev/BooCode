@@ -9,7 +9,7 @@ import tempfile
 cli = Path(sys.argv[1]).resolve(strict=True)
 source = Path(sys.argv[2] if len(sys.argv) > 2 else 'omarchy/crash/omarchy-notification-send')
 
-with tempfile.TemporaryDirectory() as folder:
+with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
     home = Path(folder)
     tools = home/'.local/bin'
     tools.mkdir(parents=True)
@@ -65,10 +65,33 @@ with tempfile.TemporaryDirectory() as folder:
     workspace = home / 'store with spaces'
     workspace.mkdir()
     env['P3_KERN_WORKSPACE'] = str(workspace)
+    env['PBRAINCODE_HOME'] = str(home / 'state')
+    original = call(app, 'inbox', 'list')
     facts = ['843', 'app --test', '/opt/example/file name', 'SIGABRT']
     routed = call(route, 'Crash', '--exec', 'omarchy-agent-crash', *facts)
     assert routed == ['Crash', '--exec', str(desktop), '--workspace', str(workspace), '--diagnose', *facts]
     assert call(route, 'other', '--exec', 'keep') == ['other', '--exec', 'keep']
+    # An opted-in workspace never falls back to a second capture,
+    # including when build/store is unavailable or fails.
+    assert call(app, 'inbox', 'list') == original
+    writer = tools / 'build/store'
+    writer.parent.mkdir()
+    writer.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > "$HOME/attempt"\nexit 2\n')
+    writer.chmod(0o700)
+    assert call(route, 'Crash', '--exec', 'omarchy-agent-crash', *facts) == routed
+    attempt = home / 'attempt'
+    assert attempt.read_bytes().decode().split('\0') == [str(workspace), 'capture-crash', '843',
+                                                       facts[2], facts[3], '']
+    assert call(app, 'inbox', 'list') == original
+    attempt.unlink()
+    # Existing relative paths are not opt-ins, even in the working directory.
+    env['P3_KERN_WORKSPACE'] = workspace.name
+    alert(846, '/opt/example/relative workspace')
+    env['P3_KERN_WORKSPACE'] = str(workspace)
+    env['P3_KERN_DESKTOP'] = str(desktop.relative_to(home))
+    alert(847, '/opt/example/relative executable')
+    assert not attempt.exists()
+    assert len(json.loads(call(app, 'inbox', 'list')[0])) == 4
     env['P3_KERN_DESKTOP'] = 'missing'
     alert(843, '/opt/example/bad executable')
     print('PASS the click puts Omarchy\'s crash prompt and its logs in a draft, records stay local')

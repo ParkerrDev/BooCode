@@ -9,7 +9,7 @@ import subprocess
 
 from host import HERE, Display, Workspace
 from catalog import Catalog
-from diagnose import diagnose_report, open_draft, prompt, reports_page
+from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
 from revision import Revision
 from usage import usage_page
@@ -451,10 +451,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             future = worker.submit(usage_page, scene, *args)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
             return True
-        if name == "reports":
+        if name in ("reports", "dismiss-report"):
             busy = True
             area.set_cursor_from_name("progress")
-            future = worker.submit(reports_page, scene)
+            if name == "dismiss-report":
+                future = worker.submit(dismiss_report, scene, args)
+            else:
+                future = worker.submit(reports_page, scene)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
             return True
         if name == "diagnose":

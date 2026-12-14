@@ -80,6 +80,21 @@ def reports_page(scene):
     return Display(scene, page=(HERE / "catalog.kn").read_bytes() + table)
 
 
+def dismiss_report(scene, target):
+    """Close exactly the reviewed occurrence count, then load a new list."""
+    if (not scene.editable or len(target) != 2 or any(type(x) is not int for x in target)
+            or not 0 < target[0] < 2**63 or not 0 < target[1] < 2**31):
+        raise ValueError("Choose a local report.")
+    ident, count = target
+    raw = query(scene, "dismiss-incident", ident, count)
+    if raw != f"id occurrences\n{ident} {count}\n".encode():
+        raise ValueError("Could not confirm dismissal. Reload Reports.")
+    try:
+        return reports_page(scene)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise ValueError("Report dismissed locally. Reload Reports to refresh the list.") from error
+
+
 def diagnose_report(scene, window, target):
     if not scene.editable or len(target) != 5 or any(type(x) is not int for x in target):
         raise ValueError("Choose a local report.")

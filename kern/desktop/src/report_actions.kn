@@ -15,12 +15,20 @@
       if reports_start < 0 { reports_start = 0; }
       return workspace_reply(put(out, 0, "redraw"));
     }
-    let id = workspace_id(hit, put(name, 0, "report-"));
+    let dismiss_id = workspace_id(hit, put(name, 0, "dismiss-report-"));
+    var id = dismiss_id;
+    if dismiss_id == 0 { id = workspace_id(hit, put(name, 0, "report-")); }
     if id < 1 { return workspace_reply(put(out, 0, "ignore")); }
     let r = row_of(reports_table, column(reports_table, put(name, 0, "id")), id);
     if r < reports_start || r >= reports_start + reports_size { fail("unknown report"); }
+    let count = report_number(r, put(name, 0, "occurrences"));
+    if dismiss_id > 0 {
+      if report_can_dismiss(r) == 0 { return workspace_reply(put(out, 0, "ignore")); }
+      op = putnum(out, put(out, 0, "dismiss-report "), id);
+      return workspace_reply(putnum(out, put(out, op, " "), count));
+    }
     op = putnum(out, put(out, 0, "diagnose "), id);
-    op = putnum(out, put(out, op, " "), report_number(r, put(name, 0, "occurrences")));
+    op = putnum(out, put(out, op, " "), count);
     op = putnum(out, put(out, op, " "), report_number(r, put(name, 0, "last_seen")));
     op = putnum(out, put(out, op, " "), report_number(r, put(name, 0, "pid")));
     return workspace_reply(putnum(out, put(out, op, " "), report_number(r, put(name, 0, "status"))));

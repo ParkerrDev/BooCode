@@ -1,5 +1,5 @@
-  # The current page is an immutable local snapshot. Only Reload reads
-  # changes from another window. The store rechecks the selected row.
+  # Page through an immutable snapshot. Reload or a successful dismissal
+  # replaces the list. The store rechecks the selected row on each action.
   proc report_number(r, length_) {
     return int_cell(reports_table, r, column(reports_table, length_));
   }
@@ -17,29 +17,47 @@
     return end;
   }
 
-  proc report_line(r) {
+  proc report_can_dismiss(r) {
+    let status = report_number(r, put(name, 0, "status"));
+    if status == 1 || status == 3 { return 1; }
+    return 0;
+  }
+
+  proc report_line(r, line_height) {
     let id = report_number(r, put(name, 0, "id"));
     let pid = report_number(r, put(name, 0, "pid"));
     let count = report_number(r, put(name, 0, "occurrences"));
     if id < 1 || pid < 0 || count < 1 { fail("invalid report identity"); }
-    usage_line(62);
+    usage_line(line_height);
     gap(cur, 12);
     col();
     min_w0(cur);
     grow(cur);
     shrink(cur);
     gap(cur, 2);
-    let title = report_label(ap, r, put(name, 0, "component"));
-    let source = report_label(put(ar, title, " · "), r, put(name, 0, "source"));
-    usage_text(5, putnum(ar, put(ar, source, " · ×"), count));
+    # Keep the reviewed count visible even when a long title is clipped.
+    let times = putnum(ar, put(ar, ap, "×"), count);
+    let title = report_label(put(ar, times, "  "), r, put(name, 0, "component"));
+    usage_text(5, report_label(put(ar, title, " · "), r, put(name, 0, "source")));
     truncate(made);
     text(0, report_label(ap, r, put(name, 0, "symptom")));
     truncate(made);
     up();
+    let stacked = line_height == 68;
+    if stacked { col(); gap(cur, 4); }
     button(putnum(ar, put(ar, ap, "report-"), id));
+    if stacked { height(cur, 30); center(cur); }
     paint_kind[cur] = 2;
     usage_text(1, put(ar, ap, "Diagnose with AI"));
     up();
+    if report_can_dismiss(r) == 1 {
+      button(putnum(ar, put(ar, ap, "dismiss-report-"), id));
+      if stacked { height(cur, 30); center(cur); }
+      paint_kind[cur] = 2;
+      usage_text(0, put(ar, ap, "Dismiss locally"));
+      up();
+    }
+    if stacked { up(); }
     return up();
   }
 
@@ -50,7 +68,9 @@
     if w > 808 { margin = (w - 784) / 2; }
     let count = tb_rows[reports_table];
     if count > 100 { fail("too many reports"); }
-    reports_size = (h - 104) / 62;
+    var line_height = 62;
+    if w < 520 { line_height = 68; }
+    reports_size = (h - 104) / line_height;
     if reports_size < 1 { reports_size = 1; }
     if reports_size > 16 { reports_size = 16; }
     if reports_start >= count { reports_start = 0; }
@@ -75,7 +95,7 @@
     }
     var r = reports_start;
     while r < count && r < reports_start + reports_size {
-      report_line(r);
+      report_line(r, line_height);
       r = r + 1;
     }
     if reports_start > 0 || r < count {

@@ -10,10 +10,11 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from diagnose import diagnose_report, prompt, query, reports_page
+from diagnose import diagnose_report, dismiss_report, prompt, query, reports_page
 from diagnose_test import INFO, LIST, journal, refused
 from harness_test import draw
 from host import HERE, Workspace, connect
+from paint import PangoCairo
 from panes_test import click, fixture, image, point, store
 from forms.log import read
 from forms.storage import decode, encode
@@ -58,6 +59,23 @@ def rust(root, cli):
     return digest([r["id"] for r in rows], inbox("draft", "151"))
 
 
+def draw_reports(scene, w):
+    labels = {"Diagnose with AI", "Dismiss locally", "Reload", "Back"}
+    shown = set()
+    render = PangoCairo.show_layout
+
+    def inspect(ctx, layout):
+        text = layout.get_text()
+        if text in labels:
+            assert not layout.is_ellipsized(), (text, w.tree[0].rect)
+            shown.add(text)
+        render(ctx, layout)
+
+    with patch.object(PangoCairo, "show_layout", inspect):
+        draw(scene, w)
+    assert shown == labels
+
+
 def traverse(w, width, height):
     w.send(16, 0, width, height)
     assert w.tree[0].key == "reports"
@@ -73,6 +91,22 @@ def traverse(w, width, height):
             assert 0 < x < width and 0 < y < height
             action, target = click(w, f"report-{ident}")
             assert action == "diagnose" and target[0] == ident
+            key = f"dismiss-report-{ident}"
+            buttons = [n for n in w.tree if n.key == key]
+            if target[-1] == 2:
+                assert not buttons
+                continue
+            dismiss, = buttons
+            left, top, wide, tall = dismiss.rect
+            assert 0 <= left < left + wide <= width and 0 <= top < top + tall <= height
+            assert wide >= 80 and tall >= 28
+            assert click(w, key) == ("dismiss-report", (ident, target[1]))
+            diagnose = next(n for n in w.tree if n.key == f"report-{ident}")
+            dx, dy, dw, dh = diagnose.rect
+            if width < 520:
+                assert dy + dh <= top and dx == left
+            else:
+                assert dx + dw <= left and dy == top
         order.extend(ids)
         if not any(n.key == "reports-next" for n in w.tree):
             break
@@ -86,6 +120,79 @@ def traverse(w, width, height):
         w.send(16, 0, width, height)
     assert click(w, "report-152") == ("diagnose", (152, 2, 21, 843, 1))
     return order
+
+
+def dismissal(root):
+    scene = fixture(root, "dismiss")
+    capture = ("capture-crash", 843, "/private/bin/editor", "SIGABRT")
+    assert store(scene, *capture) == b"id occurrences\n1 1\n"
+    with connect(scene) as workspace, closing(reports_page(scene)) as first:
+        workspace.send(14, value="private original")
+        original = workspace.editors()
+        action, stale = click(first.window, "dismiss-report-1")
+        assert (action, stale) == ("dismiss-report", (1, 1))
+        assert store(scene, *capture) == b"id occurrences\n1 2\n"
+        before = image(scene)
+        with patch("diagnose.journal", side_effect=AssertionError("unexpected journal")):
+            refused(dismiss_report, scene, stale)
+            refused(dismiss_report, Workspace(scene.directory), (1, 2))
+            for invalid in ((), (True, 2), (1, 0), (1, "2"), (1, 2**31), (2**63, 1), (1, 2, 3)):
+                refused(dismiss_report, scene, invalid)
+            assert image(scene) == before
+            assert click(first.window, "dismiss-report-1") == (action, stale)
+            assert click(first.window, "reports-reload") == ("reports", ())
+            with closing(reports_page(scene)) as updated:
+                _, current = click(updated.window, "dismiss-report-1")
+                assert current == (1, 2)
+                with patch("diagnose.query", return_value=b"id occurrences\n1 1\n") as wrong:
+                    refused(dismiss_report, scene, current)
+                    wrong.assert_called_once_with(scene, "dismiss-incident", *current)
+                assert image(scene) == before
+                with closing(dismiss_report(scene, current)) as empty:
+                    assert any(n.text == "No open reports on this device." for n in empty.window.tree)
+                    assert not any(n.key.startswith("dismiss-report-") for n in empty.window.tree)
+                refused(dismiss_report, scene, current)
+                refused(diagnose_report, scene, workspace, click(updated.window, "report-1")[1])
+        assert workspace.editors() == original
+        ops = read((scene.directory / "log.ktl").read_bytes()).transactions
+        assert len(ops) == 3 and all(len(tx) == 1 and tx[0].table == "incidents" for tx in ops)
+        last, closed = ops[-2][0].row, ops[-1][0].row
+        assert closed == (*last[:10], "closed", *last[11:])
+        store(scene, "compact")
+        assert store(scene, *capture) == b"id occurrences\n2 1\n"
+        assert workspace.editors() == original
+
+
+def dismissal_failures(root):
+    scene = fixture(root, "dismiss-failures")
+    pending = (1, "a", "Tool", "Pending", "test", None, None, 1, 1, 2, "submitting", None, None)
+    unknown = (2, "b", "Tool", "Review", "test", None, 2, 3, 1, 2, "unconfirmed", "example/project", 76)
+    replace(scene, [pending, unknown])
+    with closing(reports_page(scene)) as page:
+        assert not any(n.key == "dismiss-report-1" for n in page.window.tree)
+        _, target = click(page.window, "dismiss-report-2")
+        before = image(scene)
+        refused(dismiss_report, scene, (1, 1))
+        assert image(scene) == before
+        log = scene.directory / "log.ktl"
+        log.write_bytes(b"broken")
+        refused(dismiss_report, scene, target)
+        assert log.read_bytes() == b"broken"
+        log.unlink()
+        # The command may commit even when the new page cannot be built.
+        with patch("diagnose.reports_page", side_effect=OSError("offline")):
+            try:
+                dismiss_report(scene, target)
+            except ValueError as error:
+                assert str(error).startswith("Report dismissed locally.")
+            else:
+                raise AssertionError("expected a reload failure")
+        assert click(page.window, "reports-reload") == ("reports", ())
+        with closing(reports_page(scene)) as fresh:
+            assert click(fresh.window, "report-1") == ("diagnose", (1, 1, 2, 0, 2))
+            assert not any(n.key == "report-2" for n in fresh.window.tree)
+        change, = read(log.read_bytes()).transactions
+        assert change[0].row == (*unknown[:10], "closed", *unknown[11:])
 
 
 def checks(root, expected):
@@ -106,7 +213,7 @@ def checks(root, expected):
         for size in [(1420, 900), (480, 360), (320, 240)]:
             order = traverse(w, *size)
             assert digest(order, details[2:].decode()) == expected
-            draw(scene, w)
+            draw_reports(scene, w)
         assert workspace.editors() == saved
         crash = click(w, "report-152")[1]
         tool = click(w, "report-151")[1]
@@ -155,4 +262,16 @@ if __name__ == "__main__":
                 REFERENCE.write_text(capture)
             assert REFERENCE.read_text() == capture
         checks(root, REFERENCE.read_text())
-        print("desktop reports: Rust ordering, 100 rows at three sizes, private drafts, undo and stale targets passed")
+        launch = subprocess.Popen
+
+        def local_only(command, **kwargs):
+            assert command[0] in (HERE / "build/store", HERE / "build/desktop"), command
+            if command[0] == HERE / "build/store":
+                assert command[2] in ("desktop-view", "capture-crash", "dismiss-incident",
+                                      "report-target", "reports", "compact"), command
+            return launch(command, **kwargs)
+
+        with patch.object(subprocess, "Popen", local_only):
+            dismissal(root)
+            dismissal_failures(root)
+        print("desktop reports: Rust ordering, 100 rows at three sizes, private drafts, stale targets, dismissal and reload passed")
