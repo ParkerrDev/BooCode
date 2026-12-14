@@ -80,6 +80,33 @@ A failed validation leaves even a torn log untouched. Storage failures after
 the append can leave an uncertain commit. The tests simulate truncation,
 not hardware power loss. The writer rejects exhausted signed ids and versions.
 
+### Title and history writes
+
+`store DIR title THREAD MESSAGE` reads text from stdin and changes only the
+title of a thread whose first user message has that id. It trims Unicode
+whitespace, takes the first line, including CRLF handling, and keeps 72
+Unicode scalar values. The test projects the seven accepted Rust edits onto
+this operation, compares every thread and checks missing and later messages.
+
+`store DIR message THREAD SOURCE ROLE` reads a body up to 2 MiB from stdin
+and returns `id inserted` with a 0 or 1 flag. A matching source, thread and
+role returns the original id without replacing even an edited body. A
+conflicting identity fails. The insert and catalog update share one lock
+and record. User bodies enter the catalog only if reusable and the source
+does not start with `fork:`. This is the row operation in `src/history.rs`,
+without the surrounding archive, attachment or thread migration.
+
+The Rust example calls `Store::import_t3` on a synthetic legacy projection,
+first empty to initialize metadata, then once per case. Five inserts, two
+retries and a conflict freeze the returned ids, flags and transcript.
+Reimport compares all 87 tables again, retaining only `messages` and
+`prompts` under `reference/inserted`. Additional native cases reject a
+missing thread, a conflicting thread, an invalid role, NUL and a 2 MiB plus
+one byte retry. KTB1 and KTL1 require UTF-8 without NUL, even for legacy
+text accepted by SQLite. Source keys use a 131072-byte argument buffer and
+are subject to the host argument limit. The outer importer selects only
+user and assistant rows. The row operation also accepts the schema's error role.
+
 Negative controls: a changed expected row fails the check, and a flipped
 byte in a table file is refused with `ktb: table checksum mismatch`.
 
@@ -123,5 +150,5 @@ uses tag 6.
 ## Next
 
 1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader.
-2. Standalone title and history message writes, then undo, redo and conditional revisions.
+2. Undo, redo and conditional revisions.
 3. Compaction (under the exclusive lock, as `forms/log.md` describes), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.

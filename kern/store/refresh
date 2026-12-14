@@ -20,7 +20,13 @@ mkdir -p "$work/project" "$work/home"
 (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
   "$CARGO_TARGET_DIR/debug/examples/store_reference" "$work/data" "$work/reference")
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" "$work/reference/store"
-"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/state.db" "$work/reference/edited"
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/edited.db" "$work/reference/edited"
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/state.db" "$work/reference/inserted"
+for table in "$work"/reference/inserted/*.ktb; do
+  if cmp -s "$work/reference/edited/${table##*/}" "$table"; then
+    rm "$table"
+  fi
+done
 for table in "$work"/reference/edited/*.ktb; do
   if cmp -s "$work/reference/store/${table##*/}" "$table"; then
     rm "$table"

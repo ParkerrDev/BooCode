@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID
+# store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 task(1) {
   # ---- Native KTB1 reader (general; see README) ----
@@ -34,6 +34,7 @@ task(1) {
 
   # ---- Store state ----
   buf query[1024];
+  buf source_key[131072];
   var query_n;
   words flags[2097152];
   words picks[2097152];
@@ -1366,6 +1367,78 @@ task(1) {
     return tx_commit();
   }
 
+  proc title_cmd(thread,id) {
+    let n=slurp(0);
+    unicode(0,n);
+    begin_write();
+    let t=write_threads();
+    let m=write_messages();
+    let r=lookup(t,thread);
+    if r<0 { return 0; }
+    tx_begin();
+    title_change(m,t,r,id,n);
+    return tx_commit();
+  }
+
+  proc report_message(id,inserted) {
+    number(1,id);
+    byte(1,32);
+    number(1,inserted);
+    byte(1,10);
+    return 0;
+  }
+
+  proc prior_message(m,thread,n,size,role_n) {
+    var r=0;
+    while r<tab_rows[m] {
+      let a=cell(m,4,r);
+      if cl[a]==size && cmpbytes(arena,cv[a],arena,n,size)==0 {
+        if integer_at(m,1,r)!=thread || matches(cell(m,2,r),role_n)==0 {
+          fail("Conflicting T3 message identity");
+        }
+        return r;
+      }
+      r=r+1;
+    }
+    return -1;
+  }
+
+  proc message_cmd(thread) {
+    let n=slurp(0);
+    if n>2097152 { fail("Message exceeds 2 MiB"); }
+    unicode(0,n);
+    let size=arg(4,source_key);
+    copybytes(arena,n,source_key,0,size);
+    unicode(n,size);
+    arena_used=n+size;
+    begin_write();
+    let m=write_messages();
+    let role_n=arg(5,want);
+    let role_start=arena_used;
+    copybytes(arena,role_start,want,0,role_n);
+    arena_used=arena_used+role_n;
+    let user=is(want,role_n,"user");
+    if !user && !is(want,role_n,"assistant") && !is(want,role_n,"error") {
+      fail("store: invalid role");
+    }
+    let prior=prior_message(m,thread,n,size,role_n);
+    if prior>=0 { return report_message(integer_at(m,0,prior),0); }
+    if lookup(write_threads(),thread)<0 { fail("store: missing thread"); }
+    let prompts=catalog_table();
+    let id=next_key(m);
+    tx_begin();
+    tx_row(put(want,0,"messages"),5,id);
+    tx_integer(thread);
+    tx_text(role_start,role_n);
+    tx_text(0,n);
+    tx_text(n,size);
+    if user && n<=131072 && trimmed_start(n)<n && (size<5 || !is(source_key,5,"fork:")) {
+      remember(prompts,n);
+    }
+    tx_commit();
+    return report_message(id,1);
+  }
+
   # ASCII case-insensitive equality of arena bytes with want[0..n).
   proc ieq(off,n) {
     var i=0;
@@ -1711,7 +1784,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID");
+      warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -1727,6 +1800,8 @@ task(1) {
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
     if is(want,c,"edit") && argc()==4 { cmd=7; }
+    if is(want,c,"title") && argc()==5 { cmd=8; }
+    if is(want,c,"message") && argc()==6 { cmd=9; }
     if cmd>=1 && cmd<=4 {
       read_lock();
       log_load();
@@ -1746,8 +1821,10 @@ task(1) {
     if cmd==5 { status=dump_cmd(); }
     if cmd==6 { status=append_cmd(); }
     if cmd==7 { status=edit_cmd(number_arg(3)); }
+    if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
+    if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID"); }
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append | edit ID | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }

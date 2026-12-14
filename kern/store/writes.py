@@ -40,7 +40,7 @@ def frozen(store, stage):
     log = read(image(store))
     touched = {op.table for tx in log.transactions for op in tx}
     assert touched == set(expected), touched ^ set(expected)
-    base = {n: decode((REF / "store" / f"{n}.ktb").read_bytes()) for n in expected}
+    base = {n: decode((store / f"{n}.ktb").read_bytes()) for n in expected}
     assert apply(base, log.transactions, dict.fromkeys(base, 1)) == expected
     tables(store, expected)
     # A second replay over already updated KTB1 files is idempotent.
@@ -65,6 +65,39 @@ def edits(store):
         answer = run(store, *args)
         assert answer.returncode == 0 and answer.stdout == (REF / f"edited-{name}.out").read_bytes()
     return first, frozen(store, "edited")
+
+
+def titles(store):
+    # Project the Rust edit sequence onto just Store::title.
+    for line in (REF / "edits.txt").read_text().splitlines():
+        call, data = line.split(":")
+        status, _, key = call.split()
+        if status == "ok":
+            thread = {"17": "18", "7": "8"}.get(key, "2")
+            request(store, ["title", thread, key], bytes.fromhex(data), changed=key in ("2", "17"))
+    request(store, ["title", "9999", "2"], b"missing", changed=False)
+    request(store, ["title", "2", "2"], b"bad\0", False)
+    assert all(op.table == "threads" for tx in read(image(store)).transactions for op in tx)
+    tables(store, {"threads": decode((REF / "edited/threads.ktb").read_bytes())})
+
+
+def inserts(store):
+    for table in (REF / "edited").glob("*.ktb"):
+        shutil.copyfile(table, store / table.name)
+    for line in (REF / "inserts.txt").read_text().splitlines():
+        key, role, data, result = line.split(" ", 3)
+        accepted = result != "reject"
+        request(store, ["message", "2", key, role], bytes.fromhex(data), accepted,
+                (result + "\n").encode() if accepted else b"", result.endswith(" 1"))
+    for args, data in [(("9999", "other", "user"), b"missing"),
+                       (("1", "incoming", "user"), b"conflict"),
+                       (("2", "bad", "unknown"), b"role"),
+                       (("2", "nul", "user"), b"a\0b"),
+                       (("2", "incoming", "user"), b"x" * 2097153)]:
+        request(store, ["message", *args], data, False)
+    answer = run(store, "messages", "2")
+    assert answer.returncode == 0 and answer.stdout == (REF / "inserted-2.out").read_bytes()
+    assert set(frozen(store, "inserted")) == {"messages", "prompts"}
 
 
 def torn(store, first, base):
@@ -111,10 +144,12 @@ def main():
             return shutil.copytree(REF / "store", Path(work) / name)
 
         first, base = edits(fresh("edits"))
+        titles(fresh("titles"))
+        inserts(fresh("inserts"))
         torn(fresh("torn"), first, base)
         boundaries(fresh("limits"))
         concurrent(fresh("race"))
-        print(f"writes: {len(base)} edited tables match Rust, replay, truncations, limits and race passed")
+        print(f"writes: {len(base)} edited tables, titles and inserts match Rust, replay, truncations, limits and race passed")
 
 
 if __name__ == "__main__":

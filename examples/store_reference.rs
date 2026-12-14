@@ -204,7 +204,9 @@ fn message_details(db: &Connection) -> Result<()> {
 // survive edits to other threads. Include an imported message and two redos.
 fn edit_fixture(db: &Connection) -> Result<()> {
     db.execute_batch(
-        "UPDATE threads SET parent=2 WHERE id IN (14,21,28);
+        "UPDATE projects SET source='project' WHERE id=1;
+         UPDATE threads SET source='two' WHERE id=2;
+         UPDATE threads SET parent=2 WHERE id IN (14,21,28);
          UPDATE threads SET parent=14 WHERE id=35;
          UPDATE handoffs SET last_message=2 WHERE child=14;
          UPDATE handoffs SET last_message=60 WHERE child=21;
@@ -268,6 +270,67 @@ fn edit_cases(store: &Store, out: &Path) -> Result<()> {
     Ok(())
 }
 
+// Exercise private history::message through the real legacy importer.
+// The project and thread already exist, so only message effects remain.
+fn legacy_fixture(store: &Store) -> Result<()> {
+    let path = store.directory().join("legacy.db");
+    let source = Connection::open(&path)?;
+    source.execute_batch(
+        "CREATE TABLE projection_projects AS SELECT 'project' project_id,'alpha' title,
+           '/synthetic/alpha' workspace_root,NULL deleted_at;
+         CREATE TABLE orchestration_v2_projection_threads AS SELECT 'two' thread_id,
+           'project' project_id,'history' title,'codex' default_provider,1 created_at,NULL deleted_at;
+         CREATE TABLE orchestration_v2_projection_messages(message_id,role,payload_json,
+           thread_id DEFAULT 'two',streaming DEFAULT 0,created_at DEFAULT 1);",
+    )?;
+    ensure!(store.import_t3(&path)? == 0);
+    Ok(())
+}
+
+fn message_cases(store: &Store, out: &Path) -> Result<()> {
+    let path = store.directory().join("legacy.db");
+    let source = Connection::open(&path)?;
+    let db = connect(store.directory())?;
+    let mut calls = String::new();
+    for (key, role, body, expected) in [
+        ("incoming", "user", "new 😀", Some(1)),
+        ("incoming", "user", "ignored", Some(0)),
+        ("incoming", "assistant", "conflict", None),
+        ("imported", "user", "preserve edit", Some(0)),
+        ("reply", "assistant", "a\nreply", Some(1)),
+        ("fork:2:1", "user", "skip catalog", Some(1)),
+        ("spaces", "user", "\u{2007}", Some(1)),
+        ("again", "user", "new 😀", Some(1)),
+    ] {
+        source.execute("DELETE FROM orchestration_v2_projection_messages", [])?;
+        source.execute(
+            "INSERT INTO orchestration_v2_projection_messages(message_id,role,payload_json)
+             VALUES(?,?,json_object('text',?))",
+            params![key, role, body],
+        )?;
+        let result = store.import_t3(&path);
+        ensure!(
+            result.as_ref().ok().copied() == expected,
+            "{key}: {result:?}"
+        );
+        let id: i64 = db.query_row("SELECT id FROM messages WHERE source=?", [key], |r| {
+            r.get(0)
+        })?;
+        let outcome = expected.map_or_else(|| "reject".to_owned(), |n| format!("{id} {n}"));
+        write!(calls, "{key} {role} ")?;
+        for byte in body.bytes() {
+            write!(calls, "{byte:02x}")?;
+        }
+        writeln!(calls, " {outcome}")?;
+    }
+    fs::write(out.join("inserts.txt"), calls)?;
+    fs::write(
+        out.join("inserted-2.out"),
+        message_table(&store.messages(2)?)?,
+    )?;
+    Ok(())
+}
+
 fn fixture(home: &Path) -> Result<Store> {
     ensure!(
         !home.join("state.db").exists(),
@@ -283,6 +346,7 @@ fn fixture(home: &Path) -> Result<Store> {
     message_details(&tx)?;
     edit_fixture(&tx)?;
     tx.commit()?;
+    legacy_fixture(&store)?;
     db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(store)
 }
@@ -422,5 +486,8 @@ fn main() -> Result<()> {
     answers(&store, out)?;
     let home = Path::new(home);
     fs::copy(home.join("state.db"), home.join("initial.db"))?;
-    edit_cases(&store, out)
+    edit_cases(&store, out)?;
+    connect(home)?.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    fs::copy(home.join("state.db"), home.join("edited.db"))?;
+    message_cases(&store, out)
 }
