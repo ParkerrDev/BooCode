@@ -50,8 +50,8 @@ had local changes. Its compiler SHA-256 was
   runs, 22 combining-mark paragraphs, 108,900 widths and 697 labels on
   both CPU targets. The [opt-in fallback interface](../kern/rune-needs/README.md#unicode-and-fallback)
   needs Kern `eb958ce`. The live window adopted it in `69819b0`.
-  Bidirectional text, joining scripts, emoji shaping, full normalization
-  and native pointer geometry remain open.
+  Bidirectional text, joining scripts, emoji shaping and full normalization
+  remain open. See the later pointer checks below.
 * [Providers](../kern/provider/README.md) matched 79 stream and 57 launch
   traces across Claude, Codex and Grok using offline fixtures. The
   [Grok review API](../kern/provider/README.md#desktop-api-for-grok-review)
@@ -165,6 +165,44 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   Reopening after compaction retained the elapsed duration. Cancellation
   released a child-held lock. Closing the reader before acknowledgement
   stopped the saved turn. No real accounts or external providers ran.
+* **B1, queued text.** At `5bcf802` the [private controller](../kern/send/README.md#durable-window-api)
+  matched 53 Rust snapshots and five private recovery cases. Ten forced
+  stops during release and confirmation recovered a complete snapshot.
+  Checks covered 36 recovered entries and 26 damaged files. Restart does
+  not resend. A release with no confirmed outcome still needs a durable
+  match to the accepted store turn before the desktop can use it.
+* **G13, launch and usage.** At `ac2db6f` the [store commands](../kern/store/README.md#first-requests-and-launch-settings)
+  distinguish a missing measurement from zero, return first context by
+  reply and reject a changed launch setting or reply version. A setting
+  applies to future launches. The check covered 42 torn prefixes and
+  eight interrupted compactions. The [statistics reader](../kern/statistics/README.md)
+  matched 12 Rust reports and 30 additional local-time comparisons,
+  including clock changes. Combining the store and statistics exposed
+  colliding names. `1730ebf` separated them and the same comparisons passed.
+  The usage page, per-reply captions, settings controls, custom profiles,
+  live savings and linked account reset credits still need evidence.
+* **Desktop input.** At `1cc7c00` [pointer placement](../kern/desktop/README.md#native-pointer-geometry)
+  matched 1,276 positions and eight split-pane presses. GTK uses native
+  positions when available and Pango for unsupported layouts. A scroll
+  test caught a partially hidden first line. Reveal now includes the
+  full 22-point line. [Word editing](../kern/desktop/README.md#word-editing-and-clipboard)
+  matched 10,264 Ctrl actions and 453 selections using Unicode 18.
+  On an isolated GTK desk, type `hello foo.bar`, select back one word
+  with Ctrl+Shift+Left, copy, switch panes with Ctrl+2 and paste. Only
+  `bar` appeared. Ctrl+Backspace in the first pane removed `bar`, and
+  Ctrl+Z restored it. Double-click, cut and paste restored `hello`.
+  Delaying the clipboard callback by 1.1 seconds and switching panes
+  rejected the paste. Staying in the original editor inserted the text,
+  and Ctrl+Z removed it. The delayed callback used a temporary test
+  wrapper. All data was synthetic.
+* **Integration at `bc4bc60`.** `kern/verify` passed all ten registered
+  suites. All 63 desktop reference files matched regeneration. Three
+  Rust catalog tests, formatting, strict Clippy for the desktop, library,
+  tests and affected examples, and inventory passed. The shared Kern
+  checkout changed during the run. The compiler SHA-256 observed near
+  the start was `c9fba433a5f5d29682a0ba99f2bcdc58c85e949766b1b962dca7e66fa1113239`
+  and at the end was `99dbc5536fdf75d0cc43c35cad162ffa94b46676d71447c0218b24b7c4a916fd`.
+  Repeat with a fixed compiler before using this as release evidence.
 
 ### Kern workspace timings
 
@@ -199,6 +237,28 @@ At `ebb2d38` the same 40 samples with editor history enabled measured
 27.000 / 57.380 ms for closes. All five p95 values were higher than
 in the previous run. These sequential samples cannot isolate the cost
 of editor history from changes in machine load.
+
+With the desktop at `1cc7c00`, run the expanded script from `bc4bc60`
+twice. Each prompt trial opens a versioned message in a new store copy,
+saves two lines of text and searches for a mixed-case substring. Both
+the saved text and the other private draft must survive byte for byte.
+
+| Operation (ms) | First median | First p95 | Repeat median | Repeat p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Insert one letter | 3.610 | 9.992 | 3.628 | 7.769 |
+| Insert with autosave timer | 3.749 | 8.413 | 3.758 | 7.311 |
+| Force a private checkpoint | 1.835 | 15.422 | 1.802 | 3.179 |
+| Split and commit | 33.606 | 61.933 | 33.205 | 39.067 |
+| Close and commit | 31.768 | 35.812 | 31.815 | 34.321 |
+| Open saved prompt | 4.347 | 5.233 | 4.377 | 4.995 |
+| Edit and commit | 35.034 | 63.842 | 32.597 | 40.055 |
+| Search sent prompts | 3.760 | 4.282 | 3.641 | 4.214 |
+
+Relative to `ebb2d38`, both runs had faster median insertion, slower
+median splits and closes and higher p95 for insertion without a timer.
+Commit latency varied most between the two prompt trials. The script
+times the local store, renderer and host together. These runs cannot
+attribute the variation to one component or establish a competitor lead.
 
 ### Other verification and next work
 
