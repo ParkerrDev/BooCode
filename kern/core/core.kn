@@ -2,6 +2,15 @@
 # cases on standard input and writes one framed result per case: a
 # little-endian u32 length, then a tag (= value, - none, ! not UTF-8) and
 # the value. Fields live in inp and are named by start and byte length.
+include "text/case.kn"
+include "text/props/alphabetic.kn"
+include "text/props/lowercase.kn"
+include "text/props/uppercase.kn"
+include "text/props/cased.kn"
+include "text/props/case_ignorable.kn"
+include "text/props/numeric.kn"
+include "text/props/white_space.kn"
+
 # The built-in palettes of src/appearance.rs: black, dark and light.
 table palettes {
   background rail surface text muted line accent error
@@ -17,13 +26,15 @@ layout Text { start: i64, length: i64 }
 layout Any { start: i64, length: i64, kind: u8 }
 layout Profile { name: Text, command: Text, args: Any, home: Any, usage_file: Any, usage_account: Any }
 layout Wrapped { v: Text }
+layout Window { models: Any }
 
 layout Interface { revision: i64, large: u8, command_send: u8, plain: u8, wide: u8, compact: u8, recent: u8 }
 layout ModelChoice { provider: Text, model: Text, effort: Text }
 layout DraftChange { base: i64, live: u8 }
 
 task {
-  buf inp[16777216];
+  # A framed batch of up to 32 MiB plus 16 MiB for decoded fields.
+  buf inp[50331648];
   buf out[16777216];
   buf name[64];
   buf pre[16];
@@ -51,11 +62,12 @@ task {
 
   # The settings file reader: the file, a scratch copy for decoding one
   # string, the arena offset, the profiles and their arguments.
-  buf src[1048577];
-  buf wrap[1048584];
+  buf src[16777217];
+  buf wrap[16777222];
   words cursor[1];
   buf rows: Profile[65536];
   buf one: Wrapped[1];
+  buf root: Window[1];
   words pfirst[65536];
   words pcount[65536];
   words astart[524288];
@@ -2362,10 +2374,12 @@ task {
 
   proc read_legacy(f,window) {
     let n=fl[f];
-    if n>1048576 { fail("legacy interface over 1 MiB"); }
     copybytes(src,0,inp,fs[f],n);
     cursor[0]=used;
-    try let nr=json(one,inp,cursor,src,0,n) else { return 0; }
+    # Validate the whole document before walking member slices. Reuse
+    # its scratch space when decoding individual keys and values.
+    try let nr=json(root,inp,cursor,src,0,n) else { return 0; }
+    cursor[0]=used;
     let start=jws(0,n);
     var k=0;
     while k<18 { pref_start[k]=-1; k=k+1; }
@@ -2387,9 +2401,21 @@ task {
     return 1;
   }
 
+  proc load_legacy(f,window) {
+    if fl[f]>16777216 {
+      o=put(out,o,"Session exceeds 16 MiB");
+      return 0;
+    }
+    if read_legacy(f,window)==0 {
+      o=put(out,o,"Invalid JSON");
+      return 0;
+    }
+    return 1;
+  }
+
   proc interface_import() {
     let window=field_is(0,put(lit,0,"window"));
-    if read_legacy(1,window)==0 { return invalid_json(); }
+    if load_legacy(1,window)==0 { return 1; }
     if interface_valid()==0 { return 1; }
     borrow ui = settings { o=putnum(out,o,ui[0].revision); }
     sp(); show_interface();
@@ -2429,7 +2455,7 @@ task {
   }
 
   proc interface_seed() {
-    if read_legacy(0,1)==0 { return invalid_json(); }
+    if load_legacy(0,1)==0 { return 1; }
     if pref_flag(14)==0 {
       if fl[1]!=3 { return 0; }
       let s=fs[1];
@@ -2598,11 +2624,13 @@ task {
     nvars=put(vars,nvars,"thinking reasoning build code image vision audio live custom tools ");
     nvars=put(vars,nvars,"exp experimental chat tts stt non transcribe ");
     used=0;
-    var n=read(0,inp,0,len(inp));
+    var cap=16777216;
+    if id==26 || id==27 { cap=33554433; }
+    var n=read(0,inp,0,cap);
     while n>0 {
       used=used+n;
-      if used==len(inp) { fail("input over 16 MiB"); }
-      n=read(0,inp,used,len(inp)-used);
+      if used==cap { fail("input exceeds batch limit"); }
+      n=read(0,inp,used,cap-used);
     }
     var at=0;
     while at<used {

@@ -4,7 +4,7 @@ The pure rules of P3 Code (no I/O): thread links, model names, citations,
 send grace, drafts, branches and the model catalog. They live in one Kern
 program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
 cases on standard input and writes framed results. The suite checks
-29 rules against 21,226 frozen cases and 55 negative controls.
+29 rules against 21,226 frozen cases, six window size checks and 55 negative controls.
 
 ## Pieces
 
@@ -40,11 +40,9 @@ cases on standard input and writes framed results. The suite checks
 | `rewind` | `src/branches.rs` rewind_preview and rewind_checked | 154 |
 | `interface_seed` | `src/interface.rs` Interface::import and Store::interface | 24 |
 
-`kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
-and the seven `text/props/*.kn` property functions, found through
-`KERN_TREE`, followed by `core.kn`, then compares every rule. Build errors
-name lines of that joined file, so subtract the length of the Kern files to
-find the line in `core.kn`.
+`kern/core/check` compiles `core.kn` with `--include "$KERN_TREE"` to load
+Kern's Unicode case tables and seven character properties. The same
+includes apply to the negative controls. Diagnostics use expanded lines.
 
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
@@ -123,9 +121,12 @@ its largest valid size plus at least one excess row to detect overflow.
   old JSON body. It checks required and duplicate members, ignored
   window state, boolean and width types, string pairs and preset fields.
   Serde decoding errors become `Invalid JSON`. Validation errors retain
-  their original text. This covers named objects up to 1 MiB and an
-  empty window array. Positional struct encodings and larger window
-  files (Rust allows 16 MiB) remain outside the reader.
+  their original text. Named objects up to the Rust session limit of
+  16 MiB and an empty window array are supported. Positional struct
+  encodings remain outside the reader. `reference/window-limits.txt`
+  stores a template, byte counts and Rust outcomes. The checks generate
+  an ignored draft above 1 MiB, at 16 MiB and one byte over 16 MiB for
+  both window import and initial seeding.
 - `interface_seed` projects one initial import into an existing window
   configuration. It takes the old window, three optional display flags
   and four lists of pairs from already decoded T3 preferences. The sets
@@ -150,7 +151,6 @@ changes on purpose:
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
-export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
 work=$(mktemp -d /var/tmp/p3-core.XXXXXXXX)
 rustfmt --edition 2024 --check examples/kern_core_reference/main.rs
 bin/guard cargo test --locked --offline --test drafts --test interface
@@ -161,7 +161,9 @@ diff -qr kern/core/reference "$work/core"
 bin/guard kern/core/check
 ```
 
-The task accepts less than 16 MiB of framed input per invocation.
+The two legacy window rules accept a 32 MiB batch so headers, seeds
+and a full 16 MiB session fit. A separate 16 MiB is reserved for
+decoded bytes. Other rules accept less than 16 MiB of framed input.
 The final x86-64 Linux run used Rust 1.99.0 with the locked dependencies.
 All 15 selected Rust tests passed and fresh outputs matched every fixture.
 The shared Kern tree moved from `c3d805a` to `3e52ac7` with concurrent
@@ -271,7 +273,7 @@ range, a missing surrogate check) each fail the check.
 | A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
 | JSON into records cannot reject unknown or duplicate members, tell null from absent for arrays, or decode arrays of strings (Kern's `json`, owned by the provider agent) | open: worked around with a scanner in `providers_file` |
 | JSON operations build only for x86-64 (AArch64 gives E09) | open |
-| No code sharing between Kern files | closed by Kern `364b3e3` (store agent). This check still joins text helpers with `cat` |
+| No code sharing between Kern files | closed by Kern `364b3e3`. The program imports its Unicode helpers directly |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
 | `len`, `open`, `close`, `ordered` and `bytes` are reserved in tasks and report only "E03 expected a name" | open |

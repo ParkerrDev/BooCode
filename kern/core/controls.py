@@ -1,5 +1,6 @@
 """Each deliberately wrong rule must build, run, and change a frozen answer."""
 from pathlib import Path
+from struct import pack
 from subprocess import run
 import sys
 
@@ -65,17 +66,37 @@ CONTROLS = [
 ]
 
 
-def main(compiler, folder):
+def window_limits(exe, refs):
+    template, *rows = (refs / "window-limits.txt").read_bytes().splitlines()
+    for row in rows:
+        size, expected = row.split(b" ", 1)
+        n = int(size)
+        body = template.replace(b"*", b"x" * (n + 1 - len(template)))
+        if len(body) != n:
+            raise SystemExit("incorrect window fixture length")
+        for rule, fields, answer in (
+            ("interface_import", (b"window", body), expected),
+            ("interface_seed", (body, b"---", b"", b"", b"", b""), expected.removeprefix(b"1 ")),
+        ):
+            data = b"".join(pack("<I", len(field)) + field for field in fields)
+            result = run([exe, rule], input=data, capture_output=True, timeout=30)
+            if result.returncode or result.stderr or list(frames(result.stdout)) != [b"=" + answer]:
+                raise SystemExit(f"{rule} at {n} bytes: {result.stderr[:200]!r} {result.stdout[:200]!r}")
+    print(f"ok   {2 * len(rows)} window size checks")
+
+
+def main(compiler, folder, tree):
     work = Path(folder)
     refs = Path(__file__).parent / "reference"
-    source = (work / "core.kn").read_text()
+    window_limits(work / "core", refs)
+    source = Path(__file__).with_name("core.kn").read_text()
     path = work / "mutant.kn"
     exe = work / "mutant"
     for rule, old, new in CONTROLS:
         if source.count(old) != 1:
             raise SystemExit(f"ambiguous mutation in {rule}: {old}")
         path.write_text(source.replace(old, new))
-        run([compiler, "build", path, "--io", "-o", exe], check=True, timeout=30)
+        run([compiler, "build", path, "--include", tree, "--io", "-o", exe], check=True, timeout=30)
         data = (refs / f"{rule}.in").read_bytes()
         expected = list(frames((refs / f"{rule}.out").read_bytes()))
         result = run([exe, rule], input=data, capture_output=True, check=True, timeout=10)

@@ -4,7 +4,7 @@ use crate::{
     Cases,
     workspace::{Workspace, observe},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use omarchycode::{
     Error,
     interface::{Chat, Interface, Preset, Width},
@@ -48,7 +48,7 @@ fn render(value: &Interface) -> Result<String> {
     Ok(out)
 }
 
-fn import(w: &Workspace, cases: &mut Cases, kind: &str, body: &str) -> Result<()> {
+fn import_result(w: &Workspace, kind: &str, body: &str) -> Result<String> {
     w.db.execute("DELETE FROM interface", [])?;
     if kind == "window" {
         std::fs::write(w.store.directory().join("desktop-1.json"), body)?;
@@ -58,16 +58,41 @@ fn import(w: &Workspace, cases: &mut Cases, kind: &str, body: &str) -> Result<()
             [body],
         )?;
     }
-    let result = match w.store.interface() {
-        Ok(snapshot) => format!("{} {}", snapshot.revision, render(&snapshot.value)?),
-        Err(Error::Data(_)) => "Invalid JSON".to_owned(),
-        Err(Error::Invalid(message)) => message,
-        Err(other) => return Err(other.into()),
-    };
+    match w.store.interface() {
+        Ok(snapshot) => Ok(format!(
+            "{} {}",
+            snapshot.revision,
+            render(&snapshot.value)?
+        )),
+        Err(Error::Data(_)) => Ok("Invalid JSON".to_owned()),
+        Err(Error::Invalid(message)) => Ok(message),
+        Err(other) => Err(other.into()),
+    }
+}
+
+fn import(w: &Workspace, cases: &mut Cases, kind: &str, body: &str) -> Result<()> {
+    let result = import_result(w, kind, body)?;
     cases.observed(
         [if kind == "window" { "window" } else { "7" }, body],
         &result,
     )
+}
+
+// Store the recipe and Rust result without committing a large ignored draft.
+fn window_limits(w: &Workspace, dir: &Path) -> Result<()> {
+    const TEMPLATE: &str = r#"{"v":2,"open":[{"draft":"*"}],"models":{"favorites":[["A","b"]]},"display":{"compact":true}}"#;
+    let mut results = String::new();
+    writeln!(results, "{TEMPLATE}")?;
+    let overhead = TEMPLATE.len().checked_sub(1).context("missing marker")?;
+    for size in [1_048_577_usize, 16_777_216, 16_777_217] {
+        let count = size.checked_sub(overhead).context("template too long")?;
+        let body = TEMPLATE.replace('*', &"x".repeat(count));
+        ensure!(body.len() == size);
+        let result = import_result(w, "window", &body)?;
+        writeln!(results, "{size} {result}")?;
+    }
+    std::fs::write(dir.join("window-limits.txt"), results)?;
+    Ok(())
 }
 
 fn imports(w: &Workspace, dir: &Path) -> Result<()> {
@@ -200,6 +225,7 @@ fn display(bits: u8) -> Interface {
 
 pub fn freeze(dir: &Path) -> Result<()> {
     let w = Workspace::new()?;
+    window_limits(&w, dir)?;
     imports(&w, dir)?;
     migration(&w, dir)?;
     let mut cases = Cases::default();

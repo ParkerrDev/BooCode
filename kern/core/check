@@ -6,18 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/kern-core.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-# The rules use Kern's Unicode case tables and character properties, so
-# the program is those files followed by core.kn.
-parts=()
-for part in case.kn props/alphabetic.kn props/lowercase.kn props/uppercase.kn \
-  props/cased.kn props/case_ignorable.kn props/numeric.kn props/white_space.kn; do
-  if [ ! -f "$KERN_TREE/text/$part" ]; then
-    echo "FAIL core.kn: $KERN_TREE/text/$part not found; set KERN_TREE to a Kern checkout"; exit 1
-  fi
-  parts+=("$KERN_TREE/text/$part")
-done
-cat "${parts[@]}" "$here/core.kn" >"$work/core.kn"
-if ! "$KERN" --json build "$work/core.kn" --io -o "$work/core" 2>"$work/build.err"; then
+if ! "$KERN" --json build "$here/core.kn" --include "$KERN_TREE" --io -o "$work/core" 2>"$work/build.err"; then
   echo "FAIL core.kn: build"; cat "$work/build.err"; exit 1
 fi
 status=0
@@ -38,6 +27,6 @@ for cases in "$here"/reference/*.in; do
   fi
 done
 if [[ $status == 0 ]]; then
-  python3 -B "$here/controls.py" "$KERN" "$work"
+  python3 -B "$here/controls.py" "$KERN" "$work" "$KERN_TREE"
 fi
 exit $status
