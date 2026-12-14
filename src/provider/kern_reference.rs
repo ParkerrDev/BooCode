@@ -12,6 +12,7 @@ use std::{
 };
 
 mod launch;
+mod review;
 
 const GROK: &[u8] = include_bytes!("../../kern/provider/grok_fixture.py");
 const CASES: &str = include_str!("../../kern/provider/reference/cases.txt");
@@ -24,13 +25,17 @@ fn freeze() -> Result<()> {
     if env::var("P3_PROVIDER_CHILD").as_deref() == Ok("launch") {
         return launch::record(Path::new(&dest));
     }
+    if env::var("P3_PROVIDER_CHILD").as_deref() == Ok("review") {
+        return review::record(Path::new(&dest));
+    }
     if env::var_os("P3_PROVIDER_CHILD").is_some() {
         return record(Path::new(&dest));
     }
     fs::create_dir(&dest)?;
     let path = Path::new(&dest).canonicalize()?;
     isolated(&path, "stream", FIXTURE)?;
-    isolated(&path, "launch", launch::FIXTURE)
+    isolated(&path, "launch", launch::FIXTURE)?;
+    isolated(&path, "review", review::FIXTURE)
 }
 
 fn isolated(dest: &Path, suite: &str, fixture: &[u8]) -> Result<()> {

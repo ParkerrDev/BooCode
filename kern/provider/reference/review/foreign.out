@@ -1,0 +1,10 @@
+preview 8:progress
+preview 2:
+
+
+permission TICKET 111:Grok · Edit "π"\nfile {"arguments":{"contents":"escape \\" \\\\ 🦀","path":"a b"},"z":[true,null,3,"line\\nπ"]}|
+progress 166:Permission requested · Grok · Edit "π"\nfile {"arguments":{"contents":"escape \\" \\\\ 🦀","path":"a b"},"z":[true,null,3,"line\\nπ"]}\nReview with tasto permission 1|
+permission-clear TICKET
+preview 7:allowed
+confirmed 7:allowed
+idle
