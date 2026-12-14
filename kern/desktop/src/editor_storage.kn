@@ -10,3 +10,10 @@
   var live_base;
   var dictionary_loaded;
   var editor_warning;
+  # Per live thread. A free column is -1, otherwise binary32 x bits.
+  words visual_side[4];
+  words visual_goal[4];
+  # Measured lines survive unrelated shaping in the shared text scratch.
+  buf visual_text[65536];
+  var visual_limit;
+  var visual_face;

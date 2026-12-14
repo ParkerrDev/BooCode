@@ -37,15 +37,16 @@ FRAGMENTS = (
     "statistics_rows",
     "window",
     "editor",
-    "input",
     "workspace_keys",
+    "geometry",
+    "caret",
+    "navigation",
+    "input",
     "harness_actions",
     "shelf_actions",
     "statistics_actions",
     "workspace",
     "editor_transfer",
-    "geometry",
-    "caret",
     "measure",
     "live",
 )
@@ -82,6 +83,7 @@ def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     libraries = [f'include "rune/{part}.kn"' for part in (
         "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "visual/rules", "visual/layout",
         "field/word", "word/data", "word/rules", "word/layout",
         "linebreak/data", "linebreak/rules", "linebreak/layout",
         "font/rules", "font/unicode_rules", "font/compositions", "font/layout",
@@ -111,6 +113,7 @@ def source():
                "  buf gb_text[1048576];", "  buf gb_stops: GraphemeStops[1];",
                "  buf break_bytes[131072];", "  buf break_flags[131072];", "  words break_size[512];",
                "  buf atom_face[1048577];", "  buf cached_face[131072];",
+               'include "rune/visual/storage.kn"',
                'include "rune/word/storage.kn"', 'include "rune/grapheme/scan.kn"',
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
@@ -120,6 +123,9 @@ def source():
     imports.extend(f'include "rune/word/{part}.kn"' for part in (
         "lookup", "decode", "select", "dictionary", "runs", "motion",
     ))
+    # Kern rejects the vl_prepare parameter named like our global atoms buffer.
+    imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
+    imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))
     body[1:1] = imports
     return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
 

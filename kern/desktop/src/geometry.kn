@@ -19,7 +19,9 @@
       if x <= left + step / f32(2) { return p; }
       left = left + step;
       p = gb_scan(p, stop, 18, 1);
+      if x <= left { hit_side = 1; return p; }
     }
+    hit_side = 1;
     return stop;
   }
 
@@ -50,6 +52,7 @@
       p = end;
       origin = origin + advance;
     }
+    if p > 0 { hit_side = 1; }
     return p;
   }
 
@@ -150,6 +153,7 @@
   # Query 34 takes a positive scroll distance and a window point in
   # 64ths. Pick from the last frame before translating to field space.
   proc pointer_byte(offset_y, x, y) {
+    hit_side = 0;
     if offset_y > 2147483647 || x >= snap(nfw[0]) || y >= snap(nfh[0]) { return -1; }
     let hit = pick(f32(x) / f32(64), f32(y) / f32(64));
     if field_frame(hit, offset_y) == 0 { return -1; }

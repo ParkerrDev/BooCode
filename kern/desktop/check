@@ -17,6 +17,7 @@ done
 timeout 60s python3 -B font_test.py || status=1
 timeout 60s python3 -B geometry_test.py || status=1
 timeout 60s python3 -B caret_test.py || status=1
+timeout 80s python3 -B navigation_test.py || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
 timeout 60s python3 -B undo_test.py || status=1
