@@ -13,16 +13,18 @@ def build(output):
     fields, commands = (HERE / "projects.kn").read_text().split("  proc ", 1)
     initial, tables = (HERE / "init.kn").read_text().split("  proc ", 1)
     schemas = (HERE / "schemas.kn").read_text()
+    formats = (HERE / "format.kn").read_text()
     publish = (HERE / "publish.kn").read_text()
     hooks = (
         ("  var dir_n;", fields + initial),
         ("  proc keyed_table(n,k) {", "  proc " + tables + schemas),
         ('    let t=load(put(path,at+n,".ktb"));', '    if init_count>0 { return init_table(n,k); }'),
-        ("  proc main() {", "  proc " + commands),
+        ("  proc main() {", "  proc " + commands + formats),
         ("  proc local_pane(id) {", publish),
         ('    if recognized!=ops_used { fail("store: unsupported table in change log"); }',
          '    prepare_table(put(want,0,"send_tickets"),put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn"),1145,0);'),
-        ("    var cmd=0;", '''    if is(want,c,"create") && argc()==3 { return project_create(0); }
+        ("    var cmd=0;", '''    if is(want,c,"check-format") && argc()==3 { return check_format(); }
+    if is(want,c,"create") && argc()==3 { return project_create(0); }
     if is(want,c,"init") && argc()==3 { return project_create(2); }
     if is(want,c,"open") { return project_create(1); }
     if is(want,c,"roots") && argc()==4 { return project_roots(number_arg(3)); }'''),

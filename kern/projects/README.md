@@ -4,6 +4,16 @@ Build with `source kern/env.sh` and `bin/guard python3 -B kern/projects/build.py
 
 ## Native commands
 
+* `projects DIR check-format` checks the change log and up to 87 known
+  table headers before opening a workspace. Exit 0 has no output.
+  Exit 2 reports one reason. The check takes a shared lock when one
+  exists. It creates no files, even for an imported store with no lock.
+  It requires a thread table, allows absent optional tables and accepts
+  an incomplete first KTL1 header for the normal torn-write recovery path.
+  It checks the KTB1 version and column count of every present known
+  table. Newer numbered file versions require an update. Unknown tables,
+  same-width schema changes, row decoding and checksums are outside this
+  opening check. Normal readers still validate data as they load it.
 * `projects DIR init` creates a first workspace under a trusted existing parent. Use the same request and preview handshake as `open`, without thread arguments. The preview activates thread 1 in the first pane of project 1. The thread starts idle on Codex. No provider runs.
 * `projects DIR create` reads one request followed by EOF. It returns the new decimal project id and a newline. This matches the scope of Rust's Store::project.
 * `projects DIR open [THREAD ...]` takes the current saved order, at most three thread ids. It adds the project, an idle Codex thread and the updated layout together. It requires an enabled default profile and starts no process for that profile. The answer is a little-endian u32 length and a desktop-view snapshot focused on the new thread. The caller must render it with the old handover and return byte 1 to commit. Keep the original renderer until the process exits successfully. On an uncertain save outcome reopen the workspace before retrying. EOF, refusal or death before acknowledgement leaves no project. The host must bound the preview lifetime because it holds the store lock.

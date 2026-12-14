@@ -1,8 +1,10 @@
 """Exercise the native project page and two-phase store change offscreen."""
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -10,7 +12,7 @@ from harness_test import draw
 from host import Workspace, connect
 from panes_test import STORE, check_order, click, editors, fixture, image, point, store
 from delivery_test import rows, session
-from project_form import ProjectForm, fields, staged
+from project_form import ProjectForm, check_format, fields, staged
 from reply_test import pick, setup
 from forms.log import read
 from forms.storage import decode, encode
@@ -246,6 +248,34 @@ def delivery(root, count):
     assert all(not list(p.iterdir()) for p in paths)
 
 
+def incompatible_workspace(root):
+    scene = fixture(root, "future workspace")
+    folder = scene.directory
+    private = root / "unused recovery"
+    check_format(scene)
+    assert not (folder / "lock").exists()
+    env = dict(os.environ, GDK_BACKEND="unavailable")
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    host = Path(__file__).with_name("window.py")
+    modes = (["--store", folder], ["--workspace", folder, "--recovery", private, "--slot", "1"],
+             ["--workspace", folder, "--diagnose-report", "1"])
+    newer = b"This workspace uses a newer format. Update P3 Code before opening it."
+    for name, prefix in (("log.ktl", b"KTL2"), ("reply_usage.ktb", b"KTB2")):
+        path = folder / name
+        path.write_bytes(prefix + (path.read_bytes()[4:] if path.exists() else b""))
+        original = {p.name: p.read_bytes() for p in folder.iterdir()}
+        for args in modes:
+            result = subprocess.run([sys.executable, "-B", host, *args], input=b"", capture_output=True,
+                                    timeout=6, env=env)
+            assert result.returncode == 2 and not result.stdout, result
+            assert len(result.stderr.splitlines()) == 1 and newer in result.stderr, result
+            assert not private.exists() and original == {p.name: p.read_bytes() for p in folder.iterdir()}
+        if name == "log.ktl":
+            path.unlink()
+    print("projects: incompatible workspace stopped before recovery, diagnosis and window creation")
+
+
 def first_workspace(root):
     scene = Workspace(root / "new local store", editable=True)
     first = ProjectForm(scene, None)
@@ -264,6 +294,7 @@ def first_workspace(root):
             assert any(node.text == "First project" for node in opened.window.tree)
         assert fields(w) == request
     check_order(scene, 1)
+    check_format(scene)
     assert len(list(scene.directory.glob("*.ktb"))) == 87
     before = image(scene)
     refuse("already exists", ProjectForm, scene, None)
@@ -284,6 +315,7 @@ if __name__ == "__main__":
         root = Path(directory)
         create(root)
         refusals(root)
+        incompatible_workspace(root)
         first_workspace(root)
         for size in (1, 2, 32):
             delivery(root, size)

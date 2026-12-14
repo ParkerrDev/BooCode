@@ -7,6 +7,15 @@ import subprocess
 from host import Display, HERE, Workspace, deadline
 
 
+def check_format(scene):
+    """Check existing files before diagnosis, private recovery or GTK startup."""
+    result = subprocess.run([HERE / "build/projects", scene.directory, "check-format"],
+                            input=b"", capture_output=True, timeout=15)
+    if result.returncode or result.stdout or result.stderr:
+        raise ValueError(result.stderr.decode(errors="replace").strip()
+                         or "Could not verify the workspace format.")
+
+
 def fields(window):
     if window.tree[0].key != "new-project":
         raise ValueError("Expected the local project form.")

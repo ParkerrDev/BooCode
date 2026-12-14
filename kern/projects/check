@@ -22,6 +22,7 @@ if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B schema.py "$work/import" | cmp - schemas.kn
 fi
 python3 -B build.py "$work/projects"
+timeout 30s python3 -B format_test.py "$work"
 "$KERN" build ../store/store.kn --include "$KERN_TREE" --files --io -o "$work/store"
 timeout 75s python3 -B test.py "$work"
 python3 -B ../branch/build.py "$work/branch"

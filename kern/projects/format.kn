@@ -1,0 +1,62 @@
+  # Opening a workspace must not allocate an identity, lock or recovery
+  # slot before the installed reader has recognized its file formats.
+  proc format_file(n) {
+    try meta(path,n,0,info) else {
+      if errno()==2 { return 0; }
+      fail("Cannot inspect the workspace format.");
+    }
+    if bit(info[0],61440)!=32768 { fail("Expected a regular workspace file."); }
+    return 1;
+  }
+
+  proc format_header(n,kind,width) {
+    try let fd=open(path,n) else { fail("Cannot read the workspace format."); }
+    let start=arena_used;
+    let size=read_up_to(fd,5);
+    close(fd);
+    arena_used=start;
+    let prefix=put(head,0,"KT");
+    head[prefix]=kind;
+    head[prefix+1]=49;
+    # A first append can leave any prefix of KTL1. The log reader
+    # separately checks committed frames and handles a torn suffix.
+    if size<4 && kind==76 && cmpbytes(arena,start,head,0,size)==0 { return 0; }
+    if size<4 || cmpbytes(arena,start,head,0,3)!=0 {
+      fail("Unrecognized workspace header. Check the workspace or restore a verified backup.");
+    }
+    if arena[start+3]>=50 && arena[start+3]<=57 {
+      fail("This workspace uses a newer format. Update P3 Code before opening it.");
+    }
+    if arena[start+3]!=49 || (kind==66 && (size<5 || arena[start+4]!=width)) {
+      fail("Incompatible workspace format. Check your P3 Code version before opening it.");
+    }
+    return 0;
+  }
+
+  proc check_format() {
+    let ln=put(path,dir_n,"/lock");
+    if format_file(ln)==1 {
+      try let lk=open(path,ln) else { fail("Cannot open the workspace lock."); }
+      try lock(lk,1) else { fail("Cannot read the workspace under lock."); }
+    }
+    let log_n=put(path,dir_n,"/log.ktl");
+    if format_file(log_n)==1 { format_header(log_n,76,0); }
+    init_schemas();
+    let threads=put(want,0,"threads");
+    var i=0;
+    var found=0;
+    while i<init_count {
+      let at=put(path,dir_n,"/");
+      copybytes(path,at,arena,init_name[i],init_length[i]);
+      let n=put(path,at+init_length[i],".ktb");
+      if format_file(n)==1 {
+        format_header(n,66,arena[init_start[i]+4]);
+        if init_length[i]==threads && cmpbytes(arena,init_name[i],want,0,threads)==0 {
+          found=1;
+        }
+      }
+      i=i+1;
+    }
+    if found==0 { fail("No thread table found. Choose an existing P3 Code workspace."); }
+    return 0;
+  }

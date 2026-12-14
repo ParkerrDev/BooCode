@@ -9,6 +9,14 @@ Run `bin/guard kern/desktop/check` from the project root to build the Kern task 
 role, box, tree order and every measured text width in all seventeen scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
+Opening an existing store with `--workspace` or `--store` first runs
+[check-format](../projects/README.md#native-commands). An incompatible
+header stops startup once with a message on stderr, before reading
+crash reports, creating private state or starting GTK. Use the matching
+`build/projects` binary from the desktop build. This check covers the
+desktop entry point. It cannot prevent a separate service from retrying
+or a different client from replacing files after the check.
+
 ## How it works
 
 `build.py` assembles the private fragments in `src/` and packs four static

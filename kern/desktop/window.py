@@ -24,7 +24,7 @@ from recovery import Autosave, Recovery
 from reply import Reply
 from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
 from queue_page import QueueAction, QueuePage, StaleQueue
-from project_form import ProjectForm, ProjectPage, fields
+from project_form import ProjectForm, ProjectPage, check_format, fields
 
 
 def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None, create=None,
@@ -1190,6 +1190,11 @@ if __name__ == "__main__":
         parser.error("build the store with kern/desktop/check first")
     scene = (Workspace(directory.absolute(), tuple(args.thread), bool(writable))
              if directory else args.scene or "split-black")
+    if args.store or args.workspace:
+        try:
+            check_format(scene)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            parser.exit(2, f"P3 Code: {error}\n")
     try:
         readings = (limits.Reports(tuple(map(tuple, args.limits_report)))
                     if args.limits_report else args.limits_snapshot)
