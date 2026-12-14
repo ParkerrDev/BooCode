@@ -2084,6 +2084,53 @@ handoff and reduce duplicate reads if needed. The port inventory is
 still reports four verified, 37 partial and one stale top-level check.
 Feature completion is unknown.
 
+### Desktop handoff lookup cost, December 14
+
+Private `f3ccb04abebec207eba3d2e4bb6bfa651cf6e177` uses a
+[Slop probe](../kern/recovery/README.md#interrupted-desktop-handoffs)
+to decide whether a window or provider picker should show the recovery
+action. Previously every check reread all the parked editors. The probe
+reads at most the 1,024-byte record for a missing or expired offer.
+A matching record still triggers a fresh editor read, a second record
+check and shared branch validation. Copy still requires the full check.
+
+On strixy, `bin/guard python3 -B kern/desktop/handoff_test.py --measure-opens`
+compared the full and advisory paths in the same executable. The test
+alternated order over 20 pairs after three warmups. Times in milliseconds
+include private session startup, pane restore and offer lookup. The
+lookup alone includes reading the open panes. Renderer startup, shared
+branch verification, GTK painting and shutdown are excluded.
+
+| Record | Snapshot bytes | Full reopen | Probe reopen | Full lookup | Probe lookup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Absent | 205 | 1.790 | 1.591 | 0.222 | 0.149 |
+| Absent | 262,323 | 6.872 | 5.129 | 1.942 | 0.269 |
+| Absent | 1,048,758 | 21.977 | 14.718 | 6.897 | 0.418 |
+| Expired | 1,048,812 | 23.909 | 17.128 | 6.884 | 0.491 |
+| Current | 220 | 3.789 | 3.783 | 0.313 | 0.344 |
+
+At 1 MiB the absent case saved 7.259 ms median on reopen. The current
+record cost 0.031 ms extra on lookup. Its end-to-end difference is too
+small to claim a win. Linux process read counters confirmed that both
+negative cases skipped the large snapshot. A damaged editor table
+still stopped a positive lookup and the full check.
+
+The native compiler and runtime came from published Slop
+`924a8fa7081f69aa6be4068435daa023404a06c9`. Both compiler names produced
+identical desktop, face pack, picker and nine terminal binaries. Only
+the session helper changed from the prior terminal build. The desktop
+suite passed all 17 scenes and 5,010 picks. The guarded recovery suite
+with fresh Rust histories and both terminal editor and provider PTY
+suites passed. The final desktop interruption test also checked the
+checksum diagnostic. All data and providers were synthetic. Source
+inventory and goal counts are unchanged at the displayed precision.
+
+A1-T11 is still partial. A normal start reads the full editor table on
+slot reservation and again on pane restore. Measure those two reads
+before considering a combined operation. Preserve stale revision checks
+and the separate confirmation read. Live provider and attachment gaps
+from the preceding entry remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
