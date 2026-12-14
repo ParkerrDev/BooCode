@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+export CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$KERN_TREE:$P3_KERN" TMPDIR=/var/tmp
+exec "$P3_KERN/../bin/guard" python3 -B "$here/replay.py" "$@"
