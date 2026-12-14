@@ -214,7 +214,11 @@ def verify_rust(folder, checkout):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rust", action="store_true")
+    parser.add_argument("--rtl-stress", action="store_true",
+                        help="compare additional wrapped fields and punctuation with the desktop Rust pin")
     args = parser.parse_args()
+    if args.rtl_stress and not args.rust:
+        parser.error("--rtl-stress requires --rust for fresh Rune layouts")
     if not __debug__:
         raise SystemExit("checks require Python assertions")
     packages = tomllib.loads((HERE.parents[1]/"Cargo.lock").read_text())["package"]
@@ -253,6 +257,8 @@ def main():
         wrapped = [sys.executable, "-B", RUNE/"rtl_wrap/test_wrap.py"]
         if args.rust:
             wrapped.extend(["--rust18", folder/"bidi_hit"])
+        if args.rtl_stress:
+            wrapped.append("--stress")
         subprocess.run(wrapped, cwd=ROOT, check=True,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)))
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
