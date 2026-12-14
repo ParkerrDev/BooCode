@@ -1,0 +1,90 @@
+  # Select before parsing numbers or opening tables reuses want.
+  proc br_command(n) {
+    if is(want,n,"branch") { return 0; }
+    if is(want,n,"retry") { return 1; }
+    if is(want,n,"snapshot") { return 2; }
+    if is(want,n,"rewind") { return 3; }
+    if is(want,n,"rewind-checked") { return 4; }
+    if is(want,n,"branch-edit") { return 5; }
+    if is(want,n,"retry-edit") { return 6; }
+    return -1;
+  }
+
+  # The first row carries the new thread and any pending prompt. Further
+  # rows describe the excluded prompt's files in attachment id order.
+  proc br_answer() {
+    out_n=put(out,0,"thread prompt token name mime size");
+    emit(10);
+    emit_int(br_thread);
+    emit(32);
+    if br_prompt_n==0 { emit(126); } else { emit_text(br_prompt,br_prompt_n); }
+    room(8);
+    out_n=put(out,out_n," ~ ~ ~ ~");
+    emit(10);
+    var i=0;
+    while i<br_count {
+      let r=br_files[i];
+      emit_int(br_thread);
+      emit(32); emit(126);
+      var c=2;
+      while c<=4 {
+        emit(32);
+        emit_cell_text(tab_first[br_attachments]+c,r);
+        c=c+1;
+      }
+      emit(32);
+      emit_cell_int(tab_first[br_attachments]+5,r);
+      emit(10);
+      i=i+1;
+    }
+    return flush();
+  }
+
+  # Never replace a complete but damaged final frame. The shared append
+  # path may repair an incomplete header or a short payload on success.
+  proc br_check_tail(start) {
+    let left=log_size-log_valid;
+    if left<12 { return 0; }
+    let at=start+log_valid;
+    let size=load32(arena,at);
+    if size<1 || size>16777216 || i64(crc(at,8))!=load32(arena,at+8) || size<=left-12 {
+      fail("store: suspect final record");
+    }
+    return 0;
+  }
+
+  proc br_execute(code) {
+    var verb=code;
+    if code>=5 { verb=code-5; }
+    if (verb<=2 && argc()!=4 && argc()!=5) || (verb==3 && argc()!=4) || (verb==4 && argc()!=7) {
+      fail("branch: invalid arguments");
+    }
+    let id=number_arg(3);
+    var expected=0;
+    var other=0;
+    var option_bit=0;
+    if argc()==5 {
+      option_bit=1;
+      if verb==2 { other=number_arg(4); } else { expected=number_arg(4); }
+    }
+    if verb==4 {
+      other=number_arg(4);
+      expected=number_arg(5);
+      option_bit=number_arg(6);
+      if option_bit<0 || option_bit>1 { fail("branch: invalid stop permission"); }
+    }
+    # Collect all input before taking the exclusive lock. A missing edit
+    # and an explicitly empty edit have different semantics.
+    let off=arena_used;
+    var n=0-1;
+    if code>=3 {
+      n=read_up_to(0,2097153);
+      if n>2097152 { fail("branch: input exceeds 2 MiB"); }
+    }
+    let log_at=arena_used;
+    begin_write();
+    br_check_tail(log_at);
+    br_plan(verb,id,expected,other,option_bit,off,n);
+    tx_commit();
+    return br_answer();
+  }

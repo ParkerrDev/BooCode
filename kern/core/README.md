@@ -182,8 +182,10 @@ Those rows in `br_attachments` contain the original token, name, MIME and
 byte count in columns 2 through 5. Copy them before releasing the arena.
 Rewind callers can load the new thread by its ID. A live rewind changes
 both stop flags in the same transaction as the copy. Dispatch remains a
-separate action. Wiring the store command and exercising locking and
-durability through that command remain with the store owner.
+separate action. The [branch-enabled CLI](../branch/README.md) runs
+this sequence through the store's exclusive lock and durable append.
+Its check compares fresh `threads` and `messages` output with Rust reads
+after each successful write.
 
 ### Comparisons and limits
 
@@ -245,7 +247,7 @@ bin/guard kern/core/check
 The two legacy window rules accept a 32 MiB batch so headers, seeds
 and a full 16 MiB session fit. A separate 16 MiB is reserved for
 decoded bytes. Other rules accept less than 16 MiB of framed input.
-The branch comparison on x86-64 Linux used Rust product revision
+The original branch comparison on x86-64 Linux used Rust product revision
 `e293f08` with locked dependencies and the shared Kern working tree at
 `4074c5e`. The compiler SHA-256 before and after the run was
 `7be16ae267ed7dc0f0d1da24fab3a3330b05f3c85dfe757afeb2c9cceb0100f5`.
