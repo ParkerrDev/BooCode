@@ -78,14 +78,6 @@ class Change:
             n = len(self.text.encode())
             window.send(31, before.pane, n, n, self.text)
             return editors(window.editors())[before.pane-1].text == self.text
-        active = window.active
-        if active != before.pane:
-            window.send(29, before.pane)
-        try:
-            if before.text:
-                window.send(11, 2, value="a")
-                window.send(6)
-        finally:
-            if active != before.pane:
-                window.send(29, active)
+        if before.text:
+            window.send(45, before.pane, before.anchor, before.caret, before.text)
         return editors(window.editors())[before.pane-1].text == self.text

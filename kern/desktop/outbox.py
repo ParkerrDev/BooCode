@@ -91,7 +91,7 @@ def status(update):
     if update.outcome == Outcome.UNCERTAIN or update.reason == "no watcher":
         return 7
     if update.reason == "draft-conflict":
-        return 8
+        return 7 if p.phase == Phase.RELEASED else 8
     if p.phase == Phase.HELD:
         return max(1, min(3, (p.left_ms + 999) // 1000))
     if p.phase in WATCH:
@@ -101,19 +101,35 @@ def status(update):
     return 9 if p.count else 0
 
 
+def controls(update):
+    """A paused follow-up and an active provider can coexist."""
+    state = status(update)
+    pane = update.pane
+    if update.reopen:
+        state = 12
+    elif state in (4, 5) and pane.count and not pane.running:
+        state = 10
+    elif state == 9 and not pane.queue[0].route:
+        state = 11
+    return state, pane.count
+
+
 def message(update):
     reason = update.reason
     if update.reopen:
         return "Delivery interrupted. Reopen this private session to check the saved turn."
+    if status(update) == 7:
+        return "Delivery unconfirmed. Check the store before sending again."
     if reason == "draft-conflict":
         return "Keep both puts the recovered text in a paused queue and leaves this draft here."
     if update.outcome == Outcome.BLOCKED:
         return {"local": "Local commands cannot be delivered to a provider.",
+                "command": "Local commands cannot join the send queue.",
                 "occupied": "Clear the current draft before editing a queued prompt.",
-                "empty": "Enter a prompt first.",
+                "review": "Use Edit next to review the recovered prompt.",
+                "busy": "Finish or undo the current send first.",
+                "invalid": "Enter a valid prompt first.",
                 "full": "The queue is full."}.get(reason, reason or "Cannot send this draft.")
-    if update.outcome == Outcome.UNCERTAIN:
-        return "Delivery unconfirmed. Check the store before sending again."
     if update.outcome == Outcome.INTERRUPTED:
         return "Delivery interrupted. Check the saved turn before sending again."
     if update.outcome == Outcome.RECOVERED and reason not in ("cancelled", "withdrawn"):
@@ -187,7 +203,7 @@ class Schedule:
             update = self.current.get(editor.thread)
             if update is None:
                 continue
-            labels = status(update), update.pane.count
+            labels = controls(update)
             if self.last.get(editor.thread, (0, 0)) != labels:
                 window.send(44, editor.pane, *labels)
             self.last[editor.thread] = labels

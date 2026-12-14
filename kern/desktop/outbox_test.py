@@ -6,8 +6,9 @@ import time
 import unittest
 
 from delivery_test import CLIENT, FIRST, NEXT, TYPING, private, rows, workspace
+from delivery_editor import Change
 from host import Display
-from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed, status
+from outbox import BUTTONS, Outbox, Schedule, controls, editors, message, programs, refreshed, status
 from panes_test import click, store
 from recovery import Recovery
 
@@ -71,6 +72,34 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(programs([f"Claude={CLIENT}"]), {"Claude": CLIENT})
         for args in (["Claude"], ["Codex=cli"], ["Other=/a"], ["Grok=/a", "Grok=/b"]):
             self.assertRaises(ValueError, programs, args)
+
+    def test_clear_matches_keyboard_and_refuses_stale_text(self):
+        for draft in (FIRST, "z" * 131072):
+            with closing(Display(self.scene)) as original, closing(Display(self.scene)) as replacement:
+                a, b = original.window, replacement.window
+                for window in (a, b):
+                    window.send(14, value=draft)
+                    window.send(0, 1)
+                    window.send(29, 2)
+                before = b.handover()
+                source = editors(b.editors())[0]
+                b.send(45, 1, source.anchor, source.caret, "X" + draft[1:])
+                b.send(45, 1, source.caret, source.anchor, draft)
+                b.send(45, 2, source.anchor, source.caret, draft)
+                self.assertEqual(b.handover(), before)
+                a.send(29, 1)
+                a.send(11, 2, value="a")
+                a.send(6)
+                a.send(29, 2)
+                self.assertTrue(Change(source, "").apply(b))
+                self.assertEqual(a.tree, b.tree)
+                self.assertEqual(a.handover(), b.handover())
+                self.assertEqual(b.active, 2)
+                for window in (a, b):
+                    window.send(29, 1)
+                    window.send(11, 2, value="z")
+                    self.assertEqual(window.record()[1], draft.encode())
+                self.assertEqual(a.handover(), b.handover())
 
     def test_inactive_countdown_and_withdraw(self):
         with screen(self.scene) as view:
@@ -148,6 +177,33 @@ class OutboxTest(unittest.TestCase):
             self.assertFalse(view.schedule.due)
             self.assertFalse(rows(self.scene, "reply_turns"))
 
+    def test_paused_follow_up_and_stop(self):
+        with screen(self.scene) as view:
+            view.type('stopmeta "π"\n')
+            view.press("submit")
+            self.assertEqual(view.press("now").outcome, "starting")
+            for _ in range(600):
+                if view.advance(125, "poll").outcome == "accepted":
+                    break
+                time.sleep(.01)
+            self.assertEqual(status(view.schedule.current[61]), 5)
+            view.type(NEXT)
+            self.assertEqual(view.press("submit").outcome, "queued")
+            self.assertEqual(controls(view.press("pause")), (10, 1))
+            self.assertEqual(view.schedule.escape(61), "stop")
+            self.assertEqual(controls(view.press("resume")), (5, 1))
+            view.press("pause")
+            view.type(TYPING)
+            self.assertEqual(status(view.press("stop")), 6)
+            for _ in range(600):
+                if view.advance(125, "poll").outcome == "stopped":
+                    break
+                time.sleep(.01)
+            self.assertEqual(controls(view.schedule.current[61]), (9, 1))
+            self.assertFalse(view.schedule.due)
+            self.assertEqual(view.editor(1).text, TYPING)
+            self.assertEqual(len(rows(self.scene, "reply_turns")), 1)
+
     def test_conflicting_recovery(self):
         with screen(self.scene) as view:
             view.type(FIRST)
@@ -157,8 +213,9 @@ class OutboxTest(unittest.TestCase):
             self.assertEqual(status(view.schedule.current[61]), 8)
             self.assertFalse(view.schedule.due)
             self.assertEqual(view.press("submit").reason, "draft-conflict")
-            self.assertEqual(status(view.press("preserve")), 9)
-            self.assertEqual(view.press("resume").reason, "review")
+            self.assertEqual(controls(view.press("preserve")), (11, 1))
+            self.assertNotIn("pane-1/delivery-5", {node.key for node in view.window.tree})
+            self.assertEqual(view.act("resume").reason, "review")
             self.assertEqual(view.editor(1).text, TYPING)
             self.assertFalse(view.schedule.due)
             self.assertFalse(rows(self.scene, "reply_turns"))

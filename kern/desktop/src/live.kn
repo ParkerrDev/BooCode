@@ -119,11 +119,11 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
-    if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 {
+    if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 {
       fail("unexpected window text");
     }
-    if (key != 31 && size_ > 65536 && (key != 14 || size_ > 131072)) ||
-       size_ > len(drafts) || size_ > len(ar) - base_ap {
+    if (key != 31 && size_ > 65536 && ((key != 14 && key != 45) || size_ > 131072)) ||
+       size_ > len(drafts) || (key != 45 && size_ > len(ar) - base_ap) {
       fail("window event too large");
     }
     # Keep the current frame intact until a text event is accepted.
@@ -215,8 +215,24 @@
     let x = load32(packet, 8);
     let y = load32(packet, 12);
     if key == 40 { return reply_apply(mods, x, y); }
+    # Clear only the exact submitted draft. Keep the same undo selection
+    # as Select All and Backspace, without changing the focused pane.
+    if key == 45 {
+      let n = load32(packet, 16);
+      if mods < 1 || mods > tb_rows[st_panes] || n == 0 ||
+         find_table(put(name, 0, "activation")) < 0 { return 0; }
+      let r = mods - 1;
+      let cell = draft_cell(r);
+      if anchors[r] != x || carets[r] != y || cb[cell] != n ||
+         cmpbytes(ar, ca[cell], drafts, 0, n) != 0 { return 0; }
+      edit_run[r] = 0;
+      anchors[r] = 0;
+      carets[r] = n;
+      replace_range(r, 2, 0, 0, 2);
+      return 1;
+    }
     if key == 44 {
-      if mods < 1 || mods > tb_rows[st_panes] || x > 9 || y > 9 || (x == 9 && y == 0) ||
+      if mods < 1 || mods > tb_rows[st_panes] || x > 12 || y > 9 || (x >= 9 && x <= 11 && y == 0) ||
          find_table(put(name, 0, "activation")) < 0 { fail("invalid outbox status"); }
       outbox_state[mods-1] = x;
       outbox_count[mods-1] = y;

@@ -40,6 +40,9 @@
     if state == 7 { end = put(ar, ap, "Delivery unconfirmed"); }
     if state == 8 { end = put(ar, ap, "Two private drafts"); }
     if state == 9 { end = put(ar, ap, "Paused"); }
+    if state == 10 { end = put(ar, ap, "Queue paused"); }
+    if state == 11 { end = put(ar, ap, "Review"); }
+    if state == 12 { end = put(ar, ap, "Reopen session"); }
     if count > 0 { end = put(ar, putnum(ar, put(ar, end, " · "), count), " queued"); }
     text(0, end);
     grow(made);
@@ -56,6 +59,11 @@
     }
     if state == 7 { outbox_button(n, 7); }
     if state == 8 { outbox_button(n, 6); }
+    if state == 10 {
+      outbox_button(n, 5);
+      outbox_button(n, 3);
+    }
+    if state == 11 { outbox_button(n, 4); }
     if state == 9 {
       outbox_button(n, 4);
       outbox_button(n, 5);
