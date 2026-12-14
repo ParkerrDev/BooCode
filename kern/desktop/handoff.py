@@ -36,10 +36,10 @@ def stage(session, editor, origin, cut, context, version, provider):
             raise ValueError("The original draft changed during handoff.")
 
 
-def pending(session, snapshot):
+def pending(session, snapshot, *, advisory=False):
     if session is None or not session.revision:
         return None
-    with session.request("pending") as task:
+    with session.request("probe" if advisory else "pending") as task:
         kind, *args = line(task)
         values = tuple(map(int, args))
         if kind == b"none" and values == (session.revision, 0):
@@ -84,7 +84,7 @@ def verified(tool, scene, session, offer):
 
 
 def available(tool, scene, session, snapshot):
-    offer = pending(session, snapshot)
+    offer = pending(session, snapshot, advisory=True)
     if offer:
         try:
             with verified(tool, scene, session, offer):

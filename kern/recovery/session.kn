@@ -223,13 +223,18 @@ task {
     return 0;
   }
 
-  proc restore() {
+  proc reset_session() {
     arena_used=0;
     tabs_used=0;
     cols_used=0;
     cells_used=0;
     revision=0;
     editors=0;
+    return 0;
+  }
+
+  proc restore() {
+    reset_session();
     var previous=0-1;
     file_n=put(path,stem,".ktb");
     if safe(file_n)==1 {
@@ -587,23 +592,37 @@ task {
     return send_status(put(response,0,"ok "),editors);
   }
 
-  proc handoff_offer() {
-    let expected=decimal();
-    complete();
-    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+  proc handoff_record() {
     let size=put(path,stem,".handoff.ktb");
-    if safe(size)==0 { return send_status(put(response,0,"none "),0); }
+    if safe(size)==0 { return 0; }
     if metadata[4]>1024 { fail("Invalid private handoff size."); }
     let previous=load(size);
     if tab_width[previous]!=12 || tab_rows[previous]!=1 { fail("Invalid private handoff shape."); }
-    let original=state;
-    let count=editors;
     editors=0;
     handoff_shape(previous);
     if value(0,0)!=1 || cl[at(1,0)]!=32 || cmpbytes(arena,value(1,0),workspace_id,0,32)!=0 ||
        cl[at(2,0)]!=client_n || cmpbytes(arena,value(2,0),client_name,0,client_n)!=0 ||
        value(3,0)!=window { fail("Wrong private handoff session."); }
-    if value(4,0)!=revision || revision==0 { return send_status(put(response,0,"none "),0); }
+    if value(4,0)!=revision || revision==0 { return 0; }
+    return 1;
+  }
+
+  proc handoff_offer(advisory) {
+    let expected=decimal();
+    complete();
+    if expected<0 { fail("recovery: invalid revision"); }
+    # A missing or expired offer needs no editor data. A matching
+    # record still requires a fresh snapshot and a second record read.
+    if advisory==1 {
+      reset_session();
+      revision=expected;
+      if handoff_record()==0 { return send_status(put(response,0,"none "),0); }
+      restore();
+    }
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let original=state;
+    let count=editors;
+    if handoff_record()==0 { return send_status(put(response,0,"none "),0); }
     let project=value(5,0);
     let origin=value(6,0);
     let dest=value(7,0);
@@ -636,6 +655,8 @@ task {
   proc command() {
     let n=findbyte(header,0,line_n,32);
     cursor=n+1;
+    if is(header,n,"probe") && is(client_name,client_n,"desktop") { return handoff_offer(1); }
+    restore();
     if is(header,n,"list") { complete(); return rows(1,editors); }
     if is(header,n,"get") {
       read_key(69);
@@ -651,7 +672,7 @@ task {
     if is(header,n,"match") { return panes(0); }
     if is(client_name,client_n,"desktop") {
       if is(header,n,"handoff") { return handoff_stage(); }
-      if is(header,n,"pending") { return handoff_offer(); }
+      if is(header,n,"pending") { return handoff_offer(0); }
     }
     fail("recovery: unknown command");
   }
@@ -705,7 +726,6 @@ task {
     let n=putnum(response,put(response,0,"ready "),window);
     send_status(put(response,n," "),editors);
     while read_header()==1 {
-      restore();
       command();
     }
     close(directory_fd);

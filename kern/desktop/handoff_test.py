@@ -251,6 +251,81 @@ def protected(root):
     print("handoff: unsaved original, occupied successor and corrupt private record refused")
 
 
+def probe_scene(root, case, size):
+    if case == "absent":
+        scene = workspace(root, f"{case}-{size}")
+    else:
+        scene, _ = lost(root, f"{case}-{size}")
+        if case == "current":
+            return scene
+    with connect(scene) as w, closing(Recovery(scene, directory(scene), 1)) as rec:
+        parked = replace(editors(w.editors())[0], thread=1001, space=size)
+        parked.checkpoint(rec, "x" * size)
+    return scene
+
+
+def read_count(rec):
+    # Linux counts bytes returned by reads even with a warm page cache.
+    io = Path(f"/proc/{rec.task.pid}/io")
+    if not io.exists():
+        return None
+    fields = dict(line.split(": ") for line in io.read_text().splitlines())
+    return int(fields["rchar"])
+
+
+def probes(root):
+    for case in ("absent", "expired", "current"):
+        scene = probe_scene(root, case, 1024 * 1024)
+        with closing(Recovery(scene, directory(scene), 1)) as rec, connect(scene) as w:
+            snapshot = w.editors()
+            before = read_count(rec)
+            offer = handoff.available(picker.TOOL, scene, rec, snapshot)
+            middle = read_count(rec)
+            assert handoff.pending(rec, snapshot) == offer
+            end = read_count(rec)
+            if case == "current":
+                assert offer and (offer.origin, offer.dest) == (62, 63)
+            else:
+                assert offer is None
+                if before is not None:
+                    assert middle - before <= 1100 and end - middle >= 1024 * 1024
+            # Even a valid record cannot authorize a copy after damage
+            # to the main checkpoint. A negative probe only hides a button.
+            saved, = directory(scene).glob("*.desktop.1.ktb")
+            saved.write_bytes(saved.read_bytes()[:-1])
+            if case != "current":
+                assert handoff.pending(rec, snapshot, advisory=True) is None
+            with refused("table checksum mismatch"):
+                handoff.pending(rec, snapshot, advisory=case == "current")
+            assert rec.task is None
+    print("handoff: absent and expired records skip editor bytes, fresh offers and copies revalidate")
+
+
+def measure_opens(root):
+    for case, size in (("absent", 32), ("absent", 262144), ("absent", 1048576),
+                       ("expired", 1048576), ("current", 0)):
+        scene = probe_scene(root, case, size)
+        saved, = directory(scene).glob("*.desktop.1.ktb")
+        samples = {False: [], True: []}
+        for pair in range(23):
+            for advisory in ((False, True) if pair % 2 else (True, False)):
+                with connect(scene) as w:
+                    start = perf_counter_ns()
+                    with closing(Recovery(scene, directory(scene), 1)) as rec:
+                        rec.restore(w)
+                        check = perf_counter_ns()
+                        offer = handoff.pending(rec, w.editors(), advisory=advisory)
+                        end = perf_counter_ns()
+                        assert bool(offer) == (case == "current")
+                        if pair >= 3:
+                            samples[advisory].append((end - start, end - check))
+
+        def medians(advisory):
+            return tuple(round(median(v) / 1e6, 3) for v in zip(*samples[advisory]))
+        print(case, saved.stat().st_size, "bytes, median (reopen, check) ms, full", medians(False),
+              "probe", medians(True))
+
+
 def measure(root):
     scene = workspace(root, "bench")
     baseline = image(scene)
@@ -294,6 +369,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--interrupt":
         interrupt_child(Path(sys.argv[2]))
     with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
+        if sys.argv[1:] == ["--measure-opens"]:
+            measure_opens(Path(folder))
+            sys.exit(0)
         if sys.argv[1:] == ["--measure"]:
             measure(Path(folder))
             sys.exit(0)
@@ -301,3 +379,4 @@ if __name__ == "__main__":
         interrupted(Path(folder))
         changed(Path(folder))
         protected(Path(folder))
+        probes(Path(folder))

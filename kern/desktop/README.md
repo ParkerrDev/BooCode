@@ -893,11 +893,17 @@ Run the [interruption tests](handoff_test.py) after building the desktop.
 The measurement repeats the same disposable two-pane fork with and
 without the private record, alternating order for three warmup pairs
 and 20 measured pairs. It times the separate offer check on the
-interrupted state. Neither measurement includes drawing a GTK window.
+interrupted state. The separate `--measure-opens` run times private
+recovery startup, pane restore and the offer lookup on a new renderer.
+It alternates the full `pending` read and the desktop's advisory `probe`
+for the same three warmup pairs and 20 measured pairs. The offer lookup
+includes reading the open editors from the renderer. The timing excludes
+renderer creation, shared branch verification, GTK painting and shutdown.
 
 ```sh
 bin/guard python3 -B kern/desktop/handoff_test.py
 bin/guard python3 -B kern/desktop/handoff_test.py --measure
+bin/guard python3 -B kern/desktop/handoff_test.py --measure-opens
 ```
 
 ### Crash diagnosis

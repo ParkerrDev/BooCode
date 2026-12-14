@@ -103,12 +103,13 @@ save. A missing acknowledgement alone cannot establish failure.
 
 ### Interrupted desktop handoffs
 
-The desktop has two additional commands. The regular editor table and
+The desktop has three additional commands. The regular editor table and
 terminal protocol are unchanged.
 
 ```text
 handoff REV DEST CUT CONTEXT CHOICE K
 <K recipient bytes><one editor row, including its exact text>
+probe REV
 pending REV
 ```
 
@@ -133,8 +134,16 @@ version workspace client window revision project origin destination cut context 
 `pending` returns `none REV 0` or
 `handoff REV PROJECT ORIGIN DEST CUT CONTEXT CHOICE DRAFT_BYTES K`
 followed by K recipient bytes. Only the latest record for this slot
-can match. Every later editor checkpoint makes it ineligible. A private
-record alone cannot establish that the shared branch was committed.
+can match. Every later editor checkpoint makes it ineligible.
+
+`probe` returns the same layout for display only. If the record is
+absent or belongs to an earlier or later revision, it returns
+`none REV 0` without reading the editors. This answer says nothing about
+the current editor revision or integrity. A possible match requires
+a fresh snapshot and a second record check. Use `pending` on click.
+It always validates the full snapshot and the requested revision.
+
+A private record alone cannot establish that the shared branch committed.
 The [desktop](../desktop/README.md#recover-a-private-draft-after-a-handoff)
 checks the workspace under a read lock and requires an explicit click
 before copying via `match` and `checkpoint`. A failed or full private
