@@ -13,6 +13,13 @@ const NOTICE_HEIGHT: f32 = 36.;
 impl Studio {
     pub fn view(&self, cx: &mut Cx<Self>) -> El {
         let c = self.data.colors;
+        cx.focus_ring(2., 2., c.focus);
+        self.system.reduced_motion.set(cx.system_reduced_motion());
+        if self.reduced_motion() {
+            // Rune then lands layout changes in place and keeps only a short
+            // fade, so Panel animations Off stops every slide, not just ours.
+            cx.reduced_motion(true);
+        }
         let (width, height) = cx.window_size();
         let frame = Frame::read(cx);
         let layout = self.workspace(width, height - frame.top, frame);
@@ -1464,13 +1471,16 @@ impl Studio {
                 c,
                 Action::InPane(n, PaneAction::Show(Panel::Catalog)),
             ))
-            .child(small(
-                format!("pane-{n}/actions"),
-                "Actions  !",
-                Icon::Actions,
-                c,
-                Action::InPane(n, PaneAction::Show(Panel::Actions)),
-            ))
+            .child(
+                small(
+                    format!("pane-{n}/actions"),
+                    "Actions",
+                    Icon::Actions,
+                    c,
+                    Action::InPane(n, PaneAction::Show(Panel::Actions)),
+                )
+                .help("Actions  !"),
+            )
             .children(self.dictation_button(n))
     }
 }

@@ -1,9 +1,10 @@
 use super::{Colors, Studio};
+use crate::theme::{contrast, lift};
 use crate::{
     Action,
     controls::{LABEL, TITLE, button},
 };
-use rune::{Curve, Easing, El, Transition, col, row, text};
+use rune::{Color, Curve, Easing, El, Transition, col, row, text};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,20 +35,39 @@ impl Look {
         }
     }
 
+    /// More and High strengthen lines and secondary text by a fixed share
+    /// of the text color, then make sure they reach a WCAG floor on every
+    /// ground: a share alone barely moves a light theme's lines. Both levels
+    /// hold text and secondary text at 7:1 (1.4.6); lines reach 3:1 on More,
+    /// the minimum for a control's edge (1.4.11), and 4.5:1 on High.
     pub fn apply(self, c: &mut Colors) {
-        let fraction = match self.contrast {
+        let (fraction, line) = match self.contrast {
             Level::Normal => return,
-            Level::Medium => 0.12,
-            Level::High => 0.25,
+            Level::Medium => (0.12, 3.),
+            Level::High => (0.25, 4.5),
         };
-        c.line = c.line.mix(c.text, fraction);
-        c.muted = c.muted.mix(c.text, fraction);
+        let on = c.grounds();
+        let strong = if contrast(Color::WHITE, c.background) >= contrast(Color::BLACK, c.background)
+        {
+            Color::WHITE
+        } else {
+            Color::BLACK
+        };
+        c.text = lift(c.text, strong, &on, 7.);
+        c.line = lift(c.line.mix(c.text, fraction), c.text, &on, line);
+        c.muted = lift(c.muted.mix(c.text, fraction), c.text, &on, 7.);
     }
 }
 
 impl Studio {
+    /// Whether motion stays off: Panel animations set to Off, or the
+    /// system's Reduce Motion.
+    pub fn reduced_motion(&self) -> bool {
+        self.display.look.reduced() || self.system.reduced_motion.get()
+    }
+
     pub fn animate_panel(&self, panel: El) -> El {
-        if !self.library_ui.interactive {
+        if !self.library_ui.interactive || self.reduced_motion() {
             return panel;
         }
         let seconds = match self.display.look.motion {

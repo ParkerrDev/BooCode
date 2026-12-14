@@ -15,8 +15,8 @@ pub use brain::{
 };
 mod appearance;
 pub use appearance::{
-    CONTROL_CONTRAST, Palette, TEXT_CONTRAST, contrast, legible, lift, palette, terminal_palette,
-    theme_path,
+    CONTROL_CONTRAST, Palette, TEXT_CONTRAST, contrast, legible, lift, omarchy_palette, palette,
+    terminal_palette, theme_path,
 };
 mod icon;
 pub use icon::{install_icon, themed_icon};

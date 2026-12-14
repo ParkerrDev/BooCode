@@ -146,7 +146,7 @@ impl Studio {
                 .h(2.)
                 .radius(1.)
                 .fill(color);
-            if self.display.look.reduced() {
+            if self.reduced_motion() {
                 line = line.motion(rune::Spring::NONE);
             } else {
                 line = line.frame_motion(Curve::tween(0.15, Easing::EASE_OUT));

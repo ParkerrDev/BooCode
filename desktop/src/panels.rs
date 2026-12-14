@@ -113,7 +113,7 @@ impl Studio {
                 self.read_catalog();
             }
             self.settings_filter.clear();
-            self.system_colors = crate::theme::Colors::current("system");
+            self.system.colors = crate::theme::Colors::current("system");
         }
         if panel == Panel::AddProfile {
             self.settings_filter.clear();

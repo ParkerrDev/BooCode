@@ -4,11 +4,16 @@ use rune::{Env, Runtime};
 use tempfile::TempDir;
 
 pub fn open(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
+    open_scaled(dir, size, 1.)
+}
+
+/// [`open`] on a display with `scale` pixels to the point.
+pub fn open_scaled(dir: &TempDir, size: (f32, f32), scale: f32) -> Result<Runtime<Studio>> {
     let store = Store::at(dir.path())?;
     let state = Studio::open(Ok(store.clone()), String::new());
     let data = Data::read(&store, &state.windows())?;
     let _fonts = rune::text::with_fonts(crate::typography::FONTS, crate::typography::FAMILIES);
-    let mut rt = Runtime::new(state, Studio::view, size, Env::new(true, 1.));
+    let mut rt = Runtime::new(state, Studio::view, size, Env::new(true, scale));
     crate::typography::configure(&mut rt);
     rt.frame(0.);
     rt.update(move |studio, tx| {

@@ -595,7 +595,7 @@ impl Studio {
     fn preview_theme(&self, value: &str, label: &str, narrow: bool) -> El {
         let c = self.data.colors;
         let p = if value == "system" {
-            self.system_colors
+            self.system.colors
         } else {
             Colors::current(value)
         };

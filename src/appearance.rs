@@ -110,6 +110,12 @@ pub fn legible(p: Palette) -> Palette {
     }
 }
 
+/// An Omarchy `colors.toml`, read as the System theme reads the current one.
+#[must_use]
+pub fn omarchy_palette(source: &str) -> Palette {
+    legible(parse(source))
+}
+
 /// The WCAG 2 contrast ratio of two packed sRGB colors: 1 for none, 21 for
 /// black on white.
 #[must_use]
