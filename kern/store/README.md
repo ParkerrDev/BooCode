@@ -245,7 +245,8 @@ handoffs record the actual history count and bytes with zero files.
 Inserting messages leaves edit, redo and context versions alone.
 
 For a [watched request](../provider/README.md#boundary), supply the
-expected provider (`Claude`, `Codex` or an existing `Grok` preset) to begin. This also refuses a
+expected provider (`Claude`, `Codex`, `OpenCode` or an existing `Grok` preset)
+to begin. This also refuses a
 provider mismatch or a complete request over 131072 bytes before commit.
 Use the returned `request` as the prompt, `root` as the only directory,
 `lean` as flag 1 when set, and zero files, model, effort and home.
@@ -311,7 +312,10 @@ can be a successful store commit. Inspect the returned status.
    provider and lean bit returned by `begin` together with the private
    event stream. Use `Grok` explicitly for an existing enabled desktop
    preset. Its lean bit must be 0. Starts reject custom definitions and
-   changes to a preset command, arguments or home.
+   changes to a preset command, arguments or home. The [OpenCode preset](../watch/README.md#opencode-adapter)
+   requires one folder and default mode. Harness 4 has no first context
+   and requires one cumulative model report on success. Stops and errors
+   may arrive before any report.
 2. After the runner exits, reduce just its own stream with the harness,
    launch mode and runner exit code. Wait for reducer exit 0 before
    submitting its bytes. Startup errors without terminal events need
@@ -360,8 +364,9 @@ messages. Preview and review text never enter the receipt.
   stays null. The Rust schema stores no separate failure count.
 
 The offline check reduces synthetic events and compares 16
-[frozen Rust finishes](../provider/reference/receipt) from the provider
-suite. It recreates the paired, cancellation and late-refusal streams
+[original Rust finishes](../provider/reference/receipt) and 13
+[OpenCode finishes](../provider/reference/opencode/turns).
+It recreates the paired, cancellation and late-refusal streams
 without any provider processes. The [standalone Rust fixture](../../examples/store_reference_receipts.rs)
 uses `Store::record_reply` for three replies. Regenerate and compare
 those KTB1 files with `bin/guard kern/store/refresh --check-receipts`.

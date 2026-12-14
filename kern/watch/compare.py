@@ -25,7 +25,7 @@ BIN = Path(STORE).parent
 
 
 def command(data, harness="claude", limit=6000, executable=None):
-    child = PROVIDER / ("grok_fixture.py" if harness == "grok" else "fixture.py")
+    child = PROVIDER / (f"{harness}_fixture.py" if harness in ("grok", "opencode") else "fixture.py")
     return [BIN / "watch", BIN, data, "61", PROFILES[harness], executable or child, str(limit)]
 
 
@@ -80,8 +80,8 @@ def started(task):
     return prefix
 
 
-def cancel(data, case):
-    with subprocess.Popen(command(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+def cancel(data, case, harness="claude"):
+    with subprocess.Popen(command(data, harness), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as task:
         task.stdin.write(frame(case))
         task.stdin.flush()
@@ -89,7 +89,7 @@ def cancel(data, case):
         key, _ = header(prefix)
         rejected(data, "recover", "61", key, reason="Thread already has a running agent")
         before = image(data)
-        other = subprocess.run(command(data), input=frame("paired"), timeout=3, capture_output=True)
+        other = subprocess.run(command(data, harness), input=frame("paired"), timeout=3, capture_output=True)
         assert other.returncode == 2 and b"already" in other.stderr and image(data) == before
         # The fake client needs time to emit its tool before cancellation.
         time.sleep(.25)
@@ -101,13 +101,17 @@ def cancel(data, case):
 def references(work):
     paths = sorted((FROZEN / "receipt").glob("*.out"))
     assert len(paths) == 16
+    # A model override is covered by store/receipts.py, outside the stock launch.
+    paths.extend(p for p in sorted((FROZEN / "opencode/turns").glob("*.out"))
+                 if p.name != "opencode-model-default.out")
+    assert len(paths) == 28
     for path in paths:
         harness, case, mode = path.stem.split("-")
         lean = int(mode == "lean")
         data, initial = sample(work, case, harness, lean, path.stem)
         earliest = int(time.time()) - 1
         start = time.monotonic_ns()
-        result = cancel(data, case) if case == "stopmeta" else invoke(data, case, harness)
+        result = cancel(data, case, harness) if case == "stopmeta" else invoke(data, case, harness)
         key, flags, reply, status = terminal(result)
         saved = state(data, initial)
         assert len(read(image(data)).transactions) == 2
@@ -125,6 +129,38 @@ def references(work):
         compact(data)
         rejected(data, "finish", "61", key, "assistant", "1", data=b"late", reason=STALE)
         assert accepted(run(data, "table", "reply_turns", "1")) == row
+
+
+def opencode_faults(work):
+    for case, reason in (("malformed", "Invalid structured provider response"),
+                         ("restart", "Provider ended without a complete reply"),
+                         ("refusal", "The agent stopped early:")):
+        data, initial = setup(work, "error-" + case, "opencode")
+        assert terminal(invoke(data, case, "opencode"))[3] == "failed"
+        saved = state(data, initial)
+        row = saved["messages"].rows[-1]
+        assert row[2] == "error" and row[3].startswith(reason), row
+        assert not saved["live_turns"].rows and not saved["reply_context"].rows
+
+    # A corrupt launch after store acceptance must never reach the runner.
+    fake = work / "bad-launch"
+    fake.mkdir()
+    data, _ = setup(work, "bad-header", "opencode")
+    cmd = command(data, "opencode")
+    cmd[2] = fake
+    (fake / "store").write_text("""#!/usr/bin/python3 -I
+import pathlib, sys
+sys.stdin.buffer.read()
+sys.stdout.buffer.write(pathlib.Path(__file__).with_name("packet").read_bytes())
+""")
+    (fake / "store").chmod(0o700)
+    root = bytes(work / "project")
+    for mode, roots, key in ((1, 1, b"a"*32), (0, 2, b"a"*32), (0, 1, b"g"*32),
+                              (0, 1, b"a"*31 + b"\0")):
+        packet = key + pack("<IIq6I", 1, mode, 61, roots, 0, 0, 0, 0, 1) + b"x"
+        (fake / "packet").write_bytes(packet + (pack("<I", len(root)) + root)*roots)
+        p = subprocess.run(cmd, input=frame("split"), capture_output=True, timeout=5)
+        assert p.returncode == 2 and not p.stdout and b"start not confirmed" in p.stderr, p
 
 
 def faults(work):
@@ -212,9 +248,10 @@ def closed_reader(work):
 
 with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as root:
     references(Path(root))
+    opencode_faults(Path(root))
     faults(Path(root))
     superseded(Path(root))
     launched_mode(Path(root))
     closed_reader(Path(root))
-print("watch: 16 Rust outcomes from native starts, child streams, receipts and reopened stores passed")
+print("watch: 28 Rust outcomes including 12 stock OpenCode turns, child streams, receipts and reopened stores passed")
 print("watch: invalid starts, thread exclusion, stale completion, cancellation, timeout and pressure passed")

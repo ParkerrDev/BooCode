@@ -322,7 +322,7 @@ def competing(work):
 
 
 def destinations(work):
-    for name in ("Claude", "Codex", "Grok"):
+    for name in ("Claude", "Codex", "Grok", "OpenCode"):
         store, address = fixture(work, f"target-{name}", name)
         with window(store, address) as w:
             launch, query = release(w, FIRST)
@@ -348,7 +348,7 @@ def destinations(work):
         compact(store)
         ticket, = rows(store, "send_tickets")
         assert ticket[3:5] == (1, 16) and ticket[11].encode() == text and resolve(store, query) == proof
-    print("handoff: three profiles, mode change and a 131072-byte terminal prompt passed")
+    print("handoff: four profiles, mode change and a 131072-byte terminal prompt passed")
 
 
 def collisions(work):
@@ -438,12 +438,13 @@ def interruption(work):
     print("handoff: denied publication after commit and broken absence acknowledgement passed")
 
 
-with tempfile.TemporaryDirectory(dir=ROOT) as root:
-    accepted_history(Path(root))
-    sealed(Path(root))
-    stale(Path(root))
-    damage(Path(root))
-    competing(Path(root))
-    destinations(Path(root))
-    collisions(Path(root))
-    interruption(Path(root))
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT) as root:
+        accepted_history(Path(root))
+        sealed(Path(root))
+        stale(Path(root))
+        damage(Path(root))
+        competing(Path(root))
+        destinations(Path(root))
+        collisions(Path(root))
+        interruption(Path(root))

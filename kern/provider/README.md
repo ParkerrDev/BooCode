@@ -185,17 +185,15 @@ Totals above one million dollars fail closed. Extremely small numbers and decima
 rounding boundaries can differ from Rust. OpenCode supplies no first
 context event. Do not manufacture one from the first step's tokens.
 
-### Future watcher handoff
+### Watcher handoff
 
-The runner and reducer are standalone. A future watcher must map the
-stock `OpenCode` profile to `opencode`, keep the original accepted turn
-binding, drain stdout through exit and reduce it with
-`receipt opencode default EXIT_CODE`. The current store and watcher
-do not accept harness 4. Both must support that mapping before enabling
-delivery. Use the existing one-byte stop control and optional `--preview`
-channel. Never pass review flags. A zero runner exit alone cannot replace
-a valid receipt. Per-tool elapsed timestamps are outside the current wire
-format. The transfer and cancellation tests use synthetic peers only.
+The [watcher](../watch/README.md#opencode-adapter) and composed store
+accept the explicit offline stock preset for one folder. The watcher
+keeps the accepted turn binding, drains the runner and uses
+`receipt opencode default EXIT_CODE`. A zero runner exit alone cannot
+replace a valid receipt. Multiple roots, staged files and a model override
+remain standalone runner options. Per-tool elapsed times are outside
+the current wire format.
 
 ## Reply receipt
 
@@ -233,7 +231,7 @@ and projects them onto the Rust rows.
 
 | Receipt fields in order | Store mapping |
 | --- | --- |
-| `version`, `harness`, `lean`, `outcome` (u32 each) | Version 1. Harness 1, 2, 3 maps to `claude`, `codex`, `grok` in `reply_usage.harness`. Harness 4 is reserved for standalone OpenCode receipts. Lean is 0 or 1 even without context. Outcome is the runner exit code. |
+| `version`, `harness`, `lean`, `outcome` (u32 each) | Version 1. Harness 1, 2, 3 maps to `claude`, `codex`, `grok` in `reply_usage.harness`. Harness 4 maps to `opencode` with default mode only. Lean is 0 or 1 even without context. Outcome is the runner exit code. |
 | `bodyBytes`, `hasContext` (u32 each), `context` (u64) | Use the final body for `messages.body`. Only when `hasContext=1`, insert `reply_context(message,tokens,lean)` with `min(context,100000000)`. The receipt preserves the first actual measurement including zero. |
 | `reportedModels` (i32), `models` (u32) | The former is -1 for no usage event, 0 for an empty report or 1 to 8 for the last report's row count. The latter counts rows ready for `reply_usage`. |
 | `tools`, `issues`, `failures`, `retained` (u32 each) | Write the full count to `reply_turns.tools` and positive issues to `turn_issues.problems`. Failures count explicit failed, declined and interrupted calls. Issues also count unfinished calls. Retain the newest 1,024 calls in start order. |

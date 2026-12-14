@@ -1,4 +1,14 @@
-  # Match DeliveryTarget::new for the three profiles the watcher can
+  proc send_preset(provider) {
+    if matches(provider,put(want,0,"Claude"))==1 { return put(out,out_n,"'claude','args':['-p']"); }
+    if matches(provider,put(want,0,"Codex"))==1 {
+      return put(out,out_n,"'codex','args':['exec','--skip-git-repo-check','--sandbox','workspace-write','-']");
+    }
+    if matches(provider,put(want,0,"Grok"))==1 { return put(out,out_n,"'grok','args':['--prompt-file','/dev/stdin']"); }
+    if matches(provider,put(want,0,"OpenCode"))==1 { return put(out,out_n,"'opencode','args':['run']"); }
+    fail("send: unsupported delivery profile");
+  }
+
+  # Match DeliveryTarget::new for the four profiles the watcher can
   # launch. Reconstruct the Rust digest input only in scratch space.
   proc send_route(thread,project,provider,root,lean) {
     let versions=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
@@ -10,16 +20,7 @@
     out_n=put(out,out_n,"{'name':");
     emit_text(cv[provider],cl[provider]);
     out_n=put(out,out_n,",'command':");
-    if matches(provider,put(want,0,"Claude"))==1 {
-      out_n=put(out,out_n,"'claude','args':['-p']");
-    } else {
-      if matches(provider,put(want,0,"Codex"))==1 {
-        out_n=put(out,out_n,"'codex','args':['exec','--skip-git-repo-check','--sandbox','workspace-write','-']");
-      } else {
-        if matches(provider,put(want,0,"Grok"))==0 { fail("send: unsupported delivery profile"); }
-        out_n=put(out,out_n,"'grok','args':['--prompt-file','/dev/stdin']");
-      }
-    }
+    out_n=send_preset(provider);
     out_n=put(out,out_n,",'home':null,'usage_file':null},[");
     # The fixed ASCII profile literals use apostrophes for quotes.
     var i=0;
