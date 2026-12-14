@@ -35,6 +35,8 @@ FRAGMENTS = (
     "shelf",
     "statistics",
     "statistics_rows",
+    "limits",
+    "limits_view",
     "window",
     "editor",
     "input",
@@ -42,6 +44,7 @@ FRAGMENTS = (
     "harness_actions",
     "shelf_actions",
     "statistics_actions",
+    "limits_actions",
     "workspace",
     "editor_transfer",
     "geometry",
@@ -118,6 +121,10 @@ def source():
     imports.extend(f'include "rune/word/{part}.kn"' for part in (
         "lookup", "decode", "select", "dictionary", "runs", "motion",
     ))
+    limits = HERE.parent / "limits"
+    libraries.append((limits / "records.kn").read_text())
+    body[0] += (limits / "storage.kn").read_text()
+    body.insert(FRAGMENTS.index("limits"), (limits / "pools.kn").read_text())
     body[1:1] = imports
     return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
 

@@ -1,0 +1,235 @@
+  proc limit_number(t, r, col_, high, optional) {
+    let c = column(t, col_);
+    if optional == 1 && is_null(t, r, c) == 1 { return -1; }
+    let v = int_cell(t, r, c);
+    if v < 0 || v > high { fail("invalid limits measurement"); }
+    return v;
+  }
+
+  proc limit_string(t, r, col_, optional) {
+    let c = column(t, col_);
+    if optional == 1 && is_null(t, r, c) == 1 { return -1; }
+    let s = text_s(t, r, c);
+    let n = text_n(t, r, c);
+    if n > 160 || (optional == 0 && n == 0) { fail("invalid limits label"); }
+    var i = s;
+    while i < s + n {
+      i = decode(i);
+      if cp < 32 || (cp >= 127 && cp < 160) || cp == 8232 || cp == 8233 {
+        fail("control in limits label");
+      }
+    }
+    return cell_at(t, r, c);
+  }
+
+  proc limit_equal(a, b) {
+    if cb[a] == cb[b] && cmpbytes(ar, ca[a], ar, ca[b], cb[a]) == 0 { return 1; }
+    return 0;
+  }
+
+  proc limit_read_accounts(t) {
+    var i = 1;
+    while i <= tb_rows[t] {
+      let r = i - 1;
+      let kind = limit_number(t, r, put(name, 0, "kind"), 2, 0);
+      let title = limit_string(t, r, put(name, 0, "name"), 0);
+      limit_people[i].kind = kind;
+      limit_people[i].title = title;
+      limit_people[i].plan = limit_string(t, r, put(name, 0, "plan"), 1);
+      limit_people[i].status = limit_string(t, r, put(name, 0, "status"), 0);
+      limit_people[i].enabled = limit_number(t, r, put(name, 0, "enabled"), 1, 0);
+      limit_people[i].signed = limit_number(t, r, put(name, 0, "signed_in"), 1, 0);
+      limit_people[i].credits = limit_number(t, r, put(name, 0, "credits"), 9223372036854775807, 1);
+      limit_people[i].expires = limit_number(t, r, put(name, 0, "expires"), 4294967295, 1);
+      if kind == 0 {
+        if i > 32 || i != limit_linked + 1 { fail("expected up to 32 linked accounts first"); }
+        limit_linked = i;
+      } else {
+        if limit_people[i].credits >= 0 { fail("unexpected provider credits"); }
+      }
+      var j = 1;
+      while j < i {
+        if limit_equal(title, limit_people[j].title) == 1 {
+          if kind == 0 || j > limit_linked { fail("duplicate limits account"); }
+          limit_people[i].kind = 3;
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  proc limit_read_windows(t, count) {
+    var i = 1;
+    while i <= tb_rows[t] {
+      let r = i - 1;
+      let owner = limit_number(t, r, put(name, 0, "owner"), count, 0);
+      if owner == 0 { fail("unknown limits account"); }
+      limit_readings[i].owner = owner;
+      limit_readings[i].label = limit_string(t, r, put(name, 0, "label"), 0);
+      limit_readings[i].used = limit_number(t, r, put(name, 0, "used"), 100, 1);
+      limit_readings[i].reset = limit_number(t, r, put(name, 0, "reset"), 4294967295, 1);
+      let minutes = limit_number(t, r, put(name, 0, "minutes"), 525600, 1);
+      if minutes == 0 { fail("invalid quota duration"); }
+      limit_readings[i].minutes = minutes;
+      if owner > limit_linked { limit_readings[i].minutes = -1; }
+      if limit_number(t, r, put(name, 0, "credit"), 1, 0) == 1 {
+        limit_readings[i].used = -1;
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # Durations come from the first member. Equal keys keep encounter order.
+  proc limit_duration(g) {
+    let v = limit_readings[limit_pools[g].first].minutes;
+    if v < 0 { return 525601; }
+    return v;
+  }
+
+  proc limit_group(first, i, section) {
+    var g = first;
+    while g <= limit_groups {
+      let w = limit_pools[g].first;
+      if limit_equal(limit_readings[w].label, limit_readings[i].label) == 1 { return g; }
+      g = g + 1;
+    }
+    limit_groups = g;
+    limit_pools[g].first = i;
+    limit_pools[g].section = section;
+    limit_pools[g].best = -1;
+    return g;
+  }
+
+  proc limit_add(first, i, section) {
+    let g = limit_group(first, i, section);
+    let last = limit_pools[g].last;
+    if last > 0 { limit_readings[last].next = i; }
+    limit_pools[g].last = i;
+    limit_readings[i].pool = g;
+    limit_pools[g].count = limit_pools[g].count + 1;
+    let used = limit_readings[i].used;
+    limit_pools[g].remaining = limit_pools[g].remaining + 100 - used;
+    let a = limit_readings[i].owner;
+    if limit_people[a].first == 0 { limit_people[a].first = i; }
+    if used > 0 && limit_people[a].credits > 0 && used > limit_pools[g].best {
+      limit_pools[g].best = used;
+    }
+    return 0;
+  }
+
+  proc limit_section(first) {
+    var g = first;
+    let base = limit_count;
+    while g <= limit_groups {
+      var pos = limit_count + 1;
+      while pos > base + 1 && limit_duration(limit_order[pos - 1]) > limit_duration(g) {
+        if pos <= base + 8 { limit_order[pos] = limit_order[pos - 1]; }
+        pos = pos - 1;
+      }
+      if pos <= base + 8 { limit_order[pos] = g; }
+      if limit_count < base + 8 { limit_count = limit_count + 1; }
+      g = g + 1;
+    }
+    return 0;
+  }
+
+  proc limit_index(count, windows) {
+    var a = 1;
+    var others = 0;
+    while a <= count && others < 16 {
+      let kind = limit_people[a].kind;
+      if kind <= 1 || (kind == 2 && limit_linked == 0) {
+        var first = limit_groups + 1;
+        var section = a;
+        if kind == 0 { first = 1; section = 0; }
+        var i = 1;
+        var found = 0;
+        while i <= windows && found < 8 {
+          if limit_readings[i].owner == a && limit_readings[i].used >= 0 {
+            limit_add(first, i, section);
+            found = found + 1;
+          }
+          i = i + 1;
+        }
+        if a == limit_linked || (kind > 0 && found > 0) {
+          limit_section(first);
+          if kind > 0 { others = others + 1; }
+        }
+      }
+      a = a + 1;
+    }
+    var j = 1;
+    while j <= limit_count {
+      let g = limit_order[j];
+      var v = limit_pools[g].first;
+      var shown = 0;
+      while v > 0 && shown < 32 {
+        limit_total = limit_total + 1;
+        limit_members[limit_total] = v;
+        v = limit_readings[v].next;
+        shown = shown + 1;
+      }
+      j = j + 1;
+    }
+    return 0;
+  }
+
+  proc limit_init() {
+    let people = find_table(put(name, 0, "limit_accounts"));
+    let windows = find_table(put(name, 0, "limit_windows"));
+    if tables != limit_clock + 3 || people != limit_clock + 1 || windows != limit_clock + 2 ||
+       tb_rows[limit_clock] != 1 || tb_rows[people] > 64 || tb_rows[windows] > 768 ||
+       tb_cols[people] != 8 || tb_cols[windows] != 6 || ap > 524288 {
+      fail("invalid limits snapshot");
+    }
+    limit_now = limit_number(limit_clock, 0, put(name, 0, "now"), 4294967295, 0);
+    limit_feed = limit_number(limit_clock, 0, put(name, 0, "supplied"), 1, 0);
+    limit_read_accounts(people);
+    limit_read_windows(windows, tb_rows[people]);
+    return limit_index(tb_rows[people], tb_rows[windows]);
+  }
+
+  proc limit_round(sum, count) {
+    return (sum * 2 + count) / (count * 2);
+  }
+
+  proc limit_left(g) {
+    return limit_round(limit_pools[g].remaining, limit_pools[g].count);
+  }
+
+  proc limit_even(i) {
+    let span = limit_readings[i].minutes * 60;
+    let reset = limit_readings[i].reset;
+    if span <= 0 || reset < 0 { return -1; }
+    let remain = reset - limit_now;
+    if remain <= 0 { return 0; }
+    if remain >= span { return 100; }
+    let share = f64(remain) / f64(span) * f64(100);
+    return i64(floor64(share + f64(1) / f64(2)));
+  }
+
+  proc limit_restore(i) {
+    let used = limit_readings[i].used;
+    if used <= 0 || limit_people[limit_readings[i].owner].credits <= 0 { return -1; }
+    return limit_round(used, limit_pools[limit_readings[i].pool].count);
+  }
+
+  # Compare the rounded pooled remainder to the mean of known even shares.
+  proc limit_pace(g) {
+    var sum = 0;
+    var count = 0;
+    var i = limit_pools[g].first;
+    while i != 0 {
+      let even = limit_even(i);
+      if even >= 0 { sum = sum + even; count = count + 1; }
+      i = limit_readings[i].next;
+    }
+    if count == 0 { return 0; }
+    let gap_ = limit_left(g) * count - sum;
+    if gap_ < -5 * count { return 1; }
+    if gap_ > 5 * count { return 3; }
+    return 2;
+  }

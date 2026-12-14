@@ -1,0 +1,10 @@
+layout LimitAccount {
+  kind: i64, title: i64, enabled: i64, signed: i64, plan: i64, status: i64,
+  credits: i64, expires: i64, first: i64
+}
+layout LimitWindow {
+  owner: i64, label: i64, used: i64, minutes: i64, reset: i64, next: i64, pool: i64
+}
+layout LimitPool {
+  section: i64, first: i64, last: i64, count: i64, remaining: i64, best: i64
+}

@@ -1,6 +1,7 @@
   # The sample state the view reads: the tables of the state file.
 
   proc state_tables() {
+    limit_clock = find_table(put(name, 0, "limit_clock"));
     usage_table = find_table(put(name, 0, "usage"));
     if usage_table >= 0 { usage_tables(); }
     harness_table = find_table(put(name, 0, "harness"));

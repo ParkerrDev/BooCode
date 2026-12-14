@@ -1,0 +1,25 @@
+  # All local identities are one-based. Zero is no selection.
+  var limit_clock;
+  var limit_now;
+  var limit_feed;
+  var limit_linked;
+  var limit_groups;
+  var limit_count;
+  buf limit_people: LimitAccount[65];
+  buf limit_readings: LimitWindow[769];
+  buf limit_pools: LimitPool[769];
+  words limit_order[137];
+  # Eight windows per account, 32 linked accounts and 16 other providers.
+  words limit_members[385];
+  var limit_total;
+  var limit_tab;
+  var limit_start;
+  var limit_stop;
+  var limit_prev;
+  var limit_account;
+  var limit_window;
+  var limit_phase;
+  var limit_request;
+  var limit_result;
+  var limit_ready;
+  words limit_stale[65];
