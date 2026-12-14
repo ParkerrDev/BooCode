@@ -63,8 +63,9 @@ fn show(id: i64) -> Result<()> {
 pub fn integration(args: &[String]) -> Result<()> {
     let command = args.first().map_or("list", String::as_str);
     let name = match command {
-        "sync" | "lazy" | "browser" | "workspace" | "shared" | "chat" | "elevate" | "openair"
-        | "brainshell" => command,
+        "sync" | "lazy" | "browser" | "shared" | "chat" | "elevate" | "openair" | "brainshell" => {
+            command
+        }
         _ => "Integration",
     };
     let result = tools().and_then(|path| {
@@ -72,7 +73,7 @@ pub fn integration(args: &[String]) -> Result<()> {
         child.args(args);
         if args.iter().any(|a| a == "mcp")
             || (name == "elevate" && args.len() == 1)
-            || matches!(name, "lazy" | "brainshell" | "workspace" | "chat")
+            || matches!(name, "lazy" | "brainshell" | "chat")
         {
             return Err(child.exec().into());
         }
