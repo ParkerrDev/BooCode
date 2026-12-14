@@ -1308,11 +1308,11 @@ task(1) {
     var got=0;
     while got<16 {
       let n=read(fd,head,got,16-got);
-      if n==0 { fail("store: no identity randomness"); }
+      if n==0 { close(fd); return 0; }
       got=got+n;
     }
     close(fd);
-    return 0;
+    return 1;
   }
 
   # Use the same 16 big-endian bytes as the Rust workspace. Only the
@@ -1329,7 +1329,7 @@ task(1) {
       if read_up_to(fd,17)!=16 { fail("store: invalid workspace identity"); }
       close(fd);
     } else {
-      random_id();
+      if random_id()==0 { fail("store: no identity randomness"); }
       copybytes(arena,start,head,0,16);
       let directory=open(path,dir_n);
       install(directory,n,start,16);
@@ -1347,7 +1347,7 @@ task(1) {
 
   # No clock or counter fallback. An ID still exists after retirement.
   proc draft_random() {
-    random_id();
+    if random_id()==0 { fail("store: no draft randomness"); }
     let off=draft_fresh;
     var i=0;
     while i<16 {

@@ -186,6 +186,10 @@ def unsafe_ids(work):
                            input=b"new", capture_output=True, timeout=10)
         assert p.returncode == 2 and not p.stdout and reason in p.stderr, p
         assert image(store) == START
+    entropy.write_bytes(b"short")
+    p = subprocess.run([tool, store, "workspace-id"], capture_output=True, timeout=10)
+    assert p.returncode == 2 and not p.stdout and b"no identity randomness" in p.stderr, p
+    assert not (store / "sync-id").exists() and image(store) == START
 
 
 def concurrent(work):
