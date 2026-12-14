@@ -1298,7 +1298,7 @@ durable controller, provider, receipt, Rewind, session, store and watcher
 matched byte for byte across all nine outputs. These were same-build
 aliases in a private staging directory.
 
-After the [Slop rename](https://github.com/ParkerrDev/slop/commit/d399a684ebf1289bff7fa6768aa949b8d7aac8a8)
+After the [Slop rename](https://github.com/ParkerrDev/slop-lang/commit/d399a684ebf1289bff7fa6768aa949b8d7aac8a8)
 reached public master I ran `make -j2 slop slop-cross` in its export.
 The official build created both pairs of names as hard links. Discovery
 and the two core smoke replays passed again. Fresh builds through
@@ -1347,6 +1347,28 @@ longer drafts still need fallback. Test actual GTK input, display scaling
 and Arabic input methods on devices next. The desktop and terminal still
 use Python hosts. `bin/goal` reports four verified rows, 37 partial and
 one stale. Overall completion remains unknown.
+
+### Saved tool history in Slop, December 14
+
+Private `389a5424821e9ba83a71f465e2e58a7092b0acef` adds the
+[store reader](../kern/store/README.md#saved-tool-activity) for
+[A1-T9](#a1-t9-live-and-saved-tool-calls). I built both compiler targets
+from a clean export of [Slop f5abde5](https://github.com/ParkerrDev/slop-lang/commit/f5abde57677b2c99563fc339f414b225633c4e10)
+with two jobs. The lockfile check passed. The workspace carries counts,
+elapsed time and the saved turn identity. Only an explicit request reads
+the latest 64 tool labels for one versioned reply.
+
+On strixy, `bin/guard python3 -B kern/store/activity_test.py kern/desktop/build/store --rust`
+matched 12 disposable Rust histories including 1,024 calls, mixed states,
+control filtering, missing timings and the largest response. The reader
+waited for a writer, ignored a torn suffix and refused stale versions.
+`bin/guard kern/store/check` compared 29 saved results before and after
+compaction. It passed alongside `bin/guard kern/branch/check`,
+`P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check` with all 17 original
+scenes, three Rust work tests, example Clippy, ShellCheck and the boundary
+inventory. The next step is to show these details in the writable desktop.
+Live tool updates, per-call timings from the native provider and actual
+device interaction remain open. No real provider or account was used.
 
 ### Physical iPhone installation, December 14
 
