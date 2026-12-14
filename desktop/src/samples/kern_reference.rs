@@ -198,6 +198,48 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
     Ok(out)
 }
 
+/// Freeze Rune's interactive picks, including clipped rows and disabled
+/// controls. A hit is an index into the complete, ordered element tree.
+fn hits(rt: &Runtime<Studio>, size: (f32, f32)) -> Result<String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let elements = rt.elements();
+    anyhow::ensure!(elements.len() <= 4096);
+    let mut indexes = BTreeMap::new();
+    let mut points = BTreeSet::new();
+    for (i, e) in elements.iter().take(4096).enumerate() {
+        anyhow::ensure!(
+            indexes.insert(e.path.as_str(), i).is_none(),
+            "duplicate path {}",
+            e.path
+        );
+        let [x, y, w, h] = e.rect;
+        let cx = (x + w * 0.5).floor().to_i32().context("invalid x")?;
+        let cy = (y + h * 0.5).floor().to_i32().context("invalid y")?;
+        points.insert((cx, cy));
+    }
+    points.extend([
+        (-1, -1),
+        (0, 0),
+        (size.0.to_i32().context("width")?, 0),
+        (0, size.1.to_i32().context("height")?),
+    ]);
+    let mut out = String::from("table hits {\n  x y node\n");
+    for (x, y) in points.into_iter().take(4100) {
+        let pick = rt.element_at_with(
+            x.to_f32().context("x")?,
+            y.to_f32().context("y")?,
+            rune::Pick::new().interactive(true),
+        );
+        let index = match pick {
+            None => -1,
+            Some(p) => i64::try_from(*indexes.get(p.path()).context("missing hit path")?)?,
+        };
+        writeln!(out, "  {x} {y} {index}")?;
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
 fn instances(rt: &Runtime<Studio>) -> Vec<u8> {
     let mut out = Vec::with_capacity(rt.instances().len().saturating_mul(128));
     for i in rt.instances() {
@@ -349,6 +391,7 @@ fn scene(view: View, dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> R
         dir.join(format!("{name}.boxes.kn")),
         head + &boxes(&rt)? + &texts(&rt)?,
     )?;
+    std::fs::write(dir.join(format!("{name}.hits.kn")), hits(&rt, points)?)?;
     std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
     frame(&mut rt, &dir.join(format!("{name}.png")), size)
 }

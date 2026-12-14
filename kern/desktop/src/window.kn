@@ -70,6 +70,10 @@
     if again == 1 {
       build();
     }
+    let queries = find_table(put(name, 0, "probes"));
+    if queries >= 0 {
+      return probes(queries);
+    }
     emit();
     return 0;
   }

@@ -39,6 +39,10 @@
     nlast[n] = -1;
     nnext[n] = -1;
     nrole[n] = role;
+    nhit[n] = 0;
+    if role == 1 || role == 4 || role == 5 || role == 6 {
+      nhit[n] = 1;
+    }
     nkey_n[n] = -1;
     ntext_n[n] = -1;
     nface[n] = -1;

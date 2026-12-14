@@ -288,6 +288,7 @@
     let pn = cell_n;
     col();
     keyed(cur, pane_key(n));
+    nhit[cur] = 1;
     width(cur, 0);
     min_w0(cur);
     shrink(cur);

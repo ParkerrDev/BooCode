@@ -48,6 +48,7 @@
   words nface[4096];
   words nline:f32[4096];
   words nwrap[4096];
+  words nhit[4096];
   words nclip[4096];
   words ncol[4096];
   words nalign[4096];

@@ -26,6 +26,7 @@ FRAGMENTS = (
     "pane",
     "grid",
     "welcome",
+    "hit",
     "window",
 )
 

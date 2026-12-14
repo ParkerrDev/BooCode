@@ -61,6 +61,7 @@
   proc onboarding() {
     row();
     keyed(cur, put(ar, ap, "welcome-header"));
+    nhit[cur] = 1;
     height(cur, 52);
     padx(cur, 14);
     center_y(cur);

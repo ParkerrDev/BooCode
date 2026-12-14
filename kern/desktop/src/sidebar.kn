@@ -18,6 +18,7 @@
   proc rail_title() {
     row();
     keyed(cur, put(ar, ap, "rail-title"));
+    nhit[cur] = 1;
     height(cur, 52);
     gap(cur, 9);
     center_y(cur);

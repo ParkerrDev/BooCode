@@ -38,6 +38,7 @@ lines and compares the boxes with the reference.
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
+| `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
 | `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
 
 ## Reference
@@ -58,6 +59,7 @@ bin/guard kern/desktop/check
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
+| `SCENE.hits.kn` | Integer coordinates with the picked element index or -1 for a miss |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, and the faces table |
 
 The Rust product at `bf27a81` uses Rune `30b9bd6`. On Linux the ignored tests
@@ -107,8 +109,19 @@ metrics cover the sample characters and elision fits one scalar at a time.
 Split shares are equal. Starter buttons fit one row. Histories are idle,
 unpaged and free of live jobs. The check compares layout, not paint,
 opacity, text content or resolved styles. Full shaping, resizing, edit
-history, attachments, quotes, inspector, other pages, popups, hit testing,
+history, attachments, quotes, inspector, other pages, popups,
 actions, rendering and a running window remain open.
+
+## Pointer checks
+
+`hit_test.py` passes just the coordinates from the frozen hit table to the
+Kern task as `table probes` with columns `x y`. It compares all 1,696 hits
+and misses against Rune, including controls covered by a scroll clip,
+draggable header backgrounds and out-of-window points. Each scene includes
+the floored center of every element with repeated coordinates removed and
+four boundary probes. The picker walks the tree backwards and checks parent
+clips. It assumes rectangular targets in normal paint order. Rounded corners,
+overlays, hover changes, pointer capture and drag gestures remain open.
 
 ## Kern gaps
 

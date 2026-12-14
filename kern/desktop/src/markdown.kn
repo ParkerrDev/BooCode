@@ -133,6 +133,7 @@
     nface[cur] = -1;
     nline[cur] = f32(22);
     nwrap[cur] = 1;
+    nhit[cur] = 1;
     up();
     return 12;
   }
@@ -152,6 +153,7 @@
     text_at(6, s, n);
     full_w(made);
     nwrap[made] = 1;
+    nhit[made] = 1;
     up();
     return 24;
   }
