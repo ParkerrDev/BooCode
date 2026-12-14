@@ -9,6 +9,18 @@ use tokio::{
     process::{Child, ChildStdin, ChildStdout, Command},
 };
 
+/// pBrainShell is optional. Say which command is missing instead of a bare
+/// operating system error.
+fn absent(error: Error, provider: &str) -> Error {
+    match error {
+        Error::Io(io) if io.kind() == std::io::ErrorKind::NotFound => Error::Invalid(format!(
+            "{provider} needs the bs command from pBrainShell, which is not installed. \
+             Install pBrainShell or choose another provider."
+        )),
+        other => other,
+    }
+}
+
 pub(super) async fn available(req: &Request) -> Result<bool> {
     if req.profile.command != "bs" {
         return Ok(false);
@@ -19,7 +31,9 @@ pub(super) async fn available(req: &Request) -> Result<bool> {
     super::restrict_environment(&mut help, req);
     help.current_dir(cwd).arg("--help");
     // The legacy shell treats unrecognized subcommands as model prompts.
-    let usage = rpc::exchange(help, None).await?;
+    let usage = rpc::exchange(help, None)
+        .await
+        .map_err(|error| absent(error, &req.profile.name))?;
     if !["bs protocol", "bs rpc"].iter().all(|hint| {
         usage
             .lines()
@@ -284,4 +298,24 @@ pub(super) async fn communicate(
         )));
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, absent};
+    use std::io::{self, ErrorKind};
+
+    #[test]
+    fn a_missing_brainshell_is_named() {
+        let missing = absent(io::Error::from(ErrorKind::NotFound).into(), "Brainshell");
+        assert!(
+            matches!(&missing, Error::Invalid(text) if text.starts_with("Brainshell needs the bs command")),
+            "{missing}"
+        );
+        let denied = absent(
+            io::Error::from(ErrorKind::PermissionDenied).into(),
+            "Brainshell",
+        );
+        assert!(matches!(denied, Error::Io(io) if io.kind() == ErrorKind::PermissionDenied));
+    }
 }
