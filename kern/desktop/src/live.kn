@@ -67,11 +67,12 @@
     while r < tb_rows[st_panes] {
       if tl_node[r] >= 0 && contains(tl_node[r], f32(x), f32(y)) == 1 {
         let next = scroll_y[r] + (1 - 2 * up_) * 48 * 64;
-        offsets[r] = next;
-        if next < 0 {
-          offsets[r] = 0;
+        let view = snap(nfh[stream_node[r]]);
+        if view <= 0 {
+          return 0;
         }
-        if next >= scroll_max[r] || stick_follows(1, offsets[r], scroll_max[r]) == 1 {
+        offsets[r] = virtual_camera(scroll_max[r] + view, view, next, 0);
+        if stick_follows(1, offsets[r], scroll_max[r]) == 1 {
           offsets[r] = -1;
         }
       }

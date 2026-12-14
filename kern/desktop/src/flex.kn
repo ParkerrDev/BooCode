@@ -331,9 +331,83 @@
   }
 
   # Resolves flexible lengths along axis within inner (CSS flexbox 9.7).
+  # The shared line record takes exact multiples of 1/64 point. Keep
+  # unrounded metrics and inner-basis shrink weights on the local path.
+  proc line_exact(v: f32) {
+    if v < f32(0) || v >= f32(33554432) {
+      return 0;
+    }
+    if line_length(snap(v)) != v {
+      return 0;
+    }
+    return 1;
+  }
+
+  proc line_child(c, axis, i) {
+    let lo = min_auto(c, axis);
+    let hi = main_max(c, axis);
+    var before_ = f32(0);
+    var padding = npl[c] + npr[c];
+    if axis == 1 {
+      before_ = nmt[c];
+      padding = npt[c] + npb[c];
+    }
+    if nshrink[c] > f32(0) && padding > f32(0) {
+      return 0;
+    }
+    if line_exact(nbase[c]) == 0 || line_exact(lo) == 0 || line_exact(before_) == 0 {
+      return 0;
+    }
+    line_items[i].high = -1;
+    if hi >= f32(0) {
+      if hi < lo || line_exact(hi) == 0 {
+        return 0;
+      }
+      line_items[i].high = snap(hi);
+    }
+    line_items[i].basis = snap(nbase[c]);
+    line_items[i].low = snap(lo);
+    line_items[i].grow = i64(ngrow[c] * f32(1024));
+    line_items[i].shrink = i64(nshrink[c] * f32(1024));
+    line_items[i].before = snap(before_);
+    line_items[i].after = 0;
+    return 1;
+  }
+
+  proc shared_line(n, axis, inner: f32) {
+    if line_exact(inner) == 0 || line_exact(ngap[n]) == 0 {
+      return 0;
+    }
+    var c = nfirst[n];
+    var i = 0;
+    while c >= 0 {
+      if npin[c] == 0 {
+        if line_child(c, axis, i) == 0 {
+          return 0;
+        }
+        i = i + 1;
+      }
+      c = nnext[c];
+    }
+    line_solve(i, snap(inner), snap(ngap[n]));
+    c = nfirst[n];
+    i = 0;
+    while c >= 0 {
+      if npin[c] == 0 {
+        set_main(c, axis, from_bits32(u64(line_boxes[i].extent)));
+        i = i + 1;
+      }
+      c = nnext[c];
+    }
+    return 1;
+  }
+
   proc flex(n, axis, inner: f32) {
     let count = flex_start(n, axis, inner);
     if count == 0 {
+      return 0;
+    }
+    if shared_line(n, axis, inner) == 1 {
       return 0;
     }
     let gaps = ngap[n] * f32(count - 1) + margins(n, axis);

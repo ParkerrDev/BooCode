@@ -174,7 +174,14 @@
   # as Parley breaks them; sets widest to the widest line.
   proc wrap_lines(s, n, f, w: f32) {
     let end = s + n;
-    let limit = f64(w);
+    # One word per atom. Include the preceding space run in its advance
+    # so trailing blanks hang at a soft break. Keep fractional pair widths.
+    let units = f64(1048576);
+    var limit = i64(f64(w) * units);
+    if limit < 0 {
+      limit = 0;
+    }
+    var used = 0;
     var count = 0;
     widest = f32(0);
     tall = f32(0);
@@ -187,7 +194,14 @@
       while q < end && ar[q] != 32 && ar[q] != 10 {
         q = q + 1;
       }
-      if fit < 0 || span(line, q - line, f) <= limit {
+      let measured = i64(span(line, q - line, f) * units);
+      let regular = greedy_mark(p - line, 0, used, 1);
+      let stop = greedy_break(p - line, regular, used, limit, measured - used, 0, 0);
+      if stop < 0 {
+        fail("invalid word geometry");
+      }
+      if stop == 0 {
+        used = measured;
         fit = q;
         if q >= end || ar[q] == 10 {
           count = count + 1;
@@ -197,7 +211,7 @@
           } else {
             line = q + 1;
             p = q + 1;
-            fit = -1;
+            used = 0;
           }
         } else {
           p = q;
@@ -213,8 +227,8 @@
       } else {
         count = count + 1;
         note_line(line, fit - line, f);
-        line = p;
-        fit = -1;
+        line = line + stop;
+        used = 0;
       }
     }
     return count;

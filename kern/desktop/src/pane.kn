@@ -58,12 +58,16 @@
   proc observe(r) {
     let base = r * 128;
     let top = nfy[stream_node[r]];
-    let bottom = top + nfh[stream_node[r]];
+    let view = snap(nfh[stream_node[r]]);
+    let offset = scroll_y[r];
     var k = 0;
     while k < stream_count[r] {
       let n = mnode[base + k];
       mvis[base + k] = 0;
-      if nfy[n] < bottom && nfy[n] + nfh[n] > top {
+      let start = snap(nfy[n] - top) + offset;
+      let end = start + snap(nfh[n]);
+      if view > 0 && virtual_skip(0, end, offset, view, 0) == 0 &&
+         virtual_skip(1, start, offset, view, 0) == 1 {
         mvis[base + k] = 1;
       }
       k = k + 1;

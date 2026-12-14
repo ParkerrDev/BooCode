@@ -12,7 +12,7 @@ It rejects duplicate paths and text ids, malformed inputs and excess history.
 ## How it works
 
 `build.py` joins the fragments in `src/` into one Kern task (Kern has no
-imports yet) with Rune functions from `rune/stick` and `rune/field`
+imports yet) with the shared Rune functions described below
 and the declarations in `reference/fonts.kn`, and compiles it
 with `$KERN build --io`. The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
@@ -180,10 +180,25 @@ The four drafts share 256 KiB of scratch space and compact after each edit.
 `paint_test.py` draws each scene to a Cairo image in memory and rejects
 blank frames. GTK presentation and native event delivery remain untested.
 
-See [Rune needs](../rune-needs.md) for shared component work. The local
-layout still computes flex distribution, wrapping and field clipping.
-Evaluate Rune `line` (`ce2410c`), `greedy` (`5f912a7`) and `field_scroll`
-(`49d700e`) against the frozen scenes before replacing those calculations.
+## Shared Rune layout
+
+See [Rune needs](../rune-needs.md) for the inventory. The desktop checks
+the shared decisions against the full Rust scenes on every run.
+
+* `line_solve` (`ce2410c`) distributes space after the desktop resolves
+  intrinsic minima, insets, gaps and margins. Exact multiples of 1/64 point
+  fit its records. Lines with finer measurements or padded shrinkable
+  children use the local float solver to keep the inner shrink basis.
+  Alignment, cross sizes and absolute positioning stay in the desktop.
+* `greedy_mark` and `greedy_break` (`5f912a7`) choose soft breaks between
+  measured words in units of 1/1048576 point. The host handles ASCII
+  spaces, newlines and trailing blanks. The sample font tables do not
+  supply Unicode break opportunities, ligatures or native shaping.
+* `virtual_camera` and `virtual_skip` (`de65d6f`) clamp wheel offsets and
+  determine which messages intersect each pane for its turn map. This
+  uses measured boxes, with zero overscan. The reference mounts every
+  message. Deferred mounting needs checks for anchoring across streamed
+  changes in row height.
 
 ## Kern gaps
 

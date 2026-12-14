@@ -70,10 +70,15 @@ def source():
     # and checks the tail gap. It has no preceding frame to anchor yet.
     stick = "\n".join(part for part in re.split(r"(?m)(?=^fn )", stick)
                       if not part.startswith("fn stick_candidate("))
-    field = [(rune / "field" / f"{part}.kn").read_text() for part in ("key", "move")]
+    libraries = [(rune / f"{part}.kn").read_text() for part in (
+        "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+    )]
+    line = [(rune / "line" / f"{part}.kn").read_text() for part in ("storage", "solve")]
+    # The line driver reads a packet header. Our caller already has the sizes.
+    line[0] = re.sub(r"(?m)^  buf line_header:.*$", "", line[0])
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    body.insert(1, loader(fonts))
-    return "\n".join((stick, *field, fonts, "task {", *body, "}", ""))
+    body[1:1] = [*line, loader(fonts)]
+    return "\n".join((stick, *libraries, fonts, "task {", *body, "}", ""))
 
 
 def main():
