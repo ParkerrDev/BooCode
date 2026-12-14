@@ -1,5 +1,6 @@
 """Transport a detached thread search and switch via the native pane transaction."""
 from contextlib import ExitStack
+from functools import partial
 from struct import pack, pack_into, unpack_from
 import subprocess
 
@@ -101,17 +102,19 @@ class Search:
         name, args = source.action(60)
         if name != "find" or len(args) < 2 or not 1 <= args[0] < len(args):
             raise ValueError("Open Search from a writable workspace.")
-        page = SearchPage(self.scene, source, args, None)
+        return self.load(source, args, None)
+
+    def load(self, source, args, query):
+        # The caller captures the command or query on the UI thread.
+        # The worker never reads the pipe that GTK is currently painting.
+        page = SearchPage(self.scene, source, args, query)
         self.current = page
         return page
 
     def submit(self, page):
         if page is not self.current:
             raise ValueError(CHANGED)
-        query = page.window.record()[1]
-        replacement = SearchPage(self.scene, page.source, page.args, query)
-        self.current = replacement
-        return replacement
+        return self.load(page.source, page.args, page.window.record()[1])
 
     def close(self, page):
         if page is self.current:
@@ -120,6 +123,10 @@ class Search:
 
     def apply(self, page, source, args, recovery=None):
         """Return a replacement Display, or None after focusing a live pane."""
+        return self.prepare(page, source, args, recovery)()
+
+    def prepare(self, page, source, args, recovery=None, in_flight=None):
+        """Validate the live page before dispatching work on the hidden workspace."""
         if (page is not self.current or source is not page.source or type(args) is not tuple
                 or len(args) != 2 or not all(type(n) is int for n in args)
                 or not 1 <= args[0] <= 500 or not 0 < args[1] < 2**63
@@ -129,14 +136,25 @@ class Search:
             raise ValueError(CHANGED)
         slot, threads = page.args[0], page.args[1:]
         _, target = args
-        if request(self.scene, threads, page.query) != page.data:
+        if target not in threads and in_flight and in_flight(threads[slot-1]):
+            raise ValueError("Undo or stop the send before replacing this pane.")
+        return partial(self._apply, page, source, threads, slot, target, recovery)
+
+    def _apply(self, page, source, threads, slot, target, recovery):
+        if page is not self.current or request(self.scene, threads, page.query) != page.data:
             raise ValueError(CHANGED)
         if target in threads:
             source.send(29, threads.index(target)+1)
             self.current = None
             return None
-        state, parked = switch_state(source.handover(), threads, slot, target, self.parked)
-        change = (6, slot, target, 0, slot, *threads)
+        return self.switch(source.handover(), (6, slot, target, 0, slot, *threads), recovery)
+
+    def switch(self, state, change, recovery):
+        """A sidebar click returning to a parked thread needs its history too."""
+        kind, slot, target, version, active, *threads = change
+        if kind != 6 or version or slot != active or not 1 <= slot <= len(threads):
+            raise ValueError(CHANGED)
+        state, parked = switch_state(state, threads, slot, target, self.parked)
         with ExitStack() as cleanup:
             with staged_change(self.scene, change) as preview:
                 result = Display(self.scene, state=state, page=preview, recovery=recovery)

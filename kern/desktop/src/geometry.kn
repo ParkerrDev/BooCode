@@ -126,6 +126,7 @@
     field_origin = -field_scroll;
     if height_ < field_view && workspace_key(0, put(name, 0, "revision")) == 0 &&
        workspace_key(0, put(name, 0, "project-drafts")) == 0 &&
+       workspace_key(0, put(name, 0, "queued-edit")) == 0 &&
        (focus_pane[hit] != 2 || workspace_key(0, put(name, 0, "new-project")) == 0) {
       field_origin = (field_view - height_) / 2;
     }

@@ -220,6 +220,38 @@ def switching(scene):
                     assert editors(parked.window) == ["brand new", "other"]
 
 
+def desktop_switch(scene):
+    search = Search(scene)
+    with connect(scene) as source:
+        source.send(14, value="type here")
+        source.send(0, 1)
+        state = source.handover()
+        before = image(scene)
+        with closing(search.load(source, source.action(60)[1], None)) as page:
+            args = click(page.window, "thread-60")[1]
+            refuse(search.prepare, page, source, args, None, lambda thread: thread == 2)
+            assert image(scene) == before and source.handover() == state
+            abandoned = search.prepare(page, source, args)
+            search.close(page)
+            refuse(abandoned)
+            assert image(scene) == before
+        with closing(search.open(source)) as page:
+            args = click(page.window, "thread-60")[1]
+            switch = search.prepare(page, source, args, None, lambda thread: thread == 11)
+            # GTK can paint the query after preparation. Worker calls must
+            # never race a geometry read from the same visible pipe.
+            with patch.object(page.window, "request", side_effect=AssertionError("renderer race")):
+                changed = switch()
+        with closing(changed) as active:
+            back = (6, 1, 2, 0, 1, 60, 11)
+            with closing(search.switch(active.window.handover(), back, None)) as previous:
+                assert previous.window.handover() == state and previous.window.selection() == "e"
+                assert not search.parked
+                previous.window.send(11, 2, value="z")
+                assert previous.window.record()[1] == b""
+        check_order(scene, 2, 11)
+
+
 def recovery_switch(root):
     scene = fixture(root, "recovery")
     search = Search(scene)
@@ -310,6 +342,7 @@ if __name__ == "__main__":
         reference(scene)
         navigation(scene)
         switching(scene)
+        desktop_switch(fixture(root, "desktop"))
         recovery_switch(root)
         races(fixture(root, "competing"))
         malformed(fixture(root, "bad"))

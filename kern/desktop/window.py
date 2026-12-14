@@ -15,6 +15,7 @@ from gtk_ime import InputMethod
 from grok_review import DecisionResult, Requests, ReviewButton, decide
 from picker import Picker
 from revision import Revision
+from search import Search, SearchPage
 from usage import usage_page
 import limits
 from paint import Painter
@@ -39,6 +40,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     editable = isinstance(scene, Workspace) and scene.editable
     busy = False
     schedule = Schedule()
+    search = Search(scene)
     reviews = None
     send_options = dict(preview=True, review_ms=60_000 if grok_review else None)
     disabled = False
@@ -131,7 +133,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             busy = True
             autosave.flush(saved)
             return True
-        if editable and window.action(12)[0] == "draft":
+        if editable and (window.action(12)[0] == "draft" or any(len(d) > 28 for d, _ in search.parked.values())):
             confirm(shell, "Discard unsent drafts?", "Closing this window clears unsent text in all panes.",
                     ["Keep editing", "Discard drafts"], shell.destroy)
             return True
@@ -321,6 +323,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 autosave = save_timer()
             else:
                 replacement = future.result()
+            if isinstance(page, SearchPage) and replacement is None:
+                switch_page(None)
+                return False
             if schedule.current:
                 try:
                     schedule.check_layout(replacement.window.editors())
@@ -335,12 +340,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             completed_edit = revision is not None
             diagnosis = page is not None and window.tree[0].key == "reports"
             picked = isinstance(page, Picker)
-            if revision or diagnosis or picked or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
+            searched = isinstance(page, SearchPage)
+            if revision or diagnosis or picked or searched or isinstance(page, ProjectPage) or (page and window.tree[0].key == "harness-settings"):
                 page.close()
                 page = revision = None
             window = display.window
             input_focus()
-            if (diagnosis or picked) and autosave:
+            if (diagnosis or picked or searched) and autosave:
                 autosave.changed()
             painter.prompts.clear()
             painter.offsets.clear()
@@ -369,7 +375,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         painter.offsets.clear()
         painter.scrolled.clear()
         notice.set_visible(False)
-        if previous and previous is not held_edit:
+        if isinstance(previous, SearchPage):
+            search.close(previous)
+        elif previous and previous is not held_edit:
             previous.close()
         resume()
 
@@ -476,7 +484,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 future = worker.submit(diagnose_report, scene, display.window, report)
             else:
                 state = display.window.handover()
-                if launch is not None:
+                if request and request[0] == 6 and request[2] in search.parked:
+                    future = worker.submit(search.switch, state, request, recovery)
+                elif launch is not None:
                     future = worker.submit(Harness(scene).apply, state, launch, recovery)
                 else:
                     future = worker.submit(Display, scene, state, request, recovery, body=body)
@@ -563,11 +573,48 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
+    def handle_search(name, args):
+        nonlocal busy
+        if name == "back":
+            switch_page(None)
+            return True
+        if name == "move":
+            return dispatch(60, *args)
+        if name == "open-thread":
+            try:
+                apply = search.prepare(page, display.window, args, recovery, schedule.in_flight)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                notify(str(error))
+                return True
+
+            def open_result(error):
+                if error:
+                    resume(error)
+                    return
+                worker.submit(apply).add_done_callback(lambda f: GLib.idle_add(loaded, f))
+
+            busy = True
+            if autosave:
+                autosave.flush(open_result)
+            else:
+                open_result(None)
+            return True
+        if name in ("find", "lookup"):
+            query = None if name == "find" else window.record()[1]
+            busy = True
+            ime.cancel()
+            future = worker.submit(search.load, display.window, args if query is None else page.args, query)
+            future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
+            return True
+        return name != "pass"
+
     def action(shortcut=0, x=0, y=0):
         nonlocal busy
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "find" or isinstance(page, SearchPage):
+            return handle_search(name, args)
         if isinstance(page, QueuePage):
             if name == "amend":
                 return delivery(page.amendment(), page.source.slot)
@@ -740,6 +787,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     def scroll(_, dx, dy):
         if busy or not dy:
             return False
+        if isinstance(page, SearchPage):
+            return action(63 if dy < 0 else 64)
         if painter.wheel(window, *pointer, dy):
             area.queue_draw()
             return True
@@ -791,17 +840,19 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                            Gdk.ModifierType.SUPER_MASK)
         editing = saving_edit is not None and keyval != Gdk.KEY_Escape and (
             not control or (keyval == Gdk.KEY_a and control == Gdk.ModifierType.CONTROL_MASK))
+        # Some Wayland keymaps report a lowercase symbol even with Shift held.
+        letter = Gdk.keyval_to_lower(keyval)
         queue_key = None
         if outbox and control == Gdk.ModifierType.CONTROL_MASK and not page and not captured:
             if flags & Gdk.ModifierType.SHIFT_MASK:
-                queue_key = {Gdk.KEY_J: 66, Gdk.KEY_Up: 67, Gdk.KEY_Down: 68, Gdk.KEY_E: 70}.get(keyval)
+                queue_key = {Gdk.KEY_j: 66, Gdk.KEY_Up: 67, Gdk.KEY_Down: 68, Gdk.KEY_e: 70}.get(letter)
             else:
-                queue_key = {Gdk.KEY_j: 65, Gdk.KEY_e: 69}.get(keyval)
+                queue_key = {Gdk.KEY_j: 65, Gdk.KEY_e: 69}.get(letter)
         if busy and not editing:
             if queue_key or (isinstance(page, QueuePage) and control and keyval == Gdk.KEY_s):
                 notify("Wait for the queue to update before trying again.")
                 return True
-            if (outbox and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+            if ((outbox or isinstance(page, SearchPage)) and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
                     and not flags & Gdk.ModifierType.SHIFT_MASK):
                 notify("Wait for this change to finish, then press Enter again.")
                 return True
@@ -837,6 +888,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return False
         if queue_key:
             return action(queue_key)
+        if isinstance(page, SearchPage) and not control:
+            movement = {Gdk.KEY_Up: 61, Gdk.KEY_Down: 62, Gdk.KEY_Page_Up: 63, Gdk.KEY_Page_Down: 64,
+                        Gdk.KEY_Return: 18, Gdk.KEY_KP_Enter: 18}
+            if keyval in movement:
+                return action(movement[keyval])
         if isinstance(page, QueuePage) and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             return action(13) if control else dispatch(15, 1)
         if isinstance(page, ProjectPage):
@@ -888,8 +944,10 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 if reviews and not page and not shift and keyval == Gdk.KEY_g:
                     reviews.open()
                     return True
+                if shift and letter == Gdk.KEY_f and (not page or isinstance(page, SearchPage)):
+                    return action(60)
                 if shift:
-                    return keyval == Gdk.KEY_T and action(2)
+                    return letter == Gdk.KEY_t and action(2)
                 if keyval == Gdk.KEY_q:
                     area.get_root().close()
                     return True

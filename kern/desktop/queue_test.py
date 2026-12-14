@@ -96,6 +96,9 @@ class QueueTest(unittest.TestCase):
                 w = page.window
                 w.send(16, 0, 480, 360)
                 draw(self.scene, w)
+                replace_text(w, "short edit")
+                self.assertEqual(w.geometry(0, 10).origin, 0)
+                w.send(11, 2, value="z")
                 self.assertEqual(w.action(15), click(w, "draft-cancel"))
                 self.assertEqual(w.action(13), click(w, "draft-commit"))
                 self.assertEqual(w.action(13), ("amend", ()))

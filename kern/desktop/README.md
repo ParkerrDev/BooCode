@@ -892,6 +892,14 @@ layout, retries to the exact original record and refuses a damaged checksum.
 
 ### Workspace search
 
+Use **Search** in the sidebar or Ctrl+Shift+F. Enter submits the query.
+Use the arrow keys to select a conversation, then Enter to open it.
+Page Up, Page Down and the wheel move between pages. Escape returns to
+the workspace without changing the draft. A matching conversation in
+another pane focuses that pane. Stop or undo an active send before
+replacing its pane. The original text, selection and undo stack follow
+the conversation when you return through Search or the sidebar.
+
 [Search](search.py) owns a detached renderer for the Find panel and a
 bounded set of parked editors. Keep one instance per writable workspace
 session. The GTK host owns shortcut dispatch, worker serialization,
@@ -934,6 +942,13 @@ updates so no two calls read the same pipe at once.
    it. Otherwise install the returned Display and retire the old Display.
    Close the page on success. On refusal keep the source and page alive,
    report the error and allow refresh or Escape.
+
+The GTK host splits these calls between its UI and worker. It captures
+the workspace command and query on the UI thread before dispatching
+`load`. For a result, `prepare` validates the pick and checks the sending
+pane. After flushing private saves, the worker rechecks the store and
+switches the hidden workspace. The worker never reads the visible
+search renderer during GTK painting.
 
 The [reader](search_reader.kn) composes the store's `find_cmd` in a
 separate [desktop build](search_build.py). A shared read lock covers
@@ -980,7 +995,17 @@ and rollback on a rejected recovery preview. Run from the root.
 source kern/env.sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
 P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check
+bin/guard cargo build --release --locked --offline --bin omarchycode
+bin/guard python3 -B kern/desktop/measure_search.py
 ```
+
+The [timing check](measure_search.py) recreates the original SQLite
+fixture and compares all 17 cases with the imported native tables.
+It requires the same ordered IDs or the same length refusal. It times
+process launch through output collection on five queries in rotating
+order, with four warmups and 40 measurements per executable per query.
+The desktop reader also returns display labels and verifies pane order.
+The comparison excludes Python result decoding, window layout and paint.
 
 ### Sending a prompt
 

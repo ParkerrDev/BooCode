@@ -146,7 +146,7 @@ def message(update):
     if update.outcome == Outcome.BLOCKED:
         return {"local": "Local commands cannot be delivered to a provider.",
                 "command": "Local commands cannot join the send queue.",
-                "occupied": "Clear the current draft before editing a queued prompt.",
+                "occupied": "Clear the current draft before returning a queued prompt.",
                 "review": "Use Edit next to review the recovered prompt.",
                 "busy": "Finish or undo the current send first.",
                 "invalid": "Enter a valid prompt first.",
