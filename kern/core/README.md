@@ -36,6 +36,8 @@ thousands of cases.
 | `draft_pages` | `src/drafts/edit.rs` list and `src/drafts.rs` draft_changes | 56 |
 | `interface_import` | `src/interface.rs` read, Legacy and Store::interface | 68 |
 | `interface_save` | `src/interface.rs` Interface::validate and Store::save_interface | 105 |
+| `rewind` | `src/branches.rs` rewind_preview and rewind_checked | 154 |
+| `interface_seed` | `src/interface.rs` Interface::import and Store::interface | 24 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -62,7 +64,13 @@ No provider runs. The Kern task returns decisions and has no database.
   cover live snapshots, stale editors, unchanged branches, 128 KiB
   prompts, 2 MiB replies and the first user's 72-scalar title. The
   transcript has at most one prior user message. Stack persistence,
-  attachments, full transcript copies and rewind remain outside this rule.
+  attachments and full transcript copies remain outside this rule.
+- `rewind` compares the latest local request's 96-scalar preview,
+  retained prefix count and title or exact rejection, and both stop
+  flags afterward. It checks prompt, turn and revision independently.
+  The tail can be the prompt, its saved reply, an unrelated error or
+  a later user message. The fixture varies live turn identity, permission
+  and stopping state without running an agent.
 - `snapshot_title` checks empty sources and folder, project and identity
   constraints. Combined titles stop at 96 scalars even inside the separator.
 - `send_grace` takes text, attachment count, event and elapsed milliseconds.
@@ -110,6 +118,12 @@ its largest valid size plus at least one excess row to detect overflow.
   their original text. This covers named objects up to 1 MiB and an
   empty window array. Positional struct encodings and larger window
   files (Rust allows 16 MiB) remain outside the reader.
+- `interface_seed` projects one initial import into an existing window
+  configuration. It takes the old window, three optional display flags
+  and four lists of pairs from already decoded T3 preferences. The sets
+  inspect their first 256 inputs. Order takes its first 256 valid keys.
+  Tests cover existing favorites, hidden precedence, retained display
+  flags and the marker that prevents a second import.
 - `interface_save` takes current and expected revisions and two canonical
   fixture values. The fixture adapter renders six bits followed by
   tagged rows with byte-counted fields. It exists only for comparison.

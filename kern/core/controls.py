@@ -49,6 +49,15 @@ CONTROLS = [
     ("interface_save", "sizes[0]>1024", "sizes[0]>=1024"),
     ("interface_save", "ui[0].revision=rev+1", "ui[0].revision=rev"),
     ("interface_save", "if changed {", "if changed || rev==1 {"),
+    ("rewind", "fs[6]+fl[6],96)", "fs[6]+fl[6],95)"),
+    ("rewind", "count(8)!=count(9)", "count(8)<count(9)"),
+    ("rewind", "count(12)!=count(13)", "count(12)>count(13)"),
+    ("rewind", "count(5)==0 || stopping==1", "count(5)==0 || stopping==0"),
+    ("rewind", "stopping=1; remote=0", "stopping=1; remote=1"),
+    ("interface_seed", "if pref_flag(14)==0", "if pref_flag(14)==1"),
+    ("interface_seed", "i<e && seen<256", "i<e && seen<255"),
+    ("interface_seed", "if g!=3 { seen=seen+1; }", "if g>=0 { seen=seen+1; }"),
+    ("interface_seed", "choice_present(1-g,a,n,b,m)", "choice_present(g,a,n,b,m)"),
 ]
 
 

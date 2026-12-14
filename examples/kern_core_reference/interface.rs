@@ -201,6 +201,7 @@ fn display(bits: u8) -> Interface {
 pub fn freeze(dir: &Path) -> Result<()> {
     let w = Workspace::new()?;
     imports(&w, dir)?;
+    migration(&w, dir)?;
     let mut cases = Cases::default();
     let old = display(0);
     for bits in 0..64 {
@@ -249,5 +250,89 @@ pub fn freeze(dir: &Path) -> Result<()> {
     }
     cases.invalid(["1", "1", "000000", "000000"])?;
     cases.save(dir, "interface_save")?;
+    Ok(())
+}
+
+fn pairs(keys: &[(String, String)]) -> Result<String> {
+    let mut text = String::new();
+    for (p, m) in keys {
+        write!(text, "{}:{p}{}:{m}", p.len(), m.len())?;
+    }
+    Ok(text)
+}
+
+fn imported(
+    w: &Workspace,
+    cases: &mut Cases,
+    body: &str,
+    source: &omarchycode::T3Preferences,
+) -> Result<()> {
+    w.db.execute_batch("DELETE FROM interface; DELETE FROM t3_configuration;")?;
+    w.db.execute(
+        "INSERT INTO t3_configuration VALUES(1,?,'{}')",
+        [serde_json::to_string(source)?],
+    )?;
+    std::fs::write(w.store.directory().join("desktop-1.json"), body)?;
+    let flags: String = [source.large, source.command_send, source.wide]
+        .into_iter()
+        .map(|v| match v {
+            Some(true) => '1',
+            Some(false) => '0',
+            None => '-',
+        })
+        .collect();
+    let result = observe(w.store.interface(), |saved| render(&saved.value))?;
+    cases.observed(
+        [
+            body,
+            &flags,
+            &pairs(&source.hidden)?,
+            &pairs(&source.favorites)?,
+            &pairs(&source.custom)?,
+            &pairs(&source.order)?,
+        ],
+        &result,
+    )
+}
+
+fn migration(w: &Workspace, dir: &Path) -> Result<()> {
+    let mut cases = Cases::default();
+    let a = ("A".to_owned(), "a".to_owned());
+    let b = ("B".to_owned(), "b".to_owned());
+    let bad = ("bad!".to_owned(), "x".to_owned());
+    let mut source = omarchycode::T3Preferences {
+        hidden: vec![a.clone(), bad.clone()],
+        favorites: vec![a.clone(), b.clone()],
+        custom: vec![b.clone(), bad.clone()],
+        order: vec![bad.clone(), b.clone(), b.clone(), a.clone()],
+        ..Default::default()
+    };
+    for flags in [
+        (None, None, None),
+        (Some(true), Some(false), Some(true)),
+        (Some(false), Some(true), Some(false)),
+    ] {
+        (source.large, source.command_send, source.wide) = flags;
+        for body in [
+            "{}",
+            r#"{"models":{"imported_t3":true}}"#,
+            r#"{"models":{"favorites":[["A","a"]],"hidden":[["B","b"]],"order":[["A","old"]]}}"#,
+            r#"{"display":{"wide":"Full","chat":{"large":true,"plain":true}}}"#,
+        ] {
+            imported(w, &mut cases, body, &source)?;
+        }
+    }
+    for n in [255, 256, 257] {
+        source.order = vec![bad.clone(); n];
+        source.order.extend([a.clone(), b.clone()]);
+        source.custom.clone_from(&source.order);
+        source.hidden.clone_from(&source.order);
+        source.favorites.clone_from(&source.order);
+        imported(w, &mut cases, "{}", &source)?;
+        source.order = vec![b.clone(); n];
+        imported(w, &mut cases, "{}", &source)?;
+    }
+    cases.invalid(["{}", "---", "", "", "", ""])?;
+    cases.save(dir, "interface_seed")?;
     Ok(())
 }

@@ -295,6 +295,7 @@ pub fn freeze(dir: &Path) -> Result<()> {
     ])?;
     cases.save(dir, "message_action")?;
     snapshots(&w, dir)?;
+    rewinds(&w, dir)?;
     grace(dir)
 }
 
@@ -376,4 +377,131 @@ fn seed(w: &Workspace, fields: Request<'_>, current: i64, title: &str) -> Result
         )?;
     }
     Ok((owner, id))
+}
+
+fn rewind_case(w: &Workspace, cases: &mut Cases, fields: [&str; 8]) -> Result<()> {
+    let [prior, tail, status, live, stopping, permission, stale, body] = fields;
+    let (owner, prompt, turn) = seed_rewind(w, fields)?;
+
+    let expected = omarchycode::RewindPoint {
+        thread: owner,
+        prompt: if stale == "prompt" { 0 } else { prompt },
+        turn: if stale == "turn" {
+            "other".into()
+        } else {
+            turn
+        },
+        revision: i64::from(stale == "revision"),
+    };
+    let preview = w
+        .store
+        .rewind_preview(owner)?
+        .map_or_else(|| "-".into(), |(_, text)| text);
+    let result = observe(
+        w.store.rewind_checked(&expected, permission == "1"),
+        |fork| {
+            Ok(format!(
+                "{} {}",
+                w.store.messages(fork.id)?.len(),
+                fork.title
+            ))
+        },
+    )?;
+    let after = w.store.inspect(owner)?;
+    cases.observed(
+        [
+            prior,
+            tail,
+            status,
+            live,
+            stopping,
+            permission,
+            body,
+            "Original",
+            &prompt.to_string(),
+            &expected.prompt.to_string(),
+            &format!("{owner:032x}"),
+            &expected.turn,
+            "0",
+            &expected.revision.to_string(),
+        ],
+        &format!(
+            "{preview}\n{result}\n{} {}",
+            u8::from(after.stopping),
+            u8::from(after.openair_stop)
+        ),
+    )
+}
+
+fn rewinds(w: &Workspace, dir: &Path) -> Result<()> {
+    let mut cases = Cases::default();
+    let long = "🦀".repeat(97);
+    for prior in ["0", "1"] {
+        for tail in ["missing", "prompt", "reply", "error", "user"] {
+            for stale in ["-", "prompt", "turn", "revision"] {
+                rewind_case(
+                    w,
+                    &mut cases,
+                    [prior, tail, "idle", "-", "0", "0", stale, &long],
+                )?;
+            }
+            for live in ["-", "match", "different"] {
+                for stopping in ["0", "1"] {
+                    if live == "-" && stopping == "1" {
+                        continue;
+                    }
+                    for permission in ["0", "1"] {
+                        rewind_case(
+                            w,
+                            &mut cases,
+                            [
+                                prior, tail, "running", live, stopping, permission, "-", "  a\nb",
+                            ],
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    cases.invalid([
+        "1", "reply", "idle", "-", "0", "1", "go", "Original", "2", "2", "abc", "abc", "0", "0",
+    ])?;
+    cases.save(dir, "rewind")?;
+    Ok(())
+}
+
+fn seed_rewind(w: &Workspace, fields: [&str; 8]) -> Result<(i64, i64, String)> {
+    let [prior, tail, status, live, stopping, _, _, body] = fields;
+    let owner = thread(w, "Original", status, 1)?;
+    if prior == "1" {
+        message(w, owner, "user", "prior")?;
+    }
+    let prompt = message(w, owner, "user", body)?;
+    let turn = format!("{owner:032x}");
+    let reply = if tail == "reply" {
+        Some(message(w, owner, "assistant", "answer")?)
+    } else {
+        None
+    };
+    if tail != "missing" {
+        w.db.execute(
+            "INSERT INTO reply_turns(thread,prompt,turn,reply) VALUES(?,?,?,?)",
+            params![owner, prompt, turn, reply],
+        )?;
+    }
+    if matches!(tail, "error" | "user") {
+        message(w, owner, tail, "extra")?;
+    }
+    if live != "-" {
+        let token = if live == "match" {
+            turn.clone()
+        } else {
+            format!("other{owner}")
+        };
+        w.db.execute(
+            "INSERT INTO live_turns(thread,turn,stopping,openair_stop) VALUES(?,?,?,1)",
+            params![owner, token, stopping == "1"],
+        )?;
+    }
+    Ok((owner, prompt, turn))
 }

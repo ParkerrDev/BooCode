@@ -2347,34 +2347,118 @@ task {
     return 1;
   }
 
-  proc interface_import() {
-    let window=field_is(0,put(lit,0,"window"));
-    let n=fl[1];
+  proc read_legacy(f,window) {
+    let n=fl[f];
     if n>1048576 { fail("legacy interface over 1 MiB"); }
-    copybytes(src,0,inp,fs[1],n);
+    copybytes(src,0,inp,fs[f],n);
     cursor[0]=used;
-    try let nr=json(one,inp,cursor,src,0,n) else { return invalid_json(); }
+    try let nr=json(one,inp,cursor,src,0,n) else { return 0; }
     let start=jws(0,n);
     var k=0;
     while k<18 { pref_start[k]=-1; k=k+1; }
     if window==1 {
       init_prefs(1);
       if src[start]==91 {
-        if nr!=0 { return invalid_json(); }
+        if nr!=0 { return 0; }
       } else {
-        if pref_object(start,n,0,1,1)==0 { return invalid_json(); }
-        if pref_start[1]>=0 && pref_object(pref_start[1],pref_end[1],2,5,1)==0 { return invalid_json(); }
+        if pref_object(start,n,0,1,1)==0 { return 0; }
+        if pref_start[1]>=0 && pref_object(pref_start[1],pref_end[1],2,5,1)==0 { return 0; }
       }
     } else {
       if count(0)<1 { return 0; }
       init_prefs(count(0));
-      if pref_object(start,n,0,5,0)==0 { return invalid_json(); }
-      if pref_start[0]<0 || pref_start[2]<0 || pref_start[3]<0 || pref_start[4]<0 || pref_start[5]<0 { return invalid_json(); }
+      if pref_object(start,n,0,5,0)==0 { return 0; }
+      if pref_start[0]<0 || pref_start[2]<0 || pref_start[3]<0 || pref_start[4]<0 || pref_start[5]<0 { return 0; }
     }
-    if display_flags()==0 || import_models(window)==0 { return invalid_json(); }
+    if display_flags()==0 || import_models(window)==0 { return 0; }
+    return 1;
+  }
+
+  proc interface_import() {
+    let window=field_is(0,put(lit,0,"window"));
+    if read_legacy(1,window)==0 { return invalid_json(); }
     if interface_valid()==0 { return 1; }
     borrow ui = settings { o=putnum(out,o,ui[0].revision); }
     sp(); show_interface();
+    return 1;
+  }
+
+  proc choice_present(group,a,n,b,m) {
+    var i=0;
+    while i<sizes[group] {
+      if compare_choice(group*1025+i,a,n,b,m)==0 { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Order takes 256 valid pairs. For sets Rust filters only the first
+  # 256 inputs. Hidden keys take priority over arriving favorites.
+  proc seed_group(f,g) {
+    var i=fs[f];
+    let e=i+fl[f];
+    var seen=0;
+    while i<e && seen<256 {
+      if pref_piece(i,e)==0 { return 0; }
+      let a=dstart; let n=dlen;
+      if pref_piece(a+n,e)==0 { return 0; }
+      let b=dstart; let m=dlen;
+      i=b+m;
+      if g!=3 { seen=seen+1; }
+      if valid_key(a,a+n,b,b+m)==1 {
+        if g==3 { seen=seen+1; }
+        if g>=2 || choice_present(1-g,a,n,b,m)==0 {
+          add_choice(g,a,n,b,m,0,-1);
+        }
+      }
+    }
+    return 1;
+  }
+
+  proc interface_seed() {
+    if read_legacy(0,1)==0 { return invalid_json(); }
+    if pref_flag(14)==0 {
+      if fl[1]!=3 { return 0; }
+      let s=fs[1];
+      borrow var ui = settings {
+        if inp[s]!=45 { ui[0].large=inp[s]-48; }
+        if inp[s+1]!=45 { ui[0].command_send=inp[s+1]-48; }
+        if inp[s+2]!=45 { ui[0].wide=inp[s+2]-48; }
+      }
+      sizes[3]=0;
+      if seed_group(5,3)==0 || seed_group(2,1)==0 || seed_group(3,0)==0 || seed_group(4,2)==0 { return 0; }
+    }
+    if interface_valid()==1 { show_interface(); }
+    return 1;
+  }
+
+  # Preview is available only when the latest message is the request
+  # itself or its recorded reply. Do all checks before changing stop flags.
+  proc rewind() {
+    let current=field_is(1,put(lit,0,"prompt"))==1 || field_is(1,put(lit,0,"reply"))==1;
+    let running=field_is(2,put(lit,0,"running"));
+    var stopping=count(4);
+    var remote=1-absent(3);
+    if current {
+      if take_chars(fs[6],fs[6]+fl[6],96)<0 { fail("preview length"); }
+    } else { chr(45); }
+    chr(10);
+    if !current {
+      o=put(out,o,"No current local turn to rewind");
+    } else {
+      if count(8)!=count(9) || equals_field(fs[10],fl[10],11)==0 || count(12)!=count(13) {
+        o=put(out,o,"The conversation changed. Review the latest turn.");
+      } else {
+        if running==1 && (count(5)==0 || stopping==1 || field_is(3,put(lit,0,"match"))==0) {
+          o=put(out,o,"Turn unavailable or cancellation not permitted");
+        } else {
+          if running==1 { stopping=1; remote=0; }
+          o=putnum(out,o,count(0)); sp();
+          if count(0)==0 { o=put(out,o,"New thread"); } else { emit(fs[7],fl[7]); }
+        }
+      }
+    }
+    chr(10); o=putnum(out,o,stopping); sp(); o=putnum(out,o,remote);
     return 1;
   }
 
@@ -2405,6 +2489,8 @@ task {
     if id==24 { return draft_pages(); }
     if id==25 { return interface_save(); }
     if id==26 { return interface_import(); }
+    if id==27 { return interface_seed(); }
+    if id==28 { return rewind(); }
     return 0;
   }
 
@@ -2440,6 +2526,8 @@ task {
     if is(name,m,"draft_pages") { id=24; fields=104; }
     if is(name,m,"interface_save") { id=25; fields=4; }
     if is(name,m,"interface_import") { id=26; fields=2; }
+    if is(name,m,"interface_seed") { id=27; fields=6; }
+    if is(name,m,"rewind") { id=28; fields=14; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     if put(tags,0,"fhcop")!=5 { fail("model tags"); }
