@@ -84,6 +84,17 @@ class QueuePage(Display):
             self.close()
             raise
 
+    def saved(self, request, result):
+        # If typing arrived during the save, keep this editor open against
+        # the newly acknowledged version. Never rebase a rejected edit.
+        old = self.source
+        current = Queued.capture(old.slot, result.pane, old.index)
+        if (old != request.source or request.action != "amend" or result.reason != "paused"
+                or current.thread != old.thread or result.pane.running or current.version == old.version
+                or current.entries[old.index] != replace(old.entries[old.index], text=request.text)):
+            raise StaleQueue()
+        self.source = current
+
     def changed(self):
         return self.window.record()[1] != self.source.entries[self.source.index].text.encode()
 

@@ -216,7 +216,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     return False
                 if command.action == "amend" and result.reason == "paused":
                     if pending:
-                        notify("The earlier edit was saved. Copy any newer typing before closing.")
+                        page.saved(command, result)
+                        notify("Saved. You can keep editing this queued prompt.")
                     else:
                         switch_page(None)
                         return False
