@@ -1769,6 +1769,16 @@ The [timing driver](measure_rewind.py) uses disposable stores and a
 synthetic local provider. See the [timing record](../../docs/progress.md#desktop-rewind-timing-december-14)
 for the comparison boundaries.
 
+The [history comparison](measure_history.py) switches only the renderer
+and its companion face and word files. With a current desktop build and
+`kern/env.sh` sourced, run
+`bin/guard python3 -B kern/desktop/measure_history.py /path/to/older/desktop --pairs 5 --rows 1000`.
+Keep `.faces` and `.words` beside both executables. The driver alternates
+their order, uses the same store and review command, checks the returned
+frames and confirms that the original history survives the branch.
+It times opening, resizing, review and confirmation without GTK. Passing
+the current build as both inputs exercises the comparison itself.
+
 Event 25 replaces the body of an existing message and 26 appends a UTF-8
 chunk. Send pane number, message id and zero after the event code. The
 body limit is 65,536 bytes. The live frame header appends each pane's
