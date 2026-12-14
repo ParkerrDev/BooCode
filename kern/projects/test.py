@@ -106,6 +106,22 @@ def invalid(body):
     print("projects: malformed fields, stale layout, cancellation and malformed native tables refused")
 
 
+def defaults():
+    db = fixture("defaults")
+    blank = ROOT / "  "
+    blank.mkdir()
+    run(db, *OPEN, body=packet("", [blank]) + b"\1", error="Choose a name")
+    body = packet(" ", [str(ROOT / "alias") + "/./"]) + b"\1"
+    run(db, *OPEN, body=body)
+    assert read_changes(db)["projects"].rows[-1][1] == "alias"
+    assert parse(run(db, "roots", "3").decode()).rows[0][1] == str(ROOT / "雪")
+    run(db, "open", "2", "11", "61", body=body)
+    run(db, "open", "2", "11", "61", "62", body=body, error="Close a pane")
+    run(db, "compact")
+    assert [row[0] for row in tables(db)["projects"].rows] == [1, 2, 3, 4]
+    print("projects: name from alias spelling, blank basename, two appends and full layout")
+
+
 def interrupted():
     db = fixture("interrupt")
     old = snapshot(db)
@@ -186,6 +202,7 @@ for folder in ["雪", *(f"folder {i}" for i in range(33))]:
 request = packet("Team", [ROOT / "雪", ROOT / "folder 1"])
 rust_cases()
 invalid(request)
+defaults()
 recovery(request)
 assert all(not list(p.iterdir()) for p in ROOT.iterdir() if p.is_dir())
 interrupted()

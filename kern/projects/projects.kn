@@ -66,26 +66,42 @@
     return 0;
   }
 
+  # Rust derives an omitted name from the supplied spelling, before
+  # canonicalization. Ignore trailing slashes and dot components.
+  proc local_default() {
+    let first=local_input[0];
+    var end=first+local_size[0];
+    var off=end;
+    while end>first && off==end {
+      while end>first && arena[end-1]==47 { end=end-1; }
+      off=end;
+      while off>first && arena[off-1]!=47 { off=off-1; }
+      if end-off==1 && arena[off]==46 { end=off; }
+    }
+    if off==end || (end-off==2 && arena[off]==46 && arena[off+1]==46) {
+      off=arena_used;
+      end=put(arena,off,"Project");
+      arena_used=end;
+    }
+    if end-off>128 { fail("Choose a name and 1 to 32 folders"); }
+    local_title=off;
+    local_title_n=end-off;
+    return 0;
+  }
+
   proc local_name(start,stop,optional) {
     var off=trimmed_start(start,stop);
     var end=stop;
+    if off==end && optional==1 {
+      local_default();
+      end=local_title+local_title_n;
+      off=trimmed_start(local_title,end);
+    }
     var trim=1;
     while end>off && trim==1 {
       var j=end-1;
       while arena[j]>=128 && arena[j]<192 { j=j-1; }
       if whitespace(j)==0 { trim=0; } else { end=j; }
-    }
-    if off==end && optional==1 {
-      let first=local_input[0];
-      end=first+local_size[0];
-      while end>first && arena[end-1]==47 { end=end-1; }
-      off=end;
-      while off>first && arena[off-1]!=47 { off=off-1; }
-      if off==end || (end-off==1 && arena[off]==46) || (end-off==2 && arena[off]==46 && arena[off+1]==46) {
-        off=arena_used;
-        end=put(arena,off,"Project");
-        arena_used=end;
-      }
     }
     if off==end || end-off>128 || findbyte(arena,off,end-off,10)!=end || findbyte(arena,off,end-off,13)!=end {
       fail("Choose a name and 1 to 32 folders");
