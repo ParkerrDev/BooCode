@@ -32,6 +32,7 @@ SYMBOLS = {
     "turn-next": "Down", "bring-history": "Folder", "pair-device": "Devices",
     "start-Explore project": "Folder", "start-Review changes": "Git", "start-Run tests": "Flask",
 }
+PRIMARY = {"revision-save", "draft-commit", "sent-search"}
 FACES = [(12, 400), (14, 400), (14, 500), (9.8, 700), (14, 600), (13, 400),
          (12, 400), (14, 670), (12.6, 400), (27, 560), (26, 620)]
 
@@ -91,7 +92,7 @@ def box(ctx, rect, color, radius=0, outline=False):
         ctx.fill()
 
 
-def run(ctx, n, window, ink, muted, accent, offsets, prompts):
+def run(ctx, n, window, ink, muted, accent, offsets, prompts, scrolled):
     x, y, w, h = n.rect
     ctx.rectangle(x, y, w, h)
     ctx.clip()
@@ -109,10 +110,13 @@ def run(ctx, n, window, ink, muted, accent, offsets, prompts):
         layout.set_ellipsize(Pango.EllipsizeMode.END)
     layout.set_text(n.text, -1)
     editing = n.key == f"pane-{window.active}/prompt"
+    if n.role == 5:
+        attrs = Pango.AttrList()
+        attrs.insert(Pango.attr_line_height_new_absolute(22 * Pango.SCALE))
+        layout.set_attributes(attrs)
     if editing and window.anchor != window.focus:
         selection = Pango.attr_background_new(12000, 23000, 42000)
         selection.start_index, selection.end_index = sorted((window.anchor, window.focus))
-        attrs = Pango.AttrList()
         attrs.insert(selection)
         layout.set_attributes(attrs)
     height = layout.get_pixel_size()[1]
@@ -122,12 +126,16 @@ def run(ctx, n, window, ink, muted, accent, offsets, prompts):
         offset = min(offsets.get(n.key, 0), limit)
         if editing:
             caret, _ = layout.get_cursor_pos(window.focus)
-            if limit:
-                delta = window.reveal(caret.y / Pango.SCALE - offset,
-                                      caret.height / Pango.SCALE, view)
+            if limit and n.key not in scrolled:
+                # Pango centers the glyph caret inside the 22-point line.
+                # Reveal the entire row, including its leading.
+                middle = (caret.y + caret.height / 2) / Pango.SCALE
+                row = int(middle // 22) * 22
+                delta = window.reveal(row - offset, 22, view)
                 offset = min(limit, max(0, offset + delta))
         offsets[n.key] = offset
-        top = y + max(0, (view - height) / 2) - offset
+        detached = window.tree[0].key in ("revision", "project-drafts")
+        top = y + (0 if detached else max(0, (view - height) / 2)) - offset
         prompts.append((n, ctx.clip_extents(), layout, top))
     else:
         top = y + max(0, (h - height) / 2)
@@ -144,7 +152,22 @@ class Painter:
         state = layout_file(scene).read_text()
         self.offsets = {}
         self.prompts = []
+        self.scrolled = set()
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
+
+    def wheel(self, window, x, y, delta):
+        for node, (left, top, right, bottom), layout, _ in reversed(self.prompts):
+            if not (left <= x < right and top <= y < bottom) or node not in window.tree:
+                continue
+            view = min(node.rect[3], window.tree[node.parent].rect[3])
+            limit = layout.get_pixel_size()[1] - view
+            if limit <= 0:
+                continue
+            self.scrolled.add(node.key)
+            step = 48 if delta > 0 else -48
+            self.offsets[node.key] = min(limit, max(0, self.offsets[node.key] + step))
+            return True
+        return False
 
     def pointer_event(self, window, x, y, extend=False):
         """Use the last painted layout, including its scroll and clipping."""
@@ -152,6 +175,9 @@ class Painter:
         for node, (left, top, right, bottom), layout, origin in reversed(self.prompts):
             if not (left <= x < right and top <= y < bottom) or node not in window.tree:
                 continue
+            index = window.pointer_byte(x, y, self.offsets[node.key])
+            if index >= 0:
+                return (20 if extend else 19), index, *at
             _, index, trailing = layout.xy_to_index(round((x - node.rect[0]) * Pango.SCALE),
                                                    round((y - origin) * Pango.SCALE))
             # Pango returns a byte index but counts trailing characters.
@@ -184,6 +210,8 @@ class Painter:
                 box(ctx, n.rect, rail)
             elif n.kind == 1:
                 box(ctx, n.rect, accent if n.key == f"pane-{window.active}" else line, 15, True)
+            elif n.key in PRIMARY and n.role == 1:
+                box(ctx, n.rect, accent, 12)
             elif n.kind in (2, 3, 8) or n.role == 7 or n.key.startswith(("account-", "start-")):
                 box(ctx, n.rect, surface, 12)
             elif n.kind in (4, 5, 6):
@@ -194,7 +222,8 @@ class Painter:
                 ctx.set_source_surface(image)
                 ctx.paint()
             elif n.role in (2, 5):
-                run(ctx, n, window, ink, muted, accent, self.offsets, self.prompts)
+                active_ink = background if parent and parent.key in PRIMARY else ink
+                run(ctx, n, window, active_ink, muted, accent, self.offsets, self.prompts, self.scrolled)
             elif n.role == 3:
                 rect = Rsvg.Rectangle()
                 rect.x, rect.y, rect.width, rect.height = n.rect

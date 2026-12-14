@@ -144,10 +144,13 @@ table shelf {
             window.send(32, 1)
             x, y, _, h, view = field(window, 1)
             assert h == view and h > 44*64
-            middle = y + view//2
-            assert caret(window, x, middle-1) == 0
-            assert caret(window, x, middle) == 4
-            assert caret(window, x, middle, 64) == 4
+            # The detached editor starts at its top padding. Main
+            # composers still center short text inside their viewport.
+            second = y + 22*64
+            assert caret(window, x, second-1) == 0
+            assert caret(window, x, second) == 4
+            assert caret(window, x, second-1, 64) == 0
+            assert caret(window, x, y + view//2) == 4
 
 
 def malformed():

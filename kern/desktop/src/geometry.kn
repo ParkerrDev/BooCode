@@ -94,7 +94,8 @@
     if view <= 0 || step <= 0 { return -1; }
     var shift = offset_y;
     if height_ <= view {
-      shift = (height_ - view) / 2;
+      shift = 0;
+      if revision_table < 0 && shelf_edit == 0 { shift = (height_ - view) / 2; }
     } else {
       if shift > height_ - view { shift = height_ - view; }
     }

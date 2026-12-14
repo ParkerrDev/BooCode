@@ -43,10 +43,14 @@ def replay(root):
                 source.send(14, 0, 0, 0, "private 雪")
                 source.send(0, 1)
                 state = source.handover()
+                name, (record,) = click(source, f"copy-{message}")
+                assert name == "copy-message"
+                assert source.selection() == "雪"
                 rev = select(scene, source, message)
                 assert rev.target == (1, message, version + step, 1, 2, 11)
                 with closing(rev.page()) as page:
                     w = page.window
+                    assert source.record(record)[1] == w.record()[1]
                     w.send(16, 0, 480, 360)
                     assert any(n.text == "Edit " + role for n in w.tree)
                     assert w.action(12) == ("clean", ())

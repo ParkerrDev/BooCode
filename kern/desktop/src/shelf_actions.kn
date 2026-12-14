@@ -7,15 +7,21 @@
   }
 
   proc shelf_capacity(n) {
-    let size_ = cb[draft_cell(active_row())];
-    var used = 0;
-    var i = 0;
-    while i < tb_rows[st_panes] {
-      used = used + cb[draft_cell(i)];
-      i = i + 1;
+    let r = active_row();
+    let size_ = cb[draft_cell(r)];
+    var selection = anchors[r] - carets[r];
+    if selection < 0 { selection = 0 - selection; }
+    let next = size_ - selection + n;
+    var limit = 131072;
+    if revision_table >= 0 {
+      let c = column(revision_table, put(name, 0, "role"));
+      if same(text_s(revision_table, 0, c), text_n(revision_table, 0, c), put(name, 0, "assistant")) == 1 {
+        limit = len(drafts);
+      }
     }
-    if n <= 0 || size_ + n > 131072 || used + n > len(drafts) ||
-       base_ap + size_ + 2 * n + 65536 > len(ar) {
+    if sent_table >= 0 { limit = 512; }
+    if n <= 0 || n > 131072 || next > limit || fits_edit(r, next) == 0 ||
+       base_ap + next + n + 65536 > len(ar) {
       return workspace_reply(put(out, 0, "limit"));
     }
     return workspace_reply(put(out, 0, "fits"));
@@ -43,27 +49,32 @@
   }
 
   # Row zero reads the active text, 1 through 16 read project drafts,
-  # 17 reads only the undo ID and 18 reads the active project name.
+  # 17 reads only the undo ID, 18 reads the active project name and
+  # 19 plus a snapshot row copies its exact transcript body.
   proc shelf_record(i) {
     var id = -1;
     var body = -1;
-    if sent_table >= 0 && i > 0 {
-      body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+    if i >= 19 {
+      body = shelf_field(st_messages, i - 19, put(name, 0, "body"));
     } else {
-      if i == 0 || i == 18 {
-        if i == 0 { body = draft_cell(active_row()); }
-        if i == 18 {
-          let project = int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "project")));
-          let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
-          if r >= 0 { body = cell_at(st_projects, r, column(st_projects, put(name, 0, "name"))); }
-        }
+      if sent_table >= 0 && i > 0 {
+        body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
       } else {
-        if shelf_rows < 0 { fail("expected project drafts"); }
-        if i == 17 {
-          id = shelf_field(shelf_undo, 0, put(name, 0, "id"));
+        if i == 0 || i == 18 {
+          if i == 0 { body = draft_cell(active_row()); }
+          if i == 18 {
+            let project = int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "project")));
+            let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
+            if r >= 0 { body = cell_at(st_projects, r, column(st_projects, put(name, 0, "name"))); }
+          }
         } else {
-          id = shelf_field(shelf_rows, i - 1, put(name, 0, "id"));
-          body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+          if shelf_rows < 0 { fail("expected project drafts"); }
+          if i == 17 {
+            id = shelf_field(shelf_undo, 0, put(name, 0, "id"));
+          } else {
+            id = shelf_field(shelf_rows, i - 1, put(name, 0, "id"));
+            body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+          }
         }
       }
     }

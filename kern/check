@@ -9,7 +9,7 @@ for check in "$here"/*/check; do
   name=$(basename "$(dirname "$check")")
   args=()
   case "$name" in
-    provider|rune-needs) if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then args+=(--rust); fi ;;
+    provider|rune-needs|statistics) if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then args+=(--rust); fi ;;
   esac
   if "$check" "${args[@]}"; then
     echo "ok   $name"

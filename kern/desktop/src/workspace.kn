@@ -48,6 +48,12 @@
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
       i = i + 1;
     }
+    let copied = workspace_id(hit, put(name, 0, "copy-"));
+    if copied > 0 {
+      let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), copied);
+      if row_ < 0 { fail("unknown copy target"); }
+      return workspace_reply(putnum(out, put(out, 0, "copy-message "), row_ + 19));
+    }
     var kind = 5;
     var id = workspace_id(hit, put(name, 0, "fork-"));
     if id <= 0 {
@@ -66,6 +72,12 @@
 
   proc workspace_action() {
     let key = load32(packet, 4);
+    if key == 16 {
+      if revision_depth > 0 || (shelf_rows >= 0 && sent_table < 0 && shelf_edit == 0) {
+        return workspace_reply(put(out, 0, "limit"));
+      }
+      return shelf_capacity(load32(packet, 8));
+    }
     if key == 19 {
       let warning = editor_warning;
       editor_warning = 0;
@@ -76,7 +88,6 @@
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
     if key == 13 { return shelf_request(active_row(), 1); }
     if key == 14 { return shelf_request(active_row(), 0); }
-    if key == 16 { return shelf_capacity(load32(packet, 8)); }
     if key == 12 {
       var i = 0;
       while i < tb_rows[st_panes] {

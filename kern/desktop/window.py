@@ -141,14 +141,18 @@ def run(scene, recovery=None):
             resume(error)
         else:
             previous, display = display, replacement
+            completed_edit = revision is not None
             if revision:
                 page.close()
                 page = revision = None
             window = display.window
             painter.prompts.clear()
             painter.offsets.clear()
+            painter.scrolled.clear()
             previous.close()
             notice.set_visible(False)
+            if completed_edit and pending:
+                failed_change("The message was saved before this text was typed.")
             resume()
         return False
 
@@ -158,6 +162,7 @@ def run(scene, recovery=None):
         window = (page or display).window
         painter.prompts.clear()
         painter.offsets.clear()
+        painter.scrolled.clear()
         notice.set_visible(False)
         if previous and previous is not held_edit:
             previous.close()
@@ -312,6 +317,9 @@ def run(scene, recovery=None):
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "copy-message":
+            copy_text(window.record(args[0])[1].decode())
+            return True
         if revision or name == "message":
             return handle_message(name, args)
         if page or name in ("catalog", "empty"):
@@ -329,6 +337,8 @@ def run(scene, recovery=None):
         return True
 
     def dispatch(*event):
+        if event[0] not in (16, 17):
+            painter.scrolled.clear()
         window.send(*event)
         if autosave and not page and event[0] in (0, 1, 6, 7, 11, 12, 14, 15, 19, 20, 35):
             autosave.changed()
@@ -380,7 +390,41 @@ def run(scene, recovery=None):
         pointer[:] = max(0, int(x)), max(0, int(y))
 
     def scroll(_, dx, dy):
-        return not busy and bool(dy) and dispatch(17, int(dy < 0), *pointer)
+        if busy or not dy:
+            return False
+        if painter.wheel(window, *pointer, dy):
+            area.queue_draw()
+            return True
+        return dispatch(17, int(dy < 0), *pointer)
+
+    def copy_text(text):
+        if not text:
+            return False
+        area.get_clipboard().set(text)
+        notify("Copied")
+        return True
+
+    def paste_text():
+        target, frame = window, window.tree
+
+        def received(clipboard, result):
+            try:
+                text = clipboard.read_text_finish(result)
+            except GLib.Error as error:
+                notify(str(error))
+                return
+            if not text:
+                return
+            result = "changed" if busy or window is not target else target.paste_target(frame, len(text.encode()))
+            if result == "changed":
+                notify("The editor changed. Paste again at the current selection.")
+            elif result == "limit":
+                notify("This text will not fit. Paste a shorter selection.")
+            else:
+                dispatch(14, 0, 0, 0, text)
+
+        area.get_clipboard().read_text_async(None, received)
+        return True
 
     def word_action(keycode, mods):
         dispatch(keycode, mods)
@@ -413,6 +457,12 @@ def run(scene, recovery=None):
         if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return False
         if flags & Gdk.ModifierType.CONTROL_MASK:
+            if keyval in (Gdk.KEY_c, Gdk.KEY_x):
+                if copy_text(window.selection()) and keyval == Gdk.KEY_x and not held_edit:
+                    return dispatch(6)
+                return True
+            if keyval == Gdk.KEY_v:
+                return not held_edit and paste_text()
             word_keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}
             if keyval in word_keys:
                 return word_action(word_keys[keyval], 10 + shift)

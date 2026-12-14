@@ -23,7 +23,16 @@ with connect("split-black") as window:
     painter.draw(cairo.Context(surface), window)
     if painter.offsets["pane-2/prompt"] <= 0 or painter.offsets["pane-1/prompt"] != 0:
         raise SystemExit("caret reveal moved the wrong editor")
-    node, (left, _, _, bottom), _, _ = painter.prompts[-1]
+    node, (left, top, _, bottom), _, _ = painter.prompts[-1]
+    end_offset = painter.offsets[node.key]
+    assert painter.wheel(window, left + 2, top + 3, -1)
+    painter.draw(cairo.Context(surface), window)
+    assert painter.offsets[node.key] == max(0, end_offset - 48)
+    assert not painter.wheel(window, left + 2, bottom + 3, -1)
+    assert painter.wheel(window, left + 2, top + 3, 1)
+    painter.scrolled.clear()
+    painter.draw(cairo.Context(surface), window)
+    assert painter.offsets[node.key] == end_offset
     window.send(*painter.pointer_event(window, left + 1, bottom - 4))
     if window.focus != len(node.text.encode()) - len("last line"):
         raise SystemExit("click missed the last visible line after scrolling")
@@ -64,4 +73,16 @@ with connect("split-black") as window:
     drafts = [n.text for n in window.tree if n.role == 5]
     if drafts != ["é!second", "Keep this draft."]:
         raise SystemExit("selection replacement affected the wrong text")
+with connect("split-black") as window:
+    window.send(11, 2, 0, 0, "a")
+    assert window.selection() == "Keep this draft."
+    snapshot = window.tree
+    assert window.paste_target(snapshot, 131072) == "fits"
+    assert window.paste_target(snapshot, 131073) == "limit"
+    window.send(29, 1)
+    assert window.paste_target(snapshot, 4) == "changed"
+    window.send(29, 2)
+    assert window.paste_target(snapshot, 4) == "changed"
+    assert window.selection() == "Keep this draft."
+    assert window.paste_target(window.tree, 4) == "fits"
 print(f"desktop paint: {len(scenes)} frames, caret reveal, pointer placement and selection passed")

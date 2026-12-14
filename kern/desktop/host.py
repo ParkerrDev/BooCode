@@ -101,6 +101,23 @@ class Window:
         self.request(18, round(top * 64) + 2147483647, round(extent * 64), round(view * 64), "")
         return int(self.task.stdout.readline()) / 128
 
+    def pointer_byte(self, x, y, offset):
+        self.request(34, round(offset * 64), round(x * 64), round(y * 64), "")
+        return int(self.task.stdout.readline(16))
+
+    def paste_target(self, frame, size):
+        if self.tree is not frame:
+            return "changed"
+        if size > 131072 or self.action(16, size)[0] != "fits":
+            return "limit"
+        return "fits"
+
+    def selection(self):
+        first, last = sorted((self.anchor, self.focus))
+        if first == last:
+            return ""
+        return self.record()[1][first:last].decode()
+
     def divider(self, x, y):
         for n in reversed(self.tree):
             if n.role == 4:
@@ -162,8 +179,9 @@ class Window:
             raise ValueError("Incomplete draft header.")
         version, size = header.split(b" ", 1)
         n = int(size)
-        version_size = 0 if row in (0, 18) or self.tree[0].key == "sent" else 32
-        if len(version) != version_size or not 0 <= n <= 262144:
+        version_size = 0 if row == 0 or row >= 18 or self.tree[0].key == "sent" else 32
+        maximum = 1048576 if row >= 19 else 262144
+        if len(version) != version_size or not 0 <= n <= maximum:
             raise ValueError("Invalid draft record.")
         body = self.task.stdout.read(n)
         if len(body) != n:
