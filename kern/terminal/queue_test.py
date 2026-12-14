@@ -8,13 +8,13 @@ import time
 import delivery_test as d
 from compare import DOWN, HERE, LEFT, QUIT, TAB, UP, parse
 from delivery_test import SEND, command, fixture, paste, rows, wait
-from editor_test import ALL, CLEAR, saved
+from editor_test import ALL, BACK, CLEAR, SHIFT_LEFT, saved
 from forms.storage import decode
 from pty_test import window
 
 TOGGLE, STOP, EDIT, ESC = b"\x07", b"\x03", b"\x0f", b"\x1b"
 EARLIER, LATER = b"\x1b[1;5A", b"\x1b[1;5B"
-NEW = "next 猫"
+NEW = "next 👩🏽‍💻"
 EDITED = "edited 😀\nend"
 
 
@@ -51,7 +51,9 @@ def flow(root):
         w.screen(b"third"+SEND, marker=b"Queued 2/2")
         w.screen(NEW.encode()+LEFT+EDIT, marker=b"Save edit")
         w.screen(ALL+b"/github x"+SEND, marker=b"Edit not saved")
-        w.screen(ALL+paste(EDITED.encode())+SEND, marker=b"Paused 2/2")
+        # Dismantling either cluster one scalar at a time would leave
+        # part of the queued prompt in front of the replacement.
+        w.screen(ALL+paste("é🇬🇷".encode())+BACK+SHIFT_LEFT+paste(EDITED.encode())+SEND, marker=b"Paused 2/2")
         assert saved(private, store)[61][-3:] == (5, 5, NEW)
         assert prompts(private) == ["second", EDITED]
         w.screen(EARLIER, marker=b"Paused 1/2")
@@ -72,7 +74,7 @@ def flow(root):
         wait(w, b"Sending soon 1/1")
         w.screen(TOGGLE, marker=b"Paused 1/1")
         assert prompts(private) == [EDITED]
-        assert saved(private, store)[61][-1] == "next !猫"
+        assert saved(private, store)[61][-1] == "next !👩🏽‍💻"
         w.screen(CLEAR+ESC, marker=b"Draft recovered")
         assert saved(private, store)[61][-1] == EDITED and prompts(private) == []
         w.finish(0, QUIT)

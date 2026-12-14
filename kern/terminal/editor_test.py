@@ -48,7 +48,8 @@ def editor(private, store, *threads):
             assert 0 < n <= 4194304 and pending <= 2
             body = task.stdout.read(n)
             assert len(body) == n
-            assert HIGHLIGHT.findall(body) == [part.encode() for part in selected], body[-350:]
+            if selected is not None:
+                assert HIGHLIGHT.findall(body) == [part.encode() for part in selected], body[-350:]
             return frame(HIGHLIGHT.sub(rb"\1", body))
         yield send
         task.stdin.close()
@@ -62,9 +63,17 @@ def snapshots(root):
            "zoom": b"\x1a", "lf": b"\r", "split": B+LEFT, "clear": CLEAR}
     cases = (ORACLE / "editor.out").read_text().split("@ ")[1:]
     with editor(root / "row-saves", store) as send:
+        backspaces = 0
         for case in cases:
             header, *lines = case.splitlines()
             op, w, h = header.split()
+            # Rust pops first the accent and then its base. One terminal
+            # grapheme edit must reach exactly the second Rust snapshot.
+            if op == "back":
+                backspaces += 1
+                if backspaces == 1:
+                    assert lines == ["0 20 |> |", "60 20 |> 墨😀e▏|"]
+                    continue
             rows = send(ops[op], int(w), int(h))
             expected = {}
             for line in lines:
@@ -77,7 +86,8 @@ def snapshots(root):
                     x == key[0] and "▏" in s and y >= key[1] and
                     all((x, i) in expected for i in range(key[1], y+1))
                     for (x, y), s in expected.items())
-    print(f"terminal editor: {len(cases)} rust snapshots for typing, pasted lines, zoom, resize and focus")
+    assert backspaces == 2
+    print(f"terminal editor: {len(cases)-1} screens from {len(cases)} Rust snapshots for typing, pasted lines, zoom, resize and focus")
 
 
 def selections(root):
@@ -88,7 +98,7 @@ def selections(root):
         for b in text.encode():
             send(bytes([b]))
         assert send(LEFT)[0, 20][1] == "> a猫é▏😀"
-        assert send(SHIFT_LEFT*3, selected=["猫é"])[0, 20][1] == "> a▏猫é😀"
+        assert send(SHIFT_LEFT*2, selected=["猫é"])[0, 20][1] == "> a▏猫é😀"
         assert saved(private, store)[21] == (2, 21, 2, 1, 7, 1, text)
     with editor(private, store, 2, 21) as send:
         send(selected=["猫é"])
@@ -110,7 +120,7 @@ def selections(root):
         assert saved(private, store) == {21: (2, 21, 2, 2, 3, 3, "one"), 2: (1, 2, 0, 1, 3, 3, "two")}
         send(b"\x03")
         assert set(saved(private, store)) == {2}
-    print("terminal editor: split UTF-8, scalar motion, directional selections, delete, clear and restart")
+    print("terminal editor: split UTF-8, grapheme motion, directional selections, delete, clear and restart")
 
 
 def paste(root):

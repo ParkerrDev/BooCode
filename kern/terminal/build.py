@@ -31,7 +31,11 @@ def program():
         assert read.count(assignment) == 1
         read = read.replace(assignment, "")
     main = (HERE / "terminal.kn").read_text()
+    # Use Rune's forward scanner without the desktop Backspace and
+    # scalar-caret query procedures. Kern rejects unused procedures.
+    scan = (Path(os.environ["KERN_TREE"]) / "rune/grapheme/scan.kn").read_text()
     components = {
+        "scanner": section(scan, "  proc gb_entry(", "  proc gb_delete("),
         "width": (HERE / "reference/width.kn").read_text(),
         "readers": (
             read
@@ -43,7 +47,7 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("private", "live", "view", "delivery", "queue", "text", "editor", "history", "review", "screen", "keys"):
+    for part in ("clusters", "private", "live", "view", "delivery", "queue", "text", "editor", "history", "review", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"

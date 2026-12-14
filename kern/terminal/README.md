@@ -58,25 +58,44 @@ at ten lines, and keeps the caret in view when the pane is resized.
 
 | Key | Action in the editor |
 | --- | --- |
-| Left, Right | Move one Unicode scalar or collapse to the corresponding end of a selection. |
+| Left, Right | Move one extended grapheme or collapse to the corresponding end of a selection. |
 | Up, Down | Move by a wrapped row using the current cell column. |
 | Shift+arrows | Extend or reverse a selection. |
 | Ctrl+Home, Ctrl+End | Move to the start or end of the whole draft. |
 | Shift+Home, Shift+End | Select to the start or end of the draft. |
 | Ctrl+A, Esc | Select all, or collapse to the caret. |
-| Backspace, Delete | Remove the selection, previous scalar or next scalar. |
+| Backspace, Delete | Remove the selection, previous grapheme or next grapheme. |
 | Enter | Insert LF. Enter still chooses a row in a list. |
 | Ctrl+U or Ctrl+C | Clear the focused draft. With delivery enabled, Ctrl+C takes the Stop or pause action first. |
 | Ctrl+W | Park the draft and close the pane. Reopen with Ctrl+O. |
 
-[editor.kn](editor.kn) keeps UTF-8 byte offsets for the anchor and caret.
-Backspace follows Rust's scalar pop, including a single combining mark.
-A grapheme may require more than one key. The tail uses Rust's 65,536
-scalar wrap window. Movement into earlier text exposes that prefix.
-The Rust terminal supports append, paste, scalar backspace, clear and
-focus changes. Selection, arbitrary insertion, Delete, arrow motion,
-parking on close and the newline key are local extensions. Plain text
-is kept literally, without thread link expansion.
+The ordinary composer and the temporary queue editor move and select
+in logical text order. Backspace removes a whole grapheme. For example,
+one press removes both the letter and its combining accent in `é`.
+Delete works forwards. CRLF, flags and joined emoji stay together.
+After a change that joins text across the caret, the caret advances
+to the end of the resulting grapheme. This also applies when deleting
+a separator joins its two neighbors. The editor preserves the exact
+UTF-8 bytes without normalization or thread link expansion.
+
+[clusters.kn](clusters.kn) calls Rune's shared grapheme scanner with
+Unicode 18, the version in P3's locked `unicode-segmentation` 1.14.0.
+The virama U+094D before U+0915 forms one grapheme under this pin.
+Unicode 17 would put another caret stop between them. The scanner
+receives the entire remaining slice of the current pane, with no
+artificial boundary at byte 65,536. Each pane caches up to 131,072
+four-byte ends in memory. Edits discard cached boundaries from the
+splice onwards because joining and flag pairing can change.
+Pane moves, draft replacement and swaps into or out of a queue edit
+discard the corresponding index.
+
+[editor.kn](editor.kn) wraps the full draft at grapheme boundaries and
+keeps one row map for repeated vertical keys. It sums the Rust scalar
+cell widths within a grapheme. A cluster too wide for the pane, over
+256 bytes or larger than the row budget (16 bytes per pane column
+plus 64) appears as a single ellipsis. This affects only display.
+The terminal may shape a sequence more narrowly. Visual bidi movement
+and exact emulator glyph measurements remain outside this editor.
 
 The maximum is 131,072 bytes per editor after replacement. Bracketed
 paste is buffered until the closing marker, even across reads. Its
@@ -103,6 +122,12 @@ snapshot. It issues `get` when opening a pane. Project, thread and
 parent must match. A changed pane position is allowed. A refresh with
 a vanished thread or changed identity fails closed. A corrupt session
 or oversized recovered editor stops startup without rewriting the file.
+
+The session stores anchor and caret as UTF-8 byte offsets. For older
+scalar positions inside a grapheme, a collapsed caret moves to its end.
+A selection expands outwards, preserving its direction. Opening alone
+does not rewrite a session. The next checkpoint saves the adjusted
+offsets with the other open drafts.
 
 A dirty input packet triggers a synchronous revision-checked
 `checkpoint` of all open panes before the next frame. Closing, reloading
@@ -381,9 +406,9 @@ The viewer caps the display at 512 columns by 256 rows. The Rust minimum
 is 8 by 4 cells for panes and 10 by 5 for a list. Up to 4,096 recent
 threads plus open panes participate in search. Search accepts 512 UTF-8
 bytes and uses Kern's Unicode lowercase tables per scalar. Contextual
-case rules, long query scrolling and exact grapheme placement remain
-open. There are at most 1,048,576 index slots per table, subject to the
-native codec's shared 160 MiB arena and cell budgets. A formatted page
+case rules and long query scrolling remain open. The picker filter and
+transcript still use scalar boundaries. Each table has at most 1,048,576
+index slots, subject to the native codec's shared 160 MiB arena and cell budgets. A formatted page
 must fit 4 MiB. Rows with extreme zero-width runs are clipped after a
 bounded byte budget. Invalid IDs, malformed data and oversized pages
 fail closed.
@@ -455,7 +480,7 @@ bin/guard python3 -B tests/boundaries.py
 
 The geometry test, all three Rust transcript tests and both outbox tests passed.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and
-locked dev dependencies at P3 `10a7529`,
+locked dev dependencies at P3 `b926f75`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -477,11 +502,18 @@ It checked the restore bytes on quit, last pane close, Ctrl+C, SIGTERM,
 SIGHUP, SIGINT, SIGQUIT, SIGTSTP, invalid startup and broken reload. It
 also checked that the store images were unchanged and pipes were refused.
 
-[editor_test.py](editor_test.py) matched 18 frozen composer screens
-from Rust's typing, backspace, paste, clear, next pane, geometry and
-`draft_rows` code. The oracle feeds LF through Rust paste to check
-the newline key. Independent tests checked directed byte offsets in
-the decoded KTB1 rows, scalar movement, multirow selection, replacement,
+[editor_test.py](editor_test.py) compares 17 screens with 18 frozen
+Rust snapshots. In [the original trace](reference/editor.out) Rust
+`String::pop` removes the accent and then the letter on separate
+Backspaces. One Kern Backspace reaches the second result. Rust's
+terminal also wraps only the last 65,536 scalars. Full-draft wrapping
+can change the visible line starts for long drafts. Rune's desktop
+Backspace can remove only a combining mark. The terminal deliberately
+uses the same whole-grapheme unit in both deletion directions.
+Selection, insertion away from the end, arrow motion, Delete and parking
+on close extend the Rust terminal. The oracle checks Enter using LF
+through Rust paste. Independent tests checked directed byte offsets in
+the decoded KTB1 rows, grapheme movement, multirow selection, replacement,
 deletion, resize, parked drafts, slot contention, two workspaces and
 unchanged shared images. Negative cases included a stale revision,
 a broken pipe, damaged storage, a changed parent or workspace, unsafe
@@ -490,6 +522,42 @@ The tests split UTF-8 and paste markers across packets, including after
 an incomplete escape sequence. They checked literal control bytes, NUL,
 malformed UTF-8, the exact 128 KiB limit, overflow, EOF and SIGHUP
 during paste. The PTY cases checked terminal restoration on exit.
+
+[grapheme_test.py](grapheme_test.py) drives the compiled editor and
+checks the actual saved selections and text. [The Rust capture](reference/grapheme.out)
+records the byte length after the original Backspace, then extended
+grapheme offsets and the input in hex. The two large inputs are
+reconstructed from the recipes in [reference.rs](reference.rs) and
+only record zero and the boundaries from byte 65,532 onwards. The
+capture uses Cargo's locked Unicode segmentation artifact and verifies
+its Unicode version before writing any cases.
+
+- The 25 short strings gave 265 checks of movement, directed selection,
+  Backspace and Delete. On 16 strings Rust's last scalar started inside
+  the final grapheme. Inputs include Indic conjuncts, Hebrew and Arabic
+  marks, decomposed Hangul, emoji modifiers, keycaps, tags and flags.
+- Rune's 853 Unicode 18 break examples gave 2,748 movements across 775
+  accepted strings. The remaining 78 contained NUL. Each paste was
+  refused and left the last checkpoint byte-for-byte unchanged.
+- A 15-byte joined emoji starts at byte 65,533. A 131,072-byte draft
+  starts with a 131,071-byte grapheme followed by a single ASCII letter.
+  Both preserve reverse selection across restart and pane reordering.
+  The latter refuses another byte and shows one ellipsis for the
+  oversized grapheme.
+- Additional cases cover changing flag pairs after a splice, a deleted
+  separator, CRLF, vertical movement, narrow wrapping and migration of
+  older caret and selection positions. Disposable PTYs exercise split
+  UTF-8 input and a paste across 64 KiB in the second pane. The queue
+  test deletes a flag and replaces an accented letter in a temporary
+  edit while retaining an independent draft with a joined emoji.
+
+The build imports the Unicode tables and rules directly. It takes the
+checked source section of Rune's `rune/grapheme/scan.kn` through
+`gb_scan`. Including the whole file gave E16 for the unused `gb_seek`
+query. The terminal needs only the forward scanner. Explicitly selecting
+`unicode-segmentation` as a second Cargo build package failed in Cargo's
+feature resolver. The ordinary locked P3 library build already emits
+that dependency and the fixture consumes its reported artifact.
 
 [delivery_test.py](delivery_test.py) passed the direct delivery PTY scenarios.
 They exercised the compiled terminal, session, controller, store, watcher
@@ -595,9 +663,9 @@ general queue tests use the Claude protocol fixture. No live services
 or real terminals were used.
 
 The terminal checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `3005ef5` and concurrent local
+x86-64 Linux with shared Kern master `fdc8360` and concurrent local
 changes. The compiler SHA-256 was
-`09f5291923005593b5af3fffeba359495fb91d7ce0f96d2de400c06ca58039d3`.
+`a8483a3961491a443423464288980cb81b56959966afe543341302953727b8de`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.

@@ -5,6 +5,7 @@ use std::{
     io::{BufWriter, Write},
     path::Path,
 };
+use unicode_segmentation::{UNICODE_VERSION, UnicodeSegmentation};
 use unicode_width::UnicodeWidthChar;
 
 const MAX_PANES: usize = 4;
@@ -87,6 +88,68 @@ impl Input {
 
 // @draft@
 
+fn stops(input: &mut Input, text: &str, label: &str, out: &mut impl Write) -> Result<()> {
+    ensure!(text.len() <= 131_072, "draft limit");
+    let active = input.active;
+    input.panes.get_mut(active).context("pane")?.draft = text.to_owned();
+    input.type_key(KeyCode::Backspace)?;
+    let popped = input.panes.get(active).context("pane")?.draft.len();
+    write!(out, "{label} {popped}")?;
+    for (i, _) in text.grapheme_indices(true) {
+        if label == "text" || i >= 65_532 || i == 0 {
+            write!(out, " {i}")?;
+        }
+    }
+    write!(out, " {} ", text.len())?;
+    if label == "text" {
+        for byte in text.bytes() {
+            write!(out, "{byte:02x}")?;
+        }
+    } else {
+        write!(out, "large")?;
+    }
+    writeln!(out)?;
+    Ok(())
+}
+
+fn capture_stops(input: &mut Input, out: &mut impl Write) -> Result<()> {
+    ensure!(UNICODE_VERSION == (18, 0, 0), "review Rune Unicode pin");
+    for text in [
+        "a猫e\u{301}",
+        "a\u{323}\u{301}",
+        "\u{301}\u{308}b",
+        "x\r\ny\r\n",
+        "👋🏿🇬🇷🇮🇳🇨",
+        "👩🏽\u{200d}💻",
+        "👩\u{200d}👩\u{200d}👦",
+        "🧑\u{200d}🦽\u{200d}➡️",
+        "🏴\u{e0067}\u{e0062}\u{e007f}",
+        "9\u{fe0f}\u{20e3}",
+        "\u{1f1ae}\u{200d}💻",
+        "a\u{200d}💻",
+        "\u{600}سَ",
+        "שָׁלוֹם",
+        "أهْلاً",
+        "क्\u{200d}षि",
+        "\u{94d}क",
+        "क्\u{200c}ष",
+        "ক্কക്ഷ",
+        "กำลัง",
+        "မြန်မာ",
+        "ក្តី",
+        "こ\u{3099}日本語",
+        "각각",
+        "𠀀\u{e0100}",
+    ] {
+        stops(input, text, "text", out)?;
+    }
+    let cross = format!("{}👩🏽\u{200d}💻z", "x".repeat(65_533));
+    stops(input, &cross, "cross", out)?;
+    let full = format!("a{}z", "\u{301}".repeat(65_535));
+    stops(input, &full, "full", out)?;
+    input.clear_draft()
+}
+
 fn compose(root: &Path, out: &mut impl Write) -> Result<()> {
     let mut input = Input {
         store: sample::load(&root.join("writing"))?,
@@ -94,6 +157,10 @@ fn compose(root: &Path, out: &mut impl Write) -> Result<()> {
         active: 1,
         draft_save: Save,
     };
+    capture_stops(
+        &mut input,
+        &mut File::create(root.join("reference/grapheme.out"))?,
+    )?;
     let mut desk = Desk {
         grid: Grid {
             saved: Layout {
