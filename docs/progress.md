@@ -273,6 +273,70 @@ per-model chart in the model panel and cost columns in the Tokens day
 breakdown are not ported; and no live account has been checked, only the
 fake harness in `tests/first_request.py` and unit tests.
 
+## G1. Context handoff like T3 Code, December 13
+
+A provider handoff now draws T3 Code's row (`HandoffRow` in its timeline
+divider) in Rune and in the terminal. When you choose another account and
+**Hand off**, the new branch shows a swap icon, **Context handoff pending**,
+the model the conversation last used, an arrow and the model it moves to,
+in work log sizes with model names in their provider's color. Choosing again
+before you send moves the same row, choosing the provider it came from
+(**Return to**) removes it, and a provider disabled in Settings shows no
+pending row, as in T3's composer. Once a send carries the context, the row
+reads **Context handoff** and names every model whose prompts the shared
+messages hold, oldest first and comma separated. A failed send turns the
+icon and label red until a later send gets an answer. Hovering or focusing
+the label shows how many messages, KiB and files the send shared and after
+how many failed sends; the endpoints are focusable and name their provider
+and model. Same-provider model or effort changes show T3's short note under
+the prompt instead. The terminal prints the row on one line with `failed`
+in words.
+
+The core records each prompt's provider, model and effort, and each
+handoff's two sides, its state (pending, running, answered, failed or
+stopped) and what the carrying send shared. Both tables are additive, so
+the schema stays at version 4, and no provider session moves between
+accounts. Rune runtime tests check the row's sizes, colors and wording, the
+pending row toward an enabled provider only, and starting, moving and
+cancelling a handoff from the picker (`desktop/src/handoff/tests.rs`).
+Workspace tests check a sent row's models and a stopped send
+(`tests/workspace.rs`). The render check wrote `handoff.png`,
+`handoff-sent.png` and `handoff-failed.png`. On its own branch the full
+`bin/test` passed with 416 Rust tests, 2 ignored, 0 failed. Merged at
+`78af7ca`, it passed again with 463 Rust tests, 2 ignored, 0 failed. Open: the iPhone app shows no handoff row yet; in
+the pure black theme a failed row turns white, because that palette's error
+color is white (`src/appearance.rs`); and the row has not been checked
+against a live provider switch on real accounts.
+
+## A3. Agent workspace in Rust, December 13
+
+The bundled agent-workspace was 466 lines of Bash over `hyprctl` and `jq`
+(`integrations/workspace/bin/agent-ws`). It placed agent windows on the
+agents' workspace, moved other programs' windows there, listed the running
+coding agents and ran desks, each a Hyprland of an agent's own with its own
+pointer, keys and screenshots. Every command now lives in
+[`src/agent_workspace.rs`](../src/agent_workspace.rs) with the script's
+output and exit statuses, and `p3code tool workspace` runs it from the CLI,
+so the Bash copy is gone. Every program it starts goes through one host
+trait and every `hyprctl` call through one function, so the tests answer
+with fakes and never touch a real Hyprland session. Two behaviors changed
+on purpose: when `hyprctl` itself fails, desk records are kept and the
+command exits with `hyprctl`'s status where the script deleted them, and
+`watch-window` starts `p3code tool workspace watch`. `integrations/run`
+refuses `workspace` and points at the CLI, and the bundle check looks for
+the desk configuration the CLI reads.
+
+Twenty-six unit tests cover the commands and desks against a fake host
+(`src/agent_workspace/tests/`). Three end-to-end tests run the CLI with a
+cleared environment and only fakes on its search path: help, list and run,
+errors and statuses matching the script, and `watch-window` starting the
+CLI again (`tests/agent_workspace.rs`). Merged at `78af7ca`, the full `bin/test` passed in 217 s with 463 Rust
+tests, 2 ignored, 0 failed, and no memory or disk pressure on the desktop. The
+installed `~/.local/bin/agent-ws` that agents on this machine use is a
+separate tool and was not changed. Open: no live desk was started, because
+that opens a window, and porting the bundled agent-sync (Python) is the
+other half of this row.
+
 ## T3 parity. Message buttons and new projects, December 13
 
 Compared against T3 Code at `25673d88` (`MessageCopyButton.tsx`,
