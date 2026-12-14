@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py and creation.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py and drafts.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -137,6 +137,62 @@ It repeats with compaction between calls, retries nine interrupted writes
 and races four children of the same parent. Coverage includes an empty
 history, a final error row and a grandchild with an inherited folder.
 
+### Explicit project drafts
+
+These commands operate on text the user explicitly saves. They never
+capture pane typing, attachments or the sent prompt catalog. They do
+not start a provider. Use `store DIR drafts PROJECT` with these arguments.
+
+| Arguments | Result |
+| --- | --- |
+| `list [BEFORE]` or no arguments | Up to 16 live saves, newest first. Zero starts at the newest. Other cursors exclude their own sequence and all newer ones. |
+| `save` | Save the exact UTF-8 text from stdin unless this project already has the same live text. |
+| `edit ID` | Read replacement text from stdin. Retire only the specified version. Identical text leaves the version unchanged. |
+| `remove ID` or `discard ID` | Retire one version and retain its text locally for undo. |
+| `undo ID` | Use the original ID in the undo row. Retire an edit's replacement and restore the old text under a fresh ID. |
+| `forget ID` | Drop that undo opportunity without changing the live saves. |
+
+Each successful command returns two Kern tables. `drafts` has columns
+`seq id body parallel`. `undo` has `id edit` and at most one row. A
+discarded body never appears in the undo table. Errors exit 2 without
+a page. Save and edit read at most 131073 bytes and accept up to 131072
+bytes of nonblank UTF-8 without NUL. Whitespace is preserved.
+
+The exclusive lock covers replay, checking the selected version,
+expiring old undo rows, validating the proposed changes and returning
+the resulting page. All changes share one synced KTL1 record. A no-op
+needs no record. Listing can purge expired undo rows, as in Rust's
+`manage_drafts`. IDs use 16 bytes from Linux `/dev/urandom` encoded as
+32 lowercase hex digits. A short source or a collision fails the write.
+An edit or removal moves the original ID to a higher sequence with a null
+body. A stale editor cannot change it again. Replacements keep the
+original family, so offline siblings in the same project remain visible
+and marked parallel even when the other sibling is off the page.
+
+Undo lasts 600 seconds and is replaced by the next edit or removal in
+that project. Kern supplies monotonic time but no Unix time operation.
+For an absolute deadline across restarts the task samples the modification
+time of a newly created empty file in the locked directory, then unlinks
+it. This assumes a local filesystem with Unix timestamps accurate to a
+second. It skips occupied `.draft-clock.0` through `.draft-clock.63`
+names and fails if none are available. A crash can leave an empty file.
+Undo text stays in local storage until cleanup and compaction. This is
+not secure erasure.
+
+[The Rust example](../../examples/store_reference/drafts.rs) seeds two
+offline siblings and exercises 41 calls to `Store::manage_drafts`.
+[The freezer](freeze_drafts.py) compares all 87 imported tables, labels
+random IDs by their first sequence and checks the ten-minute deadlines.
+[drafts.py](drafts.py) verifies 23 pages, 18 errors and 17 transactions
+both with continuous replay and with compaction between calls. It also
+checks pagination, large output, malformed and colliding IDs, short
+random input, expiry, concurrent edits and undo, every truncated prefix
+of an edit and 16 process interruptions during compaction.
+
+Peer discovery, project-name hashing and exchange of draft change pages
+remain outside this command. It operates on already imported families.
+The CLI follows the managed Rust operations, including undo for removal.
+
 ### Editing
 
 Send the exact UTF-8 body on stdin to `store DIR edit MESSAGE`. Success
@@ -248,9 +304,10 @@ byte in a table file is refused with `ktb: table checksum mismatch`.
 Run `store DIR compact` explicitly. It takes the same exclusive lock as
 edits, checks the current log and syncs it and the directory. Before
 publishing anything it validates every touched table and every committed
-change, including overwritten puts and deletes. The 23 supported tables are the eight
+change, including overwritten puts and deletes. The 26 supported tables are the eight
 changed by edits plus `conversation_branches`, `handoff_revisions`,
-`thread_speed`, `thread_folders`, `handoffs`, `panes` and nine more for
+`thread_speed`, `thread_folders`, `handoffs`, `panes`, `project_drafts`,
+`draft_families`, `draft_undo` and nine more for
 [branch metadata and attachments](../branch/README.md#compaction-and-limits).
 All use a single leading integer key,
 including the imported rowid of `handoff_revisions`. The checks cover
@@ -304,13 +361,15 @@ changes to the directory.
 
 ### Reproducing the checks
 
-The Rust baseline is `40e3f3f` with its locked dependencies. Run on x86-64
+The Rust baseline is `c04174a` with its locked dependencies. Run on x86-64
 Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
-The standalone task needs only its directory and the native tables and log.
+The standalone task uses its directory, native tables and log, plus
+`/dev/urandom` for new draft IDs.
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard cargo test --locked --test drafts
 bin/guard cargo test --locked --test workspace layouts_are_atomic_and_local -- --exact
 bin/guard cargo test --locked --test workspace edit_undo_and_catalog_survive_restart -- --exact
 bin/guard cargo test --locked --test workspace t3_import_preserves_local_edits_and_skips_incomplete_rows -- --exact

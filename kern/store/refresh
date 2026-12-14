@@ -24,6 +24,7 @@ mkdir -p "$work/project" "$work/home"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/edited.db" "$work/reference/edited"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/inserted.db" "$work/reference/inserted"
 python3 -B "$here/freeze_revisions.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
+python3 -B "$here/freeze_drafts.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
 for table in "$work"/reference/inserted/*.ktb; do
   if cmp -s "$work/reference/edited/${table##*/}" "$table"; then
     rm "$table"

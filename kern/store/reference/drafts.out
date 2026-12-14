@@ -1,0 +1,190 @@
+table drafts {
+seq id body parallel
+3 "00000000000000000000000000000003" "Mac" 1
+2 "00000000000000000000000000000002" "Linux" 1
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+2 "00000000000000000000000000000002" "Linux" 1
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+3 "00000000000000000000000000000003" "Mac" 0
+}
+table undo {
+id edit
+"00000000000000000000000000000002" 0
+}
+table drafts {
+seq id body parallel
+5 "00000000000000000000000000000005" "Linux" 1
+3 "00000000000000000000000000000003" "Mac" 1
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+7 "00000000000000000000000000000007" "split" 1
+3 "00000000000000000000000000000003" "Mac" 1
+}
+table undo {
+id edit
+"00000000000000000000000000000005" 1
+}
+table drafts {
+seq id body parallel
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+"00000000000000000000000000000003" 0
+}
+table drafts {
+seq id body parallel
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+9 "00000000000000000000000000000009" "  note 😀\n" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+9 "00000000000000000000000000000009" "  note 😀\n" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+10 "0000000000000000000000000000000a" "  note 😀\n" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+9 "00000000000000000000000000000009" "  note 😀\n" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+12 "0000000000000000000000000000000c" "replacement" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+"00000000000000000000000000000009" 1
+}
+table drafts {
+seq id body parallel
+13 "0000000000000000000000000000000d" "another" 0
+12 "0000000000000000000000000000000c" "replacement" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+"00000000000000000000000000000009" 1
+}
+table drafts {
+seq id body parallel
+15 "0000000000000000000000000000000f" "  note 😀\n" 0
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+"0000000000000000000000000000000f" 0
+}
+table drafts {
+seq id body parallel
+}
+table undo {
+id edit
+"0000000000000000000000000000000a" 0
+}
+table drafts {
+seq id body parallel
+18 "00000000000000000000000000000012" "  note 😀\n" 0
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+19 "00000000000000000000000000000013" "  note 😀\n" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+21 "00000000000000000000000000000015" "another" 0
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+"00000000000000000000000000000012" 1
+}
+table drafts {
+seq id body parallel
+23 "00000000000000000000000000000017" "again" 0
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+"00000000000000000000000000000015" 1
+}
+table drafts {
+seq id body parallel
+23 "00000000000000000000000000000017" "again" 0
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
+table drafts {
+seq id body parallel
+23 "00000000000000000000000000000017" "again" 0
+13 "0000000000000000000000000000000d" "another" 0
+7 "00000000000000000000000000000007" "split" 0
+}
+table undo {
+id edit
+}
