@@ -9,10 +9,22 @@ layout Counts {
 layout Message { usage: Counts, content: Value }
 layout Stream { type: Text, delta: Delta, message: Message }
 layout Outcome { interrupted: Value, exitCode: i64 }
+# OpenCode run JSON lines. Only input and output make a step measurable.
+layout OpenCache { read: u64, write: u64 }
+layout OpenTokens { input: u64, output: u64, reasoning: u64, cache: OpenCache, present: u64 }
+layout OpenInput { path: Value, filePath: Text, present: u64 }
+layout OpenExit { exit: i64, present: u64 }
+layout OpenMetadata { exit: i64, metadata: OpenExit, present: u64 }
+layout OpenState { status: Text, input: OpenInput, metadata: OpenMetadata }
+layout OpenPart {
+  state: OpenState, tool: Text, callID: Text, id: Text,
+  reason: Text, text: Text, tokens: OpenTokens, cost: Value, present: u64
+}
+
 layout Event {
   type: Text, subtype: Text, event: Stream, result: Text, is_error: Value,
   model: Text, message: Message, tool_use_result: Outcome, usage: Counts,
-  total_cost_usd: Value, modelUsage: Value, present: u64
+  total_cost_usd: Value, modelUsage: Value, part: OpenPart, present: u64
 }
 layout Model {
   name: Text, inputTokens: u64, cacheReadInputTokens: u64, cacheCreationInputTokens: u64,

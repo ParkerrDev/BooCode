@@ -1,0 +1,23 @@
+preview 371:cwd '$BASE/work area'
+argv[0] 'run'
+argv[1] '--format'
+argv[2] 'json'
+OMARCHYCODE_ROOTS '["$BASE/work area","$BASE/other \\"π\\" \\\\dir","$BASE/third"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Project folders: ["$BASE/work area","$BASE/other \\"π\\" \\\\dir","$BASE/third"]\n\nTest "π" \\path\r\nnext\t🦀'
+usage 1
+? ? ?
+confirmed 371:cwd '$BASE/work area'
+argv[0] 'run'
+argv[1] '--format'
+argv[2] 'json'
+OMARCHYCODE_ROOTS '["$BASE/work area","$BASE/other \\"π\\" \\\\dir","$BASE/third"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Project folders: ["$BASE/work area","$BASE/other \\"π\\" \\\\dir","$BASE/third"]\n\nTest "π" \\path\r\nnext\t🦀'
+idle

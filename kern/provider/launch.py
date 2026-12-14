@@ -61,7 +61,7 @@ def launch(provider, data, child=HERE / "launch_fixture.py"):
 
 
 def compare(provider, case, files, reference):
-    model = {"model": MODEL, "full": MODEL, "minimal": MODEL, "override": "override",
+    model = {"model": MODEL, "combined": MODEL, "full": MODEL, "minimal": MODEL, "override": "override",
              "effortconflict": "x/model_reasoning_effort-v", "tierconflict": "x/service_tier-v",
              "space": "one two", "persistent": MODEL,
              "invalid": "--bad", "traversal": "m..v", "unsupported": MODEL}.get(case, "")
@@ -71,8 +71,8 @@ def compare(provider, case, files, reference):
     lean = case in ("full", "lean")
     fast = case in ("fast", "tierconflict") or (case == "full" and provider == "codex")
     data = packet(flags=lean + 2 * fast, model=model, effort=effort, home=home,
-                  roots=ROOTS if case in ("full", "multi") else ROOTS[:1],
-                  files=files if case in ("full", "files") else (),
+                  roots=ROOTS if case in ("full", "multi", "combined") else ROOTS[:1],
+                  files=files if case in ("full", "files", "combined") else (),
                   prompt=" \t" if case == "blank" else PROMPT)
     result = launch(provider, data)
     expected = reference.read_bytes()
@@ -135,12 +135,13 @@ def boundaries():
         path = STAGED / f"limit-{i}.txt"
         path.touch()
         files.append(("π" * 125 + '"' + ".txt", "text/plain", path, 0))
-    data = packet(model="x" * 192, effort="max", roots=roots, files=files, prompt="\x01" * 131072)
-    for provider in ("claude", "codex", "grok"):
+    for provider in ("claude", "codex", "grok", "opencode"):
+        model, effort = ("a/" + "x"*190, "") if provider == "opencode" else ("x"*192, "max")
+        data = packet(model=model, effort=effort, roots=roots, files=files, prompt="\x01" * 131072)
         result = launch(provider, data)
         if result.returncode or result.stderr or not result.stdout.endswith(b"idle\n"):
             raise AssertionError(f"{provider} limits: {result.returncode} {result.stdout[:500]!r} {result.stderr!r}")
-        for token in [b"folder 31", b"limit-99.txt", b"x" * 192, b"max", b"\\x01" * 131072]:
+        for token in [b"folder 31", b"limit-99.txt", model.encode(), effort.encode(), b"\\x01" * 131072]:
             if token not in result.stdout:
                 raise AssertionError(f"{provider} truncated {token[:16]!r}")
         cancelled = launch(provider, packet(roots=ROOTS, files=files[:1]) + b"!")
@@ -174,6 +175,8 @@ def invalid(files):
 
 def preview_traces():
     cases = [
+        ("opencode", "split", ["π🦀", "\n\n", "next\nline"]),
+        ("opencode", "tools", ["final"]),
         ("claude", "split", ["π", "draft\n"]),
         ("claude", "tools", []),
         ("claude", "missing", ["draft only"]),
@@ -188,10 +191,15 @@ def preview_traces():
         root = BASE / provider / case
         root.mkdir(parents=True)
         child = HERE / ("grok_fixture.py" if provider == "grok" else "fixture.py")
+        if provider == "opencode":
+            child = HERE / "opencode_fixture.py"
         data = packet(roots=[root], prompt=case + ' "π"\n')
         p = subprocess.run([RUN, provider, child, "5000", "--preview"], input=data, env={},
                            cwd=BASE, capture_output=True, timeout=8)
-        trace = (HERE / "reference" / f"{provider}-{case}.out").read_bytes()
+        path = HERE / "reference" / f"{provider}-{case}.out"
+        if provider == "opencode":
+            path = HERE / "reference/opencode/streams" / f"{case}.out"
+        trace = path.read_bytes()
         assert (p.returncode, p.stdout) == (int(case == "missing"), trace), (provider, case, p)
         expected = bytearray()
         offset = 0
@@ -248,6 +256,11 @@ if set(references.values()) != set(folder.iterdir()):
     raise SystemExit("launch cases and reference files disagree")
 for (provider, case), reference in references.items():
     compare(provider, case, files, reference)
+opencode = sorted((HERE / "reference/opencode/launch").glob("*.out"))
+assert len(opencode) == 14
+for reference in opencode:
+    compare("opencode", reference.stem, files, reference)
+print(f"ok   OpenCode ({len(opencode)} Rust launches)")
 boundaries()
 print(f"ok   launch ({len(references)} Rust traces, {invalid(files)} invalid records, limits, cancellation)")
 preview_traces()

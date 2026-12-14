@@ -3,6 +3,9 @@ use super::{AtomicBool, Error, FIXTURE, Ordering, Output, Path, Result, Store, e
 use rusqlite::{Connection, types::ValueRef};
 use std::io::Write;
 
+#[path = "opencode.rs"]
+mod opencode;
+
 const HEAD: &str = "SELECT t.status,m.role,m.body,r.tools,coalesce(i.problems,0),c.tokens,c.lean
     FROM reply_turns r JOIN threads t ON r.thread=t.id JOIN messages m ON r.reply=m.id
     LEFT JOIN turn_issues i ON i.turn=r.turn LEFT JOIN reply_context c ON c.message=m.id
@@ -50,10 +53,15 @@ fn turn(store: &Store, dest: &Path, profile: &str, case: &str, lean: bool) -> Re
         fs::create_dir(&folder)?;
         store.project(case, &[folder.display().to_string()])?
     } else {
-        store.set_harness_lean(&command, lean)?;
+        if profile != "OpenCode" {
+            store.set_harness_lean(&command, lean)?;
+        }
         1
     };
     let thread = store.thread(project, profile, None)?;
+    if profile == "OpenCode" && case == "model" {
+        store.set_model(thread, Some("team/unit"))?;
+    }
     let prompt = format!("{case} \"π\"\n");
     let cancel = AtomicBool::new(false);
     let result = store.run_notified(
@@ -71,7 +79,7 @@ fn turn(store: &Store, dest: &Path, profile: &str, case: &str, lean: bool) -> Re
     );
     match case {
         "stopmeta" => ensure!(matches!(result, Err(Error::Stopped)), "{result:?}"),
-        "laterefusal" | "malformed" | "exit" | "pending" => {
+        "laterefusal" | "malformed" | "exit" | "pending" | "early" => {
             ensure!(matches!(result, Err(Error::Invalid(_))));
         }
         _ => result?,
@@ -90,6 +98,7 @@ pub(super) fn record(dest: &Path) -> Result<()> {
     ensure!(env::var_os("PATH").as_deref() == Some(root.as_os_str()));
     ensure!(fs::read(root.join("grok"))? == super::GROK);
     let store = super::fixture_store(&root)?;
+    opencode::record(&store, dest)?;
     let dest = dest.join("receipt");
     fs::create_dir(&dest)?;
     for profile in ["Claude", "Codex"] {

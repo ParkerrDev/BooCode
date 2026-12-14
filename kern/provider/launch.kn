@@ -122,12 +122,16 @@
       return 1;
     }
     if validModel(m)==0 { say("failed Enter a single provider model ID"); return 1; }
+    if m>0 && openCode==1 {
+      let slash=findbyte(fields,0,m,47);
+      if slash==0 || slash>=m-1 { say("failed Use provider/model for OpenCode or Brainshell"); return 1; }
+    }
     if m>0 {
       modelSize=m;
       copybytes(model,0,fields,0,m);
     }
     if e>0 && m==0 { say("failed Choose a model before choosing reasoning effort"); return 1; }
-    if e>0 && validEffort(m,e)==0 { say("failed Unsupported reasoning effort"); return 1; }
+    if e>0 && (openCode==1 || validEffort(m,e)==0) { say("failed Unsupported reasoning effort"); return 1; }
     # apply_effort checks all configured arguments, including the model.
     if e>0 && findbytes(fields,0,m,lit,0,put(lit,0,"model_reasoning_effort"))<m {
       say("failed This profile already sets reasoning effort");
@@ -141,6 +145,7 @@
     if bit(launch[0].flags,2)!=0 && findbytes(fields,0,m,lit,0,put(lit,0,"service_tier"))<m {
       launch[0].flags=bit(launch[0].flags,1);
     }
+    if openCode==1 && h>0 { return 64; }
     if h>0 && resolved(m+e,h,-1)==0 { say("failed The account directory is unavailable"); return 1; }
     return 0;
   }
@@ -303,6 +308,20 @@
       end=end+1+e;
     }
     return end;
+  }
+
+  # Every file path is already included in the bounded manifest.
+  proc openArgs(path) {
+    var end=modelArgs(put(spec,path+1,"run"));
+    var i=0;
+    while i<launch[0].files {
+      end=put(spec,end+1,"--file");
+      copybytes(spec,end+1,fields,files[i].path.start,files[i].path.length);
+      end=end+1+files[i].path.length;
+      i=i+1;
+    }
+    end=put(spec,end+1,"--format");
+    return put(spec,end+1,"json");
   }
 
   proc claudeArgs(path) {

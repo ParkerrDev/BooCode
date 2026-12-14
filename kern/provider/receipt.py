@@ -3,8 +3,10 @@ from pathlib import Path
 from selectors import DefaultSelector, EVENT_READ
 from struct import Struct, pack
 from tempfile import TemporaryFile
+import fcntl
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 RUN, RECEIPT = map(Path, sys.argv[1:])
@@ -13,7 +15,7 @@ REFERENCE = HERE / "reference"
 HEADER = Struct("<6IQi5I")
 TOOL = Struct("<4I")
 USAGE = Struct("<7q")
-HARNESSES = ("claude", "codex", "grok")
+HARNESSES = ("claude", "codex", "grok", "opencode")
 STATES = {2: "completed", 3: "failed", 4: "declined", 5: "interrupted"}
 OK = b"confirmed 2:ok\nidle\n"
 
@@ -67,9 +69,16 @@ def launch(provider, case, mode):
         child = HERE / "grok_fixture.py"
         cwd = BASE / "receipt-grok" / case
         cwd.mkdir(parents=True)
+    model = b""
+    if provider == "opencode":
+        child = HERE / "opencode_fixture.py"
+        cwd = BASE / "receipt-opencode" / case
+        cwd.mkdir(parents=True)
+        if case == "model":
+            model = b"team/unit"
     root = bytes(cwd)
-    launch = pack("<IIqIIIIII", 1, mode == "lean", 1, 1, 0, 0, 0, 0, len(prompt))
-    packet = launch + prompt + pack("<I", len(root)) + root
+    launch = pack("<IIqIIIIII", 1, mode == "lean", 1, 1, 0, len(model), 0, 0, len(prompt))
+    packet = launch + model + prompt + pack("<I", len(root)) + root
     args = [RUN, provider, child, "5000"]
     with subprocess.Popen(args, cwd=BASE, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, bufsize=0) as proc:
@@ -90,7 +99,39 @@ def launch(provider, case, mode):
             packet = b"!"
         output, err = proc.communicate(packet, timeout=8)
         assert not err
-        return reduce(prefix + output, proc.returncode, provider, mode)
+        data = prefix + output
+        if provider == "opencode":
+            expected = (REFERENCE / "opencode/streams" / f"{case}.out").read_bytes()
+            code = {b"idle": 0, b"stopped": 130}.get(expected.splitlines()[-1], 1)
+            assert (data, proc.returncode) == (expected, code), (case, data[:500], proc.returncode, expected[:500])
+            if case == "stopmeta":
+                with (cwd / "live-group").open("rb") as lock:
+                    for _ in range(100):
+                        try:
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            time.sleep(.01)
+                    else:
+                        raise AssertionError("cancelled process group still holds the lock")
+        return reduce(data, proc.returncode, provider, mode)
+
+
+def opencode_rows():
+    streams = sorted((REFERENCE / "opencode/streams").glob("*.out"))
+    turns = set((REFERENCE / "opencode/turns").glob("*.out"))
+    assert len(streams) == 27 and len(turns) == 13
+    for stream in streams:
+        case = stream.stem
+        head, tools, usage, _, _, _ = launch("opencode", case, "default")
+        assert head[-2:] == ("~", "~")
+        path = REFERENCE / "opencode/turns" / f"opencode-{case}-default.out"
+        if path in turns:
+            actual = "".join("|".join(map(str, row)) + "\n" for row in [head, *tools, *usage])
+            assert actual == path.read_text(), (case, actual, path.read_text())
+            turns.remove(path)
+    assert not turns
+    print("ok   OpenCode (27 Rust streams, 13 Rust turn measurements)")
 
 
 def rust_rows():
@@ -215,6 +256,7 @@ def limits():
 
 
 rust_rows()
+opencode_rows()
 limits()
 replacements()
 activity()

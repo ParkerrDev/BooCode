@@ -67,6 +67,10 @@ if sys.argv[1:3] == ["agent", "--no-leader"]:
     send(method="session/update", params=dict(sessionId=sid, update=dict(
         sessionUpdate="agent_message_chunk", content=dict(type="text", text="\n".join(trace)))))
     send(id=3, result=dict(stopReason="end_turn"))
+elif sys.argv[1:2] == ["run"]:
+    observe("prompt", sys.stdin.buffer.read().decode())
+    send(type="text", part=dict(text="\n".join(trace)))
+    send(type="step_finish", part=dict(reason="stop"))
 elif sys.argv[1:] == ["app-server"]:
     request("init")
     send(id=1, result={})

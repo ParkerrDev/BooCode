@@ -3,8 +3,10 @@
 Run `bin/guard kern/provider/check` from the repository root on x86-64 Linux.
 The check builds `provider.kn` with `--include kern/provider --io --spawn`
 and compares stdout, stderr and status against 79 frozen Rust stream traces
-and 57 Rust launch traces. It also builds the [reply reducer](#reply-receipt)
-and compares 16 receipts to rows saved by Rust. The interactive pipe tests
+and 57 Rust launch traces for Claude, Codex and Grok. The separate
+[OpenCode suite](#opencode) adds 27 streams, 14 launches and 13 saved turns.
+The check also builds the [reply reducer](#reply-receipt) and compares
+16 receipts to rows saved by Rust. The interactive pipe tests
 use 16 additional Rust review traces plus eight expiry and failure cases and seven invalid
 launches. Two intentional differences are described below.
 Eight additional launch checks reject unknown protocols, relative paths,
@@ -53,7 +55,7 @@ name, including the attachment manifest's `bytes` member.
 
 ## Boundary
 
-The first three arguments are `claude`, `codex` or `grok`, an absolute executable
+The first three arguments are `claude`, `codex`, `grok` or `opencode`, an absolute executable
 path and a deadline in milliseconds (1 to 3,600,000). Two more arguments,
 a UTF-8 prompt (up to 131,071 bytes on Linux) and an absolute working
 directory, select the original stream runner with no environment entries.
@@ -72,7 +74,7 @@ Text is UTF-8 without a terminator or embedded NUL.
 
 Flag 1 enables lean mode and flag 2 requests Codex fast service.
 Other bits are invalid. The model ID follows `src/model.rs` (192 bytes).
-Effort requires a model. All three providers accept `low`, `medium`, `high`,
+Effort requires a model. Claude, Codex and Grok accept `low`, `medium`, `high`,
 `max` and `xhigh`. Codex also accepts `none`, `minimal`, `ultra` and
 `persistent`. The record reader caps each option at 4 KiB before validation.
 The runner constructs arguments directly and accepts no arbitrary flags.
@@ -120,15 +122,80 @@ record, stdout trace and stop byte.
 The timeout trace normalizes Rust's unwatched 20-second timeout to the
 same event as Kern's 500 ms test deadline. The other cases use watched
 Rust turns and a 5-second Kern deadline. The runner caps the stream at
-32 MiB, diagnostics at 8 MiB, Claude previews and individual replies at
-2 MiB each. Claude and Codex accept fewer than 262,144 lines per turn.
+32 MiB, diagnostics at 8 MiB, individual replies at 2 MiB, and
+Claude and OpenCode previews at 2 MiB. Claude, Codex and OpenCode accept
+fewer than 262,144 lines per turn.
 The cancellation test waits for a live preview before sending a byte.
-The Claude and Grok fixtures fork a second process holding a lock so
+The Claude, Grok and OpenCode fixtures fork a child holding a lock so
 the check can detect a surviving child. A completed Codex or Grok turn
 gets up to two seconds to shut down. Additional Kern tests close the
 child input pipe before a required RPC response and check the error
 and release of a child-held lock. The Grok child also sends a plausible
 answer and `end_turn` in the same write as the unanswered request.
+
+## OpenCode
+
+The [offline Rust fixture](../../src/provider/kern_reference/opencode.rs)
+runs the stock watched preset from `656bb5a` against a synthetic child.
+Its only PATH entry is the test directory. `bin/guard kern/provider/check --rust`
+regenerates the [launches, streams and saved rows](reference/opencode)
+and compares every byte before running the native checks. The same
+command without `--rust` uses the frozen data. No installation or account
+is required.
+
+The [native handler](opencode.kn) uses the JSON lines transport. Invoke
+`provider opencode ABSOLUTE_EXECUTABLE TIMEOUT_MS` with a version 1
+launch record. For watched turns the child receives the following arguments.
+
+```text
+run [--model PROVIDER/MODEL] [--file ABSOLUTE_PATH ...] --format json
+```
+
+Each staged path gets its own flag. The first project folder is the
+working directory. Additional folders travel in the prompt prefix and
+the roots environment variable. The thread ID, attachment manifest and
+untrusted file notice use the same rules as other watched launches.
+The child gets no approval options or elevated permissions. There is
+no approval responder, discovery, account home, effort setting, fast
+tier, hook, pull request verification or session resumption here.
+As in a direct Rust request, a lean flag adds no arguments. The normal
+profile has no lean mode. Use flags zero and the default receipt mode.
+The caller must supply a trusted executable. Clearing the environment
+does not sandbox the child.
+
+Text parts are joined by two newlines, including text before a tool.
+Only `step_finish` with `stop` or `end_turn` can complete the response.
+A new step, text, tool or `tool-calls` finish reopens it. A valid
+nonblank answer, EOF, clean child exit and no diagnostic refusal are
+required. The shared preview pipe carries the same text and separators.
+Tools use `callID` with an `id` fallback. The usual tool registry pairs
+updates, retains the safe file leaf and treats a nonzero shell exit as
+a failure. For malformed non-object nested metadata, Kern can use an
+outer exit code that Rust ignores. A pending tool becomes interrupted
+in the receipt. Unrecognized events do not authorize any action.
+
+A completed step reports one cumulative usage row for the requested
+model or an unknown model. An incomplete token pair contributes nothing.
+Explicit zero input and output remain measured. Cache reads and writes
+are separate. Output includes reasoning. Positive step costs with valid
+tokens accumulate in binary64 dollars before rounding to microdollars.
+A reported zero price stays unknown. The native decimal reader accepts
+up to 18 significant digits and a net decimal exponent from -324 to 6.
+Totals above one million dollars fail closed. Extremely small numbers and decimal
+rounding boundaries can differ from Rust. OpenCode supplies no first
+context event. Do not manufacture one from the first step's tokens.
+
+### Future watcher handoff
+
+The runner and reducer are standalone. A future watcher must map the
+stock `OpenCode` profile to `opencode`, keep the original accepted turn
+binding, drain stdout through exit and reduce it with
+`receipt opencode default EXIT_CODE`. The current store and watcher
+do not accept harness 4. Both must support that mapping before enabling
+delivery. Use the existing one-byte stop control and optional `--preview`
+channel. Never pass review flags. A zero runner exit alone cannot replace
+a valid receipt. Per-tool elapsed timestamps are outside the current wire
+format. The transfer and cancellation tests use synthetic peers only.
 
 ## Reply receipt
 
@@ -145,9 +212,9 @@ bin/guard "$KERN" --json build kern/provider/receipt.kn --include "$PWD/kern/pro
 bin/guard "$work/receipt" claude default 0 < kern/provider/reference/claude-tools.out > "$work/turn.bin"
 ```
 
-The three arguments are `claude|codex|grok`, `default|lean` and
+The three arguments are `claude|codex|grok|opencode`, `default|lean` and
 `0|1|124|130`. Use the lean bit of `Launch.flags` for Claude and Codex.
-Use default for Grok and the legacy invocation. The reducer has no spawn
+Use default for Grok, OpenCode and the legacy invocation. The reducer has no spawn
 or file access. It reads through EOF, validates the whole transcript and
 writes a single binary receipt. Accept it only after reducer exit 0,
 complete lengths and EOF. Reducer exit 64 means bad arguments, 65 means
@@ -166,7 +233,7 @@ and projects them onto the Rust rows.
 
 | Receipt fields in order | Store mapping |
 | --- | --- |
-| `version`, `harness`, `lean`, `outcome` (u32 each) | Version 1. Harness 1, 2, 3 maps to `claude`, `codex`, `grok` in `reply_usage.harness`. Lean is 0 or 1 even without context. Outcome is the runner exit code. |
+| `version`, `harness`, `lean`, `outcome` (u32 each) | Version 1. Harness 1, 2, 3 maps to `claude`, `codex`, `grok` in `reply_usage.harness`. Harness 4 is reserved for standalone OpenCode receipts. Lean is 0 or 1 even without context. Outcome is the runner exit code. |
 | `bodyBytes`, `hasContext` (u32 each), `context` (u64) | Use the final body for `messages.body`. Only when `hasContext=1`, insert `reply_context(message,tokens,lean)` with `min(context,100000000)`. The receipt preserves the first actual measurement including zero. |
 | `reportedModels` (i32), `models` (u32) | The former is -1 for no usage event, 0 for an empty report or 1 to 8 for the last report's row count. The latter counts rows ready for `reply_usage`. |
 | `tools`, `issues`, `failures`, `retained` (u32 each) | Write the full count to `reply_turns.tools` and positive issues to `turn_issues.problems`. Failures count explicit failed, declined and interrupted calls. Issues also count unfinished calls. Retain the newest 1,024 calls in start order. |
@@ -347,7 +414,7 @@ only. No desktop, account or store integration is required to run the tests.
 `wire.kn` defines the JSON layouts. `claude.kn` follows
 `src/provider/native.rs` and `src/statistics/parse.rs`. `codex.kn` follows
 `src/provider/codex.rs` and its activity module. `launch.kn` builds the
-prompt, Claude and Grok arguments and the explicit environment for roots, thread,
+prompt, Claude, OpenCode and Grok arguments and the explicit environment for roots, thread,
 optional home and attachments. Codex gets the requested model, effort,
 service tier, lean overrides, writable roots and supported local images.
 The sandbox stays `workspace-write` with approval policy `never`.
@@ -359,8 +426,8 @@ cost in microdollars. A question mark denotes an absent measurement.
 
 This standalone task limits thread and turn IDs and model names to 4 KiB,
 the tool registry to 4,096 calls and 8 MiB of labels and IDs, and the
-outgoing queue to 2 MiB. It accepts up to eight listed models and costs
-in fixed-point notation with at most six decimal places. Its decoded
+outgoing queue to 2 MiB. It accepts up to eight listed models. Claude costs use
+fixed-point notation with at most six decimal places. Its decoded
 arena is 32 MiB including nested values. The Rust product still handles
 profile storage, model catalogs, persistence, file staging, notices,
 steering, hooks, other providers and persisted permission state.

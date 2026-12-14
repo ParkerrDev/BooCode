@@ -89,7 +89,11 @@ task {
   var measured;
   buf model[4096];
   var modelSize;
-  # 0 Claude stream, 1 Codex app-server, 2 Grok stdio.
+  # Claude and OpenCode share the EOF-driven JSON lines transport.
+  var openCode;
+  buf openTotal: OpenTokens[1];
+  var openSpent:f64;
+  # 0 JSON lines, 1 Codex app-server, 2 Grok stdio.
   var rpc;
   buf grokEvent: GrokEvent[1];
   buf grokUpdate: GrokUpdate[1];
@@ -235,6 +239,7 @@ task {
   include "launch.kn"
   include "activity.kn"
   include "claude.kn"
+  include "opencode.kn"
   include "codex.kn"
   include "review_text.kn"
   include "review.kn"
@@ -256,6 +261,7 @@ task {
     if rpc==1 { return codex(at,n); }
     try let count=json(rows,text,cursor,line,at,n) else { return 11; }
     if count!=1 || line[i]!=123 { return 12; }
+    if openCode==1 { return opencode(); }
     return claude();
   }
 
@@ -460,6 +466,9 @@ task {
     if code==25 { say("failed Mismatched Codex turn"); return 1; }
     if code==26 { say("failed Codex stopped before completing the turn"); return 1; }
     if code==27 { say("failed Missing Codex final reply"); return 1; }
+    if code==44 { say("failed OpenCode stopped early"); return 1; }
+    if code==45 { say("failed Unknown OpenCode tool state"); return 1; }
+    if code==46 { say("failed OpenCode failed. Check account, model and project settings."); return 1; }
     if code>=29 && code<256 { return grokError(code); }
     if code<256 && code!=28 { say("failed Provider pipe unavailable"); return 1; }
     if finished==0 || (rpc==0 && (blankReply()==1 || countbyte(answer,0,size,0)>0)) {
@@ -495,7 +504,8 @@ task {
     try let provider=arg(1,lit) else { return 64; }
     if is(lit,provider,"codex") { rpc=1; }
     if is(lit,provider,"grok") { rpc=2; }
-    if rpc==0 && !is(lit,provider,"claude") { return 64; }
+    if is(lit,provider,"opencode") { openCode=1; }
+    if rpc==0 && openCode==0 && !is(lit,provider,"claude") { return 64; }
     modelSize=-1;
     try let path=arg(2,spec) else { return 64; }
     if path<1 || path>4095 || spec[0]!=47 { return 64; }
@@ -544,7 +554,7 @@ task {
     } else {
       pending=promptLen;
       copybytes(input,0,promptText,0,promptLen);
-      end=claudeArgs(path);
+      if openCode==1 { end=openArgs(path); } else { end=claudeArgs(path); }
     }
     let specBytes=environment(end);
     try let pid=spawn(spec,specBytes,mode,ids) else { return 127; }
