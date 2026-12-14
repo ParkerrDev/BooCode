@@ -211,6 +211,33 @@ def history(root):
     print("terminal launch: history pages, visible caption, role, control filtering and invalid data")
 
 
+def excerpts(root):
+    store, _ = sample(root, "excerpts")
+    expected = []
+    # Move the first line break across byte-search boundaries. Combining
+    # marks keep the entire line visible within the 512-column limit.
+    for boundary in (16, 32, 64, 128, 256, 512, 1024, 2048):
+        for delta in (-2, -1, 0, 1, 2):
+            size = boundary + delta
+            prefix = "A" if size % 2 else "AB"
+            line = prefix + "\u0301" * ((size - len(prefix)) // 2)
+            assert len(line.encode()) == size
+            expected.append(line)
+    expected.extend(("", "猫", "AB" + "\u0301"*1022 + "猫", "a"*510))
+    rows = [(i, 1, "assistant", line + "\nsecond line\n" + "x"*2050, None)
+            for i, line in enumerate(expected, 1)]
+    replace(store, "messages", rows)
+    replace(store, "reply_context", [(r[0], 1, 0) for r in rows])
+    with client(d.BIN / "terminal", store, 1) as send:
+        send(w=512)
+        for mid in range(len(expected), 0, -1):
+            panel = send(LAUNCH if mid == len(expected) else LEFT, w=512)
+            assert f"Reply {mid} " in panel[0, 5][1]
+            line = expected[mid-1].encode()[:2048].decode(errors="ignore")
+            assert panel[0, 7][1] == line, (mid, len(panel[0, 7][1]), len(line))
+    print(f"terminal launch: {len(rows)} reply excerpts, first line bounds and UTF-8 cuts")
+
+
 def refused(root):
     store, _ = sample(root, "refused")
     workspace = d.command(store, "workspace-id").decode().strip()
@@ -312,6 +339,7 @@ def main(root):
     stale(root)
     profiles(root)
     history(root)
+    excerpts(root)
     refused(root)
     lost_reply(root)
     delivery(root)
