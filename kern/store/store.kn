@@ -107,7 +107,6 @@ task(1) {
       shift=shift+7;
     }
     fail("ktb: unterminated integer");
-    return 0u;
   }
 
   proc uvar_i() {
@@ -400,7 +399,7 @@ task(1) {
 
   # Load DIR/<name>.ktb where path[0..n) already holds the full path.
   proc load(n) {
-    try let fd=open(path,n) else { fail("store: cannot open a table file"); return 2; }
+    try let fd=open(path,n) else { fail("store: cannot open a table file"); }
     let start=arena_used;
     var size=0;
     var more=1;
@@ -424,7 +423,6 @@ task(1) {
       c=c+1;
     }
     fail("store: table lacks a required column");
-    return -1;
   }
 
   proc need_int(t,n) {
@@ -677,7 +675,6 @@ task(1) {
     try let fd=open(path,n) else {
       if errno()==2 { return 0; }
       fail("store: cannot open the change log");
-      return 2;
     }
     let start=arena_used;
     let size=slurp(fd);
@@ -694,16 +691,16 @@ task(1) {
   proc log_append(start,n) {
     if start<12 || lpayload(start,n,0)!=1 { fail("ktl: invalid transaction"); }
     let ln=put(path,put(path,dir_n,"/"),"lock");
-    try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); return 2; }
-    try lock(lk,2) else { fail("store: cannot lock the store"); return 2; }
+    try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); }
+    try lock(lk,2) else { fail("store: cannot lock the store"); }
     let gn=put(path,put(path,dir_n,"/"),"log.ktl");
-    try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); return 2; }
+    try let fd=create(path,gn,5,384) else { fail("store: cannot open the change log"); }
     let image=arena_used;
     let size=slurp(fd);
     let valid=log_check(image,size,0);
     if valid<size {
-      try resize(fd,valid) else { fail("store: cannot cut the torn log tail"); return 2; }
-      try sync(fd) else { fail("store: cannot sync the change log"); return 2; }
+      try resize(fd,valid) else { fail("store: cannot cut the torn log tail"); }
+      try sync(fd) else { fail("store: cannot sync the change log"); }
     }
     if valid==0 {
       write(fd,head,0,put(head,0,"KTL1"));
@@ -712,9 +709,9 @@ task(1) {
     store32(arena,start-8,i64(crc(start,n)));
     store32(arena,start-4,i64(crc(start-12,8)));
     write(fd,arena,start-12,n+12);
-    try sync(fd) else { fail("store: the change did not reach storage"); return 2; }
-    try close(fd) else { fail("store: cannot close the change log"); return 2; }
-    try close(lk) else { fail("store: cannot release the store lock"); return 2; }
+    try sync(fd) else { fail("store: the change did not reach storage"); }
+    try close(fd) else { fail("store: cannot close the change log"); }
+    try close(lk) else { fail("store: cannot release the store lock"); }
     return 0;
   }
 
@@ -724,7 +721,7 @@ task(1) {
   proc read_lock() {
     let n=put(path,put(path,dir_n,"/"),"lock");
     try let fd=create(path,n,1,384) else { return 0; }
-    try lock(fd,1) else { fail("store: cannot lock the store"); return 2; }
+    try lock(fd,1) else { fail("store: cannot lock the store"); }
     return 0;
   }
 
@@ -1384,7 +1381,7 @@ task(1) {
 
   # Print one KTB1 file (full path in argument 3) as a Kern table body.
   proc dump_cmd() {
-    try let n=arg(3,path) else { fail("store: path too long"); return 2; }
+    try let n=arg(3,path) else { fail("store: path too long"); }
     return dump_table(load(n));
   }
 
@@ -1392,13 +1389,13 @@ task(1) {
   # change log applied.
   proc table_cmd(k) {
     if k<1 || k>64 { fail("store: key count out of range"); }
-    try let n=arg(3,want) else { fail("store: table name too long"); return 2; }
+    try let n=arg(3,want) else { fail("store: table name too long"); }
     return dump_table(keyed_table(n,k));
   }
 
   proc number_arg(i) {
-    try let n=arg(i,query) else { fail("store: missing argument"); return 2; }
-    try let v=parse64(query,0,n) else { fail("store: invalid number"); return 2; }
+    try let n=arg(i,query) else { fail("store: missing argument"); }
+    try let v=parse64(query,0,n) else { fail("store: invalid number"); }
     return v;
   }
 
@@ -1408,10 +1405,10 @@ task(1) {
       warn("usage: store DIR threads | messages ID | find TEXT | table NAME KEYS | append");
       return 64;
     }
-    try let n=arg(1,path) else { fail("store: directory path too long"); return 2; }
+    try let n=arg(1,path) else { fail("store: directory path too long"); }
     if n+200>len(path) { fail("store: directory path too long"); }
     dir_n=n;
-    try let c=arg(2,want) else { fail("store: unknown command"); return 2; }
+    try let c=arg(2,want) else { fail("store: unknown command"); }
     # Decide the command before anything reuses want.
     var cmd=0;
     if is(want,c,"threads") && argc()==3 { cmd=1; }
