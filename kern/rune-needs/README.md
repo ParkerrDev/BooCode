@@ -35,6 +35,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | ac6cb04, rune/rtl | both pins, 15024 exact glyph layouts plus 1060 symbol fallbacks per pin | 15 malformed cases, 6 mutations, 338 geometry queries per profile and 49656 optional stress layouts per pin |
 | 7b08811 and 9b32e59, rune/rtl_wrap | both pins, 714 measured layouts, 1623 rows and 153064 editing queries per pin | 20 malformed requests, 19 fallback controls, 13 mutations, Hebrew controls and optional stress with 600 editing layouts and 14001 punctuation layouts |
 | e187492, rune/rtl_nav | both pins, 103 layout requests, 41318 key sequences and 125740 transitions per pin | 28 refusals, 5 fallback cases, 9 mutations, signed x restore and 110269 optional stress transitions per pin |
+| 9059061, rune/rtl_nav hard breaks | frozen Kern results for both profiles, 441 layouts and 315534 transitions per profile | optional stress replay checks x86-64 against emulated ARM64, including empty paragraphs |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
@@ -575,7 +576,14 @@ including 3035 changes to selection geometry. Keep both digests.
 
 The [guarded replay](check) runs the frozen comparisons for both pins.
 Use `kern/rune-needs/check --rust --rtl-stress` for a fresh desktop
-capture with all seeded cases. The checked run used the same
+capture with all seeded cases. This also runs the shared
+`rune/rtl_nav/test_hard.py` from Kern `9059061` or later. Flag 4 splits
+paragraphs at CRLF, CR, LF, U+2028 and U+2029, including a trailing
+empty row. Both Linux targets must produce identical wrapped layouts
+and keyboard results for each profile. The Rust probe lacks this flag.
+The hard-break cases use separate Kern regression captures.
+
+The checked run used the same
 `P3_DESKTOP_DEPS` override as the wrapped layout check. For two fresh
 captures build shared `rune/visual/oracle.rs` as the locked example in
 `rune/visual/README.md` at 6310d142 and link it as the visual probe

@@ -268,6 +268,11 @@ def main():
             mixed.append("--stress")
         subprocess.run(mixed, cwd=ROOT, check=True,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)))
+        if args.rtl_stress:
+            # The Rust probe has no hard-break flag. Compare Kern's frozen
+            # keyboard traces and layouts on both Linux targets separately.
+            subprocess.run([sys.executable, "-B", RUNE/"rtl_nav/test_hard.py"],
+                           cwd=ROOT, check=True, env=dict(os.environ, RUNE_ROOT=str(checkout)))
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
             navigation.extend(["--rust18", folder/"visual"])
