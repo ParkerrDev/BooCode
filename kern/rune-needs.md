@@ -1,6 +1,6 @@
 # What P3's desktop needs from Rune in Kern
 
-The desktop crate (`desktop/src`, 101 Rust files) is built on Rune at
+The desktop crate (`desktop/src`, 102 Rust files) is built on Rune at
 `30b9bd61eef04f10d510a97c65446ed38aa895b8` with the features svg, accessibility,
 embedded-fonts, dbus, metal-backend and native-file-dialog, plus rune-kit-core with
 markdown. Kern's Rune port in the shared Kern checkout (`rune/`) is pinned to the newer
@@ -25,7 +25,7 @@ sidebar, panels). P2 is secondary or host-only.
 
 | Need | Where P3 uses it | Kern `rune/` today | Priority |
 | --- | --- | --- | --- |
-| Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 59 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `flex` resolves two children, `layout` centers a pair, `aspect` transfers a ratio | P0: an N-child line is missing |
+| Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 60 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `flex` resolves two children, `layout` centers a pair, `aspect` transfers a ratio | P0: an N-child line is missing |
 | Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `text` maps caret offsets; `justify` fits lines; shaping and measuring stay with the host | P0: greedy line breaking is missing |
 | Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `edit` (two carets, snapping), `ime`, `clipboard`, `text` offsets | P0: the key to caret and deletion step and field scrolling are missing |
 | Scroll containers: default and stick to bottom, scroll anchoring, scroll to an offset or a key with a margin, center a highlighted row, tail gap, scroll source | `reading.rs` (conversation), `find.rs`, `citations/jump.rs`, `minimap.rs`, 7 lists with `ScrollSpec::default()` | `scroll` reveals and centers one row; `damage` copies regions | P0: stick to bottom and anchoring are missing |

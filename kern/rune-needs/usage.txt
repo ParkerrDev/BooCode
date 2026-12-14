@@ -1,15 +1,15 @@
 # Rune paths: files, name
-  59 rune::El
+  60 rune::El
   56 rune::text
   53 rune::row
-  49 rune::col
+  50 rune::col
   44 rune::Tx
   27 rune::el
   18 rune::TextEdit
   17 rune::Color
-  14 rune::TextStyle
+  15 rune::TextStyle
   12 rune::Key
-  11 rune::Runtime
+  12 rune::Runtime
   11 rune::text_input
   10 rune::KeyEvent
    7 rune::ScrollSpec
@@ -21,21 +21,24 @@
    3 rune::Cx
    3 rune::Drag
    3 rune::FileDialogOptions::default
+   3 rune::Gpu
    3 rune::Icon
    3 rune::LiveRegion::Polite
    3 rune::Mods
    3 rune::Mods::NONE
+   3 rune::Offscreen
    3 rune::Phase
+   3 rune::Renderer
    3 rune::icon
+   3 rune::render
+   3 rune::write_png
    3 rune_kit_core::markdown
    2 rune::Curve
    2 rune::Easing
-   2 rune::Gpu
+   2 rune::Env::new
    2 rune::Key::Escape
-   2 rune::Offscreen
-   2 rune::Renderer
-   2 rune::render
-   2 rune::write_png
+   2 rune::OFFSCREEN_FORMAT
+   2 rune::TextStyle::new
    2 rune_kit_core::MarkdownStyle
    1 rune::Align::End
    1 rune::App
@@ -49,7 +52,6 @@
    1 rune::Color::srgb
    1 rune::ElementInfo
    1 rune::Env
-   1 rune::Env::new
    1 rune::FileDialogOptions
    1 rune::FontSmoothing
    1 rune::Icon::svg
@@ -64,7 +66,6 @@
    1 rune::MarkRange
    1 rune::MemoryClipboard
    1 rune::Mods::CMD
-   1 rune::OFFSCREEN_FORMAT
    1 rune::QuitResponse::Defer
    1 rune::ScrollSource
    1 rune::ScrollSpec::default
@@ -72,7 +73,6 @@
    1 rune::Side::Top
    1 rune::Spring::NONE
    1 rune::TextSelection
-   1 rune::TextStyle::new
    1 rune::Titlebar
    1 rune::Titlebar::new
    1 rune::TitlebarAction
@@ -81,21 +81,24 @@
    1 rune::clipboard
    1 rune::clipboard::memory
    1 rune::set_app_id
+   1 rune::text::advance
    1 rune::text::with_fonts
    1 rune_kit_core::Fold
    1 rune_kit_core::Highlight
    1 rune_kit_core::Markdown
+   1 rune_kit_core::Markdown::new
+   1 rune_kit_core::MarkdownStyle::neutral
    1 rune_kit_core::Rendered
    1 rune_kit_core::search
 
 # Rune builder and runtime methods: files, name
   73 is_empty
   71 take
-  67 get
-  61 child
+  68 get
+  62 child
   60 color
   60 font
-  58 len
+  59 len
   57 find
   57 key
   56 gap
@@ -105,24 +108,24 @@
   39 contains
   36 help
   35 as_str
-  32 push
+  33 push
   31 insert
   30 label
   28 any
   28 padding
+  26 context
   26 disabled
-  25 context
-  22 path
+  23 path
+  22 frame
   22 update
   21 clear
-  21 frame
   20 focus
   18 paste
   18 settle
   16 wrap_anywhere
   15 center
+  11 push_str
   10 placeholder
-  10 push_str
   10 replace
   10 wake_after
    9 on_edit
@@ -145,6 +148,7 @@
    6 set_selection
    5 anchored_fit
    5 cursor
+   5 elements
    5 file_name
    5 group_opacity
    5 ink
@@ -153,7 +157,6 @@
    5 ready
    5 scroll_to_instant
    5 title
-   4 elements
    4 on_press
    4 on_submit
    4 presented_focus_key
@@ -178,6 +181,7 @@
    3 press
    3 scroll_key_to
    3 selection
+   3 settle_all
    2 add
    2 bytes
    2 cancelled
@@ -197,7 +201,7 @@
    2 row_key
    2 scroll_into_view
    2 scroll_offset_f64
-   2 settle_all
+   2 set_font_families
    1 amend_text
    1 at
    1 chrome_insets
@@ -210,6 +214,7 @@
    1 group_color
    1 height
    1 insert_pill
+   1 instances
    1 is_full_screen
    1 is_selected
    1 keeps_text_selection
@@ -249,7 +254,6 @@
    1 selection_group
    1 selection_rects
    1 set_chrome_insets
-   1 set_font_families
    1 set_font_smoothing
    1 set_full_screen
    1 set_full_screen_top_inset
@@ -270,4 +274,3 @@
    1 window_layout
    1 window_size
    1 zoom
-

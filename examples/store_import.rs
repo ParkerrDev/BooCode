@@ -77,11 +77,22 @@ fn literals(out: &mut Vec<u8>, values: &[&[u8]]) -> Result<()> {
     let mut seen: std::collections::HashMap<&[u8], u64> = std::collections::HashMap::new();
     for &value in values {
         if let Some(&index) = seen.get(value) {
-            varint(out, index.checked_mul(2).context("dictionary")?.saturating_add(1));
+            varint(
+                out,
+                index
+                    .checked_mul(2)
+                    .context("dictionary")?
+                    .saturating_add(1),
+            );
         } else {
             let next = u64::try_from(seen.len())?;
             seen.insert(value, next);
-            varint(out, u64::try_from(value.len())?.checked_mul(2).context("literal")?);
+            varint(
+                out,
+                u64::try_from(value.len())?
+                    .checked_mul(2)
+                    .context("literal")?,
+            );
             out.extend_from_slice(value);
         }
     }
@@ -102,18 +113,24 @@ fn payload(tag: u8, present: &[&Value]) -> Result<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     match tag {
         1 => {
-            let ints: Vec<i64> = present.iter().filter_map(|v| match v {
-                Value::Integer(i) => Some(*i),
-                _ => None,
-            }).collect();
+            let ints: Vec<i64> = present
+                .iter()
+                .filter_map(|v| match v {
+                    Value::Integer(i) => Some(*i),
+                    _ => None,
+                })
+                .collect();
             return Ok(integers(&ints));
         }
         2 | 6 => {
-            let bytes: Vec<&[u8]> = present.iter().filter_map(|v| match v {
-                Value::Text(s) => Some(s.as_bytes()),
-                Value::Blob(b) => Some(b.as_slice()),
-                _ => None,
-            }).collect();
+            let bytes: Vec<&[u8]> = present
+                .iter()
+                .filter_map(|v| match v {
+                    Value::Text(s) => Some(s.as_bytes()),
+                    Value::Blob(b) => Some(b.as_slice()),
+                    _ => None,
+                })
+                .collect();
             literals(&mut out, &bytes)?;
         }
         7 => {
@@ -175,17 +192,27 @@ struct Shape {
 }
 
 fn shape(db: &Connection, table: &str) -> Result<Shape> {
-    let mut info = db.prepare(&format!("SELECT name,type,pk FROM pragma_table_info('{table}')"))?;
+    let mut info = db.prepare(&format!(
+        "SELECT name,type,pk FROM pragma_table_info('{table}')"
+    ))?;
     let cols: Vec<(String, String, i64)> = info
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    ensure!(!cols.is_empty() && cols.len() < MAX_COLUMNS, "{table} has an unsupported column count");
+    ensure!(
+        !cols.is_empty() && cols.len() < MAX_COLUMNS,
+        "{table} has an unsupported column count"
+    );
     let keys: Vec<&(String, String, i64)> = cols.iter().filter(|c| c.2 > 0).collect();
-    let rowid = db.prepare(&format!("SELECT rowid FROM \"{table}\" LIMIT 0")).is_ok();
+    let rowid = db
+        .prepare(&format!("SELECT rowid FROM \"{table}\" LIMIT 0"))
+        .is_ok();
     let alias = keys.len() == 1 && keys.iter().all(|c| c.1.eq_ignore_ascii_case("INTEGER"));
     let mut names: Vec<String> = cols.iter().map(|c| c.0.clone()).collect();
     for name in &names {
-        ensure!(valid_name(name), "{table} has a column name Kern tables refuse");
+        ensure!(
+            valid_name(name),
+            "{table} has a column name Kern tables refuse"
+        );
     }
     let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
     let mut sorted: Vec<&(String, String, i64)> = keys.clone();
@@ -193,11 +220,18 @@ fn shape(db: &Connection, table: &str) -> Result<Shape> {
     let order = if rowid {
         "rowid".to_owned()
     } else {
-        sorted.iter().map(|c| format!("\"{}\"", c.0)).collect::<Vec<_>>().join(",")
+        sorted
+            .iter()
+            .map(|c| format!("\"{}\"", c.0))
+            .collect::<Vec<_>>()
+            .join(",")
     };
     let mut fields = quoted.join(",");
     if rowid && !alias {
-        ensure!(!names.iter().any(|n| n == "rowid"), "{table} already names a rowid column");
+        ensure!(
+            !names.iter().any(|n| n == "rowid"),
+            "{table} already names a rowid column"
+        );
         names.insert(0, "rowid".to_owned());
         fields = format!("rowid,{fields}");
     }
@@ -234,7 +268,11 @@ fn crc32_table() -> [u32; 256] {
     for (n, slot) in (0u32..).zip(table.iter_mut()) {
         let mut c = n;
         for _ in 0..8 {
-            c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 == 1 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
         *slot = c;
     }
@@ -263,7 +301,10 @@ fn main() -> Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     fs::create_dir(out).context("OUT must be a new directory")?;
     for table in &tables {
-        ensure!(valid_name(table), "table {table} has a name Kern tables refuse");
+        ensure!(
+            valid_name(table),
+            "table {table} has a name Kern tables refuse"
+        );
         let bytes = export(&db, table)?;
         let path = Path::new(out).join(format!("{table}.ktb"));
         let mut file = fs::File::create_new(&path)?;

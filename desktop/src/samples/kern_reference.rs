@@ -306,7 +306,7 @@ fn face_metrics(n: usize, style: rune::TextStyle, out: &mut String) -> Result<us
     Ok(lists)
 }
 
-fn probe_view(_: &(), _: &mut rune::Cx<()>) -> rune::El {
+fn probe_view() -> rune::El {
     let style = rune_kit_core::MarkdownStyle::neutral(true)
         .body_font(crate::controls::BODY)
         .code_block_font(crate::controls::CODE);
@@ -318,7 +318,12 @@ fn probe_view(_: &(), _: &mut rune::Cx<()>) -> rune::El {
 /// A runtime with the desktop's font families, as the scenes set them.
 /// Text measured while it lives resolves faces as the scenes do.
 fn families() -> Runtime<()> {
-    let mut rt = Runtime::new((), probe_view, (400., 200.), rune::Env::new(true, 1.));
+    let mut rt = Runtime::new(
+        (),
+        |(), _| probe_view(),
+        (400., 200.),
+        rune::Env::new(true, 1.),
+    );
     rt.set_font_families(crate::typography::FAMILIES.0, crate::typography::FAMILIES.1);
     rt
 }

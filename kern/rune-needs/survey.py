@@ -57,12 +57,12 @@ def report(title, files):
     print(f"# {title}: files, name")
     for key, where in sorted(files.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         print(f"{len(where):4} {key}")
-    print()
 
 
 def main():
     report("Rune paths", paths())
     if len(sys.argv) > 1:
+        print()
         report("Rune builder and runtime methods", builders(pathlib.Path(sys.argv[1])))
 
 

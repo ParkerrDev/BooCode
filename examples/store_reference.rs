@@ -169,13 +169,19 @@ fn message_details(db: &Connection) -> Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
         if id % 17 == 0 {
-            db.execute("INSERT INTO revisions(message,body) VALUES(?,'before')", [id])?;
+            db.execute(
+                "INSERT INTO revisions(message,body) VALUES(?,'before')",
+                [id],
+            )?;
             db.execute("INSERT INTO message_versions VALUES(?,2)", [id])?;
         } else if id % 23 == 0 {
             db.execute("INSERT INTO message_versions VALUES(?,1)", [id])?;
         }
         if id % 19 == 0 {
-            db.execute("INSERT INTO redo_edits(message,body) VALUES(?,'redo')", [id])?;
+            db.execute(
+                "INSERT INTO redo_edits(message,body) VALUES(?,'redo')",
+                [id],
+            )?;
         }
         if id % 29 == 0 {
             db.execute(
@@ -221,7 +227,8 @@ fn optional(value: Option<&str>) -> Result<String> {
 }
 
 fn thread_table(list: &[Thread]) -> Result<String> {
-    let mut out = String::from("id project parent title provider status model folder effort fast pull\n");
+    let mut out =
+        String::from("id project parent title provider status model folder effort fast pull\n");
     for t in list {
         let parent = t.parent.map_or_else(|| "~".to_owned(), |p| p.to_string());
         writeln!(
@@ -296,10 +303,22 @@ const QUERIES: [(&str, &str); 15] = [
 fn answers(store: &Store, out: &Path) -> Result<()> {
     let mut cases = String::new();
     let snapshot = store.snapshot()?;
-    save(out, &mut cases, "threads", "threads", &thread_table(&snapshot.threads)?)?;
+    save(
+        out,
+        &mut cases,
+        "threads",
+        "threads",
+        &thread_table(&snapshot.threads)?,
+    )?;
     for thread in [13, 5, 7, 2, 9999] {
         let table = message_table(&store.messages(thread)?)?;
-        save(out, &mut cases, &format!("messages-{thread}"), &format!("messages {thread}"), &table)?;
+        save(
+            out,
+            &mut cases,
+            &format!("messages-{thread}"),
+            &format!("messages {thread}"),
+            &table,
+        )?;
     }
     let long = "a".repeat(512);
     for (name, query) in QUERIES.iter().copied().chain([("find-512", long.as_str())]) {
@@ -308,7 +327,13 @@ fn answers(store: &Store, out: &Path) -> Result<()> {
             acc
         });
         let ids = store.find_threads(query)?;
-        save(out, &mut cases, name, &format!("find {hex}"), &id_table(&ids))?;
+        save(
+            out,
+            &mut cases,
+            name,
+            &format!("find {hex}"),
+            &id_table(&ids),
+        )?;
     }
     let refused = store.find_threads(&"a".repeat(513)).is_err();
     ensure!(refused, "A 513-byte search must be refused");
