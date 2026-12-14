@@ -7,7 +7,7 @@ from compare import frames
 
 # Rule, original source, mutant. Keep edits unique to the named check.
 CONTROLS = [
-    ("message_action", "take_chars(a,end,72)", "take_chars(a,end,71)"),
+    ("message_action", "char_end(a,end,72)", "char_end(a,end,71)"),
     ("message_action", "end-1]==13", "end-1]==10"),
     ("message_action", "branch==0 || replaced==1", "branch==0 || replaced==0"),
     ("message_action", "count(3)!=revision", "count(3)<revision"),
@@ -15,7 +15,7 @@ CONTROLS = [
     ("message_action", "let stack=8-undo", "let stack=7+undo"),
     ("message_action", "local_command(a,size)==1", "local_command(a,size)==0"),
     ("message_action", "changed==1 && prior==0", "changed==1 && prior==1"),
-    ("snapshot_title", "fs[1]+fl[1],96)", "fs[1]+fl[1],95)"),
+    ("snapshot_title", "var left=96;", "var left=95;"),
     ("snapshot_title", "if left>1 { chr(43)", "if left>2 { chr(43)"),
     ("send_grace", "elapsed>=3000", "elapsed>3000"),
     ("send_grace", "3000-elapsed", "2999-elapsed"),
@@ -58,6 +58,10 @@ CONTROLS = [
     ("interface_seed", "i<e && seen<256", "i<e && seen<255"),
     ("interface_seed", "if g!=3 { seen=seen+1; }", "if g>=0 { seen=seen+1; }"),
     ("interface_seed", "choice_present(1-g,a,n,b,m)", "choice_present(g,a,n,b,m)"),
+    ("edit_trace", "if pos<last { chr(49)", "if pos+1<last { chr(49)"),
+    ("edit_trace", "last=pos;", "if pos>last { last=pos; }"),
+    ("edit_trace", "rev=rev+1;", "rev=rev+2;"),
+    ("send_grace", "if n>131072 { o=put", "if n>=131072 { o=put"),
 ]
 
 

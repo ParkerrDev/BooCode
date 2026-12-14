@@ -281,6 +281,17 @@ fn grace(dir: &Path) -> Result<()> {
         }
     }
     cases.invalid(["go", "0", "tick", "2999"])?;
+    let full = "日".repeat(MAX_PROMPT_BYTES.div_euclid(3)) + "aa";
+    ensure!(full.len() == MAX_PROMPT_BYTES);
+    for text in [&full, &format!("{full}x")] {
+        let result = if text.len() > MAX_PROMPT_BYTES {
+            "Shorten the recovered draft to 128 KiB before sending".to_owned()
+        } else {
+            validate_body(text)?;
+            format!("hold {}", SEND_GRACE.as_millis())
+        };
+        cases.observed([text, "0", "tick", "0"], &result)?;
+    }
     cases.save(dir, "send_grace")?;
     Ok(())
 }
@@ -296,6 +307,7 @@ pub fn freeze(dir: &Path) -> Result<()> {
     cases.save(dir, "message_action")?;
     snapshots(&w, dir)?;
     rewinds(&w, dir)?;
+    traces(&w, dir)?;
     grace(dir)
 }
 
@@ -504,4 +516,82 @@ fn seed_rewind(w: &Workspace, fields: [&str; 8]) -> Result<(i64, i64, String)> {
         )?;
     }
     Ok((owner, prompt, turn))
+}
+
+// Preserve the state after rejected commands too. Inputs are bounded by
+// the 16 action slots, so both revision stacks are bounded by 16.
+fn trace(w: &Workspace, cases: &mut Cases, role: &str, commands: [&str; 16]) -> Result<()> {
+    use std::fmt::Write;
+    let owner = thread(w, "Initial", "idle", 1)?;
+    let id = message(w, owner, role, "Initial")?;
+    let mut fields = [""; 18];
+    fields
+        .get_mut(..2)
+        .context("trace header")?
+        .copy_from_slice(&[role, "Initial"]);
+    fields
+        .get_mut(2..)
+        .context("commands")?
+        .copy_from_slice(&commands);
+    let mut result = String::new();
+    for cmd in commands {
+        let change = match cmd {
+            "undo" => w.store.undo(id),
+            "redo" => w.store.redo(id, None),
+            "stale" => w.store.revise_if_unchanged(id, -1, Some("changed")),
+            text => w.store.edit(id, text),
+        };
+        let status = observe(change, |()| Ok("ok".into()))?;
+        let row = w.store.messages(owner)?.pop().context("edited row")?;
+        let title = w.store.thread_by_id(owner)?.title;
+        let body = row.body;
+        writeln!(
+            result,
+            "{status}\n{} {} {} {}:{body} {}:{title}",
+            row.version,
+            u8::from(row.edited),
+            u8::from(row.can_redo),
+            body.len(),
+            title.len()
+        )?;
+    }
+    cases.observed(fields, &result)
+}
+
+fn traces(w: &Workspace, dir: &Path) -> Result<()> {
+    let mut cases = Cases::default();
+    let mut rng = crate::cases::Rng::new(0x5eed_0031);
+    for role in ["user", "assistant", "error"] {
+        trace(
+            w,
+            &mut cases,
+            role,
+            [
+                "first", "second", "third", "undo", "undo", "redo", "redo", "undo", "stale",
+                "second", " ", "redo", "undo", "other", "redo", "undo",
+            ],
+        )?;
+        for _ in 0..16 {
+            let mut commands = [""; 16];
+            for command in &mut commands {
+                *command = rng.pick(&[
+                    "undo",
+                    "redo",
+                    "undo",
+                    "redo",
+                    "stale",
+                    "Initial",
+                    "a",
+                    "b",
+                    "  日\r\nnext",
+                    "\0",
+                    "\u{3000}",
+                ]);
+            }
+            trace(w, &mut cases, role, commands)?;
+        }
+    }
+    cases.invalid([""; 18])?;
+    cases.save(dir, "edit_trace")?;
+    Ok(())
 }

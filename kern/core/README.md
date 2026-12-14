@@ -3,8 +3,8 @@
 The pure rules of P3 Code (no I/O): thread links, model names, citations,
 send grace, drafts, branches and the model catalog. They live in one Kern
 program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
-cases on standard input and writes framed results, so one build checks
-thousands of cases.
+cases on standard input and writes framed results. The suite checks
+29 rules against 21,226 frozen cases and 55 negative controls.
 
 ## Pieces
 
@@ -29,8 +29,9 @@ thousands of cases.
 | `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 535 |
 | `message_action` | `src/branches.rs` point, revise, branch and retry, `src/store.rs` title | 486 |
+| `edit_trace` | `src/branches.rs` revise, undo and redo sequences | 69 |
 | `snapshot_title` | `src/branches.rs` snapshot_branch | 52 |
-| `send_grace` | `src/send_grace.rs` and the countdown decisions in `src/tui/hold.rs` | 324 |
+| `send_grace` | `src/send_grace.rs` and the countdown decisions in `src/tui/hold.rs` | 326 |
 | `draft_op` | `src/drafts/edit.rs` manage_drafts | 344 |
 | `draft_sync` | `src/drafts.rs` import_drafts and merge | 386 |
 | `draft_pages` | `src/drafts/edit.rs` list and `src/drafts.rs` draft_changes | 56 |
@@ -65,6 +66,12 @@ No provider runs. The Kern task returns decisions and has no database.
   prompts, 2 MiB replies and the first user's 72-scalar title. The
   transcript has at most one prior user message. Stack persistence,
   attachments and full transcript copies remain outside this rule.
+- `edit_trace` follows one message through 16 actions. The Rust
+  generator reads back the revision, edited and redo flags, body and
+  title after each attempt. The commands `undo`, `redo` and `stale` are
+  reserved in this fixture. Other fields are proposed text. The 51
+  complete traces exercise all three roles. Another 18 cases corrupt
+  one UTF-8 field at a time.
 - `rewind` compares the latest local request's 96-scalar preview,
   retained prefix count and title or exact rejection, and both stop
   flags afterward. It checks prompt, turn and revision independently.
@@ -77,6 +84,7 @@ No provider runs. The Kern task returns decisions and has no database.
   The generator uses Rust validation, local command detection and
   `SEND_GRACE` with a simulated clock. It projects one event on a pending
   send, including escape, second submit, closed desk and deadline ticks.
+  It also checks recovered drafts at 131,072 and 131,073 bytes.
   It does not run the TUI, save a session, arm a real timer or dispatch.
 
 ## Draft decisions
@@ -144,7 +152,9 @@ changes on purpose:
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
 export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
 work=$(mktemp -d /var/tmp/p3-core.XXXXXXXX)
+rustfmt --edition 2024 --check examples/kern_core_reference/main.rs
 bin/guard cargo test --locked --offline --test drafts --test interface
+bin/guard cargo test --locked --offline --test workspace -- branches_survive redo_is_persistent rewind_keeps_the_original rewind_preview_expires
 bin/guard cargo clippy --locked --offline --example kern_core_reference -- -D warnings
 bin/guard cargo run --locked --offline --example kern_core_reference -- "$work/core"
 diff -qr kern/core/reference "$work/core"
@@ -152,12 +162,18 @@ bin/guard kern/core/check
 ```
 
 The task accepts less than 16 MiB of framed input per invocation.
-On x86-64 Linux, Rust 1.99.0 with the locked dependencies and Kern
-`c3d805a` with concurrent changes, the check compares exact output,
-exit status and stderr. `controls.py` then builds deliberate mistakes.
+The final x86-64 Linux run used Rust 1.99.0 with the locked dependencies.
+All 15 selected Rust tests passed and fresh outputs matched every fixture.
+The shared Kern tree moved from `c3d805a` to `3e52ac7` with concurrent
+changes. The compiler SHA-256 before and after the final run was
+`1a28153e91a17e522ae7811e65faf1f0ebd81e519e5c9b5324b5e8f7081c03d9`.
+The check compares exact output, exit status and stderr.
+`controls.py` then builds deliberate mistakes.
 Each must run normally and change at least one framed answer. Controls
 cover title length, CRLF, stale and running edits, revision stacks, reply
 size, retry restrictions, merged titles, withdrawal and deadline equality.
+They also test redo truncation, rewind flags, draft expiry, page size,
+rollback, family conflict, set order, import precedence and revision checks.
 
 Most rules take text. `image_type` and `palette` take raw bytes, as the Rust
 code does, so their fields are never tagged `!`; `palette` checks UTF-8
