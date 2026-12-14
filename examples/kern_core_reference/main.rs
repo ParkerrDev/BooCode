@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use omarchycode::thread_link;
 use std::{fs, path::Path};
 
+mod branches;
 mod cases;
 mod checks;
 mod conversation;
@@ -106,6 +107,7 @@ fn main() -> Result<()> {
     let dir = Path::new(&dir);
     fs::create_dir_all(dir)?;
     let mut pieces = vec![(Rule::text("pull_label", 1, pull_label), pull_inputs())];
+    branches::freeze(dir)?;
     conversation::freeze(dir)?;
     draft_ops::freeze(dir)?;
     draft_pages::freeze(dir)?;
