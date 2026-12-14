@@ -1,0 +1,12 @@
+# One little-endian record, its body, retained tools, then models.
+layout Receipt {
+  version: u32, harness: u32, lean: u32, outcome: u32,
+  bodyBytes: u32, hasContext: u32, context: u64,
+  reportedModels: i32, models: u32, tools: u32, issues: u32,
+  failures: u32, retained: u32
+}
+layout ReceiptTool { number: u32, state: u32, nameBytes: u32, detailBytes: u32 }
+layout ReceiptUsage {
+  modelBytes: i64, input: i64, cached: i64, cache_write: i64,
+  output: i64, reasoning: i64, cost_micros: i64
+}

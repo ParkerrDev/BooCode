@@ -199,6 +199,12 @@ task {
   }
 
   include "labels.kn"
+
+  proc blankReply() {
+    copybytes(text,0,answer,0,size);
+    return blank(0,size);
+  }
+
   include "launch.kn"
   include "activity.kn"
   include "claude.kn"

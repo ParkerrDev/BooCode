@@ -1,0 +1,334 @@
+include "receipt_wire.kn"
+
+# Reduce one complete runner transcript. All slices refer to the immutable input.
+task {
+  buf text[67108865];
+  buf lit[128];
+  buf cleaned[1024];
+  buf receipt: Receipt[1];
+  buf calls: ReceiptTool[4096];
+  words names[4096];
+  words details[4096];
+  buf rows: ReceiptUsage[8];
+  words models[8];
+  var end;
+  var pos;
+  var digits:u64;
+  var body;
+  var running;
+  var ticket;
+
+  include "labels.kn"
+
+  proc take(n) {
+    if n>end-pos || cmpbytes(text,pos,lit,0,n)!=0 { return 0; }
+    pos=pos+n;
+    return 1;
+  }
+
+  # The stream carries unsigned 64-bit counts, including before storage caps.
+  proc decimal(sep) {
+    let start=pos;
+    digits=0u;
+    while pos<end && text[pos]>=48 && text[pos]<=57 {
+      let d=u64(text[pos]-48);
+      if pos-start>=20 || digits>(18446744073709551615u-d)/10u { return 1; }
+      digits=digits*10u+d;
+      pos=pos+1;
+    }
+    if pos==start || pos==end || text[pos]!=sep || (pos>start+1 && text[start]==48) { return 1; }
+    pos=pos+1;
+    return 0;
+  }
+
+  proc bounded(sep,limit) {
+    if decimal(sep)!=0 || digits>u64(limit) { return -1; }
+    return i64(digits);
+  }
+
+  proc field(sep,limit) {
+    let n=bounded(58,limit);
+    if n<0 || n>=end-pos || text[pos+n]!=sep || utf8(text,pos,n)!=pos+n { return -1; }
+    pos=pos+n+1;
+    return n;
+  }
+
+  proc toolState() {
+    if take(put(lit,0,"Running "))==1 { return 1; }
+    if take(put(lit,0,"Completed "))==1 { return 2; }
+    if take(put(lit,0,"Failed "))==1 { return 3; }
+    if take(put(lit,0,"Declined "))==1 { return 4; }
+    if take(put(lit,0,"Interrupted "))==1 { return 5; }
+    return 0;
+  }
+
+  proc toolLabel(sep) {
+    let n=field(sep,1024);
+    if n<0 { return -1; }
+    let at=pos-n-1;
+    if label(at,n)!=n || cmpbytes(text,at,cleaned,0,n)!=0 { return -1; }
+    return n;
+  }
+
+  # Keep every identity for late completions, even after its display row ages out.
+  proc tool() {
+    let seq=bounded(32,len(calls));
+    if seq<=0 || seq>receipt[0].tools+1 { return 1; }
+    let i=seq-1;
+    let state=toolState();
+    let name=toolLabel(32);
+    let at=pos-name-1;
+    let detail=toolLabel(10);
+    if state==0 || name<0 || detail<0 { return 1; }
+    if i==receipt[0].tools {
+      calls[i].number=seq;
+      calls[i].nameBytes=name;
+      names[i]=at;
+      receipt[0].tools=seq;
+      if state==1 { running=running+1; }
+    } else {
+      if state==1 || calls[i].state!=1 { return 0; }
+      running=running-1;
+    }
+    if detail>0 {
+      calls[i].detailBytes=detail;
+      details[i]=pos-detail-1;
+    }
+    calls[i].state=state;
+    if state>=3 { receipt[0].failures=receipt[0].failures+1; }
+    return 0;
+  }
+
+  proc unmeasured(i) {
+    rows[i].input=-1;
+    rows[i].cached=-1;
+    rows[i].cache_write=-1;
+    rows[i].output=-1;
+    rows[i].reasoning=-1;
+    return 0;
+  }
+
+  proc tokenCount() {
+    if decimal(32)!=0 { return -2; }
+    if digits>1000000000000u { return -1; }
+    return i64(digits);
+  }
+
+  proc tokens(i) {
+    if take(put(lit,0,"? "))==1 { return unmeasured(i); }
+    let a=tokenCount();
+    let b=tokenCount();
+    let c=tokenCount();
+    let d=tokenCount();
+    let e=tokenCount();
+    if a< -1 || b< -1 || c< -1 || d< -1 || e< -1 { return 1; }
+    if a<0 || b<0 || c<0 || d<0 || e<0 || e>d { return unmeasured(i); }
+    rows[i].input=a;
+    rows[i].cached=b;
+    rows[i].cache_write=c;
+    rows[i].output=d;
+    rows[i].reasoning=e;
+    return 0;
+  }
+
+  # The store keys an absent model and the empty name alike. First row wins.
+  proc model() {
+    let i=receipt[0].models;
+    var n=0;
+    if take(put(lit,0,"? "))==0 {
+      n=field(32,200);
+      if n<0 { return 1; }
+    }
+    rows[i].modelBytes=n;
+    models[i]=pos-n-1;
+    if tokens(i)!=0 { return 1; }
+    if take(put(lit,0,"?"))==1 {
+      if pos==end || text[pos]!=10 { return 1; }
+      pos=pos+1;
+      rows[i].cost_micros=-1;
+    } else {
+      let cost=bounded(10,1000000000000);
+      if cost<0 { return 1; }
+      rows[i].cost_micros=cost;
+    }
+    var j=0;
+    while j<i {
+      if rows[j].modelBytes==n && cmpbytes(text,models[i],text,models[j],n)==0 { return 0; }
+      j=j+1;
+    }
+    receipt[0].models=i+1;
+    return 0;
+  }
+
+  proc usage() {
+    let count=bounded(10,len(rows));
+    if count<0 { return 1; }
+    receipt[0].reportedModels=count;
+    receipt[0].models=0;
+    var i=0;
+    while i<count {
+      if model()!=0 { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Review payloads are transient. Validate framing and discard all ticket text.
+  proc review(clear) {
+    if receipt[0].harness!=3 || end-pos<33 { return 1; }
+    let at=pos;
+    while pos<at+32 {
+      let c=text[pos];
+      if !((c>=48 && c<=57) || (c>=97 && c<=102)) { return 1; }
+      pos=pos+1;
+    }
+    pos=pos+1;
+    if clear==1 {
+      if ticket==0 || text[pos-1]!=10 || cmpbytes(text,at,text,ticket,32)!=0 { return 1; }
+      ticket=0;
+    } else {
+      if ticket!=0 || text[pos-1]!=32 || field(10,8192)<=0 { return 1; }
+      ticket=at;
+    }
+    return 0;
+  }
+
+  proc observe() {
+    if take(put(lit,0,"context "))==1 {
+      if decimal(10)!=0 { return 1; }
+      if receipt[0].hasContext==0 {
+        receipt[0].hasContext=1;
+        receipt[0].context=digits;
+      }
+      return 0;
+    }
+    if take(put(lit,0,"usage "))==1 { return usage(); }
+    if receipt[0].bodyBytes>0 { return 1; }
+    if take(put(lit,0,"tool "))==1 { return tool(); }
+    if take(put(lit,0,"preview "))==1 {
+      if field(10,33554432)<0 { return 1; }
+      return 0;
+    }
+    if take(put(lit,0,"confirmed "))==1 {
+      let n=field(10,2097152);
+      if n<=0 || ticket!=0 { return 1; }
+      body=pos-n-1;
+      # Codex requires a nonempty answer. Claude and Grok also reject whitespace.
+      if receipt[0].harness!=2 && blank(body,n)==1 { return 1; }
+      if receipt[0].harness==3 && running>0 { return 1; }
+      receipt[0].bodyBytes=n;
+      return 0;
+    }
+    if take(put(lit,0,"progress "))==1 {
+      if field(10,16384)<0 { return 1; }
+      return 0;
+    }
+    if take(put(lit,0,"permission "))==1 { return review(0); }
+    if take(put(lit,0,"permission-clear "))==1 { return review(1); }
+    if receipt[0].harness==3 && take(put(lit,0,"expired Permission request has expired"))==1 {
+      if pos==end || text[pos]!=10 { return 1; }
+      pos=pos+1;
+      return 0;
+    }
+    return 1;
+  }
+
+  proc terminal(n,code) {
+    if receipt[0].outcome!=code || ticket!=0 || n!=end-pos-1 || text[end-1]!=10 { return 1; }
+    return 0;
+  }
+
+  proc reduce() {
+    var events=0;
+    while pos<end && events<524288 {
+      if take(put(lit,0,"idle"))==1 {
+        if receipt[0].bodyBytes==0 { return 1; }
+        return terminal(0,0);
+      }
+      if take(put(lit,0,"failed "))==1 {
+        let n=end-pos-1;
+        if n<=0 || n>4096 || findbyte(text,pos,n,10)<pos+n || utf8(text,pos,n)!=pos+n { return 1; }
+        body=pos;
+        receipt[0].bodyBytes=n;
+        return terminal(n,1);
+      }
+      if take(put(lit,0,"stopped"))==1 {
+        receipt[0].bodyBytes=put(lit,0,"Stopped");
+        return terminal(0,130);
+      }
+      if take(put(lit,0,"timeout"))==1 {
+        receipt[0].bodyBytes=put(lit,0,"Agent timed out");
+        return terminal(0,124);
+      }
+      if observe()!=0 { return 1; }
+      events=events+1;
+    }
+    return 1;
+  }
+
+  proc publish() {
+    if receipt[0].models==0 && (receipt[0].outcome==0 || receipt[0].reportedModels==0) {
+      receipt[0].models=1;
+      rows[0].modelBytes=0;
+      unmeasured(0);
+      rows[0].cost_micros=-1;
+    }
+    let count=receipt[0].tools;
+    receipt[0].retained=count;
+    if count>1024 { receipt[0].retained=1024; }
+    receipt[0].issues=receipt[0].failures+running;
+    try write(1,receipt,0,Receipt.size) else { return 1; }
+    if receipt[0].outcome>=124 {
+      try write(1,lit,0,receipt[0].bodyBytes) else { return 1; }
+    } else {
+      try write(1,text,body,receipt[0].bodyBytes) else { return 1; }
+    }
+    var i=count-receipt[0].retained;
+    while i<count {
+      if calls[i].state==1 { calls[i].state=5; }
+      try write(1,calls,i*ReceiptTool.size,ReceiptTool.size) else { return 1; }
+      try write(1,text,names[i],calls[i].nameBytes) else { return 1; }
+      try write(1,text,details[i],calls[i].detailBytes) else { return 1; }
+      i=i+1;
+    }
+    i=0;
+    while i<receipt[0].models {
+      try write(1,rows,i*ReceiptUsage.size,ReceiptUsage.size) else { return 1; }
+      try write(1,text,models[i],rows[i].modelBytes) else { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc main() {
+    if argc()!=4 { return 64; }
+    receipt[0].version=1;
+    receipt[0].reportedModels=-1;
+    try let h=arg(1,lit) else { return 64; }
+    if is(lit,h,"claude") { receipt[0].harness=1; }
+    if is(lit,h,"codex") { receipt[0].harness=2; }
+    if is(lit,h,"grok") { receipt[0].harness=3; }
+    if receipt[0].harness==0 { return 64; }
+    try let mode=arg(2,lit) else { return 64; }
+    if is(lit,mode,"lean") {
+      if receipt[0].harness==3 { return 64; }
+      receipt[0].lean=1;
+    } else {
+      if !is(lit,mode,"default") { return 64; }
+    }
+    try let result=arg(3,lit) else { return 64; }
+    if is(lit,result,"1") { receipt[0].outcome=1; }
+    if is(lit,result,"124") { receipt[0].outcome=124; }
+    if is(lit,result,"130") { receipt[0].outcome=130; }
+    if receipt[0].outcome==0 && !is(lit,result,"0") { return 64; }
+    while end<len(text) {
+      try let got=read(0,text,end,len(text)-end) else { return 1; }
+      if got==0 {
+        if countbyte(text,0,end,0)!=0 || reduce()!=0 { return 65; }
+        return publish();
+      }
+      end=end+got;
+    }
+    return 65;
+  }
+}

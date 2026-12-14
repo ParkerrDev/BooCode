@@ -45,10 +45,9 @@
     return last;
   }
 
-  proc blankReply() {
-    copybytes(text,0,answer,0,size);
-    var i=0;
-    while i<size {
+  proc blank(at,n) {
+    var i=at;
+    while i<at+n {
       if space(scalar(i))==0 { return 0; }
       i=i+scalarWidth(i);
     }
