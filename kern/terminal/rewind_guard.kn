@@ -58,7 +58,7 @@
     return 0;
   }
 
-  proc quiet_workspace() {
+  proc verify_identity() {
     let start=arena_used;
     let n=put(path,dir_n,"/sync-id");
     if regular(n)!=1 { fail("Missing workspace identity."); }
@@ -74,8 +74,13 @@
       i=i+1;
     }
     arena_used=start;
+    return 0;
+  }
+
+  proc quiet_workspace() {
+    verify_identity();
     if tab_rows[br_live]!=0 { fail("Wait for delivery to finish."); }
-    i=0;
+    var i=0;
     while i<tab_rows[br_threads] {
       if br_is(br_cell(br_threads,5,i),put(br_literal,0,"running"))==1 {
         fail("Wait for delivery to finish.");

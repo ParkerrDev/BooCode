@@ -1,0 +1,50 @@
+  # Reuse the store's exclusive transaction. A caption additionally
+  # binds the reply version, measured pair and resolved profile identity.
+  proc terminal_caption(key) {
+    let thread=number_arg(7);
+    let id=number_arg(8);
+    let version=number_arg(9);
+    if thread<=0 || id<=0 || version<0 { fail("Invalid reply selection."); }
+    check_reply(write_messages(),reply_versions(),thread,id,version);
+    let saved=reply_measurements();
+    let r=lookup(saved,id);
+    if r<0 { fail("Missing measurement."); }
+    check_measurement(saved,r);
+    if integer_at(saved,1,r)!=number_arg(10) || integer_at(saved,2,r)!=number_arg(11) {
+      fail("Measurement changed.");
+    }
+    let t=write_threads();
+    let row=lookup(t,thread);
+    if row<0 { fail("Missing conversation."); }
+    let provider=cell(t,4,row);
+    if enabled_mode(provider)!=key { fail("Launch command changed."); }
+    var identity=0;
+    var generation=0;
+    if profile_count>0 {
+      let pr=profile_named(cl[provider]);
+      if pr<0 { fail("Missing profile."); }
+      identity=integer_at(profile_rows,0,pr);
+      generation=integer_at(profile_rows,1,pr);
+    }
+    if identity!=number_arg(12) || generation!=number_arg(13) { fail("Provider changed."); }
+    return 0;
+  }
+
+  proc terminal_launch() {
+    if argc()!=7 && argc()!=14 { fail("Invalid launch request."); }
+    let key=mode_arg();
+    let next=mode_setting(4);
+    let expected=mode_setting(5);
+    if key==0 || next==expected || arg(6,workspace_id)!=32 { fail("Invalid choice."); }
+    begin_write();
+    check_log_tail();
+    verify_identity();
+    let t=mode_table();
+    load_modes(t);
+    if mode_value[key]!=expected { fail("Launch choice changed."); }
+    if argc()==14 { terminal_caption(key); }
+    save_mode(t,key,next);
+    query[0]=1;
+    write(1,query,0,1);
+    return 0;
+  }

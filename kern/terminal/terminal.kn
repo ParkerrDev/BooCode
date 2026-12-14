@@ -49,6 +49,25 @@ task {
   buf source_key[64];
   buf out[132608];
   var out_n;
+# @mode_fields@
+  words info[10];
+  var firsts;
+  var captions;
+  words caption_offset[128];
+  words caption_end[128];
+  words caption_message[128];
+  words visible_reply[4];
+  var launch_opened;
+  var launch_focus;
+  var launch_key;
+  var launch_count;
+  var launch_index;
+  var launch_pending;
+  var launch_notice;
+  var launch_w;
+  var launch_h;
+  var launch_profile;
+  var launch_version;
   var saved_opened;
   var saved_turns;
   var saved_problems;
@@ -147,7 +166,7 @@ task {
   var pane_count;
   var active;
   var zoom;
-  var columns;
+  var split_columns;
   var split_rows;
   var screen_w;
   var screen_h;
@@ -221,6 +240,7 @@ task {
     return 0;
   }
 # @call_reader@
+# @firsts@
 # @saved_index@
 # @view@
 # @delivery@
@@ -232,6 +252,7 @@ task {
 # @rewind_io@
 # @rewind@
 # @saved_view@
+# @launch@
 # @screen@
 # @keys@
 
@@ -279,7 +300,7 @@ task {
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
-    columns=50;
+    split_columns=50;
     split_rows=50;
     paste_end[0]=27;
     let stop_n=put(paste_end,1,"[201~");
@@ -303,7 +324,7 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if rewind_event(events)==0 && review_event(events)==0 {
+      if launch_event(events)==0 && rewind_event(events)==0 && review_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
           var i=12;
@@ -311,6 +332,7 @@ task {
         }
       }
       if rw_slot<0 { rw_slot=0; }
+      if launch_opened<0 { launch_opened=0; }
       if picking==1 && filter_dirty==1 { search(); }
       preserve();
       service_jobs();

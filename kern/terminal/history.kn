@@ -44,7 +44,7 @@
       page_text[page_n]=10; page_n=page_n+1;
       link=next_file[link-1]; count=count+1;
     }
-    return 0;
+    return caption(r);
   }
 
   # Rust Transcript::lines appends a transient reply on the latest
@@ -87,7 +87,7 @@
     }
     older[p]=0;
     if link>0 { older[p]=integer_at(messages,0,batch[count-1]); }
-    page_n=0;
+    page_n=0; captions=0;
     while count>0 { count=count-1; display_message(p,batch[count]); }
     return 0;
   }

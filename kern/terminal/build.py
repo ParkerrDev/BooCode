@@ -42,10 +42,21 @@ def program():
         + section(store, "  proc matches(", "  proc saved_text(")
         + section(store, "  proc char_size(", "  proc trimmed_start(")
         + section(store, "  proc work_table(", "  proc selection_table(")
+        + section(store, "  proc regular(", "  proc table_path(")
+        + section(store, "  proc profile_image(", "  proc prepare_images(")
+        + section(store, "  proc profile_available(", "  proc enabled_provider(")
+        + section(store, "  proc mode_provider(", "  proc mode_arg(")
+        + section(store, "  proc mode_table(", "  proc turn_lean(")
+        + section(store, "  proc enabled_mode(", "  proc reply_provider(")
+        + section(store, "  proc reply_measurements(", "  proc check_reply(")
+        + section(store, "  proc check_measurement(", "  proc emit_first(")
         + section(store, "  proc calls_index(", "  # The Rust header appears")
         + section(store, "  proc calls_label(", "  # Responses bind the exact turn")
     )
+    # Validate the profile arguments without retaining the launcher offsets.
+    calls = change(calls, "      profile_first[r]=a;\n", "")
     components = {
+        "mode_fields": section(store, "  words mode_row[", "  words profile_first["),
         "saved_index": saved[:divide],
         "saved_view": saved[divide:],
         "call_reader": calls.replace("matches(", "label_eq("),
@@ -62,8 +73,8 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("clusters", "private", "live", "view", "delivery", "queue", "text", "editor",
-                 "history", "review", "rewind_io", "rewind", "screen", "keys"):
+    for part in ("clusters", "private", "live", "firsts", "view", "delivery", "queue", "text", "editor",
+                 "history", "review", "rewind_io", "rewind", "launch", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -112,12 +123,14 @@ def rewind_task(root, binary):
                     "    if confirm==2 { return terminal_stage(slot_,count,thread,off,size); }\n"
                     "    scene_render(1,br_thread);")
     helpers.append(change(reader, "argc()-8", "argc()-10"))
+    helpers.append((HERE / "launch_store.kn").read_text())
     task = layouts + branch.STORE.read_text()
     for marker, hook in (
         ("  var dir_n;", fields + state + buffers + "  buf reviewed[790528];"),
         ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
         ("  proc main() {", "\n".join(helpers)),
         ("    # Decide the command before anything reuses want.", """
+    if is(want,c,"launch") { return terminal_launch(); }
     if is(want,c,"review") { return rewind_read(0); }
     if is(want,c,"confirm") { return rewind_read(1); }
     if is(want,c,"stage") { return rewind_read(2); }

@@ -22,7 +22,7 @@
       if zoom==1 || h<rows*3 {
         if i==active { px[i]=0; py[i]=0; pw[i]=screen_w; ph[i]=h; }
       } else {
-        span(screen_w,i%cols,cols,columns,28);
+        span(screen_w,i%cols,cols,split_columns,28);
         px[i]=span_start; pw[i]=span_size-1;
         if i+1==pane_count && i%cols==0 { pw[i]=screen_w-1; }
         span(h,i/cols,rows,split_rows,4);
@@ -88,9 +88,16 @@
     var style=2;
     if active==p { style=1; }
     reflow(p);
+    var mark=0;
     var j=0;
     while j<ph[p]-1-draft_height-queue_visible(p) && first_line+j<rows_n {
-      move_to(px[p],py[p]+1+j,0);
+      let at=starts[first_line+j];
+      while mark<captions && mark+1<captions && caption_offset[mark+1]<=at { mark=mark+1; }
+      var shade=0;
+      if mark<captions && at>=caption_offset[mark] && at<caption_end[mark] {
+        shade=2; visible_reply[p]=caption_message[mark];
+      }
+      move_to(px[p],py[p]+1+j,shade);
       clipped(starts[first_line+j],starts[first_line+j+1],pw[p]);
       j=j+1;
     }
@@ -116,6 +123,7 @@
     if i==1 { page_n=put(page_text,0,"Zoom or restore"); }
     if i==2 { page_n=put(page_text,0,"Reload workspace"); }
     if i==3 && rw_args>0 { page_n=put(page_text,0,"Rewind last turn"); }
+    if i>=4 && i==matches_n-1 { page_n=put(page_text,0,"Launch settings"); return 0; }
     if i==4 || (i==3 && rw_args==0) { page_n=put(page_text,0,"Saved tools"); }
     return 0;
   }
@@ -188,7 +196,7 @@
     if notice==6 { return put(page_text,0,"Paste ignored. Use UTF-8 without NUL"); }
     if notice==1 { return put(page_text,0,"Close a pane first"); }
     if notice==2 {
-      let end=putnum(page_text,put(page_text,0,"Columns "),columns);
+      let end=putnum(page_text,put(page_text,0,"Columns "),split_columns);
       let at=putnum(page_text,put(page_text,end,"%   Rows "),split_rows);
       return put(page_text,at,"%   Ctrl+B then 0 resets");
     }
@@ -196,8 +204,8 @@
     if notice==4 { return put(page_text,0,"Search is limited to 512 bytes"); }
     if picking==1 { return put(page_text,0," ↑↓ Select   Enter open   Esc back   Type to filter"); }
     if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
-    if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
-    if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if sending==1 {
       let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
       if pane_count>0 && queue_controls(active)==1 {
@@ -218,6 +226,7 @@
   proc paint() {
     csi(); used=put(frame,used,"0m");
     csi(); used=put(frame,used,"2J");
+    if launch_opened==1 { return launch_screen(); }
     if saved_opened==1 { return saved_screen(); }
     if rw_slot>0 { return rewind_screen(); }
     if reviewing>0 { return review_screen(); }
@@ -236,6 +245,7 @@
         geometry();
         var p=0;
         while p<pane_count {
+          visible_reply[p]=0;
           if pw[p]>0 { pane_screen(p); }
           p=p+1;
         }

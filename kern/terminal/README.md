@@ -8,7 +8,9 @@ distinct positive thread IDs to choose a different order. Without a
 layout it opens the newest thread, or shows an empty screen with a reload
 shortcut. Opening, closing and resizing panes are local to this process.
 In an editor, confirming [Rewind](#rewind-transaction) creates a branch
-and replaces the selected pane in the saved workspace.
+and replaces the selected pane in the saved workspace. Confirming a
+[launch setting](#first-request-and-launch-settings) changes how future
+turns start in this workspace.
 No mode discovers provider programs, accounts or a default project.
 
 From the P3 root, build with the same Kern compiler as the store.
@@ -40,7 +42,8 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools and, in an editor, Rewind. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind. |
+| Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
 | Ctrl+B then t | Inspect saved tool calls in the focused conversation. |
 | Ctrl+B then r | Review the last saved text turn in an editor. |
 | Tab | Focus the next pane, wrapping at the last. |
@@ -52,6 +55,43 @@ product and its existing terminal command remain available.
 | Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
+
+## First request and launch settings
+
+A muted line under a measured reply shows the token count of the first
+model request and the mode that launched it. The value comes from
+`reply_context`, including zero. A later usage report or settings change
+leaves it alone. Missing measurements get no line. The store caps a
+reported count at 100,000,000. Stopped and failed turns can have a
+measurement too.
+
+Press Ctrl+B then h while the pane is idle. The panel selects the last
+visible measurement, or the newest one in that conversation if none is
+visible. Left and Right step through measured replies across history
+pages. Check the reply ID, excerpt and selected command. The command can
+differ from the name on a profile. A hidden or unsupported provider has
+no reply shortcut for changing its launch.
+
+Choose **Launch settings** from Ctrl+K to start on Codex. In either
+view, 1 selects Codex, 2 selects Claude Code and 3 returns to the reply
+when one is available. Up and Down move between rows. Esc returns to the
+pane. The viewer can inspect both settings. In an editor, press d for
+**Harness default** or l for **P3 Code lean**. Read the command and new
+mode, then press Enter separately to save. The choice applies to future
+turns using that command in the workspace. It neither sends a prompt nor
+enables execution for a custom profile. The panel needs 46 columns and
+13 rows. Resizing or pasting cancels a pending confirmation.
+
+The [reader](firsts.kn) loads the measurements, message versions and
+settings under one shared lock. The [panel](launch.kn) releases the
+lock before waiting for input. The [writer](launch_store.kn) runs inside
+the terminal's existing `rewind` helper. It verifies the workspace and
+prior choice under the exclusive write lock. A change made from the
+reply row also requires the same thread, message version, token count,
+original mode, enabled command and profile revision. A stale selection
+or lost acknowledgement asks for Ctrl+R. Inspect the refreshed choice
+before deciding whether to change it. The terminal never retries the
+write on its own.
 
 ## Saved tools
 
@@ -623,6 +663,8 @@ From the P3 root with the exports above, run
 export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
 bin/guard cargo test --locked --offline --bin omarchycode -- tui::grid::tests::splits_tile tui::transcript::tests tui::outbox::tests
 bin/guard kern/send/check --rust
+bin/guard kern/store/refresh --check-harness
+bin/guard kern/provider/check --rust
 bin/guard kern/terminal/check --rust
 bin/guard rustfmt --edition 2024 --check kern/terminal/reference.rs
 bin/guard shellcheck -x -P SCRIPTDIR kern/terminal/check
@@ -816,6 +858,17 @@ cannot change delivery. Two synthetic final states use the copied test
 adapter. The Claude fixture covers interleaved text, concurrent tools,
 repeated results, cancellation, measured times and draft isolation.
 
+[Launch tests](launch_test.py) compare six saved measurements with
+[the Rust harness fixture](../store/reference/harness/cases.txt). They
+check a 300-message history, competing windows, profile edits, selection
+preservation, invalid records and a lost acknowledgement. Four disposable
+PTY sessions send the same empty-history prompt through the native watcher
+to [offline peers](../provider/fixture.py). The peers check the launch
+options and supply distinct usage reports. The test checks the first
+sample against [the Rust receipts](../provider/reference/receipt) after
+changing the setting, compacting the store and reopening the terminal.
+These inputs exercise reporting. Real context savings remain unmeasured.
+
 To check the cost of a change outside the panel, build the two commits
 with the same compiler and keep the executables at separate paths. Run
 `bin/guard python3 -B kern/terminal/measure_history.py EARLIER LATER`
@@ -824,6 +877,12 @@ share a disposable workspace. For each history length, compare 100
 Ctrl+R frames and 100 alternating PgUp and End frames. The first process
 to receive each key changes every two pairs. Timings include the pipe
 and frame decoding. Startup and terminal emulation are excluded.
+
+Run `bin/guard python3 -B kern/terminal/measure_history.py --captions BINARY`
+to measure launch settings. Every other message has a saved measurement,
+alternating default and lean. For 64 and 4,096 replies, the test times
+100 reloads, panel opens and steps in each direction. It checks each
+screen and times the same pipe and decoding path as the paired viewer.
 
 Run `bin/guard python3 -B kern/terminal/preview_bench.py` for 100
 alternating pairs per batch size. It compares cumulative UTF-8 and
