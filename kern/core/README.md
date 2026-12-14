@@ -14,8 +14,14 @@ thousands of cases.
 | `link_parse` | `src/thread_link.rs` `ThreadLink::parse`, `at_start` | 1,569 |
 | `link_markdown` | `src/thread_link.rs` `ThreadLink::markdown`, `url` | 444 |
 | `link_find` | `src/thread_link.rs` `find`, `labelled` | 3,045 |
+| `case_table` | Rust's `char::to_uppercase` and `to_lowercase` for every code point | 1 (the whole table) |
+| `model_name` | `src/names.rs` `model_name` | 2,670 |
+| `short_name` | `src/names.rs` `short_name` | 5,524 |
 
-`kern/core/check` builds `core.kn` and compares every rule.
+`kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables,
+found through `KERN_TREE`) followed by `core.kn`, then compares every rule.
+Build errors name lines of that joined file, so subtract the length of
+`case.kn` to find the line in `core.kn`.
 
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
@@ -57,13 +63,28 @@ range, a missing surrogate check) each fail the check.
   One input arena plus slices (offset, length) works for read-only text.
 - `is(b,n,"literal")` compares only at offset 0. Rules that compare a slice
   in the middle of a buffer with a literal (aliases, prefixes) need a copy
-  first.
+  first: `cmpbytes(inp,s,lit,0,put(lit,0,"claude-"))` writes the literal to
+  a scratch buffer and uses its length in one expression.
+- Model names capitalize with Rust's full Unicode uppercase, where one
+  character can become two or three. `case_table` pins Kern's tables
+  against Rust's own mapping for all 1,114,112 code points, byte for byte;
+  `model_name` adds slugs whose first letter uppercases to one, two or
+  three characters of every UTF-8 length.
+- Word lists (the 29 variant words of `short_name`) are one buffer of
+  space-separated words; a word is a member when `findbytes` finds it with a
+  space on each side. That works because words never hold spaces.
+- Mutants: every limit (32 parts, 32 pieces, 32 dotted parts, 96
+  characters, 25-byte vendors, 12-byte variant words), each family and
+  alias, and the third uppercase character fails the check when changed.
+  Two surviving mutants are equivalent: a single trailing letter is never a
+  version whether stripped or not, and no uppercase is U+07FF or U+FFFF.
 
 ## Kern gaps
 
 | Gap | Status |
 | --- | --- |
 | No UTF-8 validation primitive; each program carried a hand-written decoder | closed by Kern `31b2dc6` (`utf8`, docs/text.md) |
-| No code sharing between Kern files | open: worked around with one program for all rules |
+| No Unicode case mapping | closed by Kern `639c03f` (`text/case.kn`, Unicode 17, the version Rust 1.99 uses) |
+| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's case tables |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |

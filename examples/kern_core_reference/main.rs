@@ -15,6 +15,7 @@ use std::{fs, path::Path};
 
 mod cases;
 mod links;
+mod names;
 use cases::{Cases, Rule, malformed, sample};
 
 /// `thread_link::pull_label`: one field, always a value.
@@ -85,6 +86,7 @@ fn main() -> Result<()> {
         pull_inputs(),
     )];
     pieces.extend(links::pieces());
+    pieces.extend(names::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

@@ -6,7 +6,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/kern-core.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-if ! "$KERN" --json build "$here/core.kn" --io -o "$work/core" 2>"$work/build.err"; then
+# The rules use Kern's Unicode case tables, so the program is case.kn
+# followed by core.kn.
+case_tables="$KERN_TREE/text/case.kn"
+if [ ! -f "$case_tables" ]; then
+  echo "FAIL core.kn: $case_tables not found; set KERN_TREE to a Kern checkout"; exit 1
+fi
+cat "$case_tables" "$here/core.kn" >"$work/core.kn"
+if ! "$KERN" --json build "$work/core.kn" --io -o "$work/core" 2>"$work/build.err"; then
   echo "FAIL core.kn: build"; cat "$work/build.err"; exit 1
 fi
 status=0

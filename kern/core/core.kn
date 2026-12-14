@@ -9,6 +9,12 @@ task {
   buf pre[16];
   words fs[4];
   words fl[4];
+  buf lit[64];
+  words ps[32];
+  words pe[32];
+  buf vars[256];
+  var nvars;
+  buf word[16];
   var o;
 
   # Found thread links: range, workspace hex offset, thread and label.
@@ -322,11 +328,444 @@ task {
     return 1;
   }
 
+  # Case mapping from Kern's text/case.kn tables, prepended by check.
+  # Uppercase of c: a code point, or -1-row for a row of upper_more.
+  proc upper(c) {
+    var lo=0;
+    var hi=len(upper_more);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if upper_more_code[mid]<c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo<len(upper_more) && upper_more_code[lo]==c { return -1-lo; }
+    lo=0;
+    hi=len(upper_runs);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if upper_runs_first[mid]<=c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo==0 { return c; }
+    let r=lo-1;
+    if c<=upper_runs_last[r] && (c-upper_runs_first[r])%upper_runs_step[r]==0 {
+      return c+upper_runs_delta[r];
+    }
+    return c;
+  }
+
+  # Lowercase of c: a code point, or -1-row for a row of lower_more.
+  proc lower(c) {
+    var lo=0;
+    var hi=len(lower_more);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if lower_more_code[mid]<c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo<len(lower_more) && lower_more_code[lo]==c { return -1-lo; }
+    lo=0;
+    hi=len(lower_runs);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if lower_runs_first[mid]<=c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo==0 { return c; }
+    let r=lo-1;
+    if c<=lower_runs_last[r] && (c-lower_runs_first[r])%lower_runs_step[r]==0 {
+      return c+lower_runs_delta[r];
+    }
+    return c;
+  }
+
+  # Write code point c as UTF-8.
+  proc enc(c) {
+    if c<128 { chr(c); return 0; }
+    if c<2048 {
+      chr(192+c/64);
+      chr(128+c%64);
+      return 0;
+    }
+    if c<65536 {
+      chr(224+c/4096);
+      chr(128+c/64%64);
+      chr(128+c%64);
+      return 0;
+    }
+    chr(240+c/262144);
+    chr(128+c/4096%64);
+    chr(128+c/64%64);
+    chr(128+c%64);
+    return 0;
+  }
+
+  proc nums(a,b,c) {
+    o=putnum(out,o,a);
+    if b!=0 { chr(32); o=putnum(out,o,b); }
+    if c!=0 { chr(32); o=putnum(out,o,c); }
+    return 0;
+  }
+
+  # case_table: every code point that case mapping changes.
+  proc case_table() {
+    var c=0;
+    while c<1114112 {
+      if c<55296 || c>57343 {
+        let u=upper(c);
+        let l=lower(c);
+        if u!=c || l!=c {
+          o=putnum(out,o,c);
+          chr(58);
+          if u<0 { nums(upper_more_a[-1-u],upper_more_b[-1-u],upper_more_c[-1-u]); } else { o=putnum(out,o,u); }
+          chr(47);
+          if l<0 { nums(lower_more_a[-1-l],lower_more_b[-1-l],lower_more_c[-1-l]); } else { o=putnum(out,o,l); }
+          chr(10);
+        }
+      }
+      c=c+1;
+    }
+    return 1;
+  }
+
+  # Write the character at i uppercased, as Rust's char::to_uppercase.
+  proc upchar(i) {
+    let u=upper(cp(i));
+    if u>=0 { enc(u); return 0; }
+    enc(upper_more_a[-1-u]);
+    if upper_more_b[-1-u]!=0 { enc(upper_more_b[-1-u]); }
+    if upper_more_c[-1-u]!=0 { enc(upper_more_c[-1-u]); }
+    return 0;
+  }
+
+  proc alower(c) {
+    if c>=65 && c<=90 { return c+32; }
+    return c;
+  }
+
+  # [s,e) equals the k bytes of lit, ignoring ASCII case in the slice.
+  proc ieq(s,e,k) {
+    if e-s!=k { return 0; }
+    var i=0;
+    while i<k {
+      if alower(inp[s+i])!=lit[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # [s,e) starts with the k bytes of lit, ignoring ASCII case, followed by
+  # an ASCII digit.
+  proc family(s,e,k) {
+    if e-s<=k { return 0; }
+    if ieq(s,s+k,k)==0 { return 0; }
+    return digit(inp[s+k]);
+  }
+
+  # [s,e) equals the k bytes of lit exactly.
+  proc same(s,e,k) {
+    if e-s!=k { return 0; }
+    if cmpbytes(inp,s,lit,0,k)==0 { return 1; }
+    return 0;
+  }
+
+  proc alias(s,e) {
+    if same(s,e,put(lit,0,"opus"))==1 { o=put(out,o,"Claude Opus"); return 1; }
+    if same(s,e,put(lit,0,"sonnet"))==1 { o=put(out,o,"Claude Sonnet"); return 1; }
+    if same(s,e,put(lit,0,"haiku"))==1 { o=put(out,o,"Claude Haiku"); return 1; }
+    if same(s,e,put(lit,0,"fable"))==1 { o=put(out,o,"Claude Fable"); return 1; }
+    return 0;
+  }
+
+  # gpt-6.3-astra as GPT-6.3-Astra: dashes stay, words are capitalized.
+  proc gpt_name(s,e) {
+    o=put(out,o,"GPT");
+    var i=s+3;
+    var count=0;
+    var dash=0;
+    while i<e && count<96 {
+      let c=inp[i];
+      let k=clen(i);
+      if dash==1 && c>=97 && c<=122 { chr(c-32); } else { emit(i,k); }
+      dash=0;
+      if c==45 { dash=1; }
+      i=i+k;
+      count=count+1;
+    }
+    return 0;
+  }
+
+  proc capitalized(s,e) {
+    if s<e {
+      upchar(s);
+      let k=clen(s);
+      emit(s+k,e-s-k);
+    }
+    return 0;
+  }
+
+  proc all_alpha(s,e) {
+    if s==e { return 0; }
+    var i=s;
+    while i<e {
+      let c=alower(inp[i]);
+      if c<97 || c>122 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc all_digits(s,e) {
+    if s==e { return 0; }
+    var i=s;
+    while i<e {
+      if digit(inp[i])==0 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # One or two digits, alone or followed by a bracketed suffix.
+  proc minor(s,e) {
+    var i=s;
+    while i<e && digit(inp[i])==1 { i=i+1; }
+    let d=i-s;
+    if d<1 || d>2 { return 0; }
+    if i==e || inp[i]==91 { return 1; }
+    return 0;
+  }
+
+  # claude-opus-5-5 as Claude Opus 5.5; other parts are capitalized words.
+  proc worded_name(s,e) {
+    var count=0;
+    var at=s;
+    var more=1;
+    while more==1 && count<32 {
+      let dash=findbyte(inp,at,e-at,45);
+      ps[count]=at;
+      pe[count]=dash;
+      count=count+1;
+      if dash>=e { more=0; } else { at=dash+1; }
+    }
+    var first=0;
+    if count>=4 && ieq(ps[0],pe[0],put(lit,0,"claude"))==1 && all_alpha(ps[1],pe[1])==1 {
+      if all_digits(ps[2],pe[2])==1 && minor(ps[3],pe[3])==1 {
+        capitalized(ps[0],pe[0]);
+        chr(32);
+        capitalized(ps[1],pe[1]);
+        chr(32);
+        emit(ps[2],pe[2]-ps[2]);
+        chr(46);
+        emit(ps[3],pe[3]-ps[3]);
+        first=4;
+        if count>4 { chr(32); }
+      }
+    }
+    var j=first;
+    while j<count {
+      if j>first { chr(32); }
+      capitalized(ps[j],pe[j]);
+      j=j+1;
+    }
+    return 0;
+  }
+
+  proc known(s,e) {
+    if family(s,e,put(lit,0,"claude-opus-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"claude-sonnet-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"claude-haiku-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"claude-fable-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"gemini-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"grok-"))==1 { return 1; }
+    if family(s,e,put(lit,0,"composer-"))==1 { return 1; }
+    return 0;
+  }
+
+  # model_name: a readable name for a model slug.
+  proc model_name(s,n) {
+    let e=s+n;
+    if alias(s,e)==1 { return 1; }
+    let slash=rfindbyte(inp,s,n,47);
+    var ns=s;
+    if slash<e { ns=slash+1; }
+    if family(ns,e,put(lit,0,"gpt-"))==1 {
+      emit(s,ns-s);
+      gpt_name(ns,e);
+      return 1;
+    }
+    if known(ns,e)==1 {
+      emit(s,ns-s);
+      worded_name(ns,e);
+      return 1;
+    }
+    emit(s,n);
+    return 1;
+  }
+
+  # [s,e) begins with the k bytes of lit.
+  proc starts(s,e,k) {
+    if e-s<k { return 0; }
+    if cmpbytes(inp,s,lit,0,k)==0 { return 1; }
+    return 0;
+  }
+
+  # Drops a leading vendor such as "Anthropic: ": the start of the rest.
+  proc without_vendor(s,e) {
+    let c=findbytes(inp,s,e-s,lit,0,put(lit,0,": "));
+    if c>=e { return s; }
+    if c==s || c-s>25 || inp[s]<65 || inp[s]>90 { return s; }
+    var i=s+1;
+    while i<c {
+      let b=alower(inp[i]);
+      if digit(b)==0 && (b<97 || b>122) && b!=95 && b!=46 && b!=38 && b!=45 && b!=32 {
+        return s;
+      }
+      i=i+1;
+    }
+    if c+2>=e || space(cp(c+2))==1 { return s; }
+    return c+2;
+  }
+
+  # v4, 5.5, 4o: an optional v, dotted numbers, at most one trailing letter.
+  # Only the first 32 dotted parts are read.
+  proc version(s,e) {
+    var i=s;
+    if alower(inp[i])==118 { i=i+1; }
+    var j=e;
+    if j>i && alower(inp[j-1])>=97 && alower(inp[j-1])<=122 { j=j-1; }
+    if i==j { return 0; }
+    var at=i;
+    var parts=0;
+    while at<j {
+      let b=inp[at];
+      if b==46 {
+        if at==i { return 0; }
+        parts=parts+1;
+        if parts==32 { return 1; }
+        i=at+1;
+      } else {
+        if digit(b)==0 { return 0; }
+      }
+      at=at+1;
+    }
+    if i==j { return 0; }
+    return 1;
+  }
+
+  # The word [s,e), ASCII case ignored, is one of the variant words.
+  proc variant(s,e) {
+    let k=e-s;
+    if k>12 { return 0; }
+    word[0]=32;
+    var i=0;
+    while i<k {
+      word[i+1]=alower(inp[s+i]);
+      i=i+1;
+    }
+    word[k+1]=32;
+    if findbytes(vars,0,nvars,word,0,k+2)<nvars { return 1; }
+    return 0;
+  }
+
+  # A piece [s,e) of a name counts when it is a word and not a version,
+  # and with model set, when it is not a variant either.
+  proc counts(s,e,model) {
+    if s==e || version(s,e)==1 { return 0; }
+    if model==1 && variant(s,e)==1 { return 0; }
+    return 1;
+  }
+
+  # Some word of [s,e) counts. Words split at white space, dashes and
+  # anything in brackets; only the first 32 pieces are read.
+  proc any_word(s,e,model) {
+    var depth=0;
+    var piece=s;
+    var pieces=0;
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      if c==40 { depth=depth+1; }
+      var cut=0;
+      if depth>0 || space(c)==1 || c==45 { cut=1; }
+      if c==41 && depth>0 { depth=depth-1; }
+      if cut==1 {
+        if counts(piece,i,model)==1 { return 1; }
+        pieces=pieces+1;
+        if pieces==32 { return 0; }
+        piece=i+clen(i);
+      }
+      i=i+clen(i);
+    }
+    return counts(piece,e,model);
+  }
+
+  # The prefix of the family that begins [s,e), left in lit: its length or 0.
+  proc family_prefix(s,e) {
+    if starts(s,e,put(lit,0,"Claude "))==1 { return 7; }
+    if starts(s,e,put(lit,0,"GPT-"))==1 { return 4; }
+    if starts(s,e,put(lit,0,"GPT "))==1 { return 4; }
+    if starts(s,e,put(lit,0,"Gemini "))==1 { return 7; }
+    if starts(s,e,put(lit,0,"Muse "))==1 { return 5; }
+    if starts(s,e,put(lit,0,"Grok "))==1 { return 5; }
+    return 0;
+  }
+
+  # The |-separated list [s,e) holds the k bytes of lit as one item.
+  proc listed(s,e,k) {
+    var a=s;
+    while a<e {
+      let bar=findbyte(inp,a,e-a,124);
+      if bar-a==k && cmpbytes(inp,a,lit,0,k)==0 { return 1; }
+      a=bar+1;
+    }
+    return 0;
+  }
+
+  # Writes [s,e) without its family prefix when what is left names a
+  # model; returns 0, writing nothing, when it does not.
+  proc without_family(s,e,ns,ne) {
+    let k=family_prefix(s,e);
+    if k==0 { return 0; }
+    let rs=lstrip(s+k,e);
+    let re=rstrip(rs,e);
+    var model=1;
+    if listed(ns,ne,k)==1 { model=0; }
+    if any_word(rs,re,model)==0 { return 0; }
+    var spaced=0;
+    var i=rs;
+    while i<re && spaced==0 {
+      if space(cp(i))==1 { spaced=1; }
+      i=i+clen(i);
+    }
+    let from=o;
+    emit(rs,re-rs);
+    if spaced==0 {
+      i=from;
+      while i<o {
+        if out[i]==45 { out[i]=32; }
+        i=i+1;
+      }
+    }
+    return 1;
+  }
+
+  # short_name: the name without the family its provider's mark shows,
+  # or none when that leaves it unchanged.
+  proc short_name(s,n,ns,nn) {
+    let e=s+n;
+    let u=without_vendor(s,e);
+    let from=o;
+    if without_family(u,e,ns,ns+nn)==0 {
+      if any_word(u,e,1)==1 { emit(u,e-u); } else { emit(s,n); }
+    }
+    if o-from==n && cmpbytes(out,from,inp,s,n)==0 { return 0; }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
     if id==3 { return link_markdown(fs[0],fl[0],fs[1],fl[1]); }
-    return link_find(fs[0],fl[0]);
+    if id==4 { return link_find(fs[0],fl[0]); }
+    if id==5 { return case_table(); }
+    if id==6 { return model_name(fs[0],fl[0]); }
+    return short_name(fs[0],fl[0],fs[1],fl[1]);
   }
 
   proc main() {
@@ -338,8 +777,14 @@ task {
     if is(name,m,"link_parse") { id=2; }
     if is(name,m,"link_markdown") { id=3; fields=2; }
     if is(name,m,"link_find") { id=4; }
+    if is(name,m,"case_table") { id=5; }
+    if is(name,m,"model_name") { id=6; }
+    if is(name,m,"short_name") { id=7; fields=2; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
+    nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
+    nvars=put(vars,nvars,"thinking reasoning build code image vision audio live custom tools ");
+    nvars=put(vars,nvars,"exp experimental chat tts stt non transcribe ");
     var used=0;
     var n=read(0,inp,0,len(inp));
     while n>0 {
