@@ -19,8 +19,8 @@ or a different client from replacing files after the check.
 
 ## How it works
 
-`build.py` assembles the private fragments in `src/` and packs four static
-TrueType files in `build/desktop.faces` next to the executable. The live
+`build.py` assembles the private fragments in `src/` and packs four required
+TrueType files and an optional Arabic face in `build/desktop.faces` next to the executable. The live
 task and batch comparisons use the same native measurement path. The
 compiler imports the shared Rune sources
 with `--include "$KERN_TREE"`. The build script still selects the used
@@ -35,7 +35,7 @@ lines and compares the boxes with the reference.
 | `store.kn` | | Globals: the text arena, state tables, faces, the node arrays |
 | `forms.kn` | | Reads forms tables in text (integers, JSON strings, `~`) at run time |
 | `state.kn` | | Looks up the state tables and their cells by name |
-| `faces.kn` | Rune font | Loads the four faces and selects family, weight and size |
+| `faces.kn` | Rune font | Loads the required faces and the optional mixed editor pair |
 | `text.kn` | rune-text `measure`, `text_width` | Shapes style runs, wraps clusters and measures elided labels |
 | `geometry.kn` | rune-text `cursor_from_point` | Maps a visible multiline field point to a grapheme boundary |
 | `caret.kn` | rune-text `TextFlow::caret`, `range_boxes` | Measures a directed range and the visible lines in the active field |
@@ -131,7 +131,7 @@ executable and its `.faces` sibling together. Each task loads them once.
 The build and live process never read the Rust metric lists.
 
 On hosts with Pango's `FontMap.add_font_file`, the GTK adapter opens
-the same four faces on anonymous descriptors for the lifetime of the
+the packed faces on anonymous descriptors for the lifetime of the
 process. Active and inactive editors use that font map and fractional
 advances. The selection test compares both edges of the final letter in
 `preserve this selection` with Rune to within half a pixel. Older Pango
@@ -171,7 +171,8 @@ unsupported bases reserve one em each. Standalone unsupported combining
 marks in that block, U+200B through U+200D, U+2060 and U+FE00 through
 U+FE0F reserve zero. These estimates preserve input bytes. Full
 normalization, bidi, joining scripts, emoji shaping and font discovery
-remain open. GTK draws text with Pango and uses [native pointer geometry](#native-pointer-geometry)
+remain open beyond the [mixed editor](#mixed-arabic-and-latin-fields).
+GTK draws ordinary runs with Pango and uses [native pointer geometry](#native-pointer-geometry)
 for clicks in supported fields. Pango handles the remaining clicks.
 The native comparison excludes rasterization and mark offsets.
 
@@ -342,7 +343,7 @@ graphemes. Backspace can remove a single combining mark. The desktop
 allocates the field buffer to match its 1 MiB text arena so scanning
 never starts partway through a long grapheme. `grapheme_test.py` compares
 six live keyboard actions at 228 carets with the Rust capture, including
-the selection, removed bytes and surviving text. Visual bidi movement remains open. See [input method composition](#input-method-composition)
+the selection, removed bytes and surviving text. See [mixed fields](#mixed-arabic-and-latin-fields) for visual arrows. See [input method composition](#input-method-composition)
 and [sending a prompt](#sending-a-prompt) for the writable workspace.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
@@ -386,7 +387,7 @@ values are anchor byte, focus byte, side (0 downstream, 1 upstream),
 preferred x, zero-based row and actual x. Two triples follow, up then
 down, each giving byte, side and preferred x for a strict hit from
 the displayed side. A missing neighbor is three -1 values. The x values
-are raw nonnegative binary32 bits in logical points. A free column is
+are raw binary32 bits in logical points, including negative x in mixed fields. A free column is
 -1. The query leaves the editor unchanged.
 
 The task caches one measured layout by exact draft bytes, face and wrap
@@ -395,10 +396,10 @@ spaces and the final empty row after a newline. The shared visual buffer
 holds 65,536 bytes. Larger drafts use the desktop's provisional line
 breaks and scan to the adjacent row for keyboard movement. Query 37
 returns a single -1 for those drafts, invalid arguments, a missing field
-or unsupported shaping. For tabs, bidi and other unsupported scripts,
+or unsupported shaping. For tabs and unsupported scripts,
 a key needing measured geometry leaves the selection in place and
 `window.action(19)` consumes warning 4. Document edges still work.
-This path covers plain left-to-right fields. GTK dispatches these keys,
+The single-direction path covers plain left-to-right fields. GTK dispatches these keys,
 resumes caret reveal after movement and checkpoints changed selections
 when private recovery is enabled. A native pointer hit uses event 38 or
 39. Unsupported layouts retain the Pango position and events 19 and 20.
@@ -423,6 +424,59 @@ cmp "$capture" kern/desktop/reference/navigation/keys.kn
 rm "$capture"
 bin/guard kern/desktop/check
 ```
+
+### Mixed Arabic and Latin fields
+
+The desktop uses [Rune profile 18](../rune-needs/README.md#mixed-field-keyboard-movement)
+for supported Arabic and mixed Arabic and ASCII prompts. It shapes and
+wraps the whole field once per distinct text and width, including hard
+breaks. The last result is cached. Arrow keys, Shift selections, Home,
+End, hit testing and painting read the same visual rows. Clicking the
+other pane uses the layout that was visible before the focus change.
+Word shortcuts and deletion keep their original semantics.
+
+The build accepts a fifth face when `RUNE_RTL_FACE` or the default
+`/usr/share/fonts/noto/NotoSansArabic-Regular.ttf` matches Rune's pinned
+SHA-256. The two-face shaper pairs it with Inter Regular. The painter
+checks both selected font checksums before drawing glyph IDs with
+Cairo. Without those exact fonts, Pango draws and picks the field.
+No font files are installed or tracked.
+
+The native path covers 14 point regular fields up to 4,096 UTF-8 bytes
+with an integral wrap limit rounded down from the available width.
+The [shared shaper](../rune-needs/README.md#wrapped-rtl-fields) can
+refuse a whole field, including unsupported marks, ligatures and
+scripts. Preedit, Hebrew, emoji mixed with Arabic and larger drafts
+use the existing fallback. Visual navigation is limited on fallback.
+A scalar offset supplied by the host inside a marked grapheme keeps
+its exact Shift anchor. Movement starts at the cluster's first byte.
+
+Query 36 returns `-1` for a mixed frame. The host then requests
+`(81, scroll_y_64, anchor_byte, focus_byte, 0)`. Query 82 takes
+`(82, scroll_y_64, pane, 0, 0)` to paint another pane without a caret,
+selection or automatic scroll. Either request can return a single
+`-1` line. Otherwise the LF-ended header has eleven tab-separated
+integers. The first two are glyph and box counts. The rest are
+height, view, scroll, reveal, origin and the clipped caret rectangle
+in 64ths of a point. Only the painted stroke moves inward at the
+right edge. Query 37 retains Rune's actual x.
+
+Read the two binary arrays in sequence. Each visible glyph is a
+little-endian `<IIff>` record with face (0 Arabic, 1 Inter), glyph ID
+and x and y in points. Each selection rectangle is `<Iffff>` with a
+row number and two corners. Add the field position and the supplied
+vertical origin, then clip to the visible field. Disjoint highlights
+on a single row stay separate. The private history block uses the high
+bit of its change count for the preferred column's sign. Old unsigned
+columns are unchanged. A pane width change clears the preferred column.
+
+Run `P3_VERIFY_GUARDED=1 bin/guard kern/desktop/check` with the reviewed
+face to compare [live frames](mixed_test.py) to unmodified Rust probes.
+Coverage includes 28 wide and narrow layouts, scrolled pointer hits,
+visual key sequences, directional selections, glyph positions, two-pane
+painting, scalar placement, undo and signed column handover. Without
+the fifth face the ordinary check covers the four-face fallback. The
+fresh mixed Rust comparison requires the fifth face.
 
 ### Word editing and clipboard
 
@@ -1652,8 +1706,7 @@ Use the same frame for both requests. Events 19 and 20 still take whole
 points, repeat the pick and place the caret or extend from its anchor.
 The query alone leaves focus, selection, undo history and scroll unchanged.
 It returns `-1` outside a visible multiline editor, for scroll above
-2,147,483,647 units or when shaping would require tabs, bidi or unsupported
-scripts. Keep the host's existing hit test as a fallback. Truncated packets
+2,147,483,647 units or when shaping needs tabs or an unsupported script. Keep the host's existing hit test as a fallback. Truncated packets
 and nonempty payloads fail the protocol.
 
 Kern checks clipping before translating into the field and clamps scroll
@@ -1681,7 +1734,7 @@ exclude Pango, rasterization and GUI input.
 ## Native caret and selection geometry
 
 Query 36 is the inverse of [query 34](#native-pointer-geometry) for the
-active plain editor. Send `(36, scroll_y_64, anchor_byte, focus_byte, 0)`
+active single-direction editor. Query 81 handles [mixed fields](#mixed-arabic-and-latin-fields). Send `(36, scroll_y_64, anchor_byte, focus_byte, 0)`
 as five little-endian unsigned 32-bit words. The offsets are UTF-8 bytes
 in the current field. Both must be Unicode 18 grapheme boundaries. Use
 the frame's anchor and focus for the current selection, or supply another

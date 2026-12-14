@@ -1,10 +1,13 @@
 """Replay the P3 Rune key capture through the live desktop editor."""
 from hashlib import sha256
 import os
+from pathlib import Path
 from struct import pack
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import sys
 
-from host import connect
+from host import connect, HERE
 
 sys.path.insert(0, os.environ["KERN_TREE"])
 from rune.grapheme.cases import FROZEN, key_rows
@@ -23,9 +26,9 @@ def select(w, text, pos):
     assert (w.anchor, w.focus, prompt(w).text.encode()) == (pos, pos, text)
 
 
-def replay(w):
+def replay(w, logical=None):
     digest = sha256()
-    count = 0
+    actions = {}
     for text, pos in key_rows():
         for key, shift in ((0, 0), (1, 0), (0, 1), (1, 1), (6, 0), (7, 0)):
             select(w, text, pos)
@@ -33,12 +36,40 @@ def replay(w):
             edited = prompt(w).text.encode()
             removed = len(text) - len(edited)
             assert edited == text[:w.focus] + text[w.focus + removed:], (text, pos, key, shift)
-            digest.update(pack("<3i", w.anchor, w.focus, removed))
-            count += 1
-    assert count == 1368 and digest.hexdigest() == FROZEN[18][2], (count, digest.hexdigest())
-    return count
+            result = pack("<3i", w.anchor, w.focus, removed)
+            actions[text, pos, key, shift] = result
+            digest.update(result)
+            if logical and (text != "أهْلاً".encode() or key >= 6):
+                assert result == logical[text, pos, key, shift], (text, pos, key, shift)
+    if not logical:
+        assert digest.hexdigest() == FROZEN[18][2], digest.hexdigest()
+    assert len(actions) == 1368
+    return actions
 
 
-with connect("empty-light") as window:
-    count = replay(window)
-print(f"desktop graphemes: {count} key actions match the Unicode 18 Rust capture")
+def check():
+    # The grapheme oracle is a logical field with no directional layout.
+    # Run it unchanged on the original four faces. With Arabic enabled,
+    # mixed_test compares the 28 directional arrows to Rust TextEdit.
+    bank = (HERE/"build/desktop.faces").read_bytes()
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        build = root/"build"
+        build.mkdir()
+        (build/"desktop").symlink_to(HERE/"build/desktop")
+        (root/"reference").symlink_to(HERE/"reference")
+        pos = 4
+        for _ in range(4):
+            pos += 4 + int.from_bytes(bank[pos:pos+4], "little")
+        (build/"desktop.faces").write_bytes(pack("<I", 4)+bank[4:pos])
+        with patch("host.HERE", root), connect("empty-light") as window:
+            original = replay(window)
+    print(f"desktop graphemes: {len(original)} logical actions match Unicode 18")
+    if pos < len(bank):
+        with connect("empty-light") as window:
+            replay(window, original)
+        print("desktop graphemes: 1340 unchanged actions with the Arabic face")
+
+
+if __name__ == "__main__":
+    check()

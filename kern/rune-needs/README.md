@@ -1,7 +1,7 @@
 # Desktop Rune checks
 
 Run `kern/rune-needs/check` from P3. It uses [the build guard](../../bin/guard)
-and [the shared Kern checkout](../env.sh). It needs kern-cross, its solver,
+and [the shared Kern checkout](../env.sh). It needs `slop-cross` or `kern-cross`, its solver,
 Python 3.11 or later and qemu-aarch64-static. The Rust product and the
 existing [desktop implementation](../desktop) stay in place.
 
@@ -539,10 +539,9 @@ wrap byte when the caret already occupies it.
    together and end the typing run. No text or history change is needed.
 3. Store goal as unsigned binary32 bits. Convert the desktop free value
    -1 to 4294967295 on entry and back on exit. Preserve the sign bit
-   of negative x values on overwide RTL lines. The existing
-   [handover](../desktop/src/editor_transfer.kn) packs only nonnegative
-   goal coordinates. Keep that boundary on fallback until it can
-   preserve signed positions. Do not truncate the bit pattern or
+   of negative x values on overwide RTL lines. The desktop
+   [handover](../desktop/src/editor_transfer.kn) now preserves the sign
+   separately from the magnitude. Do not truncate the bit pattern or
    treat every negative x as free. Clear the goal after pointer
    placement, edits or changes to the coordinate frame.
 4. In [visual_query](../desktop/src/navigation.kn) save the result of
@@ -554,10 +553,11 @@ wrap byte when the caret already occupies it.
    keep the prior side only with Shift. Paint the updated focus and
    every rectangle from `bh_select(anchor,focus)` in the field frame.
 
-This adapter is documented only. Desktop dispatch, transfer format,
-selection painting, IME, multiple carets and cross-field movement
-are outside this check. The single-direction path below remains
-available with its original interface.
+The [desktop adapter](../desktop/README.md#mixed-arabic-and-latin-fields)
+handles dispatch, signed transfer, selection painting and pointer hits.
+Run its desktop check separately. Mixed preedit, multiple carets and
+cross-field movement remain outside this check. The single-direction
+path retains its original interface.
 
 ### Reference differences and replay
 

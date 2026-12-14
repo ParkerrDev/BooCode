@@ -48,14 +48,16 @@ def probe(folder):
         source = source.replace(style, "TextStyle::new(14.0, 400.0).lh(22.0)")
     file = folder/"capture.rs"
     file.write_text(source)
-    libraries = desktop_libraries()
+    return compile_probe(file, folder/"capture", desktop_libraries())
+
+
+def compile_probe(file, exe, libraries):
     flags = []
     for name in ("rune_edit", "rune_core", "rune_text", "parley"):
         lib, = [path for path in libraries if path.name.startswith(f"lib{name}-")]
         depinfo = lib.with_name(lib.stem[3:]+".d").read_text()
         assert (PIN[:7] if name.startswith("rune_") else "parley-0.12.0") in depinfo
         flags.extend(["--extern", f"{name}={lib}", "-L", f"dependency={lib.parent}"])
-    exe = folder/"capture"
     subprocess.run(["rustc", "+stable", "--edition=2024", *flags, file, "-o", exe],
                    check=True, timeout=90)
     return exe

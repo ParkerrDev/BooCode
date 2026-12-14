@@ -1,0 +1,82 @@
+  # Only invoke the two-face shaper on a complete regular editor field
+  # containing Arabic. Never apply a partial layout after a refusal.
+  proc mixed_field(hit) {
+    if hit < 0 || mixed_bank == 0 || nrole[hit] != 5 || nface[hit] != 1 ||
+       paint_kind[hit] == 9 || nwrap[hit] != 1 { return 0; }
+    let n = ntext_n[hit];
+    if n <= 0 || n > len(mixed_bytes) { return 0; }
+    let s = ntext_s[hit];
+    let width_ = i64(floor64(f64(nfw[hit] - npl[hit] - npr[hit])));
+    if width_ < 1 || width_ > 65535 { return 0; }
+    if mixed_width == width_ && mixed_size == n && cmpbytes(mixed_bytes,0,ar,s,n) == 0 {
+      copybytes(gb_text,0,mixed_bytes,0,n);
+      return mixed_status;
+    }
+    var i = 0;
+    while i < n && (ar[s+i] < 216 || ar[s+i] > 219) { i = i+1; }
+    if i == n { return 0; }
+    mixed_size = n;
+    mixed_width = width_;
+    mixed_status = 0;
+    copybytes(mixed_bytes,0,ar,s,n);
+    copybytes(gb_text,0,ar,s,n);
+    if nv_prepare(n,0,18,14,width_,5) == 0 { mixed_status = 1; }
+    return mixed_status;
+  }
+
+  proc mixed_start(at) {
+    if at < 0 || at > mixed_size { return -1; }
+    var lo = 0;
+    var hi = bd_size[0].atoms;
+    while lo < hi {
+      let mid = (lo+hi)/2;
+      if bd_atoms[mid].stop <= at { lo = mid+1; } else { hi = mid; }
+    }
+    return bh_start(lo);
+  }
+
+  proc mixed_boundary(at) {
+    if mixed_start(at) == at { return 1; }
+    return 0;
+  }
+
+  proc mixed_goal(bits) {
+    if bits == 4294967295 { return -1; }
+    return bits;
+  }
+
+  proc mixed_state(r) {
+    let a = mixed_start(anchors[r]);
+    let b = mixed_start(carets[r]);
+    if a < 0 || b < 0 { return 0; }
+    var goal = visual_goal[r];
+    if goal == -1 { goal = 4294967295; }
+    nv_set(a,b,visual_side[r],goal);
+    return 1;
+  }
+
+  proc mixed_key(r,unit,extend) {
+    if mixed_state(r) == 0 { editor_warning = 4; return 0; }
+    nv_move(unit,extend);
+    # Explicit scalar placement may lie between a base and a mark.
+    # Move from that cluster's leading byte but keep the exact Shift anchor.
+    if extend == 0 { anchors[r] = nv_state[0].anchor; }
+    carets[r] = nv_state[0].focus;
+    visual_side[r] = nv_state[0].side;
+    visual_goal[r] = mixed_goal(nv_state[0].goal);
+    edit_run[r] = 0;
+    editor_warning = 0;
+    return 0;
+  }
+
+  # Include the first ascender and final descender. The intermediate
+  # rows keep Rune's original, independently quantized hit bands.
+  proc mixed_inset():f32 {
+    let y = bh_px(bh_lines[0].y0);
+    if y < f32(0) { return f32(0)-y; }
+    return f32(0);
+  }
+
+  proc mixed_height():f32 {
+    return mixed_inset()+bh_px(bh_lines[bh_count-1].y1);
+  }

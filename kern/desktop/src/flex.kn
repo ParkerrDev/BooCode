@@ -529,6 +529,15 @@
         ntw[n] = widest;
       }
       h = nline[n] * f32(lines);
+      if mixed_field(n) == 1 {
+        h = mixed_height();
+        ntw[n] = f32(0);
+        var line = 0;
+        while line < bh_count {
+          ntw[n] = fmax(ntw[n],bh_px(bh_lines[line].advance));
+          line = line+1;
+        }
+      }
       if nface[n] < 0 {
         h = tall;
       }

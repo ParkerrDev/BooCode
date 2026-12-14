@@ -13,6 +13,7 @@
   # Per live thread. A free column is -1, otherwise binary32 x bits.
   words visual_side[4];
   words visual_goal[4];
+  words column_width[4];
   # Measured lines survive unrelated shaping in the shared text scratch.
   buf visual_text[65536];
   var visual_limit;
@@ -26,3 +27,9 @@
   var reply_thread;
   var reply_id;
   var reply_version;
+  var mixed_bank;
+  buf mixed_bytes[4096];
+  var mixed_size;
+  var mixed_width;
+  var mixed_status;
+  buf mixed_paint[262144];

@@ -5,7 +5,9 @@
   proc handover_run(r) {
     if visual_side[r] == 0 && visual_goal[r] == -1 { return edit_run[r]; }
     if edit_run[r] != 0 { fail("editor moved during typing"); }
-    return 1073741824 + 2 * (visual_goal[r] + 1) + visual_side[r];
+    var magnitude = visual_goal[r];
+    if magnitude >= 2147483648 { magnitude = magnitude - 2147483648; }
+    return 1073741824 + 2 * (magnitude + 1) + visual_side[r];
   }
 
   proc export_changes() {
@@ -16,7 +18,11 @@
       let first = r * 129;
       let size_ = change_at[first+edit_count[r]] - change_at[first];
       store64(edit_wire, p, u64(pane_thread(r)));
-      store32(edit_wire, p+8, edit_count[r]);
+      # The count uses at most eight bits. Carry the column sign in
+      # its high bit without changing any nonnegative history record.
+      var count = edit_count[r];
+      if visual_goal[r] >= 2147483648 { count = count + 2147483648; }
+      store32(edit_wire, p+8, count);
       store32(edit_wire, p+12, edit_cursor[r]);
       store32(edit_wire, p+16, handover_run(r));
       store32(edit_wire, p+20, size_);
@@ -75,15 +81,17 @@
   }
 
   proc import_changes(r, p, size_) {
-    let count = load32(edit_wire, p+8);
+    let raw_count = load32(edit_wire, p+8);
+    let count = bit(raw_count,2147483647);
     let cursor = load32(edit_wire, p+12);
     var run = load32(edit_wire, p+16);
+    if raw_count != count && run < 1073741826 { fail("invalid signed column"); }
     if run > 1073741824 {
       let packed = run - 1073741824;
       let goal = packed / 2 - 1;
       if goal > 1266679808 { fail("invalid editor column"); }
       visual_side[r] = packed % 2;
-      visual_goal[r] = goal;
+      visual_goal[r] = goal + raw_count - count;
       run = 0;
     }
     if count > 128 || cursor > count || run > 2 ||

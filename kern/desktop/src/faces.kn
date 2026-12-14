@@ -10,14 +10,46 @@
     return font_size[0].amount;
   }
 
+  # The optional fifth face is the reviewed Arabic regular. The second
+  # face in Rune's RTL bank is the desktop's original Inter regular.
+  proc mixed_faces(fd, regular) {
+    let n = face_size(fd);
+    if n < 12 || n + regular > len(mfont_data) { fail("invalid mixed font size"); }
+    var i = 0;
+    while i < n {
+      let got = read(fd, mfont_data, i, n-i);
+      if got == 0 { fail("short mixed font"); }
+      i = i+got;
+    }
+    copybytes(mfont_data,n,font_data,0,regular);
+    mfont_face = 0;
+    mfont_directory(0,n);
+    mfont_cmap();
+    mfont_features(7);
+    if font_rank(400,mfont_weight[mfont_face]) != 0 { fail("expected regular mixed face"); }
+    rt_collect(6);
+    rt_collect(7);
+    rt_profile = rt_supported();
+    mfont_face = 1;
+    mfont_directory(n,regular);
+    mfont_cmap();
+    mfont_features(7);
+    if font_rank(400,mfont_weight[mfont_face]) != 0 { fail("expected regular mixed face"); }
+    mixed_bank = 1;
+    return 0;
+  }
+
   proc load_faces() {
     let size_ = arg(0, path);
     let fd = open(path, put(path, size_, ".faces"));
-    if face_size(fd) != 4 { fail("expected four desktop faces"); }
+    let faces = face_size(fd);
+    if faces != 4 && faces != 5 { fail("expected desktop faces"); }
+    var regular = 0;
     var base = 0;
     font_face = 0;
     while font_face < 4 {
       let n = face_size(fd);
+      if font_face == 0 { regular = n; }
       if n < 12 || base + n > len(font_data) { fail("invalid desktop font size"); }
       var i = 0;
       while i < n {
@@ -36,6 +68,7 @@
       base = base + n;
       font_face = font_face + 1;
     }
+    if faces == 5 { mixed_faces(fd,regular); }
     close(fd);
     return 0;
   }

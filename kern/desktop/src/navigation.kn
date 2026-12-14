@@ -41,6 +41,7 @@
 
   proc visual_layout(hit, r, limit) {
     let n = ntext_n[hit];
+    if visual_goal[r] >= 2147483648 { return 0; }
     if n > len(vl_atoms) { return 0; }
     if vl_count > 0 && n == vl_size && visual_limit == limit &&
        visual_face == nface[hit] && cmpbytes(visual_text, 0, ar, ntext_s[hit], n) == 0 {
@@ -134,14 +135,36 @@
     return 0;
   }
 
+  proc mixed_query(r) {
+    if mixed_boundary(anchors[r]) == 0 || mixed_boundary(carets[r]) == 0 ||
+       mixed_state(r) == 0 { return workspace_reply(put(out,0,"-1")); }
+    bh_caret(carets[r],visual_side[r],f32(0));
+    op = putnum(out,0,anchors[r]);
+    metric(carets[r]);
+    metric(visual_side[r]);
+    metric(visual_goal[r]);
+    metric(bh_result[0].row);
+    metric(bh_result[0].x0);
+    var down = 0;
+    while down < 2 {
+      nv_strict(down);
+      metric(nv_landing[0].at);
+      metric(nv_landing[0].side);
+      metric(mixed_goal(nv_landing[0].goal));
+      down = down + 1;
+    }
+    return workspace_reply(op);
+  }
+
   # Query 37 matches Rune's visual oracle. Strict neighbors use affinity
   # and report a missing neighbor without moving the live editor.
   proc visual_query() {
     let hit = active_field();
     let r = active_row();
     if load32(packet, 4) != 0 || load32(packet, 8) != 0 || load32(packet, 12) != 0 ||
-       field_frame(hit, 0) == 0 ||
-       visual_layout(hit, r, wrap_limit(nfw[hit] - npl[hit] - npr[hit])) == 0 {
+       field_frame(hit, 0) == 0 { return workspace_reply(put(out,0,"-1")); }
+    if mixed_field(hit) == 1 { return mixed_query(r); }
+    if visual_layout(hit, r, wrap_limit(nfw[hit] - npl[hit] - npr[hit])) == 0 {
       return workspace_reply(put(out, 0, "-1"));
     }
     let b = carets[r];

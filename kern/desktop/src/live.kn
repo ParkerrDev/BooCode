@@ -1,3 +1,18 @@
+  # Preferred x is local to the measured field. A resized pane can
+  # realign an entire RTL paragraph, including its first visual stop.
+  proc reflow_column(slot_) {
+    if visual_goal[slot_] == -1 {
+      column_width[slot_] = 0;
+      return 0;
+    }
+    let hit = pane_field(pane_number(slot_));
+    if hit < 0 { return 0; }
+    let width_ = snap(nfw[hit]-npl[hit]-npr[hit]);
+    if column_width[slot_] > 0 && column_width[slot_] != width_ { reset_column(slot_); }
+    column_width[slot_] = width_;
+    return 0;
+  }
+
   # The native host reads the same tree as the comparison, with each
   # element followed by drawing attributes and a length-prefixed run.
   proc frame_out() {
@@ -14,6 +29,7 @@
     op = putnum(out, op, b);
     var slot_ = 0;
     while slot_ < tb_rows[st_panes] {
+      reflow_column(slot_);
       tab();
       op = putnum(out, op, scroll_y[slot_]);
       slot_ = slot_ + 1;
@@ -423,6 +439,7 @@
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
       if key == 36 { caret_query(); }
+      if key == 81 || key == 82 { mixed_query_frame(key); }
       if key == 37 {
         if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
       }
@@ -438,6 +455,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
+         key != 81 && key != 82 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

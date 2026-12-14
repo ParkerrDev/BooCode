@@ -1,13 +1,16 @@
-  # Inverse of pointer_byte for the active plain field. The caller owns
-  # scroll and supplies a directed range in the last frame's source bytes.
-  proc active_field() {
-    let pane = win(put(name, 0, "pane"));
+  proc pane_field(pane) {
     var i = nodes;
     while i > 0 {
       i = i - 1;
       if nrole[i] == 5 && focus_pane[i] == pane { return i; }
     }
     return -1;
+  }
+
+  # Inverse of pointer_byte for the active plain field. The caller owns
+  # scroll and supplies a directed range in the last frame's source bytes.
+  proc active_field() {
+    return pane_field(win(put(name, 0, "pane")));
   }
 
   # Check the two endpoints together, starting with complete prefix
@@ -166,7 +169,7 @@
   }
 
   proc field_geometry(hit, offset_y, anchor, focus) {
-    if field_frame(hit, offset_y) == 0 { return 0; }
+    if field_frame(hit, offset_y) == 0 || mixed_field(hit) == 1 { return 0; }
     let s = ntext_s[hit];
     let n = ntext_n[hit];
     let a = lesser(anchor, focus);
@@ -201,4 +204,84 @@
       op = op + 1;
     }
     return flush();
+  }
+
+  # Emit only visible glyphs. All positions are relative to the field
+  # before scroll. The painter uses the two exact faces by index.
+  proc mixed_ink() {
+    var rw_idx = 0;
+    var count = 0;
+    while rw_idx < bh_count {
+      let top = field_origin+snap(bh_px(bh_lines[rw_idx].y0));
+      let bottom = field_origin+snap(bh_px(bh_lines[rw_idx].y1));
+      if top < field_bottom && bottom > field_top {
+        let baseline = bh_px(rw_rows[rw_idx].baseline);
+        var j = rw_rows[rw_idx].first;
+        while j < rw_rows[rw_idx].last {
+          let atom = rw_order[j].atom;
+          var pen = bh_px(rw_order[j].x);
+          var k = rw_order[j].glyph;
+          let end = k+rt_clusters[atom].count;
+          while k < end {
+            let x = pen+bh_px(rt_glyphs[k].x);
+            let y = baseline+bh_px(rt_glyphs[k].y);
+            store32(mixed_paint,count*16,rt_clusters[atom].face);
+            store32(mixed_paint,count*16+4,rt_glyphs[k].glyph);
+            store32(mixed_paint,count*16+8,i64(to_bits(x)));
+            store32(mixed_paint,count*16+12,i64(to_bits(y)));
+            pen = pen+bh_px(rt_glyphs[k].width);
+            count = count+1;
+            k = k+1;
+          }
+          j = j+1;
+        }
+      }
+      rw_idx = rw_idx+1;
+    }
+    return count;
+  }
+
+  proc mixed_query_frame(key) {
+    var hit = active_field();
+    var a = load32(packet,8);
+    var b = load32(packet,12);
+    if key == 82 {
+      if a < 1 || a > 4 || b != 0 { return workspace_reply(put(out,0,"-1")); }
+      hit = pane_field(a);
+      a = 0;
+      b = 0;
+    }
+    if field_frame(hit,load32(packet,4)) == 0 || mixed_field(hit) == 0 ||
+       mixed_boundary(a) == 0 || mixed_boundary(b) == 0 {
+      return workspace_reply(put(out,0,"-1"));
+    }
+    let r = active_row();
+    var side = 0;
+    if a == anchors[r] && b == carets[r] { side = visual_side[r]; }
+    bh_caret(b,side,f32(0));
+    let x = snap(bh_px(bh_result[0].x0));
+    let y = field_origin+snap(bh_px(bh_result[0].y0));
+    let h = field_origin+snap(bh_px(bh_result[0].y1))-y;
+    let total = snap(nch[hit]);
+    let delta = field_reveal(y,h,field_view,0)/2;
+    let reveal_y = lesser(greater(0,total-field_view),greater(0,field_scroll+delta));
+    let count = mixed_ink();
+    let boxes = bh_select(a,b);
+    op = putnum(out,0,count);
+    metric(boxes);
+    metric(total);
+    metric(field_view);
+    metric(field_scroll);
+    if key == 82 { metric(field_scroll); } else { metric(reveal_y); }
+    metric(field_origin);
+    # A right-aligned first caret can sit exactly at the right edge.
+    # Keep the stroke inside the field without shifting its logical x.
+    let stroke = lesser(x,snap(nfw[hit])-96);
+    if key == 82 { field_rect(0,0,0,0); } else { clipped_rect(stroke,y,96,h); }
+    out[op] = 10;
+    op = op+1;
+    flush();
+    if count > 0 { write(1,mixed_paint,0,count*16); }
+    if boxes > 0 { write(1,bh_boxes,0,boxes*HitBox.size); }
+    return 0;
   }

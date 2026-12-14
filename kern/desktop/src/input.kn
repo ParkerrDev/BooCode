@@ -163,6 +163,9 @@
       carets[r] = size_;
       return 0;
     }
+    if action == 1 && (unit < 2 || unit >= 4) && mixed_field(active_field()) == 1 {
+      return mixed_key(r,unit,code % 10);
+    }
     if action == 1 && unit >= 4 {
       return visual_key(r, unit, code % 10);
     }

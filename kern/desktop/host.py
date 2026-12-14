@@ -83,6 +83,29 @@ class Geometry:
     origin: float
     caret: tuple
     lines: tuple
+    glyphs: tuple = ()
+    boxes: tuple = ()
+
+
+def mixed_geometry(stream):
+    header = stream.readline(320)
+    if header == b"-1\n":
+        return None
+    values = tuple(map(int, header.split()))
+    if len(values) != 11 or not header.endswith(b"\n"):
+        raise ValueError("Invalid mixed field header.")
+    count, boxes, height, view, scroll, reveal, origin = values[:7]
+    if not 0 <= count <= 16384 or not 0 <= boxes <= 65536 or min(view, height) <= 0:
+        raise ValueError("Invalid mixed field dimensions.")
+    raw = stream.read(16*count + 20*boxes)
+    if len(raw) != 16*count + 20*boxes:
+        raise ValueError("Incomplete mixed field geometry.")
+    glyphs = tuple(struct.iter_unpack("<IIff", raw[:16*count]))
+    if any(face > 1 or glyph > 65535 for face, glyph, _, _ in glyphs):
+        raise ValueError("Invalid mixed field glyph.")
+    regions = tuple(struct.iter_unpack("<Iffff", raw[16*count:]))
+    return Geometry(height/64, scroll/64, reveal/64, origin/64,
+                    tuple(v/64 for v in values[-4:]), (), glyphs, regions)
 
 
 class Window:
@@ -123,13 +146,19 @@ class Window:
         self.request(34, round(offset * 64), round(x * 64), round(y * 64), "")
         return int(self.task.stdout.readline(16))
 
+    def mixed_pane(self, pane, offset):
+        """A second pane shares the same shaped layout without a caret."""
+        self.request(82, round(offset * 64), pane, 0, "")
+        return mixed_geometry(self.task.stdout)
+
     def geometry(self, offset, size):
         """Read the visible part of the active editor in logical points."""
         self.request(36, round(offset * 64), self.anchor, self.focus, "")
         stream = self.task.stdout
         header = stream.readline(384)
         if header == b"-1\n":
-            return None
+            self.request(81, round(offset * 64), self.anchor, self.focus, "")
+            return mixed_geometry(stream)
         values = tuple(map(int, header.split()))
         if not header.endswith(b"\n") or len(values) != 15:
             raise ValueError("Invalid desktop caret response.")

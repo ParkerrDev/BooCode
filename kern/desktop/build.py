@@ -16,6 +16,7 @@ FRAGMENTS = (
     "state",
     "faces",
     "text",
+    "mixed",
     "tree",
     "emit",
     "flex",
@@ -75,6 +76,7 @@ def pack_faces():
     sys.dont_write_bytecode = True
     sys.path.insert(0, os.environ["KERN_TREE"])
     from rune.font.fixture import bank, inter
+    from rune.rtl.capture import DIGEST, FACE
 
     checkout = os.environ.get("P3_RUNE_ROOT")
     if checkout:
@@ -85,7 +87,33 @@ def pack_faces():
     mono = path.read_bytes()
     if sha256(mono).hexdigest() != "47ed5b5fcfe6b3c9228937b05de9c769f5fa55b777d539af0f65172f0a24c90b":
         sys.exit(f"unexpected mono font {path}")
-    return bank([*inter(root), mono])
+    faces = [*inter(root), mono]
+    if FACE.is_file():
+        arabic = FACE.read_bytes()
+        if sha256(arabic).hexdigest() == DIGEST:
+            faces.append(arabic)
+    return bank(faces)
+
+
+def mixed_sources(rune, libraries):
+    # The RTL shaper uses a separate two-face bank. Isolate its mutable
+    # OpenType scratch so a query cannot disturb a cached desktop run.
+    libraries.extend(f'include "rune/{part}.kn"' for part in (
+        "bidi/data", "bidi/rules", "bidi/layout", "rtl/data", "rtl/rules", "rtl/layout",
+        "bidi_hit/rules", "bidi_hit/layout", "rtl_wrap/rules", "rtl_wrap/layout",
+        "rtl_nav/rules", "rtl_nav/layout",
+    ))
+    parts = (
+        "rtl_nav/storage", "bidi/storage", "rtl/scratch", "bidi_hit/storage", "rtl_wrap/storage",
+        "bidi/explicit", "bidi/resolve", "bidi/analyze", "bidi/order",
+        "font/sfnt", "font/cmap", "font/features", "font/position", "font/substitute",
+        "rtl/script", "rtl/glyph", "rtl/mirror", "rtl/components",
+        "bidi_hit/index", "bidi_hit/cursor", "bidi_hit/selection",
+        "rtl_wrap/metrics", "rtl_wrap/runs", "rtl_wrap/paragraph", "rtl_nav/motion",
+    )
+    source = "\n".join((rune/f"{part}.kn").read_text() for part in parts)
+    owned = set(re.findall(r"\b(?:buf|words|var|proc) (font_\w+)", source))
+    return re.sub(r"\bfont_\w+", lambda match: ("m" if match[0] in owned else "")+match[0], source)
 
 
 def styles():
@@ -149,6 +177,10 @@ def source():
     # Kern rejects the vl_prepare parameter named like our global atoms buffer.
     imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))
+    mixed = mixed_sources(rune, libraries)
+    cut = mixed.index("  proc ")
+    body[0] += mixed[:cut]
+    imports.append(mixed[cut:])
     limits = HERE.parent / "limits"
     libraries.append((limits / "records.kn").read_text())
     body[0] += (limits / "storage.kn").read_text()

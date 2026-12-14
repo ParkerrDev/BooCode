@@ -2,6 +2,8 @@
 import atexit
 from contextlib import ExitStack
 from functools import lru_cache
+from hashlib import sha256
+import json
 from math import ceil, pi
 import os
 import re
@@ -99,20 +101,23 @@ def box(ctx, rect, color, radius=0, outline=False):
 
 
 @lru_cache(maxsize=1)
-def field_fonts():
+def field_bank():
     # Rune measures with these exact static faces, even on machines where
     # "Inter" resolves to another family. Keep the font map process-local.
     fonts = PangoCairo.FontMap.new()
     if not hasattr(fonts, "add_font_file"):
-        return PangoCairo.FontMap.get_default()
+        return PangoCairo.FontMap.get_default(), ()
+    digests = []
     with (HERE / "build/desktop.faces").open("rb") as bank, ExitStack() as pending:
-        if bank.read(4) != bytes((4, 0, 0, 0)):
+        count = int.from_bytes(bank.read(4), "little")
+        if count not in (4, 5):
             raise ValueError("Invalid desktop font count.")
-        for _ in range(4):
+        for _ in range(count):
             length = int.from_bytes(bank.read(4), "little")
             data = bank.read(length) if 0 < length <= 4 * 1024 * 1024 else b""
             if not data or len(data) != length:
                 raise ValueError("Invalid desktop font size.")
+            digests.append(sha256(data).hexdigest())
             stream = pending.enter_context(os.fdopen(os.memfd_create("p3-face"), "wb"))
             stream.write(data)
             stream.flush()
@@ -121,7 +126,11 @@ def field_fonts():
             raise ValueError("Invalid desktop font data.")
         # Pango can reopen the file for a different weight or size.
         atexit.register(pending.pop_all().close)
-    return fonts
+    return fonts, tuple(digests)
+
+
+def field_fonts():
+    return field_bank()[0]
 
 
 def field_layout(ctx):
@@ -131,14 +140,63 @@ def field_layout(ctx):
     return line
 
 
+@lru_cache(maxsize=1)
+def mixed_fonts():
+    fonts, digests = field_bank()
+    if len(digests) != 5:
+        return None
+    context = fonts.create_context()
+    faces = []
+    for name, index in (("Noto Sans Arabic", 4), ("Inter", 0)):
+        desc = Pango.FontDescription.from_string(name+" 14px")
+        font = fonts.load_font(context, desc)
+        if not font or font.describe().get_family() != name or not hasattr(font, "get_scaled_font"):
+            return None
+        # Glyph numbers are specific to the actual file selected by the font map.
+        if not hasattr(font, "serialize"):
+            return None
+        description = json.loads(font.serialize().get_data())
+        if description.get("checksum") != digests[index]:
+            return None
+        faces.append(font.get_scaled_font())
+    return tuple(faces)
+
+
+def paint_mixed(ctx, field, x, y, faces, color):
+    # Rune has already shaped the whole field. Preserve its visual order
+    # and the mark offsets within each cluster, even across font changes.
+    y += field.origin
+    for _, left, top, right, bottom in field.boxes:
+        box(ctx, (x+left, y+top, right-left, bottom-top), 0x2F5AA4)
+    ctx.set_source_rgb(*rgb(color))
+    start = 0
+    while start < len(field.glyphs):
+        face = field.glyphs[start][0]
+        end = start+1
+        while end < len(field.glyphs) and field.glyphs[end][0] == face:
+            end += 1
+        ctx.set_scaled_font(faces[face])
+        ctx.show_glyphs([(glyph, x+dx, y+dy) for _, glyph, dx, dy in field.glyphs[start:end]])
+        start = end
+
+
 def paint_field(ctx, node, window, font, painter, color, accent):
     data = node.text.encode()
-    field = window.geometry(painter.offsets.get(node.key, 0), len(data))
+    offset = painter.offsets.get(node.key, 0)
+    if node.key == f"pane-{window.active}/prompt":
+        field = window.geometry(offset, len(data))
+    else:
+        field = window.mixed_pane(int(node.key[5]), offset)
     if field and field.scroll != field.reveal and node.key not in painter.scrolled:
         field = window.geometry(field.reveal, len(data))
     if field is None:
         return False
     x, y, _, _ = node.rect
+    if not field.lines:
+        faces = mixed_fonts()
+        if not faces:
+            return False
+        paint_mixed(ctx, field, x, y, faces, color)
     painter.offsets[node.key] = field.scroll
     painter.native[node.key] = field
     # Rasterize the visible byte spans on Rune's baselines. Pango must
@@ -197,7 +255,10 @@ def run(ctx, n, window, ink, muted, accent, painter):
         attrs = Pango.AttrList()
         attrs.insert(Pango.attr_line_height_new_absolute(22 * Pango.SCALE))
         layout.set_attributes(attrs)
-    if editing and paint_field(ctx, n, window, font, painter, muted if n.face == 0 else ink, accent):
+    other = (n.role == 5 and len(n.text) <= 4096 and re.fullmatch(r"pane-[1-4]/prompt", n.key)
+             and re.search(r"[\u0600-\u06ff]", n.text))
+    if (editing or other) and paint_field(ctx, n, window, font, painter,
+                                         muted if n.face == 0 else ink, accent):
         painter.prompts.append((n, ctx.clip_extents(), layout, y + painter.native[n.key].origin))
         return
     if editing and n.kind == 9:
@@ -284,7 +345,8 @@ class Painter:
             if not (left <= x < right and top <= y < bottom) or node not in window.tree:
                 continue
             offset = self.offsets[node.key]
-            if window.pointer_byte(x, y, offset) >= 0:
+            fallback = node.key not in self.native and re.search(r"[\u0600-\u06ff]", node.text)
+            if not fallback and window.pointer_byte(x, y, offset) >= 0:
                 # Keep both sides of a soft wrap, even at the same byte.
                 return (39 if extend else 38), round(offset * 64), round(x * 64), round(y * 64)
             _, index, trailing = layout.xy_to_index(round((x - node.rect[0]) * Pango.SCALE),
