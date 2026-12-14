@@ -126,6 +126,25 @@ def boundaries(store):
         request(store, ["edit", key], b"\xf0\x90", False)
         request(store, ["edit", key], b"x" * size)
         request(store, ["edit", key], b"x" * size, False)
+    # A producer can leave the pipe open. Reject a known oversize body
+    # immediately and keep the stale-version check ahead of validation.
+    before = image(store)
+    for args, reason in (
+        (["edit", "60"], b"Enter a reply up to 2 MiB"),
+        (["edit", "60", "-1"], b"Message changed on another client"),
+        (["message", "2", "oversize", "user"], b"Message exceeds 2 MiB"),
+    ):
+        with subprocess.Popen([STORE, store, *args], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+            p.stdin.write(b"x" * 2097153)
+            p.stdin.flush()
+            try:
+                status = p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                raise AssertionError(f"{args} waited for EOF after the body limit") from None
+            assert status == 2 and not p.stdout.read() and p.stderr.read().startswith(reason), args
+        assert image(store) == before
 
 
 def wait_for_writer(store, first):

@@ -81,7 +81,10 @@ child and a grandchild. They try every prefix of the first edit record,
 retry after a torn append, reject interior corruption and race six identical
 edits. A blocked writer must see a competing commit made while it waited.
 Prompt and error edits accept up to 131072 bytes, assistant edits up to
-2097152. The test checks both sides of those limits and malformed UTF-8.
+2097152. Edits and message imports read at most 2097153 bytes. The tests
+leave the input pipe open after that byte to check prompt rejection,
+the stale-version error and an unchanged log. They also check both sides
+of the role limits and malformed UTF-8.
 A failed validation leaves even a torn log untouched. Storage failures after
 the append can leave an uncertain commit. The tests simulate truncation.
 Physical power loss remains untested. The writer rejects exhausted signed ids and versions.

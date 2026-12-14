@@ -23,18 +23,25 @@ task(1) {
   include "forms/native/keys.kn"
   include "forms/native/row.kn"
 
-  # Read all of fd into the arena at arena_used. Returns the byte count.
-  proc slurp(fd) {
+  # Stop after the first excess byte when reading a bounded message.
+  proc read_up_to(fd,limit) {
     let start=arena_used;
+    if limit>len(arena)-start { fail("store: input exceeds memory"); }
     var size=0;
     var more=1;
-    while more==1 {
-      if start+size>=len(arena) { fail("store: input exceeds memory"); }
-      let got=read(fd,arena,start+size,len(arena)-start-size);
+    while more==1 && size<limit {
+      let got=read(fd,arena,start+size,limit-size);
       if got==0 { more=0; }
       size=size+got;
     }
     arena_used=start+size;
+    return size;
+  }
+
+  proc slurp(fd) {
+    let space=len(arena)-arena_used;
+    let size=read_up_to(fd,space);
+    if size==space { fail("store: input exceeds memory"); }
     return size;
   }
 
@@ -442,7 +449,7 @@ task(1) {
   # the locked, replayed state before validating text or popping history.
   proc revise_cmd(id,action,expected) {
     var n=0;
-    if action==0 { n=slurp(0); }
+    if action==0 { n=read_up_to(0,2097153); }
     begin_write();
     let m=write_messages();
     let t=write_threads();
@@ -537,7 +544,7 @@ task(1) {
   }
 
   proc message_cmd(thread) {
-    let n=slurp(0);
+    let n=read_up_to(0,2097153);
     if n>2097152 { fail("Message exceeds 2 MiB"); }
     unicode(0,n);
     let size=arg(4,source_key);
