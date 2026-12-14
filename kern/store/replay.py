@@ -154,6 +154,7 @@ def main():
         damaged(store, tables, log_path)
         unchanged(store, log_path)
         answers(store, tables, log_path)
+        readers_wait(store)
         writer(store, tables, log_path)
     for f in failures:
         print("FAIL", f)
@@ -219,6 +220,21 @@ def answers(store, tables, log_path):
         failures.append("threads and find do not see a logged title")
     if '"zzlogged body"' not in history:
         failures.append("messages do not see a logged body")
+
+
+def readers_wait(store):
+    import fcntl
+    import time
+    with open(os.path.join(store, "lock"), "a+b") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        reader = subprocess.Popen([STORE, store, "threads"], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+        time.sleep(0.3)
+        waiting = reader.poll() is None
+        fcntl.flock(held, fcntl.LOCK_UN)
+    out, _ = reader.communicate(timeout=60)
+    if not waiting or reader.returncode != 0 or not out:
+        failures.append("a reader did not wait for the exclusive lock")
 
 
 def payload(transaction):

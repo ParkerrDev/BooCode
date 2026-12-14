@@ -2,20 +2,25 @@
 
 A case line is `NAME COMMAND [ARGUMENT]`. A find argument is hex encoded so
 that any bytes survive the line format. A trailing `!` marks a request the
-Rust store refuses: the Kern store must exit nonzero with no output.
+Rust store refuses: the Kern store must exit nonzero with no output. The
+cases run on a temporary copy of reference/store, because reading takes
+the store's lock file.
 """
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 
 
-def run(store, reference, line):
+def run(store, reference, data, line):
     parts = line.split(" ")
     name, command = parts[0], parts[1]
     refused = parts[-1] == "!"
     if refused:
         parts = parts[:-1]
-    args = [str(reference / "store"), command]
+    args = [data, command]
     if command == "find":
         args.append(bytes.fromhex(parts[2]).decode("utf-8"))
     elif len(parts) > 2:
@@ -41,7 +46,10 @@ def run(store, reference, line):
 def main():
     store, reference = sys.argv[1], pathlib.Path(sys.argv[2])
     lines = (reference / "cases.txt").read_text().splitlines()
-    failures = [f for f in (run(store, reference, line) for line in lines) if f]
+    with tempfile.TemporaryDirectory(dir=os.environ.get("STORE_TMP")) as work:
+        data = os.path.join(work, "store")
+        shutil.copytree(reference / "store", data)
+        failures = [f for f in (run(store, reference, data, line) for line in lines) if f]
     for failure in failures:
         print(failure)
     print(f"store: {len(lines) - len(failures)} of {len(lines)} cases match the rust store")

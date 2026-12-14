@@ -718,6 +718,16 @@ task(1) {
     return 0;
   }
 
+  # Hold DIR/lock shared until the task ends, so a writer or a compaction
+  # cannot change the tables while this task reads them. A directory where
+  # the lock file cannot be made is read without it.
+  proc read_lock() {
+    let n=put(path,put(path,dir_n,"/"),"lock");
+    try let fd=create(path,n,1,384) else { return 0; }
+    try lock(fd,1) else { fail("store: cannot lock the store"); return 2; }
+    return 0;
+  }
+
   # Append the transaction payload read from standard input.
   proc append_cmd() {
     let start=arena_used+12;
@@ -1410,7 +1420,10 @@ task(1) {
     if is(want,c,"table") && argc()==5 { cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
     if is(want,c,"append") && argc()==3 { cmd=6; }
-    if cmd>=1 && cmd<=4 { log_load(); }
+    if cmd>=1 && cmd<=4 {
+      read_lock();
+      log_load();
+    }
     var status=64;
     if cmd==1 { status=threads_cmd(); }
     if cmd==2 { status=messages_cmd(number_arg(3)); }

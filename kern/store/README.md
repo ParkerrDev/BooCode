@@ -17,7 +17,7 @@ from their old SQLite file.
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
 | [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
-| [check](check) | script | Builds store.kn, compares every case with the Rust answers, then runs replay.py |
+| [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py |
 | [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
 
 Answers use the Kern table text format: a header line, one row per line,
@@ -46,6 +46,7 @@ rusqlite code the Rust build uses.
 | Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
 | One-time import of every table | none (new) | the 23 cases above run on the imported tables | |
 | Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
+| Shared reading: every query holds `DIR/lock` shared until it ends | none (Kern's data layer) | `replay.py`: a reader waits while another process holds the lock alone, then answers | 1 |
 | Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Kern's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
 
 Negative controls: a changed expected row fails the check, and a flipped
@@ -91,6 +92,5 @@ uses tag 6.
 ## Next
 
 1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader.
-2. Take `DIR/lock` shared while reading, so a reader never sees a compaction halfway. The writer already holds it alone.
-3. Port the writes with every trigger effect: `Store::edit` (message body, `message_versions`, `bs_sessions`, `context_versions` for the thread and handoff children), the title update in `Store::title`, and the message insert in `history::message`. Extend `store_reference` to apply the same writes in Rust, then compare the answers and every table (import the written SQLite file, compare with `store DIR table NAME 1`).
-4. Compaction, then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.
+2. Port the writes with every trigger effect: `Store::edit` (message body, `message_versions`, `bs_sessions`, `context_versions` for the thread and handoff children), the title update in `Store::title`, and the message insert in `history::message`. Extend `store_reference` to apply the same writes in Rust, then compare the answers and every table (import the written SQLite file, compare with `store DIR table NAME 1`).
+3. Compaction (under the exclusive lock, as `forms/log.md` describes), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.
