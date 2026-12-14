@@ -370,53 +370,76 @@ fn limits_samples(
     Ok(())
 }
 
+/// One sample reply's report: Codex counts reasoning and writes no cache,
+/// the others write cache; `rate` dollars per unit of `scale` when priced.
+fn sample_usage(
+    (harness, model): (&str, &str),
+    scale: u64,
+    rate: Option<f64>,
+) -> [omarchycode::statistics::ModelUsage; 1] {
+    let codex = harness == "codex";
+    let tokens = omarchycode::statistics::Tokens {
+        uncached: scale.saturating_mul(4_100),
+        cached: scale.saturating_mul(52_000),
+        cache_write: if codex {
+            0
+        } else {
+            scale.saturating_mul(2_600)
+        },
+        output: scale.saturating_mul(1_900),
+        reasoning: if codex { scale.saturating_mul(700) } else { 0 },
+    };
+    let size = f64::from(u32::try_from(scale).unwrap_or(0));
+    [omarchycode::statistics::ModelUsage {
+        model: Some(model.into()),
+        tokens: Some(tokens),
+        cost_usd: rate.map(|r: f64| r * size * 0.06),
+    }]
+}
+
 /// One deterministic month of replies as the providers would report them:
 /// Codex without cost, Claude Code and `OpenCode` with it, Brainshell with nothing.
 fn seed_usage(store: &Store, now: i64) -> Result<()> {
-    use omarchycode::statistics::{ModelUsage, Tokens};
     let threads = store.snapshot()?.threads;
     let find = |name: &str| threads.iter().find(|t| t.provider == name).map(|t| t.id);
     let mut seed: u64 = 7;
+    let sources = [
+        ("Codex", "codex", "gpt-5.4", None),
+        ("Claude", "claude", "claude-sonnet-4-6", Some(2.8)),
+        (
+            "OpenCode",
+            "opencode",
+            "anthropic/claude-opus-4-6",
+            Some(11.),
+        ),
+    ];
     for day in 0..30_i64 {
-        for (name, harness, model, rate) in [
-            ("Codex", "codex", "gpt-5.4", None),
-            ("Claude", "claude", "claude-sonnet-4-6", Some(2.8)),
-            ("OpenCode", "opencode", "anthropic/claude-opus-4-6", Some(11.)),
-        ] {
+        for (name, harness, model, rate) in sources {
             seed = seed
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
-            let quiet = seed.wrapping_shr(60) < 4 && harness != "codex";
+            let quiet = seed.wrapping_shr(61) == 0 && harness != "codex";
             let Some(thread) = find(name).filter(|_| !quiet) else {
                 continue;
             };
             let scale = (seed.wrapping_shr(40) % 9).saturating_add(3);
-            let codex = harness == "codex";
-            let tokens = Tokens {
-                uncached: scale.saturating_mul(4_100),
-                cached: scale.saturating_mul(52_000),
-                cache_write: if codex { 0 } else { scale.saturating_mul(2_600) },
-                output: scale.saturating_mul(1_900),
-                reasoning: if codex { scale.saturating_mul(700) } else { 0 },
-            };
-            let size = f64::from(u32::try_from(scale).unwrap_or(0));
-            let rows = [ModelUsage {
-                model: Some(model.into()),
-                tokens: Some(tokens),
-                cost_usd: rate.map(|r: f64| r * size * 0.06),
-            }];
+            let rows = sample_usage((harness, model), scale, rate);
             let at = now
                 .saturating_sub(day.saturating_mul(86_400))
                 .saturating_sub(i64::try_from(seed % 30_000).unwrap_or(0));
-            let first = codex.then(|| omarchycode::FirstRequest {
-                tokens: u64::try_from(day).unwrap_or(0).saturating_mul(310).saturating_add(14_000),
+            let first = (harness == "codex").then(|| omarchycode::FirstRequest {
+                tokens: u64::try_from(day)
+                    .unwrap_or(0)
+                    .saturating_mul(310)
+                    .saturating_add(14_000),
                 lean: day % 2 == 0,
             });
             store.record_reply((thread, "Done"), (harness, at), &rows, first)?;
         }
     }
     let shell = store.thread(1, "Brainshell", None)?;
-    store.record_reply((shell, "Done"), ("bs", now.saturating_sub(3_600)), &[], None)?;
+    let hour_ago = now.saturating_sub(3_600);
+    store.record_reply((shell, "Done"), ("bs", hour_ago), &[], None)?;
     Ok(())
 }
 
@@ -449,6 +472,15 @@ fn statistics_samples(
     capture(rt, "usage-tokens", 1420, 1400)?;
     click(rt, "usage-metric-cost")?;
     capture(rt, "usage-cost", 1420, 1400)?;
+    let (x, y) = rt.find("usage-chart-28").context("Missing chart period")?;
+    rt.pointer_move(x, y);
+    for _ in 0..30 {
+        rt.frame(0.05);
+    }
+    capture(rt, "usage-chart-hover", 1420, 1400)?;
+    click(rt, "usage-model-1")?;
+    capture(rt, "usage-model", 1420, 1400)?;
+    click(rt, "usage-model-1")?;
     click(rt, "usage-breakdown-day")?;
     click(rt, "usage-range-7-days")?;
     crate::check::wait_until(rt, |s| s.accounts.statistics.ready())?;
