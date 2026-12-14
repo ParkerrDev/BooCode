@@ -331,8 +331,8 @@ graphemes. Backspace can remove a single combining mark. The desktop
 allocates the field buffer to match its 1 MiB text arena so scanning
 never starts partway through a long grapheme. `grapheme_test.py` compares
 six live keyboard actions at 228 carets with the Rust capture, including
-the selection, removed bytes and surviving text. Visual bidi movement,
-IME and submit remain open.
+the selection, removed bytes and surviving text. Visual bidi movement remains open. See [input method composition](#input-method-composition)
+and [sending a prompt](#sending-a-prompt) for the writable workspace.
 Each request accepts up to 256 events, with separate 1 MiB limits on the
 arena including intermediate drafts and on the buffered snapshot stream.
 
@@ -450,6 +450,23 @@ asks you to try again at the current selection.
 
 ### Input method composition
 
+The [GTK adapter](gtk_ime.py) connects the focused workspace composer
+to the system input method. Compose a character or choose a candidate
+as usual. During composition, Enter goes to the input method. Press it
+again after the mark disappears to send. Escape, Ctrl+Z and Ctrl+Shift+Z
+cancel a mark without changing the saved draft. Moving focus, selecting
+with the pointer, changing layout or closing the editor cancels the
+mark too. Only committed text counts as an edit for private recovery.
+
+The host filters both key presses and releases. It retains the original
+key event while the workspace worker is busy. A commit can follow the
+end of preedit during the same event. The host retires the old context
+before reset and ignores late signals. Polls keep running during
+composition and transcript replacements wait for the mark to finish.
+Detached pages use the existing keyboard handling. Surrounding text,
+reconversion, platform clause lists and external candidate services
+still need integration checks.
+
 [Composition](ime.py) is a synchronous adapter for the active composer
 in a writable workspace. Use it on the same serialized stream as the
 other window commands. The platform owns the input context and focus.
@@ -522,7 +539,7 @@ suffix advances the caret to the end of the joined grapheme, including
 on redo. This is stricter than Rune's scalar offsets. Losing focus
 cancels here even where Rune would finish by committing. The adapter
 does not implement surrounding text, reconversion, platform clause lists,
-secure fields, detached pages or platform key filtering.
+secure fields or detached pages. The GTK host owns key filtering.
 
 [The capture](ime_reference.py) compiles the locked Rune `30b9bd6`
 TextEdit and its runtime caret function without a window. [The replay](ime_test.py)
@@ -815,9 +832,25 @@ journal and compares all bytes. Run the adapter check separately with
 
 ### Local workspace
 
-Use `kern/desktop/window.py --workspace DIR` for local pane changes.
-Start with a disposable copy of the imported store. It needs a saved
-order of one to four threads. If the copy has no saved order, pick an ID
+To start with a local folder, choose a new workspace path under an
+existing, trusted directory. Keep it separate from the project folders
+and the private recovery directory. After building the desktop, run
+
+```sh
+kern/desktop/window.py --new-workspace /absolute/path/to/new-store
+```
+
+Fill in the [project form](#new-local-project) and press Ctrl+Enter.
+The window renders the proposed first pane before creating the store.
+Cancel leaves the path unused. Initialization creates an idle Codex
+thread without contacting a provider. Optional recovery and delivery
+start after the store commits. If either fails, reopen the existing
+store after correcting the options. See [first workspace](../projects/README.md#first-workspace)
+for interrupted creation and recovery.
+
+Reopen with `kern/desktop/window.py --workspace DIR`. This also works
+with a disposable copy of an imported store. It needs a saved order
+of one to four threads. If the copy has no saved order, pick an ID
 from `kern/desktop/build/store DIR threads` and run
 `kern/desktop/build/store DIR save-layout ID`. Opening a window alone
 does not change the order. The sidebar also shows up to six other
@@ -900,8 +933,9 @@ The host separately checks thread, project, parent and pane.
 
 This path supports top-level text turns up to 128 KiB with explicit
 Claude, Codex or Grok executables. The watcher timeout is 60 seconds.
-Custom profile launches, attachments, live incremental transcript updates
-and queue reordering in GTK remain open. The private files are unencrypted.
+[In-progress assistant text](#in-progress-assistant-text) appears in
+the sending pane when the provider supplies it. Custom profile launches,
+attachments, tool activity and queue reordering in GTK remain open. The private files are unencrypted.
 Run `bin/guard kern/desktop/check` to exercise the transport and the
 [desktop schedule](outbox_test.py) on disposable tables.
 
@@ -1219,7 +1253,8 @@ The paint check covers clicks after scrolling, clipping, multibyte text,
 Shift-click across a newline, invalid offsets and selection replacement.
 A separate GTK 4 check on an isolated Wayland desk exercised pane focus,
 typing, multiline placement, a click after `é`, scrolling and zoom with
-draft retention. IME composition and pixel parity remain unverified.
+draft retention. See [composition checks](#input-method-composition).
+Pixel parity remains unverified.
 
 ## Native pointer geometry
 
@@ -1317,7 +1352,7 @@ Scrolling by hand suppresses reveal until the next edit or caret move.
 Pango handles the entire field if the native query declines the layout.
 Shaping still covers the whole field, with the same draft, script and
 long-input limits as query 34. One left-to-right selection interval per
-line is supported. IME, bidi, multiple carets and pixel parity remain open.
+line is supported. Bidi, multiple carets and pixel parity remain open.
 
 ## Shared Rune layout
 
@@ -1377,8 +1412,15 @@ cover excess and duplicate rows, invalid pane, wrong thread and bad flags.
 ### In-progress assistant text
 
 The [preview adapter](preview.py) and renderer handle a single active
-turn per visible or hidden pane. The watcher and GTK event loop still
-need to supply the deltas. The adapter never starts or stops a job.
+turn per visible or hidden pane. The GTK [schedule](outbox.py) opts
+into [watcher previews](../watch/README.md#live-assistant-preview).
+Each accepted turn binds to the saved prompt after a transcript refresh.
+The worker supplies a cumulative prefix. The UI sends only the new bytes
+to the renderer and can replay the prefix after a verified reload.
+A blocked pipe, 512 records or 64 KiB ends preview collection. The final
+saved reply replaces the preview even if their text differs.
+
+Other hosts can use the same adapter. It never starts or stops a job.
 
 1. On the serialized worker, call `Preview.accept(outbox, editor, update)`
    after a poll returns an accepted update. Use the exact object returned

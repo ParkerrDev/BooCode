@@ -14,6 +14,8 @@ A request contains two little-endian u32 byte lengths followed by UTF-8 name and
 
 ## First workspace
 
+The [desktop](../desktop/README.md#local-workspace) uses this protocol for `window.py --new-workspace DIR`. Use `--workspace DIR` on subsequent launches. The workspace path is separate from the folder paths entered in the form.
+
 For `init`, supply a new absolute UTF-8 directory name, up to 4026 bytes to leave room for table filenames. Use ordinary components without links, repeated slashes, dot components or a trailing slash. The parent must exist and remain trusted throughout the operation. Like other native store commands, this assumes Linux with procfs and local filesystem locking and sync. Keep the workspace separate from the project roots. The task checks resolved roots, their identities and the destination before preview and again before creation. It holds the parent open across the preview and refuses a changed parent. The task never creates a missing parent or reuses an existing workspace, empty directory, file or dangling link.
 
 The reply is a little-endian u32 byte count and that many desktop-view bytes. Keep stdin open. Render the preview, send the single byte 0x01 only on acceptance and wait for exit 0 before using DIR. EOF, a different byte or termination before acknowledgement leaves no directory. Multiple callers can preview the same name. Only one can win the exclusive directory creation. A rejected or uncertain attempt must never delete the destination.

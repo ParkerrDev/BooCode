@@ -88,6 +88,8 @@ fall back to an unbound invocation for the same job.
 
 ## Live assistant preview
 
+The [writable desktop](../desktop/README.md#in-progress-assistant-text) enables this channel for explicitly configured delivery. A transcript refresh checks the current thread, turn and ticket again before replaying any cached text in the new renderer.
+
 For the [delivery worker](../desktop/delivery.py), pass `preview=True`
 to `Delivery` to opt in. Keep polling as usual. After the watcher and
 `send-resolve` agree on a turn and the controller accepts it, a subsequent
