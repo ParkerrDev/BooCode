@@ -86,14 +86,14 @@
         if providers<=64 { totals[providers].source=row; }
       }
       providerRow(k,row);
-      if cl[cell(usageTable,5,row)]>=0 && models<=256 {
-        if models==0 || compareName(lastModel,row,3)!=0 || compareName(lastModel,row,2)!=0 {
-          models=models+1;
-          if models<=256 { totals[64+models].source=row; }
+      if cl[cell(usageTable,5,row)]>=0 && modelCount<=256 {
+        if modelCount==0 || compareName(lastModel,row,3)!=0 || compareName(lastModel,row,2)!=0 {
+          modelCount=modelCount+1;
+          if modelCount<=256 { totals[64+modelCount].source=row; }
           lastMessage=-1;
         }
-        if models<=256 {
-          let g=64+models;
+        if modelCount<=256 {
+          let g=64+modelCount;
           if messageIndex[k]!=lastMessage { totals[g].replies=totals[g].replies+1; }
           addUsage(g,row);
           lastMessage=messageIndex[k];
@@ -104,7 +104,7 @@
       i=i+1;
     }
     if providers>64 { providers=64; }
-    if models>256 { models=256; }
+    if modelCount>256 { modelCount=256; }
     return 0;
   }
 
@@ -130,14 +130,14 @@
     return 0;
   }
 
-  proc cost(g) {
+  proc groupCost(g) {
     if totals[g].priced==0 || (g>0 && totals[g].cost>=4294967296000000) { return -1; }
     return totals[g].cost;
   }
 
   proc higher(a,b) {
     if totals[a].processed>totals[b].processed { return 1; }
-    if a>64 && totals[a].processed==totals[b].processed && cost(a)>0 && cost(a)>cost(b) { return 1; }
+    if a>64 && totals[a].processed==totals[b].processed && groupCost(a)>0 && groupCost(a)>groupCost(b) { return 1; }
     return 0;
   }
 
