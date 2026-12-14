@@ -18,6 +18,7 @@ mod checks;
 mod links;
 mod names;
 mod prefs;
+mod providers;
 mod quotes;
 use cases::{Cases, Rule, malformed, sample};
 
@@ -104,6 +105,7 @@ fn main() -> Result<()> {
     pieces.extend(checks::pieces());
     pieces.extend(prefs::pieces());
     pieces.extend(quotes::pieces());
+    pieces.extend(providers::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);
