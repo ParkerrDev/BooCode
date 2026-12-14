@@ -4,8 +4,8 @@
 # Rust behavior changes on purpose. With --check, only compare in a fresh
 # directory. Never point this at real user data.
 set -euo pipefail
-if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-receipts && $1 != --check-harness ]]; then
-  echo "usage: kern/store/refresh [--check|--check-receipts|--check-harness]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-receipts && $1 != --check-harness && $1 != --check-incidents ]]; then
+  echo "usage: kern/store/refresh [--check|--check-receipts|--check-harness|--check-incidents]" >&2
   exit 64
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,6 +17,18 @@ cd "$root"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
 mkdir -p "$work/project" "$work/home" "$work/reference/receipts"
+if [[ ${1:-} != --check-receipts && ${1:-} != --check-harness ]]; then
+  bin/guard cargo build --locked --example store_reference_incidents
+  incident_tool="$CARGO_TARGET_DIR/debug/examples/store_reference_incidents"
+  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+    "$incident_tool") > "$work/reference/incidents.txt"
+  "$incident_tool" alphanumeric > "$work/alnum"
+  sed -n '/^table incident_write_alnum {$/,/^}$/p' "$here/store.kn" | cmp "$work/alnum" -
+  if [[ ${1:-} == --check-incidents ]]; then
+    cmp "$here/reference/incidents.txt" "$work/reference/incidents.txt"
+    exit 0
+  fi
+fi
 if [[ ${1:-} != --check-receipts ]]; then
   bin/guard cargo build --locked --example store_reference_harness --example store_import
   mkdir "$work/reference/harness"
