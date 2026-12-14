@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Rebuild the synthetic SQLite store with the Rust code, freeze the Rust
+# store's answers and import the store into Kern tables. Run only when the
+# Rust behavior changes on purpose. Never point this at real user data.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/store-refresh.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$root"
+bin/guard cargo build --example store_reference --example store_import
+mkdir -p "$work/project" "$work/home"
+(cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+  "$root/target/debug/examples/store_reference" "$work/data" "$work/reference")
+"$root/target/debug/examples/store_import" "$work/data/state.db" "$work/reference/store"
+rm -rf "$here/reference"
+mv "$work/reference" "$here/reference"
+echo "refreshed $(wc -l < "$here/reference/cases.txt") cases and $(ls "$here/reference/store" | wc -l) tables"

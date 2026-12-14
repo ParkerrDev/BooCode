@@ -1,0 +1,82 @@
+# Store
+
+The thread store and history in Kern. The Rust store (`src/store.rs`,
+`src/schema.sql`, `src/history*`, `src/recovery*`) stays the reference.
+
+## Design
+
+P3's data moves from SQLite into Kern's own data layer: one [KTB1 binary
+table](https://github.com/ParkerrDev/kern/blob/master/forms/storage.md) per
+table, read and written by native Kern tasks. Kern does not bind SQLite and
+does not read the SQLite file format. Existing users get a one-time import
+from their old SQLite file.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| [store.kn](store.kn) | Kern task | Reads the KTB1 tables of a store directory and answers the store's queries as Kern table bodies |
+| [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
+| [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
+| [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
+| [check](check) | script | Builds store.kn and compares every case with the Rust answers |
+
+Answers use the Kern table text format: a header line, one row per line,
+text in JSON string syntax (the same escapes as serde_json), `~` for null
+and 0 or 1 for booleans.
+
+### How the earlier options were dropped
+
+The first brief asked to measure binding SQLite through a native adapter
+against a Kern reader and writer of the SQLite file format. Before any
+prototype was built Parker set the direction: Kern replaces SQLite, JSON,
+CSV and TOON with its own data layer, so neither option is built. The
+reasons that already showed up in the survey still matter for the import:
+the schema has 87 tables, 25 indexes, 7 triggers (one calls a function
+defined in Rust), 82 foreign keys and 50 CHECK constraints, and the store
+runs in WAL mode. A Kern writer of the SQLite format would have had to
+reproduce all of that. The import reads SQLite once, through the same
+rusqlite code the Rust build uses.
+
+## Ported pieces
+
+| Piece | Rust source | Check | Cases |
+| --- | --- | --- | --- |
+| Thread list (snapshot threads: newest 4096 plus panes, model, folder, effort, fast tier, newest pull link) | `Store::snapshot` in `src/store.rs` | `check` case `threads` | 1 |
+| One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
+| Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
+| One-time import of every table | none (new) | the 23 cases above run on the imported tables | |
+
+Negative controls: a changed expected row fails the check, and a flipped
+byte in a table file is refused with `ktb: table checksum mismatch`.
+
+## Measurements
+
+Synthetic store: 60 threads, 1,188 messages, 87 tables.
+
+| | Size |
+| --- | ---: |
+| SQLite `state.db` after a WAL checkpoint | 892,928 bytes |
+| KTB1 tables, 87 files | 81,052 bytes |
+| Native store executable | 41,432 bytes |
+
+Kern store, x86-64 Linux, 20 runs each including process start:
+`threads` 0.44 ms median, `messages 13` 1.06 ms, `find needle` 1.07 ms.
+
+The KTB1 encoder in `store_import` matches Kern's Python reference
+encoder byte for byte on the 86 tables it can read; the 87th uses the new
+bytes tag.
+
+## Kern gaps
+
+| Gap | Status |
+| --- | --- |
+| KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | The importer writes tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits). store.kn reads both. Kern's spec and Python codec still need them |
+| No native KTB1 reader: KTB1 was read only by the Python forms reader | store.kn carries a native reader (CRC, varints, all integer tags, text dictionary with duplicate detection, strict UTF-8, presence bitmaps). To move into Kern as a general utility with differential tests against the Python reader |
+| No source inclusion: a Kern task cannot share procedures with another file | The reader lives inside store.kn for now |
+| No file creation, fsync, rename, truncate or locking in tasks | Needed for durable writes; next Kern change |
+| Task procedure calls used as statements must return 0, and `entries`, `utf8`, `bytes`, `in`, `fold` are reserved words | Learned while porting; not defects |
+
+## Next
+
+1. Move the native KTB1 reader into Kern as a general feature with tests against the Python reader, plus tags 6 and 7 in the spec and Python codec.
+2. Add durable file operations to Kern tasks and a crash-safe table log for appends and updates.
+3. Port the writes (append a message, rename, delete), then schema changes, history search and recovery, each against Rust results on the same inputs, including corrupt and locked stores.

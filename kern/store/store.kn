@@ -1,0 +1,896 @@
+# P3's thread store over Kern tables. Each table is one KTB1 file in the
+# store directory. Usage: store DIR threads | messages ID | find TEXT
+# Answers are Kern table bodies: text in JSON string syntax, ~ for null.
+task(1) {
+  # ---- Native KTB1 reader (general; see README) ----
+  # File images sit back to back in the arena. Text cells point into them.
+  buf arena[167772160];
+  var arena_used;
+  words cv[6291456];
+  words cl[6291456];
+  var cells_used;
+  words crct:u64[256];
+  words col_tag[1024];
+  words col_cells[1024];
+  words col_name[1024];
+  words col_name_n[1024];
+  var cols_used;
+  words tab_rows[64];
+  words tab_first[64];
+  words tab_width[64];
+  var tabs_used;
+  words dict_off[4194304];
+  words dict_len[4194304];
+  words dict_next[4194304];
+  words hash_head[8388608];
+  var pos;
+  var lim;
+  buf path[4352];
+  var dir_n;
+  buf want[64];
+  buf out[65536];
+  var out_n;
+
+  # ---- Store state ----
+  buf query[1024];
+  var query_n;
+  words flags[4194304];
+  words picks[4194304];
+
+  proc crc_init() {
+    var n=0;
+    while n<256 {
+      var c=u64(n);
+      var k=0;
+      while k<8 {
+        if bit(c,1u)==1u { c=bxor(3988292384u,shr(c,1)); } else { c=shr(c,1); }
+        k=k+1;
+      }
+      crct[n]=c;
+      n=n+1;
+    }
+    return 0;
+  }
+
+  proc crc(start,n):u64 {
+    var c=4294967295u;
+    var i=start;
+    let stop=start+n;
+    while i<stop {
+      c=bxor(crct[i64(bit(bxor(c,u64(arena[i])),255u))],shr(c,8));
+      i=i+1;
+    }
+    return bxor(c,4294967295u);
+  }
+
+  proc take_byte() {
+    if pos>=lim { fail("ktb: truncated column data"); }
+    let b=arena[pos];
+    pos=pos+1;
+    return b;
+  }
+
+  proc uvar():u64 {
+    let b0=take_byte();
+    if b0<128 { return u64(b0); }
+    var value=u64(b0-128);
+    var shift=7;
+    while shift<64 {
+      let b=take_byte();
+      if shift==63 && b>1 { fail("ktb: integer exceeds 64 bits"); }
+      value=bor(value,shl(u64(bit(b,127)),shift));
+      if b<128 {
+        if b==0 { fail("ktb: nonminimal integer"); }
+        return value;
+      }
+      shift=shift+7;
+    }
+    fail("ktb: unterminated integer");
+    return 0u;
+  }
+
+  proc uvar_i() {
+    let u=uvar();
+    if u>9223372036854775807u { fail("ktb: count exceeds i64"); }
+    return i64(u);
+  }
+
+  proc svar() {
+    let u=uvar();
+    return bitcast_i64(bxor(shr(u,1),wrap_sub(0u,bit(u,1u))));
+  }
+
+  proc add_checked(a,d) {
+    if d>0 && a>9223372036854775807-d { fail("ktb: delta exceeds i64"); }
+    if d<0 && a<-9223372036854775807-1-d { fail("ktb: delta exceeds i64"); }
+    return a+d;
+  }
+
+  proc plain(first,count) {
+    var i=0;
+    while i<count {
+      cv[first+i]=svar();
+      cl[first+i]=0;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc fixed(first,count) {
+    if count>(lim-pos)/8 { fail("ktb: truncated column data"); }
+    var i=0;
+    while i<count {
+      cv[first+i]=bitcast_i64(load64(arena,pos+8*i));
+      cl[first+i]=0;
+      i=i+1;
+    }
+    pos=pos+8*count;
+    return 0;
+  }
+
+  proc delta(first,count) {
+    if count<2 { fail("ktb: delta columns need at least two values"); }
+    var base=svar();
+    cv[first]=base;
+    cl[first]=0;
+    var i=1;
+    while i<count {
+      base=add_checked(base,svar());
+      cv[first+i]=base;
+      cl[first+i]=0;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc runs(first,count) {
+    if count<2 { fail("ktb: delta columns need at least two values"); }
+    var base=svar();
+    cv[first]=base;
+    cl[first]=0;
+    var filled=1;
+    var previous=0;
+    var started=0;
+    while filled<count {
+      let length=uvar_i();
+      if length<1 || length>count-filled { fail("ktb: invalid delta run length"); }
+      let step=svar();
+      if started==1 && previous==step { fail("ktb: split delta run"); }
+      var j=0;
+      while j<length {
+        base=add_checked(base,step);
+        cv[first+filled]=base;
+        cl[first+filled]=0;
+        filled=filled+1;
+        j=j+1;
+      }
+      previous=step;
+      started=1;
+    }
+    return 0;
+  }
+
+  # Strict UTF-8 without NUL, as Python's decoder and the table rules accept.
+  proc unicode(off,n) {
+    var i=off;
+    let stop=off+n;
+    while i<stop {
+      let b=arena[i];
+      var extra=0;
+      var low=128;
+      var high=191;
+      if b==0 { fail("ktb: duplicate literal or NUL in text"); }
+      if b>=128 {
+        if b>=194 && b<=223 { extra=1; }
+        if b==224 { extra=2; low=160; }
+        if b>=225 && b<=236 { extra=2; }
+        if b==237 { extra=2; high=159; }
+        if b>=238 && b<=239 { extra=2; }
+        if b==240 { extra=3; low=144; }
+        if b>=241 && b<=243 { extra=3; }
+        if b==244 { extra=3; high=143; }
+        if extra==0 || i+extra>=stop { fail("ktb: malformed UTF-8"); }
+        let c=arena[i+1];
+        if c<low || c>high { fail("ktb: malformed UTF-8"); }
+        var j=2;
+        while j<=extra {
+          let d=arena[i+j];
+          if d<128 || d>191 { fail("ktb: malformed UTF-8"); }
+          j=j+1;
+        }
+      }
+      i=i+1+extra;
+    }
+    return 0;
+  }
+
+  proc slot(off,n,size) {
+    var h=14695981039346656037u;
+    var i=off;
+    let stop=off+n;
+    while i<stop {
+      h=wrap_mul(bxor(h,u64(arena[i])),1099511628211u);
+      i=i+1;
+    }
+    return i64(bit(h,u64(size-1)));
+  }
+
+  proc literals(first,count,text) {
+    var size=16;
+    while size<2*count { size=size*2; }
+    if size>len(hash_head) || count>len(dict_off) { fail("ktb: column exceeds reader capacity"); }
+    var z=0;
+    while z<size { hash_head[z]=0; z=z+1; }
+    var known=0;
+    var i=0;
+    while i<count {
+      let token=uvar_i();
+      let index=token/2;
+      if token%2==1 {
+        if index>=known { fail("ktb: missing text reference"); }
+        cv[first+i]=dict_off[index];
+        cl[first+i]=dict_len[index];
+      } else {
+        if index>lim-pos { fail("ktb: truncated column data"); }
+        let off=pos;
+        if text==1 { unicode(off,index); }
+        let s=slot(off,index,size);
+        var e=hash_head[s]-1;
+        while e>=0 {
+          if dict_len[e]==index && cmpbytes(arena,dict_off[e],arena,off,index)==0 {
+            fail("ktb: duplicate literal or NUL in text");
+          }
+          e=dict_next[e]-1;
+        }
+        dict_off[known]=off;
+        dict_len[known]=index;
+        dict_next[known]=hash_head[s];
+        hash_head[s]=known+1;
+        known=known+1;
+        cv[first+i]=off;
+        cl[first+i]=index;
+        pos=pos+index;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Move the packed present values to their rows, from the end backward.
+  proc spread(first,rows,present,bitmap) {
+    var j=present-1;
+    var i=rows-1;
+    while i>=0 {
+      if bit(shr(arena[bitmap+i/8],i%8),1)==1 {
+        cv[first+i]=cv[first+j];
+        cl[first+i]=cl[first+j];
+        j=j-1;
+      } else {
+        cv[first+i]=0;
+        cl[first+i]=-1;
+      }
+      i=i-1;
+    }
+    return 0;
+  }
+
+  proc column_name(t,k) {
+    let n=take_byte();
+    if n<1 || n>64 || n>lim-pos { fail("ktb: invalid or duplicate column name"); }
+    let at=pos;
+    var i=0;
+    while i<n {
+      let b=arena[at+i];
+      let lower=b>=97 && b<=122;
+      if i==0 && !lower { fail("ktb: invalid or duplicate column name"); }
+      if !lower && !(b>=48 && b<=57) && b!=95 { fail("ktb: invalid or duplicate column name"); }
+      i=i+1;
+    }
+    var c=tab_first[t];
+    while c<k {
+      if col_name_n[c]==n && cmpbytes(arena,col_name[c],arena,at,n)==0 {
+        fail("ktb: invalid or duplicate column name");
+      }
+      c=c+1;
+    }
+    col_name[k]=at;
+    col_name_n[k]=n;
+    pos=at+n;
+    return 0;
+  }
+
+  proc presence(rows) {
+    let nb=(rows+7)/8;
+    if nb>lim-pos { fail("ktb: truncated column data"); }
+    if rows%8!=0 && shr(arena[pos+nb-1],rows%8)!=0 { fail("ktb: nonzero bitmap padding"); }
+    var count=0;
+    var i=0;
+    while i<nb {
+      var b=arena[pos+i];
+      while b!=0 {
+        count=count+bit(b,1);
+        b=shr(b,1);
+      }
+      i=i+1;
+    }
+    if count==0 || count==rows { fail("ktb: redundant presence bitmap"); }
+    pos=pos+nb;
+    return count;
+  }
+
+  proc column(t,k,rows) {
+    column_name(t,k);
+    let first=col_cells[k];
+    let tag=take_byte();
+    var i=0;
+    if tag==0 {
+      col_tag[k]=0;
+      while i<rows { cv[first+i]=0; cl[first+i]=-1; i=i+1; }
+      return 0;
+    }
+    let mode=bit(tag,127);
+    if mode<1 || mode>7 || rows==0 { fail("ktb: invalid column tag"); }
+    var present=rows;
+    let bitmap=pos;
+    if tag>=128 { present=presence(rows); }
+    if mode==1 { plain(first,present); col_tag[k]=1; }
+    if mode==3 { fixed(first,present); col_tag[k]=1; }
+    if mode==4 { delta(first,present); col_tag[k]=1; }
+    if mode==5 { runs(first,present); col_tag[k]=1; }
+    if mode==2 { literals(first,present,1); col_tag[k]=2; }
+    if mode==6 { literals(first,present,0); col_tag[k]=6; }
+    if mode==7 { fixed(first,present); col_tag[k]=7; }
+    if tag>=128 { spread(first,rows,present,bitmap); }
+    return 0;
+  }
+
+  proc parse(start,size) {
+    if size<13 { fail("ktb: invalid file size"); }
+    let end=start+size-4;
+    if i64(crc(start,size-4))!=load32(arena,end) { fail("ktb: table checksum mismatch"); }
+    pos=start;
+    lim=end;
+    if take_byte()!=75 || take_byte()!=84 || take_byte()!=66 || take_byte()!=49 {
+      fail("ktb: unsupported table version");
+    }
+    let width=take_byte();
+    let rows=uvar_i();
+    if width<1 || width>64 || rows>16777216 { fail("ktb: invalid table dimensions"); }
+    if tabs_used>=len(tab_rows) || cols_used+width>len(col_tag) || cells_used+width*rows>len(cv) {
+      fail("ktb: tables exceed reader capacity");
+    }
+    let t=tabs_used;
+    tabs_used=t+1;
+    tab_rows[t]=rows;
+    tab_first[t]=cols_used;
+    tab_width[t]=width;
+    var c=0;
+    while c<width {
+      let k=cols_used;
+      cols_used=k+1;
+      col_cells[k]=cells_used;
+      cells_used=cells_used+rows;
+      column(t,k,rows);
+      c=c+1;
+    }
+    if pos!=lim { fail("ktb: trailing table data"); }
+    return t;
+  }
+
+  # Load DIR/<name>.ktb where path[0..n) already holds the full path.
+  proc load(n) {
+    try let fd=open(path,n) else { fail("store: cannot open a table file"); return 2; }
+    let start=arena_used;
+    var size=0;
+    var more=1;
+    while more==1 {
+      if start+size>=len(arena) { fail("store: tables exceed memory"); }
+      let got=read(fd,arena,start+size,len(arena)-start-size);
+      if got==0 { more=0; }
+      size=size+got;
+    }
+    close(fd);
+    arena_used=start+size;
+    return parse(start,size);
+  }
+
+  # Column index by the name in want[0..n).
+  proc need(t,n) {
+    var c=0;
+    while c<tab_width[t] {
+      let k=tab_first[t]+c;
+      if col_name_n[k]==n && cmpbytes(arena,col_name[k],want,0,n)==0 { return k; }
+      c=c+1;
+    }
+    fail("store: table lacks a required column");
+    return -1;
+  }
+
+  proc need_int(t,n) {
+    let k=need(t,n);
+    if col_tag[k]!=1 && col_tag[k]!=0 { fail("store: expected an integer column"); }
+    return k;
+  }
+
+  proc need_text(t,n) {
+    let k=need(t,n);
+    if col_tag[k]!=2 && col_tag[k]!=0 { fail("store: expected a text column"); }
+    return k;
+  }
+
+  # A key column must hold present integers in strictly increasing order.
+  proc keyed(t,k) {
+    let first=col_cells[k];
+    var i=0;
+    while i<tab_rows[t] {
+      if cl[first+i]<0 { fail("store: null key"); }
+      if i>0 && cv[first+i]<=cv[first+i-1] { fail("store: keys out of order"); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc find_key(t,k,key) {
+    let first=col_cells[k];
+    var low=0;
+    var high=tab_rows[t];
+    while low<high {
+      let mid=low+(high-low)/2;
+      let v=cv[first+mid];
+      if v==key { return mid; }
+      if v<key { low=mid+1; } else { high=mid; }
+    }
+    return -1;
+  }
+
+  # ---- Output in Kern table syntax ----
+  proc flush() {
+    if out_n>0 { write(1,out,0,out_n); }
+    out_n=0;
+    return 0;
+  }
+
+  proc room(n) {
+    if out_n+n>len(out) { flush(); }
+    return 0;
+  }
+
+  proc emit(b) {
+    room(1);
+    out[out_n]=b;
+    out_n=out_n+1;
+    return 0;
+  }
+
+  proc emit_int(x) {
+    room(24);
+    out_n=putnum(out,out_n,x);
+    return 0;
+  }
+
+  proc hex(d) {
+    if d<10 { return 48+d; }
+    return 87+d;
+  }
+
+  # JSON string syntax with serde_json's escapes.
+  proc emit_text(off,n) {
+    room(2);
+    out[out_n]=34;
+    out_n=out_n+1;
+    var i=off;
+    let stop=off+n;
+    while i<stop {
+      let b=arena[i];
+      room(6);
+      if b==34 || b==92 {
+        out[out_n]=92; out[out_n+1]=b; out_n=out_n+2;
+      } else {
+        if b>=32 {
+          out[out_n]=b; out_n=out_n+1;
+        } else {
+          out[out_n]=92;
+          var e=0;
+          if b==8 { e=98; }
+          if b==9 { e=116; }
+          if b==10 { e=110; }
+          if b==12 { e=102; }
+          if b==13 { e=114; }
+          if e!=0 {
+            out[out_n+1]=e; out_n=out_n+2;
+          } else {
+            out[out_n+1]=117; out[out_n+2]=48; out[out_n+3]=48;
+            out[out_n+4]=hex(b/16); out[out_n+5]=hex(b%16);
+            out_n=out_n+6;
+          }
+        }
+      }
+      i=i+1;
+    }
+    emit(34);
+    return 0;
+  }
+
+  proc emit_cell_text(k,row) {
+    let at=col_cells[k]+row;
+    if cl[at]<0 { emit(126); return 0; }
+    emit_text(cv[at],cl[at]);
+    return 0;
+  }
+
+  proc emit_cell_int(k,row) {
+    let at=col_cells[k]+row;
+    if cl[at]<0 { emit(126); return 0; }
+    emit_int(cv[at]);
+    return 0;
+  }
+
+  # ---- P3 store ----
+  proc threads_table() { return load(put(path,put(path,dir_n,"/"),"threads.ktb")); }
+  proc projects_table() { return load(put(path,put(path,dir_n,"/"),"projects.ktb")); }
+  proc messages_table() { return load(put(path,put(path,dir_n,"/"),"messages.ktb")); }
+
+  proc side(n) {
+    # want[0..n) holds the table file name.
+    let at=put(path,dir_n,"/");
+    copybytes(path,at,want,0,n);
+    return load(at+n);
+  }
+
+  # ASCII case-insensitive equality of arena bytes with want[0..n).
+  proc ieq(off,n) {
+    var i=0;
+    while i<n {
+      var b=arena[off+i];
+      if b>=65 && b<=90 { b=b+32; }
+      if b!=want[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # SQLite: url LIKE 'https://github.com/%/pull/%' (ASCII case folding).
+  proc pull_like(off,n) {
+    let p=put(want,0,"https://github.com/");
+    if n<p || ieq(off,p)==0 { return 0; }
+    let q=put(want,0,"/pull/");
+    var i=off+p;
+    while i+q<=off+n {
+      if ieq(i,q)==1 { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc threads_cmd() {
+    let t=threads_table();
+    let id=need_int(t,put(want,0,"id"));
+    keyed(t,id);
+    let project=need_int(t,put(want,0,"project"));
+    let parent=need_int(t,put(want,0,"parent"));
+    let title=need_text(t,put(want,0,"title"));
+    let provider=need_text(t,put(want,0,"provider"));
+    let status=need_text(t,put(want,0,"status"));
+    let tm=side(put(want,0,"thread_models.ktb"));
+    let tm_key=need_int(tm,put(want,0,"thread"));
+    keyed(tm,tm_key);
+    let tm_model=need_text(tm,put(want,0,"model"));
+    let tf=side(put(want,0,"thread_folders.ktb"));
+    let tf_key=need_int(tf,put(want,0,"thread"));
+    keyed(tf,tf_key);
+    let tf_path=need_text(tf,put(want,0,"path"));
+    let te=side(put(want,0,"thread_effort.ktb"));
+    let te_key=need_int(te,put(want,0,"thread"));
+    keyed(te,te_key);
+    let te_level=need_text(te,put(want,0,"level"));
+    let ts=side(put(want,0,"thread_speed.ktb"));
+    let ts_key=need_int(ts,put(want,0,"thread"));
+    keyed(ts,ts_key);
+    let gl=side(put(want,0,"github_links.ktb"));
+    let gl_rowid=need_int(gl,put(want,0,"rowid"));
+    keyed(gl,gl_rowid);
+    let gl_thread=need_int(gl,put(want,0,"thread"));
+    let gl_url=need_text(gl,put(want,0,"url"));
+    let pn=side(put(want,0,"panes.ktb"));
+    let pn_thread=need_int(pn,put(want,0,"thread"));
+    let rows=tab_rows[t];
+    if rows>len(picks) { fail("store: too many threads"); }
+    var i=0;
+    while i<rows { picks[i]=-1; i=i+1; }
+    # The newest matching link wins: rowids ascend.
+    i=0;
+    while i<tab_rows[gl] {
+      let at=col_cells[gl_url]+i;
+      if cl[at]>=0 && pull_like(cv[at],cl[at])==1 {
+        let r=find_key(t,id,cv[col_cells[gl_thread]+i]);
+        if r>=0 { picks[r]=i; }
+      }
+      i=i+1;
+    }
+    room(80);
+    out_n=put(out,out_n,"id project parent title provider status model folder effort fast pull");
+    emit(10);
+    i=rows-1;
+    while i>=0 {
+      var shown=0;
+      if i>=rows-4096 { shown=1; }
+      let key=cv[col_cells[id]+i];
+      var p=0;
+      while p<tab_rows[pn] {
+        if cv[col_cells[pn_thread]+p]==key { shown=1; }
+        p=p+1;
+      }
+      if shown==1 {
+        emit_int(key); emit(32);
+        emit_cell_int(project,i); emit(32);
+        emit_cell_int(parent,i); emit(32);
+        emit_cell_text(title,i); emit(32);
+        emit_cell_text(provider,i); emit(32);
+        emit_cell_text(status,i); emit(32);
+        let m=find_key(tm,tm_key,key);
+        if m<0 { emit(126); } else { emit_cell_text(tm_model,m); }
+        emit(32);
+        let f=find_key(tf,tf_key,key);
+        if f<0 { emit(126); } else { emit_cell_text(tf_path,f); }
+        emit(32);
+        let e=find_key(te,te_key,key);
+        if e<0 { emit(126); } else { emit_cell_text(te_level,e); }
+        emit(32);
+        if find_key(ts,ts_key,key)<0 { emit(48); } else { emit(49); }
+        emit(32);
+        if picks[i]<0 { emit(126); } else { emit_cell_text(gl_url,picks[i]); }
+        emit(10);
+      }
+      i=i-1;
+    }
+    return 0;
+  }
+
+  proc messages_cmd(thread) {
+    let t=threads_table();
+    let id=need_int(t,put(want,0,"id"));
+    keyed(t,id);
+    let m=messages_table();
+    let mid=need_int(m,put(want,0,"id"));
+    keyed(m,mid);
+    let mthread=need_int(m,put(want,0,"thread"));
+    let role=need_text(m,put(want,0,"role"));
+    let body=need_text(m,put(want,0,"body"));
+    room(64);
+    out_n=put(out,out_n,"id role body edited can_redo version organization");
+    emit(10);
+    if find_key(t,id,thread)<0 { return 0; }
+    let rows=tab_rows[m];
+    if rows>len(flags) { fail("store: too many messages"); }
+    var i=0;
+    while i<rows { flags[i]=0; i=i+1; }
+    let rv=side(put(want,0,"revisions.ktb"));
+    let rv_msg=need_int(rv,put(want,0,"message"));
+    let mv=side(put(want,0,"message_versions.ktb"));
+    let mv_key=need_int(mv,put(want,0,"message"));
+    keyed(mv,mv_key);
+    let mv_version=need_int(mv,put(want,0,"version"));
+    let re=side(put(want,0,"redo_edits.ktb"));
+    let re_msg=need_int(re,put(want,0,"message"));
+    let op=side(put(want,0,"organization_plans.ktb"));
+    let op_key=need_int(op,put(want,0,"message"));
+    keyed(op,op_key);
+    i=0;
+    while i<tab_rows[rv] {
+      let r=find_key(m,mid,cv[col_cells[rv_msg]+i]);
+      if r>=0 { flags[r]=1; }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[re] {
+      let r=find_key(m,mid,cv[col_cells[re_msg]+i]);
+      if r>=0 && flags[r]%4<2 { flags[r]=flags[r]+2; }
+      i=i+1;
+    }
+    # Newest first, at most 4096 messages and 32 MiB of bodies.
+    var picked=0;
+    var size=0;
+    var more=1;
+    i=rows-1;
+    while i>=0 && more==1 {
+      if cv[col_cells[mthread]+i]==thread {
+        if picked==4096 {
+          more=0;
+        } else {
+          size=size+cl[col_cells[body]+i];
+          if size>33554432 {
+            if picked==0 { fail("Single message exceeds the page limit"); }
+            more=0;
+          } else {
+            picks[picked]=i;
+            picked=picked+1;
+          }
+        }
+      }
+      i=i-1;
+    }
+    var j=picked-1;
+    while j>=0 {
+      let r=picks[j];
+      let key=cv[col_cells[mid]+r];
+      emit_int(key); emit(32);
+      emit_cell_text(role,r); emit(32);
+      emit_cell_text(body,r); emit(32);
+      emit(48+flags[r]%2); emit(32);
+      emit(48+flags[r]/2%2); emit(32);
+      let v=find_key(mv,mv_key,key);
+      if v<0 { emit(48); } else { emit_cell_int(mv_version,v); }
+      emit(32);
+      if find_key(op,op_key,key)<0 { emit(48); } else { emit(49); }
+      emit(10);
+      j=j-1;
+    }
+    return 0;
+  }
+
+  # ASCII lowercase of every loaded byte. Only used after decoding.
+  proc fold_arena() {
+    var i=0;
+    while i<arena_used {
+      let b=arena[i];
+      if b>=65 && b<=90 { arena[i]=b+32; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc contains(k,row) {
+    let at=col_cells[k]+row;
+    if cl[at]<0 { return 0; }
+    let off=cv[at];
+    let n=cl[at];
+    if query_n>n { return 0; }
+    if findbytes(arena,off,n,query,0,query_n)<off+n { return 1; }
+    if query_n==0 { return 1; }
+    return 0;
+  }
+
+  proc find_cmd() {
+    if query_n>512 {
+      warn("Shorten the search to 512 bytes");
+      return 1;
+    }
+    var q=0;
+    while q<query_n {
+      if query[q]>=65 && query[q]<=90 { query[q]=query[q]+32; }
+      q=q+1;
+    }
+    let t=threads_table();
+    let id=need_int(t,put(want,0,"id"));
+    keyed(t,id);
+    let project=need_int(t,put(want,0,"project"));
+    let title=need_text(t,put(want,0,"title"));
+    let provider=need_text(t,put(want,0,"provider"));
+    let p=projects_table();
+    let pid=need_int(p,put(want,0,"id"));
+    keyed(p,pid);
+    let pname=need_text(p,put(want,0,"name"));
+    let m=messages_table();
+    let mthread=need_int(m,put(want,0,"thread"));
+    let role=need_text(m,put(want,0,"role"));
+    let body=need_text(m,put(want,0,"body"));
+    fold_arena();
+    let rows=tab_rows[t];
+    if rows>len(flags) { fail("store: too many threads"); }
+    var i=0;
+    while i<rows { flags[i]=0; i=i+1; }
+    let ew=put(want,0,"error");
+    i=0;
+    while i<tab_rows[m] {
+      let ra=col_cells[role]+i;
+      var error=0;
+      if cl[ra]==ew && cmpbytes(arena,cv[ra],want,0,ew)==0 { error=1; }
+      if error==0 && contains(body,i)==1 {
+        let r=find_key(t,id,cv[col_cells[mthread]+i]);
+        if r>=0 { flags[r]=1; }
+      }
+      i=i+1;
+    }
+    room(4);
+    out_n=put(out,out_n,"id");
+    emit(10);
+    var shown=0;
+    i=rows-1;
+    while i>=0 && i>=rows-4096 && shown<500 {
+      let pr=find_key(p,pid,cv[col_cells[project]+i]);
+      if pr>=0 {
+        if flags[i]==1 || contains(pname,pr)==1 || contains(title,i)==1 || contains(provider,i)==1 {
+          emit_int(cv[col_cells[id]+i]);
+          emit(10);
+          shown=shown+1;
+        }
+      }
+      i=i-1;
+    }
+    return 0;
+  }
+
+  # Print one KTB1 file (full path in argument 3) as a Kern table body.
+  proc dump_cmd() {
+    try let n=arg(3,path) else { fail("store: path too long"); return 2; }
+    let t=load(n);
+    var c=0;
+    while c<tab_width[t] {
+      let k=tab_first[t]+c;
+      if c>0 { emit(32); }
+      room(64);
+      copybytes(out,out_n,arena,col_name[k],col_name_n[k]);
+      out_n=out_n+col_name_n[k];
+      c=c+1;
+    }
+    emit(10);
+    var r=0;
+    while r<tab_rows[t] {
+      c=0;
+      while c<tab_width[t] {
+        let k=tab_first[t]+c;
+        let at=col_cells[k]+r;
+        if c>0 { emit(32); }
+        if cl[at]<0 {
+          emit(126);
+        } else {
+          if col_tag[k]==1 { emit_int(cv[at]); }
+          if col_tag[k]==2 { emit_text(cv[at],cl[at]); }
+          if col_tag[k]==6 {
+            emit(48); emit(120);
+            var i=0;
+            while i<cl[at] {
+              emit(hex(arena[cv[at]+i]/16)); emit(hex(arena[cv[at]+i]%16));
+              i=i+1;
+            }
+          }
+          if col_tag[k]==7 {
+            emit(102);
+            var s=60;
+            while s>=0 {
+              emit(hex(i64(bit(shr(bitcast_u64(cv[at]),s),15u))));
+              s=s-4;
+            }
+          }
+        }
+        c=c+1;
+      }
+      emit(10);
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc number_arg(i) {
+    try let n=arg(i,query) else { fail("store: missing argument"); return 2; }
+    try let v=parse64(query,0,n) else { fail("store: invalid number"); return 2; }
+    return v;
+  }
+
+  proc main() {
+    crc_init();
+    if argc()<3 {
+      warn("usage: store DIR threads | messages ID | find TEXT");
+      return 64;
+    }
+    try let n=arg(1,path) else { fail("store: directory path too long"); return 2; }
+    if n+200>len(path) { fail("store: directory path too long"); }
+    dir_n=n;
+    try let c=arg(2,want) else { fail("store: unknown command"); return 2; }
+    var status=64;
+    if is(want,c,"threads") { status=threads_cmd(); }
+    if is(want,c,"dump") && argc()==4 { status=dump_cmd(); }
+    if is(want,c,"messages") && argc()==4 { status=messages_cmd(number_arg(3)); }
+    if is(want,c,"find") && argc()==4 {
+      try let qn=arg(3,query) else {
+        warn("Shorten the search to 512 bytes");
+        return 1;
+      }
+      query_n=qn;
+      status=find_cmd();
+    }
+    flush();
+    if status==64 { warn("usage: store DIR threads | messages ID | find TEXT"); }
+    return status;
+  }
+}
