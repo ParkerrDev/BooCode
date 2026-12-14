@@ -1,0 +1,168 @@
+"""Exercise the GTK host's send schedule with a compiled desktop and offline provider."""
+from contextlib import closing, contextmanager
+from pathlib import Path
+import tempfile
+import time
+import unittest
+
+from delivery_test import CLIENT, FIRST, NEXT, TYPING, private, rows, workspace
+from host import Display
+from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed, status
+from panes_test import click, store
+from recovery import Recovery
+
+
+class Screen:
+    def __init__(self, scene, window, outbox, clock):
+        self.scene, self.window, self.outbox, self.clock = scene, window, outbox, clock
+        self.schedule = Schedule(lambda: clock[0])
+        for update in outbox.attach(window.editors()):
+            self.schedule.accept(update, window)
+        self.schedule.paint(window, reset=True)
+
+    def editor(self, slot):
+        return editors(self.window.editors())[slot-1]
+
+    def type(self, text, slot=1):
+        self.window.send(29, slot)
+        self.window.send(14, value=text)
+        self.save()
+
+    def save(self):
+        self.outbox.save(self.window.editors())
+
+    def act(self, command, slot=1):
+        update = self.outbox.act(self.editor(slot), command)
+        self.schedule.accept(update, self.window)
+        self.schedule.paint(self.window)
+        if update.change:
+            self.save()
+        return update
+
+    def press(self, command, slot=1):
+        code = BUTTONS.index(command)
+        key = f"delivery-{code}" if code else "send"
+        assert click(self.window, f"pane-{slot}/{key}") == ("delivery", (code, slot))
+        return self.act(command, slot)
+
+    def advance(self, milliseconds, command, slot=1):
+        self.clock[0] += milliseconds
+        assert self.schedule.next() == (self.editor(slot).thread, command)
+        return self.act(command, slot)
+
+
+@contextmanager
+def screen(scene):
+    clock = [100]
+    with closing(Recovery(scene, private(scene), 1)) as recovery, \
+            closing(Display(scene, recovery=recovery)) as display, \
+            closing(Outbox(scene, recovery, {"Claude": CLIENT}, clock=lambda: clock[0], timeout_ms=6000)) as box:
+        yield Screen(scene, display.window, box, clock)
+
+
+class OutboxTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.scene = workspace(Path(directory.name), "desktop")
+
+    def test_explicit_executables(self):
+        self.assertEqual(programs([]), {})
+        self.assertEqual(programs([f"Claude={CLIENT}"]), {"Claude": CLIENT})
+        for args in (["Claude"], ["Codex=cli"], ["Other=/a"], ["Grok=/a", "Grok=/b"]):
+            self.assertRaises(ValueError, programs, args)
+
+    def test_inactive_countdown_and_withdraw(self):
+        with screen(self.scene) as view:
+            view.type(FIRST)
+            view.type(NEXT, 2)
+            self.assertEqual(status(view.press("submit")), 3)
+            self.assertEqual(view.window.active, 2)
+            self.assertEqual(view.schedule.escape(61), "undo")
+            self.assertIsNone(view.schedule.next())
+            self.assertEqual(status(view.advance(1000, "tick")), 2)
+            self.assertEqual(status(view.advance(1000, "tick")), 1)
+            self.assertEqual(view.press("undo").outcome, "recovered")
+            self.assertEqual(view.editor(1).text, FIRST)
+            self.assertEqual(view.editor(2).text, NEXT)
+            view.press("submit", 2)
+            view.type(TYPING, 2)
+            self.assertEqual(status(view.press("undo", 2)), 9)
+            self.assertIn("Clear", message(view.press("withdraw", 2)))
+            self.assertEqual(view.editor(2).text, TYPING)
+            view.window.send(11, 2, value="a")
+            view.window.send(6)
+            view.save()
+            self.assertEqual(status(view.press("withdraw", 2)), 0)
+            self.assertEqual(view.editor(2).text, NEXT)
+            self.assertFalse(view.schedule.due)
+            self.assertFalse(rows(self.scene, "reply_turns"))
+
+    def test_transcript_refresh_and_changed_layout(self):
+        with screen(self.scene) as view:
+            view.type('paired "π"\n')
+            view.press("submit")
+            self.assertEqual(view.advance(3000, "tick").outcome, "starting")
+            self.assertEqual(view.schedule.escape(61), "stop")
+            view.type(TYPING)
+            view.type(NEXT, 2)
+            saved = view.window.editors()
+            for expected in ("accepted", "completed"):
+                for _ in range(600):
+                    event = view.advance(125, "poll")
+                    if event.outcome == expected:
+                        break
+                    self.assertIn(event.outcome, ("starting", "accepted"))
+                    time.sleep(.01)
+                self.assertEqual(event.outcome, expected)
+                self.assertTrue(view.schedule.refresh)
+                view.schedule.refresh = False
+                with closing(refreshed(self.scene, view.window.handover(), saved)) as replacement:
+                    self.assertEqual(replacement.window.editors(), saved)
+                    self.assertFalse(view.outbox.attach(saved))
+            self.assertFalse(view.schedule.due)
+            self.assertEqual(len(rows(self.scene, "reply_turns")), 1)
+            self.assertEqual(view.window.editors(), saved)
+            view.press("submit")
+            store(self.scene, "save-layout", 62, 61)
+            self.assertRaises(ValueError, refreshed, self.scene, view.window.handover(), view.window.editors())
+            store(self.scene, "save-layout", 62)
+            with closing(Display(self.scene)) as replacement:
+                self.assertRaises(ValueError, view.schedule.check_layout, replacement.window.editors())
+                self.assertRaises(ValueError, view.outbox.attach, replacement.window.editors())
+            self.assertEqual(view.press("undo").outcome, "recovered")
+            self.assertEqual(view.editor(1).text, TYPING)
+
+    def test_reopen_and_delete(self):
+        with screen(self.scene) as view:
+            view.type(FIRST)
+            view.press("submit")
+        with screen(self.scene) as view:
+            self.assertFalse(view.schedule.due)
+            self.assertEqual(view.editor(1).text, FIRST)
+            view.window.send(11, 2, value="a")
+            view.window.send(6)
+            view.save()
+        with screen(self.scene) as view:
+            self.assertEqual(view.editor(1).text, "")
+            self.assertFalse(view.schedule.due)
+            self.assertFalse(rows(self.scene, "reply_turns"))
+
+    def test_conflicting_recovery(self):
+        with screen(self.scene) as view:
+            view.type(FIRST)
+            view.press("submit")
+            view.type(TYPING)
+        with screen(self.scene) as view:
+            self.assertEqual(status(view.schedule.current[61]), 8)
+            self.assertFalse(view.schedule.due)
+            self.assertEqual(view.press("submit").reason, "draft-conflict")
+            self.assertEqual(status(view.press("preserve")), 9)
+            self.assertEqual(view.press("resume").reason, "review")
+            self.assertEqual(view.editor(1).text, TYPING)
+            self.assertFalse(view.schedule.due)
+            self.assertFalse(rows(self.scene, "reply_turns"))
+
+
+if __name__ == "__main__":
+    unittest.main()

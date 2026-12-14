@@ -84,6 +84,8 @@
   words art_n[4096];
   words nhit[4096];
   words focus_pane[4096];
+  words outbox_state[4];
+  words outbox_count[4];
   words anchors[4];
   words carets[4];
   words nclip[4096];

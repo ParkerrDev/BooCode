@@ -28,6 +28,7 @@ FRAGMENTS = (
     "messages",
     "minimap",
     "history",
+    "outbox",
     "pane",
     "grid",
     "welcome",

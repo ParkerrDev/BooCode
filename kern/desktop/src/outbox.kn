@@ -1,0 +1,64 @@
+  # "pane-<n>" at ap; returns its end for a suffix.
+  proc pane_key(n) {
+    return putnum(ar, put(ar, ap, "pane-"), n);
+  }
+
+  # Status is a projection of the durable controller, never permission
+  # to send. A click names the visible pane. The controller checks the
+  # thread and token again before acting.
+  proc outbox_button(n, kind) {
+    button(putnum(ar, put(ar, pane_key(n), "/delivery-"), kind));
+    height(cur, 28);
+    padx(cur, 8);
+    paint_kind[cur] = 2;
+    if kind == 1 { harness_label(0, put(ar, ap, "Undo")); }
+    if kind == 2 { harness_label(0, put(ar, ap, "Send now")); }
+    if kind == 3 { harness_label(0, put(ar, ap, "Stop")); }
+    if kind == 4 { harness_label(0, put(ar, ap, "Edit next")); }
+    if kind == 5 { harness_label(0, put(ar, ap, "Resume")); }
+    if kind == 6 { harness_label(0, put(ar, ap, "Keep both")); }
+    if kind == 7 { harness_label(0, put(ar, ap, "Check store")); }
+    if kind == 8 { harness_label(0, put(ar, ap, "Pause")); }
+    return up();
+  }
+
+  proc outbox_line(r, n) {
+    let state = outbox_state[r];
+    let count = outbox_count[r];
+    if state == 0 { return 0; }
+    row();
+    keyed(cur, put(ar, pane_key(n), "/outbox"));
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 4);
+    height(cur, 30);
+    var end = ap;
+    if state <= 3 { end = put(ar, putnum(ar, put(ar, ap, "Sending in "), state), "s"); }
+    if state == 4 { end = put(ar, ap, "Starting"); }
+    if state == 5 { end = put(ar, ap, "Working"); }
+    if state == 6 { end = put(ar, ap, "Stopping"); }
+    if state == 7 { end = put(ar, ap, "Delivery unconfirmed"); }
+    if state == 8 { end = put(ar, ap, "Two private drafts"); }
+    if state == 9 { end = put(ar, ap, "Paused"); }
+    if count > 0 { end = put(ar, putnum(ar, put(ar, end, " · "), count), " queued"); }
+    text(0, end);
+    grow(made);
+    shrink(made);
+    min_w0(made);
+    truncate(made);
+    if state <= 3 {
+      outbox_button(n, 1);
+      outbox_button(n, 2);
+    }
+    if state == 4 || state == 5 {
+      if count > 0 { outbox_button(n, 8); }
+      outbox_button(n, 3);
+    }
+    if state == 7 { outbox_button(n, 7); }
+    if state == 8 { outbox_button(n, 6); }
+    if state == 9 {
+      outbox_button(n, 4);
+      outbox_button(n, 5);
+    }
+    return up();
+  }

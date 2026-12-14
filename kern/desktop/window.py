@@ -16,9 +16,11 @@ from usage import usage_page
 import limits
 from paint import Painter
 from recovery import Autosave, Recovery
+from reply import Reply
+from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
 
 
-def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
+def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -30,6 +32,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
     captured = None
     editable = isinstance(scene, Workspace) and scene.editable
     busy = False
+    schedule = Schedule()
+    disabled = False
     pending = deque()
     page = catalog = revision = held_edit = None
     saving_edit = None
@@ -137,10 +141,96 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         while pending and not busy:
             key(*pending.popleft())
 
+    def quoted(future, request):
+        try:
+            future.result()
+            request.apply(window)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            request.cancel(window)
+            resume(error)
+        else:
+            painter.scrolled.clear()
+            if autosave:
+                autosave.changed()
+            resume()
+        return False
+
+    def delivered(future, original, attaching):
+        nonlocal disabled
+        try:
+            result = future.result()
+            if original is not display.window:
+                raise ValueError("The workspace changed during delivery. Reopen this private session.")
+            for update in result if attaching else (result,):
+                schedule.accept(update, original)
+                if update.change:
+                    painter.scrolled.clear()
+                    autosave.changed()
+                note = message(update)
+                if note:
+                    notify(note)
+                if update.reopen:
+                    disabled = True
+            schedule.paint(original, reset=attaching)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            disabled = True
+            notify(f"Delivery paused. {error}")
+        resume()
+        return False
+
+    def delivery(command, slot=0):
+        nonlocal busy
+        if not outbox or disabled:
+            notify("Reopen a private workspace with an enabled provider to send.")
+            return True
+        original = display.window
+
+        def start(error):
+            if error and command not in ("stop", "undo", "poll"):
+                if command == "tick":
+                    schedule.due.pop(editors(original.editors())[slot - 1].thread, None)
+                    error = f"Send paused. Undo or choose Send now after saving. {error}"
+                resume(error)
+                return
+            if error:
+                notify(f"Private drafts could not be saved. {error}")
+            if command == "attach":
+                future = worker.submit(outbox.attach, original.editors())
+            else:
+                editor = editors(original.editors())[slot - 1]
+                future = worker.submit(outbox.act, editor, command)
+            future.add_done_callback(lambda f: GLib.idle_add(delivered, f, original, command == "attach"))
+
+        busy = True
+        autosave.flush(start)
+        return True
+
+    def delivery_tick():
+        if busy or captured or disabled:
+            return True
+        due = schedule.next()
+        if due:
+            thread, command = due
+            for editor in editors(display.window.editors()):
+                if editor.thread == thread:
+                    return delivery(command, editor.pane)
+            schedule.due.pop(thread, None)
+            notify("The sending thread left this workspace. Reopen it to check the saved turn.")
+        elif schedule.refresh and not page:
+            schedule.refresh = False
+            change_workspace(None, transcript=True)
+        return True
+
     def loaded(future):
         nonlocal display, window, revision, page
         try:
             replacement = future.result()
+            if schedule.current:
+                try:
+                    schedule.check_layout(replacement.window.editors())
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    replacement.close()
+                    raise
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             resume(error)
         else:
@@ -160,6 +250,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
             notice.set_visible(False)
             if completed_edit and pending:
                 failed_change("The message was saved before this text was typed.")
+            if outbox and not disabled:
+                delivery("attach")
+                return False
             resume()
         return False
 
@@ -251,14 +344,25 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
-    def change_workspace(request, body=None, *, launch=None, report=None):
+    def change_workspace(request, body=None, *, launch=None, report=None, transcript=False):
         nonlocal busy
+        if schedule.current and (request or report):
+            removing = report and len(display.window.scroll) == 4
+            if request:
+                removing = request[0] in (3, 4, 6) or (request[0] == 5 and len(display.window.scroll) == 4)
+            if removing:
+                slot = request[1] if request else display.window.active
+                if schedule.escape(editors(display.window.editors())[slot - 1].thread) in ("undo", "stop"):
+                    notify("Undo or stop the send before replacing this pane.")
+                    return True
 
         def transition(error):
             if error:
                 resume(error)
                 return
-            if report is not None:
+            if transcript:
+                future = worker.submit(refreshed, scene, display.window.handover(), display.window.editors())
+            elif report is not None:
                 future = worker.submit(diagnose_report, scene, display.window, report)
             else:
                 state = display.window.handover()
@@ -330,6 +434,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if name == "delivery":
+            return delivery(BUTTONS[args[0]], args[1])
         if name == "copy-message":
             copy_text(window.record(args[0])[1].decode())
             return True
@@ -368,6 +474,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         if page or name in ("catalog", "empty"):
             return handle_catalog(name, args)
         if name == "pass":
+            if shortcut == 0:
+                request = Reply.pick(scene, window, x, y)
+                if request:
+                    busy = True
+                    future = worker.submit(request.check)
+                    future.add_done_callback(lambda f: GLib.idle_add(quoted, f, request))
+                    return True
             return False
         if name == "focus":
             return dispatch(29, *args)
@@ -487,6 +600,10 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         editing = saving_edit is not None and keyval != Gdk.KEY_Escape and (
             not control or (keyval == Gdk.KEY_a and control == Gdk.ModifierType.CONTROL_MASK))
         if busy and not editing:
+            if (outbox and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+                    and not flags & Gdk.ModifierType.SHIFT_MASK):
+                notify("Wait for this change to finish, then press Enter again.")
+                return True
             if len(pending) < 256:
                 pending.append((None, keyval, code, flags))
             else:
@@ -552,6 +669,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
             return False
         if not shift and page and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             return action(18)
+        if outbox and not page and not shift and not captured:
+            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                return delivery("submit", window.active)
+            if keyval == Gdk.KEY_Escape:
+                command = schedule.escape(editors(window.editors())[window.active - 1].thread)
+                if command:
+                    return delivery(command, window.active)
         if shift and keyval == Gdk.KEY_Return:
             return dispatch(15, 1)
         visual = {Gdk.KEY_Up: 2, Gdk.KEY_Down: 3, Gdk.KEY_Home: 4, Gdk.KEY_End: 5}
@@ -591,7 +715,15 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
     with ThreadPoolExecutor(max_workers=1) as worker:
         display = Display(scene, recovery=recovery) if initial is None else open_draft(scene, recovery, initial)
         window = display.window
-        autosave = Autosave(recovery, worker, GLib, lambda: display.window.editors(), notify) if recovery else None
+        outbox = None
+        if executables:
+            try:
+                outbox = worker.submit(Outbox, scene, recovery, executables).result()
+            except (ValueError, OSError, subprocess.SubprocessError):
+                display.close()
+                raise
+        autosave = Autosave(recovery, worker, GLib, lambda: display.window.editors(), notify,
+                            save=outbox.save if outbox else None) if recovery else None
         if autosave and initial is not None:
             autosave.changed()
         area.set_draw_func(lambda _, ctx, w, h: painter.draw(ctx, window))
@@ -617,12 +749,19 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None):
         area.add_controller(keyboard)
         app.connect("activate", activate)
         clock_id = GLib.timeout_add_seconds(30, limits_tick)
+        delivery_id = GLib.timeout_add(50, delivery_tick) if outbox else None
         try:
+            if outbox:
+                delivery("attach")
             return app.run([])
         finally:
             GLib.source_remove(clock_id)
+            if delivery_id:
+                GLib.source_remove(delivery_id)
             if autosave:
                 autosave.cancel()
+            if outbox:
+                worker.submit(outbox.close).result()
             if held_edit:
                 held_edit.close()
             if page:
@@ -638,6 +777,8 @@ if __name__ == "__main__":
     modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
     modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
     parser.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
+    parser.add_argument("--delivery", action="append", default=[], metavar="NAME=/PATH",
+                        help="Enable text delivery via this explicit Claude, Codex or Grok executable")
     parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")
     parser.add_argument("--slot", type=int, choices=range(1, 17), help="Reopen a specific private session")
     parser.add_argument("--thread", type=int, action="append", default=[],
@@ -658,6 +799,8 @@ if __name__ == "__main__":
         parser.error("--limits-snapshot requires --workspace")
     if args.recovery and not args.workspace:
         parser.error("--recovery requires --workspace")
+    if args.delivery and not args.recovery:
+        parser.error("--delivery requires --workspace and --recovery")
     diagnose = args.diagnose is not None or args.diagnose_report is not None
     if diagnose and not args.workspace:
         parser.error("diagnosis requires --workspace")
@@ -668,10 +811,11 @@ if __name__ == "__main__":
     scene = (Workspace(directory, tuple(args.thread), bool(args.workspace))
              if directory else args.scene or "split-black")
     try:
+        enabled = programs(args.delivery)
         initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
         if args.recovery:
             with closing(Recovery(scene, args.recovery, args.slot or 0)) as session:
-                raise SystemExit(run(scene, session, initial, limits_snapshot=args.limits_snapshot))
+                raise SystemExit(run(scene, session, initial, limits_snapshot=args.limits_snapshot, executables=enabled))
         raise SystemExit(run(scene, initial=initial, limits_snapshot=args.limits_snapshot))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))

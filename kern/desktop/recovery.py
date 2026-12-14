@@ -131,12 +131,13 @@ class Recovery:
 class Autosave:
     """Coalesce pending edits. A navigation or quit waits for the newest generation."""
 
-    def __init__(self, recovery, worker, glib, snapshot, notify):
+    def __init__(self, recovery, worker, glib, snapshot, notify, *, save=None):
         self.recovery = recovery
         self.worker = worker
         self.glib = glib
         self.snapshot = snapshot
         self.notify = notify
+        self.save = save or recovery.save
         self.generation = self.saved = self.wakeup = 0
         self.writing = False
         self.continuation = None
@@ -191,7 +192,7 @@ class Autosave:
             self.finish(error)
             return
         self.writing = True
-        future = self.worker.submit(self.recovery.save, data)
+        future = self.worker.submit(self.save, data)
         future.add_done_callback(lambda f: self.glib.idle_add(self.complete, generation, f))
 
     def complete(self, generation, future):

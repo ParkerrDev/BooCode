@@ -215,6 +215,13 @@
     let x = load32(packet, 8);
     let y = load32(packet, 12);
     if key == 40 { return reply_apply(mods, x, y); }
+    if key == 44 {
+      if mods < 1 || mods > tb_rows[st_panes] || x > 9 || y > 9 || (x == 9 && y == 0) ||
+         find_table(put(name, 0, "activation")) < 0 { fail("invalid outbox status"); }
+      outbox_state[mods-1] = x;
+      outbox_count[mods-1] = y;
+      return 1;
+    }
     if key == 31 {
       let changed = restore_editor(mods, x, y);
       clear_edits(mods - 1);

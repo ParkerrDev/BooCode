@@ -49,6 +49,12 @@
     while i < tb_rows[st_panes] {
       let number_ = pane_number(i);
       let pos = putnum(name, put(name, 0, "pane-"), number_);
+      if workspace_key(hit, put(name, pos, "/send")) == 1 { return workspace_reply(putnum(out, put(out, 0, "delivery 0 "), i + 1)); }
+      let command = workspace_id(hit, put(name, pos, "/delivery-"));
+      if command >= 1 && command <= 8 {
+        let end = putnum(out, put(out, 0, "delivery "), command);
+        return workspace_reply(putnum(out, put(out, end, " "), i + 1));
+      }
       if workspace_key(hit, put(name, pos, "/providers")) == 1 { return workspace_reply(put(out, 0, "harness")); }
       if workspace_key(hit, put(name, pos, "/prompts")) == 1 { return shelf_request(i, 0); }
       if workspace_key(hit, put(name, pos, "/save-draft")) == 1 { return shelf_request(i, 1); }

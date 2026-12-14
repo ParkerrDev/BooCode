@@ -1,10 +1,5 @@
   # view.rs panes keep their own draft, viewport and turn map.
 
-  # "pane-<n>" at ap; returns its end for a suffix.
-  proc pane_key(n) {
-    return putnum(ar, put(ar, ap, "pane-"), n);
-  }
-
   # Each stream restores its own offset or follows the end.
   proc stream(pane, thread, ps, pn) {
     col();
@@ -189,6 +184,7 @@
       gap(cur, 16);
       pad(cur, 12, 12, 12, 12);
     }
+    outbox_line(r, n);
     prompt_editor(r, n, multiple);
     prompt_tools(n, thread, ps, pn);
     up();

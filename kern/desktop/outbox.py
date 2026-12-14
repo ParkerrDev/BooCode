@@ -1,0 +1,193 @@
+"""Serialize desktop send events with private saves. Only the native controller grants release."""
+from pathlib import Path
+
+from delivery import Delivery, Outcome, Phase, editors
+from delivery_wire import now_ms
+from host import Display
+
+BUTTONS = ("submit", "undo", "now", "stop", "withdraw", "resume", "preserve", "reconcile", "pause")
+WATCH = (Phase.RELEASED, Phase.ACTIVE)
+TERMINAL = (Outcome.COMPLETED, Outcome.FAILED, Outcome.STOPPED, Outcome.INTERRUPTED)
+
+
+def programs(values):
+    enabled = {}
+    for value in values:
+        provider, sep, path = value.partition("=")
+        if (provider not in ("Claude", "Codex", "Grok") or provider in enabled
+                or not sep or not Path(path).is_absolute()):
+            raise ValueError("Use one absolute executable path per provider, for example Claude=/path/to/claude.")
+        enabled[provider] = Path(path)
+    return enabled
+
+
+def refreshed(scene, state, snapshot):
+    """A transcript refresh may never substitute a different layout or change typing."""
+    replacement = Display(scene, state)
+    try:
+        if editors(replacement.window.editors()) != editors(snapshot):
+            raise ValueError("The layout changed elsewhere. Reload the workspace with Ctrl+R.")
+    except BaseException:
+        replacement.close()
+        raise
+    return replacement
+
+
+class Outbox:
+    """Worker only. The same serialized worker owns Recovery and Delivery."""
+
+    def __init__(self, scene, recovery, executables, **options):
+        self.recovery = recovery
+        self.delivery = Delivery(scene, recovery, executables=executables, **options)
+        self.bound = {}
+
+    def close(self):
+        self.delivery.close()
+
+    def attach(self, snapshot):
+        visible = editors(snapshot)
+        live = {e.thread for e in visible}
+        for thread, old in list(self.bound.items()):
+            if thread not in live:
+                if status(old) in (1, 2, 3, 4, 5, 6):
+                    raise ValueError("Stop the send before removing its pane.")
+                # The native controller keeps any private queue bound to
+                # its thread. On return, check for draft conflicts again.
+                self.delivery.detach(old.pane)
+                del self.bound[thread]
+        updates = []
+        for editor in visible:
+            if editor.thread not in self.bound:
+                result = self.delivery.attach(editor)
+                self.bound[editor.thread] = result
+                updates.append(result)
+        return updates
+
+    def save(self, snapshot):
+        self.recovery.save(snapshot)
+        # Once an unsent prompt is recovered, keep subsequent edits and
+        # deletion from resurrecting the old copy on the next restart.
+        for editor in editors(snapshot):
+            current = self.bound.get(editor.thread)
+            if (current and status(current) not in (7, 8) and current.pane.draft.text
+                    and current.pane.draft.text != editor.text):
+                result = self.act(editor, "sync")
+                if result.outcome != Outcome.READY:
+                    raise ValueError(result.reason or "Could not update the private send draft.")
+
+    def act(self, editor, command):
+        current = self.bound.get(editor.thread)
+        if current is None:
+            raise ValueError("Reopen the workspace to restore the private send queue.")
+        if status(current) == 7 and command != "reconcile":
+            return current
+        update = self.delivery.act(editor, current.pane, command)
+        self.bound[editor.thread] = update
+        return update
+
+
+def status(update):
+    p = update.pane
+    if update.outcome == Outcome.UNCERTAIN or update.reason == "no watcher":
+        return 7
+    if update.reason == "draft-conflict":
+        return 8
+    if p.phase == Phase.HELD:
+        return max(1, min(3, (p.left_ms + 999) // 1000))
+    if p.phase in WATCH:
+        if p.stopping:
+            return 6
+        return 4 if p.phase == Phase.RELEASED else 5
+    return 9 if p.count else 0
+
+
+def message(update):
+    reason = update.reason
+    if update.reopen:
+        return "Delivery interrupted. Reopen this private session to check the saved turn."
+    if reason == "draft-conflict":
+        return "Keep both puts the recovered text in a paused queue and leaves this draft here."
+    if update.outcome == Outcome.BLOCKED:
+        return {"local": "Local commands cannot be delivered to a provider.",
+                "occupied": "Clear the current draft before editing a queued prompt.",
+                "empty": "Enter a prompt first.",
+                "full": "The queue is full."}.get(reason, reason or "Cannot send this draft.")
+    if update.outcome == Outcome.UNCERTAIN:
+        return "Delivery unconfirmed. Check the store before sending again."
+    if update.outcome == Outcome.INTERRUPTED:
+        return "Delivery interrupted. Check the saved turn before sending again."
+    if update.outcome == Outcome.RECOVERED and reason not in ("cancelled", "withdrawn"):
+        return "Unsent text recovered. Review it before sending."
+    if update.outcome == Outcome.FAILED:
+        return "Provider request failed. Check the saved turn."
+    if update.outcome == Outcome.STOPPED:
+        return "Stopped."
+    return ""
+
+
+class Schedule:
+    """UI thread only. Keep at most one deadline per thread. No automatic resubmission."""
+
+    def __init__(self, clock=now_ms):
+        self.clock = clock
+        self.current = {}
+        self.due = {}
+        self.last = {}
+        self.refresh = False
+
+    def escape(self, thread):
+        update = self.current.get(thread)
+        if update:
+            code = status(update)
+            if code in (1, 2, 3):
+                return "undo"
+            if code in (4, 5):
+                return "stop"
+            if code == 9:
+                return "withdraw"
+        return None
+
+    def next(self):
+        if self.due:
+            thread = min(self.due, key=self.due.get)
+            if self.clock() >= self.due[thread]:
+                phase = self.current[thread].pane.phase
+                return thread, "tick" if phase == Phase.HELD else "poll"
+        return None
+
+    def check_layout(self, snapshot):
+        visible = {e.thread for e in editors(snapshot)}
+        if any(t not in visible and 1 <= status(u) <= 6 for t, u in self.current.items()):
+            raise ValueError("Undo or stop the send before replacing this pane.")
+
+    def accept(self, update, window):
+        p = update.pane
+        prior = self.current.get(p.thread)
+        self.current[p.thread] = update
+        self.due.pop(p.thread, None)
+        if update.change and not update.change.apply(window):
+            raise ValueError("The draft changed during delivery. Reopen the private session to review both copies.")
+        if update.outcome in TERMINAL or (update.outcome == Outcome.ACCEPTED
+                                          and (not prior or prior.turn != update.turn)):
+            self.refresh = True
+        if update.reopen or status(update) in (7, 8):
+            return
+        if p.phase == Phase.HELD:
+            delay = max(1, p.left_ms - (status(update) - 1) * 1000)
+            self.due[p.thread] = self.clock() + min(1000, delay)
+        elif p.phase in WATCH:
+            self.due[p.thread] = self.clock() + 125
+
+    def paint(self, window, reset=False):
+        visible = editors(window.editors())
+        if reset:
+            self.last.clear()
+            self.current = {e.thread: self.current[e.thread] for e in visible if e.thread in self.current}
+        for editor in visible:
+            update = self.current.get(editor.thread)
+            if update is None:
+                continue
+            labels = status(update), update.pane.count
+            if self.last.get(editor.thread, (0, 0)) != labels:
+                window.send(44, editor.pane, *labels)
+            self.last[editor.thread] = labels
