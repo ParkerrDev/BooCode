@@ -51,6 +51,9 @@ pub fn open_models(rt: &mut Runtime<Studio>, pane: u8) -> Result<()> {
 
 pub fn check_ui() -> Result<()> {
     let dir = tempfile::tempdir()?;
+    // The first project is the working folder. From a Git checkout its
+    // details load in the background and can move the title bar mid-check.
+    std::env::set_current_dir(dir.path())?;
     check_frame(&dir)?;
     check_organizer()?;
     check_stream(|_| Ok(()))?;
@@ -317,7 +320,11 @@ fn four_tasks(dir: &TempDir) -> Result<Store> {
 pub fn render(destination: Option<&std::path::Path>) -> Result<()> {
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
     use std::io::Write;
+    let destination = destination.map(std::path::absolute).transpose()?;
+    let destination = destination.as_deref();
     let dir = tempfile::tempdir()?;
+    // Render from a folder outside Git, as `check_ui` does.
+    std::env::set_current_dir(dir.path())?;
     let store = four_tasks(&dir)?;
     let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
     let info = gpu.adapter.get_info();
