@@ -91,25 +91,35 @@ pub(super) struct Transcript {
     rows: Rows,
 }
 
-/// T3 Code's context handoff row as a transcript line. The terminal shows
-/// no color, so a failed handoff says so in words.
+/// T3 Code's context handoff row as a transcript line: every model the
+/// shared context covers, then the one it went to. The terminal shows no
+/// color, so a failed handoff says so in words.
 fn handoff_line(t: &Transfer) -> String {
     let name = |end: &omarchycode::Endpoint| {
         end.model
             .as_deref()
             .map_or_else(|| end.provider.clone(), omarchycode::names::model_name)
     };
-    let (mut from, mut to) = (name(&t.from), name(&t.to));
-    if from == to {
-        from.clone_from(&t.from.provider);
-        to.clone_from(&t.to.provider);
-    }
-    let label = match t.state {
+    let to = name(&t.to);
+    // Two accounts on one model read apart by their names.
+    let clash = t
+        .from
+        .iter()
+        .any(|e| name(e) == to && e.provider != t.to.provider);
+    let label = |end: &omarchycode::Endpoint| {
+        if clash {
+            end.provider.clone()
+        } else {
+            name(end)
+        }
+    };
+    let from: Vec<String> = t.from.iter().take(8).map(label).collect();
+    let state = match t.state {
         TransferState::Pending => "Context handoff pending",
         TransferState::Failed => "Context handoff failed",
         _ => "Context handoff",
     };
-    format!("⇄   {label}   {from} → {to}")
+    format!("⇄   {state}   {} → {}", from.join(", "), label(&t.to))
 }
 
 impl Transcript {
@@ -297,7 +307,11 @@ mod tests {
         let read = |id| Transcript::load(&store, id, Location::default()).map(|t| t.text);
         assert_eq!(
             read(branch)?.lines().collect::<Vec<_>>(),
-            ["user   first", "assistant   first", "⇄   Context handoff pending   Echo → Other"]
+            [
+                "user   first",
+                "assistant   first",
+                "⇄   Context handoff pending   Echo → Other"
+            ]
         );
         assert!(!read(id)?.contains("handoff"));
         store.handoff(branch, "Other", "Missing", (None, None))?;
@@ -305,6 +319,20 @@ mod tests {
         let text = read(branch)?;
         let line = text.lines().nth(2).context("handoff line")?;
         assert_eq!(line, "⇄   Context handoff failed   Echo → Missing");
+        // A second move after Other answered covers both providers' prompts.
+        let next = store.handoff(id, "Echo", "Other", (None, None))?;
+        store.run(next, "second", &quiet, |_| {})?;
+        let last = store.handoff(next, "Other", "Missing", (None, None))?;
+        assert!(store.run(last, "third", &quiet, |_| {}).is_err());
+        let text = read(last)?;
+        let rows: Vec<_> = text.lines().filter(|l| l.starts_with('⇄')).collect();
+        assert_eq!(
+            rows,
+            [
+                "⇄   Context handoff   Echo → Other",
+                "⇄   Context handoff failed   Echo, Other → Missing"
+            ]
+        );
         Ok(())
     }
 
