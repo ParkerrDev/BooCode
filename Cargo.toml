@@ -17,6 +17,7 @@ workspace = true
 anyhow = "1"
 blake3 = "1"
 percent-encoding = "2"
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 crossterm = "0.29"
 rusqlite = { version = "0.41", features = ["bundled","functions"] }
 serde = { version = "1", features = ["derive"] }
