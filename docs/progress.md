@@ -1462,6 +1462,29 @@ The test desk is closed. Delivery was disabled. This verifies saved
 history on Linux. Running calls, native per-call timing, accessibility
 and other platforms remain open.
 
+### Timed tool calls, December 14
+
+Private `4063dc1` adds [turn-bound tool previews](../kern/watch/README.md#live-tool-activity)
+and saves durations under the existing reply transaction. I used a clean
+export of published Slop `9902cf3e00486549f3beea3b163cf337e563dcfb` and
+checked both compiler targets against the packaging lock. No changes
+were needed in the shared checkout.
+
+* `bin/guard kern/provider/check --rust` matched the synthetic streams.
+  The additional `receipt.py` replay checked six timed turns across
+  Claude, Codex, Grok and OpenCode against the original event labels.
+  It covered out-of-order results, failure, cancellation, unfinished
+  calls and results without starts.
+* Guarded store, watcher, send and branch checks passed, including 28 Rust
+  watcher outcomes. The new receipt test caught and corrected a version
+  check that skipped timed rows. Zero, absent and interrupted durations
+  survived compaction. Truncated, repeated and unpaired times were refused.
+  All 1,024 measurements in the largest 4,220,984-byte receipt matched.
+* The new channel is opt-in. Pipes can drop previews and the original
+  untimed path remains available. No live accounts or real providers were
+  used. Next, connect these updates to the writable desktop and check that
+  only the matching saved reply inherits an open list.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
