@@ -31,7 +31,10 @@ mod lock;
 mod model;
 pub mod names;
 pub mod organize;
-pub use history::{Activity, Attachment, ImportReport, Imported, PastWork, Source, T3Preferences};
+pub use history::{
+    Activity, Attachment, ImportReport, Imported, PastWork, Schedule, Source, T3Preferences,
+    Unsupported,
+};
 mod provider;
 pub use provider::auth::{AccountRequest, AccountStatus};
 pub use provider::discovery::{AvailableModel, Challenge, OpenCodeModel};

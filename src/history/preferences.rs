@@ -275,6 +275,63 @@ impl Config {
         Ok(self.documents.len())
     }
 
+    /// Count documents that changed in T3 since the stored first snapshot.
+    /// The snapshot and any local settings stay as they are.
+    pub(super) fn stale(&self, db: &Connection) -> Result<usize> {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT documents FROM t3_configuration WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else { return Ok(0) };
+        let stored: BTreeMap<String, Value> = serde_json::from_str(&raw)?;
+        Ok(self
+            .documents
+            .iter()
+            .filter(|(name, value)| stored.get(*name) != Some(*value))
+            .count())
+    }
+
+    /// Record which top-level settings keys have no P3 Code equivalent.
+    pub(super) fn record_unsupported(&self, db: &Connection) -> Result<()> {
+        const SUPPORTED: [(&str, &[&str]); 2] = [
+            (
+                "settings.json",
+                &["favorites", "providerModelPreferences", "defaultTheme"],
+            ),
+            (
+                "client-settings.json",
+                &["sendShortcut", "chatWidth", "fontSizePrompt"],
+            ),
+        ];
+        for (name, document) in &self.documents {
+            let supported: &[&str] = SUPPORTED
+                .iter()
+                .find(|(file, _)| file == name)
+                .map_or(&[], |(_, keys)| keys);
+            let mut counts = super::unsupported::Tally::new();
+            match document {
+                Value::Object(map) => {
+                    for key in map.keys().take(1024) {
+                        if !supported.contains(&key.as_str()) {
+                            counts.insert(key.clone(), 1);
+                        }
+                    }
+                }
+                Value::Array(items) => {
+                    counts.insert("entries".into(), items.len());
+                }
+                _ => {
+                    counts.insert("value".into(), 1);
+                }
+            }
+            super::unsupported::record(db, name, &counts)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn set_model(
         &self,
         db: &Connection,

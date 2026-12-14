@@ -346,6 +346,25 @@ CREATE TABLE IF NOT EXISTS t3_work(
 );
 CREATE INDEX IF NOT EXISTS t3_work_owner ON t3_work(thread,id);
 CREATE INDEX IF NOT EXISTS t3_work_child ON t3_work(child,id);
+CREATE INDEX IF NOT EXISTS t3_work_paused ON t3_work(kind,status);
+CREATE TABLE IF NOT EXISTS t3_schedules(
+ id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects,
+ thread INTEGER REFERENCES threads, source TEXT NOT NULL UNIQUE,
+ title TEXT NOT NULL, prompt TEXT NOT NULL, schedule TEXT NOT NULL, mode TEXT NOT NULL,
+ model TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+ webhook INTEGER NOT NULL CHECK(webhook IN (0,1)), next_run TEXT, last_run TEXT,
+ last_status TEXT NOT NULL, runs INTEGER NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS t3_thread_state(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE, state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS t3_project_state(
+ project INTEGER PRIMARY KEY REFERENCES projects ON DELETE CASCADE, state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS t3_unsupported(
+ scope TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL CHECK(count>0),
+ PRIMARY KEY(scope,key)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS interface(
  id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>0), body TEXT NOT NULL
 );
