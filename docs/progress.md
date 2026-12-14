@@ -86,11 +86,25 @@ These are partial outcomes on Linux x86-64. Reproduce them with
   editor metadata and import of older sessions remain outside this pass.
 * **B3, explicit saves.** The [project draft store](../kern/store/README.md#explicit-project-drafts)
   matched 41 Rust calls, including immutable versions, discard, undo
-  and conflicts. Its clock uses local file timestamps. Peer exchange,
-  project-name hashing and the Kern desktop draft browser are open.
+  and conflicts. Its clock uses local file timestamps. Peer exchange
+  and project-name hashing remain open.
   The first combined run exposed a changed error after a short random
   read. `a5d0afe` restores the original draft error and checks that the
   same failure cannot publish a workspace ID.
+* **B3-drafts, desktop reuse.** Run `bin/guard kern/desktop/check`.
+  The [catalog](../kern/desktop/README.md#project-drafts) at `0fb07d7`
+  passed project isolation, selection replacement, 17 saved prompts
+  across narrow and wide pages, 128 KiB bodies, stale edits, saving a
+  copy, remove, Undo and Forget. In the isolated GTK window, Ctrl+S
+  saved the active pane and Ctrl+P reopened the list. An edit from a
+  second process left the local editor intact and Save a copy retained
+  both versions. Undo restored the removed copy, which reopened as
+  private text after insertion and quit. At `02df9d9` a 1.1 second
+  delay before the store edit let us type while saving. The earlier
+  text committed and the newer text remained editable. Saving that
+  copy left the original conversation's private checkpoint unchanged.
+  Catalog search, sent prompts, rich references, sync and native Mac
+  and physical phone checks still need coverage.
 * **Desktop text.** The live renderer matched 95 Unicode runs. At
   `32572d1` the editor matched 1,368 keyboard actions at 228 carets
   against the Unicode 18 Rust capture. Shared Rune uses Unicode 17 by
@@ -120,6 +134,11 @@ p95 in the repeat. Investigate process startup and storage latency before
 drawing a performance conclusion. These runs do not compare competitors.
 The separate warm resize check measured 9.34 ms median across 20 trials.
 
+After adding the native draft browser, the same workload measured
+3.722 / 6.986 ms median / p95 for one letter and 3.785 / 6.640 ms with
+the timer. Checkpoint was 1.552 / 2.259 ms, split 26.419 / 32.133 ms
+and close 24.272 / 27.269 ms. The variation between runs remains open.
+
 ### Other verification and next work
 
 The [proof recheck](preference-recovery-checks.json) passed 26 Bend laws
@@ -138,10 +157,10 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, wire explicit project draft management to the desktop. Connect
-the send countdown, durable turn records, provider delivery and review
+Next, connect the send countdown, durable turn records, provider delivery and review
 decisions to a saved conversation. Check cancellation, late updates,
 first-request context, launch mode and restart before enabling live sends.
+Add catalog search and sent prompts and test concurrent edits across peers.
 Retain the originals until recovery is verified.
 
 ## Daily workflow audit
