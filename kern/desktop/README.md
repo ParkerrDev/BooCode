@@ -112,7 +112,8 @@ boundary, equivalent escapes, malformed reference rows and duplicate paths.
 
 The full-tree comparison accepts one to four ordered slots, up to 128 messages
 per visible timeline and 4,096 elements across the window. It rejects longer histories before emitting any layout.
-The state file, decoded strings and labels share a 1 MiB arena. The font
+The state file and labels share a 1 MiB arena. The forms reader decodes
+strings in place so a long reply needs only one copy. The font
 metrics cover the sample characters and elision fits one scalar at a time.
 Starter buttons fit one row. Histories are idle,
 unpaged and free of live jobs. The comparisons cover geometry, text widths,
@@ -149,7 +150,10 @@ The second word carries the click count on down. Coordinates are signed
 to the original press. Cancellation retains the last value and releases
 capture. A double click resets that axis. The rail ranges from 210 to 384
 points and resets to 266. GTK handles Escape, gesture cancellation, focus
-loss and resize. Native drag delivery still needs a separate desk check.
+loss and resize. In a GTK 4 window on an isolated Wayland desk a drag
+moved the divider from x=918 to x=1098. The two editors gained and lost
+180 points respectively. Zooming and restoring preserved both drafts
+and the split.
 
 `drag_test.py` replays the 26 events in `grid-light.drags.kn` from Rust.
 It compares the active pane and all four divider positions at each step
@@ -187,16 +191,40 @@ the tree with the project's brand and provider assets and the control paths
 in `desktop/src/controls.rs`. The Linux host needs Python 3 with PyGObject,
 PyCairo and introspection data for those libraries.
 
-After building, `kern/desktop/window.py split-black` starts the optional
-native window. The checks never launch it. It runs only synthetic scenes.
+From the project root, build both tasks with `bin/guard kern/desktop/check`.
+The checks run offscreen. Choose a sample scene or a snapshot from an
+[imported Kern store](../store/README.md#workspace-snapshots).
+
+```sh
+kern/desktop/window.py split-black
+kern/desktop/window.py --store /path/to/imported-store
+kern/desktop/window.py --store /path/to/imported-store --thread 13 --thread 21
+```
+
+The window opens the saved panes in order. Supply one to four distinct
+thread IDs to override the layout or open a store with no saved panes.
+The first pane is active. Snapshots use the black palette, empty editors
+and no account usage data. The host passes the snapshot through an
+anonymous memory file. The store releases its read lock before the window
+opens. Reopen the window to see later changes.
+
+The live desktop supports 2,048 messages per pane. The snapshot and
+window settings together must fit below 1 MiB with space for generated
+labels. Oversized histories are refused. Paging remains open.
+
 Click a title, prompt or tab to focus a pane. Type printable characters, select with Shift
 and arrows or Ctrl+A, delete, use Shift+Enter for a newline, maximize and
 restore, scroll a conversation, return to its end or pick a turn from the map.
 Click inside the prompt to place the caret or Shift-click to extend the
 selection. Pango uses the displayed line and scroll offset. Kern checks
 the visible editor and UTF-8 boundary. Wheel events move 48 points per step. Other
-controls are visual only. There is no store, provider, send or OS clipboard
-connection. Closing the process discards the drafts.
+controls are visual only. There is no writeback, provider connection,
+send or OS clipboard support. Closing the process discards the drafts.
+
+`workspace_test.py` checks saved and selected panes, including an unloaded
+first turn, a 600,000-byte reply, custom providers and invalid selections.
+It also checks that a second process can edit and compact the store while
+the first window retains its snapshot.
 
 `live_test.py` compares the initial and edited live trees to Rust and
 replays all editor snapshots. It checks wheel isolation, return to end,
@@ -288,7 +316,7 @@ cover excess and duplicate rows, invalid pane, wrong thread and bad flags.
 | Lists and native tables hold at most 256 rows | Pair adjustments split into `face_N_pairs_K` lists; `build.py` generates the loader | Open |
 | No floor or round for floats in tasks | `floor64` adds and subtracts 2^52 | Open |
 | Single include directory | `build.py` assembles private fragments and imports shared Rune files | Kern `364b3e3` supports source includes |
-| Native store integration | `forms.kn` reads synthetic scenes | Kern `133c6d7` supplies native table readers. Product data is still disconnected |
+| Native store integration | `forms.kn` reads a snapshot from the Kern store | Read-only panes work. Live updates and writeback remain open |
 | No text shaping or font files | Advances and pairs frozen from Rune | Rune agent |
 | A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`) reports only `E03 expected a name` | Renamed | Open |
 

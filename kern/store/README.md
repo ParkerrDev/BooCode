@@ -24,6 +24,27 @@ Answers use the Kern table text format: a header line, one row per line,
 text in JSON string syntax (the same escapes as serde_json), `~` for null
 and 0 or 1 for booleans.
 
+### Workspace snapshots
+
+To try the [offline desktop](../desktop/README.md#offline-window) on a
+disposable database, use a private destination that does not yet exist.
+The importer copies every table. Keep the original database.
+
+```sh
+umask 077
+bin/guard cargo run --locked --example store_import -- /path/to/state.db /path/to/imported-store
+bin/guard kern/desktop/check
+kern/desktop/window.py --store /path/to/imported-store
+```
+
+`store DIR workspace [ID ...]` reads the saved pane order or one to four
+thread IDs under a single shared lock. It replays the log and returns only
+the selected conversations and project names. It leaves out root paths,
+account settings, attachments and unrelated threads. The reader can create
+`DIR/lock`. It leaves the tables and log unchanged. The query refuses more
+than 4,096 messages in a pane or output beyond its 1 MiB buffer. The
+desktop applies its own lower limits before displaying a snapshot.
+
 ### How the earlier options were dropped
 
 The first brief asked to measure binding SQLite through a native adapter
@@ -44,8 +65,9 @@ rusqlite code the Rust build uses.
 | Thread list (snapshot threads: newest 4096 plus panes, model, folder, effort, fast tier, newest pull link) | `Store::snapshot` in `src/store.rs` | `check` case `threads` | 1 |
 | One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
 | Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
-| One-time import of every table | none (new) | the 23 cases above run on the imported tables | |
-| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, the 23 answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
+| Saved and selected panes with project names, thread summaries and messages | `Store::layout`, `Store::snapshot`, `Store::messages` | `workspace` and `workspace-grid` | 2 |
+| One-time import of every table | none (new) | the 25 cases above run on the imported tables | |
+| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, all 24 successful answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
 | Queries hold a shared lock on `DIR/lock` until exit | none (Kern's data layer) | `replay.py`: readers wait for an exclusive lock with file modes 0600 and 0400, reject an invalid lock path, and read an immutable snapshot without a lock file | 4 |
 | Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Kern's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
 
