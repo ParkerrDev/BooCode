@@ -576,16 +576,29 @@ including 3035 changes to selection geometry. Keep both digests.
 
 The [guarded replay](check) runs the frozen comparisons for both pins.
 Use `kern/rune-needs/check --rust --rtl-stress` for a fresh desktop
-capture with all seeded cases. This also runs the shared
-`rune/rtl_nav/test_hard.py` from Kern `9059061` or later. Flag 4 splits
-paragraphs at CRLF, CR, LF, U+2028 and U+2029, including a trailing
-empty row. Both Linux targets must produce identical wrapped layouts
-and keyboard results for each profile. The Rust probe lacks this flag.
-The hard-break cases use separate Kern regression captures.
+capture with all seeded cases. The hard-break comparison needs the
+selection fix and probe arguments from shared Kern `becc818` or later.
+The runner links the hit and visual probes against the locked desktop
+Rune revision `30b9bd61eef04f10d510a97c65446ed38aa895b8`. It invokes
+the following command from the Kern root with `RUNE_ROOT` pointing
+to that Rust checkout and the two temporary executables in order.
 
-The checked run used the same
-`P3_DESKTOP_DEPS` override as the wrapped layout check. For two fresh
-captures build shared `rune/visual/oracle.rs` as the locked example in
+```sh
+python3 -B -m rune.rtl_nav.test_hard --rust18 "$bidi_hit" "$visual"
+```
+
+Kern sets flag 4 to split at CRLF, CR, LF, U+2028 and U+2029, including
+an empty final row. Rust takes the original UTF-8 and emergency wrap
+setting. Each Linux target compares layout records, carets, pointer
+hits, directed selections and key sequences directly with profile 18.
+Profile 17 uses the shared Rune captures. Both profiles also check the
+record counts and digests. This catches a selection extending to the
+wrong edge of a line between Arabic runs even if the line widths and
+keyboard positions agree. The private runner requires an `18 live`
+result because older versions can ignore the probe arguments.
+
+For two fresh navigation captures build shared `rune/visual/oracle.rs`
+as the locked example in
 `rune/visual/README.md` at 6310d142 and link it as the visual probe
 in [replay.py](replay.py) at 30b9bd61. Store the executables as
 `ref17` and `ref18` in the directory below. The test passes both

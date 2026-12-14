@@ -211,6 +211,19 @@ def verify_rust(folder, checkout):
     return live
 
 
+def check_hard(folder, checkout):
+    # Rune receives the original UTF-8. Only Kern needs the hard-break flag.
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "rune.rtl_nav.test_hard",
+         "--rust18", folder/"bidi_hit", folder/"visual"],
+        cwd=ROOT, check=True, env=dict(os.environ, RUNE_ROOT=str(checkout)),
+        stdout=subprocess.PIPE, text=True)
+    print(result.stdout, end="", flush=True)
+    # Older runners ignore arguments and can pass on frozen records alone.
+    if not any(line.startswith("18 live ") for line in result.stdout.splitlines()):
+        raise RuntimeError("Hard breaks need live profile 18 support from Kern becc818 or later")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rust", action="store_true")
@@ -269,10 +282,7 @@ def main():
         subprocess.run(mixed, cwd=ROOT, check=True,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)))
         if args.rtl_stress:
-            # The Rust probe has no hard-break flag. Compare Kern's frozen
-            # keyboard traces and layouts on both Linux targets separately.
-            subprocess.run([sys.executable, "-B", RUNE/"rtl_nav/test_hard.py"],
-                           cwd=ROOT, check=True, env=dict(os.environ, RUNE_ROOT=str(checkout)))
+            check_hard(folder, checkout)
         navigation = [sys.executable, "-B", RUNE/"visual/test_visual.py"]
         if args.rust:
             navigation.extend(["--rust18", folder/"visual"])
