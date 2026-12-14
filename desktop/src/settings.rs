@@ -148,6 +148,9 @@ impl Studio {
         if section == Page::Devices {
             self.read_devices();
         }
+        if section == Page::Usage {
+            self.read_statistics();
+        }
         self.settings_filter.clear();
     }
 

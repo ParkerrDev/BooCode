@@ -1,6 +1,7 @@
 //! The rest of T3 Code's Usage page: cost and tokens over a chosen range, from
 //! what each reply's provider reported to P3 Code.
 mod chart;
+mod curve;
 mod view;
 
 use crate::{Event, Studio};
@@ -30,6 +31,10 @@ pub struct State {
     pub breakdown: Breakdown,
     report: Option<Result<Statistics, String>>,
     loading: bool,
+    /// Read again when the read in flight returns: the store changed meanwhile.
+    again: bool,
+    /// The model row whose details are open, as `harness:model`.
+    open: Option<String>,
 }
 
 #[derive(Clone)]
@@ -37,13 +42,19 @@ pub enum Input {
     Metric(Metric),
     Range(Range),
     Breakdown(Breakdown),
+    /// Open or close a model's details.
+    Model(String),
     Refresh,
 }
 
 impl State {
     /// Whether the chosen range is on screen, for renders and tests.
     pub fn ready(&self) -> bool {
-        !self.loading && self.report.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|s| s.range == self.range))
+        !self.loading
+            && self
+                .report
+                .as_ref()
+                .is_some_and(|r| r.as_ref().is_ok_and(|s| s.range == self.range))
     }
 }
 
@@ -72,22 +83,37 @@ impl Studio {
     pub fn statistics(&mut self, input: Input) {
         let state = &mut self.accounts.statistics;
         match input {
-            Input::Metric(metric) => state.metric = metric,
+            Input::Metric(metric) => {
+                let entering = state.metric == Metric::Limits && metric != Metric::Limits;
+                state.metric = metric;
+                if entering {
+                    self.read_statistics();
+                }
+            }
             Input::Range(range) if range != state.range => {
                 state.range = range;
                 state.report = None;
+                state.open = None;
+                self.read_statistics();
             }
+            Input::Range(_) => (),
             Input::Breakdown(breakdown) => state.breakdown = breakdown,
-            Input::Range(_) => return,
-            Input::Refresh => state.report = None,
+            Input::Model(key) => {
+                state.open = (state.open.as_deref() != Some(key.as_str())).then_some(key);
+            }
+            Input::Refresh => self.read_statistics(),
         }
-        self.load_statistics();
     }
 
-    /// Ask for the chosen range unless it is on screen or on its way.
-    pub fn load_statistics(&mut self) {
+    /// Read the chosen range again, keeping the figures on screen until it
+    /// arrives. Limits has its own refresh.
+    pub fn read_statistics(&mut self) {
         let state = &mut self.accounts.statistics;
-        if state.metric == Metric::Limits || state.report.is_some() || state.loading {
+        if state.metric == Metric::Limits {
+            return;
+        }
+        if state.loading {
+            state.again = true;
             return;
         }
         let Some(worker) = &self.worker else { return };
@@ -97,15 +123,18 @@ impl Studio {
             Event::Statistics(range, Box::new(report.map_err(|e| e.to_string())))
         });
         state.loading = job.is_ok();
+        state.again = false;
     }
 
     pub fn statistics_loaded(&mut self, range: Range, report: Result<Statistics, String>) {
         let state = &mut self.accounts.statistics;
         state.loading = false;
-        if range == state.range {
+        let current = range == state.range;
+        if current {
             state.report = Some(report);
-        } else {
-            self.load_statistics();
+        }
+        if state.again || !current {
+            self.read_statistics();
         }
     }
 }
@@ -151,13 +180,13 @@ pub fn tokens(n: u64) -> String {
     }
     let mut scaled = f64::from(u32::try_from(n / 1000).unwrap_or(u32::MAX))
         + f64::from(u32::try_from(n % 1000).unwrap_or(0)) / 1000.;
-    let mut unit = 0;
+    let mut unit: usize = 0;
     for _ in 0..3 {
         if trim(scaled).parse::<f64>().unwrap_or(scaled) < 1000. {
             break;
         }
         scaled /= 1000.;
-        unit += 1;
+        unit = unit.saturating_add(1);
     }
     let suffix = ["K", "M", "B", "T"].get(unit).copied().unwrap_or("T");
     format!("{}{suffix}", trim(scaled))
@@ -205,6 +234,14 @@ pub fn percent(share: f64) -> String {
     }
 }
 
+/// "Dec 13" for a day, "Dec 13, 14:00" for an hour.
+pub fn period_title(period: &str) -> String {
+    match period.split_once(' ') {
+        Some((day, _)) => format!("{}, {}", period_label(day), period_label(period)),
+        None => period_label(period),
+    }
+}
+
 /// "Dec 13" for a day, "14:00" for an hour.
 pub fn period_label(period: &str) -> String {
     if let Some((_, hour)) = period.split_once(' ') {
@@ -241,5 +278,6 @@ mod tests {
         assert_eq!(percent(0.9999), ">99.9%");
         assert_eq!(period_label("2026-12-13"), "Dec 13");
         assert_eq!(period_label("2026-12-13 14:00"), "14:00");
+        assert_eq!(period_title("2026-12-13 14:00"), "Dec 13, 14:00");
     }
 }
