@@ -78,8 +78,72 @@ class OutboxTest(unittest.TestCase):
     def test_explicit_executables(self):
         self.assertEqual(programs([]), {})
         self.assertEqual(programs([f"Claude={CLIENT}"]), {"Claude": CLIENT})
-        for args in (["Claude"], ["Codex=cli"], ["Other=/a"], ["Grok=/a", "Grok=/b"]):
+        self.assertEqual(programs([f"OpenCode={CLIENT}"]), {"OpenCode": CLIENT})
+        for args in (["Claude"], ["Codex=cli"], ["Other=/a"], ["Grok=/a", "Grok=/b"],
+                     ["opencode=/a"], ["OpenCode=relative"], ["OpenCode=/a", "OpenCode=/b"]):
             self.assertRaises(ValueError, programs, args)
+
+    def test_opencode_saved_results_and_restart(self):
+        options = dict(client=CLIENT.with_name("opencode_fixture.py"), provider="OpenCode",
+                       preview=True, review_ms=4000)
+        for case, outcome, saved in (("usage", "completed", "final"),
+                                     ("split", "completed", "π🦀\n\nnext\nline"),
+                                     ("malformed", "failed", "Invalid structured provider response"),
+                                     ("stopmeta", "stopped", "Stopped")):
+            scene = workspace(self.scene.directory.parent, case, provider="OpenCode", folder=case+"-root")
+            prompt = case + ' "π"\n'
+            with self.subTest(case=case), screen(scene, **options) as view:
+                view.type(prompt)
+                self.assertEqual(view.press("submit").outcome, "held")
+                self.assertEqual(view.press("now").outcome, "starting")
+                view.type(TYPING)
+                accepted = stopped = False
+                for _ in range(600):
+                    update = view.advance(125, "poll")
+                    self.assertIsNone(update.review)
+                    if update.outcome == outcome:
+                        break
+                    self.assertIn(update.outcome, ("starting", "accepted", "stopping"))
+                    accepted |= update.outcome == "accepted"
+                    if case == "stopmeta" and update.preview == "waiting" and not stopped:
+                        self.assertTrue(accepted)
+                        self.assertEqual(view.press("stop").outcome, "stopping")
+                        stopped = True
+                    time.sleep(.005)
+                self.assertTrue(accepted)
+                self.assertEqual(stopped, case == "stopmeta")
+                self.assertEqual(update.outcome, outcome)
+                self.assertEqual(view.editor(1).text, TYPING)
+                self.assertFalse(view.schedule.due)
+            store(scene, "compact")
+            with screen(scene, **options) as reopened:
+                self.assertFalse(reopened.schedule.due)
+                self.assertEqual(reopened.editor(1).text, TYPING)
+                self.assertEqual(len(rows(scene, "reply_turns")), 1)
+                self.assertEqual(rows(scene, "messages")[-1][3], saved)
+                ticket, = rows(scene, "send_tickets")
+                self.assertEqual(ticket[-2], prompt)
+                usage = rows(scene, "reply_usage")
+                if outcome == "completed":
+                    self.assertEqual(usage[0][3], "opencode")
+                    expected = (9, 12, 4, 16, 9, 187500) if case == "usage" else (None,)*6
+                    self.assertEqual(usage[0][5:], expected)
+                else:
+                    self.assertFalse(usage)
+
+    def test_opencode_requires_mapped_provider_and_unchanged_pane(self):
+        scene = workspace(self.scene.directory.parent, "unmapped", provider="OpenCode")
+        with screen(scene) as view:
+            view.type(FIRST)
+            self.assertEqual(view.press("submit").outcome, "blocked")
+            self.assertEqual(view.editor(1).text, FIRST)
+        with screen(scene, client=CLIENT.with_name("opencode_fixture.py"), provider="OpenCode") as view:
+            self.assertEqual(view.press("submit").outcome, "held")
+            store(scene, "save-layout", 62, 61)
+            self.assertEqual(view.press("now").outcome, "recovered")
+            self.assertEqual(view.editor(1).text, FIRST)
+            self.assertFalse(rows(scene, "send_tickets"))
+            self.assertFalse(rows(scene, "reply_turns"))
 
     def test_review_requires_original_displayed_choice(self):
         scene = workspace(self.scene.directory.parent, "reviews", provider="Grok", folder="repeat")

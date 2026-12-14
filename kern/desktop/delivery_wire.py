@@ -16,8 +16,10 @@ BIN = HERE / "build"
 ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 HEX = rb'[a-f0-9]{32}'
 HASH = rb'[a-f0-9]{64}'
+PRESETS = ("Claude", "Codex", "Grok", "OpenCode")
+PROVIDERS = b"|".join(name.encode("ascii") for name in PRESETS)
 TARGET = re.compile(rb'workspace project thread pane provider route predecessor\n"(' + HEX +
-                    rb')" (\d+) (\d+) (\d) "(Claude|Codex|Grok)" "(' + HASH +
+                    rb')" (\d+) (\d+) (\d) "(' + PROVIDERS + rb')" "(' + HASH +
                     rb')" (?:~|"(' + HASH + rb')")\n')
 START = re.compile(rb'started (\d+) (' + HEX + rb') ([01])\n')
 END = re.compile(rb'thread turn reply status\n(\d+) "(' + HEX +

@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from delivery import Delivery, Outcome, Phase, editors
-from delivery_wire import ERRORS, now_ms
+from delivery_wire import ERRORS, PRESETS, now_ms
 from host import Display
 from preview import LiveReply, Preview
 from queue_page import ACTIONS, Queued, QueueAction, StaleQueue, excerpt
@@ -16,7 +16,7 @@ def programs(values):
     enabled = {}
     for value in values:
         provider, sep, path = value.partition("=")
-        if (provider not in ("Claude", "Codex", "Grok") or provider in enabled
+        if (provider not in PRESETS or provider in enabled
                 or not sep or not Path(path).is_absolute()):
             raise ValueError("Use one absolute executable path per provider, for example Claude=/path/to/claude.")
         enabled[provider] = Path(path)

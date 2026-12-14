@@ -8,7 +8,7 @@ from typing import Mapping
 
 from delivery_editor import Change, Editor, editors
 from delivery_review import Decision, DecisionResult, Review
-from delivery_wire import Controller, ERRORS, Pane, Phase, Target, Watch, now_ms, store, target
+from delivery_wire import Controller, ERRORS, PRESETS, Pane, Phase, Target, Watch, now_ms, store, target
 from host import Workspace
 from recovery import Recovery
 
@@ -66,7 +66,7 @@ class Delivery:
         if not isinstance(executables, Mapping):
             raise ValueError("Delivery requires explicit provider executables.")
         self.executables = MappingProxyType({name: Path(path) for name, path in executables.items()})
-        if (not self.executables or self.executables.keys() - {"Claude", "Codex", "Grok"}
+        if (not self.executables or self.executables.keys() - set(PRESETS)
                 or any(not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK)
                        for path in self.executables.values())
                 or type(timeout_ms) is not int or not 1 <= timeout_ms <= 3_600_000):
