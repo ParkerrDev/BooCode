@@ -919,7 +919,10 @@ The pinned Rust panel uses a scrolling list. The keyboard selection and
 page controls here keep large lists bounded.
 
 Opening rechecks the source Window, active pane, order, current query,
-selected rank and id and the complete bounded result snapshot. Existing
+selected rank and id and the complete bounded result snapshot.
+The adapter uses `page.window.action(60, rank)` to recheck the last pick.
+Page input invalidates that pick. Clicking does not silently move the
+keyboard highlight if the switch fails. Existing
 panes focus in place. A switch uses the normal kind 6 pane transaction.
 The store rechecks pane order and target existence under the write lock.
 The earlier query read and the write are separate. An edit between
@@ -937,7 +940,8 @@ the desktop's query dispatch, limits and labels. [Offscreen tests](search_test.p
 exercise actual native queries and actions at 320 by 240, 480 by 360 and
 1500 by 960, title case, literal punctuation, Unicode, stale clicks,
 changed results, competing layouts, malformed tables, the 4096 and
-500 bounds, parked undo and directed selections. Run from the root.
+500 bounds, parked undo, directed selections, recovery after reopening
+and rollback on a rejected recovery preview. Run from the root.
 
 ```sh
 source kern/env.sh

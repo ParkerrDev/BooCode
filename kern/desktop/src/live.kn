@@ -250,6 +250,11 @@
         refresh();
       }
     }
+    if search_table >= 0 {
+      search_pending = 0;
+      let length_ = load32(packet, 16);
+      if key == 15 || (key == 14 && findbyte(drafts, 0, length_, 0) != length_) { return 0; }
+    }
     if key == 60 {
       if search_table < 0 || x != 0 || y != 0 { return 0; }
       return search_move(mods);

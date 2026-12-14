@@ -120,9 +120,12 @@ class Search:
 
     def apply(self, page, source, args, recovery=None):
         """Return a replacement Display, or None after focusing a live pane."""
-        if (page is not self.current or source is not page.source or source.action(60) != ("find", page.args)
-                or page.window.record()[1] != (page.query or b"") or
-                page.window.action(18) != ("open-thread", args)):
+        if (page is not self.current or source is not page.source or type(args) is not tuple
+                or len(args) != 2 or not all(type(n) is int for n in args)
+                or not 1 <= args[0] <= 500 or not 0 < args[1] < 2**63
+                or source.action(60) != ("find", page.args)
+                or page.window.record()[1] != (page.query or b"")
+                or page.window.action(60, args[0]) != ("open-thread", args)):
             raise ValueError(CHANGED)
         slot, threads = page.args[0], page.args[1:]
         _, target = args

@@ -11,13 +11,21 @@
   proc search_pick(r) {
     if search_current() == 0 || r < search_start || r >= search_start + search_size ||
        r >= tb_rows[search_rows] { return workspace_reply(put(out, 0, "ignore")); }
-    search_choice = r;
-    search_moved = 1;
+    # A failed click must leave Enter on the visibly highlighted row.
+    search_pending = r + 1;
     op = putnum(out, put(out, 0, "open-thread "), r + 1);
     return workspace_reply(putnum(out, put(out, op, " "), search_id(r)));
   }
 
   proc search_action(key) {
+    let rank = load32(packet, 8);
+    if key == 60 && rank > 0 {
+      if rank != search_pending || load32(packet, 12) != 0 {
+        return workspace_reply(put(out, 0, "ignore"));
+      }
+      return search_pick(rank - 1);
+    }
+    search_pending = 0;
     if key == 15 { return workspace_reply(put(out, 0, "back")); }
     if key == 60 || key == 7 { return workspace_reply(put(out, 0, "lookup")); }
     if key == 18 {

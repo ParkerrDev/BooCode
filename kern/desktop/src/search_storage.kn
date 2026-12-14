@@ -5,3 +5,4 @@
   var search_start;
   var search_choice;
   var search_moved;
+  var search_pending;

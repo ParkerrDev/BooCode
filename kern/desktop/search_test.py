@@ -8,6 +8,7 @@ from unittest.mock import patch
 from catalog_test import paint
 from host import Display, HERE, connect, staged_change
 from panes_test import check_order, click, editors, fixture, image, point, store
+from recovery import Recovery
 from search import Search, request, split_state
 from search_reference import REFERENCE, cases
 from forms.storage import decode, encode
@@ -92,8 +93,8 @@ def layout(scene, search, source, width, height):
             captured.extend(ids)
             if not any(n.key == "search-next" for n in w.tree):
                 break
-            # Return to the first row before testing the page jump.
-            click(w, f"thread-{ids[0]}")
+            assert selected(w) == ids[:1]
+            assert w.action(18) == ("open-thread", (61-ids[0], ids[0]))
             move(w, click(w, "search-next"))
         assert captured == list(range(60, 30, -1)), captured
         move(w, w.action(64))
@@ -123,6 +124,14 @@ def queries(scene, search, source):
         assert w.record()[1].decode() == "\u2003cOdEX\u3000"
         ids = [int(s) for s in (REFERENCE/"find-provider.out").read_text().split()[1:]]
         assert visible(w) == ids[:len(visible(w))]
+        picked = click(w, "thread-56")[1]
+        assert picked == (2, 56) and selected(w) == [60]
+        refuse(search.apply, page, source, (2, 60))
+        assert w.action(18) == ("open-thread", (1, 60))
+        refuse(search.apply, page, source, picked)
+        old = click(w, "thread-60")[1]
+        w.send(16, 0, 480, 360)
+        refuse(search.apply, page, source, old)
         old = click(w, "thread-60")[1]
         w.send(14, value="missing")
         assert w.action(18) == ("lookup", ()) and not visible(w)
@@ -134,6 +143,9 @@ def queries(scene, search, source):
             refuse(search.apply, page, source, old)
     with closing(search.open(source)) as page:
         w = page.window
+        w.send(14, value="invalid\0query")
+        w.send(15, 1)
+        assert not w.record()[1] and visible(w)
         w.send(14, value="é"*256)
         assert w.action(16, 1) == ("limit", ())
         w.send(12, value="z")
@@ -161,14 +173,14 @@ def navigation(scene):
     assert image(scene) == before
 
 
-def choose(search, source, thread):
+def choose(search, source, thread, recovery=None):
     with closing(submit(search, source, "")) as page:
         w = page.window
         for _ in range(60):
             if thread in visible(w):
                 name, args = click(w, f"thread-{thread}")
                 assert name == "open-thread"
-                return search.apply(page, source, args)
+                return search.apply(page, source, args, recovery)
             move(w, w.action(64))
     raise AssertionError(thread)
 
@@ -206,6 +218,39 @@ def switching(scene):
                 w.send(29, 1)
                 with closing(choose(search, w, 60)) as parked:
                     assert editors(parked.window) == ["brand new", "other"]
+
+
+def recovery_switch(root):
+    scene = fixture(root, "recovery")
+    search = Search(scene)
+    with closing(Recovery(scene, root/"private")) as rec, closing(Display(scene, recovery=rec)) as source:
+        w = source.window
+        w.send(14, value="keep 雪")
+        w.send(0, 1)
+        before = w.handover()
+        rec.save(w.editors())
+        saved = image(scene)
+        with patch.object(rec, "restore", side_effect=ValueError("cannot restore preview")) as failed:
+            refuse(choose, search, w, 60, rec)
+            failed.assert_called_once()
+        assert not search.parked and w.handover() == before and image(scene) == saved
+        check_order(scene, 2, 11)
+        with closing(choose(search, w, 60, rec)) as other:
+            w = other.window
+            w.send(14, value="other draft")
+            rec.save(w.editors())
+            with closing(choose(search, w, 2, rec)) as back:
+                assert back.window.selection() == "雪"
+                assert back.window.handover()[40:] == before[40:]
+                back.window.send(11, 2, value="z")
+                assert back.window.record()[1] == b""
+        # A fresh owner has no undo memory. Recovery still restores
+        # the last private checkpoint for the newly opened thread.
+        fresh = Search(scene)
+        with closing(Display(scene, recovery=rec)) as reopened:
+            assert reopened.window.selection() == "雪"
+            with closing(choose(fresh, reopened.window, 60, rec)) as restored:
+                assert restored.window.record()[1] == b"other draft"
 
 
 def races(scene):
@@ -265,6 +310,7 @@ if __name__ == "__main__":
         reference(scene)
         navigation(scene)
         switching(scene)
+        recovery_switch(root)
         races(fixture(root, "competing"))
         malformed(fixture(root, "bad"))
     print("workspace search: 17 Rust cases, 3 layouts, paging, focus, parked undo, races and refusals passed")
