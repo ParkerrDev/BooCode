@@ -528,8 +528,12 @@ fn context(
 
     let shared = crate::Shared {
         messages: u32::try_from(parts.len()).unwrap_or(u32::MAX),
-        bytes: u64::try_from(parts.iter().fold(0usize, |sum, p| sum.saturating_add(p.len())))
-            .unwrap_or(u64::MAX),
+        bytes: u64::try_from(
+            parts
+                .iter()
+                .fold(0usize, |sum, p| sum.saturating_add(p.len())),
+        )
+        .unwrap_or(u64::MAX),
         files: 0,
     };
     if parts.is_empty() {

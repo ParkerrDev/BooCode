@@ -33,7 +33,12 @@ pub(crate) struct Point {
     version: i64,
 }
 
-pub(crate) fn point(db: &Connection, id: i64, expected: Option<i64>, snapshot: bool) -> Result<Point> {
+pub(crate) fn point(
+    db: &Connection,
+    id: i64,
+    expected: Option<i64>,
+    snapshot: bool,
+) -> Result<Point> {
     let (point, status) = db.query_row(
         "SELECT m.thread,m.role,m.body,coalesce(v.version,0),t.status
          FROM messages m JOIN threads t ON t.id=m.thread
