@@ -232,11 +232,13 @@ class OutboxTest(unittest.TestCase):
 
     def test_inactive_countdown_and_withdraw(self):
         with screen(self.scene) as view:
+            self.assertTrue(view.schedule.can_copy_draft())
             view.type(FIRST)
             view.type(NEXT, 2)
             self.assertEqual(status(view.press("submit")), 3)
             self.assertEqual(view.window.active, 2)
             self.assertEqual(view.schedule.escape(61), "undo")
+            self.assertFalse(view.schedule.can_copy_draft())
             self.assertIsNone(view.schedule.next())
             self.assertEqual(status(view.advance(1000, "tick")), 2)
             self.assertEqual(status(view.advance(1000, "tick")), 1)
@@ -331,6 +333,7 @@ class OutboxTest(unittest.TestCase):
                     break
                 time.sleep(.01)
             self.assertEqual(controls(view.schedule.current[61]), (9, 1))
+            self.assertFalse(view.schedule.can_copy_draft())
             self.assertFalse(view.schedule.in_flight(61))
             self.assertFalse(view.schedule.due)
             self.assertEqual(view.editor(1).text, TYPING)
@@ -343,6 +346,7 @@ class OutboxTest(unittest.TestCase):
             view.type(TYPING)
         with screen(self.scene) as view:
             self.assertEqual(status(view.schedule.current[61]), 8)
+            self.assertFalse(view.schedule.can_copy_draft())
             self.assertFalse(view.schedule.due)
             self.assertEqual(view.press("submit").reason, "draft-conflict")
             self.assertEqual(controls(view.press("preserve")), (11, 1))

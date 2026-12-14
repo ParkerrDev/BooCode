@@ -140,12 +140,11 @@ task {
   proc at(c,r) { return col_cells[tab_first[state]+c]+r; }
   proc value(c,r) { return cv[at(c,r)]; }
 
-  proc shape(previous) {
+  proc shape(previous,n) {
     state=tabs_used;
     tabs_used=tabs_used+1;
     tab_first[state]=cols_used;
     tab_width[state]=12;
-    let n=put(names,0,"version workspace client window revision project thread parent pane anchor caret draft");
     var i=0;
     var c=0;
     while i<n {
@@ -232,6 +231,7 @@ task {
     revision=0;
     editors=0;
     var previous=0-1;
+    file_n=put(path,stem,".ktb");
     if safe(file_n)==1 {
       if metadata[4]>16777216 { fail("Session exceeds 16 MiB"); }
       previous=load(file_n);
@@ -240,7 +240,7 @@ task {
       }
       editors=tab_rows[previous]-1;
     }
-    shape(previous);
+    shape(previous,put(names,0,"version workspace client window revision project thread parent pane anchor caret draft"));
     if previous<0 { return 0; }
     revision=value(4,0);
     if revision<=0 { fail("recovery: invalid revision"); }
@@ -509,6 +509,130 @@ task {
     return match_panes(count);
   }
 
+  # A provider branch and its private editor have separate commits.
+  # Before the branch is acknowledged, bind its destination to this exact
+  # saved revision. No editor text goes into the second file.
+  proc handoff_shape(previous) {
+    return shape(previous,put(names,0,"version workspace client window revision project origin destination cut context choice recipient"));
+  }
+
+  proc handoff_vacant(project,dest) {
+    cv[at(5,70)]=project;
+    cv[at(6,70)]=dest;
+    cv[at(7,70)]=0;
+    cv[at(8,70)]=1;
+    if lookup(70,editors)!=0 { fail("This branch already has a private draft."); }
+    return 0;
+  }
+
+  proc handoff_stage() {
+    let expected=decimal();
+    let dest=decimal();
+    let cut=decimal();
+    let context=decimal();
+    let choice=decimal();
+    let k=decimal();
+    complete();
+    if dest<=0 || cut<=0 || context<0 || choice<=0 || k<1 || k>48 { fail("Invalid handoff."); }
+    let profile=arena_used;
+    while arena_used<profile+k {
+      let got=read(0,arena,arena_used,profile+k-arena_used);
+      if got==0 { fail("Incomplete handoff."); }
+      arena_used=arena_used+got;
+    }
+    if utf8(arena,profile,k)!=profile+k || findbyte(arena,profile,k,0)!=profile+k {
+      fail("Invalid handoff profile.");
+    }
+    if read_header()==0 { fail("Missing handoff editor."); }
+    let saved_bytes=total_text;
+    total_text=0;
+    read_editor(69);
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let project=value(5,69);
+    let origin=value(6,69);
+    if origin<=0 || origin==dest || value(7,69)!=0 { fail("Invalid handoff editor."); }
+    handoff_vacant(project,dest);
+    let source=lookup(69,editors);
+    if total_text==0 && source==0 { return send_status(put(response,0,"ok "),editors); }
+    if source==0 || total_text==0 || total_text>262144 || cl[at(11,source)]!=total_text ||
+       value(9,source)!=value(9,69) || value(10,source)!=value(10,69) ||
+       cmpbytes(arena,value(11,source),arena,value(11,69),total_text)!=0 {
+      fail("Save the original draft before handing off.");
+    }
+    if editors==68 || saved_bytes+total_text>16777216 { fail("No space for the private draft copy."); }
+    let original=state;
+    handoff_shape(-1);
+    var c=0;
+    while c<=4 {
+      let a=col_cells[tab_first[original]+c];
+      cv[at(c,0)]=cv[a];
+      cl[at(c,0)]=cl[a];
+      c=c+1;
+    }
+    cv[at(5,0)]=project;
+    cv[at(6,0)]=origin;
+    cv[at(7,0)]=dest;
+    cv[at(8,0)]=cut;
+    cv[at(9,0)]=context;
+    cv[at(10,0)]=choice;
+    cv[at(11,0)]=profile;
+    cl[at(11,0)]=k;
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    let base=stem;
+    stem=put(path,base,".handoff");
+    if safe(put(path,stem,".ktb"))==1 && metadata[4]>1024 { fail("Invalid private handoff size."); }
+    publish(start,arena_used-start);
+    stem=base;
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  proc handoff_offer() {
+    let expected=decimal();
+    complete();
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let size=put(path,stem,".handoff.ktb");
+    if safe(size)==0 { return send_status(put(response,0,"none "),0); }
+    if metadata[4]>1024 { fail("Invalid private handoff size."); }
+    let previous=load(size);
+    if tab_width[previous]!=12 || tab_rows[previous]!=1 { fail("Invalid private handoff shape."); }
+    let original=state;
+    let count=editors;
+    editors=0;
+    handoff_shape(previous);
+    if value(0,0)!=1 || cl[at(1,0)]!=32 || cmpbytes(arena,value(1,0),workspace_id,0,32)!=0 ||
+       cl[at(2,0)]!=client_n || cmpbytes(arena,value(2,0),client_name,0,client_n)!=0 ||
+       value(3,0)!=window { fail("Wrong private handoff session."); }
+    if value(4,0)!=revision || revision==0 { return send_status(put(response,0,"none "),0); }
+    let project=value(5,0);
+    let origin=value(6,0);
+    let dest=value(7,0);
+    let k=cl[at(11,0)];
+    if project<=0 || origin<=0 || dest<=0 || origin==dest || value(8,0)<=0 || value(9,0)<0 ||
+       value(10,0)<=0 || k<1 || k>48 { fail("Invalid private handoff."); }
+    let receipt=state;
+    state=original;
+    editors=count;
+    handoff_vacant(project,dest);
+    cv[at(6,70)]=origin;
+    let source=lookup(70,editors);
+    if source==0 { fail("Missing original draft."); }
+    let saved_n=cl[at(11,source)];
+    if saved_n<1 || saved_n>262144 { fail("Invalid handoff draft length."); }
+    state=receipt;
+    response_n=putnum(response,put(response,0,"handoff "),revision);
+    var c=5;
+    while c<=10 {
+      response_n=putnum(response,put(response,response_n," "),value(c,0));
+      c=c+1;
+    }
+    response_n=putnum(response,put(response,response_n," "),saved_n);
+    response_n=putnum(response,put(response,response_n," "),k);
+    send_line();
+    write(1,arena,value(11,0),k);
+    return 0;
+  }
+
   proc command() {
     let n=findbyte(header,0,line_n,32);
     cursor=n+1;
@@ -525,6 +649,10 @@ task {
     if is(header,n,"replace") { return update(3); }
     if is(header,n,"checkpoint") { return panes(1); }
     if is(header,n,"match") { return panes(0); }
+    if is(client_name,client_n,"desktop") {
+      if is(header,n,"handoff") { return handoff_stage(); }
+      if is(header,n,"pending") { return handoff_offer(); }
+    }
     fail("recovery: unknown command");
   }
 

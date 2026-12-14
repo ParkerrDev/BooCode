@@ -207,6 +207,9 @@ class Schedule:
                 return thread, "tick" if phase == Phase.HELD else "poll"
         return None
 
+    def can_copy_draft(self):
+        return all(status(item) == 0 for item in self.current.values())
+
     def in_flight(self, thread):
         update = self.current.get(thread)
         return update is not None and 1 <= status(update) <= 6

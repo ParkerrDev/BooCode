@@ -111,6 +111,14 @@
     return up();
   }
 
+  proc picker_origin() {
+    if private_handoff < 0 { return 0; }
+    if tb_rows[private_handoff] != 1 { fail("invalid handoff record"); }
+    let origin = int_cell(private_handoff, 0, column(private_handoff, put(name, 0, "origin")));
+    if origin <= 0 || picker_value(put(name, 0, "action")) != 3 { fail("invalid handoff source"); }
+    return origin;
+  }
+
   proc picker_view() {
     let w = win(put(name, 0, "width")) / 1000;
     let h = win(put(name, 0, "height")) / 1000;
@@ -149,13 +157,26 @@
     text(1, copy_at(at, text_s(picker_table, 0, c), text_n(picker_table, 0, c)));
     full_w(made);
     truncate(made);
+    let origin = picker_origin();
+    var occupied = 136;
+    if origin > 0 {
+      occupied = occupied + 42;
+      button(put(ar, ap, "picker-copy"));
+      full_w(cur);
+      height(cur, 36);
+      paint_kind[cur] = 2;
+      usage_text(2, putnum(ar, put(ar, ap, "Copy private draft from thread "), origin));
+      truncate(made);
+      min_w0(made);
+      up();
+    }
     let count = tb_rows[candidates];
     if action == 0 || count == 0 {
       if action == 0 { picker_note(1, put(ar, ap, "Choose an idle local thread to change its provider.")); }
       else { picker_note(1, put(ar, ap, "No other supported providers are enabled.")); }
       return up();
     }
-    picker_size = (h - 136) / 42;
+    picker_size = (h - occupied) / 42;
     if picker_size < 1 { picker_size = 1; }
     if picker_size > 12 { picker_size = 12; }
     var r = picker_start;

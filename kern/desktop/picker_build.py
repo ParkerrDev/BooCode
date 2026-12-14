@@ -11,10 +11,13 @@ HERE = Path(__file__).resolve().parent
 def source():
     task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"](picker=True)
     hooks = [
-        ("  var dir_n;", "  var picker_mode;"),
+        ("  var dir_n;", "  var picker_mode;\n  var picker_private;"),
         ("  proc choice_commit(t,thread,version,dest) {", (HERE / "picker_store.kn").read_text()),
         ("    if save==0 { return choice_display(thread,project,version,a,current,action,last,context); }",
-         """    if picker_mode==1 {
+         """    if picker_mode==3 {
+      return picker_handoff(t,thread,project,version,a,action,last,context);
+    }
+    if picker_mode==1 {
       return picker_view(thread,project,version,a,current,action,last,context);
     }"""),
         ("    if current!=chosen && action==2 { dest=choice_fork(thread,last,a); }",
@@ -27,6 +30,15 @@ def source():
          """    if is(want,c,"picker-view") && argc()==6 {
       picker_mode=1;
       return selection_cmd(number_arg(3),0);
+    }
+    if is(want,c,"picker-handoff") && argc()>=13 && argc()<=16 {
+      picker_mode=3;
+      return selection_cmd(number_arg(3),0);
+    }
+    if is(want,c,"picker-assign-private") && argc()>=21 && argc()<=24 {
+      picker_mode=2;
+      picker_private=1;
+      return selection_cmd(number_arg(3),1);
     }
     if is(want,c,"picker-assign") && argc()>=20 && argc()<=23 {
       picker_mode=2;

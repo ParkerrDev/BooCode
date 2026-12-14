@@ -66,6 +66,7 @@ timeout 55s python3 -B catalog_test.py || status=1
 timeout 45s python3 -B draft_peer_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1
 timeout 60s python3 -B picker_test.py || status=1
+timeout 60s python3 -B handoff_test.py || status=1
 timeout 75s python3 -B search_test.py || status=1
 timeout 90s python3 -B rewind_test.py || status=1
 timeout 90s python3 -B rewind_final_test.py || status=1

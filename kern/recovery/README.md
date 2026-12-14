@@ -101,6 +101,46 @@ before retrying. A process can stop after rename but before `ok`.
 In that case compare the observed revision and content with the pending
 save. A missing acknowledgement alone cannot establish failure.
 
+### Interrupted desktop handoffs
+
+The desktop has two additional commands. The regular editor table and
+terminal protocol are unchanged.
+
+```text
+handoff REV DEST CUT CONTEXT CHOICE K
+<K recipient bytes><one editor row, including its exact text>
+pending REV
+```
+
+Use `handoff` before acknowledging a new branch, while holding the
+workspace writer lock. Supply the destination thread, last source
+message, context revision, expected source choice version after the
+fork, and 1 to 48 bytes of UTF-8 profile name. The editor row identifies
+the original thread. Its text and both selection offsets must already
+match the private checkpoint. The destination must have no parked editor.
+An empty source with no saved draft needs no record. Success returns
+`ok REV COUNT` without advancing the editor revision.
+
+The private record is one KTB1 row in
+`WORKSPACE.desktop.SLOT.handoff.ktb`. It uses the same lock, owner-only
+permissions and atomic publication as the editor snapshot, with its own
+`.handoff.pending` staging file. It contains only these fields.
+
+```text
+version workspace client window revision project origin destination cut context choice recipient
+```
+
+`pending` returns `none REV 0` or
+`handoff REV PROJECT ORIGIN DEST CUT CONTEXT CHOICE DRAFT_BYTES K`
+followed by K recipient bytes. Only the latest record for this slot
+can match. Every later editor checkpoint makes it ineligible. A private
+record alone cannot establish that the shared branch was committed.
+The [desktop](../desktop/README.md#recover-a-private-draft-after-a-handoff)
+checks the workspace under a read lock and requires an explicit click
+before copying via `match` and `checkpoint`. A failed or full private
+snapshot can leave only the original saved. Neither store can detect
+a coordinated rollback of both stores and their evidence.
+
 ### Autosave
 
 Run `session timer` on a separate pair of pipes for the window's

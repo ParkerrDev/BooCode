@@ -34,8 +34,67 @@
     return flush();
   }
 
+  # A private handoff record names the fork we expected to commit.
+  # Check the actual branch under one read lock before copying anything.
+  proc picker_identity(index) {
+    if arg(index,source_key)!=32 { fail("Invalid workspace identity."); }
+    let n=put(path,dir_n,"/sync-id");
+    if regular(n)!=1 { fail("Missing workspace identity."); }
+    let at=arena_used;
+    let fd=open(path,n);
+    if read_up_to(fd,17)!=16 { fail("Invalid workspace identity."); }
+    close(fd);
+    var i=0;
+    while i<16 {
+      let b=arena[at+i];
+      if hex(b/16)!=source_key[2*i] || hex(b%16)!=source_key[2*i+1] { fail("Workspace changed."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc picker_handoff(choices,thread,project,version,a,action,last,context) {
+    let origin=number_arg(6);
+    let cut=number_arg(7);
+    let source=lookup(br_threads,origin);
+    let branch=lookup(br_branches,thread);
+    let profile_n=arg(5,source_key);
+    if source<0 || branch<0 || choices<0 || origin==thread || project!=number_arg(4) ||
+       version!=1 || action!=3 || context!=0 || profile_n!=cl[a] ||
+       cmpbytes(arena,cv[a],source_key,0,profile_n)!=0 ||
+       integer_at(br_threads,1,source)!=project || br_version(choices,origin)!=number_arg(9) ||
+       choice_revision(origin)!=number_arg(8) || choice_action(origin,source,cut)!=2 {
+      fail("The provider handoff changed.");
+    }
+    let end=br_prior(origin,tab_rows[br_messages],0);
+    if end<0 || br_id(br_messages,end)!=cut || integer_at(br_branches,2,branch)!=origin ||
+       integer_at(br_branches,3,branch)!=cut || integer_at(br_branches,4,branch)!=br_version(br_versions,cut) ||
+       matches(cell(br_branches,5,branch),put(want,0,"branch"))==0 {
+      fail("The original conversation changed.");
+    }
+    let transfer=lookup(br_transfers,last);
+    let copy=lookup(br_messages,last);
+    let prefix=putnum(want,put(want,0,"fork:"),thread);
+    let key=putnum(want,put(want,prefix,":"),cut);
+    if copy<0 || transfer<0 || lookup(br_versions,last)>=0 || matches(cell(br_messages,4,copy),key)==0 ||
+       same_text(cell(br_messages,2,end),cell(br_messages,2,copy))==0 ||
+       same_text(cell(br_messages,3,end),cell(br_messages,3,copy))==0 ||
+       same_text(cell(br_transfers,1,transfer),cell(br_threads,4,source))==0 ||
+       same_text(cell(br_transfers,2,transfer),a)==0 || same_text(cell(br_transfers,1,transfer),a)==1 {
+      fail("The copied conversation changed.");
+    }
+    picker_layout(thread,12,argc()-12);
+    if picker_slot+1!=number_arg(11) { fail("The destination pane changed."); }
+    picker_identity(10);
+    write(1,head,0,put(head,0,"ok"));
+    # The host keeps this pipe open through the private checkpoint.
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Private copy cancelled."); }
+    return 0;
+  }
+
   proc picker_check(thread,current,chosen) {
-    picker_prepare(thread,current,chosen,19,argc()-19);
+    picker_prepare(thread,current,chosen,19,argc()-19-picker_private);
+    if picker_private==1 { picker_identity(argc()-1); }
     transfer_counts(thread);
     let mode=transfer_mode();
     if mode==0 || local_messages!=number_arg(14) || local_files!=number_arg(15) ||

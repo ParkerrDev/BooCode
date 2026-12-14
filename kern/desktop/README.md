@@ -808,7 +808,7 @@ the list. Ctrl+M closes either screen. Ctrl+R refreshes choices. After
 a pane or provider change elsewhere, close the list and reload the
 workspace. Confirmation requires a click. Enter never confirms or sends.
 
-The [private build](picker_build.py) adds two calls to the accounts task
+The [private build](picker_build.py) adds picker commands to the accounts task
 in `build/picker`. The [renderer](src/picker.kn) uses action 50 to open
 the list. [Picker actions](src/picker_actions.kn) carry the exact UTF-8
 name as decimal bytes. Only the confirmed choice emits `assign-provider`.
@@ -856,7 +856,49 @@ To compare native view times with a prior picker executable, run
 `bin/guard python3 -B kern/desktop/picker_test.py --measure /path/to/prior/picker`.
 Each history gets four warmup pairs then 50 timed pairs with alternating
 order. Times include process startup and pipes and exclude the renderer.
-GTK window interaction and real provider runs are untested.
+These timings exclude GTK and provider execution.
+
+### Recover a private draft after a handoff
+
+A provider handoff saves the new branch and the private editor separately.
+If the window stops between those writes, reopen the same workspace,
+private recovery directory and slot. When the new pane is empty and the
+original draft still matches, a notice identifies the pane. Focus it,
+press **Ctrl+M** and click **Copy private draft from thread** followed by
+the original thread number. The copy keeps the exact text and selection
+direction. The original stays in its own private editor. Nothing is sent
+or added to shared history. Escape leaves the draft where it was.
+
+The offer is for the most recent recorded handoff in that slot. A later
+private checkpoint in any pane invalidates it. Clicking an unchanged
+empty pane keeps it available. Saving and then clearing a draft cannot
+bring the offer back. Wait for outstanding edits or sends to finish
+before trying to copy. The combined editor limit is 262,144 UTF-8 bytes.
+If there is no offer, including for older versions without a private
+record, open the original thread in the same private session to check
+its draft.
+
+The [host](handoff.py) uses `picker-assign-private` with the workspace
+ID appended to the usual arguments. While the branch writer waits, the
+[session](../recovery/README.md#interrupted-desktop-handoffs) verifies
+the saved original and records the intended fork. Before showing the
+offer and again on click, `picker-handoff THREAD PROJECT PROFILE ORIGIN
+CUT CONTEXT CHOICE WORKSPACE_ID PANE THREADS...` checks the actual
+branch, recipient, last copied message, versions and saved pane order.
+It holds the shared read lock through the private checkpoint. An
+interrupted reply can leave the copy already saved. Reopen the slot
+to check it. There is no automatic retry.
+
+Run the [interruption tests](handoff_test.py) after building the desktop.
+The measurement repeats the same disposable two-pane fork with and
+without the private record, alternating order for three warmup pairs
+and 20 measured pairs. It times the separate offer check on the
+interrupted state. Neither measurement includes drawing a GTK window.
+
+```sh
+bin/guard python3 -B kern/desktop/handoff_test.py
+bin/guard python3 -B kern/desktop/handoff_test.py --measure
+```
 
 ### Crash diagnosis
 

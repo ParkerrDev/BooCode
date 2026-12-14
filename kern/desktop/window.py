@@ -13,7 +13,7 @@ from diagnose import diagnose_report, dismiss_report, open_draft, prompt, report
 from harness import Harness
 from gtk_ime import InputMethod
 from grok_review import DecisionResult, Requests, ReviewButton, decide
-from picker import Picker
+from picker import Picker, recovery_hint
 from revision import Revision
 from rewind import Rewind, RewindPage
 from search import Search, SearchPage
@@ -200,6 +200,12 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             resume()
         return False
 
+    def show_recovery_hint():
+        nonlocal startup_hint
+        if startup_hint and not disabled and schedule.can_copy_draft() and not notice.get_visible():
+            notify(startup_hint)
+        startup_hint = None
+
     def delivered(future, original, command):
         nonlocal disabled
         try:
@@ -223,6 +229,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 if update.reopen:
                     disabled = True
             schedule.paint(original, reset=attaching)
+            if attaching:
+                show_recovery_hint()
             if isinstance(command, QueueAction):
                 if command.action == "begin" and result.reason == "editing":
                     source = command.editing(result)
@@ -333,7 +341,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                             save=outbox.save if outbox else None)
         return None
 
-    def loaded(future):
+    def loaded(future, private_saved=False):
         nonlocal display, window, revision, page, recovery, outbox, autosave
         warning = None
         try:
@@ -374,7 +382,10 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             window = display.window
             input_focus()
             if (diagnosis or picked or searched or rewound) and autosave:
-                autosave.changed()
+                if private_saved:
+                    autosave.handoff_snapshot = None
+                else:
+                    autosave.changed()
             painter.prompts.clear()
             painter.offsets.clear()
             painter.scrolled.clear()
@@ -424,6 +435,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 resume()
             else:
                 switch_page(replacement)
+                if isinstance(replacement, Picker) and replacement.warning:
+                    notify(replacement.warning)
         return False
 
     def bind_account(name, args):
@@ -623,17 +636,27 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if error:
                 resume(error)
                 return
-            future = worker.submit(page.apply, display.window.handover(), args)
-            future.add_done_callback(lambda f: GLib.idle_add(loaded, f))
+            if name == "recover-handoff":
+                future = worker.submit(page.recover, display.window.handover(),
+                                       display.window.editors(), recovery, args)
+            else:
+                future = worker.submit(page.apply, display.window.handover(), args, recovery)
+            future.add_done_callback(lambda f: GLib.idle_add(loaded, f, name == "recover-handoff"))
 
+        can_copy = (autosave and autosave.saved == autosave.generation and
+                    not disabled and schedule.can_copy_draft())
+        if name == "recover-handoff" and not can_copy:
+            notify("Finish pending edits and sends before copying a draft.")
+            return True
         busy = True
-        if name == "assign-provider":
+        if name in ("assign-provider", "recover-handoff"):
             if autosave:
                 autosave.flush(submit)
             else:
                 submit(None)
         else:
-            future = worker.submit(Picker, scene, args if name == "picker" else page.args)
+            snapshot = display.window.editors() if can_copy else None
+            future = worker.submit(Picker, scene, args if name == "picker" else page.args, recovery, snapshot)
             future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
@@ -769,7 +792,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         if name == "copy-message":
             copy_text(window.record(args[0])[1].decode())
             return True
-        if name == "picker" or (isinstance(page, Picker) and name in ("picker-reload", "assign-provider")):
+        if name == "picker" or (isinstance(page, Picker) and name in ("picker-reload", "assign-provider", "recover-handoff")):
             return handle_picker(name, args)
         if name == "limits":
             busy = True
@@ -1144,6 +1167,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         shell.set_child(overlay)
         shell.present()
         area.grab_focus()
+        if not outbox:
+            show_recovery_hint()
 
     with ThreadPoolExecutor(max_workers=1) as worker:
         if create is not None:
@@ -1161,6 +1186,16 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 display.close()
                 raise
         autosave = save_timer()
+        startup_hint = None
+        if recovery and display and initial is None:
+            try:
+                initial_editors = window.editors()
+                startup_hint = worker.submit(recovery_hint, scene, recovery, initial_editors).result()
+                if startup_hint:
+                    autosave.handoff_snapshot = initial_editors
+                del initial_editors
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                startup_hint = f"Could not check the private handoff. {error}"
         if autosave and initial is not None:
             autosave.changed()
         area.set_draw_func(draw)

@@ -91,12 +91,13 @@ class Recovery:
         return int(delay)
 
     @contextmanager
-    def request(self, verb, snapshot):
+    def request(self, verb, snapshot=None):
         try:
             if self.task is None:
                 self.reserve()
             with deadline(self.task):
-                self.task.stdin.write(f"{verb} {self.revision} ".encode() + snapshot)
+                tail = b"\n" if snapshot is None else b" " + snapshot
+                self.task.stdin.write(f"{verb} {self.revision}".encode() + tail)
                 self.task.stdin.flush()
                 yield self.task
         except ERRORS:
@@ -139,6 +140,7 @@ class Autosave:
         self.notify = notify
         self.save = save or recovery.save
         self.generation = self.saved = self.wakeup = 0
+        self.handoff_snapshot = None
         self.writing = False
         self.continuation = None
 
@@ -158,6 +160,12 @@ class Autosave:
             self.wakeup = self.glib.timeout_add(max(1, delay), self.poll)
 
     def changed(self):
+        # Focus clicks and caret keys can leave every editor byte and
+        # selection intact. Keep a pending handoff valid in that case.
+        if self.handoff_snapshot is not None:
+            if self.snapshot() == self.handoff_snapshot:
+                return
+            self.handoff_snapshot = None
         self.generation += 1
         self.schedule(1)
 

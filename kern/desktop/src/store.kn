@@ -27,6 +27,7 @@
   var harness_table;
   var picker_table;
   var transfer_preview;
+  var private_handoff;
   var candidates;
   var picker_choice;
   var picker_start;

@@ -4,6 +4,8 @@ import struct
 import subprocess
 
 from harness import COMMAND
+import handoff
+from delivery_editor import editors
 from host import Display, HERE, Workspace, deadline
 
 TOOL = HERE / "build/picker"
@@ -24,8 +26,11 @@ def failure(reason):
 
 
 @contextmanager
-def staged(directory, args):
-    cmd = [TOOL, directory, "picker-assign", *map(str, args)]
+def staged(directory, args, session=None):
+    if session is None:
+        cmd = [TOOL, directory, "picker-assign", *map(str, args)]
+    else:
+        cmd = [TOOL, directory, "picker-assign-private", *map(str, args), session.args[1]]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as task, deadline(task):
         try:
@@ -76,8 +81,15 @@ def redirect(state, threads, origin, dest):
     return bytes(result)
 
 
+def recovery_hint(scene, session, snapshot):
+    offer = handoff.available(TOOL, scene, session, snapshot)
+    if offer:
+        return f"Private draft available. In pane {offer.pane}, press Ctrl+M to copy it."
+    return None
+
+
 class Picker(Display):
-    def __init__(self, scene, args):
+    def __init__(self, scene, args, session=None, snapshot=None):
         if not isinstance(scene, Workspace) or not scene.editable:
             raise ValueError("Choose a saved writable workspace.")
         self.scene, self.args = scene, args
@@ -94,12 +106,29 @@ class Picker(Display):
             raise failure(result.stderr)
         if len(result.stdout) > 32768 or not result.stdout.startswith(b"table picker {\n"):
             raise ValueError("Invalid picker snapshot.")
-        super().__init__(scene, page=(HERE / "catalog.kn").read_bytes() + result.stdout)
+        self.offer = None
+        self.warning = None
+        page = (HERE / "catalog.kn").read_bytes() + result.stdout
+        if session is not None and snapshot is not None:
+            try:
+                offer = handoff.available(TOOL, scene, session, snapshot)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                self.warning = f"Could not check for an interrupted handoff. {error}"
+            else:
+                if offer and (offer.pane, offer.threads, offer.provider) == (self.slot, self.threads, self.current):
+                    self.offer = offer
+                    page += f"table private_handoff {{\norigin\n{offer.origin}\n}}\n".encode()
+        super().__init__(scene, page=page)
         if self.window.tree[0].key != "provider-picker":
             self.close()
             raise ValueError("Missing provider picker.")
 
-    def apply(self, state, args):
+    def recover(self, state, snapshot, session, args):
+        if not self.offer or args != (self.offer.origin, self.thread):
+            raise ValueError("Review the private draft again.")
+        return handoff.copy_draft(TOOL, self.scene, session, self.offer, state, snapshot)
+
+    def apply(self, state, args, session=None):
         version, profile, action, last, revision, next_version, mode, *fields = args
         counts, octets = fields[:5], fields[5:]
         if (action not in (1, 2, 3) or mode not in PICKER_COMMAND or not -1 <= profile < 2**63 or
@@ -109,7 +138,7 @@ class Picker(Display):
         request = (self.thread, self.project, version, self.current, profile, action, last,
                    revision, provider(octets), next_version, PICKER_COMMAND[mode], *counts, *self.threads)
         with ExitStack() as cleanup:
-            with staged(self.scene.directory, request) as (dest, preview):
+            with staged(self.scene.directory, request, session) as (dest, preview):
                 if (action == 2) != (dest != self.thread):
                     raise ValueError("Unexpected provider destination.")
                 moved = redirect(state, self.threads, self.thread, dest)
@@ -119,5 +148,10 @@ class Picker(Display):
                 # scroll offset and undo step must still match before acceptance.
                 if replacement.window.handover()[40:] != moved[40:]:
                     raise ValueError("The replacement changed the open editors.")
+                if action == 2 and session is not None:
+                    target = editors(replacement.window.editors())[self.slot - 1]
+                    if target.thread != dest or target.project != self.project:
+                        raise ValueError("The destination editor changed.")
+                    handoff.stage(session, target, self.thread, last, revision, version, provider(octets))
             cleanup.pop_all()
             return replacement

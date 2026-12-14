@@ -35,8 +35,7 @@
     return preset_ok(pf[1]);
   }
 
-  proc picker_prepare(thread,current,chosen,first,count) {
-    if current==chosen { fail("Choose another supported provider."); }
+  proc picker_layout(thread,first,count) {
     picker_panes=panes_table();
     check_panes(picker_panes,br_threads);
     if tab_rows[picker_panes]!=count { fail("Workspace changed. Reload before choosing."); }
@@ -50,6 +49,11 @@
     }
     if picker_slot<0 { fail("The selected thread is no longer open."); }
     return 0;
+  }
+
+  proc picker_prepare(thread,current,chosen,first,count) {
+    if current==chosen { fail("Choose another supported provider."); }
+    return picker_layout(thread,first,count);
   }
 
   proc picker_replace(dest) {

@@ -62,6 +62,10 @@
     if key == 15 || workspace_key(hit, put(name, 0, "picker-back")) == 1 {
       return workspace_reply(put(out, 0, "back"));
     }
+    if workspace_key(hit, put(name, 0, "picker-copy")) == 1 && picker_origin() > 0 {
+      op = putnum(out, put(out, 0, "recover-handoff "), picker_origin());
+      return workspace_reply(putnum(out, put(out, op, " "), picker_value(put(name, 0, "thread"))));
+    }
     if workspace_key(hit, put(name, 0, "picker-reload")) == 1 {
       return workspace_reply(put(out, 0, "picker-reload"));
     }
