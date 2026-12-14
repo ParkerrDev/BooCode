@@ -18,14 +18,15 @@ no windows.
 The [replay](replay.py) ran on Linux x86-64 and ARM64 under QEMU. Public
 Kern pins Rune 6310d14246e7dc3955f74990ef5604388c18e086 and Taffy 0.15.0.
 The Rust desktop locks Rune 30b9bd61eef04f10d510a97c65446ed38aa895b8
-and Taffy 0.15.1. The five public captures matched at both pins. This
+and Taffy 0.15.1. The six public captures matched at both pins. This
 comparison covers only the inputs below. The two pins still differ in
 [other behaviors](../rune-needs.md).
 
 | Shared Kern commit | Rust reference and frozen coverage | Extra cases per CPU |
 | --- | --- | --- |
 | ce2410c, rune/line | rune-taffy LayoutStore, 3000 lines with 13563 child sizes and origins, exact binary32 digest | 4 boundary rows, 14 malformed requests |
-| 4074c5e, rune/font | rune-text layout_rich, 32 runs with exact cluster ends, glyph IDs and binary32 advances, 286 greedy paragraphs | 7 synthetic runs, 37 invalid requests, 891 single glyphs, 88209 pairs and 88 labels |
+| 4074c5e, rune/font | rune-text layout_rich, 32 runs with exact cluster ends, glyph IDs and binary32 advances, 286 greedy paragraphs | 7 synthetic runs, 37 invalid requests, 1089 single glyphs, 107811 pairs and 697 labels |
+| eb958ce, rune/font/unicode.kn | 48 shaped runs across two family orders, 22 combining-mark wraps | 12 synthetic runs, 18 invalid requests and a missing fallback control |
 | 5f912a7, rune/greedy | rune-text layout_rich_with, 14 strings at 11 widths in each wrap mode, 308 paragraphs | 4 boundary paragraphs, 9 malformed requests |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
@@ -58,22 +59,22 @@ vendored. The sample measurements use these static faces because the
 desktop drops its bundled font guard before measuring the sample scenes.
 
 [The desktop sampler](../../desktop/src/samples/kern_reference.rs) defines
-nine styles and 99 characters. For each style the check shapes the alphabet
+eleven styles and 99 characters. For each style the check shapes the alphabet
 and all ordered pairs from font bytes. It compares single advances bit for
 bit and reconstructs the frozen [pair adjustments](../desktop/reference/fonts.kn)
 with the sampler's two binary32 subtractions and 0.0001 cutoff. With
-`--rust`, [desktop_fonts.rs](desktop_fonts.rs) also measures all 89100 runs
+`--rust`, [desktop_fonts.rs](desktop_fonts.rs) also measures all 108900 runs
 using the locked rune-text and explicit font bytes with system discovery off.
 Every complete width matched bit for bit before applying the cutoff.
 The Rust replay used the P3_DESKTOP_DEPS override with the locked build.
 
-The three [scene references](../desktop/reference) have 88 single-line labels
+The 17 [scene references](../desktop/reference) have 697 single-line labels
 with wrapping disabled. The check compares all their text widths after Rune's
-1/64 point ceiling and thousandth rounding. Six truncate. For those labels
+1/64 point ceiling and thousandth rounding. 41 truncate. For those labels
 the adapter shapes shorter prefixes with trailing blanks removed and an
 ellipsis, using the half-pixel fit allowance in Rune's
-`runtime/commit/text_layout/elision/fitting.rs`. This exercises measurement
-on the sample labels. General grapheme truncation and rich text remain open.
+`runtime/commit/text_layout/elision/fitting.rs`. Two zero-width boxes retain the measured ellipsis
+width before clipping. General grapheme truncation and rich text remain open.
 
 ### Example for the desktop text pass
 
@@ -89,8 +90,7 @@ PYTHONPATH="$KERN_TREE" bin/guard python3 -B "$KERN_TREE/rune/font/wrap.py" \
 ```
 
 For [text.kn](../desktop/src/text.kn), load the four faces above once in
-that order. Replace the advance and pair sum in `span` with one
-`font_measure(4)` per contiguous style run. For example, request
+that order. Call `font_measure(4)` for each contiguous style run. For example, request
 `(first=0, faces=3, weight=500, pixels=14.0, mono=0)` for a project name
 and `(3, 1, 400, 13.0, 1)` for a code block. Supply binary32 pixel bits,
 the byte count and the UTF-8 bytes. Mono inline code uses the original
@@ -100,13 +100,52 @@ Split hard lines for widest-line measurements and keep the desktop's own
 For wrapping, pass the last three cluster fields to greedy with the width
 in 16384ths of a pixel. Keep inline padding separate.
 
-The task accepts up to eight static TrueType faces totaling 8 MiB and
-4096 bytes per request. It handles Latin text, selected punctuation,
-ligatures, contextual alternates and pair positioning. Reject or hand
-unsupported runs to the Rust path, including missing glyphs, combining
-sequences, bidi, variable fonts and unsupported scripts. Full Unicode
-breaking, fallback selection, rasterization and atlas upload remain open.
-The desktop still uses its frozen table pending integration by its owner.
+### Unicode and fallback
+
+The desktop work at c0af2a7 uses `font_measure(4)` and caches runs.
+Its embedded includes, request layout and cluster fields are unchanged.
+The Unicode path is opt-in. See the shared `rune/font/unicode.md` for
+the additional includes, initialization order and a runnable example.
+This branch only changes the comparisons and documentation in P3.
+
+* Initialize `unicode_mark_features()` once for each loaded face.
+  For sans text, select the primary from slots 0 through 2 and the
+  fallback from slot 3. Reverse that order for code. Record the selected
+  indices in `unicode_faces` and select the primary last. Use
+  `unicode_measure(4, 2, 0)` for a replacement glyph on an unmapped
+  scalar, or 1 as the last argument to reject it. These family choices
+  are an integration suggestion. The pinned Unicode test uses the two
+  upstream font files described below.
+* Keep caching the original byte range, width and greedy fields. Include
+  font bank identity, family order and missing policy in the cache key.
+  Retain `unicode_sources` and `unicode_glyphs` when drawing or recording
+  fallback. Their glyph offsets are relative to the pen, with positive y
+  down. A missing flag distinguishes glyph zero from LF.
+* Bound requests to 4096 UTF-8 bytes, up to seven marks per base and eight
+  static TrueType faces totaling 8 MiB. Preserve cluster boundaries when
+  splitting runs. An incomplete base and mark combination rejects the
+  request. Validate the supported subset before entering the task since
+  a rejected stream terminates.
+
+The [replay](replay.py) compiles the shared Unicode probe against the
+locked rune-text, rune-core and Parley builds. Both pins produced identical
+records with system discovery disabled and the same SHA-256 checked
+Inter and IBM Plex Mono files. In each family order we compare 24 runs
+including Latin marks, reordered and stacked marks, Greek, Cyrillic, a
+standalone accent and missing Han glyphs. The comparisons cover UTF-8
+cluster ends, selected face, glyph IDs, advances, total width and x/y
+offsets. Signed zeros compare equal. Removing the only face with a double
+acute makes the marked x fail. The combining-mark paragraph now matches
+the other 22 greedy cases, bringing coverage through both font paths to
+308 paragraphs. Mutations allowing partial coverage, ignoring strict mode
+or composing across an equal combining class each failed a strict law
+with E34 on both targets.
+
+This covers a bounded left-to-right subset. The host still needs system
+font discovery, full normalization, bidi, joining scripts, emoji sequences,
+Unicode break opportunities, font variation, wide mono cells, rasterization
+and atlas upload. Kerning across uncomposed mark boundaries and per-script
+OpenType features remain open. The desktop agent owns adoption.
 
 ## Wiring still needed
 

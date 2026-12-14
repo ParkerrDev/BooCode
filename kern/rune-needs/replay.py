@@ -156,9 +156,12 @@ def verify_rust(folder, checkout):
         assert fresh == (RUNE/area/"reference.kn").read_bytes()
     font = probe("font", ["rune_text", "rune_core", "parley"])
     assert output(font) == (RUNE/"font/reference.kn").read_bytes()
+    unicode_font = probe("unicode_font", ["rune_text", "rune_core", "parley"],
+                         RUNE/"font/unicode_oracle.rs")
+    assert output(unicode_font) == (RUNE/"font/unicode_reference.kn").read_bytes()
     desktop = probe("desktop_fonts", ["rune_text", "rune_core"], HERE/"desktop_fonts.rs")
     live = subprocess.run([desktop], stdout=subprocess.PIPE, check=True, timeout=180).stdout
-    assert len(live) == 89100*4
+    assert len(live) == 108900*4
     print("Rust references match", PIN, flush=True)
     return live
 
@@ -184,6 +187,9 @@ def main():
             subprocess.run([sys.executable, "-B", RUNE/f"{test}.py"], cwd=ROOT, check=True)
         output(ROOT/"kern-cross", "check", RUNE/"font/reference.kn")
         subprocess.run([sys.executable, "-B", RUNE/"font/test_font.py"], cwd=ROOT,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)), check=True)
+        output(ROOT/"kern-cross", "check", RUNE/"font/unicode_reference.kn")
+        subprocess.run([sys.executable, "-B", RUNE/"font/test_unicode.py"], cwd=ROOT,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)), check=True)
         check_fonts(folder, checkout, live)
         check_desktop(folder)
