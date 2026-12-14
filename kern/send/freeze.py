@@ -34,7 +34,8 @@ splice("ops", desktop, "impl Queue {", "impl Pane {")
 splice("enqueue", desktop, "    pub fn can_queue(", "    fn save_queue(")
 splice("advance", desktop, "    fn queue_slot(", "    pub fn queue_strip(")
 splice("restore", hold, "    pub fn restore_held(", "    pub fn send_strip(")
-splice("seconds", hold, "    fn tick(", "\n}")
+splice("hold", hold, "pub use omarchycode::SEND_GRACE", "pub enum Stage")
+splice("dispatch", hold, "impl Job {", "impl Studio {")
 splice("edit", edit, "const STALE:", "pub(super) fn preview(")
 splice("revise", edit, "fn revised(", "impl Studio {")
 splice("prepare", edit, "    fn prepare_queue_edit(", "    pub fn save_queued_edit(")
@@ -58,7 +59,8 @@ for line in built.stdout.splitlines():
             if name.endswith(".rlib"):
                 libs[artifact["target"]["name"]] = Path(name)
 exe = WORK / "freeze"
-args = ["bin/rustc-slot", "rustc", "--edition=2024", "-Funsafe_code", "-Dwarnings", source, "-o", exe,
+compiler = "clippy-driver" if sys.argv[2:] == ["--lint"] else "rustc"
+args = ["bin/rustc-slot", compiler, "--edition=2024", "-Funsafe_code", "-Dwarnings", source, "-o", exe,
         "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
 for name in ("omarchycode", "anyhow", "serde"):
     args.extend(["--extern", f"{name}={libs[name]}"])

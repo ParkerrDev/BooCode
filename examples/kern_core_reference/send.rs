@@ -60,10 +60,25 @@ mod unsend {
     pub const GRACE: std::time::Duration = omarchycode::SEND_GRACE;
 }
 
+mod work {
+    #[derive(Default)]
+    pub struct Live {
+        pub turn: Option<String>,
+    }
+    impl Live {
+        pub fn new() -> Self {
+            Self::default()
+        }
+    }
+}
+
 pub mod desktop {
     use super::*;
+    use crate::work::Live;
     use omarchycode::Citation;
     use std::collections::BTreeMap;
+    use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+    use std::time::Instant;
     // @queue@
     // @ops@
     // @edit@
@@ -85,12 +100,8 @@ pub mod desktop {
         }
     }
 
-    struct Hold {
-        seconds: u64,
-    }
-    impl Hold {
-        // @seconds@
-    }
+    // @hold@
+    // @dispatch@
     pub struct Tx;
     impl Tx {
         fn wake_after(&mut self, _: Duration) {}
@@ -139,10 +150,6 @@ pub mod desktop {
         quit: bool,
         write: bool,
     }
-    #[derive(Default)]
-    struct Live {
-        turn: Option<String>,
-    }
     struct Handle;
     impl Handle {
         fn thread(&self) -> std::thread::Thread {
@@ -152,6 +159,7 @@ pub mod desktop {
     struct Job {
         input: Submission,
         hold: Option<Hold>,
+        released: Receiver<()>,
         handle: Handle,
         live: Live,
     }
@@ -164,11 +172,11 @@ pub mod desktop {
     impl Worker {
         fn run(&self, id: i64, input: Submission) -> Result<Job> {
             ensure!(id == 41);
+            let (sender, released) = sync_channel(1);
             Ok(Job {
                 input,
-                hold: Some(Hold {
-                    seconds: SEND_GRACE.as_secs(),
-                }),
+                hold: Some(Hold::new(sender)),
+                released,
                 handle: Handle,
                 live: Live::default(),
             })
@@ -257,12 +265,21 @@ pub mod desktop {
                         .get_mut(&41)
                         .and_then(|j| j.hold.as_mut())
                         .context("hold")?;
+                    let at = h
+                        .started
+                        .checked_add(Duration::from_millis(elapsed))
+                        .context("clock")?;
                     h.tick(
-                        SEND_GRACE.saturating_sub(Duration::from_millis(elapsed)),
+                        SEND_GRACE.saturating_sub(at.duration_since(h.started)),
                         &mut Tx,
                     );
                 }
-                "release" => self.jobs.get_mut(&41).context("job")?.hold = None,
+                "release" => {
+                    let job = self.jobs.get_mut(&41).context("job")?;
+                    ensure!(job.dispatch());
+                    job.released.try_recv()?;
+                    ensure!(!job.dispatch());
+                }
                 "cancel" => self.restore_held(1),
                 "ack" => {
                     self.jobs.get_mut(&41).context("job")?.live.turn = Some("1".into());
