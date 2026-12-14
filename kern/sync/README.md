@@ -1,8 +1,8 @@
 # Offline project draft exchange
 
-The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). Each invocation opens one trusted native workspace or a pair of them. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and projects, project_drafts and draft_families tables. It never opens the local undo table, private recovery or queue files. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
+The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). The workspace commands open one trusted native workspace or a pair of them. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and projects, project_drafts and draft_families tables. It never opens the local undo table, private recovery or queue files. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
 
-For two accessible local workspaces use [checkpointed pairs](#checkpointed-offline-draft-exchange) and [run both directions](#run-both-directions). This adds explicit approval, durable progress, identity and generation checks and a verified page exchange. The commands below retain their original caller-managed protocol.
+For two accessible local workspaces use [checkpointed pairs](#checkpointed-offline-draft-exchange) and [a private caller pin](#private-caller-pin). The native host holds the independent generation across restarts. Callers with their own durable evidence can still [run both directions](#run-both-directions) directly. The commands below retain their original caller-managed protocol.
 
 Build from the repository root with a private temporary directory.
 
@@ -79,6 +79,41 @@ For manual exchange repeat offer and apply in both directions until both pages a
 
 Each offer is ASCII `DPG1`, the two 32-byte hex IDs, the 32-byte hex epoch, an eight-byte little-endian generation, one byte (0 for ab, 1 for ba), the existing DSC1 page and a little-endian CRC32 over everything preceding the checksum. Maximum size is 529161 bytes. The DSC1 starting cursor comes from the checkpoint. Apply regenerates the entire packet from the locked source and compares every byte. Even a correctly checksummed edit, a changed source page or swapping direction invalidates it. Discard offers after use. They contain saved draft text.
 
+### Private caller pin
+
+Choose an existing private directory HOST for exactly one approved pair. Keep HOST outside both stores and their backup or restore lifecycle. Neither store may be inside HOST. Use absolute paths to existing directories owned by this user with mode 0700. No symlinks, dot components, repeated separators or trailing slash are accepted. The commands walk each component by descriptor and compare directory identities. The caller must keep paths, mounts and directories stable and trusted. No default directory is chosen or created.
+
+Use these commands only after approval. Pass each argument separately. Close stdin after the specified bytes. No credentials, environment, home lookup, discovery or network are required.
+
+| Command | Stdin | Successful stdout |
+| --- | --- | --- |
+| `sync HOST pin A B A_ID B_ID EPOCH GENERATION confirm` | Exact locally approved DSP1 | New pin as one binary KTB1 image |
+| `sync HOST pinned` | Empty | Current pin as one binary KTB1 image, with no store access |
+| `sync HOST exchange A B [ROUNDS]` | Empty | The [run result](#run-both-directions) with the same columns, limits and outcomes |
+
+1. Obtain explicit user consent for this ordered pair and subset. Supply the trusted workspace IDs and the epoch and generation from the approved position. The final literal `confirm` records that decision at the command boundary. Pin validates the position, both proofs, current mappings and full approved views under both locks. It creates no workspace identity or approval and refuses to replace an existing pin.
+2. Keep the HOST location and workspace order. Call `exchange` to run both directions. It checks both authoritative IDs, exact manifest, epoch, generation, cursors and a digest of the entire shared checkpoint against the pin. Either direction of generation mismatch stops the call. The new pin is durable before a successful reply. A caught-up call leaves it unchanged.
+3. On `"resume"`, invoke `exchange` again with the same directories. Each invocation spends at most 128 productive rounds. No host-managed cursor, manifest or generation arguments are needed after pinning. A manual `apply`, `run` or `rescan` that advances either store's checkpoint makes this pin stale. Use one writer for the relationship.
+
+The only committed caller file is `draft-pin.ktb`, mode 0600 with one link. Both binary commands return the exact file bytes with no text framing or extra LF. Decode one KTB1 row, bounded to 132096 bytes, with these columns in order.
+
+| Columns | Type and meaning |
+| --- | --- |
+| `left right epoch` | Three 32-character lowercase hex strings, ordered identities and approval epoch |
+| `generation sent received` | Nonnegative signed 64-bit integers matching the paired position |
+| `scope` | Binary cell containing the complete approved DSP1 manifest |
+| `checkpoint` | 64 lowercase hex characters, BLAKE3 of the exact common checkpoint image including local mappings and both proof digests |
+
+The pin contains no draft text or paths. Treat the manifest and digests as private. `pinned` verifies local file safety, checksum, schema and field constraints. Only `exchange` checks agreement with the actual stores. A standalone read can expose a stale position for review.
+
+#### Interrupted caller publication
+
+The host takes a nonblocking exclusive lock on HOST itself, then both store locks for pin or exchange. A busy result can be retried. Before publishing any planned pages it exclusively creates `draft-pin.pending` with the next KTB1 image, syncs it and syncs HOST. After syncing the logs and installing both checkpoint sets it rechecks the old and pending files, renames the pending file over the pin and syncs HOST. The three directories commit separately. A pending file, including a partial one, blocks all three commands. Nothing automatically promotes it or deletes it.
+
+* After a lost reply, ignore incomplete output. Read `pinned` and retry `exchange` with the original directories if the record is intact. It revalidates the position under lock. A completed exchange can safely be repeated. After a lost pin reply check the returned IDs, epoch, generation and manifest against the approval before proceeding.
+* On missing, corrupt, pending or divergent evidence, stop. Preserve all files. Check the trusted identities, approved subset and last independent position against `status` and review any authorized interrupted run. Never trust an older generation, or a newer one solely because both stores agree. Recover torn logs or damaged data first. If the current position is independently verified, explicitly pin that position in a fresh private directory. Otherwise re-establish trust, obtain fresh consent for the exact subset and use the [explicit rescan procedure](#durability-and-recovery) before pinning again.
+* A rollback of both stores can be detected while HOST remains intact. Restoring all three together defeats this protection. The local owner and underlying filesystem are trusted. These commands provide no authentication, transport or automatic repair.
+
 ### Run both directions
 
 A host with an approved pair can invoke one native process. Pass separate argv entries and the original approved DSP1 bytes on stdin, then close stdin. No credentials, environment variables, home directory or external helpers are needed at runtime.
@@ -131,3 +166,5 @@ The CLI comparison replays 216 Rust import cases with committed rows and errors,
 [Pair tests](pair_test.py) run the actual workspace creation, identity, save, edit, discard and compaction commands. They check explicit approval, malformed and rechecksummed pages, swapped directions, stale generations, rollback, private files, two-way pagination, repeated pages, interrupted publication, lost replies and explicit rescans. The fresh Rust probe also checks the exact big-endian workspace identity bytes. The two-store checkpoint and offer format is native to this offline implementation.
 
 [Run tests](run_test.py) exercise the native process with an empty environment. They check exact replies, no-op stability, stale independent evidence and coordinated rollback, conflicts beyond a one-round budget, combined limits, mixed byte and row pagination, family enrichment and concurrent edits. A 4096-row case reaches 128 rounds, compacts, resumes and verifies every row. A private instrumented build pauses after the first synced frame to test a killed process, a competing run and a waiting store writer. The ordinary binary also loses a reply after publication and recovers through explicit status verification.
+
+[Host tests](host_test.py) run fresh processes against disposable stores and independent private directories. They verify explicit consent, malformed or missing pins, an impossible generation, directory overlap and links, competing callers, limited rounds across compaction, coordinated rollback and different proofs at the same position. They force a short pending write, pause before the first append, kill after both stores commit, remove a pending name in the fixture and lose both pin and exchange replies.

@@ -256,6 +256,7 @@ def interrupted(p):
     print("run: killed after one append, retry, competing pair and writer, committed but lost reply")
 
 
-for test in (evidence, mixed, conflicts, excess, limit, interrupted):
-    with tempfile.TemporaryDirectory(dir=WORK) as folder:
-        test(Pair(Path(folder)))
+if __name__ == "__main__":
+    for test in (evidence, mixed, conflicts, excess, limit, interrupted):
+        with tempfile.TemporaryDirectory(dir=WORK) as folder:
+            test(Pair(Path(folder)))

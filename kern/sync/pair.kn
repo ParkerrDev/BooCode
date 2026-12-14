@@ -49,6 +49,7 @@
     pair_value(t,10,0,pair_digest[1],64);
     let start=encode_table(t);
     let size=arena_used-start;
+    if host_mode==3 { host_stage(start,size); }
     # Commit the selected receiver or the planned run, then fence both
     # logs, including a retry after a writer died before its sync.
     if pair_size>0 { publish_frame(pair_start,pair_size); }
@@ -68,6 +69,7 @@
       install(pair_fd[i],pair_name(i,0),start,size);
       i=i+1;
     }
+    if host_mode==3 { host_publish(); }
     return 0;
   }
 

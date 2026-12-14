@@ -202,13 +202,17 @@
     return flush();
   }
 
-  proc run_pair() {
-    var budget=128;
-    if argc()==9 { budget=number_arg(8); }
-    if budget<1 || budget>128 { fail("Choose 1 to 128 draft rounds."); }
+  proc run_prepare() {
     run_load(0);
     run_load(1);
-    run_validate();
+    return run_validate();
+  }
+
+  proc run_pair(index) {
+    var budget=128;
+    if argc()>index { budget=number_arg(index); }
+    if budget<1 || budget>128 { fail("Choose 1 to 128 draft rounds."); }
+    run_prepare();
     pair_active=1;
     run_packet=arena_used;
     arena_used=arena_used+529048;
