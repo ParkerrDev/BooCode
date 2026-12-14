@@ -27,7 +27,8 @@ pub struct Data {
 
 #[derive(Debug, Clone)]
 pub struct History {
-    pub transfers: BTreeMap<i64, (String, String)>,
+    pub transfers: BTreeMap<i64, omarchycode::Transfer>,
+    pub prompts: BTreeMap<i64, omarchycode::PromptModel>,
     pub before: Option<i64>,
     pub older: Option<i64>,
     pub messages: Vec<Message>,
@@ -40,6 +41,7 @@ impl History {
         let (messages, older) = store.desktop_page(id, before)?;
         Ok(Self {
             transfers: store.transfers(id, before)?,
+            prompts: store.prompt_models(id, before)?,
             before,
             older,
             anchors: if before.is_some() || older.is_some() {

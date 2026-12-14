@@ -40,6 +40,23 @@ remains intact. Earlier attachments remain visible on the branch. The
 next send includes files still in your draft. Reattach any earlier files
 that the next provider should read.
 
+The branch marks the move with T3 Code's context handoff row after the
+last copied message: a swap icon, **Context handoff pending**, then the
+model the conversation last used, an arrow and the model it moves to.
+Until you send, choosing another provider in the model list moves the
+same row (**Hand off to**), and choosing the provider it came from
+(**Return to**) removes it, as switching back in T3's composer does. A
+provider disabled in Settings shows no pending row. Once a send carries
+the context, the row reads **Context handoff** and names every model
+whose prompts the shared messages hold since the new provider last
+answered, oldest first and comma separated. If that send fails, the
+icon and label turn red until a later send gets an answer. Hover or
+focus the label to see how many messages, KiB and files the send shared,
+and after how many failed sends. Same-provider model or effort changes
+show T3's short note under the prompt instead, such as `5.4 → 5.4 Mini`.
+The terminal transcript shows the row as one line, with `failed` in
+words because it has no color.
+
 ## Sent to the wrong thread
 
 During the three-second countdown, use **Undo send** or Escape. A queued

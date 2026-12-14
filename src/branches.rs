@@ -26,14 +26,19 @@ pub(crate) enum Edit<'a> {
     Redo,
 }
 
-struct Point {
+pub(crate) struct Point {
     thread: i64,
     role: String,
     body: String,
     version: i64,
 }
 
-fn point(db: &Connection, id: i64, expected: Option<i64>, snapshot: bool) -> Result<Point> {
+pub(crate) fn point(
+    db: &Connection,
+    id: i64,
+    expected: Option<i64>,
+    snapshot: bool,
+) -> Result<Point> {
     let (point, status) = db.query_row(
         "SELECT m.thread,m.role,m.body,coalesce(v.version,0),t.status
          FROM messages m JOIN threads t ON t.id=m.thread
@@ -224,7 +229,7 @@ fn retry(
     Ok((prompt_id.saturating_sub(1), Some(text), action))
 }
 
-fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> {
+pub(crate) fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> {
     let origin = point.thread;
     let thread: i64 = db.query_row(
         "INSERT INTO threads(project,provider,title)
@@ -254,7 +259,7 @@ fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> 
     Ok(thread)
 }
 
-fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64) -> Result<()> {
+pub(crate) fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64) -> Result<()> {
     db.execute(
         "INSERT INTO messages(thread,role,body,source)
          SELECT ?1,role,body,printf('fork:%d:%d',?1,id)
@@ -265,6 +270,7 @@ fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64) -> Result
          SELECT n.id,p.sender,p.recipient FROM messages m JOIN provider_transfers p ON p.message=m.id
          JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",params![thread,origin,cutoff])?;
+    crate::handoff::copy_details(db, origin, thread, cutoff)?;
     db.execute(
         "INSERT INTO message_citations(message,quotes)
          SELECT n.id,c.quotes FROM messages m JOIN message_citations c ON c.message=m.id
@@ -435,81 +441,4 @@ fn rewind_from(db: &Connection, target: &RewindPoint, may_stop: bool) -> Result<
         [thread],
     )?;
     Store::stored_thread(db, thread)
-}
-
-impl Store {
-    /// Continue the visible transcript with another provider, leaving the original
-    /// provider session, permissions and working history on its original thread.
-    /// # Errors
-    /// Rejects stale or running threads, delegated tasks and invalid model choices.
-    pub fn handoff(
-        &self,
-        origin: i64,
-        expected: &str,
-        provider: &str,
-        (model, effort): (Option<&str>, Option<&str>),
-    ) -> Result<i64> {
-        let mut next = self.profile(provider)?;
-        if let Some(value) = model {
-            next.apply_model(value)?;
-        }
-        if let Some(level) = effort {
-            check(model.is_some(), "Choose a model first")?;
-            next.apply_effort(level)?;
-        }
-        self.write(|db| {
-            let old = Self::stored_thread(db, origin)?;
-            check(
-                old.parent.is_none() && old.provider == expected && expected != provider,
-                "Reopen the original thread to hand it off",
-            )?;
-            let last: i64 = db
-                .query_row(
-                    "SELECT max(id) FROM messages WHERE thread=?",
-                    [origin],
-                    |r| r.get::<_, Option<i64>>(0),
-                )?
-                .ok_or_else(|| crate::Error::Invalid("No messages to hand off".into()))?;
-            let end = point(db, last, None, false)?;
-            let id = create(db, last, &end, "branch")?;
-            copy_prefix(db, origin, id, last)?;
-            db.execute(
-                "UPDATE threads SET provider=? WHERE id=?",
-                params![provider, id],
-            )?;
-            db.execute("DELETE FROM thread_speed WHERE thread=?", [id])?;
-            crate::model::write_model(db, id, model)?;
-            if let Some(level) = effort {
-                db.execute(
-                    "INSERT INTO thread_effort(thread,level) VALUES(?,?)",
-                    params![id, level],
-                )?;
-            }
-            db.execute(
-                "INSERT INTO provider_transfers(message,sender,recipient)
-                SELECT max(id),?,? FROM messages WHERE thread=?
-                ON CONFLICT(message) DO UPDATE SET recipient=excluded.recipient",
-                params![expected, provider, id],
-            )?;
-            Ok(id)
-        })
-    }
-
-    /// Provider changes immediately after the corresponding visible messages.
-    /// # Errors
-    /// Returns a storage error if the transcript cannot be read.
-    pub fn transfers(
-        &self,
-        thread: i64,
-        before: Option<i64>,
-    ) -> Result<std::collections::BTreeMap<i64, (String, String)>> {
-        let db = self.db()?;
-        let mut query=db.prepare("SELECT m.id,p.sender,p.recipient FROM messages m
-            JOIN provider_transfers p ON p.message=m.id WHERE m.thread=?1 AND (?2 IS NULL OR m.id<?2)
-            ORDER BY m.id DESC LIMIT 128")?;
-        let rows = query.query_map(params![thread, before], |r| {
-            Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
 }

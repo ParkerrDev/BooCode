@@ -10,6 +10,9 @@ use rune::{
 use std::path::Path;
 use tempfile::TempDir;
 
+mod handoff;
+use handoff::sample_transfer;
+
 const TASKS: [(&str, &str, &str); 8] = [
     ("Claude", "Restore the last workspace", "Sonnet 4.6"),
     ("Codex", "Review keyboard shortcuts", "GPT-5.4"),
@@ -39,7 +42,7 @@ fn fixture(dir: &TempDir, theme: &str) -> Result<(Store, Vec<i64>)> {
     Ok((store, ids))
 }
 
-fn dialogue() -> Vec<omarchycode::Message> {
+pub(crate) fn dialogue() -> Vec<omarchycode::Message> {
     [
         (1, "user", "Can we reopen the last workspace without losing unsent drafts?"),
         (2, "assistant", "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."),
@@ -185,6 +188,7 @@ fn chat_samples(
     voice_samples(capture)?;
     crate::check::check_stream(|live| capture(live, "live-selection", 1420, 900))?;
     activity_sample(capture)?;
+    handoff::handoff_samples(capture)?;
     crate::check::mac_insets(rt);
     capture(rt, "mac-titlebar", 1420, 900)?;
     let path = root.path().join("workspace.json");
@@ -554,7 +558,7 @@ fn timeline_sample(rt: &mut Runtime<Studio>) -> Result<()> {
                 .and_then(|i| h.messages.get(i))
             {
                 h.transfers
-                    .insert(before.id, ("Codex".into(), "Claude".into()));
+                    .insert(before.id, sample_transfer("Codex", "Claude"));
             }
             if let Some(reply) = h.messages.iter().rev().find(|m| m.role == "assistant") {
                 let first = omarchycode::FirstRequest {

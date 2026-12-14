@@ -40,6 +40,7 @@ icons! {
     Play, "Play", "M6 4l14 8-14 8Z";
     Pause, "Pause", "M6 5h3v14H6zM15 5h3v14h-3z";
     Forward, "Forward", "M4 12h16m-7-7 7 7-7 7";
+    ArrowRight, "Arrow right", "M5 12h14m-7-7 7 7-7 7";
     Mic, "Dictate", "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM18 11a6 6 0 0 1-12 0M12 17v4";
     Swap, "Swap", "M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16";
     Actions, "Actions", "M13 2 4 14h7l-1 8 10-13h-8z";
