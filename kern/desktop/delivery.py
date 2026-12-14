@@ -39,6 +39,7 @@ class Update:
     reopen: bool = False
     preview: str | None = field(default=None, repr=False)
     activity: bytes = field(default=b"", repr=False)
+    seconds: int | None = None
     review: Review | None = field(default=None, repr=False)
 
 
@@ -327,7 +328,8 @@ class Delivery:
             update = self._publish(pane, outcome, turn=watcher.turn)
             if self._preview and watcher.turn and pane.phase == Phase.ACTIVE and not pane.stopping:
                 text = watcher.preview.read(watcher.turn)
-                return replace(update, preview=text, activity=watcher.preview.activity)
+                seconds = watcher.elapsed_seconds() if self._activity else None
+                return replace(update, preview=text, activity=watcher.preview.activity, seconds=seconds)
             return update
         if status == "started":
             return self._resolve(editor, pane, watcher)

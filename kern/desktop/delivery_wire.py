@@ -195,6 +195,7 @@ class Watch:
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
                  timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None):
         self.thread = thread
+        self.started_ns = monotonic_ns()
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
         self.turn = None
@@ -253,6 +254,9 @@ class Watch:
             except subprocess.TimeoutExpired:
                 self.task.kill()
                 self.task.wait()
+
+    def elapsed_seconds(self):
+        return (monotonic_ns() - self.started_ns) // 1_000_000_000
 
     def poll(self):
         exited = self.task.poll()

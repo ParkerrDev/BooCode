@@ -34,18 +34,28 @@ def rust_labels(root):
     label = view[view.index("let label = if duration == 0"):view.index("let details = self.work.expanded")]
     driver = """
 use std::io::{self, Write};
+struct Live { seconds: u64 }
+struct Job { live: Live, permission: Option<()> }
+impl Job {
+    fn stopping(&self) -> bool { false }
+}
 fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     for (ms, n, issues) in [VALUES] {
         let duration = u64::from(ms) / 1000;
         LABEL
-        writeln!(out, "{}|{}|{}", label, tool_count(n, issues), self::duration(ms))?;
+        let mut job = Job { live: Live { seconds: duration }, permission: None };
+        let status = working_status(&job);
+        job.permission = Some(());
+        writeln!(out, "{}|{}|{}|{}|{}", label, tool_count(n, issues), self::duration(ms),
+                 status, working_status(&job))?;
     }
     Ok(())
 }
 """
     values = ",".join(f"({ms}u32,{n}usize,{issues}u32)" for ms, n, issues in CASES)
     source = "\n".join((function(view, "fn time("), function(view, "fn tool_count("),
+                       function(view, "fn working_status("),
                        function(rows, "fn duration(").replace("super::view::time", "time"),
                        driver.replace("VALUES", values).replace("LABEL", label)))
     binary = root / "time"
@@ -76,8 +86,26 @@ def redraw(w, key):
 def labels(root):
     scene = fixture(root, "reference")
     expected = rust_labels(root)
+    from contextlib import closing
+    from preview_test import bind, snapshot
+    from host import Display
+
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        left, right = bind(w), bind(w, 2, 62, OTHER)
+        for (ms, _, _), line in sorted(zip(CASES, expected, strict=True)):
+            status, waiting = line.split("|")[-2:]
+            assert left.status(w, ms // 1000, False)
+            assert status in children(w, "working-61")
+            assert right.status(w, ms // 1000, True)
+            assert waiting in children(w, "working-62") and status in children(w, "working-61")
+            assert right.status(w, ms // 1000, False)
+            assert status in children(w, "working-62")
+        assert not left.status(w, 1, False) and not right.status(w, 1, True)
+        assert left.clear(w) and not left.status(w, MAX // 1000, True)
+    print("live work: 15 Rust clock and permission captions, independent panes, stale and late updates")
     for (ms, total, issues), answer in zip(CASES, expected, strict=True):
-        header, label, duration = answer.split("|")
+        header, label, duration = answer.split("|")[:3]
         data = sample(min(total, 1), ms, issues)
         if total:
             data[-1][0] = (*data[-1][0][:6], ("file.rs", ms, 1))

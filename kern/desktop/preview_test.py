@@ -186,6 +186,35 @@ def wait_tools(view, expected):
     raise AssertionError((expected, labels(view.window, "live-tools-61")))
 
 
+def awaiting_review(root):
+    from grok_review import decide, Decision, DecisionResult
+
+    scene = workspace(root, "review-tools", provider="Grok", folder="activity")
+    client = HERE.parent / "provider/review_fixture.py"
+    with screen(scene, client=client, provider="Grok", review_ms=5000,
+                preview=True, activity=True) as view, ExitStack() as stack:
+        view.type("review")
+        view.press("submit")
+        view.press("now")
+        poll(view, "accepted")
+        refresh(view, stack)
+        wait_tools(view, "1 tool call")
+        for _ in range(300):
+            update = view.advance(125, "poll")
+            if update.review:
+                break
+            time.sleep(.005)
+        assert "Waiting for approval" in labels(view.window, "working-61")
+        assert not present(view.window, "working-62")
+        assert labels(view.window, "live-call-61-0") == ["Lookup", "Running"]
+        assert decide(view.outbox, update.review, Decision.DENY) == DecisionResult.SENT
+        poll(view, "completed")
+        assert not present(view.window, "working-61")
+        assert rows(scene, "messages")[-1][3] == "denied"
+        assert all(update.review.ticket not in n.text for n in view.window.tree)
+    print("activity: Grok approval heading bound to the running pane and cleared after denial")
+
+
 def activity(root):
     child = preview_child(root)
     for outcome in ("completed", "failed", "stopped"):
@@ -202,6 +231,7 @@ def activity(root):
             refresh(view, stack)
             wait_tools(view, "2 tool calls")
             w = view.window
+            assert any(label.startswith("Working for ") for label in labels(w, "working-61"))
             assert not present(w, "live-tools-62") and not present(w, "live-calls-61")
             assert labels(w, "live-call-61-1") == ["Edit  y.rs", "Running"]
             toggle(w, "live-tools-61")
@@ -263,6 +293,10 @@ def activity_packets(scene):
             bad_packet(w, 84, 1, key + bad)
         for index in (0, 8, 16):
             bad_packet(w, 84, 1, key[:index]+b"!"+key[index+1:]+start)
+        bad_packet(w, 86, 1, key, x=4294968)
+        bad_packet(w, 86, 1, key, y=2)
+        bad_packet(w, 86, 1, key + b"x")
+        bad_packet(w, 86, 2, key)
         bad_packet(w, 84, 2, key + start)
         bad_packet(w, 84, 1, key + start, x=1)
         bad_packet(w, 84, 1, key + start, y=2)
@@ -622,6 +656,7 @@ if __name__ == "__main__":
         accepted(root)
         watched(root)
         activity(root)
+        awaiting_review(root)
         four_panes(root)
         completed(root)
         scene = workspace(root, "tests")

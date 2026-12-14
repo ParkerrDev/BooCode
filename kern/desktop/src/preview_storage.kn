@@ -4,6 +4,8 @@
   words preview_size[4];
   words preview_good[4];
   words preview_node[4];
+  words working_seconds[4];
+  words awaiting_review[4];
   buf preview_key[192];
   buf preview_input[65584];
   words tool_bytes[4];

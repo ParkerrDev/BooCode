@@ -35,11 +35,11 @@ class Preview:
             return None
         return cls(editor.pane, p.thread, p.token, update.turn)
 
-    def _send(self, window, key, offset=0, chunk=b"", expand=False):
+    def _send(self, window, key, offset=0, chunk=b"", flag=False):
         if (key != 46 and self._window is not window) or window.task.poll() is not None:
             return False
         identity = struct.pack("<qq32s", self.thread, self.token, self.turn.encode("ascii"))
-        header = struct.pack("<5I", key, self.pane, offset, int(expand), len(identity) + len(chunk))
+        header = struct.pack("<5I", key, self.pane, offset, int(flag), len(identity) + len(chunk))
         window.task.stdin.write(header + identity + chunk)
         window.task.stdin.flush()
         ack = window.task.stdout.read(4)
@@ -74,6 +74,11 @@ class Preview:
             return False
         return self._send(window, 84, offset, frames, expand)
 
+    def status(self, window, seconds, waiting):
+        if type(seconds) is not int or not 0 <= seconds <= 4294967 or type(waiting) is not bool:
+            return False
+        return self._send(window, 86, seconds, flag=waiting)
+
     def clear(self, window):
         return self._send(window, 48)
 
@@ -92,10 +97,12 @@ class LiveReply:
     blocks: list[bytearray] = field(default_factory=list, repr=False)
     tool_bytes: int = 0
     expanded: bool = False
+    last_status: tuple[int, bool] | None = None
 
     def reset(self):
         self.handle = None
         self.needs_binding = True
+        self.last_status = None
         self.offset = 0
 
     def retire(self, window):
@@ -144,6 +151,10 @@ class LiveReply:
                     and grant.bind(window)):
                 self.handle = grant
                 replay = True
+        status = update.seconds, update.review is not None
+        if self.handle and update.seconds is not None and self.last_status != status:
+            if self.handle.status(window, *status):
+                self.last_status = status
         if not self._tools(window, update.activity, replay):
             self.retire(window)
             return
