@@ -809,6 +809,7 @@ fn kern_reference() -> Result<()> {
     scene(View::Chat, &dir, "compact-black", "black", (680, 640))?;
     scene(View::Split, &dir, "split-black", "black", (2240, 550))?;
     freeze_undo(&dir)?;
+    freeze_pointer(&dir)?;
     scene(View::Grid, &dir, "grid-light", "light", (1500, 1000))?;
     scene(View::Tabs, &dir, "tabs-black", "black", (620, 700))?;
     scene(View::Zoom, &dir, "zoom-black", "black", (1420, 900))?;
@@ -1163,6 +1164,133 @@ fn kern_line_breaks() -> Result<()> {
     }
     out.push_str("}\n");
     std::fs::write(Path::new(&dir).join("linebreaks.kn"), out)?;
+    Ok(())
+}
+
+/// Compare scale-one cursor hits on actual shaped visual lines, including
+/// both sides of the exact midpoint of the primary missing Han glyph.
+fn pointer_samples(system: &mut rune::text::TextSystem, text: &str) -> Result<String> {
+    use rune::text::{RichLayoutOptions, cursor_from_point};
+    anyhow::ensure!(text.len() <= 4096);
+    let style = face_style(*FACES.get(1).context("missing prompt style")?).lh(22.);
+    let layout = system.layout_rich_with(
+        text,
+        &[],
+        style,
+        1.,
+        Some(780.),
+        RichLayoutOptions::new().wrap_anywhere(),
+    );
+    anyhow::ensure!(layout.len() <= 32);
+    let mut points = String::new();
+    points.try_reserve(64 * 1024)?;
+    for line in layout.lines().take(32) {
+        let metrics = line.metrics();
+        let top = (metrics.block_min_coord * 64.)
+            .round()
+            .to_u16()
+            .context("top")?;
+        let bottom = (metrics.block_max_coord * 64.)
+            .round()
+            .to_u16()
+            .context("bottom")?;
+        for y in [top, bottom.checked_sub(1).context("zero height")?] {
+            for x in [
+                0_u16, 64, 260, 262, 293, 294, 295, 384, 513, 640, 832, 1090, 1520, 1856, 2432,
+                3200, 4800, 6421, 10932, 26014, 48000, 49919,
+            ] {
+                let hit = cursor_from_point(&layout, f32::from(x) / 64., f32::from(y) / 64.);
+                let byte = hit.index();
+                anyhow::ensure!(text.is_char_boundary(byte), "bad cursor position");
+                write!(points, " {x} {y} {byte}")?;
+            }
+        }
+    }
+    Ok(points)
+}
+
+#[test]
+#[ignore = "writes isolated prompt pointer hits; set P3_KERN_REFERENCE"]
+fn kern_pointer_geometry() -> Result<()> {
+    let dir = std::env::var_os("P3_KERN_REFERENCE").context("Set P3_KERN_REFERENCE")?;
+    let mut system = unicode_system(&unicode_faces()?);
+    let mut out = String::from("table geometry {\n  text points\n");
+    out.try_reserve(256 * 1024)?;
+    for text in [
+        "AV office affine 123.45".to_owned(),
+        "中漢、Greek Ωμέγα Привет".to_owned(),
+        "e\u{301}te\u{301} x\u{30b} a\u{323}\u{301} ŋ".to_owned(),
+        "éZ\n\nsecond\n".to_owned(),
+        "abc\r\nDEF\rXY\u{2028}z\u{2029}end".to_owned(),
+        "one   two  \n  tail ".to_owned(),
+        "abcdefgh".repeat(32),
+        "middle words and a space ".repeat(12),
+        format!("中{}", "漢字、".repeat(28)),
+        "first\nsecond\nthird\nfourth\nfifth\nsixth\nlast".to_owned(),
+    ] {
+        let points = pointer_samples(&mut system, &text)?;
+        writeln!(
+            out,
+            "  {} {}",
+            cell(Some(&text))?,
+            cell(Some(points.trim_start()))?
+        )?;
+    }
+    out.push_str("}\n");
+    std::fs::write(Path::new(&dir).join("geometry.kn"), out)?;
+    Ok(())
+}
+
+/// Exercise both real split editors and Shift presses with the modifiers
+/// delivered before the press, as in Rune's input click tests.
+fn freeze_pointer(dir: &Path) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, ids) = fixture(&root, "black")?;
+    store.save_layout(ids.get(..2).context("sample layout")?)?;
+    let mut rt = conversation(&root, point_size((2240, 550))?)?;
+    View::Split.prepare(&mut rt)?;
+    rt.settle_all();
+    rt.frame(0.);
+    let mut out = String::from("table presses {\n  key x y pane anchor focus\n");
+    out.try_reserve(1024)?;
+    for (key, target, dx, dy) in [
+        (19, "pane-1/prompt", 2., 5.),
+        (20, "pane-1/prompt", 46., 31.),
+        (19, "pane-1/prompt", 244., 31.),
+        (20, "pane-1/prompt", 1., 5.),
+        (20, "pane-1/prompt", 5., 31.),
+        (19, "pane-2/prompt", 1., 5.),
+        (20, "pane-2/prompt", 150., 5.),
+        (19, "pane-1/prompt", 331., 5.),
+    ] {
+        let [left, top, _, _] = rt
+            .elements()
+            .iter()
+            .take(4096)
+            .find(|e| e.key.as_deref() == Some(target))
+            .context("missing split prompt")?
+            .rect;
+        let (x, y) = ((left + dx).floor(), (top + dy).floor());
+        let mods = if key == 20 {
+            rune::Mods::SHIFT
+        } else {
+            rune::Mods::NONE
+        };
+        rt.physical_input(rune::PhysicalInput::Modifiers(mods));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        let pane = &rt.state.active;
+        writeln!(
+            out,
+            "  {key} {x} {y} {} {} {}",
+            pane.number, pane.draft.anchor, pane.draft.focus
+        )?;
+    }
+    out.push_str("}\n");
+    std::fs::write(dir.join("split-black.pointer.kn"), out)?;
     Ok(())
 }
 
