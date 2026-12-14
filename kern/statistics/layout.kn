@@ -1,0 +1,6 @@
+layout Totals {
+  source: i64, threads: i64, replies: i64, unreported: i64, unpriced: i64,
+  input: i64, cached: i64, created: i64, output: i64, reasoning: i64,
+  processed: i64, priced: i64, cost: i64
+}
+layout Point { tokens: i64, cost: i64 }

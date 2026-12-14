@@ -1,0 +1,134 @@
+# Usage statistics
+
+[statistics.kn](statistics.kn) adds one command to a separate build of
+the native store. The command reads a consistent snapshot of local reply
+history. It never opens a provider profile or contacts a provider.
+
+## Run on synthetic data
+
+From the repository root on x86-64 Linux, build in a private directory.
+The store reader can create a lock file, so copy the fixture first.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+source kern/env.sh
+work=$(mktemp -d /var/tmp/p3-statistics.XXXXXXXX)
+bin/guard python3 -B kern/statistics/build.py "$work/store"
+cp -r kern/statistics/reference/store "$work/data"
+bin/guard "$work/store" "$work/data" statistics day 1710072900 UTC > "$work/day.out"
+diff -u kern/statistics/reference/day.out "$work/day.out"
+```
+
+[build.py](build.py) stages [store.kn](../store/store.kn), the native
+Kern forms library, whitespace data and statistics sources under one
+temporary include root. It checks that each insertion point occurs once.
+The ordinary store build is unchanged. The staged binary retains the
+other store commands. The desktop should invoke only the fixed
+`statistics` verb for this query.
+
+## Desktop contract
+
+`store DIR statistics RANGE NOW [ZONE]` takes a range and an inclusive end
+time in Unix seconds. Pass `month` for the initial range. Without a zone
+the command reads the system's `/etc/localtime`. Pass `UTC` or a zoneinfo
+name such as `America/Los_Angeles` to override it. It ignores the process
+`TZ` variable.
+
+| Range | Civil periods ending with the current period |
+| --- | --- |
+| `day` | 24 hours |
+| `week` | 7 days |
+| `month` | 30 days |
+| `quarter` | 90 days |
+
+[clock.kn](clock.kn) generates local labels oldest first and converts the
+first label back to UTC using SQLite's bounded correction sequence. Both
+ends of the query are inclusive. A repeated hour shares one point. A
+skipped hour still has a label. The current period excludes future rows.
+
+Read stdout to EOF and use it only on exit 0. Exit 64 means bad arguments.
+Storage, time zone and capacity errors return a nonzero status. Keep the
+previous report on failure. Output is at most 1 MiB, with a trailing LF.
+Each row starts with a tag. Fields use spaces and Kern table literals.
+Text is UTF-8 in double quotes with JSON string escapes. A bare `~`
+means missing. Zero is a measured value when the field is optional.
+
+| Row order | Fields after the tag |
+| --- | --- |
+| `usage` | version 1, period count, provider count, model count, launch count |
+| `total` | threads, replies, unreported, unpriced, metrics, cache savings |
+| `first` per launch present | lean (0 or 1), distinct measured replies, integer average first-request tokens |
+| `period` per period | local date or hour string |
+| `provider` per harness | harness, threads, replies, unreported, unpriced, metrics |
+| `point` immediately after each provider, one per period | processed tokens, cost in microdollars |
+| `model` per measured harness and model pair | harness, model or `~`, replies, unpriced, metrics |
+
+**Metrics** are seven integers in order. They give uncached input, cached
+input, cache writes, output, reasoning, processed tokens and optional cost
+in microdollars. Processed tokens include the first four fields. Output
+already includes reasoning. Divide a provider's processed tokens or
+reported cost by the corresponding positive total for its share. Leave
+the share absent for missing cost or a zero denominator.
+
+## Accounting
+
+[scope.kn](scope.kn) holds the store's shared lock through KTL1 replay
+and the query. It joins `reply_usage.message` to `messages.id` and counts
+`reply_context` once per included message. The physical replay keys are
+the leading `rowid`, `id` and `message` respectively. Only the recorded
+harness matters. Disabling an account preserves its history. A message
+without a usage row is outside the query, even if it has context.
+
+[aggregate.kn](aggregate.kn) follows [the Rust query](../../src/statistics/query.rs).
+
+- Unreported counts distinct replies with at least one missing input
+  measurement. Unpriced counts measured model rows without a cost.
+  Cost-only rows contribute to provider spend. Only measured rows enter
+  the model groups.
+- Provider and model costs stay absent if no cost was reported. Chart
+  points use zero for missing cost as Rust does. Cache savings stay
+  absent because there is no price list or reported savings figure.
+- Select the first 64 providers and 256 measured model groups separately
+  in byte order before ranking. Rank both by descending processed tokens.
+  Break model ties by reported cost, treating missing cost as zero.
+  Equal ranks keep their original order.
+- Global metrics sum retained providers. Distinct thread and reply counts
+  and first-request averages include the full matching scope. The two
+  launch averages use the stored lean bit and include measured zeros.
+
+## Limits and verification
+
+The query accepts up to 262,144 joined usage rows in range. Model names
+fit in 200 bytes, harnesses in 4,096. Each token and cost cell must fit
+the Rust writer's 0 through 10^12 limit. Each context fits in 100 million
+tokens. The reader rejects duplicate logical message and model keys in
+scope. The [store's existing limits](../store/README.md) also apply.
+
+Timestamps for NOW cover 1970 through 2037. Zone names fit in 128 bytes.
+TZif data fits in 64 KiB with at most 4,096 transitions. Leap-second
+tables and dates requiring a recurring POSIX rule after the last
+explicit transition are unsupported. Microdollars remain integers.
+As in Rust, a group above 4,294,967,295 whole dollars has no representable
+cost. Summing integer microdollars avoids binary floating-point rounding
+in the final total. Formatting, chart drawing and refresh belong to the
+desktop.
+
+```sh
+bin/guard kern/statistics/check
+bin/guard kern/statistics/check --rust
+```
+
+The second command also builds the locked Rust examples offline. It
+regenerates the [reference](reference) from [synthetic replies](../../examples/statistics_reference.rs)
+using P3 `56c8b50`, `Store::record_reply`, `Store::usage_statistics` and
+the one-time importer. The fixture disables Claude after seeding it.
+Only the three needed tables are retained. No credentials, account
+configuration or local conversation data enter the comparison.
+
+The staged binary also runs the existing store query comparisons.
+The statistics check compares 12 reports on imported tables, on a partially logged
+store with a torn tail and on an empty store populated entirely by the
+log. It also probes deletions, damaged tables and logs, concurrent locks,
+capacity boundaries and oversized output. The Rust run compares 30 more
+reports across system time, UTC and four named zones, including leap day,
+a fractional-hour offset and the boundaries around the synthetic replies.

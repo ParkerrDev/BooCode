@@ -1,0 +1,777 @@
+usage 1 7 64 256 0
+total 1 66 0 256 1000000008064 0 0 0 0 1000000008064 1000000000000 ~
+period "2020-09-07"
+period "2020-09-08"
+period "2020-09-09"
+period "2020-09-10"
+period "2020-09-11"
+period "2020-09-12"
+period "2020-09-13"
+provider "g00" 1 2 0 4 1000000000000 0 0 0 0 1000000000000 1000000000000
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 1000000000000 1000000000000
+provider "g63" 1 1 0 4 252 0 0 0 0 252 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 252 0
+provider "g62" 1 1 0 4 248 0 0 0 0 248 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 248 0
+provider "g61" 1 1 0 4 244 0 0 0 0 244 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 244 0
+provider "g60" 1 1 0 4 240 0 0 0 0 240 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 240 0
+provider "g59" 1 1 0 4 236 0 0 0 0 236 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 236 0
+provider "g58" 1 1 0 4 232 0 0 0 0 232 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 232 0
+provider "g57" 1 1 0 4 228 0 0 0 0 228 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 228 0
+provider "g56" 1 1 0 4 224 0 0 0 0 224 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 224 0
+provider "g55" 1 1 0 4 220 0 0 0 0 220 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 220 0
+provider "g54" 1 1 0 4 216 0 0 0 0 216 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 216 0
+provider "g53" 1 1 0 4 212 0 0 0 0 212 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 212 0
+provider "g52" 1 1 0 4 208 0 0 0 0 208 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 208 0
+provider "g51" 1 1 0 4 204 0 0 0 0 204 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 204 0
+provider "g50" 1 1 0 4 200 0 0 0 0 200 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 200 0
+provider "g49" 1 1 0 4 196 0 0 0 0 196 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 196 0
+provider "g48" 1 1 0 4 192 0 0 0 0 192 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 192 0
+provider "g47" 1 1 0 4 188 0 0 0 0 188 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 188 0
+provider "g46" 1 1 0 4 184 0 0 0 0 184 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 184 0
+provider "g45" 1 1 0 4 180 0 0 0 0 180 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 180 0
+provider "g44" 1 1 0 4 176 0 0 0 0 176 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 176 0
+provider "g43" 1 1 0 4 172 0 0 0 0 172 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 172 0
+provider "g42" 1 1 0 4 168 0 0 0 0 168 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 168 0
+provider "g41" 1 1 0 4 164 0 0 0 0 164 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 164 0
+provider "g40" 1 1 0 4 160 0 0 0 0 160 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 160 0
+provider "g39" 1 1 0 4 156 0 0 0 0 156 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 156 0
+provider "g38" 1 1 0 4 152 0 0 0 0 152 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 152 0
+provider "g37" 1 1 0 4 148 0 0 0 0 148 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 148 0
+provider "g36" 1 1 0 4 144 0 0 0 0 144 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 144 0
+provider "g35" 1 1 0 4 140 0 0 0 0 140 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 140 0
+provider "g34" 1 1 0 4 136 0 0 0 0 136 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 136 0
+provider "g33" 1 1 0 4 132 0 0 0 0 132 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 132 0
+provider "g32" 1 1 0 4 128 0 0 0 0 128 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 128 0
+provider "g31" 1 1 0 4 124 0 0 0 0 124 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 124 0
+provider "g30" 1 1 0 4 120 0 0 0 0 120 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 120 0
+provider "g29" 1 1 0 4 116 0 0 0 0 116 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 116 0
+provider "g28" 1 1 0 4 112 0 0 0 0 112 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 112 0
+provider "g27" 1 1 0 4 108 0 0 0 0 108 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 108 0
+provider "g26" 1 1 0 4 104 0 0 0 0 104 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 104 0
+provider "g25" 1 1 0 4 100 0 0 0 0 100 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 100 0
+provider "g24" 1 1 0 4 96 0 0 0 0 96 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 96 0
+provider "g23" 1 1 0 4 92 0 0 0 0 92 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 92 0
+provider "g22" 1 1 0 4 88 0 0 0 0 88 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 88 0
+provider "g21" 1 1 0 4 84 0 0 0 0 84 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 84 0
+provider "g20" 1 1 0 4 80 0 0 0 0 80 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 80 0
+provider "g19" 1 1 0 4 76 0 0 0 0 76 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 76 0
+provider "g18" 1 1 0 4 72 0 0 0 0 72 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 72 0
+provider "g17" 1 1 0 4 68 0 0 0 0 68 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 68 0
+provider "g16" 1 1 0 4 64 0 0 0 0 64 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 64 0
+provider "g15" 1 1 0 4 60 0 0 0 0 60 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 60 0
+provider "g14" 1 1 0 4 56 0 0 0 0 56 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 56 0
+provider "g13" 1 1 0 4 52 0 0 0 0 52 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 52 0
+provider "g12" 1 1 0 4 48 0 0 0 0 48 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 48 0
+provider "g11" 1 1 0 4 44 0 0 0 0 44 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 44 0
+provider "g10" 1 1 0 4 40 0 0 0 0 40 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 40 0
+provider "g09" 1 1 0 4 36 0 0 0 0 36 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 36 0
+provider "g08" 1 1 0 4 32 0 0 0 0 32 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 32 0
+provider "g07" 1 1 0 4 28 0 0 0 0 28 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 28 0
+provider "g06" 1 1 0 4 24 0 0 0 0 24 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 24 0
+provider "g05" 1 1 0 4 20 0 0 0 0 20 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 20 0
+provider "g04" 1 1 0 4 16 0 0 0 0 16 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 16 0
+provider "g03" 1 1 0 4 12 0 0 0 0 12 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 12 0
+provider "g02" 1 1 0 4 8 0 0 0 0 8 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 8 0
+provider "g01" 1 1 0 4 4 0 0 0 0 4 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 4 0
+model "g00" "extra" 1 0 1000000000000 0 0 0 0 1000000000000 1000000000000
+model "g63" "a" 1 1 63 0 0 0 0 63 ~
+model "g63" "b" 1 1 63 0 0 0 0 63 ~
+model "g63" "c" 1 1 63 0 0 0 0 63 ~
+model "g62" "a" 1 1 62 0 0 0 0 62 ~
+model "g62" "b" 1 1 62 0 0 0 0 62 ~
+model "g62" "c" 1 1 62 0 0 0 0 62 ~
+model "g62" "d" 1 1 62 0 0 0 0 62 ~
+model "g61" "a" 1 1 61 0 0 0 0 61 ~
+model "g61" "b" 1 1 61 0 0 0 0 61 ~
+model "g61" "c" 1 1 61 0 0 0 0 61 ~
+model "g61" "d" 1 1 61 0 0 0 0 61 ~
+model "g60" "a" 1 1 60 0 0 0 0 60 ~
+model "g60" "b" 1 1 60 0 0 0 0 60 ~
+model "g60" "c" 1 1 60 0 0 0 0 60 ~
+model "g60" "d" 1 1 60 0 0 0 0 60 ~
+model "g59" "a" 1 1 59 0 0 0 0 59 ~
+model "g59" "b" 1 1 59 0 0 0 0 59 ~
+model "g59" "c" 1 1 59 0 0 0 0 59 ~
+model "g59" "d" 1 1 59 0 0 0 0 59 ~
+model "g58" "a" 1 1 58 0 0 0 0 58 ~
+model "g58" "b" 1 1 58 0 0 0 0 58 ~
+model "g58" "c" 1 1 58 0 0 0 0 58 ~
+model "g58" "d" 1 1 58 0 0 0 0 58 ~
+model "g57" "a" 1 1 57 0 0 0 0 57 ~
+model "g57" "b" 1 1 57 0 0 0 0 57 ~
+model "g57" "c" 1 1 57 0 0 0 0 57 ~
+model "g57" "d" 1 1 57 0 0 0 0 57 ~
+model "g56" "a" 1 1 56 0 0 0 0 56 ~
+model "g56" "b" 1 1 56 0 0 0 0 56 ~
+model "g56" "c" 1 1 56 0 0 0 0 56 ~
+model "g56" "d" 1 1 56 0 0 0 0 56 ~
+model "g55" "a" 1 1 55 0 0 0 0 55 ~
+model "g55" "b" 1 1 55 0 0 0 0 55 ~
+model "g55" "c" 1 1 55 0 0 0 0 55 ~
+model "g55" "d" 1 1 55 0 0 0 0 55 ~
+model "g54" "a" 1 1 54 0 0 0 0 54 ~
+model "g54" "b" 1 1 54 0 0 0 0 54 ~
+model "g54" "c" 1 1 54 0 0 0 0 54 ~
+model "g54" "d" 1 1 54 0 0 0 0 54 ~
+model "g53" "a" 1 1 53 0 0 0 0 53 ~
+model "g53" "b" 1 1 53 0 0 0 0 53 ~
+model "g53" "c" 1 1 53 0 0 0 0 53 ~
+model "g53" "d" 1 1 53 0 0 0 0 53 ~
+model "g52" "a" 1 1 52 0 0 0 0 52 ~
+model "g52" "b" 1 1 52 0 0 0 0 52 ~
+model "g52" "c" 1 1 52 0 0 0 0 52 ~
+model "g52" "d" 1 1 52 0 0 0 0 52 ~
+model "g51" "a" 1 1 51 0 0 0 0 51 ~
+model "g51" "b" 1 1 51 0 0 0 0 51 ~
+model "g51" "c" 1 1 51 0 0 0 0 51 ~
+model "g51" "d" 1 1 51 0 0 0 0 51 ~
+model "g50" "a" 1 1 50 0 0 0 0 50 ~
+model "g50" "b" 1 1 50 0 0 0 0 50 ~
+model "g50" "c" 1 1 50 0 0 0 0 50 ~
+model "g50" "d" 1 1 50 0 0 0 0 50 ~
+model "g49" "a" 1 1 49 0 0 0 0 49 ~
+model "g49" "b" 1 1 49 0 0 0 0 49 ~
+model "g49" "c" 1 1 49 0 0 0 0 49 ~
+model "g49" "d" 1 1 49 0 0 0 0 49 ~
+model "g48" "a" 1 1 48 0 0 0 0 48 ~
+model "g48" "b" 1 1 48 0 0 0 0 48 ~
+model "g48" "c" 1 1 48 0 0 0 0 48 ~
+model "g48" "d" 1 1 48 0 0 0 0 48 ~
+model "g47" "a" 1 1 47 0 0 0 0 47 ~
+model "g47" "b" 1 1 47 0 0 0 0 47 ~
+model "g47" "c" 1 1 47 0 0 0 0 47 ~
+model "g47" "d" 1 1 47 0 0 0 0 47 ~
+model "g46" "a" 1 1 46 0 0 0 0 46 ~
+model "g46" "b" 1 1 46 0 0 0 0 46 ~
+model "g46" "c" 1 1 46 0 0 0 0 46 ~
+model "g46" "d" 1 1 46 0 0 0 0 46 ~
+model "g45" "a" 1 1 45 0 0 0 0 45 ~
+model "g45" "b" 1 1 45 0 0 0 0 45 ~
+model "g45" "c" 1 1 45 0 0 0 0 45 ~
+model "g45" "d" 1 1 45 0 0 0 0 45 ~
+model "g44" "a" 1 1 44 0 0 0 0 44 ~
+model "g44" "b" 1 1 44 0 0 0 0 44 ~
+model "g44" "c" 1 1 44 0 0 0 0 44 ~
+model "g44" "d" 1 1 44 0 0 0 0 44 ~
+model "g43" "a" 1 1 43 0 0 0 0 43 ~
+model "g43" "b" 1 1 43 0 0 0 0 43 ~
+model "g43" "c" 1 1 43 0 0 0 0 43 ~
+model "g43" "d" 1 1 43 0 0 0 0 43 ~
+model "g42" "a" 1 1 42 0 0 0 0 42 ~
+model "g42" "b" 1 1 42 0 0 0 0 42 ~
+model "g42" "c" 1 1 42 0 0 0 0 42 ~
+model "g42" "d" 1 1 42 0 0 0 0 42 ~
+model "g41" "a" 1 1 41 0 0 0 0 41 ~
+model "g41" "b" 1 1 41 0 0 0 0 41 ~
+model "g41" "c" 1 1 41 0 0 0 0 41 ~
+model "g41" "d" 1 1 41 0 0 0 0 41 ~
+model "g40" "a" 1 1 40 0 0 0 0 40 ~
+model "g40" "b" 1 1 40 0 0 0 0 40 ~
+model "g40" "c" 1 1 40 0 0 0 0 40 ~
+model "g40" "d" 1 1 40 0 0 0 0 40 ~
+model "g39" "a" 1 1 39 0 0 0 0 39 ~
+model "g39" "b" 1 1 39 0 0 0 0 39 ~
+model "g39" "c" 1 1 39 0 0 0 0 39 ~
+model "g39" "d" 1 1 39 0 0 0 0 39 ~
+model "g38" "a" 1 1 38 0 0 0 0 38 ~
+model "g38" "b" 1 1 38 0 0 0 0 38 ~
+model "g38" "c" 1 1 38 0 0 0 0 38 ~
+model "g38" "d" 1 1 38 0 0 0 0 38 ~
+model "g37" "a" 1 1 37 0 0 0 0 37 ~
+model "g37" "b" 1 1 37 0 0 0 0 37 ~
+model "g37" "c" 1 1 37 0 0 0 0 37 ~
+model "g37" "d" 1 1 37 0 0 0 0 37 ~
+model "g36" "a" 1 1 36 0 0 0 0 36 ~
+model "g36" "b" 1 1 36 0 0 0 0 36 ~
+model "g36" "c" 1 1 36 0 0 0 0 36 ~
+model "g36" "d" 1 1 36 0 0 0 0 36 ~
+model "g35" "a" 1 1 35 0 0 0 0 35 ~
+model "g35" "b" 1 1 35 0 0 0 0 35 ~
+model "g35" "c" 1 1 35 0 0 0 0 35 ~
+model "g35" "d" 1 1 35 0 0 0 0 35 ~
+model "g34" "a" 1 1 34 0 0 0 0 34 ~
+model "g34" "b" 1 1 34 0 0 0 0 34 ~
+model "g34" "c" 1 1 34 0 0 0 0 34 ~
+model "g34" "d" 1 1 34 0 0 0 0 34 ~
+model "g33" "a" 1 1 33 0 0 0 0 33 ~
+model "g33" "b" 1 1 33 0 0 0 0 33 ~
+model "g33" "c" 1 1 33 0 0 0 0 33 ~
+model "g33" "d" 1 1 33 0 0 0 0 33 ~
+model "g32" "a" 1 1 32 0 0 0 0 32 ~
+model "g32" "b" 1 1 32 0 0 0 0 32 ~
+model "g32" "c" 1 1 32 0 0 0 0 32 ~
+model "g32" "d" 1 1 32 0 0 0 0 32 ~
+model "g31" "a" 1 1 31 0 0 0 0 31 ~
+model "g31" "b" 1 1 31 0 0 0 0 31 ~
+model "g31" "c" 1 1 31 0 0 0 0 31 ~
+model "g31" "d" 1 1 31 0 0 0 0 31 ~
+model "g30" "a" 1 1 30 0 0 0 0 30 ~
+model "g30" "b" 1 1 30 0 0 0 0 30 ~
+model "g30" "c" 1 1 30 0 0 0 0 30 ~
+model "g30" "d" 1 1 30 0 0 0 0 30 ~
+model "g29" "a" 1 1 29 0 0 0 0 29 ~
+model "g29" "b" 1 1 29 0 0 0 0 29 ~
+model "g29" "c" 1 1 29 0 0 0 0 29 ~
+model "g29" "d" 1 1 29 0 0 0 0 29 ~
+model "g28" "a" 1 1 28 0 0 0 0 28 ~
+model "g28" "b" 1 1 28 0 0 0 0 28 ~
+model "g28" "c" 1 1 28 0 0 0 0 28 ~
+model "g28" "d" 1 1 28 0 0 0 0 28 ~
+model "g27" "a" 1 1 27 0 0 0 0 27 ~
+model "g27" "b" 1 1 27 0 0 0 0 27 ~
+model "g27" "c" 1 1 27 0 0 0 0 27 ~
+model "g27" "d" 1 1 27 0 0 0 0 27 ~
+model "g26" "a" 1 1 26 0 0 0 0 26 ~
+model "g26" "b" 1 1 26 0 0 0 0 26 ~
+model "g26" "c" 1 1 26 0 0 0 0 26 ~
+model "g26" "d" 1 1 26 0 0 0 0 26 ~
+model "g25" "a" 1 1 25 0 0 0 0 25 ~
+model "g25" "b" 1 1 25 0 0 0 0 25 ~
+model "g25" "c" 1 1 25 0 0 0 0 25 ~
+model "g25" "d" 1 1 25 0 0 0 0 25 ~
+model "g24" "a" 1 1 24 0 0 0 0 24 ~
+model "g24" "b" 1 1 24 0 0 0 0 24 ~
+model "g24" "c" 1 1 24 0 0 0 0 24 ~
+model "g24" "d" 1 1 24 0 0 0 0 24 ~
+model "g23" "a" 1 1 23 0 0 0 0 23 ~
+model "g23" "b" 1 1 23 0 0 0 0 23 ~
+model "g23" "c" 1 1 23 0 0 0 0 23 ~
+model "g23" "d" 1 1 23 0 0 0 0 23 ~
+model "g22" "a" 1 1 22 0 0 0 0 22 ~
+model "g22" "b" 1 1 22 0 0 0 0 22 ~
+model "g22" "c" 1 1 22 0 0 0 0 22 ~
+model "g22" "d" 1 1 22 0 0 0 0 22 ~
+model "g21" "a" 1 1 21 0 0 0 0 21 ~
+model "g21" "b" 1 1 21 0 0 0 0 21 ~
+model "g21" "c" 1 1 21 0 0 0 0 21 ~
+model "g21" "d" 1 1 21 0 0 0 0 21 ~
+model "g20" "a" 1 1 20 0 0 0 0 20 ~
+model "g20" "b" 1 1 20 0 0 0 0 20 ~
+model "g20" "c" 1 1 20 0 0 0 0 20 ~
+model "g20" "d" 1 1 20 0 0 0 0 20 ~
+model "g19" "a" 1 1 19 0 0 0 0 19 ~
+model "g19" "b" 1 1 19 0 0 0 0 19 ~
+model "g19" "c" 1 1 19 0 0 0 0 19 ~
+model "g19" "d" 1 1 19 0 0 0 0 19 ~
+model "g18" "a" 1 1 18 0 0 0 0 18 ~
+model "g18" "b" 1 1 18 0 0 0 0 18 ~
+model "g18" "c" 1 1 18 0 0 0 0 18 ~
+model "g18" "d" 1 1 18 0 0 0 0 18 ~
+model "g17" "a" 1 1 17 0 0 0 0 17 ~
+model "g17" "b" 1 1 17 0 0 0 0 17 ~
+model "g17" "c" 1 1 17 0 0 0 0 17 ~
+model "g17" "d" 1 1 17 0 0 0 0 17 ~
+model "g16" "a" 1 1 16 0 0 0 0 16 ~
+model "g16" "b" 1 1 16 0 0 0 0 16 ~
+model "g16" "c" 1 1 16 0 0 0 0 16 ~
+model "g16" "d" 1 1 16 0 0 0 0 16 ~
+model "g15" "a" 1 1 15 0 0 0 0 15 ~
+model "g15" "b" 1 1 15 0 0 0 0 15 ~
+model "g15" "c" 1 1 15 0 0 0 0 15 ~
+model "g15" "d" 1 1 15 0 0 0 0 15 ~
+model "g14" "a" 1 1 14 0 0 0 0 14 ~
+model "g14" "b" 1 1 14 0 0 0 0 14 ~
+model "g14" "c" 1 1 14 0 0 0 0 14 ~
+model "g14" "d" 1 1 14 0 0 0 0 14 ~
+model "g13" "a" 1 1 13 0 0 0 0 13 ~
+model "g13" "b" 1 1 13 0 0 0 0 13 ~
+model "g13" "c" 1 1 13 0 0 0 0 13 ~
+model "g13" "d" 1 1 13 0 0 0 0 13 ~
+model "g12" "a" 1 1 12 0 0 0 0 12 ~
+model "g12" "b" 1 1 12 0 0 0 0 12 ~
+model "g12" "c" 1 1 12 0 0 0 0 12 ~
+model "g12" "d" 1 1 12 0 0 0 0 12 ~
+model "g11" "a" 1 1 11 0 0 0 0 11 ~
+model "g11" "b" 1 1 11 0 0 0 0 11 ~
+model "g11" "c" 1 1 11 0 0 0 0 11 ~
+model "g11" "d" 1 1 11 0 0 0 0 11 ~
+model "g10" "a" 1 1 10 0 0 0 0 10 ~
+model "g10" "b" 1 1 10 0 0 0 0 10 ~
+model "g10" "c" 1 1 10 0 0 0 0 10 ~
+model "g10" "d" 1 1 10 0 0 0 0 10 ~
+model "g09" "a" 1 1 9 0 0 0 0 9 ~
+model "g09" "b" 1 1 9 0 0 0 0 9 ~
+model "g09" "c" 1 1 9 0 0 0 0 9 ~
+model "g09" "d" 1 1 9 0 0 0 0 9 ~
+model "g08" "a" 1 1 8 0 0 0 0 8 ~
+model "g08" "b" 1 1 8 0 0 0 0 8 ~
+model "g08" "c" 1 1 8 0 0 0 0 8 ~
+model "g08" "d" 1 1 8 0 0 0 0 8 ~
+model "g07" "a" 1 1 7 0 0 0 0 7 ~
+model "g07" "b" 1 1 7 0 0 0 0 7 ~
+model "g07" "c" 1 1 7 0 0 0 0 7 ~
+model "g07" "d" 1 1 7 0 0 0 0 7 ~
+model "g06" "a" 1 1 6 0 0 0 0 6 ~
+model "g06" "b" 1 1 6 0 0 0 0 6 ~
+model "g06" "c" 1 1 6 0 0 0 0 6 ~
+model "g06" "d" 1 1 6 0 0 0 0 6 ~
+model "g05" "a" 1 1 5 0 0 0 0 5 ~
+model "g05" "b" 1 1 5 0 0 0 0 5 ~
+model "g05" "c" 1 1 5 0 0 0 0 5 ~
+model "g05" "d" 1 1 5 0 0 0 0 5 ~
+model "g04" "a" 1 1 4 0 0 0 0 4 ~
+model "g04" "b" 1 1 4 0 0 0 0 4 ~
+model "g04" "c" 1 1 4 0 0 0 0 4 ~
+model "g04" "d" 1 1 4 0 0 0 0 4 ~
+model "g03" "a" 1 1 3 0 0 0 0 3 ~
+model "g03" "b" 1 1 3 0 0 0 0 3 ~
+model "g03" "c" 1 1 3 0 0 0 0 3 ~
+model "g03" "d" 1 1 3 0 0 0 0 3 ~
+model "g02" "a" 1 1 2 0 0 0 0 2 ~
+model "g02" "b" 1 1 2 0 0 0 0 2 ~
+model "g02" "c" 1 1 2 0 0 0 0 2 ~
+model "g02" "d" 1 1 2 0 0 0 0 2 ~
+model "g01" "a" 1 1 1 0 0 0 0 1 ~
+model "g01" "b" 1 1 1 0 0 0 0 1 ~
+model "g01" "c" 1 1 1 0 0 0 0 1 ~
+model "g01" "d" 1 1 1 0 0 0 0 1 ~
+model "g00" "a" 1 1 0 0 0 0 0 0 ~
+model "g00" "b" 1 1 0 0 0 0 0 0 ~
+model "g00" "c" 1 1 0 0 0 0 0 0 ~
+model "g00" "d" 1 1 0 0 0 0 0 0 ~

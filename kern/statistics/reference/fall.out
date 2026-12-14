@@ -1,0 +1,52 @@
+usage 1 24 1 1 0
+total 1 6 0 6 42 0 0 0 0 42 ~ ~
+period "2024-11-02 08:00"
+period "2024-11-02 09:00"
+period "2024-11-02 10:00"
+period "2024-11-02 11:00"
+period "2024-11-02 12:00"
+period "2024-11-02 13:00"
+period "2024-11-02 14:00"
+period "2024-11-02 15:00"
+period "2024-11-02 16:00"
+period "2024-11-02 17:00"
+period "2024-11-02 18:00"
+period "2024-11-02 19:00"
+period "2024-11-02 20:00"
+period "2024-11-02 21:00"
+period "2024-11-02 22:00"
+period "2024-11-02 23:00"
+period "2024-11-03 00:00"
+period "2024-11-03 01:00"
+period "2024-11-03 02:00"
+period "2024-11-03 03:00"
+period "2024-11-03 04:00"
+period "2024-11-03 05:00"
+period "2024-11-03 06:00"
+period "2024-11-03 07:00"
+provider "codex" 1 6 0 6 42 0 0 0 0 42 ~
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 42 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+point 0 0
+model "codex" "edge" 6 6 42 0 0 0 0 42 ~
