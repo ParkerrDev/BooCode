@@ -20,9 +20,12 @@ measure a percentage of effort.
 
 The [saved goal](goal.md) includes the Kern rewrite on `kern-port`.
 The Rust product remains the working reference. Master remains the final
-target. At `eb9d99b`, `kern/verify` regenerated the Rust inputs and passed
-all six suites on strixy. Formatting, ShellCheck, the file inventory and
-Clippy for the desktop tests and the core and store examples passed.
+target. At `be0dbaa`, `kern/verify` regenerated the Rust inputs and
+passed all seven suites on strixy. Formatting, ShellCheck, the file
+inventory and Clippy with warnings denied for the desktop, library,
+tests and affected examples also passed. The shared Kern checkout
+had local changes. Its compiler SHA-256 was
+`e9c41264b6a21acf9b1e2f54e985933274aeed47a103fa42129fe624506b8b58`.
 
 * [Core](../kern/core/README.md) matched 21,226 cases. The expanded
   [branch trace](../kern/branch/README.md) matched 32 commits and 37
@@ -46,12 +49,78 @@ Clippy for the desktop tests and the core and store examples passed.
   At `4bc5bcc`, `kern/rune-needs/check --rust` also matched 48 Unicode
   runs, 22 combining-mark paragraphs, 108,900 widths and 697 labels on
   both CPU targets. The [opt-in fallback interface](../kern/rune-needs/README.md#unicode-and-fallback)
-  needs Kern `eb958ce`. Desktop adoption, bidirectional text, joining
-  scripts, emoji sequences and grapheme editing remain open.
-  The snapshot is opt-in and read-only. Reopening discards local typing.
+  needs Kern `eb958ce`. The live window adopted it in `69819b0`.
+  Bidirectional text, joining scripts, emoji shaping, full normalization
+  and native pointer geometry remain open.
 * [Providers](../kern/provider/README.md) matched 79 stream and 57 launch
-  traces across Claude, Codex and Grok using offline fixtures. Grok still
-  declines permission requests. Interactive approval is open.
+  traces across Claude, Codex and Grok using offline fixtures. The
+  [Grok review API](../kern/provider/README.md#desktop-api-for-grok-review)
+  matched 16 Rust cases, plus eight failure and expiry checks and seven
+  invalid launches. Ordinary launches deny requests. Opt-in review uses
+  a single-use ticket for one thread and turn. Ambiguous IDs cancel the
+  review. No live account or desktop approval flow was exercised.
+
+### Writable desktop and drafts
+
+These are partial outcomes on Linux x86-64. Reproduce them with
+`kern/verify` on a machine with the [Kern prerequisites](../kern/README.md#build-and-check).
+
+* **B1 and B3, local panes.** [Workspace writes](../kern/desktop/README.md#local-workspace)
+  at `7207cb9` create, split, delegate, close, switch and fork in one
+  transaction per action. Two competing windows could not commit the
+  same change twice. An edited fork target, rejected preview and closed
+  pipe preserved the original window. Four interrupted child writes
+  recovered the previous order and retried to identical bytes.
+* **B3, private typing.** [Recovery](../kern/recovery/README.md)
+  matched seven Rust histories and 37 timer observations. Five forced
+  stops tested publication. The [desktop integration](../kern/desktop/README.md#private-recovery)
+  at `138b2e1` restored text and directed selections by project, thread
+  and parent. The automated check covers four reversed panes, blocked
+  saves, competing slots and typing while a save is pending. On an
+  isolated Wayland desk, type in both panes, select the final character,
+  wait for autosave, kill the GTK host, reverse the saved layout with
+  `save-layout 11 2` and reopen the same private slot. Both drafts
+  followed their threads. The next character replaced the selection.
+  Splitting and quitting retained both drafts. Recovery is opt-in and
+  unencrypted. Changes since the last checkpoint, attachments, rich
+  editor metadata and import of older sessions remain outside this pass.
+* **B3, explicit saves.** The [project draft store](../kern/store/README.md#explicit-project-drafts)
+  matched 41 Rust calls, including immutable versions, discard, undo
+  and conflicts. Its clock uses local file timestamps. Peer exchange,
+  project-name hashing and the Kern desktop draft browser are open.
+  The first combined run exposed a changed error after a short random
+  read. `a5d0afe` restores the original draft error and checks that the
+  same failure cannot publish a workspace ID.
+* **Desktop text.** The live renderer matched 95 Unicode runs. At
+  `32572d1` the editor matched 1,368 keyboard actions at 228 carets
+  against the Unicode 18 Rust capture. Shared Rune uses Unicode 17 by
+  default. [Both sets of boundaries](../kern/rune-needs/README.md#field-editing)
+  passed on x86-64 and emulated ARM64 with Kern `8e85897`. Visual bidi
+  movement, IME, soft-line navigation and undo remain open.
+
+### Kern workspace timings
+
+Run `TMPDIR=/var/tmp bin/guard python3 -B kern/desktop/measure_workspace.py`
+after the desktop check. [Measurement details](../kern/desktop/README.md#workspace-timing)
+cover 40 samples per cell after four warmups. The first run used
+`138b2e1` with the measurement script, the repeat used `be0dbaa`.
+Times are milliseconds on strixy, excluding GTK and screen presentation.
+
+| Operation | First median | First p95 | Repeat median | Repeat p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Insert one letter | 3.863 | 6.618 | 3.787 | 7.083 |
+| Insert with autosave timer | 3.866 | 6.479 | 3.862 | 6.918 |
+| Force a private checkpoint | 2.386 | 18.655 | 1.988 | 16.134 |
+| Split and commit | 26.834 | 55.118 | 33.562 | 61.441 |
+| Close and commit | 24.618 | 33.329 | 32.032 | 62.222 |
+
+The timer added 0.003 and 0.075 ms to the two medians. The tails moved
+in the opposite direction. Closing a pane took almost twice as long at
+p95 in the repeat. Investigate process startup and storage latency before
+drawing a performance conclusion. These runs do not compare competitors.
+The separate warm resize check measured 9.34 ms median across 20 trials.
+
+### Other verification and next work
 
 The [proof recheck](preference-recovery-checks.json) passed 26 Bend laws
 and rejected 10 faulty variants. Only the proof guide had changed. D4-C
@@ -69,8 +138,10 @@ retries, skills, countdown and phone agents. In the older Rust comparison
 Phoenix won the first group's p95 for both single and repeated edits.
 Rerun matched workloads on the Kern product before claiming a speed lead.
 
-Next, connect pane and branch writes to the desktop, check conflicts
-between live editors and add provider delivery to a saved conversation.
+Next, wire explicit project draft management to the desktop. Connect
+the send countdown, durable turn records, provider delivery and review
+decisions to a saved conversation. Check cancellation, late updates,
+first-request context, launch mode and restart before enabling live sends.
 Retain the originals until recovery is verified.
 
 ## Daily workflow audit
