@@ -120,7 +120,7 @@ release a replacement turn.
 | 5 active | `done` completes successfully and may start another hold. `error` pauses the queue. Desktop can restore the failed text for retry when the composer is empty |
 
 `ready` only requests a checkpoint. Only a successful `released` result
-allows handoff. The future store transaction must still verify the full
+allows handoff. The store transaction must still verify the full
 destination atomically. Never retry an uncertain commit as a rejection.
 Reconcile it with the store first. Acknowledging the same token twice,
 releasing it twice or delivering callbacks for a replaced job returns
@@ -267,6 +267,10 @@ owner. A positive handle or a thread number alone cannot prove a match.
 
 ### Handoff and reconciliation
 
+For the native store use the [bound protocol](#bound-watcher) below.
+These manual receipt events remain available for hosts that already
+provide their own authoritative transaction.
+
 The durable controller replaces the volatile `ack` and `reject` events.
 Both old verbs return `receipt` without changing the job. The new events
 use normal state replies.
@@ -344,7 +348,9 @@ format workspace client window serial pane thread kind position route predecesso
 The scope and serial high-water mark repeat on every row. Workspace,
 client, route, predecessor, ticket and text are UTF-8, with empty
 strings denoting absent identities. All other cells are signed integers.
-The format is 1. A kind 0 header precedes bound panes in ascending
+Manual receipt windows write format 1 and bound windows write format 2.
+Either mode can read saved drafts and queues. A pending release requires
+its original receipt protocol. A kind 0 header precedes bound panes in ascending
 order. Each starts with a kind 1 draft, then an optional kind 2 release
 and up to nine kind 3 queue rows in one-based order. Position holds
 the released TOKEN for kind 2. FOLLOW records a released follow-up.
@@ -357,8 +363,7 @@ authority to resume. A held follow-up retains its full target at the
 head. No countdown, active worker, automatic continuation or retry
 permission survives. The projection is private to at most four bound
 panes. Rich text, attachments, parked panes, legacy session import,
-real store receipts, desktop wiring and provider execution remain
-outside this build.
+desktop wiring and provider execution remain outside this build.
 
 ### Durable replay checks
 
@@ -403,3 +408,136 @@ cross-window thread claim are native extensions tested with synthetic
 outcomes. These checks do not establish end-to-end delivery guarantees
 with an external store or provider. Physical power loss, other platforms
 and live desktop integration have not been tested.
+
+## Bound watcher
+
+Use this path for a private window connected to the native store. Build
+the controller with [build.py](build.py) and the watcher and composed
+store with [watch/build.sh](../watch/build.sh). Keep the private window
+directory separate from the store. Use the same trusted local binaries
+and the same store directory for all participants in a workspace.
+
+1. Read `store DIR workspace-id` once and open
+   `durable PRIVATE WORKSPACE CLIENT SLOT bound`. Use the existing
+   window and pane protocol. In this mode manual `confirm` and `absent`
+   return `receipt` without changing state.
+2. At enqueue and again just before release read
+   `store DIR send-target THREAD PROVIDER`. It returns a Kern table
+   with one row, `workspace route predecessor`. Verify WORKSPACE and
+   intern the two full digests. A null predecessor uses handle zero.
+   This command initializes the ticket table on first use. Use the
+   returned handles with `start` and `release` respectively. Never
+   rewrite a queued job's old target to force a match.
+3. Only after a new `released` response request `dispatch`. Use the
+   ordinary event header with PANE, THREAD and KEY set to that job's
+   pane, thread and TOKEN. Set unused fields to zero. The reply is
+   `packet N` and a newline followed by exactly N bytes. Zero means
+   no authority. Otherwise forward those bytes unchanged to
+   [watch](../watch/README.md#bound-releases) with the final `bound`
+   argument. A second dispatch or a reopened window returns zero.
+4. On `started`, an interrupted pipe, a failed launch or a reopened
+   phase 4, request `probe` using the same header fields. Send the
+   entire nonempty packet to `store DIR send-resolve THREAD` and
+   close stdin. This is a **decision**, not a polling operation. If
+   acceptance has not committed, resolution permanently closes the
+   ticket against any later launch. Do not race it against an intended
+   start unless willing to cancel that start.
+5. Only on exit zero with exactly 160 reply bytes send those bytes
+   unchanged as the body of `settle` with the original PANE, THREAD
+   and TOKEN. A live acceptance returns `active`. Check that bytes
+   64 through 95 agree with the watcher's turn before applying its
+   completion. Use `done` or `error` only on a matching final store
+   result. A lost watcher may leave a running turn. Inspect the store
+   and use its explicit recovery protocol after the thread lock clears.
+   Reopening the controller before settlement returns `reconciled`
+   for acceptance and leaves siblings paused. Sealed absence returns
+   `recovered` and preserves newer typing.
+6. Any failure to obtain or validate the decision leaves the release
+   uncertain. Keep its private checkpoint. Reopen the same slot after
+   a lost settlement reply. Repeat only the probe if the release still
+   exists. If it is gone, never reconstruct or redeliver it.
+
+### Authority and limits
+
+[The store extension](ledger.kn) takes the store's exclusive lock. It
+replays the log, checks workspace identity and ticket uniqueness and
+[recomputes the target](target.kn) from those same tables. The Rust
+`DeliveryTarget` digest covers thread, project, resolved profile, project
+roots and context revision. The predecessor is BLAKE3 of the turn joined
+to the latest user message, if present. Native lean mode adds `/lean`
+to the route input so enabling or disabling it also requires review.
+Only the watcher's existing Claude, Codex and Grok presets and one
+verified project root are supported. Executable paths and timeouts
+remain trusted host choices. The Rust serialization is reproduced only
+in memory for digest compatibility.
+
+A successful start appends a `send_tickets` row in the same KTL1 frame
+as the user message, live turn and reply turn. The row includes the
+original prompt ID and exact UTF-8 body, even after later edits. An
+absence row has prompt zero and empty body and turn. It retains a
+digest of the query but no unsent text. Both rows bind workspace,
+client, slot, thread, token, random ticket, full route and predecessor.
+The composed compactor rewrites this KTB1 table with the other tables.
+An older compactor refuses unknown log entries. Use the composed
+binary for compaction.
+
+A synced 48-byte `send-count` record holds `SND1`, the 32-byte workspace
+hex ID, a little-endian u64 count and CRC32. It is updated after log
+sync and before returning a launch or decision. Reopening can advance
+a lagging count from a complete transaction. Missing evidence, a count
+ahead of the ledger, a suspect log tail, or an inconsistent accepted
+turn fails closed. Retain all ticket rows and the count. There is no
+pruning policy. Store capacity limits still apply.
+
+The [controller](bridge.kn) frames a 64-byte lowercase BLAKE3 digest
+and its input with a little-endian u32 length. Input consists of four
+bytes (version 1, dispatch 1 or probe 2, desktop 0 or terminal 1, slot),
+u32 body length, u64 thread and token, 32-byte workspace and ticket,
+64-byte route and predecessor and the exact body. Integers use little
+endian. No predecessor uses 64 zero bytes. A decision is the probe
+digest, 32 turn hex bytes or 32 zero bytes for absence, then the digest
+of those 96 bytes. The controller verifies the binding and computes
+the new predecessor from the accepted turn itself.
+
+These checks assume trusted local pipes and cooperating writers. The
+digests detect mixups and corruption. They do not authenticate a hostile
+host. A copied or rolled-back workspace, raw table mutation, an external
+provider's own retries and a caller bypassing the protocol are outside
+the guarantee. At most one launch is authorized per ticket. A crash
+after commit can mean no runner started. Recovery never launches one.
+
+### Handoff checks
+
+From P3 baseline `60de101` on x86-64 Linux, run
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
+bin/guard kern/send/check --rust
+bin/guard kern/watch/check
+bin/guard kern/branch/check
+bin/guard cargo test --locked --offline --test workspace -- queued_
+bin/guard rustfmt --edition 2024 --check kern/send/targets.rs
+bin/guard python3 -B tests/boundaries.py
+```
+
+The run used shared Kern master with local changes and compiler SHA-256
+`99dbc5536fdf75d0cc43c35cad162ffa94b46676d71447c0218b24b7c4a916fd`.
+The 53 desktop and terminal snapshots, five private restart comparisons,
+16 watcher outcomes, 25 store comparisons, 69 persistent branch calls
+and three Rust queue tests passed. The [Rust oracle](targets.rs) uses
+disposable state to call `Store::delivery_target` for all three presets.
+It also regenerates 15 [digest vectors](reference/digests.out) covering
+one byte through 131288 bytes. Without `--rust`, the send check uses the
+frozen vectors and skips the fresh Rust target comparison.
+
+[The handoff suite](handoff.py) verifies the actual KTL1 frame, reopened
+tables and private queue. Two watchers compete for one packet. Four
+more races pair a launch with a sealing query. Tests change the saved
+route, predecessor, token, prompt, workspace and receipt protocol,
+switch lean mode, interleave an identical prompt and edit the accepted
+message. They cover a full 131072-byte terminal prompt, corrupt and
+missing evidence, replay after interrupted compaction, direct compactor
+refusal, a blocked count update after commit and a closed decision pipe.
+All children use synthetic fixtures. No live service, desktop wiring or
+physical power interruption was tested.

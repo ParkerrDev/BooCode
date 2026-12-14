@@ -38,11 +38,20 @@ fn target(root: &str, provider: &str, turn: &str, revision: i64) -> Result<Strin
         "INSERT INTO threads(id,project,provider) VALUES(61,3,?)",
         [provider],
     )?;
-    db.execute(
-        "INSERT INTO context_versions(thread,version) VALUES(61,?)",
-        [revision],
-    )?;
+    if revision > 0 {
+        db.execute(
+            "INSERT INTO context_versions(thread,version) VALUES(61,?)",
+            [revision],
+        )?;
+    }
     if turn != "-" {
+        // The prompt catalog trigger sees only the fixture's one literal.
+        db.create_scalar_function(
+            "reusable",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            |ctx| Ok(ctx.get::<String>(0)? == "example"),
+        )?;
         db.execute(
             "INSERT INTO messages(id,thread,role,body) VALUES(1,61,'user','example')",
             [],

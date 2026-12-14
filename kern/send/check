@@ -17,3 +17,10 @@ python3 -B "$here/compare.py" "$work/send"
 python3 -B "$here/controls.py" "$work/send"
 python3 -B "$here/build.py" "$work/durable"
 python3 -B "$here/replay.py" "$work"
+# The standalone recovery suite has a private directory named receipt.
+bin="$work/handoff"
+"$here/../watch/build.sh" "$bin"
+"$KERN" --json build "$here/../store/store.kn" --io --files --include "$KERN_TREE" -o "$bin/plain-store"
+cp "$work/durable" "$bin/"
+if [[ -x "$work/targets" ]]; then cp "$work/targets" "$bin/"; fi
+STORE_TMP="$bin" timeout 90s python3 -B "$here/handoff.py" "$bin" "$KERN_TREE"
