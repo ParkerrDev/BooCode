@@ -48,7 +48,8 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("clusters", "private", "live", "view", "delivery", "queue", "text", "editor", "history", "review", "screen", "keys"):
+    for part in ("clusters", "private", "live", "view", "delivery", "queue", "text", "editor",
+                 "history", "review", "rewind_io", "rewind", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -92,6 +93,10 @@ def rewind_task(root, binary):
     reader = change(reader, "    let slot_=number_arg(3);", "    quiet_delivery();\n    let slot_=number_arg(3);")
     reader = change(reader, "    br_load();", "    br_load();\n    quiet_workspace();")
     reader = change(reader, "if confirm==0 { return flush(); }", "if confirm==0 { review_header(); return flush(); }")
+    reader = change(reader, "if confirm==1 { n=rewind_proof();", "if confirm!=0 { n=rewind_proof();")
+    reader = change(reader, "    scene_render(1,br_thread);",
+                    "    if confirm==2 { return terminal_stage(slot_,count,thread,off,size); }\n"
+                    "    scene_render(1,br_thread);")
     helpers.append(change(reader, "argc()-8", "argc()-10"))
     task = branch.STORE.read_text()
     for marker, hook in (
@@ -101,6 +106,7 @@ def rewind_task(root, binary):
         ("    # Decide the command before anything reuses want.", """
     if is(want,c,"review") { return rewind_read(0); }
     if is(want,c,"confirm") { return rewind_read(1); }
+    if is(want,c,"stage") { return rewind_read(2); }
     if argc()>=3 { fail("Expected a rewind request."); }"""),
     ):
         task = change(task, marker, hook + "\n" + marker)
@@ -121,5 +127,6 @@ if __name__ == "__main__":
         subprocess.run([sys.executable, "-B", HERE.parent / "send/build.py", target.with_name("durable")], check=True)
         for source, binary in ((HERE.parent / "recovery/session.kn", target.with_name("session")),
                                (task, target)):
+            spawn = ["--spawn"] if source == task else []
             subprocess.run([os.environ["KERN"], "--json", "build", source, "--include", os.environ["KERN_TREE"],
-                            "--io", "--files", "-o", binary], check=True)
+                            "--io", "--files", *spawn, "-o", binary], check=True)

@@ -50,6 +50,10 @@
         }
       }
     }
+    if editing==1 && argc()>=first_id+3 && is(query,arg(first_id,query),"--rewind") {
+      rw_args=first_id+1;
+      first_id=first_id+3;
+    }
     if argc()>first_id+4 { fail("terminal: too many panes"); }
     return 0;
   }

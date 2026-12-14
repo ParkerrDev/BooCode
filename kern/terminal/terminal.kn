@@ -48,6 +48,23 @@ task {
   var review_choice;
   var review_paste;
 
+  var rw_args;
+  var rw_versions;
+  var rw_slot;
+  var rw_status;
+  var rw_branch;
+  var rw_prompt;
+  var rw_bytes;
+  var rw_proof;
+  var rw_size;
+  var rw_end;
+  var rw_ack;
+  words rw_fds[4];
+  words rw_wait[1];
+  buf rw_spec[16384];
+  buf rw_path[4096];
+  buf rw_result[922000];
+
   var queue_edit;
   var edit_version;
   var edit_index;
@@ -170,6 +187,8 @@ task {
 # @editor@
 # @history@
 # @review@
+# @rewind_io@
+# @rewind@
 # @screen@
 # @keys@
 
@@ -213,7 +232,7 @@ task {
   }
 
   proc main() {
-    if argc()<2 || argc()>11 { fail("terminal: choose a store and up to four threads"); }
+    if argc()<2 || argc()>14 { fail("terminal: choose a store and up to four threads"); }
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
@@ -241,13 +260,14 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if review_event(events)==0 {
+      if rewind_event(events)==0 && review_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
           var i=12;
           while i<12+events && quitting==0 { input_byte(packet[i]); i=i+1; }
         }
       }
+      if rw_slot<0 { rw_slot=0; }
       if picking==1 && filter_dirty==1 { search(); }
       preserve();
       service_jobs();

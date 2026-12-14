@@ -1,0 +1,172 @@
+  # Pass only identities and paths in argv. The review proof stays on pipes.
+  proc rw_next(n) {
+    rw_spec[n]=0;
+    return n+1;
+  }
+
+  proc rw_path_arg(n,j) {
+    try let size=arg(j,rw_path) else { return -1; }
+    if size<1 || size>4095 || (j!=1 && rw_path[0]!=47) { return -1; }
+    copybytes(rw_spec,n,rw_path,0,size);
+    return rw_next(n+size);
+  }
+
+  proc rw_message(n,row) {
+    let id=integer_at(messages,0,row);
+    let r=lookup(rw_versions,id);
+    var version=0;
+    if r>=0 { version=integer_at(rw_versions,1,r); }
+    let at=rw_next(putnum(rw_spec,n,id));
+    return rw_next(putnum(rw_spec,at,version));
+  }
+
+  proc rw_command(prompt,reply,commit) {
+    var n=rw_path_arg(0,rw_args);
+    if n<0 { return 0; }
+    n=rw_path_arg(n,1);
+    if n<0 { return 0; }
+    if commit==0 { n=rw_next(put(rw_spec,n,"review")); }
+    else { n=rw_next(put(rw_spec,n,"stage")); }
+    n=rw_next(putnum(rw_spec,n,active+1));
+    n=rw_message(n,prompt);
+    n=rw_message(n,reply);
+    var i=0;
+    while i<pane_count {
+      n=rw_next(putnum(rw_spec,n,ids[i]));
+      i=i+1;
+    }
+    n=rw_path_arg(n,rw_args+1);
+    if n<0 { return 0; }
+    copybytes(rw_spec,n,workspace,0,32);
+    return rw_next(n+32);
+  }
+
+  proc rw_ready(fd,writing) {
+    try let now_=monotonic() else { return 0; }
+    if now_>=rw_end { return 0; }
+    rw_wait[0]=fd;
+    try let ready=waitfds(rw_wait,1,writing,(rw_end-now_)/1000000+1) else { return 0; }
+    return ready;
+  }
+
+  proc rw_read(n,limit) {
+    if rw_ready(rw_fds[2],0)!=1 { return -1; }
+    try let got=read(rw_fds[2],rw_result,n,limit-n) else { return -1; }
+    return got;
+  }
+
+  proc rw_receive(body) {
+    var count=0;
+    var eof=0;
+    while eof==0 && count<len(rw_result) {
+      let got=rw_read(count,len(rw_result));
+      if got<0 { return 0; }
+      if got==0 { eof=1; }
+      count=count+got;
+    }
+    let header=findbyte(rw_result,0,count,10);
+    if header>=len(wire) || header==count || count==len(rw_result) { return 0; }
+    copybytes(wire,0,rw_result,0,header);
+    token_at=0; reply_n=header;
+    rw_branch=token(); rw_status=token(); rw_bytes=token();
+    if token_at!=header+1 || rw_branch<=0 || lookup(thread_table,rw_branch)>=0 ||
+       rw_status<1 || rw_status>3 || rw_bytes<1 || rw_bytes>131072 || rw_bytes!=cl[body] { return 0; }
+    rw_prompt=header+1;
+    rw_proof=rw_prompt+rw_bytes;
+    rw_size=count-rw_proof;
+    if rw_size<=0 || rw_size>790528 || utf8(rw_result,rw_prompt,rw_bytes)!=rw_proof ||
+       cmpbytes(rw_result,rw_prompt,arena,cv[body],rw_bytes)!=0 { return 0; }
+    return 1;
+  }
+
+  proc rw_publish() {
+    # Reuse the four preceding bytes once the prompt is off screen.
+    var at=rw_proof-4;
+    store32(rw_result,at,rw_size);
+    while at<rw_proof+rw_size {
+      var count=rw_proof+rw_size-at;
+      if count>4096 { count=4096; }
+      if rw_ready(rw_fds[1],1)!=1 { return 0; }
+      try write(rw_fds[1],rw_result,at,count) else { return 0; }
+      at=at+count;
+    }
+    wire_n=put(wire,0,"stage");
+    append_number(active+1); append_number(ids[active]);
+    var p=0;
+    while p<pane_count {
+      if p==active { append_number(rw_branch); }
+      else { append_number(ids[p]); }
+      p=p+1;
+    }
+    wire[wire_n]=10;
+    at=0;
+    while at<wire_n+1 {
+      let got=rw_read(at,wire_n+1);
+      if got<=0 { return 0; }
+      at=at+got;
+    }
+    if cmpbytes(wire,0,rw_result,0,at)!=0 || rw_ready(rw_fds[1],1)!=1 { return 0; }
+    rw_ack=1;
+    rw_result[0]=1;
+    try write(rw_fds[1],rw_result,0,1) else { return 0; }
+    if rw_read(0,1)!=0 { return 0; }
+    return 1;
+  }
+
+  proc rw_status_code(pid) {
+    try let code_=reap(pid,0) else {
+      if errno()==11 { return -1; }
+      return -2;
+    }
+    return code_;
+  }
+
+  proc rw_stop(pid) {
+    try kill(pid,9) else { return 0; }
+    return 0;
+  }
+
+  proc rw_close(fd) {
+    try close(fd) else { return 0; }
+    return 0;
+  }
+
+  proc rw_pause() {
+    try let pause_=waitfds(rw_wait,1,0,2) else { return 0; }
+    if pause_!=0 { return 0; }
+    return 1;
+  }
+
+  proc rw_finish(pid,ok) {
+    rw_close(rw_fds[1]);
+    rw_close(rw_fds[2]);
+    rw_wait[0]=-1;
+    var i=0;
+    while ok==1 && i<100 {
+      let code_=rw_status_code(pid);
+      if code_==0 { return 1; }
+      if code_!=-1 { return 0; }
+      if rw_pause()==0 { i=100; }
+      i=i+1;
+    }
+    rw_stop(pid);
+    try let done_=reap(pid,1) else { return 0; }
+    if done_!=0 { return 0; }
+    return ok;
+  }
+
+  proc rw_exchange(commit) {
+    let row=lookup(thread_table,ids[active]);
+    if row<0 { return 0; }
+    let reply=latest[row]-1;
+    if reply<0 { return 0; }
+    let prompt=prior[reply]-1;
+    if prompt<0 { return 0; }
+    let n=rw_command(prompt,reply,commit);
+    if n==0 { return 0; }
+    try let now_=monotonic() else { return 0; }
+    rw_end=now_+15000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    if commit==1 { return rw_finish(pid,rw_publish()); }
+    return rw_finish(pid,rw_receive(cell(messages,3,prompt)));
+  }

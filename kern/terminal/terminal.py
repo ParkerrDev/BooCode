@@ -155,6 +155,8 @@ def launch(private, slot, args, delivery=None):
             adapter = delivery_api().Transport(args[0], private, extra[-1], *delivery)
             mode = "--deliver-review" if adapter.review_grok else "--deliver"
             extra = [mode, *extra[1:], delivery[0]]
+        if private is not None:
+            extra.extend(["--rewind", TASK.with_name("rewind").absolute(), private.absolute()])
         command = [TASK, args[0], *extra, *args[1:]]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, pass_fds=pipes, restore_signals=False) as task:

@@ -7,6 +7,8 @@ The last saved pane has focus. Supply one through four
 distinct positive thread IDs to choose a different order. Without a
 layout it opens the newest thread, or shows an empty screen with a reload
 shortcut. Opening, closing and resizing panes are local to this process.
+In an editor, confirming [Rewind](#rewind-transaction) creates a branch
+and replaces the selected pane in the saved workspace.
 No mode discovers provider programs, accounts or a default project.
 
 From the P3 root, build with the same Kern compiler as the store.
@@ -38,14 +40,15 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom or reload. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload and, in an editor, Rewind. |
+| Ctrl+B then r | Review the last saved text turn in an editor. |
 | Tab | Focus the next pane, wrapping at the last. |
 | Ctrl+B then 1 through 4, o or z | Select by position, cycle or zoom. Ctrl+Z also toggles zoom. |
 | Ctrl+B then arrows or 0 | Change the split by five percentage points between 20 and 80 percent, or reset both axes. |
 | Home, End | Top of the current page or latest transcript. |
 | PgUp, PgDn | Move four wrapped lines. At a boundary, go to the adjacent page. |
 | Ctrl+B then PgUp or PgDn | Go straight to an older or newer page. |
-| Ctrl+R | Reload the snapshot, keeping local pane order, scroll anchors and focus. |
+| Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
 
@@ -500,13 +503,38 @@ are outside that guarantee.
 
 ## Rewind transaction
 
-The terminal build produces a separate `.build/rewind` task. The current
-terminal has no keyboard binding or review screen for it. It implements
-the [desktop transaction](../desktop/rewind_store.kn) with an additional
+In either editing mode, press Ctrl+B then r or choose **Rewind last turn**
+from Ctrl+K. The saved pane order must match the open panes. Finish any
+sends and clear queued work first. Rewind accepts a completed, stopped
+or failed text turn with a saved final reply. Attachments and citations
+are unsupported.
+
+The [review](rewind.kn) shows the thread, outcome and original prompt.
+It needs at least 56 columns and eight rows. A vertical bar starts each
+line and a plus marks a continuation. Backslashes are doubled, line feeds
+start new rows and other controls and non-ASCII characters appear as
+`\u{hex}`. Use PgUp, PgDn, Up, Down or Home. Resizing returns to the
+first page. Press Ctrl+R separately after the last page appears to
+confirm. Bracketed paste, combined keys and the key that opens the
+review cannot confirm it. Esc or Ctrl+C cancels. Tab cancels and
+changes panes. Ctrl+Q quits.
+
+Confirmation opens a branch immediately before that prompt. The branch
+and the replacement pane are saved together, including when four panes
+are open. Rust's terminal opens an additional pane. The Kern terminal
+uses the desktop's replacement behavior. The original chat and private
+draft stay available through Ctrl+O in the same session slot. Sibling
+editors retain their drafts. Rewind never submits a prompt, restores
+files or recalls provider actions.
+
+The [native caller](rewind_io.kn) runs the adjacent `.build/rewind` task
+with an empty environment and a 15-second pipe deadline per request.
+The process adapter requires Linux x86-64. The task implements the
+[desktop transaction](../desktop/rewind_store.kn) with an additional
 [delivery check](rewind_guard.kn) for a trusted private directory shared
 by both clients.
 
-The arguments after the workspace are `review` or `confirm`, the one-based
+The arguments after the workspace are `review`, `stage` or `confirm`, the one-based
 pane, prompt ID and version, reply ID and version, one to four thread
 IDs in saved order, the private directory and the 32-digit lowercase
 workspace identity. Review returns the prospective branch ID, status
@@ -514,22 +542,31 @@ and prompt byte length on one line. Status 1 means completed, 2 stopped
 and 3 failed. The exact prompt bytes follow, then a private proof. Treat
 prompt and proof as data. Never write them directly to a terminal.
 
-Confirmation takes a little-endian u32 proof length and the proof bytes.
-It rechecks the transcript, saved order, workspace and private send state.
-It returns a length-prefixed desktop preview. The host must validate that
-preview before sending byte 1 to commit. Closing the pipe before that
-acknowledgement leaves both branch and pane order unchanged. Reopen the
-store after an uncertain acknowledgement. Never retry automatically.
+Both write modes take a little-endian u32 proof length and the proof
+bytes. They recheck the transcript, saved order, workspace and private
+send state under lock. The terminal uses `stage`, which returns
+`stage SLOT OLD_THREAD NEW_ORDER...` followed by LF. The viewer checks
+the slot, original thread and every ID in the proposed order against
+the review. The standalone `confirm` mode retains the length-prefixed
+desktop preview. Both require byte 1 to publish. Closing the pipe before
+that acknowledgement leaves both branch and pane order unchanged.
+After an uncertain acknowledgement the viewer blocks further Rewind
+and Send attempts until restart. Reopen the workspace to check the
+saved order. There is no automatic retry.
 
 The task takes all 16 desktop and 16 terminal send locks without waiting
 and holds them through the transaction. It accepts existing private
 drafts, refuses queues and unresolved releases and rejects running turns.
-An open delivery controller also blocks the operation. This check only
-covers the supplied private directory. The transaction replaces the
-selected saved pane with a clean branch. The original chat remains
-available. It cannot undo file changes or recall provider activity.
-Files, citations, stopping a live turn and switching terminal editors
-still need separate integration.
+The terminal releases its own empty delivery controller before review.
+The next delivery request acquires the slot again. Other open controllers
+block the operation. The check only covers the supplied private directory.
+Stopping a live turn remains a separate action.
+
+[rewind_test.py](rewind_test.py) drives disposable terminals, native
+transactions and an offline provider. It checks the Rust reference turns,
+changed replies, private locks, competing writers, stale confirmations,
+the 128 KiB prompt limit, a mismatched pane proposal, loss of the final
+status and reopening the original directed selection.
 
 ## Reproduction and results
 

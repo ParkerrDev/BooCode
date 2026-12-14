@@ -101,3 +101,19 @@
     write(1,arena,cv[a],cl[a]);
     return 0;
   }
+
+  # A terminal needs the proposed binding and pane order, without the
+  # desktop scene. Do not publish until the viewer checks every identity.
+  proc terminal_stage(slot_,count,thread,off,size) {
+    var n=putnum(query,put(query,0,"stage "),slot_);
+    n=putnum(query,put(query,n," "),thread);
+    var i=0;
+    while i<count {
+      n=putnum(query,put(query,n," "),picks[i]);
+      i=i+1;
+    }
+    query[n]=10;
+    write(1,query,0,n+1);
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Rewind cancelled."); }
+    return publish_frame(off,size);
+  }

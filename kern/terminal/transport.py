@@ -149,6 +149,14 @@ class Transport:
     def request(self, verb, key, version, index, data):
         thread = self.thread
         pipe = self.controller
+        if verb == "park":
+            # The branch transaction takes all delivery locks itself. Only
+            # release an empty controller. The next bind reacquires the slot.
+            if self.watches or self.panes or any(pipe.threads):
+                return "busy"
+            pipe.close()
+            self.controller = None
+            return "parked"
         if verb == "inspect" and thread not in pipe.threads:
             return "empty"
         if verb in ("bind", "inspect"):

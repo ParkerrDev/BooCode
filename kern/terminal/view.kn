@@ -99,6 +99,9 @@
     files=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
     let saved=panes_table();
     check_panes(saved,thread_table);
+    if rw_args>0 {
+      rw_versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    }
     index_view();
     if sending==1 { check_live(); }
     if view_fd>=0 { close(view_fd); }
