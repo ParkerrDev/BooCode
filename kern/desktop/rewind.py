@@ -121,9 +121,10 @@ class Rewind:
         moved, parked = switch_state(bytes(state), threads, slot, branch, self.search.parked)
         order = list(threads)
         order[slot-1] = branch
+        measured = source.measured_rows()
         with ExitStack() as cleanup:
             with staged(self.scene, page.args, page.proof) as preview:
-                result = Display(self.scene, state=moved, page=preview, recovery=recovery)
+                result = Display(self.scene, state=moved, page=preview, recovery=recovery, measured=measured)
                 cleanup.callback(result.close)
                 w = result.window
                 if (w.tree[0].key != "workspace" or w.active != slot

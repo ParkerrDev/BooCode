@@ -65,6 +65,7 @@ FRAGMENTS = (
     "workspace",
     "project_actions",
     "editor_transfer",
+    "history_transfer",
     "measure",
     "live",
 )

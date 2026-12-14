@@ -1,0 +1,108 @@
+  # A branch gets new message IDs. Reuse only exact row contents and
+  # style at the same position, from the previous in-memory renderer.
+  # Rows with an extra first-request caption are always measured anew.
+  proc transferable_role(i) {
+    let row_ = history_row[i];
+    if first_for(row_, history_id[i]) >= 0 { return 0; }
+    if role_is(row_, 0) == 1 { return 1; }
+    if role_is(row_, 1) == 1 { return 2; }
+    if role_is(row_, 2) == 1 { return 3; }
+    return 0;
+  }
+
+  proc export_heights() {
+    let c = msg_col(put(name, 0, "body"));
+    var at = 8;
+    var count = 0;
+    var r = 0;
+    while r < tb_rows[st_panes] && at + 16 + 256 <= len(out) {
+      if history_count[r] > 32 && history_width[r] > f32(0) {
+        pane_text(r, put(name, 0, "provider"));
+        if cell_n > 256 {
+          store32(out, 0, 8);
+          store32(out, 4, 0);
+          write(1, out, 0, 8);
+          return 0;
+        }
+        store32(out, at, r);
+        store32(out, at+4, i64(to_bits(history_width[r])));
+        store32(out, at+8, cell_n);
+        let size_at = at+12;
+        copybytes(out, at+16, ar, cell_s, cell_n);
+        at = at+16+cell_n;
+        var j = 0;
+        while j < history_count[r] &&
+              at+12+text_n(st_messages, history_row[2048*r+j], c) <= len(out) {
+          let i = 2048*r+j;
+          let n = text_n(st_messages, history_row[i], c);
+          store32(out, at, transferable_role(i));
+          store32(out, at+4, history_height[i]);
+          store32(out, at+8, n);
+          copybytes(out, at+12, ar, text_s(st_messages, history_row[i], c), n);
+          at = at+12+n;
+          j = j+1;
+        }
+        store32(out, size_at, j);
+        count = count+1;
+      }
+      r = r+1;
+    }
+    store32(out, 0, at);
+    store32(out, 4, count);
+    write(1, out, 0, at);
+    return 0;
+  }
+
+  proc import_heights() {
+    take_state(0, 4);
+    let end = load32(out, 0);
+    if end < 8 || end > len(out) { fail("invalid history cache size"); }
+    take_state(4, end-4);
+    var remaining = load32(out, 4);
+    if remaining > 4 { fail("invalid history pane count"); }
+    let c = msg_col(put(name, 0, "body"));
+    var at = 8;
+    var last = -1;
+    while remaining > 0 {
+      if at+16 > end { fail("short history pane"); }
+      let r = load32(out, at);
+      let width_ = load32(out, at+4);
+      let pn = load32(out, at+8);
+      let count = load32(out, at+12);
+      at = at+16;
+      if r <= last || r >= 4 || count > 2048 || at+pn > end { fail("invalid history pane"); }
+      var reuse = 0;
+      if r < tb_rows[st_panes] && history_count[r] > 32 {
+        pane_text(r, put(name, 0, "provider"));
+        if cell_n == pn && cmpbytes(out, at, ar, cell_s, pn) == 0 {
+          # measure_history recomputes every row on any width change.
+          history_width[r] = from_bits32(u64(width_));
+          reuse = 1;
+        }
+      }
+      at = at+pn;
+      var j = 0;
+      while j < count {
+        if at+12 > end { fail("short history row"); }
+        let role = load32(out, at);
+        let h = load32(out, at+4);
+        let n = load32(out, at+8);
+        at = at+12;
+        if role > 3 || at+n > end { fail("invalid history row"); }
+        if reuse == 1 && j < history_count[r] && role > 0 && h > 0 && h < 1073741824 {
+          let i = 2048*r+j;
+          let row_ = history_row[i];
+          if n == text_n(st_messages,row_,c) && role == transferable_role(i) &&
+             cmpbytes(out,at,ar,text_s(st_messages,row_,c),n) == 0 {
+            history_height[i] = h;
+          }
+        }
+        at = at+n;
+        j = j+1;
+      }
+      remaining = remaining-1;
+      last = r;
+    }
+    if at != end { fail("trailing history cache data"); }
+    return 0;
+  }

@@ -197,6 +197,11 @@ class Window:
         self.request(28, 1, 0, 0, "")
         return self._block(40, 262296) + self._block(8, 4208744)
 
+    def measured_rows(self):
+        self.request(28, 2, 0, 0, "")
+        data = self._block(8, 1048576)
+        return data if len(data) > 8 else None
+
     def _block(self, minimum, maximum):
         prefix = self.task.stdout.read(4)
         size = int.from_bytes(prefix, "little")
@@ -246,7 +251,7 @@ def deadline(task):
 
 
 @contextmanager
-def connect(scene, *, preview=None, state=None):
+def connect(scene, *, preview=None, state=None, measured=None):
     with scene_file(scene, preview) as (path, handles):
         mode = "--live" if state is None else "--resume"
         if state is not None:
@@ -258,6 +263,11 @@ def connect(scene, *, preview=None, state=None):
                 if not 8 <= size <= 4208744 or end + size != len(state):
                     raise ValueError("Invalid editor history size.")
                 mode = "--resume-edits"
+        if measured is not None:
+            if (mode != "--resume-edits" or not 8 <= len(measured) <= 1048576
+                    or int.from_bytes(measured[:4], "little") != len(measured)):
+                raise ValueError("Invalid measured history.")
+            mode = "--resume-measured"
         cmd = [HERE / "build/desktop", path, mode]
         child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, pass_fds=handles)
@@ -266,6 +276,8 @@ def connect(scene, *, preview=None, state=None):
             with deadline(task):
                 if state is not None:
                     task.stdin.write(state)
+                    if measured is not None:
+                        task.stdin.write(measured)
                     task.stdin.flush()
                 try:
                     window = Window(task)
@@ -327,13 +339,13 @@ def staged_change(scene, args, body=None):
 class Display:
     """A renderer with its own lifetime. Keep the old one until commit succeeds."""
 
-    def __init__(self, scene, state=None, args=None, recovery=None, *, page=None, body=None):
+    def __init__(self, scene, state=None, args=None, recovery=None, *, page=None, body=None, measured=None):
         with ExitStack() as cleanup:
             with ExitStack() as transaction:
                 preview = page
                 if args is not None:
                     preview = transaction.enter_context(staged_change(scene, args, body))
-                self.window = cleanup.enter_context(connect(scene, preview=preview, state=state))
+                self.window = cleanup.enter_context(connect(scene, preview=preview, state=state, measured=measured))
                 if recovery is not None:
                     recovery.restore(self.window)
             self._cleanup = cleanup.pop_all()

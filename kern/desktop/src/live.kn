@@ -403,7 +403,8 @@
     let base = base_ap;
     live_base = base;
     if resume_ > 0 { resume_session(); }
-    if resume_ == 2 { resume_changes(); }
+    if resume_ >= 2 { resume_changes(); }
+    if resume_ == 3 { import_heights(); }
     refresh();
     frame_out();
     while receive() == 1 {
@@ -411,8 +412,12 @@
       if key == 18 { reveal_caret(); }
       if key == 27 { project_action(); }
       if key == 28 {
-        export_session();
-        if load32(packet, 4) == 1 { export_changes(); }
+        if load32(packet, 4) == 2 {
+          export_heights();
+        } else {
+          export_session();
+          if load32(packet, 4) == 1 { export_changes(); }
+        }
       }
       if key == 30 { export_editors(); }
       if key == 33 { shelf_record(load32(packet, 4)); }
@@ -463,10 +468,12 @@
     base_ap = ap;
     if argc() > 2 {
       let n = arg(2, path);
-      if is(path, n, "--live") || is(path, n, "--resume") || is(path, n, "--resume-edits") {
+      if is(path, n, "--live") || is(path, n, "--resume") || is(path, n, "--resume-edits") ||
+         is(path, n, "--resume-measured") {
         var resume_ = 0;
         if is(path, n, "--resume") { resume_ = 1; }
         if is(path, n, "--resume-edits") { resume_ = 2; }
+        if is(path, n, "--resume-measured") { resume_ = 3; }
         index_history();
         return live(resume_);
       }

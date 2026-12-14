@@ -51,6 +51,7 @@ lines and compares the boxes with the reference.
 | `pane.kn` | `view.rs` | Headers, conversations, draft welcome, prompt editors and tools |
 | `welcome.kn` | `accounts.rs` | Onboarding header, card and enabled provider rows |
 | `history.kn` | `reading.rs`, Rune scroll anchoring and row windows | Live row measurements, visible range and spacers |
+| `history_transfer.kn` | Private renderer handover | Rechecks previously measured row heights on Rewind |
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
 | `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
@@ -1733,6 +1734,31 @@ prefix positions and binary searches both row boundaries and the active
 turn. After an edit, only the suffix starting at the earliest changed
 row needs new positions. Compacting changed text still scans the message
 table after writes. Pointer motion and scrolling skip that copy.
+
+During a checked Rewind the replacement renderer can reuse measured
+heights from the old window. The old renderer answers request 28,
+mode 2, before the store transaction begins. It emits one block up to
+1 MiB including its little-endian length. A pane records its slot,
+the exact float bits of its content width, its provider and the rows
+it could fit. Each row records role, height in 64ths and exact body
+bytes. The host keeps this data on the two renderer pipes. It contains
+transcript text and never goes into a recovery file or shared table.
+
+`--resume-measured` takes the two ordinary editor handover blocks,
+then this third block. Only the previous in-memory renderer supplies
+heights. A new branch has different message IDs, so the recipient
+checks the position, body bytes, role, provider and content width.
+It measures missing rows, changed rows and replies with a first-request
+caption directly. An incompatible pane width invalidates all its rows.
+The renderer recomputes the prefix positions, viewport and visible
+tree. A normal cold start still measures the entire history.
+
+After building, source `kern/env.sh` and run
+`bin/guard python3 -B kern/desktop/history_transfer_test.py` to compare
+the warm and cold trees, positions, editor state and measurements.
+The [timing driver](measure_rewind.py) uses disposable stores and a
+synthetic local provider. See the [timing record](../../docs/progress.md#desktop-rewind-timing-december-14)
+for the comparison boundaries.
 
 Event 25 replaces the body of an existing message and 26 appends a UTF-8
 chunk. Send pane number, message id and zero after the event code. The
