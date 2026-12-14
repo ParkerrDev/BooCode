@@ -1,8 +1,8 @@
 # Provider runs in Kern
 
 Run `bin/guard kern/provider/check` from the repository root on x86-64 Linux.
-The check builds `provider.kn` with `--io --spawn` and compares stdout,
-stderr and status against 12 frozen cases. Only the synthetic child runs.
+The check builds `provider.kn` with `--include kern/provider --io --spawn` and compares stdout,
+stderr and status against 32 frozen cases. Only the synthetic child runs.
 It needs Python 3 at `/usr/bin/python3`. The child has an empty environment
 and runs in a fresh directory under `/var/tmp`. No accounts are needed.
 
@@ -25,12 +25,13 @@ diff -ru kern/provider/reference "$work/reference"
 Rust reference revision `bf27a81` with its locked dependencies. Kern
 `8d2f2f0` added child processes, `0219c46` added JSON record I/O and
 `a5e100b` and `e02f0a5` corrected number, array and null handling.
+Kern `364b3e3` added the source includes used by this task.
 
 ## Boundary
 
-The runner takes a protocol, an absolute executable path, a deadline in
-milliseconds (1 to 3,600,000) and a UTF-8 prompt argument (up to 131,071
-bytes on Linux). Standard input is a control pipe. Any byte cancels the
+The runner takes `claude` or `codex`, an absolute executable path, a deadline in
+milliseconds (1 to 3,600,000), a UTF-8 prompt argument (up to 131,071
+bytes on Linux) and an absolute working directory. Standard input is a control pipe. Any byte cancels the
 group. EOF leaves the turn running. The consumer must drain stdout.
 The trace writes text as byte length, colon and UTF-8, preserving newlines.
 It ends with idle (exit 0), failed (1), timeout (124) or stopped (130).
@@ -43,14 +44,36 @@ Bad arguments exit 64 and a launch failure exits 127.
 | Broken JSON, provider failure and data after a result | malformed, truncated, failed, extra |
 | Cancel after a live preview, deadline after both pipes close | cancel, timeout |
 | Simultaneous 96,000-byte prompt tail and 176,000 bytes on stderr | pressure |
+| Claude tool lifecycle, duplicate result, input and cache tokens, per-model costs and first context | tools, models, context |
+| Claude missing tool ID, rejected execution, NUL and oversized reply | incomplete, denied, null, big |
+| Codex handshake, prompt escaping, foreign notifications, latest answer and confirmed turn despite exit 9 | live, exit |
+| Codex tool states, file names, two rejected approval requests with numeric and string IDs, usage updates | tools, approval, usage |
+| Codex interrupted preview, missing or mismatched fields, unsuccessful and incomplete turns | cancel, noanswer, mismatch, failed, missing, closed, startup, unexpected |
 
 The timeout trace normalizes Rust's unwatched 20-second timeout to the
 same event as Kern's 500 ms test deadline. The other cases use watched
 Rust turns and a 5-second Kern deadline. The runner caps the stream at
-32 MiB, diagnostics at 8 MiB, previews and replies at 2 MiB each and
+32 MiB, diagnostics at 8 MiB, Claude previews and individual replies at 2 MiB each and
 accepts fewer than 262,144 lines.
 
-This is a standalone runner. The Rust product still handles profiles,
-watch state, persistence, attachments and project policy. The first
-slice covers Claude text. Tool activity, usage, Codex, stderr refusal
-detection and recovery from a child closing stdin early are open.
+## Scope
+
+`wire.kn` defines the JSON layouts. `claude.kn` follows
+`src/provider/native.rs` and `src/statistics/parse.rs`. `codex.kn` follows
+`src/provider/codex.rs` and its activity module. The outbound handshake
+uses built-in defaults for one text input and one root. Unsolicited
+requests receive the same refusal as Rust. The fixture reads and checks
+each response before continuing. `activity.kn` pairs tool events by ID as
+in `src/work.rs`. Timing is excluded from the traces. Usage rows carry
+model, uncached input, cached input, cache writes, output, reasoning and
+cost in microdollars. A question mark denotes an absent measurement.
+
+This standalone task limits thread and turn IDs and model names to 4 KiB,
+the tool registry to 4,096 calls and 8 MiB of labels and IDs, and the
+outgoing queue to 2 MiB. It accepts up to eight listed models and costs
+in fixed-point notation with at most six decimal places. Its decoded
+arena is 32 MiB including nested values. The Rust product still handles
+profiles, persistence, files, notices, steering, hooks, other providers
+and interactive permission tickets. Open differences include tool label
+sanitization, stderr refusals, exact malformed Codex diagnostics, record
+limits and recovery from a child closing stdin early.

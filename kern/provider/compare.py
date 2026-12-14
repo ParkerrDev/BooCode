@@ -11,7 +11,7 @@ RUN = Path(sys.argv[1]).resolve()
 def exercise(provider, case, expected):
     prompt = case + ' "π"\n' + ("x" * 96000 if case == "pressure" else "")
     deadline = "500" if case == "timeout" else "5000"
-    args = [RUN, provider, HERE / "fixture.py", deadline, prompt]
+    args = [RUN, provider, HERE / "fixture.py", deadline, prompt, RUN.parent]
     with subprocess.Popen(args, cwd=RUN.parent, env={}, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as proc:
         prefix = b""

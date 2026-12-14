@@ -1,0 +1,11 @@
+tool 1 Running 4:Read 14:f.rs · Exit 3
+tool 1 Failed 4:Read 14:f.rs · Exit 3
+tool 2 Declined 9:read_file 3:one
+tool 3 Completed 11:Create file 6:new.rs
+tool 4 Completed 10:Web search 0:
+tool 5 Interrupted 4:Tool 0:
+tool 6 Completed 10:View image 5:b.png
+usage 1
+4:fake ? ?
+confirmed 5:final
+idle

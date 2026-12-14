@@ -4,5 +4,5 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/provider.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-"$KERN" --json build "$here/provider.kn" --io --spawn -o "$work/run"
+"$KERN" --json build "$here/provider.kn" --include "$here" --io --spawn -o "$work/run"
 python3 -I "$here/compare.py" "$work/run"

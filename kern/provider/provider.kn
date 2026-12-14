@@ -1,15 +1,8 @@
-# Wire fields are decoded once per line. Only a confirmed answer survives EOF.
-layout Text { start: i64, length: i64 }
-layout Value { start: i64, length: i64, kind: u8 }
-layout Delta { type: Text, text: Text }
-layout Stream { type: Text, delta: Delta }
-layout Event {
-  type: Text, subtype: Text, event: Stream, result: Text, is_error: Value
-}
+include "wire.kn"
 
 task {
   buf spec[16384];
-  buf input[131072];
+  buf input[2097152];
   buf line[33554433];
   buf text[33554433];
   buf rows: Event[1];
@@ -28,6 +21,40 @@ task {
   var emitted;
   var size;
   var finished;
+  buf nested[33554433];
+  buf models: Model[8];
+  words order[8];
+  buf parts: Part[4096];
+  buf history: Activity[4096];
+  buf labels[8388608];
+  buf title[1024];
+  buf detail[1024];
+  var titleLen;
+  var detailLen;
+  var labelEnd;
+  var tools;
+  var measured;
+  buf model[4096];
+  var modelSize;
+  var rpc;
+  var stage;
+  buf notices: Notice[1];
+  buf actions: Action[1];
+  buf threadId[4096];
+  var threadLen;
+  buf turnId[4096];
+  var turnLen;
+  buf totals: Tokens[1];
+  buf hello: Hello[1];
+  buf initialized: Ready[1];
+  buf startThread: StartThread[1];
+  buf promptRow: Prompt[1];
+  buf startTurn: StartTurn[1];
+  buf reject: Reject[1];
+  buf wire[2097152];
+  buf promptText[131072];
+  var promptLen;
+  var shutdown;
 
   proc same(at,n,width) {
     if n==width && cmpbytes(text,at,lit,0,n)==0 { return 1; }
@@ -37,7 +64,7 @@ task {
   proc preview(at,n) {
     if n<0 { return 0; }
     emitted=emitted+n;
-    if emitted>len(answer) { return 13; }
+    if rpc==0 && emitted>len(answer) { return 13; }
     write(1,lit,0,put(lit,0,"preview "));
     number(1,n);
     byte(1,58);
@@ -46,35 +73,59 @@ task {
     return 0;
   }
 
-  proc claude() {
-    borrow e = rows {
-      let at=e[0].type.start;
-      let n=e[0].type.length;
-      if n<=0 { return 12; }
-      if same(at,n,put(lit,0,"system"))==1 || same(at,n,put(lit,0,"command_lifecycle"))==1 {
-        return 0;
-      }
-      if finished==1 { return 14; }
-      if same(at,n,put(lit,0,"stream_event"))==1 {
-        if same(e[0].event.delta.type.start,e[0].event.delta.type.length,put(lit,0,"text_delta"))==1 {
-          return preview(e[0].event.delta.text.start,e[0].event.delta.text.length);
-        }
-      }
-      if same(at,n,put(lit,0,"result"))==1 {
-        if e[0].subtype.length<=0 { return 12; }
-        if same(e[0].subtype.start,e[0].subtype.length,put(lit,0,"success"))==0 || e[0].is_error.kind==3 {
-          return 15;
-        }
-        size=e[0].result.length;
-        if size<=0 { return 12; }
-        if size>len(answer) { return 13; }
-        copybytes(answer,0,text,e[0].result.start,size);
-        finished=1;
-        say("usage 0");
-      }
+  proc decodeMore(at,n) {
+    if n<0 || n>len(text)-cursor[0] { return 19; }
+    copybytes(nested,0,text,at,n);
+    return 0;
+  }
+
+  proc setModel(at,n) {
+    if n<0 { return 0; }
+    if n>len(model) { return 19; }
+    copybytes(model,0,text,at,n);
+    modelSize=n;
+    return 0;
+  }
+
+  proc modelName() {
+    if modelSize<0 {
+      byte(1,63);
+    } else {
+      number(1,modelSize);
+      byte(1,58);
+      write(1,model,0,modelSize);
+    }
+    byte(1,32);
+    return 0;
+  }
+
+  proc context(tokens:u64) {
+    if measured==0 {
+      measured=1;
+      write(1,lit,0,put(lit,0,"context "));
+      number(1,tokens);
+      byte(1,10);
     }
     return 0;
   }
+
+  proc counts(fresh:u64,cached:u64,created:u64,output:u64,reason:u64) {
+    number(1,fresh);
+    byte(1,32);
+    number(1,cached);
+    byte(1,32);
+    number(1,created);
+    byte(1,32);
+    number(1,output);
+    byte(1,32);
+    number(1,reason);
+    byte(1,32);
+    return 0;
+  }
+
+  include "activity.kn"
+  include "claude.kn"
+  include "codex.kn"
 
   proc handle(at,n) {
     events=events+1;
@@ -83,6 +134,7 @@ task {
     while i<at+n && (line[i]==32 || line[i]==9 || line[i]==13) { i=i+1; }
     if i==at+n { return 0; }
     cursor[0]=0;
+    if rpc==1 { return codex(at,n); }
     try let count=json(rows,text,cursor,line,at,n) else { return 11; }
     if count!=1 || line[i]!=123 { return 12; }
     return claude();
@@ -111,6 +163,7 @@ task {
     while end<used {
       let code=handle(at,end-at);
       if code!=0 { return code; }
+      if rpc==1 && finished==1 { return 0; }
       at=end+1;
       end=findbyte(line,at,used-at,10);
     }
@@ -132,7 +185,12 @@ task {
     if n>4096 { n=4096; }
     write(fds[0],input,sent,n);
     sent=sent+n;
-    if sent==pending { return shut(0); }
+    if sent==pending {
+      if rpc==0 { return shut(0); }
+      pending=0;
+      sent=0;
+      fds[0]=-1;
+    }
     return 0;
   }
 
@@ -148,6 +206,13 @@ task {
   proc run(pid,deadline) {
     while 1==1 {
       try let now=monotonic() else { return 1; }
+      if rpc==1 && finished==1 && shutdown==0 {
+        shutdown=now+2000000000;
+        fds[0]=ids[1];
+        if shut(0)!=0 || shut(1)!=0 { return 1; }
+      }
+      if shutdown!=0 && now>=shutdown { return 28; }
+      if rpc==1 && finished==0 && fds[1]<0 { return 20; }
       if now>=deadline { return 2; }
       var wait=(deadline-now)/1000000+1;
       if fds[1]<0 && fds[2]<0 {
@@ -193,14 +258,23 @@ task {
     if code==16 { say("failed Too many provider events"); return 1; }
     if code==17 { say("failed Provider stream exceeded 32 MiB"); return 1; }
     if code==18 { say("failed Provider diagnostics exceeded 8 MiB"); return 1; }
-    if code<256 { say("failed Provider pipe unavailable"); return 1; }
+    if code==19 { say("failed Provider record exceeds supported limits"); return 1; }
+    if code==20 { say("failed Codex closed before completion"); return 1; }
+    if code==21 { say("failed Missing Codex event field"); return 1; }
+    if code==22 { say("failed Invalid Codex response"); return 1; }
+    if code==23 { say("failed Codex could not start the requested turn"); return 1; }
+    if code==24 { say("failed Unexpected Codex response"); return 1; }
+    if code==25 { say("failed Mismatched Codex turn"); return 1; }
+    if code==26 { say("failed Codex stopped before completing the turn"); return 1; }
+    if code==27 { say("failed Missing Codex final reply"); return 1; }
+    if code<256 && code!=28 { say("failed Provider pipe unavailable"); return 1; }
     var i=0;
     while i<size && (answer[i]==32 || (answer[i]>=9 && answer[i]<=13)) { i=i+1; }
-    if finished==0 || i==size || countbyte(answer,0,size,0)>0 {
+    if finished==0 || (rpc==0 && (i==size || countbyte(answer,0,size,0)>0)) {
       say("failed Provider ended without a complete reply");
       return 1;
     }
-    if code!=256 {
+    if rpc==0 && code!=256 {
       say("failed Provider exited before confirming the response");
       return 1;
     }
@@ -214,23 +288,39 @@ task {
   }
 
   proc main() {
-    if argc()!=5 { return 64; }
+    if argc()!=6 { return 64; }
     try let provider=arg(1,lit) else { return 64; }
-    if !is(lit,provider,"claude") { return 64; }
+    if is(lit,provider,"codex") { rpc=1; }
+    if rpc==0 && !is(lit,provider,"claude") { return 64; }
+    modelSize=-1;
     try let path=arg(2,spec) else { return 64; }
     if path<1 || path>4095 || spec[0]!=47 { return 64; }
     try let digits=arg(3,lit) else { return 64; }
     try let ms=parse64(lit,0,digits) else { return 64; }
     if ms<1 || ms>3600000 { return 64; }
-    try let prompt=arg(4,input) else { return 64; }
-    pending=prompt;
-    var end=put(spec,path+1,"-p");
-    end=put(spec,end+1,"--output-format");
-    end=put(spec,end+1,"stream-json");
-    end=put(spec,end+1,"--verbose");
-    end=put(spec,end+1,"--include-partial-messages");
+    try let prompt=arg(4,promptText) else { return 64; }
+    promptLen=prompt;
+    var mode=192;
+    var end=path;
+    if rpc==1 {
+      end=put(spec,end+1,"app-server");
+      mode=208;
+      if initialize()!=0 { return 1; }
+    } else {
+      pending=prompt;
+      copybytes(input,0,promptText,0,prompt);
+      end=put(spec,end+1,"-p");
+      end=put(spec,end+1,"--output-format");
+      end=put(spec,end+1,"stream-json");
+      end=put(spec,end+1,"--verbose");
+      end=put(spec,end+1,"--include-partial-messages");
+    }
+    try let cwd=arg(5,scratch) else { return 64; }
+    if cwd<1 || cwd>4095 || scratch[0]!=47 { return 64; }
+    copybytes(spec,end+3,scratch,0,cwd);
+    end=end+3+cwd;
     try let now=monotonic() else { return 1; }
-    try let pid=spawn(spec,end+1,192,ids) else { return 127; }
+    try let pid=spawn(spec,end+1,mode,ids) else { return 127; }
     fds[0]=ids[1];
     fds[1]=ids[2];
     fds[2]=ids[3];
