@@ -34,7 +34,11 @@ fn staged(store: &Store, thread: i64) -> crate::Result<Option<TurnFiles>> {
 
 fn options(case: &str) -> (Option<&'static str>, Option<&'static str>) {
     match case {
-        "multi" | "plain" | "fast" | "lean" | "missinghome" | "blank" => (None, None),
+        "files" | "multi" | "plain" | "fast" | "lean" | "missinghome" | "blank" => (None, None),
+        "effortconflict" => (Some("x/model_reasoning_effort-v"), Some("high")),
+        "tierconflict" => (Some("x/service_tier-v"), None),
+        "space" => (Some("one two"), None),
+        "persistent" => (Some(MODEL), Some("persistent")),
         "nomodel" => (None, Some("high")),
         "invalid" => (Some("--bad"), None),
         "traversal" => (Some("m..v"), None),
@@ -52,7 +56,7 @@ fn request(store: &Store, root: &Path, provider: &str, case: &str) -> crate::Res
     crate::validate_body(text)?;
     let target = Target::blank(1);
     let thread = store.configure_model(target, provider, model, effort)?;
-    if case == "fast" || (provider == "Codex" && case == "full") {
+    if matches!(case, "fast" | "tierconflict") || (provider == "Codex" && case == "full") {
         store.set_speed(
             Target {
                 thread: Some(thread),
@@ -71,7 +75,7 @@ fn request(store: &Store, root: &Path, provider: &str, case: &str) -> crate::Res
         roots.push(root.join(SECOND).display().to_string());
         roots.push(root.join("third").display().to_string());
     }
-    let files = if case == "full" {
+    let files = if matches!(case, "full" | "files") {
         staged(store, thread)?
     } else {
         None
@@ -109,6 +113,11 @@ pub(super) fn record(dest: &Path) -> Result<()> {
             "lean",
             "fast",
             "full",
+            "files",
+            "effortconflict",
+            "tierconflict",
+            "space",
+            "persistent",
             "minimal",
             "override",
             "nomodel",
