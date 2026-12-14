@@ -464,24 +464,24 @@
     return 0;
   }
 
-  proc wrap_mode(s, n, f, w: f32, anywhere, record_) {
+  proc prepare_wrap(s, n, f) {
     shape(s, n, f, 0);
-    let analyzed = paragraph_breaks(s, n, f);
-    if record_ == 1 {
-      op = putnum(out, op, analyzed);
-      out[op] = 9;
-      op = op+1;
-    }
     copybytes(gb_text, 0, ar, s, n);
-    var limit = font_round(f64(w) * f64(16384));
-    if limit < 0 { limit = 0; }
-    widest = f32(0);
-    tall = f32(0);
-    var first = 0;
+    return paragraph_breaks(s, n, f);
+  }
+
+  proc wrap_limit(w: f32) {
+    let limit = font_round(f64(w) * f64(16384));
+    if limit < 0 { return 0; }
+    return limit;
+  }
+
+  # Return the exclusive atom boundary, or zero for the final line.
+  # Layout and pointer hits must use identical soft and emergency breaks.
+  proc next_break(s, n, first, limit, anywhere) {
     var used = 0;
     var regular = 0;
-    var i = 0;
-    var count = 0;
+    var i = first;
     while i < atom_count {
       regular = greedy_mark(i, regular, used, atoms[i].soft);
       let end = wrap_stop(s, n, i);
@@ -497,13 +497,31 @@
         used = used + advance;
         i = end;
       } else {
-        note_line(s, first, stop, f, record_, w);
-        count = count + 1;
-        i = stop;
-        first = stop;
-        used = 0;
-        regular = 0;
+        if stop <= first { fail("no line progress"); }
+        return stop;
       }
+    }
+    return 0;
+  }
+
+  proc wrap_mode(s, n, f, w: f32, anywhere, record_) {
+    let analyzed = prepare_wrap(s, n, f);
+    if record_ == 1 {
+      op = putnum(out, op, analyzed);
+      out[op] = 9;
+      op = op+1;
+    }
+    let limit = wrap_limit(w);
+    widest = f32(0);
+    tall = f32(0);
+    var first = 0;
+    var count = 0;
+    var stop = next_break(s, n, first, limit, anywhere);
+    while stop > 0 {
+      note_line(s, first, stop, f, record_, w);
+      count = count + 1;
+      first = stop;
+      stop = next_break(s, n, first, limit, anywhere);
     }
     note_line(s, first, atom_count, f, record_, w);
     return count + 1;

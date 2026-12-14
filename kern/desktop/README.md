@@ -29,6 +29,7 @@ lines and compares the boxes with the reference.
 | `state.kn` | | Looks up the state tables and their cells by name |
 | `faces.kn` | Rune font | Loads the four faces and selects family, weight and size |
 | `text.kn` | rune-text `measure`, `text_width` | Shapes style runs, wraps clusters and measures elided labels |
+| `geometry.kn` | rune-text `cursor_from_point` | Maps a visible multiline field point to a grapheme boundary |
 | `measure.kn` | Offscreen tests | Reports widths, lines, raw advances, cluster counts and fallback counts |
 | `tree.kn` | `rune::El` builders | The element tree in preorder arrays, setters, text styles |
 | `flex.kn` | rune-taffy (Taffy 0.15 flexbox) | Four passes over the preorder arrays in place of recursive layout |
@@ -69,6 +70,8 @@ bin/guard kern/desktop/check
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
 | `SCENE.hits.kn` | Integer coordinates with the picked element index or -1 for a miss |
 | `split-black.edits.kn` | Input events and Rust snapshots after each step |
+| `geometry.kn` | Rust text and triples of x, y (64ths of a point) and UTF-8 byte offset |
+| `split-black.pointer.kn` | Rust presses in two prompts with the resulting pane, anchor and focus |
 | `edited-black.navigation.kn` | Click coordinates and resulting scene names for turn navigation |
 | `fonts.kn` | Rust advances and pair adjustments for the differential test only |
 | `labels.kn` | Rune layout widths and heights from 77 text elements with new labels |
@@ -137,8 +140,9 @@ unsupported bases reserve one em each. Standalone unsupported combining
 marks in that block, U+200B through U+200D, U+2060 and U+FE00 through
 U+FE0F reserve zero. These estimates preserve input bytes. Full
 normalization, bidi, joining scripts, emoji shaping and font discovery
-remain open. Pango still draws text and supplies pointer
-geometry. The native comparison excludes rasterization and mark offsets.
+remain open. Pango still draws text and handles clicks in the GTK host.
+The renderer also offers [native pointer geometry](#native-pointer-geometry).
+The native comparison excludes rasterization and mark offsets.
 
 The desktop splits near 1,024 bytes for bounded substitution work. It
 prefers a recent word boundary and shapes through the next cluster for
@@ -615,6 +619,49 @@ Shift-click across a newline, invalid offsets and selection replacement.
 A separate GTK 4 check on an isolated Wayland desk exercised pane focus,
 typing, multiline placement, a click after `é`, scrolling and zoom with
 draft retention. IME composition and pixel parity remain unverified.
+
+## Native pointer geometry
+
+Query 34 reads the last frame. Send five little-endian unsigned 32-bit
+words `(34, scroll_y_64, x_64, y_64, 0)`. The three distances are in 64ths
+of a logical point. Supply the field's nonnegative vertical scroll distance
+and the pointer's window coordinates. Read one signed decimal line, with
+no frame. A nonnegative result is a UTF-8 byte offset in the picked field.
+This example takes a visible pointer position and scroll in logical points.
+
+```python
+window.request(34, round(scroll_y * 64), round(x * 64), round(y * 64), "")
+offset = int(window.task.stdout.readline(16))
+if offset >= 0:
+    window.send(20 if extend else 19, offset, int(x), int(y))
+```
+
+Use the same frame for both requests. Events 19 and 20 still take whole
+points, repeat the pick and place the caret or extend from its anchor.
+The query alone leaves focus, selection, undo history and scroll unchanged.
+It returns `-1` outside a visible multiline editor, for scroll above
+2,147,483,647 units or when shaping would require tabs, bidi or unsupported
+scripts. Keep the host's existing hit test as a fallback. Truncated packets
+and nonempty payloads fail the protocol.
+
+Kern checks clipping before translating into the field, centers short
+content and clamps scroll to the available range. Layout and picking use
+the same shaped advances and line breaks. Midpoint ties go to the leading
+edge. A hard line ends before its separator. The result carries no visual
+affinity at a soft wrap. Unicode 18 boundaries keep joined emoji and marks
+together even when their widths are estimated. Above 65,536 bytes the
+query shares layout's provisional breaks. Each query shapes the addressed
+field and scans breaks through the requested line.
+
+`bin/guard kern/desktop/check` runs [geometry_test.py](geometry_test.py)
+offscreen. It compares 1,276 positions on 29 visual lines in ten pinned Rune
+layouts at 780 points, with kerning, marks, missing glyphs, trailing spaces,
+hard separators, empty lines, word wrapping and emergency breaks. Eight real Rust
+presses check both split prompts and forward and backward Shift selections.
+Additional cases cover scrolling, clipping, resize, a centered saved draft,
+multibyte replacement and undo, a 65,537-byte prompt and invalid requests.
+The [reference commands](#reference) regenerate both captures. These checks
+exclude Pango, rasterization and GUI input.
 
 ## Shared Rune layout
 

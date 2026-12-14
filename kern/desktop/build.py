@@ -38,6 +38,7 @@ FRAGMENTS = (
     "shelf_actions",
     "workspace",
     "editor_transfer",
+    "geometry",
     "measure",
     "live",
 )

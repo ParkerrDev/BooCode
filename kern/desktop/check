@@ -13,6 +13,7 @@ for scene in chat-black chat-light compact-black split-black edited-black tail-b
   python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
 done
 timeout 60s python3 -B font_test.py || status=1
+timeout 60s python3 -B geometry_test.py || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
 timeout 60s python3 -B undo_test.py || status=1
