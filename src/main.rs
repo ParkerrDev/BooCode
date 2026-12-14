@@ -161,11 +161,12 @@ fn run() -> Result<()> {
             "{}",
             Store::open()?.compare_models(&rest.join(" "))?.report()
         )?,
-        "icon" => {
-            let accent = format!("#{:06x}", omarchycode::palette("system").accent);
-            let svg = include_str!("../assets/icon-symbolic.svg").replace("currentColor", &accent);
-            write!(io::stdout(), "{svg}")?;
-        }
+        "icon" => icon(rest)?,
+        // Installers run this after replacing the CLI. Watchers are Linux user services.
+        #[cfg(target_os = "linux")]
+        "refresh-watchers" => refresh_watchers()?,
+        #[cfg(not(target_os = "linux"))]
+        "refresh-watchers" => (),
         "openair-plugin" => openair::adapter()?,
         "openair-ready" => openair::ready(&Store::open()?, rest)?,
         "delegate" | "children" | "collect" => children::run(&Store::open()?, cmd, rest)?,
@@ -175,6 +176,41 @@ fn run() -> Result<()> {
         "recovery" => recovery(&Store::open()?, rest)?,
         "preferences" => preferences(&Store::open()?, rest)?,
         _ => dispatch(&Store::open()?, cmd, rest)?,
+    }
+    Ok(())
+}
+
+/// Print the launcher icon in the Omarchy accent, or install it for the theme hook.
+fn icon(args: &[String]) -> Result<()> {
+    match args {
+        [] => write!(io::stdout(), "{}", omarchycode::themed_icon())?,
+        [op] if op == "install" => {
+            let home = env::var_os("HOME").context("Set HOME")?;
+            omarchycode::install_icon(Path::new(&home))?;
+        }
+        _ => bail!("Use icon or icon install"),
+    }
+    Ok(())
+}
+
+/// Restart idle watchers still running the replaced CLI and say what happened.
+#[cfg(target_os = "linux")]
+fn refresh_watchers() -> Result<()> {
+    use omarchycode::services::Outcome;
+    let Some(home) = env::var_os("HOME") else {
+        return Ok(());
+    };
+    for report in omarchycode::services::refresh_watchers(Path::new(&home)) {
+        match report.outcome {
+            Outcome::Refreshed => writeln!(io::stdout(), "Refreshed {}", report.unit)?,
+            Outcome::Unchanged => (),
+            Outcome::Deferred(reason) => writeln!(
+                io::stderr(),
+                "Service refresh deferred for {} ({reason}). \
+                 Run ~/.local/share/omarchycode/refresh-watchers when idle.",
+                report.unit
+            )?,
+        }
     }
     Ok(())
 }

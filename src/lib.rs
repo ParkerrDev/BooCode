@@ -15,6 +15,8 @@ pub use brain::{
 };
 mod appearance;
 pub use appearance::{Palette, palette, theme_path};
+mod icon;
+pub use icon::{install_icon, themed_icon};
 mod analysis;
 mod delegation;
 pub mod drafts;
@@ -48,6 +50,9 @@ pub use timeline::TurnPreview;
 mod turn;
 mod work;
 pub use work::{Tool, ToolState, Work};
+/// Linux user services: refresh watchers after the CLI is replaced.
+#[cfg(target_os = "linux")]
+pub mod services;
 pub mod upstream;
 pub use accounts::{Profile, UsageAccount, UsageWindow};
 pub use analysis::{Comparison, PlanReport, PlanUsage, Ranking, Variant};

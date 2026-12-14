@@ -67,7 +67,8 @@ systemd overrides. Both old service names remain valid.
 
 An active review, port, GitHub Actions poll or pull request poll can defer
 its service's refresh. Run `~/.local/share/omarchycode/refresh-watchers`
-when it finishes. The helper rechecks the running process while holding
+or `p3code refresh-watchers` when it finishes. The helper only calls that
+command, which is [Rust](../src/services.rs). It rechecks the running process while holding
 both locks for that service. It releases them when that process exits so
 the new one can poll immediately. It never accepts a review.
 

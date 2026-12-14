@@ -1,12 +1,4 @@
-#!/usr/bin/env bash
-set -euo pipefail
-icon="$HOME/.local/share/icons/hicolor/scalable/apps/omarchycode.svg"
-mkdir -p "$(dirname "$icon")"
-tmp=$(mktemp "$icon.XXXXXXXX")
-trap 'rm -f "$tmp"' EXIT
-"$HOME/.local/bin/tasto" icon > "$tmp"
-chmod 644 "$tmp"
-mv "$tmp" "$icon"
-if command -v gtk-update-icon-cache >/dev/null; then
-  gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor"
-fi
+#!/bin/sh
+# Omarchy runs this hook after a theme change. The CLI redraws its launcher icon.
+set -eu
+exec "$HOME/.local/bin/tasto" icon install
