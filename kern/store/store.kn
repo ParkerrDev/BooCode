@@ -824,20 +824,19 @@ task(1) {
 
   # 0 sets a new body, 1 undoes, 2 redoes. Resolve the version from
   # the locked, replayed state before validating text or popping history.
-  proc revise_cmd(id,action,expected) {
-    var n=0;
-    if action==0 { n=read_up_to(0,2097153); }
-    begin_write();
+  proc plan_revision(id,action,expected,conditional,owner,size_) {
+    var n=size_;
     let m=write_messages();
     let t=write_threads();
     let row=lookup(m,id);
     if row<0 { fail("Query returned no rows"); }
     let thread=integer_at(m,1,row);
+    if owner>0 && owner!=thread { fail("Message belongs to a different pane."); }
     let r=lookup(t,thread);
     if r<0 { fail("Query returned no rows"); }
     if matches(cell(t,5,r),put(want,0,"running"))==1 { fail("Stop the agent before editing this conversation"); }
     let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
-    if argc()==5 { check_version(versions,id,expected); }
+    if conditional==1 { check_version(versions,id,expected); }
     let role=cell(m,2,row);
     let old=cell(m,3,row);
     if action==0 { validate_edit(role,n,old); }
@@ -881,6 +880,14 @@ task(1) {
       if n<=131072 && trimmed_start(off,off+n)<off+n { remember(prompts,off,n); }
       title_change(m,t,r,id,off,n);
     }
+    return 0;
+  }
+
+  proc revise_cmd(id,action,expected) {
+    var n=0;
+    if action==0 { n=read_up_to(0,2097153); }
+    begin_write();
+    plan_revision(id,action,expected,argc()-4,0,n);
     return tx_commit();
   }
 

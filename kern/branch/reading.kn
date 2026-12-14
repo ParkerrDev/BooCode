@@ -1,0 +1,46 @@
+  # Depth starts at zero for the visible message. Inspect a single
+  # earlier version without popping either stack or touching the log.
+  proc revision_page() {
+    let thread=number_arg(3);
+    let id=number_arg(4);
+    let version=number_arg(5);
+    let depth=number_arg(6);
+    if thread<=0 || id<=0 || version<0 || depth<0 { fail("Invalid revision request."); }
+    read_lock();
+    log_load();
+    let m=write_messages();
+    let r=lookup(m,id);
+    if r<0 || integer_at(m,1,r)!=thread { fail("Message no longer in this pane."); }
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    check_version(versions,id,version);
+    let revs=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
+    let redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
+    var body=cell(m,3,r);
+    var older=0;
+    var i=tab_rows[revs];
+    while i>0 {
+      i=i-1;
+      if integer_at(revs,1,i)==id {
+        older=older+1;
+        if depth==older { body=cell(revs,2,i); }
+      }
+    }
+    if depth>older || cl[body]<0 { fail("Revision unavailable. Reopen the message."); }
+    if cl[body]>262144 { fail("This message exceeds the desktop editor limit of 256 KiB."); }
+    var newer=0;
+    i=tab_rows[redo];
+    while i>0 {
+      i=i-1;
+      if integer_at(redo,1,i)==id { newer=1; }
+    }
+    scene_mode=1;
+    out_n=put(out,0,"table revision {"); emit(10);
+    out_n=put(out,out_n,"role depth older redo body"); emit(10);
+    scene_text(m,2,r); emit(32);
+    emit_int(depth); emit(32);
+    emit_int(older); emit(32);
+    emit_int(newer); emit(32);
+    emit_text(cv[body],cl[body]); emit(10);
+    emit(125); emit(10);
+    return flush();
+  }

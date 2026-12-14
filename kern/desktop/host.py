@@ -223,14 +223,21 @@ def connect(scene, *, preview=None, state=None):
 
 
 @contextmanager
-def staged_change(scene, args):
+def staged_change(scene, args, body=None):
     """Keep the lock only until a complete replacement frame has loaded."""
     if not isinstance(scene, Workspace) or not scene.editable:
         raise ValueError("This snapshot is read-only.")
+    if not args or (args[0] in (7, 10)) != (body is not None):
+        raise ValueError("Unexpected or missing message text.")
+    if body is not None and len(body) > 2097152:
+        raise ValueError("Message exceeds 2 MiB.")
     cmd = [HERE / "build/store", scene.directory, "pane-change", *map(str, args)]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as task, deadline(task):
         try:
+            if body is not None:
+                task.stdin.write(struct.pack("<I", len(body)) + body)
+                task.stdin.flush()
             prefix = task.stdout.read(4)
             if len(prefix) != 4:
                 reason = task.stderr.read().decode(errors="replace").strip()
@@ -255,12 +262,12 @@ def staged_change(scene, args):
 class Display:
     """A renderer with its own lifetime. Keep the old one until commit succeeds."""
 
-    def __init__(self, scene, state=None, args=None, recovery=None, *, page=None):
+    def __init__(self, scene, state=None, args=None, recovery=None, *, page=None, body=None):
         with ExitStack() as cleanup:
             with ExitStack() as transaction:
                 preview = page
                 if args is not None:
-                    preview = transaction.enter_context(staged_change(scene, args))
+                    preview = transaction.enter_context(staged_change(scene, args, body))
                 self.window = cleanup.enter_context(connect(scene, preview=preview, state=state))
                 if recovery is not None:
                     recovery.restore(self.window)

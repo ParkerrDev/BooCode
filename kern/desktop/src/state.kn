@@ -1,6 +1,11 @@
   # The sample state the view reads: the tables of the state file.
 
   proc state_tables() {
+    revision_table = find_table(put(name, 0, "revision"));
+    if revision_table >= 0 {
+      if tb_rows[revision_table] != 1 { fail("invalid revision page"); }
+      revision_depth = int_cell(revision_table, 0, column(revision_table, put(name, 0, "depth")));
+    }
     shelf_rows = find_table(put(name, 0, "drafts"));
     shelf_undo = find_table(put(name, 0, "undo"));
     if shelf_rows >= 0 && (shelf_undo < 0 || find_table(put(name, 0, "shelf")) < 0 ||

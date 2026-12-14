@@ -215,11 +215,12 @@ def interrupted(root):
         refuse(scene, w.handover(), action[1], "suspect final record")
 
 
-with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
-    root = Path(folder)
-    split_and_close(root)
-    forks(root)
-    conflicts(root)
-    abort(root)
-    interrupted(root)
-print("desktop writes: pane order, drafts, forks, stale windows and interrupted previews passed")
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
+        root = Path(folder)
+        split_and_close(root)
+        forks(root)
+        conflicts(root)
+        abort(root)
+        interrupted(root)
+    print("desktop writes: pane order, drafts, forks, stale windows and interrupted previews passed")

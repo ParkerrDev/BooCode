@@ -126,3 +126,31 @@
     }
     return workspace_reply(put(out, 0, "ignore"));
   }
+
+  proc revision_action(key) {
+    if key == 12 {
+      let saved = cell_at(revision_table, 0, column(revision_table, put(name, 0, "body")));
+      let current = draft_cell(0);
+      if cb[current] != cb[saved] || cmpbytes(ar, ca[current], ar, ca[saved], cb[current]) != 0 {
+        return workspace_reply(put(out, 0, "draft"));
+      }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 13 && revision_depth == 0 { return workspace_reply(put(out, 0, "apply 7")); }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    if workspace_key(hit, put(name, 0, "revision-back")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "revision-older")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "inspect "), revision_depth + 1));
+    }
+    if workspace_key(hit, put(name, 0, "revision-newer")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "inspect "), revision_depth - 1));
+    }
+    if workspace_key(hit, put(name, 0, "revision-save")) == 1 { return workspace_reply(put(out, 0, "apply 7")); }
+    if workspace_key(hit, put(name, 0, "revision-undo")) == 1 { return workspace_reply(put(out, 0, "apply 8")); }
+    if workspace_key(hit, put(name, 0, "revision-redo")) == 1 { return workspace_reply(put(out, 0, "apply 9")); }
+    if workspace_key(hit, put(name, 0, "revision-fork")) == 1 { return workspace_reply(put(out, 0, "apply 10")); }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

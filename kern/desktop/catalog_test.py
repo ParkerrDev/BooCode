@@ -148,11 +148,12 @@ def pagination(scene):
         assert w.record()[1] == w.record(1)[1]
 
 
-with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
-    for test in (revision, pagination):
-        scene = Workspace(shutil.copytree(HERE.parent / "store/reference/store",
-                                          Path(folder) / test.__name__), editable=True)
-        test(scene)
-        assert subprocess.run([HERE / "build/store", scene.directory, "layout"],
-                              capture_output=True, timeout=10, check=True).stdout == b"id\n2\n11\n"
-print("desktop catalog: project isolation, stale edits, save copy, revisions, undo, paging and insertion passed")
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
+        for test in (revision, pagination):
+            scene = Workspace(shutil.copytree(HERE.parent / "store/reference/store",
+                                              Path(folder) / test.__name__), editable=True)
+            test(scene)
+            assert subprocess.run([HERE / "build/store", scene.directory, "layout"],
+                                  capture_output=True, timeout=10, check=True).stdout == b"id\n2\n11\n"
+    print("desktop catalog: project isolation, stale edits, save copy, revisions, undo, paging and insertion passed")

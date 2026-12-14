@@ -16,6 +16,8 @@
   words tb_head[64];
   words tb_cell[64];
   var tables;
+  var revision_table;
+  var revision_depth;
   var shelf_rows;
   var shelf_undo;
   var shelf_edit;

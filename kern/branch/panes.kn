@@ -33,15 +33,20 @@
 
   # The planner builds a transaction without committing it. Add the pane
   # rows to that same transaction only after checking the message owner.
-  proc pane_fork(thread,id,version) {
+  proc pane_fork(thread,id,version,n) {
     if id<=0 || version<0 { fail("Invalid message selection."); }
-    br_plan(0,id,version,0,1,0,0-1);
+    br_plan(0,id,version,0,1,0,n);
     if br_id(br_threads,br_origin)!=thread { fail("Message belongs to a different pane."); }
     return br_thread;
   }
 
-  proc pane_update(panes,t,kind,slot_,value,version,active,count) {
+  proc pane_update(panes,t,kind,slot_,value,version,active,count,n) {
     let source=picks[slot_];
+    if kind>=7 && kind<=9 {
+      if value<=0 || version<0 { fail("Invalid message selection."); }
+      plan_revision(value,kind-7,version,1,source,n);
+      return source;
+    }
     if kind==3 {
       if count<2 { fail("Keep at least one pane open."); }
       let prior=picks[active];
@@ -64,15 +69,15 @@
       next=value;
       tx_begin();
     } else {
-      if kind==5 {
-        next=pane_fork(source,value,version);
+      if kind==5 || kind==10 {
+        next=pane_fork(source,value,version,n);
       } else {
         var child=0;
         if kind==2 { child=1; }
         next=pane_create(t,source,child);
       }
     }
-    if kind==1 || kind==2 || (kind==5 && count<4) {
+    if kind==1 || kind==2 || ((kind==5 || kind==10) && count<4) {
       picks[count]=next;
       plan_layout(panes,count+1);
     } else {
@@ -92,8 +97,21 @@
     let value=number_arg(5);
     let version=number_arg(6);
     let active=number_arg(7);
-    if kind<1 || kind>6 || slot_<1 || slot_>argc()-8 || active<1 || active>argc()-8 {
+    if kind<1 || kind>10 || slot_<1 || slot_>argc()-8 || active<1 || active>argc()-8 {
       fail("Invalid workspace selection.");
+    }
+    # Only edited messages have a length and body before the preview.
+    # Leave the acknowledgement byte unread until the host has swapped.
+    var n=0-1;
+    if kind==7 || kind==10 {
+      var nread=0;
+      while nread<4 {
+        let got=read(0,head,nread,4-nread);
+        if got==0 { fail("Missing edit size."); }
+        nread=nread+got;
+      }
+      n=load32(head,0);
+      if n>2097152 || read_up_to(0,n)!=n { fail("Invalid edit text length."); }
     }
     let start=arena_used;
     begin_write();
@@ -101,7 +119,7 @@
     let panes=panes_table();
     let t=write_threads();
     let count=pane_expect(panes,t);
-    let focus=pane_update(panes,t,kind,slot_-1,value,version,active-1,count);
+    let focus=pane_update(panes,t,kind,slot_-1,value,version,active-1,count,n);
     let off=tx_finish();
     let size=arena_used-off;
     tx_frame(off,size,1);

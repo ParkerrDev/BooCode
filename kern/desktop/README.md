@@ -409,6 +409,29 @@ It rejects a broken renderer handover and a closed confirmation pipe. It
 interrupts a child write at four offsets, checks the original threads and
 layout, retries to the exact original record and refuses a damaged checksum.
 
+### Edit a message
+
+In a writable workspace, select the pencil on a prompt, reply or error.
+Ctrl+S or **Save edit** changes the saved message. **Save on branch**
+keeps the original conversation and opens the copy through that message.
+Neither command starts a provider. A running conversation must stop
+before a change can commit.
+
+Use **Older** and **Newer** to inspect earlier versions. **Back to edit**
+or Escape restores the text, selection and private undo stack. Ctrl+Z
+edits the local text. **Undo saved edit** and **Redo saved edit** change
+the stored message. Escape in the editor confirms before discarding
+unsaved changes. A failed save leaves the editor open. Unsaved message
+edits live only in that window and are excluded from composer recovery.
+
+The [transaction](../branch/README.md#desktop-pane-transactions) validates
+the pane order, owner and version before issuing a preview. The renderer
+must accept it with all surviving drafts intact before the store commits.
+The editor accepts at most 256 KiB, subject to the 1 MiB workspace limit.
+The store applies the smaller 128 KiB limit to prompts and errors.
+Run `bin/guard kern/desktop/check` for the [revision cases](revision_test.py)
+including concurrent writers, reopening, cancellation and compaction.
+
 ### Project drafts
 
 Click the save icon beside the prompt tools or press Ctrl+S. The desktop

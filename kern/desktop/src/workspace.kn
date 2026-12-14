@@ -4,14 +4,16 @@
     let count = tb_rows[st_panes];
     if kind == 7 { return workspace_reply(put(out, 0, "reload")); }
     if kind >= 8 && kind <= 11 { return workspace_focus(kind - 8); }
-    if kind < 1 || kind > 6 { return workspace_reply(put(out, 0, "pass")); }
+    if kind < 1 || (kind > 6 && kind != 17) { return workspace_reply(put(out, 0, "pass")); }
     if kind == 6 && pane_by_id(id) >= 0 { return workspace_focus(pane_by_id(id)); }
     if (kind == 1 || kind == 2) && count == 4 { return workspace_reply(put(out, 0, "full")); }
     if kind == 3 && count == 1 { return workspace_reply(put(out, 0, "last")); }
     if (kind == 3 || kind == 4 || kind == 6 || (kind == 5 && count == 4)) && cb[draft_cell(r)] > 0 {
       return workspace_reply(put(out, 0, "draft"));
     }
-    op = putnum(out, put(out, 0, "change "), kind);
+    if kind == 17 {
+      op = put(out, 0, "message");
+    } else { op = putnum(out, put(out, 0, "change "), kind); }
     op = putnum(out, put(out, op, " "), r + 1);
     op = putnum(out, put(out, op, " "), id);
     op = putnum(out, put(out, op, " "), version);
@@ -46,7 +48,12 @@
       if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
       i = i + 1;
     }
-    let id = workspace_id(hit, put(name, 0, "fork-"));
+    var kind = 5;
+    var id = workspace_id(hit, put(name, 0, "fork-"));
+    if id <= 0 {
+      kind = 17;
+      id = workspace_id(hit, put(name, 0, "edit-"));
+    }
     if id <= 0 { return workspace_reply(put(out, 0, "pass")); }
     let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), id);
     if row_ < 0 { fail("unknown fork target"); }
@@ -54,11 +61,12 @@
     let version = int_cell(st_messages, row_, msg_col(put(name, 0, "version")));
     let pane = pane_by_id(owner);
     if pane < 0 { fail("unknown fork pane"); }
-    return workspace_request(5, pane, id, version);
+    return workspace_request(kind, pane, id, version);
   }
 
   proc workspace_action() {
     let key = load32(packet, 4);
+    if revision_table >= 0 { return revision_action(key); }
     if shelf_rows >= 0 { return shelf_action(key); }
     if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
     if key == 13 { return shelf_request(active_row(), 1); }

@@ -60,6 +60,22 @@ under the exclusive lock before planning any write.
 | 4 | Replace a pane with a new thread | 0 and 0 |
 | 5 | Fork a message belonging to SLOT | Message ID and exact version |
 | 6 | Open a different thread in SLOT | Thread ID and 0 |
+| 7 | Edit a message in SLOT | Message ID and exact version |
+| 8 | Undo a saved edit | Message ID and exact version |
+| 9 | Redo a saved edit | Message ID and exact version |
+| 10 | Fork with replacement text | Message ID and exact version |
+
+Kinds 7 and 10 require a little-endian four-byte length and that many
+UTF-8 bytes before the preview. No other kind takes a body. Keep stdin
+open for the separate acknowledgement. The store reads the body before
+acquiring its write lock. It checks the owner and message version under
+that lock. In-place edits share the direct store's revision planner.
+
+Read one version with `store DIR revision THREAD MESSAGE VERSION DEPTH`.
+Depth zero returns the current text. Depth one returns the most recently
+replaced text. The result includes the role, depth, earlier version count,
+redo availability and full body. Reading an older version leaves both
+stacks alone. Desktop reads reject bodies over 256 KiB.
 
 [panes.kn](panes.kn) stages the new order and related records in one
 KTL1 frame. It replays that frame in memory and emits the new

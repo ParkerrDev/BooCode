@@ -9,6 +9,7 @@ import subprocess
 
 from host import HERE, Display, Workspace
 from catalog import Catalog
+from revision import Revision
 from paint import Painter
 from recovery import Autosave, Recovery
 
@@ -26,7 +27,7 @@ def run(scene, recovery=None):
     editable = isinstance(scene, Workspace) and scene.editable
     busy = False
     pending = deque()
-    page = catalog = None
+    page = catalog = revision = held_edit = None
     saving_edit = None
     notice_id = 0
     area = Gtk.DrawingArea()
@@ -133,13 +134,16 @@ def run(scene, recovery=None):
             key(*pending.popleft())
 
     def loaded(future):
-        nonlocal display, window
+        nonlocal display, window, revision, page
         try:
             replacement = future.result()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             resume(error)
         else:
             previous, display = display, replacement
+            if revision:
+                page.close()
+                page = revision = None
             window = display.window
             painter.prompts.clear()
             painter.offsets.clear()
@@ -155,7 +159,7 @@ def run(scene, recovery=None):
         painter.prompts.clear()
         painter.offsets.clear()
         notice.set_visible(False)
-        if previous:
+        if previous and previous is not held_edit:
             previous.close()
         resume()
 
@@ -235,11 +239,81 @@ def run(scene, recovery=None):
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
+    def change_workspace(request, body=None):
+        nonlocal busy
+
+        def transition(error):
+            if error:
+                resume(error)
+                return
+            state = display.window.handover()
+            future = worker.submit(Display, scene, state, request, recovery, body=body)
+            future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
+
+        busy = True
+        area.set_cursor_from_name("progress")
+        if autosave:
+            autosave.flush(transition)
+        else:
+            transition(None)
+        return True
+
+    def handle_message(name, args):
+        nonlocal busy, revision, held_edit
+        if name in ("message", "inspect"):
+            target = Revision(scene, args) if name == "message" else revision
+            depth = 0 if name == "message" else args[0]
+
+            def opened(future):
+                nonlocal revision, held_edit
+                try:
+                    replacement = future.result()
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    resume(error)
+                else:
+                    if depth and not held_edit:
+                        held_edit = page
+                    revision = target
+                    switch_page(replacement)
+                return False
+
+            busy = True
+            area.set_cursor_from_name("progress")
+            future = worker.submit(target.page, depth)
+            future.add_done_callback(lambda f: GLib.idle_add(opened, f))
+            return True
+        if name == "back" and held_edit:
+            prior, held_edit = held_edit, None
+            switch_page(prior)
+            return True
+        if name not in ("apply", "back"):
+            return True
+
+        def finish():
+            nonlocal revision
+            if name == "back":
+                revision = None
+                switch_page(None)
+            else:
+                change_workspace(*revision.change(window, *args))
+
+        if (name == "back" or args[0] in (8, 9)) and window.action(12)[0] == "draft":
+            detail = "The saved message will stay as it is." if name == "back" else (
+                "This will also undo the last saved edit." if args[0] == 8 else
+                "This will also redo the last saved edit.")
+            confirm(area.get_root(), "Discard your unsaved edit?", detail,
+                    ["Keep editing", "Discard edit"], finish)
+        else:
+            finish()
+        return True
+
     def action(shortcut=0, x=0, y=0):
         nonlocal busy
         if not editable:
             return False
         name, args = window.action(shortcut, max(0, int(x)), max(0, int(y)))
+        if revision or name == "message":
+            return handle_message(name, args)
         if page or name in ("catalog", "empty"):
             return handle_catalog(name, args)
         if name == "pass":
@@ -247,21 +321,7 @@ def run(scene, recovery=None):
         if name == "focus":
             return dispatch(29, *args)
         if name in ("change", "reload"):
-            def transition(error):
-                if error:
-                    resume(error)
-                    return
-                request = args if name == "change" else None
-                future = worker.submit(Display, scene, window.handover(), request, recovery)
-                future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
-
-            busy = True
-            area.set_cursor_from_name("progress")
-            if autosave:
-                autosave.flush(transition)
-            else:
-                transition(None)
-            return True
+            return change_workspace(args if name == "change" else None)
         notify({"draft": "This pane has an unsent draft. Clear it before replacing the pane.",
                 "full": "Close a pane to open another.",
                 "last": "Keep at least one pane open.",
@@ -416,6 +476,8 @@ def run(scene, recovery=None):
         finally:
             if autosave:
                 autosave.cancel()
+            if held_edit:
+                held_edit.close()
             if page:
                 page.close()
             display.close()

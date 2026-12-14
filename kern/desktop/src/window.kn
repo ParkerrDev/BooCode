@@ -3,6 +3,7 @@
   # everything.
 
   proc workspace() {
+    if revision_table >= 0 { return revision_view(); }
     if shelf_rows >= 0 { return shelf_view(); }
     let width_ = win_points(put(name, 0, "width"));
     row();
