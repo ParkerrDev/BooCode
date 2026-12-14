@@ -1,0 +1,243 @@
+  include "branch_tables.kn"
+  include "branch_decisions.kn"
+
+  proc br_copy(t,c,r) {
+    let a=br_cell(t,c,r);
+    return tx_cell(col_tag[tab_first[t]+c],cv[a],cl[a]);
+  }
+
+  proc br_suffix(t,start,r) {
+    var c=start;
+    while c<tab_width[t] { br_copy(t,c,r); c=c+1; }
+    return 0;
+  }
+
+  proc br_clone(t,n,old,fresh) {
+    let r=br_find(t,old);
+    if r>=0 {
+      if br_find(t,fresh)>=0 { fail("branch: conflicting metadata"); }
+      tx_row(n,tab_width[t],fresh);
+      br_suffix(t,1,r);
+    }
+    return 0;
+  }
+
+  proc br_text(n) {
+    tx_byte(2);
+    tx_var(u64(n));
+    copybytes(arena,arena_used,br_literal,0,n);
+    arena_used=arena_used+n;
+    return 0;
+  }
+
+  proc br_create() {
+    let thread=br_id(br_threads,br_origin);
+    let id=br_id(br_messages,br_anchor);
+    if br_find(br_branches,br_thread)>=0 || br_find(br_merges,br_thread)>=0 {
+      fail("branch: conflicting ancestry");
+    }
+    if br_stop>=0 {
+      tx_row(put(want,0,"live_turns"),4,thread);
+      br_copy(br_live,1,br_stop);
+      tx_integer(0);
+      tx_integer(1);
+    }
+    tx_row(put(want,0,"threads"),7,br_thread);
+    br_copy(br_threads,1,br_origin);
+    tx_byte(0);
+    tx_text(br_title,br_title_n);
+    br_copy(br_threads,4,br_origin);
+    br_text(put(br_literal,0,"idle"));
+    tx_byte(0);
+    let family=br_find(br_branches,thread);
+    tx_row(put(want,0,"conversation_branches"),6,br_thread);
+    if family>=0 { br_copy(br_branches,1,family); } else { tx_integer(thread); }
+    tx_integer(thread);
+    tx_integer(id);
+    tx_integer(br_version(br_versions,id));
+    if br_action==0 { br_text(put(br_literal,0,"branch")); }
+    if br_action==1 { br_text(put(br_literal,0,"resend")); }
+    if br_action==2 { br_text(put(br_literal,0,"regenerate")); }
+    br_clone(br_models,put(want,0,"thread_models"),thread,br_thread);
+    br_clone(br_effort,put(want,0,"thread_effort"),thread,br_thread);
+    br_clone(br_folders,put(want,0,"thread_folders"),thread,br_thread);
+    br_clone(br_speed,put(want,0,"thread_speed"),thread,br_thread);
+    return 0;
+  }
+
+  proc br_revision(r) {
+    tx_row(put(want,0,"revisions"),3,br_next(br_max(br_revisions)));
+    tx_integer(br_message_id);
+    br_copy(br_messages,3,r);
+    tx_row(put(want,0,"message_versions"),2,br_message_id);
+    tx_integer(1);
+    if br_is(br_cell(br_messages,2,r),put(br_literal,0,"error"))==0 {
+      tx_row(put(want,0,"context_versions"),2,br_thread);
+      tx_integer(1);
+    }
+    # Only an actual user edit touches the catalog. The original
+    # insertion with a fork source bypasses the remember trigger.
+    if br_user(r)==1 {
+      var i=0;
+      while i<tab_rows[br_prompts] {
+        if br_equal(br_cell(br_prompts,1,i),br_edit,br_edit_n)==1 {
+          tx_row(put(want,0,"prompts"),0,br_id(br_prompts,i));
+        }
+        i=i+1;
+      }
+      tx_row(put(want,0,"prompts"),2,br_next(br_max(br_prompts)));
+      tx_text(br_edit,br_edit_n);
+    }
+    return 0;
+  }
+
+  # The reference copy uses the (message,source) index. Sort only the
+  # selected attachments. Retrying uses the original id order instead.
+  proc br_file_cmp(a,b) {
+    let x=br_int(br_attachments,1,a);
+    let y=br_int(br_attachments,1,b);
+    if x<y { return -1; }
+    if x>y { return 1; }
+    let u=br_cell(br_attachments,2,a);
+    let v=br_cell(br_attachments,2,b);
+    return ccmp(2,cv[u],cl[u],2,cv[v],cl[v]);
+  }
+
+  proc br_sort(n) {
+    var width=1;
+    while width<n {
+      var start=0;
+      while start<n {
+        var mid=start+width;
+        if mid>n { mid=n; }
+        var end=mid+width;
+        if end>n { end=n; }
+        var a=start;
+        var b=mid;
+        var i=start;
+        while i<end {
+          if b==end || (a<mid && br_file_cmp(br_sorted[a],br_sorted[b])<0) {
+            br_aux[i]=br_sorted[a];
+            a=a+1;
+          } else {
+            br_aux[i]=br_sorted[b];
+            b=b+1;
+          }
+          i=i+1;
+        }
+        start=end;
+      }
+      var j=0;
+      while j<n { br_sorted[j]=br_aux[j]; j=j+1; }
+      width=width*2;
+    }
+    return 0;
+  }
+
+  proc br_collect(thread,until) {
+    var i=0;
+    var count=0;
+    while i<tab_rows[br_attachments] {
+      let r=br_find(br_messages,br_int(br_attachments,1,i));
+      if r>=0 && r<=until && br_int(br_messages,1,r)==thread {
+        if count==len(br_sorted) { fail("ktl: too many changes"); }
+        br_sorted[count]=i;
+        count=count+1;
+      }
+      i=i+1;
+    }
+    br_sort(count);
+    return count;
+  }
+
+  proc br_source_prefix() {
+    let i=putnum(br_literal,put(br_literal,0,"fork:"),br_thread);
+    return put(br_literal,i,":");
+  }
+
+  proc br_check_sources() {
+    let n=br_source_prefix();
+    var r=0;
+    while r<tab_rows[br_messages] {
+      let a=br_cell(br_messages,4,r);
+      if cl[a]>=n && cmpbytes(arena,cv[a],br_literal,0,n)==0 {
+        fail("branch: fork source already allocated");
+      }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc br_message(r,id) {
+    br_message_id=br_next(br_message_id);
+    tx_row(put(want,0,"messages"),5,br_message_id);
+    tx_integer(br_thread);
+    br_copy(br_messages,2,r);
+    if br_edit_n>=0 && r==br_anchor { tx_text(br_edit,br_edit_n); }
+    else { br_copy(br_messages,3,r); }
+    br_text(putnum(br_literal,br_source_prefix(),id));
+    br_clone(br_transfers,put(want,0,"provider_transfers"),id,br_message_id);
+    br_clone(br_details,put(want,0,"transfer_details"),id,br_message_id);
+    br_clone(br_sent,put(want,0,"prompt_models"),id,br_message_id);
+    br_clone(br_quotes,put(want,0,"message_citations"),id,br_message_id);
+    if br_edit_n>=0 && r==br_anchor { br_revision(r); }
+    return 0;
+  }
+
+  proc br_copy_prefix(thread,until) {
+    let count=br_collect(thread,until);
+    var i=0;
+    var r=0;
+    while r<=until {
+      if br_int(br_messages,1,r)==thread {
+        let id=br_id(br_messages,r);
+        br_message(r,id);
+        while i<count && br_int(br_attachments,1,br_sorted[i])==id {
+          br_file_id=br_next(br_file_id);
+          tx_row(put(want,0,"attachments"),7,br_file_id);
+          tx_integer(br_message_id);
+          br_suffix(br_attachments,2,br_sorted[i]);
+          i=i+1;
+        }
+      }
+      r=r+1;
+    }
+    if i!=count { fail("branch: attachment lost"); }
+    return 0;
+  }
+
+  # Entry point under the host's write lock. No append or dispatch here.
+  proc br_plan(verb,target_id,expected_v,other,option_bit,off,n) {
+    if verb<0 || verb>4 || option_bit<0 || option_bit>1 || n< -1 || (verb==2 && n>=0) || (verb>=3 && n<0) {
+      fail("branch: invalid request");
+    }
+    if n>=0 && (off<0 || off>arena_used-n || utf8(arena,off,n)!=off+n) {
+      fail("branch: invalid text");
+    }
+    br_load();
+    br_edit_n=-1;
+    br_stop=-1;
+    br_second=-1;
+    br_action=0;
+    br_count=0;
+    br_prompt_n=0;
+    if verb<2 { br_branch(target_id,option_bit,expected_v,off,n,verb); }
+    if verb==2 { br_snapshot(target_id,option_bit,other); }
+    if verb==3 { br_rewind(target_id,0,0,0,off,n,1); }
+    if verb==4 { br_rewind(target_id,1,other,expected_v,off,n,option_bit); }
+    br_thread=br_next(br_max(br_threads));
+    br_message_id=br_max(br_messages);
+    br_file_id=br_max(br_attachments);
+    br_check_sources();
+    tx_begin();
+    br_create();
+    br_copy_prefix(br_id(br_threads,br_origin),br_until);
+    if br_second>=0 {
+      let source=br_id(br_threads,br_second);
+      br_copy_prefix(source,br_through);
+      tx_row(put(want,0,"thread_merges"),3,br_thread);
+      tx_integer(source);
+      tx_integer(br_id(br_messages,br_through));
+    }
+    return 0;
+  }

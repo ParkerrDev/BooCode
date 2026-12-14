@@ -1,10 +1,11 @@
 # Core domain rules in Kern
 
-The pure rules of P3 Code (no I/O): thread links, model names, citations,
-send grace, drafts, branches and the model catalog. They live in one Kern
-program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
-cases on standard input and writes framed results. The suite checks
-29 rules against 21,226 frozen cases, six window size checks and 55 negative controls.
+The core rules cover thread links, model names, citations, send grace,
+drafts, branches and the model catalog. `core.kn` shares text helpers across
+29 rules. `core RULE` reads framed cases on standard input and writes framed
+results. The suite checks 21,226 frozen cases, six window size checks and
+55 negative controls. [Branch transactions](#branch-transactions) add 62
+operations over native tables and separate controls.
 
 ## Pieces
 
@@ -142,33 +143,116 @@ its largest valid size plus at least one excess row to detect overflow.
   in memory. Persistent settings, sync receipts and concurrent database
   access remain outside the core task.
 
+## Branch transactions
+
+[branch.kn](branch.kn) implements the branch writes from `src/branches.rs`
+and the associated metadata copies from `src/handoff.rs`. Its input is a
+locked view of 19 native tables. Its output is one pending transaction and
+a dispatch result. [branch_driver.kn](branch_driver.kn) is a read-only test
+host. It has no lock, append, compaction or provider code.
+
+### Store interface
+
+Include `branch_state.kn` before the native reader globals. Include
+`branch.kn` after the native write, keys and row helpers and the host's
+`side(n)`. The latter loads the table named in `want[0..n)` with all
+committed changes applied by first-column key. Use the Unicode
+`text/props/white_space.kn` include once at file scope. The checker stages
+these includes in one private temporary root.
+
+For a fresh task, place any request text in `arena`, advance `arena_used`
+past it and take the store's exclusive lock with `begin_write()`. Call
+`br_plan(verb,target_id,expected_v,other,option_bit,off,n)` once. All
+arguments are signed integers. Text is the UTF-8 slice at `off` with byte
+length `n`. A length of -1 means absent. Use zero for unused numbers.
+
+| Verb | Target | Expected version | Other | Option bit | Text |
+| --- | --- | --- | --- | --- | --- |
+| 0 fork | Message | Message version | | Check version | Optional edit |
+| 1 retry | Message | Message version | | Check version | Optional replacement |
+| 2 snapshot | Thread | | Second thread | Include second | Absent |
+| 3 rewind | Thread | | | | Current turn |
+| 4 checked rewind | Thread | Context revision | Prompt ID | May stop | Previewed turn |
+
+A rejection ends the task before publication. On success, call
+`tx_commit()` once under the same lock. Only after it succeeds, return
+`br_thread` and, for retry, the prompt at `br_prompt` of length
+`br_prompt_n` and the first `br_count` row indices in `br_files`.
+Those rows in `br_attachments` contain the original token, name, MIME and
+byte count in columns 2 through 5. Copy them before releasing the arena.
+Rewind callers can load the new thread by its ID. A live rewind changes
+both stop flags in the same transaction as the copy. Dispatch remains a
+separate action. Wiring the store command and exercising locking and
+durability through that command remain with the store owner.
+
+### Comparisons and limits
+
+The Rust example edits and undoes messages, then runs 62 calls against one
+disposable workspace. It checkpoints after each success and checks the
+database change counter after each rejection. `freeze_branches.py` reads
+those temporary images using the column layouts from the store fixtures.
+It checks that the other tables stay unchanged. Only the starting KTB1
+tables, the expected KTL1 changes and framed test calls and results are
+kept in `reference/branches`. Citation cells preserve their imported text
+and original source coordinates. No new quote encoding is introduced.
+
+`branches.py` checks all 26 successful transactions and 36 exact errors
+twice. One run replays the actual log from the previous call. The other
+writes fresh table images after each success. The checker requires the
+returned ID, prompt and ordered file descriptors, one complete checksummed
+record with each key changed once, every changed cell and the entire
+resulting table state. Rejections must emit zero output bytes and exit 2.
+Cases cover interleaved and 64-bit IDs, forks of edited forks, a child
+with frozen handoff revisions, stale versions, mismatched folders and
+projects, two-source order, running turns, stop permission, 100 and 101
+retry files, null and empty blobs, and nullable transfer details.
+Fifteen further controls exercise corrupt layouts, competing changes,
+ID exhaustion, invalid text, request bounds and an incomplete input log.
+Another check replaces and removes metadata in the replayed state.
+Two edits exercise the exact 128 KiB prompt and 2 MiB reply limits.
+
+The planner assumes imported store invariants, including positive generated
+IDs, valid foreign keys and unique sources. It reserves the new thread's
+`fork:<thread>:` namespace and fails on exhaustion or collision. Prefix
+copies assign attachment IDs in message and binary source order, matching
+the observed SQLite index scan. Retry uses attachment ID order. This order
+should be rechecked if the Rust query plan changes. The native reader's
+160 MiB arena holds the request, log, table images and pending record.
+The writer permits 65,536 changes and a 16 MiB payload per transaction.
+There is no split write for larger histories. This check covers committed
+snapshots and in-memory planning. It does not run a provider or simulate
+a crash during a store append.
+
 ## Reference cases
 
 `examples/kern_core_reference` (a Rust example in this repository) freezes
-the reference. For each piece it writes `reference/NAME.in`, `NAME.out` and
+the reference. For each text rule it writes `reference/NAME.in`, `NAME.out` and
 `NAME.jsonl` (the same pairs, readable). Regenerate only when the Rust rule
 changes on purpose:
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
 work=$(mktemp -d /var/tmp/p3-core.XXXXXXXX)
-rustfmt --edition 2024 --check examples/kern_core_reference/main.rs
+bin/guard rustfmt --edition 2024 --check examples/kern_core_reference/main.rs
 bin/guard cargo test --locked --offline --test drafts --test interface
 bin/guard cargo test --locked --offline --test workspace -- branches_survive redo_is_persistent rewind_keeps_the_original rewind_preview_expires
 bin/guard cargo clippy --locked --offline --example kern_core_reference -- -D warnings
 bin/guard cargo run --locked --offline --example kern_core_reference -- "$work/core"
-diff -qr kern/core/reference "$work/core"
+bin/guard diff -qr kern/core/reference "$work/core"
 bin/guard kern/core/check
 ```
 
 The two legacy window rules accept a 32 MiB batch so headers, seeds
 and a full 16 MiB session fit. A separate 16 MiB is reserved for
 decoded bytes. Other rules accept less than 16 MiB of framed input.
-The final x86-64 Linux run used Rust 1.99.0 with the locked dependencies.
-All 15 selected Rust tests passed and fresh outputs matched every fixture.
-The shared Kern tree moved from `c3d805a` to `3e52ac7` with concurrent
-changes. The compiler SHA-256 before and after the final run was
-`1a28153e91a17e522ae7811e65faf1f0ebd81e519e5c9b5324b5e8f7081c03d9`.
+The branch comparison on x86-64 Linux used Rust product revision
+`e293f08` with locked dependencies and the shared Kern working tree at
+`4074c5e`. The compiler SHA-256 before and after the run was
+`7be16ae267ed7dc0f0d1da24fab3a3330b05f3c85dfe757afeb2c9cceb0100f5`.
+All four selected workspace tests passed. The fresh example output
+matched every fixture. The earlier run also passed the draft and
+interface tests. The repository inventory passed with
+`bin/guard python3 -B tests/boundaries.py`.
 The check compares exact output, exit status and stderr.
 `controls.py` then builds deliberate mistakes.
 Each must run normally and change at least one framed answer. Controls
