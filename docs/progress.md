@@ -3202,6 +3202,97 @@ and physical power-loss recovery remain open. The port inventory counts
 36,942 Slop and 5,998 Python host lines. The goal audit still reports
 four verified rows, 37 partial and one stale. Completion remains unknown.
 
+### Adding files to a terminal retry in Slop, December 14
+
+At `20580f5`, [Ctrl+F on a retry draft](../kern/terminal/README.md#retry-with-archived-files)
+adds local files after the saved originals. Ctrl+D and Enter remove
+an addition. Ctrl+S shows the prompt, provider, thread and both groups
+in order. Enter on the last page starts the countdown. Cancelling or
+reopening keeps the draft and its additions. The original message and
+its attachment rows stay intact.
+
+The [store](../kern/watch/README.md#add-files-to-a-retry) binds each
+private addition to the full retry receipt. It checks both groups under
+one lock before acceptance. Repeated names get distinct numbered paths.
+The new turn, ordered files and ticket commit together. A later action
+on the branch cannot silently turn the additions into a standalone send.
+
+At `9464fdb`, listing a draft passes the open private table to Slop.
+The host verifies the read and current path before displaying metadata.
+File changes and dispatch still read complete bytes. The earlier
+`pick-files` list command remains available.
+
+**Reproduction and evidence**
+
+* The [Rust capture](../kern/terminal/reference.rs) staged ten originals
+  and appended two files to a new retry. One shares a name with an
+  original but has different content and type. Regeneration with
+  `kern/terminal/freeze.py` preserved the other fixtures. The new
+  [manifest](../kern/terminal/reference/files.out) matched both filenames
+  and bytes for Claude, Codex, Grok and OpenCode with offline children.
+* Run [files_test.py](../kern/terminal/files_test.py) with the
+  [private test directory](../kern/terminal/README.md#recover-an-interrupted-retry).
+  The `--combined` cases cover a changed archive, a replaced private
+  file, changes during the countdown, swapped receipts, stale slots,
+  five torn writes and a lost acknowledgement after compaction.
+  The store accepted 100 files and refused 101 and a combined body
+  over 16 MiB. Removing both additions restored the ten-file review.
+* An initial substitution test damaged the KTB1 checksum and missed
+  a deliberately weakened ticket check. Re-encoding a valid table
+  caught the build that ignored the random part of the receipt. The
+  unchanged reader rejected the swapped receipt and changed file
+  content. The descriptor test also replaced a table with an identical
+  file between the native read and publication of the list.
+* Published Slop `2e2722e4a482abdafd43afe102f46e0ae761fc12` built the
+  first checkpoint. The send suite with fresh Rust references, watcher,
+  branch, store and direct and queued attachment regressions passed.
+  On `3a159c29afb084bf917f3223a784734a4f4c7ed8` the optimized build
+  produced nine identical terminal binaries with `./slop` and `./kern`.
+  They also matched the optimized build on the earlier pin. Compiler
+  discovery, send, branch, watcher, direct and queued file replays
+  passed. The local binaries also passed the combined retry, queue
+  transfer, review and file replacement checks with concurrent work
+  present. ShellCheck, Rust formatting and the inventory passed.
+* These results cover Linux x86-64. The AArch64 cross compiler at
+  `3a159c2` built but rejected Rewind with `E09` before any terminal
+  replay. The published target lacks file mutations. At `1a62f5b`
+  those compiler inputs were unchanged. Retry the emulated checks
+  when that support ships.
+
+**Cost of listing one added file**
+
+Run `files_test.py` with `--measure-additions`. Four paired runs
+alternated build order on Slop `2e2722e` with the same ten archived
+files. Times are medians of four medians, each with nine calls after
+two warmups. The separate allocation traces took five calls per run.
+The timer includes the Python host, native reader and transport.
+Selection, painting and delivery are excluded. Peak allocation counts
+only new Python allocations during a listing, excluding child memory.
+
+| Added bytes | 20580f5 ms | 9464fdb ms | 20580f5 peak bytes | 9464fdb peak bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.5375 | 0.6035 | 399,799 | 432,122 |
+| 4,096 | 0.6720 | 0.6430 | 407,931 | 431,978 |
+| 1,048,576 | 20.4015 | 15.9115 | 2,496,899 | 431,978 |
+| 10,485,760 | 182.7620 | 159.2135 | 21,371,267 | 431,978 |
+
+The empty-file median regressed and both small inputs allocated more.
+The larger workloads improved in all four timing pairs at 1 MiB and
+three of four at 10 MiB. The first benchmark attempt used the old
+store and failed on the new command. These results use the rebuilt
+store. No comparison with another product is implied.
+
+**Limits and next work**
+
+Only additions can be removed. Next, support choosing which originals
+to keep without modifying history. The retry must be the first turn
+on its branch. Its additions are local, unencrypted and unavailable
+to the queue. Transaction metadata also consumes frame capacity.
+Live providers, physical power loss and transfer to another device
+remain unverified. The inventory counts 37,070 Slop lines and 6,010
+Python host lines. The goal audit has four verified checks, 37 partial
+and one stale. Overall completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
