@@ -232,15 +232,26 @@ For messages, reply turns and send tickets, a log made entirely of
 puts above the last stored ID can extend the loaded columns in memory.
 The reader verifies the primary keys, sorts the changes, uses the last
 put per ID and moves columns from right to left before filling the new
-rows. The files stay unchanged. A deletion, a put at or below the
-original maximum, or a different key shape uses general replay. That
-path still needs room for the separate merged table. Both paths
-retain the native cell and byte limits.
+rows. Edits, deletes and inserts between existing IDs use the same
+loaded space. The reader identifies runs of surviving rows, moves
+each run in the direction that preserves unread cells and writes the
+replacement rows last. It recalculates column types when the last
+non-null value disappears. Neither operation rewrites the files.
+
+The loaded table must be nonempty, keyed by one integer and occupy
+the end of the cell array. Other cases still use general replay,
+which can need a second copy. Both the base and the result must fit
+the native cell and byte limits with the other live tables. The
+[replay tests](reuse_test.py) compare both paths with the Python
+reference, including growth, shrinkage, torn frames and repeated
+changes to the same key.
 
 `bin/guard kern/send/check --rust` uses the [watcher regression](../send/history_test.py)
-with 160,000 synthetic tickets imported from SQLite. It covers exact
-context, room for a reply, restart, explicit recovery, duplicate
-refusal and a log that cannot fit. No account or provider is required.
+with 160,000 synthetic tickets imported from SQLite. It edits the
+oldest synthetic prompt, undoes and redoes the edit, and checks
+context, reply storage, restart, explicit recovery and duplicate
+refusal. A larger imported transcript must fail before acceptance
+and leave the log unchanged. No account or provider is required.
 
 #### Measuring watched delivery
 
@@ -264,6 +275,12 @@ for run in 1 2; do
     "${CARGO_TARGET_DIR:-target}/debug/examples/store_import" "$work/base" > "$work/times-$run.kn"
 done
 ```
+
+To compare edited histories, use `a3cab1c` for the earlier archive
+and add `--mixed` after `"$work/base"` in the measurement command.
+This repeats the early prompt revision, updates a prior reply,
+replays a ticket and removes a temporary message before each set
+of samples. The copies are identical for each pair.
 
 The [driver](../send/measure_watcher.py) takes four warmup pairs and
 32 measured pairs for each history. Side 0 uses the earlier store.

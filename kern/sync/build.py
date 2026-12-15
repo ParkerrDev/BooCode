@@ -17,7 +17,8 @@ def once(source, marker, replacement):
 
 
 VALUE_READERS = """cell stored_value stored_size stored_range stored_length stored_label
-    stored_values stored_mask stored_schema stored_reset stored_rows stored_problem stored_input extend_history history_tail"""
+    stored_values stored_mask stored_schema stored_reset stored_rows stored_problem stored_input
+    history_plan history_span merge_history extend_history history_tail"""
 
 
 def procedure(source, name):

@@ -1334,6 +1334,121 @@ task(1) {
     return 0;
   }
 
+  # Each final log operation splits the surviving base rows into
+  # runs. Reuse the sort and decode scratch after gather. spare holds
+  # the next source row, dict_off the output row before this operation.
+  # dict_len lists only nonempty runs, so a long tail of new rows
+  # after one edit does not need a per-column scan of every change.
+  proc history_plan(base,rows,count) {
+    var span_count=0;
+    var start=0;
+    var made=0;
+    var i=0;
+    while i<count {
+      let key=ocv[op_first[sel[i]]];
+      var lo=start;
+      var hi=rows;
+      while lo<hi {
+        let mid=lo+(hi-lo)/2;
+        if cv[base+mid]<key { lo=mid+1; } else { hi=mid; }
+      }
+      if lo>start { dict_len[span_count]=i; span_count=span_count+1; }
+      made=made+lo-start;
+      dict_off[i]=made;
+      start=lo;
+      if lo<rows && cv[base+lo]==key { start=lo+1; }
+      spare[i]=start;
+      if op_kind[sel[i]]==1 { made=made+1; }
+      i=i+1;
+    }
+    if rows>start { dict_len[span_count]=count; span_count=span_count+1; }
+    dict_off[count]=made+rows-start;
+    return span_count;
+  }
+
+  # Surviving keys stay ordered. Copy left moves from the beginning
+  # and right moves from the end. Neither can cover a source moving
+  # the other way. Fill replacement rows only after both passes.
+  proc history_span(t,c,base,total,i,right) {
+    let col=tab_first[t]+c;
+    var src=col_cells[col];
+    var at=0;
+    if i>0 {
+      src=src+spare[i-1];
+      at=dict_off[i-1];
+      if op_kind[sel[i-1]]==1 { at=at+1; }
+    }
+    let dst=base+c*total+at;
+    if right==0 && dst>src || right==1 && dst<=src { return 0; }
+    let size=dict_off[i]-at;
+    var j=0;
+    # A nullable column can lose its last present value.
+    if seen[c]==0 && col_tag[col]!=0 {
+      while j<size && cl[src+j]<0 { j=j+1; }
+      if j<size { seen[c]=col_tag[col]; }
+    }
+    if dst<src {
+      j=0;
+      while j<size {
+        cv[dst+j]=cv[src+j];
+        cl[dst+j]=cl[src+j];
+        j=j+1;
+      }
+    }
+    if dst>src {
+      j=size;
+      while j>0 {
+        j=j-1;
+        cv[dst+j]=cv[src+j];
+        cl[dst+j]=cl[src+j];
+      }
+    }
+    return 0;
+  }
+
+  proc merge_history(t,count) {
+    let first=tab_first[t];
+    let width=tab_width[t];
+    let rows=tab_rows[t];
+    let base=col_cells[first];
+    let span_count=history_plan(base,rows,count);
+    let total=dict_off[count];
+    if base+total*width>len(cv) { fail("ktl: tables exceed reader capacity"); }
+    # Expanding columns move last to first. Shrinking columns move
+    # first to last so unread neighbors are always intact.
+    var step=0;
+    var i=0;
+    while step<width {
+      var c=step;
+      if total>rows { c=width-1-step; }
+      seen[c]=0;
+      i=0;
+      while i<span_count {
+        history_span(t,c,base,total,dict_len[i],0);
+        i=i+1;
+      }
+      while i>0 {
+        i=i-1;
+        history_span(t,c,base,total,dict_len[i],1);
+      }
+      col_cells[first+c]=base+c*total;
+      step=step+1;
+    }
+    i=0;
+    while i<count {
+      if op_kind[sel[i]]==1 { copy_op(sel[i],t,base,total,dict_off[i]); }
+      i=i+1;
+    }
+    i=0;
+    while i<width {
+      col_tag[first+i]=seen[i];
+      i=i+1;
+    }
+    cells_used=base+total*width;
+    tab_rows[t]=total;
+    return 1;
+  }
+
   proc extend_history(t,added) {
     let rows=tab_rows[t];
     let first=tab_first[t];
@@ -1387,12 +1502,14 @@ task(1) {
     let base=col_cells[first];
     if rows==0 || col_tag[first]!=1 || base+rows*width!=cells_used { return 0; }
     let last=cv[base+rows-1];
+    var mixed=0;
     var count=0;
     var i=0;
     while i<ops_used {
       if op_name_n[i]==n && cmpbytes(arena,op_name[i],want,0,n)==0 {
         let key=op_first[i];
-        if op_kind[i]!=1 || op_key[i]!=1 || otag[key]!=1 || ocv[key]<=last { return 0; }
+        if op_key[i]!=1 || otag[key]!=1 { return 0; }
+        if op_kind[i]!=1 || ocv[key]<=last { mixed=1; }
         if count>=len(sel) { fail("ktl: log exceeds reader capacity"); }
         sel[count]=i;
         count=count+1;
@@ -1412,6 +1529,7 @@ task(1) {
       }
       i=i+1;
     }
+    if mixed!=0 { return merge_history(t,added); }
     return extend_history(t,added);
   }
 

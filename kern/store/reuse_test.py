@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from random import Random
 import sqlite3
 import subprocess
 import sys
@@ -18,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 TREE = Path(os.environ["SLOP_TREE"])
 
 
-def instrument(root):
+def instrument(root, cells=None):
     marker = '    let t=load(put(path,at+n,".ktb"));'
     code = (HERE/"store.kn").read_text()
     assert code.count(marker) == 1
@@ -27,6 +28,24 @@ def instrument(root):
     assert code.count(raw) == code.count(append) == 1
     code = code.replace(raw, "dump_table(keyed_table(n,k,1))")
     code = code.replace(append, '    warn("extend history");\n' + append)
+    mixed = "return merge_history(t,added);"
+    assert code.count(mixed) == 1
+    code = code.replace(mixed, 'warn("merge history"); ' + mixed)
+    # Dumping a null cell cannot reveal a stale nonzero column tag.
+    dump = "  proc dump_table(t) {"
+    assert code.count(dump) == 1
+    code = code.replace(dump, dump + """
+    var probe_column=0;
+    while probe_column<tab_width[t] {
+      let probe_k=tab_first[t]+probe_column;
+      let probe_start=col_cells[probe_k];
+      var probe_row=0;
+      while probe_row<tab_rows[t] && cl[probe_start+probe_row]<0 { probe_row=probe_row+1; }
+      if probe_row==tab_rows[t] && col_tag[probe_k]!=0 { fail("stale history type"); }
+      probe_column=probe_column+1;
+    }""")
+    if cells is not None:
+        code = code.replace(marker, f"    cells_used=len(cv)-{cells};\n" + marker)
     source = root/"count.kn"
     source.write_text(code.replace(marker, marker + """
     if is(want,n,"messages") { warn("read messages"); }
@@ -45,7 +64,7 @@ def counts(root):
     def command(*args, data=b""):
         result = subprocess.run([tool, store, *args], input=data, capture_output=True, timeout=10)
         assert result.returncode == 0, (args, result)
-        loads = [line for line in result.stderr.splitlines() if line != b'extend history']
+        loads = [line for line in result.stderr.splitlines() if line not in (b'extend history', b'merge history')]
         assert loads.count(b"read messages") == 1 and loads.count(b"read threads") == 1, (args, loads)
         turns = loads.count(b"read turns")
         if args[0] in ("begin", "finish", "check-links"):
@@ -66,6 +85,7 @@ def counts(root):
     command("check-links")
     print("reuse: ten commands, threads and messages read once, single turn decode at begin and finish")
     tails(store, tool)
+    exact_capacity(root, store)
 
 
 def tail_row(name, i, revised=False):
@@ -75,6 +95,48 @@ def tail_row(name, i, revised=False):
     if name == "reply_turns":
         return (i, f"{i:032x}", 1, i * 2, i * 2 + 1 if revised else None, int(revised), 0)
     return (i, f"{i:032x}", "a" * 32, 0, 1, 1, i, "b" * 64, "", "c" * 64, i, text, f"{i:032x}")
+
+
+def mixed_cases(name, keys, put):
+    def drop(key):
+        return Delete(name, (key,))
+
+    # Alternate left and right shifts within a column for each final
+    # stride. The edge keys and the only non-null value can disappear.
+    left = [drop(2), put(3), put(5), drop(10), drop(12), put(21)]
+    right = [put(1), drop(6), drop(8), put(13), put(15), drop(20)]
+    for moves in (left, right):
+        for end in ([], [put(99)], [drop(30)]):
+            yield [moves + end]
+    yield [[drop(i) for i in reversed(keys)]]
+    yield [[put(i) for i in keys]]
+    yield [[put(1, True), drop(2)], [drop(1), put(2), put(2, True)], [drop(2)]]
+    yield [[drop(10), put(10), drop(10)], [put(10, True), drop(14), put(14)]]
+    yield [[put(1), drop(32), put(33)], [drop(1), drop(33), put(32)]]
+    for seed in range(64):
+        rng = Random(seed)
+        changes = [[drop(2)]]
+        for _ in range(rng.randint(1, 5)):
+            chunk = []
+            for _ in range(rng.randint(1, 36)):
+                key = rng.randint(1, keys[-1] + 8)
+                chunk.append(drop(key) if rng.randrange(2) else put(key, bool(rng.randrange(2))))
+            changes.append(chunk)
+        yield changes
+
+
+def compare_history(store, tool, name, base, changes, append, tail=b""):
+    log = store / "log.ktl"
+    data = MAGIC + b"".join(record(ops) for ops in changes) + tail
+    log.write_bytes(data)
+    result = subprocess.run([tool, store, "table", name, "1"], capture_output=True, timeout=5)
+    general = run(store, "table", name, "1")
+    assert result.returncode == general.returncode == 0, (name, result.stderr, general.stderr)
+    assert (b"extend history" in result.stderr) == (append and bool(base.rows))
+    assert (b"merge history" in result.stderr) == (not append and bool(base.rows))
+    assert result.stdout == general.stdout
+    expected = apply({name: base}, changes, {name: 1})[name]
+    assert parse(result.stdout.decode()) == expected and log.read_bytes() == data
 
 
 def tails(store, tool):
@@ -101,22 +163,46 @@ def tails(store, tool):
                 ([[put(last)], [put(1), Delete(name, (2,))]], False),
             )
             for changes, append in cases:
-                data = MAGIC + b"".join(record(ops) for ops in changes)
-                log.write_bytes(data)
-                result = subprocess.run([tool, store, "table", name, "1"], capture_output=True, timeout=5)
-                general = run(store, "table", name, "1")
-                assert result.returncode == general.returncode == 0, (name, result.stderr, general.stderr)
-                assert (b"extend history" in result.stderr) == (append and size > 0)
-                assert result.stdout == general.stdout
-                expected = apply({name: base}, changes, {name: 1})[name]
-                assert parse(result.stdout.decode()) == expected and log.read_bytes() == data
+                compare_history(store, tool, name, base, changes, append)
                 count += 1
-        # A fast append still has to validate the order of the entire base.
+        keys = tuple(range(2, 33, 2))
+        base = Table(cols, tuple(tail_row(name, i, i == 2) for i in keys))
+        path.write_bytes(encode(base))
+        for index, changes in enumerate(mixed_cases(name, keys, put)):
+            tail = record([put(1, True)])[:-1] if index % 3 == 0 else b""
+            compare_history(store, tool, name, base, changes, False, tail)
+            count += 1
+        # Both paths still have to validate the order of the entire base.
         path.write_bytes(encode(Table(cols, (tail_row(name, 2), tail_row(name, 1)))))
-        log.write_bytes(MAGIC + record([put(3)]))
-        bad = subprocess.run([tool, store, "table", name, "1"], capture_output=True, timeout=5)
-        assert bad.returncode == 2 and b"not in key order" in bad.stderr and not bad.stdout
-    print(f"reuse: {count} growing and replaced tables matched general replay and Python, bad bases refused")
+        for change in (put(3), put(1), Delete(name, (2,))):
+            log.write_bytes(MAGIC + record([change]))
+            bad = subprocess.run([tool, store, "table", name, "1"], capture_output=True, timeout=5)
+            assert bad.returncode == 2 and b"not in key order" in bad.stderr and not bad.stdout
+    print(f"reuse: {count} appended and mixed histories matched general replay and Python, bad bases refused")
+
+
+def exact_capacity(root, store):
+    # Leave precisely 32 message rows at the far end of the real slab.
+    tool = instrument(root, cells=32 * 5)
+    name = "messages"
+    path = store / "messages.ktb"
+    cols = decode(path.read_bytes()).columns
+    base = Table(cols, tuple(tail_row(name, i) for i in range(2, 64, 2)))
+    data = encode(base)
+    path.write_bytes(data)
+    edit = Put(name, 1, tail_row(name, 2, True))
+    extra = Put(name, 1, tail_row(name, 3))
+    last = Put(name, 1, tail_row(name, 63))
+    compare_history(store, tool, name, base, [[edit, extra]], False)
+    changes = [edit, extra, last]
+    log = store / "log.ktl"
+    frame = MAGIC + record(changes)
+    log.write_bytes(frame)
+    bad = subprocess.run([tool, store, "table", name, "1"], capture_output=True, timeout=5)
+    assert bad.returncode == 2 and not bad.stdout and b"ktl: tables exceed reader capacity" in bad.stderr
+    assert log.read_bytes() == frame and path.read_bytes() == data
+    compare_history(store, tool, name, base, [changes, [Delete(name, (16,))]], False)
+    print("reuse: exact cell budget, one row over and a final delete restoring capacity")
 
 
 def large_history(root, importer):

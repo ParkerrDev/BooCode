@@ -8,7 +8,7 @@ import sys
 import tempfile
 from time import monotonic_ns
 
-from history_test import prepare
+from history_test import edited, prepare
 from handoff import (MAGIC, PAIRED, ROOT, accepted, image, interrupt, parse, read,
                      release, success, window)
 from measure_format import order
@@ -77,8 +77,10 @@ def verify(root, store, before, address):
     assert success(result) == b"ok\n"
 
 
-def compare(work, roots, importer, starts, label, size, replay):
-    base, address, peer, _ = prepare(work, importer, size, replay)
+def compare(work, roots, importer, starts, label, size, replay, mixed):
+    base, address, peer, ticket = prepare(work, importer, size, replay)
+    if mixed:
+        address = edited(base, ticket)
     before = image(base)
     print(f"table {label} {{")
     print("sample first_side", *(f"{s}_{k}_ns" for s in ("earlier", "current") for k in COLUMNS))
@@ -95,8 +97,8 @@ def compare(work, roots, importer, starts, label, size, replay):
 
 
 def main():
-    if len(sys.argv) != 5:
-        raise SystemExit("usage: measure_watcher.py CURRENT SLOP_TREE IMPORTER EARLIER")
+    if sys.argv[5:] not in ([], ["--mixed"]) or len(sys.argv) < 5:
+        raise SystemExit("usage: measure_watcher.py CURRENT SLOP_TREE IMPORTER EARLIER [--mixed]")
     roots = (Path(sys.argv[4]).resolve(), ROOT.resolve())
     importer = Path(sys.argv[3]).resolve()
     print("table executables {\nbuild sha256 bytes")
@@ -109,7 +111,7 @@ def main():
     starts = order(True)
     for label, size, replay in (("short", 32, 0), ("large", 16384, 0), ("replayed", 8192, 4096)):
         with tempfile.TemporaryDirectory() as directory:
-            compare(Path(directory), roots, importer, starts, label, size, replay)
+            compare(Path(directory), roots, importer, starts, label, size, replay, bool(sys.argv[5:]))
 
 
 if __name__ == "__main__":

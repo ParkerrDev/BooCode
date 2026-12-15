@@ -10,7 +10,7 @@ import tempfile
 from handoff import (MAGIC, PAIRED, ROOT, accepted, decode, fixture, image, interrupt,
                      launch_store, parse, read, refused, release, resolve, run, success,
                      target, watch, window)
-from forms.log import Put, record
+from forms.log import Delete, Put, record
 
 NAMES = ("messages", "reply_turns", "turn_issues", "send_tickets")
 
@@ -94,27 +94,63 @@ print('{{"type":"result","subtype":"success","result":"final"}}')
     return store, address, peer, next(history(start, 1, workspace, route.decode()))[-1]
 
 
+def edited(store, row):
+    # Exercise real prompt revision history and old-key replay in all
+    # three tables. A discarded temporary message must stay absent.
+    prompt = row[10]
+    success(run(store, "edit", str(prompt), data=b"updated first message"))
+    success(run(store, "undo", str(prompt)))
+    success(run(store, "redo", str(prompt)))
+    work = Put("reply_turns", 1, (1, row[-1], 61, prompt, prompt + 1, 9, 0))
+    transient = Put("messages", 1, (prompt + 900000, 61, "assistant", "temporary", None))
+    with (store / "log.ktl").open("ab") as log:
+        log.write(record([work, transient]))
+        log.write(record([Put("send_tickets", 1, row), Delete("messages", (transient.row[0],))]))
+    assert success(run(store, "check-links")) == b"ok\n"
+    return target(store, rust=False)
+
+
+def overflow(work, importer, store, launch):
+    # Even a single copy of these linked tables exceeds the real cell
+    # budget. Keep the extra messages on a different thread.
+    path = work / "extra.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("ATTACH DATABASE ? AS source", (str(work / "rows.db"),))
+        db.executescript("""
+            CREATE TABLE large(id INTEGER PRIMARY KEY, thread, role, body, source);
+            INSERT INTO large SELECT * FROM source.sample_messages;
+            INSERT INTO large SELECT id+600000,2,'assistant','other',NULL FROM source.sample_messages;
+        """)
+    output = work / "extra"
+    success(subprocess.run([importer, path, output], capture_output=True, timeout=90))
+    table = store / "messages.ktb"
+    backup = work / "original.ktb"
+    original = image(store)
+    table.replace(backup)
+    try:
+        (output / "large.ktb").replace(table)
+        refused(launch_store(store, launch), b"exceed reader capacity")
+        assert image(store) == original
+    finally:
+        backup.replace(table)
+
+
 def capacity(work, importer):
-    store, address, peer, row = prepare(work, importer, 160000)
+    store, _, peer, row = prepare(work, importer, 160000)
+    address = edited(store, row)
     with window(store, address) as w:
         launch, query = release(w)
         interrupt(w)
-    # Touching a base ticket forces general replay. The second full
-    # image cannot fit, so refuse before issuing a provider request.
-    log = store / "log.ktl"
-    original = image(store)
-    overflow = original + record([Put("send_tickets", 1, row)])
-    log.write_bytes(overflow)
-    refused(launch_store(store, launch), b"exceed reader capacity")
-    assert image(store) == overflow
-    log.write_bytes(original)
+    overflow(work, importer, store, launch)
+    before = image(store)
     result = watch(store, launch, peer)
     announce, answer = success(result).split(b"\n", 1)
     _, thread, turn, mode = announce.split()
     reply, = parse(answer.decode()).rows
     assert (thread, mode) == (b"61", b"0") and reply[:2] == (61, turn.decode()) and reply[3] == "idle"
     saved = image(store)
-    first, second = read(saved).transactions
+    assert saved.startswith(before)
+    first, second = read(MAGIC + saved[len(before):]).transactions
     assert sum(op.table == "send_tickets" for op in first) == 1
     assert [op.row for op in second if op.table == "messages"] == [
         (reply[2], 61, "assistant", "final", None)]
@@ -124,7 +160,7 @@ def capacity(work, importer):
         w.call("settle", "reconciled", proof)
     refused(launch_store(store, launch), b"already decided")
     assert image(store) == saved and success(run(store, "check-links")) == b"ok\n"
-    print("ledger: capacity refusal, 160000 prior tickets, accepted once, exact reply and settlement")
+    print("ledger: capacity refusal, 160000 prior tickets after edit, undo and redo, accepted once, exact reply and settlement")
     address = target(store, turn=turn.decode(), rust=False)
     with window(store, address) as w:
         launch, query = release(w)
