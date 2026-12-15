@@ -4825,6 +4825,78 @@ use and measure the extra work. Remote filesystems, physical power
 loss, live workspace migration and ARM64 file writes remain open.
 The audit still lists four verified rows, 37 partial and one stale.
 
+### Native Slop compaction and stored values, December 15
+
+At `c6402b5`, compaction accepted all 144 placements of invalid
+values in a disposable workspace. At `5ce57eca6ac4ac764fd2700e3bcf107381f3ed26`
+the [Slop store](../kern/store/store.kn) checks the original rows of
+changed tables and every committed Put before replay and publication.
+A bad value stops compaction with status 2. The tables and log remain
+available for inspection and recovery.
+
+The [recovery tests](../kern/store/recovery.py) classify rows using the
+table declarations in [schema.sql](../src/schema.sql) with triggers and
+foreign keys excluded. They cover 11 tables in addition to existing
+pane tests. All 38 valid boundary cases survived compaction and a
+second rewrite. All 48 incorrect rows failed in three placements each.
+These were a bad final Put, a Put hidden by a good replacement and
+a bad original row with a good replacement. Every rejection retained
+the original table and log bytes and inodes. A separate case used
+repeated dictionary entries and a bad final literal with identical
+byte length. Text limits count scalars, including combining marks.
+
+A deliberately incorrect build compacted a row with 100,000,001
+first-request tokens. The SQLite comparison detected it. Both
+`kern/store/check` and `kern/store/check --opt` passed along with
+`kern/branch/check` and `kern/projects/check`. The branch checks
+included 69 persistent calls, 18 separate schema compactions and 76
+interrupted replacements. Project tests covered 321 torn prefixes,
+competing initializers and restart. The private inventory and
+ShellCheck passed.
+
+The published Slop revision was
+`c849f938f175eb92b5a302765e7ed7623c3f8cee`. The same store built
+through `./slop` and its `./kern` alias had SHA-256
+`f98c2338aa3e8d22f0b4a99a3d08b08bd2dfc4a25ea47ac0b5a17d8bb5824569`
+with optimization enabled. Public source and website work stayed
+separate.
+
+#### Cost of compaction
+
+The [driver](../kern/store/measure_values.py) times one optimized
+native process including its file and directory syncs. It restores
+identical inputs and compares the changed images and clean log after
+each run. [Run 1](compact-values-1.kn) and [run 2](compact-values-2.kn)
+each used four warmup pairs and 32 alternating measured pairs against
+`c6402b5` per workload on local disk. Times are milliseconds. The
+last column gives the median of current minus earlier time for each pair.
+The p95 columns use nearest rank.
+
+| Workload | Run | Earlier median | Current median | Earlier p95 | Current p95 | Paired change |
+| --- | --- | --- | --- | --- | --- | --- |
+| Frozen revision log | 1 | 20.942 | 20.053 | 23.154 | 26.045 | -0.423 |
+| Frozen revision log | 2 | 20.937 | 20.569 | 24.966 | 22.098 | -0.440 |
+| 32,768 messages | 1 | 17.128 | 16.889 | 22.980 | 23.490 | -0.268 |
+| 32,768 messages | 2 | 15.428 | 15.537 | 20.886 | 21.493 | -0.240 |
+| 20,000 usage rows | 1 | 12.311 | 12.878 | 17.712 | 18.687 | 0.934 |
+| 20,000 usage rows | 2 | 11.844 | 13.177 | 17.638 | 20.404 | 1.147 |
+| 4,096 repeated effort labels | 1 | 8.020 | 7.823 | 11.220 | 10.320 | -0.162 |
+| 4,096 repeated effort labels | 2 | 6.756 | 6.857 | 9.215 | 9.304 | -0.017 |
+
+Checking all six nullable usage counters cost time in both runs.
+Message p95 also rose twice. The other small differences varied with
+the workload and shared machine. These measurements cover compaction
+only. They do not establish a product-wide performance advantage.
+
+The low-level log writer and generic replay tests permit type-correct
+rows outside the application's domain. Unchanged tables and ordinary
+reads retain their previous checks. Cross-table references, uniqueness,
+full validation before other application writes, physical power loss
+and ARM64 publication remain open. Next, exercise damaged native rows
+in application workflows before writing and verify that every failure
+preserves the original files. A2, G13-recovery and F3 remain partial.
+The goal audit lists four verified rows, 37 partial and one stale.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
