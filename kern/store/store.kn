@@ -321,12 +321,16 @@ task(1) {
   var locked_messages;
   var locked_work;
   var locked_tickets;
+  var blob_batch;
+  var blob_first;
+  var blob_until;
   # Only a reader of attachment metadata can keep a file position.
   # Names, sizes, log values and the other six columns stay in arena.
   buf blob_page[65536];
   buf blob_a[8192];
   buf blob_b[8192];
   var blob_pin;
+  var blob_path_n;
   var blob_fd;
   var blob_end;
   var blob_at;
@@ -340,6 +344,7 @@ task(1) {
   var log_size;
   var log_valid;
 
+  words dump_pairs[256];
   buf staging[4352];
   words info[10];
   words table_op[64];
@@ -1594,7 +1599,7 @@ task(1) {
   }
   # Large attachment images end in a binary dictionary. Verify every
   # byte but keep only the positions and lengths of its literals. This
-  # path is private to the link audit and attachment-aware views.
+  # includes raw inspection when content is not part of the key.
   # Eight byte slices of the same IEEE CRC as the regular KTB1
   # decoder. Build once on the first streamed image.
   proc blob_slices() {
@@ -1666,7 +1671,7 @@ task(1) {
   # comparison decides equality, including the empty literal.
   proc blob_open(offset) {
     var at=offset;
-    try let fd=open(path,dir_n+16) else { fail("ktb: cannot reopen attachment table"); }
+    try let fd=open(path,blob_path_n) else { fail("ktb: cannot reopen attachment table"); }
     while at>0 {
       var n=at;
       if n>len(blob_a) { n=len(blob_a); }
@@ -1725,7 +1730,10 @@ task(1) {
       blob_at=blob_at+1;
       left_=left_-1;
     }
-    let bucket=i64(bit(h,u64(size-1)));
+    # Sequential names and counters often differ only in the high bytes
+    # of the last word. Mix both halves before selecting a bucket.
+    let mixed=wrap_mul(bxor(h,shr(h,32)),11400714819323198485u);
+    let bucket=i64(bit(shr(mixed,32),u64(size-1)));
     let stamp=i64(shr(h,33));
     var e=hash_head[bucket]-1;
     while e>=0 {
@@ -1789,6 +1797,7 @@ task(1) {
   }
 
   proc blob_table(n,blob_prefix_n) {
+    blob_path_n=n;
     try let fd=open(path,n) else { fail("ktb: cannot open a table file"); }
     blob_fd=fd;
     let start=arena_used;
@@ -1834,12 +1843,20 @@ task(1) {
     return t;
   }
 
-  proc attachment_base(retain) {
+  # Raw inspection also accepts unrelated tables. Return -1 to use its
+  # ordinary decoder unless this file needs the attachment reader.
+  proc attachment_base(length,retain,detect) {
     if retain!=0 && blob_pin>0 { close(blob_pin-1); blob_pin=0; }
-    let length=put(path,dir_n,"/attachments.ktb");
-    try meta(path,length,0,blob_info) else { fail("ktb: cannot open a table file"); }
+    try meta(path,length,0,blob_info) else {
+      if detect!=0 { return -1; }
+      fail("ktb: cannot open a table file");
+    }
     let size=blob_info[4];
-    if size<1048576 && size<len(arena)-arena_used { return load(length); }
+    if size<1048576 && size<len(arena)-arena_used {
+      if detect!=0 { return -1; }
+      return load(length);
+    }
+    if detect!=0 && bit(blob_info[0],61440)!=32768 { return -1; }
     if size<13 || size>4294967295 || bit(blob_info[0],61440)!=32768 {
       fail("ktb: invalid attachment table size");
     }
@@ -1847,7 +1864,10 @@ task(1) {
     format_fd=header; format_used=0; format_end=0; format_left=size;
     let issue=format_layout(66,7,put(format_names,0,"IITTTIB id message source name mime bytes content"));
     close(header);
-    if issue!=0 { fail("ktb: invalid attachment layout"); }
+    if issue!=0 {
+      if detect!=0 { return -1; }
+      fail("ktb: invalid attachment layout");
+    }
     if format_page[format_used-1]==0 { return load(length); }
     let blob_prefix_n=size-format_left-(format_end-format_used);
     blob_size=size-4;
@@ -1857,7 +1877,7 @@ task(1) {
   }
 
   proc attachment_index(n,retain) {
-    return apply_image(attachment_base(retain),n,1,1);
+    return apply_image(attachment_base(put(path,dir_n,"/attachments.ktb"),retain,0),n,1,1);
   }
 
   # A pinned descriptor follows the snapshot through a compaction
@@ -1885,6 +1905,23 @@ task(1) {
     return i64(shr(h,33));
   }
 
+  # After dictionary validation, blob_b is free for a window on the
+  # pinned file. Only a single inspection or compaction may share it.
+  proc blob_window(off,n) {
+    if off<blob_first || off+n>blob_until {
+      let source=blob_position(off);
+      var got=0;
+      while got<n {
+        let more=read(source,blob_b,got,len(blob_b)-got);
+        if more==0 { fail("store: attachment truncated"); }
+        got=got+more;
+      }
+      blob_first=off;
+      blob_until=off+got;
+    }
+    return off-blob_first;
+  }
+
   proc attachment_fetch(a) {
     if cl[a]<0 || cv[a]>=0 { return 0; }
     if blob_pin==0 || cl[a]>16777216 || cl[a]>len(arena)-arena_used {
@@ -1892,14 +1929,19 @@ task(1) {
     }
     let handle=0-cv[a];
     let off=bit(handle,4294967295);
-    let fd=blob_position(off);
     let start=arena_used;
     let end=start+cl[a];
-    var j=start;
-    while j<end {
-      let got=read(fd,arena,j,end-j);
-      if got==0 { fail("store: attachment truncated"); }
-      j=j+got;
+    if blob_batch==1 && cl[a]<=len(blob_b) {
+      let at=blob_window(off,cl[a]);
+      copybytes(arena,start,blob_b,at,cl[a]);
+    } else {
+      let fd=blob_position(off);
+      var j=start;
+      while j<end {
+        let got=read(fd,arena,j,end-j);
+        if got==0 { fail("store: attachment truncated"); }
+        j=j+got;
+      }
     }
     if blob_memory_stamp(start,cl[a])!=shr(handle,32) { fail("store: attachment changed"); }
     cv[a]=start;
@@ -2264,6 +2306,27 @@ task(1) {
     return 0;
   }
 
+  # Both output paths consume whole words except at the literal tail.
+  proc blob_chunk(source,take,seed:u64):u64 {
+    var h=seed;
+    var got=0;
+    while got<take {
+      let more=read(source,blob_a,got,take-got);
+      if more==0 { fail("store: attachment truncated"); }
+      got=got+more;
+    }
+    var j=0;
+    while j+8<=take {
+      h=wrap_mul(bxor(h,load64(blob_a,j)),1099511628211u);
+      j=j+8;
+    }
+    while j<take {
+      h=wrap_mul(bxor(h,u64(blob_a[j])),1099511628211u);
+      j=j+1;
+    }
+    return h;
+  }
+
   # The input descriptor pins the file whose literals passed the CRC
   # and dictionary checks. Check each fingerprint again as we copy.
   proc blob_copy(fd,handle,n) {
@@ -2274,22 +2337,8 @@ task(1) {
     while left_>0 {
       var take=left_;
       if take>len(blob_a) { take=len(blob_a); }
-      var got=0;
-      while got<take {
-        let more=read(source,blob_a,got,take-got);
-        if more==0 { fail("store: attachment truncated"); }
-        got=got+more;
-      }
+      h=blob_chunk(source,take,h);
       var j=0;
-      while j+8<=take {
-        h=wrap_mul(bxor(h,load64(blob_a,j)),1099511628211u);
-        j=j+8;
-      }
-      while j<take {
-        h=wrap_mul(bxor(h,u64(blob_a[j])),1099511628211u);
-        j=j+1;
-      }
-      j=0;
       while j<take {
         if blob_end==len(blob_page) { blob_flush(fd); }
         var part=take-j;
@@ -2304,7 +2353,33 @@ task(1) {
     return 0;
   }
 
+  proc blob_begin_batch() {
+    blob_batch=1;
+    blob_first=0;
+    blob_until=0;
+    return 0;
+  }
+
+  # Borrow existing space for one small file. Full arenas and larger
+  # files always use the chunk reader without allocating a selection.
+  proc blob_borrow(a) {
+    let original=cv[a];
+    if original<0 && cl[a]<=len(blob_b) && cl[a]<=len(arena)-arena_used {
+      attachment_fetch(a);
+    }
+    return original;
+  }
+
+  proc blob_release(a,original) {
+    if original<0 && cv[a]>=0 {
+      arena_used=cv[a];
+      cv[a]=original;
+    }
+    return 0;
+  }
+
   proc blob_output(fd,t) {
+    blob_begin_batch();
     blob_slices();
     blob_crc=4294967295u;
     blob_end=0;
@@ -2321,8 +2396,10 @@ task(1) {
         p=p+1;
         blob_emit(fd,token,p-token);
         if bit(arena[token],1)==0 {
+          let original=blob_borrow(a);
           if cv[a]<0 { blob_copy(fd,0-cv[a],cl[a]); }
           else { blob_emit(fd,cv[a],cl[a]); }
+          blob_release(a,original);
         }
       }
       a=a+1;
@@ -2354,7 +2431,7 @@ task(1) {
     if regular(n)==0 { fail("store: missing compaction table"); }
     let before=arena_used;
     var base=0;
-    if blobs!=0 { base=attachment_base(1); }
+    if blobs!=0 { base=attachment_base(n,1,0); }
     else { base=load(n); }
     let t=typed_layout(base,columns,integers,blobs);
     let size=arena_used-before;
@@ -4193,8 +4270,57 @@ task(1) {
     return 0;
   }
 
+  # Two input bytes make one little-endian word of lowercase digits.
+  # A complete input chunk always fits in an empty output buffer.
+  proc dump_hex(n) {
+    room(2*n);
+    var i=0;
+    var j=out_n;
+    while i+2<=n {
+      store32(out,j,dump_pairs[blob_a[i]]+shl(dump_pairs[blob_a[i+1]],16));
+      j=j+4;
+      i=i+2;
+    }
+    if i<n {
+      out[j]=hex(blob_a[i]/16);
+      out[j+1]=hex(blob_a[i]%16);
+    }
+    out_n=out_n+2*n;
+    return 0;
+  }
+
+  proc dump_bytes(a) {
+    let original=blob_borrow(a);
+    let off=cv[a];
+    let n=cl[a];
+    if dump_pairs[0]==0 {
+      var d=0;
+      while d<256 {
+        dump_pairs[d]=hex(d/16)+256*hex(d%16);
+        d=d+1;
+      }
+    }
+    emit(48); emit(120);
+    var fd=0;
+    var h=14695981039346656037u;
+    if off<0 { fd=blob_position(bit(0-off,4294967295)); }
+    var i=0;
+    while i<n {
+      var take=n-i;
+      if take>len(blob_a) { take=len(blob_a); }
+      if off<0 { h=blob_chunk(fd,take,h); }
+      else { copybytes(blob_a,0,arena,off+i,take); }
+      dump_hex(take);
+      i=i+take;
+    }
+    blob_release(a,original);
+    if off<0 && i64(shr(h,33))!=shr(0-off,32) { fail("store: attachment changed"); }
+    return 0;
+  }
+
   # Print table t as a Kern table body.
   proc dump_table(t) {
+    blob_begin_batch();
     var c=0;
     while c<tab_width[t] {
       let k=tab_first[t]+c;
@@ -4217,15 +4343,7 @@ task(1) {
         } else {
           if col_tag[k]==1 { emit_int(cv[at]); }
           if col_tag[k]==2 { emit_text(cv[at],cl[at]); }
-          if col_tag[k]==6 {
-            attachment_fetch(at);
-            emit(48); emit(120);
-            var i=0;
-            while i<cl[at] {
-              emit(hex(arena[cv[at]+i]/16)); emit(hex(arena[cv[at]+i]%16));
-              i=i+1;
-            }
-          }
+          if col_tag[k]==6 { dump_bytes(at); }
           if col_tag[k]==7 {
             emit(102);
             var s=60;
@@ -4246,6 +4364,8 @@ task(1) {
   # Print one KTB1 file (full path in argument 3) as a Kern table body.
   proc dump_cmd() {
     try let n=arg(3,path) else { fail("store: path too long"); }
+    let t=attachment_base(n,1,1);
+    if t>=0 { return dump_table(t); }
     return dump_table(load(n));
   }
 
@@ -4254,6 +4374,10 @@ task(1) {
   proc table_cmd(k) {
     if k<1 || k>64 { fail("store: key count out of range"); }
     try let n=arg(3,want) else { fail("store: table name too long"); }
+    if k==1 && is(want,n,"attachments") {
+      let t=attachment_base(put(path,dir_n,"/attachments.ktb"),1,1);
+      if t>=0 { return dump_table(apply_image(t,n,k,0)); }
+    }
     return dump_table(keyed_table(n,k,0));
   }
 

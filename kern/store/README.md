@@ -279,8 +279,8 @@ window can appear when returning to the conversation.
 
 #### Reading large attachment histories
 
-The relationship audit, terminal, branch planner and retry paths
-can read an attachment table larger than the store's 160 MiB arena.
+The relationship audit, terminal, branch planner, retry and inspection
+commands can read an attachment table larger than the store's 160 MiB arena.
 For images from 1 MiB through 4,294,967,295 bytes with a binary content
 column, the reader retains the six metadata columns and any presence
 bitmap. It reads the binary dictionary in 64 KiB pages. The ordinary
@@ -303,9 +303,9 @@ Writers must honor the workspace lock and replace complete images.
 The short fingerprint checks consistency. It cannot authenticate data.
 
 Metadata, the log and pending transactions still need to fit in memory.
-The 16 MiB selection and transaction limits still apply. Raw dumps
-still use full images. A successful send does not imply that a large
-file history can be copied into one transaction.
+The 16 MiB selection and transaction limits still apply. A successful
+send does not imply that a large file history can be copied into one
+transaction.
 
 The [large file tests](../send/attachment_test.py) run in
 `bin/guard kern/send/check --rust`. The
@@ -329,6 +329,46 @@ for run in 1 2; do
   bin/guard "${driver[@]}" > "$work/attachment-$run.kn"
 done
 bin/guard "${driver[@]}" --resident > "$work/resident.kn"
+```
+
+#### Inspecting large attachments
+
+Use `store DIR table attachments 1` for the locked workspace with the
+committed changes applied. Use `store DIR dump PATH` for a standalone
+KTB1 file at any path. The second command ignores the log and takes no
+workspace lock. Inspect a stable file or a copy.
+
+Both commands validate the complete image before writing the header.
+Binary content prints as `0x` followed by two lowercase digits per byte.
+Empty content prints as `0x` and a missing value as `~`. Repeated files
+print in full on each row. Keep the output private and allow for its
+expanded size. Check for a successful exit before consuming a saved
+dump. An I/O error or an in-place change detected during the second
+read can leave partial output.
+
+The reader recognizes the seven attachment columns in order. Its
+second pass reads up to 8 KiB at a time from the pinned file and
+rechecks each literal's fingerprint. Raw inspection streams files
+independently of the selection limit. Other schemas and composite
+keys still require a full image in the arena.
+
+The [inspection tests](inspect_test.py) run at the exact 160 MiB
+arena size during `kern/store/check`. To check the largest supported
+image and compare thousands of small files with an earlier build,
+run these commands on Linux from the private repository root.
+Set `TMPDIR` to a private, disk-backed directory. The limit test
+creates a sparse file and checks all the output through a pipe.
+
+```sh
+source kern/env.sh
+export STORE_TMP="$(mktemp -d "$TMPDIR/inspection.XXXXXXXX")"
+export PYTHONPATH="$SLOP_TREE${PYTHONPATH:+:$PYTHONPATH}"
+git show d83f2b3:kern/store/store.kn > "$STORE_TMP/earlier.kn"
+args=(--opt --io --files --include "$SLOP_TREE")
+bin/guard "$SLOP" build "$STORE_TMP/earlier.kn" "${args[@]}" -o "$STORE_TMP/earlier"
+bin/guard "$SLOP" build kern/store/store.kn "${args[@]}" -o "$STORE_TMP/current"
+bin/guard timeout 180s python3 -B kern/store/inspect_test.py "$STORE_TMP/current" --limit
+bin/guard python3 -B kern/store/measure_inspection.py "$STORE_TMP/earlier" "$STORE_TMP/current"
 ```
 
 #### Compacting changed attachments

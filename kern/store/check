@@ -20,6 +20,7 @@ STORE_TMP="$build" python3 -B "$here/relations_test.py" "$build/store" "$KERN_TR
 STORE_TMP="$build" python3 -B "$here/reuse_test.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/compare.py" "$build/store" "$here/reference"
 STORE_TMP="$build" python3 -B "$here/replay.py" "$build/store" "$KERN_TREE"
+STORE_TMP="$build" PYTHONPATH="$KERN_TREE${PYTHONPATH:+:$PYTHONPATH}" timeout 90s python3 -B "$here/inspect_test.py" "$build/store"
 STORE_TMP="$build" python3 -B "$here/writes.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/revisions.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/compact.py" "$build/store" "$KERN_TREE"
