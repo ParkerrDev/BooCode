@@ -2211,6 +2211,75 @@ pending handoffs in several panes. They still revalidate the source
 separately from the opening read. Live sign-in and provider execution
 remain separate checks.
 
+### Terminal recovery after a provider handoff, December 14
+
+Private `eece8798f65c1163ad3edbe306243988aa5b8c09` checks pending
+handoffs while restoring the opening panes. The [session](../kern/recovery/README.md#terminal-handoff-queries)
+returns one bit per candidate. Opening Providers rechecks availability.
+Only Ctrl+Y in that list requests the source text for copying. An
+independently opened editor still loads its own draft. The terminal
+holds the workspace read lock from the final check through the private
+save acknowledgement and releases it before the next key.
+
+On strixy I compared `a8c0b5b` and the new build after four provider
+changes committed before the private copy. Each [benchmark](../kern/terminal/README.md#measure-terminal-handoff-recovery)
+used three warmup pairs and 20 timed pairs in alternating order.
+Medians in milliseconds include both process starts and reading the
+first complete frame. They exclude emulator painting and shutdown.
+Every pair produced identical frames and preserved the editor snapshot
+and workspace log.
+
+| Bytes per original draft | Unrelated draft bytes | Visible panes | Previous ms | Current ms | Previous session bytes written | Current bytes written |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1,048,576 | 1 | 8.349 | 5.010 | 29 | 31 |
+| 0 | 1,048,576 | 2 | 11.776 | 5.023 | 38 | 31 |
+| 0 | 1,048,576 | 4 | 19.319 | 5.229 | 56 | 31 |
+| 128 | 0 | 1 | 1.502 | 1.447 | 178 | 31 |
+| 128 | 0 | 2 | 1.602 | 1.421 | 336 | 31 |
+| 128 | 0 | 4 | 1.602 | 1.506 | 652 | 32 |
+| 131,072 | 1,048,576 | 1 | 12.375 | 7.096 | 131,131 | 31 |
+| 131,072 | 1,048,576 | 2 | 17.904 | 6.992 | 262,242 | 31 |
+| 131,072 | 1,048,576 | 4 | 30.209 | 7.211 | 524,464 | 32 |
+
+For four maximum-size sources the session read 1,573,546 bytes, down
+from 7,865,942, including protocol overhead for a 1,573,091-byte file.
+A clean replay from the archived baseline measured 28.619 and 7.192 ms
+with the same byte counts. A single absent source costs two extra
+response bytes. The terminal executable grew by 1,752 bytes and the
+session by 3,196. Tiny timings are sensitive to scheduling. This
+comparison gives no evidence of a lead over another product.
+
+Both builds used published Slop `5d68251a6b57d13545c7948e4613058eba742356`.
+The compiler, native runtime, forms, Rune and text inputs matched
+`17a8048`. The later compiler change at `b700700` affects WebAssembly.
+Building through `./slop` and `./kern` produced identical desktop
+renderers, face packs, pickers and all nine terminal executables.
+The two clients use the same session binary.
+
+* `bin/guard kern/terminal/check --rust` passed all 14 suites. A
+  separate provider replay rejected eight malformed or contradictory
+  replies before the first frame. The copy test checked the exact
+  source and directed selection, unchanged siblings and original, and
+  exclusion of a competing writer through acknowledgement. The previous
+  build failed the read bound. An early unlock mutation let the writer in
+  and failed the lock check.
+* `bin/guard kern/recovery/check --rust` passed seven Rust histories,
+  37 deadlines, mixed offers, private revision conflicts, empty and
+  oversized destinations, interrupted saves and client isolation.
+  `bin/guard kern/desktop/check` passed 17 scenes and 5,010 hit tests.
+  All provider tests used synthetic children. No live accounts,
+  physical power loss or display painting were tested here.
+* The guarded inventory passed for 1,918 files outside Rust. It counts
+  33,622 nonblank Slop lines and 5,659 host lines. The feature audit
+  still has four verified rows, 37 partial and one stale.
+
+A1-T11 remains partial. A saved empty destination blocks a copy.
+Normal clearing removes that row, so the terminal can still suggest
+the original thread's current draft after an intentional clear.
+Next, distinguish that case from interrupted copies with durable
+private evidence while preserving older drafts. Live account and
+Mac sign-in checks also remain open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
