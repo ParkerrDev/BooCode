@@ -18,6 +18,32 @@ checking the recorded inputs, `bin/goal` counts four verified, 37 partial
 and one stale. The tables group many workflows together. They do not
 measure a percentage of effort.
 
+## Rust Rune and BooCode on Apple Silicon, December 15
+
+Private revision `8da9af0` adds [bin/build-quiet](../bin/build-quiet)
+on strixy. One Cargo job runs at idle I/O priority with a quota of one
+logical CPU, a 5 GiB memory pressure threshold, a 6 GiB limit and no swap.
+The first development build took 4 minutes 31 seconds. The cache used
+2.3 GiB with incremental compilation and debug symbols disabled. Cargo
+took 22 seconds to rebuild after the Rust text changes and 0.20 seconds
+with unchanged inputs. Existing build directories were retained.
+
+The [Mac build](apple.md) reused the Apple Silicon release cache. Cargo
+took 2 minutes 50 seconds for the app. Only the Mac package and its
+checks were staged. The installer backed up the previous P3 Code bundle,
+retained the existing browser host and registered BooCode under the
+existing app identifier. Strict signature verification passed for both
+bundles. The installed icon matched the build. The Mac smoke run passed
+the CLI, remote help, Rune layout and terminal paint checks. No GUI
+window, live account or personal workspace was used for verification.
+
+Local checks covered formatting, ShellCheck, repository inventory, CLI
+help, invalid options, Rune layout, terminal painting and synthetic
+provider permission decisions. The Rust prompt now says `boocode
+permission`. The separate Slop replay still expects `tasto permission`
+and needs a fixture refresh by its owner. The full suite was skipped.
+Paired recovery still needs fresh evidence on disposable workspaces.
+
 ## Kern integration, December 14
 
 The [saved goal](goal.md) includes the Kern rewrite on `kern-port`.
