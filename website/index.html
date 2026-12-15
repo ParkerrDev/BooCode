@@ -78,27 +78,25 @@
             </summary>
             <p><strong>Meet Boo.</strong> I named BooCode after my lilac-crowned Amazon. With Actions you can “parrot” a task your agent already figured out.</p>
           </details>
-          <button class="river" data-view="river" aria-label="Enlarge the Amazon river view" type="button" inert>
-            <img src="images/river.webp" alt="Two green parrots flying above a winding river at sunrise" width="1536" height="1024" fetchpriority="low">
-            <svg class="icon" aria-hidden="true"><use href="icons.svg#expand"/></svg>
-          </button>
         </div>
       </div>
-      <div class="try" id="try">
+    </div>
+    <section class="wrap try" id="try">
+      <div>
         <div class="eyebrow">Try an Action</div>
         <h2>New note.<br><em>Same script.</em></h2>
         <p>Try a word counter for release notes. Edit the text or switch notes to run the same script again. Your edits stay in this tab.</p>
-        <div class="sample">
-          <div class="sample-head">
-            <label for="note"><svg class="icon" aria-hidden="true"><use href="icons.svg#file"/></svg>release.md</label>
-            <button id="repeat" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#reset"/></svg>Try another note</button>
-          </div>
-          <textarea id="note" rows="2" maxlength="2000" spellcheck="false" autocomplete="off">Drafts now survive a restart.</textarea>
-          <div><svg class="icon" aria-hidden="true"><use href="icons.svg#bolt"/></svg><output for="note">5 words</output><span>0 model calls</span></div>
-        </div>
         <a href="#how" class="text-link">How it learned this <svg class="icon" aria-hidden="true"><use href="icons.svg#down"/></svg></a>
       </div>
-    </div>
+      <div class="sample">
+        <div class="sample-head">
+          <label for="note"><svg class="icon" aria-hidden="true"><use href="icons.svg#file"/></svg>release.md</label>
+          <button id="repeat" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#reset"/></svg>Try another note</button>
+        </div>
+        <textarea id="note" rows="2" maxlength="2000" spellcheck="false" autocomplete="off">Drafts now survive a restart.</textarea>
+        <div><svg class="icon" aria-hidden="true"><use href="icons.svg#bolt"/></svg><output for="note">5 words</output><span>0 model calls</span></div>
+      </div>
+    </section>
     <div class="wrap keyline">
       <div><svg class="icon" aria-hidden="true"><use href="icons.svg#book"/></svg><strong>Skills</strong> give instructions</div>
       <div><svg class="icon" aria-hidden="true"><use href="icons.svg#connect"/></svg><strong>MCP</strong> connects tools</div>
