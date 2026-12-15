@@ -4516,6 +4516,130 @@ log-only changes with compatible extension tables and active writers.
 The audit still has four verified checks, 37 partial and one stale.
 The port inventory counts 40,013 Slop lines and 6,104 Python host lines.
 
+### New tables and committed changes, December 15
+
+At `c6e4cd4` an older client opened a valid new table, a new name
+appearing only in the log and changes to the width, key or last cell
+type of a committed row. It could allocate an identity, save a layout
+and change both workspaces and the caller pin during draft exchange.
+A separate probe found a complete frame with both checksums intact and
+an unknown cell tag could be lost on a layout save.
+
+At private `8b1d0088f3b75246443c067fd3e739be520a3ce8`, the
+[Slop reader](../kern/store/README.md#opening-an-existing-workspace)
+checks the directory and every committed put and delete. It handles
+87 imported tables and five native tables, including file retry receipts.
+The store retains the checked log for replay under the same lock.
+A new table name, incompatible committed row or unreadable frame with
+valid checksums stops opening with exit 2. Paired sync emits one message
+and returns 78. A partial frame still allows recovery.
+
+#### Checks and corrections
+
+* The [store checks](../kern/store/format_test.py) exercise 132 command
+  and upgrade combinations before and after lock creation. They check
+  424 column names, 1,272 type substitutions, 700 incompatible changes,
+  every prefix of a 39-byte append and 20 upgrades while waiting for
+  the lock. The [probes](../kern/store/schema_cases.py) include a name
+  that collides with the hash of `threads`, an overwritten change, and
+  an unknown tag in both a final and an interior record. Refusals leave
+  the data, directory entries, identity and lock unchanged.
+* The generic [replay test](../kern/store/replay.py) declares its extra
+  tables by name. The first test helper passed those declarations to
+  unrelated stores, breaking store, watcher and send tests. Scoping them
+  to the extra-table fixture fixed those failures. The normal and
+  optimized builds each matched 25 Rust queries and 300 replay seeds.
+  Watch matched 28 outcomes. The branch suite covered 76 interruptions.
+* The first implementation held two copies of a long log on terminal
+  refresh. The [terminal test](../kern/terminal/format_test.py) now
+  opens and reloads 133,120 changes without exceeding the 262,144
+  change limit. Viewer, editor and configured delivery refusals precede
+  terminal takeover and private state creation. The [desktop test](../kern/desktop/project_test.py)
+  covers viewing, editing and diagnosis without opening a GUI.
+* On both workspaces the [sync tests](../kern/sync/format_test.py)
+  cover 11 additions or log changes and all 92 versions, widths, column
+  names and final types. Temporary [systemd units](../kern/sync/service_test.py)
+  gave one diagnostic and zero restarts in six protected cases. Removing
+  the policy hit the start limit. Restoring compatible files completed
+  the pending exchange and both copies reopened after compaction.
+* Five disposable changes to the reader each let `workspace-id` create
+  files on an incompatible copy. They ignored a new table, ignored a
+  new log name, accepted a longer key, skipped the last cell, or treated
+  a complete unknown frame as torn. The original rejected each copy.
+
+#### Reproduction
+
+The guarded Linux checks used Slop `52e64b25096224c05b9eee2f31d8cf03007c25a4`
+and local offline dependencies. `bin/guard kern/store/refresh --check`
+regenerated the import and matched the reference tables. All 21 Rust
+migration tests passed via `bin/guard cargo test --locked --offline --test migration`.
+Run `bin/guard kern/store/check`
+with and without `--opt`, then the branch, desktop and watch checks under
+the same guard. Run `kern/send/check --rust`, `kern/terminal/check --rust`,
+`kern/statistics/check --rust` and `kern/accounts/check --check-rust`
+under the guard. Set `P3_VERIFY_GUARDED=1` for `kern/projects/check` and
+`kern/sync/check --cross --systemd`. The latter uses temporary user
+units. Keep `TMPDIR=/var/tmp`, `CARGO_BUILD_JOBS=2`, `RUST_TEST_THREADS=2`
+and `CARGO_NET_OFFLINE=true`.
+
+At published Slop `f4b7c7ea2b1d47ca6d78d93c49bb1d14ae0cc111`,
+`./slop` and the legacy `./kern` entry point produced byte-identical
+store, projects and sync binaries. Store, project and sync compatibility
+checks passed again. The read-only x86-64 and emulated ARM64 probes
+matched 30 Rust exports, 380 incompatible inputs and 46 more encoding
+cases on both compiler revisions. The [Rune comparison](../kern/rune-needs/README.md) used
+`bin/guard kern/rune-needs/check --rust --rtl-stress` with the private
+Rust editor pin `30b9bd61eef04f10d510a97c65446ed38aa895b8`. Profile 18
+matched 441 live hard-break layouts, 8,106 carets, 68,577 pointer hits,
+49,431 selections and 315,534 keyboard transitions on each CPU.
+Of 14,001 punctuation layouts, 16 needed explicit ligature fallback.
+Profile 17 used saved reference data.
+
+#### Paired measurements
+
+The [store](../kern/store/README.md#opening-an-existing-workspace)
+and [sync](../kern/sync/README.md#reproduce-the-exchange-timings)
+drivers compared private `c6e4cd4` with this change using the same
+Slop `f4b7c7e` compiler. Each run alternated order for four warmups
+and 32 measured pairs on local disposable copies with warm file caches.
+Timings include process startup and exclude verification. Every pair
+matched on reply and file contents. The terminal regression suite ran
+at low priority during measurement. Times are milliseconds.
+
+| Operation | Run | Earlier median | Current median | Earlier p95 | Current p95 |
+| --- | --- | --- | --- | --- | --- |
+| Read pane order | 1 | 0.717 | 0.795 | 0.853 | 0.915 |
+| Read pane order | 2 | 0.775 | 0.799 | 0.963 | 0.932 |
+| Read after 16,000 changes | 1 | 22.082 | 16.286 | 27.824 | 20.453 |
+| Read after 16,000 changes | 2 | 18.798 | 15.042 | 27.601 | 19.254 |
+| Open workspace | 1 | 1.357 | 1.437 | 1.507 | 1.629 |
+| Open workspace | 2 | 1.307 | 1.370 | 1.453 | 1.623 |
+| Save four panes | 1 | 3.786 | 3.822 | 19.232 | 19.612 |
+| Save four panes | 2 | 3.487 | 3.709 | 6.071 | 4.568 |
+| Exchange two drafts | 1 | 12.122 | 12.677 | 14.314 | 18.387 |
+| Exchange two drafts | 2 | 13.261 | 13.357 | 17.217 | 17.740 |
+| No changes | 1 | 2.208 | 2.427 | 2.802 | 2.894 |
+| No changes | 2 | 2.328 | 2.632 | 2.959 | 4.206 |
+
+The long log contained 3,821,230 bytes. Its median read fell by 5.80
+and 3.76 ms. The other medians increased in both runs. Opening a
+workspace cost an additional 0.06 to 0.08 ms. Two-draft exchange added
+0.10 to 0.56 ms. These results cover local synthetic work only.
+[Store 1](compat-store-1.kn), [store 2](compat-store-2.kn),
+[sync 1](compat-sync-1.kn) and [sync 2](compat-sync-2.kn) retain all
+samples and binary digests.
+
+A2, G13-recovery and F3 remain partial. The checks cannot detect a
+declaration change in a column containing no values or a change in
+meaning within one type. File names outside the Slop table namespace
+have separate rules. ARM64 file writes still fail to build with E09.
+Physical power loss, remote filesystems and a complete T3 migration
+remain unverified. Next, test changes to declared constraints and
+project meanings that preserve the stored column types. The audit has
+four verified checks, 37 partial and one stale. The private port counts
+40,201 Slop and 6,104 Python host lines. Source composition does not
+measure completion.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
