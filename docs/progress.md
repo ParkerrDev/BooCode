@@ -2787,6 +2787,73 @@ with files. Next, compare the Rust retry attachment manifest and native
 branch output, then carry the verified bytes through private recovery
 and bound delivery.
 
+### Retrying archived files in the terminal, December 14
+
+On `2f6e965` a valid ten-file retry stopped at the branch preview.
+Private commit `9a2da0f` lets the [terminal](../kern/terminal/README.md#retry-with-archived-files)
+open an edited resend or a regenerated reply as a private draft. No
+send starts on branch creation or restart. With delivery enabled,
+Ctrl+S opens a separate file review. Enter on its last page starts
+the three-second countdown. Only that first turn carries the files.
+
+The [receipt](../kern/store/README.md#terminal-retry-receipts) binds
+the saved prompt and ordered file metadata to the archived bytes.
+The store rechecks the bytes under the write lock. It commits the
+copies, prompt, turn and ticket together. The private edit stays
+out of shared history until acceptance. The [watcher](../kern/watch/README.md#reviewed-retry-files)
+uses a private directory for the copies. The terminal removes it
+when the watcher exits.
+
+**Verification on strixy**
+
+* The [file tests](../kern/terminal/files_test.py) compared ten files
+  after the original disk sources were removed. Offline Codex, Claude,
+  Grok and OpenCode children matched the Rust resend manifest and
+  exact bytes. Claude also matched the regeneration manifest. Later
+  text turns carried no files.
+* Same-size replacements after preview, restart and during countdown
+  blocked release. Cases included 100 files, rejection at 101, partial
+  staging, a preexisting destination, five torn transaction prefixes,
+  a duplicate ticket, lost acknowledgement and compaction. Stopping
+  after acceptance of 131,073 bytes cleared the staging directory and
+  preserved newer typing.
+* With published Slop `9409fc2f17dcc5d423ee357d5b89eb38d5715b25`,
+  guarded `kern/terminal/check --rust`, `kern/watch/check`,
+  `kern/send/check --rust`, `kern/branch/check`, `kern/store/check` and
+  the headless desktop delivery test passed. Both `./slop` and `./kern`
+  produced the same nine executables as `4e96a44`, byte for byte.
+  The four Rust attachment tests, reference lint and formatting,
+  ShellCheck and repository inventory passed. The final expanded
+  file tests passed separately.
+
+**Local timing**
+
+The [file timer](../kern/terminal/README.md#check-branch-behavior-and-timing)
+used a six-message history, a 120 by 22 terminal and the same edited
+prompt on disposable stores. Each cell gives minimum, median and maximum
+milliseconds over seven samples after two warmups. Preview and confirmation
+include pipes and frame decoding. Target capture starts a separate store
+process. The timers exclude countdown, provider time and emulator painting.
+
+| Payload | Preview | Confirm draft | Capture target |
+| --- | ---: | ---: | ---: |
+| No file | 1.226 / 1.259 / 1.418 | 4.994 / 6.627 / 8.765 | 3.127 / 3.366 / 3.544 |
+| 4 KiB | 1.051 / 1.475 / 1.752 | 5.927 / 6.372 / 9.472 | 2.799 / 3.868 / 4.903 |
+| 131,073 bytes | 8.362 / 10.450 / 12.898 | 14.786 / 17.328 / 19.206 | 6.956 / 7.895 / 10.947 |
+| 1 MiB | 52.631 / 55.753 / 69.220 | 68.735 / 135.059 / 147.277 | 39.532 / 68.538 / 78.346 |
+
+Confirmation reached a 135 ms median at 1 MiB. CPU throttling increased
+during the run. Process visibility was incomplete and energy was
+unavailable. These local timings establish no comparative speed lead.
+
+A1 and B3 remain partial. The whole transaction must fit 16 MiB and
+each image must fit 10 MiB. Rust allows larger non-image files and
+larger totals. Missing bytes or noncanonical file tokens block a
+native retry. Killing the host can leave its staging directory behind.
+Physical power loss, live providers and cross-device restoration remain
+untested. Next, reduce repeated reads during confirmation while retaining
+the byte checks, and cover adding, removing and queuing files.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
