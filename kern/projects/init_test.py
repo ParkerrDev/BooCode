@@ -179,7 +179,19 @@ def integrated():
     assert target[:5] == (workspace, 1, 1, 1, "Codex") and target[-1] is None
     choices = run(db, "picker-view", "1", "1", "Codex", binary=picker)
     assert b'"Claude"' in choices and b'"Codex"' in choices
-    change = ("picker-assign", "1", "1", "0", "Codex", "0", "1", "0", "0", "Claude", "0", "claude", "1")
+    from forms.source import parse as parse_page
+    page, tail = parse_page(choices.decode())
+    assert not tail.strip() and set(page) == {"picker", "transfer_preview", "candidates"}
+    source, = page["picker"].value.rows
+    counts, = page["transfer_preview"].value.rows
+    candidate, = (row for row in page["candidates"].value.rows if row[0] == "Claude")
+    assert source[:8] == (1, 1, 0, "Codex", 0, 1, 0, 0)
+    assert counts == (0, 0, 0, 0) and candidate == ("Claude", 0, 1, 1, 0, 0)
+    fields = (*source[:8], *candidate[:2], "claude", *counts, candidate[-1], source[0])
+    change = ("picker-assign", *map(str, fields))
+    for i in range(12, 17):
+        stale = (*change[:i], "1", *change[i+1:])
+        run(db, *stale, body=b"\1", error="Selection changed", binary=picker)
     response = run(db, *change, body=b"\1", binary=picker)
     assert int.from_bytes(response[:8], "little") == 1 and b'"Claude"' in response[12:]
     run(db, "compact")
