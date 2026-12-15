@@ -3382,6 +3382,127 @@ counts 37,353 Slop lines and 6,017 Python host lines. The goal audit
 has four verified rows, 37 partial and one stale. Overall completion
 remains unknown.
 
+### Project drafts in the Slop terminal, December 14
+
+Private revision `5c930d6d3f8b699ec5b2b0cbbd84300da1bd5006` adds
+[Project drafts](../kern/terminal/README.md#project-drafts).
+Open the list with Ctrl+B then d in an idle private editor. Ctrl+S
+offers to save the prompt text in the active project. Enter inserts a
+saved version at the caret or replaces the selection. Neither action
+sends a message. Attachments stay private. Editing uses a separate
+buffer so a conflicting change can be saved as a new copy.
+
+**Verification on strixy**
+
+* The published Slop revision was
+  `b17ee46c875fa6495c3c20d51368ad2501e3bf7b`. The compiler discovery
+  test passed. All nine Linux x86-64 terminal binaries matched byte
+  for byte between `./slop` and its old name, `./kern`. The same
+  files also matched the build with `0178c56`.
+* `bin/guard kern/terminal/check --rust` passed with `b17ee46`.
+  `bin/guard kern/store/refresh --check-drafts` regenerated all three
+  Rust draft files exactly. The eight Rust tests in `tests/drafts.rs`,
+  the store, branch and offline sync checks passed.
+* The [terminal test](../kern/terminal/shelf_test.py) ran against each
+  launcher build. It checked 22 Rust result pages, 17 transactions
+  and 18 rejected operations. The remaining Rust case returns an empty
+  list for a missing project. The terminal refuses that scope. A test
+  build that skipped the original text comparison accepted a stale
+  edit of the same byte length. The test caught it.
+* Two disposable stores exchanged drafts for one approved project.
+  Concurrent edits survived as separate versions. Removing one,
+  undoing the removal, compacting both stores and reconnecting kept
+  both versions. The other project and private typing stayed local.
+  Separate checks covered lost replies, truncated lists, pasted
+  controls, the 128 KiB limit, changed undo records, restarts and
+  replacement of selected Unicode text.
+
+**Local timing**
+
+The [measurement command](../kern/terminal/README.md#project-drafts)
+uses 16 saved drafts on a 96 by 24 grid. The original build copied
+each entire draft into its list row. The final build copies a bounded
+UTF-8 prefix and keeps the full body for preview, editing and reuse.
+Both builds used Slop `9f5e26a`. The table gives the median of four
+run medians in milliseconds, with alternating order, two warmups and
+15 timed samples per run. Times include terminal frame transfer and
+decoding. Reload also includes the store process.
+
+| Bytes per draft | Reload, full copy | Reload, prefix | Down, full copy | Down, prefix |
+| ---: | ---: | ---: | ---: | ---: |
+| 40 | 0.5868 | 0.5905 | 0.0809 | 0.0948 |
+| 4,096 | 1.0341 | 1.04755 | 0.09715 | 0.0981 |
+| 131,072 | 10.8023 | 10.87795 | 0.19105 | 0.0755 |
+
+Selection improved at the largest size. Both smaller selection medians
+and all three reload medians regressed. Run times varied.
+No terminal emulator or external product was timed.
+
+**Remaining work**
+
+B3 remains partial. An unsaved edit in the separate project editor
+lasts only for this process. Recovering it privately after interruption
+and testing a real Mac and phone reconnect remain open. These checks
+used local stores and synthetic providers. The published compiler still
+rejects ARM64 file changes and process operations with E09.
+
+### Rust store compatibility and crash reports, December 14
+
+At private revision `5ef93f2367536246e2ba9e9d2b079293dc5b1690`, the
+Slop store recognizes the Rust product's `boocode`, `boocode-desktop`
+and `boocode-remote` filenames. It still
+accepts older names and the original report destinations. The app's
+private repository, launch configuration and stored identifiers did
+not change.
+
+* The first full Rust comparison found 20 changed lines in the
+  harness, incident and local command references after `512cdbf`.
+  The store now returns the current Rust labels and command hints.
+  Checking the executable names also found a classification error.
+  The old store treated a new executable as a generic application
+  or as Omarchy when installed under its directory.
+* `bin/guard kern/store/refresh --check` regenerated the full Rust
+  reference exactly. No labels are filtered in the comparison.
+  `bin/guard kern/store/check` passed, including 30 Rust incident
+  rows and 17 exact rejections. The cases include similar filenames,
+  application priority inside an Omarchy path and a suggestion
+  recorded under three aliases. Existing Tasto, P3 Code and BooCode
+  reports kept their IDs, fingerprints and first timestamps through
+  another occurrence and compaction. Rust formatting and Clippy
+  with warnings denied passed for the incident example.
+* `tests/crash_route.py`, `kern/desktop/diagnose_test.py` and
+  `kern/desktop/reports_test.py` passed with the Rust CLI, isolated
+  notifications and an offline journal. Native capture preceded the
+  click, which opened one unsent draft. All 15 prompt comparisons
+  passed. The reports list covered 100 rows at three viewport sizes,
+  stale selections, dismissal and reload. No system notification,
+  real journal or live window was used.
+* On `b17ee46`, the store correction changed the terminal build's
+  store, picker and rewind helpers. The terminal executable and
+  the other five helpers stayed byte-identical. Branch, sync,
+  project drafts, Rewind, launch and provider selection ran again
+  after the correction. The complete terminal suite above ran at
+  `5c930d6`.
+* Rebuilding the final private tree on published Slop
+  `f68054e3f0a93f8db613afcd5113472d93641e80` through both executable
+  names reproduced all nine binaries exactly. Compiler discovery,
+  the project draft tests and the offline reports replay passed.
+  The draft exchange executable also matched its earlier build.
+
+The shared working directory had a newer, uncommitted terminal
+adapter. Its first local delivery test failed at pane binding with
+the older compiled send helper. A separate build from the shared
+sources passed. Rebuilding just the ignored `durable` helper to match
+that adapter also passed the installed draft tests. These local
+adapter and protocol edits are outside the published checkpoint.
+
+ShellCheck and the repository inventory passed. The private revision
+counts 37,909 nonblank Slop lines and 6,017 Python host lines.
+`bin/goal` still reports four verified, 37 partial and one stale
+top-level check. Overall completion remains unknown. Next, repeat
+the interrupted draft checks with the physical keyboard and touch
+clients when their Slop builds can run.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
@@ -3665,7 +3786,7 @@ overlap the product rows. Keep them separate when counting outcomes.
 | --- | --- | --- |
 | A1-T10 | Partial | [Changes during the countdown](first-send.json), [desktop restart](desktop-recovery.json), [phone countdown](phone-composer.md#checks), [queue editing](queue-edit-checks.json) and [Rewind](rewind-latency.md) cover the desktop, terminal and iPhone simulator. Exercise the native Mac keyboard and physical iPhone with follow-ups, attachments and late replies. |
 | A1-T11 | Partial | [Live Grok to Codex handoff and offline recovery](grok-turn-checks.json) passed with 42 messages on Omarchy and terminal recovery on both hosts. The picker opened an official sign-in request and supported cancellation and retry. Verify user consent, a connected account and live use on Mac. |
-| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. Three clients agreed after two offline edits, failed sync, removal and Undo. Check the Mac keyboard, physical touch and reconnect in D2. |
+| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. Three clients agreed after two offline edits, failed sync, removal and Undo. [Slop terminal drafts](#project-drafts-in-the-slop-terminal-december-14) also passed a local two-store exchange. Check the Mac keyboard, physical touch and reconnect in D2. |
 | C4-plans | Partial | [Account and model rankings](model-rankings.md) use measured inputs. The [six-stop sequence](effort-live.json) matched all ten positions on Omarchy. [OpenCode discovery](model-rankings.md#opencode-variants) and routing passed on Omarchy. Verify other providers and devices, subsidy inputs and commentary sources. |
 | Actions | Partial | [Count operations](action-learning-checks.json), [164 requests](request-checks.json) and [three naming conventions](naming-checks.json) support checked reuse. [Branch rules](branch-actions.md) and [release titles](release-titles.md) passed in two projects each with one local model. [Scripted choices](action-language.md#how-quickly-the-estimate-changes) test five patterns. [Failure recovery](action-language.md#fix-a-failed-count) covers all seven counts. [Skill transfer](project-skills.md#what-changed-on-december-13) covers six projects, complete rules and partial updates. [Revision replay](skill-output-replay.json) checks one conflicting instruction. Investigate incorrect responses and test independent models. |
 | Website | Partial | Interactive checks cover Boo, the brain fallback, [Undo send](../website/index.html#undo-example), keyboard controls, learning and benchmark charts. Finish the physical phone review, parrot realism and missing comparisons. |
