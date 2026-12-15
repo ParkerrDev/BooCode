@@ -3,6 +3,8 @@
 # P3 Code verification record
 
 Earlier entries use the product and command names from the tested builds.
+[Slop](../kern/README.md) was called Kern. The private port keeps the
+`kern-port` branch and `kern/` directory.
 
 The [goal](goal.md) targets master. The initial checkout is `9e51313`.
 The [completion rule](goal.md#completion-rule) targets 100% with a minimum
@@ -3082,6 +3084,123 @@ transfer, live providers and power-loss testing remain open. The source
 inventory counts 36,720 Slop and 5,929 Python host lines. The goal
 audit still has four verified rows, 37 partial and one stale. Overall
 completion remains unknown.
+
+### Reviewing queued terminal files in Slop, December 14
+
+In `3bb8324`, **Ctrl+B, then q** pauses the queue and opens the
+[review](../kern/terminal/README.md#files-on-queued-prompts) on the selected
+entry. Tab switches between the full prompt and its files. Left and
+Right move between entries. Ctrl+R checks the saved copy again. Esc
+restores the draft and selection and leaves the queue paused. A separate
+Ctrl+G resumes delivery. Viewing the list cannot authorize a send.
+
+In `54b2ed5`, reopening a conversation after interrupted cleanup can
+retire an accepted private queue copy. While holding the slot lock, the
+host asks [the native store](../kern/watch/README.md#interrupted-queue-cleanup)
+to prove the ticket binding and match the archived attachment bytes in
+order. It rereads the local copy before removal. A pending reference,
+uncertain release or missing evidence leaves the file in place.
+
+In `48a41ab`, the host passes the open file to
+[Slop](../kern/watch/README.md#review-queued-files) for review. The reader
+returns only verified metadata. The host checks the file before and
+after the read and matches the returned digest, count and publication
+state to the queued entry. Delivery still verifies its own input.
+
+**Local evidence on Linux x86-64**
+
+* On published Slop `c511e6f`, `bin/guard kern/terminal/check --rust`
+  passed at the review checkpoint. The cleanup checkpoint passed
+  `kern/send/check --rust`, `kern/watch/check`, `kern/store/check`,
+  `kern/branch/check` and the queued attachment suite. These checks
+  used disposable stores, PTYs and offline provider programs.
+* On Slop `c90b0abd4a46fd53271f50f354ad9be00d993349`, compiler discovery,
+  two core replays, send, watcher, branch, direct and queued file checks
+  passed. All nine terminal executables were byte-identical with
+  `./slop` and the old `./kern` name and matched the build on `c9733e0`.
+  The watcher replay covered 28 Rust outcomes. The branch replay
+  covered 69 persistent calls and five compactions.
+* [Queue tests](../kern/terminal/queued_files_test.py) cover six Rust
+  queue states, duplicate prompts with distinct files, reordering,
+  editing, active and cancelled sends, restart, lost acknowledgements
+  and delivery with Claude, Codex, Grok and OpenCode. An initial run
+  timed out waiting for acceptance of the first plain Codex turn. The
+  separate provider replay and full rerun passed with the same timeout.
+  The cause remains unconfirmed.
+* A 128 KiB prompt and 100 filenames survived scrolling and resize.
+  The list matched the original query byte for byte. A swapped file
+  with identical bytes, a partial read, changed data, bad permissions,
+  a wrong count and a wrong project all prevented display. Reversing
+  the navigation keys broke the test as expected.
+* Interrupting removal after acceptance left a copy on the earlier
+  build. The new check retired that copy after compaction and refused
+  14 mismatched scope or ticket cases. Removing the archived byte
+  comparison caused the test with a substituted image to fail.
+* The local terminal and store binaries passed the review, descriptor,
+  restart cleanup, transfer and malformed input tests alongside the
+  other work in progress. ShellCheck and the repository inventory
+  passed on the committed sources.
+
+**Review memory and time**
+
+The [test driver](../kern/terminal/queued_files_test.py) compared
+`54b2ed5` with `48a41ab` using the same Slop `c90b0ab` build and inputs.
+For the earlier build use the newer driver in the earlier terminal test
+directory. The [instructions](../kern/terminal/README.md#files-on-queued-prompts)
+cover the separate work directories and flags.
+
+`--measure-review-memory` reports peak new Python allocations for
+retrieving metadata. These are medians of five calls after one warmup.
+The trace excludes existing allocations, process startup, the Slop
+child and painting. Small selections cost more in this measurement.
+The largest case avoided two host copies of the table.
+
+| File bytes | Host peak bytes at 54b2ed5 | Host peak bytes at 48a41ab |
+| ---: | ---: | ---: |
+| 0 | 399,481 | 432,236 |
+| 4,096 | 407,563 | 432,034 |
+| 1,048,576 | 2,496,497 | 431,928 |
+| 10,485,760 | 21,370,867 | 431,930 |
+
+`--measure-review` used a 120 by 22 terminal with a paused text prompt
+followed by one queued file. Each value is the median of four medians
+in milliseconds, alternating build order. Each run took nine samples
+after two warmups. Open ends at the first frame. Review starts after
+selection and includes the Slop processes, local pipes and frame.
+Switch measures Tab to show the prompt. The timer excludes setup,
+terminal emulator paint and provider execution.
+
+| File bytes | Operation | 54b2ed5 | 48a41ab |
+| ---: | --- | ---: | ---: |
+| 0 | Open | 2.7040 | 2.6815 |
+| 0 | Review | 2.8735 | 2.7925 |
+| 0 | Switch | 0.0165 | 0.0160 |
+| 4,096 | Open | 2.6770 | 2.6895 |
+| 4,096 | Review | 2.6920 | 2.7780 |
+| 4,096 | Switch | 0.0160 | 0.0155 |
+| 1,048,576 | Open | 3.3100 | 3.2700 |
+| 1,048,576 | Review | 22.2440 | 22.0025 |
+| 1,048,576 | Switch | 0.0745 | 0.0520 |
+
+The 4 KiB open and review were slower. The 1 MiB review won two of
+four pairs. A prior run on Slop `c9733e0` gave 21.6115 and 19.9655 ms
+for that review, with slower switches for empty and 1 MiB files.
+An earlier comparison between `3bb8324` and `54b2ed5` lost all four
+1 MiB review pairs, from 20.2115 to 22.7540 ms. A separate compiler
+optimization trial gave 20.9660 ms by default and 20.9370 ms with
+`--opt`. These runs do not establish a consistent speed advantage.
+
+**Limits and next work**
+
+The private copies remain unencrypted and local. Each open checks up
+to eight candidates among 4,096 directory entries with a 250 ms proof
+budget. Filesystem operations can run longer. Unverified copies can
+remain on disk. Changing the attachment list still requires withdrawal.
+Next, test merging newly picked files with archived retries while
+preserving the original turn. Cross-device transfers, live providers
+and physical power-loss recovery remain open. The port inventory counts
+36,942 Slop and 5,998 Python host lines. The goal audit still reports
+four verified rows, 37 partial and one stale. Completion remains unknown.
 
 ### Physical iPhone installation, December 14
 
