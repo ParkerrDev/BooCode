@@ -5455,6 +5455,124 @@ time the full path through the watcher at increasing history sizes.
 A2, G13-recovery and F3 remain partial. The checklist has four verified
 entries, 37 partial and one stale. Overall completion remains unknown.
 
+### Saving watched replies in long conversations, December 15
+
+Private `1b86450` fixes a case where the watcher accepted a prompt
+and the store then ran out of cells before it could save the answer.
+Slop `b4651d2fed379215e6aa75e555058d7763a8d094` built both sides of
+the comparison. The earlier private commit was `c1a7dd0`.
+
+#### What failed
+
+The [offline regression](../kern/send/history_test.py) uses the Rust
+importer to build message, reply, issue and ticket tables. Earlier
+tickets have synthetic proof fields. The final request uses the real
+controller, ticket, watcher, receipt and store. The child checks the
+current prompt and the last 32 messages before answering.
+
+In a separate recovery check the previous build accepted a turn
+but failed to finish it with 90,000, 110,000 and 160,000 prior
+tickets. It could still resolve the 90,000-ticket case. At the other
+two sizes even proof lookup exceeded the reader capacity. The new
+build resolved all three existing acceptances and stopped each
+interrupted turn on explicit request. A second launch was refused
+and all three histories reopened. This prevents a duplicate. It
+cannot restore an answer the earlier process never wrote.
+
+The store now borrows the checked reply table while the same writer
+holds the lock. A bound launch also retains the checked ticket table
+after releasing scratch space. New rows with keys above the base
+maximum can grow the three history tables in place in memory. The
+reader validates order, keeps the last put per new key and moves
+columns backwards. It never overwrites a stored table to make space.
+
+The native limit remains 6,291,456 cells. A deletion or an update
+to a base row uses the full merge. At 160,000 prior tickets, replaying
+one original ticket made that merge exceed the limit. The store
+refused acceptance and left the log byte-identical. Restoring the
+test fixture allowed one launch, the exact reply, successful
+settlement and rejection of a duplicate. A second turn interrupted
+immediately after acceptance was explicitly recovered as stopped.
+
+#### Time through the watcher
+
+[Run 1](watched-delivery-1.kn) and [run 2](watched-delivery-2.kn)
+each cover three histories and 32 measured pairs per history after
+four warmups. The [reproduction steps](../kern/store/README.md#measuring-watched-delivery)
+build both stores. The watcher, durable controller, provider adapter
+and receipt binaries matched byte for byte. The store grew from
+518,827 to 523,259 bytes.
+
+The [driver](../kern/send/measure_watcher.py) times target lookup,
+durable release, the wait for acceptance, completion, proof lookup
+and settlement after restarting the controller. Total time includes
+process startup, disk sync and the offline child. The grace period
+uses a simulated clock. The parent checks the saved rows and reopens
+each result outside the timer. Ticket and turn IDs are freshly
+generated. The replay case reads half of 8,192 prior turns from 32
+committed log frames. Other cases start with an empty log.
+
+Times are in milliseconds, earlier / current. The p95 is rank 31
+of 32. CPU sums user and system time in child processes. The final
+column counts pairs with lower elapsed time on the current build.
+
+| Prior tickets | Run | Median total | p95 total | Median CPU | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1 | 40.397 / 38.505 | 50.174 / 49.029 | 22.474 / 22.039 | 21 |
+| 32 | 2 | 40.354 / 40.973 | 47.379 / 52.095 | 25.689 / 24.712 | 14 |
+| 8,192 | 1 | 142.233 / 129.113 | 161.077 / 145.923 | 120.442 / 109.032 | 26 |
+| 8,192 | 2 | 153.127 / 138.377 | 174.501 / 154.107 | 132.968 / 120.442 | 30 |
+| 16,384 | 1 | 155.391 / 134.080 | 166.703 / 150.045 | 136.727 / 113.212 | 30 |
+| 16,384 | 2 | 163.454 / 135.794 | 200.071 / 176.471 | 144.791 / 117.201 | 30 |
+
+The larger cases improved in both runs. For 16,384 tickets,
+median acceptance fell from 40.388 to 31.219 ms in run 1 and
+from 44.760 to 33.061 ms in run 2. Median completion fell from
+48.361 to 41.872 ms and from 52.542 to 40.994 ms. Target lookup
+and release medians rose in both runs at that size. The second
+short run lost 0.619 ms at the median and 4.716 ms at p95. Neither
+short run improved p95 through the watcher alone. Concurrent machine
+activity and synthetic provider startup affect these results. They
+do not establish a speed lead against other apps.
+
+#### Integration checks and limits
+
+The [decode and replay tests](../kern/store/reuse_test.py) confirmed
+one reply-table decode per start or finish. All 90 cases on growing,
+overwritten and deleted rows matched the general native merge and
+the Python reference. Unsorted base tables were rejected.
+Five temporary incorrect builds were caught. They chose the first
+put, copied overlapping columns forward, skipped the ordering check,
+decoded replies twice or treated a base replacement as an append.
+
+The guarded optimized store, branch, project, watcher, send, account,
+statistics, cross-target sync and offscreen desktop suites passed.
+The desktop matched 17 scenes and 5,010 pointer picks. In the full
+terminal run, the last OpenCode suite timed out once waiting for the
+first queued preview. Its last observed frame showed one second on
+the send countdown. The whole OpenCode suite and two further queue
+replays passed on the same sources with the original deadlines.
+The cause of that timeout remains unknown.
+
+On published Slop `2cd81eece40afd53a4621a8f8124a79d3b090943` the store,
+watcher, adapter, receipt and durable controller binaries matched the
+measured binaries byte for byte. Both compiler names also built
+identical optimized standalone stores. Compiler discovery, core
+replays, relationship checks, the 90 replay comparisons and the
+160,000-ticket test passed again. Both Slop revisions passed the
+Rune hard-break checks for frozen profile 17 and live profile 18
+at `30b9bd61` on x86-64 and emulated ARM64. Each covered 441 layouts
+and 315,534 keyboard transitions.
+
+This evidence covers synthetic local turns. Large mixed updates,
+attachments, concurrent history growth and receipt size can still
+exhaust memory. No live provider, native ARM64 writer, physical
+power loss or Apple device was exercised here. Next, measure the
+mixed-update fallback and track the short-history p95 on an idle
+machine. A2, G13-recovery and F3 remain partial. The audit still
+reports four verified, 37 partial and one stale. Overall completion
+remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
