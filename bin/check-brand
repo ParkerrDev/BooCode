@@ -175,10 +175,14 @@ async function motion(browser, width, software) {
       return get.call(this,type,options)
     }
     window.framesDrawn = 0
-    for (const [type,name] of [[WebGL2RenderingContext,'drawElements'],[CanvasRenderingContext2D,'putImageData']]) {
+    for (const [type,name] of [
+      [WebGL2RenderingContext,'drawElements'],
+      [CanvasRenderingContext2D,'putImageData'],
+      [CanvasRenderingContext2D,'clearRect']
+    ]) {
       const draw = type.prototype[name]
       type.prototype[name] = function (...args) {
-        if (this.canvas.matches('.lens')) window.framesDrawn++
+        if (this.canvas.matches('.lens,.starlight')) window.framesDrawn++
         return draw.apply(this,args)
       }
     }
@@ -204,6 +208,7 @@ async function motion(browser, width, software) {
   const sample = fraction => page.evaluate(async offset => {
     scrollTo({top:offset, behavior:'instant'})
     const lens = document.querySelector('.lens')
+    const sky = document.querySelector('.starlight')
     const demo = document.querySelector('#try')
     let still = 0, prior
     for (let i = 0; i < 180 && still < 3; i++) {
@@ -213,6 +218,13 @@ async function motion(browser, width, software) {
       prior = stamp
     }
     if (still !== 3) throw Error('The scroll animation did not settle')
+    for (const layer of [lens,sky]) {
+      if (layer.hidden) continue
+      const bounds = layer.getBoundingClientRect()
+      if (getComputedStyle(layer).maskImage !== 'none' || bounds.bottom !== innerHeight) {
+        throw Error(layer.className + ' cut off before the bottom of the viewport')
+      }
+    }
     // Read the vertical diameter. The horizontal diameter foreshortens as
     // the eye turns away from the camera, even while the camera advances.
     let pupil = 0, x = 0, y = 0
@@ -243,6 +255,7 @@ async function motion(browser, width, software) {
     return {
       x, y, pupil,
       lens: !lens.hidden,
+      stars: sky.hidden ? 0 : Number(getComputedStyle(sky).opacity),
       opacity: Number(getComputedStyle(lens).opacity),
       demo: Number(getComputedStyle(demo).opacity),
       interactive: getComputedStyle(demo).pointerEvents !== 'none'
@@ -325,16 +338,39 @@ async function motion(browser, width, software) {
   const close = await sample(.52)
   assert(approach.pupil > turn.pupil && close.pupil > approach.pupil)
   assert(Math.abs(close.x-width/2) <= 1 && close.opacity === 1 && !close.demo)
-  const transition = await sample(.64)
-  assert(transition.lens && transition.opacity > 0 && transition.opacity < 1)
+  const iris = await sample(.64)
+  assert(iris.lens && iris.opacity === 1 && iris.stars === 1 && !iris.demo)
+  const burst = await sample(.75)
+  assert(burst.stars === 1 && !burst.demo)
+  // Measure the trails at the viewport edges, including the last rows
+  // that used to fade to black as the editor came into view.
+  const edges = () => page.locator('.starlight').evaluate(sky => {
+    const ctx = sky.getContext('2d')
+    const {width:w, height:h} = sky
+    const lit = (x,y,width,height) => {
+      const pixels = ctx.getImageData(x,y,width,height).data
+      let bright = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i+2] * pixels[i+3] > 64 * 255) bright++
+      }
+      return bright
+    }
+    return [lit(0,0,w,8), lit(0,h-8,w,8), lit(0,0,8,h), lit(w-8,0,8,h)]
+  })
+  const trails = await edges()
+  assert(trails.every(n => n > 20), 'Insufficient stars at viewport edges: ' + trails)
+  const transition = await sample(.83)
+  assert(!transition.lens && transition.stars > 0 && transition.stars < 1)
   assert(transition.demo > 0 && transition.demo < 1)
   const settled = await sample(1)
-  assert(settled.interactive && !settled.lens && settled.demo === 1)
+  assert(settled.interactive && !settled.lens && !settled.stars && settled.demo === 1)
   const box = await page.locator('#note').boundingBox()
   assert(box.y > 0 && box.y+box.height <= 844)
   await page.locator('#note').fill('Run it again')
   assert.equal(await page.locator('output[for=note]').textContent(),'3 words')
   await page.locator('#note').blur()
+  assert.deepEqual(await sample(.75), burst)
+  assert.deepEqual(await edges(), trails)
   assert.deepEqual(await sample(.52), close)
   assert.deepEqual(await sample(.15), glance)
   assert.deepEqual(await sample(0), initial)
@@ -342,7 +378,7 @@ async function motion(browser, width, software) {
   await page.waitForSelector('.scene:not(.moving)')
   const reduced = await sample(.7)
   assert(await page.locator('.boo').isVisible())
-  assert(!reduced.lens && reduced.demo === 1)
+  assert(!reduced.lens && !reduced.stars && reduced.demo === 1)
   await page.close()
 }
 

@@ -50,6 +50,87 @@ function portraitCamera(t, width, height, box, top, phone, distance) {
   return {pose,x,y,scale:frame.scale}
 }
 
+// Both renderers share this exposure. Project each star twice so the
+// closest lights stretch into trails as the camera passes them.
+function starlight(canvas) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const stars = []
+  let seed = 3784
+  const random = () => {
+    seed = Math.imul(seed, 16807) >>> 0
+    return seed / 4294967296
+  }
+  for (let i = 0; i < 5400; i++) {
+    const a = random() * Math.PI * 2
+    const r = .12 + .7 * random() ** 2
+    stars.push({x:r*Math.cos(a), y:r*Math.sin(a), r, z:random()*6, shine:random()**5})
+  }
+
+  return (t, width, height, density, x, y, reach) => {
+    const span = Math.max(width, height)
+    const corner = Math.hypot(width/2, height/2)
+    const burst = ramp(.5, .68, t) * (1 - ramp(.76, .86, t))
+    const distance = ramp(.47, .91, t) * 6.5
+    const focus = span * (.23 + .28 * ramp(.54, .81, t))
+    const tint = ramp(.59, .75, t)
+    const colors = [
+      `rgb(${255-122*tint} ${151+32*tint} ${59+196*tint})`,
+      `rgb(${255-64*tint} ${210+12*tint} ${135+120*tint})`,
+      '#fff6ec'
+    ]
+    ctx.resetTransform()
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.scale(density,density)
+    ctx.translate(x,y)
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.lineCap = 'round'
+    ctx.rotate(.55 * tint)
+    for (const star of stars) {
+      const z = star.z + 1.4 - distance
+      if (z >= 4) continue
+      const tail = z + .23 * burst * (.12 + star.shine)
+      if (tail <= 0 || star.r * focus > Math.min(reach,corner) * tail) continue
+      const near = Math.min(focus / Math.max(.001,z), (corner+4) / star.r)
+      const far = focus / tail
+      ctx.globalAlpha = burst * (1-ramp(2,4,z)) * (.34 + .65*star.shine)
+      ctx.strokeStyle = colors[star.shine > .86 ? 2 : star.shine > .25 ? 1 : 0]
+      ctx.lineWidth = Math.min(2.4, .45 + star.shine / Math.max(.1,z))
+      ctx.beginPath()
+      ctx.moveTo(star.x*far, star.y*far)
+      ctx.lineTo(star.x*near, star.y*near)
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    // Only the circular edge of the pupil can obscure the trails.
+    if (reach*.78 < corner) {
+      const pupil = ctx.createRadialGradient(0,0,reach*.78,0,0,reach)
+      pupil.addColorStop(0,'black')
+      pupil.addColorStop(1,'transparent')
+      ctx.globalCompositeOperation = 'destination-in'
+      ctx.fillStyle = pupil
+      ctx.fillRect(-x,-y,width,height)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    const flare = ramp(.46,.63,t) * (1-ramp(.66,.75,t))
+    if (flare > 0) {
+      const glow = ctx.createRadialGradient(0,0,0,0,0,reach*1.65)
+      glow.addColorStop(0,'#ffe7a800')
+      glow.addColorStop(.39,'#ffc45110')
+      glow.addColorStop(.59,'#ffa2334a')
+      glow.addColorStop(.61,'#ffc96873')
+      glow.addColorStop(.68,'#f4af451a')
+      glow.addColorStop(1,'transparent')
+      ctx.globalAlpha = flare
+      ctx.fillStyle = glow
+      ctx.fillRect(-x,-y,width,height)
+      ctx.globalAlpha = 1
+    }
+  }
+}
+
 function bindPortrait() {
   const scene = document.querySelector('.scene')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
@@ -57,12 +138,13 @@ function bindPortrait() {
   const plumage = portrait.querySelector('.plumage')
   const boo = plumage.querySelector('.boo')
   let canvas = plumage.querySelector('.lens')
+  const sky = plumage.querySelector('.starlight')
   const hello = portrait.querySelector('.hello')
   const header = document.querySelector('header')
   const intro = document.querySelector('.intro')
   const demo = document.querySelector('#try')
   const compact = matchMedia('(max-width:740px)')
-  let lens, pending = 0, motion, previous
+  let lens, lights, pending = 0, motion, previous
 
   function render(now) {
     pending = 0
@@ -76,17 +158,15 @@ function bindPortrait() {
     const distance = rect.height + start - top
     const active = scene.classList.contains('moving')
     // Stop the camera at its last visible frame. Scrolling back from
-    // the editor then reveals the pupil on the very first wheel tick.
-    const exit = Math.max(.71, 1 - height*.58/distance)
+    // the editor then reveals the trails on the very first wheel tick.
+    const exit = .88
     const target = active ? Math.max(0, Math.min(exit, (start - rect.top)/distance)) : 0
     const snap = !active || rect.bottom <= 0 || rect.top >= innerHeight
     const t = motion(now, target, snap)
     if (t === previous && (t > 0 || !compact.matches)) return
     previous = t
     intro.style.setProperty('--copy', 1 - ramp(.16, .30, t))
-    // The next section scrolls up through the dark pupil. On short
-    // screens keep the eye in view until the section reaches the fold.
-    const reveal = active ? ramp(exit-.16, exit, t) : 1
+    const reveal = active ? ramp(.78, exit, t) : 1
     demo.style.setProperty('--copy', reveal)
     intro.style.pointerEvents = t >= .30 ? 'none' : ''
     demo.style.pointerEvents = reveal < .5 ? 'none' : ''
@@ -96,20 +176,26 @@ function bindPortrait() {
 
     boo.style.opacity = active ? '0' : ''
     plumage.hidden = t >= exit
-    canvas.hidden = !active || plumage.hidden
-    if (!canvas.hidden) {
-      canvas.style.width = width + 'px'
-      canvas.style.height = height + 'px'
-      canvas.style.top = top + 'px'
-      canvas.style.opacity = 1 - ramp(exit-.15, exit, t)
-      // Leave room for the real editor as it rises below the pupil.
-      const edge = rect.bottom-top+40
-      canvas.style.maskImage = edge > height+160 ? '' :
-        `linear-gradient(black ${edge-160}px, transparent ${edge}px)`
-      const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000/(width*height)))
-      const w = Math.round(width*density), h = Math.round(height*density)
-      const {pose,x,y,scale} = portraitCamera(t,width,height,box,top,compact.matches,distance)
-      lens(pose,w,h,x*density,y*density,scale*density)
+    canvas.hidden = !active || t >= .76
+    sky.hidden = !active || t <= .46 || plumage.hidden
+    if (canvas.hidden && sky.hidden) return
+    const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000/(width*height)))
+    const w = Math.round(width*density), h = Math.round(height*density)
+    const {pose,x,y,scale} = portraitCamera(t,width,height,box,top,compact.matches,distance)
+    for (const layer of [canvas,sky]) {
+      if (layer.hidden) continue
+      layer.style.width = width + 'px'
+      layer.style.height = height + 'px'
+      layer.style.top = top + 'px'
+    }
+    if (!canvas.hidden) lens(pose,w,h,x*density,y*density,scale*density)
+    if (!sky.hidden) {
+      if (sky.width !== w) sky.width = w
+      if (sky.height !== h) sky.height = h
+      sky.style.backgroundColor = `rgba(0,0,0,${ramp(.69,.76,t)})`
+      sky.style.opacity = 1 - reveal
+      lights ??= starlight(sky)
+      lights?.(t,width,height,density,x,y,BooModel.iris*scale*(98/241))
     }
   }
   function requestRender() {

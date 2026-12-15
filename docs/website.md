@@ -68,8 +68,9 @@ The [December 12 Rust snapshot](desktop-phone-checks.json) recorded 332 tests wi
 
 ## Through Boo’s eye
 
-Boo turns toward you as you scroll. The camera follows his eye until the
-pupil fills the view. The word counter scrolls into the same black space.
+Boo turns toward you as you scroll. The first stars appear inside his pupil.
+Their trails reach all four edges of the view before fading to black as
+the word counter scrolls in.
 Try a note, scroll up through the turn, then return to the note. The text
 and count should still be there.
 
@@ -102,7 +103,10 @@ Use an HTTP origin for the model. A browser that blocks texture reads from disk
 keeps the still portrait. Reduced motion also keeps the portrait.
 
 [The camera](../website/flight.js) uses one scroll position for the head turn,
-eye zoom and word counter. Check the change of direction at the middle
+eye zoom, star trails and word counter. The lights use a fixed set of 3D
+positions so scrolling back retraces the same flight. The brand check
+samples the outer eight pixels on each edge in both directions.
+Check the change of direction at the middle
 portrait and the first scroll back from the word counter. On a phone the
 portrait eases into its sticky position below the header.
 
