@@ -210,8 +210,15 @@ async function motion(browser, width, software) {
         }
       }
     }
-    const side = cameraPose(0), front = cameraPose(.19)
+    // Pupil positions in the original 627px portraits after tilt and zoom.
+    for (const [t, x, y] of [[0,205,172], [.13,287,182], [.255,338,177]]) {
+      const frame = cameraFrame(t, 627, 1280, cameraPose(t))
+      if (Math.hypot(frame.x-x,frame.y-y) > 2) throw Error('Pupil drift at ' + t)
+    }
+    const side = cameraPose(0), front = cameraPose(.255)
     if (side.focus[0] >= 0 || front.focus[0] <= 0) throw Error('Head did not turn')
+    const close = cameraFrame(.445, 627, 1280, cameraPose(.445))
+    if (close.center !== 1 || Math.abs(close.scale - 7.06) > .05) throw Error('Eye zoom changed')
   })
   const initial = await sample(0)
   const glance = await sample(.12)

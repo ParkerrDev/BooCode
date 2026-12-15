@@ -348,15 +348,11 @@ function bindPortrait(art, reduce, setExposed) {
     if (hello.hidden) hello.open = false
 
     const pose = cameraPose(t)
-    const center = ramp(.102, .416, t)
-    const span = Math.max(width, height)
-    const radius = size * BooModel.iris / SIDE
-    const zoom = .235 * ramp(0, .31, t) + (Math.log(span * 1.54 / radius) - .235) * ramp(.158, .841, t)
-    const scale = Math.exp(zoom)
-    const homeX = box.left + (SIDE/2 + pose.focus[0]) * size / SIDE
-    const homeY = (compact.matches ? Math.max(start, rect.top) : box.top) - top + (232 + pose.focus[1]) * size / SIDE
-    const eyeX = homeX + (width / 2 - homeX) * center
-    const eyeY = homeY + (height / 2 - homeY) * center
+    const frame = cameraFrame(t, size, Math.max(width,height), pose)
+    const homeX = box.left + frame.x
+    const homeY = box.top - top + frame.y
+    const eyeX = homeX + (width / 2 - homeX) * frame.center
+    const eyeY = homeY + (height / 2 - homeY) * frame.center
     const active = !!lens && !reduce.matches
     boo.style.opacity = active ? '0' : ''
     plumage.hidden = t >= .88
@@ -366,7 +362,7 @@ function bindPortrait(art, reduce, setExposed) {
       canvas.style.height = height + 'px'
       canvas.style.transform = `translate(${-box.left}px,${top - box.top}px)`
       canvas.style.opacity = 1 - ramp(.68, .88, t)
-      lens(t, width, height, eyeX, eyeY, size * scale / SIDE, pose, lids)
+      lens(t, width, height, eyeX, eyeY, frame.scale, pose, lids)
     }
 
     const alpha = ramp(.575, .72, t)

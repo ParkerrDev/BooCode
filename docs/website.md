@@ -77,10 +77,12 @@ feathers, mandibles and eyes from cross sections and curved surfaces. The
 cere and upper bill share one surface with shallow recesses for the nostrils.
 The model generates a texture once for the shafts, barbs and soft edges of
 the overlapping feathers on the nape, breast and wings.
-[The renderer](../website/boo.js) uses the [portrait views](../website/images/boo.webp),
-[feather detail](../website/images/boo-crown.webp) and
-[iris](../website/images/boo-eye.webp) as textures. The head turns at the neck.
-The camera follows the center of the near cornea, then moves around to face it.
+[The renderer](../website/boo.js) maps the [profile and three-quarter portraits](../website/images/boo.webp)
+onto the mesh. Their blend weights stay fixed to the feathers and bill as the
+head turns. The camera follows the near pupil through the three positions
+measured in the portraits, then moves in along the eye’s line of sight.
+[Feather detail](../website/images/boo-crown.webp) and the
+[iris](../website/images/boo-eye.webp) come into focus during the approach.
 
 WebGL 2 and the [Canvas fallback](../website/boo-canvas.js) both project the same
 indexed mesh with a depth buffer. The fallback simplifies lighting and texture
