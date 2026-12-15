@@ -2280,6 +2280,95 @@ Next, distinguish that case from interrupted copies with durable
 private evidence while preserving older drafts. Live account and
 Mac sign-in checks also remain open.
 
+### Remembering deliberate terminal clears, December 14
+
+On `bff2c24` I copied the draft from thread 62 to 63, closed the
+terminal, reopened it and cleared 63. Opening Providers immediately
+offered the same copy again. Private `247bd3899264cf8a7af1cd3bcaa8abc903278797` fixes this for
+new clears of recognized handoffs.
+
+A direct edit that leaves the destination empty records a
+[private dismissal](../kern/recovery/README.md#deliberate-clears-in-the-terminal).
+The file has zero bytes and mode 0600. Its name identifies the
+workspace, slot, project and two threads. Marker creation does not
+change the workspace, the source draft or the editor table format.
+It consumes no editor slot. Sending, editing a queue and replacing
+text within one input batch do not record a dismissal. A new draft
+on that branch restores normally.
+
+* The [terminal regression](../kern/terminal/providers_test.py) failed
+  on the old executable and passed on the current one. It exercises
+  regular and interrupted handoffs, compaction, a new editor opened
+  through Conversations, pane movement, simultaneous clears, replacing
+  text and an unaffected fourth source.
+* `bin/guard kern/recovery/check --rust` passed seven Rust histories
+  and 37 save deadlines, all 68 occupied slots, other workspaces and
+  windows, stale revisions, bad requests and protected paths. Five
+  forced exits during a clear retained exactly the old or new editor
+  snapshot. All five earlier interrupted save tests also passed.
+* I ran all 14 groups from `kern/terminal/check` through `bin/guard`
+  one at a time, discarding each group's temporary directory on exit.
+  I ran `kern/terminal/freeze.py` separately and compared its output
+  with `kern/terminal/reference`. The fresh Rust fixtures matched byte
+  for byte. Two earlier attempts stopped during fixture generation
+  under filesystem metadata pressure. The first exceeded the 30-second
+  limit. The final run passed with the original timeout. No filesystem
+  settings changed.
+* `bin/guard kern/desktop/check` passed all 17 scenes, 5,010 hit tests
+  and handoff recovery. The desktop and terminal session binaries match.
+  Verification used disposable data, synthetic providers and offscreen
+  frames on x86-64 Linux.
+* The guarded inventory passed for 1,918 files outside Rust. Slop now
+  accounts for 33,716 nonblank lines of the port and the Python host
+  for 5,659. The goal still has four verified rows, 37 partial and one
+  stale. The line counts cannot establish feature completion.
+
+The suites ran on published Slop
+`c52dbd725488abeed0644326c9c4d7228fe3299f`. I built the desktop
+renderer, picker, font pack and all nine terminal binaries through both
+`./slop` and `./kern` on that revision and on published
+`ac460f11bff937bf21c063c7837da2daee7dc247`. All four sets matched
+byte for byte. The terminal grew by 1,328 bytes and the session by
+3,264 compared with `bff2c24`.
+
+The [same first-frame benchmark](../kern/terminal/README.md#measure-terminal-handoff-recovery)
+compared this build with the earlier `a8c0b5b` baseline. Four maximum
+drafts took 8.630 ms versus 32.506 ms. One small draft took 1.545 ms
+versus 1.512 ms. The new clear check had mixed results against the
+immediate predecessor `bff2c24`. The first four-pane maximum case
+went from 7.661 to 11.174 ms. Five repeats had new medians between
+7.515 and 8.944 ms. The table includes all six runs with three warmup
+pairs and 20 measured pairs per case per run. Values are medians of
+the six run medians in milliseconds. Losses count runs where this
+build was slower. Both versions read and wrote equal byte counts
+throughout and produced identical frames.
+
+| Source bytes | Panes | Previous ms | Current ms | Losses in six runs |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 | 6.3320 | 6.1580 | 2 |
+| 0 | 2 | 6.3325 | 6.1110 | 3 |
+| 0 | 4 | 5.7830 | 6.4675 | 4 |
+| 128 | 1 | 1.4625 | 1.4560 | 2 |
+| 128 | 2 | 1.5570 | 1.5180 | 3 |
+| 128 | 4 | 1.4475 | 1.4500 | 3 |
+| 131072 | 1 | 8.4605 | 8.0850 | 4 |
+| 131072 | 2 | 7.6440 | 7.7410 | 4 |
+| 131072 | 4 | 8.0570 | 8.1965 | 3 |
+
+The largest median loss was 0.6845 ms for four absent sources.
+Those opens skip marker lookup. These measurements do not establish
+a consistent speed advantage for either of the last two builds. They
+exclude painting, shutdown and the cost of saving a clear.
+
+A1-T11 remains partial. Each dismissed pair leaves one private file.
+Earlier clears have no record. Losing the file can restore a hint.
+An interruption can leave some or all dismissals in place while the
+previous editor snapshot still holds the draft. The terminal never
+copies automatically. Physical power loss, live account consent and
+Mac sign-in remain unverified. Next, check how handoff suggestions
+behave when multiple windows open the same branch in different slots
+and the original draft changes while the chooser is open.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
