@@ -192,8 +192,38 @@ pane removal and one reviewed attachment send to a local fixture.
 
 The timer measures key to decoded frame, including private recovery.
 It excludes terminal painting. It starts each Reply with the list open.
-Use `--typing` with a separate directory and an older build to compare
-just the typing workload. Both measurements skip three warmups.
+Use `--typing` with a separate directory and an older build for the
+same typing workload. Both measurements skip three warmups. To compare
+the two builds under similar load, keep a second build of the previous
+terminal with its helpers. From the same shell, set `previous` to the
+absolute path of the earlier terminal executable and run the comparison.
+
+```sh
+pair=$(mktemp -d /var/tmp/p3-pair.XXXXXXXX)
+ln -s "$work/.build" "$pair/.build"
+bin/guard python3 -B kern/terminal/reply_test.py "$pair" --paired "$previous"
+```
+
+Each editor receives six warmups and 100 measured packets per case.
+The pair alternates first place on every packet. Compare every frame
+and the saved selection and text after each block. The
+[measurement tables](../../docs/terminal-reply-timings.kn) record times
+in microseconds. The signed change is the median within pairs.
+Negative means the build with undo was faster.
+
+To compare just the Slop quote formatter and history on Linux x86-64
+and emulated ARM64, install QEMU user mode and run the following with
+the compiler environment loaded.
+
+```sh
+bin/guard make -C "$KERN_TREE" -j2 cross
+bin/guard python3 -B kern/terminal/reply_cross.py
+```
+
+This probe uses pane four and checks the resulting text, byte count and
+directed selection after insertion, undo and redo. It excludes the
+workspace check, the terminal event loop and filesystem operations.
+The full check above exercises those paths on the host.
 
 ## Branch or retry a message
 

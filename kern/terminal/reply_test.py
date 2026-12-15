@@ -1,4 +1,5 @@
 """Terminal Reply and private editor history against the desktop Rust captures."""
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -350,11 +351,48 @@ def measure(root, typing_only):
                 sample(send, "Reply", REPLY, 21)
 
 
+def paired(root, previous):
+    # Run just one request at a time. Alternate first place on every
+    # packet, keeping both pipes open and both recovery files on disk.
+    current = terminal.TASK
+    for size in (64, 65536):
+        with ExitStack() as editors:
+            pair = []
+            for i, task in enumerate((previous, current)):
+                terminal.TASK = task
+                store, private = source(root, f"pair-{size}-{i}", "response")
+                send = editors.enter_context(editor(private, store))
+                paste(send, "a"*size)
+                pair.append((send, private, store))
+            terminal.TASK = current
+            for keys in (b"x", b"x"*256):
+                samples = [[], []]
+                for i in range(106):
+                    for index in (i%2, 1-i%2):
+                        send, private, store = pair[index]
+                        start = perf_counter_ns()
+                        view = send(keys)
+                        elapsed = (perf_counter_ns()-start)/1e6
+                        if i >= 6:
+                            samples[index].append(elapsed)
+                        if index == i%2:
+                            first = view
+                        else:
+                            assert view == first
+                assert state(*pair[0][1:]) == state(*pair[1][1:])
+                for name, values in zip(("before", "after"), samples):
+                    print(f"{size} bytes {len(keys)} keys {name}, n=100, median {median(values):.3f} ms, "
+                          f"p95 {sorted(values)[94]:.3f} ms")
+                print(f"paired median change {median(b-a for a,b in zip(*samples)):+.3f} ms")
+
+
 def main(root):
     d.BIN = root / ".build"
     terminal.TASK = d.BIN / "terminal"
     root = root / "replies"
     root.mkdir()
+    if len(sys.argv) == 4 and sys.argv[2] == "--paired":
+        return paired(root, Path(sys.argv[3]).resolve(strict=True))
     if sys.argv[2:] in (["--measure"], ["--typing"]):
         return measure(root, sys.argv[2] == "--typing")
     setup_cli(root)
