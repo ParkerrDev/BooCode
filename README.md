@@ -1,15 +1,13 @@
-![pBrainCode with four independent conversations](desktop/workspace.png)
-
 # pBrainCode
+
+Run up to four coding sessions side by side. Open a provider picker in a new pane, inspect the conversation and check its usage. Reopen the same threads in the terminal or on your phone.
+
+![A screenshot tour of the workspace, provider picker, conversation and usage panels](docs/demo.webp)
 
 Formerly OmarchyCode. Both `pbraincode` and `omarchycode` open the same
 workspace. Existing provider names, launchers, plugin IDs, bundle IDs and
 the data directory remain compatible. Use `PBRAINCODE_HOME` for a separate
 workspace. With it unset, the original `OMARCHYCODE_HOME` still applies.
-
-Run up to four coding agents side by side. Split a pane, send a task to a
-different provider, inspect the changes, then come back to the same threads
-in the terminal or on your phone.
 
 [Rune](https://github.com/anomalyco/rune) renders the Rust desktop and
 iPhone clients. The terminal uses Crossterm. The pane shortcuts and zoom
