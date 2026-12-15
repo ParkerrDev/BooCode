@@ -1,0 +1,58 @@
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 "Pro Lite" "Current" 3 12
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "5h" 0 300 0 0
+  1 "Weekly" 100 10080 4294967295 0
+}
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 ~ "Current" 0 ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+}
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 "new 2" "Current" ~ 0
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "Session" 57 ~ ~ 0
+  1 "Weekly" 1 ~ ~ 0
+}
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 ~ "Current" 9223372036854775807 ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "525600 min" 4 525600 ~ 0
+}
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 "Edu" "Current" 1 99
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "525601 min" 100 ~ ~ 0
+  1 "18446744073709551615 min" 4 ~ ~ 0
+}
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" "Current" ~ ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "Weekly" 2 ~ ~ 0
+}
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Café \"A\"\\B" 0 1 "Pro" "Current" ~ ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "Session" 100 ~ ~ 0
+}

@@ -52,6 +52,74 @@ snapshot. A refresh failure after a successful write is reported separately.
 The name field uses the limits renderer's private editor. The workspace
 prompt, selection and undo history remain in the parked renderer.
 
+## Convert one app-server result
+
+[limits-reading](reading.kn) accepts the raw JSON value of `result` for
+`account/rateLimits/read`. Send exactly one object on stdin, then close
+the pipe. The command has no file, profile, clock or process-launch input.
+From the repository root, try this synthetic example.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+source kern/env.sh
+(
+  cd kern/desktop
+  mkdir -p build
+  ../../bin/guard "$KERN" build ../limits/reading.kn --io --include ../limits -o build/limits-reading
+  printf '%s\n' '{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300}},"rateLimitResetCredits":{"availableCount":0}}' |
+    build/limits-reading Demo 1
+)
+bin/guard kern/limits/check --reading --rust
+```
+
+`limits-reading NAME ENABLED` takes a display name of 1 to 48 UTF-8 bytes
+without controls, line separators or surrounding whitespace. Use `0` for
+hidden and `1` for enabled. Success writes exactly the two
+[snapshot tables](#snapshot-contract-for-the-account-workstream), in order.
+The single linked row is signed in and **Current** by contract. Windows
+have owner 1. A caller must establish the source and account separately.
+Invalid arguments, malformed JSON and unusable readings fail with a generic
+diagnostic and no tables. Discard output on any failure.
+
+### Native host entry point
+
+Keep the source before `  proc main() {` in [reading.kn](reading.kn),
+append the host procedures, its entry point and the closing task brace,
+and use the same include directory. Put exactly the result bytes at the
+start of `input` and call `reading_result(n)` with their byte count.
+The procedure reads only arguments 1 and 2. It leaves later arguments,
+framing, deadlines, identity checks and aggregation to the host. It returns
+0 after writing both tables to stdout or 2 on failure, without printing a
+diagnostic. Treat the input as consumed. Credit decoding reuses its storage.
+
+- The limit is 4,194,304 bytes including whitespace. The extra byte in
+  `input` detects overflow. Kern validates the whole JSON document including
+  ignored fields, permits up to 127 nested containers and uses the last
+  value for duplicate keys. The reader requires a `rateLimits` object
+  and either a usable window or an unsigned reset credit count.
+- Only numeric `primary` and `secondary` usage percentages from 0 through
+  100 count. The reader uses the Rust division by 100 followed by the
+  account view's multiplication and rounding. The bounded decimal parser
+  retains a u64 significand. Extreme decimal and binary64 range boundaries
+  can differ from serde_json. Duration labels follow Rust even above the
+  525600 minute limit for pace calculations. Only ASCII letters, digits
+  and underscores survive in a plan code of up to 48 bytes. Labels are
+  derived locally. Account and credit identifiers are never copied out.
+- A zero `rateLimitResetCredits.availableCount` is measured. Missing counts
+  stay unknown. A valid u64 count above signed i64 fails the projection.
+  The earliest integer `expiresAt` among entries marked `available` in
+  the first 128 credit positions is selected before date conversion.
+  Resets and expiry outside 0 through 4294967295 Unix seconds become
+  unknown. The parser preserves past representable resets. The later
+  cache freshness and expired-window filters require a separate clock.
+
+The standalone check uses [frozen tables](reference/reading.out), malformed
+and oversized inputs, and a second executable with a synthetic host entry
+point. Add `--rust` to compile [the probe](reading_reference.rs) with the
+checked-out [discovery](../../src/provider/discovery/limits.rs) and
+[account](../../src/accounts/usage/codex.rs) functions and compare bytes
+before cache storage. The full limits check includes the standalone check.
+
 ## Convert offline Codex reports
 
 [The converter](report.kn) reads explicitly named nonsecret collector

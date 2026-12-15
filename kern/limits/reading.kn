@@ -1,0 +1,155 @@
+# One account/rateLimits/read result. No RPC, cache, clock or file access.
+include "records.kn"
+layout Text { start: i64, length: i64 }
+layout Raw { start: i64, length: i64, kind: u8 }
+layout RateWindow {
+  usedPercent: Raw, windowDurationMins: u64, resetsAt: i64, present: u64
+}
+layout Rates { primary: RateWindow, secondary: RateWindow, planType: Text }
+layout Bank { availableCount: u64, credits: Raw, present: u64 }
+layout Result { rateLimits: Rates, rateLimitResetCredits: Bank, present: u64 }
+layout Credit { status: Text, expiresAt: i64, present: u64 }
+
+task {
+  buf input[4194305];
+  buf arena[4194304];
+  words cursor[1];
+  buf rows: Result[1];
+  buf credits: Credit[128];
+  buf people: LimitAccount[1];
+  buf windows: LimitWindow[2];
+  buf strings[512];
+  buf lit[128];
+  buf out[1024];
+  var op;
+  var used;
+  var count;
+
+  include "report_fields.kn"
+  include "report_percent.kn"
+  include "report_output.kn"
+
+  proc reading_plan(s, n) {
+    if n < 1 || n > 48 { return -1; }
+    var i = s;
+    while i < s + n {
+      let b = arena[i];
+      if b != 95 && (b < 48 || b > 57) && (b < 65 || b > 90) &&
+         (b < 97 || b > 122) { return -1; }
+      i = i + 1;
+    }
+    return plan(s, n);
+  }
+
+  proc reading_date(stamp) {
+    if stamp < 0 || stamp > 4294967295 { return -1; }
+    return stamp;
+  }
+
+  proc reading_label(minutes: u64, secondary) {
+    if minutes == 300u { return literal(put(lit, 0, "5h")); }
+    if minutes == 10080u { return literal(put(lit, 0, "Weekly")); }
+    if minutes > 0u { return literal(put(lit, putnum(lit, 0, minutes), " min")); }
+    if secondary == 1 { return literal(put(lit, 0, "Weekly")); }
+    return literal(put(lit, 0, "Session"));
+  }
+
+  proc reading_window(kind, s, n, minutes: u64, reset, mask: u64, secondary) {
+    if kind != 2 { return 0; }
+    let value = percent(s, n, 1);
+    if value < 0 { return 0; }
+    windows[count].owner = 1;
+    windows[count].label = reading_label(minutes, secondary);
+    windows[count].used = value;
+    windows[count].minutes = -1;
+    if minutes > 0u && minutes <= 525600u { windows[count].minutes = i64(minutes); }
+    windows[count].reset = -1;
+    if bit(mask, 4u) != 0u { windows[count].reset = reading_date(reset); }
+    count = count + 1;
+    return 0;
+  }
+
+  # The first 128 positions count even when a credit is unavailable.
+  # Select the minimum signed timestamp before checking date bounds.
+  proc reading_expiry() {
+    if rows[0].rateLimitResetCredits.credits.kind != 6 { return 0; }
+    let n = rows[0].rateLimitResetCredits.credits.length;
+    copybytes(input, 0, arena, rows[0].rateLimitResetCredits.credits.start, n);
+    cursor[0] = 0;
+    try let size = json(credits, arena, cursor, input, 0, n) else { return 2; }
+    let available = put(lit, 0, "available");
+    var earliest = 9223372036854775807;
+    var i = 0;
+    while i < size && i < len(credits) {
+      if bit(credits[i].present, 2u) != 0u && credits[i].expiresAt < earliest &&
+         matches(credits[i].status.start, credits[i].status.length, available) == 1 {
+        earliest = credits[i].expiresAt;
+      }
+      i = i + 1;
+    }
+    people[0].expires = reading_date(earliest);
+    return 0;
+  }
+
+  proc reading_account() {
+    try let n = arg(1, arena) else { return 2; }
+    if n > 48 || utf8(arena, 0, n) != n || valid_label(0, n) == 0 { return 2; }
+    people[0].title = saved(0, n);
+    try let size = arg(2, lit) else { return 2; }
+    if size != 1 || (lit[0] != 48 && lit[0] != 49) { return 2; }
+    people[0].enabled = lit[0] - 48;
+    people[0].signed = 1;
+    people[0].status = 0;
+    people[0].credits = -1;
+    people[0].expires = -1;
+    return 0;
+  }
+
+  # Host entry point. Consumes input[0..n] and argv[1..2] only.
+  proc reading_result(n) {
+    if n < 1 || n >= len(input) { return 2; }
+    used = 0;
+    count = 0;
+    if reading_account() != 0 { return 2; }
+    var at = 0;
+    while at < n && (input[at] == 32 || input[at] == 9 || input[at] == 10 || input[at] == 13) {
+      at = at + 1;
+    }
+    if at == n || input[at] != 123 { return 2; }
+    cursor[0] = 0;
+    try let size = json(rows, arena, cursor, input, 0, n) else { return 2; }
+    if size != 1 || bit(rows[0].present, 1u) == 0u { return 2; }
+    people[0].plan = reading_plan(rows[0].rateLimits.planType.start, rows[0].rateLimits.planType.length);
+    reading_window(rows[0].rateLimits.primary.usedPercent.kind,
+                   rows[0].rateLimits.primary.usedPercent.start,
+                   rows[0].rateLimits.primary.usedPercent.length,
+                   rows[0].rateLimits.primary.windowDurationMins,
+                   rows[0].rateLimits.primary.resetsAt, rows[0].rateLimits.primary.present, 0);
+    reading_window(rows[0].rateLimits.secondary.usedPercent.kind,
+                   rows[0].rateLimits.secondary.usedPercent.start,
+                   rows[0].rateLimits.secondary.usedPercent.length,
+                   rows[0].rateLimits.secondary.windowDurationMins,
+                   rows[0].rateLimits.secondary.resetsAt, rows[0].rateLimits.secondary.present, 1);
+    if bit(rows[0].rateLimitResetCredits.present, 1u) != 0u {
+      if rows[0].rateLimitResetCredits.availableCount > 9223372036854775807u { return 2; }
+      people[0].credits = i64(rows[0].rateLimitResetCredits.availableCount);
+    }
+    if count == 0 && people[0].credits < 0 { return 2; }
+    if reading_expiry() != 0 { return 2; }
+    return render(1);
+  }
+
+  proc main() {
+    if argc() != 3 { fail("invalid limits result"); }
+    var n = 0;
+    while n < len(input) {
+      try let got = read(0, input, n, len(input) - n) else { fail("invalid limits result"); }
+      if got == 0 {
+        if reading_result(n) != 0 { fail("invalid limits result"); }
+        return 0;
+      }
+      n = n + got;
+    }
+    fail("invalid limits result");
+  }
+}

@@ -78,6 +78,6 @@
     }
     emit(125);
     emit(10);
-    write(1, out, 0, op);
+    try write(1, out, 0, op) else { return 2; }
     return 0;
   }
