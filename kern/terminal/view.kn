@@ -97,6 +97,9 @@
     thread_table=write_threads();
     messages=write_messages();
     files=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    if rewinding==1 {
+      rewind_versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    }
     let saved=panes_table();
     check_panes(saved,thread_table);
     index_view();

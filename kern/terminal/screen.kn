@@ -163,6 +163,12 @@
 
   proc hint() {
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
+    if notice==16 { return put(page_text,0,"Rewind unavailable. Check saved panes and latest text turn. ^R reload"); }
+    if notice==17 { return put(page_text,0,"Rewind refused. Check sends and saved layout. ^R reload"); }
+    if notice==18 { return put(page_text,0,"Branch created. ^O original in history   ^Q quit"); }
+    if notice==19 { return put(page_text,0,"Rewind blocked. Resolve sends and close delivery sessions"); }
+    if notice==20 { return put(page_text,0,"Rewind blocked. Check private drafts for this branch"); }
+    if notice==21 { return put(page_text,0,"Rewind unconfirmed. Reopen saved layout before retrying"); }
     if notice==14 { return put(page_text,0,"Decision sent. Waiting for Grok"); }
     if notice==15 { return put(page_text,0,"Request changed or closed. No retry"); }
     if pane_count>0 && review_ready(active)==1 && picking==0 && prefix==0 {
@@ -199,6 +205,10 @@
         return put(page_text,at,"   ^O Edit   Esc withdraw   ↑↓ select   Ctrl+↑↓ move   ^S add   ^C Stop   ^Q quit");
       }
       return put(page_text,end,"   ^S Send   ^G Undo or Stop   Enter newline   Tab switch   ^Q quit");
+    }
+    if rewinding==1 {
+      let end=putnum(page_text,put(page_text,0," ^P Review Rewind   Slot "),slot_id);
+      return put(page_text,end,"   ^Q quit   Tab switch   ^O threads   ^R reload");
     }
     if editing==1 {
       let end=putnum(page_text,put(page_text,0," Draft only   Slot "),slot_id);

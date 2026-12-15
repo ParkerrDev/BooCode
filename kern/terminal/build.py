@@ -1,4 +1,5 @@
 """Build the terminal and its private session, controller and watcher tools."""
+from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import subprocess
@@ -47,7 +48,7 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("clusters", "private", "live", "view", "delivery", "queue", "text", "editor", "history", "review", "screen", "keys"):
+    for part in ("clusters", "private", "live", "view", "delivery", "queue", "text", "editor", "history", "rewind", "review", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -56,10 +57,68 @@ def program():
     return main
 
 
+def change(text, marker, replacement):
+    if text.count(marker) != 1:
+        raise ValueError(f"Review the Rewind composition at {marker!r}")
+    return text.replace(marker, replacement)
+
+
+def rewind_task(root, binary):
+    # Keep the desktop composition and its output entirely private to this build.
+    # Add the slot guard before replay and bind sync-id inside the store lock.
+    spec = spec_from_file_location("branch_build", HERE.parent / "branch/build.py")
+    branch = module_from_spec(spec)
+    spec.loader.exec_module(branch)
+    branch.stage(root, Path(os.environ["KERN_TREE"]))
+    plan = root / "branch.kn"
+    plan.write_text(change(plan.read_text(), "    br_load();", ""))
+    fields, digest = (HERE.parent / "send/digest.kn").read_text().split("  proc ", 1)
+    state, guard = (HERE / "rewind_guard.kn").read_text().split("  proc ", 1)
+    private = (HERE.parent / "recovery/session.kn").read_text()
+    send = (HERE.parent / "send/snapshot.kn").read_text()
+    snapshot = section(send, "  proc cell(", "  proc num(") + section(send, "  proc scope_check(", "  proc load_text(")
+    # The store already defines cell(table,column,row).
+    helpers = ['  include "branch.kn"', "  proc " + digest,
+               section(private, "  proc safe(", "  proc reserve("),
+               snapshot.replace("cell(", "slot_cell("), "  proc " + guard]
+    for file, name in (("commands", "br_check_tail"), ("panes", "pane_expect")):
+        source = (branch.HERE / f"{file}.kn").read_text()
+        start = source.index("  proc " + name + "(")
+        helper = source[start:source.index("\n  }", start)+4]
+        if name == "pane_expect":
+            helper = change(helper, "argc()-8", "argc()-10")
+        helpers.append(helper)
+    reader = (HERE.parent / "desktop/rewind_store.kn").read_text()
+    reader = change(reader, "argc()<9 || argc()>12", "argc()<11 || argc()>14")
+    # Drain the proof before a busy peer can refuse a large write.
+    reader = change(reader, "n=rewind_proof(); begin_write();", "n=rewind_proof(); quiet_delivery(); begin_write();")
+    reader = change(reader, "else { read_lock(); log_load(); }", "else { quiet_delivery(); read_lock(); log_load(); }")
+    reader = change(reader, "    br_load();", "    br_load();\n    quiet_workspace();")
+    reader = change(reader, "if confirm==0 { return flush(); }", "if confirm==0 { review_header(); return flush(); }")
+    # The private directory and workspace id follow the pane order.
+    helpers.append(change(reader, "argc()-8", "argc()-10"))
+    task = branch.STORE.read_text()
+    for marker, hook in (
+        ("  var dir_n;", fields + state + "  buf reviewed[790528];"),
+        ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
+        ("  proc main() {", "\n".join(helpers)),
+        ("    # Decide the command before anything reuses want.", """
+    if is(want,c,"review") { return rewind_read(0); }
+    if is(want,c,"confirm") { return rewind_read(1); }
+    if argc()>=3 { fail("Expected a rewind request."); }"""),
+    ):
+        task = change(task, marker, hook + "\n" + marker)
+    source = root / "rewind.kn"
+    source.write_text(task)
+    subprocess.run([os.environ["KERN"], "--json", "build", source, "--include", root,
+                    "--io", "--files", "-o", binary], check=True, timeout=90)
+
+
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) == 2 else HERE / ".build/terminal"
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
+        rewind_task(Path(folder), target.with_name("rewind"))
         task = Path(folder) / "viewer.kn"
         task.write_text(program())
         subprocess.run([HERE.parent / "watch/build.sh", target.parent.absolute()], check=True)

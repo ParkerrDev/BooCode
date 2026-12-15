@@ -1,0 +1,167 @@
+  # Only the separate, non-delivering editor can issue these requests.
+  # One workspace, saved pane order, latest local pair and two versions.
+  proc rewind_request(n) {
+    store32(frame,0,4294967295);
+    store32(frame,4,n);
+    write(1,frame,0,8);
+    write(1,wire,0,n);
+    if reply_line(0)==0 { fail("terminal: interrupted rewind"); }
+    return token();
+  }
+
+  proc rewind_version(id) {
+    let r=lookup(rewind_versions,id);
+    if r<0 { return 0; }
+    return integer_at(rewind_versions,1,r);
+  }
+
+  proc rewind_cancel() {
+    if rewind_request(put(wire,0,"cancel"))!=0 { fail("terminal: invalid cancellation"); }
+    return dismiss_review();
+  }
+
+  proc rewind_open(p) {
+    if editor_count>=68 { notice=20; return 0; }
+    notice=16;
+    let row=lookup(thread_table,ids[p]);
+    let reply=latest[row]-1;
+    if reply<0 { return 0; }
+    let prompt=prior[reply]-1;
+    if prompt<0 { return 0; }
+    rewind_prompt=integer_at(messages,0,prompt);
+    rewind_body=cell(messages,3,prompt);
+    let last=integer_at(messages,0,reply);
+    if rewind_prompt>=last { return 0; }
+    wire_n=putnum(wire,put(wire,0,"review "),p+1);
+    append_number(rewind_prompt);
+    append_number(rewind_version(rewind_prompt));
+    append_number(last);
+    append_number(rewind_version(last));
+    var i=0;
+    while i<pane_count { append_number(ids[i]); i=i+1; }
+    rewind_branch=rewind_request(wire_n);
+    if rewind_branch==0 {
+      if token()==1 { notice=19; }
+      return 0;
+    }
+    let project=token();
+    rewind_state=token();
+    let n=token();
+    if rewind_branch<1 || rewind_state<1 || rewind_state>3 || n<1 || n>len(shadow) ||
+       token_at!=reply_n+1 { fail("terminal: invalid rewind"); }
+    i=0;
+    while i<n {
+      let got=read(0,shadow,i,n-i);
+      if got==0 { fail("terminal: incomplete rewind"); }
+      i=i+got;
+    }
+    if project!=projects[p] || lookup(thread_table,rewind_branch)>=0 ||
+       cl[rewind_body]!=n || cmpbytes(arena,cv[rewind_body],shadow,0,n)!=0 {
+      return rewind_cancel();
+    }
+    notice=0;
+    reviewing=p+1; review_top=0; review_end=0; review_total=0;
+    return 0;
+  }
+
+  # A new top-level branch must have an empty editor. Check the locked
+  # private session again while the staged store writer waits for our byte.
+  proc rewind_vacant(p) {
+    wire_n=putnum(wire,put(wire,0,"get "),projects[p]);
+    append_number(rewind_branch); append_number(0); append_number(p+1);
+    if write_line()==0 || status_word()!=2 || token()!=revision {
+      fail("terminal: session changed during rewind");
+    }
+    let count=token();
+    if count==0 && token_at==reply_n+1 { return 1; }
+    if count!=1 || reply_line(rx)==0 { fail("terminal: invalid session reply"); }
+    var i=0;
+    while i<6 {
+      if token()<0 { fail("terminal: invalid parked draft"); }
+      i=i+1;
+    }
+    var n=token();
+    if n<0 || n>16777216 || token_at!=reply_n+1 { fail("terminal: invalid editor"); }
+    while n>0 {
+      var take=n;
+      if take>len(shadow) { take=len(shadow); }
+      let got=read(rx,shadow,0,take);
+      if got==0 { fail("terminal: incomplete editor"); }
+      n=n-got;
+    }
+    return 0;
+  }
+
+  proc rewind_confirm(p) {
+    dismiss_review();
+    notice=17;
+    if rewind_request(put(wire,0,"confirm"))!=1 { return 0; }
+    let ready=rewind_vacant(p);
+    wire[0]=ready;
+    write(1,wire,0,1);
+    if reply_line(0)==0 { fail("terminal: interrupted publication"); }
+    let result=token();
+    if ready==0 && result==0 { notice=20; return 0; }
+    if ready!=1 || result!=1 {
+      rewind_uncertain=1;
+      notice=21;
+      return 0;
+    }
+    ids[p]=rewind_branch; parents[p]=0;
+    reset_edges(p); marks[p]=0; carets[p]=0; sizes[p]=0;
+    latest_page(p);
+    snapshot(0);
+    notice=18;
+    return 0;
+  }
+
+  proc rewind_event(n) {
+    if n==0 {
+      if review_width!=screen_w || review_height!=screen_h { review_armed=0; }
+      if review_armed==1 { review_armed=2; }
+      return 0;
+    }
+    let armed=review_armed;
+    review_armed=0;
+    if n!=1 || escape!=0 || paste!=0 || pending_n!=0 || picking!=0 || prefix!=0 ||
+       blocked!=0 || pane_count==0 || dirty!=0 { return 0; }
+    let code=packet[12];
+    if reviewing==0 {
+      if code!=16 { return 0; }
+      if rewind_uncertain==1 { notice=21; return 1; }
+      rewind_open(active);
+      return 1;
+    }
+    if reviewing!=active+1 || screen_w!=review_width || screen_h!=review_height ||
+       review_end==0 || review_end!=review_total { return 0; }
+    if code==12 { review_armed=1; return 1; }
+    if code==20 && armed==2 { rewind_confirm(active); return 1; }
+    return 0;
+  }
+
+  proc rewind_heading(p) {
+    move_to(0,0,1);
+    used=putnum(frame,put(frame,used,"Rewind   Pane "),p+1);
+    used=putnum(frame,put(frame,used,"   Thread "),ids[p]);
+    if rewind_state==1 { used=put(frame,used,"   Completed"); }
+    if rewind_state==2 { used=put(frame,used,"   Stopped"); }
+    if rewind_state==3 { used=put(frame,used,"   Failed"); }
+    move_to(0,1,0);
+    used=putnum(frame,put(frame,used,"Create branch "),rewind_branch);
+    used=putnum(frame,put(frame,used," before prompt "),rewind_prompt);
+    move_to(0,2,2);
+    used=put(frame,used,"Original and drafts stay saved. Nothing is resent.");
+    move_to(0,3,2);
+    used=put(frame,used,"File changes and external actions remain. Esc cancels.");
+    return 0;
+  }
+
+  proc rewind_buttons() {
+    if review_end!=review_total { used=put(frame,used,"Read to the end to enable Create branch"); }
+    else {
+      if review_armed==0 { used=put(frame,used,"^L Create branch   Esc cancel"); }
+      if review_armed==1 { used=put(frame,used,"Create branch selected   Esc cancel"); }
+      if review_armed==2 { used=put(frame,used,"^T Confirm branch   Esc cancel"); }
+    }
+    return 0;
+  }

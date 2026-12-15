@@ -148,9 +148,19 @@ def delivery_api():
 
 
 @contextmanager
-def launch(private, slot, args, delivery=None):
+def launch(private, slot, args, delivery=None, rewind=False):
     with connection(private, slot, args[0]) as (extra, pipes):
         adapter = None
+        if rewind:
+            if delivery or private is None:
+                raise ValueError
+            sys.path.insert(0, str(TASK.parent.parent))
+            try:
+                from rewind_wire import Rewind
+            finally:
+                sys.path.pop(0)
+            adapter = Rewind(TASK.with_name("rewind"), args[0], private, extra[-1])
+            extra[0] = "--rewind"
         if delivery:
             adapter = delivery_api().Transport(args[0], private, extra[-1], *delivery)
             mode = "--deliver-review" if adapter.review_grok else "--deliver"
@@ -171,6 +181,13 @@ def launch(private, slot, args, delivery=None):
 def main(args):
     try:
         delivery = None
+        rewind = "--rewind" in args
+        if rewind:
+            index = args.index("--rewind")
+            if ("--send" in args or index not in (2, 4) or args[0] != "--edit"
+                    or (index == 4 and args[2] != "--slot")):
+                raise ValueError
+            args = args[:index] + args[index+1:]
         if "--send" in args:
             index = args.index("--send")
             if (index not in (2, 4) or args[0] != "--edit" or len(args) < index+4
@@ -190,18 +207,21 @@ def main(args):
             args = args[:index] + args[end+int(review):]
         private, slot, args = options(args)
     except ValueError:
-        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview] [--review-grok]]] STORE [THREAD ...]", file=sys.stderr)
+        print("usage: terminal.py [--edit PRIVATE [--slot N] [--rewind | --send PROFILE /path/to/executable [--preview] [--review-grok]]] STORE [THREAD ...]", file=sys.stderr)
         return 64
     if not os.isatty(0) or not os.isatty(1) or os.fstat(0).st_rdev != os.fstat(1).st_rdev:
         print("Use one terminal for input and output.", file=sys.stderr)
         return 64
     try:
-        with session(), launch(private, slot, args, delivery) as task:
+        with session(), launch(private, slot, args, delivery, rewind) as task:
             interact(task)
             return task.wait(timeout=2)
     except Interrupted as error:
         return 128 + error.args[0]
     except (OSError, ValueError, termios.error, subprocess.SubprocessError):
+        if rewind:
+            print("Rewind interrupted. Reopen the saved layout before trying again.", file=sys.stderr)
+            return 2
         if delivery:
             print("Delivery interrupted. Reopen the same slot to check before sending.", file=sys.stderr)
             return 2

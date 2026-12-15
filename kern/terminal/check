@@ -6,6 +6,7 @@ export TMPDIR="${TMPDIR:-/var/tmp}" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO
 work=$(mktemp -d "$TMPDIR/p3-terminal.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  python3 -B "$here/../desktop/rewind_reference.py"
   python3 -B "$here/freeze.py" "$work"
   diff -ru "$here/reference" "$work/reference"
 fi
@@ -19,3 +20,4 @@ timeout 90s python3 -B "$here/queue_test.py" "$work"
 timeout 100s python3 -B "$here/preview_test.py" "$work"
 timeout 120s python3 -B "$here/review_test.py" "$work"
 timeout 75s python3 -B "$here/opencode_test.py" "$work"
+timeout 90s python3 -B "$here/rewind_test.py" "$work"

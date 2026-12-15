@@ -2,7 +2,8 @@
 
 The terminal opens an explicit local Kern workspace read-only by default.
 An optional plain text composer saves private drafts. Both modes leave
-sending disabled. A separate opt-in enables text turns and follow-ups.
+sending disabled. Choose one additional capability explicitly, either
+Rewind or text delivery with follow-ups.
 The last saved pane has focus. Supply one through four
 distinct positive thread IDs to choose a different order. Without a
 layout it opens the newest thread, or shows an empty screen with a reload
@@ -22,6 +23,7 @@ Choose one invocation of the POSIX entry point.
 ```text
 kern/terminal/terminal.py STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] STORE [THREAD ...]
+kern/terminal/terminal.py --edit PRIVATE [--slot N] --rewind STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] [--review-grok] STORE [THREAD ...]
 ```
 
@@ -109,7 +111,8 @@ looks like typing and the first literal closing marker ends the paste.
 ### Recovery contract
 
 The build compiles the composed store, private recovery, durable send
-controller, watcher, runner and receipt reducer. Both editing modes call `store STORE workspace-id`. This may create the 16-byte
+controller, watcher, runner, receipt reducer and checked Rewind task.
+All editing modes call `store STORE workspace-id`. This may create the 16-byte
 `sync-id` in a writable workspace. The host starts
 `session PRIVATE WORKSPACE terminal SLOT` and passes the two pipe
 descriptors and the lowercase hex workspace ID to the terminal task.
@@ -141,8 +144,78 @@ panes and Ctrl+Q leaves without retrying. Unsaved changes can be lost
 on exit. There is no automatic merge or second writer takeover.
 
 The session limit is 68 editors and 16 MiB including encoding. Local
-focus, scroll, zoom and pane order are transient. Editing alone never
-publishes project drafts, changes transcripts or submits prompts.
+focus, scroll and zoom are transient. Only confirming Rewind saves
+a pane change. Editing alone never publishes project drafts, changes
+transcripts or submits prompts.
+
+## Rewind the latest text turn
+
+Start with `--edit PRIVATE [--slot N] --rewind STORE`. Use the same
+private directory as the other windows for this workspace. Rewind is
+unavailable in the viewer, ordinary editor and delivery sessions.
+Combining `--rewind` with `--send` is a usage error. Rewind starts no provider,
+send controller or watcher.
+
+1. Focus the original pane with Tab and press Ctrl+P. The review shows
+   the pane, source thread, completed, stopped or failed status, proposed
+   branch ID and prompt ID. Read the entire prompt with PgUp and PgDn.
+   The minimum size is 68 columns by 9 rows. A vertical bar marks a new
+   line and a plus marks a continuation. Non-ASCII and control characters
+   use reversible `\u{hex}` escapes. Backslashes are doubled.
+2. At the end, press Ctrl+L to select **Create branch**. Wait for
+   **Confirm branch**, then press Ctrl+T once. Each action needs its own
+   input record. Typing, Enter, bracketed paste and repeated or combined
+   keys cannot confirm. Resize resets the page and the selection.
+   Esc, Ctrl+C and Ctrl+G cancel. Tab cancels and changes focus.
+3. The new thread replaces the original in its saved pane and starts
+   with an empty editor. It contains the history before the reviewed
+   prompt. A first turn yields **New thread**. The original transcript,
+   receipts and private draft stay on the original thread. Other panes
+   keep their drafts and selections. Use Ctrl+O to reopen the original,
+   closing a pane first if all four are occupied. Rewind never sends
+   the prompt again, recalls provider input or rolls back external actions.
+
+### Checks before publication
+
+The pane IDs and order must match the saved layout. Reopen without
+thread overrides after another window changes the layout. Ctrl+R
+refreshes history but keeps local pane choices. The latest two messages
+must be a user prompt and a nonblank assistant reply in an idle thread,
+or a user prompt and a nonblank error in a stopped or failed thread.
+One saved local work row must link both IDs. A missing reply, ambiguous
+turn, attachment or citation on the selected pair blocks Rewind.
+
+The [native guard](rewind_guard.kn) makes this a workspace-wide operation.
+Opening and confirming separately take the 16 desktop and 16 terminal
+delivery slot locks without waiting. Even an idle open delivery controller
+blocks the operation. Close delivery sessions first and resolve all queued
+items or outstanding releases. Corrupt snapshots, running threads and
+live turns also block it. The checks require a trusted local private
+directory shared by all participating clients. They cannot see a private
+queue on another machine or in a different directory. Empty 0600 lock
+files can remain. No locks on the store or delivery slots are held while
+reading the review. The private editor session retains its usual lock.
+
+[The terminal](rewind.kn) sends the slot, prompt and reply IDs and
+versions and all pane IDs. The [adapter](rewind_wire.py) keeps one
+opaque proof from the [desktop reader](../desktop/rewind_store.kn) in
+memory. The task compares the exact reviewed bytes with its current
+prompt. Confirmation consumes the proof and repeats validation under
+the exclusive store lock, including workspace ID, turn, source history,
+versions, thread settings and proposed branch ID. The same checked
+planner runs with stopping disabled. After staging, the adapter checks
+the activation ID and waits for the original terminal to verify its
+private revision and the absence of a parked editor for the new branch.
+Only then does it acknowledge publication. Branch and layout share a
+single log record. EOF before this byte leaves the source untouched.
+If the acknowledgement is lost, reopen the saved layout to see whether
+the whole record landed. The terminal never retries a write.
+
+The prompt limit is 131,072 UTF-8 bytes. The desktop bounds of 256 bytes
+per turn ID, 790,528 bytes per proof, 2 MiB per encoded source snapshot,
+4,096 messages per staged pane and a staged scene below 1 MiB also apply.
+A full 68-editor session must free a draft before branching. Review
+uses the same trusted bracketed paste boundary as the editor.
 
 ## Opt-in text turns
 
@@ -463,6 +536,16 @@ every 150 ms when idle. Private recovery uses its own pipes. The task
 takes the store path, optional `--edit TX RX WORKSPACE` and up to four
 thread IDs. TX writes session requests and RX reads replies.
 
+For Rewind the host passes `--rewind TX RX WORKSPACE`. A 0xffffffff
+record carries one of `review SLOT PROMPT VERSION REPLY VERSION IDS...`,
+`cancel` or `confirm`. The host adds PRIVATE and WORKSPACE only to the
+native helper invocation. Review returns the branch ID, project, final
+state and raw byte length followed by LF and the prompt. The host keeps
+the remaining proof private. A zero ID reports refusal. Confirmation
+first returns 0 for refusal or 1 for staged. The task sends one byte,
+0 to cancel or 1 to commit, then receives 0 for cancelled, 1 for
+published or 2 for uncertain. Numeric replies end with LF.
+
 Only the opt-in host passes `--deliver TX RX WORKSPACE PROFILE` in
 place of the task's `--edit` arguments. Explicit Grok review uses
 `--deliver-review` in place of `--deliver`. Bit 2 in the frame's pending
@@ -505,6 +588,7 @@ From the P3 root with the exports above, run
 ```sh
 export CARGO_TARGET_DIR="$HOME/.cache/p3-agents/core/target"
 bin/guard cargo test --locked --offline --bin omarchycode -- tui::grid::tests::splits_tile tui::transcript::tests tui::outbox::tests
+bin/guard cargo test --locked --offline --test workspace --test attachments -- rewind_
 bin/guard kern/send/check --rust
 bin/guard kern/terminal/check --rust
 bin/guard rustfmt --edition 2024 --check kern/terminal/reference.rs
@@ -512,9 +596,12 @@ bin/guard shellcheck -x -P SCRIPTDIR kern/terminal/check
 bin/guard python3 -B tests/boundaries.py
 ```
 
-The geometry test, all three Rust transcript tests and both outbox tests passed.
+The geometry test, all three Rust transcript tests and both outbox
+tests passed. The three Rust workspace Rewind tests and the earlier
+attachment test passed. Rust also supports stopping a running turn and
+rewinding a prompt with files. The terminal refuses both operations.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and
-locked dev dependencies at P3 `17b6341`,
+locked dev dependencies at P3 `2def0fe`,
 including crossterm 0.29.0 and unicode-width 0.2.3. [freeze.py](freeze.py)
 takes the actual geometry, resize, clip and transcript methods from the
 Rust sources. It builds a disposable Rust store with the existing store
@@ -523,6 +610,27 @@ using only the message listing missed an attachment after message 116.
 The captured Home view now includes the Rust file line. The 1,052 width
 ranges are split across five Kern tables to fit 256 rows per table.
 Without `--rust`, the check uses the committed captures.
+
+The Rust option also reruns the [desktop Rewind probe](../desktop/rewind_reference.rs)
+against the locked Rust product library with a disposable HOME and
+only the synthetic child on PATH. [rewind_test.py](rewind_test.py)
+drives the compiled terminal on disposable PTYs against those four rows.
+
+- Compare both completed prefixes, branch title, ancestry, pane order,
+  unchanged messages and saved work. Reopen after compaction with both
+  directed selections, a new branch draft and the original draft.
+  Check four panes, 64-bit identities and earlier attachment bytes.
+- Stop a synthetic watcher during preview and fail another after output.
+  Compare Rust prompt, status, role, error, title and history counts.
+  Keep each receipt and check for duplicate execution.
+- Check escaped paging, sizing, pasted and repeated keys, a 128 KiB
+  prompt spanning a UTF-8 boundary at 64 KiB and one excess byte.
+- Refuse changed workspace, pane order, edit followed by undo, changed
+  error body without a version bump, live peer, competing confirmation,
+  malformed work, quotes, files and a private draft collision, full session and stale revision.
+- Exercise both native delivery clients, held locks, paused queue,
+  unresolved ticket, corrupt snapshot, altered proof, SIGTERM before
+  publication and loss of the final acknowledgement.
 
 [compare.py](compare.py) passed 96 geometry cases and 11 transcript
 views, both Rust desktop workspace references, all 60 thread labels,
@@ -728,9 +836,9 @@ general queue tests use the Claude protocol fixture. No live services
 or real terminals were used.
 
 The terminal checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `e187492` and concurrent local
+x86-64 Linux with shared Kern master `9cf92a7` and concurrent local
 changes. The compiler SHA-256 was
-`1aac585ec93cb54f6b11174e0e2346a6da57433b5cb3f3294e5a54a876be3a35`.
+`73825c7a9a2d3e7f589af12411180be3eee861b32eab0de8e1d4b44639d24886`.
 No public Kern edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.
