@@ -53,6 +53,7 @@
   }
 
   proc key(code) {
+    if retry_gate>=2 { return retry_key(code); }
     if picking<0 { return 0; }
     notice=0;
     if launch_opened!=0 { return launch_keypress(code); }

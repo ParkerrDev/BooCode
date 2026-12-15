@@ -191,6 +191,44 @@ infer a clear made by older builds. Removing a marker or rolling back
 the private directory can restore a suggestion. Copying still requires
 explicit confirmation.
 
+### Terminal retry recovery
+
+The [terminal](../terminal/README.md#recover-an-interrupted-retry) stages
+one prompt per locked slot as `WORKSPACE.terminal.SLOT.retry.ktb` with
+mode 0600. A temporary sibling ends in `.retry.pending`. This file is
+private to the session. Preserve it with the normal editor image during
+recovery. The ordinary editor format stays unchanged.
+
+A pending record changes the initial terminal pane greeting from
+`reserved SLOT` to `reserved-retry SLOT`. Open the panes normally,
+then query the pending record. Each command uses the current private
+session revision. The following commands apply only to terminal slots.
+
+| Command | Meaning |
+| --- | --- |
+| `stage-retry REV ORIGIN MESSAGE VERSION` | Follow with one editor row for an empty top-level destination, exact text bytes and 32 lowercase hexadecimal receipt bytes. Preflight the entire next checkpoint. Sync the pending record without advancing the revision. |
+| `retry-status REV` | Return `retry ALLOWED BASE PROJECT DEST ORIGIN PANE MESSAGE VERSION LENGTH`, then the 32 receipt bytes and the UTF-8 draft. |
+| `accept-retry REV` | Publish the new editor and retire the offered record. An already installed matching editor at BASE + 1 only needs cleanup. |
+| `keep-retry REV` | Reserve a fresh `.retry.N.txt` sibling and sync the text and directory before removal. Return `kept N` and then the ordinary success line. |
+| `discard-retry REV` | Retire the offered record and preserve all editors. |
+
+Stage, acceptance and discard reply with `ok REV COUNT`. Settlement
+rereads the private image and checks the exact pending row against the
+one staged or offered by this process. A changed record stops settlement.
+ALLOWED describes the private editor only. The trusted terminal checks
+the [shared receipt](../store/README.md#terminal-retry-receipts) under
+a workspace read lock and holds it through acceptance. It requires the
+expected workspace, project, branch and message, the original provider
+and history tip, no intervening edits or provider switches, and no
+conflicting draft. An unverified record stays separate. Copy and
+discard each require an explicit choice.
+
+These checks cover process interruption and cooperating writers.
+Restoring an entire workspace and its private directory to the same
+earlier snapshot can also restore an old pending record. The session
+does not protect against a writer replacing both sets of evidence.
+See the [interruption and compaction tests](../terminal/retry_test.py).
+
 ### Interrupted desktop handoffs
 
 The desktop has three additional commands. The regular editor table and

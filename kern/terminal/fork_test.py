@@ -135,8 +135,12 @@ def protocol(root):
     assert set(stamp) <= set(b"abcdef0123456789")
     confirm = args("confirm")
     packet = request() + stamp
+    rejected = set()
     for tail in (b"", b"0", b"\x00"):
-        assert run(confirm, packet + tail) == review
+        staged = run(confirm, packet + tail)
+        assert staged[:-32] == review and set(staged[-32:]) <= set(b"0123456789abcdef")
+        rejected.add(staged[-32:])
+    assert len(rejected) == 3 and not (store / "retry_receipts.ktb").exists()
     for n in (0, 95, 96, len(request())-1, len(packet)-1):
         assert not run(confirm, packet[:n])
     # A replacement of equal size would produce identical public log rows.
@@ -166,7 +170,11 @@ def protocol(root):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert not run(confirm, packet + b"\1")
     assert (store / "log.ktl").read_bytes() == original
-    assert run(confirm, packet + b"\1", True) == review + b"\1"
+    committed = run(confirm, packet + b"\1", True)
+    assert committed[:-33] == review and committed[-1:] == b"\1"
+    receipt = committed[-33:-1]
+    assert receipt not in rejected and len(receipt) == 32
+    assert d.rows(store, "retry_receipts") == ((63, "Claude", 210, receipt.decode()),)
     assert not run(confirm, packet + b"\1")
     assert proposed not in (store / "log.ktl").read_bytes()
     assert len(d.rows(store, "conversation_branches")) == 1
@@ -370,7 +378,7 @@ with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as ta
     count = int(sys.argv[7]) + sum(unpack("<12Q", header)[4:7]) + 64
     task.stdin.write(header + sys.stdin.buffer.read(count))
     task.stdin.flush()
-    sys.stdout.buffer.write(task.stdout.read(88 + 8 * (len(args)-10)))
+    sys.stdout.buffer.write(task.stdout.read(120 + 8 * (len(args)-10)))
     sys.stdout.flush()
     task.stdin.write(sys.stdin.buffer.read(1))
     task.stdin.close()
@@ -390,10 +398,18 @@ with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as ta
     assert saved(private, store)[62][-1] == "keep"
     assert len(d.rows(store, "conversation_branches")) == 1
     assert d.command(store, "layout") == b"id\n61\n62\n63\n"
+    pending, = private.glob("*.retry.ktb")
+    assert pending.stat().st_mode & 0o777 == 0o600
+    assert 63 not in saved(private, store)
+    d.command(store, "compact")
     with editor(private, store) as send:
-        assert "63 " in visible(send())
+        display = visible(send())
+        assert "Recovered retry draft" in display and TEXT[205] in display, display[-190:]
+    assert not pending.exists()
+    assert saved(private, store)[63][-1] == TEXT[205]
+    assert saved(private, store)[62][-1] == "keep"
     no_tickets(store)
-    print("branches: lost final reply, one shared commit, private source kept and sending blocked")
+    print("branches: lost reply, compacted receipt, original and recovered draft, no delivery")
 
 
 def measure(root):

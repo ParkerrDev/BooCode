@@ -72,6 +72,36 @@
     return 1;
   }
 
+  proc fork_stage(start) {
+    var got=0;
+    while got<32 {
+      let chunk=rw_read(start+got,start+32);
+      if chunk<=0 { return 0; }
+      got=got+chunk;
+    }
+    copybytes(retry_token,0,rw_result,start,32);
+    retry_allowed=1; retry_revision=revision;
+    retry_dest=fork_thread; retry_origin=ids[active]; retry_project=projects[active];
+    retry_message=integer_at(messages,0,matches[selection]);
+    retry_version=handoff_version(rw_versions,retry_message);
+    retry_size=fork_size;
+    wire_n=putnum(wire,put(wire,0,"stage-retry "),revision);
+    append_number(retry_origin); append_number(retry_message); append_number(retry_version);
+    if write_line()==0 { return 0; }
+    wire_n=putnum(wire,0,projects[active]);
+    append_number(fork_thread); append_number(0); append_number(pane_count+1);
+    append_number(fork_size); append_number(fork_size); append_number(fork_size);
+    if write_line()==0 { return 0; }
+    if fork_mode==3 { copybytes(retry_text,0,gb_text,524288,fork_size); }
+    else { copybytes(retry_text,0,arena,cv[cell(messages,3,fork_user)],fork_size); }
+    try write(tx,retry_text,0,fork_size) else { return 0; }
+    try write(tx,retry_token,0,32) else { return 0; }
+    if status_word()!=3 || token()!=revision { return 0; }
+    let count_=token();
+    if count_<0 || count_>=68 || token_at!=reply_n+1 { return 0; }
+    return 1;
+  }
+
   proc fork_reply(confirm) {
     let start=24+pane_count*8;
     var at=0;
@@ -97,6 +127,7 @@
     if dest!=fork_thread || cmpbytes(fork_stamp,0,rw_result,start,64)!=0 ||
        rw_ready(rw_fds[1],1)!=1 { return 0; }
     rw_ack=4;
+    if fork_mode>=3 && fork_stage(start+64)==0 { return 0; }
     rw_result[0]=1;
     try write(rw_fds[1],rw_result,0,1) else { return 0; }
     if rw_read(0,2)!=1 || rw_result[0]!=1 || rw_read(1,2)!=0 { return 0; }

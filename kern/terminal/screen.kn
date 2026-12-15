@@ -179,6 +179,16 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==42 {
+      let end_=putnum(page_text,put(page_text,0,"Private copy saved as *.terminal."),slot_id);
+      let at=putnum(page_text,put(page_text,end_,".retry."),retry_copy);
+      return put(page_text,at,".txt   ^Q quit");
+    }
+    if notice==40 {
+      let at=putnum(page_text,put(page_text,0,"Recovered retry draft in thread "),retry_dest);
+      return put(page_text,at,". No message sent   ^Q quit");
+    }
+    if notice==41 { return put(page_text,0,"Private retry discarded. Conversations kept   ^Q quit"); }
     if notice==38 { return put(page_text,0,"Branch created. Original kept   Tab switch   ^Q quit"); }
     if notice==39 {
       if sending==1 { return put(page_text,0,"Retry draft saved   ^S send   Tab switch   ^Q quit"); }
@@ -255,6 +265,7 @@
   proc paint() {
     csi(); used=put(frame,used,"0m");
     csi(); used=put(frame,used,"2J");
+    if retry_gate>=2 { return retry_screen(); }
     if launch_opened==1 { return launch_screen(); }
     if provider_panel>0 { return providers_screen(); }
     if saved_opened==1 { return saved_screen(); }

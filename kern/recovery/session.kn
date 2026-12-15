@@ -22,6 +22,8 @@ task {
   var response_n;
   buf names[128];
   words source_ids[4];
+  buf retry_offer[132096];
+  var retry_length;
 
   include "forms/native/storage.kn"
   include "forms/native/pack.kn"
@@ -309,7 +311,7 @@ task {
     return 0;
   }
 
-  proc save(clear_count) {
+  proc plan_save() {
     validate_rows();
     if revision==9223372036854775807 { fail("recovery: revision exhausted"); }
     revision=revision+1;
@@ -336,7 +338,11 @@ task {
       c=c+1;
     }
     tab_rows[state]=editors+1;
-    let start=encode_table(state);
+    return encode_table(state);
+  }
+
+  proc save(clear_count) {
+    let start=plan_save();
     if clear_count>0 {
       if arena_used-start>16777216 { fail("Session exceeds 16 MiB"); }
       record_clears(clear_count);
@@ -780,6 +786,208 @@ task {
     return 0;
   }
 
+  # The private retry waits for the store's receipt. The receipt is
+  # random and independent of the editor text. Keep an exact copy of
+  # the offered row until the same caller settles or discards it.
+  proc retry_path() { return put(path,stem,".retry.ktb"); }
+
+  proc retry_shape(previous) {
+    editors=0;
+    return shape(previous,put(names,0,"format workspace receipt window revision project thread origin pane message version draft"));
+  }
+
+  proc retry_validate() {
+    let text_=at(11,0);
+    if value(0,0)!=1 || cl[at(1,0)]!=32 || cmpbytes(arena,value(1,0),workspace_id,0,32)!=0 ||
+       cl[at(2,0)]!=32 || value(3,0)!=window || value(4,0)<0 || value(4,0)==9223372036854775807 ||
+       value(5,0)<1 || value(6,0)<1 || value(7,0)<1 || value(6,0)==value(7,0) ||
+       value(8,0)<1 || value(8,0)>4 || value(9,0)<1 || value(10,0)<0 ||
+       cl[text_]<1 || cl[text_]>131072 || findbyte(arena,cv[text_],cl[text_],0)!=cv[text_]+cl[text_] {
+      fail("Invalid private retry.");
+    }
+    var i=0;
+    while i<32 {
+      let b=arena[value(2,0)+i];
+      if (b<48 || b>57) && (b<97 || b>102) { fail("Invalid retry receipt."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc retry_remember(start) {
+    retry_length=arena_used-start;
+    if retry_length>len(retry_offer) { fail("Private retry too large."); }
+    copybytes(retry_offer,0,arena,start,retry_length);
+    return 0;
+  }
+
+  proc retry_stage() {
+    let expected=decimal();
+    let origin=decimal();
+    let message=decimal();
+    let version=decimal();
+    complete();
+    if safe(retry_path())!=0 { fail("Resolve the previous private retry first."); }
+    if read_header()==0 { fail("Missing retry draft."); }
+    read_editor(69);
+    let key=arena_used;
+    while arena_used<key+32 {
+      let got=read(0,arena,arena_used,key+32-arena_used);
+      if got==0 { fail("Incomplete retry receipt."); }
+      arena_used=arena_used+got;
+    }
+    if expected!=revision || editors>=68 || lookup(69,editors)!=0 ||
+       value(7,69)!=0 || value(9,69)!=cl[at(11,69)] || value(10,69)!=cl[at(11,69)] {
+      fail("Retry needs an empty editor and a matching session.");
+    }
+    # Encode the future checkpoint now. A full slot or oversized image
+    # must fail before acknowledgement can authorize the shared write.
+    editors=editors+1;
+    copy_editor(69,editors);
+    let planned=plan_save();
+    if arena_used-planned>16777216 { fail("Session exceeds 16 MiB"); }
+    revision=expected;
+    let original=state;
+    let count=editors-1;
+    retry_shape(-1);
+    var c=0;
+    while c<12 {
+      var src=col_cells[tab_first[original]+c]+69;
+      if c<5 { src=col_cells[tab_first[original]+c]; }
+      cv[at(c,0)]=cv[src]; cl[at(c,0)]=cl[src];
+      c=c+1;
+    }
+    cv[at(2,0)]=key; cl[at(2,0)]=32;
+    cv[at(4,0)]=expected; cv[at(7,0)]=origin;
+    cv[at(9,0)]=message; cv[at(10,0)]=version;
+    retry_validate();
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    retry_remember(start);
+    let base=stem;
+    stem=put(path,base,".retry");
+    publish(start,retry_length);
+    stem=base;
+    return send_status(put(response,0,"ok "),count);
+  }
+
+  proc retry_remove() {
+    let n=retry_path();
+    try unlink(path,n) else { fail("Cannot retire private retry."); }
+    try sync(directory_fd) else { fail("Cannot sync private retry removal."); }
+    retry_length=0;
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  proc retry_record(settle) {
+    let n=retry_path();
+    if safe(n)==0 || metadata[4]>len(retry_offer) { fail("Missing or oversized private retry."); }
+    let previous=load(n);
+    if tab_width[previous]!=12 || tab_rows[previous]!=1 { fail("Invalid private retry shape."); }
+    retry_shape(previous);
+    retry_validate();
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    if settle==0 && retry_length==0 { return retry_remember(start); }
+    if retry_length!=arena_used-start || cmpbytes(arena,start,retry_offer,0,retry_length)!=0 {
+      fail("Private retry changed during review.");
+    }
+    return 0;
+  }
+
+  # Export only on an explicit request. Reserve a new owner-only file,
+  # write the exact UTF-8 and sync it before retiring the pending record.
+  # An interrupted export never replaces an existing file or loses the
+  # pending record. A later request can reserve another suffix.
+  proc retry_create(end) {
+    try let fd=create(path,end,2,384) else {
+      if errno()!=17 { fail("Cannot create private retry copy."); }
+      return -1;
+    }
+    return fd;
+  }
+
+  proc retry_keep(draft_,n) {
+    let start=put(path,stem,".retry.");
+    var i=1;
+    while i<=1024 {
+      let end=put(path,putnum(path,start,i),".txt");
+      let fd=retry_create(end);
+      if fd>=0 {
+        if safe(end)!=1 { fail("Missing private retry copy."); }
+        write(fd,arena,draft_,n);
+        try sync(fd) else { fail("Cannot sync private retry copy."); }
+        try close(fd) else { fail("Cannot close private retry copy."); }
+        try sync(directory_fd) else { fail("Cannot sync private copy directory."); }
+        return i;
+      }
+      i=i+1;
+    }
+    fail("Too many private retry copies.");
+  }
+
+  proc retry_status(settle) {
+    let expected=decimal();
+    complete();
+    if revision!=expected { fail("Session changed while restoring a retry."); }
+    let original=state;
+    let count=editors;
+    retry_record(settle);
+    let parent_revision=value(4,0);
+    let draft_=value(11,0);
+    let n=cl[at(11,0)];
+    if settle==0 {
+      let record=state;
+      state=original;
+      let found_=find_editor(cv[col_cells[tab_first[record]+5]],cv[col_cells[tab_first[record]+6]],0,1,count);
+      var allowed=0;
+      if revision==parent_revision && found_==0 && count<68 { allowed=1; }
+      if revision==parent_revision+1 && found_>0 && cl[at(11,found_)]==n &&
+         cmpbytes(arena,value(11,found_),arena,draft_,n)==0 { allowed=1; }
+      state=record;
+      response_n=putnum(response,put(response,0,"retry "),allowed);
+      var c=4;
+      while c<=10 {
+        response_n=putnum(response,put(response,response_n," "),value(c,0));
+        c=c+1;
+      }
+      response_n=putnum(response,put(response,response_n," "),n);
+      send_line();
+      write(1,arena,value(2,0),32);
+      write(1,arena,draft_,n);
+      return 0;
+    }
+    let record_=state;
+    state=original;
+    editors=count;
+    if settle==2 { return retry_remove(); }
+    if settle==3 {
+      let copy=retry_keep(draft_,n);
+      response_n=putnum(response,put(response,0,"kept "),copy);
+      send_line();
+      return retry_remove();
+    }
+    var c=5;
+    while c<=8 {
+      cv[at(c,69)]=cv[col_cells[tab_first[record_]+c]];
+      c=c+1;
+    }
+    cv[at(7,69)]=0;
+    cv[at(9,69)]=n; cv[at(10,69)]=n;
+    cv[at(11,69)]=draft_; cl[at(11,69)]=n;
+    let found=lookup(69,editors);
+    if revision==parent_revision+1 && found>0 && cl[at(11,found)]==n &&
+       cmpbytes(arena,value(11,found),arena,draft_,n)==0 {
+      # The previous save survived a stop just before cleanup.
+      return retry_remove();
+    }
+    if revision!=parent_revision || found!=0 || editors>=68 { fail("Private retry has a conflict."); }
+    editors=editors+1;
+    copy_editor(69,editors);
+    save(0);
+    return retry_remove();
+  }
+
   proc command() {
     let n=findbyte(header,0,line_n,32);
     cursor=n+1;
@@ -803,6 +1011,11 @@ task {
       if is(header,n,"eligible") { return terminal_handoff(0); }
       if is(header,n,"take-source") { return terminal_handoff(1); }
       if is(header,n,"occupied") { return occupied(); }
+      if is(header,n,"stage-retry") { return retry_stage(); }
+      if is(header,n,"retry-status") { return retry_status(0); }
+      if is(header,n,"accept-retry") { return retry_status(1); }
+      if is(header,n,"discard-retry") { return retry_status(2); }
+      if is(header,n,"keep-retry") { return retry_status(3); }
     }
     if is(client_name,client_n,"desktop") {
       if is(header,n,"handoff") { return handoff_stage(); }
@@ -851,7 +1064,11 @@ task {
   # Only the lock exists at reserved. Open establishes the first
   # observed revision and returns all matching editors from that read.
   proc open_panes() {
-    response_n=putnum(response,put(response,0,"reserved "),window);
+    var greeting=put(response,0,"reserved ");
+    if is(client_name,client_n,"terminal") && safe(retry_path())==1 {
+      greeting=put(response,0,"reserved-retry ");
+    }
+    response_n=putnum(response,greeting,window);
     send_line();
     if read_header()==0 { fail("recovery: missing opening panes"); }
     let n=findbyte(header,0,line_n,32);

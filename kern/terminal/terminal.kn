@@ -70,6 +70,18 @@ task {
   var reviewed_target;
   var slot_changed;
   # One detached editor after the four private pane slices.
+  var retry_gate;
+  var retry_dest;
+  var retry_allowed;
+  var retry_copy;
+  var retry_size;
+  var retry_project;
+  var retry_origin;
+  var retry_message;
+  var retry_version;
+  var retry_revision;
+  buf retry_token[32];
+  buf retry_text[131072];
   var fork_mode;
   var fork_user;
   var fork_context;
@@ -319,6 +331,7 @@ task {
 # @revision_io@
 # @fork_io@
 # @revision@
+# @retry_ui@
 # @screen@
 # @keys@
 
@@ -385,12 +398,12 @@ task {
       if screen_w>512 { screen_w=512; }
       if screen_h>256 { screen_h=256; }
       if events<=4096 && receive(12,events)!=1 { fail("terminal: missing input"); }
-      if first_frame==1 {
+      if first_frame==1 && retry_gate==0 {
         var p=0;
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+      if retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
          review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
@@ -409,7 +422,7 @@ task {
       if picking==3 && filter_dirty==1 { catalog_filter(); }
       if picking==4 && filter_dirty==1 { revision_filter(); }
       preserve();
-      service_jobs();
+      if retry_gate==0 { service_jobs(); }
       warned=blocked;
       used=8;
       if quitting==0 { paint(); }

@@ -211,6 +211,8 @@
     return 0;
   }
 
+# @retry@
+
   # Mode 2 holds the shared workspace lock through the private checkpoint.
   proc snapshot(initial) {
     view_fd=-1;
@@ -259,7 +261,7 @@
       choices=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
       contexts=profile_image(put(want,0,"context_versions"),put(query,0,"thread version"),3);
     }
-    if initial!=2 { release_view(); }
+    if initial!=2 && retry_gate!=1 { release_view(); }
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;
     while p<pane_count {
@@ -282,6 +284,10 @@
       p=p+1;
     }
     if opening_panes==1 { open_editors(); }
+    if retry_gate==1 {
+      retry_resolve(initial);
+      release_view();
+    }
     return 0;
   }
 

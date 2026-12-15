@@ -77,9 +77,9 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("clusters", "private", "live", "firsts", "view", "delivery", "queue", "text", "editor",
+    for part in ("clusters", "private", "live", "firsts", "view", "retry", "delivery", "queue", "text", "editor",
                  "history", "review", "rewind_io", "rewind", "launch", "provider_io",
-                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "screen", "keys"):
+                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -129,6 +129,8 @@ def rewind_task(root, binary):
                     "    scene_render(1,br_thread);")
     helpers.append(change(reader, "argc()-8", "argc()-10"))
     helpers.append((HERE / "launch_store.kn").read_text())
+    profiles = (HERE.parent / "accounts/profiles.kn").read_text()
+    helpers.append(section(profiles, "  proc install_schema(", "  proc ensure_schemas("))
     helpers.append((HERE / "fork_store.kn").read_text())
     task = layouts + branch.STORE.read_text()
     for marker, hook in (

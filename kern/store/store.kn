@@ -928,6 +928,7 @@ task(1) {
     prepare_table(put(want,0,"message_versions"),put(query,0,"message version"),3,0);
     prepare_table(put(want,0,"context_versions"),put(query,0,"thread version"),3,0);
     prepare_table(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31,0);
+    prepare_table(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5,0);
     prepare_table(put(want,0,"handoff_revisions"),put(query,0,"rowid child message version"),15,0);
     prepare_table(put(want,0,"thread_speed"),put(query,0,"thread tier"),1,0);
     prepare_table(put(want,0,"thread_folders"),put(query,0,"thread path"),1,0);

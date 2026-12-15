@@ -681,6 +681,31 @@ user and assistant rows. The row operation also accepts the schema's error role.
 Negative controls: a changed expected row fails the check, and a flipped
 byte in a table file is refused with `ktb: table checksum mismatch`.
 
+### Terminal retry receipts
+
+A terminal resend or regeneration can add an optional local
+`retry_receipts` table. The [branch helper](../terminal/fork_store.kn)
+installs the empty schema under the exclusive store lock before the
+first such commit. An empty table is safe after interruption. Existing
+imports and ordinary branches need no migration.
+
+The key is the new thread ID. The other fields are the provider label,
+the last copied message ID (zero for an empty prefix) and a random
+128-bit receipt in lowercase hexadecimal. The request digest covers a
+fixed placeholder during preview. After checking the request and
+proposed changes under lock, the helper replaces the final field with
+fresh randomness, reseals the frame and passes the receipt to the
+terminal. The terminal acknowledges only after its private session has
+saved the retry. The branch, panes and receipt occupy one frame. A
+different attempt with identical text gets a different receipt.
+
+The shared row contains neither retry text nor its digest. The store
+compacts these rows with the other changes. Older compactors that
+cannot recognize the new table will refuse a log containing it. Keep
+the table with the workspace when backing it up. Receipts have no
+automatic pruning policy. The [private session](../recovery/README.md#terminal-retry-recovery)
+holds the matching text separately.
+
 ### Compaction and restart
 
 Run `store DIR compact` explicitly. It takes the same exclusive lock as

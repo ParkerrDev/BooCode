@@ -27,6 +27,9 @@
     if is(wire,n,"rows") { return 2; }
     if is(wire,n,"ok") { return 3; }
     if is(wire,n,"reserved") { return 4; }
+    if is(wire,n,"reserved-retry") { retry_gate=1; return 4; }
+    if is(wire,n,"retry") { return 8; }
+    if is(wire,n,"kept") { return 9; }
     if is(wire,n,"offers") { return 5; }
     if is(wire,n,"occupied") { return 6; }
     if is(wire,n,"conflict") { return 7; }

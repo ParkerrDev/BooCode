@@ -50,6 +50,46 @@
     return 0;
   }
 
+  # Only a random identifier belongs in shared history. A review uses
+  # a fixed placeholder so the preview and confirmation stamps agree.
+  proc fork_receipt() {
+    tx_row(put(want,0,"retry_receipts"),4,br_thread);
+    br_copy(br_threads,4,br_origin);
+    var tip=0;
+    if br_message_id!=br_max(br_messages) { tip=br_message_id; }
+    tx_integer(tip);
+    tx_byte(2); tx_byte(32);
+    return put(arena,arena_used,"00000000000000000000000000000000");
+  }
+
+  proc fork_issue(start,n) {
+    if random_id()==0 { fail("Cannot identify the retry."); }
+    let off=start+n-32;
+    var i=0;
+    while i<16 {
+      arena[off+i*2]=hex(head[i]/16);
+      arena[off+i*2+1]=hex(head[i]%16);
+      i=i+1;
+    }
+    # Reseal after replacing the final fixed-width field. No other
+    # payload bytes or operation offsets move.
+    tx_frame(start,n,0);
+    write(1,arena,off,32);
+    return 0;
+  }
+
+  proc fork_schema() {
+    let directory=open(path,dir_n);
+    let size=put(path,dir_n,"/retry_receipts.ktb");
+    if regular(size)==0 {
+      install_schema(directory,size,put(query,0,"thread provider tip receipt"),4);
+    } else {
+      try sync(directory) else { fail("Cannot sync the receipt table."); }
+    }
+    close(directory);
+    return 0;
+  }
+
   proc fork_publish(confirm,request,start,n,count,thread,mode) {
     let end=arena_used;
     if end>len(arena)-16384 { fail("Branch exceeds review capacity."); }
@@ -74,7 +114,9 @@
     }
     write(1,arena,root,64);
     if confirm==0 { return 0; }
+    if mode>=3 { fork_issue(start,n); }
     if read(0,head,0,1)!=1 || head[0]!=1 { fail("Branch cancelled."); }
+    if mode>=3 { fork_schema(); }
     publish_frame(start,n);
     head[0]=1;
     write(1,head,0,1);
@@ -139,11 +181,19 @@
     let thread=picks[slot_-1];
     if br_find(br_live,thread)>=0 { fail("Wait for the active turn."); }
     var verb=0;
-    if mode>=3 { verb=1; }
+    var receipts= -1;
+    if mode>=3 {
+      verb=1;
+      receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+    }
     br_plan(verb,id,version,0,1,96,n);
     fork_validate(mode,thread,96,n);
     picks[count]=br_thread;
     plan_layout(panes,count+1);
+    if mode>=3 {
+      if receipts>=0 && lookup(receipts,br_thread)>=0 { fail("Retry identity already used."); }
+      arena_used=fork_receipt();
+    }
     let frame_start=tx_finish();
     let size=arena_used-frame_start;
     tx_frame(frame_start,size,1);

@@ -184,12 +184,42 @@ that text stays out of the shared transaction. A mismatch leaves the edit
 open. Esc to the list, then Ctrl+R to refresh. Repeated Enter after a
 refusal cannot overwrite the original.
 
-The branch and pane order commit together. The private draft checkpoint
-follows that commit. If the last reply is lost, the review stays open for
-copying and blocks further sends. Copy any unsaved text before quitting.
-Reopen the workspace and check the proposed thread before retrying. An
-interruption between the two writes can leave a branch with an empty
-composer. Restart never sends a retry.
+### Recover an interrupted retry
+
+Reopen the workspace with the **same private directory and slot**.
+If another terminal has taken the slot, close that session or select the
+original one with `--slot N`. Restart never sends a retry.
+
+Before the branch can commit, the session saves the exact prompt in a
+private recovery file. The branch, pane order and a random receipt then
+commit together. The [terminal](retry.kn) checks that receipt, branch
+origin, message version, provider, history and private editor on reopen.
+With matching evidence it restores the draft once, even if its pane
+is closed. Use Ctrl+O and the displayed thread number to revisit it.
+
+If the branch cannot be verified, a separate review keeps the text
+out of the composer. This can happen if another window used the proposed
+thread number, a reply arrived or the save stopped before publication.
+
+| During recovery | Result |
+| --- | --- |
+| Ctrl+Q | Keep the pending record and quit. |
+| Ctrl+K, then Enter | Save the exact UTF-8 text to a new owner-only file in the private directory and resume editing. |
+| PgDn or End, then Ctrl+D and Enter | Discard this pending retry from the last review page. Keep all conversations and existing drafts. |
+| Esc | Cancel the pending choice. |
+
+Private copies use `WORKSPACE.terminal.SLOT.retry.N.txt`. The session
+skips existing files. The screen escapes control characters. A saved
+copy preserves the original bytes. A stop while saving a file can
+leave a partial copy. The recovery record remains until the file and
+directory have synced. Check the copy before removing any older one.
+
+If the final reply is lost during the original review, sending stays
+blocked. Copy unsaved edits before quitting and check the branch on
+reopen. A failure before **private staging** can leave only the
+on-screen text. At that point the terminal has yet to authorize the
+branch. See the [session protocol](../recovery/README.md#terminal-retry-recovery)
+and [store receipt](../store/README.md#terminal-retry-receipts).
 
 ### Check branch behavior and timing
 
@@ -203,9 +233,15 @@ work=$(mktemp -d "$TMPDIR/forks.XXXXXXXX")
 ln -s "$PWD/kern/terminal/.build" "$work/.build"
 bin/guard python3 -B kern/terminal/freeze.py "$work" --measure-forks
 bin/guard python3 -B kern/terminal/fork_test.py "$work" --measure
+bin/guard python3 -B kern/terminal/retry_test.py "$work" --measure
 ```
 
-Both measurements regenerate the last reply in a six-message conversation
+The [retry timer](retry_test.py) measures first and second resends for
+12-byte and 128 KiB edited prompts. The first creates the optional
+receipt table. The second adds to the existing conversation layout.
+It times preview and confirmation separately and excludes navigation.
+
+The other two measurements regenerate the last reply in a six-message conversation
 with one earlier edit. Each uses three warmups and ten timed samples.
 Rust times the store call. The Slop terminal times the review and the
 confirmation separately, including pipes and frame decoding. Confirmation
