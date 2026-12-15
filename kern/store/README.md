@@ -557,6 +557,20 @@ names and fails if none are available. A crash can leave an empty file.
 Undo text stays in local storage until cleanup and compaction. This is
 not secure erasure.
 
+The [terminal adapter](../terminal/shelf_store.kn) and this CLI share
+`draft_apply` and the same transactions. The adapter also verifies
+the workspace identity, thread and project under the lock. Reuse,
+replacement and removal require the displayed sequence, immutable ID
+and full original bytes. No body appears in argv. A private pipe
+returns the project name, availability of Undo and older pages, and
+up to 16 complete rows. A terminal cannot select a nonexistent
+project. Rust's general list operation returns an empty page there.
+
+Run `bin/guard kern/store/refresh --check-drafts` to regenerate the
+Rust draft calls, pages and transaction log in a temporary directory
+and compare them with all three checked-in files. This focused option
+leaves the full `--check` comparison in place.
+
 [The Rust example](../../examples/store_reference/drafts.rs) seeds two
 offline siblings and exercises 41 calls to `Store::manage_drafts`.
 [The freezer](freeze_drafts.py) compares all 87 imported tables, labels

@@ -51,10 +51,11 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts and Edit a message. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts, Edit a message and Project drafts. |
 | Ctrl+E | [Edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
 | Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a private copy, including while an accepted turn runs. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
+| Ctrl+B then d | [Project drafts](#project-drafts) for the active conversation. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
 | Ctrl+B then t | Inspect saved tool calls in the focused conversation. |
@@ -340,6 +341,61 @@ Rust times the store call. The Slop terminal times the review and the
 confirmation separately, including pipes and frame decoding. Confirmation
 also saves the layout, reloads the transcript and checkpoints the private
 draft. Neither timer includes human review, terminal painting or a provider.
+
+## Project drafts
+
+With `--edit` enabled, finish active sends and settle queued work first.
+Press **Ctrl+B**, then **d** in the conversation, or choose **Project
+drafts** from Ctrl+K. Check the project name and number at the top.
+The list shows up to 16 drafts, newest first.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+S in the list | Review a text copy of the current private prompt for this project. The private draft and its attachments stay in place. |
+| Up, Down, Home, End | Select a draft on this page. |
+| PgDn | Show the next older page, when available. |
+| Ctrl+R or PgUp | Reload the newest page. |
+| Right | Read a full preview. Left or Esc returns to the list. |
+| Enter | Insert the saved text at the caret or replace the selected range. The draft remains available. |
+| Ctrl+E | Open a separate editor. Use Ctrl+J for a new line and Ctrl+S to review the replacement. |
+| Ctrl+P in that editor | Review a separate copy, including when another window has changed the original. |
+| Ctrl+D | Review removal of the selected version. |
+| Ctrl+Z | Undo the last edit or removal within ten minutes. |
+| Ctrl+F in the list | Forget that project's local undo copy. |
+
+Save, edit, remove, Undo and Forget require a separate Enter on the
+last review page. PgDn scrolls and End reaches the bottom. Esc cancels.
+The review escapes control characters and non-ASCII text. The store
+retains the exact UTF-8. Saving identical text again leaves one live
+copy. An uncertain save keeps the private prompt. Check Ctrl+R before
+trying again. An unsaved edit to a project draft lasts only while the
+editor is open. Esc and Ctrl+Q ask before discarding changes.
+
+Ctrl+S in the **conversation** keeps its usual send behavior when
+delivery is enabled. The project list never sends, attaches files or
+adds to [sent prompts](#reuse-a-saved-prompt). The private prompt and
+the project copy have separate lifetimes. A saved copy may reach other
+devices through an approved [draft exchange](../sync/README.md).
+After exchange, reload to see parallel edits. Editing or removing
+one version keeps its siblings. A new edit or removal replaces the
+previous Undo for that project.
+
+The [terminal checks](shelf_test.py) use disposable workspaces. Run
+these commands after [building](#p3-code-terminal).
+
+```sh
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/project-drafts.XXXXXXXX")
+ln -s "$PWD/kern/terminal/.build" "$work/.build"
+bin/guard python3 -B kern/sync/build.py "$work/sync"
+bin/guard python3 -B kern/terminal/shelf_test.py "$work" --sync "$work/sync"
+```
+
+The sync executable is a test dependency only. To time reload and
+selection, use a new directory with the same `.build` link and pass
+`--measure` in place of `--sync "$work/sync"`. The timer reports median
+milliseconds across 15 samples after two warmups at 96 columns by 24
+rows. It includes the private session, the native helper on reload,
+frame transport and decoding. It excludes a terminal emulator.
 
 ## Reuse a saved prompt
 

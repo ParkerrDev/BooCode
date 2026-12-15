@@ -131,6 +131,7 @@
     if i==6 { page_n=put(page_text,0,"Providers"); }
     if i==7 { page_n=put(page_text,0,"Saved prompts   ^P"); }
     if i==8 { page_n=put(page_text,0,"Edit a message   ^E"); }
+    if i==9 { page_n=put(page_text,0,"Project drafts   ^B d"); }
     if i==5 || (i==4 && rw_args==0) { page_n=put(page_text,0,"Launch settings"); return 0; }
     if i==4 || (i==3 && rw_args==0) { page_n=put(page_text,0,"Saved tools"); }
     return 0;
@@ -205,6 +206,8 @@
       return put(page_text,0,"Retry draft saved. Sending disabled   Tab switch   ^Q quit");
     }
     if rw_ack==3 { return put(page_text,0,"Edit unconfirmed. Reopen to check before sending   ^Q quit"); }
+    if notice==49 { return put(page_text,0,"Finish sends and clear queues before opening project drafts"); }
+    if notice==48 { return put(page_text,0,"Project draft inserted. Nothing sent   ^Q quit"); }
     if notice==34 { return put(page_text,0,"Finish sends and clear queues before editing messages"); }
     if notice==35 { return put(page_text,0,"Message saved. No tools rerun   ^E messages   ^Q quit"); }
     if notice==36 { return put(page_text,0,"Edit undone. No tools rerun   ^E messages   ^Q quit"); }
@@ -298,6 +301,7 @@
     if picking==6 { return file_screen(); }
     if picking==7 { return picked_screen(); }
     if picking==8 { return queue_review_screen(); }
+    if picking==9 { return shelf_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

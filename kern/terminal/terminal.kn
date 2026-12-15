@@ -129,6 +129,19 @@ task {
   var revision_next;
   words revision_starts[8192];
   buf revision_flags[1048576];
+  # One project page, including up to 16 complete 128 KiB drafts.
+  buf shelf_data[2102100];
+  words shelf_rows[16];
+  var shelf_count;
+  var shelf_index;
+  var shelf_undo;
+  var shelf_more;
+  var shelf_mode;
+  var shelf_confirm;
+  var shelf_notice;
+  var shelf_valid;
+  var shelf_width;
+  var shelf_height;
   var catalog_rows;
   var catalog_log;
   var catalog_end;
@@ -360,6 +373,8 @@ task {
 # @fork_io@
 # @revision@
 # @retry_ui@
+# @shelf_io@
+# @shelf@
 # @screen@
 # @keys@
 
@@ -431,7 +446,7 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if picked_event(events)==0 && file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+      if shelf_event(events)==0 && picked_event(events)==0 && file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
          review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {

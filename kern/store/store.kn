@@ -1942,6 +1942,25 @@ task(1) {
     return publish_frame(start,n);
   }
 
+  # Both clients have already loaded the tables under the writer lock.
+  proc draft_apply(project,id,action,n) {
+    if tab_rows[draft_undo]>0 || action==2 || action==3 { draft_time=store_clock(); }
+    draft_fresh=arena_used;
+    arena_used=arena_used+32;
+    tx_begin();
+    var i=0;
+    while i<tab_rows[draft_undo] {
+      if integer_at(draft_undo,5,i)<=draft_time {
+        tx_row(put(want,0,"draft_undo"),0,integer_at(draft_undo,0,i));
+      }
+      i=i+1;
+    }
+    if action==1 { draft_save(project,n); }
+    if action==2 || action==3 { draft_revise(project,id,n); }
+    if action>=4 { draft_restore(project,id,action-4); }
+    return draft_commit();
+  }
+
   proc draft_action() {
     if argc()==4 { return 0; }
     if argc()>=5 {
@@ -1988,21 +2007,7 @@ task(1) {
       if lookup(projects,project)<0 { fail("FOREIGN KEY constraint failed"); }
     }
     load_drafts();
-    if tab_rows[draft_undo]>0 || action==2 || action==3 { draft_time=store_clock(); }
-    draft_fresh=arena_used;
-    arena_used=arena_used+32;
-    tx_begin();
-    var i=0;
-    while i<tab_rows[draft_undo] {
-      if integer_at(draft_undo,5,i)<=draft_time {
-        tx_row(put(want,0,"draft_undo"),0,integer_at(draft_undo,0,i));
-      }
-      i=i+1;
-    }
-    if action==1 { draft_save(project,n); }
-    if action==2 || action==3 { draft_revise(project,id,n); }
-    if action>=4 { draft_restore(project,id,action-4); }
-    draft_commit();
+    draft_apply(project,id,action,n);
     return draft_page(project,before);
   }
 

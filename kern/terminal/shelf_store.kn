@@ -1,0 +1,105 @@
+  # Return original bytes. Keep the 16 indices after the 48-byte
+  # header scratch space because draft_parallel needs the family index.
+  proc shelf_page(project,before,shelf_name) {
+    var i=tab_rows[draft_rows];
+    var count=0;
+    var more=0;
+    while i>0 && more==0 {
+      i=i-1;
+      let seq=integer_at(draft_rows,0,i);
+      if (before==0 || seq<before) && integer_at(draft_rows,1,i)==project && cl[cell(draft_rows,3,i)]>=0 {
+        if count==16 { more=1; }
+        else {
+          validate_prompt(cv[cell(draft_rows,3,i)],cl[cell(draft_rows,3,i)]);
+          store64(out,48+count*8,u64(i));
+          count=count+1;
+        }
+      }
+    }
+    store32(out,0,count);
+    store32(out,4,0);
+    store32(out,40,more);
+    i=8;
+    while i<40 { out[i]=0; i=i+1; }
+    let u=lookup(draft_undo,project);
+    if u>=0 {
+      let a=cell(draft_undo,1,u);
+      copybytes(out,8,arena,cv[a],32);
+      store32(out,4,1);
+      if cl[cell(draft_undo,2,u)]>=0 { store32(out,4,2); }
+    }
+    store32(out,44,cl[shelf_name]);
+    write(1,out,0,48);
+    write(1,arena,cv[shelf_name],cl[shelf_name]);
+    i=0;
+    while i<count {
+      let r=bitcast_i64(load64(out,48+i*8));
+      let body=cell(draft_rows,3,r);
+      store64(out,0,u64(integer_at(draft_rows,0,r)));
+      copybytes(out,8,arena,cv[cell(draft_rows,2,r)],32);
+      store32(out,40,cl[body]);
+      store32(out,44,draft_parallel(project,r));
+      write(1,out,0,48);
+      write(1,arena,cv[body],cl[body]);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc shelf_scope(thread,project) {
+    if thread<=0 || project<=0 || arg(5,workspace_id)!=32 { fail("Invalid draft scope."); }
+    begin_write();
+    check_log_tail();
+    verify_identity();
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if r<0 || integer_at(t,1,r)!=project { fail("Conversation changed projects."); }
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    if lookup(p,project)<0 { fail("Project unavailable."); }
+    let shelf_name=cell(p,1,lookup(p,project));
+    if cl[shelf_name]<1 || cl[shelf_name]>4096 { fail("Invalid project name."); }
+    load_drafts();
+    return shelf_name;
+  }
+
+  # 0 list, 1 save, 2 edit, 3 discard, 4 undo, 5 forget, 6 reuse.
+  # Edit, discard and reuse carry the full displayed version on stdin.
+  proc terminal_shelf() {
+    if argc()!=11 { fail("Invalid project draft request."); }
+    let thread=number_arg(3);
+    let project=number_arg(4);
+    let op=number_arg(6);
+    let seq=number_arg(7);
+    let n=number_arg(9);
+    let prior=number_arg(10);
+    if op<0 || op>6 || seq<0 || n<0 || n>131072 || prior<0 || prior>131072 ||
+       ((op==1 || op==2)!=(n>0)) || ((op==2 || op==3 || op==6)!=(prior>0)) ||
+       (op!=0 && (seq>0)!=(prior>0)) { fail("Invalid project draft sizes."); }
+    if read_up_to(0,n+prior+1)!=n+prior { fail("Invalid project draft body."); }
+    if n>0 { validate_prompt(0,n); }
+    let id=arena_used;
+    let size=arg(8,source_key);
+    if op>=2 {
+      if size!=32 { fail("Invalid draft id."); }
+      copybytes(arena,id,source_key,0,size);
+      draft_key(id,size);
+      arena_used=id+size;
+    } else { if size!=1 || source_key[0]!=45 { fail("Unexpected draft id."); } }
+    let shelf_name=shelf_scope(thread,project);
+    if prior>0 {
+      let r=draft_live(project,id);
+      let a=cell(draft_rows,3,r);
+      if integer_at(draft_rows,0,r)!=seq || cl[a]!=prior || cmpbytes(arena,cv[a],arena,n,prior)!=0 {
+        fail("Draft changed elsewhere.");
+      }
+    }
+    if op!=6 {
+      var body=n;
+      if n==0 { body= -1; }
+      draft_apply(project,id,op,body);
+    }
+    if op==0 { return shelf_page(project,seq,shelf_name); }
+    out[0]=op;
+    write(1,out,0,1);
+    return 0;
+  }
