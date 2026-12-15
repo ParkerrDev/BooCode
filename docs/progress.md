@@ -2619,6 +2619,94 @@ from the selected message. Cross-device reuse, physical terminals and
 file rollback remain unverified here. Next, compare Rust branches and
 retries from either speaker with the existing Slop branch transaction.
 
+### Branching and retrying saved terminal messages, December 14
+
+B3 advanced in private commit `84b83fd`. In the
+[message editor](../kern/terminal/README.md#branch-or-retry-a-message),
+Ctrl+B previews a branch through a prompt or reply. Ctrl+S previews a
+resend from a prompt or regeneration from an unchanged reply. Enter
+confirms on the last page. The new pane opens beside the original.
+The source keeps its draft and selection. The review warns when this will save
+a locally changed pane order. A retry opens a private draft. Sending it
+requires a separate Ctrl+S in a delivery-enabled composer.
+
+The [helper](../kern/terminal/fork_store.kn) compares the exact request
+and planned transaction under the workspace write lock. This covers
+the private retry text, the prefix copied to the new branch, settings,
+attachments and pane order. Publication writes the branch and panes
+in a single log frame. The [tests](../kern/terminal/fork_test.py) killed
+the writer before the final acknowledgement. No branch appeared. A
+dropped success reply left one branch, the reviewed text available to
+copy, and no send ticket. Repeated Enter after a conflict left the
+original intact.
+
+**Checks on strixy**
+
+* The guarded terminal suite with fresh Rust references passed on
+  published Slop `087d2fe40b401793c419bb1f379e7b6ed711e738`. All nine executables
+  matched byte for byte between `./slop` and `./kern`.
+  Rebuilding against public master
+  `f83040911b3de1ff33c8f05a88fc13277bb17290` produced those same
+  nine binaries under both names. The branch tests passed again.
+  All builds used the low-priority guard, two jobs at most and
+  disposable directories under `/var/tmp`.
+* The ten [Rust cases](../kern/terminal/reference/fork.out) matched
+  branch titles, source and version, model choice, copied history,
+  catalog and retry text. The guarded branch suite passed 69 operations,
+  18 separate schema compactions and 76 interrupted replacements. Six
+  Rust workspace tests, reference Clippy with warnings denied, rustfmt,
+  ShellCheck and the private file inventory passed.
+* Separate terminal sessions competed for the same branch. Only one
+  succeeded. Coverage includes nested branches, a recovered draft already
+  using the proposed ID, closing and reopening by ID, Unicode, 128 KiB
+  prompts, 2 MiB replies and binary files. An offline PTY cancelled the
+  countdown, reopened and explicitly sent the same prompt once. There
+  was one bound ticket and one synthetic reply. No live accounts ran.
+* The live Rune replay against Rust `30b9bd61` passed on Linux x86-64
+  and emulated ARM64. Both the frozen and live profiles covered 441
+  layouts, 8,106 carets, 68,577 hits, 49,431 selections and 315,534
+  keyboard transitions per target.
+
+One additional test initially failed. Reading an idle delivery snapshot
+cleared the request bytes needed by the next slot. The
+[slot check](../kern/terminal/rewind_guard.kn) now restores the request
+boundary after each read. Two idle files passed. Inserting a queued job
+before confirmation cancelled the transaction. The full suite above
+includes this correction.
+
+**Local measurements**
+
+The [regeneration measurement](../kern/terminal/README.md#check-branch-behavior-and-timing)
+used the same six messages and earlier edit. Over three runs with ten
+samples each after three warmups, the median of the Rust store medians
+was 6.060 ms. The Slop terminal medians were 1.309 ms for review and
+3.440 ms for confirmation, reload and private checkpoint. The terminal
+timers include the pipes and frame decoder. The Rust timer covers the
+store call. These different scopes cannot establish an end-to-end lead.
+
+On Slop `087d2fe`, three paired runs alternated the private `670f00f`
+baseline and `84b83fd`. Each measured five builds after one warmup,
+then ten launches after three warmups. The workload was the same
+523-message store, 120 by 22 cells and identical first transcript. The
+table gives the median of the three run medians. Launch was slower
+in two runs and faster in one. Build time and peak viewer memory grew
+in all three. No measurement includes emulator painting.
+
+| Local measurement | `670f00f` | `84b83fd` |
+| --- | ---: | ---: |
+| Build nine executables, ms | 220.531 | 232.655 |
+| Combined bytes | 1,949,971 | 1,975,155 |
+| First frame, ms | 1.537 | 1.572 |
+| Viewer high-water mark, KiB | 674 | 698 |
+
+B3 remains partial. A retry with attached files is refused. The private
+checkpoint follows the shared write. Interruption between them can
+leave a branch without its draft. Restart does not send it. Conversation
+branches leave working files untouched. Physical terminals, cross-device
+reuse and separate file rollback remain unverified here. Next, recover
+interrupted draft transfers without attaching text to a reused thread ID
+and compare attachment-bearing retries against the reference.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
