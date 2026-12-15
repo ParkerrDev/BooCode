@@ -10,6 +10,7 @@ from build import source, procedure
 from cases import WORK, SYNC, call
 from compare import exports
 from format_test import NEWER, LAYOUT, bound_pair, replaced, tree
+from schema_cases import OPTIONAL, optional, renamed, spans
 from pair_test import SCOPE
 
 
@@ -18,6 +19,7 @@ def probe():
     # write, import or supervisor. Tests use only quiescent private copies.
     code = source()
     globals_ = """
+        format_names format_page format_fd format_used format_end format_left
         info incident_write_v incident_write_m dir_n out out_n query flags picks head
         log_start log_size log_valid draft_rows draft_links draft_slots pair_last
         peer_keys peer_ids peer_selected peer_order peer_count_keys peer_scope peer_at peer_end
@@ -28,9 +30,25 @@ def probe():
         same_text check_log_tail char_size whitespace trimmed_start number_arg validate_prompt
         incident_write_rotate incident_write_mix incident_write_digest
         peer_take peer_u32 peer_add peer_catalog peer_manifest peer_select peer_match
-        peer_key peer_field peer_export format_file format_header format_table format_log
+        peer_key peer_field peer_export format_file format_fill format_byte format_count
+        format_integer format_jump format_skip format_present format_strings format_values format_columns
+        format_layout format_header format_table format_log
         format_scan sync_refuse sync_scan
     """
+    # The read-only ARM64 target lacks seek. Drain the identical span with
+    # bounded reads. All counts, tags and name comparisons stay native.
+    code = code.replace(procedure(code, "format_jump"), """  proc format_jump(n) {
+    var remaining=n;
+    while remaining>0 {
+      var take=remaining;
+      if take>len(format_page) { take=len(format_page); }
+      let got=read(format_fd,format_page,0,take);
+      if got==0 { return 0; }
+      format_left=format_left-got;
+      remaining=remaining-got;
+    }
+    return 1;
+  }""")
     parts = [code[:code.index("layout DraftChange ")], "task(1) {"]
     for field in globals_.split():
         line, = re.findall(rf"^  (?:words|var|buf) {field}\b.*;$", code, re.M)
@@ -114,17 +132,26 @@ def check(tmp):
     assert reference.startswith(b"DSC1") and read() == reference
     tables = [f for f in db.glob("*.ktb") if not f.name.startswith("draft-peer-")]
     assert len(tables) == 87
-    tables.extend(db / f"{name}.ktb" for name in
-                  ("provider_args", "provider_choices", "provider_profiles", "send_tickets"))
+    tables.extend(db / f"{name}.ktb" for name in OPTIONAL)
     for path in tables:
         with replaced(path, b"KTB2"):
             assert read() == NEWER
         with replaced(path, b"KTB1\x3f"):
             assert read() == LAYOUT
+        raw = path.read_bytes() if path.exists() else optional(path.stem)
+        with replaced(path, renamed(raw)):
+            assert read() == LAYOUT
+    path = db / "provider_args.ktb"
+    for i, raw in enumerate(spans(), start=1):
+        with replaced(path, raw):
+            assert read() == reference
+        with replaced(path, renamed(raw)):
+            assert read() == LAYOUT
+    print(f"schema scan: {i} encoded spans and last-column changes compared on both CPUs")
     with replaced(db / "log.ktl", b"KTL3"):
         assert read() == NEWER
     assert read() == reference
-    print("read-only x86-64 and ARM64: 30 exports, 183 incompatible headers and restored log matched")
+    print("read-only x86-64 and ARM64: 30 exports, 274 incompatible headers or names and restored log matched")
 
 
 if __name__ == "__main__":

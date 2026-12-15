@@ -13,6 +13,8 @@ import delivery_test as d
 from editor_test import RELOAD, saved, terminal
 from providers_test import competing_writer, setup_cli
 from pty_test import LEAVE, read_until, window
+sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
+from schema_cases import OPTIONAL, optional, renamed
 
 FUTURE = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
 
@@ -39,17 +41,18 @@ def headers(root):
     db = synthetic(root, "formats")
     paths = list(db.glob("*.ktb"))
     assert len(paths) == 87 and not (db / "lock").exists()
-    for name, width in (("provider_profiles", 8), ("provider_choices", 2),
-                        ("provider_args", 2), ("send_tickets", 13)):
+    for name in OPTIONAL:
         extra = db / (name + ".ktb")
         paths.append(extra)
-        extra.write_bytes(b"KTB1" + bytes([width]))
+        extra.write_bytes(optional(name))
     native(db, b"", "--check-format")
     for path in paths:
         data = path.read_bytes()
         path.write_bytes(b"KTB9" + data[4:])
         native(db, FUTURE)
         path.write_bytes(data[:4] + bytes([data[4]+1]) + data[5:])
+        native(db, b"Incompatible", "--check-format")
+        path.write_bytes(renamed(data))
         native(db, b"Incompatible", "--check-format")
         path.write_bytes(data)
     log = db / "log.ktl"
@@ -64,7 +67,7 @@ def headers(root):
     log.unlink()
     (db / "threads.ktb").unlink()
     native(db, b"No thread table")
-    print("opening: 91 newer tables, 91 changed widths, log prefixes, FIFO and missing threads")
+    print("opening: 91 newer tables, 91 changed widths, 91 renamed columns, log prefixes, FIFO and missing threads")
 
 
 def refused(args, reason=FUTURE):

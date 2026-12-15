@@ -45,7 +45,7 @@ def source():
     layout, = (s for s in core.splitlines() if s.startswith("layout DraftChange "))
     keys = (Path(os.environ["KERN_TREE"]) / "forms/native/keys.kn").read_text()
     constants = store[store.index("list incident_write_iv {"):store.index("# Rust char::is_alphanumeric")]
-    fields = "info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
+    fields = "format_names format_page format_fd format_used format_end format_left info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
     globals_ = []
     for name in fields.split():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)

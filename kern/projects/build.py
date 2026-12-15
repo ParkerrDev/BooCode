@@ -13,7 +13,7 @@ STORE = HERE.parent / "store/store.kn"
 
 
 def header_source():
-    """Keep standalone Slop builds in sync with the imported table widths."""
+    """Check all embedded names and widths against the imported tables."""
     schemas = (HERE / "schemas.kn").read_text()
     rows = re.findall(r'^    init_schema\(put\(want,0,"(\w+)"\),put\(query,0,"([\w ]+)"\)\);$', schemas, re.M)
     if len(rows) != 87 or schemas.count("init_schema(") != len(rows):
@@ -24,13 +24,14 @@ def header_source():
         ("provider_profiles", "id version name command argc home usage_file usage_account"),
         ("send_tickets", "id ticket workspace client window thread token route predecessor binding prompt body turn"),
     ])
-    widths = {name: len(columns.split()) for name, columns in rows}
-    if len(widths) != len(rows) or "threads" not in widths:
+    if len(dict(rows)) != len(rows) or "threads" not in dict(rows):
         raise ValueError("Expected unique table names and one thread table")
     scan = []
-    for name, width in widths.items():
+    for name, columns in rows:
+        width = len(columns.split())
         required = "require_threads" if name == "threads" else "0"
-        scan.append(f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),{width},{required}); }}')
+        scan.append(f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),'
+                    f'{width},{required},put(format_names,0,"{columns}")); }}')
     source = STORE.read_text()
     headers = source[source.index("  # Opening a workspace"):source.index("  proc format_tables(")]
     checks = headers.split("    var issue=format_log();\n", 1)[1].split("    return issue;", 1)[0]

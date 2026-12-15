@@ -2,8 +2,12 @@
 import fcntl
 import os
 import subprocess
+import sys
+from pathlib import Path
 
 from test import OPEN, PROJECTS, WORK, fixture, packet
+sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
+from schema_cases import OPTIONAL, optional, renamed, spans, swapped
 
 
 def run(db, reason=b""):
@@ -64,19 +68,33 @@ def main():
         run(db, b"newer format")
         path.write_bytes(original[:4] + bytes([original[4]+1]) + original[5:])
         run(db, b"Incompatible")
+        path.write_bytes(renamed(original))
+        run(db, b"Incompatible")
         path.write_bytes(original)
-    for name, width in (("send_tickets", 13), ("provider_profiles", 8),
-                        ("provider_choices", 2), ("provider_args", 2)):
+    for name, columns in OPTIONAL.items():
+        width = len(columns.split())
         path = db / (name + ".ktb")
         assert not path.exists()
         path.write_bytes(b"KTB2" + bytes([width]))
         run(db, b"newer format")
         path.write_bytes(b"KTB1" + bytes([width+1]))
         run(db, b"Incompatible")
-        # This check inspects headers only. Row decoding belongs to the reader.
         path.write_bytes(b"KTB1" + bytes([width]))
+        run(db, b"Incompatible")
+        path.write_bytes(renamed(optional(name)))
+        run(db, b"Incompatible")
+        path.write_bytes(optional(name))
         run(db)
         path.unlink()
+    path = db / "provider_args.ktb"
+    for i, raw in enumerate(spans(), start=1):
+        path.write_bytes(raw)
+        run(db)
+        for invalid in (renamed(raw), swapped(raw)):
+            path.write_bytes(invalid)
+            run(db, b"Incompatible")
+    path.unlink()
+    print(f"format: 91 renamed columns, {i} encoded spans including page splits and reordered columns")
     for length in range(5):
         log.write_bytes(b"KTL1"[:length])
         run(db)

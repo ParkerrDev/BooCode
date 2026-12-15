@@ -10,6 +10,7 @@ layout ClusterWidth { cells:i32 }
 # @width@
 task {
 # @archive_fields@
+# @format_fields@
   var dir_n;
   buf query[1024];
   buf head[16];

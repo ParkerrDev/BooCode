@@ -11,9 +11,9 @@
   proc sync_scan(writing) {
     if writing==1 || format_file(put(path,dir_n,"/threads.ktb"))==1 { return format_scan(0); }
     var issue=format_log();
-    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0,put(format_names,0,"id name roots source")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0,put(format_names,0,"seq project draft body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0,put(format_names,0,"rowid draft family")); }
     return issue;
   }
 
@@ -32,7 +32,7 @@
   # replay or reset, even when a copy at the other end is missing.
   proc sync_evidence(n,width) {
     if pair_safe(n,1)==0 { return 0; }
-    return format_header(n,66,width);
+    return format_header(n,66,width,0);
   }
 
   proc sync_pair() {

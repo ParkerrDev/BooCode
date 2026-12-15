@@ -25,11 +25,11 @@ a service that runs the native executable. A wrapper must propagate
 the status. No unit or schedule is installed by this command.
 
 * The [shared reader](../store/store.kn) checks the four-byte
-  change log version and the version and column count of each present
-  table in the 87 imported and four optional schemas. A first torn
-  prefix of KTL1 is left to the log recovery logic. Column widths
-  are checked against [the imported list](../projects/schemas.kn) at
-  build time. The header reader stops before the row count in each table.
+  change log version and the version, width and column order of each
+  present table in the 87 imported and four optional schemas. A first
+  torn prefix of KTL1 is left to the log recovery logic. The build checks
+  names against [the imported list](../projects/schemas.kn). A renamed
+  or reordered column returns 78 before either workspace is changed.
 * [Single-store commands](format.kn) check before creating a missing
   lock and again after locking. Read-only commands on directories
   without a thread table need only the three shared table headers and
@@ -45,7 +45,7 @@ the status. No unit or schedule is installed by this command.
 * Exit 2 still covers a busy pair, unsafe file types, corrupted data
   and layout failures found only during row decoding. Check the
   diagnostic before retrying. Header checks cannot distinguish
-  changed meanings with the same format and width or discover
+  changed meanings under unchanged column names or discover
   unknown tables. Only decoded tables get full layout checks.
 
 ## Choosing projects
@@ -220,7 +220,11 @@ change times on refusal. No test reads a real workspace.
 With `qemu-aarch64-static` on PATH and `make cross` built in the Slop
 checkout, add `--cross` to `kern/sync/check`. [The probe](format_cross.py)
 compiles the header reader, log replay, project matching and draft export
-procedures directly from the assembled task. It compares exit status,
+procedures from the assembled task. The read-only probes drain skipped
+bytes in bounded reads because seeking requires the file write feature
+in this compiler. The full native reader seeks past long literals. The
+same code checks lengths, tags and ordered names and handles short reads.
+The probe compares exit status,
 stdout and stderr against the regular x86-64 sync executable on the
 same disposable data. Each target also replays the 30 Rust export cases.
 

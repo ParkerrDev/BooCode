@@ -33,16 +33,24 @@ by hand can make incompatible records appear readable.
 
 The same checks protect the store inside the picker, branch, statistics,
 rewind and delivery helpers. The [project build](../projects/build.py)
-and [store tests](format_test.py) compare the embedded widths against
+and [store tests](format_test.py) compare the ordered column names against
 87 imported and four optional schemas. Sparse store commands can read a
 subset. Opening a project, starting a watcher on a new thread and opening
 the terminal require a thread table. [Draft sync](../sync/README.md#workspace-compatibility)
 has its own exit status and rules for partial exports.
 
-These are format checks. They do not detect unknown tables, same-width
-schema changes or corruption after the header. Normal decoders still
-check the tables they use. Cooperating writers must share the lock and
-keep the workspace directory stable.
+The check rejects renamed or reordered columns even when the width is
+unchanged. KTB1 stores each name immediately before the encoded values
+for that column. The reader uses a 4 KiB page to walk lengths, presence
+bits and encoding tags just far enough to find the next name. It skips
+large literals by file offset and stops at the final name. It does not
+decode text, construct rows or populate the store arena. An invalid
+length or tag that hides a later name blocks opening.
+
+This cannot establish the meaning or type of a column with an unchanged
+name, identify unknown tables or verify every payload. Normal decoders
+still check rows and checksums on demand. Cooperating writers must share
+the lock and keep the workspace directory stable.
 
 To measure the cost of checking headers, run from the private repository
 root with the compiler environment configured. Use the same compiler
@@ -59,6 +67,19 @@ git show 4e403a9:kern/store/store.kn > "$work/earlier.kn"
 bin/guard "$SLOP" build "$work/earlier.kn" --io --files --include "$SLOP_TREE" -o "$work/earlier"
 bin/guard "$SLOP" build kern/store/store.kn --io --files --include "$SLOP_TREE" -o "$work/current"
 bin/guard python3 -B kern/store/measure_format.py "$work" "$work/earlier" "$work/current"
+```
+
+To compare the ordered name check with its predecessor, use the same
+compiler and scratch directory. The [column benchmark](measure_columns.py)
+also builds a control that uses the single-token fallback for every
+string. It runs all six orders of the three programs, then repeats them
+six times for 36 measured groups. It checks the reply and filesystem
+metadata after each read.
+
+```sh
+git show e78ab63:kern/store/store.kn > "$work/widths.kn"
+bin/guard "$SLOP" build "$work/widths.kn" --io --files --include "$SLOP_TREE" -o "$work/widths"
+bin/guard python3 -B kern/store/measure_columns.py "$work" "$work/widths" "$work/current"
 ```
 
 ### Workspace snapshots
@@ -438,8 +459,8 @@ The writable `desktop-view` includes an optional `saved_work` table before
 Rows are sorted by message ID. The store joins issues by turn and projects
 saved replies in open threads with calls or at least 2,000 ms of work.
 An unfinished turn, ambiguous reply or invalid turn key gets no header.
-Opening checks the activity and tool detail headers. The summary leaves
-their rows unread. For consecutive IDs the reader checks the predicted
+Opening checks the activity and tool detail column names. The summary
+does not decode the tool events. For consecutive IDs the reader checks the predicted
 row against the real message ID. Gaps fall back to a binary search. Only the three validated
 roles and hexadecimal turn keys bypass general JSON string escaping.
 

@@ -4,12 +4,15 @@ import fcntl
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from cases import SYNC, WORK, ID, A, Table, decode, encode, page, seed
 from host_test import Host
 from pair_test import Pair, SCOPE, TEXT, save, versions, local
 from run_test import command
+sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
+from schema_cases import OPTIONAL, optional, renamed
 
 NEWER = b"This workspace uses a newer format. Update P3 Code before syncing drafts.\n"
 LAYOUT = b"Incompatible workspace format. Check your P3 Code version before syncing drafts.\n"
@@ -109,8 +112,12 @@ def workspaces(h):
                 refuse(roots, exchange)
             with replaced(f, raw[:4]+bytes([raw[4]+1])+raw[5:]):
                 refuse(roots, exchange, reason=LAYOUT)
-        for name, width in (("provider_args", 2), ("provider_choices", 2),
-                            ("provider_profiles", 8), ("send_tickets", 13)):
+            with replaced(f, renamed(raw)):
+                refuse(roots, exchange, reason=LAYOUT)
+        for name, columns in OPTIONAL.items():
+            width = len(columns.split())
+            with replaced(db/(name+".ktb"), renamed(optional(name))):
+                refuse(roots, exchange, reason=LAYOUT)
             with replaced(db/(name+".ktb"), b"KTB2"):
                 refuse(roots, exchange)
             with replaced(db/(name+".ktb"), b"KTB1"+bytes([width+1])):
@@ -124,7 +131,7 @@ def workspaces(h):
         os.mkfifo(bad, 0o600)
         refuse(roots, exchange, reason=b"Expected a regular workspace file.\n", status=2)
         bad.unlink()
-    print("formats: 91 future versions, 91 changed widths, KTL and FIFO on each side")
+    print("formats: 91 future versions, 91 changed widths, 91 renamed columns, KTL and FIFO on each side")
 
 
 def evidence(h):
@@ -162,7 +169,7 @@ def commands(h):
         table = decode(path.read_bytes())
         bad = encode(Table((*table.columns[:-1], "unknown"), table.rows))
         with replaced(path, bad):
-            refuse(roots, h.command(h.args()), reason=b"store: unexpected column order\n", status=2)
+            refuse(roots, h.command(h.args()), reason=LAYOUT)
     with (p.b/"lock").open("rb") as writer:
         fcntl.flock(writer, fcntl.LOCK_EX)
         refuse(roots, h.command(h.args()), reason=b"Workspace busy. Retry draft sync.\n", status=2)

@@ -105,6 +105,7 @@ def program():
     declarations, checks = (archive / "archive.kn").read_text().split("  proc ", 1)
     project = runpy.run_path(str(HERE.parent / "projects/build.py"))
     components = {
+        "format_fields": section(store, "  buf format_names[", "  buf head[16]"),
         "opening": project["format_source"](),
         "identity": (
             exclusive

@@ -12,10 +12,12 @@ Build with `source kern/env.sh` and `bin/guard python3 -B kern/projects/build.py
   exists. It creates no files, even for an imported store with no lock.
   It requires a thread table, allows absent optional tables and accepts
   an incomplete first KTL1 header for the normal torn-write recovery path.
-  It checks the KTB1 version and column count of every present known
-  table. Newer numbered file versions require an update. Unknown tables,
-  same-width schema changes, row decoding and checksums are outside this
-  opening check. Normal readers still validate data as they load it.
+  It checks the KTB1 version, column count and ordered names of every
+  present known table. A renamed field or a change in column order
+  prevents opening even if the count stays the same. Newer numbered
+  versions require an update. Unknown tables and changes in meaning
+  under unchanged names remain outside this check. Normal readers still
+  validate rows and checksums as they load data.
 
   The [shared header reader](../store/store.kn) also runs for `create`, `open`,
   `plan-open`, `save-open` and `roots`. It runs before creating a missing

@@ -57,7 +57,7 @@ def damaged(work):
     original = table.read_bytes()
     for bad, reason in (
         (original[:-1] + bytes([original[-1] ^ 1]), b"checksum mismatch"),
-        (encode(Table(("thread", "other"), ())), b"column order"),
+        (encode(Table(("thread", "other"), ())), b"Incompatible workspace format"),
         (encode(Table(("thread", "tier"), ((1, 3),))), b"column type"),
         (encode(Table(("thread", "tier"), ((1, None),))), b"null in table"),
         (encode(Table(("thread", "tier"), ((2, "a"), (1, "b")))), b"keys out of order"),

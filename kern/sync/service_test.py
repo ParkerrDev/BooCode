@@ -6,7 +6,8 @@ import tempfile
 from uuid import uuid4
 
 from cases import HERE, WORK
-from format_test import NEWER, bound_pair, replaced, resume, tree
+from format_test import LAYOUT, NEWER, bound_pair, replaced, resume, tree
+from schema_cases import renamed
 
 
 def restart_policy():
@@ -21,7 +22,7 @@ def restart_policy():
     return policies[0]
 
 
-def supervise(h, control):
+def supervise(h, control, diagnostic=NEWER):
     # Use the two product policies on the actual native exchange. Limit
     # even an unexpected retry loop to two starts in this disposable unit.
     restart, prevent = restart_policy()
@@ -53,7 +54,7 @@ def supervise(h, control):
             assert state["Result"] == "start-limit-hit" and int(state["NRestarts"]) >= 1, state
         else:
             assert state["Result"] == "exit-code" and state["NRestarts"] == "0", state
-        assert log.read_bytes() == NEWER * (2 if control else 1)
+        assert log.read_bytes() == diagnostic * (2 if control else 1)
         assert not output.read_bytes() and tree(h.root, h.p.a, h.p.b) == before
         print("control" if control else "protected", state, "diagnostics", 2 if control else 1)
     finally:
@@ -67,5 +68,8 @@ if __name__ == "__main__":
         with replaced(host.p.b / "reply_usage.ktb", b"KTB2"):
             supervise(host, False)
             supervise(host, True)
+        usage = host.p.b / "reply_usage.ktb"
+        with replaced(usage, renamed(usage.read_bytes())):
+            supervise(host, False, LAYOUT)
         resume(host)
         print("service: restored compatible files and completed the pending exchange")
