@@ -5003,6 +5003,134 @@ references and logical uniqueness before writes and reduce the cost
 of checking long message logs. A2, G13-recovery and F3 remain partial.
 The goal audit still reports four verified, 37 partial and one stale.
 
+### Checking links before assigning IDs, December 15
+
+On private `66f82ef`, a damaged workspace could contain a message for
+a thread that did not exist. Creating a new thread then assigned that
+ID to an unrelated conversation. Eight probes on disposable copies
+showed successful writes despite missing owners, stale revisions or
+stale measurements. All eight changed the log.
+
+Private `ba53e41` adds the native [workspace audit](../kern/store/README.md#checking-workspace-relationships).
+`store DIR check-links` checks all 87 imported tables under one shared
+lock. While holding the exclusive lock, writers check incoming links
+to the project, thread and message IDs in scope, plus logical keys in
+the affected tables. A committed repair can resolve a dangling link.
+A truncated repair cannot.
+Ordinary reads retain their existing scope for diagnosis and recovery.
+
+The [generated plan](../kern/store/relations.py) matches 85 foreign keys and 53
+secondary keys from `src/schema.sql`. The [comparison](../kern/store/relations_test.py)
+changed each of the 87 referencing fields, including both parts of
+compound references. It reproduced all 53 SQLite uniqueness failures.
+Eleven write scenarios rejected damage from a base image and a log
+without changing data, then succeeded after repair. A reader and an
+allocator waiting on a competing writer both saw its committed damage.
+Six deliberately incorrect builds failed for missed owners, duplicate
+keys, ASCII case, the partial incident index, prompt catalog checks and
+repeated search strings.
+
+The new check exposed fixtures that replaced conversations while keeping
+old links. The affected tests now install consistent histories. The
+Rewind oracle also selects the SQLite library with scalar functions.
+Four input orders chose that library. Missing, build-only and ambiguous
+inputs failed. The fresh Rust Rewind tables matched, including stopped
+and failed turns, attachments and quotations.
+
+#### Integration checks
+
+Slop `8de9f6c31fbe49a3f384078b0888f4ee769144e6` includes the x86
+offset optimization at `6281c31`. Its `slop` and compatibility `kern`
+entry points produced byte-identical optimized stores. Rune's hard
+line breaks matched the live Rust editor at
+`30b9bd61eef04f10d510a97c65446ed38aa895b8` on x86-64 and emulated
+ARM64. Per CPU, 441 layouts, 8,106 carets, 68,577 hits, 49,431
+selections and 315,534 movements matched. Profile 17 used the frozen
+reference. The read-only relationship probes matched the locked store's
+output and exit status on both CPUs. The probes use quiescent copies
+and replace seek with bounded reads.
+
+From the repository root with the Slop checkout and offline Rust
+dependencies available, the following checks passed. Build jobs and
+Rust test threads were limited to two, with temporary data in
+`/var/tmp`.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export P3_VERIFY_GUARDED=1
+bin/guard kern/store/check --opt
+bin/guard kern/branch/check
+bin/guard kern/projects/check
+bin/guard kern/watch/check
+bin/guard kern/send/check --rust
+bin/guard kern/accounts/check --check-rust
+bin/guard kern/statistics/check --rust
+bin/guard python3 -B kern/compiler_test.py
+bin/guard kern/sync/check --cross
+bin/guard kern/desktop/check
+bin/guard kern/terminal/check --rust
+bin/guard python3 -B tests/boundaries.py
+```
+
+All 17 offscreen desktop scenes, 7,079 boxes, 985 text widths and
+5,010 picks matched. The terminal used disposable PTYs. Separate
+checks covered 69 branch transactions, 28 watcher outcomes and 53
+desktop and terminal send snapshots. No GUI, real accounts or live
+providers were used.
+
+#### Search and write timings
+
+[Run one](workspace-links-1.kn) and [run two](workspace-links-2.kn)
+record the optimized executable hashes, log hash and all timings.
+Rebuild both revisions with the same compiler using
+[these commands](../kern/store/README.md#measuring-the-store) and
+`--links`. Each run alternated order, discarded four warmup pairs
+and kept 32 pairs per workload. Times in milliseconds include process
+startup. The hashes are text, so use Slop Forms to read these tables.
+All 22 tables survived a KTB1 round trip. The p95 is the 31st sorted time.
+Paired change is the median of current minus earlier within each pair. Preparing independent copies,
+checking exact outputs and file bytes, and reopening saves were outside
+the timer.
+
+| Workload | Run | Earlier median | Current median | Earlier p95 | Current p95 | Paired change |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Read layout | 1 | 0.764 | 0.760 | 0.951 | 0.888 | -0.008 |
+| Read layout | 2 | 0.693 | 0.691 | 0.923 | 0.840 | -0.016 |
+| Read layout with unrelated log | 1 | 15.143 | 14.993 | 19.760 | 20.424 | 0.532 |
+| Read layout with unrelated log | 2 | 17.728 | 16.945 | 20.801 | 18.772 | -0.273 |
+| Open workspace | 1 | 1.220 | 1.263 | 1.509 | 1.499 | -0.031 |
+| Open workspace | 2 | 1.231 | 1.277 | 1.550 | 1.447 | 0.036 |
+| Save four panes | 1 | 3.378 | 3.496 | 4.224 | 4.642 | -0.066 |
+| Save four panes | 2 | 3.397 | 3.409 | 4.490 | 6.708 | 0.081 |
+| Find last message in table | 1 | 5.622 | 5.244 | 7.701 | 7.182 | -0.425 |
+| Find last message in table | 2 | 5.843 | 6.025 | 7.619 | 6.363 | -0.074 |
+| Find last message with replay | 1 | 12.368 | 10.726 | 18.894 | 17.422 | -1.034 |
+| Find last message with replay | 2 | 11.949 | 10.534 | 19.290 | 17.108 | -1.147 |
+| Find short text with replay | 1 | 12.462 | 11.746 | 19.876 | 19.235 | -0.898 |
+| Find short text with replay | 2 | 11.940 | 12.877 | 18.647 | 16.422 | -0.609 |
+| Create thread | 1 | 3.356 | 4.372 | 4.513 | 5.862 | 0.871 |
+| Create thread | 2 | 3.026 | 4.198 | 3.862 | 5.414 | 1.116 |
+| Edit prompt | 1 | 3.951 | 4.929 | 5.100 | 6.803 | 0.999 |
+| Edit prompt | 2 | 4.170 | 5.336 | 6.074 | 6.694 | 1.140 |
+
+Search now folds ASCII only in eligible strings. Repeated dictionary
+entries have a bounded fallback. Both long searches found the last of
+32,768 messages. With half the messages in 128 log frames, the paired
+median fell by 1.034 and 1.147 ms. The short query and table-only
+search had higher unpaired medians in the second run. Workspace medians
+and four-pane save p95 rose in both runs. Creating a thread or editing a
+prompt took an extra 0.871 to 1.140 ms at the paired median and had
+higher p95 in both runs. These comparisons measure the private revisions on
+one shared machine. They do not establish a lead over other products.
+
+The explicit audit excludes five native-only tables. It does not check
+every SQL constraint or trigger. Native ARM64 writes and physical power
+loss remain untested. Next, measure long histories during writes, avoid
+decoding checked tables twice and cover native-only relationships.
+A2, G13-recovery and F3 remain partial. The audit still reports four
+verified checks, 37 partial and one stale.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
