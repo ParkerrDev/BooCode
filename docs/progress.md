@@ -3840,6 +3840,97 @@ counts 39,151 nonblank Slop lines and 6,021 Python host lines. The goal
 audit still has four verified, 37 partial and one stale top-level check.
 Source composition cannot establish a completion percentage.
 
+### Terminal workspace compatibility and project creation, December 14
+
+Private `51a04bfa3c8edaf9f89ea6ea7552d737a4f62ffd` checks [workspace headers](../kern/terminal/README.md#opening-an-existing-workspace)
+before opening a terminal session. In a disposable store at `542f836`,
+a newer `reply_usage.ktb` still let the viewer create a lock. The editor
+also created an identity and private recovery directory. Both now exit
+with status 2 and one actionable diagnostic before changing the store
+or the terminal. A configured delivery session stops at the same check.
+
+Private `f73154d97eddda4526385df4e2bb3eaa64298f45` adds [New project](../kern/terminal/README.md#start-a-workspace-or-add-a-project).
+Use `--new-workspace /absolute/store` for a first workspace or Ctrl+B
+then n in an existing editor. Slop resolves up to 32 folders, presents
+every page of the proposed change and requires a separate Enter on the
+last page. It recomputes the full plan before publishing the project,
+idle Codex thread and saved pane order together. The review holds no
+store lock. First launch accepts no provider executable.
+
+* Published Slop `098ef52150c5edb3ebaea90f3a92ce05223faeff` passed
+  compiler discovery and both core replays. `./slop` and the earlier
+  command name `./kern` produced byte-identical sets of 11 terminal
+  executables. `bin/guard kern/terminal/check --rust` passed on the
+  production sources of both private commits in isolation. The [format tests](../kern/terminal/format_test.py)
+  changed all 91 known table versions and widths, exercised partial
+  log headers, waited for a competing writer and verified recovery
+  bytes and terminal restoration after a version change on reload.
+* The [project tests](../kern/terminal/project_test.py) used disposable
+  terminals. They checked a first workspace, the viewer, existing panes,
+  private selection and undo, compaction, cancelled review, Unicode,
+  grouped keys, invalid paste, 32 roots, a full layout and a countdown.
+  Replacing a folder, parent or pane order invalidated a pending plan.
+  Dropping the success status after publication blocked another save.
+  An explicit reopen found exactly one project and one thread.
+* `kern/projects/check` fails at the final picker call both on the
+  unchanged `542f836` baseline and with the project changes. The tracked
+  `init_test.py` passes five too few arguments to `picker-assign`.
+  An isolated rerun with the other workstream's pending
+  test correction passed fresh Rust schema and project captures, 12 project
+  cases, interrupted publication, racing initializers, picker assignment,
+  offline turns and compaction. That separate correction remains outside
+  these commits.
+* Published Slop `bd17bd710b7bc779943cc5cfe82690eb9ceff1c3` reproduced
+  all 11 binaries with both command names. The first cross build of
+  the Usage probe included project I/O after its source boundary
+  moved. Narrowing the probe fixed it. On both Slop revisions,
+  [Usage](../kern/terminal/usage_cross.py) matched 1,350 frames
+  and [project creation](../kern/terminal/project_cross.py) matched
+  94 frames on x86-64 and emulated ARM64. Both targets rejected
+  12 truncated reports and four cut plans. The host supplied file
+  access and input. These tests cover rendering on ARM64.
+* The newer compiler passed both core replays and
+  `python3 -B -m rune.rtl_nav.test_hard --rust18 BIDI_HIT VISUAL`.
+  The frozen Unicode 17 and live Unicode 18 probes each covered
+  441 layouts, 8,106 carets, 68,577 hits, 49,431 selections and
+  315,534 key transitions on both Linux targets. The live editor
+  used the pinned Rust revision `30b9bd61`.
+* The local checkout also passed the project tests with its pending
+  store changes. Only the terminal and project executables from the
+  verified private revision were installed in the ignored build
+  directory. Project, format, Usage and editor tests passed again
+  with the other installed helpers unchanged.
+
+[Raw timings](terminal-opening-timings.kn) compare `542f836` and
+`f73154d` on the same 87-table fixture with Slop `098ef52`.
+[measure_opening.py](../kern/terminal/measure_opening.py) alternated
+build order and checked identical frames at 120 by 22. The table uses
+32 pairs per mode after four warm-up pairs. First frame starts at the
+Python launch call. Reload runs inside the same session. Both include
+pipe transfer and exclude process shutdown and terminal painting.
+
+| Operation | Earlier median, ms | New median, ms | Earlier p95, ms | New p95, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Viewer first frame | 1.159995 | 1.897697 | 1.349083 | 2.167513 |
+| Editor first frame | 2.1942465 | 2.999782 | 2.572732 | 3.687027 |
+| Viewer reload | 0.665850 | 0.8721625 | 0.769424 | 1.009587 |
+| Editor reload | 0.6615255 | 0.830452 | 0.836051 | 0.986547 |
+
+All four medians and p95s regressed. Startup now runs a separate
+preflight and snapshots inspect headers under lock. The terminal grew
+43,072 bytes and the project helper adds 353,019 bytes. This comparison
+covers local Linux builds only.
+
+G13-recovery and G13-t3-parity remain partial. Unknown tables, changes
+that preserve column counts and service restart policy need separate
+checks. A failed first publication can leave a reserved directory.
+Remote project sources, multi-folder delivery and hardware tests remain
+open. Next, verify the picker correction after integration and measure
+ways to reduce repeated header reads without losing the locked check.
+Of 42 top-level checks, the goal audit reports four verified, 37 partial
+and one stale. Port inventory counts 39,550 nonblank Slop lines and 6,076
+Python host lines. The source split does not measure completion.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
