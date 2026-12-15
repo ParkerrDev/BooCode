@@ -197,9 +197,19 @@ async function motion(browser, width, software) {
     if (eyes.length !== 2) throw Error('Missing eye')
     const [far, near] = eyes.map(p => indices[p.first] * BooModel.stride)
     if (vertices[far] >= 0 || vertices[near] <= 0) throw Error('Eyes on the same side')
-    const bill = parts.find(p => p.name === 'upper mandible')
-    const point = indices[bill.first + bill.count - 2] * BooModel.stride
-    if (vertices[point+2] <= vertices[near+2]) throw Error('Bill must extend beyond the eyes')
+    for (const name of ['upper mandible', 'lower mandible']) {
+      const {first, count} = parts.find(p => p.name === name)
+      const tip = indices[first + count - 2] * BooModel.stride
+      if (vertices[tip+2] <= vertices[near+2]) throw Error('Bill must extend beyond the eyes')
+      // A row extending past the last cross section leaves a floating edge.
+      for (let i = first; i < first + count; i++) {
+        const v = indices[i] * BooModel.stride
+        if (vertices[v+1] !== vertices[tip+1]) continue
+        if (Math.hypot(vertices[v], vertices[v+2] - vertices[tip+2]) > .001) {
+          throw Error(name + ' has an open tip')
+        }
+      }
+    }
     const side = cameraPose(0), front = cameraPose(.19)
     if (side.focus[0] >= 0 || front.focus[0] <= 0) throw Error('Head did not turn')
   })

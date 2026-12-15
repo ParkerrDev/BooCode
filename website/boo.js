@@ -20,8 +20,8 @@ function cameraPose(t) {
   const orbit = ramp(.195, .463, t)
   const cock = Math.sin(Math.PI * turn)
   const yaw = 1.48 - 1.165 * turn + (BooModel.gaze - .315) * orbit
-  const pitch = (.069 * cock - .031 * turn) * (1 - orbit)
-  const roll = -.122 * cock - .085 * turn + .05 * orbit
+  const pitch = (-.036 + .06 * cock + .014 * turn) * (1 - orbit)
+  const roll = -.172 - .042 * cock + .092 * turn + .045 * orbit
   return poseBoo(yaw, pitch, roll, .31 - .086 * turn + (BooModel.gaze - .315) * orbit)
 }
 
@@ -40,7 +40,7 @@ uniform vec2 offset, extent;
 uniform float scale, distanceToEye;
 out vec3 n;
 out vec2 tex, q;
-out float value, height, lateral;
+out float value, height, lateral, longitudinal;
 flat out int part;
 void main() {
   mat3 rotation = shoulders * (1. - joint) + head * joint;
@@ -54,6 +54,7 @@ void main() {
   tex = uv / 1254.;
   height = point.y;
   lateral = point.x;
+  longitudinal = point.z;
   value = shade;
   part = int(layer);
   q = local;
@@ -63,61 +64,128 @@ const plumageFragment = `#version 300 es
 precision highp float;
 in vec3 n;
 in vec2 tex, q;
-in float value, height, lateral;
+in float value, height, lateral, longitudinal;
 flat in int part;
-uniform sampler2D portrait, crown, macro;
+uniform sampler2D portrait, crown, macro, vanes;
 uniform bool detailed, sculpt;
 uniform float blink;
 uniform mat3 head;
 out vec4 frag;
 vec3 plumage(vec3 base) {
-  float r = length(q);
-  float angle = q.x/178. + 1.038;
-  if (angle < .97) {
-    vec2 uv = vec2(320.+lateral*.81, height-4.);
-    vec3 front = texture(portrait,uv/1254.).rgb;
-    vec2 cheekUV = vec2(627.+316.+abs(lateral)*.65,244.+(height-192.)*.77);
-    vec3 cheek = texture(portrait,cheekUV/1254.).rgb;
-    front = mix(front,cheek,smoothstep(167.,182.,height));
-    float extent = mix(.97, .69, smoothstep(104.,160.,height));
-    base = mix(front,base,smoothstep(extent-.36,extent,angle));
+  float angle = q.x/${BooModel.arc}. + ${BooModel.azimuth};
+  vec2 ruffUV = vec2(313.+124.*sin(1.3*angle),min(579.,106.+height*.87));
+  vec3 ruff = texture(portrait,ruffUV/1254.).rgb*.39 + vec3(.149,.245,.107);
+  if (height > 309.) return ruff;
+  if (!detailed) {
+    vec3 front = texture(portrait,vec2(316.+.91*lateral, max(57.,height+10.))/1254.).rgb;
+    return mix(front,base,smoothstep(.45,1.21,angle));
   }
-  if (height > 266.) {
-    float center = 1.-smoothstep(0.,.64,angle);
-    float u = 127.*sin(angle*.94);
-    vec2 uv = vec2(313.+u, min(596.,height*.87+74.+center*18.));
-    vec3 ruff = texture(portrait, uv/1254.).rgb;
-    base = mix(base, ruff, smoothstep(276.,353.,height));
-  }
-  if (!detailed || r > 99.) return base;
-  vec3 feather = texture(crown, (vec2(648.,573.) + q * (97./22.))/1254.).rgb;
-  return mix(base, feather, 1.-smoothstep(53.,99.,r));
+  // Lay out the brow by longitude. At the pole, switch to a planar
+  // projection so the tiny crown feathers keep their natural width.
+  float u = q.x * mix(4.94,3.22,smoothstep(5.,189.,-q.x));
+  float v = q.y * 4.94 - 172.*(1.-smoothstep(-151.,-18.,q.x))*smoothstep(71.,152.,height);
+  vec2 uv = vec2(648.+u,573.+v);
+  vec2 cap = vec2(710.-longitudinal*2.67,153.+lateral*1.23);
+  vec3 color = texture(crown,clamp(uv,vec2(8.),vec2(1220.))/1254.).rgb;
+  vec3 top = texture(crown,clamp(cap,vec2(12.),vec2(964.,348.))/1254.).rgb;
+  color = mix(top,color,smoothstep(54.,95.,height));
+  // The short, forward-facing cheek feathers sweep back over the jaw.
+  vec2 cheekUV = vec2(418.+(q.x+194.)*1.74,717.+3.26*q.y-.13*q.x);
+  vec3 cheek = texture(crown,min(cheekUV,vec2(1253.))/1254.).rgb;
+  float cheekMix = (1.-smoothstep(-112.,-28.,q.x))*smoothstep(14.,38.,q.y);
+  color = mix(color,cheek,cheekMix);
+  float cool = 1.-smoothstep(108.,192.,height);
+  float blue = smoothstep(.035,.23,color.b-color.g*.7);
+  color *= mix(vec3(.92,1.02,1.28),vec3(.9,1.12,1.09),blue);
+  vec3 slate = vec3(.59,.673,.854)*(.43+1.03*color.g);
+  color = mix(color,slate,blue*.61);
+  color += (.05+.025*cool)*blue;
+  float green = smoothstep(.023,.26,color.g-color.r);
+  color = mix(color,vec3(.82*color.r,1.137*color.g,.84*color.b+.232*color.g),green);
+  float nape = smoothstep(76.,138.,q.x)*smoothstep(58.,110.,height);
+  color = mix(color,base*vec3(.99,1.12,1.22)+vec3(.04,.05,.083),nape);
+  float chin = smoothstep(248.,309.,height);
+  return mix(color,ruff,chin);
 }
 vec3 eye() {
   float r = length(q);
   vec2 p = q;
   // The reflection is lit in view space on the convex cornea.
-  vec3 iris = texture(macro, (vec2(618.,623.) + p * (241./22.))/1254.).rgb;
-  float region = 1.-smoothstep(2.4,4.2,length(p-vec2(-6.3,-6.4)));
+  vec3 iris = texture(macro, (vec2(618.,623.) + p * (241./${BooModel.iris}))/1254.).rgb;
+  float region = 1.-smoothstep(2.4,4.2,length(p-vec2(-5.62,-5.70)));
   if (region > 0.) {
-    vec3 opposite = texture(macro,(vec2(618.,623.) - p * (241./22.))/1254.).rgb;
+    vec3 opposite = texture(macro,(vec2(618.,623.) - p * (241./${BooModel.iris}))/1254.).rgb;
     iris = mix(iris,opposite,region);
   }
-  vec3 c = iris;
-  if (r > 31.) {
-    vec3 ring = texture(crown, (vec2(648.,573.) + q * (97./22.))/1254.).rgb;
-    c = mix(iris, ring, smoothstep(31.,45.,r));
+  float rim = smoothstep(19.,22.,r)*(1.-smoothstep(28.,37.,r));
+  vec3 c = mix(iris, vec3(.89,.932,.95)*dot(iris,vec3(.32,.53,.15)),rim*.77);
+  if (r > 29.) {
+    vec3 ring = plumage(iris);
+    c = mix(c, ring, smoothstep(29.,43.,r));
   }
-  if (blink > 0. && r < 23.) {
+  if (blink > 0. && r < 20.5) {
     float seam = -3.5 + .009*q.x*q.x;
     float lid = mix(-24., seam, blink);
     float lower = mix(24., seam, blink);
     float gap = min(q.y-lid, lower-q.y);
     vec2 skin = normalize(q+vec2(.01)) * (25. + .09*r);
-    vec3 cover = texture(macro,(vec2(618.,623.) + skin * (241./22.))/1254.).rgb;
+    vec3 cover = texture(macro,(vec2(618.,623.) + skin * (241./${BooModel.iris}))/1254.).rgb;
     c = mix(cover*(.72+.28*smoothstep(0.,2.,abs(gap))), c, smoothstep(-.35,.35,gap));
   }
   return c;
+}
+vec3 bill() {
+  // Warm translucent horn with a fine, darker growth line at its base.
+  float a = abs(q.x);
+  float bridge = 189. - 5.5*cos(4.6*a);
+  float line = q.y - bridge;
+  vec2 grainUV = vec2(319.+lateral*.71,223.+(q.y-190.)*.86);
+  float grain = dot(texture(portrait,grainUV/1254.).rgb,vec3(.24,.54,.22));
+  float warmth = smoothstep(183.,272.,q.y);
+  vec3 horn = mix(vec3(.95,.848,.664),vec3(.858,.729,.552),warmth);
+  vec2 field = vec2(17.+clamp(a,0.,2.4)*71.,792.+(q.y-193.)*1.15);
+  vec3 striae = texture(crown,field/1254.).rgb;
+  horn *= .17+1.043*striae.g;
+  horn *= 1.-.12*smoothstep(1.08,2.4,a);
+  horn *= 1.-.21*exp(-.0025*(q.y-252.)*(q.y-252.))*smoothstep(.65,1.6,a);
+  horn *= .81+.27*grain+.11*exp(-.025*abs(lateral));
+  horn *= 1.-.39*smoothstep(1.69,2.39,a);
+  if (line < 3.) {
+    vec2 uv = vec2((a-.61)*42.,q.y-176.+(a-.61)*5.);
+    float r = length(uv/vec2(5.1,5.9));
+    vec3 skin = texture(crown, (vec2(151.,641.)+uv*5.3)/1254.).rgb;
+    skin = vec3(.71,.574,.47)*(.35+1.04*skin.g);
+    skin = mix(vec3(.193,.114,.081),skin,smoothstep(.65,1.14,r));
+    horn = mix(skin,horn,smoothstep(-1.3,1.7,line));
+  }
+  return horn;
+}
+vec4 vane(vec3 base) {
+  vec4 fiber = texture(vanes,vec2(.5+.5*q.x,q.y));
+  float tip = fiber.b;
+  float opacity = fiber.g;
+  float brightness = dot(base,vec3(.28,.54,.18));
+  vec3 pigment;
+  if (part == 6) {
+    float cap = 1.-smoothstep(100.,252.,height+.73*(109.-abs(lateral)));
+    vec3 blue = vec3(.575,.663,.816);
+    vec3 green = vec3(.457,.68,.352);
+    pigment = mix(green,blue,cap)*(.68+.76*brightness);
+    pigment = mix(pigment,base,.235);
+    opacity *= .46+.54*smoothstep(68.,137.,height);
+    pigment *= mix(vec3(.48,.58,.81),vec3(1.),tip);
+  } else if (part == 7) {
+    float bib = 1.-smoothstep(318.,524.,height);
+    pigment = mix(vec3(.36,.56,.212),vec3(.458,.66,.249),bib);
+    pigment *= .79 + .63*brightness;
+    pigment *= .81 + .19*smoothstep(265.,390.,height);
+    pigment *= mix(vec3(.48,.555,.782),vec3(1.),tip);
+  } else {
+    pigment = vec3(.314,.53,.186)*(.77+brightness);
+    pigment = mix(pigment,base,.18);
+    pigment *= .67+.33*tip;
+  }
+  return vec4(pigment * (fiber.r*255./224.),opacity);
 }
 void main() {
   vec3 N = normalize(n);
@@ -125,16 +193,22 @@ void main() {
   float key = max(0.,dot(N,L));
   float rim = smoothstep(.44,1.,dot(N,normalize(vec3(.54,-.68,-.44))));
   vec3 c = texture(portrait,tex).rgb;
-  if (part == 1) c = plumage(c);
-  if (part == 5) {
-    float rim = length(q/vec2(6.9,8.2));
-    vec3 skin = detailed ? texture(crown,tex).rgb * .85 : vec3(.78,.64,.53);
-    c = mix(vec3(.21,.085,.053),skin,smoothstep(.41,.99,rim));
+  float alpha = 1.;
+  if (part >= 6) {
+    vec4 layer = vane(c);
+    if (layer.a < .08) discard;
+    c = layer.rgb;
+    alpha = layer.a;
   }
-  if (part == 2) {
-    vec2 uv = vec2(320.+.88*lateral, max(222.,177.+(height-174.)*1.095));
-    vec3 front = texture(portrait,uv/1254.).rgb;
-    c = mix(front,c,smoothstep(.18,1.15,abs(q.x)));
+  if (part == 1) c = plumage(c);
+  if (part == 2 && detailed) c = bill();
+  if (part == 4 && detailed) {
+    vec2 jaw = vec2(318.+86.*cos(q.x),969.+(q.y-259.)*2.7);
+    float grain = texture(crown,jaw/1254.).g;
+    c = vec3(.954,.806,.62)*(.55+.34*grain+.27*c.g);
+    c *= .48 + .59*smoothstep(237.,260.,q.y);
+    c *= .37 + .63*smoothstep(.32,1.23,abs(q.x));
+    c *= .65 + .38*smoothstep(133.,175.,longitudinal);
   }
   if (part == 3) {
     c = detailed ? eye() : texture(portrait,(vec2(832.,799.)+q)/1254.).rgb;
@@ -143,27 +217,28 @@ void main() {
   vec3 color = c * (.76 + .29 * key + .10 * max(0.,N.z)) * value;
   color += rim * vec3(.09,.105,.15);
   if (part == 2) {
-    color *= .8+.2*smoothstep(199.,215.,height);
-    color += .048 * gloss;
+    color *= .68+.34*smoothstep(161.,200.,height);
+    color += .09*gloss;
   }
-  if (part == 5) color *= .63+.37*smoothstep(167.,191.,height);
+  if (part == 4) color *= .98-.38*smoothstep(268.,294.,height);
   if (part == 1 || part == 6) {
-    float shade = 1.-smoothstep(24.,89.,abs(lateral));
+    float shade = 1.-smoothstep(25.,83.,abs(lateral));
     color *= 1.-.47*shade*smoothstep(155.,199.,height)*(1.-smoothstep(289.,352.,height));
-    color *= .85+.15*smoothstep(314.,368.,height)+.15*(1.-smoothstep(254.,314.,height));
+    color *= .96+.04*smoothstep(314.,368.,height)+.04*(1.-smoothstep(254.,314.,height));
   }
-  if (part == 3 && length(q) < 22. && detailed) {
+  if (part == 3 && length(q) < 19.7 && detailed) {
     vec3 light = transpose(head) * normalize(vec3(-.29,-.29,1.));
-    vec2 reflected = vec2(dot(light,vec3(sign(lateral)*.39,0.,-.921)), light.y);
-    vec2 delta = q - 19.*reflected;
+    vec3 tangent = vec3(sign(lateral)*${Math.cos(BooModel.gaze)},0.,-${Math.sin(BooModel.gaze)});
+    vec2 reflected = vec2(dot(light,tangent), light.y);
+    vec2 delta = q - 16.*reflected;
     float d = length(delta);
-    float shine = 1.-smoothstep(1.26,2.29,d) + .16*exp(-d*d*.074);
+    float shine = 1.-smoothstep(.74,1.72,d) + .16*exp(-d*d*.074);
     shine += .78*(1.-smoothstep(.18,.62,length(delta-vec2(-2.3,.75))));
     float lid = 1.-smoothstep(.45,.99,blink);
     color = c + lid*vec3(1.,.985,.94)*shine;
   }
   if (sculpt) color = vec3(.82,.78,.73) * (.33+.49*key+.14*N.z) + .2*rim + .1*gloss;
-  frag = vec4(color * (1.-smoothstep(459.,620.,height)), 1.);
+  frag = vec4(color * (1.-smoothstep(459.,620.,height)), alpha);
 }`
 
 function createBird(canvas, photo, refresh) {
@@ -198,19 +273,26 @@ function createBird(canvas, photo, refresh) {
     offset += 4*size
   }
   gl.enable(gl.DEPTH_TEST)
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
   gl.enable(gl.CULL_FACE)
   gl.frontFace(gl.CW)
   gl.clearColor(0,0,0,1)
   function texture(unit, name, image) {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image)
+    if (image.pixels) {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.side,image.side,0,gl.RGBA,gl.UNSIGNED_BYTE,image.pixels)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+    } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image)
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.uniform1i(uniform(name), unit)
   }
   texture(0, 'portrait', photo)
+  texture(3, 'vanes', BooModel.vanes())
   const load = src => {
     const image = new Image()
     image.src = src

@@ -73,7 +73,10 @@ moves through the pupil. The particle brain settles beside the word counter.
 Scroll up to reverse the sequence.
 
 [Boo’s model](../website/boo-model.js) builds the head, neck, breast, wings,
-feathers, mandibles, cere and eyes from cross sections and curved surfaces.
+feathers, mandibles and eyes from cross sections and curved surfaces. The
+cere and upper bill share one surface with shallow recesses for the nostrils.
+The model generates a texture once for the shafts, barbs and soft edges of
+the overlapping feathers on the nape, breast and wings.
 [The renderer](../website/boo.js) uses the [portrait views](../website/images/boo.webp),
 [feather detail](../website/images/boo-crown.webp) and
 [iris](../website/images/boo-eye.webp) as textures. The head turns at the neck.
