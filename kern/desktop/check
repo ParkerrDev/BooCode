@@ -45,6 +45,7 @@ timeout 40s python3 -B live_test.py || status=1
 timeout 40s python3 -B drag_test.py || status=1
 timeout 40s python3 -B history_test.py || status=1
 timeout 40s python3 -B history_transfer_test.py || status=1
+timeout 60s python3 -B measure_history.py --pairs 1 --rows 64 || status=1
 timeout 40s python3 -B paint_test.py || status=1
 timeout 40s python3 -B workspace_test.py || status=1
 timeout 55s python3 -B panes_test.py || status=1

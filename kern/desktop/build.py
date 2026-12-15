@@ -98,7 +98,30 @@ def styles():
     return f"list text_pixels {{ {bits} }}\n" + "list text_weights { 400 400 500 700 600 400 400 670 400 560 620 }"
 
 
-def source():
+def font_sources(rune, cached):
+    # The control build keeps the unmodified Rune includes. Bind the caches
+    # at three lookup sites only. Context, compaction and rounding stay in Rune.
+    bindings = {
+        "substitute": ("if font_clusters[at].glyph == 0 { used = 1; }",
+                       "if skip_lookup(lookup,font_clusters[at].glyph) == 1 { used = 1; }"),
+        "normalize": ("font_lookup(c)", "cached_lookup(c)"),
+        "measure": ("font_adjust(gid,font_clusters[i+1].glyph)", "cached_adjust(gid,font_clusters[i+1].glyph)"),
+    }
+    lookups = ("position", "cache", "substitute") if cached else ("substitute", "position")
+    for part in ("sfnt", "cmap", "features", *lookups, "measure", "normalize", "marks", "runs"):
+        if part == "cache":
+            yield (HERE / "src/font_cache.kn").read_text()
+        elif cached and part in bindings:
+            before, after = bindings[part]
+            code = (rune / "font" / f"{part}.kn").read_text()
+            if code.count(before) != 1:
+                sys.exit(f"review desktop cache binding in Rune {part}")
+            yield code.replace(before, after)
+        else:
+            yield f'include "rune/font/{part}.kn"'
+
+
+def source(*, cached=True):
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     libraries = [f'include "rune/{part}.kn"' for part in (
         "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
@@ -139,9 +162,9 @@ def source():
                'include "rune/visual/storage.kn"',
                'include "rune/word/storage.kn"', 'include "rune/grapheme/scan.kn"',
                'include "rune/line/solve.kn"']
-    imports.extend(f'include "rune/font/{part}.kn"' for part in (
-        "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
-    ))
+    if cached:
+        imports.insert(0, (HERE / "src/font_cache_storage.kn").read_text())
+    imports.extend(font_sources(rune, cached))
     imports.extend(('include "rune/linebreak/lookup.kn"', 'include "rune/linebreak/scan.kn"', projection))
     imports.extend(f'include "rune/word/{part}.kn"' for part in (
         "lookup", "decode", "select", "dictionary", "runs", "motion",

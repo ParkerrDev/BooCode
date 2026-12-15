@@ -251,6 +251,89 @@ width and height in 64ths. The test converts to Rust's thousandths.
   a cache hit, joined emoji, flags, excess marks, an empty label, a long
   CRLF ending and two invalid modes.
 
+### Cold history and Rewind review
+
+A new renderer still measures each row before choosing the visible range.
+On a width change it rewraps the whole conversation. The expensive part
+for distinct text was repeating OpenType searches inside Rune, including
+a contextual lookup with 61 subtables in the pinned Inter faces.
+
+[The desktop cache](src/font_cache.kn) shares three facts across different
+strings. The character map uses the face and scalar. Pair positioning
+uses the face and both glyph IDs and returns an unscaled adjustment.
+Substitution eligibility uses the absolute lookup offset in the immutable
+font bank and the current glyph. A chained rule must cover its first
+input glyph after the backtrack list. Only a definite miss skips the
+lookup. For every possible match Rune still reads the actual surrounding
+glyphs in order, applies substitutions, compacts ligatures and computes
+binary32 advances. The caches store no text or layout positions. Collisions
+replace a slot after a full key check. The [storage](src/font_cache_storage.kn)
+adds 324 KiB per renderer. Nothing crosses processes or changes the
+[measured row transfer](src/history_transfer.kn).
+
+[The build](build.py) binds three sites in the local desktop composition.
+A changed or ambiguous site stops the build for review. The control uses
+the same compiler, faces and original Rune includes. At this milestone its
+source matched the saved desktop source at `2def0fe` byte for byte.
+Run from the repository root with the usual offline dependencies.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+bin/guard kern/desktop/check
+bin/guard python3 -B kern/desktop/measure_history.py --pairs 6
+```
+
+The [driver](measure_history.py) also accepts a saved desktop executable
+with its adjacent faces and words files as a positional argument. The
+desktop check runs one 64-row pair per corpus. The full run compares
+1,000 distinct 256-byte ASCII rows and 1,000 distinct mixed rows,
+alternating prompts and answers before the two saved turns. Mixed rows
+include punctuation, strong text, inline and fenced code, combining marks,
+Greek, Cyrillic, Han and emoji. The last prompt is short in the ASCII
+case and contains 32 mixed samples in the second case.
+
+* Outside the timers, compare the cluster records and wrapped line records
+  for every generated row plus 44 probes per corpus across all eleven
+  styles, including contextual punctuation and 1,024-byte shaping splits.
+  These compare the two native binaries. The separate pinned Rust checks
+  above cover text, complete trees and scrolling.
+* Compare the live tree, text widths, coordinates, scroll, selection,
+  editor transfer and measured row bytes on open, after typing and
+  scrolling away from the tail, after resize and after confirmation.
+  Compare the detached review and verify the branch copies the earlier
+  messages. The existing transfer check also compares a cold reopen.
+* Open includes the store snapshot, process start and first frame at
+  1,420 by 900 points. Resize runs through the decoded frame at 770 by
+  650. Review includes the locked proof read. Remainder subtracts that
+  read per trial and includes action checks, detached renderer startup
+  and layout. Confirm runs from the click through publication and
+  replacement with measured history. No GTK paint or provider runs.
+
+Median milliseconds on strixy across six pairs per corpus, alternating
+executable order with a fresh disposable workspace each time. Compiler
+SHA-256 began `73825c7a9a2d`, control `24530b63fb7d`, cached
+`b48843a03e63`. Each column has its own median.
+
+| History | Renderer | Open | Resize | Review | Proof read | Remainder | Confirm |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ASCII | Control | 2123.39 | 1871.62 | 14.02 | 9.71 | 4.33 | 34.88 |
+| ASCII | Cached | 122.29 | 102.07 | 13.13 | 10.31 | 2.80 | 28.16 |
+| Mixed | Control | 1903.61 | 1867.97 | 86.17 | 10.11 | 76.11 | 28.51 |
+| Mixed | Cached | 132.55 | 116.26 | 18.04 | 8.92 | 7.38 | 19.55 |
+
+A separate 1,000-row run matched the original saved executable
+(`ad9430e2e45d`) on both corpora. Three disposable negative controls
+disabled substitutions or dropped the face from either the map key
+or the pair key. The 64-row mixed probe caught both changed cluster
+records and the invalid glyph from cross-face mapping.
+
+The short review still spends most of its time in the unchanged native
+reader. These small samples characterize local latency under ordinary
+load. They do not establish a tail bound. Resizing remains linear in
+the history size, and the regular run and paragraph cache limits still
+apply.
+
 ## Ported
 
 | Region | Rust source replaced | Check |
