@@ -13,7 +13,7 @@ pub fn run(args: &[String]) -> Result<()> {
             use omarchycode::incidents::Destination;
             let target = match source.as_str() {
                 "omarchy" => Destination::Omarchy,
-                "p3code" | "tasto" | "pbraincode" | "omarchycode" => Destination::Code,
+                "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode" => Destination::Code,
                 _ => bail!("Choose omarchy or tasto"),
             };
             store.suggest(target, component)?.to_string()

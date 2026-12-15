@@ -633,7 +633,7 @@ impl Desk {
             && self.picker.is_none()
         {
             &permission_hint(request, w).unwrap_or_else(|| {
-                " Alt+N deny   Review the full request with tasto permission THREAD".into()
+                " Alt+N deny   Review the full request with boocode permission THREAD".into()
             })
         } else if self.picker.is_none()
             && self

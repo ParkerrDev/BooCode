@@ -77,7 +77,7 @@ fn executable(profile: &crate::Profile) -> Result<Command> {
     Ok(
         if matches!(
             profile.command.as_str(),
-            "p3code" | "tasto" | "pbraincode" | "omarchycode"
+            "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode"
         ) {
             Command::new(
                 std::env::current_exe()?

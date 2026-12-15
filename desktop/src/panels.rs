@@ -327,7 +327,7 @@ impl Studio {
             },
             Panel::Models => ("Model scores", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
-            Panel::Quit => ("Close P3 Code?", self.quit_view()),
+            Panel::Quit => ("Close BooCode?", self.quit_view()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
             Panel::Settings => return self.settings_view(width, frame),
             Panel::Navigation => ("Projects", self.projects()),

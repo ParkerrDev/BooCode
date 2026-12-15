@@ -137,7 +137,7 @@ fn run(approved: Option<&str>) -> Result<State> {
     let dir = tempfile::tempdir()?;
     let release = latest(dir.path())?;
     if !available(&release)? {
-        return Ok(State::Notice("P3 Code is up to date.".into()));
+        return Ok(State::Notice("BooCode is up to date.".into()));
     }
     let Some(tag) = approved else {
         return Ok(State::Ready(release.tag_name));
@@ -161,7 +161,7 @@ fn run(approved: Option<&str>) -> Result<State> {
         "The installer failed. Check the existing installation."
     );
     Ok(State::Notice(format!(
-        "Installed {tag}. Reopen P3 Code to switch versions."
+        "Installed {tag}. Reopen BooCode to switch versions."
     )))
 }
 

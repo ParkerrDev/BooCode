@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as folder:
         (extension/asset.name).write_text('Previous '+asset.name)
     personal = extension/'local.txt'
     personal.write_text('User file')
-    collision = binary/'p3code'
+    collision = binary/'boocode'
     collision.write_text('Existing command')
     assert subprocess.run([command], cwd=package, env=env, timeout=30).returncode
     assert collision.read_text() == 'Existing command'
@@ -95,7 +95,8 @@ exec /usr/bin/mv "$@"
         schema = json.loads(reply.stdout)['result']['tools'][0]['inputSchema']
         assert 'follow' in schema['properties']['action']['enum']
         for suffix in suffixes:
-            alias = binary/('p3code'+suffix)
+            alias = binary/('boocode'+suffix)
+            assert os.readlink(binary/('p3code'+suffix)) == 'omarchycode'+suffix
             assert os.readlink(alias) == 'omarchycode'+suffix
             assert filecmp.cmp(release/('omarchycode'+suffix),alias,shallow=False)
     subprocess.run([sys.executable, '-B', root/'integrations/lazy/tests/starting.py',

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read the P3 Code goal and its evidence without starting another run."""
+"""Read the BooCode goal and its evidence without starting another run."""
 import argparse
 from collections import Counter
 from contextlib import redirect_stdout
@@ -439,7 +439,7 @@ def rewind_report(label, data, timings, builds):
     for name in (data, source):
         if hashlib.sha256((DOCS.parent/name).read_bytes()).hexdigest() != timings[name]:
             raise ValueError(f"Rewind evidence changed in {name}")
-    print(f"\nRewind in P3 Code ({label}), Enter to confirmation in ms. See docs/rewind-latency.md.")
+    print(f"\nRewind in BooCode ({label}), Enter to confirmation in ms. See docs/rewind-latency.md.")
     print("System    Group    Earlier messages    Median       p95     100 ms target")
     for key, trial in archive.items():
         for i, group in enumerate(trial["groups"], 1):
@@ -1229,7 +1229,7 @@ def main():
     if args.json:
         print(json.dumps(data, indent=2))
         return
-    print("P3 Code   Target 100%   Minimum 99.5% overall and in each category")
+    print("BooCode   Target 100%   Minimum 99.5% overall and in each category")
     print("Completion remains unknown until the workflow audit is reconciled.")
     print(f'{len(data["checks"])} top-level checks   ' +
           "   ".join(f"{n} {s.lower()}" for s, n in sorted(data["states"].items())))

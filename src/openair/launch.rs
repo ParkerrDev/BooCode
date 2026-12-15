@@ -68,7 +68,7 @@ pub fn ready(store: &Store, args: &[String]) -> Result<()> {
     let (thread, seconds) = match args {
         [id] => (id.parse()?, 120_u64),
         [id, limit] => (id.parse()?, limit.parse()?),
-        _ => bail!("Use p3code openair-ready THREAD [SECONDS] with a prompt on stdin"),
+        _ => bail!("Use boocode openair-ready THREAD [SECONDS] with a prompt on stdin"),
     };
     ensure!((1..=120).contains(&seconds), "Choose 1 to 120 seconds");
     let text = crate::tail_input(omarchycode::MAX_PROMPT_BYTES)?;

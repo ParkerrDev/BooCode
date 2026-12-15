@@ -261,7 +261,7 @@ Panel {
           width: parent.width
           spacing: Style.space(16)
           PanelHero {
-            title: "P3 Code"
+            title: "BooCode"
             meta: root.summary()
             foreground: root.foreground
             fontFamily: root.fontFamily

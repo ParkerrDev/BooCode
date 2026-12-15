@@ -198,6 +198,19 @@ if (undoExample) {
   if (location.hash === '#undo-example') method.open = true
 }
 
+const hello = document.querySelector('.hello')
+if (hello) {
+  document.addEventListener('click', event => {
+    if (!hello.contains(event.target)) hello.open = false
+  })
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && hello.open) {
+      hello.open = false
+      hello.querySelector('summary').focus()
+    }
+  })
+}
+
 const menu = document.querySelector('#menu')
 const toggle = document.querySelector('.hamburger')
 function setMenu(open) {
@@ -280,6 +293,17 @@ if (loop) {
     const value = note.value.match(/\P{White_Space}+/gu)?.length ?? 0
     count.textContent = answer.value = value === 1 ? '1 word' : `${value} words`
   }
+  const repeat = document.querySelector('#repeat')
+  const drafts = [note.value, 'Boo learned a new trick today.', 'Four panes now share one prompt catalog.']
+  let index = 0
+  repeat.hidden = false
+  repeat.addEventListener('click', () => {
+    drafts[index] = note.value
+    index = (index + 1) % drafts.length
+    note.value = drafts[index]
+    repeat.lastChild.textContent = index === drafts.length - 1 ? 'Back to first note' : 'Try another note'
+    recount()
+  })
   note.addEventListener('input', recount)
   window.addEventListener('pageshow', recount)
   recount()
@@ -336,7 +360,7 @@ for (const group of document.querySelectorAll('[data-switch]')) {
     if (linked) show(linked)
   }
   show(group.querySelector('[aria-pressed="true"]'))
-  if (group.classList.contains('name-studio')) {
+  if (group.matches('.name-studio, .tour')) {
     followLink()
     window.addEventListener('hashchange', followLink)
   }
@@ -578,7 +602,7 @@ if (pickExample) {
       ' · ' + skipped + (skipped === 1 ? ' skip' : ' skips')
     document.querySelector('#pick-detail').textContent = total < 5
       ? 'Make five choices to get an estimate. This example stays in your browser.'
-      : 'P3 counts up to 64 choices in this thread and adds one of each to estimate your next pick. You still decide whether to run it.'
+      : 'BooCode counts up to 64 choices in this thread and adds one of each to estimate your next pick. You still decide whether to run it.'
     slots.forEach((cell, i) => {
       cell.className = i >= total ? '' : decisions[i] ? 'picked' : 'skipped'
     })

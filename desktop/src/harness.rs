@@ -11,7 +11,7 @@ use rune::{El, TextStyle, col, row, text};
 const NAMES: [(&str, &str); 2] = [("codex", "Codex"), ("claude", "Claude Code")];
 const SMALL: TextStyle = TextStyle::new(12., 450.);
 const DEFAULT: &str = "Harness default";
-const LEAN: &str = "P3 Code lean";
+const LEAN: &str = "BooCode lean";
 
 /// "812", "18.4k" or "1.2M" tokens.
 pub fn tokens(n: u64) -> String {

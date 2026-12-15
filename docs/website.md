@@ -1,12 +1,18 @@
 <a id="pbrain-website"></a>
 
-# P3 Code website
+# BooCode website
 
 [Public website](https://pbraincode.netlify.app/) · [Guide](https://pbraincode.netlify.app/docs)
 
 The Netlify project keeps the name `pbraincode` so existing links still work. Publish only `website/`. The site is static and needs no build command. Production deployment is manual and independent of the private repositories.
 
 ## Local checks
+
+Run `bin/check-brand` on an isolated desk with Node, Playwright and Chromium.
+Set `CHROMIUM` to the browser executable to use a system installation. The
+checks load both pages from the checkout under the site's content security
+policy. Use `bin/check-brand --cards` to also refresh the share image and
+wordmark from the homepage.
 
 The testing section shows 26 laws across the two Bend files in `bin/test`.
 Run the verdicts before updating the count, and keep the
@@ -20,11 +26,12 @@ used disposable provider processes on the desktop and in two terminals.
 The animation illustrates that behavior. The [release checks](escape-checks.json)
 record which builds ran the tests.
 
-The scripted site checks, `bin/check-website` and `bin/check-website-ui`,
-left the suite on December 13, 2026. Restore them from commit 20ef2c9 to
-recompute the published chart bars or test the layout at every width.
-
-For a visual check, scroll through the portrait, follow **Try an Action**, change the note and follow the link to the learning diagram. The count should match in both places. Open the menu on a short screen. Use the arrow keys to move through chart choices. The tool names in the comparison table should open the corresponding measurements. Check the page with reduced motion and with WebGL disabled.
+Open the Boo note with the handwritten label. Follow **Try an Action**,
+edit a note and cycle through all three notes. The first edit should still
+be there. The count must match the one in the learning diagram. In the workspace
+tour, switch between the four views by keyboard and enlarge each screenshot.
+Check the menu on a short screen, reduced motion, and the WebGL fallback.
+The charts retain the measurements from builds made under the P3 Code name.
 
 The [agent tree example](../website/index.html#phone-agents) uses
 three captures of a simulator connected to the installed Linux gateway.
@@ -38,7 +45,7 @@ The editable release note counts words locally using the same Unicode whitespace
 
 The learning diagram shows how two checked observations become an Action. Switch views to inspect the rules for replacing the word counter. The routing diagram illustrates pBrainShell’s direct match, numbered shortlist and fallback to the agent. A learned Action can match its own phrase directly. It stays out of the selector’s list. The selector sees the request, short command labels and an instruction to return one number.
 
-The **Selector** tab shows a separate [P3 Code comparison](action-language.md#what-the-digit-costs). It counts input and output together, reports the median model request time and scores both correct choices and correct skips. The test uses an explicit menu and a local model in a disposable workspace. The desktop still asks the user to choose.
+The **Selector** tab shows a separate [BooCode comparison](action-language.md#what-the-digit-costs). It counts input and output together, reports the median model request time and scores both correct choices and correct skips. The test uses an explicit menu and a local model in a disposable workspace. The desktop still asks the user to choose.
 
 Five rows trace improvements to Actions, skills, instructions, the app and crash handling. Check [crash handling](crashes.md), [upstream reviews](upstream.md), [experiments](progress.md) and pBrainShell’s skill revisions before changing those descriptions.
 
@@ -49,7 +56,7 @@ The workspace lists the starting profiles in [accounts.rs](../src/accounts.rs) s
 Compare the programs within the same workload and group of runs. Use medians for timings, memory and tokens per solve unless the chart identifies a percentile. Divide KiB by 1,024 for MiB. Compare medians within each group when calculating ratios or percentage savings. The comparison table links directly to each tool’s chart and includes losses such as hax’s lower memory use.
 
 - **Actions.** The pBrain checkout has the protocol in `docs/evaluation.md` and the trials in `docs/results/local-v2.jsonl` and `docs/results/offline-v2.jsonl`. Sum calls, tokens and verified outcomes across three runs of 240 requests each. Use the median of the three reported timings at each percentile. With Qwen, 419 requests replayed locally. Median latency fell to 2.26 ms while the 95th percentile rose from 652 to 857 ms. The 0.32 ms figure comes from the separate offline tool runs.
-- **Tuning.** The Organize threads run used a local model. The [Hermes Agent experiment](https://github.com/interstellarninja/auto-hillclimb/blob/1da494de0621c10528195fbbfa1a4795b098dad3/docs/notes/preflight-1.md) replayed recorded Auto Hillclimb results in P3 Code. Each chart separates the development tasks from the unseen tasks. Scores count checks passed. A direct coding comparison against Hermes Agent remains open.
+- **Tuning.** The Organize threads run used a local model. The [Hermes Agent experiment](https://github.com/interstellarninja/auto-hillclimb/blob/1da494de0621c10528195fbbfa1a4795b098dad3/docs/notes/preflight-1.md) replayed recorded Auto Hillclimb results in BooCode. Each chart separates the development tasks from the unseen tasks. Scores count checks passed. A direct coding comparison against Hermes Agent remains open.
 - **Coding agents.** The pBrain checkout has three runs per harness in `docs/results/coding.tsv` and the C2 context comparison in `docs/results/shell.md`. The separate OpenCode comparison used pBrainShell’s `evals/run.sh` with a clean test home, one full run per harness and the same local Qwen server. The harness memory figures exclude model server memory. Divide uncached input plus output across all attempts by the number solved to get tokens per solve.
 - **T3 Code 0.1.16.** Follow the [desktop input protocol](desktop-input.md). Choose all 40 pairs or either group of 20. Switch between median and 95th percentile. The [observations](../website/desktop-input.jsonl) supply all 72 plotted values. Rebuild the plot markup with `bin/input-results website/desktop-input.jsonl --verify --plots`. Timing includes screenshot checks. Compare their cost alongside typing.
 - **E3 Code.** See [the two command search experiments](e3-terminal.md). The [original run](../website/e3-original.jsonl) and [repeat](../website/e3-terminal.jsonl) each include two warmup pairs. Exclude those from the chart, keep the initial loss visible and include the local server in E3's memory figures. Reproduce the markup with `bin/input-results website/e3-terminal.jsonl --terminal --updated --verify --plots`. Show three decimal places for the individual terminal interactions.
@@ -61,7 +68,9 @@ The [December 12 Rust snapshot](desktop-phone-checks.json) recorded 332 tests wi
 
 ## Boo and the live brain
 
-[The portrait](../website/images/boo.webp) is an original four-pose illustration of a lilac-crowned Amazon. The bird is a likeness of Boo based on the owner’s description. The pink scan is the P3 Code mark. Scrolling selects one square in the contact sheet at a time, showing Boo turning from profile toward the reader and back without stretching the image. The scan then expands beside the word counter. The four poses give the turn a stepped motion. Reduced motion keeps the still portrait. If the portrait cannot load, the scan takes its place.
+[The portrait](../website/images/boo.webp) shows Boo, a lilac-crowned Amazon, in four poses. Scroll down to move in as Boo turns toward you, then back into profile. The feathers scatter from the crown to reveal a pink particle brain beside the word counter. Scroll up to reverse the sequence.
+
+WebGL interpolates the four head poses. Without WebGL, scrolling selects the nearest pose. The particle effect in [boo.js](../website/boo.js) samples colors from the profile, then projects each point outward according to its depth and scroll position. It draws only during the reveal. Reduced motion keeps the still portrait. If the portrait cannot load, the scan takes its place.
 
 The WebGL 2 renderer in [brain.js](../website/brain.js) uses the existing illustration for color, silhouette and fold depth. It samples up to 1.3 million points per frame and lowers the sampling budget on slower devices. Move the pointer to light nearby particles. Click, tap or press Enter on the focused brain to send a pulse.
 
@@ -69,7 +78,7 @@ Rendering pauses while the scan is hidden, outside the viewport or in a backgrou
 
 ## Assets
 
-`assets/brain/build.py` writes `website/images/mark.png` and `website/images/icon.png` from the original illustration. To refresh the desktop screenshot, build the release desktop, run its `--check-render` command in an empty directory and copy `panes-black.png` to `website/images/workspace.png`. The iPhone fixture is `remote/phone/conversation.png`. Inspect both for private content before replacing the examples.
+Run `assets/render-brand` with rsvg-convert and ImageMagick to produce the website, Rune, browser and launcher icons from `assets/boo.svg`. To refresh the desktop screenshot, build the release desktop, run its `--check-render` command in an empty directory and copy `panes-black.png` to `website/images/workspace.png`. The iPhone fixture is `remote/phone/conversation.png`. Inspect both for private content before replacing the examples.
 
 ## Hero illustration brief
 

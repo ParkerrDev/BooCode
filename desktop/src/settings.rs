@@ -271,7 +271,7 @@ impl Studio {
             .child(self.filter_bar())
             .child(rows)
             .child(
-                text(concat!("P3 Code   ", env!("CARGO_PKG_VERSION")))
+                text(concat!("BooCode   ", env!("CARGO_PKG_VERSION")))
                     .font(CAPTION)
                     .color(c.muted)
                     .px(9.),
@@ -382,7 +382,7 @@ impl Studio {
                 ))
                 .child(
                     text(format!(
-                        "P3 Code {} · {} · {}",
+                        "BooCode {} · {} · {}",
                         env!("CARGO_PKG_VERSION"),
                         std::env::consts::OS,
                         std::env::consts::ARCH

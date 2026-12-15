@@ -1,5 +1,5 @@
 [Unit]
-Description=P3 Code upstream commit reviews
+Description=BooCode upstream commit reviews
 ConditionFileIsExecutable=%h/.local/bin/tasto
 
 [Service]

@@ -57,7 +57,7 @@ impl Store {
             let data = self.directory().canonicalize()?;
             check(
                 data.metadata()?.mode().trailing_zeros() >= 6,
-                "File history requires a private P3 Code directory",
+                "File history requires a private BooCode directory",
             )?;
             check((1..=32).contains(&roots.len()), "Invalid folder count")?;
             for root in roots.iter().take(32) {
@@ -66,7 +66,7 @@ impl Store {
                     path.parent().is_some()
                         && !data.starts_with(path)
                         && std::env::var_os("HOME").as_deref() != Some(path.as_os_str()),
-                    "Choose a project outside your home root and P3 Code’s data directory",
+                    "Choose a project outside your home root and BooCode’s data directory",
                 )?;
                 crate::folder::verify_root(db, project, root)?;
                 let identity = disk::identity(&disk::root(root)?)?;

@@ -309,7 +309,7 @@ impl Store {
         validate(prompt)?;
         crate::check(
             !crate::local_prompt(prompt),
-            "Local commands stay on this computer. Use the desktop or terminal composer, or p3code brain or p3code github.",
+            "Local commands stay on this computer. Use the desktop or terminal composer, or boocode brain or boocode github.",
         )?;
         let _guard = self.lock(thread)?;
         let (request, turn, recovery) = self.write(prepare)?;

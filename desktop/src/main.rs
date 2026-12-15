@@ -279,7 +279,7 @@ fn main() -> anyhow::Result<()> {
         on_key: Some(Studio::key),
         fonts: typography::FONTS,
         families: typography::FAMILIES,
-        ..AppSpec::new("P3 Code", (1220., 790.), Studio::init, Studio::view)
+        ..AppSpec::new("BooCode", (1220., 790.), Studio::init, Studio::view)
     };
     let app = App::new(spec)
         .font_smoothing(typography::SMOOTHING)

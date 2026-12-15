@@ -3,7 +3,7 @@ import { clean, review } from "./page.mjs";
 let granted;
 const reviewPath = "confirm.html";
 const reviewSeconds = 45;
-const sharingTitle = "Sharing with P3 Code. Click to stop.";
+const sharingTitle = "Sharing with BooCode. Click to stop.";
 
 function label(tabId, text, title) {
   chrome.action.setBadgeText({ tabId, text }).catch(() => {});
@@ -56,7 +56,7 @@ function stop(grant, error, status = "stopped") {
   const request = grant.pending || grant.reviewing;
   clearRequest(grant);
   if (!report(grant, request, status, true)) grant.port?.disconnect();
-  label(grant.tabId, error ? "!" : "", error || "Share this tab with P3 Code");
+  label(grant.tabId, error ? "!" : "", error || "Share this tab with BooCode");
 }
 
 function deny(grant, status = "denied") {
@@ -190,10 +190,10 @@ chrome.action.onClicked.addListener(async tab => {
     grant.documentId = documentId;
     if (grant !== granted) return release(grant);
     if (!result || !documentId) return stop(grant, "Only HTTP and HTTPS tabs can be shared.");
-    label(tab.id, "…", "Connecting to P3 Code. Click to stop.");
+    label(tab.id, "…", "Connecting to BooCode. Click to stop.");
     grant.port = chrome.runtime.connectNative("dev.parkerr.omarchycode");
     grant.connectTimer = setTimeout(() =>
-      stop(grant, "Browser host did not start. Reinstall the P3 Code browser host."), 7000);
+      stop(grant, "Browser host did not start. Reinstall the BooCode browser host."), 7000);
     grant.port.onMessage.addListener(message => command(grant, message));
     grant.port.onDisconnect.addListener(() => stop(grant, chrome.runtime.lastError?.message ||
       "Connection closed. Click to share again."));

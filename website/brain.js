@@ -253,52 +253,97 @@ function softCloud(canvas, image) {
 function bindPortrait(art, reduce, setExposed) {
   const scene = art.closest('.scene')
   const portrait = scene.querySelector('.portrait')
-  const boo = scene.querySelector('.boo')
+  const plumage = portrait.querySelector('.plumage')
+  const boo = plumage.querySelector('.boo')
+  const feathers = plumage.querySelector('.feathers')
+  const hello = portrait.querySelector('.hello')
+  const image = art.querySelector('img')
+  const aspect = image.naturalHeight / image.naturalWidth
   const compact = matchMedia('(max-width:740px)')
   const frames = ['0% 0%', '100% 0%', '0% 100%', '100% 100%']
   const clamp = value => Math.max(0, Math.min(1, value))
-  const head = typeof headTurner === 'function' ? headTurner(boo) : null
-  let pending = 0, previous
+  function ease(start, end, value) {
+    const t = clamp((value - start) / (end - start))
+    return t * t * (3 - 2 * t)
+  }
+  const photo = new Image()
+  let head, scatter, pending = 0, previous, width
   function render() {
     pending = 0
     const box = scene.getBoundingClientRect()
-    const distance = compact.matches ? box.height - portrait.offsetHeight : box.height / 2
-    const onset = compact.matches ? 72 + portrait.offsetHeight * .5 : scene.parentElement.offsetTop
-    const progress = reduce.matches ? 0 : clamp((onset - box.top) / Math.max(1, distance))
-    if (progress === previous) return
+    const size = portrait.offsetWidth
+    const start = compact.matches ? 72 + size * .72 : scene.parentElement.offsetTop
+    const distance = compact.matches ? box.height - size + start - 72 : box.height / 2
+    const progress = reduce.matches ? 0 : clamp((start - box.top) / Math.max(1, distance))
+    if (progress === previous && width === size) return
     previous = progress
-    // The camera stays fixed. Boo glances forward and returns to profile
-    // before the scan fills the space occupied by the portrait.
-    const tent = clamp(1 - Math.abs(progress - .27) / .2)
-    const glance = tent * tent * (3 - 2 * tent)
-    const reveal = clamp((progress - .56) / .36)
-    const zoom = reveal * reveal * (3 - 2 * reveal)
-    boo.style.backgroundPosition = frames[3 - Math.round(3 * glance)]
-    head?.set(3 - 3 * glance)
-    boo.style.opacity = 1 - clamp(zoom * 2.5)
-    const alpha = clamp(1 - Math.min(progress, .54 - progress) / .1)
-    boo.style.setProperty('--scan', alpha)
-    art.style.opacity = alpha
+    width = size
+
+    // Hold eye contact briefly, then follow the crown back to profile.
+    const glance = ease(0, .30, progress) - ease(.34, .57, progress)
+    const pose = 3 * (1 - glance)
+    boo.style.backgroundPosition = frames[Math.round(pose)]
+    head?.set(pose)
+    hello.hidden = progress > .1
+    if (hello.hidden) hello.open = false
+
+    const approach = ease(.015, .62, progress)
+    const pass = ease(.58, .94, progress)
+    const scale = 1 + .55 * approach + .78 * pass
+    const pan = .07 * ease(.34, .56, progress) - .12 * ease(.56, .81, progress)
+    const cx = .55 + .05 * (scale - 1) * glance + pan
+    const cy = .22 + .17 * approach
+    boo.style.transform = `translate(${(cx - .55) * 100}%,${(cy - .22) * 100}%) scale(${scale})`
+    plumage.style.setProperty('--edge', (95 - 43 * approach) + '%')
+    plumage.style.setProperty('--tall', (95 - 39 * approach) + '%')
+
+    // The mask, loose feathers and brain share the same point in the skull.
+    const radius = .85 * ease(.565, .925, progress)
+    const edge = radius * size / scale
+    boo.style.maskImage = radius ? `radial-gradient(circle at 55% 22%,transparent ${edge * .68}px,#000 ${edge}px)` : ''
+    plumage.hidden = radius >= .85
+    feathers.hidden = radius === 0 || plumage.hidden
+    if (!feathers.hidden) {
+      if (scatter === undefined) {
+        try {
+          scatter = typeof featherCloud === 'function' && featherCloud(feathers, photo)
+        } catch (error) {
+          // Some browsers block reading image pixels from a local file.
+          console.warn('Revealing the scan without feather particles.', error)
+        }
+        scatter = scatter || null
+      }
+      feathers.hidden = !scatter
+      scatter?.(radius, scale, cx, cy)
+    }
+    const alpha = ease(.58, .71, progress)
+    const expand = ease(.63, .94, progress)
+    const dx = (cx - .5) * (1 - expand)
+    const dy = (cy - .5) * (1 - expand) / aspect
+    art.style.transform = `translate(${dx * 100}%,${dy * 100}%) scale(${.37 + .63 * expand})`
+    portrait.style.setProperty('--scan', alpha)
     art.inert = alpha < .5
     setExposed(alpha > 0)
-    art.style.transform = `translateX(${38 * (1 - zoom)}%) scale(${.335 + .665 * zoom})`
   }
   function requestRender() {
     if (!pending) pending = requestAnimationFrame(render)
   }
   function configure() {
     scene.classList.toggle('moving', !reduce.matches)
+    if (!reduce.matches && typeof headTurner === 'function') head ??= headTurner(boo)
     head?.blinking(!reduce.matches)
     requestRender()
   }
-  const photo = new Image()
   photo.onerror = () => {
     portrait.classList.add('open')
-    boo.hidden = true
+    boo.hidden = hello.hidden = true
+    setExposed(true)
   }
   photo.onload = () => {
     reduce.addEventListener('change', configure)
-    new ResizeObserver(requestRender).observe(scene)
+    const resize = new ResizeObserver(requestRender)
+    resize.observe(scene)
+    resize.observe(portrait)
     window.addEventListener('scroll', requestRender, {passive:true})
     configure()
   }
@@ -313,7 +358,7 @@ async function animateBrain() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   await image.decode()
   let view, frame, last, t = 0, age = 2, paused = reduce.matches
-  let visible = true, exposed = true, quality = 1, slow = 0
+  let visible = true, exposed = false, quality = 1, slow = 0
   const target = {x:0, y:0, hover:0}
   let x = 0, y = 0, hover = 0, origin = target
 
@@ -356,7 +401,12 @@ async function animateBrain() {
     const fallback = canvas.cloneNode()
     canvas.replaceWith(fallback)
     canvas = fallback
-    return softCloud(canvas, image)
+    try {
+      return softCloud(canvas, image)
+    } catch (error) {
+      console.warn('Using the still brain illustration.', error)
+      return null
+    }
   }
   function init() {
     if (!paused && !view) {

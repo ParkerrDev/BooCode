@@ -127,7 +127,7 @@ def verify_fork(build, data):
     release = json.loads((ROOT/'docs/t35-input-build.json').read_text())
     require(build['reference'] == ref['id'] and build['source'] == ref['revision']
             and build['t3'] == ref['sha256'], 'Different T3.5 Code build')
-    require(build['p3'] == release['p3'], 'Different P3 Code release')
+    require(build['p3'] == release['p3'], 'Different BooCode release')
     for key, file in (('engine', 'bench-desktop'), ('runner', 'bench-fork')):
         require(hashlib.sha256((ROOT/'bin'/file).read_bytes()).hexdigest() == build[key],
                 f'Different desktop {key}')
@@ -142,7 +142,7 @@ def verify(build, terminal, updated, data, fork=False):
     record = 'e3-terminal.jsonl' if updated else 'e3-original.jsonl' if terminal else 'desktop-input.jsonl'
     local = 'omarchycode' if terminal else 'omarchycode-desktop'
     expected = release['terminal_update']['linux_cli_sha256'] if updated else release['installed_linux'][local]
-    require(build['p3'] == expected, 'Different P3 Code release')
+    require(build['p3'] == expected, 'Different BooCode release')
     runner = (ROOT/'bin'/('bench-e3' if terminal else 'bench-desktop')).read_bytes()
     require(hashlib.sha256(runner).hexdigest() == build['runner'], 'Different runner')
     require(build['t3'] == release['t3_appimage_sha256'], 'Different T3 Code release')
@@ -180,7 +180,7 @@ def plots(report, terminal, fork=False):
         print('            <div class="plot">')
         print(f'              <h3>{title}</h3>')
         label_other = 'T3.5 Code' if fork else other.upper() + ' Code'
-        for label, values in zip(('P3 Code', label_other), data, strict=True):
+        for label, values in zip(('BooCode', label_other), data, strict=True):
             samples = ','.join(map(str, values))
             print(f'              <div class="series"><span>{label}</span>'
                   f'<b>{values[0]:,.{digits}f}{unit}</b>'

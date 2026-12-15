@@ -252,7 +252,7 @@ impl Store {
     pub fn linked_thread(&self, link: ThreadLink) -> Result<Thread> {
         check(
             link.workspace == self.workspace_id()?,
-            "This thread belongs to another P3 Code workspace",
+            "This thread belongs to another BooCode workspace",
         )?;
         match self.thread_by_id(link.thread) {
             Err(crate::Error::Storage(rusqlite::Error::QueryReturnedNoRows)) => Err(

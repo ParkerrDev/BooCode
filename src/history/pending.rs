@@ -99,7 +99,7 @@ const KINDS: [Kind; 6] = [
 fn runs() -> String {
     format!(
         "SELECT x.thread_id,x.run_id,'T3 run '||x.ordinal||' was '||x.status
-          ||' when imported. P3 Code did not send it again.'
+          ||' when imported. BooCode did not send it again.'
           ||coalesce(' Prompt: '||substr((SELECT CASE WHEN json_valid(m.payload_json)
             THEN json_extract(m.payload_json,'$.text') END FROM orchestration_v2_projection_messages m
             WHERE m.message_id=CASE WHEN json_valid(x.payload_json)
@@ -116,7 +116,7 @@ fn requests() -> String {
     format!(
         "SELECT x.thread_id,x.runtime_request_id,'A '||x.kind
           ||' request was waiting for an answer in T3 since '||x.created_at
-          ||'. Answer it in T3. P3 Code cannot reach that provider turn.',julianday(x.created_at)
+          ||'. Answer it in T3. BooCode cannot reach that provider turn.',julianday(x.created_at)
          FROM orchestration_v2_projection_runtime_requests x {LIVE} AND x.status='pending'
          ORDER BY x.rowid LIMIT {}",
         LIMIT.saturating_add(1)
@@ -126,7 +126,7 @@ fn requests() -> String {
 fn effects() -> String {
     format!(
         "SELECT x.thread_id,x.effect_id,'T3 side effect '||x.effect_type||' was '||x.status
-          ||' after '||x.attempt_count||' attempts. P3 Code did not replay it.',julianday(x.updated_at)
+          ||' after '||x.attempt_count||' attempts. BooCode did not replay it.',julianday(x.updated_at)
          FROM orchestration_v2_effect_outbox x {LIVE} AND x.status IN ('pending','running')
          ORDER BY x.rowid LIMIT {}",
         LIMIT.saturating_add(1)
@@ -150,7 +150,7 @@ fn background() -> String {
     format!(
         "SELECT x.thread_id,x.provider_thread_id||'/'||coalesce(json_extract(b.value,'$.taskId'),b.key),
           'Background '||coalesce(json_extract(b.value,'$.kind'),'task')
-          ||' was still running under T3. P3 Code cannot attach to it: '
+          ||' was still running under T3. BooCode cannot attach to it: '
           ||substr(coalesce(json_extract(b.value,'$.description'),json_extract(b.value,'$.command'),''),1,500),
           julianday(x.updated_at)
          FROM {PROVIDER} x,json_each(x.j,'$.pendingBackgroundTasks') b {LIVE} AND b.type='object'
@@ -163,7 +163,7 @@ fn resumes() -> String {
     format!(
         "SELECT x.thread_id,'limit/'||coalesce(json_extract(x.j,'$.limitRecovery.requestId'),x.thread_id),
           'T3 would continue this conversation after the usage limit resets at '
-          ||json_extract(x.j,'$.limitRecovery.resetAt')||'. P3 Code will not continue it automatically.',
+          ||json_extract(x.j,'$.limitRecovery.resetAt')||'. BooCode will not continue it automatically.',
           julianday(json_extract(x.j,'$.limitRecovery.resetAt'))
          FROM (SELECT thread_id,CASE WHEN json_valid(payload_json) THEN payload_json ELSE '{{}}' END j
            FROM orchestration_v2_projection_threads) x {LIVE}
@@ -295,8 +295,8 @@ fn session_detail(driver: &str, native: Option<&str>, status: &str) -> (&'static
     let mut detail = match native {
         Some(id) if safe_id(id) => {
             let hint = match driver {
-                "codex" => format!(" Resume it outside P3 Code with: codex resume {id}"),
-                "claudeAgent" => format!(" Resume it outside P3 Code with: claude --resume {id}"),
+                "codex" => format!(" Resume it outside BooCode with: codex resume {id}"),
+                "claudeAgent" => format!(" Resume it outside BooCode with: claude --resume {id}"),
                 _ => String::new(),
             };
             format!("{name} session {id}.{hint}")

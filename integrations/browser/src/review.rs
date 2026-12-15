@@ -81,7 +81,7 @@ impl Review {
             return Ok(review);
         };
         if !review {
-            let error = br#"{"error":"reload the P3 Code extension for link review"}"#;
+            let error = br#"{"error":"reload the BooCode extension for link review"}"#;
             let _ = frame::write_frame(&mut client, error);
             let _ = client.shutdown(Shutdown::Read);
             return Ok(true);

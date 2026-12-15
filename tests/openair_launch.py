@@ -30,6 +30,7 @@ def ready(prompt, seconds=10):
     try:
         worker.stdin.write(prompt)
         worker.stdin.close()
+        worker.stdin = None
         assert select.select([worker.stdout], [], [], 5)[0]
         line = worker.stdout.readline()
         assert line and prompt not in line
@@ -66,7 +67,9 @@ def race(index):
             attempts = [pool.submit(release, grant, str(i), gate) for i in range(2)]
             assert sum(call.result(timeout=10) for call in attempts) == 1
         elapsed = round((time.perf_counter_ns() - start) / 1_000_000, 3)
-        assert owner.wait(timeout=6) == 0
+        # Echo repeats the conversation, which can fill a small pipe before exit.
+        owner.communicate(timeout=6)
+        assert owner.returncode == 0
         assert not release(grant)
         rows = cli("messages", thread)
         assert sum(r["role"] == "user" and r["body"] == prompt for r in rows) == 1

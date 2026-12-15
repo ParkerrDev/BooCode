@@ -131,7 +131,7 @@ fn links_open_only_threads_of_this_workspace() -> crate::Result<()> {
     let err = store.linked_thread(foreign).err().map(|e| e.to_string());
     assert_eq!(
         err.as_deref(),
-        Some("This thread belongs to another P3 Code workspace")
+        Some("This thread belongs to another BooCode workspace")
     );
     let gone = ThreadLink {
         thread: id.saturating_add(100),

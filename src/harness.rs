@@ -66,7 +66,7 @@ impl Store {
     /// # Errors
     /// Rejects harnesses without a lean launch.
     pub fn set_harness_lean(&self, command: &str, lean: bool) -> Result<()> {
-        check(supports(command), "This harness has no P3 Code launch")?;
+        check(supports(command), "This harness has no BooCode launch")?;
         self.write(|db| {
             db.execute(
                 "INSERT INTO harness_modes(command,lean) VALUES(?,?)

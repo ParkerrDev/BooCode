@@ -37,7 +37,7 @@ pub fn call(socket: &Path, action: &str, target: Option<&str>) -> Result<Value> 
 pub fn request(socket: &Path, action: &str, target: Option<&str>) -> Result<UnixStream> {
     validate(action, target)?;
     let mut local =
-        UnixStream::connect(socket).context("share a tab from the P3 Code extension first")?;
+        UnixStream::connect(socket).context("share a tab from the BooCode extension first")?;
     local.set_read_timeout(Some(if action == "follow" {
         review::WAIT.saturating_add(TIMEOUT)
     } else {

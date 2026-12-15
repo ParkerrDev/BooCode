@@ -7,7 +7,7 @@ and iPhone client are in [`remote`](../remote), and the lazy MCP proxy,
 browser host and chat adapter are Rust crates in
 [`integrations`](../integrations). pBrain is a Rust engine built from
 ParkerrDev/pbrain at a pinned revision by [`bin/build-pbrain`](../bin/build-pbrain)
-and installed beside the CLI as `pbraincode-engine`, so P3 Code and pBrain
+and installed beside the CLI as `pbraincode-engine`, so BooCode and pBrain
 ship as one product. pBrainShell is optional.
 
 This page lists every tracked file that is not Rust, what kind of boundary it
@@ -61,7 +61,7 @@ checkout. Work that has no implementation contributes no lines.
 | `kern/desktop/.gitignore` | Packaging | Keep local desktop builds out of version control. |
 | `kern/rune-needs.md`, `kern/rune-needs/usage.txt` | Documentation | Rune features and their use in the Rust desktop. |
 
-## Runs while P3 Code is in use
+## Runs while BooCode is in use
 
 | Files | Class | Why it stays outside Rust |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ checkout. Work that has no implementation contributes no lines.
 | `integrations/workspace/hypr/desk.lua` | Platform binding | The Hyprland configuration for an agent desk. `p3code tool workspace new` starts each desk's Hyprland with it. |
 | `integrations/shared/hypr/*`, `integrations/shared/examples/config.lua` | Platform binding | Shared workspace layout and keys in Hyprland's Lua. |
 | `integrations/shared/install.sh`, `integrations/shared/uninstall.sh`, `integrations/shared/lib.py` | Packaging | Explicit, reversible activation of the shared layout. Links the Lua files and adds or removes marked blocks in `hyprland.lua`. Runs only when someone asks for it. |
-| `bin/port-ci` | Dev tool | Compiled into the CLI. When the upstream feature implements a port, it runs P3 Code's own `bin/test` on that port inside Bubblewrap without network access. It is local CI for this repository, not application logic. |
+| `bin/port-ci` | Dev tool | Compiled into the CLI. When the upstream feature implements a port, it runs BooCode's own `bin/test` on that port inside Bubblewrap without network access. It is local CI for this repository, not application logic. |
 | `src/schema.sql`, `src/catalog.sql` | Platform binding | SQLite's language, compiled into the binary. |
 | `src/github/watch/query.graphql` | Platform binding | GitHub's GraphQL API, compiled into the binary. |
 | `assets/omarchycode.desktop` | Platform binding | freedesktop launcher entry. |
@@ -100,8 +100,8 @@ checkout. Work that has no implementation contributes no lines.
 | `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `.cargo/config.toml`, `*/Cargo.toml`, `integrations/Cargo.lock`, `integrations/clippy.toml` | Packaging | Rust build manifests, the compiler limiter setting and lint thresholds. |
 | `.gitignore`, `integrations/.gitignore` | Packaging | Repository ignore lists. |
 | `desktop/assets/*`, `desktop/providers/*.svg` | Packaging | The Inter font and provider marks compiled into the desktop. |
-| `assets/brain/build.py` | Dev tool | Regenerates the brain images from their sources. |
-| `assets/*` | Packaging | Icons, marks and the brain images. The symbolic icon and brain bitmaps are compiled in. |
+| `assets/brain/build.py` | Dev tool | Render the legacy brain references. |
+| `assets/*` | Packaging | Icons, marks and the script that renders the BooCode assets. The symbolic icon and Boo bitmap are compiled in. |
 | `desktop/providers/LICENSE`, `integrations/*/LICENSE` | Packaging | License notices for the provider marks and adapted sources. The Auto Hillclimb notice is compiled into the CLI. |
 
 ## Never ships

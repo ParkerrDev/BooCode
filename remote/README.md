@@ -26,7 +26,7 @@ ports, separate networks or a different route, use a configured gateway.
 
 The command-line gateway listens only on 127.0.0.1.
 
-Use the installed `p3code remote` command. For a source build, substitute
+Use the installed `boocode remote` command. For a source build, substitute
 `target/release/omarchycode-remote` after running `cargo build --release -p omarchycode-remote`. Create a key **once** in a private directory
 outside the project. This example refuses to overwrite an existing key.
 
@@ -252,7 +252,7 @@ for the SDK.
 remote/phone/unsigned-ipa
 ```
 
-P3 Code handles direct `p3code://pair` invitations along with existing
+BooCode handles direct `p3code://pair` invitations along with existing
 `tasto://pair` and `pbraincode://pair` links.
 The default output is `target/iphone-rune/Tasto-release-unsigned.ipa`.
 Use `--debug` for a development build. Sign and provision the app before
@@ -290,7 +290,7 @@ you no longer need and sync again. A removal only affects the version
 you saw. If an open editor becomes stale, use **Save a copy** to keep
 your changes. Ordinary typing stays in the local composer.
 
-For scripts, `p3code drafts PROJECT` returns JSON with `rows` and
+For scripts, `boocode drafts PROJECT` returns JSON with `rows` and
 `undo`. Use `list BEFORE` to page back with the last row’s `seq`.
 `save` and `edit ID` read plain text from standard input. `edit ID` and
 `remove ID` use a row’s ID. `undo ID` and `forget ID` use the current
@@ -352,7 +352,7 @@ p3code remote sync "$profile"
 ```
 
 For later exchanges, repeat the last command or open **Settings > Devices**
-in P3 Code. Choose the paired profile and check the local address, any
+in BooCode. Choose the paired profile and check the local address, any
 fallback address and the workspace ID. Selecting a file makes no network
 request. **Sync now** starts one exchange. If the file changes after
 selection, choose it again to review the new destination.
@@ -401,9 +401,9 @@ model IDs, model order, text size, plain text mode, chat width, the send
 shortcut, sidebar sorting and compact rows. The two sides merge additions
 and removals per model against the last exchange initiated from that
 profile's workspace. Model order is a single list. Inspect the settings
-with `p3code preferences`. To edit them from a script, pass a revised copy of
+with `boocode preferences`. To edit them from a script, pass a revised copy of
 the complete JSON, including its original revision, to
-`p3code preferences apply` on standard input. A stale revision fails.
+`boocode preferences apply` on standard input. A stale revision fails.
 
 Unsent typing, attachments, local file paths, pane layouts, sign-ins, pairing
 keys, executable configuration and the original T3 configuration files
@@ -418,7 +418,7 @@ model order from this computer and the theme from the other one. Cancel
 before the last choice to discard the review. If either set of preferences
 changes while you decide, sync again to review the latest values.
 
-In the CLI, inspect `p3code settings` and `p3code preferences` on both
+In the CLI, inspect `boocode settings` and `boocode preferences` on both
 computers. Rerun sync with **one** of the following flags to use that
 computer for **all** conflicting fields. Both flags work with a profile.
 

@@ -171,7 +171,7 @@ impl Style {
             .gap(12.0)
             .key("scan-qr")
             .child(self.note("Pair your computer"))
-            .child(self.note("Open the pairing QR on your computer. Scan it with iPhone Camera, then tap the P3 Code link."))
+            .child(self.note("Open the pairing QR on your computer. Scan it with iPhone Camera, then tap the BooCode link."))
             .child(self.note("In Settings › Devices, choose View only or Control from phone. Both devices need the same network."))
     }
 
@@ -1452,7 +1452,7 @@ pub fn screen(s: &State, cx: &mut Cx<State>) -> El {
 
 fn content<'a>(s: &'a State, ui: &Style) -> (&'a str, El) {
     match s.page {
-        Page::Connect => ("P3 Code", ui.connect(s)),
+        Page::Connect => ("BooCode", ui.connect(s)),
         Page::Projects => ("Projects", ui.projects(s)),
         Page::Agents => ("Agents", ui.agents(s)),
         Page::Provider(id, parent) => ("Choose a provider", ui.providers(s, id, parent)),

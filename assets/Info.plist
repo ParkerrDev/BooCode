@@ -2,8 +2,8 @@
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>mac-launch</string>
 <key>CFBundleIconFile</key><string>Tasto.icns</string>
-<key>CFBundleDisplayName</key><string>P3 Code</string>
-<key>CFBundleName</key><string>P3 Code</string>
+<key>CFBundleDisplayName</key><string>BooCode</string>
+<key>CFBundleName</key><string>BooCode</string>
 <key>CFBundleIdentifier</key><string>dev.parkerr.omarchycode</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>

@@ -17,7 +17,7 @@ pub(super) fn private_store(directory: &Path) -> Result<()> {
             && database.is_file()
             && database.nlink() == 1
             && database.uid() == home.uid(),
-        "Use a private P3 Code directory and a database without links for settings",
+        "Use a private BooCode directory and a database without links for settings",
     )
 }
 

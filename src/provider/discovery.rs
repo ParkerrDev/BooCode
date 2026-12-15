@@ -63,7 +63,7 @@ impl Client {
             completed: vec![],
             pending: None,
         };
-        client.request(1,"initialize",json!({"clientInfo":{"name":"tasto","title":"P3 Code","version":env!("CARGO_PKG_VERSION")}})).await?;
+        client.request(1,"initialize",json!({"clientInfo":{"name":"tasto","title":"BooCode","version":env!("CARGO_PKG_VERSION")}})).await?;
         client.send(json!({"method":"initialized"})).await?;
         Ok(client)
     }

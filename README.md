@@ -1,13 +1,16 @@
-![P3 Code with four independent conversations](desktop/workspace.png)
+![BooCode with four independent conversations](desktop/workspace.png)
 
+<a id="p3-code"></a>
 <a id="pbraincode"></a>
 <a id="omarchycode"></a>
 
-# P3 Code
+# BooCode
 
-Run up to four coding agents side by side. Split a pane, send a task to a
+BooCode is a coding workspace named after Boo, a lilac-crowned Amazon.
+Run up to four agents side by side. Split a pane, send a task to a
 different provider, inspect the changes, then come back to the same threads
-in the terminal or on your phone.
+in the terminal or on your phone. Save a repeatable task as an Action
+and run it locally on new inputs without another model call.
 
 [Rune](https://github.com/anomalyco/rune) renders the Rust desktop and
 iPhone clients. The terminal uses Crossterm. The pane shortcuts and zoom
@@ -19,16 +22,16 @@ Build with recent stable Rust, a C compiler, Git, pkg-config and the Wayland,
 Vulkan, XKB, font and D-Bus development libraries. The bundled integrations
 also use Bash, Python 3.11+ and Node. Enable a provider by installing and
 signing in to its own CLI. Both the Omarchy installer and Mac build package
-pBrain with P3 Code. Source builds need Git access to ParkerrDev/pbrain
+pBrain with BooCode. Source builds need Git access to ParkerrDev/pbrain
 and SQLite with FTS5. pBrainShell is optional.
 
 ```sh
 bin/install
 bin/activate
-p3code open
+boocode open
 ```
 
-Upgrading from Tasto, pBrainCode or OmarchyCode? Run the same installer. `p3code`, `tasto`,
+Upgrading from P3 Code, Tasto, pBrainCode or OmarchyCode? Run the same installer. `boocode`, `p3code`, `tasto`,
 `pbraincode` and `omarchycode` share your sessions, providers, settings and
 drafts. Existing shortcuts, pairing links and repository URLs keep working.
 
@@ -47,11 +50,10 @@ and [browser setup](docs/browser-check.md).
 actions. The terminal refreshes its palette with Ctrl+R. On a machine without
 an Omarchy palette, System uses the dark fallback. **Pure black** is the default for a new workspace. It uses a black canvas,
 white text and a pink Send button. Existing choices stay in place. Preferences
-are under Ctrl+Comma or `p3code settings black`. The launcher's accent
-follows Omarchy. The [P3 mark](assets/icon.svg) also has a
-[themed version](assets/icon-symbolic.svg). The window shows the
-[P3 Code lockup](assets/brain/lockup.png). Its brain is also installed as the
-alternate icon `omarchycode-brain`. **Appearance** lets you adjust
+are under Ctrl+Comma or `boocode settings black`. The launcher's accent
+follows Omarchy. The [Boo mark](assets/boo.svg) appears on the desktop,
+phone and browser extension. The [symbolic icon](assets/icon-symbolic.svg)
+follows the Omarchy theme. **Appearance** lets you adjust
 conversation weight, contrast, panel animations, text size and width.
 
 ## Bring your conversations over
@@ -63,7 +65,7 @@ provider separately. The native importers copy text and leave credential
 files and tool output behind. T3 imports include compatible preferences.
 New conversations keep the last compatible model reported by the source
 and Codex reasoning effort when available. Repeat imports keep your
-P3 Code edits. For OpenCode, check existing connections or copy the
+BooCode edits. For OpenCode, check existing connections or copy the
 login command, finish in your terminal and check again.
 
 The folder with two lines beside **Projects** opens [Organize threads](desktop/organize.png).
@@ -190,7 +192,7 @@ original remains available in conversation history.
 Use **Settings > Support & updates** to check for a newer release. The
 desktop also checks at startup. After approval it downloads a matching
 Linux x86_64 or macOS arm64 package, checks the immutable release asset
-with GitHub CLI and runs the installer. Reopen P3 Code after an upgrade.
+with GitHub CLI and runs the installer. Reopen BooCode after an upgrade.
 This requires access to ParkerrDev/pBrainCode and a published, immutable
 versioned release. The source installer works independently.
 
@@ -202,9 +204,9 @@ window and terminal saves its layout, focus, scroll positions and unsent
 drafts in a private local file. The first window of each kind shares thread
 order. Restoring unsent drafts takes priority over that order.
 
-While you type, P3 Code saves after a 400 ms pause or every two seconds
+While you type, BooCode saves after a 400 ms pause or every two seconds
 during continuous typing. A crash can lose edits since the last save.
-If storage fails, keep the window open. P3 Code retries after five seconds.
+If storage fails, keep the window open. BooCode retries after five seconds.
 When you type another draft during Undo, a restart leaves the earlier
 message paused and keeps the new one in the editor. Use **Save prompt
 for later** on the desktop to add a project draft for your next sync.
@@ -219,17 +221,17 @@ for later** on the desktop to add a project draft for your next sync.
 | Delegate to another provider | Ctrl+D | Ctrl+D |
 | Inspect usage windows and resets | Open the provider menu | Ctrl+L |
 | Review and restore a file | Project changes or Conversation history, then File history | Ctrl+K, then File history |
-| Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | `p3code find TEXT` in a shell |
+| Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | `boocode find TEXT` in a shell |
 | Copy a thread's reference | Ctrl+Shift+C, or the thread's menu | Ctrl+K, Open a conversation, then Ctrl+R |
 | Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
 | Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
 | Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
-| Review Git changes | Ctrl+G | `p3code changes PROJECT` in a shell |
+| Review Git changes | Ctrl+G | `boocode changes PROJECT` in a shell |
 | Close the pane | Ctrl+W | Ctrl+W |
 | Refresh | Ctrl+R | Ctrl+R |
 | Exit and stop local jobs | Ctrl+Q | Ctrl+Q |
 
-Run `p3code tui` or pass up to four thread IDs. **Ctrl+T** attaches a
+Run `boocode tui` or pass up to four thread IDs. **Ctrl+T** attaches a
 copy of a file by path. Relative paths start at the thread's working
 folder or the first project folder. **Ctrl+U** clears the current draft
 and its attachments. Ctrl+C stops the focused terminal agent or clears
@@ -251,16 +253,16 @@ Use **All project folders** to include every root again. A missing folder
 blocks a launch in that scope. Earlier conversation text stays in context.
 This choice controls routing and leaves filesystem permissions unchanged.
 
-Use `p3code folder THREAD /absolute/path` to set a folder from the CLI,
-`p3code folder THREAD` to inspect it or `p3code folder THREAD --all`
+Use `boocode folder THREAD /absolute/path` to set a folder from the CLI,
+`boocode folder THREAD` to inspect it or `boocode folder THREAD --all`
 to reset it. Pass the path after `changes PROJECT` or `worktree PROJECT BRANCH`
 to target that repository directly.
 
-If a drive disconnects, reconnect it before starting another turn. P3 Code
+If a drive disconnects, reconnect it before starting another turn. BooCode
 checks the device and directory numbers so it can reject an empty mount point
 or a different checkout at the same path. If those numbers changed, inspect
 the contents first. Stop the project's agents, then run
-`p3code reconnect PROJECT /absolute/path` to accept the new directory
+`boocode reconnect PROJECT /absolute/path` to accept the new directory
 for that project. Older and imported projects record each folder on first use.
 
 Each sent prompt and each revision of a user message enters the searchable
@@ -271,7 +273,7 @@ to 32 recent messages, 32,768 characters per message and 96 KiB of
 formatted history overall. Reuse an older prompt to bring it back into
 context. In the terminal, press Ctrl+E and type to filter. Page Down and
 Page Up move through older and newer matches. Home returns to the latest
-matches. For large replies, `p3code edit MESSAGE -` reads up to 2 MiB
+matches. For large replies, `boocode edit MESSAGE -` reads up to 2 MiB
 from stdin. User prompts and their revisions stay within 128 KiB.
 Ctrl+U there undoes a revision. Inside the editor it clears the text.
 Enter saves the change. Esc cancels.
@@ -303,7 +305,7 @@ with just the quote. Use the pencil to add a comment, select a quote to
 jump back to its source or remove it with the close button. A
 [quoted draft](desktop/quote.png) can hold up to 16 excerpts. The provider
 receives the quoted text and comments as Markdown. Source links stay local.
-If the agent revises the passage before finishing, P3 Code looks for a
+If the agent revises the passage before finishing, BooCode looks for a
 unique match in that same reply. If it cannot find one, or you stopped
 the turn, the quote stays in your draft.
 
@@ -339,7 +341,7 @@ In the terminal, press Ctrl+K and choose **Open a conversation**. Select a
 thread and press Ctrl+R for its reference or Ctrl+L for its link. The
 terminal copies with OSC 52, so it needs a terminal that allows clipboard
 writes. A link pasted into a terminal draft becomes a Markdown link with
-the thread's title. `p3code open LINK` and `p3code tui LINK` open the thread
+the thread's title. `boocode open LINK` and `boocode tui LINK` open the thread
 a link names.
 
 ### Listen to replies
@@ -353,12 +355,12 @@ return to the highlighted passage or stop. Voice settings control whether
 to skip code blocks and keep playing when you switch threads.
 
 On Mac, use the system voices. On Linux, use eSpeak NG or a local Piper
-installation with PipeWire or ALSA. P3 Code checks
+installation with PipeWire or ALSA. BooCode checks
 `~/.local/share/omarchycode/speech` and `~/.local/share/openair-home`
 for Piper in `venv/bin/python` and paired `.onnx` and `.onnx.json` files
 in `voices/`. The choice stays on the device. To generate test audio at
-each speed without playing it, use `p3code-desktop --check-voice` on Linux
-or `~/Applications/Tasto.app/Contents/MacOS/omarchycode-desktop --check-voice`
+each speed without playing it, use `boocode-desktop --check-voice` on Linux
+or `~/Applications/BooCode.app/Contents/MacOS/omarchycode-desktop --check-voice`
 on Mac.
 
 ### Browse history
@@ -371,8 +373,8 @@ Open **Earlier versions** in the desktop or phone editor, or press Ctrl+R in
 the terminal editor. Use Left and Right in the terminal to browse versions
 and Up and Down to scroll. Esc returns to the draft. Viewing an older
 version leaves both the draft and the saved text intact.
-Use `p3code revisions MESSAGE`
-to inspect older versions. Page backwards with `p3code messages THREAD BEFORE`,
+Use `boocode revisions MESSAGE`
+to inspect older versions. Page backwards with `boocode messages THREAD BEFORE`,
 where BEFORE is the oldest message ID displayed.
 
 ## GitHub
@@ -382,30 +384,30 @@ Choose **Search & views** to save a repository search or filter for requests
 awaiting your review. In the terminal, use `/github views` to find the same
 saved searches. From **Linked items**, choose **Watch** on a pull request
 to send [review and check updates](docs/github.md#watch-a-pull-request)
-to that thread. See [GitHub in P3 Code](docs/github.md) for worktrees, review,
+to that thread. See [GitHub in BooCode](docs/github.md) for worktrees, review,
 publishing, thread links and command examples.
 
 ## GitHub Actions alerts
 
-Use `p3code status` to find the local project and thread IDs. With
+Use `boocode status` to find the local project and thread IDs. With
 `gh` on PATH and read access to Actions on github.com, subscribe a project
 to a repository. For example, to watch this repository in project 1, run
 
 ```sh
-p3code alerts enable 1 ParkerrDev/pBrainCode
-p3code alerts check
-p3code alerts list 1
+boocode alerts enable 1 ParkerrDev/pBrainCode
+boocode alerts check
+boocode alerts list 1
 ```
 
 The desktop, TUI, running CLI turns and gateway poll enabled repositories
-about once a minute. Use `p3code alerts watch` to keep polling in a
+about once a minute. Use `boocode alerts watch` to keep polling in a
 terminal while those clients are closed. Use `alerts disable 1 ParkerrDev/pBrainCode`
 to pause. Subscriptions start at first enablement and belong to one local
 project per repository. A failed poll retries after 30 seconds, backing off
 to 15 minutes. The list shows poll failures and the latest 100 events.
 
 On Linux, `bin/install` also installs an optional user service. To watch
-while signed in even when P3 Code is closed, run
+while signed in even when BooCode is closed, run
 
 ```sh
 systemctl --user daemon-reload
@@ -416,7 +418,7 @@ Stop the background watcher with
 `systemctl --user disable --now pbraincode-alerts.service`.
 Open clients continue to poll subscribed projects.
 
-For direct pushes, P3 Code tags the local Git reflog of agents it
+For direct pushes, BooCode tags the local Git reflog of agents it
 launches in subscribed projects. It checks the checkout and GitHub origin
 and looks for an exact commit among the latest 512 HEAD reflog entries.
 If the provider clears the tag, the commit came from outside the app,
@@ -424,8 +426,8 @@ or a PR should follow a specific thread, link it explicitly. For example,
 use either command for thread 7 in the relevant checkout.
 
 ```sh
-p3code alerts link 7 ParkerrDev/pBrainCode "$(git rev-parse HEAD)"
-p3code alerts link 7 ParkerrDev/pBrainCode pr:17
+boocode alerts link 7 ParkerrDev/pBrainCode "$(git rev-parse HEAD)"
+boocode alerts link 7 ParkerrDev/pBrainCode pr:17
 ```
 
 An exact commit takes priority. Otherwise the PRs reported by GitHub must
@@ -433,7 +435,7 @@ point to a single owner. Unmatched and ambiguous failures appear under
 **Project changes** (Ctrl+G) and in `alerts list`. Linking later can route a
 pending notice. The app never guesses from a branch name.
 
-P3 Code recognizes [PRs created by Codex, Claude Code and OpenCode](docs/github.md#linked-items)
+BooCode recognizes [PRs created by Codex, Claude Code and OpenCode](docs/github.md#linked-items)
 and links them after a read-only check. In subscribed projects, a running
 Codex turn can receive an alert through `turn/steer`. Claude Code can
 receive one after a tool batch, before the next model request. Neither
@@ -456,16 +458,16 @@ that deliver before exchanging receipts can both show the same failure.
 ## Providers and tools
 
 ```sh
-p3code help
-p3code usage
-p3code models
-p3code tool list
+boocode help
+boocode usage
+boocode models
+boocode tool list
 ```
 
 Under **Settings > Accounts**, choose **Link T3 Codex accounts** to
 reuse local account folders. Each account gets its own picker entry and
-quota readings. The CLI equivalents are `p3code import-codex` and
-`p3code refresh-usage "Account name"`. Link accounts before importing
+quota readings. The CLI equivalents are `boocode import-codex` and
+`boocode refresh-usage "Account name"`. Link accounts before importing
 history to associate T3 model selections with the correct local profiles.
 
 For a new account, open **Add provider**, choose Codex or Claude, and
@@ -490,19 +492,19 @@ test locally. Existing threads keep their provider name. New turns use the
 latest saved definition. If another window saved a change first, reopen
 the profile to see it.
 
-For a CLI smoke test, use `p3code provider Echo cat`. The first selected folder is the working
+For a CLI smoke test, use `boocode provider Echo cat`. The first selected folder is the working
 directory. Selected roots are available as JSON in `OMARCHYCODE_ROOTS`. Codex
 and Claude also receive the additional directories as arguments.
 
 Add a separately authenticated profile with
-`p3code account Work Codex /absolute/path/to/config`. Use an existing
+`boocode account Work Codex /absolute/path/to/config`. Use an existing
 directory. Account directories are supported for Codex, Claude and Grok.
 They separate CLI configuration. They share the operating system user,
 network and machine identity. Provider commands run with your permissions.
 Keep secrets in the provider's own credential manager.
 
-`p3code disable NAME` hides a profile and prevents new runs.
-`p3code enable NAME` restores it. The bar shows the highest reported
+`boocode disable NAME` hides a profile and prevents new runs.
+`boocode enable NAME` restores it. The bar shows the highest reported
 usage among enabled profiles. Click for individual windows and free reset
 credits, or right-click to launch. Linked Codex accounts refresh their own limits through the local CLI
 every five minutes while the desktop is open. Other profiles can use
@@ -512,7 +514,7 @@ each reported window. An expired window or credit disappears until the
 next reading. A reading expires after an hour. Offline, stale and missing
 readings have distinct labels. A zero is shown only when reported.
 
-The P3 Code panel uses Omarchy’s Agents layout. Its heading counts today’s
+The BooCode panel uses Omarchy’s Agents layout. Its heading counts today’s
 tokens from dated local readings, counting each source account once. Hover
 a meter for exact percentages and model allowances. The terminal icon
 opens a fresh draft with that profile. The plus button opens provider
@@ -522,16 +524,16 @@ and Shift+Tab to move between controls and Return to activate one.
 The circular arrow beside Codex checks the signed-in account for a free
 reset. Review the account, balance and expiry when available, then choose
 **Reset usage** to use one credit. Cancel is selected initially. Press
-Right then Return to confirm by keyboard. P3 Code asks Codex to reset its
+Right then Return to confirm by keyboard. BooCode asks Codex to reset its
 eligible limits. This leaves token history intact. Other providers show
-their reported reset times. P3 Code cannot redeem credits for them.
+their reported reset times. BooCode cannot redeem credits for them.
 
 When Omarchy collects several subscriptions in one file, run
-`p3code usage-accounts Codex` to see the available local IDs. Enter
+`boocode usage-accounts Codex` to see the available local IDs. Enter
 the matching ID in **Settings** under **Provider accounts**, or supply
 it when creating an account. For example, if the usage record contains
 an ID named `work`, use
-`p3code account Office Codex /absolute/path/to/config work`.
+`boocode account Office Codex /absolute/path/to/config work`.
 The ID selects the meter only. The account directory determines which
 credentials the provider uses.
 
@@ -550,7 +552,7 @@ for an immediate refresh and **Esc** to return to your draft.
 
 **Settings > Usage** follows T3 Code's Usage page. **Limits** shows the
 quota windows and reset credits described above. **Cost** and **Tokens**
-count what P3 Code's replies used in the past 24 hours or the last 7, 30
+count what BooCode's replies used in the past 24 hours or the last 7, 30
 or 90 days, by this computer's local hour or day. The page gives the total
 and each provider's share, a daily or hourly chart, totals for processed,
 cached and uncached input, output and cache savings, the tokens by type
@@ -567,8 +569,8 @@ as unknown, as in T3. Codex reports no cost, so its replies read
 arguments report no turn totals, so those replies count as not reported
 and the info icon beside the total says how many.
 Cache savings reads **Not reported** because T3 estimates it from its own
-price list and P3 Code keeps none. T3 also reads each provider's own
-transcripts, while P3 Code counts only the replies it ran, so imported
+price list and BooCode keeps none. T3 also reads each provider's own
+transcripts, while BooCode counts only the replies it ran, so imported
 history and replies from older versions are not included. The totals also
 give the average first request on each harness's own launch and on the
 lean launch.
@@ -626,7 +628,7 @@ with no variant selected and choose **Apply**. Choosing a model sends no turn.
 
 Live data requires `artificial-analysis-mcp` on PATH. The desktop fetches
 the public index in the background without sending account names or model
-IDs. It reuses measurements for six hours. The picker and `p3code models QUERY`
+IDs. It reuses measurements for six hours. The picker and `boocode models QUERY`
 share a cache of 32 results. Saved results retain their timestamps when
 the source goes offline or asks clients to wait. A retry delay applies
 across restarts. See the [bundled skill](skills/artificial-analysis/SKILL.md)
@@ -639,12 +641,12 @@ Use **Refresh** after changing a connection. **Edit presets** also shows
 saved choices for that connection and model. **Provider default** clears
 the variant. If the installed version only lists model names, enter
 `provider/model#variant` in **Advanced**. To inspect, set or clear an override from the shell,
-use `p3code model THREAD`, `p3code model THREAD ID` or `p3code model THREAD -`.
+use `boocode model THREAD`, `boocode model THREAD ID` or `boocode model THREAD -`.
 
-An agent started here can run `p3code delegate here NAME TEXT` from
+An agent started here can run `boocode delegate here NAME TEXT` from
 its shell. It receives the child reply on stdout. Use a thread ID in
 place of `here` outside an agent. A dash in place of TEXT reads stdin.
-Use `p3code project NAME FOLDER...` to create a multi-folder project.
+Use `boocode project NAME FOLDER...` to create a multi-folder project.
 
 ## Shell permissions and project knowledge
 
@@ -652,13 +654,13 @@ The Brainshell profile checks `bs --help` before negotiating protocol v1.
 An older shell keeps its original command. Once a task has started it is
 never retried on the other transport. A completed session resumes only in
 the same thread, configuration and folders. Editing history invalidates it.
-Use `p3code shell-usage THREAD` for the last recorded token counts.
+Use `boocode shell-usage THREAD` for the last recorded token counts.
 
 When a tool asks permission, read the request and choose **Deny** or
 **Allow once** in that pane. In the terminal press Alt+N or Alt+Y.
 An oversized request needs full review in the CLI. Read
-`p3code permission THREAD` and use `p3code deny THREAD TICKET`
-or `p3code approve THREAD TICKET`. Every ticket expires on use,
+`boocode permission THREAD` and use `boocode deny THREAD TICKET`
+or `boocode approve THREAD TICKET`. Every ticket expires on use,
 stop or timeout. The OpenAir stop grant cannot approve a tool.
 
 Type `/brain help` in either composer. Commands run in the selected folder
@@ -682,12 +684,12 @@ file counts with decimal numbers. Replace 7 with the thread ID. Use
 different project files with known contents.
 
 ```sh
-p3code send 7 'count lines in a.txt'
-p3code brain observe 7 lines a.txt --consent
-p3code send 7 'count lines in b.txt'
-p3code brain observe 7 lines b.txt --consent
-p3code brain explain 7 'count lines in c.txt' --consent
-p3code brain run 7 'count lines in c.txt' --consent
+boocode send 7 'count lines in a.txt'
+boocode brain observe 7 lines a.txt --consent
+boocode send 7 'count lines in b.txt'
+boocode brain observe 7 lines b.txt --consent
+boocode brain explain 7 'count lines in c.txt' --consent
+boocode brain run 7 'count lines in c.txt' --consent
 ```
 
 The host verifies the latest unedited pair before sharing the provider name,
@@ -702,32 +704,32 @@ and `/brain pick MENU 1 --consent` with the returned menu ID. Choose zero
 to skip. Each [Action menu](docs/action-language.md) works once and expires
 after five minutes. Teaching requires consent. A successful run enters the
 reusable prompt catalog.
-`p3code brain undo 7 REVISION --consent` reverts a learned record.
+`boocode brain undo 7 REVISION --consent` reverts a learned record.
 It cannot reverse an external tool's effects.
 
-Use `p3code brain share 7 count-lines REVISION CHANNEL DEVICE --consent`
+Use `boocode brain share 7 count-lines REVISION CHANNEL DEVICE --consent`
 to send one revision through the installed OpenAir file sender to a paired
 device. For a private transport of your choice, replace `share` with
 `export`, omit DEVICE and protect the JSON output. Select the same channel
 and a local thread on the other device.
 
 ```sh
-p3code brain import 12 CHANNEL --consent < received.json
-p3code brain inspect 12 REVISION --consent
+boocode brain import 12 CHANNEL --consent < received.json
+boocode brain inspect 12 REVISION --consent
 ```
 
 Imports are staged. Recheck actions with two fresh local examples. Review
-non-executable knowledge before `p3code brain verify 12 REVISION --consent`.
+non-executable knowledge before `boocode brain verify 12 REVISION --consent`.
 Conflicts preserve the receiver's record. Find skills with
-`p3code brain skills 12 --consent` and notes with
-`p3code brain memory 12 --consent`. The app runs the bundled
+`boocode brain skills 12 --consent` and notes with
+`boocode brain memory 12 --consent`. The app runs the bundled
 `pbraincode-engine` beside its executable. The installer adds a `pbrain`
 command if that name is free. Unpackaged builds can find it on PATH.
 Its records are separate from normal settings sync.
 
 To measure an active count action, use
-`p3code brain optimize 7 REVISION --consent`. Check the returned timing
-and promotion decision. Use `p3code brain feedback 7 cancelled --consent`
+`boocode brain optimize 7 REVISION --consent`. Check the returned timing
+and promotion decision. Use `boocode brain feedback 7 cancelled --consent`
 to record a cancelled attempt. A feedback record never triggers a retry.
 The host forwards `PBRAIN_RECORD`, `PBRAIN_LEARN`, `BS_RECORD` and
 `BS_LEARN`. Setting any of them to `off` prevents new observations,
@@ -744,7 +746,7 @@ imports, verification, learning, optimization and feedback through the host.
 - **iPhone**. [Build and connect](remote/README.md) through a private HTTPS
   route to the computer running the agents. The gateway defaults to read-only.
   The host supplies its colors on refresh. Device builds need Apple signing.
-- **Browser**. Run `p3code tool browser install brave` on each machine.
+- **Browser**. Run `boocode tool browser install brave` on each machine.
   Replace brave with chrome or chromium as needed. Use **Load unpacked** on
   the browser's extensions page and select the printed folder. Sharing is
   scoped to one tab. A link click requires approval in the extension.
@@ -757,7 +759,7 @@ imports, verification, learning, optimization and feedback through the host.
   `~/.local/share/omarchycode/openair` on Linux or from
   `Contents/share/omarchycode/openair` in the Mac app. OpenAir handles
   host approval. To prepare a single launch in thread 7, review the prompt
-  on the host and run `p3code openair-ready 7 30 < prompt.txt`. Leave the
+  on the host and run `boocode openair-ready 7 30 < prompt.txt`. Leave the
   command running. In OpenAir, choose **launch** and enter the thread
   number and one-time code printed on the host. The example gives the
   caller 30 seconds. Closing the waiting process cancels the offer. The
@@ -767,20 +769,20 @@ imports, verification, learning, optimization and feedback through the host.
 
   Check **inspect** if confirmation was lost. A new launch requires a
   new code. A changed provider, conversation edit or intervening turn
-  requires a fresh review. Use `p3code inspect THREAD` to find the live ID.
-  Use `p3code openair-stop THREAD TURN allow` to let OpenAir cancel that
+  requires a fresh review. Use `boocode inspect THREAD` to find the live ID.
+  Use `boocode openair-stop THREAD TURN allow` to let OpenAir cancel that
   turn. Replace `allow` with `deny` to revoke. The plugin can count threads
   and check status without receiving the transcript or account name.
 
 ## Migration and scope
 
 The workspace stays in `~/.local/share/omarchycode`. Set `TASTO_HOME` for a
-separate workspace. If unset, P3 Code checks `PBRAINCODE_HOME` and then
+separate workspace. If unset, BooCode checks `PBRAINCODE_HOME` and then
 `OMARCHYCODE_HOME`. History, revisions and prompts are local plaintext.
 Use a private directory and avoid entering credentials in prompts.
 
 ```sh
-p3code import-t3 "$HOME/.t3/userdata/statev2.sqlite"
+boocode import-t3 "$HOME/.t3/userdata/statev2.sqlite"
 ```
 
 Import reads active T3 v2 projects, threads, completed messages and file
@@ -790,10 +792,10 @@ preserve locally edited messages. Review imported projects before sending.
 To copy local files and activity summaries as well, use archive mode.
 
 ```sh
-p3code import-t3 "$HOME/.t3/userdata/statev2.sqlite" --archive
-p3code activity THREAD
-p3code attachments MESSAGE
-p3code export-file ID NEW_PATH
+boocode import-t3 "$HOME/.t3/userdata/statev2.sqlite" --archive
+boocode activity THREAD
+boocode attachments MESSAGE
+boocode export-file ID NEW_PATH
 ```
 
 Files are stored inside the private database in plaintext. The archive
@@ -809,19 +811,19 @@ limit arrive as **paused** records. A later import marks each one with
 T3's final status once T3 finishes it. Provider sessions arrive as
 references you can resume in the provider's own CLI. Scheduled tasks keep
 their title, prompt and timing but stay paused, and webhook tokens stay in
-T3. Settings and thread or project fields without a P3 Code equivalent are
+T3. Settings and thread or project fields without a BooCode equivalent are
 kept as data and counted.
 
 ```sh
-p3code t3-work THREAD           # plans, agents, sessions and paused work
-p3code t3-schedules [PROJECT]
-p3code t3-unsupported           # what still needs T3, by settings key or field
-p3code t3-state thread|project ID
+boocode t3-work THREAD           # plans, agents, sessions and paused work
+boocode t3-schedules [PROJECT]
+boocode t3-unsupported           # what still needs T3, by settings key or field
+boocode t3-state thread|project ID
 ```
 
 [What still requires T3](docs/decisions.md#what-still-requires-t3) lists
 each remaining dependency and why. Ctrl+G offers **Open in T3** for the
-current project, and `p3code t3` passes arguments to an installed T3 CLI.
+current project, and `boocode t3` passes arguments to an installed T3 CLI.
 The two applications keep separate histories.
 
 This is an early replacement. Full T3 feature parity, automatic network
@@ -832,14 +834,14 @@ and which existing services still need to stay installed.
 
 ## Verify
 
-Use `bin/check-actions ~/.local/bin/p3code` on Linux with Bubblewrap,
+Use `bin/check-actions ~/.local/bin/boocode` on Linux with Bubblewrap,
 Codex and zstd under /usr. It exercises real steering against a loopback
 model, automatic polling, commit and PR ownership, retries and idle delivery.
-Run `bin/check-tool-streams ~/.local/bin/p3code` with Claude Code and
+Run `bin/check-tool-streams ~/.local/bin/boocode` with Claude Code and
 OpenCode installed under /usr to check PR ownership, failure delivery,
 Claude cancellation and the no-tool path with isolated local models.
 
-`bin/check-knowledge ~/.local/bin/p3code` exercises installed pbrain
+`bin/check-knowledge ~/.local/bin/boocode` exercises installed pbrain
 with temporary project data.
 
 Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
@@ -863,5 +865,5 @@ CLI processes in a network namespace against a local Responses test server.
 Append `--desktop` to drive the same four agents through Rune. Brainshell tool results appear live in
 the pane and on the CLI's standard error stream. Conversation history and subsequent
 turns use the answer text without the timing footer. Run
-`p3code activity THREAD` to inspect the saved tool names and outcomes.
+`boocode activity THREAD` to inspect the saved tool names and outcomes.
 See [measurements](docs/startup.md) for the terminal startup procedure.

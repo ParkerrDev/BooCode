@@ -355,7 +355,7 @@ impl Studio {
             }
             Input::Sample => {
                 let parts = script::script(
-                    "Welcome to P3 Code. I can read your replies while you work.",
+                    "Welcome to BooCode. I can read your replies while you work.",
                     0,
                     true,
                 )?;
@@ -467,8 +467,8 @@ impl State {
             ]
         } else {
             [
-                ("Alan", "Piper · en-GB · P3 Code"),
-                ("Lessac", "Piper · en-US · P3 Code"),
+                ("Alan", "Piper · en-GB · BooCode"),
+                ("Lessac", "Piper · en-US · BooCode"),
                 ("System voice", "eSpeak"),
             ]
         };

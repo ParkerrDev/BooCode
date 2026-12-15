@@ -1,5 +1,5 @@
 [Unit]
-Description=P3 Code GitHub Actions failure alerts
+Description=BooCode GitHub Actions failure alerts
 ConditionFileIsExecutable=%h/.local/bin/tasto
 
 [Service]

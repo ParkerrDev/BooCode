@@ -317,7 +317,7 @@ pub(super) async fn communicate(
     send(
         &mut stdin,
         json!({"id":1,"method":"initialize","params":{
-        "clientInfo":{"name":"tasto","title":"P3 Code","version":env!("CARGO_PKG_VERSION")}}}),
+        "clientInfo":{"name":"tasto","title":"BooCode","version":env!("CARGO_PKG_VERSION")}}}),
     )
     .await?;
     let mut timer = tokio::time::interval(Duration::from_millis(500));

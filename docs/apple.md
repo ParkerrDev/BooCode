@@ -43,8 +43,8 @@ into Applications under the home directory, adds a CLI symlink under
 `~/.local/bin` and registers the Brave native host if Brave is installed.
 The extension still needs to be enabled in the desired browser profile.
 
-Run `~/.local/bin/tasto tui` to start a terminal workspace, or open
-Tasto in Applications. The installer uses disposable data to exercise
+Run `~/.local/bin/boocode tui` to start a terminal workspace, or open
+BooCode in Applications. The installer uses disposable data to exercise
 the CLI, a PTY, gateway help and Rune layout. The layout check runs the
 installed program with `--check-ui` without creating a native window.
 Run both GPU themes and the installed OpenAir runner from the verified

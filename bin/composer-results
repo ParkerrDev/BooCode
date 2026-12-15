@@ -76,7 +76,7 @@ def analyze(build, rows):
 
 
 def check_build(build, ref, saved):
-    require(build['reference'] == ref and build['p3'] == saved['p3'], 'Unexpected P3 Code build')
+    require(build['reference'] == ref and build['p3'] == saved['p3'], 'Unexpected BooCode build')
     if ref == 'F2-1':
         known = json.loads((ROOT/'docs/desktop-input-build.json').read_text())
         tag, sha = '0.1.16', known['t3_appimage_sha256']
@@ -171,7 +171,7 @@ def chart(ref, report, key, title, unit, digits):
         return f'<div class="plot"><h3>{title}</h3><p>Counter unavailable</p></div>'
     scale = max(item[0] for item in values) or 1
     lines = [f'<div class="plot" data-metric="{key}"><h3>{title}</h3>']
-    for name, row in zip(('P3 Code',LABELS[ref]),values,strict=True):
+    for name, row in zip(('BooCode',LABELS[ref]),values,strict=True):
         data = ','.join(map(str,row))
         lines.append(f'<div class="series"><span>{name}</span><b>{row[0]:,.{digits}f}{unit}</b>'
                      f'<progress aria-label="{name}, {title}" max="{scale}" value="{row[0]}"'
@@ -209,7 +209,7 @@ def limitations(name, report):
 def html(reports):
     print('        <div id="composer-timing" data-timing hidden>')
     print('          <div class="trial-controls">')
-    print('            <label for="composer-choice">Compare P3 Code with</label>')
+    print('            <label for="composer-choice">Compare BooCode with</label>')
     print('            <select id="composer-choice">')
     for ref in reports:
         print(f'              <option value="compose-{ref.lower()}">{LABELS[ref]}</option>')
@@ -221,7 +221,7 @@ def html(reports):
         name = LABELS[ref]
         hidden = ' hidden' if i else ''
         print(f'          <div id="compose-{ref.lower()}" data-composer{hidden}>')
-        print(f'          <dl class="edit-deltas" aria-label="P3 Code relative to {name}" aria-live="polite">')
+        print(f'          <dl class="edit-deltas" aria-label="BooCode relative to {name}" aria-live="polite">')
         for key, title in SUMMARY.items():
             print(f'            <div><dt>{title}</dt><dd data-delta="{key}">Unavailable</dd></div>')
         print('          </dl>')
@@ -230,7 +230,7 @@ def html(reports):
         if ref == 'F2-7':
             print('          <p>We built Phoenix v0.1.21 for Linux from the release tag. The packaged terminal dependency uses the exact version in the source lockfile. Both apps reopened on an empty chat.</p>')
         if ref == 'F2-6':
-            print('          <p>T3Kanban opens on a board. We opened New task and clicked the description. This compares drafting task instructions with typing in the P3 Code chat box. Launch time includes those extra steps.</p>')
+            print('          <p>T3Kanban opens on a board. We opened New task and clicked the description. This compares drafting task instructions with typing in the BooCode chat box. Launch time includes those extra steps.</p>')
         if ref == 'F2-8':
             print('          <p>Copilot opens on the thread selector. Launch time includes pressing Ctrl+N to start a thread. The typing measurements begin once the composer appears.</p>')
         print('          <div class="plots">')
@@ -238,18 +238,18 @@ def html(reports):
             print('            '+chart(ref,report,*fields).replace('\n','\n            '))
         print('          </div>')
         if report['passed']:
-            verdict = f'P3 Code beat {name} on all five timing checks in both groups.'
+            verdict = f'BooCode beat {name} on all five timing checks in both groups.'
         else:
-            verdict = f'P3 Code missed at least one timing target against {name}.'
+            verdict = f'BooCode missed at least one timing target against {name}.'
         counts = [report['pooled'][k]['edit_cpu']['n'] for k in ('p3','t3')]
-        print(f'          <p><strong>{verdict}</strong> We compared the median and 95th percentile for launch through typing. We also checked the 95th percentile for the phrase, the added letter and the 320 repeated edits per app. CPU readings during edits covered {counts[0]} P3 Code runs and {counts[1]} {name} runs.</p>')
+        print(f'          <p><strong>{verdict}</strong> We compared the median and 95th percentile for launch through typing. We also checked the 95th percentile for the phrase, the added letter and the 320 repeated edits per app. CPU readings during edits covered {counts[0]} BooCode runs and {counts[1]} {name} runs.</p>')
         limitations(name, report)
         print(f'          <a class="raw-edits" href="composer-{ref.lower()}.jsonl" download>Download all 80 runs with {name} ↓</a>')
         print('          </div>')
     print('          <details class="method"><summary>How we measured editing</summary>')
     print('            <p>We opened an empty Git project and typed “Measure this input”. We added a w, then deleted and restored it four times. A screenshot confirmed each edit. Each app ran 40 times in two groups, alternating which app started first.</p>')
     print('            <p>The downloads identify each build by SHA-256. The T3Libre, Phoenix and Orca trials used the revised count parser. All the editing trials predate the pick history feature.</p>')
-    print('            <p>These warm launches on Omarchy used fresh copies of each prepared profile. Timing includes the input driver and screenshots on a 30 Hz desktop. Other tests ran at the same time. Screenshot cost varies by app and can account for much of the difference. The percentages compare P3 Code with the selected app, using that app as the baseline. CPU is a percentage of one core. Memory uses proportional shares of shared pages. GPU time counts the Intel render engine for the app and its helpers. Neither app sent a message.</p>')
+    print('            <p>These warm launches on Omarchy used fresh copies of each prepared profile. Timing includes the input driver and screenshots on a 30 Hz desktop. Other tests ran at the same time. Screenshot cost varies by app and can account for much of the difference. The percentages compare BooCode with the selected app, using that app as the baseline. CPU is a percentage of one core. Memory uses proportional shares of shared pages. GPU time counts the Intel render engine for the app and its helpers. Neither app sent a message.</p>')
     print('          </details>')
     print('        </div>')
 

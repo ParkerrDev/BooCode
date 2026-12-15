@@ -54,7 +54,7 @@ impl Frame {
             .px(inset)
             .center()
             .window_drag()
-            .child(text("P3 Code").font(TITLE).color(c.muted))
+            .child(text("BooCode").font(TITLE).color(c.muted))
     }
 
     pub fn finish(self, view: El, c: Colors) -> El {

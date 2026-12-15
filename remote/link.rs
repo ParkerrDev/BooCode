@@ -111,7 +111,7 @@ impl Link {
             .strip_prefix("tasto://pair#1~")
             .or_else(|| raw.strip_prefix("pbraincode://pair#1~"))
             .or(direct)
-            .context("Expected a P3 Code invitation")?;
+            .context("Expected a BooCode invitation")?;
         ensure!(input.len() <= 1024, "Oversized invitation");
         let fields = input.split('~').take(6).collect::<Vec<_>>();
         let [scope, workspace, secret, local, wan] = fields.as_slice() else {

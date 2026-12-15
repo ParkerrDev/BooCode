@@ -228,3 +228,69 @@ function headTurner(boo) {
   boo.head = api
   return api
 }
+
+// A point keeps its feather's color and position as the scan reaches it.
+// Sample only the final profile. The cut through the crown starts after
+// the turn has settled. All motion is a function of scroll, including depth.
+function featherCloud(canvas, photo) {
+  const side = 224
+  const ctx = canvas.getContext('2d', {alpha: false})
+  if (!ctx) return
+  canvas.width = canvas.height = side
+  const half = photo.naturalWidth / 2
+  ctx.drawImage(photo, half, half, half, half, 0, 0, side, side)
+  const rgba = ctx.getImageData(0, 0, side, side).data
+  const points = []
+  for (let i = 0; i < side * side; i++) {
+    const u = (i % side + (i * .754877666) % 1) / side
+    const v = (Math.floor(i / side) + (i * .56984029) % 1) / side
+    const x = u - .55, y = v - .22
+    const r = Math.hypot(x, y)
+    const red = rgba[i * 4], green = rgba[i * 4 + 1], blue = rgba[i * 4 + 2]
+    if (r > .42 || red + green + blue < 55) continue
+    const depth = Math.sqrt(Math.max(0, 1 - (x / .37) ** 2 - (y / .39) ** 2))
+    const seed = (i * .61803398875) % 1
+    const angle = i * 2.4
+    points.push({x, y, r, red, green, blue, seed, depth, dx:Math.sin(angle), dy:Math.cos(angle)})
+  }
+  let frame
+  return (radius, scale, cx, cy) => {
+    const size = Math.min(900, Math.round(canvas.clientWidth * Math.min(1.5, devicePixelRatio)))
+    if (!size) return
+    if (!frame || frame.width !== size) {
+      canvas.width = canvas.height = size
+      frame = ctx.createImageData(size, size)
+    }
+    const pixels = frame.data
+    pixels.fill(0)
+    for (const p of points) {
+      const age = (radius - p.r * scale + .09 * p.seed) / .36
+      if (age <= 0 || age >= 1) continue
+      const travel = age * age
+      const z = travel * (p.depth * .5 + p.seed - .8)
+      const projection = size / (1 - z)
+      const drift = travel * (.12 + p.seed * .25)
+      const x = Math.floor(cx * size + (p.x * scale + p.dx * drift - p.y * age) * projection)
+      const y = Math.floor(cy * size + (p.y * scale + p.dy * drift + p.x * age - travel * .16) * projection)
+      if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1) continue
+      const energy = (1 - age) * (.9 + p.seed * 1.6)
+      const tint = Math.min(1, age * 2)
+      const red = energy * (p.red + (255 - p.red) * tint)
+      const green = energy * (p.green + (84 - p.green) * tint)
+      const blue = energy * (p.blue + (184 - p.blue) * tint)
+      const at = (y * size + x) * 4
+      pixels[at] += red
+      pixels[at + 1] += green
+      pixels[at + 2] += blue
+      if (p.seed < .78) continue
+      const next = at + size * 4
+      pixels[next] += red * .6
+      pixels[next + 1] += green * .6
+      pixels[next + 2] += blue * .6
+      pixels[at + 4] += red * .6
+      pixels[at + 5] += green * .6
+      pixels[at + 6] += blue * .6
+    }
+    ctx.putImageData(frame, 0, 0)
+  }
+}

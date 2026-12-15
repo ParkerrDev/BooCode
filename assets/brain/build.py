@@ -1,4 +1,4 @@
-"""Draw the P3 Code brain and its name from the website's particle render.
+"""Rebuild the legacy P3 reference assets used by Kern.
 
 Usage: python3 assets/brain/build.py
 
@@ -8,11 +8,6 @@ Writes into assets/brain:
   lockup.png     the brain with P3, then Code in white
   icon.png       the lettered brain on a 512 square, the alternate app icon
   mark.rgba, code.rgba, plain.rgba   raw RGBA for the desktop
-and into website/images: mark.png (the lockup, with room above so its letters
-sit at the middle of the picture) and icon.png (the tab icon).
-The raw sizes and the height of the letters' middle are printed and must
-match assets/brand.rs.
-
 The letters are Geist Mono, the website's code face. P3 and Code are one line
 of type: the same size and baseline, with the brain behind P3.
 """
@@ -23,7 +18,6 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/brain"
-SITE = ROOT / "website/images"
 FONT = ROOT / "website/fonts/geist-mono.woff2"
 # Black on pink reads lighter than white on black, so Code is set one step lighter.
 P3_WEIGHT, CODE_WEIGHT = 700, 600
@@ -169,20 +163,13 @@ def square(mark, side):
 
 def main():
     shape = scaled(brain(), 1024)
-    mark, baseline, middle = lettered(shape)
+    mark, baseline, _ = lettered(shape)
     word = code(shape, baseline)
     lockup = beside(mark, word)
-    # On a web page the picture's box is what gets centered, so the site's copy
-    # carries the room above that puts its letters at the middle of the box.
-    lead = round(shape.height - 2 * middle)
-    padded = Image.new("RGBA", (lockup.width, lockup.height + lead), (0, 0, 0, 0))
-    padded.alpha_composite(lockup, (0, lead))
     shape.save(OUT / "brain.png")
     mark.save(OUT / "brain-p3.png")
     lockup.save(OUT / "lockup.png")
     square(mark, 512).save(OUT / "icon.png")
-    scaled(padded, round(padded.width * 112 / padded.height)).save(SITE / "mark.png")
-    square(mark, 192).save(SITE / "icon.png")
     rows = 146
     for name, picture in (("mark", mark), ("code", word), ("plain", shape)):
         small = picture.resize((round(picture.width * rows / picture.height), rows), Image.LANCZOS)

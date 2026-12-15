@@ -43,7 +43,7 @@ impl Store {
                 values.insert("today".into(), json!(today));
                 values.insert("canReset".into(), json!(reset));
                 let icon = match profile.command.as_str() {
-                    "omarchycode" | "p3code" | "tasto" | "pbraincode"
+                    "omarchycode" | "boocode" | "p3code" | "tasto" | "pbraincode"
                         if profile.args.first().is_some_and(|a| a == "tool") =>
                     {
                         "chatgpt"

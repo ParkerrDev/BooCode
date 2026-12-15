@@ -18,8 +18,8 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-const HELP: &str = "P3 Code
-Usage: p3code [COMMAND]
+const HELP: &str = "BooCode
+Usage: boocode [COMMAND]
 
   open [DRAFT|LINK]             Desktop, or the thread a p3code://thread link names
   tui [THREAD|LINK...]          Terminal panes
@@ -63,7 +63,7 @@ Usage: p3code [COMMAND]
                                 Change OpenAir permission for this turn
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
-  harness [NAME default|lean]   Run codex or claude as installed or with P3 Code's lean launch
+  harness [NAME default|lean]   Run codex or claude as installed or with BooCode's lean launch
   reset-credit NAME [--confirm REVIEW]   Review or redeem a Codex reset credit
   agents [NAME]                 Open provider settings or a fresh draft
   github links THREAD
@@ -122,7 +122,7 @@ Usage: p3code [COMMAND]
   export-file ID NEW_PATH       Save one archived file
   tool list                     List integrations
   remote KEY_FILE [OPTIONS]     Start the paired client gateway
-  inbox suggest omarchy|p3code COMPONENT   Queue a suspected bug locally
+  inbox suggest omarchy|boocode COMPONENT   Queue a suspected bug locally
   inbox list [--all] | show ID | draft ID | open [ID] | dismiss ID COUNT
   inbox capture PID EXE SIGNAL   Record a crash locally
   diagnose PID [PROCESS BINARY SIGNAL]   Put a crash prompt and its logs in a new draft";
@@ -249,7 +249,7 @@ fn recovery(store: &Store, args: &[String]) -> Result<()> {
             store.restore_file(id.parse()?, side)?;
             json!({"restored":side})
         }
-        _ => bail!("Run p3code help for file history commands"),
+        _ => bail!("Run boocode help for file history commands"),
     };
     writeln!(io::stdout(), "{value}")?;
     Ok(())
@@ -419,7 +419,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
             }
             return Ok(());
         }
-        _ => bail!("Run p3code help for alerts commands"),
+        _ => bail!("Run boocode help for alerts commands"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -427,7 +427,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
 fn arg(args: &[String], index: usize) -> Result<&str> {
     args.get(index)
         .map(String::as_str)
-        .context("Missing argument. Run p3code help")
+        .context("Missing argument. Run boocode help")
 }
 fn tail(args: &[String], start: usize, limit: usize) -> Result<String> {
     let text = args.get(start..).context("Missing text")?.join(" ");
@@ -494,7 +494,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             add(store, cmd, args)?;
             json!(store.providers()?)
         }
-        _ => bail!("Unknown command. Run p3code help"),
+        _ => bail!("Unknown command. Run boocode help"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -525,7 +525,7 @@ fn branch(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
             }
             json!(start.thread)
         }
-        _ => bail!("Run p3code help for branch commands"),
+        _ => bail!("Run boocode help for branch commands"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -679,7 +679,7 @@ fn open(draft: String) -> Result<()> {
         let thread = Store::open()?.thread_argument(&draft)?;
         cmd.env("OMARCHYCODE_THREAD", thread.to_string());
     } else if draft.starts_with("p3code://") {
-        bail!("p3code open takes thread links. Open other p3code links on the device they name");
+        bail!("boocode open takes thread links. Open other p3code links on the device they name");
     } else if !draft.is_empty() {
         cmd.env("OMARCHYCODE_DRAFT", draft);
     }
@@ -787,7 +787,7 @@ fn shell_control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
             store.decide(id, arg(args, 1)?, cmd == "approve")?;
             Ok(Value::Null)
         }
-        _ => bail!("Check p3code help"),
+        _ => bail!("Check boocode help"),
     }
 }
 

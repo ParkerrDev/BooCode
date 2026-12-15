@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+// Run on an isolated desk. All requests are served from the checkout.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const fs = require('node:fs')
+
+const site = path.resolve(__dirname, '../website')
+const origin = 'https://boocode.test'
+const headers = fs.readFileSync(path.join(site, '_headers'), 'utf8')
+const policy = headers.match(/Content-Security-Policy: (.+)/)[1]
+const errors = []
+
+async function load(page) {
+  page.setDefaultTimeout(7000)
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    const file = path.join(site, url.pathname === '/' ? 'index.html' : url.pathname)
+    if (url.origin !== origin || !file.startsWith(site + '/') || !fs.existsSync(file)) {
+      errors.push(url.href)
+      return route.abort()
+    }
+    return route.fulfill({ path: file, headers: { 'content-security-policy': policy } })
+  })
+  await page.goto(origin)
+  await page.evaluate(() => document.fonts.ready)
+}
+
+async function cards(browser) {
+  const page = await browser.newPage({ viewport: {width: 1200, height: 630}, reducedMotion: 'reduce' })
+  await load(page)
+  await page.evaluate(async () => {
+    const brand = document.querySelector('header .brand')
+    const heading = document.querySelector('h1')
+    const bird = document.querySelector('.boo').cloneNode(false)
+    const name = document.querySelector('.hello svg')
+    bird.className = 'boo'
+    bird.removeAttribute('style')
+    document.body.replaceChildren(brand, heading, bird, name)
+    Object.assign(brand.style, {position:'absolute', left:'68px', top:'147px', fontSize:'44px', letterSpacing:'-.055em', gap:'14px'})
+    Object.assign(heading.style, {position:'absolute', left:'68px', top:'262px', fontSize:'71px', lineHeight:'1.13', letterSpacing:'-.065em'})
+    Object.assign(heading.querySelector('em').style, {color:'#c2b6ff', fontSize:'1.09em'})
+    Object.assign(bird.style, {width:'560px', height:'560px', left:'614px', top:'48px'})
+    Object.assign(name.style, {position:'absolute', width:'114px', right:'30px', top:'64px', color:'#c2b6ff'})
+    await document.fonts.ready
+    const photo = new Image()
+    photo.src = 'images/boo.webp'
+    await photo.decode()
+  })
+  await page.screenshot({path:path.join(site,'images/boocode.png')})
+  await page.locator('.brand').screenshot({path:path.join(site,'images/mark.png')})
+  await page.close()
+}
+
+async function layout(page) {
+  await page.evaluate(() => document.fonts.ready)
+  const broken = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('[id]')].map(el => el.id)
+    const issues = ids.filter((id, i) => ids.indexOf(id) !== i)
+    for (const link of document.links) {
+      if (link.pathname === location.pathname && link.hash && !ids.includes(link.hash.slice(1))) {
+        issues.push(link.hash)
+      }
+    }
+    for (const el of document.querySelectorAll('[aria-controls]')) {
+      if (!ids.includes(el.getAttribute('aria-controls'))) issues.push(el.outerHTML)
+    }
+    if (document.body.scrollWidth > innerWidth) issues.push('Page is too wide')
+    for (const el of document.querySelectorAll('header .bar,.intro,.sample,.tour .switch,footer .bar')) {
+      if (el.scrollWidth > el.clientWidth + 1) issues.push([innerWidth,el.parentNode.tagName,el.className,el.scrollWidth,el.clientWidth])
+    }
+    return issues
+  })
+  assert.deepEqual(broken, [])
+}
+
+async function demo(page) {
+  const note = page.locator('#note')
+  await page.getByLabel('Meet Boo').click()
+  assert(await page.locator('.hello p').isVisible())
+  await page.keyboard.press('Escape')
+  assert(await page.locator('.hello p').isHidden())
+  await page.getByRole('link',{name:'Try an Action',exact:true}).click()
+  await note.fill('My first\nrelease note')
+  for (const count of [4, 6, 7]) {
+    assert.equal(await page.locator('#count').textContent(), count+' words')
+    await page.locator('#repeat').click()
+  }
+  assert.equal(await note.inputValue(), 'My first\nrelease note')
+  assert.equal(await page.locator('output[for=note]').textContent(), '4 words')
+  for (const id of ['github','hub','analysis','panes']) {
+    await page.locator('.tour button[aria-pressed=true]').focus()
+    await page.keyboard.press('ArrowRight')
+    const view = page.locator('#'+id)
+    assert(await view.isVisible())
+    await view.locator('.desktop').click()
+    await page.locator('dialog img').evaluate(img => img.decode())
+    await page.keyboard.press('Escape')
+    assert(await page.locator('dialog').isHidden())
+  }
+  assert.equal(await page.locator('.vs progress').count(),18)
+}
+
+async function motion(browser, width, software) {
+  const page = await browser.newPage({viewport: {width, height: 844}})
+  if (software) {
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        return type.startsWith('webgl') ? null : get.call(this, type, ...args)
+      }
+    })
+  }
+  await load(page)
+  await page.waitForSelector('.scene.moving')
+  const [start, end] = await page.evaluate(() => {
+    const scene = document.querySelector('.scene').getBoundingClientRect()
+    const size = document.querySelector('.portrait').offsetWidth
+    if (innerWidth > 740) return [0, scene.height / 2]
+    return [scene.top - 72 - size * .72, scene.bottom - size - 72]
+  })
+  const sample = fraction => page.evaluate(async y => {
+    scrollTo({top:y, behavior:'instant'})
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+    const bird = document.querySelector('.boo')
+    const canvas = document.querySelector('.feathers')
+    const art = document.querySelector('.art')
+    return {
+      pose: bird.style.backgroundPosition,
+      zoom: new DOMMatrix(getComputedStyle(bird).transform).a,
+      dust: !canvas.hidden && canvas.width > 0,
+      scan: Number(getComputedStyle(art).opacity),
+      interactive: !art.inert && !art.querySelector('button').disabled
+    }
+  }, start + fraction * (end - start))
+  const initial = await sample(0)
+  const front = await sample(.32)
+  assert.notEqual(front.pose, initial.pose)
+  assert(front.zoom > 1.2 && !front.dust && !front.scan)
+  const reveal = await sample(.69)
+  assert.equal(reveal.pose, initial.pose)
+  assert(reveal.zoom > front.zoom && reveal.dust && reveal.scan > 0 && reveal.scan < 1)
+  const brain = await sample(1)
+  assert(brain.scan === 1 && brain.interactive && !brain.dust)
+  assert.deepEqual(await sample(.32), front)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.waitForSelector('.scene:not(.moving)')
+  assert.deepEqual(await sample(.69), initial)
+  await page.close()
+}
+
+async function check() {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM})
+  try {
+    if (process.argv.includes('--cards')) await cards(browser)
+    const page = await browser.newPage({ reducedMotion:'reduce' })
+    await load(page)
+    for (const width of [1440,1024,768,390,320]) {
+      await page.setViewportSize({width,height:800})
+      await layout(page)
+    }
+    await page.locator('.hamburger').click()
+    await page.locator('#menu a[href="#code"]').click()
+    assert(await page.locator('#menu').isHidden())
+    await demo(page)
+    await page.goto(origin+'/docs.html')
+    await layout(page)
+    await page.setViewportSize({width:1280,height:800})
+    await layout(page)
+    await page.goto(origin)
+    await demo(page)
+    await page.close()
+    await motion(browser, 1280, false)
+    await motion(browser, 390, true)
+    assert.deepEqual(errors, [])
+    console.log('BooCode desktop and mobile checks passed')
+  } finally {
+    await browser.close()
+  }
+}
+
+check().catch(error => { console.error(error); process.exitCode = 1 })

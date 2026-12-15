@@ -6,10 +6,12 @@ root="$HOME/.local"
 bin="$root/bin"
 names=(omarchycode omarchycode-desktop omarchycode-remote)
 for name in "${names[@]}"; do
-  alias_path="$bin/p3code${name#omarchycode}"
-  if [[ -e "$alias_path" || -L "$alias_path" ]]; then
-    [[ -L "$alias_path" && "$(readlink "$alias_path")" == "$name" ]]
-  fi
+  for prefix in boocode p3code; do
+    alias_path="$bin/$prefix${name#omarchycode}"
+    if [[ -e "$alias_path" || -L "$alias_path" ]]; then
+      [[ -L "$alias_path" && "$(readlink "$alias_path")" == "$name" ]]
+    fi
+  done
   [[ -f "$bin/$name" && ! -L "$bin/$name" && -O "$bin/$name" ]]
 done
 scratch=$(mktemp -d "$bin/.p3code.XXXXXXXX")
@@ -106,8 +108,10 @@ install -Dm644 omarchycode.desktop "$root/share/applications/omarchycode.desktop
 install -Dm644 icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
 install -Dm755 refresh-watchers "$root/share/omarchycode/refresh-watchers"
 for name in "${names[@]}"; do
-  alias_path="$bin/p3code${name#omarchycode}"
-  if [[ ! -L "$alias_path" ]]; then ln -s "$name" "$alias_path"; fi
+  for prefix in boocode p3code; do
+    alias_path="$bin/$prefix${name#omarchycode}"
+    if [[ ! -L "$alias_path" ]]; then ln -s "$name" "$alias_path"; fi
+  done
 done
 for item in "${updates[@]}"; do
   mv -fT "$bundle_stage/new/${item##*/}" "$bundle/$item"

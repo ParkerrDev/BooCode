@@ -133,7 +133,7 @@ impl Studio {
         };
         self.references.menu = None;
         let Some((value, done)) = copy else {
-            self.note = Some("This workspace has no thread links. Reload P3 Code.".into());
+            self.note = Some("This workspace has no thread links. Reload BooCode.".into());
             return;
         };
         tx.copy(value);

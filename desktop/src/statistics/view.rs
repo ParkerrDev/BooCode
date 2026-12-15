@@ -354,7 +354,7 @@ impl Studio {
             ("Cache savings", None),
         ];
         let unknown =
-            "No provider reports what its cache saved, and P3 Code does not estimate prices";
+            "No provider reports what its cache saved, and BooCode does not estimate prices";
         let mut grid = if narrow {
             col().gap(12.)
         } else {
@@ -431,7 +431,7 @@ fn first_requests(c: Colors, s: &Statistics) -> Option<El> {
         .iter()
         .map(|f| {
             let launch = if f.lean {
-                "P3 Code's lean launch"
+                "BooCode's lean launch"
             } else {
                 "the harness's own launch"
             };

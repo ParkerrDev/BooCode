@@ -90,7 +90,7 @@ pub enum Error {
     #[error("Stopped")]
     Stopped,
     /// A newer P3 Code wrote this workspace. Retrying cannot help.
-    #[error("This workspace needs a compatible version of P3 Code.")]
+    #[error("This workspace needs a compatible version of BooCode.")]
     Incompatible,
 }
 

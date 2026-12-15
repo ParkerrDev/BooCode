@@ -233,7 +233,7 @@ fn copy_link_shortcut_and_links_from_elsewhere() -> Result<()> {
     ensure!(rt.state.active.draft.text == foreign && chips(&rt).is_empty());
     rt.update(|s, tx| s.open_link(&foreign, tx));
     ensure!(
-        rt.state.note.as_deref() == Some("This thread belongs to another P3 Code workspace"),
+        rt.state.note.as_deref() == Some("This thread belongs to another BooCode workspace"),
         "{:?}",
         rt.state.note
     );

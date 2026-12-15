@@ -6,10 +6,10 @@ publish = false
 
 [package.metadata.ios]
 bundle-id = "dev.parkerr.OmarchyCode.Rune"
-display-name = "P3 Code"
+display-name = "BooCode"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
-NSLocalNetworkUsageDescription = "Connect to your P3 Code computer."
+NSLocalNetworkUsageDescription = "Connect to your BooCode computer."
 [[package.metadata.ios.info-plist.CFBundleURLTypes]]
 CFBundleURLName = "dev.parkerr.pBrainCode.pair"
 CFBundleURLSchemes = ["p3code", "tasto", "pbraincode"]

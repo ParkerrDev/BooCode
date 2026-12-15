@@ -107,7 +107,7 @@ class Activation(unittest.TestCase):
             if shutil.which('lua'):
                 code = """local seen = 0
                 o = { rebind = function(chord, name, command)
-                    assert(chord == "SUPER + SHIFT + CTRL + A" and name == "P3 Code")
+                    assert(chord == "SUPER + SHIFT + CTRL + A" and name == "BooCode")
                     assert(command == "tasto open" or command == "p3code open")
                     seen = seen + 1
                 end }

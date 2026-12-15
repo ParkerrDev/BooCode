@@ -493,7 +493,7 @@ impl State {
 }
 
 fn main() {
-    let mut spec = AppSpec::new("P3 Code", (440.0, 956.0), State::initial, view::screen);
+    let mut spec = AppSpec::new("BooCode", (440.0, 956.0), State::initial, view::screen);
     spec.families = ("System Font", "ui-monospace");
     spec.setup = Some(|state, waker| state.worker.set_waker(waker));
     spec.poll = Some(|state, _, tx| state.poll(tx));

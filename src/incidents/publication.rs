@@ -178,7 +178,7 @@ fn visible(value: &str) -> bool {
 
 fn system() -> String {
     let mut details = format!(
-        "{} {} · P3 Code {}",
+        "{} {} · BooCode {}",
         std::env::consts::OS,
         std::env::consts::ARCH,
         env!("CARGO_PKG_VERSION")

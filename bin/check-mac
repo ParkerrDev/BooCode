@@ -59,7 +59,9 @@ def exercise(home):
     new_command = command.with_name('p3code')
     tasto = command.with_name('tasto')
     app = home/'Applications/Tasto.app'
-    branded = app.with_name('P3 Code.app')
+    branded = app.with_name('BooCode.app')
+    p3 = app.with_name('P3 Code.app')
+    boo = command.with_name('boocode')
     old_app = app.with_name('pBrainCode.app')
     legacy = app.with_name('OmarchyCode.app')
     versions = home/'Library/Application Support/OmarchyCode/Backups'
@@ -73,6 +75,8 @@ def exercise(home):
         assert app.stat().st_ino == inode
         installer['verify'](app,'dev.parkerr.omarchycode')
         assert command.is_symlink() and command.resolve() == app/'Contents/MacOS/omarchycode'
+        assert p3.is_symlink() and p3.resolve(strict=True) == app
+        assert boo.is_symlink() and boo.resolve(strict=True) == command.resolve(strict=True)
         assert branded.is_symlink() and branded.resolve(strict=True) == app
         assert legacy.is_symlink() and legacy.resolve() == app
         assert old_app.is_symlink() and old_app.resolve() == app
@@ -91,11 +95,13 @@ def exercise(home):
     try:
         install(root/'terminal.py')
     except SystemExit as error:
-        if 'Existing P3 Code.app' not in str(error):
+        if 'Existing BooCode.app' not in str(error):
             raise
     else:
         raise RuntimeError('Replaced an unrelated app')
     branded.rmdir()
+    p3.unlink()
+    boo.unlink()
     assert app.stat().st_ino == first
     legacy.unlink()
     old_app.unlink()
@@ -114,7 +120,7 @@ def exercise(home):
     assert backup.stat().st_ino == first
     installer['verify'](backup,'dev.parkerr.omarchycode')
     # Recreate the two app names and command links from the pBrainCode installer.
-    for link in (branded, legacy, old_app, command, previous, tasto, new_command):
+    for link in (branded, p3, boo, legacy, old_app, command, previous, tasto, new_command):
         link.unlink()
     app.rename(old_app)
     legacy.symlink_to(old_app)

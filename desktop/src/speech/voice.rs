@@ -165,7 +165,7 @@ fn piper_label(stem: &str) -> String {
     }
 }
 
-fn piper(list: &mut Vec<Voice>, base: &Path, name: &str) {
+fn piper(list: &mut Vec<Voice>, base: &Path, source_id: &str, name: &str) {
     let python = base.join("venv/bin/python");
     if !python.is_file() {
         return;
@@ -189,11 +189,12 @@ fn piper(list: &mut Vec<Voice>, base: &Path, name: &str) {
             continue;
         };
         list.push(Voice {
-            id: format!("piper.{name}.{stem}"),
+            id: format!("piper.{source_id}.{stem}"),
             label: piper_label(stem),
             detail: format!(
-                "Piper · {} · {name}",
-                stem.split('-').next().unwrap_or_default().replace('_', "-")
+                "Piper · {} · {}",
+                stem.split('-').next().unwrap_or_default().replace('_', "-"),
+                name
             ),
             source: Source::Piper(python.clone(), model),
         });
@@ -207,8 +208,14 @@ pub(super) fn discover() -> Result<Vec<Voice>> {
     }
     let home = std::env::var_os("HOME").context("No home folder")?;
     let data = PathBuf::from(home).join(".local/share");
-    piper(&mut list, &data.join("omarchycode/speech"), "P3 Code");
-    piper(&mut list, &data.join("openair-home"), "OpenAir");
+    // Saved voice IDs include the original source name.
+    piper(
+        &mut list,
+        &data.join("omarchycode/speech"),
+        "P3 Code",
+        "BooCode",
+    );
+    piper(&mut list, &data.join("openair-home"), "OpenAir", "OpenAir");
     for executable in ["/usr/bin/espeak-ng", "/usr/bin/espeak"] {
         if Path::new(executable).is_file() {
             list.push(Voice {

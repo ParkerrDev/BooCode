@@ -5,7 +5,7 @@ umask 077
 root="$HOME/.local"
 data="$root/share/omarchycode"
 # Keep a single executable and desktop identity for current and previous names.
-for prefix in p3code tasto pbraincode; do
+for prefix in boocode p3code tasto pbraincode; do
   for suffix in '' -remote -desktop; do
     path="$root/bin/$prefix$suffix"
     if [[ -e "$path" || -L "$path" ]]; then
@@ -27,7 +27,7 @@ fi
 for name in omarchycode omarchycode-remote omarchycode-desktop; do
   install -Dm755 "target/release/$name" "$root/bin/.$name.new"
   mv "$root/bin/.$name.new" "$root/bin/$name"
-  for prefix in p3code tasto pbraincode; do
+  for prefix in boocode p3code tasto pbraincode; do
     link="$root/bin/$prefix${name#omarchycode}"
     if [[ ! -L "$link" ]]; then ln -s "$name" "$link"; fi
   done

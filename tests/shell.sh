@@ -7,12 +7,12 @@ export HOME="$scratch" XDG_STATE_HOME="$scratch/state"
 unset TASTO_HOME PBRAINCODE_HOME
 export OMARCHYCODE_HOME="$scratch/local"
 mkdir -p "$scratch/.local/bin" "$XDG_STATE_HOME/omarchy/current/theme"
-for name in p3code tasto pbraincode omarchycode; do
+for name in boocode p3code tasto pbraincode omarchycode; do
   ln -s "$(realpath "$1")" "$scratch/.local/bin/$name"
 done
 app="$scratch/.local/bin/tasto"
-for name in p3code tasto pbraincode omarchycode; do
-  "$scratch/.local/bin/$name" help | grep -Fx 'P3 Code'
+for name in boocode p3code tasto pbraincode omarchycode; do
+  "$scratch/.local/bin/$name" help | grep -Fx 'BooCode'
 done
 theme="$XDG_STATE_HOME/omarchy/current/theme/colors.toml"
 printf 'accent = "#a4c166"\n' > "$theme"

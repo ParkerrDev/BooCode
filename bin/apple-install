@@ -67,9 +67,10 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
     apps = HOME / 'Applications'
     apps.mkdir(exist_ok=True)
     dst = apps / APP
-    branded = apps / 'P3 Code.app'
-    require(branded.is_symlink() or not branded.exists(), 'Existing P3 Code.app is not an installer link')
-    aliases = [branded, apps / 'pBrainCode.app', apps / 'OmarchyCode.app']
+    aliases = [apps / 'BooCode.app', apps / 'P3 Code.app']
+    for branded in aliases:
+        require(branded.is_symlink() or not branded.exists(), f'Existing {branded.name} is not an installer link')
+    aliases.extend([apps / 'pBrainCode.app', apps / 'OmarchyCode.app'])
     require(not dst.is_symlink(), 'Refusing to replace a symlink')
     installed = [path for path in [dst, *aliases] if path.exists() and not path.is_symlink()]
     require(len(installed) <= 1, 'Found several app installations')
@@ -78,7 +79,7 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         if alias.is_symlink():
             require(current.is_dir() and alias.resolve() == current.resolve(), 'Unexpected legacy app link')
     command = HOME / '.local/bin/tasto'
-    commands = (command, command.with_name('p3code'), command.with_name('pbraincode'), command.with_name('omarchycode'))
+    commands = (command, command.with_name('boocode'), command.with_name('p3code'), command.with_name('pbraincode'), command.with_name('omarchycode'))
     exe = dst / 'Contents/MacOS/omarchycode'
     for link in commands:
         if link.is_symlink() or link.exists():

@@ -1,6 +1,6 @@
 <a id="pbraincode-integrations"></a>
 
-# P3 Code integrations
+# BooCode integrations
 
 From the repository root, run `integrations/build` to compile locally or
 `integrations/build "$HOME/.local/share/omarchycode/integrations"` to install
@@ -14,22 +14,22 @@ a simulated native browser port and an offline chat adapter.
 
 | Command | Behavior |
 | --- | --- |
-| `tasto tool list` | Show command names and arguments. |
-| `tasto tool sync status` | Read the previous hub report without starting sync. |
-| `tasto tool sync apply` | Apply and publish the trusted hub's manifests. |
-| `tasto tool lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
-| `tasto tool browser install brave` | Register the native host for Brave and print the unpacked extension directory. Also accepts `chrome` or `chromium`. |
-| `tasto tool browser mcp` | Serve the shared tab as an MCP tool. |
-| `tasto tool browser snapshot` | Read the shared tab's visible paragraph excerpts and eligible link IDs. |
-| `p3code tool browser follow LINK_ID` | Ask to open a link from the latest snapshot and wait for the decision. |
-| `p3code tool browser click LINK_ID` | Request review and return immediately with a pending result. |
-| `tasto tool chat ask` | Send a prompt on standard input through the installed chatgpt-agent adapter. |
-| `tasto tool chat turn` | Read one normalized JSON chat turn from standard input offline. |
-| `tasto tool workspace help` | List desk and workspace commands on Omarchy. |
-| `tasto tool shared install` | Enable shared Hyprland workspace layout and keybindings. Undo with `shared uninstall`. |
-| `tasto tool elevate mcp` | Start the owner's provisioned Elevate MCP broker with its existing policy. |
-| `tasto tool openair mcp` | Start the installed OpenAir MCP service. Inventory commands are `status` and `devices`. |
-| `tasto tool brainshell --help` | Inspect the installed Brainshell interface. |
+| `boocode tool list` | Show command names and arguments. |
+| `boocode tool sync status` | Read the previous hub report without starting sync. |
+| `boocode tool sync apply` | Apply and publish the trusted hub's manifests. |
+| `boocode tool lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
+| `boocode tool browser install brave` | Register the native host for Brave and print the unpacked extension directory. Also accepts `chrome` or `chromium`. |
+| `boocode tool browser mcp` | Serve the shared tab as an MCP tool. |
+| `boocode tool browser snapshot` | Read the shared tab's visible paragraph excerpts and eligible link IDs. |
+| `boocode tool browser follow LINK_ID` | Ask to open a link from the latest snapshot and wait for the decision. |
+| `boocode tool browser click LINK_ID` | Request review and return immediately with a pending result. |
+| `boocode tool chat ask` | Send a prompt on standard input through the installed chatgpt-agent adapter. |
+| `boocode tool chat turn` | Read one normalized JSON chat turn from standard input offline. |
+| `boocode tool workspace help` | List desk and workspace commands on Omarchy. |
+| `boocode tool shared install` | Enable shared Hyprland workspace layout and keybindings. Undo with `shared uninstall`. |
+| `boocode tool elevate mcp` | Start the owner's provisioned Elevate MCP broker with its existing policy. |
+| `boocode tool openair mcp` | Start the installed OpenAir MCP service. Inventory commands are `status` and `devices`. |
+| `boocode tool brainshell --help` | Inspect the installed Brainshell interface. |
 
 ## Cancelling an MCP call
 
@@ -53,12 +53,12 @@ directory for each account.
 Install the bundle in its final location before registering its host. In the
 browser's Extensions page, enable developer mode, choose **Load unpacked** and
 select the printed folder. Reload the extension after updating it.
-Click P3 Code on an HTTP or HTTPS page to
+Click BooCode on an HTTP or HTTPS page to
 share that document. The ON badge indicates a grant. Click again, navigate
 or close the tab to revoke. Only one grant is active on the machine.
 
 While sharing, local processes running as the user can request
-`tasto tool browser snapshot`, `up`, `down`, `top` or `bottom`.
+`boocode tool browser snapshot`, `up`, `down`, `top` or `bottom`.
 These return an untrusted page title, visible headings, paragraph excerpts
 and up to 20 visible same-origin links. Form controls, editable content,
 downloads, credentials in URLs, query strings and fragments are excluded.

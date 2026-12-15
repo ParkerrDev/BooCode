@@ -257,7 +257,7 @@ impl Studio {
             .gap(13.)
             .child(brand(48., None))
             .child(
-                text("Welcome to P3 Code")
+                text("Welcome to BooCode")
                     .font(TextStyle::new(26., 620.))
                     .color(c.text),
             )
@@ -385,7 +385,7 @@ impl Studio {
         list.child(row().center_y().gap(10.)
             .child(self.provider_mark(provider, 23.))
             .child(text(format!("New {provider} account")).font(TITLE).color(c.text)))
-            .child(text("Choose a name for the model picker. P3 Code will create a separate account folder on this device.")
+            .child(text("Choose a name for the model picker. BooCode will create a separate account folder on this device.")
                 .font(BODY).color(c.muted).wrap())
             .child(row().child(self.field(&self.suggested_name(provider), true)))
             .child(row().center_y().gap(10.)

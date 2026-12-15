@@ -3,10 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Actions guide | P3 Code</title>
-  <meta name="description" content="Teach P3 Code an Action, reuse it in another thread and test a faster version. Includes commands, shortcuts and privacy controls.">
+  <title>BooCode · Workspace and Actions guide</title>
+  <meta name="description" content="Teach BooCode an Action, reuse it in another thread and test a faster version. Includes commands, shortcuts and privacy controls.">
   <meta name="theme-color" content="#000000">
-  <link rel="icon" type="image/png" href="images/icon.png">
+  <meta property="og:title" content="BooCode · Workspace and Actions guide">
+  <meta property="og:description" content="Get started with BooCode, work across providers and teach your first Action.">
+  <meta property="og:image" content="https://pbraincode.netlify.app/images/boocode.png">
+  <meta property="og:image:alt" content="BooCode and Boo, the green parrot with a lilac crown">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="images/icon.svg">
+  <link rel="apple-touch-icon" href="images/icon.png">
   <link rel="stylesheet" href="style.css">
   <script defer src="site.js"></script>
 </head>
@@ -14,8 +20,8 @@
   <a class="skip" href="#guide">Skip to guide</a>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="./" aria-label="P3 Code"><img src="images/mark.png" alt="" width="109" height="52"></a>
-      <a class="docs" href="./#demo"><svg class="icon"><use href="icons.svg#play"/></svg>See the loop</a>
+      <a class="brand" href="./" aria-label="BooCode"><img src="images/boo.svg" width="40" height="40" alt="">BooCode</a>
+      <a class="docs" href="./#try"><svg class="icon"><use href="icons.svg#play"/></svg>Try an Action</a>
     </div>
   </header>
   <main class="wrap guide" id="guide">
@@ -23,6 +29,7 @@
       <div class="eyebrow">In this guide</div>
       <nav aria-label="Guide sections" id="menu">
         <a href="#start">Getting started</a>
+        <a href="#integrations">GitHub and models</a>
         <a href="#example">Teach an Action</a>
         <a href="#reuse">Reuse in a thread</a>
         <a href="#improve">Test a faster version</a>
@@ -34,22 +41,29 @@
     <article>
       <section id="start">
         <h1>Getting <em>started.</em></h1>
-        <p>Open P3 Code and choose <strong>Import projects and history</strong>. Select T3 Code, Codex, Claude or OpenCode, then import. To repeat this later, open Settings and choose General.</p>
+        <p>Open BooCode and choose <strong>Import projects and history</strong>. Select T3 Code, Codex, Claude or OpenCode, then import. To repeat this later, open Settings and choose General.</p>
         <p>Start a thread or split the workspace. Type <code>!</code> in an empty composer to open Actions. Use the catalog icon to insert a saved prompt or the chart icon to compare models.</p>
-        <p>P3 Code includes pBrain. When an agent solves the same kind of task twice, you can ask pBrain to check both results. If they hold up, the project gains an <strong>Action</strong> you can run on new files without a model.</p>
+        <p>BooCode includes pBrain. When an agent solves the same kind of task twice, you can ask pBrain to check both results. If they hold up, the project gains an <strong>Action</strong> you can run on new files without a model.</p>
         <p>See <a href="./#model">what the model sees</a> or follow the steps below to teach your first Action.</p>
-        <h3>Install P3 Code</h3>
+        <h3>Install BooCode</h3>
         <p>The source is private. With access, run <code>bin/install</code> on Omarchy or <code>bin/mac-build</code> to build the Apple Silicon app. Both builds include pBrain. Source builds need Git access to the engine, Rust and SQLite with FTS5. The Mac build also uses Xcode, ImageMagick and Python 3.</p>
         <p>After installation, check <code>pbrain protocol</code> in your terminal. Make sure <code>~/.local/bin</code> is on your PATH. pBrainShell is optional.</p>
-        <p>Use <code>p3code open</code> for the desktop or <code>p3code tui</code> for the terminal. Upgrading from pBrainCode? The previous commands <code>pbraincode</code> and <code>omarchycode</code> still open the same sessions and settings.</p>
+        <p>Use <code>boocode open</code> for the desktop or <code>boocode tui</code> for the terminal. Upgrading from P3 Code? The commands <code>p3code</code>, <code>pbraincode</code> and <code>omarchycode</code> still open the same sessions and settings.</p>
         <p>Use <strong>Organize threads</strong> to preview shorter titles and folders. You can apply the changes together and undo the last sort. Use the pencil by a project to rename it or choose a different checkout.</p>
         <p>On the same Wi-Fi, open <strong>Settings &gt; Devices &gt; iPhone on this network</strong>. Choose view or control access, scan the code with iPhone Camera and review access on the phone. Keep the desktop window open while connected.</p>
         <p>For three seconds after sending, press <strong>Escape</strong> or tap <strong>Undo send</strong> to keep the message local. Choose <strong>Send now</strong> or press Enter again in the terminal to skip the delay.</p>
         <p>Already sent it? Choose <strong>Rewind</strong> beside the latest reply on desktop, search for <code>rewind</code> with Ctrl+K in the terminal, or open <strong>Branches</strong> on iPhone. The new chat starts before that prompt. For a live turn, Rewind requests a stop. The original chat and file changes remain. A provider can keep what it already received.</p>
         <p>On desktop, Enter during a reply queues a follow-up. Escape takes back the newest one. A second Escape leaves the reply running while the restored draft is in the composer. Use <strong>Stop</strong> on desktop or <strong>Ctrl+C</strong> in the terminal to stop with a draft open.</p>
-        <p>In <strong>Artificial Analysis &gt; Plans</strong>, compare measured intelligence or estimated API cost from T3 usage. Under <strong>Net value</strong>, enter what you pay each month after credits. P3 Code subtracts the fee for the dates in the report.</p>
+        <p>In <strong>Artificial Analysis &gt; Plans</strong>, compare measured intelligence or estimated API cost from T3 usage. Under <strong>Net value</strong>, enter what you pay each month after credits. BooCode subtracts the fee for the dates in the report.</p>
         <p>To change providers, open the model list, pick another account and select <strong>Hand off</strong>. Your draft stays in the composer. The new provider gets recent conversation text on your next send.</p>
         <p>For agent conversations, install and sign in to the provider CLI you want to use. You can try the next example entirely offline.</p>
+      </section>
+      <section id="integrations">
+        <h2>GitHub and models</h2>
+        <p><strong>GitHub.</strong> Open Pull requests in a project. Choose Review requested to find work waiting on you or Failed checks to investigate a build. Save a search to use it again on this computer.</p>
+        <p><strong>Artificial Analysis.</strong> Open Model scores in the sidebar. Compare the exact model and reasoning effort. Check the measurement date before comparing results. A missing score means there’s no matching measurement.</p>
+        <p><strong>Hugging Face.</strong> Choose Hugging Face in Model scores to browse models and compare available inference providers. Open the model card to check the license and intended use.</p>
+        <a class="text-link" href="./#code">See the workspace <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
       </section>
       <section id="example">
         <h2>Teach an Action</h2>
@@ -81,11 +95,11 @@
         <p>A conflicting reply pauses learning. Keep the current format or choose <strong>Start a new rule</strong>. You can restore the previous format from revision history.</p>
         <h3 id="issue-format">Keep an issue ID in a branch name</h3>
         <p>Start with <code>Branch name: CORE-45 Fix Cache</code> and review <code>fix/CORE-45-fix-cache</code>. Teach a second example with a different ID and title, such as <code>API-52 Add Tests</code> and <code>fix/API-52-add-tests</code>.</p>
-        <p>Now try <code>Branch name: P3-007 Retry API</code>. The rule returns <code>fix/P3-007-retry-api</code>. If your team changes to <code>work/retry_api/P3-007</code>, teach two examples of the new format. A request without a clear issue ID and title skips the rule.</p>
+        <p>Now try <code>Branch name: BOO-007 Retry API</code>. The rule returns <code>fix/BOO-007-retry-api</code>. If your team changes to <code>work/retry_api/BOO-007</code>, teach two examples of the new format. A request without a clear issue ID and title skips the rule.</p>
         <a class="text-link" href="index.html#issue-demo">Try both formats</a>
         <h3 id="release-title">Teach a release title</h3>
         <p>Ask for <code>Release title: UI-91 restore themes</code>. Review <code>Restore themes (UI-91)</code> in Actions. Approve a second example with a new ID and title, such as <code>PDF-37 fix printing</code> and <code>Fix printing (PDF-37)</code>.</p>
-        <p>Enter <code>P3-007 retry API</code> in Release title. Check the preview and choose Run locally. To put the ID first, approve a replacement rule and a second matching example. Undo each approval in history to return to the earlier rule.</p>
+        <p>Enter <code>BOO-007 retry API</code> in Release title. Check the preview and choose Run locally. To put the ID first, approve a replacement rule and a second matching example. Undo each approval in history to return to the earlier rule.</p>
         <a class="text-link" href="index.html#title-demo">Try release titles</a>
         <h3>Try it in a terminal</h3>
         <p>Create three release notes. Here you supply the answers an agent would normally give. Each observation needs your consent, and pBrain independently checks the count against the file.</p>
@@ -109,16 +123,16 @@ pbrain run 'count words in release.md' --consent</code></pre>
       </section>
       <section id="reuse">
         <h2>Reuse in a thread</h2>
-        <p>Open the same <code>pbrain-notes</code> folder as a project in P3 Code. Select it as the working folder in a thread. The app uses its bundled engine. Any thread in this folder can run the verified Action.</p>
+        <p>Open the same <code>pbrain-notes</code> folder as a project in BooCode. Select it as the working folder in a thread. The app uses its bundled engine. Any thread in this folder can run the verified Action.</p>
         <p>In the desktop or terminal composer, enter <code>/brain help</code> to see available operations. Try the verified Action in this thread.</p>
         <div class="snippet">
           <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
           <pre tabindex="0"><code>/brain run count words in release.md --consent</code></pre>
         </div>
-        <p>To run the verified count from the shell, use <code>p3code status</code> to find the thread ID. Replace <code>7</code> below with that ID.</p>
+        <p>To run the verified count from the shell, use <code>boocode status</code> to find the thread ID. Replace <code>7</code> below with that ID.</p>
         <div class="snippet">
           <button class="copy"><svg class="icon"><use href="icons.svg#copy"/></svg><span aria-live="polite">Copy</span></button>
-          <pre tabindex="0"><code>p3code brain run 7 'count words in release.md' --consent</code></pre>
+          <pre tabindex="0"><code>boocode brain run 7 'count words in release.md' --consent</code></pre>
         </div>
         <p>In either composer, use <code>/brain teach status --consent</code> to review the latest reply. It shows the command for that message. Choose <code>once</code> or <code>until-ready</code>. To end automatic checks, use <code>/brain teach stop --consent</code>.</p>
         <h3>Ask for a count</h3>
@@ -137,7 +151,7 @@ pbrain run 'count words in release.md' --consent</code></pre>
           <pre tabindex="0"><code>printf 'Test offline mode before tagging a release.\n' | pbrain learn skill release --consent
 pbrain skills release</code></pre>
         </div>
-        <p>Use <code>/brain skills release --consent</code> to find the instruction in P3 Code. A saved skill is text for review. Saving it does not run a test or send it to a provider.</p>
+        <p>Use <code>/brain skills release --consent</code> to find the instruction in BooCode. A saved skill is text for review. Saving it does not run a test or send it to a provider.</p>
       </section>
       <section id="improve">
         <h2>Test a faster version</h2>
@@ -164,7 +178,7 @@ pbrain skills release</code></pre>
         <p>If you edit the same draft offline on both computers, both versions appear when you reconnect. Look for <strong>Parallel edit</strong>, remove the version you no longer need and sync again.</p>
         <p>If both computers changed a setting, compare the two values and pick one. You can keep the Mac’s model order and Omarchy’s theme. Cancel before the last choice to leave both copies alone. If the connection drops, reconnect and click <strong>Sync now</strong> again.</p>
         <h3>Prepare one run for OpenAir</h3>
-        <p>With the OpenAir plugin approved, review your prompt on the host. To let OpenAir start it once in thread 7, run <code>p3code openair-ready 7 30 &lt; prompt.txt</code>. Leave the command open and use its one-time code in <strong>launch</strong> within 30 seconds. Close the waiting command to cancel.</p>
+        <p>With the OpenAir plugin approved, review your prompt on the host. To let OpenAir start it once in thread 7, run <code>boocode openair-ready 7 30 &lt; prompt.txt</code>. Leave the command open and use its one-time code in <strong>launch</strong> within 30 seconds. Close the waiting command to cancel.</p>
         <p>The plugin sees the thread number and status. The prompt and reply stay out of OpenAir. If you lose the confirmation, use <strong>inspect</strong> to check the turn. Stopping a turn needs a separate grant from the host.</p>
         <h3>Check in from iPhone</h3>
         <p>On the same Wi-Fi network, open <strong>Settings › Devices › iPhone on this network</strong> on your computer. Choose <strong>View only</strong> or <strong>Control from phone</strong>. Scan the code with the iPhone camera, check the address and tap <strong>Pair with computer</strong>. Keep the desktop app open.</p>
@@ -200,7 +214,7 @@ pbrain skills release</code></pre>
     </article>
   </main>
   <footer><div class="wrap bar">
-    <a href="./" class="brand" aria-label="P3 Code"><img src="images/mark.png" alt="" width="109" height="52"></a>
+    <a href="./" class="brand" aria-label="BooCode"><img src="images/boo.svg" width="40" height="40" alt="">BooCode</a>
     <a href="./#how">How it learns</a><a href="./#code">Workspace</a><a href="./#faq">FAQ</a>
     <a class="top" href="#top" aria-label="Back to top"><svg class="icon"><use href="icons.svg#up"/></svg></a>
   </div></footer>
