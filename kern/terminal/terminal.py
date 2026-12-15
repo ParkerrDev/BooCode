@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """POSIX adapter for the offline terminal task. No store or keyboard policy."""
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import os
 from pathlib import Path
 import re
@@ -10,7 +10,6 @@ import stat
 from struct import pack, unpack
 import subprocess
 import sys
-import tempfile
 import termios
 from time import monotonic_ns, time_ns
 import tty
@@ -144,6 +143,7 @@ class Picks:
         elif os.path.lexists(path):
             raise ValueError("Selection appeared")
         if new:
+            import tempfile
             with tempfile.NamedTemporaryFile(dir=self.private, prefix=".picked-", delete=False) as tmp:
                 try:
                     tmp.write(new)
@@ -315,30 +315,26 @@ def options(args):
 
 
 def check_private(private, store):
-    if (private.resolve().is_relative_to(Path(store).resolve()) or private.is_symlink()
-            or (private.exists() and (not private.is_dir() or private.stat().st_uid != os.getuid()))):
+    if private.resolve().is_relative_to(Path(store).resolve()):
+        raise ValueError
+    try:
+        entry = private.lstat()
+    except FileNotFoundError:
+        return
+    if entry.st_uid != os.getuid() or entry.st_mode != (stat.S_IFDIR | 0o700):
         raise ValueError
 
 
 @contextmanager
-def connection(private, slot, store):
-    if private is None:
-        yield [], ()
-        return
-    check_private(private, store)
-    identity = subprocess.run([TASK.with_name("store"), store, "workspace-id"],
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
-    if not re.fullmatch(rb"[0-9a-f]{32}\n", identity.stdout):
-        raise ValueError
-    workspace = identity.stdout[:-1].decode("ascii")
+def slot_worker(private, workspace, slot, source, sink):
     with subprocess.Popen([TASK.with_name("session"), private, workspace, "terminal", slot, "panes"],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
+                          stdin=source, stdout=sink, stderr=subprocess.DEVNULL) as worker:
         try:
-            pipes = worker.stdin.fileno(), worker.stdout.fileno()
-            yield ["--edit", *map(str, pipes), workspace], pipes
+            yield worker
         finally:
-            worker.stdin.close()
-            worker.stdout.close()
+            if worker.stdin is not None:
+                worker.stdin.close()
+                worker.stdout.close()
             try:
                 worker.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -366,44 +362,80 @@ def diagnostic(raw):
     return None
 
 
-def check_format(store):
-    """Surface one native diagnostic before entering raw mode or opening a private slot."""
-    try:
-        result = subprocess.run([TASK, store, "--check-format"], input=b"", capture_output=True, timeout=15)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise WorkspaceError("Cannot verify the workspace. Check the terminal build and workspace lock.") from error
-    if result.returncode or result.stdout or result.stderr:
-        reason = diagnostic(result.stderr) if result.returncode == 2 else None
-        raise WorkspaceError(reason or "Cannot verify the workspace. Check the terminal build and store.")
+def startup_reply(task, editing):
+    """Wait for the locked workspace result before starting any session."""
+    size = 33 if editing else 5
+    reply = bytearray()
+    end = monotonic_ns() + 15_000_000_000
+    while len(reply) < size:
+        left = end - monotonic_ns()
+        if left <= 0 or not select.select([task.stdout], [], [], left/1e9)[0]:
+            raise WorkspaceError("Cannot verify the workspace. Check the workspace lock.")
+        part = os.read(task.stdout.fileno(), size-len(reply))
+        if not part:
+            reason = diagnostic(task.stderr.read(241)) if task.wait(timeout=2) == 2 else None
+            raise WorkspaceError(reason or "Cannot verify the workspace. Check the terminal build and store.")
+        reply.extend(part)
+    if editing and re.fullmatch(rb"[0-9a-f]{32}\n", reply):
+        return reply[:-1].decode("ascii")
+    if not editing and reply == b"view\n":
+        return None
+    raise WorkspaceError("Unexpected workspace reply. Check the terminal build.")
+
+
+def pipe(stack):
+    reader, writer = os.pipe()
+    return (stack.enter_context(os.fdopen(reader, "rb", buffering=0)),
+            stack.enter_context(os.fdopen(writer, "wb", buffering=0)))
+
+
+def private_channels(stack, private, store, delivery):
+    check_private(private, store)
+    source, tx = pipe(stack)
+    rx, sink = pipe(stack)
+    mode = "--edit"
+    if delivery:
+        mode = "--deliver-review" if len(delivery) > 3 and delivery[3] else "--deliver"
+    extra = [mode, str(tx.fileno()), str(rx.fileno()), "--open"]
+    if delivery:
+        extra.append(delivery[0])
+    extra.extend(["--rewind", TASK.with_name("rewind").absolute(), private.absolute()])
+    return extra, (tx, rx), (source, sink)
 
 
 @contextmanager
 def launch(private, slot, args, delivery=None, *, interactive=False):
-    check_format(args[0])
-    display = session() if interactive else nullcontext()
-    with display, connection(private, slot, args[0]) as (extra, pipes):
-        adapter = None
-        if delivery:
-            adapter = delivery_api().Transport(args[0], private, extra[-1], *delivery)
-            mode = "--deliver-review" if adapter.review_grok else "--deliver"
-            extra = [mode, *extra[1:], delivery[0]]
+    with ExitStack() as stack:
+        extra, channels, session_ends = ["--open-view"], (), ()
         if private is not None:
-            extra.extend(["--rewind", TASK.with_name("rewind").absolute(), private.absolute()])
-        command = [TASK, args[0], *extra, *args[1:]]
-        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE if interactive else subprocess.DEVNULL,
-                              pass_fds=pipes, restore_signals=False) as task:
-            try:
-                task.picks = Picks(private, args[0], extra[3]) if private is not None else None
-                if adapter:
+            extra, channels, session_ends = private_channels(stack, private, args[0], delivery)
+        elif delivery:
+            raise ValueError
+        task = stack.enter_context(subprocess.Popen(
+            [TASK, args[0], *extra, *args[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, pass_fds=tuple(p.fileno() for p in channels), restore_signals=False))
+        try:
+            for descriptor in channels:
+                descriptor.close()
+            workspace = startup_reply(task, private is not None)
+            if interactive:
+                stack.enter_context(session())
+            task.transport = None
+            task.picks = None
+            if private is not None:
+                stack.enter_context(slot_worker(private, workspace, slot, *session_ends))
+                for descriptor in session_ends:
+                    descriptor.close()
+                task.picks = Picks(private, args[0], workspace)
+                if delivery:
+                    adapter = delivery_api().Transport(args[0], private, workspace, *delivery)
+                    stack.callback(adapter.close)
                     adapter.picks = task.picks
-                task.transport = adapter
-                yield task
-            finally:
-                if task.poll() is None:
-                    task.kill()
-                if adapter:
-                    adapter.close()
+                    task.transport = adapter
+            yield task
+        finally:
+            if task.poll() is None:
+                task.kill()
 
 
 def main(args):

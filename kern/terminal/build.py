@@ -65,6 +65,14 @@ def program():
         assignment = f"    log_{field}={field};\n"
         assert read.count(assignment) == 1
         read = read.replace(assignment, "")
+    exclusive = section(store, "  proc exclusive()", "  proc begin_write()")
+    exclusive = change(exclusive, "    return 0;", "    view_fd=lk;\n    return 0;")
+    # Share the store's staged publication and identity checks. The
+    # renderer owns the lock and has already decoded the thread table.
+    identity = section(store, "  proc workspace_id_cmd()", "  # No clock or counter fallback.")
+    body = section(identity, "    if len(arena)-start<17", "    var i=0;")
+    body = change(body, "    } else {", """    } else {
+      if start_writes==0 { fail("terminal: workspace identity disappeared"); }""")
     main = (HERE / "terminal.kn").read_text()
     # Use Rune's forward scanner without the desktop Backspace and
     # scalar-caret query procedures. Slop rejects unused procedures.
@@ -97,7 +105,14 @@ def program():
     declarations, checks = (archive / "archive.kn").read_text().split("  proc ", 1)
     project = runpy.run_path(str(HERE.parent / "projects/build.py"))
     components = {
-        "opening": project["format_source"](),        "archive_fields": fields + declarations,
+        "opening": project["format_source"](),
+        "identity": (
+            exclusive
+            + section(store, "  proc stage(m)", "  proc check_log_tail()").replace("prefix", "temp_prefix")
+            + section(store, "  proc random_id()", "  # Use the same 16 big-endian bytes")
+            + "  proc workspace_identity(n,start) {\n" + body + "    return 0;\n  }\n"
+        ),
+        "archive_fields": fields + declarations,
         "archive": "  proc " + digest + "  proc " + checks + (archive / "archive_link.kn").read_text(),
         "mode_fields": section(store, "  words mode_row[", "  words profile_first["),
         "saved_index": saved[:divide],

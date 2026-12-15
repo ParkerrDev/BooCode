@@ -1,15 +1,17 @@
 """Check native terminal startup against disposable current and future workspaces."""
+from contextlib import ExitStack
 import fcntl
 import os
 from pathlib import Path
 import select
+import shutil
 import subprocess
 import sys
 
 from compare import QUIT, synthetic
 import delivery_test as d
-from editor_test import RELOAD, saved
-from providers_test import setup_cli
+from editor_test import RELOAD, saved, terminal
+from providers_test import competing_writer, setup_cli
 from pty_test import LEAVE, read_until, window
 
 FUTURE = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
@@ -133,6 +135,126 @@ def recheck(root):
     print("opening: competing writer, private recovery unchanged, future version on reload restored PTY")
 
 
+def first_editors(root):
+    store = synthetic(root, "first")
+    private = root / "concurrent"
+    args = ["--edit", private, "--slot"]
+    lock = store / "lock"
+    lock.touch()
+    with lock.open("rb") as gate:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        with window(d.CLI, *args, "1", store, "2") as first, \
+                window(d.CLI, *args, "2", store, "2") as second:
+            assert not select.select([first.master, second.master], [], [], .2)[0]
+            assert not (store / "sync-id").exists() and not private.exists()
+            fcntl.flock(gate, fcntl.LOCK_UN)
+            for w in (first, second):
+                w.screen()
+            competing_writer(store, False)
+            identity = (store / "sync-id").read_bytes()
+            assert len(identity) == 16
+            assert d.command(store, "workspace-id") == identity.hex().encode()+b"\n"
+            first.screen(b"first")
+            second.screen(b"second")
+            first.finish(0, QUIT)
+            second.finish(0, QUIT)
+    assert saved(private, store, 1)[2][-1] == "first"
+    assert saved(private, store, 2)[2][-1] == "second"
+    assert (store / "sync-id").read_bytes() == identity
+    assert not list(store.glob(".compact.*"))
+    print("opening: racing first editors shared one store identity and retained distinct drafts")
+
+
+def locked_slot(root):
+    # Feed the real renderer a slot greeting slowly or incorrectly. It
+    # must retain the workspace lock while reserving and release on error.
+    store = synthetic(root, "locked")
+    identity = d.command(store, "workspace-id")
+    before = contents(store)
+    for data in (b"ready 1 0 0\n", b"reserved 17\n", b"r"*64, b"reser"):
+        with ExitStack() as stack:
+            source, tx = terminal.pipe(stack)
+            rx, sink = terminal.pipe(stack)
+            task = stack.enter_context(subprocess.Popen(
+                [d.BIN/"terminal", store, "--edit", str(tx.fileno()), str(rx.fileno()), "--open"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                pass_fds=(tx.fileno(), rx.fileno())))
+            try:
+                tx.close()
+                rx.close()
+                assert select.select([task.stdout], [], [], 3)[0]
+                assert task.stdout.read(33) == identity
+                competing_writer(store, True)
+                assert sink.write(data) == len(data)
+                if data == b"reser":
+                    try:
+                        task.wait(timeout=.2)
+                        raise AssertionError("did not wait for the rest of the greeting")
+                    except subprocess.TimeoutExpired:
+                        competing_writer(store, True)
+                assert task.wait(timeout=7) == 2
+                assert not task.stdout.read() and b"session" in task.stderr.read()
+            finally:
+                if task.poll() is None:
+                    task.kill()
+        competing_writer(store, False)
+        assert contents(store) == before
+    print("opening: bad slot, stale greeting, oversized and stalled replies all released the store")
+
+
+def faults(root):
+    store = synthetic(root, "faults")
+    private = root / "unallocated"
+    path = store / "sync-id"
+    (store / "lock").touch()
+    for bad in (b"", b"0"*15, b"0"*17):
+        path.write_bytes(bad)
+        before = contents(store)
+        refused(["--edit", private, store], b"store: invalid workspace identity\n")
+        assert contents(store) == before and not private.exists()
+    path.unlink()
+    os.mkfifo(path)
+    refused(["--edit", private, store], b"Expected a regular workspace file.\n")
+    path.unlink()
+    # A stale staging file belongs to the store. The opener must skip it.
+    spare = store / ".compact.0"
+    spare.write_bytes(b"earlier")
+    with window(d.CLI, "--edit", private, store, "2") as w:
+        w.screen()
+        w.screen(b"untouched")
+        before = contents(private)
+        path.unlink()
+        os.mkfifo(path)
+        os.write(w.master, RELOAD)
+        assert read_until(w.master, LEAVE) == LEAVE
+        assert w.child.wait(timeout=4) == 2
+    assert spare.read_bytes() == b"earlier"
+    assert contents(private) == before
+    print("opening: bad identities, stale publication files and identity replacement on reload")
+
+
+def no_helpers(root):
+    # Start from a new lock-less fixture, with no store CLI available.
+    tools = root / "minimal"
+    binary = tools / ".build"
+    binary.mkdir(parents=True)
+    shutil.copyfile(d.CLI / "terminal.py", tools / "terminal.py")
+    for name in ("terminal", "session"):
+        (binary / name).symlink_to(d.BIN / name)
+    store = synthetic(root, "minimal-store")
+    private = root / "minimal-session"
+    with window(tools, store) as w:
+        w.screen()
+        w.finish(0, QUIT)
+    assert not (store / "sync-id").exists()
+    with window(tools, "--edit", private, store, "2") as w:
+        w.screen()
+        w.screen(b"text")
+        w.finish(0, QUIT)
+    assert saved(private, store)[2][-1] == "text"
+    print("opening: viewer and first edit succeeded with only the renderer and the slot worker")
+
+
 if __name__ == "__main__":
     parent = Path(sys.argv[1]).resolve()
     d.BIN = parent / ".build"
@@ -142,3 +264,7 @@ if __name__ == "__main__":
     headers(root)
     modes(root)
     recheck(root)
+    no_helpers(root)
+    first_editors(root)
+    faults(root)
+    locked_slot(root)

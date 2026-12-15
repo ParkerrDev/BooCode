@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 from statistics import median
@@ -232,7 +233,10 @@ def refusal(root):
         if folder.name == "alias":
             folder.symlink_to(root)
         with window(root, "--edit", folder, store) as w:
-            w.finish(2)
+            assert w.child.wait(timeout=5) == 2
+            assert w.child.stderr.read().startswith(b"Cannot edit.")
+            assert not select.select([w.master], [], [], 0)[0]
+        assert not (store / "sync-id").exists() and not (store / "lock").exists()
     assert not (store / "wrong").exists()
     args = "--edit", private, store, "21"
     with window(root, *args) as w:

@@ -2,6 +2,13 @@
   proc reply_line(fd) {
     reply_n=0; token_at=0;
     while reply_n<len(wire) {
+      if slot_deadline!=0 {
+        try let now_=monotonic() else { return 0; }
+        if now_>=slot_deadline || reply_n>=64 { return 0; }
+        slot_wait[0]=fd;
+        try let ready=waitfds(slot_wait,1,0,(slot_deadline-now_)/1000000+1) else { return 0; }
+        if ready!=1 { return 0; }
+      }
       try let got=read(fd,wire,reply_n,1) else { return 0; }
       if got==0 { return 0; }
       if wire[reply_n]==10 { return 1; }
@@ -36,10 +43,25 @@
     return 0;
   }
 
+  proc session_reply() {
+    let reply=status_word();
+    if reply!=4 && (reply!=1 || startup==2) { fail("terminal: private session unavailable"); }
+    slot_id=token();
+    if reply==4 { opening_panes=1; }
+    else {
+      revision=token();
+      let count=token();
+      if revision<0 || count<0 || count>68 { fail("terminal: invalid session reply"); }
+    }
+    if slot_id<1 || slot_id>16 || token_at!=reply_n+1 { fail("terminal: invalid session slot"); }
+    return 0;
+  }
+
   proc session_args() {
     first_id=2;
     if argc()>2 {
       let n=arg(2,query);
+      if is(query,n,"--open-view") { startup=1; first_id=3; }
       if is(query,n,"--deliver-review") { reviews=1; sending=1; }
       if is(query,n,"--edit") || is(query,n,"--deliver") || reviews==1 {
         if is(query,n,"--deliver") { sending=1; }
@@ -48,17 +70,13 @@
         if sending==1 { provider_n=arg(6,provider_name); }
         if reviews==1 && !is(provider_name,provider_n,"Grok") { fail("terminal: invalid review profile"); }
         tx=number_arg(3); rx=number_arg(4);
-        if tx<3 || rx<3 || tx==rx || arg(5,workspace)!=32 { fail("terminal: invalid session"); }
-        let reply=status_word();
-        if reply!=1 && reply!=4 { fail("terminal: private session unavailable"); }
-        slot_id=token();
-        if reply==4 { opening_panes=1; }
+        if tx<3 || rx<3 || tx==rx { fail("terminal: invalid session"); }
+        let size=arg(5,workspace);
+        if is(workspace,size,"--open") { startup=2; }
         else {
-          revision=token();
-          let count=token();
-          if revision<0 || count<0 || count>68 { fail("terminal: invalid session reply"); }
+          if size!=32 { fail("terminal: invalid session"); }
+          session_reply();
         }
-        if slot_id<1 || slot_id>16 || token_at!=reply_n+1 { fail("terminal: invalid session slot"); }
       }
     }
     if editing==1 && argc()>=first_id+3 && is(query,arg(first_id,query),"--rewind") {

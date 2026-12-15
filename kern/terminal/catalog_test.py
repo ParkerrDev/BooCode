@@ -250,11 +250,14 @@ def acknowledgement(root):
     for lose in (False, True):
         store, private = fixture(root, "ack-" + str(lose), [(9, "answer")])
         with ExitStack() as stack:
-            extra, (tx, source) = stack.enter_context(terminal.connection(private, "1", store))
+            workspace = d.command(store, "workspace-id").strip().decode("ascii")
+            worker = stack.enter_context(terminal.slot_worker(
+                private, workspace, "1", subprocess.PIPE, subprocess.PIPE))
+            tx, source = worker.stdin.fileno(), worker.stdout.fileno()
             reader, writer = os.pipe()
             stack.callback(os.close, reader)
             reply = stack.enter_context(os.fdopen(writer, "wb", buffering=0))
-            extra[2] = str(reader)
+            extra = ["--edit", str(tx), str(reader), workspace]
             task = stack.enter_context(subprocess.Popen(
                 [terminal.TASK, store, *extra], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 pass_fds=(tx, reader), restore_signals=False))

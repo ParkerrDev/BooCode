@@ -191,7 +191,10 @@
     if picking!=3 { catalog_end=0; }
     # Identity verification borrows scratch space. Keep the prefix intact.
     arena_used=catalog_end;
-    verify_workspace();
+    if editing==1 && startup!=2 {
+      if regular(put(path,dir_n,"/sync-id"))==0 { fail("terminal: missing workspace identity"); }
+      verify_workspace();
+    }
     if catalog_end>0 && same_catalog_file(put(path,dir_n,"/log.ktl"),0,catalog_log)==1 &&
        same_catalog_file(put(path,dir_n,"/prompts.ktb"),catalog_log,catalog_end)==1 {
       cols_used=catalog_columns; cells_used=catalog_cells; tabs_used=catalog_tables;
@@ -213,16 +216,58 @@
 
 # @retry@
 
+  # Readers share the workspace lock. Only the first editor needs an
+  # exclusive reservation to publish a missing sync-id. Recheck presence
+  # under the lock so racing first opens both use the winning identity.
+  proc lock_view() {
+    view_fd=-1;
+    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(); }
+    if startup==2 && format_file(put(path,dir_n,"/sync-id"))==0 {
+      exclusive();
+      start_writes=1;
+    } else { read_lock(); }
+    format_tables();
+    if startup==1 {
+      let n=put(query,0,"view");
+      query[n]=10;
+      write(1,query,0,n+1);
+      startup=0;
+    }
+    return 0;
+  }
+
+  # The host attaches a nonblocking slot worker only after receiving
+  # the locked identity. Bound its greeting before checking retry state.
+  proc start_editor() {
+    if tab_rows[thread_table]<1 { fail("store: no threads for recovery"); }
+    let n=put(path,dir_n,"/sync-id");
+    let start=arena_used;
+    workspace_identity(n,start);
+    var i=0;
+    while i<16 {
+      let b=arena[start+i];
+      workspace[2*i]=digits[b/16];
+      workspace[2*i+1]=digits[b%16];
+      i=i+1;
+    }
+    arena_used=start;
+    copybytes(query,0,workspace,0,32);
+    query[32]=10;
+    write(1,query,0,33);
+    try let now_=monotonic() else { fail("terminal: cannot time session startup"); }
+    slot_deadline=now_+5000000000;
+    session_reply();
+    slot_deadline=0;
+    startup=0;
+    return 0;
+  }
+
   # Mode 2 holds the shared workspace lock through the private checkpoint.
   proc snapshot(initial) {
-    view_fd=-1;
-    # Never create a lock in an unrecognized workspace. A writer may
-    # publish new tables while we wait, so inspect again under the lock.
-    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(); }
-    read_lock();
-    format_tables();
+    lock_view();
     snapshot_prefix();
     thread_table=write_threads();
+    if startup==2 { start_editor(); }
     messages=write_messages();
     files=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
     let saved=panes_table();

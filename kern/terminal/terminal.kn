@@ -14,6 +14,13 @@ task {
   buf query[1024];
   buf head[16];
   var view_fd;
+  # A managed launch reports format errors before the adapter enters
+  # terminal mode. Existing direct readers still use the frame protocol.
+  var startup;
+  var start_writes;
+  var slot_deadline;
+  words slot_wait[1];
+  buf staging[4352];
   var editing;
   var sending;
   var file_check;
@@ -399,6 +406,7 @@ task {
 # @firsts@
 # @saved_index@
 # @archive@
+# @identity@
 # @view@
 # @picked_io@
 # @delivery@
