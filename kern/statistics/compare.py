@@ -98,6 +98,18 @@ def changes(root):
                    Put("reply_usage", 1, (*row[:-1], 10**12+1))):
         log.write_bytes(MAGIC + record([change]))
         run(root, *DAY, code=2)
+    # A later replacement must not mask a negative measurement, even
+    # outside the requested range. Neither output may include partial totals.
+    for col in range(5, 11):
+        bad = list(row)
+        bad[4], bad[col] = 0, -1
+        dirty = MAGIC + record([Put("reply_usage", 1, tuple(bad))])
+        hidden = dirty + record([Put("reply_usage", 1, row)])
+        for frames in (dirty, hidden):
+            log.write_bytes(frames)
+            for verb in ("statistics", "usage-page"):
+                run(root, *DAY, code=2, verb=verb)
+            assert log.read_bytes() == frames
     # Replaying a second physical row with the same logical key must not double spend.
     log.write_bytes(MAGIC + record([Put("reply_usage", 1, row), Put("reply_usage", 1, (1000, *row[1:]))]))
     run(root, *DAY, code=2)

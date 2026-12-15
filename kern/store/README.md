@@ -83,6 +83,26 @@ meaning within a type, or a change to a constraint alone, can remain
 invisible. Readers still verify checksums and rows on demand. Writers
 must share the lock and keep the workspace directory stable.
 
+#### Checking stored values before use
+
+Under the workspace lock, the application checks required fields and
+[stored value rules](#compaction-and-restart) in each affected table
+it loads. This covers `threads`, `messages`, `message_versions`,
+`context_versions`, `live_turns`, `conversation_branches`, `panes`,
+`prompt_models`, `transfer_details`, `harness_modes`, `reply_context`
+and `reply_usage`. Checks run before log replay. Neither a later
+replacement nor a deletion can hide a bad committed Put. The reader
+ignores incomplete log tails as before. Role checks reuse dictionary
+entries only within the current table. Scalar length checks use the
+validated UTF-8 in the current image and its committed changes.
+
+The check is local to the tables an operation needs. It does not audit
+unopened tables, prove every cross-table reference or verify logical
+uniqueness. The header check alone cannot certify the values. Use the
+raw `table` and `dump` readers on a copy to inspect damaged data. Keep
+the original log with the tables. The generic `append` writer remains
+a low-level tool and can create records the application refuses.
+
 To measure the cost of checking headers, run from the private repository
 root with the compiler environment configured. Use the same compiler
 for both builds. The [measurement](measure_format.py) times fresh
@@ -90,7 +110,9 @@ processes, alternates execution order and verifies every reply and
 saved file on independent copies of the same synthetic workspace.
 The logged layout case adds 16,000 changes in 160 complete transactions
 on a table outside the pane query. The save includes durable publication. Verification happens outside
-the timed interval.
+the timed interval. Add `--messages` after the two binaries to measure
+a search of 32,768 messages from one image and from a half-replayed
+history. Both must return only the thread containing the final marker.
 
 ```sh
 source kern/env.sh
@@ -939,7 +961,7 @@ On `store: invalid stored value`, keep the tables and log together.
 No replacement has started. Work from a copy and inspect the original
 records before attempting recovery. Compaction checks only the affected
 tables. It does not enforce every foreign key or uniqueness constraint.
-The raw `append` command and ordinary reads retain their existing checks.
+The raw `append` command retains its existing format checks.
 
 [Recovery tests](recovery.py) use the application schema to judge
 individual values. Compare two optimized store binaries on identical

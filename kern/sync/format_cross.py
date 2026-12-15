@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from build import source, procedure
+from build import VALUE_READERS, source, procedure
 from cases import WORK, SYNC, call
 from compare import exports
 from format_test import NEWER, LAYOUT, bound_pair, replaced, tree
@@ -24,9 +24,9 @@ def probe():
         log_start log_size log_valid draft_rows draft_links draft_slots pair_last
         peer_keys peer_ids peer_selected peer_order peer_count_keys peer_scope peer_at peer_end
     """
-    methods = """
-        keyed read_up_to slurp format_frames log_load flush hex keyed_table side projects_table
-        column_kind typed_layout layout cell integer_at draft_key draft_find draft_index
+    methods = f"""
+        keyed read_up_to slurp format_frames log_load flush hex {VALUE_READERS} keyed_table side projects_table
+        column_kind typed_layout layout integer_at draft_key draft_find draft_index
         same_text check_log_tail char_size whitespace trimmed_start number_arg validate_prompt
         incident_write_rotate incident_write_mix incident_write_digest
         peer_take peer_u32 peer_add peer_catalog peer_manifest peer_select peer_match

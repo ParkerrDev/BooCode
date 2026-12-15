@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "store"), str(HERE.parent / "core")]
 from branches import REF, compare, fields, rejected
 from recovery import instrument, pause, process
-from replay import MAGIC, STORE, Put, Table, apply, decode, encode, read, record, render
+from replay import MAGIC, STORE, Delete, Put, Table, apply, decode, encode, read, record, render
 
 BASE = {p.stem: decode(p.read_bytes()) for p in REF.glob("*.ktb")}
 KEYS = dict.fromkeys(BASE, 1)
@@ -295,6 +295,27 @@ def schemas(work, calls):
     print(f"ok   {len(changes)} branch schemas compact independently")
 
 
+def bad_values(work, first):
+    path = fixture(work, "bad-values")
+    for name, row in (
+        ("conversation_branches", (3, 1, 3, 2, 1, "branch")),
+        ("conversation_branches", (3, 1, 2, 2, 1, "alternate")),
+        ("transfer_details", (2, "ok", 33, None, None)),
+        ("prompt_models", (2, "B", "ok", "é"*257)),
+    ):
+        file = path / f"{name}.ktb"
+        original = file.read_bytes()
+        log = path / "log.ktl"
+        file.write_bytes(encode(Table(BASE[name].columns, (row,))))
+        refused(path, first.args, first.body, b"store: invalid stored value")
+        file.write_bytes(original)
+        log.write_bytes(MAGIC + record([Put(name, 1, row)]) + record([Delete(name, (row[0],))]))
+        refused(path, first.args, first.body, b"store: invalid stored value")
+        log.unlink()
+    step(path, BASE, first)
+    print("ok   snapshots refused invalid ancestry, actions, transfer counts and effort before cloning")
+
+
 def malformed(work):
     path = fixture(work, "invalid")
     data = (REF / "expected.ktl").read_bytes()
@@ -365,6 +386,7 @@ def main(work):
     short_write(work, calls, len(calls) - 3)
     schemas(work, calls)
     malformed(work)
+    bad_values(work, calls[0])
     interrupted(work)
     excessive_copy(work)
     print("ok   refused writes, short append, reader recovery and retry")

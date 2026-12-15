@@ -28,10 +28,27 @@ def history():
     return MAGIC + b"".join(frames)
 
 
-def measure(program, root, args, expected, log):
+def history_search():
+    from forms.log import MAGIC, Put, record
+    from forms.storage import decode, encode
+    from forms.table import Table
+
+    columns = decode((REF / "store/messages.ktb").read_bytes()).columns
+    marker = "p3-final-message-32768"
+    rows = tuple((i, 2, "user" if i % 2 else "assistant",
+                  marker if i == 32768 else f"line {i}", None) for i in range(1, 32769))
+    frames = [record([Put("messages", 1, row) for row in rows[i:i+128]])
+              for i in range(16384, 32768, 128)]
+    yield "search_image", marker, encode(Table(columns, rows)), None
+    yield "search_replay", marker, encode(Table(columns, rows[:16384])), MAGIC + b"".join(frames)
+
+
+def measure(program, root, args, expected, log, messages=None):
     with TemporaryDirectory(dir=root) as path:
         db = shutil.copytree(REF / "store", Path(path) / "workspace")
         (db / "lock").touch(mode=0o600)
+        if messages:
+            (db / "messages.ktb").write_bytes(messages)
         if log:
             (db / "log.ktl").write_bytes(log)
         before = contents(db)
@@ -50,20 +67,20 @@ def measure(program, root, args, expected, log):
         return elapsed, contents(db)
 
 
-def workload(programs, root, args, expected, log):
+def workload(programs, root, args, expected, log, messages=None):
     for i in range(36):
         trials = {}
         for side in (i % 2, 1 - i % 2):
-            trials[side] = measure(programs[side], root, args, expected, log)
+            trials[side] = measure(programs[side], root, args, expected, log, messages)
         assert trials[0][1] == trials[1][1], "saved files changed"
         if i >= 4:
             yield i - 3, trials[0][0], trials[1][0]
 
 
 def main():
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE")
-    root, *programs = map(Path, sys.argv[1:])
+    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["--messages"]):
+        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE [--messages]")
+    root, *programs = map(Path, sys.argv[1:4])
     assert root.is_dir() and all(p.is_file() for p in programs)
     print("table executables {\nbuild sha256 bytes")
     for index, program in enumerate(programs):
@@ -74,13 +91,17 @@ def main():
     print("table history {\nbytes sha256")
     print(len(log), '"' + sha256(log).hexdigest() + '"')
     print("}")
-    for name, args, expected in (
-        ("layout", ("layout",), b"id\n2\n11\n"),
-        ("logged_layout", ("layout",), b"id\n2\n11\n"),
-        ("workspace", ("workspace",), (REF / "workspace.out").read_bytes()),
-        ("save_layout", ("save-layout", "13", "21", "5", "2"), b""),
-    ):
-        rows = list(workload(programs, root, args, expected, log if name == "logged_layout" else None))
+    cases = [
+        ("layout", ("layout",), b"id\n2\n11\n", None, None),
+        ("logged_layout", ("layout",), b"id\n2\n11\n", log, None),
+        ("workspace", ("workspace",), (REF / "workspace.out").read_bytes(), None, None),
+        ("save_layout", ("save-layout", "13", "21", "5", "2"), b"", None, None),
+    ]
+    if sys.argv[4:]:
+        for name, marker, messages, frames in history_search():
+            cases.append((name, ("find", marker), b"id\n2\n", frames, messages))
+    for name, args, expected, frames, messages in cases:
+        rows = list(workload(programs, root, args, expected, frames, messages))
         print(f"table {name} {{\nsample before_ns after_ns")
         for row in rows:
             print(*row)

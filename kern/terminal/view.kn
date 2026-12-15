@@ -264,14 +264,7 @@
   proc snapshot(initial) {
     lock_view();
     snapshot_prefix();
-    if startup==1 {
-      let n=put(query,0,"view");
-      query[n]=10;
-      write(1,query,0,n+1);
-      startup=0;
-    }
     thread_table=write_threads();
-    if startup==2 { start_editor(); }
     messages=write_messages();
     files=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
     let saved=panes_table();
@@ -321,6 +314,15 @@
       choices=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
       contexts=profile_image(put(want,0,"context_versions"),put(query,0,"thread version"),3);
     }
+    # Only acknowledge a complete first snapshot. The host may enter raw
+    # mode and allocate private recovery as soon as it sees this greeting.
+    if startup==1 {
+      let n=put(query,0,"view");
+      query[n]=10;
+      write(1,query,0,n+1);
+      startup=0;
+    }
+    if startup==2 { start_editor(); }
     if initial!=2 && retry_gate!=1 { release_view(); }
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;

@@ -14,7 +14,7 @@ from editor_test import RELOAD, saved, terminal
 from providers_test import competing_writer, setup_cli
 from pty_test import LEAVE, read_until, window
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from forms.log import Delete, MAGIC, record
+from forms.log import Delete, MAGIC, Put, record
 from schema_cases import OPTIONAL, future_files, optional, renamed, retyped, typed_tables, wrong_last
 
 FUTURE = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
@@ -77,7 +77,8 @@ def headers(root):
 def refused(args, reason=FUTURE):
     with window(d.CLI, *args) as w:
         assert w.child.wait(timeout=6) == 2
-        assert w.child.stderr.read() == b"P3 Code: " + reason
+        err = w.child.stderr.read()
+        assert err == b"P3 Code: " + reason, (args, err, reason)
         assert not select.select([w.master], [], [], 0)[0]  # No raw mode or alternate screen.
 
 
@@ -117,6 +118,38 @@ def modes(root):
         assert contents(store) == before and not private.exists()
     assert not child.with_suffix(".ran").exists()
     print("opening: viewer, editor and configured delivery stopped before PTY, identity and private slot")
+
+
+def invalid_rows(root):
+    store = synthetic(root, "bad-rows")
+    (store / "lock").touch(mode=0o600)
+    private = root / "bad-rows-private"
+    child = root / "unreachable"
+    child.write_text('#!/bin/sh\ntouch "$0.ran"\nexit 1\n')
+    child.chmod(0o700)
+    commands = ([store], ["--edit", private, store], d.args(store, private, 2, child=child))
+    for table, bad, good, reason in (
+        ("threads", (2, 1, None, "bad", "Codex", "gone", None),
+         (2, 1, None, "ok", "Codex", "idle", None), b"invalid stored value"),
+        ("messages", (1, 2, "unknown", "bad", None),
+         (1, 2, "assistant", "ok", None), b"invalid stored value"),
+        ("reply_context", (1, -1, 0), (1, 0, 0), b"invalid reply context"),
+        ("panes", (4, 2), None, b"invalid pane position"),
+    ):
+        reset = Put(table, 1, good) if good else Delete(table, (bad[0],))
+        log = store / "log.ktl"
+        log.write_bytes(MAGIC + record([Put(table, 1, bad)]) + record([reset]))
+        before = contents(store)
+        for command in commands:
+            refused(command, b"store: " + reason + b"\n")
+            assert contents(store) == before and not private.exists()
+        log.unlink()
+    assert not child.with_suffix(".ran").exists()
+    assert not (store / "sync-id").exists()
+    with window(d.CLI, store) as w:
+        w.screen()
+        w.finish(0, QUIT)
+    print("opening: hidden invalid rows stopped all three modes before raw mode or private allocation")
 
 
 def long_reload(root):
@@ -299,6 +332,7 @@ if __name__ == "__main__":
     setup_cli(root)
     headers(root)
     modes(root)
+    invalid_rows(root)
     long_reload(root)
     recheck(root)
     no_helpers(root)

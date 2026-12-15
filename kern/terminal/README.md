@@ -851,8 +851,16 @@ reload. A parked catalog can reuse its validated changes only after
 both files match byte for byte. The reader validates rows and checksums
 when loading a table. Close clients before migrating data.
 
-The renderer performs that initial check in the same process that
-loads the first frame. A viewer requests `--open-view` and waits for
+The renderer checks [stored values](../store/README.md#checking-stored-values-before-use)
+in the first locked snapshot before it acknowledges startup. A damaged
+message role, stop state in a loaded turn, context measurement or pane
+position can invalidate a snapshot even when a later log entry replaces
+it. A failed initial read leaves the terminal in its normal mode and
+does not allocate the editor identity or a private slot. The ordinary
+workspace lock file can still be created. The header-only check remains
+separate.
+
+A viewer requests `--open-view` and waits for
 `view` followed by LF. Both editor modes supply `--open` in place of
 the fixed workspace ID and wait for 32 lowercase hexadecimal digits
 followed by LF. The host waits up to 15 seconds for this reply before

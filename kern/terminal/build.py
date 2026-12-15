@@ -125,7 +125,7 @@ def program():
         "readers": (
             read
             + lock
-            + section(store, "  proc keyed_table(", "  proc projects_table()")
+            + section(store, "  proc cell(", "  proc projects_table()")
             + section(store, "  proc messages_table()", "  # Compaction only replaces")
             + section(store, "  proc ieq(", "  proc threads_cmd()")
             + section(store, "  proc number_arg(", "  # ---- Explicit project saves.")

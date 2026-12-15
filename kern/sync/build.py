@@ -16,6 +16,10 @@ def once(source, marker, replacement):
     return source.replace(marker, replacement)
 
 
+VALUE_READERS = """cell stored_value stored_size stored_range stored_length stored_label
+    stored_values stored_mask stored_schema stored_reset stored_rows stored_problem stored_input"""
+
+
 def procedure(source, name):
     marker = f"  proc {name}("
     if source.count(marker) != 1:
@@ -50,9 +54,9 @@ def source():
     for name in fields.split():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)
         globals_.append(line)
-    names = """read_up_to slurp format_frames log_load lock_exclusive publish_frame lock_shared
-        stage install flush room emit emit_int hex random_id random_hex keyed_table side projects_table column_kind typed_layout
-        layout cell integer_at draft_key draft_find draft_index same_text check_log_tail
+    names = f"""read_up_to slurp format_frames log_load lock_exclusive publish_frame lock_shared
+        stage install flush room emit emit_int hex random_id random_hex {VALUE_READERS} keyed_table side projects_table column_kind typed_layout
+        layout integer_at draft_key draft_find draft_index same_text check_log_tail
         char_size whitespace trimmed_start number_arg validate_prompt draft_put draft_commit
         incident_write_rotate incident_write_mix incident_write_digest"""
     methods = "\n".join(procedure(store, name) for name in names.split())

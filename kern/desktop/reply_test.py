@@ -23,7 +23,9 @@ def setup(root, name, body, version=1, message=7):
     scene = fixture(root, name)
     write(scene, "messages", "id thread role body source",
           [(message, 2, "assistant", body, None), (message+1, 11, "assistant", "second", None)])
-    write(scene, "message_versions", "message version", [(message, version)])
+    # An untouched message has no version row. Its first edit creates version 1.
+    revisions = [] if version == 0 else [(message, version)]
+    write(scene, "message_versions", "message version", revisions)
     return scene
 
 
@@ -75,6 +77,11 @@ def replay(root):
             assert pending.target == (1, 2, 7, version)
             assert w.handover() == prior
             if version == 0:
+                # A stored zero is invalid even though an absent row resolves to zero.
+                write(scene, "message_versions", "message version", [(7, 0)])
+                damaged = image(scene)
+                refuse("store: invalid stored value", pending.check)
+                assert not pending.checked and image(scene) == damaged
                 # Rust sees a newer message in its current history.
                 write(scene, "message_versions", "message version", [(7, 1)])
                 before = image(scene)

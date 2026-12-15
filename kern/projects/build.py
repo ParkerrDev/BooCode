@@ -56,7 +56,7 @@ def build(output):
     publish = (HERE / "publish.kn").read_text()
     hooks = (
         ("  var dir_n;", fields + initial),
-        ("  proc keyed_table(n,k) {", "  proc " + tables + schemas),
+        ("  proc keyed_table(n,k,app) {", "  proc " + tables + schemas),
         ('    let t=load(put(path,at+n,".ktb"));', '    if init_count>0 { return init_table(n,k); }'),
         ("  proc main() {", formats + "  proc " + commands),
         ("  proc local_pane(id) {", publish),

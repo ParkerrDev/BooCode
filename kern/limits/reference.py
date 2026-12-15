@@ -12,20 +12,30 @@ ROOT = HERE.parents[1]
 
 def dependencies():
     manifest = tomllib.loads((ROOT / "desktop/Cargo.toml").read_text())
-    names = {name.replace("-", "_") for spec in ("dependencies", "dev-dependencies")
-             for name in manifest[spec]}
+    required = {
+        name.replace("-", "_"): set(dep.get("features", ())) if isinstance(dep, dict) else set()
+        for spec in ("dependencies", "dev-dependencies")
+        for name, dep in manifest[spec].items()
+    }
+    # Cargo also reports the build script's bundled-only SQLite. The
+    # desktop fixture registers a scalar function using the runtime crate.
+    required["rusqlite"].add("functions")
     command = ["cargo", "test", "--no-run", "--locked", "--offline", "-p", "omarchycode-desktop",
                "--message-format=json-render-diagnostics"]
     records = subprocess.check_output(command, cwd=ROOT, timeout=1200)
     for row in map(json.loads, records.splitlines()):
-        if row["reason"] == "compiler-artifact" and row["target"]["name"] in names:
-            for filename in row["filenames"]:
-                if filename.endswith(".rlib"):
-                    name = row["target"]["name"]
-                    names.remove(name)
-                    yield from ("--extern", f"{name}={filename}", "-L", f"dependency={Path(filename).parent}")
-    if names:
-        raise ValueError(f"missing dependencies {names}")
+        if row["reason"] != "compiler-artifact":
+            continue
+        name = row["target"]["name"]
+        if name not in required or not required[name].issubset(row["features"]):
+            continue
+        for filename in row["filenames"]:
+            if filename.endswith(".rlib"):
+                del required[name]
+                yield from ("--extern", f"{name}={filename}", "-L", f"dependency={Path(filename).parent}")
+                break
+    if required:
+        raise ValueError(f"missing dependencies or features {required}")
 
 
 def capture(work):

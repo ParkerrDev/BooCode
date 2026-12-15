@@ -64,7 +64,29 @@ def accepted(db, name, columns, row):
         db.rollback()
 
 
+def input_probe(work):
+    # Send the raw inspector through the same checked read used by the app
+    # so every value has a direct oracle, independent of workflow coverage.
+    source = (HERE / "store.kn").read_text()
+    raw = "dump_table(keyed_table(n,k,0))"
+    assert source.count(raw) == 1
+    task, tool = work / "checked.kn", work / "checked"
+    task.write_text(source.replace(raw, "dump_table(keyed_table(n,k,1))"))
+    subprocess.run([os.environ["SLOP"], "build", task, "--include", KERN,
+                    "--io", "--files", "-o", tool], check=True, timeout=60)
+    return tool
+
+
+def checked(tool, store, name, valid):
+    p = subprocess.run([tool, store, "table", name, "1"], capture_output=True, timeout=10)
+    if valid:
+        assert p.returncode == 0 and p.stdout and not p.stderr, (name, p.stderr)
+    else:
+        assert p.returncode == 2 and not p.stdout and b"invalid" in p.stderr, (name, p.stderr)
+
+
 def value_checks(work):
+    probe = input_probe(work)
     # Build only the real table declarations. Keep foreign keys and app
     # triggers outside this row-local comparison.
     with closing(sqlite3.connect(":memory:")) as schema, closing(sqlite3.connect(":memory:")) as db:
@@ -88,9 +110,11 @@ def value_checks(work):
                     image_path.write_bytes(first)
                     if accepted(db, name, columns, row):
                         log.write_bytes(MAGIC + entry)
+                        checked(probe, store, name, True)
                         compact(store)
                         assert decode(image_path.read_bytes()).rows == (row,)
                         log.write_bytes(MAGIC + reset)
+                        checked(probe, store, name, True)
                         compact(store)
                         assert decode(image_path.read_bytes()).rows == (base,)
                         good += 1
@@ -99,14 +123,16 @@ def value_checks(work):
                     # value. A valid table earlier in the batch must survive.
                     for suffix in (b"", reset):
                         log.write_bytes(prefix + entry + suffix)
+                        checked(probe, store, name, False)
                         refused(store, b"invalid stored value")
                     image_path.write_bytes(encode(Table(columns, (row,))))
                     log.write_bytes(prefix + reset)
+                    checked(probe, store, name, False)
                     refused(store, b"invalid stored value")
                     bad += 1
             image_path.write_bytes(first)
         assert good > 0 and bad > 0
-        print(f"recovery: {good} SQLite values preserved, {bad} violations refused in all three positions")
+        print(f"recovery: reads and compaction preserved {good} SQLite values, refused {bad} violations in three positions")
 
 
 def repeated_text(work):
@@ -131,6 +157,79 @@ def repeated_text(work):
         compact(store)
         assert decode(table.read_bytes()).rows == rows
     print("recovery: repeated roles and Unicode limits, equal-byte bad final literals refused")
+
+
+def guarded_paths(work):
+    from turns import prepare
+
+    # Write valid data, then swap in only one damaged image or log frame.
+    # Check raw recovery access and refuse use before application output.
+    cases = [
+        ("messages", (1, 1, "user", "saved", None), 2, "unknown", ("edit", "1")),
+        ("threads", (1, 1, None, "saved", "Codex", "idle", None), 5, "gone", ("save-layout", "1")),
+        ("message_versions", (1, 1), 1, 0, ("edit", "1")),
+        ("context_versions", (1, 1), 1, -1, ("edit", "1")),
+        ("live_turns", (1, "turn", 0, 0), 3, 2, ("begin", "61")),
+        ("reply_context", (1, 1, 0), 1, -1, ("desktop-view",)),
+        ("harness_modes", (1, "codex", 0), 2, 3, ("harness", "codex", "lean")),
+        ("panes", (0, 1), 0, 4, ("layout",)),
+        ("transfer_details", (1, None, 0, None, None), 2, 33, ("begin", "61")),
+        ("prompt_models", (1, "Codex", None, "ok"), 3, "é" * 257, ("begin", "61")),
+        ("messages", (1, 1, "user", "saved", None), 3, None, ("messages", "1")),
+    ]
+    for i, (name, base, col, bad, args) in enumerate(cases):
+        store, _ = prepare(work, f"guard-{i}")
+        table = store / f"{name}.ktb"
+        log = store / "log.ktl"
+        columns = decode(table.read_bytes()).columns
+        clean = encode(Table(columns, (base,)))
+        invalid = (*base[:col], bad, *base[col+1:])
+        dirty = encode(Table(columns, (invalid,)))
+        put = record([Put(name, 1, invalid)])
+        reset = record([Put(name, 1, base)])
+        if name == "panes":
+            reset = record([Delete(name, (bad,)), Put(name, 1, base)])
+        for body, frames in ((dirty, b""), (dirty, reset), (clean, put), (clean, put + reset)):
+            table.write_bytes(body)
+            log.write_bytes(MAGIC + frames)
+            raw = run(store, "table", name, "1")
+            assert raw.returncode == 0 and raw.stdout and not raw.stderr, (name, raw)
+            before = snapshot(store), image(store)
+            p = run(store, *args, data=b"replacement")
+            assert p.returncode == 2 and not p.stdout and b"invalid" in p.stderr, (name, args, p)
+            assert (snapshot(store), image(store)) == before, name
+        table.write_bytes(clean)
+        log.write_bytes(MAGIC)
+        p = run(store, *args, data=b"replacement")
+        assert p.returncode == 0 and not p.stderr, (name, args, p)
+        if args[0] not in ("desktop-view", "layout", "messages"):
+            assert image(store) != MAGIC, name
+    print(f"recovery: {len(cases)} application paths refused bad images, puts and hidden values before use")
+
+
+def value_race(work):
+    from turns import prepare
+
+    # The writer holding the lock installs a well-formed frame with a bad
+    # status after each client starts. Validation must see the locked bytes.
+    store, _ = prepare(work, "row-race")
+    gate = store / "lock"
+    log = store / "log.ktl"
+    put = Put("threads", 1, (1, 1, None, "same shape", "Codex", "future", None))
+    for command in (("workspace-id",), ("threads",), ("save-layout", "1")):
+        log.write_bytes(MAGIC)
+        with gate.open("a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with process(STORE, store, *command) as child:
+                blocked(child)
+                log.write_bytes(MAGIC + record([put]))
+                before = snapshot(store), image(store)
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                out, err = child.communicate(timeout=5)
+                assert (child.returncode, out, err) == (2, b"", b"store: invalid stored value\n")
+                assert (snapshot(store), image(store)) == before
+                assert not (store / "sync-id").exists()
+    print("recovery: three shape-preserving updates under the writer lock stopped use")
 
 
 def damaged(work):
@@ -343,6 +442,8 @@ if __name__ == "__main__":
         work = Path(directory)
         value_checks(work)
         repeated_text(work)
+        guarded_paths(work)
+        value_race(work)
         damaged(work)
         stale(work)
         tool = instrument(work)
