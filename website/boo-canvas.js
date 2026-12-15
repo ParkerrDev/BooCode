@@ -27,28 +27,41 @@ function canvasBird(canvas, photo, refresh) {
   detail('images/boo-crown.webp', pixels => {crown = pixels})
 
   function project(pose, x, y, scale, start) {
-    const {f, a, b, yaw, orbit, center, shift, tilt} = pose
-    const sx = scale*Math.cos(tilt), sy = scale*Math.sin(tilt)
+    const {a, b, yaw, orbit, weights, center, focus, pitch, tilt} = pose
+    const [w0,w1,w2,w3] = weights
     const uv = 8 + 2*pose.index
+    const eyeWidth = Math.cos(yaw-BooModel.gaze)
+    const c = Math.cos(tilt), s = Math.sin(tilt)
+    let last = -1, cy, sy, cp, sp, cr, sr
     for (let i = start; i < vertices.length; i += stride) {
       const joint = vertices[i+6], studio = vertices[i+7] === 5
-      const angle = yaw*joint + orbit*(1-joint)
-      const px = vertices[i], pz = vertices[i+2]
-      const u = vertices[i+uv], v = vertices[i+uv+1]
-      const du = vertices[i+uv+2]-u, dv = vertices[i+uv+3]-v
-      const dx = Math.cos(angle)-(1-f)*Math.cos(a.yaw*joint)-f*Math.cos(b.yaw*joint)
-      const dz = Math.sin(angle)-(1-f)*Math.sin(a.yaw*joint)-f*Math.sin(b.yaw*joint)
-      const tx = u+du*f-center[0]+(studio ? 0 : px*dx-pz*dz-shift)
-      const ty = v+dv*f-center[1]
-      screen[i] = x + tx*sx - ty*sy
-      screen[i+1] = y + tx*sy + ty*sx
-      screen[i+2] = studio ? -650 : px*Math.sin(angle)+pz*Math.cos(angle)
-      screen[i+3] = u+a.tile[0]
-      screen[i+4] = v+a.tile[1]
-      screen[i+5] = u+du+b.tile[0]
-      screen[i+6] = v+dv+b.tile[1]
-      screen[i+7] = tx/Math.cos(yaw-BooModel.gaze)
-      screen[i+8] = ty
+      if (joint !== last) {
+        const angle = yaw*joint + orbit*(1-joint)
+        cy = Math.cos(angle)
+        sy = Math.sin(angle)
+        cp = Math.cos(pitch*joint)
+        sp = Math.sin(pitch*joint)
+        cr = Math.cos(tilt*joint)
+        sr = Math.sin(tilt*joint)
+        last = joint
+      }
+      const px = vertices[i], py = vertices[i+1], pz = vertices[i+2]
+      const dx = w0*vertices[i+16]+w1*vertices[i+17]+w2*vertices[i+18]+w3*vertices[i+19]
+      const dy = w0*vertices[i+20]+w1*vertices[i+21]+w2*vertices[i+22]+w3*vertices[i+23]
+      const side = px*cy-pz*sy+dx
+      const depth = px*sy+pz*cy
+      const height = (py-232+dy)*cp-depth*sp
+      const tx = studio ? px-center[0] : side*cr-height*sr-focus[0]
+      const ty = studio ? py-center[1] : side*sr+height*cr-focus[1]
+      screen[i] = x + tx*scale
+      screen[i+1] = y + ty*scale
+      screen[i+2] = studio ? -650 : (py-232+dy)*sp+depth*cp
+      screen[i+3] = vertices[i+uv]+a.tile[0]
+      screen[i+4] = vertices[i+uv+1]+a.tile[1]
+      screen[i+5] = vertices[i+uv+2]+b.tile[0]
+      screen[i+6] = vertices[i+uv+3]+b.tile[1]
+      screen[i+7] = (tx*c+ty*s)/eyeWidth
+      screen[i+8] = ty*c-tx*s
     }
   }
 

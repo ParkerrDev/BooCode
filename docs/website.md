@@ -68,36 +68,43 @@ The [December 12 Rust snapshot](desktop-phone-checks.json) recorded 332 tests wi
 
 ## Through Boo’s eye
 
-Boo turns toward you as you scroll. Look for the [river](../website/images/river.webp)
-reflected in his pupil. The view opens across the screen and settles next to
-the word counter. Scroll up to reverse the sequence. Click the landscape or
-focus it and press Enter to enlarge it. Escape returns focus to the view.
+Boo turns toward you as you scroll. The camera follows his eye until the
+pupil fills the view. The word counter scrolls into the same black space.
+Try a note, scroll up through the turn, then return to the note. The text
+and count should still be there.
 
 [Boo’s model](../website/boo-model.js) builds the head, neck, breast, wings,
 feathers, mandibles and eyes from cross sections and curved surfaces. The
 cere and upper bill share one surface with shallow recesses for the nostrils.
-The portrait cameras register the pupils, nostrils, cutting edge of the bill and
-nape against the [four source views](../website/images/boo.webp). Portrait
-colors include the original shadows and feather detail. The studio is black.
+The eye has a curved cornea, a raised lid and a second fold at the socket.
+The portrait cameras register the pupils, catchlight, nostrils, bill and nape
+against the [four source views](../website/images/boo.webp). Portrait colors
+include the original shadows and feather detail. The studio is black.
 
 [The renderer](../website/boo.js) projects the photographs onto the turning
-mesh. The camera follows the visible pupil from profile through two intermediate
-views and moves in along the eye’s line of sight. The
+mesh. The neck turns and tilts above the stationary shoulders. Cubic
+interpolation keeps the angular velocity continuous when the pair of
+reference cameras changes. The
 [crown](../website/images/boo-crown.webp) and [iris](../website/images/boo-eye.webp)
 share a projection centered on the pupil during the approach.
 
 WebGL 2 and the [Canvas fallback](../website/boo-canvas.js) both project the same
-indexed mesh with a depth buffer. The fallback simplifies texture filtering.
+indexed mesh with a depth buffer. Each draws directly into the visible
+canvas. If WebGL loses its context, the page replaces the canvas and
+continues with software rendering.
+
 The brand check compares every pixel in each of the four 627 by 627 reference
-views in both renderers. It also checks the silhouette with the studio hidden.
+views in both renderers. It also checks the catchlight between views and the silhouette
+with the studio hidden.
 The angles between photographs, zoom and tilt have no pixel reference.
 Watch the gap below the hook, the catchlight and the nape in both directions.
 Use an HTTP origin for the model. A browser that blocks texture reads from disk
 keeps the still portrait. Reduced motion also keeps the portrait.
 
 [The camera](../website/flight.js) uses one scroll position for the head turn,
-eye zoom, reflection and word counter. The pupil radius sets the reflection’s
-initial size. Check that the breast fades into the black page on a tall phone.
+eye zoom and word counter. Check the change of direction at the middle
+portrait and the first scroll back from the word counter. On a phone the
+portrait eases into its sticky position below the header.
 
 The leaf accent comes from the parrot mark. Gold highlights the word count and
 the primary chart series. The comparison line uses lilac and a dashed stroke.
@@ -106,12 +113,6 @@ Keep the original colors in product screenshots.
 ## Assets
 
 Run `assets/render-brand` with rsvg-convert and ImageMagick to produce the website, Rune, browser and launcher icons from `assets/boo.svg`. To refresh the desktop screenshot, build the release desktop, run its `--check-render` command in an empty directory and copy `panes-black.png` to `website/images/workspace.png`. The iPhone fixture is `remote/phone/conversation.png`. Inspect both for private content before replacing the examples.
-
-## River reflection
-
-Keep the two parrots near the center of the landscape so they stay in view
-as the reflection grows and on narrow screens. The golden river should
-follow the light in Boo’s iris. The enlarged view shows the full 3:2 image.
 
 ## Boo portrait brief
 

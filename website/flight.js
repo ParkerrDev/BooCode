@@ -31,15 +31,32 @@ function cameraMotion(requestRender) {
   }
 }
 
+function portraitCamera(t, width, height, box, top, phone, distance) {
+  // Give the head more travel before the camera enters the eye.
+  const travel = t*(.78+.22*t)
+  const pose = cameraPose(travel)
+  const frame = cameraFrame(travel, box.width, Math.max(width,height), pose)
+  let base = box.top-top
+  if (phone && t > 0) {
+    // Ease into the sticky position without stopping abruptly on touch.
+    const pad = Math.min(80,box.width*.2)
+    const left = box.width*.72-t*distance-(72-top)
+    const glide = Math.abs(left) < pad ? (left+pad)**2/(4*pad) : Math.max(0,left)
+    base = 72-top+glide+Math.max(0,box.top-top-box.width*.72)
+  }
+  const homeX = box.left+frame.x, homeY = base+frame.y
+  const x = homeX + (width/2-homeX)*frame.center
+  const y = homeY + (height/2-homeY)*frame.center
+  return {pose,x,y,scale:frame.scale}
+}
+
 function bindPortrait() {
   const scene = document.querySelector('.scene')
-  const river = scene.querySelector('.river')
-  const landscape = river.querySelector('img')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const portrait = scene.querySelector('.portrait')
   const plumage = portrait.querySelector('.plumage')
   const boo = plumage.querySelector('.boo')
-  const canvas = plumage.querySelector('.lens')
+  let canvas = plumage.querySelector('.lens')
   const hello = portrait.querySelector('.hello')
   const header = document.querySelector('header')
   const intro = document.querySelector('.intro')
@@ -54,54 +71,46 @@ function bindPortrait() {
     const size = box.width
     const top = header.offsetHeight
     const width = document.documentElement.clientWidth
-    const height = innerHeight - top
+    const height = Math.max(1,innerHeight-top)
     const start = compact.matches ? top + size * .72 : scene.parentElement.offsetTop
-    const distance = compact.matches ? rect.height - size + start - 72 : demo.offsetTop - height * .05
+    const distance = rect.height + start - top
     const active = scene.classList.contains('moving')
-    const target = !active ? 0 : Math.max(0, Math.min(1, (start - rect.top) / distance))
+    // Stop the camera at its last visible frame. Scrolling back from
+    // the editor then reveals the pupil on the very first wheel tick.
+    const exit = Math.max(.71, 1 - height*.58/distance)
+    const target = active ? Math.max(0, Math.min(exit, (start - rect.top)/distance)) : 0
     const snap = !active || rect.bottom <= 0 || rect.top >= innerHeight
     const t = motion(now, target, snap)
     if (t === previous && (t > 0 || !compact.matches)) return
     previous = t
     intro.style.setProperty('--copy', 1 - ramp(.16, .30, t))
-    demo.style.setProperty('--copy', active ? ramp(.885, .97, t) : 1)
+    // The next section scrolls up through the dark pupil. On short
+    // screens keep the eye in view until the section reaches the fold.
+    const reveal = active ? ramp(exit-.16, exit, t) : 1
+    demo.style.setProperty('--copy', reveal)
     intro.style.pointerEvents = t >= .30 ? 'none' : ''
-    demo.style.pointerEvents = active && t <= .885 ? 'none' : ''
+    demo.style.pointerEvents = reveal < .5 ? 'none' : ''
     hello.style.opacity = 1 - ramp(0, .09, t)
     hello.hidden = t >= .09
     if (hello.hidden) hello.open = false
 
-    const pose = cameraPose(t)
-    const frame = cameraFrame(t, size, Math.max(width,height), pose)
-    const homeX = box.left + frame.x
-    const homeY = box.top - top + frame.y
-    const eyeX = homeX + (width / 2 - homeX) * frame.center
-    const eyeY = homeY + (height / 2 - homeY) * frame.center
     boo.style.opacity = active ? '0' : ''
-    plumage.hidden = t >= .88
+    plumage.hidden = t >= exit
     canvas.hidden = !active || plumage.hidden
     if (!canvas.hidden) {
       canvas.style.width = width + 'px'
       canvas.style.height = height + 'px'
-      canvas.style.transform = `translate(${-box.left}px,${top - box.top}px)`
-      canvas.style.opacity = 1 - ramp(.68, .88, t)
-      lens(t, width, height, eyeX, eyeY, frame.scale, pose)
+      canvas.style.top = top + 'px'
+      canvas.style.opacity = 1 - ramp(exit-.15, exit, t)
+      // Leave room for the real editor as it rises below the pupil.
+      const edge = rect.bottom-top+40
+      canvas.style.maskImage = edge > height+160 ? '' :
+        `linear-gradient(black ${edge-160}px, transparent ${edge}px)`
+      const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000/(width*height)))
+      const w = Math.round(width*density), h = Math.round(height*density)
+      const {pose,x,y,scale} = portraitCamera(t,width,height,box,top,compact.matches,distance)
+      lens(pose,w,h,x*density,y*density,scale*density)
     }
-
-    // The river first appears as a reflection inside the dark pupil.
-    // Keep it centered on the eye until the view opens across the screen.
-    const alpha = ramp(.53, .735, t)
-    const enter = ramp(.57, .80, t)
-    const settle = ramp(.79, .985, t)
-    const full = Math.max(width / 1.2, height) / size
-    const reflection = BooModel.iris * frame.scale * .72 / size
-    const scale = reflection + (full - reflection) * enter
-    const x = (width / 2 - box.left - size / 2) * (1 - settle)
-    const y = (top + height / 2 - box.top - size / 2) * (1 - settle)
-    river.style.transform = `translate(${x}px,${y}px) scale(${scale + (1 - scale) * settle})`
-    river.style.setProperty('--panorama', ramp(.69, .81, t))
-    river.style.opacity = alpha
-    river.inert = t < .96
   }
   function requestRender() {
     if (!pending) pending = requestAnimationFrame(render)
@@ -110,31 +119,51 @@ function bindPortrait() {
     previous = undefined
     requestRender()
   }
+  // Draw directly into the displayed canvas. A canvas that has owned
+  // a WebGL context needs a new element to switch to software rendering.
+  function software() {
+    const replacement = canvas.cloneNode(false)
+    canvas.replaceWith(replacement)
+    canvas = replacement
+    try {
+      lens = canvasBird(canvas, photo, refresh)
+    } catch (error) {
+      console.warn('The browser blocked the model textures.', error)
+      lens = null
+    }
+    configure()
+  }
   function configure() {
-    const failed = landscape.complete && !landscape.naturalWidth
-    if (!reduce.matches && !failed) lens ??= eyeLens(canvas, photo, refresh)
-    scene.classList.toggle('moving', !!lens && !reduce.matches && !failed)
-    scene.classList.toggle('still', !lens || failed)
+    scene.classList.toggle('moving', !!lens && !reduce.matches)
+    scene.classList.toggle('still', !lens)
     motion = cameraMotion(requestRender)
     refresh()
+  }
+  function start() {
+    if (reduce.matches || lens) return configure()
+    try {
+      lens = createBird(canvas, photo, refresh)
+    } catch (error) {
+      console.warn('Drawing Boo without WebGL.', error)
+    }
+    if (!lens) return software()
+    canvas.addEventListener('webglcontextlost',software,{once:true})
+    configure()
   }
   const photo = new Image()
   photo.onerror = () => {
     scene.classList.add('still')
     plumage.hidden = hello.hidden = true
-    river.style.opacity = 1
-    river.inert = false
   }
   photo.onload = () => {
-    landscape.addEventListener('error', configure)
-    reduce.addEventListener('change', configure)
+    reduce.addEventListener('change', start)
     const resize = new ResizeObserver(refresh)
     resize.observe(scene)
     resize.observe(portrait)
     window.addEventListener('scroll', requestRender, {passive:true})
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('resize', refresh)
-    configure()
+    start()
   }
   photo.src = 'images/boo.webp'
 }

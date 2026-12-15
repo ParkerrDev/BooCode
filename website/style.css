@@ -41,10 +41,10 @@ nav a[aria-current]:after{content:"";position:absolute;bottom:3px;left:50%;heigh
 .docs .icon{width:16px;height:16px}
 .docs:hover,.top:hover,.close:hover{border-color:#ffffff70;background:#ffffff10}
 .hamburger{display:none}
-.hero{display:grid;grid-template-columns:54% 46%;grid-template-rows:repeat(2,minmax(clamp(570px,50vw,735px),auto));align-items:center;position:relative}
-.intro,.try{padding-block:52px}
-.try{max-width:500px;scroll-margin-top:5vh}
-.try>p{font-size:17px;line-height:1.58;color:var(--muted);max-width:25em;margin:20px 0 24px;letter-spacing:-.018em}
+.hero{display:grid;grid-template-columns:54% 46%;grid-template-rows:minmax(clamp(570px,50vw,735px),auto) auto;align-items:center;position:relative}
+.intro{padding-block:52px}
+.try{display:grid;grid-template-columns:45% 49%;justify-content:space-between;align-items:center;padding-block:clamp(68px,7vw,110px)}
+.try p{font-size:17px;line-height:1.58;color:var(--muted);max-width:25em;margin:20px 0 8px;letter-spacing:-.018em}
 .sample{border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden}
 .sample label,.sample>div{display:flex;align-items:center;gap:10px;font:14px Mono,monospace;color:var(--body)}
 .sample>div{padding:15px 18px}
@@ -52,11 +52,11 @@ nav a[aria-current]:after{content:"";position:absolute;bottom:3px;left:50%;heigh
 .sample-head button{white-space:nowrap;display:flex;align-items:center;gap:6px;min-height:40px;margin-block:-8px;color:var(--leaf);font:500 14px Geist,Arial,sans-serif}
 .sample-head button .icon{width:16px}
 .sample-head button:hover{color:white}
-.sample textarea{display:block;resize:vertical;width:100%;min-height:78px;max-height:24vh;padding:14px 18px;border:1px solid var(--line);border-inline:0;background:var(--black);font:16px/1.55 Mono,monospace;letter-spacing:-.03em}
+.sample textarea{display:block;resize:vertical;width:100%;min-height:clamp(112px,10vw,150px);max-height:40vh;padding:18px;border:1px solid var(--line);border-inline:0;background:var(--black);font:16px/1.55 Mono,monospace;letter-spacing:-.03em}
 .sample textarea:focus-visible{outline-offset:-2px}
 .sample>div{color:var(--sun)}
 .sample span{margin-left:auto;color:var(--muted);font-size:13px}
-.try .text-link{margin-top:12px}
+.try .text-link{margin-top:4px}
 .intro,.try{position:relative;z-index:1}
 .intro:not(:focus-within),.try:not(:focus-within){opacity:var(--copy,1)}
 h1,h2{font-weight:520;letter-spacing:-.059em;line-height:1.055;text-wrap:balance}
@@ -89,22 +89,12 @@ main{overflow-x:clip}
 .hello summary svg{width:100%}
 .hello p{position:absolute;right:0;top:100%;width:min(270px,78vw);padding:17px 20px;border:1px solid #ffffff30;background:#171719f7;border-radius:13px;text-align:left;font-size:15px;line-height:1.55;color:var(--body);box-shadow:0 10px 40px #0008}
 .hello strong{display:block;margin-bottom:5px}
-@media(min-width:741px){.hero{row-gap:clamp(680px,114svh,1500px)}}
+@media(min-width:741px){.hero{row-gap:clamp(450px,94svh,1320px)}}
 .scene{position:relative;grid-column:2;grid-row:1/3;align-self:stretch}
 .portrait{width:min(111%,calc(100svh - 94px));margin-inline:auto;aspect-ratio:1;position:sticky;top:clamp(88px,calc(50svh - 19vw),136px);isolation:isolate}
 .plumage{position:absolute;inset:0;pointer-events:none}
 .boo{position:absolute;inset:0;background:url(images/boo.webp) 100% 100%/200% 200% no-repeat}
-.lens{position:absolute;top:0;left:0;pointer-events:none}
-.river{position:absolute;inset:0 -10%;width:120%;height:100%;opacity:0;cursor:zoom-in;border-radius:25%;transition:none}
-.river img{
-  width:100%;height:100%;object-fit:cover;
-  mask-image:radial-gradient(ellipse closest-side,#000 53%,#000e 68%,transparent 100%),
-    linear-gradient(90deg,transparent,#000 24% 88%,transparent),linear-gradient(transparent,#000 16% 78%,transparent),
-    linear-gradient(rgb(0 0 0 / var(--panorama,1)) 0 100%);
-  mask-composite:add,intersect,intersect
-}
-.river .icon{position:absolute;right:16%;top:17%;width:18px;height:18px;box-sizing:content-box;padding:11px;background:#000000bf;border:1px solid #fff4;border-radius:50%;opacity:0;transition:opacity .16s}
-.river:not([inert]):is(:hover,:focus-visible) .icon{opacity:1}
+.lens{position:fixed;left:0;pointer-events:none}
 .eyebrow,code,kbd,textarea,pre{font-family:Mono,monospace}
 .eyebrow{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:500}
 .eyebrow{color:var(--sun);gap:11px;margin-bottom:23px}
@@ -153,13 +143,12 @@ footer .brand{color:#fff;font-size:21px;margin-right:auto}
 @media(max-width:1100px){
   .wrap{width:90%}
   .intro p{max-width:94%;font-size:17px}
-  .try{width:94%}
   .actions{gap:22px}
 }
 @media(max-width:900px){
   :root{scroll-padding-top:68px}
   .bar{min-height:68px;gap:14px}
-  .hero{grid-template-rows:repeat(2,minmax(435px,auto))}
+  .hero{grid-template-rows:minmax(435px,auto) auto}
   .intro p{font-size:16px;line-height:1.55;margin-top:20px}
   .actions{margin-top:24px;gap:16px}
   .button,.text-link{font-size:14px;gap:7px}
@@ -192,17 +181,20 @@ footer .brand{color:#fff;font-size:21px;margin-right:auto}
   .intro p{max-width:27em;margin:20px auto 0;text-wrap:pretty}
   .actions{justify-content:center;gap:22px}
   .portrait{width:min(100%,460px);top:72px}
-  .scene:after{content:"";display:block;height:clamp(540px,118svh,1350px)}
-  .try{width:100%;margin-inline:auto;padding:14px 0 50px;scroll-margin-top:clamp(0px,calc(100svh - 545px),min(89vw,400px))}
+  .scene:after{content:"";display:block;height:clamp(480px,108svh,1350px)}
+  .try{display:flex;flex-direction:column;text-align:center;padding-block:46px 58px}
+  .try>div:first-child{display:contents}
+  .try .sample{width:100%;max-width:500px;text-align:left}
+  .try .text-link{order:1;margin-top:12px}
   .try .eyebrow,.try .text-link{justify-content:center;margin-inline:auto}
   .try .eyebrow:before{display:none}
-  .try>p{font-size:16px;margin:18px auto}
+  .try p{font-size:16px;margin:18px auto}
   .sample label,.sample>div{font-size:13px;gap:7px}
   .sample>div{padding-inline:12px}
   .sample span,.sample-head button{font-size:12px}
   .sample .sample-head{gap:6px}
   .sample-head .icon{width:16px}
-  .sample textarea{padding-inline:12px}
+  .sample textarea{padding:14px 12px;min-height:86px}
   .eyebrow{font-size:11px;margin-bottom:17px}
   h2{font-size:clamp(36px,9.1vw,50px)}
   .code .wrap>p{max-width:100%;margin-top:17px}

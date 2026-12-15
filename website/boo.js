@@ -1,46 +1,56 @@
 'use strict'
 
-// The two adjacent source cameras share one 3D point. Interpolate only
-// the calibration residual, then rotate that point around the neck.
-function referencePose(view, tilt = 0, orbit = 0) {
+// Adjacent camera pairs must agree on the angular velocity at the middle
+// portrait. Use the same cubic tangents for the joint and its calibration.
+function cameraWeights(index, f) {
+  const w = [0,0,0,0]
+  const h = f*(1-f)
+  const prev = Math.max(0,index-1), next = Math.min(3,index+2)
+  const rise = h*(1-f)/(index+1-prev), fall = h*f/(next-index)
+  w[index] = 1-ramp(0,1,f) + fall
+  w[index+1] = ramp(0,1,f) + rise
+  w[prev] -= rise
+  w[next] -= fall
+  return w
+}
+
+function referencePose(view, tilt = 0, orbit = 0, pitch = 0) {
   const index = Math.min(Math.floor(view), BooModel.views.length - 2)
   const a = BooModel.views[index], b = BooModel.views[index+1]
   const f = view - index
-  const yaw = a.yaw + (b.yaw-a.yaw)*f + orbit
-  const center = a.eye.map((v,i) => v+(b.eye[i]-v)*f)
-  const [x,y,z] = BooModel.pupil
-  const focus = [x*Math.cos(yaw)-z*Math.sin(yaw), y-232, x*Math.sin(yaw)+z*Math.cos(yaw)]
-  const pivot = angle => x*Math.cos(angle)-z*Math.sin(angle)
-  const shift = focus[0] - pivot(a.yaw)*(1-f) - pivot(b.yaw)*f
-  // Only the source cameras have samples of the studio at the fringes.
-  // Fade them over the first two pixels of travel to avoid a second outline.
+  const weights = cameraWeights(index,f)
+  const fit = value => BooModel.views.reduce((sum,v,i) => sum+value(v)*weights[i],0)
+  const yaw = fit(v => v.yaw) + orbit
+  const center = [fit(v => v.eye[0]),fit(v => v.eye[1])]
+  const [x,,z] = BooModel.pupil
+  const dx = x*Math.cos(yaw)-z*Math.sin(yaw) + fit(v => v.eye[0]-SIDE/2-x*Math.cos(v.yaw)+z*Math.sin(v.yaw))
+  const depth = x*Math.sin(yaw)+z*Math.cos(yaw)
+  const dy = (center[1]-232)*Math.cos(pitch)-depth*Math.sin(pitch)
+  const focus = [dx*Math.cos(tilt)-dy*Math.sin(tilt),dx*Math.sin(tilt)+dy*Math.cos(tilt)]
   const fringe = 1-ramp(0,.03,Math.min(f,1-f)+orbit)
-  return {index, a, b, f, yaw, orbit, center, shift, focus, tilt, fringe, macroMix:0}
+  return {index, a, b, f, yaw, pitch, orbit, center, weights, focus, tilt, fringe, macroMix:0}
 }
 
 function cameraPose(t) {
   const turn = ramp(.005, .255, t)
   const orbit = ramp(.385, .51, t)
-  const tilt = -.092 * Math.sin(turn * Math.PI) + .045 * ramp(.18, .35, t) - .15 * ramp(.38, .69, t)
-  const pose = referencePose(turn*2, tilt, (BooModel.gaze-BooModel.views[2].yaw)*orbit)
-  pose.turn = turn
-  pose.macroMix = ramp(.255, .355, t)
+  const bend = Math.sin(turn * Math.PI)
+  const tilt = -.074*bend + .036*ramp(.18,.35,t) - .11*ramp(.38,.69,t)
+  const pitch = .042*bend
+  const pose = referencePose(turn*2, tilt, (BooModel.gaze-BooModel.views[2].yaw)*orbit, pitch)
+  pose.macroMix = ramp(.255,.375,t)
   return pose
 }
 
-// Frame the portrait, then travel along the near eye's line of sight.
+// Zoom around the neck first. Bring the pupil to the center as the
+// camera approaches so the shoulders stay planted through the turn.
 function cameraFrame(t, size, span, pose) {
   const center = ramp(.12, .445, t)
   const radius = size * BooModel.iris / SIDE
-  const zoom = .44 * ramp(0, .37, t) + (Math.log(span * 1.54 / radius) - .44) * ramp(.16, .847, t)
-  const scale = Math.exp(zoom) * size / SIDE
-  // The near pupil passes through (205,172), (293,177) and (338,177)
-  // in the three source views. Follow one quadratic through all three.
-  const {turn, tilt} = pose
-  const dx = (turn-1)*(133-86*turn)
-  const dy = (turn-1)*(5-10*turn)
-  const x = 338*size/SIDE + (dx*Math.cos(tilt) - dy*Math.sin(tilt))*scale
-  const y = 177*size/SIDE + (dx*Math.sin(tilt) + dy*Math.cos(tilt))*scale
+  const zoom = .44*ramp(0,.37,t) + (Math.log(span*1.54/radius)-.44)*ramp(.16,.847,t)
+  const scale = Math.exp(zoom + .76*ramp(.445,.74,t)) * size/SIDE
+  const x = 338*size/SIDE + (pose.focus[0]+SIDE/2-338)*scale
+  const y = 177*size/SIDE + (pose.focus[1]+232-177)*scale
   return {x, y, center, scale}
 }
 
@@ -52,35 +62,48 @@ layout(location=2) in float joint;
 layout(location=3) in float layer;
 layout(location=4) in vec2 viewA;
 layout(location=5) in vec2 viewB;
-uniform vec2 center, offset, extent, roll;
-uniform vec4 angles;
-uniform float scale, fraction, shift;
+layout(location=6) in vec4 correctionX;
+layout(location=7) in vec4 correctionY;
+uniform vec2 center, offset, extent, focus;
+uniform vec4 weights, angles;
+uniform vec2 cameras;
+out vec2 incidence;
+uniform float scale;
 out vec3 n;
 out vec2 deltaA, deltaB;
 flat out int part;
+mat2 rotation(float a) {
+  return mat2(cos(a),sin(a),-sin(a),cos(a));
+}
 void main() {
   part = int(layer);
-  float a = angles.x*joint, b = angles.y*joint;
-  float yaw = angles.z*joint + angles.w*(1.-joint);
-  vec2 right = vec2(cos(yaw),-sin(yaw));
-  vec2 forward = vec2(sin(yaw),cos(yaw));
-  vec2 xy = mix(viewA,viewB,fraction)-center;
-  float depth = dot(point.xz,forward);
-  if (part != 5) {
-    vec2 baseline = mix(vec2(cos(a),-sin(a)),vec2(cos(b),-sin(b)),fraction);
-    xy.x += dot(point.xz,right-baseline) - shift;
-  } else depth = -650.;
-  deltaA = (viewA - center) - xy;
-  deltaB = (viewB - center) - xy;
-  xy = (offset + mat2(roll,vec2(-roll.y,roll.x))*xy*scale) / extent;
-  gl_Position = vec4(xy * vec2(2., -2.) + vec2(-1.,1.),-depth/800.,1.);
-  n = vec3(dot(normal.xz,right), normal.y, dot(normal.xz,forward));
+  mat2 yaw = rotation(mix(angles.w,angles.x,joint));
+  mat2 pitch = rotation(angles.y*joint);
+  mat2 roll = rotation(angles.z*joint);
+  vec3 p = point-vec3(0.,232.,0.);
+  p.xz = yaw*p.xz;
+  p.xy += vec2(dot(weights,correctionX),dot(weights,correctionY));
+  p.yz = pitch*p.yz;
+  p.xy = roll*p.xy-focus;
+  if (part == 5) p = vec3(point.xy-center,-650.);
+  deltaA = viewA-center-p.xy;
+  deltaB = viewB-center-p.xy;
+  vec2 xy = (offset + p.xy*scale)/extent;
+  gl_Position = vec4(xy*vec2(2.,-2.) + vec2(-1.,1.),-p.z/800.,1.);
+  // A glancing view stretches the feather barbs. Prefer the camera
+  // that saw this patch most directly as it rotated into the light.
+  incidence = sin(cameras*joint)*normal.x+cos(cameras*joint)*normal.z;
+  n = normal;
+  n.xz = yaw*n.xz;
+  n.yz = pitch*n.yz;
+  n.xy = roll*n.xy;
 }`
 
 const plumageFragment = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec3 n;
+in vec2 incidence;
 in vec2 deltaA, deltaB;
 uniform vec2 center, offset, extent, roll;
 uniform float scale, eyeWidth;
@@ -93,7 +116,7 @@ out vec4 frag;
 vec4 sampleView(vec2 uv, vec2 tile) {
   if (any(lessThan(uv,vec2(0.))) || any(greaterThanEqual(uv,vec2(627.)))) return vec4(0.);
   if (aligned) return texelFetch(portrait,ivec2(uv+tile),0);
-  return textureLod(portrait,(clamp(uv,vec2(.5),vec2(626.5))+tile)/1254.,0.);
+  return textureLod(portrait,(clamp(uv,vec2(.5),vec2(626.5))+tile)/1254.,max(0.,-log2(scale)));
 }
 // The close-ups use the plane tangent to the iris. All the triangles
 // around the socket share this projection, including the lid and brow.
@@ -120,7 +143,7 @@ void main() {
   }
   // The photographs already contain the light, shadow and feather barbs.
   vec2 pixel = vec2(gl_FragCoord.x,extent.y-gl_FragCoord.y);
-  vec2 p = mat2(roll.x,-roll.y,roll.y,roll.x)*(pixel-offset)/scale;
+  vec2 p = (pixel-offset)/scale;
   if (p.y+center.y+deltaA.y >= 627.) discard;
   vec4 a = sampleView(p+center+deltaA,tiles.xy);
   vec4 b = sampleView(p+center+deltaB,tiles.zw);
@@ -129,12 +152,16 @@ void main() {
     a.rgb *= fringe;
     b.rgb *= fringe;
   } else if (part != 2 && part != 4) {
-    float visibleA = (1.-f)*(1.-.995*a.a);
-    float visibleB = f*(1.-.995*b.a);
+    vec2 weight = .24+smoothstep(vec2(-.1),vec2(.78),incidence);
+    float visibleA = (1.-f)*(1.-.995*a.a)*weight.x;
+    float visibleB = f*(1.-.995*b.a)*weight.y;
     f = visibleB/(visibleA+visibleB);
   }
   vec3 c = mix(a.rgb,b.rgb,f);
-  if (detailed && macroMix > 0.) c = detail(c,vec2(p.x/eyeWidth,p.y));
+  if (detailed && macroMix > 0.) {
+    vec2 q = mat2(roll.x,-roll.y,roll.y,roll.x)*p;
+    c = detail(c,vec2(q.x/eyeWidth,q.y));
+  }
   frag = vec4(c,1.);
 }`
 
@@ -169,6 +196,10 @@ function createBird(canvas, photo, refresh) {
     gl.vertexAttribPointer(i,size,gl.FLOAT,false,BooModel.stride*4,offset)
     offset += 4*size
   }
+  for (let i = 0; i < 2; i++) {
+    gl.enableVertexAttribArray(6+i)
+    gl.vertexAttribPointer(6+i,4,gl.FLOAT,false,BooModel.stride*4,(16+4*i)*4)
+  }
   gl.enable(gl.DEPTH_TEST)
   gl.enable(gl.CULL_FACE)
   gl.frontFace(gl.CW)
@@ -181,8 +212,8 @@ function createBird(canvas, photo, refresh) {
     } else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
-    if (unit) gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, unit ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.uniform1i(uniform(name), unit)
   }
@@ -209,11 +240,13 @@ function createBird(canvas, photo, refresh) {
       const offset = 8 + 2*(pose.index+i)
       gl.vertexAttribPointer(4+i,2,gl.FLOAT,false,BooModel.stride*4,offset*4)
     }
-    gl.uniform4f(uniform('angles'),pose.a.yaw,pose.b.yaw,pose.yaw,pose.orbit)
+    gl.uniform4f(uniform('angles'),pose.yaw,pose.pitch,pose.tilt,pose.orbit)
+    gl.uniform2f(uniform('cameras'),pose.a.yaw,pose.b.yaw)
     gl.uniform4f(uniform('tiles'),...pose.a.tile,...pose.b.tile)
     gl.uniform2fv(uniform('center'),pose.center)
     gl.uniform2f(uniform('roll'),Math.cos(pose.tilt),Math.sin(pose.tilt))
-    gl.uniform1f(uniform('shift'),pose.shift)
+    gl.uniform2fv(uniform('focus'),pose.focus)
+    gl.uniform4fv(uniform('weights'),pose.weights)
     gl.uniform1f(uniform('fraction'),pose.f)
     gl.uniform1f(uniform('fringe'),pose.fringe)
     gl.uniform2f(uniform('offset'),x,y)
@@ -222,65 +255,10 @@ function createBird(canvas, photo, refresh) {
     gl.uniform1f(uniform('macroMix'),pose.macroMix)
     gl.uniform1f(uniform('eyeWidth'),Math.cos(pose.yaw-BooModel.gaze))
     gl.uniform1i(uniform('sculpt'),sculpt)
-    gl.uniform1i(uniform('aligned'),scale === 1 && !pose.tilt && !pose.orbit && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(pose.f))
+    gl.uniform1i(uniform('aligned'),scale === 1 && !pose.tilt && !pose.pitch && !pose.orbit && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(pose.f))
     const eye = mesh.parts.at(-1)
     const inside = Math.hypot(Math.max(w-x,x),Math.max(h-y,y)) < 32*scale
-    gl.drawElements(gl.TRIANGLES,inside ? eye.count : mesh.indices.length,gl.UNSIGNED_INT,inside ? eye.first*4 : 0)
-  }
-}
-
-function eyeLens(canvas, photo, refresh) {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  let stage = document.createElement('canvas')
-  let draw
-  function software() {
-    stage = document.createElement('canvas')
-    try {
-      draw = canvasBird(stage, photo, refresh)
-    } catch (error) {
-      console.warn('The browser blocked the model textures.', error)
-      draw = null
-    }
-    refresh()
-  }
-  try {
-    draw = createBird(stage, photo, refresh)
-    stage.addEventListener('webglcontextlost', software, {once:true})
-  } catch (error) {
-    console.warn('Drawing Boo without WebGL.', error)
-  }
-  if (!draw) software()
-  if (!draw) return null
-  return (t, width, height, x, y, scale, pose) => {
-    if (!draw) return
-    const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000 / (width * height)))
-    const w = Math.round(width * density), h = Math.round(height * density)
-    if (w !== canvas.width || h !== canvas.height) {
-      canvas.width = w
-      canvas.height = h
-    }
-    draw(pose, w, h, x*density, y*density, scale*density)
-    ctx.setTransform(1,0,0,1,0,0)
-    ctx.clearRect(0,0,w,h)
-    ctx.drawImage(stage,0,0)
-    ctx.setTransform(density,0,0,density,x*density,y*density)
-    const reach = BooModel.iris * scale * (98 / 241)
-    const flare = ramp(.46, .63, t) * (1 - ramp(.66, .78, t))
-    if (flare > 0) {
-      ctx.save()
-      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach * 1.65)
-      glow.addColorStop(0, '#ffe7a81a')
-      glow.addColorStop(.39, '#ffc4511a')
-      glow.addColorStop(.59, '#ffa2334a')
-      glow.addColorStop(.61, '#ffc96873')
-      glow.addColorStop(.68, '#f4af451a')
-      glow.addColorStop(1, 'transparent')
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.globalAlpha = flare
-      ctx.fillStyle = glow
-      ctx.fillRect(-width, -height, width * 2, height * 2)
-      ctx.restore()
-    }
+    const first = inside ? eye.first : pose.fringe && !sculpt ? 0 : mesh.parts[1].first
+    gl.drawElements(gl.TRIANGLES,mesh.indices.length-first,gl.UNSIGNED_INT,first*4)
   }
 }
