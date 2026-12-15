@@ -3677,6 +3677,93 @@ Physical power loss, the full ARM64 terminal and a real Mac and
 iPhone reconnect still need evidence. Measure the reopen and rollover
 costs separately before changing the log bound.
 
+### Terminal replies and private draft history in Slop, December 14
+
+Private `kern-port` commit `10a525269495fecf647e4ac7aac8a7641818f791`
+adds [Reply](../kern/terminal/README.md#reply-to-an-assistant-message)
+and per-pane undo and redo. Commit
+`eb156b7394b3f9446e4d77e1814738c4e43db911` adds the portable
+comparison and paired timing harness.
+
+Press Ctrl+E, select an assistant response and press Ctrl+P. The
+terminal prepends a Markdown quote and keeps the draft and attached
+files private. Ctrl+B then u or y undoes or redoes a draft edit.
+Ctrl+U and Ctrl+Y in the message list still operate on saved revisions.
+Both clients use the same Slop formatter and undo record format.
+The terminal uses 32-bit links for its bounded attachment indexes,
+freeing 8 MiB of static space. The saved file formats are unchanged.
+
+**Verification on strixy**
+
+* `P3_VERIFY_GUARDED=1 bin/guard kern/terminal/check --rust` passed
+  against published Slop `4c83209e9bba6ef741f9ebe375e2c32d550413ac`.
+  Rust terminal references regenerated exactly. On published Slop
+  `33fa048d776cda4f5275b6a565fa0a2b769ec5ca`, the same nine Linux
+  x86-64 programs matched byte for byte with both `slop` and its
+  original `kern` command. Compiler discovery and both core replays
+  passed. The later public `fa581e0` changes a search utility and
+  its evidence, leaving these compiler and Rune inputs unchanged.
+* The [focused checks](../kern/terminal/README.md#verify-reply-and-draft-history)
+  matched all 11 pinned Rust Reply histories and 86 desktop editor
+  states. One Backspace input retyped the base letter after grapheme
+  deletion to simulate the desktop's scalar deletion. Reducing the
+  excerpt limit from 600 to 599 broke the reference comparison.
+* The expanded checks rejected all 16 short reader replies, trailing
+  bytes, wrong IDs and versions, a failed reader and seven changed
+  sources. A disposable PTY preserved the attachment and prompt through
+  restart, undo, redo and countdown cancellation. One reviewed send to
+  a synthetic Claude child produced one ticket with the exact prompt.
+  The Reply and revision suites also passed against the local build
+  with the other workstreams' pending changes.
+* The portable Slop probe matched 30 text and selection states in pane
+  four on Linux x86-64 and emulated ARM64, using both compiler names.
+  It excludes store access and key dispatch. A full ARM64 terminal
+  build stopped at Rewind with compiler error E09 on file changes.
+* On Slop `33fa048`, the live Rune hard-break replay used
+  `python3 -B -m rune.rtl_nav.test_hard --rust18 BIDI_HIT VISUAL`
+  with freshly linked probes for `30b9bd61eef04f10d510a97c65446ed38aa895b8`.
+  Both Linux targets matched 441 layouts, 8,106 caret positions,
+  68,577 hits, 49,431 selections and 315,534 keyboard transitions
+  per profile. Profile 17 used frozen expectations.
+
+**Latency**
+
+The [full results](terminal-reply-timings.kn) cover builds `a396459`
+and `10a5252` with four runs each. The timer includes the request,
+private save and decoded 120 by 22 frame. It excludes display painting.
+With the message list open, median Reply took 2.4675 ms for a 64-byte
+source and 34.9455 ms for 2 MiB. In the initial sequential runs,
+typing was slower in all four cases. The last two runs with undo
+showed large delays. The cause is unknown. For a single key in a
+64-byte draft, the median went from 1.1885 to 1.5805 ms and the
+median of the four p95 values went from 1.577 to 8.718 ms.
+
+The second pass alternated which build received each input first.
+All 1,600 measured frame pairs matched, as did the saved drafts and
+selections after each block. The table shows medians across four runs
+in milliseconds. The last column uses paired differences within each
+run. Negative values favor the build with undo.
+
+| Initial bytes | Keys per packet | Before | With undo | Paired change |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 1 | 1.415 | 1.3755 | -0.0185 |
+| 64 | 256 | 1.9195 | 1.8835 | +0.015 |
+| 65536 | 1 | 3.287 | 3.3565 | +0.0045 |
+| 65536 | 256 | 3.8225 | 3.746 | -0.0305 |
+
+These results show no consistent speed advantage. The terminal
+executable grew by 14,232 bytes and the picker by 2,288 bytes.
+The other seven programs matched the baseline.
+
+A1-T4, B3 and G13 parity remain partial. History is local to each
+open composer, limited to 128 steps and 1 MiB of changed text.
+The inventory records 38,664 Slop and 6,017 Python host lines.
+The goal audit still has four verified, 37 partial and one stale
+top-level check. Overall completion remains unknown. Repeat the full
+terminal run when a published ARM64 compiler supports the required
+file operations. Measure long-response revalidation separately and
+compare the same workflow with the other clients before ranking it.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
