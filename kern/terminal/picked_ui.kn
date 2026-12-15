@@ -1,9 +1,9 @@
-  proc picked_line(i) {
+  proc picked_line(i,base) {
     let at=picked_rows[i];
     let a=load32(picked_data,at);
     let b=load32(picked_data,at+4);
     if page_n>0 { page_text[page_n]=10; page_n=page_n+1; }
-    page_n=putnum(page_text,page_n,i+1);
+    page_n=putnum(page_text,page_n,base+i+1);
     page_n=put(page_text,page_n,". ");
     copybytes(page_text,len(page_text)-a,picked_data,at+12,a);
     escape_tail(a);
@@ -24,10 +24,10 @@
     if sending==1 && delivery[active]==1 && following[active]==1 { pause_queue(active); }
     preserve();
     if blocked==1 { return 0; }
-    if picked_present(active)==0 {
-      file_check=1; snapshot(0); file_check=0;
-      if file_receipt!= -1 { notice=45; return 0; }
-    }
+    file_check=1; snapshot(0); file_check=0;
+    picked_saved=0;
+    if file_receipt== -2 && picked_present(active)==0 { notice=43; return 0; }
+    if file_receipt>=0 { picked_saved=arch_count; }
     if picked_query(0,0)==0 { notice=44; return 0; }
     picking=7; picked_n=0; picked_index=0; picked_drop=0;
     picked_notice=0; review_width=0; review_height=0;
@@ -100,6 +100,7 @@
     if picked_notice==4 { return put(page_text,0,"Invalid path. Ctrl+U clears it"); }
     if picked_notice==3 { return put(page_text,0,"File unavailable, too large or list changed. Reopen to check"); }
     if picked_drop>0 { return put(page_text,0,"Remove the selected private copy? The original stays on disk."); }
+    if load32(picked_data,8)==1 && picked_bound>0 { return put(page_text,0,"Retry changed. Remove the added copies to continue."); }
     if load32(picked_data,8)==1 { return put(page_text,0,"Already sent. Remove the private copies to continue."); }
     if picked_notice==1 { return put(page_text,0,"File attached. Add another or press Esc to return."); }
     if picked_notice==2 { return put(page_text,0,"Attachment removed. Original file unchanged."); }
@@ -115,15 +116,19 @@
     if screen_w!=review_width || screen_h!=review_height {
       review_width=screen_w; review_height=screen_h; review_top=0;
     }
-    used=putnum(frame,put(frame,used,"Attach file   Thread "),ids[active]);
-    used=putnum(frame,put(frame,used,"   Attached "),picked_count);
+    page_n=putnum(page_text,put(page_text,0,"Attach file   Thread "),ids[active]);
+    if picked_saved>0 {
+      page_n=putnum(page_text,put(page_text,page_n,"   Saved "),picked_saved);
+      page_n=putnum(page_text,put(page_text,page_n,"   Added "),picked_count);
+    } else { page_n=putnum(page_text,put(page_text,page_n,"   Attached "),picked_count); }
+    clipped(0,page_n,screen_w-1);
     move_to(0,1,2); clipped(0,picked_hint(),screen_w-1);
     page_n=put(page_text,0,"Path   ");
     if picked_n>0 {
       copybytes(page_text,len(page_text)-picked_n,picked_input,0,picked_n);
       escape_tail(picked_n);
     }
-    if picked_count>0 { picked_line(picked_index); }
+    if picked_count>0 { picked_line(picked_index,picked_saved); }
     wrap_lines(screen_w-3);
     review_total=rows_n;
     review_rows(3);

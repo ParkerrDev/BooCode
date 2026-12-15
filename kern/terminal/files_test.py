@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 from statistics import median
+from struct import pack
 from tempfile import TemporaryDirectory
 from time import monotonic, perf_counter_ns, sleep
 from types import SimpleNamespace
@@ -12,8 +13,9 @@ import sys
 import delivery_test as d
 from catalog_test import visible
 from compare import END, ORACLE, QUIT
-from forms.storage import decode
-from editor_test import editor, image, saved, terminal
+from forms.storage import decode, encode
+from forms.table import Table
+from editor_test import editor, identity, image, saved, terminal
 from fork_test import RETRY, choose, fixture
 from launch_test import ENTER, ESC, replace
 from retry_test import pending, prepare
@@ -117,6 +119,209 @@ else:
 """)
     script.chmod(0o700)
     return script
+
+
+def append_fixture(root, profile="Claude", label="mixed"):
+    store, private = fixture(root, label, False)
+    replace(store, "attachments", rows())
+    if profile != "Claude":
+        current = d.rows(store, "threads")
+        replace(store, "threads", [(*r[:4], profile, *r[5:]) if r[0] == 62 else r for r in current])
+    prompt, manifest = json.loads((ORACLE / "files.out").read_text().splitlines()[2])
+    claim = retry(store, private, 201, prompt, profile)
+    folder = root / f"{label}-project"
+    with window(d.CLI, "--edit", private, store) as w:
+        w.screen()
+        page = visible(w.screen(b"\x06", marker=b"Attach file"))
+        assert "Attach file" in page and "Saved 10" in page, page[-550:]
+        for i, file in enumerate(manifest[10:], 1):
+            path = folder / file["name"]
+            path.write_bytes(bytes.fromhex(file["hex"]))
+            w.screen(d.paste(path.name.encode()), marker=b"Enter attach")
+            page = visible(w.screen(ENTER, marker=b"File attached"))
+            assert f"Added {i}" in page, page
+            path.unlink()
+        w.screen(ESC, marker=b"^F Attached")
+        w.finish(0, QUIT)
+    path, = private.glob("*.files.63.ktb")
+    extra = decode(path.read_bytes()).rows
+    assert len(extra) == 2 and all(r[10].encode() == claim for r in extra)
+    assert [r[6] for r in extra] == [b"new copy", b"GIF89a!"]
+    no_tickets(store)
+    d.command(store, "compact")
+    return store, private, folder, path, claim, prompt, manifest
+
+
+def appended(root, profile):
+    store, private, folder, path, _, prompt, manifest = append_fixture(root, profile, "add-" + profile)
+    before = path.read_bytes()
+    args = d.args(store, private, child=child(root), profile=profile)
+    with window(d.CLI, *args) as w:
+        w.screen()
+        page = visible(w.screen(d.SEND, resize=(32, 120), marker=b"Enter send with files"))
+        assert "Files 12" in page and "Saved files" in page and "Added files" in page, page
+        assert page.index("2. archive") < page.index("11. archive") < page.index("12. chart.gif")
+        if profile == "Claude":
+            w.screen(ENTER, marker=b"Sending in")
+            w.screen(d.STOP, marker=b"Cancelled")
+            assert path.read_bytes() == before and not (folder / "seen").exists()
+            no_tickets(store)
+            w.screen(d.SEND, resize=(9, 56), marker=b"review the rest")
+            w.screen(ENTER, marker=b"review the rest")
+            w.screen(END, marker=b"Enter send with files")
+        w.screen(ENTER, marker=b"Sending in")
+        d.wait(w, b"Completed")
+        assert not path.exists()
+        w.finish(0, QUIT)
+    (text, copies), = map(json.loads, (folder / "seen").read_text().splitlines())
+    assert text.split("\n\nAttached files")[0] == prompt
+    assert [dict(f, path=Path(f["path"]).name) for f in copies] == manifest
+    assert not any(Path(f["path"]).parent.exists() for f in copies)
+    d.command(store, "compact")
+    user, = [r[0] for r in d.rows(store, "messages") if r[1] == 63 and r[2] == "user"]
+    source = rows()
+    expected = [*source, *decode(before).rows]
+    assert decode((store / "attachments.ktb").read_bytes()).rows == tuple(source + [
+        (i + len(source), user, *r[2:7]) for i, r in enumerate(expected, 1)])
+    assert len(d.rows(store, "send_tickets")) == 1
+    print(f"files: {profile} combined Rust manifest, duplicate basename, restart and compacted history")
+
+
+def reject(store, *args, data):
+    result = subprocess.run([d.BIN / "store", store, *map(str, args)], input=data,
+                            capture_output=True, timeout=10)
+    assert result.returncode == 2 and not result.stdout and result.stderr, args
+
+
+def append_transaction(root):
+    store, private, folder, path, token, _, _ = append_fixture(root, label="mixed-ticket")
+    raw = path.read_bytes()
+    table = decode(raw)
+    scope = ("pick-files", 63, 3, 1, identity(store))
+    meta = d.command(store, *scope, data=pack("<III", len(raw), 0, 0) + bytes(64) + raw)
+    assert meta[-96:] == token and b"new copy" not in meta
+    claim = b"\x01" + meta[12:76] + raw
+    route = ("send-picked", 63, "Claude")
+    assert d.command(store, *route, data=claim) != d.command(store, "send-files", 63, "Claude", data=token)
+    reject(store, *route, 3, 2, data=claim)
+    reject(store, "pick-review", *scope[1:], data=raw)
+    reject(store, "pick-saved", *scope[1:], data=raw)
+    first, second = table.rows
+    for changed in ((second, first), (first, (*second[:-1], "a" * 96)),
+                    (first, (*second[:-1], None)), (first, (*second[:9], 2, second[10]))):
+        reject(store, *route, data=claim[:65] + encode(Table(table.columns, changed)))
+    plain = encode(Table(table.columns[:-1], tuple(row[:-1] for row in table.rows)))
+    reject(store, *route, data=claim[:65] + plain)
+    launch, probe = packets(store, private, claim, verb="send-picked")
+    log = store / "log.ktl"
+    before = log.read_bytes()
+    initial_files = d.command(store, "table", "attachments", 1)
+    with TemporaryDirectory(dir="/var/tmp", prefix="p3-files-") as work:
+        stage = Path(work) / "picked.ktb"
+        cmd = ("watch-picked", 63, "Claude", work)
+        stage.write_bytes(raw)
+        stage.chmod(0o600)
+        reject(store, "watch-files", 63, "Claude", work, data=launch)
+        reject(store, "watch-release", 63, "Claude", data=launch)
+        replace_body(store)
+        reject(store, *cmd, data=launch)
+        replace(store, "attachments", rows())
+        prior = d.rows(store, "retry_receipts")
+        replacement = "0123456789abcdef" * 2 + token[32:].decode()
+        replace(store, "retry_receipts", [(*prior[0][:3], replacement)])
+        reject(store, *cmd, data=launch)
+        # Even changing the receipt in both places cannot reuse the reviewed ticket.
+        stage.write_bytes(raw.replace(token, replacement.encode()))
+        reject(store, *cmd, data=launch)
+        replace(store, "retry_receipts", prior)
+        stage.write_bytes(raw.replace(b"new copy", b"replaced"))
+        reject(store, *cmd, data=launch)
+        assert log.read_bytes() == before and list(Path(work).iterdir()) == [stage]
+        stage.write_bytes(raw)
+        result = d.command(store, *cmd, data=launch)
+        assert not stage.exists() and (Path(work) / "file-10.txt").read_bytes() == b"new copy"
+        assert (Path(work) / "file-1.bin").read_bytes() == FILES[1][2]
+        reject(store, *cmd, data=launch)
+    saved_log = log.read_bytes()
+    assert saved_log.startswith(before)
+    for n in (1, 4, 12, 13, len(saved_log) - len(before) - 1):
+        log.write_bytes(saved_log[:len(before) + n])
+        no_tickets(store)
+        assert d.command(store, "table", "attachments", 1) == initial_files
+    log.write_bytes(saved_log)
+    d.command(store, "compact")
+    assert d.command(store, "send-resolve", 63, data=probe)[64:96] == result[:32]
+    assert len(decode((store / "attachments.ktb").read_bytes()).rows) == 22
+    reject(store, *route, data=claim)
+    assert path.read_bytes() == raw and not (folder / "seen").exists()
+    print("files: retry route, swapped proof, slots, changed staging, five torn commits and lost acknowledgement")
+
+
+def append_stale(root):
+    store, private, folder, path, token, prompt, _ = append_fixture(root, label="mixed-stale")
+    raw = path.read_bytes()
+    before = (store / "log.ktl").read_bytes()
+    with window(d.CLI, *d.args(store, private, child=child(root))) as w:
+        w.screen()
+        review = b"Enter send with files"
+        w.screen(d.SEND, resize=(30, 100), marker=review)
+        path.write_bytes(raw.replace(b"new copy", b"replaced"))
+        w.screen(ENTER, marker=b"Check attachments")
+        path.write_bytes(raw)
+        w.screen(d.SEND, marker=review)
+        replace_body(store)
+        w.screen(ENTER, marker=b"Retry files changed")
+        replace(store, "attachments", rows())
+        w.screen(d.SEND, marker=review)
+        prior = d.rows(store, "retry_receipts")
+        replace(store, "retry_receipts", [])
+        w.screen(ENTER, marker=b"Check attachments")
+        w.screen(d.SEND, marker=b"Check attachments")
+        replace(store, "retry_receipts", prior)
+        w.screen(d.SEND, marker=review)
+        w.screen(ENTER, marker=b"Sending in")
+        path.write_bytes(raw.replace(b"new copy", b"replaced"))
+        d.wait(w, b"Blocked by change")
+        path.write_bytes(raw)
+        assert token in raw
+        w.screen(b"\x06", marker=b"Added 2")
+        for count in (1, 0):
+            w.screen(b"\x04", marker=b"Enter remove")
+            page = visible(w.screen(ENTER, marker=b"Attachment removed"))
+            assert f"Added {count}" in page and "Saved 10" in page
+        assert not path.exists()
+        w.screen(ESC, marker=b"^Q quit")
+        page = visible(w.screen(d.SEND, marker=review))
+        assert "Files 10" in page and "Review archived files" in page and "chart.gif" not in page
+        w.finish(0, QUIT)
+    assert saved(private, store)[63][-1] == prompt and not (folder / "seen").exists()
+    assert (store / "log.ktl").read_bytes() == before
+    no_tickets(store)
+    print("files: changed archive, additions, receipt and countdown refused, removal restored saved list")
+
+
+def append_bounds(root):
+    for name, items, body, valid in (
+            ("hundred", FILES[:1] * 99, b"one", True),
+            ("full", FILES[:1] * 100, b"one", False),
+            ("big", [("large", "text/plain", b"a" * 1048576, "txt")], b"b" * 15728641, False)):
+        store, private = fixture(root, name, False)
+        replace(store, "attachments", rows(items=items))
+        claim = retry(store, private)
+        src = root / (name + "-project") / "new.txt"
+        src.write_bytes(body)
+        adapter = terminal.Picks(private, store, identity(store))
+        try:
+            data = adapter.change(1, 63, 3, 0, bytes(64), b"new.txt")
+        except subprocess.CalledProcessError as e:
+            reason = b"retry too large" if name == "big" else b"attach up to 100 files"
+            assert not valid and e.returncode == 2 and reason in e.stderr, e.stderr
+            assert not adapter.path(1, 63).exists()
+        else:
+            assert valid and data[-96:] == claim and len(decode(adapter.path(1, 63).read_bytes()).rows) == 1
+            d.command(store, "send-picked", 63, "Claude", data=b"\x01"+data[12:76]+adapter.path(1, 63).read_bytes())
+        no_tickets(store)
+    print("files: combined 100 accepted, 101 and over 16 MiB refused")
 
 
 def delivery(root, index, profile="Claude"):
@@ -358,6 +563,46 @@ def cancelled(root):
     print("files: multi-chunk copy, stop after acceptance, cleanup and independent new draft")
 
 
+def measure_additions(root):
+    # Measure a listing with the ten originals in the store and only
+    # the new item in the private table. Exclude selection and staging.
+    import tracemalloc
+    if tracemalloc.is_tracing():
+        raise RuntimeError("Run without an existing allocation trace")
+    store, private = fixture(root, "measure-added", False)
+    replace(store, "attachments", rows())
+    receipt = retry(store, private)
+    host = terminal.Picks(private, store, identity(store))
+    file = root / "measure-added-project" / "extra"
+    for size in (0, 4096, 1048576, 10485760):
+        file.write_bytes(b"z" * size)
+        expected = host.change(1, 63, 3, 0, bytes(64), b"extra")
+        file.unlink()
+        assert expected[-96:] == receipt
+        times, peaks = [], []
+        for i in range(11):
+            start = perf_counter_ns()
+            result = host.change(1, 63, 3, 0, bytes(64), b"")
+            stop = perf_counter_ns()
+            assert result == expected
+            if i >= 2:
+                times.append((stop - start) / 1e6)
+        for _ in range(5):
+            tracemalloc.start()
+            try:
+                result = host.change(1, 63, 3, 0, bytes(64), b"")
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            assert result == expected
+            peaks.append(peak)
+        print(size, "listing ms", *(round(x, 3) for x in (min(times), median(times), max(times))))
+        print(size, "peak bytes", min(peaks), median(peaks), max(peaks))
+        host.change(1, 63, 3, 1, expected[12:76], b"")
+        assert not host.path(1, 63).exists()
+    no_tickets(store)
+
+
 def measure(root):
     for size in (0, 4096, 131073, 1048576):
         previews, confirms, targets = [], [], []
@@ -392,11 +637,24 @@ def main(work):
     root = work / "file-cases"
     root.mkdir()
     setup_cli(root)
+    if sys.argv[2:] == ["--measure-additions"]:
+        return measure_additions(root)
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
+    if sys.argv[2:] == ["--append"]:
+        return appended(root, "Claude")
+    if sys.argv[2:] == ["--combined"]:
+        append_transaction(root)
+        append_stale(root)
+        return append_bounds(root)
     transactions(root)
+    append_transaction(root)
     if sys.argv[2:] == ["--transactions"]:
         return
+    append_stale(root)
+    append_bounds(root)
+    for profile in ("Claude", "Codex", "Grok", "OpenCode"):
+        appended(root, profile)
     cancelled(root)
     for profile in ("Codex", "Grok", "OpenCode"):
         delivery(root, 0, profile)

@@ -23,6 +23,8 @@ task {
   buf picked_path[4352];
   var picked_n;
   var picked_count;
+  var picked_bound;
+  var picked_saved;
   var picked_index;
   var picked_drop;
   var picked_notice;

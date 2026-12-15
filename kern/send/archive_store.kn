@@ -1,5 +1,6 @@
   var arch_mode;
   var arch_table;
+  var arch_prefix;
   var arch_root;
   buf arch_path[256];
   buf arch_claim[97];
@@ -63,6 +64,11 @@
     return n;
   }
 
+  proc arch_source(i) {
+    if i<arch_prefix { return pick_shared; }
+    return arch_table;
+  }
+
   proc arch_stage(prompt) {
     arch_root=arch_directory();
     let owner_=info[2];
@@ -78,7 +84,8 @@
     var i=0;
     while i<arch_count {
       let r=arch_rows[i];
-      let data_=cell(arch_table,6,r);
+      let src=arch_source(i);
+      let data_=cell(src,6,r);
       let end=arch_filename(i);
       try let fd=create(arch_path,end,2,384) else { fail("send: cannot stage file"); }
       try meta(arch_path,end,0,info) else { fail("send: cannot verify file"); }
@@ -89,8 +96,8 @@
       tx_integer(prompt);
       var c=2;
       while c<=6 {
-        let a=cell(arch_table,c,r);
-        tx_cell(col_tag[tab_first[arch_table]+c],cv[a],cl[a]);
+        let a=cell(src,c,r);
+        tx_cell(col_tag[tab_first[src]+c],cv[a],cl[a]);
         c=c+1;
       }
       i=i+1;
@@ -102,11 +109,12 @@
     var i=0;
     while i<arch_count {
       let r=arch_rows[i];
-      let name=cell(arch_table,3,r);
-      let mime=cell(arch_table,4,r);
+      let src=arch_source(i);
+      let name=cell(src,3,r);
+      let mime=cell(src,4,r);
       let end=arch_filename(i);
       store32(head,0,cl[name]); store32(head,4,cl[mime]);
-      store32(head,8,end); store32(head,12,integer_at(arch_table,5,r));
+      store32(head,8,end); store32(head,12,integer_at(src,5,r));
       write(1,head,0,16);
       write(1,arena,cv[name],cl[name]);
       write(1,arena,cv[mime],cl[mime]);

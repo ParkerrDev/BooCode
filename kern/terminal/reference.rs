@@ -514,13 +514,22 @@ print(json.dumps(files, sort_keys=True))"#;
         let manifest: serde_json::Value = serde_json::from_str(&answer.body)?;
         serde_json::to_writer(&mut *direct, &("first prompt", manifest))?;
         writeln!(direct)?;
-        for (message, edit) in [
-            (messages.first(), Some("resend π")),
-            (messages.last(), None),
+        for (message, edit, append) in [
+            (messages.first(), Some("resend π"), false),
+            (messages.last(), None, false),
+            (messages.first(), Some("one more example"), true),
         ] {
-            let fork =
+            let mut fork =
                 store.branch(message.context("missing original")?.id, Some(0), edit, true)?;
             let text = fork.prompt.context("missing prompt")?;
+            if append {
+                for (name, content) in [("archive", "new copy"), ("chart.gif", "GIF89a!")] {
+                    let path = home.join(name);
+                    std::fs::write(&path, content)?;
+                    fork.files.push(store.stage_file(&path)?);
+                    std::fs::remove_file(path)?;
+                }
+            }
             run(fork.thread, &text, &fork.files)?;
             let answers = store.messages(fork.thread)?;
             let result = &answers.last().context("missing file answer")?.body;

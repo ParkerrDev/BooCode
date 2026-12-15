@@ -198,6 +198,12 @@ Ctrl+S. Review the text and file list before opening the new branch.
 The terminal uses the copies already stored with the original prompt.
 Moving or deleting the original disk files has no effect.
 
+Use **Ctrl+F** in the new draft to attach more files. The header shows
+how many files came from the saved message and how many you added.
+Up and Down select an addition. Ctrl+D and a separate Enter remove
+that private copy. The saved files stay on the original message.
+Removing all additions restores the original list for this retry.
+
 Edit the new draft as usual. With delivery enabled, Ctrl+S shows the
 provider, destination, prompt, filenames, types and sizes. Use PgDn
 or End to reach the last page. Press Enter separately to start the
@@ -206,21 +212,22 @@ countdown. Reopening a draft requires a fresh review. Only the first
 turn on that branch carries the reviewed files. A failure after the
 store accepted the turn still counts. Retry that saved prompt if needed.
 
-The [receipt](../store/README.md#terminal-retry-receipts) links these
-files to the new branch. The private session stores the text. It never
-copies the file bodies. In a disputed recovery, Ctrl+K exports only the
-text. A changed archive can block delivery. Keep the original store
+The review shows **Saved files** first and **Added files** second.
+Repeated names keep separate numbers. Only additions have a private
+[file table](../watch/README.md#add-files-to-a-retry) in this slot.
+The [receipt](../store/README.md#terminal-retry-receipts) links both
+lists to the new branch. The session record stores text. In a
+disputed recovery, Ctrl+K exports only the text. A changed archive can block delivery. Keep the original store
 and review its attachments before starting another retry.
 
-Limits apply to all four built-in providers. Use up to 100 archived
-files with local bytes, original lowercase hexadecimal source tokens
+Limits apply to all four built-in providers. Use up to 100 files
+across both lists with local bytes, original lowercase hexadecimal source tokens
 and valid UTF-8 basenames. Images can use up to 10 MiB each. All files,
 prompt, ticket and row data must fit one 16 MiB log frame. Release can
 fail before launch when the frame or store is full. The terminal
 refuses a retry containing unavailable files. Rust skips some unavailable
-rows. Changing files on an archived retry and cross-device restoration
-remain open. The
-[watcher](../watch/README.md#reviewed-retry-files) describes staging
+rows. Removing saved files from the retry and cross-device restoration
+remain open. The [watcher](../watch/README.md#reviewed-retry-files) describes staging
 and cleanup after interruption.
 
 ### Recover an interrupted retry
@@ -277,7 +284,7 @@ bin/guard python3 -B kern/terminal/files_test.py "$work" --measure
 bin/guard python3 -B kern/terminal/picked_test.py "$work" --measure
 ```
 
-The [file replay](files_test.py) compares both Rust retry manifests,
+The [file replay](files_test.py) compares three Rust retry manifests,
 including the file contents and synthetic basenames. It checks all
 four offline launch formats, stale data, interrupted confirmations,
 permissions and cleanup. Its timer measures preview, confirmation and
@@ -596,8 +603,8 @@ never restores a countdown or sends a draft on reopen.
 
 Selection stays on the original thread during a provider handoff.
 The new thread needs its own files.
-[Archived retries](#retry-with-archived-files) keep their original
-set and cannot take extra files.
+On an [archived retry](#retry-with-archived-files), Ctrl+F adds files
+after the original set. Review both groups before confirming.
 
 The [replay](picked_test.py) uses disposable PTYs with the four
 built-in provider formats. It compares the [Rust direct

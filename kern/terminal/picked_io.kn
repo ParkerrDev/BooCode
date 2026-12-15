@@ -49,7 +49,11 @@
       picked_rows[i]=at;
       i=i+1; at=at+12+a+b;
     }
-    if at!=total_ { fail("terminal: extra file data"); }
+    picked_bound=0;
+    if count>0 && at+96==total_ { picked_bound=at; }
+    else {
+      if at!=total_ { fail("terminal: extra file data"); }
+    }
     copybytes(picked_data,0,picked_reply,0,total_);
     picked_count=count;
     return 1;

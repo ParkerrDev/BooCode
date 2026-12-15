@@ -179,8 +179,16 @@
     if job_phase[p]>=4 || queue_n[p]>0 || following[p]==1 { follow=1; }
     if approved==2 || picked_present(p)==1 {
       if job_phase[p]==4 || (approved==2 && picked_follow!=follow) { notice=46; return 0; }
-      if file_receipt!= -1 || approved==1 || picked_query(0,0)==0 || picked_count<1 ||
+      if file_receipt== -2 || approved==1 { notice=43; return 0; }
+      if picked_query(0,0)==0 || picked_count<1 ||
          load32(picked_data,8)!=0 { notice=44; return 0; }
+      if file_receipt>=0 {
+        if job_phase[p]!=0 || follow==1 { notice=7; return 0; }
+        if picked_bound==0 || arch_count+picked_count>100 ||
+           cmpbytes(picked_data,picked_bound,arena,cv[file_receipt],96)!=0 {
+          notice=43; return 0;
+        }
+      } else { if picked_bound!=0 { notice=43; return 0; } }
       if approved==0 {
         copybytes(file_token,0,picked_data,12,64);
         picked_follow=follow; picked_review=1; review_width=0; review_height=0; picking=6;
@@ -190,7 +198,7 @@
     }
     if file_receipt== -2 || (approved==1 && (file_receipt<0 ||
        cmpbytes(file_token,0,arena,cv[file_receipt],96)!=0)) { notice=43; return 0; }
-    if file_receipt>=0 {
+    if file_receipt>=0 && approved!=2 {
       if job_phase[p]!=0 || queue_n[p]>0 || following[p]==1 { notice=7; return 0; }
       if approved==0 {
         picked_review=0;

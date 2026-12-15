@@ -64,7 +64,7 @@
     if queue_files[p]>0 {
       inspect_list=1;
       if picked_response()==1 {
-        if picked_count!=queue_files[p] || load32(picked_data,8)!=0 {
+        if picked_bound!=0 || picked_count!=queue_files[p] || load32(picked_data,8)!=0 {
           fail("terminal: invalid reviewed files");
         }
       }

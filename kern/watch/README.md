@@ -97,6 +97,27 @@ POSIX adapter can leave its private directory on disk. Check that
 the watcher has stopped before removing a known leftover. The
 adapter never scans or removes directories belonging to other turns.
 
+### Add files to a retry
+
+For a retry with additions, the terminal uses `send-picked` and
+`watch-picked`. The private table holds just the additions. Each row
+has an eleventh text column named `retry` containing the exact 96-byte
+receipt. The list response includes that receipt once, after the file
+metadata and within its stated length. The ordinary ten-column format
+is unchanged.
+
+The selection digest covers `retry-additions-v1`, the receipt and the
+ordinary digest of the additions. The store resolves the original
+message and verifies its ordered bytes under the same lock as the
+added files. The watcher stages the saved files first. It commits both
+groups with the new prompt, preserving the original rows. Duplicate
+basenames have separate numbered paths.
+
+Changed or consumed receipts block release. Stale additions can be
+removed locally. The combined selection cannot be queued or accepted
+as a standalone list. Both groups count toward the 100-file and
+16 MiB limits. The transaction also needs space for its metadata.
+
 ## Newly selected files
 
 `store DIR pick-root THREAD PROJECT SLOT WORKSPACE` returns the

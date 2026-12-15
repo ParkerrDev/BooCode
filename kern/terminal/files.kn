@@ -1,6 +1,6 @@
   # Both views use the frozen rows for the current snapshot. Escape all
   # filenames before wrapping so controls and direction marks stay visible.
-  proc file_rows() {
+  proc archived_lines() {
     var i=0;
     while i<arch_count {
       let r=arch_rows[i];
@@ -14,6 +14,11 @@
       page_n=put(page_text,page_n," bytes");
       i=i+1;
     }
+    return 0;
+  }
+
+  proc file_rows() {
+    archived_lines();
     wrap_lines(screen_w-3);
     review_total=rows_n;
     return 0;
@@ -68,7 +73,7 @@
       var i=0;
       var bytes_=0;
       while i<picked_count {
-        picked_line(i);
+        picked_line(i,0);
         bytes_=bytes_+load32(picked_data,picked_rows[i]+8);
         i=i+1;
       }
@@ -103,17 +108,21 @@
     if screen_w<56 || screen_h<9 {
       return clipped(0,put(page_text,0,"Resize to 56x9 or Esc to cancel"),screen_w-1);
     }
-    if picked_review==1 {
+    if picked_review==0 { used=put(frame,used,"Review archived files"); }
+    if picked_review==1 && picked_bound>0 { used=put(frame,used,"Review retry files"); }
+    if picked_review==1 && picked_bound==0 {
       if picked_follow==1 { used=put(frame,used,"Review follow-up files"); }
       else { used=put(frame,used,"Review attached files"); }
     }
-    else { used=put(frame,used,"Review archived files"); }
     move_to(0,1,2);
     page_n=putnum(page_text,put(page_text,0,"Thread "),ids[active]);
     page_n=put(page_text,page_n,"   ");
     piece(cell(thread_table,4,lookup(thread_table,ids[active])));
     var count=arch_count;
-    if picked_review==1 { count=picked_count; }
+    if picked_review==1 {
+      count=picked_count;
+      if picked_bound>0 { count=count+arch_count; }
+    }
     page_n=putnum(page_text,put(page_text,page_n,"   Files "),count);
     clipped(0,page_n,screen_w-1);
     move_to(0,2,0);
@@ -124,7 +133,15 @@
     page_text[page_n]=10; page_n=page_n+1;
     if picked_review==1 {
       var i=0;
-      while i<picked_count { picked_line(i); i=i+1; }
+      var base=0;
+      if picked_bound>0 {
+        page_n=put(page_text,page_n,"Saved files");
+        archived_lines();
+        page_text[page_n]=10;
+        page_n=put(page_text,page_n+1,"Added files");
+        base=arch_count;
+      }
+      while i<picked_count { picked_line(i,base); i=i+1; }
       wrap_lines(screen_w-3);
       review_total=rows_n;
     } else { file_rows(); }
