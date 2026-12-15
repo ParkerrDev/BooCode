@@ -1,12 +1,11 @@
 <a id="pbraincode-verification-record"></a>
 
-# P3 Code verification record
+# BooCode verification record
 
 Earlier entries use the product and command names from the tested builds.
-[Slop](../kern/README.md) was called Kern. The private port keeps the
-`kern-port` branch and `kern/` directory.
-
-The [goal](goal.md) targets master. The initial checkout is `9e51313`.
+The [Rust goal](goal.md) continues on `rust-branch`. The [Slop port](../kern/README.md)
+has a separate owner and branch, `slop-branch`. Both start at `ab312aa`
+on the private remote. The original checkout was `9e51313`.
 The [completion rule](goal.md#completion-rule) targets 100% with a minimum
 of 99.5% overall and in each category. Completion is currently unknown
 while the workflow inventory is being reconciled.
@@ -17,6 +16,38 @@ As of December 14 the tables below list 42 top-level checks. After
 checking the recorded inputs, `bin/goal` counts four verified, 37 partial
 and one stale. The tables group many workflows together. They do not
 measure a percentage of effort.
+
+## Rust desktop Usage and the website, December 15
+
+The desktop in `d375bc6` switches between Cost, Tokens and Limits with
+C, T and L. On Cost and Tokens, Ctrl+Shift+1 through 4 change the period.
+Use Command on Mac. The private window session saves only the chosen
+metric and period for Usage. Older sessions default to Limits and 30 days.
+The page reads the report again when opened.
+
+`bin/build-quiet usage-test` passed five focused tests, including switching
+periods in a split workspace, retaining the draft and selection through
+a restart, and leaving search and reset confirmation alone. Verified the
+running job's idle scheduler, half-CPU quota, 5 GiB memory pressure
+threshold, 6 GiB hard cap and zero swap allowance. The Rust checks were
+offscreen. Native Mac keyboard dispatch remains to be verified. The
+installed Mac build predates the shortcut update.
+
+The [sample Usage report](https://pbraincode.netlify.app/#usage) and
+[guide](https://pbraincode.netlify.app/docs#usage) at `89efdc1` use
+illustrative data. The offline website check exercised all three tabs,
+arrow navigation, both links and the guide at 320, 390, 768 and 1280
+pixels. Reviewed 90 static files and checked the release on the existing
+Netlify site. The published pages matched after accounting for Netlify's
+link rewriting and host additions. The stylesheet, script and selected
+images matched byte for byte.
+
+Separately, the installed Mac build and its backup passed
+`bin/check-preferences --models --parallel` on loopback with disposable
+profiles. Both gateway roles retained the theme, merged favorites and
+parallel edits, deletion and Undo. This leaves D4-C open for interrupted
+sync between two physical hosts. G13-statistics still needs per-model
+charts, price coverage and daily cost details.
 
 ## Rust Rune and BooCode on Apple Silicon, December 15
 
