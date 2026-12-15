@@ -127,7 +127,7 @@ copy of the imported store to exercise them.
 | Command after `store DIR` | Effect |
 | --- | --- |
 | `capture-crash PID EXE SIGNAL` | Record a crash notification. Give the executable name or path as one argument |
-| `suggest-incident DESTINATION COMPONENT` | Record a local suspected bug for `omarchy` or `p3code`. The latter also accepts `tasto`, `pbraincode` and `omarchycode` |
+| `suggest-incident DESTINATION COMPONENT` | Record a local suspected bug for `omarchy` or `boocode`. The latter also accepts `p3code`, `tasto`, `pbraincode` and `omarchycode` |
 | `dismiss-incident ID COUNT` | Close only the reviewed occurrence count of an open or unconfirmed report |
 
 Each success returns one Slop table row under `id occurrences`. For
@@ -145,7 +145,8 @@ The CLI bounds numeric signals at 512 bytes including any leading zeroes
 and a plus sign. PID text fits 1024 bytes. Executable and component
 arguments fit 131072 bytes subject to the host argument limit.
 The path is never opened. Classification checks the exact final filename
-against Rust's P3 names first, then the original Omarchy path prefixes.
+against Rust's `boocode`, `boocode-desktop`, `boocode-remote` and earlier
+executable names before checking the original Omarchy path prefixes.
 Only the first 64 Unicode scalars of the basename or suggested component
 are considered. Letters, numbers, periods, underscores and hyphens survive,
 other characters separate words, and an empty result becomes `Application`.
@@ -153,8 +154,10 @@ Pass metadata only. There is no collection of journal text, process
 arguments, core data or credentials, no automatic watcher and no publishing.
 
 Capture computes the same lowercase BLAKE3 fingerprint as Rust, including
-the legacy `pBrainCode` source key for P3. Only the in-memory hash input
-uses Rust's tuple spelling. PID is outside the fingerprint. An open match
+the legacy `pBrainCode` source key. New and refreshed rows use Rust's
+`BooCode` source label. An existing report with the same fingerprint
+keeps its ID even when its old source reads `P3 Code` or `Tasto`.
+Only the in-memory hash input uses Rust's tuple spelling. PID is outside the fingerprint. An open match
 keeps its ID and first timestamp, refreshes source, PID and last timestamp,
 and increments the count up to 2147483647. Once saturated, that count
 cannot distinguish a newer occurrence, as in Rust. A closed or pending
@@ -170,7 +173,7 @@ Run `bin/guard kern/store/refresh --check-incidents` to compare fresh
 Rust rows and the packed Rust alphanumeric ranges. The table has four
 ranges per row to stay within Slop's 256-row limit across both include
 roots. The [native checks](incidents.py) run in `bin/guard kern/store/check`.
-They compare 24 successes and 17 failures, including a pre-rename row,
+They compare 30 successes and 17 failures, including a pre-rename row,
 a saturated count and unconfirmed delivery. Fresh wall times are checked
 against the call interval. Seeded and retained times must match exactly.
 Additional checks cover concurrent captures, stale and competing dismissals,

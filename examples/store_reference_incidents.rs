@@ -135,6 +135,7 @@ fn cases() -> Result<String> {
         ("omarchy", " Panel\t!? "),
         ("p3code", "panel"),
         ("tasto", "panel"),
+        ("boocode", "panel"),
         ("p3code", " \u{a0}"),
     ] {
         let target = if dest == "omarchy" {
@@ -148,6 +149,15 @@ fn cases() -> Result<String> {
             serde_json::to_string(name)?
         )?;
         result(&mut out, &db, store.suggest(target, name))?;
+    }
+    for (pid, exe) in [
+        (100, "boocode"),
+        (101, "/usr/share/omarchy/boocode-desktop"),
+        (102, "/synthetic/boocode-remote"),
+        (103, "boocode-desktop.old"),
+        (104, "/usr/share/omarchy/boocode-helper"),
+    ] {
+        writeln_capture(&mut out, &store, &db, (pid, exe, "11"))?;
     }
     Ok(out)
 }

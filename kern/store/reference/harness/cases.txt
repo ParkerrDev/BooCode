@@ -10,15 +10,15 @@
 "codex" 1
 "claude" 0
 "codex" 1
-"Codex" This harness has no P3 Code launch
-"Claude" This harness has no P3 Code launch
-"Claude Code" This harness has no P3 Code launch
-"claude-code" This harness has no P3 Code launch
-"CODEX" This harness has no P3 Code launch
-"codex " This harness has no P3 Code launch
-"/bin/codex" This harness has no P3 Code launch
-"grok" This harness has no P3 Code launch
-"" This harness has no P3 Code launch
+"Codex" This harness has no BooCode launch
+"Claude" This harness has no BooCode launch
+"Claude Code" This harness has no BooCode launch
+"claude-code" This harness has no BooCode launch
+"CODEX" This harness has no BooCode launch
+"codex " This harness has no BooCode launch
+"/bin/codex" This harness has no BooCode launch
+"grok" This harness has no BooCode launch
+"" This harness has no BooCode launch
 thread 1
 1 1 0 1
 4 0 100000000 0

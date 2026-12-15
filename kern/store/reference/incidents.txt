@@ -2,10 +2,10 @@ seed	1 "1b1cc6f28fc2cff78cc88bfba21714f0acc2523c908f873afdb36b150ae81f51" "Tasto
 seed	2 "3fefd05841305e428b917f8f7103ea3e4dd523ca6422acd9cd8b4a47cd3aa9e4" "Application" "cap" "Process terminated by signal unknown" 41 ~ 2147483647 100 101 "open" ~ ~
 seed	3 "24e8bab485359c4d325b2fc3ada8ff0599e352d42b51174446a617984e45d0b0" "Application" "editor" "Process terminated by signal SIGABRT" 42 ~ 1 100 101 "submitting" ~ ~
 seed	4 "72cdc611a85d2df1cd148af3c75a589688ce67dcfdca0e1aa3da13526c7cac95" "Application" "editor" "Process terminated by signal 6" 43 ~ 1 100 101 "published" ~ ~
-seed	5 "bb36294e7f0d96ab2c8c2f3b314c0eea4beaadd8b136041aed43b314001fc74c" "P3 Code" "Provider" "Turn failed" ~ 1 1 100 101 "unconfirmed" "example/project" 87
+seed	5 "bb36294e7f0d96ab2c8c2f3b314c0eea4beaadd8b136041aed43b314001fc74c" "BooCode" "Provider" "Turn failed" ~ 1 1 100 101 "unconfirmed" "example/project" 87
 capture-crash	57	"/synthetic/private/editor"	"SIGABRT"	6 "24e8bab485359c4d325b2fc3ada8ff0599e352d42b51174446a617984e45d0b0" "Application" "editor" "Process terminated by signal SIGABRT" 57 ~ 1 0 0 "open" ~ ~
 capture-crash	58	"editor"	"SIGABRT"	6 "24e8bab485359c4d325b2fc3ada8ff0599e352d42b51174446a617984e45d0b0" "Application" "editor" "Process terminated by signal SIGABRT" 58 ~ 2 0 0 "open" ~ ~
-capture-crash	59	"/usr/share/omarchy/p3code"	"11"	1 "1b1cc6f28fc2cff78cc88bfba21714f0acc2523c908f873afdb36b150ae81f51" "P3 Code" "p3code" "Process terminated by signal 11" 59 ~ 2 100 0 "open" ~ ~
+capture-crash	59	"/usr/share/omarchy/p3code"	"11"	1 "1b1cc6f28fc2cff78cc88bfba21714f0acc2523c908f873afdb36b150ae81f51" "BooCode" "p3code" "Process terminated by signal 11" 59 ~ 2 100 0 "open" ~ ~
 capture-crash	60	"/synthetic/cap"	"-"	2 "3fefd05841305e428b917f8f7103ea3e4dd523ca6422acd9cd8b4a47cd3aa9e4" "Application" "cap" "Process terminated by signal unknown" 60 ~ 2147483647 100 0 "open" ~ ~
 capture-crash	61	"/usr/bin/omarchy-menu"	"64"	7 "544a18c680d55cf7adb76e623e68cd411ee9ff1cf2fa186a9999040c5dbf3e69" "Omarchy" "omarchy-menu" "Process terminated by signal 64" 61 ~ 1 0 0 "open" ~ ~
 capture-crash	62	"/usr/share/omarchy/tools/my() tool/"	"SIG123"	8 "cecc92a340944228ab586efac0c3614bb5b144eb1204c320d198bad11e11dc3c" "Omarchy" "my tool" "Process terminated by signal SIG123" 62 ~ 1 0 0 "open" ~ ~
@@ -15,10 +15,10 @@ capture-crash	65	"/a/../"	"+1"	11 "0920df24e47233144ee14d0076815bcd068f251cc1510
 capture-crash	66	"/a/editor//./"	"SIGABRT"	6 "24e8bab485359c4d325b2fc3ada8ff0599e352d42b51174446a617984e45d0b0" "Application" "editor" "Process terminated by signal SIGABRT" 66 ~ 3 0 0 "open" ~ ~
 capture-crash	67	""	"1"	12 "0e87d232a7dbd896a2cb6a2dc5ae8398a900b7bc45e3e57957f522e502373d24" "Application" "Application" "Process terminated by signal 1" 67 ~ 1 0 0 "open" ~ ~
 capture-crash	68	"/usr/bin/omarchy"	"11"	13 "e7759503e68aaa85ea2a6b77849f3a944e896bb7a8f9b6c4b665b34c6299ac79" "Application" "omarchy" "Process terminated by signal 11" 68 ~ 1 0 0 "open" ~ ~
-capture-crash	69	"omarchycode-browser"	"11"	14 "859cddcfe83649c7856c82cb4c354d4bdd98755e87090a93a92d8cbda9c0e2d4" "P3 Code" "omarchycode-browser" "Process terminated by signal 11" 69 ~ 1 0 0 "open" ~ ~
-capture-crash	70	"mcp-lazy"	"11"	15 "45f465777abbadbe567f1ec8bc0a2192ea2a8d23f2885d7410149364eeac0644" "P3 Code" "mcp-lazy" "Process terminated by signal 11" 70 ~ 1 0 0 "open" ~ ~
-capture-crash	71	"tasto-desktop"	"11"	16 "df916535a2133d8704dde451ef979f17bbb334fbb49aeea2ffe4c09ff51ca639" "P3 Code" "tasto-desktop" "Process terminated by signal 11" 71 ~ 1 0 0 "open" ~ ~
-capture-crash	72	"pbraincode-remote"	"11"	17 "1def71732c8a94a8c9bdc7242004d647d16298151043bae04e6edd57a17e9830" "P3 Code" "pbraincode-remote" "Process terminated by signal 11" 72 ~ 1 0 0 "open" ~ ~
+capture-crash	69	"omarchycode-browser"	"11"	14 "859cddcfe83649c7856c82cb4c354d4bdd98755e87090a93a92d8cbda9c0e2d4" "BooCode" "omarchycode-browser" "Process terminated by signal 11" 69 ~ 1 0 0 "open" ~ ~
+capture-crash	70	"mcp-lazy"	"11"	15 "45f465777abbadbe567f1ec8bc0a2192ea2a8d23f2885d7410149364eeac0644" "BooCode" "mcp-lazy" "Process terminated by signal 11" 70 ~ 1 0 0 "open" ~ ~
+capture-crash	71	"tasto-desktop"	"11"	16 "df916535a2133d8704dde451ef979f17bbb334fbb49aeea2ffe4c09ff51ca639" "BooCode" "tasto-desktop" "Process terminated by signal 11" 71 ~ 1 0 0 "open" ~ ~
+capture-crash	72	"pbraincode-remote"	"11"	17 "1def71732c8a94a8c9bdc7242004d647d16298151043bae04e6edd57a17e9830" "BooCode" "pbraincode-remote" "Process terminated by signal 11" 72 ~ 1 0 0 "open" ~ ~
 capture-crash	73	"𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀tail"	"SIGABCDEFGHIJKL"	18 "325e4736a1571a2f4126676f958a98a13bdf7f814c76895398e87627c3692350" "Application" "𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀𐐀" "Process terminated by signal SIGABCDEFGHIJKL" 73 ~ 1 0 0 "open" ~ ~
 capture-crash	2147483647	"                                                               éextra"	"00011"	19 "3928f14e522f011ca6b6f1b9abc08d0c1da6e513591dc6bb3c833ee88f6614aa" "Application" "é" "Process terminated by signal 00011" 2147483647 ~ 1 0 0 "open" ~ ~
 capture-crash	0	"invalid"	"11"	!Check the PID and signal
@@ -37,10 +37,16 @@ dismiss-incident	6	3	6 "24e8bab485359c4d325b2fc3ada8ff0599e352d42b51174446a61798
 dismiss-incident	6	3	!The report changed. Reload it.
 dismiss-incident	3	1	!The report changed. Reload it.
 dismiss-incident	4	1	!The report changed. Reload it.
-dismiss-incident	5	1	5 "bb36294e7f0d96ab2c8c2f3b314c0eea4beaadd8b136041aed43b314001fc74c" "P3 Code" "Provider" "Turn failed" ~ 1 1 100 101 "closed" "example/project" 87
+dismiss-incident	5	1	5 "bb36294e7f0d96ab2c8c2f3b314c0eea4beaadd8b136041aed43b314001fc74c" "BooCode" "Provider" "Turn failed" ~ 1 1 100 101 "closed" "example/project" 87
 dismiss-incident	99	1	!The report changed. Reload it.
 capture-crash	99	"editor"	"SIGABRT"	20 "24e8bab485359c4d325b2fc3ada8ff0599e352d42b51174446a617984e45d0b0" "Application" "editor" "Process terminated by signal SIGABRT" 99 ~ 1 0 0 "open" ~ ~
 suggest-incident	omarchy	" Panel\t!? "	21 "5006c63184f820f7798957ccae0cc7423dc68de028d265acc8c38533a8f7a0e2" "Omarchy" "Panel" "Suspected bug" ~ ~ 1 0 0 "open" ~ ~
-suggest-incident	p3code	"panel"	22 "b5a080f67463bb59bf97a18ec661e086a060012f6ef3f9fc267542c7689e88c9" "P3 Code" "panel" "Suspected bug" ~ ~ 1 0 0 "open" ~ ~
-suggest-incident	tasto	"panel"	22 "b5a080f67463bb59bf97a18ec661e086a060012f6ef3f9fc267542c7689e88c9" "P3 Code" "panel" "Suspected bug" ~ ~ 2 0 0 "open" ~ ~
+suggest-incident	p3code	"panel"	22 "b5a080f67463bb59bf97a18ec661e086a060012f6ef3f9fc267542c7689e88c9" "BooCode" "panel" "Suspected bug" ~ ~ 1 0 0 "open" ~ ~
+suggest-incident	tasto	"panel"	22 "b5a080f67463bb59bf97a18ec661e086a060012f6ef3f9fc267542c7689e88c9" "BooCode" "panel" "Suspected bug" ~ ~ 2 0 0 "open" ~ ~
+suggest-incident	boocode	"panel"	22 "b5a080f67463bb59bf97a18ec661e086a060012f6ef3f9fc267542c7689e88c9" "BooCode" "panel" "Suspected bug" ~ ~ 3 0 0 "open" ~ ~
 suggest-incident	p3code	"  "	!Specify the affected component
+capture-crash	100	"boocode"	"11"	23 "4bc89a3e1dfb147999ac2eef4ca3586853c04e96ff5fa11ccad9cc27b5c22928" "BooCode" "boocode" "Process terminated by signal 11" 100 ~ 1 0 0 "open" ~ ~
+capture-crash	101	"/usr/share/omarchy/boocode-desktop"	"11"	24 "434bffd61e993cc16ec1673cedc377fefa211117fc2fc710db6d215b717ca633" "BooCode" "boocode-desktop" "Process terminated by signal 11" 101 ~ 1 0 0 "open" ~ ~
+capture-crash	102	"/synthetic/boocode-remote"	"11"	25 "9dab8fea6252f5fcd877523c80b7f1167c41aee92b3e90be9bf288ea7c87cba9" "BooCode" "boocode-remote" "Process terminated by signal 11" 102 ~ 1 0 0 "open" ~ ~
+capture-crash	103	"boocode-desktop.old"	"11"	26 "17da35c70bdc988dd8bd4a1c2ba198bd3b7003d094dbbb2fc77e4c93b3527fd6" "Application" "boocode-desktop.old" "Process terminated by signal 11" 103 ~ 1 0 0 "open" ~ ~
+capture-crash	104	"/usr/share/omarchy/boocode-helper"	"11"	27 "0e965fe030c9ff43da0bbc8f232941159827748cc82e346baf2deebfd21e980d" "Omarchy" "boocode-helper" "Process terminated by signal 11" 104 ~ 1 0 0 "open" ~ ~

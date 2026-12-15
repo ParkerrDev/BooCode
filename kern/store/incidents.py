@@ -91,6 +91,21 @@ def rust(work):
     print(f"incidents: {writes} Rust row comparisons and {failures} exact rejections passed")
 
 
+def old_sources(work):
+    first = SEED.rows[0]
+    for label in ("Tasto", "P3 Code", "BooCode"):
+        store = fixture(work, "from-" + label, MAGIC)
+        prior = (*first[:2], label, *first[3:])
+        (store / "incidents.ktb").write_bytes(encode(Table(COLUMNS, (prior,))))
+        assert accepted(run(store, "capture-crash", "44", "p3code", "11")) == (1, 2)
+        changed, = state(store).rows
+        assert changed[:3] == (*prior[:2], "BooCode")
+        assert changed[3:9] == ("p3code", prior[4], 44, None, 2, prior[8])
+        assert changed[10:] == prior[10:]
+        checkpoint(store, state(store))
+    print("incidents: three source labels retained the report ID, fingerprint and first occurrence")
+
+
 def limits(work):
     store = fixture(work, "limits", MAGIC)
     for pid, signal in (("-1", "1"), ("1", "-1"), ("", "1"), ("3", "1 "),
@@ -222,6 +237,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as directory:
         root = Path(directory)
         rust(root)
+        old_sources(root)
         limits(root)
         prefixes(root)
         malformed(root)

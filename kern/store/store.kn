@@ -2358,7 +2358,7 @@ task(1) {
     if i-start>7 { return 0; }
     copybytes(want,0,arena,start,i-start);
     if is(want,i-start,"/brain") || is(want,i-start,"/github") {
-      fail("Local commands stay on this computer. Use the desktop or terminal composer, or p3code brain or p3code github.");
+      fail("Local commands stay on this computer. Use the desktop or terminal composer, or boocode brain or boocode github.");
     }
     return 0;
   }
@@ -2877,7 +2877,7 @@ task(1) {
     if argc()!=5 && argc()!=6 && argc()!=9 { fail("Expected harness [codex|claude default|lean]"); }
     let key=mode_arg();
     let value=mode_setting(4);
-    if key==0 { fail("This harness has no P3 Code launch"); }
+    if key==0 { fail("This harness has no BooCode launch"); }
     begin_write();
     check_log_tail();
     let t=mode_table();
@@ -3878,7 +3878,8 @@ task(1) {
   }
 
   proc incident_write_origin(size,n) {
-    if is(source_key,n,"p3code") || is(source_key,n,"p3code-desktop") || is(source_key,n,"p3code-remote") ||
+    if is(source_key,n,"boocode") || is(source_key,n,"boocode-desktop") || is(source_key,n,"boocode-remote") ||
+       is(source_key,n,"p3code") || is(source_key,n,"p3code-desktop") || is(source_key,n,"p3code-remote") ||
        is(source_key,n,"tasto") || is(source_key,n,"tasto-desktop") || is(source_key,n,"tasto-remote") ||
        is(source_key,n,"pbraincode") || is(source_key,n,"pbraincode-desktop") || is(source_key,n,"pbraincode-remote") ||
        is(source_key,n,"omarchycode") || is(source_key,n,"omarchycode-desktop") || is(source_key,n,"omarchycode-remote") ||
@@ -4036,7 +4037,7 @@ task(1) {
     if suggest==1 {
       try let k=arg(3,query) else { fail("Choose omarchy or tasto"); }
       if is(query,k,"omarchy") { origin=2; } else {
-        if !is(query,k,"p3code") && !is(query,k,"tasto") && !is(query,k,"pbraincode") &&
+        if !is(query,k,"boocode") && !is(query,k,"p3code") && !is(query,k,"tasto") && !is(query,k,"pbraincode") &&
            !is(query,k,"omarchycode") { fail("Choose omarchy or tasto"); }
         origin=1;
       }
@@ -4051,7 +4052,7 @@ task(1) {
     }
     let source=size;
     if origin==0 { arena_used=put(arena,source,"Application"); }
-    if origin==1 { arena_used=put(arena,source,"P3 Code"); }
+    if origin==1 { arena_used=put(arena,source,"BooCode"); }
     if origin==2 { arena_used=put(arena,source,"Omarchy"); }
     let component=arena_used;
     incident_write_label(0,size);
