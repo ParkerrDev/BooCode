@@ -2854,6 +2854,68 @@ Physical power loss, live providers and cross-device restoration remain
 untested. Next, reduce repeated reads during confirmation while retaining
 the byte checks, and cover adding, removing and queuing files.
 
+### Checking large retry files faster, December 14
+
+Private commit `3145ddb` changes how the [native hash](../kern/send/digest.kn)
+reads each 64-byte block. It prepares the seven BLAKE3 word orders
+once per process and reads each word directly. The compressor keeps
+intermediate sums and rotations local. Each retry still checks the full
+archive at every previous verification point. Receipt formats, launch
+rules and size limits stay the same.
+
+**Paired measurements on strixy**
+
+The [retry timer](../kern/terminal/README.md#check-branch-behavior-and-timing)
+ran on disposable copies of the same six-message conversation as above.
+The baseline was `5f506e4`. Four pairs alternated which executable ran
+first. Each entry gives the median of four run medians in milliseconds,
+with two warmups and seven observations per run and payload. The
+baseline was measured again because the earlier single trial varied
+substantially.
+
+| Payload | Preview before | Preview after | Confirm before | Confirm after | Target before | Target after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| No file | 1.17 | 1.29 | 22.83 | 15.88 | 4.23 | 4.12 |
+| 4 KiB | 1.46 | 1.29 | 7.34 | 6.76 | 3.64 | 3.62 |
+| 131,073 bytes | 9.08 | 4.99 | 15.65 | 12.23 | 9.41 | 6.97 |
+| 1 MiB | 61.81 | 33.69 | 73.95 | 45.59 | 42.68 | 26.58 |
+
+All three 1 MiB measurements improved in each pair. The text-only
+preview slowed in all four pairs. Small confirmations and target
+captures varied considerably. CPU throttling increased in all eight
+runs and some showed CPU or I/O pressure. This comparison covers
+only the two private builds on this host. The four changed executables
+grew by 612 bytes in total and each declares 96 additional table words
+and one flag.
+
+**Checks and limits**
+
+* All 34 [Rust digests](../kern/send/reference/digests.out) matched
+  on Linux x86-64 and emulated ARM64. Changing the permutation,
+  shifting one bit too few or skipping the last permutation row
+  failed the comparison.
+* A separate local comparison exercised the larger sync digest
+  limit on both targets. All 576 spans per target matched Rust.
+  It used zeros, bytes set to 255 and seeded random bytes, with
+  variable offsets and lengths from one byte through 1 MiB. The
+  temporary harness used seed 9409. Only the 34 vectors above are
+  checked into this repository.
+* Guarded `kern/send/check --rust`, `kern/terminal/check --rust`,
+  `kern/watch/check`, `kern/branch/check` and
+  `P3_VERIFY_GUARDED=1 bin/guard kern/sync/check` passed.
+  Offscreen desktop delivery, 18 Rewind cases and draft exchange
+  passed. Clippy, rustfmt, ShellCheck and the tracked file inventory
+  passed. Both `./slop` and `./kern` at
+  `9409fc2f17dcc5d423ee357d5b89eb38d5715b25`
+  produced the same nine terminal executables byte for byte.
+  Published Slop `d3f3c91` has identical compiler, Rune, forms and
+  text sources. Unpublished shared edits were excluded.
+
+A1 and B3 remain partial. The measurements exclude live providers
+and terminal painting. Hardware ARM64 timings and energy use are
+unknown. Next, isolate the text preview cost and cover new files,
+individual removal and queued attachments.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
