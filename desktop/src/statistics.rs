@@ -9,7 +9,7 @@ use omarchycode::statistics::{Range, Statistics};
 use rune::Color;
 
 /// T3's Usage page tabs. Limits is the page G13-limits built and T3's default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Metric {
     Cost,
     Tokens,
@@ -80,6 +80,48 @@ pub const fn range_label(range: Range) -> &'static str {
 }
 
 impl Studio {
+    pub fn usage_shortcut(&mut self, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+        use crate::settings::Page;
+        use rune::Key;
+        if self.panel != Some(crate::Panel::Settings)
+            || self.visible_section(&self.settings_filter.text.trim().to_lowercase())
+                != Some(Page::Usage)
+        {
+            return false;
+        }
+        let mods = event.mods;
+        let input = match &event.key {
+            Key::Text(key) if mods == rune::Mods::NONE => match key.as_str() {
+                "c" | "C" => Input::Metric(Metric::Cost),
+                "t" | "T" => Input::Metric(Metric::Tokens),
+                "l" | "L" => Input::Metric(Metric::Limits),
+                _ => return false,
+            },
+            Key::Command(key) if mods.cmd && mods.shift && !mods.alt => {
+                let range = match key {
+                    '1' | '!' => Range::Day,
+                    '2' | '@' => Range::Week,
+                    '3' | '#' => Range::Month,
+                    '4' | '$' => Range::Quarter,
+                    _ => return false,
+                };
+                if self.accounts.statistics.metric == Metric::Limits {
+                    return true;
+                }
+                Input::Range(range)
+            }
+            _ => return false,
+        };
+        if self.accounts.limits.reviewing() {
+            return true;
+        }
+        if self.settings_filter.focused {
+            return matches!(input, Input::Range(_));
+        }
+        self.act(crate::Action::Statistics(input), tx);
+        true
+    }
+
     pub fn statistics(&mut self, input: Input) {
         let state = &mut self.accounts.statistics;
         match input {
@@ -264,6 +306,86 @@ pub fn period_label(period: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::{
+        Panel,
+        check::{click, open},
+        settings::Page,
+        tests::workspace,
+    };
+    use rune::{Key, KeyEvent, Mods, Runtime};
+
+    fn press(rt: &mut Runtime<Studio>, key: Key, mods: Mods) {
+        rt.update(move |app, tx| {
+            assert!(app.key(&KeyEvent { key, mods }, tx));
+            tx.settle();
+        });
+        rt.frame(0.);
+    }
+
+    #[test]
+    fn usage_keys_keep_the_same_pane_and_restore_only_the_selection() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 2)?;
+        let pane = rt.state.active.number;
+        rt.paste("private draft");
+        rt.frame(0.);
+        rt.update(|s, tx| s.show(Panel::Settings, tx));
+        click(&mut rt, "category-usage")?;
+        let shift = Mods {
+            shift: true,
+            ..Mods::CMD
+        };
+        press(&mut rt, Key::Command('2'), shift);
+        assert_eq!(rt.state.accounts.statistics.range, Range::Month);
+        for (key, metric) in [
+            ("t", Metric::Tokens),
+            ("l", Metric::Limits),
+            ("c", Metric::Cost),
+        ] {
+            press(&mut rt, Key::Text(key.into()), Mods::NONE);
+            assert_eq!(rt.state.accounts.statistics.metric, metric);
+        }
+        for (digit, range) in ['1', '2', '3', '4'].into_iter().zip(Range::ALL) {
+            press(&mut rt, Key::Command(digit), shift);
+            assert_eq!(rt.state.accounts.statistics.range, range);
+            assert_eq!(rt.state.active.number, pane);
+        }
+        press(&mut rt, Key::Command('@'), shift);
+        rt.update(Studio::quit);
+        drop(rt);
+        let rt = open(&dir, (800., 700.))?;
+        let state = &rt.state.accounts.statistics;
+        assert_eq!((state.metric, state.range), (Metric::Cost, Range::Week));
+        assert!(state.report.is_none() && state.open.is_none());
+        assert_eq!(rt.state.active.draft.text, "private draft");
+        Ok(())
+    }
+
+    #[test]
+    fn shortcuts_leave_search_and_confirmation_alone() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        rt.update(|s, tx| {
+            let key = KeyEvent {
+                key: Key::Text("c".into()),
+                mods: Mods::NONE,
+            };
+            assert!(!s.usage_shortcut(&key, tx));
+            s.show(Panel::Settings, tx);
+            s.set_section(Page::General);
+            assert!(!s.usage_shortcut(&key, tx));
+            s.set_section(Page::Usage);
+            s.settings_filter.focused = true;
+            assert!(!s.usage_shortcut(&key, tx));
+            s.settings_filter.focused = false;
+            s.accounts.limits.sample_review("test");
+            assert!(s.usage_shortcut(&key, tx));
+            assert!(s.accounts.limits.reviewing());
+            assert_eq!(s.accounts.statistics.metric, Metric::Limits);
+        });
+        Ok(())
+    }
 
     #[test]
     fn figures_read_like_t3() {

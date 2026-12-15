@@ -561,6 +561,11 @@ value on that day. Click a model for its cost per million tokens, cache hit
 rate and tokens by type. The page reads the store again each time it opens
 and when you press refresh.
 
+On the Usage page, press C for Cost, T for Tokens or L for Limits.
+On Cost or Tokens, Ctrl+Shift+1 through 4 select 24 hours, 7 days, 30 days
+or 90 days. Use Command instead of Ctrl on Mac. Each window saves its tab
+and period with the desktop session. Reports are read again on demand.
+
 Every number is one a provider reported when its reply finished. Codex,
 Claude Code and OpenCode report tokens with their bundled arguments.
 Claude Code and OpenCode also report cost, and OpenCode's zero cost counts
@@ -840,9 +845,11 @@ other build directories alone. The first build compiles dependencies. Later
 builds reuse them. A changed crate recompiles in full because this profile
 disables incremental compilation and strips debug symbols.
 
-The command uses one Cargo job, idle disk priority and a systemd user scope
-with one CPU's worth of time, a 5 GiB memory pressure threshold, a 6 GiB
-ceiling and no swap. A cold build takes longer. For a quick local check
+The command uses one Cargo job, idle CPU and disk scheduling and a systemd
+user scope limited to half a logical CPU, a 5 GiB memory pressure threshold,
+a 6 GiB ceiling and no swap. Run `bin/build-quiet usage-test` to run only
+the desktop statistics tests under these limits. A cold build takes longer.
+For a quick local check
 after changing the interface, run the two commands below.
 
 ```sh

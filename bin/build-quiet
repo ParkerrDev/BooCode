@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-if (( $# > 1 )) || [[ $# == 1 && $1 != mac ]]; then
-  echo 'usage: bin/build-quiet [mac]' >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != mac && $1 != usage-test ]]; then
+  echo 'usage: bin/build-quiet [mac|usage-test]' >&2
   exit 64
 fi
 if [[ ${1:-} == mac ]]; then
@@ -16,8 +16,13 @@ if [[ ${1:-} == mac ]]; then
 else
   export CARGO_TARGET_DIR="$PWD/target/quiet"
   export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols
-  build=(cargo build --locked --jobs 1 -p omarchycode -p omarchycode-remote -p omarchycode-desktop
-    --bin omarchycode --bin omarchycode-remote --bin omarchycode-desktop)
+  if [[ ${1:-} == usage-test ]]; then
+    export CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_STRIP=symbols RUST_TEST_THREADS=1
+    build=(cargo test --locked --jobs 1 -p omarchycode-desktop --bin omarchycode-desktop statistics::)
+  else
+    build=(cargo build --locked --jobs 1 -p omarchycode -p omarchycode-remote -p omarchycode-desktop
+      --bin omarchycode --bin omarchycode-remote --bin omarchycode-desktop)
+  fi
 fi
 
 export TMPDIR="$CARGO_TARGET_DIR/tmp"
@@ -34,5 +39,5 @@ if [[ $parent == */user@"$UID".service/*.slice ]]; then
 fi
 exec systemd-run --user --quiet --scope --collect --expand-environment=no "${scope[@]}" \
   -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwapMax=0 \
-  -p CPUWeight=1 -p IOWeight=1 -p CPUQuota=100% \
-  bin/guard nice -n 8 ionice -c 3 "${build[@]}"
+  -p CPUWeight=1 -p IOWeight=1 -p CPUQuota=50% -p CPUQuotaPeriodSec=20ms \
+  bin/guard nice -n 9 ionice -c 3 chrt --idle 0 "${build[@]}"

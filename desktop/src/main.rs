@@ -524,6 +524,7 @@ impl Studio {
 
     fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if self.citation_key(event, tx)
+            || self.usage_shortcut(event, tx)
             || self.picker_shortcut(event, tx)
             || self.resize_key(event, tx)
         {

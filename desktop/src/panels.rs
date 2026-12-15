@@ -932,6 +932,8 @@ impl Studio {
             ("New thread", "Ctrl N"),
             ("Split pane", "Ctrl T"),
             ("Focus pane", "Ctrl 1 to 4"),
+            ("Usage: Cost, Tokens, Limits", "C, T, L"),
+            ("Usage period", "Ctrl Shift 1 to 4"),
             ("Maximize or restore", "Ctrl M"),
             ("Close pane", "Ctrl W"),
             ("Move column divider", "Ctrl [ or ]"),
