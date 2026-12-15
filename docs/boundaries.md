@@ -18,9 +18,9 @@ decides, so specific rows come before general ones.
 
 ## Classes
 
-- **Kern** implements the [rewrite](../kern). The Rust build supplies the
+- **Slop** implements the [rewrite](../kern). The Rust build supplies the
   reference behavior while the two versions run side by side in tests.
-- **Kern host** runs alongside the native tasks. It includes Python code
+- **Slop host** runs alongside the native tasks. It includes Python code
   for drawing, input, window state, process control and terminal I/O.
 - **Packaging** builds, installs, signs, upgrades or describes the product.
   It runs once from a checkout or an update package, or it is an asset.
@@ -36,12 +36,14 @@ decides, so specific rows come before general ones.
 - **Belongs in Rust** is run-time product logic that is still outside Rust.
   Each one is open.
 
-## Kern port
+<a id="kern-port"></a>
+
+## Slop port
 
 The [inventory check](../tests/boundaries.py) follows local Python imports
 from the desktop and terminal entry points, including conditional imports.
 It flags any difference between that set and the host rows below. It
-counts nonblank lines in those files and the tracked Kern sources outside
+counts nonblank lines in those files and the tracked Slop sources outside
 reference directories. This includes comments, tables and native command
 drivers. It excludes build scripts, Python test programs, Rust, external
 Rune and platform libraries. The result describes the languages in this
@@ -50,12 +52,12 @@ checkout. Work that has no implementation contributes no lines.
 | Files | Class | Purpose |
 | --- | --- | --- |
 | `kern/*/reference/*` | Dev tool | Frozen inputs, outputs, font metrics and imported tables for comparisons with Rust. |
-| `kern/*.kn` | Kern | Application source, including the desktop layout, domain rules and native storage. |
-| `kern/desktop/window.py`, `kern/desktop/host.py`, `kern/desktop/paint.py`, `kern/desktop/gtk_ime.py`, `kern/desktop/ime.py` | Kern host | GTK, input methods, drawing and renderer transport. |
-| `kern/desktop/catalog.py`, `kern/desktop/diagnose.py`, `kern/desktop/project_form.py`, `kern/desktop/recovery.py`, `kern/desktop/reply.py`, `kern/desktop/revision.py`, `kern/desktop/rewind.py`, `kern/desktop/search.py` | Kern host | Workspace pages, message actions and private sessions. |
-| `kern/desktop/limits.py`, `kern/desktop/codex_limits.py`, `kern/desktop/picker.py`, `kern/desktop/handoff.py`, `kern/desktop/harness.py`, `kern/desktop/usage.py` | Kern host | Provider settings and asynchronous usage displays. |
-| `kern/desktop/delivery.py`, `kern/desktop/delivery_editor.py`, `kern/desktop/delivery_preview.py`, `kern/desktop/delivery_review.py`, `kern/desktop/delivery_wire.py`, `kern/desktop/grok_review.py`, `kern/desktop/outbox.py`, `kern/desktop/preview.py`, `kern/desktop/queue_page.py` | Kern host | Send scheduling, previews, queues and permission controls. |
-| `kern/terminal/terminal.py`, `kern/terminal/transport.py` | Kern host | POSIX terminal, keyboard input and delivery transport. |
+| `kern/*.kn` | Slop | Application source, including the desktop layout, domain rules and native storage. |
+| `kern/desktop/window.py`, `kern/desktop/host.py`, `kern/desktop/paint.py`, `kern/desktop/gtk_ime.py`, `kern/desktop/ime.py` | Slop host | GTK, input methods, drawing and renderer transport. |
+| `kern/desktop/catalog.py`, `kern/desktop/diagnose.py`, `kern/desktop/project_form.py`, `kern/desktop/recovery.py`, `kern/desktop/reply.py`, `kern/desktop/revision.py`, `kern/desktop/rewind.py`, `kern/desktop/search.py` | Slop host | Workspace pages, message actions and private sessions. |
+| `kern/desktop/limits.py`, `kern/desktop/codex_limits.py`, `kern/desktop/picker.py`, `kern/desktop/handoff.py`, `kern/desktop/harness.py`, `kern/desktop/usage.py` | Slop host | Provider settings and asynchronous usage displays. |
+| `kern/desktop/delivery.py`, `kern/desktop/delivery_editor.py`, `kern/desktop/delivery_preview.py`, `kern/desktop/delivery_review.py`, `kern/desktop/delivery_wire.py`, `kern/desktop/grok_review.py`, `kern/desktop/outbox.py`, `kern/desktop/preview.py`, `kern/desktop/queue_page.py` | Slop host | Send scheduling, previews, queues and permission controls. |
+| `kern/terminal/terminal.py`, `kern/terminal/transport.py` | Slop host | POSIX terminal, keyboard input, file descriptors, private copies and delivery transport. |
 | `kern/check`, `kern/verify`, `kern/*/check`, `kern/env.sh`, `kern/store/refresh`, `kern/watch/build.sh`, `kern/*.py` | Dev tool | Build the port, compare it with Rust, refresh fixtures and inventory Rune calls. |
 | `kern/store/.gitattributes` | Dev tool | Treat binary table fixtures as binary data in Git. |
 | `kern/desktop/.gitignore` | Packaging | Keep local desktop builds out of version control. |
@@ -69,7 +71,7 @@ checkout. Work that has no implementation contributes no lines.
 | `omarchy/theme-icon` | Platform binding | Omarchy's theme-set hook directory runs executables. One line that runs `tasto icon install`, which draws and replaces the icon. |
 | `omarchy/pbraincode-alerts.service`, `omarchy/pbraincode-upstream.service` | Platform binding | systemd user units. Each starts the Rust CLI's `alerts watch` or `upstream watch`. |
 | `omarchy/watch.conf` | Platform binding | systemd drop-in for Omarchy's crash watcher. It puts the crash adapter first on that service's search path, the only hook Omarchy offers into its crash notifications. |
-| `omarchy/crash/omarchy-notification-send` | Platform binding | The adapter records crashes with Rust `inbox capture` and routes the click to Rust `diagnose` or an explicitly configured Kern workspace. All other notifications pass through unchanged. |
+| `omarchy/crash/omarchy-notification-send` | Platform binding | The adapter records crashes with Rust `inbox capture` and routes the click to Rust `diagnose` or an explicitly configured Slop workspace. All other notifications pass through unchanged. |
 | `omarchy/key.lua` | Platform binding | Hyprland's configuration language. Binds Super+Ctrl+Shift+A to `tasto open` while the binary exists. |
 | `omarchy/parkerrdev.omarchycode/Usage.js` | Extension glue | Script for the bar widget, in QML's JavaScript. It revalidates the JSON from `tasto panel` and arranges rows for drawing. Moving that arrangement into `panel` would make it smaller. |
 | `omarchy/parkerrdev.omarchycode/*` | Extension glue | Omarchy shell plugins are QML with a JSON manifest. The widget runs `tasto panel` and `tasto reset-credit` and draws the result. |

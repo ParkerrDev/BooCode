@@ -1,28 +1,26 @@
 # Store
 
-The thread store and history in Kern. The Rust store (`src/store.rs`,
+The thread store and history in Slop. The Rust store (`src/store.rs`,
 `src/schema.sql`, `src/history*`, `src/recovery*`) stays the reference.
 
 ## Design
 
-P3's data moves from SQLite into Kern's own data layer: one [KTB1 binary
-table](https://github.com/ParkerrDev/kern/blob/master/forms/storage.md) per
-table, read and written by native Kern tasks. Kern does not bind SQLite and
-does not read the SQLite file format. Existing users get a one-time import
-from their old SQLite file.
+The [one-time importer](../../examples/store_import.rs) copies each
+SQLite table to a [KTB1 file](https://github.com/ParkerrDev/slop-lang/blob/master/forms/storage.md).
+Native Slop tasks read and write those files. Keep the original
+database for recovery.
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| [store.kn](store.kn) | Kern task, built with `--io --files --include "$KERN_TREE"` | Reads the KTB1 tables of a store directory, replays its KTL1 change log (`log.ktl`) over them and answers the store's queries as Kern table bodies. `append` adds one transaction to the log |
+| [store.kn](store.kn) | Slop task, built with `--io --files --include "$KERN_TREE"` | Reads the KTB1 tables of a store directory, replays its KTL1 change log (`log.ktl`) over them and answers the store's queries as Slop table bodies. `append` adds one transaction to the log |
 | [examples/store_import.rs](../../examples/store_import.rs) | Rust, one-time | Copies every table of a SQLite store into one KTB1 file each, with a leading `rowid` column where the table has no integer key |
 | [examples/store_reference.rs](../../examples/store_reference.rs) | Rust, reference | Builds a synthetic SQLite store and freezes the Rust store's answers |
-| [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Kern tables |
+| [refresh](refresh) | script | Rebuilds the synthetic store, the answers and the imported Slop tables |
 | [check](check) | script | Builds store.kn, compares every case with the Rust answers on a copy of the reference store, then runs replay.py, writes.py, revisions.py, compact.py, recovery.py, layouts.py, creation.py, drafts.py, turns.py, receipts.py, activity_test.py, harness.py, incidents.py and the [profile checks](../accounts/README.md) |
-| [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Kern's reference `forms/log.py` |
+| [replay.py](replay.py) | Python, test | Compares the native change-log replay and writer with Slop's reference `forms/log.py` |
 
-Answers use the Kern table text format: a header line, one row per line,
-text in JSON string syntax (the same escapes as serde_json), `~` for null
-and 0 or 1 for booleans.
+Slop returns a table with a header and one row per line. Strings use
+JSON escaping, null is `~` and booleans are 0 or 1.
 
 ### Workspace snapshots
 
@@ -47,14 +45,12 @@ desktop applies its own lower limits before displaying a snapshot.
 
 ### How the earlier options were dropped
 
-The first brief asked to measure binding SQLite through a native adapter
-against a Kern reader and writer of the SQLite file format. Before any
-prototype was built Parker set the direction: Kern replaces SQLite, JSON,
-CSV and TOON with its own data layer, so neither option is built. The
-reasons that already showed up in the survey still matter for the import:
-the schema has 87 tables, 25 indexes, 9 triggers (two call a function
+The initial plan compared a native SQLite adapter with implementing
+the SQLite file format in Slop. The decision to use Slop tables for
+local data came before either prototype. The importer still has to
+handle 87 tables, 25 indexes, 9 triggers (two call a function
 defined in Rust), 82 foreign keys and 50 CHECK constraints, and the store
-runs in WAL mode. A Kern writer of the SQLite format would have had to
+runs in WAL mode. A Slop writer of the SQLite format would have had to
 reproduce all of that. The import reads SQLite once, through the same
 rusqlite code the Rust build uses.
 
@@ -67,9 +63,9 @@ rusqlite code the Rust build uses.
 | One thread's full history (newest 4096 messages and 32 MiB, edited, redo, version, organization flags) | `Store::messages` / `transcript` | `messages-*` (busy, empty, error rows, missing thread) | 5 |
 | Thread search (project, title, provider and non-error message bodies, ASCII case folding, newest 4096 threads, 500 results, 512-byte limit) | `Store::find_threads` | `find-*` including the refused 513-byte query | 17 |
 | One-time import of every table | none (new) | the 25 cases above run on the imported tables | |
-| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Kern's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, all 24 successful answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
-| Queries hold a shared lock on `DIR/lock` until exit | none (Kern's data layer) | `replay.py`: readers wait for an exclusive lock with file modes 0600 and 0400, reject an invalid lock path, and read an immutable snapshot without a lock file | 4 |
-| Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Kern's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
+| Change-log replay: native KTL1 reader (12-byte checksummed headers, torn tail ignored, damage before committed data refused) and a keyed merge of each table's last change per key, typed from the final rows | none (Slop's data layer) | `replay.py`: 300 random logs over P3 tables and text, bytes and composite keys against `forms/log.py`, torn tails, four damaged bytes, bad magic, mismatched changes, all 24 successful answers unchanged under empty and torn logs, and `threads`, `find` and `messages` seeing a logged title and body | 300+ |
+| Queries hold a shared lock on `DIR/lock` until exit | none (Slop's data layer) | `replay.py`: readers wait for an exclusive lock with file modes 0600 and 0400, reject an invalid lock path, and read an immutable snapshot without a lock file | 4 |
+| Change-log writer: `store DIR append` takes `DIR/lock` alone, reads the log, cuts a torn tail with `resize` and `sync`, writes the magic into an empty log, appends one framed record in one `write` and syncs | none (Slop's data layer) | `replay.py`: 40 appends with torn tails between them read back exactly and replay like the reference, three bad payloads and a damaged log refused with the log unchanged, eight concurrent writers give eight records and no torn tail | 4 |
 
 If a reader lacks write access, it opens the existing lock file read-only
 and takes a shared lock. If permissions or a read-only filesystem prevent
@@ -134,7 +130,7 @@ copy of the imported store to exercise them.
 | `suggest-incident DESTINATION COMPONENT` | Record a local suspected bug for `omarchy` or `p3code`. The latter also accepts `tasto`, `pbraincode` and `omarchycode` |
 | `dismiss-incident ID COUNT` | Close only the reviewed occurrence count of an open or unconfirmed report |
 
-Each success returns one Kern table row under `id occurrences`. For
+Each success returns one Slop table row under `id occurrences`. For
 example, an initial capture can return `6 1`. Pass those two integers to
 `dismiss-incident` only after review. On status 2 with
 `The report changed. Reload it.`, reread the inbox. Do not retry with
@@ -172,7 +168,7 @@ keep the original 13 columns and the existing leading integer key.
 `Store::capture_crash`, `Store::suggest` and `Store::dismiss_incident`.
 Run `bin/guard kern/store/refresh --check-incidents` to compare fresh
 Rust rows and the packed Rust alphanumeric ranges. The table has four
-ranges per row to stay within Kern's 256-row limit across both include
+ranges per row to stay within Slop's 256-row limit across both include
 roots. The [native checks](incidents.py) run in `bin/guard kern/store/check`.
 They compare 24 successes and 17 failures, including a pre-rename row,
 a saturated count and unconfirmed delivery. Fresh wall times are checked
@@ -215,7 +211,7 @@ history, a final error row and a grandchild with an inherited folder.
 
 Use one process per command. Each successful call holds `DIR/lock`
 exclusively from replay through a single synced KTL1 frame. The process
-then writes one Kern table row with its header. It never starts a provider.
+then writes one Slop table row with its header. It never starts a provider.
 Send the exact UTF-8 body on stdin and close the pipe. There is no added
 newline. Validation failures exit 2 with a diagnostic, empty stdout and
 the old log intact. If the caller loses the response after a commit,
@@ -534,7 +530,7 @@ not start a provider. Use `store DIR drafts PROJECT` with these arguments.
 | `undo ID` | Use the original ID in the undo row. Retire an edit's replacement and restore the old text under a fresh ID. |
 | `forget ID` | Drop that undo opportunity without changing the live saves. |
 
-Each successful command returns two Kern tables. `drafts` has columns
+Each successful command returns two Slop tables. `drafts` has columns
 `seq id body parallel`. `undo` has `id edit` and at most one row. A
 discarded body never appears in the undo table. Errors exit 2 without
 a page. Save and edit read at most 131073 bytes and accept up to 131072
@@ -552,7 +548,7 @@ original family, so offline siblings in the same project remain visible
 and marked parallel even when the other sibling is off the page.
 
 Undo lasts 600 seconds and is replaced by the next edit or removal in
-that project. Kern supplies monotonic time but no Unix time operation.
+that project. Slop supplies monotonic time but no Unix time operation.
 For an absolute deadline across restarts the task samples the modification
 time of a newly created empty file in the locked directory, then unlinks
 it. This assumes a local filesystem with Unix timestamps accurate to a
@@ -588,7 +584,7 @@ the body to the newest catalog id and update the first user message's title.
 See `branches::revise`, `Store::title`, `src/schema.sql` and `src/catalog.sql`.
 
 Run `bin/guard kern/store/refresh --check` to regenerate the Rust evidence
-in isolation and `bin/guard kern/store/check` to compare Kern. The Rust
+in isolation and `bin/guard kern/store/check` to compare Slop. The Rust
 example checkpoints a synthetic database before the edits. The importer
 reads both states, compares all 87 tables and freezes the eight differences
 under `reference/edited`. The executable check compares those tables through
@@ -786,7 +782,7 @@ changes to the directory.
 ### Reproducing the checks
 
 The Rust baseline is `31fa097` with its locked dependencies. Run on x86-64
-Linux with a checkout of Kern containing 364b3e3, 133c6d7 and 0283ee4. Source
+Linux with a checkout of Slop containing 364b3e3, 133c6d7 and 0283ee4. Source
 `kern/env.sh` to locate it. The compiler uses Linux openat2 for includes.
 The standalone task uses its directory, native tables and log, plus
 `/dev/urandom` for new draft, workspace and turn IDs. Turn start also
@@ -821,32 +817,34 @@ Synthetic store: 60 threads, 1,188 messages, 87 tables.
 | KTB1 tables, 87 files | 81,052 bytes |
 | Native store executable | 41,432 bytes |
 
-Kern store, x86-64 Linux, 20 runs each including process start:
+Slop store, x86-64 Linux, 20 runs each including process start:
 `threads` 0.44 ms median, `messages 13` 1.06 ms, `find needle` 1.07 ms.
 With a 62,951-byte log of 1,000 message edits, `messages 13` takes
 2.06 ms and `find needle` 2.24 ms (15 runs, against 1.36 and 1.11 ms
 without a log on the same machine at the same time).
 
-The task's storage stays under Kern's 512 MiB cap: 160 MiB of file bytes,
+The task's storage stays under Slop's 512 MiB cap: 160 MiB of file bytes,
 6,291,456 loaded cells, 2,097,152 dictionary entries per column, 2,097,152
 messages or threads per answer, 262,144 logged changes and 2,097,152
 logged cells.
 
-The KTB1 encoder in `store_import` matches Kern's Python reference
+The KTB1 encoder in `store_import` matches Slop's Python reference
 encoder byte for byte on all 87 tables, including the bytes column that
 uses tag 6.
 
-## Kern gaps
+<a id="kern-gaps"></a>
+
+## Slop gaps
 
 | Gap | Status |
 | --- | --- |
-| KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | Closed by Kern c79db1f: tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits) in `forms/storage.md` and the Python codec. The importer writes both and store.kn reads both |
-| No native KTB1 encoder for compaction | Closed by Kern 0283ee4. `forms/native/encode.kn` emits checksummed tables after replay and `tests/forms_native.py` checks exact bytes against Python |
-| No native KTB1 reader: KTB1 was read only by the Python forms reader | Closed by Kern 133c6d7. `forms/native` supplies the KTB1 reader, KTL1 replay, transaction encoder and framing. `tests/forms_native.py` compares native rows and records with Python |
-| No source inclusion: a Kern task cannot share procedures with another file | Closed by Kern 364b3e3. Explicit `--include DIR` expands nested files before verification and session key capture. `tests/include.py` covers lookup, cycles, proof failures and cache invalidation |
-| No way to change a stored table without rewriting it | Closed by Kern 8e87ed5: KTL1 change logs (`forms/log.md`, reference `forms/log.py`, `tests/forms_log.py`) with keyed puts and deletes, checksummed headers so mid-file damage is refused, and idempotent replay so compaction can stop anywhere. store.kn replays it natively |
-| No file creation, fsync, rename, truncate or locking in tasks | Closed by Kern 9fa6fd4: `create`, `seek`, `sync`, `lock`, `resize`, `rename`, `unlink` and `mkdir` under a new `--files` authority, x86-64 only (AArch64 fails closed with E09), differential tests against Python's os module |
-| One text representation shared with the language | Agreed with core's `docs/text.md` (Kern 31b2dc6): UTF-8 bytes in a `buf` arena, a value is a start and a byte length, null is length -1. store.kn uses it |
+| KTB1 has no bytes or binary64 columns; P3 stores attachments as BLOB and one REAL column | Closed by Slop c79db1f: tag 6 (bytes, same dictionary scheme as text) and tag 7 (binary64 bits) in `forms/storage.md` and the Python codec. The importer writes both and store.kn reads both |
+| No native KTB1 encoder for compaction | Closed by Slop 0283ee4. `forms/native/encode.kn` emits checksummed tables after replay and `tests/forms_native.py` checks exact bytes against Python |
+| No native KTB1 reader: KTB1 was read only by the Python forms reader | Closed by Slop 133c6d7. `forms/native` supplies the KTB1 reader, KTL1 replay, transaction encoder and framing. `tests/forms_native.py` compares native rows and records with Python |
+| No source inclusion: a Slop task cannot share procedures with another file | Closed by Slop 364b3e3. Explicit `--include DIR` expands nested files before verification and session key capture. `tests/include.py` covers lookup, cycles, proof failures and cache invalidation |
+| No way to change a stored table without rewriting it | Closed by Slop 8e87ed5: KTL1 change logs (`forms/log.md`, reference `forms/log.py`, `tests/forms_log.py`) with keyed puts and deletes, checksummed headers so mid-file damage is refused, and idempotent replay so compaction can stop anywhere. store.kn replays it natively |
+| No file creation, fsync, rename, truncate or locking in tasks | Closed by Slop 9fa6fd4: `create`, `seek`, `sync`, `lock`, `resize`, `rename`, `unlink` and `mkdir` under a new `--files` authority, x86-64 only (AArch64 fails closed with E09), differential tests against Python's os module |
+| One text representation shared with the language | Agreed with core's `docs/text.md` (Slop 31b2dc6): UTF-8 bytes in a `buf` arena, a value is a start and a byte length, null is length -1. store.kn uses it |
 | Task procedure calls used as statements must return 0, and `entries`, `utf8`, `bytes`, `in`, `fold` are reserved words | Learned while porting; not defects |
 
 ## Next

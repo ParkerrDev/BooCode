@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-CLASSES = ('Kern', 'Kern host', 'Packaging', 'Platform binding', 'Extension glue', 'Proof', 'Dev tool',
+CLASSES = ('Slop', 'Slop host', 'Packaging', 'Platform binding', 'Extension glue', 'Proof', 'Dev tool',
            'Documentation', 'Belongs in Rust')
 
 
@@ -57,17 +57,17 @@ def host_modules(files):
 
 
 def source_mix(assigned):
-    hosts = {path for path, kind in assigned.items() if kind == 'Kern host'}
+    hosts = {path for path, kind in assigned.items() if kind == 'Slop host'}
     different = hosts ^ host_modules(assigned)
     if different:
-        raise SystemExit('Check Kern host classification: ' + ', '.join(sorted(different)))
+        raise SystemExit('Check Slop host classification: ' + ', '.join(sorted(different)))
     totals = Counter()
     for path, kind in assigned.items():
-        if kind in ('Kern', 'Kern host'):
+        if kind in ('Slop', 'Slop host'):
             totals[kind] += sum(bool(line.strip()) for line in (ROOT/path).read_bytes().splitlines())
-    share = totals['Kern'] / sum(totals.values())
-    print(f"Port source by nonblank lines: Kern {totals['Kern']} ({share:.1%}), "
-          f"Python host {totals['Kern host']} ({1-share:.1%}). Feature completion is separate.")
+    share = totals['Slop'] / sum(totals.values())
+    print(f"Port source by nonblank lines: Slop {totals['Slop']} ({share:.1%}), "
+          f"Python host {totals['Slop host']} ({1-share:.1%}). Feature completion is separate.")
 
 
 def main():
