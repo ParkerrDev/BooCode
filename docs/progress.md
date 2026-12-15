@@ -4725,6 +4725,106 @@ whether stored values satisfy the declared domains before conversion
 and audit direct writers outside the shared transaction helper.
 The goal audit still has four verified rows, 37 partial and one stale.
 
+### Stored values and active writers during upgrades, December 15
+
+#### Import checks
+
+At `b5b039c` the importer accepted eight damaged inputs with the
+expected declarations. The Slop format check still admitted five,
+including an orphaned reference and a negative context size.
+At `0df2468f1b52e8f3f4a5238755753afac5c948a0`, the
+[importer](../examples/store_import.rs) checks the committed SQLite
+snapshot before publishing any workspace. Ordinary databases without
+workspace objects keep their existing conversion path.
+
+The bundled SQLite 3.54.1 returned `ok` for a read-only integrity check
+on a launch mode of 3. A writable connection to the same file reported
+the failed CHECK. The importer now enforces expressions using the
+compiled table definition in memory, discarding each validated row.
+It checks references in the source snapshot. It never opens the source
+for writing. The [migration tests](../kern/store/import_test.py) cover
+20 invalid cases, including NULL primary keys, incorrect roles, fractional
+costs and malformed text. Missing cost, zero and the maximum signed
+integer survived conversion unchanged.
+
+A writer committed a negative token count while the exporter was paused
+during staging. The first export kept the original value. The next
+refused the changed row without modifying the database or committed WAL
+bytes. The 4 MiB attachment exceeded the Python reader's 8 MiB budget
+when expanded as hex. The native store reopened it, preserved all its
+bytes through compaction with a second row and removed just the first row
+on a subsequent delete. This check uses the binary reader in P3.
+
+#### Writers and background work
+
+Ordinary Rust reads open read-only connections. Writers check the
+schema under the same lock as their changes. This includes permission
+decisions, turn progress, alerts, review tracking and registration of
+older projects' folders. The [turn tests](../src/turn.rs) exercise
+a connection retained across an upgrade. The provider reference fixtures
+now request an explicit writer when seeding synthetic turns.
+
+Both CLI watchers kept running for 16 seconds after a disposable
+workspace changed shape at the earlier revision. Alerts emitted no
+warning and upstream emitted five. Each now exits with status 78 and one
+diagnostic after the change, leaving the database bytes intact. The test
+uses an empty program search path and no real accounts. A request that
+was already running can still finish before the next check.
+
+#### Verification
+
+Slop `4b3aa826827cf93eb09b6ce02e2da79b6b79cf75` was on public
+`origin/master`. Its current and former command names produced identical
+project binaries. The shared checkout and remote were unchanged.
+
+* `kern/store/refresh --check` and `--check-history` passed, including
+  all 87 reference images, 29 historical schema and catalog revisions,
+  competing writers, interrupted imports and the two running watchers.
+* `kern/store/check --opt` passed all 25 Rust queries, 1,272 wrong
+  column types across 92 schemas, log replay and interrupted compaction.
+* `kern/provider/check --rust` reproduced 79 stream traces, 57 launches,
+  16 Grok review cases and 16 receipt comparisons. OpenCode added 27
+  stream traces, 14 launches and 13 saved outcomes. All children were
+  synthetic.
+* Cargo formatting, Clippy with warnings denied, 253 Rust tests including
+  23 migration tests, ShellCheck and the repository inventory passed.
+  The provider capture ran separately. Live web source checks were
+  skipped.
+
+#### Paired timings
+
+[Run 1](import-rows-1.kn) and [run 2](import-rows-2.kn) use the same
+[driver](../kern/store/measure_import.py) as the previous checkpoint.
+Each compares development builds against `b5b039c` on the shared host
+with warm caches, four warmup pairs and 32 measured pairs per operation.
+Order alternates. Timings include process launch and exclude the checks
+on output and database bytes. Values are milliseconds with nearest-rank
+p95.
+
+| Operation | Run | Earlier median | Current median | Earlier p95 | Current p95 |
+| --- | --- | --- | --- | --- | --- |
+| Recover 15 of 60 threads | 1 | 13.559 | 12.946 | 15.768 | 16.103 |
+| Recover 15 of 60 threads | 2 | 14.160 | 13.196 | 18.145 | 16.020 |
+| Read idle status | 1 | 8.976 | 7.487 | 9.549 | 9.327 |
+| Read idle status | 2 | 9.327 | 9.189 | 12.071 | 10.591 |
+| Add one project | 1 | 9.972 | 11.349 | 26.640 | 27.264 |
+| Add one project | 2 | 10.878 | 10.300 | 28.085 | 26.792 |
+| Import the SQLite store | 1 | 71.370 | 77.644 | 88.693 | 91.037 |
+| Import the SQLite store | 2 | 72.898 | 81.313 | 80.708 | 108.380 |
+
+The import checks cost 6.110 and 10.130 ms at the median of paired
+differences. One import took 161.476 ms. Median recovery and idle
+reads improved in both runs. Recovery p95 rose slightly in the first
+run. Project creation was slower in the first run and faster in the
+second. These measurements establish no advantage over other products.
+
+A2, G13-recovery and F3 remain partial. Directly constructed KTB1
+tables and KTL1 records can still satisfy the format check while
+violating application rules. Next, check those values before native
+use and measure the extra work. Remote filesystems, physical power
+loss, live workspace migration and ARM64 file writes remain open.
+The audit still lists four verified rows, 37 partial and one stale.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
