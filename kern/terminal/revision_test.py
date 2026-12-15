@@ -15,7 +15,7 @@ from catalog_test import visible
 from compare import DOWN, END, HERE, HOME, LEFT, ORACLE, PAGE_DOWN, PAGE_UP, QUIT, RIGHT
 from editor_test import BACK, BEGIN, CLEAR, END as FINISH, SHIFT_LEFT, editor, image, saved, terminal
 from forms.log import Put, read, record
-from launch_test import ENTER, ESC, RELOAD, replace
+from launch_test import fresh_history, ENTER, ESC, RELOAD, replace
 from providers_test import MENU, competing_writer, expect, no_tickets, profiles, setup_cli
 from pty_test import window
 
@@ -23,7 +23,7 @@ OPEN, UNDO, REDO, RESET = b"\x05", CLEAR, b"\x19", b"\x07"
 
 
 def fixture(root, name):
-    store, private = d.fixture(root, "change-" + name)
+    store, private = fresh_history(root, "change-" + name)
     bodies = ("Élan 猫", "élan", "99%_case", "alpha")
     rows = []
     for i in range(2001, 2524):
@@ -396,7 +396,7 @@ def measure(root):
     assert d.rows(store, "message_versions") == ((2523, 23),)
     print("523 messages, terminal median ms to open, miss, edit",
           *(f"{median(part)/1e6:.3f}" for part in zip(*samples)))
-    large, private = d.fixture(root, "timing-long")
+    large, private = fresh_history(root, "timing-long")
     body = "a" * 2097152
     replace(large, "messages", [(2001, 62, "assistant", body, None)])
     samples.clear()
@@ -417,7 +417,7 @@ def measure(root):
 
 
 def page_limit(root):
-    store, private = d.fixture(root, "page-limit")
+    store, private = fresh_history(root, "page-limit")
     body = "z" * 2097152
     replace(store, "messages", [(2000, 62, "user", "older", None)])
     # The Python table writer caps expanded snapshots at 8 MiB. Exercise

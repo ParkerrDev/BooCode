@@ -82,7 +82,7 @@
       if n>2097152 { fail("branch: input exceeds 2 MiB"); }
     }
     let log_at=arena_used;
-    begin_write();
+    begin_linked_write();
     br_check_tail(log_at);
     br_plan(verb,id,expected,other,option_bit,off,n);
     tx_commit();

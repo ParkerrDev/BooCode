@@ -32,7 +32,8 @@ def seed(store, case):
         tail = "🦀"*40000 if case == "oversize" and i == 46 else "猫"*(1100 if case == "bytes" else 3)
         entries.append((i, 62, role, f"turn {i}\n{tail}", None))
     replace("messages", entries)
-    for name in ("message_versions", "message_citations", "context_versions"):
+    for name in ("message_versions", "message_citations", "context_versions", "revisions",
+                 "redo_edits", "organization_plans"):
         replace(name, [])
     replace("attachments", [(1, 46, "file", "report", "text/plain", 2, b"ok")])
 

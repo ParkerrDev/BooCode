@@ -52,17 +52,24 @@ def measure(program, root, args, expected, log, messages=None):
         if log:
             (db / "log.ktl").write_bytes(log)
         before = contents(db)
+        request = b"Revised text" if args[0] == "edit" else b""
         start = monotonic_ns()
-        result = subprocess.run([program, db, *args], input=b"", env={}, capture_output=True,
+        result = subprocess.run([program, db, *args], input=request, env={}, capture_output=True,
                                 timeout=5, check=True)
         elapsed = monotonic_ns() - start
         assert result.stdout == expected and not result.stderr, result
         after = contents(db)
-        if args[0] == "save-layout":
+        if args[0] in ("save-layout", "edit", "thread"):
             assert after.pop("log.ktl").startswith(b"KTL1")
+        if args[0] == "save-layout":
             opened = subprocess.run([program, db, "workspace"], env={}, input=b"",
                                     capture_output=True, timeout=5, check=True)
             assert opened.stdout == (REF / "workspace-grid.out").read_bytes() and not opened.stderr
+        if args[0] in ("edit", "thread"):
+            # Use the current verifier for both sets of saved tables.
+            opened = subprocess.run([sys.argv[3], db, "check-links"], env={}, input=b"",
+                                    capture_output=True, timeout=5, check=True)
+            assert opened.stdout == b"ok\n" and not opened.stderr
         assert before == after
         return elapsed, contents(db)
 
@@ -78,8 +85,8 @@ def workload(programs, root, args, expected, log, messages=None):
 
 
 def main():
-    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["--messages"]):
-        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE [--messages]")
+    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["--messages"], ["--links"]):
+        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE [--messages|--links]")
     root, *programs = map(Path, sys.argv[1:4])
     assert root.is_dir() and all(p.is_file() for p in programs)
     print("table executables {\nbuild sha256 bytes")
@@ -100,6 +107,11 @@ def main():
     if sys.argv[4:]:
         for name, marker, messages, frames in history_search():
             cases.append((name, ("find", marker), b"id\n2\n", frames, messages))
+            if sys.argv[4] == "--links" and frames:
+                cases.append(("common", ("find", "LINE 2"), b"id\n2\n", frames, messages))
+    if sys.argv[4:] == ["--links"]:
+        cases.append(("new_thread", ("thread", "1", "Codex"), b"id\n61\n", None, None))
+        cases.append(("edit", ("edit", "1"), b"", None, None))
     for name, args, expected, frames, messages in cases:
         rows = list(workload(programs, root, args, expected, frames, messages))
         print(f"table {name} {{\nsample before_ns after_ns")

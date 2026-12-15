@@ -12,6 +12,7 @@ from recovery import pause, process
 from replay import MAGIC, Put, Table, decode, encode, read, record, run
 from turns import accepted, rejected
 from writes import tables
+from workspace_fixture import empty_conversations
 
 NAME = "Café 工作"
 STALE = b"Selection changed. Reopen the picker."
@@ -55,6 +56,7 @@ def expected(store, stage):
 
 def seed(work, name):
     store, _ = setup(work, name)
+    empty_conversations(store)
     for key, value in expected(store, "seed").items():
         (store / f"{key}.ktb").write_bytes(encode(value))
     request(store, "add", data=profile(NAME, "codex", ["exec"]))

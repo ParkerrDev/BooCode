@@ -181,10 +181,12 @@ def guarded_paths(work):
         store, _ = prepare(work, f"guard-{i}")
         table = store / f"{name}.ktb"
         log = store / "log.ktl"
-        columns = decode(table.read_bytes()).columns
-        clean = encode(Table(columns, (base,)))
+        original = decode(table.read_bytes())
+        # Preserve other messages and threads referenced by the rest of the workspace.
+        rest = tuple(row for row in original.rows if row[0] != base[0]) if name in ("messages", "threads") else ()
+        clean = encode(Table(original.columns, (base, *rest)))
         invalid = (*base[:col], bad, *base[col+1:])
-        dirty = encode(Table(columns, (invalid,)))
+        dirty = encode(Table(original.columns, (invalid, *rest)))
         put = record([Put(name, 1, invalid)])
         reset = record([Put(name, 1, base)])
         if name == "panes":

@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -15,9 +16,13 @@ from forms.log import read
 from forms.storage import encode
 from forms.table import Table
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
+from workspace_fixture import empty_conversations
+
 
 def sample(root, name, *threads):
     scene = fixture(root, name)
+    empty_conversations(scene.directory)
     for path in (ORIGINAL.parent / "harness").glob("*.ktb"):
         shutil.copyfile(path, scene.directory / path.name)
     store(scene, "save-layout", *threads)

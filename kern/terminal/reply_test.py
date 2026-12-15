@@ -13,7 +13,7 @@ from catalog_test import visible
 from compare import B, HERE, LEFT, PAGE_DOWN, QUIT, RIGHT, TAB
 from editor_test import (ALL, BACK, BEGIN, CLEAR, CLOSE, DELETE, END, SHIFT_LEFT, SHIFT_RIGHT,
                          START, editor, image, saved, terminal)
-from launch_test import ENTER, ESC, RELOAD, replace
+from launch_test import fresh_history, ENTER, ESC, RELOAD, replace
 import picked_test as picked
 from providers_test import no_tickets, setup_cli
 from pty_test import window
@@ -35,7 +35,7 @@ def capture(path):
 
 
 def source(root, name, body, version=1, role="assistant"):
-    store, private = d.fixture(root, name)
+    store, private = fresh_history(root, name)
     replace(store, "messages", [(2001, 62, role, body, None)])
     replace(store, "message_versions", [(2001, version)] if version else [])
     for key in ("revisions", "redo_edits", "prompts"):

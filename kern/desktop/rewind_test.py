@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from struct import pack
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -16,6 +17,9 @@ import rewind_material_test as material
 from search import Search, split_state
 from forms.storage import decode, encode
 from forms.table import Table, parse
+
+sys.path.append(str(HERE.parent / "store"))
+from workspace_fixture import empty_conversations
 
 RUST = parse((HERE/"reference/rewind.kn").read_text()).rows
 ORDER = (101, 102)
@@ -36,6 +40,7 @@ def replace(scene, name, rows):
 
 def sample(root, name):
     scene = fixture(root, name)
+    empty_conversations(scene.directory)
     for table, rows in (("threads", THREADS), ("panes", ((0, 101), (1, 102))), ("messages", MESSAGES),
                         ("reply_turns", TURNS), ("context_versions", ((101, 2),)),
                         ("message_versions", ((50002, 2),))):

@@ -14,6 +14,9 @@ from forms.table import Table, parse
 from preview_test import text
 from pty_test import window
 
+sys.path.append(str(HERE.parent / "store"))
+from workspace_fixture import empty_conversations
+
 LAUNCH = B + b"h"
 RELOAD, ESC, ENTER = b"\x12", b"\x1b", b"\r"
 RUST = STORE / "harness"
@@ -24,6 +27,7 @@ APP = HERE.parent / "provider"
 def sample(root, name):
     store = synthetic(root, "launch-" + name)
     (store / "log.ktl").write_bytes(MAGIC)
+    empty_conversations(store)
     for path in RUST.glob("*.ktb"):
         copyfile(path, store / path.name)
     d.command(store, "save-layout", 1, 2)
@@ -33,6 +37,15 @@ def sample(root, name):
 def replace(store, name, rows):
     path = store / (name + ".ktb")
     path.write_bytes(encode(Table(decode(path.read_bytes()).columns, tuple(rows))))
+
+
+def fresh_history(root, name):
+    store, private = d.fixture(root, name)
+    # These fixtures replace the complete transcript and its linked rows.
+    for table in ("revisions", "redo_edits", "message_versions", "message_citations",
+                  "organization_plans", "context_versions", "attachments"):
+        replace(store, table, [])
+    return store, private
 
 
 def caption(tokens, lean):

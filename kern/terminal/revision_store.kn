@@ -58,7 +58,7 @@
     change_project=project; change_old=original; change_role=role;
     copybytes(arena,0,revision_input,0,size);
     arena_used=size;
-    begin_write();
+    begin_linked_write();
     verify_identity();
     plan_revision(id,op,version,1,thread,size);
     store64(head,0,u64(id));

@@ -17,6 +17,7 @@ from recovery import instrument, pause, process
 from replay import MAGIC, Put, Table, apply, decode, encode, read, record, run
 from turns import accepted, rejected
 from writes import REF, image
+from workspace_fixture import empty_conversations
 from forms.table import parse
 
 TOOL = sys.argv[3]
@@ -216,6 +217,7 @@ def selection():
     checkpoint(store)
     begin(store)
     store = fixture(WORK, "alias", MAGIC)
+    empty_conversations(store)
     for path in (REF / "harness").glob("*.ktb"):
         if path.stem != "harness_modes":
             (store / path.name).write_bytes(path.read_bytes())

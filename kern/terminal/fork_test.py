@@ -15,7 +15,7 @@ from editor_test import BEGIN, CLEAR, END as FINISH, SHIFT_LEFT, editor, image, 
 from forms.log import Put, read
 from forms.storage import decode, encode
 from forms.table import Table
-from launch_test import ENTER, replace
+from launch_test import fresh_history, ENTER, replace
 from providers_test import competing_writer, expect, no_tickets, setup_cli
 from pty_test import window
 from revision_test import OPEN, leave
@@ -26,7 +26,7 @@ RETRY = d.SEND
 
 
 def fixture(root, name, model=True):
-    store, private = d.fixture(root, name)
+    store, private = fresh_history(root, name)
     original = dict(TEXT)
     original[205] = "old"
     replace(store, "messages", [

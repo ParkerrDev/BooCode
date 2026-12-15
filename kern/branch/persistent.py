@@ -95,6 +95,8 @@ def fixture(work, name):
     path.mkdir()
     for p in REF.glob("*.ktb"):
         shutil.copyfile(p, path / p.name)
+    # The branch oracle exports thread content separately from its two projects.
+    shutil.copyfile(HERE.parent / "store/reference/store/projects.ktb", path / "projects.ktb")
     return path
 
 

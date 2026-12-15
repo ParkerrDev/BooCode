@@ -179,7 +179,7 @@
     if read_up_to(0,bytes_)!=bytes_ { fail("Incomplete branch text."); }
     quiet_delivery();
     let start=arena_used;
-    if confirm==1 { begin_write(); } else { read_lock(); log_load(); }
+    if confirm==1 { begin_linked_write(); } else { read_lock(); log_load(); }
     br_check_tail(start);
     br_load();
     verify_identity();

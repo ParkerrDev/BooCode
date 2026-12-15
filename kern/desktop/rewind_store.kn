@@ -346,7 +346,7 @@ layout QuoteSpan { start: i64, end: i64, present: u64 }
     if slot_<1 || slot_>argc()-8 { fail("Invalid rewind pane."); }
     var n=0;
     let start=arena_used;
-    if confirm==1 { n=rewind_proof(); begin_write(); }
+    if confirm==1 { n=rewind_proof(); begin_linked_write(); }
     else { read_lock(); log_load(); }
     br_check_tail(start);
     br_load();

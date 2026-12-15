@@ -103,6 +103,52 @@ raw `table` and `dump` readers on a copy to inspect damaged data. Keep
 the original log with the tables. The generic `append` writer remains
 a low-level tool and can create records the application refuses.
 
+#### Checking workspace relationships
+
+Run `store DIR check-links` on a complete import or an initialized
+workspace. Under one shared lock it checks the final replayed rows
+across the 87 imported tables. Success prints `ok`. An invalid link,
+missing base, required null or duplicate logical key stops the read
+with exit 2. Opening the workspace can create its lock. The command
+never rewrites a table or the log.
+
+The [schema comparison](relations.py) derives the 85 foreign keys
+and 53 secondary unique keys from the pinned SQLite schema. These
+include compound references, nullable keys, the open incident index
+and ASCII case folding on GitHub view names. Only the tests and
+generation step need Python and SQLite. Slop checks primary key order,
+reuses the decoder scratch space for sorted secondary keys and releases
+each leaf table after checking it. Parent tables and the largest leaf
+must fit the existing arena and cell limits together. Each secondary
+index accepts at most 2,097,152 non-null keys. This audit excludes the
+five application-specific tables and does not reproduce every SQLite
+`CHECK` or trigger.
+
+Before allocating identities, conversation writers check the incoming
+references to projects, threads and messages, plus secondary keys in
+the tables they load, including the prompt catalog. Project creation
+checks incoming project and thread references. These checks run inside
+the write lock before publication. They prevent a newly allocated ID
+from taking ownership of unrelated history. Sparse fixtures may omit
+an unused table. A committed change to a missing table in scope or
+a live link to an absent parent still fails. A transaction can place
+a child before its parent, and a later committed repair can resolve
+a dangling link. The per-record checks above still apply before replay.
+Ordinary searches and workspace reads keep their existing scope.
+
+`bin/guard kern/store/check --opt` compares the embedded plan with
+the schema and runs the [relationship cases](relations_test.py).
+After a deliberate schema change, inspect the output of
+`PYTHONPATH="$SLOP_TREE" python3 -B kern/store/relations.py --print`
+and update `link_plan` in `store.kn` together with the fixtures.
+`bin/guard kern/sync/check --cross` reuses the read-only export probes
+to run the same snapshot checks on x86-64 and emulated ARM64. The
+probes replace locking with a format scan on quiescent copies and use
+bounded reads in place of seek. Only the normal store exercises writers
+and competing processes.
+
+#### Measuring the store
+
 To measure the cost of checking headers, run from the private repository
 root with the compiler environment configured. Use the same compiler
 for both builds. The [measurement](measure_format.py) times fresh
@@ -122,6 +168,13 @@ bin/guard "$SLOP" build "$work/earlier.kn" --io --files --include "$SLOP_TREE" -
 bin/guard "$SLOP" build kern/store/store.kn --io --files --include "$SLOP_TREE" -o "$work/current"
 bin/guard python3 -B kern/store/measure_format.py "$work" "$work/earlier" "$work/current"
 ```
+
+For the relationship checks, substitute `66f82ef` for the earlier
+revision and add `--opt` to both builds. Run the same benchmark with
+`--links` after the binaries. It adds a shorter search through the
+replayed history, thread creation and message editing. Each pair must
+leave identical files. The current reader reopens both sets of edited
+data with `check-links` outside the timer.
 
 To compare the ordered name check with its predecessor, use the same
 compiler and scratch directory. The [column benchmark](measure_columns.py)

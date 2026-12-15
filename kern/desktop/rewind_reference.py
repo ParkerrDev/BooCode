@@ -10,6 +10,22 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+def dependencies(records):
+    flags = []
+    for name in ("omarchycode", "rusqlite", "anyhow", "tempfile"):
+        # The workspace fixture registers a scalar function. Cargo also
+        # reports the build script's SQLite library without that feature.
+        libs = [Path(path) for record in records if record["reason"] == "compiler-artifact"
+                and record["target"]["name"] == name
+                and (name != "rusqlite" or "functions" in record["features"])
+                for path in record["filenames"] if path.endswith(".rlib")]
+        if len(libs) != 1:
+            raise ValueError(f"expected one runtime {name} library, got {len(libs)}")
+        lib, = libs
+        flags.extend(["--extern", f"{name}={lib}", "-L", f"dependency={lib.parent}"])
+    return flags
+
+
 def capture(folder):
     view = (ROOT/"desktop/src/view.rs").read_text()
     actions = (ROOT/"desktop/src/unsend.rs").read_text()
@@ -19,13 +35,9 @@ def capture(folder):
     result = subprocess.run(["cargo", "build", "--locked", "--offline", "--lib", "-p", "omarchycode",
                              "--message-format=json-render-diagnostics"], cwd=ROOT, check=True, stdout=subprocess.PIPE)
     records = [json.loads(line) for line in result.stdout.splitlines()]
-    flags = []
-    for name in ("omarchycode", "rusqlite", "anyhow", "tempfile"):
-        lib, = [Path(path) for record in records if record["reason"] == "compiler-artifact"
-                and record["target"]["name"] == name for path in record["filenames"] if path.endswith(".rlib")]
-        flags.extend(["--extern", f"{name}={lib}"])
+    flags = dependencies(records)
     probe = folder/"reference"
-    subprocess.run(["rustc", "--edition=2024", *flags, "-L", f"dependency={lib.parent}",
+    subprocess.run(["rustc", "--edition=2024", *flags,
                     HERE/"rewind_reference.rs", "-o", probe], cwd=ROOT, check=True, timeout=90)
     # The only executable on the probe's PATH is the offline test child.
     (folder/"claude").symlink_to(HERE.parent/"provider/fixture.py")

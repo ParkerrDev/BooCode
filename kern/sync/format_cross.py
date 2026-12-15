@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 from build import VALUE_READERS, source, procedure
@@ -53,14 +54,27 @@ def probe():
     for field in globals_.split():
         line, = re.findall(rf"^  (?:words|var|buf) {field}\b.*;$", code, re.M)
         parts.append(line)
+    parts.append('  var link_complete;')
     parts.append('  include "forms/native/log.kn"')
     parts.extend(procedure(code, name) for name in methods.split())
+    # Check quiescent copies with the same native relationship code on
+    # both CPUs. The cross target cannot acquire the production lock.
+    store = (Path(__file__).resolve().parents[1] / "store/store.kn").read_text()
+    parts.append(procedure(code, "find_key"))
+    for name in ("lookup", "link_load", "link_restore", "link_ascii", "link_compare",
+                 "link_order", "link_present", "link_unique", "link_ref", "link_plan", "check_links"):
+        parts.append(procedure(store, name))
+    audit = procedure(store, "inspect_links")
+    assert audit.count("lock_store(0,1);") == 1
+    parts.append(audit.replace("lock_store(0,1);", "if sync_scan(0)!=0 { return 78; }"))
     parts.append("""
   proc main() {
     crc_init();
-    if argc()!=4 || !is(want,arg(2,want),"export") { return 64; }
+    if argc()<3 { return 64; }
     dir_n=arg(1,path);
     if dir_n<1 || dir_n+200>len(path) { return 64; }
+    if argc()==3 && is(want,arg(2,want),"check-links") { return inspect_links(); }
+    if argc()!=4 || !is(want,arg(2,want),"export") { return 64; }
     let sent=number_arg(3);
     if sent<0 { fail("Invalid draft cursor"); }
     peer_end=read_up_to(0,700001);
@@ -123,6 +137,9 @@ def compare(tools, db, *args, data, error=None):
 
 def check(tmp):
     tools = [[SYNC], *compile_probes(tmp)]
+    tests = Path(__file__).resolve().parents[1] / "store/relations_test.py"
+    subprocess.run([sys.executable, "-B", tests, WORK/"store", os.environ["SLOP_TREE"],
+                    "--cross", *tools[1], *tools[2]], check=True, timeout=60)
     exports(lambda *args, **kwargs: compare(tools, *args, **kwargs))
     h = bound_pair(tmp)
     db = h.p.a

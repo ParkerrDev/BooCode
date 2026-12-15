@@ -276,6 +276,7 @@ task(1) {
   words incident_write_v[16];
   words incident_write_m[16];
 
+  var link_complete;
   var dir_n;
   words turn_paths[32];
   var turn_path_count;
@@ -288,6 +289,7 @@ task(1) {
   buf query[1024];
   buf source_key[131072];
   var query_n;
+  var fold_remaining;
   words flags[2097152];
   words picks[2097152];
 
@@ -1835,6 +1837,703 @@ task(1) {
     return 0;
   }
 
+  # Check the replayed snapshot while the caller holds the workspace
+  # lock. A committed change may reference another row in its own frame.
+  # An absent table without changes acts like an empty table in a sparse
+  # store. Never invent a missing base for a committed Put or Delete.
+  proc link_load(n,keys,required) {
+    path[dir_n]=47;
+    copybytes(path,dir_n+1,want,0,n);
+    if format_file(put(path,dir_n+1+n,".ktb"))==0 {
+      if link_complete==1 { fail("store: incomplete workspace"); }
+      var i=0;
+      while i<ops_used {
+        if op_name_n[i]==n && cmpbytes(arena,op_name[i],want,0,n)==0 {
+          fail("store: missing table for committed changes");
+        }
+        i=i+1;
+      }
+      return -1;
+    }
+    let t=keyed_table(n,keys,1);
+    let rows=tab_rows[t];
+    var c=0;
+    while c<tab_width[t] {
+      if bit(shr(required,c),1)==1 {
+        let first=col_cells[tab_first[t]+c];
+        var i=first;
+        while i<first+rows {
+          if cl[i]<0 { fail("store: null in required field"); }
+          i=i+1;
+        }
+      }
+      c=c+1;
+    }
+    return t;
+  }
+
+  proc link_restore(base,used,cols,tabs) {
+    arena_used=base;
+    cells_used=used;
+    cols_used=cols;
+    tabs_used=tabs;
+    return 0;
+  }
+
+  # SQLite NOCASE folds ASCII only. The only such secondary key is
+  # github_views(repo,name), where repo keeps its original case.
+  proc link_ascii(b) {
+    if b>=65 && b<=90 { return b+32; }
+    return b;
+  }
+
+  proc link_compare(t,r,c,p,s,j,nocase) {
+    let a=cell(t,c,r);
+    let b=cell(p,j,s);
+    if nocase==2 {
+      var i=0;
+      while i<cl[a] && i<cl[b] {
+        let diff=link_ascii(arena[cv[a]+i])-link_ascii(arena[cv[b]+i]);
+        if diff!=0 { return diff; }
+        i=i+1;
+      }
+      return cl[a]-cl[b];
+    }
+    return ccmp(col_tag[tab_first[t]+c],cv[a],cl[a],col_tag[tab_first[p]+j],cv[b],cl[b]);
+  }
+
+  proc link_order(t,r,s,x,y,z,mode) {
+    let first=link_compare(t,r,x,t,s,x,0);
+    if first!=0 || y<0 { return first; }
+    let second=link_compare(t,r,y,t,s,y,mode);
+    if second!=0 || z<0 { return second; }
+    return link_compare(t,r,z,t,s,z,0);
+  }
+
+  proc link_present(t,r,x,y,z,mode) {
+    if cl[cell(t,x,r)]<0 || (y>=0 && cl[cell(t,y,r)]<0) || (z>=0 && cl[cell(t,z,r)]<0) { return 0; }
+    if mode==1 {
+      let status=cell(t,10,r);
+      if cl[status]!=4 { return 0; }
+      copybytes(format_key,0,arena,cv[status],4);
+      if !is(format_key,4,"open") { return 0; }
+    }
+    return 1;
+  }
+
+  # Reuse the decoder's dictionary buffers only between table loads.
+  # Merge non-null keys, checking full key equality instead of hashes.
+  # Mode 1 is the partial open-incident index. Mode 2 folds view names.
+  proc link_unique(t,x,y,z,mode) {
+    if t<0 { return 0; }
+    var r=0;
+    var count=0;
+    while r<tab_rows[t] {
+      if link_present(t,r,x,y,z,mode)==1 {
+        if count>=len(dict_off) { fail("store: too many secondary keys"); }
+        dict_off[count]=r;
+        count=count+1;
+      }
+      r=r+1;
+    }
+    var width=1;
+    while width<count {
+      var lo=0;
+      while lo<count {
+        var mid=lo+width;
+        if mid>count { mid=count; }
+        var hi=mid+width;
+        if hi>count { hi=count; }
+        var a=lo;
+        var b=mid;
+        var i=lo;
+        while i<hi {
+          var take=b>=hi;
+          if a<mid && b<hi {
+            let order=link_order(t,dict_off[a],dict_off[b],x,y,z,mode);
+            if order==0 { fail("store: duplicate logical key"); }
+            take=order<0;
+          }
+          if take {
+            dict_next[i]=dict_off[a];
+            a=a+1;
+          } else {
+            dict_next[i]=dict_off[b];
+            b=b+1;
+          }
+          i=i+1;
+        }
+        lo=hi;
+      }
+      var i=0;
+      while i<count { dict_off[i]=dict_next[i]; i=i+1; }
+      width=width*2;
+    }
+    if mode==3 { return count; }
+    return 0;
+  }
+
+  # Most references use the sorted integer primary key. Repeated
+  # messages from one thread can reuse the previous successful lookup.
+  proc link_ref(t,x,y,p,j,k) {
+    if t<0 { return 0; }
+    if tab_rows[t]==0 { return 0; }
+    var count=0;
+    if j!=0 || k>=0 { count=link_unique(p,j,k,-1,3); }
+    var r=0;
+    var prior= -1;
+    while r<tab_rows[t] {
+      if link_present(t,r,x,y,-1,0)==1 {
+        if p<0 { fail("store: missing referenced table"); }
+        if j==0 && k<0 {
+          let parent_id=cv[cell(t,x,r)];
+          if prior<0 || prior!=parent_id {
+            if lookup(p,parent_id)<0 { fail("store: unresolved workspace reference"); }
+            prior=parent_id;
+          }
+        } else {
+          var lo=0;
+          var hi=count;
+          var found=0;
+          while lo<hi && found==0 {
+            let mid=lo+(hi-lo)/2;
+            let row_=dict_off[mid];
+            var cmp=link_compare(t,r,x,p,row_,j,0);
+            if cmp==0 && y>=0 { cmp=link_compare(t,r,y,p,row_,k,0); }
+            if cmp==0 { found=1; }
+            if cmp<0 { hi=mid; } else { lo=mid+1; }
+          }
+          if found==0 { fail("store: unresolved workspace reference"); }
+        }
+      }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  # relations.py derives this plan from the same SQLite schema used
+  # by the importer. Scope bits 1, 2 and 4 cover incoming references to
+  # projects, threads and messages. Bit 8 checks the complete import.
+  proc link_plan(scope) {
+    var link_experiment_runs= -1;
+    if bit(scope,8)!=0 {
+      link_experiment_runs=link_load(put(want,0,"experiment_runs"),1,7);
+      link_unique(link_experiment_runs,1,-1,-1,0);
+    }
+    var link_projects= -1;
+    if bit(scope,9)!=0 {
+      link_projects=link_load(put(want,0,"projects"),1,7);
+      link_unique(link_projects,3,-1,-1,0);
+    }
+    var link_ci_repos= -1;
+    if bit(scope,9)!=0 {
+      link_ci_repos=link_load(put(want,0,"ci_repos"),1,125);
+      link_unique(link_ci_repos,1,-1,-1,0);
+      if bit(scope,9)!=0 { link_ref(link_ci_repos,2,-1,link_projects,0,-1); }
+    }
+    var link_project_drafts= -1;
+    if bit(scope,9)!=0 {
+      link_project_drafts=link_load(put(want,0,"project_drafts"),1,7);
+      link_unique(link_project_drafts,2,-1,-1,0);
+      if bit(scope,9)!=0 { link_ref(link_project_drafts,1,-1,link_projects,0,-1); }
+    }
+    var link_threads= -1;
+    if bit(scope,11)!=0 {
+      link_threads=link_load(put(want,0,"threads"),1,59);
+      link_unique(link_threads,6,-1,-1,0);
+      if bit(scope,9)!=0 { link_ref(link_threads,1,-1,link_projects,0,-1); }
+      if bit(scope,10)!=0 { link_ref(link_threads,2,-1,link_threads,0,-1); }
+    }
+    var link_activity= -1;
+    if bit(scope,10)!=0 {
+      link_activity=link_load(put(want,0,"activity"),1,95);
+      link_unique(link_activity,1,2,-1,0);
+      if bit(scope,10)!=0 { link_ref(link_activity,1,-1,link_threads,0,-1); }
+    }
+    var link_github_links= -1;
+    if bit(scope,10)!=0 {
+      link_github_links=link_load(put(want,0,"github_links"),1,15);
+      link_unique(link_github_links,1,2,-1,0);
+      if bit(scope,10)!=0 { link_ref(link_github_links,1,-1,link_threads,0,-1); }
+    }
+    var link_handoffs= -1;
+    if bit(scope,10)!=0 {
+      link_handoffs=link_load(put(want,0,"handoffs"),1,3);
+      if bit(scope,10)!=0 { link_ref(link_handoffs,0,-1,link_threads,0,-1); }
+    }
+    var link_live_turns= -1;
+    if bit(scope,10)!=0 {
+      link_live_turns=link_load(put(want,0,"live_turns"),1,15);
+      link_unique(link_live_turns,1,-1,-1,0);
+      if bit(scope,10)!=0 { link_ref(link_live_turns,0,-1,link_threads,0,-1); }
+    }
+    var link_messages= -1;
+    if bit(scope,14)!=0 {
+      link_messages=link_load(put(want,0,"messages"),1,15);
+      link_unique(link_messages,4,-1,-1,0);
+      if bit(scope,10)!=0 { link_ref(link_messages,1,-1,link_threads,0,-1); }
+    }
+    var link_t3_work= -1;
+    if bit(scope,10)!=0 {
+      link_t3_work=link_load(put(want,0,"t3_work"),1,63);
+      link_unique(link_t3_work,1,2,3,0);
+      if bit(scope,10)!=0 { link_ref(link_t3_work,1,-1,link_threads,0,-1); }
+      if bit(scope,10)!=0 { link_ref(link_t3_work,6,-1,link_threads,0,-1); }
+    }
+    var link_thread_models= -1;
+    if bit(scope,10)!=0 {
+      link_thread_models=link_load(put(want,0,"thread_models"),1,3);
+      if bit(scope,10)!=0 { link_ref(link_thread_models,0,-1,link_threads,0,-1); }
+    }
+    var link_count_evidence= -1;
+    if bit(scope,12)!=0 {
+      link_count_evidence=link_load(put(want,0,"count_evidence"),1,15);
+      link_unique(link_count_evidence,4,-1,-1,0);
+      if bit(scope,12)!=0 { link_ref(link_count_evidence,0,-1,link_messages,0,-1); }
+      if bit(scope,12)!=0 { link_ref(link_count_evidence,1,-1,link_messages,0,-1); }
+    }
+    var link_github_watches= -1;
+    if bit(scope,8)!=0 {
+      link_github_watches=link_load(put(want,0,"github_watches"),1,255);
+      link_unique(link_github_watches,1,2,-1,0);
+      if bit(scope,8)!=0 { link_ref(link_github_watches,1,2,link_github_links,1,2); }
+    }
+    var link_provider_transfers= -1;
+    if bit(scope,12)!=0 {
+      link_provider_transfers=link_load(put(want,0,"provider_transfers"),1,7);
+      if bit(scope,12)!=0 { link_ref(link_provider_transfers,0,-1,link_messages,0,-1); }
+    }
+    var link_recovery_turns= -1;
+    if bit(scope,13)!=0 {
+      link_recovery_turns=link_load(put(want,0,"recovery_turns"),1,23);
+      if bit(scope,12)!=0 { link_ref(link_recovery_turns,0,-1,link_messages,0,-1); }
+      if bit(scope,9)!=0 { link_ref(link_recovery_turns,1,-1,link_projects,0,-1); }
+    }
+    var link_reply_turns= -1;
+    if bit(scope,14)!=0 {
+      link_reply_turns=link_load(put(want,0,"reply_turns"),1,109);
+      link_unique(link_reply_turns,1,-1,-1,0);
+      link_unique(link_reply_turns,3,-1,-1,0);
+      link_unique(link_reply_turns,4,-1,-1,0);
+      if bit(scope,12)!=0 { link_ref(link_reply_turns,3,-1,link_messages,0,-1); }
+      if bit(scope,12)!=0 { link_ref(link_reply_turns,4,-1,link_messages,0,-1); }
+      if bit(scope,10)!=0 { link_ref(link_reply_turns,2,-1,link_threads,0,-1); }
+    }
+    let base=arena_used;
+    let used=cells_used;
+    let cols=cols_used;
+    let tabs=tabs_used;
+    var item= -1;
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"analysis_backoff"),1,3);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"analysis_cache"),1,5);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"attachments"),1,63);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,12)!=0 { link_ref(item,1,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"brain_choices"),1,15);
+      if bit(scope,10)!=0 { link_ref(item,1,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"brain_failures"),1,15);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,10)!=0 { link_ref(item,1,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"brain_menus"),1,31);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"bs_permissions"),1,7);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,0,-1,link_live_turns,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"bs_sessions"),1,15);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"child_progress"),1,13);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_live_turns,1,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"ci_events"),1,255);
+      link_unique(item,1,2,3,0);
+      link_unique(item,4,-1,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_ci_repos,1,-1); }
+      if bit(scope,10)!=0 { link_ref(item,8,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"ci_owners"),1,15);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_ci_repos,1,-1); }
+      if bit(scope,10)!=0 { link_ref(item,3,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"ci_receipts"),1,3);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"ci_turns"),1,5);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,10)!=0 { link_ref(item,2,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"context_versions"),1,3);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,14)!=0 {
+      item=link_load(put(want,0,"conversation_branches"),1,63);
+      if bit(scope,12)!=0 { link_ref(item,3,-1,link_messages,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,1,-1,link_threads,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,2,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"count_learning"),1,63);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"count_reviews"),1,7);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_count_evidence,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"disabled"),1,1);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"draft_families"),1,5);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_project_drafts,2,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"draft_files"),1,61);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,9)!=0 {
+      item=link_load(put(want,0,"draft_undo"),1,59);
+      if bit(scope,8)!=0 { link_ref(item,2,-1,link_project_drafts,2,-1); }
+      if bit(scope,9)!=0 { link_ref(item,0,-1,link_projects,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,9)!=0 {
+      item=link_load(put(want,0,"folder_identities"),1,15);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,9)!=0 { link_ref(item,1,-1,link_projects,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"github_creations"),1,31);
+      link_unique(item,1,2,-1,0);
+      link_unique(item,1,3,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_live_turns,1,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"github_link_shares"),1,303);
+      link_unique(item,1,-1,-1,0);
+      link_unique(item,3,2,-1,0);
+      if bit(scope,10)!=0 { link_ref(item,2,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"github_link_status"),1,63);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,2,link_github_links,1,2); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"github_review_events"),1,63);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_github_watches,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"github_views"),1,31);
+      link_unique(item,1,2,-1,2);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"handoff_revisions"),1,15);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_handoffs,0,-1); }
+      if bit(scope,12)!=0 { link_ref(item,2,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"harness_modes"),1,5);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,9)!=0 {
+      item=link_load(put(want,0,"import_roots"),1,3);
+      if bit(scope,9)!=0 { link_ref(item,0,-1,link_projects,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"incidents"),1,1951);
+      link_unique(item,1,-1,-1,1);
+      if bit(scope,10)!=0 { link_ref(item,6,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"interface"),1,7);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"message_citations"),1,3);
+      if bit(scope,12)!=0 { link_ref(item,0,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"message_versions"),1,3);
+      if bit(scope,12)!=0 { link_ref(item,0,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"model_links"),1,15);
+      link_unique(item,1,2,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,9)!=0 {
+      item=link_load(put(want,0,"name_formats"),1,511);
+      if bit(scope,9)!=0 { link_ref(item,1,-1,link_projects,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"organization_plans"),1,3);
+      if bit(scope,12)!=0 { link_ref(item,0,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"organization_undo"),1,31);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"organizer_versions"),1,109);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_experiment_runs,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"panes"),1,3);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,10)!=0 { link_ref(item,1,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"plan_fees"),1,5);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"preference_receipts"),2,7);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"prompt_models"),1,3);
+      if bit(scope,12)!=0 { link_ref(item,0,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"prompts"),1,3);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"recovery_files"),1,31);
+      link_unique(item,1,2,4,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_recovery_turns,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,9)!=0 {
+      item=link_load(put(want,0,"recovery_roots"),1,15);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,9)!=0 { link_ref(item,1,-1,link_projects,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"redo_edits"),1,7);
+      if bit(scope,12)!=0 { link_ref(item,1,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"reply_context"),1,7);
+      if bit(scope,12)!=0 { link_ref(item,0,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"reply_usage"),1,31);
+      link_unique(item,1,2,-1,0);
+      if bit(scope,12)!=0 { link_ref(item,1,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,12)!=0 {
+      item=link_load(put(want,0,"revisions"),1,7);
+      if bit(scope,12)!=0 { link_ref(item,1,-1,link_messages,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"settings"),1,3);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,14)!=0 {
+      item=link_load(put(want,0,"skill_reviews"),1,31);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,12)!=0 { link_ref(item,2,-1,link_messages,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"source_cache"),1,13);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"t3_configuration"),1,7);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,9)!=0 {
+      item=link_load(put(want,0,"t3_project_state"),1,3);
+      if bit(scope,9)!=0 { link_ref(item,0,-1,link_projects,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,11)!=0 {
+      item=link_load(put(want,0,"t3_schedules"),1,59387);
+      link_unique(item,3,-1,-1,0);
+      if bit(scope,9)!=0 { link_ref(item,1,-1,link_projects,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,2,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"t3_selections"),1,3);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"t3_thread_state"),1,3);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"t3_unsupported"),2,7);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"t3_work_turns"),1,1);
+      if bit(scope,8)!=0 { link_ref(item,0,-1,link_t3_work,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"thread_effort"),1,3);
+      if bit(scope,8)!=0 { link_ref(item,0,-1,link_thread_models,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"thread_folders"),1,3);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"thread_groups"),1,3);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,14)!=0 {
+      item=link_load(put(want,0,"thread_merges"),1,1);
+      if bit(scope,12)!=0 { link_ref(item,2,-1,link_messages,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      if bit(scope,10)!=0 { link_ref(item,1,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,10)!=0 {
+      item=link_load(put(want,0,"thread_speed"),1,3);
+      if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"tool_details"),1,11);
+      if bit(scope,8)!=0 { link_ref(item,0,-1,link_activity,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"transfer_details"),1,1);
+      if bit(scope,8)!=0 { link_ref(item,0,-1,link_provider_transfers,0,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"turn_issues"),1,5);
+      link_unique(item,1,-1,-1,0);
+      if bit(scope,8)!=0 { link_ref(item,1,-1,link_reply_turns,1,-1); }
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"upstream_heads"),1,5);
+      link_unique(item,1,-1,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    if bit(scope,8)!=0 {
+      item=link_load(put(want,0,"upstream_reviews"),1,3215);
+      link_unique(item,1,2,-1,0);
+      link_restore(base,used,cols,tabs);
+    }
+    return 0;
+  }
+
+  proc check_links(scope) {
+    let base=arena_used;
+    let used=cells_used;
+    let cols=cols_used;
+    let tabs=tabs_used;
+    link_plan(scope);
+    return link_restore(base,used,cols,tabs);
+  }
+
+  proc begin_linked_write() {
+    begin_write();
+    return check_links(7);
+  }
+
+  proc inspect_links() {
+    lock_store(0,1);
+    log_load();
+    link_complete=1;
+    check_links(8);
+    let n=put(head,0,"ok");
+    head[n]=10;
+    write(1,head,0,n+1);
+    return 0;
+  }
+
   proc next_key(t) {
     if tab_rows[t]==0 { return 1; }
     return integer_at(t,0,tab_rows[t]-1)+1;
@@ -2077,7 +2776,7 @@ task(1) {
   proc revise_cmd(id,action,expected) {
     var n=0;
     if action==0 { n=read_up_to(0,2097153); }
-    begin_write();
+    begin_linked_write();
     plan_revision(id,action,expected,argc()-4,0,n);
     return tx_commit();
   }
@@ -2085,7 +2784,7 @@ task(1) {
   proc title_cmd(thread,id) {
     let n=slurp(0);
     unicode(0,n);
-    begin_write();
+    begin_linked_write();
     let t=write_threads();
     let m=write_messages();
     let r=lookup(t,thread);
@@ -2126,7 +2825,7 @@ task(1) {
     copybytes(arena,n,source_key,0,size);
     unicode(n,size);
     arena_used=n+size;
-    begin_write();
+    begin_linked_write();
     let m=write_messages();
     let role_n=arg(5,want);
     let role_start=arena_used;
@@ -2345,10 +3044,20 @@ task(1) {
     return 0;
   }
 
-  # ASCII lowercase of every loaded byte. Only used after decoding.
+  # Fold eligible text only. Dictionary references can repeat a long
+  # slice, so cap the extra work at one arena before folding the rest.
   proc fold_arena() {
-    var i=0;
-    while i<arena_used {
+    fold_remaining=arena_used;
+    return 0;
+  }
+
+  proc fold_slice(off,n) {
+    if fold_remaining<0 { return 0; }
+    var i=off;
+    var stop=off+n;
+    fold_remaining=fold_remaining-n;
+    if fold_remaining<0 { i=0; stop=arena_used; }
+    while i<stop {
       let b=arena[i];
       if b>=65 && b<=90 { arena[i]=b+32; }
       i=i+1;
@@ -2362,8 +3071,9 @@ task(1) {
     let off=cv[at];
     let n=cl[at];
     if query_n>n { return 0; }
-    if findbytes(arena,off,n,query,0,query_n)<off+n { return 1; }
     if query_n==0 { return 1; }
+    fold_slice(off,n);
+    if findbytes(arena,off,n,query,0,query_n)<off+n { return 1; }
     return 0;
   }
 
@@ -2901,7 +3611,7 @@ task(1) {
 
   proc thread_cmd(project) {
     try let n=arg(4,source_key) else { fail("store: provider name too long"); }
-    begin_write();
+    begin_linked_write();
     if enabled_provider(n)==0 {
       write(2,query,0,put(query,0,"No enabled profile named "));
       write(2,source_key,0,n);
@@ -3971,7 +4681,7 @@ task(1) {
   proc begin_turn(thread) {
     let n=read_up_to(0,131073);
     turn_prompt(n);
-    begin_write();
+    begin_linked_write();
     check_log_tail();
     let t=write_threads();
     let r=lookup(t,thread);
@@ -4410,6 +5120,7 @@ task(1) {
     let m=write_messages();
     let reply=next_key(m);
     check_prompt(m,thread,integer_at(work,3,w),provider);
+    check_links(7);
     let harness=arena_used;
     arena_used=turn_harness(provider);
     let size=arena_used-harness;
@@ -4999,7 +5710,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR check-links | harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -5010,6 +5721,7 @@ task(1) {
     if is(want,c,"capture-crash") && argc()==6 { return incident_write_capture(0); }
     if is(want,c,"suggest-incident") && argc()==5 { return incident_write_capture(1); }
     if is(want,c,"dismiss-incident") && argc()==5 { return incident_write_dismiss(number_arg(3),number_arg(4)); }
+    if is(want,c,"check-links") && argc()==3 { return inspect_links(); }
     var cmd=0;
     if is(want,c,"thread") && (argc()==5 || argc()==6) { return thread_cmd(number_arg(3)); }
     if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
@@ -5070,7 +5782,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR check-links | harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }

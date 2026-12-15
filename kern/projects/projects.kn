@@ -277,6 +277,7 @@
       if integer_at(folders,1,i)==id { fail("Conflicting project folders."); }
       i=i+1;
     }
+    if preview!=2 { check_links(3); }
     let marker=arena_used;
     arena_used=put(arena,marker,"folder_identities");
     let n=arena_used-marker;

@@ -141,7 +141,7 @@
   }
 
   proc selection_cmd(thread,save) {
-    if save==1 { begin_write(); check_log_tail(); } else { read_lock(); log_load(); }
+    if save==1 { begin_linked_write(); check_log_tail(); } else { read_lock(); log_load(); }
     if load_definitions()!=0 { return 2; }
     let t=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
     var version=0;

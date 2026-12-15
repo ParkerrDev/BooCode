@@ -17,6 +17,8 @@ from pty_test import read_until, window
 
 sys.path.insert(0, str(HERE.parent))
 from desktop import rewind_material_test as material
+sys.path.append(str(HERE.parent / "store"))
+from workspace_fixture import empty_conversations
 
 BIN = Path(sys.argv[1]) / ".build"
 REWIND = B + b"r"
@@ -39,6 +41,7 @@ def replace(db, name, rows):
 
 def sample(root, status, role, reply, prompt):
     db = synthetic(root, status)
+    empty_conversations(db)
     (db/"log.ktl").write_bytes(MAGIC)
     private = root / (status + "-private")
     private.mkdir(mode=0o700)

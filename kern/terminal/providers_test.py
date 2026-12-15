@@ -26,6 +26,8 @@ from pty_test import window
 
 sys.path.insert(0, str(HERE.parent / "accounts"))
 import transfer_cases as transfer
+sys.path.append(str(HERE.parent / "store"))
+from workspace_fixture import empty_conversations
 
 OPEN, CONFIRM, MENU = B+b"p", b"\x10", b"\x0b"
 CUSTOM = "Café 工作"
@@ -59,6 +61,7 @@ def reference():
 
 def seed(root, stages):
     store, private = d.fixture(root, "oracle")
+    empty_conversations(store)
     for table in TABLES:
         columns = decode((store / (table+".ktb")).read_bytes()).columns
         raw = stages["seed"][table]
