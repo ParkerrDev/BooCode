@@ -5828,6 +5828,119 @@ A2, G13-recovery and F3 remain partial. The checklist has four
 verified entries, 37 partial and one stale. Overall feature completion
 remains unknown.
 
+### Opening workspaces with large attachments, December 15
+
+Private `a3a3b69` opens a conversation with 176 MiB of earlier files,
+saves a new reply and recovers an interrupted send. At `195ffb1`,
+the same workspace exceeded the reader's 160 MiB arena. The terminal,
+relationship audit and watched send failed. Delivery stopped before
+acceptance and left the log unchanged. Message listing and the desktop
+snapshot already worked.
+
+The [Slop reader](../kern/store/store.kn) keeps file metadata and
+checks content in 64 KiB pages. It verifies the complete checksum,
+dictionary and references, even for files the user never selects.
+Retry, branch and Rewind read the selected bytes from the original
+open file. Replacing a path cannot silently redirect a selection.
+The format and write limits stay unchanged.
+
+#### Recovery and integrity
+
+The [attachment test](../kern/send/attachment_test.py) imports 32
+earlier turns and eleven distinct 16 MiB files through the Rust SQLite
+importer. The terminal shows names and sizes, opens Saved tools and
+reloads. A synthetic provider finishes a send. The next send stops
+after acceptance and recovers explicitly as stopped. Both duplicate
+launches are refused. Compaction of other tables preserves the original
+attachment image byte for byte. A snapshot copying all eleven files
+still fails before publication.
+
+A second fixture covers dictionary tokens crossing a page, shared
+references, null and empty values, log replacements, deletion and
+branch copies. Nine damaged images failed without publication. Forced
+reads of seven and 4,093 bytes passed. Six deliberately incorrect
+builds failed the checksum, duplicate, length, trailing data, reference
+or copied content checks. [Rewind](../kern/desktop/rewind_test.py)
+rejected six single-byte changes in a 1 MiB file with a four-byte tail.
+Restoring the original permitted the branch. Both copies matched after
+compaction. A terminal retry also needed to release its preview bytes
+before reading the same selection for publication.
+
+#### Matched Linux measurements
+
+[First run](attachment-1.kn) and [second run](attachment-2.kn) compare
+`195ffb1` / `a3a3b69` on the same imported stores. Each row uses four
+warmup pairs and 32 timed pairs. Each build starts first four times
+per eight pairs. Elapsed time runs from process launch through exit
+for one 120 by 32 terminal frame or the `check-links` audit. Fixture
+generation and output checks are outside the timer. All 384 pairs
+produced identical output. The p95 is rank 31. CPU is median user
+plus system time. Peak is median maximum RSS from `wait4`, which can
+include inherited pages before execution. Faster pairs count elapsed
+wins for the new build out of 32.
+
+| Eleven files | Run | Command | Median ms | p95 ms | CPU ms | Peak MiB | Faster pairs |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 44 KiB | 1 | Terminal | 1.428 / 1.421 | 1.652 / 1.733 | 1.337 / 1.365 | 27.582 / 27.582 | 17 |
+| 44 KiB | 1 | Audit | 1.737 / 1.720 | 2.021 / 1.991 | 1.694 / 1.677 | 27.348 / 27.348 | 16 |
+| 44 KiB | 2 | Terminal | 1.453 / 1.466 | 1.600 / 1.643 | 1.412 / 1.359 | 27.484 / 27.484 | 14 |
+| 44 KiB | 2 | Audit | 1.841 / 1.845 | 1.981 / 1.954 | 1.763 / 1.760 | 27.484 / 27.484 | 19 |
+| 22 MiB | 1 | Terminal | 62.243 / 20.060 | 89.044 / 31.998 | 61.879 / 19.801 | 35.680 / 35.680 | 32 |
+| 22 MiB | 1 | Audit | 76.435 / 27.123 | 88.247 / 32.743 | 76.121 / 26.856 | 35.680 / 35.680 | 32 |
+| 22 MiB | 2 | Terminal | 62.750 / 19.621 | 88.306 / 31.839 | 62.448 / 19.396 | 35.969 / 35.969 | 32 |
+| 22 MiB | 2 | Audit | 87.240 / 30.126 | 88.685 / 31.676 | 86.912 / 29.885 | 35.969 / 35.969 | 32 |
+| 132 MiB | 1 | Terminal | 401.729 / 115.100 | 527.558 / 180.737 | 400.283 / 114.639 | 132.979 / 75.613 | 32 |
+| 132 MiB | 1 | Audit | 394.192 / 125.683 | 515.826 / 175.855 | 392.994 / 125.130 | 132.695 / 75.613 | 32 |
+| 132 MiB | 2 | Terminal | 385.367 / 116.097 | 519.376 / 182.207 | 383.844 / 115.679 | 132.754 / 75.844 | 32 |
+| 132 MiB | 2 | Audit | 383.567 / 152.120 | 512.422 / 172.899 | 382.190 / 151.576 | 132.695 / 75.844 | 32 |
+
+Both commands won all 256 pairs at 22 and 132 MiB. At 44 KiB the
+terminal lost p95 in both runs and both commands lost median elapsed
+time in run two. The store grew from 528,731 to 543,451 bytes and the
+terminal from 593,451 to 607,171 bytes.
+
+[Resident memory](attachment-resident.kn) records the live Slop process
+through Linux `/proc` after opening and after each of eight reloads.
+The peak and current readings were equal at every observation. At
+22 MiB they fell from 23,644 to 1,224 KiB. At 132 MiB they fell from
+136,288 to 1,216 KiB. At 176 MiB only the new build opened, using
+1,224 KiB. The new process retained four descriptors across reloads,
+one more than before. These readings exclude the host and filesystem
+cache. The [procedure](../kern/store/README.md#reading-large-attachment-histories)
+recreates both experiments.
+
+#### Integration and remaining work
+
+Published Slop `1f8ab9e332f6d8e5aab02e5e729ded83f77a2da5`
+built the timed binaries. Published `9026d35da605c5167adb79854f00f2356f087fa1`
+reproduced the new store, terminal, watcher, provider, receipt reader,
+send controller and statistics binaries byte for byte. Both compiler
+names produced the same optimized store. The large audit passed on
+Linux x86-64 and emulated ARM64. The sync export probe needed the new
+reader dependency. After correction both targets passed 30 export
+selections and 380 incompatible inputs. The terminal suite finished
+successfully while that independent probe changed. All other input
+hashes matched and the corrected probe matched the tested sync source.
+
+Guarded store, branch, projects, accounts, watcher, send, terminal and
+desktop checks passed, including 17 desktop scenes, 7,079 boxes, 985
+text widths and 5,010 pointer picks. Rune's hard-break replay matched
+441 layouts and 315,534 transitions per profile on each architecture
+with frozen profile 17 and live profile 18 at Rust
+`30b9bd61eef04f10d510a97c65446ed38aa895b8`.
+A separate store build including concurrent edits passed replay and
+relationship checks. Other pending work needs `b3compress` and stays
+outside this checkpoint.
+
+Metadata, log replay and the selected transaction must still fit.
+The 16 MiB selection and transaction limits remain. Raw dumps and
+compacting a changed attachment table still need full images. Next,
+stream that compaction and check interrupted replacements. Native
+ARM64 writes, physical power loss, live services and Apple devices
+remain unverified for this change. A2, G13-recovery and F3 remain
+partial. Four of 42 checklist entries are verified, 37 are partial
+and one is stale. Overall feature completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
