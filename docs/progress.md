@@ -6041,6 +6041,27 @@ unverified for this change. A2, G13-recovery and F3 remain partial.
 The checklist still has four verified entries, 37 partial and one
 stale. Overall feature completion remains unknown.
 
+### Slop integration check, December 15
+
+Private `dc9a102d3be18804057b610784887e678ba59f46` passed a
+targeted replay with published Slop
+`586e022ad0f8a641e01ffe4ddc8eaddd142111ba`. The run used a clean
+archive of the committed application, one low-priority job and the
+matching compiler, cross compiler and libraries. It excluded pending
+worktree changes. Both compiler names passed discovery and core replay.
+
+The new terminal and composed store matched the SHA-256 hashes and
+sizes in [run one](compact-attachments-1.kn) and [run two](compact-attachments-2.kn).
+Terminal replay covered 11 transcript views and 96 layouts. The store
+matched 25 Rust queries and 945 replay histories. The offscreen desktop
+matched 17 scenes, 7,079 boxes, 985 text widths and 5,010 pointer picks.
+The read-only sync and relationship probes passed on Linux x86-64 and
+emulated ARM64, including 30 exports and 380 incompatible inputs.
+
+The port has no direct use of the changed `put32s` writer or the Wasm
+batch target. This checks native application compatibility. It adds
+no Wasm, performance or feature-completion claim.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
