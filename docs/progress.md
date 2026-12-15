@@ -5697,6 +5697,137 @@ attachment and receipt histories. A2, G13-recovery and F3 remain
 partial. Four of 42 top-level checks are verified, 37 partial and
 one stale. Feature completion remains unknown.
 
+### Saving measured replies and inspecting tool history, December 15
+
+Private `42ad711` fixes an accepted turn that could lose its reply when
+the workspace had a long tool history. At `f4638e9`, an offline send
+with 160,000 earlier turns and one tool call per turn passed the
+relationship and destination checks. The watcher accepted it, then
+the store ran out of reader space before recording the reply. The log
+had only the acceptance transaction. With two calls per earlier turn
+the relationship check itself ran out of space.
+
+#### What changed
+
+The [Slop store](../kern/store/store.kn) now releases each temporary
+receipt table after checking it under the writer lock. It retains the
+IDs and source strings needed to commit the reply. Activity and tool
+details stay together for their relationship check, then leave memory
+before the ticket check. Six more tables can now reuse their loaded
+columns during replay, including binary attachments. The on-disk
+format and the 6,291,456-cell limit are unchanged.
+
+For short text keys paired with integer IDs, the store compares both
+the full ID and the text bytes on a hash match. Long keys and crowded
+buckets still use sorting. The [terminal](../kern/terminal/saved.kn)
+reuses conversation links for issue counts while Saved tools is open.
+It reloads the conversation on exit, so another window's changes can
+appear there.
+
+#### What the user can recover
+
+The [large history test](../kern/send/history_test.py) imports
+synthetic rows through the Rust SQLite importer. Each of 160,000
+turns includes usage, first-request context, an issue count, a ticket,
+two tool calls and a four-byte file. The test also replaces an old
+attachment in the log. It sends twice through a synthetic child,
+checks the exact prompt history and reply, restarts the controller
+and settles both tickets. Both duplicate launches are refused.
+
+The stored replies each show a first request of 23 tokens, one
+interrupted tool and separate model rows for zero and missing cost.
+The 90-day Usage query reports 160,002 replies, 2,240,006 processed
+tokens and two unpriced rows. The CLI and terminal both retrieve the
+tool details. Moving back to an earlier reply shows two completed
+calls. Escape and Ctrl+C each restore the original conversation in
+the unchanged workspace. Inspection leaves the log byte-identical and
+the attachment table's SHA-256 unchanged. A reply already missing
+from an old log cannot be reconstructed from its acceptance alone.
+
+#### Paired delivery measurements
+
+[Run one](receipt-delivery-1.kn) and [run two](receipt-delivery-2.kn)
+use the [offline driver](../kern/send/measure_watcher.py) with
+[`--receipts`](../kern/store/README.md#measuring-watched-delivery).
+Slop `977f93513becbc94672f74cdb839af37432b8c8f` built both
+stores. The executable grew from 526,563 to 528,731 bytes. The
+watcher, provider adapter, receipt reader and controller were
+byte-identical across builds.
+
+Each cell shows earlier / current. Times are milliseconds. Every row
+uses four warmup pairs followed by 32 measured pairs, with each build
+going first four times per eight pairs. The timer covers destination
+lookup, simulated countdown, release, offline execution, durable
+writes, restart and settlement. Fixture preparation and verification
+are outside the timer. The p95 is rank 31. CPU includes child user
+and system time. The last column counts faster elapsed times out of 32.
+
+| Prior turns | Run | Median total | p95 total | Median CPU | Median peak MiB | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1 | 40.519 / 40.951 | 54.233 / 51.740 | 24.600 / 25.632 | 19.926 / 19.926 | 12 |
+| 32 | 2 | 43.093 / 39.528 | 51.531 / 55.043 | 23.993 / 23.243 | 19.754 / 19.754 | 21 |
+| 8,192 | 1 | 143.330 / 121.930 | 166.689 / 134.072 | 121.076 / 97.826 | 20.586 / 20.586 | 31 |
+| 8,192 | 2 | 143.562 / 120.130 | 172.394 / 160.757 | 123.346 / 100.231 | 20.426 / 20.426 | 27 |
+| 65,536 | 1 | 975.459 / 771.226 | 1159.554 / 893.617 | 903.793 / 701.953 | 77.613 / 47.617 | 29 |
+| 65,536 | 2 | 961.818 / 704.348 | 1278.682 / 942.967 | 894.277 / 638.139 | 77.613 / 47.383 | 31 |
+
+At 65,536 turns the updated store won 60 of 64 pairs. The median
+peak fell by about 30 MiB. Each sample uses a fresh parent and reports
+the largest child resident set from Linux `RUSAGE_CHILDREN`. The
+whole process group can use more. Smaller histories had equal
+reported peaks, which can include the cost of forking the driver.
+The first short run lost on median elapsed and CPU time, the second
+on p95 elapsed time. The terminal suite ran concurrently. These
+samples establish neither an idle-machine bound nor live service
+latency.
+
+#### Checks and remaining limits
+
+Published Slop `fcec14bc12f731e0ac4a1f7eb3ba88c00e2a2426` reproduced
+the measured store, terminal, watcher, provider adapter, receipt
+reader, controller and statistics binaries. The current `./slop`
+and compatibility `./kern` commands produced byte-identical optimized
+stores on both revisions.
+
+The guarded store, branch, project, watcher, send, account, statistics
+and cross-target sync tests passed. The watcher matched 28 Rust
+outcomes. The [replay tests](../kern/store/reuse_test.py) matched 945
+histories against general replay and the Python reference. A separate
+read-only probe ran the same cases through the production table reader
+on Linux x86-64 and emulated ARM64 using quiescent copies. Both targets
+also matched SQLite on 86 new owner and source comparisons, including
+negative IDs, colliding names, long text and duplicate pairs.
+The comparisons detected five deliberately broken builds. They ignored
+the owner, ignored the source, missed a duplicate or skipped the
+fallback for long keys or crowded buckets.
+
+The full terminal suite used the first compiler revision. The offscreen
+desktop matched 17 scenes, 7,079 boxes, 985 text widths and 5,010
+pointer picks. Both Linux targets passed Rune's hard-break comparison
+for frozen profile 17 and live profile 18. Each profile covered 441
+layouts and 315,534 key transitions. The live Rust editor revision was
+`30b9bd61eef04f10d510a97c65446ed38aa895b8`.
+A separate two-process test used the 32-turn fixture. The open tool
+panel retained its original prompt while a second writer edited it.
+Exiting with either Escape or Ctrl+C and reopening showed the new
+prompt without changing the writer's log.
+
+A separate optimized build including the concurrent edits to the store
+passed replay and relationship tests. Other pending changes require
+`b3compress`, which is absent from the published compiler used here.
+They remain separate from this checkpoint. The combined application
+still needs verification once that compiler change is published.
+
+The largest simultaneously needed tables must still fit. Large file
+contents, long text and log size have separate limits. The four-byte
+files exercise row count and binary replay. Large file payloads,
+live services, native ARM64 writes, physical power loss and Apple
+devices still need separate measurements. Next, vary attachment byte
+size independently of row count and check recovery at the byte limit.
+A2, G13-recovery and F3 remain partial. The checklist has four
+verified entries, 37 partial and one stale. Overall feature completion
+remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
