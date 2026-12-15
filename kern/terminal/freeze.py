@@ -54,7 +54,7 @@ def build():
     exe = WORK / "oracle"
     args = ["bin/rustc-slot", "rustc", "--edition=2024", "-Funsafe_code", "-Dwarnings",
             "-Adead_code", "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
-    for name in ("anyhow", "omarchycode", "serde", "crossterm", "unicode_width", "unicode_segmentation", "rusqlite"):
+    for name in ("anyhow", "omarchycode", "serde", "serde_json", "crossterm", "unicode_width", "unicode_segmentation", "rusqlite"):
         args += ["--extern", f"{name}={libs[name]}"]
     subprocess.run([*args, fixture, "-o", exe], check=True, cwd=ROOT)
     return exe
@@ -65,6 +65,13 @@ if __name__ == "__main__":
     output.mkdir()
     binary = build()
     subprocess.run([binary, output], stdin=subprocess.DEVNULL, check=True, cwd=WORK, timeout=30)
+    if sys.argv[2:] == ["--measure-messages"]:
+        subprocess.run([binary, WORK, "--measure-messages"], stdin=subprocess.DEVNULL,
+                       check=True, cwd=WORK, timeout=30)
+        samples = [list(map(int, line.split())) for line in (WORK / "message-times").read_text().splitlines()]
+        assert len(samples) == 20
+        print("523 messages, Rust store median ms to open, miss, edit",
+              *(f"{median(part)/1e6:.3f}" for part in zip(*samples)))
     if sys.argv[2:] == ["--measure-catalog"]:
         subprocess.run([binary, WORK, "--measure-catalog"], stdin=subprocess.DEVNULL,
                        check=True, cwd=WORK, timeout=30)

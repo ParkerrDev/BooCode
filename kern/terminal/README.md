@@ -12,6 +12,7 @@ and replaces the selected pane in the saved workspace. Confirming a
 [launch setting](#first-request-and-launch-settings) changes how future
 turns start in this workspace. The [provider picker](#change-providers)
 can switch a blank thread or branch a conversation for another provider.
+You can also [edit saved messages](#edit-a-saved-message) from either speaker.
 No mode discovers provider programs, accounts or a default project.
 
 From the P3 root, build with the same Slop compiler as the store.
@@ -44,7 +45,8 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers and Saved prompts. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts and Edit a message. |
+| Ctrl+E | [Edit a saved message](#edit-a-saved-message) or review history in an idle editor. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
@@ -59,6 +61,82 @@ product and its existing terminal command remain available.
 | Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
+
+## Edit a saved message
+
+In either editing mode, press **Ctrl+E** or choose **Edit a message**
+from Ctrl+K. This edits the saved conversation used for future turns.
+It leaves the unsent draft and selection in place, never starts a
+provider and never reruns or reverses earlier tools. A saved user edit
+also updates the reusable prompt catalog. An assistant edit stays out
+of that catalog. Finish sends and settle queued work first.
+
+1. Search the current thread by body or speaker. Type **You** to find
+   your prompts or the provider name for replies. Both searches also
+   match body text. Matching folds ASCII case and takes punctuation
+   literally. Ctrl+G clears the query. Ctrl+R refreshes the list.
+2. Use Up and Down to choose a message. PgDn and PgUp move between
+   older and newer pages. Home returns to the newest page. Enter opens
+   the selected message in a separate editor.
+3. Use the normal draft movement and selection keys. Ctrl+J inserts
+   a line break. Ctrl+U clears the editor. Press **Enter** by itself to
+   save. Esc cancels the edit and returns to the list.
+4. To inspect earlier versions while editing, press Ctrl+R. Left moves
+   further back, Right moves forward and PgUp or PgDn scrolls the text.
+   Esc returns to the unsaved edit.
+5. From the **list**, Ctrl+U previews Undo and Ctrl+Y previews Redo.
+   Review the replacement and press Enter separately to confirm, or
+   Esc to cancel. A new edit after Undo clears the redo history.
+
+On a conflict, the attempted edit stays on screen. Esc discards it.
+Press Ctrl+R in the list to load the latest saved version. If confirmation
+is lost, reopen the terminal and check history before sending. Restart
+never retries an edit. Only the ordinary composer has private recovery.
+Unsaved message edits are lost on exit.
+
+The [picker](revision.kn) needs at least 40 by 8 cells. It accepts a
+512-byte query, excludes error rows and lists up to 250 results or 32 MiB
+of bodies per page. The detached editor accepts 128 KiB for a user message
+and 2 MiB for a reply. It uses the same grapheme boundaries as the draft
+editor. Adjacent ASCII bytes use a short path except after CR, preserving
+CRLF. Rune handles non-ASCII boundaries. All movement is logical.
+Attachment and citation data cannot be edited here.
+
+The [terminal](revision_io.kn) writes the replacement and original bytes
+through a pipe to its own [picker helper](revision_store.kn). The helper
+locks the delivery slots under the supplied private directory. It checks
+workspace, project, thread, message, role, version and exact text under
+the store write lock. Undo and Redo also check the resolved history text.
+The shared store planner builds a single transaction. The terminal checks
+the returned message ID and version before acknowledging publication.
+An interrupted preview commits nothing. A missing final acknowledgement
+blocks further edits and sending for this session. Use the same private
+directory across local clients to coordinate pending sends.
+
+[Revision tests](revision_test.py) compare 13 search pages and 12 edit,
+undo and redo results against the [Rust fixture](reference/revision.out).
+They check both roles, revision bodies, catalog order, stale previews,
+full-size messages, competing writers, compaction, terminal restoration
+and interrupted exchanges. The guarded terminal check runs them.
+
+### Measure saved messages
+
+After building the terminal, use a fresh directory for each run.
+
+```sh
+work=$(mktemp -d "$TMPDIR/messages.XXXXXXXX")
+ln -s "$PWD/kern/terminal/.build" "$work/.build"
+bin/guard python3 -B kern/terminal/freeze.py "$work" --measure-messages
+bin/guard python3 -B kern/terminal/revision_test.py "$work" --measure
+```
+
+Both use 523 messages and report medians over 20 opens, misses and
+versioned edits after three warmups. The Rust timer covers store calls.
+The Slop timer includes pipe I/O, rendering, frame decoding and the
+transcript refresh after a save. The separate 2 MiB case measures
+opening the editor from a populated list and replacing the last ASCII
+byte over ten samples after three warmups. Neither measures emulator
+painting or a network service. The directory contains disposable data.
 
 ## Reuse a saved prompt
 

@@ -93,7 +93,7 @@
   }
 
   proc wrap_lines(columns_) {
-    starts[0]=0;
+    starts[0].offset=0;
     rows_n=1;
     var i=0;
     var filled=0;
@@ -101,15 +101,15 @@
       let c=scalar(i);
       let w=width(c);
       if c==10 || filled+w>columns_ {
-        starts[rows_n]=i;
-        if c==10 { starts[rows_n]=i+1; }
+        starts[rows_n].offset=i;
+        if c==10 { starts[rows_n].offset=i+1; }
         rows_n=rows_n+1;
         filled=0;
       }
       filled=filled+w;
       i=i+step_n;
     }
-    starts[rows_n]=page_n;
+    starts[rows_n].offset=page_n;
     return 0;
   }
 
@@ -120,7 +120,7 @@
     bottom=rows_n-(ph[p]-1-draft_height-queue_visible(p));
     if bottom<0 { bottom=0; }
     first_line=bottom;
-    while first_line>0 && anchor[p]>=0 && starts[first_line]>anchor[p] { first_line=first_line-1; }
+    while first_line>0 && anchor[p]>=0 && starts[first_line].offset>anchor[p] { first_line=first_line-1; }
     return 0;
   }
 
@@ -161,6 +161,6 @@
     if up==1 { next=first_line-4; }
     if next<0 { next=0; }
     anchor[p]=-1;
-    if next<bottom { anchor[p]=starts[next]; }
+    if next<bottom { anchor[p]=starts[next].offset; }
     return 0;
   }

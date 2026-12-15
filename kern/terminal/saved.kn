@@ -123,7 +123,7 @@
     var i=0;
     while i<h && i+saved_top<rows_n {
       move_to(0,i+3,0);
-      clipped(starts[i+saved_top],starts[i+saved_top+1],screen_w);
+      clipped(starts[i+saved_top].offset,starts[i+saved_top+1].offset,screen_w);
       i=i+1;
     }
     return 0;

@@ -3,7 +3,8 @@ include "text/case.kn"
 include "text/props/white_space.kn"
 include "rune/grapheme/properties.kn"
 include "rune/grapheme/rules.kn"
-layout DraftEdge { offset:i32 }
+layout TextEdge { offset:i32 }
+layout ClusterWidth { cells:i32 }
 # @width@
 task {
   var dir_n;
@@ -68,6 +69,22 @@ task {
   var reviewed_choice;
   var reviewed_target;
   var slot_changed;
+  # One detached editor after the four private pane slices.
+  var revision_mode;
+  var revision_notice;
+  var revision_w;
+  var revision_h;
+  var revision_undo;
+  var revision_redo;
+  var revision_depth;
+  var revision_n;
+  var revision_forward;
+  var revision_top;
+  var revision_limit;
+  var revision_page;
+  var revision_next;
+  words revision_starts[8192];
+  buf revision_flags[1048576];
   var catalog_rows;
   var catalog_log;
   var catalog_end;
@@ -175,16 +192,16 @@ task {
   var blocked;
   words projects[4];
   words parents[4];
-  words sizes[4];
-  words marks[4];
-  words carets[4];
-  # Four complete drafts. Rune receives absolute start and end offsets
-  # into this buffer, always confined to the selected pane.
-  buf gb_text[524288];
-  words edge_count[4];
-  buf edges: DraftEdge[524288];
-  words advances_by_cluster[131072];
-  buf inserted[131072];
+  words sizes[5];
+  words marks[5];
+  words carets[5];
+  # Four 128 KiB private drafts and a 2 MiB saved message editor.
+  # Rune receives the absolute start and end of just one slice.
+  buf gb_text[2621440];
+  words edge_count[5];
+  buf edges: TextEdge[2621440];
+  buf advances_by_cluster: ClusterWidth[2097152];
+  buf inserted[2097152];
   var insert_n;
   var wrapped_pane;
   var wrapped_width;
@@ -192,7 +209,7 @@ task {
   var draft_top;
   var caret_row;
   var draft_count;
-  words breaks[131074];
+  buf breaks: TextEdge[2097154];
 
   var thread_table;
   var messages;
@@ -224,10 +241,10 @@ task {
   words older[4];
   words depth[4];
   words newer[1024];
-  words px[4];
-  words py[4];
-  words pw[4];
-  words ph[4];
+  words px[5];
+  words py[5];
+  words pw[5];
+  words ph[5];
   buf packet[4108];
   buf frame[4194304];
   var used;
@@ -247,7 +264,7 @@ task {
   var pattern_n;
   var matched;
   words batch[128];
-  words starts[4194306];
+  buf starts: TextEdge[4194306];
   var rows_n;
   var first_line;
   var bottom;
@@ -290,6 +307,8 @@ task {
 # @provider_io@
 # @providers@
 # @catalog@
+# @revision_io@
+# @revision@
 # @screen@
 # @keys@
 
@@ -362,13 +381,14 @@ task {
         first_frame=0;
       }
       if provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
-         review_event(events)==0 && catalog_event(events)==0 {
+         review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
           var i=12;
           while i<12+events && quitting==0 { input_byte(packet[i]); i=i+1; }
         }
       }
+      if picking<0 { picking=0; }
       if rw_slot<0 { rw_slot=0; }
       if provider_panel<0 { provider_panel=0; }
       if launch_opened<0 {
@@ -377,6 +397,7 @@ task {
       }
       if picking==1 && filter_dirty==1 { search(); }
       if picking==3 && filter_dirty==1 { catalog_filter(); }
+      if picking==4 && filter_dirty==1 { revision_filter(); }
       preserve();
       service_jobs();
       warned=blocked;

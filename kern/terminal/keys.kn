@@ -21,6 +21,7 @@
         if selection==3 && rw_args>0 { return start_rewind(); }
         if selection==6 { return providers_open(); }
         if selection==7 { return catalog_open(); }
+        if selection==8 { return revision_open(); }
         if selection==5 || (selection==4 && rw_args==0) { return launch_open(0); }
         if selection>=3 { return saved_open(); }
       } else {
@@ -52,6 +53,7 @@
   }
 
   proc key(code) {
+    if picking<0 { return 0; }
     notice=0;
     if launch_opened!=0 { return launch_keypress(code); }
     if provider_panel!=0 { return provider_key(code); }
@@ -59,6 +61,7 @@
     if rw_slot!=0 { return rewind_key(code); }
     if reviewing>0 { return review_key(code); }
     if picking==3 { return catalog_key(code); }
+    if picking==4 { return revision_key(code); }
     if queue_edit>0 && blocked==0 {
       if code==3 { return stop_job(active); }
       if code==27 { return finish_edit(active,0); }
@@ -104,11 +107,12 @@
     if leader==0 {
       if code==11 {
         picking=2; selection=0; matches_n=3; needle_n=0;
-        if pane_count>0 { matches_n=5; if rw_args>0 { matches_n=8; } }
+        if pane_count>0 { matches_n=5; if rw_args>0 { matches_n=9; } }
         return 0;
       }
       if code==15 { return open_list(); }
       if code==16 { return catalog_open(); }
+      if code==5 { return revision_open(); }
       if code==18 { snapshot(0); notice=3; return 0; }
       if code==2 { prefix=1; return 0; }
     }
@@ -175,7 +179,7 @@
     if is(sequence,seq_n,"200~") {
       if pane_count>0 && delivery[active]==1 && following[active]==0 { cancel_job(active,10); }
       review_paste=reviewing;
-      if saved_opened==1 || launch_opened!=0 || provider_panel!=0 { review_paste=1; }
+      if saved_opened==1 || launch_opened!=0 || provider_panel!=0 || picking<0 { review_paste=1; }
       if rw_slot!=0 { review_paste=rw_slot; }
       paste=1; paste_n=0; insert_n=0; prefix=0;
     }
@@ -200,9 +204,10 @@
     paste=0; paste_n=0;
     if review_paste!=0 { review_paste=0; return 0; }
     if picking==3 { return catalog_input(insert_n); }
+    if picking==4 { return revision_input(insert_n); }
     if editing==0 || blocked==1 || picking!=0 || pane_count==0 || insert_n==0 { return 0; }
     notice=0;
-    if insert_n>len(inserted) { notice=5; return 0; }
+    if insert_n>131072 { notice=5; return 0; }
     if utf8(inserted,0,insert_n)!=insert_n || findbyte(inserted,0,insert_n,0)!=insert_n {
       notice=6; return 0;
     }
@@ -217,6 +222,7 @@
     }
     if b<128 || b>=192 {
       if pending_n!=0 && picking==3 { catalog_invalid(); }
+      if pending_n!=0 && picking==4 { revision_input_error(); }
       pending_n=0;
     }
     # A fresh ESC starts a new sequence even after a truncated CSI.
@@ -226,18 +232,22 @@
     if escape>0 { return escape_byte(b); }
     if reviewing>0 || rw_slot!=0 || saved_opened==1 || launch_opened!=0 || provider_panel!=0 { return key(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
-    if picking!=1 && picking!=3 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
+    if picking!=1 && picking!=3 && picking!=4 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
     if pending_n==0 && b>=128 && b<192 {
       if picking==3 { catalog_invalid(); }
+      if picking==4 { revision_input_error(); }
       return 0;
     }
     pending[pending_n]=b; pending_n=pending_n+1;
     if utf8(pending,0,pending_n)==pending_n {
       notice=0;
-      if picking==0 || picking==3 {
+      if picking==0 || picking==3 || picking==4 {
         copybytes(inserted,0,pending,0,pending_n);
         if picking==3 { catalog_input(pending_n); }
-        else { replace_text(active,pending_n); }
+        else {
+          if picking==4 { revision_input(pending_n); }
+          else { replace_text(active,pending_n); }
+        }
       } else {
         if needle_n+pending_n>len(needle) { notice=4; }
         else {
@@ -250,6 +260,7 @@
     }
     if pending_n==4 {
       if picking==3 { catalog_invalid(); }
+      if picking==4 { revision_input_error(); }
       pending_n=0;
     }
     return 0;

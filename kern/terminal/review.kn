@@ -100,17 +100,17 @@
       }
       i=i+step_n;
     }
-    review_total=1; starts[0]=0;
+    review_total=1; starts[0].offset=0;
     i=0;
     while i<page_n {
-      if page_text[i]==10 || i-starts[review_total-1]>=screen_w-3 {
-        starts[review_total]=i;
-        if page_text[i]==10 { starts[review_total]=i+1; }
+      if page_text[i]==10 || i-starts[review_total-1].offset>=screen_w-3 {
+        starts[review_total].offset=i;
+        if page_text[i]==10 { starts[review_total].offset=i+1; }
         review_total=review_total+1;
       }
       i=i+1;
     }
-    starts[review_total]=page_n;
+    starts[review_total].offset=page_n;
     return 0;
   }
 
@@ -118,10 +118,10 @@
     review_end=review_top;
     while review_end<review_total && review_end-review_top<screen_h-top-2 {
       move_to(0,review_end-review_top+top,0);
-      let at=starts[review_end];
+      let at=starts[review_end].offset;
       if at==0 || page_text[at-1]==10 { used=put(frame,used,"| "); }
       else { used=put(frame,used,"+ "); }
-      clipped(at,starts[review_end+1],screen_w-3);
+      clipped(at,starts[review_end+1].offset,screen_w-3);
       review_end=review_end+1;
     }
     move_to(0,screen_h-2,2);

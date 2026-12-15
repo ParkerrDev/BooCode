@@ -23,7 +23,15 @@
     var stop=edge(p,k);
     if stop>x { return locate(p,x); }
     while stop<x {
-      stop=gb_scan(base+stop,base+sizes[p],18,1)-base;
+      # ASCII pairs always break except CR followed by LF. Rune still
+      # handles both sides of every non-ASCII boundary, including marks.
+      let at=base+stop;
+      if gb_text[at]<128 && gb_text[at]!=13 &&
+         (stop+1==sizes[p] || gb_text[at+1]<128) {
+        stop=stop+1;
+      } else {
+        stop=gb_scan(at,base+sizes[p],18,1)-base;
+      }
       edges[base+k].offset=stop;
       k=k+1;
     }

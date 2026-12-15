@@ -82,7 +82,7 @@
       if code==324 { catalog_detail=0; }
       catalog_top=catalog_top+offset;
       if code==328 { catalog_top=0; }
-      if code==326 { catalog_top=len(inserted); }
+      if code==326 { catalog_top=len(catalog_fold); }
     } else {
       selection=selection+offset;
       if code==328 || selection<0 { selection=0; }
@@ -101,7 +101,7 @@
     let id=integer_at(catalog_rows,0,matches[selection]);
     let a=cell(catalog_rows,1,matches[selection]);
     let size=cl[a];
-    if sizes[active]+size>len(inserted) { return 1; }
+    if sizes[active]+size>len(catalog_fold) { return 1; }
     copybytes(inserted,0,arena,cv[a],size);
     snapshot(2);
     let r=lookup(catalog_rows,id);
@@ -200,14 +200,14 @@
   }
 
   proc catalog_preview(x,w,rows) {
-    catalog_body(selection,len(inserted));
+    catalog_body(selection,len(catalog_fold));
     wrap_lines(w);
     if catalog_top+rows>rows_n { catalog_top=rows_n-rows; }
     if catalog_top<0 { catalog_top=0; }
     var i=catalog_top;
     while i<rows_n && i-catalog_top<rows {
       move_to(x,3+i-catalog_top,0);
-      clipped(starts[i],starts[i+1],w);
+      clipped(starts[i].offset,starts[i+1].offset,w);
       i=i+1;
     }
     move_to(x,1,0);
@@ -241,7 +241,7 @@
       page_n=putnum(page_text,put(page_text,page_n,"   "),byte_count);
       page_n=put(page_text,page_n," bytes");
       clipped(0,page_n,w);
-      if byte_count+sizes[active]>len(inserted) { too_long=1; }
+      if byte_count+sizes[active]>len(catalog_fold) { too_long=1; }
     }
     move_to(x,screen_h-2,2);
     page_n=put(page_text,0,"↑↓ select   → preview   ^U clear   ^R reload");

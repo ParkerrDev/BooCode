@@ -1,0 +1,82 @@
+  # A change packet binds the exact text shown before and after the
+  # operation. Only the detached editor may supply a new replacement.
+  proc revision_role(r) {
+    let a=cell(messages,2,r);
+    if label_eq(a,put(want,0,"user"))==1 { return 1; }
+    if label_eq(a,put(want,0,"assistant"))==1 { return 2; }
+    return 0;
+  }
+
+  proc revision_version(r) {
+    return handoff_version(rw_versions,integer_at(messages,0,r));
+  }
+
+  proc revision_body() {
+    if revision_mode==4 { return revision_forward; }
+    return saved_rows[revision_depth-1];
+  }
+
+  proc revision_args(r,op,size,original) {
+    var n=picker_path();
+    if n==0 { return 0; }
+    n=rw_next(put(rw_spec,n,"message-change"));
+    n=rw_next(putnum(rw_spec,n,ids[active]));
+    n=rw_next(putnum(rw_spec,n,projects[active]));
+    n=rw_message(n,r);
+    n=rw_next(putnum(rw_spec,n,op));
+    n=rw_next(putnum(rw_spec,n,size));
+    n=rw_next(putnum(rw_spec,n,original));
+    n=rw_next(putnum(rw_spec,n,revision_role(r)));
+    n=rw_path_arg(n,rw_args+1);
+    if n<0 { return 0; }
+    copybytes(rw_spec,n,workspace,0,32);
+    return rw_next(n+32);
+  }
+
+  proc revision_packet(r,old,size) {
+    var at=0;
+    while at<size+cl[old] {
+      let fd=rw_fds[1];
+      if rw_ready(fd,1)!=1 { return 0; }
+      var n=size-at;
+      if n>0 {
+        if n>4096 { n=4096; }
+        if revision_mode==1 {
+          try write(fd,gb_text,524288+at,n) else { return 0; }
+        } else {
+          try write(fd,arena,cv[revision_body()]+at,n) else { return 0; }
+        }
+      } else {
+        n=size+cl[old]-at;
+        if n>4096 { n=4096; }
+        try write(fd,arena,cv[old]+at-size,n) else { return 0; }
+      }
+      at=at+n;
+    }
+    at=0;
+    while at<16 {
+      let got=rw_read(at,16);
+      if got<=0 { return 0; }
+      at=at+got;
+    }
+    if bitcast_i64(load64(rw_result,0))!=integer_at(messages,0,r) ||
+       bitcast_i64(load64(rw_result,8))!=revision_version(r) || rw_ready(rw_fds[1],1)!=1 { return 0; }
+    rw_ack=3;
+    rw_result[0]=1;
+    try write(rw_fds[1],rw_result,0,1) else { return 0; }
+    if rw_read(0,2)!=1 || rw_result[0]!=1 || rw_read(1,2)!=0 { return 0; }
+    return 1;
+  }
+
+  proc revision_exchange(r,op) {
+    let old=cell(messages,3,r);
+    var size=sizes[4];
+    if op!=0 { size=cl[revision_body()]; }
+    if cl[old]<0 || cl[old]>2097152 || size<0 || size>2097152 { return 0; }
+    let n=revision_args(r,op,size,cl[old]);
+    if n==0 { return 0; }
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+10000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    return rw_finish(pid,revision_packet(r,old,size));
+  }

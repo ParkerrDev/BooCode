@@ -1,6 +1,6 @@
   # Use the terminal installation next to its configured Rewind helper.
   # A pane name or provider command can never choose an executable here.
-  proc picker_args(save) {
+  proc picker_path() {
     let end=rw_path_arg(0,rw_args);
     if end<1 { return 0; }
     var n=end;
@@ -8,6 +8,12 @@
     if n<1 || n+6>4095 { return 0; }
     n=rw_path_arg(rw_next(put(rw_spec,n,"picker")),1);
     if n<0 { return 0; }
+    return n;
+  }
+
+  proc picker_args(save) {
+    var n=picker_path();
+    if n==0 { return 0; }
     if save==1 { n=rw_next(put(rw_spec,n,"provider-apply")); }
     else { n=rw_next(put(rw_spec,n,"provider-view")); }
     n=rw_next(putnum(rw_spec,n,ids[active]));

@@ -222,6 +222,10 @@
     let saved=panes_table();
     check_panes(saved,thread_table);
     if rw_args>0 { rw_versions=reply_versions(); }
+    if picking==4 {
+      revision_undo=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
+      revision_redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
+    }
     firsts=reply_measurements();
     index_view();
     if sending==1 { check_live(); }

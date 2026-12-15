@@ -91,14 +91,14 @@
     var mark=0;
     var j=0;
     while j<ph[p]-1-draft_height-queue_visible(p) && first_line+j<rows_n {
-      let at=starts[first_line+j];
+      let at=starts[first_line+j].offset;
       while mark<captions && mark+1<captions && caption_offset[mark+1]<=at { mark=mark+1; }
       var shade=0;
       if mark<captions && at>=caption_offset[mark] && at<caption_end[mark] {
         shade=2; visible_reply[p]=caption_message[mark];
       }
       move_to(px[p],py[p]+1+j,shade);
-      clipped(starts[first_line+j],starts[first_line+j+1],pw[p]);
+      clipped(starts[first_line+j].offset,starts[first_line+j+1].offset,pw[p]);
       j=j+1;
     }
     move_to(px[p],py[p],style);
@@ -125,6 +125,7 @@
     if i==3 && rw_args>0 { page_n=put(page_text,0,"Rewind last turn"); }
     if i==6 { page_n=put(page_text,0,"Providers"); }
     if i==7 { page_n=put(page_text,0,"Saved prompts   ^P"); }
+    if i==8 { page_n=put(page_text,0,"Edit a message   ^E"); }
     if i==5 || (i==4 && rw_args==0) { page_n=put(page_text,0,"Launch settings"); return 0; }
     if i==4 || (i==3 && rw_args==0) { page_n=put(page_text,0,"Saved tools"); }
     return 0;
@@ -178,6 +179,11 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if rw_ack==3 { return put(page_text,0,"Edit unconfirmed. Reopen to check before sending   ^Q quit"); }
+    if notice==34 { return put(page_text,0,"Finish sends and clear queues before editing messages"); }
+    if notice==35 { return put(page_text,0,"Message saved. No tools rerun   ^E messages   ^Q quit"); }
+    if notice==36 { return put(page_text,0,"Edit undone. No tools rerun   ^E messages   ^Q quit"); }
+    if notice==37 { return put(page_text,0,"Edit redone. No tools rerun   ^E messages   ^Q quit"); }
     if notice==32 { return put(page_text,0,"Prompt appended to draft. No message sent   ^Q quit"); }
     if notice==33 { return put(page_text,0,"Finish sends and clear queues before reusing prompts"); }
     if notice==30 { return put(page_text,0,"Draft copied. Original kept. No message sent   ^Q quit"); }
@@ -236,7 +242,7 @@
     }
     if editing==1 {
       let end=putnum(page_text,put(page_text,0," Draft only   Slot "),slot_id);
-      return put(page_text,end,"   ^Q quit   Tab switch   ^P prompts   Enter newline   Shift+arrows select   ^O threads   ^B panes   ^U clear");
+      return put(page_text,end,"   ^Q quit   Tab switch   ^P prompts   ^E messages   Enter newline   Shift+arrows select   ^O threads   ^B panes   ^U clear");
     }
     return put(page_text,0," ^Q quit   ^O threads   Tab switch   PgUp/PgDn scroll   ^B panes   ^K commands   ^Z zoom   ^W close   ^R reload   Read only");
   }
@@ -250,6 +256,7 @@
     if rw_slot>0 { return rewind_screen(); }
     if reviewing>0 { return review_screen(); }
     if picking==3 { return catalog_screen(); }
+    if picking==4 { return revision_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

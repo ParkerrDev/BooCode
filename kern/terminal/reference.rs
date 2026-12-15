@@ -300,6 +300,112 @@ mod sample {
 
     // @store@
 
+    fn seed_messages(home: &Path) -> Result<Store> {
+        let store = Store::at(home)?;
+        let mut db = connect(home)?;
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT INTO threads(id,project,provider,status) VALUES(62,1,'Claude','idle')",
+            [],
+        )?;
+        for i in 2001..=2523 {
+            let role = if i % 71 == 0 {
+                "error"
+            } else if i % 2 == 0 {
+                "user"
+            } else {
+                "assistant"
+            };
+            let body = match i % 4 {
+                0 => format!("row {i} Élan 猫"),
+                1 => format!("row {i} élan"),
+                2 => format!("row {i} 99%_case"),
+                _ => format!("row {i} alpha"),
+            };
+            tx.execute(
+                "INSERT INTO messages(id,thread,role,body) VALUES(?,62,?,?)",
+                params![i, role, body],
+            )?;
+        }
+        tx.commit()?;
+        Ok(store)
+    }
+
+    fn changed(store: &Store, id: i64, out: &mut impl std::io::Write) -> Result<()> {
+        let (page, _) = store.search_message_page(62, "", None)?;
+        let m = page.iter().find(|m| m.id == id).context("edited message")?;
+        let mut history = Vec::new();
+        for depth in 1..=u32::try_from(store.revisions(id)?.len())? {
+            history.push(store.revision(id, m.version, depth)?);
+        }
+        let prompts = store.prompts("")?;
+        serde_json::to_writer(&mut *out, &("edit", m, history, prompts))?;
+        writeln!(out)?;
+        Ok(())
+    }
+
+    pub fn messages_replay(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        let store = seed_messages(home)?;
+        for query in [
+            "", "yoU", "CLAUDE", "Élan", "éLAN", "猫", "99%_", "ALPHA", "missing",
+        ] {
+            let mut cursor = None;
+            for _ in 0..4 {
+                let (page, older) = store.search_message_page(62, query, cursor)?;
+                let ids: Vec<_> = page.iter().rev().map(|m| m.id).collect();
+                serde_json::to_writer(&mut *out, &("page", query, ids, older))?;
+                writeln!(out)?;
+                cursor = older;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            anyhow::ensure!(cursor.is_none(), "unfinished message search");
+        }
+        for id in [2522, 2523] {
+            store.revise_if_unchanged(id, 0, Some("first 🐈\nsecond line"))?;
+            changed(&store, id, out)?;
+            store.revise_if_unchanged(id, 1, Some("twice e\u{301}"))?;
+            changed(&store, id, out)?;
+            store.revise_if_unchanged(id, 2, None)?;
+            changed(&store, id, out)?;
+            store.redo(id, Some(3))?;
+            changed(&store, id, out)?;
+            store.revise_if_unchanged(id, 4, None)?;
+            changed(&store, id, out)?;
+            store.revise_if_unchanged(id, 5, Some("new path"))?;
+            changed(&store, id, out)?;
+        }
+        Ok(())
+    }
+
+    pub fn measure_messages(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        use std::time::Instant;
+        let store = seed_messages(&home.join("messages"))?;
+        for version in 0..23 {
+            let text = format!("saved reply {version}");
+            let start = Instant::now();
+            let (page, _) = store.search_message_page(62, "", None)?;
+            let opened = Instant::now();
+            let (empty, _) = store.search_message_page(62, "missing", None)?;
+            let searched = Instant::now();
+            anyhow::ensure!(page.len() == 250 && empty.is_empty(), "wrong messages");
+            let changing = Instant::now();
+            store.revise_if_unchanged(2523, version, Some(&text))?;
+            let changed = Instant::now();
+            if version >= 3 {
+                writeln!(
+                    out,
+                    "{} {} {}",
+                    (opened - start).as_nanos(),
+                    (searched - opened).as_nanos(),
+                    (changed - changing).as_nanos(),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn measure(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
         use std::time::Instant;
         for count in [50_i64, 5000] {
@@ -520,6 +626,9 @@ fn activity(out: &mut impl Write) -> Result<()> {
 fn main() -> Result<()> {
     let directory = std::env::args().nth(1).context("missing fixture path")?;
     let root = Path::new(&directory);
+    if std::env::args().nth(2).as_deref() == Some("--measure-messages") {
+        return sample::measure_messages(root, &mut File::create(root.join("message-times"))?);
+    }
     if std::env::args().nth(2).as_deref() == Some("--measure-catalog") {
         return sample::measure(root, &mut File::create(root.join("times"))?);
     }
@@ -532,6 +641,13 @@ fn main() -> Result<()> {
         &mut File::create(root.join("editor.out"))?,
     )?;
     activity(&mut File::create(root.join("activity.out"))?)?;
+    sample::messages_replay(
+        &root
+            .parent()
+            .context("fixture root")?
+            .join("revision-store"),
+        &mut File::create(root.join("revision.out"))?,
+    )?;
     sample::catalog(
         &root.parent().context("fixture root")?.join("catalog-store"),
         &mut File::create(root.join("catalog.out"))?,

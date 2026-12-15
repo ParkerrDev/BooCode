@@ -1,0 +1,37 @@
+  # The proposed body and the exact current text arrive before any lock.
+  # Confirming a restore also binds the selected undo or redo body.
+  proc terminal_change() {
+    let thread=number_arg(3);
+    let project=number_arg(4);
+    let id=number_arg(5);
+    let version=number_arg(6);
+    let op=number_arg(7);
+    let size=number_arg(8);
+    let original=number_arg(9);
+    let role=number_arg(10);
+    if thread<1 || project<1 || id<1 || version<0 || version==9223372036854775807 ||
+       op<0 || op>2 || size<0 || size>2097152 || original<0 || original>2097152 ||
+       (role!=1 && role!=2) { fail("Invalid message change."); }
+    var at=0;
+    while at<size+original {
+      let got=read(0,revision_input,at,size+original-at);
+      if got==0 { fail("Incomplete message change."); }
+      at=at+got;
+    }
+    quiet_delivery();
+    provider_task=3;
+    change_project=project; change_old=original; change_role=role;
+    copybytes(arena,0,revision_input,0,size);
+    arena_used=size;
+    begin_write();
+    verify_identity();
+    plan_revision(id,op,version,1,thread,size);
+    store64(head,0,u64(id));
+    store64(head,8,u64(version));
+    write(1,head,0,16);
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Edit cancelled."); }
+    tx_commit();
+    head[0]=1;
+    write(1,head,0,1);
+    return 0;
+  }

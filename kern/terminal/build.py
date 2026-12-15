@@ -79,7 +79,7 @@ def program():
     }
     for part in ("clusters", "private", "live", "firsts", "view", "delivery", "queue", "text", "editor",
                  "history", "review", "rewind_io", "rewind", "launch", "provider_io",
-                 "providers", "catalog", "screen", "keys"):
+                 "providers", "catalog", "revision_io", "revision", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -155,6 +155,7 @@ def provider_task(root, binary):
     fields, logic = (HERE / "provider_store.kn").read_text().split("# @procedures@")
     guard = (HERE / "rewind_guard.kn").read_text()
     fields += guard[:guard.index("  proc quiet_slot(")]
+    fields += "  buf revision_input[4194304];\n  var change_project;\n  var change_old;\n  var change_role;\n"
     private = (HERE.parent / "recovery/session.kn").read_text()
     send = (HERE.parent / "send/snapshot.kn").read_text()
     locks = (section(private, "  proc safe(", "  proc reserve(")
@@ -165,8 +166,26 @@ def provider_task(root, binary):
     at = logic.index("  proc provider_decision(")
     task = change(task, "  proc choice_commit(", helper + logic[:at] + "\n  proc choice_commit(")
     task = change(task, "  proc selection_cmd(", logic[at:] + "\n  proc selection_cmd(")
+    # Check the locked source and resolved history body inside the original
+    # store planner. Every other caller keeps the ordinary store semantics.
+    task = change(task, "  proc selection_cmd(", (HERE / "revision_store.kn").read_text()
+                  + "\n  proc selection_cmd(")
     for marker, before in (
+        ("    if action==0 { validate_edit(role,n,old); }", """
+    if provider_task==3 {
+      if integer_at(t,1,r)!=change_project || cl[old]!=change_old ||
+         cmpbytes(arena,cv[old],revision_input,n,cl[old])!=0 ||
+         (change_role==1 && matches(role,put(want,0,"user"))!=1) ||
+         (change_role==2 && matches(role,put(want,0,"assistant"))!=1) {
+        fail("Message changed. Reopen it before saving.");
+      }
+    }"""),
+        ("    if cl[old]!=n || cmpbytes(arena,cv[old],arena,off,n)!=0 {", """
+    if provider_task==3 && (n!=size_ || cmpbytes(arena,off,revision_input,0,n)!=0) {
+      fail("Earlier revision changed.");
+    }"""),
         ("    var cmd=0;", """
+    if is(want,c,"message-change") && argc()==13 { return terminal_change(); }
     if is(want,c,"provider-view") && argc()==5 {
       if arg(4,workspace_id)!=32 { fail("Invalid workspace."); }
       provider_task=1;
