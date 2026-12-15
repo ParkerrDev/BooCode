@@ -30,7 +30,7 @@ STOPS = np.array([[0.58, 0.06, 0.31], [0.95, 0.16, 0.50], [1.0, 0.58, 0.77]], np
 
 def brain():
     """The particle render as one shaded shape, cropped to its outline."""
-    im = Image.open(ROOT / "website/images/brain.webp").convert("RGB")
+    im = Image.open(OUT / "brain.webp").convert("RGB")
     # Silhouette: the lit surface, closed over the gaps between dots and folds.
     solid = im.convert("L").filter(ImageFilter.GaussianBlur(9)).point(lambda v: 255 if v > 26 else 0)
     solid = solid.filter(ImageFilter.MaxFilter(21)).filter(ImageFilter.MinFilter(31))

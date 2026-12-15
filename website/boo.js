@@ -150,11 +150,13 @@ void main() {
   }
   if (part == 3) color = c;
   if (sculpt) color = vec3(.82,.78,.73) * (.33+.49*key+.14*N.z) + .2*rim + .1*gloss;
-  frag = vec4(color * (1.-smoothstep(490.,626.,height)), alpha);
+  // Remove the studio backdrop at the feather tips, keeping the pupil solid.
+  if (part == 1 || part >= 6) alpha *= smoothstep(.025,.105,max(c.r,max(c.g,c.b)));
+  frag = vec4(color, alpha * (1.-smoothstep(490.,626.,height)));
 }`
 
 function createBird(canvas, photo, refresh) {
-  const gl = canvas.getContext('webgl2', {alpha:false, antialias:false, preserveDrawingBuffer:false})
+  const gl = canvas.getContext('webgl2', {alpha:true, antialias:false, preserveDrawingBuffer:false})
   if (!gl) return null
   const program = gl.createProgram()
   for (const [type, src] of [[gl.VERTEX_SHADER, plumageVertex],[gl.FRAGMENT_SHADER, plumageFragment]]) {
@@ -186,10 +188,10 @@ function createBird(canvas, photo, refresh) {
   }
   gl.enable(gl.DEPTH_TEST)
   gl.enable(gl.BLEND)
-  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
   gl.enable(gl.CULL_FACE)
   gl.frontFace(gl.CW)
-  gl.clearColor(0,0,0,1)
+  gl.clearColor(0,0,0,0)
   function texture(unit, name, image) {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
@@ -239,57 +241,9 @@ function createBird(canvas, photo, refresh) {
   }
 }
 
-// A short flight through the pupil. Every light has a position in space.
-// Project both ends of its exposure so nearby lights leave longer trails.
-function starlight() {
-  const stars = []
-  let seed = 3784
-  const random = () => {
-    seed = Math.imul(seed, 16807) >>> 0
-    return seed / 4294967296
-  }
-  for (let i = 0; i < 5400; i++) {
-    const a = random() * Math.PI * 2
-    const r = .12 + .7 * random() ** 2
-    const z = random() * 6
-    stars.push({x: r * Math.cos(a), y: r * Math.sin(a), z, shine: random() ** 5})
-  }
-  const colors = ['#ff973b', '#ffd287', '#ff8156', '#ff427d', '#c197ff', '#fff1dd']
-  return (ctx, t, reach, span) => {
-    const burst = ramp(.5, .67, t) * (1 - ramp(.69, .88, t))
-    if (!burst) return
-    const distance = ramp(.47, .91, t) * 6.5
-    const focus = span * (.23 + .28 * ramp(.54, .81, t))
-    const tint = ramp(.57, .75, t)
-    ctx.save()
-    ctx.globalCompositeOperation = 'lighter'
-    ctx.lineCap = 'round'
-    ctx.rotate(.55 * tint)
-    for (const star of stars) {
-      const z = star.z + 1.4 - distance
-      if (z < .06 || z > 4) continue
-      const size = focus / z
-      const x = star.x * size, y = star.y * size, r = Math.hypot(x, y)
-      if (r > reach) continue
-      const light = (1 - ramp(2, 4, z)) * (1 - ramp(reach * .76, reach, r))
-      const band = star.shine > .86 ? 5 : Math.floor(2.3 * star.shine + 2.6 * tint)
-      const tail = z / (z + .09 * burst * (.1 + star.shine))
-      ctx.globalAlpha = light * burst * (.28 + .65 * star.shine)
-      ctx.strokeStyle = colors[band]
-      ctx.lineWidth = Math.min(2, .35 + star.shine * .9 / z)
-      ctx.beginPath()
-      ctx.moveTo(x, y)
-      ctx.lineTo(x * tail, y * tail)
-      ctx.stroke()
-    }
-    ctx.restore()
-  }
-}
-
 function eyeLens(canvas, photo, refresh) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
-  const flight = starlight()
   let stage = document.createElement('canvas')
   let draw
   function software() {
@@ -312,7 +266,6 @@ function eyeLens(canvas, photo, refresh) {
   if (!draw) return null
   return (t, width, height, x, y, scale, pose, blink) => {
     if (!draw) return
-    const span = Math.max(width, height)
     const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000 / (width * height)))
     const w = Math.round(width * density), h = Math.round(height * density)
     if (w !== canvas.width || h !== canvas.height) {
@@ -329,11 +282,11 @@ function eyeLens(canvas, photo, refresh) {
     if (flare > 0) {
       ctx.save()
       const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach * 1.65)
-      glow.addColorStop(0, '#ff386615')
-      glow.addColorStop(.39, '#ff63301a')
-      glow.addColorStop(.59, '#ff75335c')
+      glow.addColorStop(0, '#ffe7a81a')
+      glow.addColorStop(.39, '#ffc4511a')
+      glow.addColorStop(.59, '#ffa2334a')
       glow.addColorStop(.61, '#ffc96873')
-      glow.addColorStop(.68, '#fe79221a')
+      glow.addColorStop(.68, '#f4af451a')
       glow.addColorStop(1, 'transparent')
       ctx.globalCompositeOperation = 'lighter'
       ctx.globalAlpha = flare
@@ -341,6 +294,5 @@ function eyeLens(canvas, photo, refresh) {
       ctx.fillRect(-width, -height, width * 2, height * 2)
       ctx.restore()
     }
-    flight(ctx, t, reach, span)
   }
 }

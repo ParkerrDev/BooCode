@@ -36,20 +36,22 @@ async function cards(browser) {
   await page.evaluate(async () => {
     const brand = document.querySelector('header .brand')
     const heading = document.querySelector('h1')
-    const bird = document.querySelector('.boo').cloneNode(false)
+    const bird = document.querySelector('.plumage').cloneNode(true)
     const name = document.querySelector('.hello svg')
-    bird.className = 'boo'
     bird.removeAttribute('style')
+    bird.querySelector('.boo').removeAttribute('style')
     document.body.replaceChildren(brand, heading, bird, name)
-    Object.assign(brand.style, {position:'absolute', left:'68px', top:'147px', fontSize:'44px', letterSpacing:'-.055em', gap:'14px'})
-    Object.assign(heading.style, {position:'absolute', left:'68px', top:'262px', fontSize:'71px', lineHeight:'1.13', letterSpacing:'-.065em'})
-    Object.assign(heading.querySelector('em').style, {color:'#c2b6ff', fontSize:'1.09em'})
+    Object.assign(brand.style, {position:'absolute', left:'68px', top:'147px', zIndex:1, fontSize:'44px', letterSpacing:'-.055em', gap:'14px'})
+    Object.assign(heading.style, {position:'absolute', left:'68px', top:'262px', zIndex:1, fontSize:'71px', lineHeight:'1.13', letterSpacing:'-.065em'})
+    Object.assign(heading.querySelector('em').style, {fontSize:'1.09em'})
     Object.assign(bird.style, {width:'560px', height:'560px', left:'614px', top:'48px'})
-    Object.assign(name.style, {position:'absolute', width:'114px', right:'30px', top:'64px', color:'#c2b6ff'})
+    Object.assign(name.style, {position:'absolute', width:'114px', right:'30px', top:'64px', color:'var(--cream)', filter:'drop-shadow(0 2px 5px #000)'})
     await document.fonts.ready
-    const photo = new Image()
-    photo.src = 'images/boo.webp'
-    await photo.decode()
+    await Promise.all(['boo', 'canopy'].map(name => {
+      const photo = new Image()
+      photo.src = 'images/' + name + '.webp'
+      return photo.decode()
+    }))
   })
   await page.screenshot({path:path.join(site,'images/boocode.png')})
   await page.locator('.brand').screenshot({path:path.join(site,'images/mark.png')})
@@ -127,7 +129,7 @@ async function motion(browser, width, software) {
   const sample = fraction => page.evaluate(async offset => {
     scrollTo({top:offset, behavior:'instant'})
     const lens = document.querySelector('.lens')
-    const art = document.querySelector('.art')
+    const river = document.querySelector('.river')
     const demo = document.querySelector('#try')
     const ctx = lens.getContext('2d')
     let still = 0
@@ -139,8 +141,8 @@ async function motion(browser, width, software) {
     let prior
     for (let i = 0; i < 160 && still < 3; i++) {
       await new Promise(requestAnimationFrame)
-      still = prior === art.style.transform ? still + 1 : 0
-      prior = art.style.transform
+      still = prior === river.style.transform ? still + 1 : 0
+      prior = river.style.transform
     }
     delete ctx.clearRect
     if (still !== 3) throw Error('The scroll animation did not settle')
@@ -163,9 +165,9 @@ async function motion(browser, width, software) {
     return {
       x, y, pupil,
       lens: !lens.hidden,
-      scan: Number(getComputedStyle(art).opacity),
+      river: Number(getComputedStyle(river).opacity),
       demo: Number(getComputedStyle(demo).opacity),
-      interactive: !art.inert && !art.querySelector('button').disabled
+      interactive: !river.inert
     }
   }, start + fraction * (end - start))
   await page.goto(origin + '/?check=anchor#try')
@@ -221,18 +223,33 @@ async function motion(browser, width, software) {
     if (close.center !== 1 || Math.abs(close.scale - 7.06) > .05) throw Error('Eye zoom changed')
   })
   const initial = await sample(0)
+  // The studio background and the mesh below the breast must be transparent.
+  assert(await page.locator('.lens').evaluate(lens => {
+    const ctx = lens.getContext('2d')
+    const clear = (x, y) => ctx.getImageData(x, y, 1, 1).data[3] === 0
+    const portrait = document.querySelector('.portrait').getBoundingClientRect()
+    const below = portrait.bottom - lens.getBoundingClientRect().top + portrait.height * .05
+    return clear(0, 0) && (below >= lens.height || clear(lens.width/2, below))
+  }))
   const glance = await sample(.12)
   const turn = await sample(.22)
   assert(initial.pupil > 4 && glance.x > initial.x && glance.pupil >= initial.pupil)
-  assert(turn.pupil > initial.pupil && !turn.scan)
+  assert(turn.pupil > initial.pupil && !turn.river)
   const approach = await sample(.34)
   const close = await sample(.52)
   assert(approach.pupil > turn.pupil && close.pupil > approach.pupil)
-  assert(Math.abs(close.x - width / 2) <= 1 && !close.scan && !close.demo)
+  assert(Math.abs(close.x - width / 2) <= 1 && !close.river && !close.demo)
   const transition = await sample(.67)
-  assert(transition.lens && transition.scan > 0 && transition.scan < 1 && !transition.demo)
-  const brain = await sample(1)
-  assert(brain.scan === 1 && brain.interactive && !brain.lens && brain.demo === 1)
+  assert(!transition.interactive && transition.lens && transition.river > 0 && transition.river < 1 && !transition.demo)
+  const settled = await sample(1)
+  assert(settled.river === 1 && settled.interactive && !settled.lens && settled.demo === 1)
+  const view = page.getByRole('button', {name:'Enlarge the Amazon river view'})
+  await view.focus()
+  await page.keyboard.press('Enter')
+  await page.locator('dialog img').evaluate(img => img.decode())
+  assert.equal(await page.locator('dialog img').getAttribute('src'), origin + '/images/river.webp')
+  await page.keyboard.press('Escape')
+  assert(await view.evaluate(el => document.activeElement === el))
   assert.deepEqual(await sample(.52), close)
   assert.deepEqual(await sample(.12), glance)
   assert.deepEqual(await sample(0), initial)
@@ -240,7 +257,7 @@ async function motion(browser, width, software) {
   await page.waitForSelector('.scene:not(.moving)')
   const reduced = await sample(.7)
   assert(await page.locator('.boo').isVisible())
-  assert(!reduced.lens && !reduced.scan && reduced.demo === 1)
+  assert(!reduced.lens && !reduced.river && reduced.demo === 1)
   await page.close()
 }
 

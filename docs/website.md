@@ -66,11 +66,12 @@ Compare the programs within the same workload and group of runs. Use medians for
 
 The [December 12 Rust snapshot](desktop-phone-checks.json) recorded 332 tests with four additional cases passed separately. The test wall draws one square per passing case using the heading count. The 45 desktop renders on each computer and the repeat import are recorded alongside the test totals. Update the dated data, heading and accompanying prose together. Use aggregate results and synthetic screen fixtures so private conversations stay out of the site.
 
-## Boo and the live brain
+## Through Boo’s eye
 
-Boo turns toward you as you scroll. The camera follows his near eye, then
-moves through the pupil. The particle brain settles beside the word counter.
-Scroll up to reverse the sequence.
+Boo turns toward you as you scroll. Look for the [river](../website/images/river.webp)
+reflected in his pupil. The view opens across the screen and settles next to
+the word counter. Scroll up to reverse the sequence. Click the landscape or
+focus it and press Enter to enlarge it. Escape returns focus to the view.
 
 [Boo’s model](../website/boo-model.js) builds the head, neck, breast, wings,
 feathers, mandibles and eyes from cross sections and curved surfaces. The
@@ -90,17 +91,31 @@ filtering. Check the bill profile, iris and feather overlap in both directions.
 Use an HTTP origin for the model. A browser that blocks texture reads from disk
 keeps the still portrait. Reduced motion also keeps the portrait.
 
-The WebGL 2 renderer in [brain.js](../website/brain.js) uses the existing illustration for color, silhouette and fold depth. It samples up to 1.3 million points per frame and lowers the sampling budget on slower devices. Move the pointer to light nearby particles. Click, tap or press Enter on the focused brain to send a pulse.
+[The camera](../website/flight.js) uses one scroll position for the head turn,
+eye zoom, reflection and word counter. The pupil radius sets the reflection’s
+initial size. Both renderers preserve transparency around the feathers so
+the [leaves](../website/images/canopy.webp) show through at the edges.
+Check the outline of the crown and the bottom of the breast against the leaves,
+particularly on a tall phone.
 
-Rendering pauses while the scan is hidden, outside the viewport or in a background tab. If WebGL 2 is unavailable, shader compilation fails or the graphics context is lost, a software renderer draws up to 230,000 points on a 2D canvas. The original image remains available if drawing fails.
+The leaf accent comes from the parrot mark. Gold highlights the word count and
+the primary chart series. The comparison line uses lilac and a dashed stroke.
+Keep the original colors in product screenshots.
 
 ## Assets
 
 Run `assets/render-brand` with rsvg-convert and ImageMagick to produce the website, Rune, browser and launcher icons from `assets/boo.svg`. To refresh the desktop screenshot, build the release desktop, run its `--check-render` command in an empty directory and copy `panes-black.png` to `website/images/workspace.png`. The iPhone fixture is `remote/phone/conversation.png`. Inspect both for private content before replacing the examples.
 
-## Hero illustration brief
+## Rainforest artwork
 
-Use case: stylized-concept. Create a stunning standalone illustration asset, no typography. A single floating human brain rendered entirely as a luminous 3D scan of thousands of crisp rose pink point-cloud dots against absolute pure black #000000. Horizontal composition about 1.27:1. Show a recognizable anatomical left side view, forehead to left, brainstem descending toward the lower right, cerebellum at the lower right. Very slightly three quarter from above so we see just a sliver of the farther hemisphere. Sculptural and convincing depth, dramatically lit raised ridges, dark recessed furrows. The folds have strong readable sweeping forms. It's made from tiny precise pink light points that follow the curvature of every gyrus in thousands of fine flowing rows like a beautifully art-directed parametric particle sculpture or a technical scientific data visualization. Visible individual stippled points, subtle fine grain, rich raspberry pink in shadow, vibrant flamingo pink midtones, luminous pale blush pinprick highlights along the upper-left rim. High contrast, no solid fills. A light, sparse halo of a few stray pink particles close to the silhouette, like a very fine point cloud dispersing slightly at the edges. The brain is the only thing in the frame. Full brain centered with 6 percent clear black margin all around, all edges visible including tip of brainstem. Black background all the way out, no floor, no reflection, no shadow, no other elements. No lettering, text, watermarks, labels, lines, nodes, graph, network connections, wireframe triangles, border, grid, UI, flare, purple, blue or other colors.
+The square canopy frames Boo on three sides. Leave the center dark and open
+for his head and keep the upper right legible behind his handwritten name.
+The lower leaves sit in front of his breast. The guide and FAQ use opposite
+corners of the same picture.
+
+Keep the two parrots near the center of the landscape so they stay in view
+as the reflection grows and on narrow screens. The golden river should
+follow the light in Boo’s iris. The enlarged view shows the full 3:2 image.
 
 ## Boo portrait brief
 
