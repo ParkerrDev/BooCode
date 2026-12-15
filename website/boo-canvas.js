@@ -4,11 +4,11 @@
 // once per vertex, then depth-test textured triangles in a bounded buffer.
 function canvasBird(canvas, photo, refresh) {
   const ctx = canvas.getContext('2d')
-  const {vertices, indices, parts} = BooModel.build()
-  const {side, pixels} = BooModel.vanes()
+  const mesh = BooModel.build()
+  const {vertices,indices,parts} = mesh
   const stride = BooModel.stride
   const screen = new Float32Array(vertices.length)
-  let frame, depth
+  let frame, depth, color, bottom
   function read(image) {
     const tile = document.createElement('canvas')
     tile.width = tile.height = 1254
@@ -16,7 +16,7 @@ function canvasBird(canvas, photo, refresh) {
     pen.drawImage(image, 0, 0)
     return new Uint32Array(pen.getImageData(0,0,1254,1254).data.buffer)
   }
-  const base = read(photo)
+  const base = new Uint32Array(BooModel.texture(photo).buffer)
   let eye, crown
   function detail(src, accept) {
     const image = new Image()
@@ -27,27 +27,28 @@ function canvasBird(canvas, photo, refresh) {
   detail('images/boo-crown.webp', pixels => {crown = pixels})
 
   function project(pose, x, y, scale, start) {
-    const m = new Float64Array(9)
+    const {f, a, b, yaw, orbit, center, shift, tilt} = pose
+    const sx = scale*Math.cos(tilt), sy = scale*Math.sin(tilt)
+    const uv = 8 + 2*pose.index
     for (let i = start; i < vertices.length; i += stride) {
-      const joint = vertices[i+8]
-      for (let k = 0; k < 9; k++) m[k] = pose.shoulders[k]*(1-joint) + pose.head[k]*joint
-      for (const j of [0,6]) {
-        const norm = Math.sqrt(m[j]**2 + m[j+1]**2 + m[j+2]**2)
-        m[j] /= norm
-        m[j+1] /= norm
-        m[j+2] /= norm
-      }
-      const px = vertices[i], py = vertices[i+1]-232, pz = vertices[i+2]
-      const z = px*m[2]+py*m[5]+pz*m[8]-pose.focus[2]
-      const magnify = scale * BooModel.distance / (BooModel.distance-z)
-      screen[i] = x + magnify*(px*m[0]+py*m[3]+pz*m[6]-pose.focus[0])
-      screen[i+1] = y + magnify*(px*m[1]+py*m[4]+pz*m[7]-pose.focus[1])
-      screen[i+2] = z
-      const nx = vertices[i+3], ny = vertices[i+4], nz = vertices[i+5]
-      const light = -.53*(nx*m[0]+ny*m[3]+nz*m[6]) - .73*(nx*m[1]+ny*m[4]+nz*m[7])
-        + .53*(nx*m[2]+ny*m[5]+nz*m[8])
-      screen[i+3] = (.94+.116*Math.max(0,light))*vertices[i+12]
-      screen[i+4] = 1-ramp(490,626,vertices[i+1])
+      const joint = vertices[i+6], studio = vertices[i+7] === 5
+      const angle = yaw*joint + orbit*(1-joint)
+      const px = vertices[i], pz = vertices[i+2]
+      const u = vertices[i+uv], v = vertices[i+uv+1]
+      const du = vertices[i+uv+2]-u, dv = vertices[i+uv+3]-v
+      const dx = Math.cos(angle)-(1-f)*Math.cos(a.yaw*joint)-f*Math.cos(b.yaw*joint)
+      const dz = Math.sin(angle)-(1-f)*Math.sin(a.yaw*joint)-f*Math.sin(b.yaw*joint)
+      const tx = u+du*f-center[0]+(studio ? 0 : px*dx-pz*dz-shift)
+      const ty = v+dv*f-center[1]
+      screen[i] = x + tx*sx - ty*sy
+      screen[i+1] = y + tx*sy + ty*sx
+      screen[i+2] = studio ? -650 : px*Math.sin(angle)+pz*Math.cos(angle)
+      screen[i+3] = u+a.tile[0]
+      screen[i+4] = v+a.tile[1]
+      screen[i+5] = u+du+b.tile[0]
+      screen[i+6] = v+dv+b.tile[1]
+      screen[i+7] = tx/Math.cos(yaw-BooModel.gaze)
+      screen[i+8] = ty
     }
   }
 
@@ -60,7 +61,7 @@ function canvasBird(canvas, photo, refresh) {
     const g = ((a & 0xff00)*(256-w) + (b & 0xff00)*w) >>> 8
     return (rb & 0xff00ff) | (g & 0xff00)
   }
-  function triangle(a, b, c, blink, macroMix) {
+  function triangle(a, b, c, f, macroMix, fringe) {
     const ax = screen[a], ay = screen[a+1]
     const bx = screen[b]-ax, by = screen[b+1]-ay, cx = screen[c]-ax, cy = screen[c+1]-ay
     const area = bx*cy - by*cx
@@ -70,8 +71,7 @@ function canvasBird(canvas, photo, refresh) {
     const maxX = Math.min(frame.width, Math.ceil(ax + Math.max(0,bx,cx)))
     const maxY = Math.min(frame.height, Math.ceil(ay + Math.max(0,by,cy)))
     if (minX >= maxX || minY >= maxY) return
-    const id = vertices[a+9]
-    const out = frame.data
+    const id = vertices[a+7]
     for (let y = minY; y < maxY; y++) {
       for (let x = minX; x < maxX; x++) {
         const u = ((x+.5-ax)*cy - (y+.5-ay)*cx)/area
@@ -81,85 +81,58 @@ function canvasBird(canvas, photo, refresh) {
         const index = y*frame.width+x
         const z = w*screen[a+2]+u*screen[b+2]+v*screen[c+2]
         if (z < depth[index]) continue
-        const tx = w*vertices[a+6]+u*vertices[b+6]+v*vertices[c+6]
-        const ty = w*vertices[a+7]+u*vertices[b+7]+v*vertices[c+7]
-        let lit = w*screen[a+3]+u*screen[b+3]+v*screen[c+3]
-        const dx = w*vertices[a+10]+u*vertices[b+10]+v*vertices[c+10]
-        const dy = w*vertices[a+11]+u*vertices[b+11]+v*vertices[c+11]
-        let pigment = sample(base,tx,ty)
-        const weight = w*vertices[a+15]+u*vertices[b+15]+v*vertices[c+15]
-        if (weight > 0) {
-          const sx = w*vertices[a+13]+u*vertices[b+13]+v*vertices[c+13]
-          const sy = w*vertices[a+14]+u*vertices[b+14]+v*vertices[c+14]
-          pigment = blend(pigment,sample(base,sx,sy),weight)
+        const x1 = w*screen[a+3]+u*screen[b+3]+v*screen[c+3]
+        const y1 = w*screen[a+4]+u*screen[b+4]+v*screen[c+4]
+        const x2 = w*screen[a+5]+u*screen[b+5]+v*screen[c+5]
+        const y2 = w*screen[a+6]+u*screen[b+6]+v*screen[c+6]
+        if (y1 >= bottom) continue
+        const left = sample(base,x1,y1), right = sample(base,x2,y2)
+        let weight = f
+        if (id !== 2 && id !== 4 && id !== 5) {
+          const visibleA = (1-f)*(1-.995*(left>>>24)/255)
+          const visibleB = f*(1-.995*(right>>>24)/255)
+          weight = visibleB/(visibleA+visibleB)
         }
-        let alpha = 1
-        if (id >= 6) {
-          const sx = Math.min(side-1,(.5+.5*dx)*side|0)
-          const sy = Math.min(side-1,dy*side|0)
-          const i = 4*(sy*side+sx)
-          alpha = pixels[i+1]/255
-          if (alpha < .08) continue
-          lit *= (.78+.29*pixels[i]/255)*(.93+.07*pixels[i+2]/255)
-        } else if (id === 1 || id === 3) {
+        let pigment = blend(left,right,weight)
+        if (id === 5) pigment = blend(0,pigment,fringe)
+        if (macroMix && eye && crown) {
+          const dx = w*screen[a+7]+u*screen[b+7]+v*screen[c+7]
+          const dy = w*screen[a+8]+u*screen[b+8]+v*screen[c+8]
           const r = Math.sqrt(dx*dx+dy*dy)
-          if (crown && macroMix && (r < 139 || dx < -48 && dy < 21)) {
+          if (r < 126) {
             const k = 97/BooModel.iris
-            const brow = ramp(48,107,-dx)
-            const cx = 648+dx*k+334*brow*brow*ramp(71,210,-dx)
-            const cy = 573+dy*k-160*brow*ramp(-72,22,dy)
-            const mask = Math.max(1-ramp(80,139,r),.76*brow*(1-ramp(-3,21,dy)))
-            const cover = mask*(1-ramp(50,79,-dx)*ramp(2,26,dy))
-            const feather = sample(crown,Math.min(1249,Math.max(3,cx)),Math.min(1249,Math.max(3,cy)))
-            pigment = blend(pigment,feather,cover*macroMix)
+            const mask = (1-ramp(64,126,r))*(1-ramp(48,84,-dx)*ramp(-30,8,dy))
+            const feather = sample(crown,648+dx*k,573+dy*k)
+            pigment = blend(pigment,feather,mask*macroMix)
           }
-          if (id === 3) {
-            const gap = 26*(1-blink) - Math.abs(dy+(3.5-.009*dx*dx)*blink)
-            const shut = blink && gap < 0 && r < 23
+          if (r < 44) {
             const k = 241/BooModel.iris
-            if (eye && shut) pigment = sample(eye,618+dx*k,623+27*k)
-            else if (eye && macroMix && r < 44) {
-              const iris = sample(eye,618+dx*k,623+dy*k)
-              pigment = blend(pigment,iris,(1-ramp(29,44,r))*macroMix)
-            }
-            lit = 1
-          } else {
-            const edge = (1-ramp(-135,-73,dx))*ramp(1,33,dy)
-            lit *= 1-.54*edge*(1-ramp(133,171,dy))
+            const iris = sample(eye,618+dx*k,623+dy*k)
+            pigment = blend(pigment,iris,(1-ramp(29,44,r))*macroMix)
           }
-        } else if (id === 2) {
-          lit *= 1-.10*ramp(.39,1.24,Math.abs(dx))
-          lit *= (.61+.35*ramp(178,201,dy))*(1-.45*ramp(1.3,2.1,Math.abs(dx)))
         }
         depth[index] = z
-        const i = index*4
-        const red = pigment & 255, green = (pigment>>>8)&255, blue = (pigment>>>16)&255
-        if (id === 1 || id >= 6) alpha *= ramp(.025,.105,Math.max(red,green,blue)/255)
-        alpha *= w*screen[a+4]+u*screen[b+4]+v*screen[c+4]
-        // ImageData stores straight alpha. Keep the canopy visible through the tips.
-        const under = out[i+3]/255 * (1-alpha)
-        const coverage = alpha + under
-        if (!coverage) continue
-        out[i] = (red*lit*alpha + out[i]*under)/coverage
-        out[i+1] = (green*lit*alpha + out[i+1]*under)/coverage
-        out[i+2] = (blue*lit*alpha + out[i+2]*under)/coverage
-        out[i+3] = 255*coverage
+        color[index] = pigment | 0xff000000
       }
     }
   }
-  return (pose, width, height, x, y, scale, blink) => {
+  return (pose, width, height, x, y, scale) => {
     if (!frame || width !== canvas.width || height !== canvas.height) {
       canvas.width = width
       canvas.height = height
       frame = ctx.createImageData(width,height)
       depth = new Float32Array(width*height)
+      color = new Uint32Array(frame.data.buffer)
     }
-    frame.data.fill(0)
+    color.fill(0)
     depth.fill(-Infinity)
-    const first = Math.hypot(Math.max(width-x,x),Math.max(height-y,y)) < 32*scale ? parts.at(-1).first : 0
+    const inside = Math.hypot(Math.max(width-x,x),Math.max(height-y,y)) < 32*scale
+    const first = inside ? parts.at(-1).first : pose.fringe ? 0 : parts[1].first
     project(pose,x,y,scale,indices[first]*stride)
+    bottom = pose.a.tile[1]+SIDE
+    const f = ramp(0,1,pose.f)
     for (let i = first; i < indices.length; i += 3) {
-      triangle(indices[i]*stride,indices[i+1]*stride,indices[i+2]*stride,blink,pose.macroMix)
+      triangle(indices[i]*stride,indices[i+1]*stride,indices[i+2]*stride,f,pose.macroMix,pose.fringe)
     }
     ctx.putImageData(frame,0,0)
   }

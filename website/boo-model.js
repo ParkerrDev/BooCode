@@ -12,9 +12,8 @@ function ramp(from, to, t) {
 const BooModel = (() => {
   const {sin, cos, PI, abs, max, min, hypot} = Math
   const TAU = PI * 2
-  // Position, normal, profile UV, joint weight, material, local coordinates,
-  // shade and the second portrait UV with its blend weight.
-  const stride = 16, distance = 5200
+  // Position, normal, joint, material and four pairs of portrait coordinates.
+  const stride = 16
   const mix = (a, b, t) => a + (b - a) * t
   const clamp = (x, lo, hi) => min(hi, max(lo, x))
 
@@ -38,11 +37,11 @@ const BooModel = (() => {
 
   // Sections follow the silhouette of the profile in the portrait atlas.
   const headSections = loft([
-    [42,0,30,30], [43,18,55,7], [48,46,91,-39], [62,78,133,-87],
-    [85,96,165,-120], [112,111,191,-148], [141,129,203,-169],
-    [168,128,211,-181], [181,127,205,-187], [194,129,176,-192], [212,135,162,-196],
-    [235,142,159,-201], [272,148,156,-201], [308,152,141,-192],
-    [334,150,134,-179], [363,150,142,-162], [401,163,159,-168],
+    [39,0,25,25], [43,27,63,-6], [48,46,91,-39], [62,80,133,-87],
+    [85,105,165,-120], [112,120,191,-148], [141,132,206,-169],
+    [168,134,214,-178], [181,134,204,-183], [194,136,175,-187], [212,135,162,-196],
+    [235,142,159,-201], [272,155,156,-201], [308,157,141,-199],
+    [334,158,134,-196], [363,159,142,-190], [401,163,159,-168],
     [438,177,177,-173], [508,202,197,-189], [608,206,208,-203],
     [740,182,173,-152], [890,0,0,0]
   ])
@@ -58,11 +57,11 @@ const BooModel = (() => {
   // The cere and upper mandible share a continuous surface. The cutting
   // edge turns back under the lower mandible as it narrows to the tip.
   const upper = loft([
-    [168,0,190,190], [175,28,207,158], [187,39,216,142],
-    [202,46,227,133], [222,50,236,130], [234,49,240,142],
-    [249,45,242,157], [263,37,242,177], [277,28,239,193],
-    [288,23,235,201], [304,17,228,203], [320,11,216,201],
-    [331,6,205,198], [335,0,199,199]
+    [164,0,198,198], [175,30,214,155], [187,41,221,141],
+    [202,47,228,133], [222,50,237,130], [234,49,241,154],
+    [249,45,243,169], [263,37,243,182], [277,28,241,199],
+    [288,23,238,205], [304,17,231,205], [320,11,219,202],
+    [331,6,207,199], [336,0,199,199]
   ])
   const lower = loft([
     [219,0,130,130], [232,36,158,105], [248,36,177,102],
@@ -71,51 +70,113 @@ const BooModel = (() => {
   ])
 
   const eyeY = 172, iris = 22, arc = 182
-  const azimuth = Math.acos((106 - 14) / 196)
+  const azimuth = Math.acos((104 - 18) / 198)
   const gaze = 1.01
   function orbit(side, u, v, lift) {
     const base = skull(eyeY + v, side * (azimuth + u / arc))
-    const center = skull(eyeY, azimuth)
     const r = ramp(23, 46, hypot(u, v))
-    const x = center[0] + u*cos(gaze)
-    const z = center[2] - u*sin(gaze)
+    const x = 114 + u*cos(gaze)
+    const z = 104 - u*sin(gaze)
     return [side * (mix(x, abs(base[0]), r) + lift*sin(gaze)), eyeY + v,
       mix(z, base[2], r) + lift*cos(gaze)]
   }
   const pupil = orbit(1, 0, 0, 7.5)
 
-  // Generate the vane material once. The two sides of the shaft grow
-  // slightly different curved barbs. Mip levels filter them at a distance.
-  function vanes() {
-    const side = 256
-    const pixels = new Uint8Array(side*side*4)
-    let seed = 5507
-    const grain = Float32Array.from({length:512}, () => {
-      seed = Math.imul(seed, 16807) >>> 0
-      return seed / 4294967296
-    })
-    for (let y = 0; y < side; y++) {
-      for (let x = 0; x < side; x++) {
-        const w = (x+.5)/side*2-1, v = (y+.5)/side
-        const a = abs(w + .03*sin(v*5.5))
-        const tip = .59 + .38*Math.sqrt(max(0,1-w*w))
-        const barb = (v-.31*a**.86+.045*a*a+.002*sin(13*a+8*v))*99
-        const id = Math.floor(barb) + (w < 0 ? 64 : 277)
-        const noise = grain[id]
-        const slit = noise**11 * .105 * ramp(.13,.85,a)
-        const dist = min(tip-v, .96-a) - slit - .027*grain[id+99]
-        const flute = .61 + .31*noise + .08*cos(TAU*barb)
-        const shaft = ramp(.034,.002,a) * (1-ramp(.54,.93,v))
-        const i = (y*side+x)*4
-        const sheen = .24+.869*min(1,flute+.18*shaft)+.08*shaft
-        const root = .59+.45*ramp(.34,.88,v)
-        pixels[i] = min(255,224*sheen*root*(1-.12*w*w))
-        pixels[i+1] = 255*ramp(-.023,.029,dist)*ramp(.22,.73,v)
-        pixels[i+2] = 255*ramp(.006,.135,dist)
-        pixels[i+3] = 255
+  // Cameras fitted to the bill, pupils and shoulders of the four portraits.
+  // The body faces forward in every view. Each camera orbits the neck.
+  const views = [
+    {yaw:PI/2, eye:[205,172], center:313.5, tip:[115,336], tile:[SIDE,SIDE]},
+    {yaw:.79, eye:[293,177], center:315, tip:[175,346], tile:[0,SIDE]},
+    {yaw:.49, eye:[338,177], center:315, tip:[219,350], tile:[SIDE,0]},
+    {yaw:0, eye:[414,180], center:319, tip:[324,360], tile:[0,0]}
+  ]
+  // Bounds of the upper bill in each camera at the same cross sections.
+  // Register the nostrils independently of the cutting edge and hook.
+  const bill = [
+    [164, 115,115, 166,166, 216,216, 320,320],
+    [175,  97,144, 139,201, 181,251, 288,351],
+    [191,  89,161, 135,222, 180,268, 275,364],
+    [212,  79,161, 127,228, 176,274, 273,366],
+    [234,  71,156, 123,220, 175,269, 274,364],
+    [249,  69,142, 122,207, 175,257, 277,360],
+    [263,  69,129, 122,197, 176,246, 280,357],
+    [277,  71,114, 125,182, 177,235, 286,352],
+    [288,  74,110, 128,175, 180,226, 294,347],
+    [304,  81,110, 135,173, 186,222, 305,340],
+    [320,  92,113, 146,174, 198,221, 311,335],
+    [331, 105,116, 161,176, 210,220, 317,331],
+    [336, 115,115, 175,175, 219,219, 324,324]
+  ]
+  for (const [i, view] of views.entries()) {
+    view.bounds = loft(bill.map(row => [row[0],0,row[1+2*i],row[2+2*i]]))
+    view.cere = [1.10,.86,.70,.20][i]
+  }
+  const neck = y => ramp(423,301,y)
+  function project(view, p, weight, material, u, v) {
+    const [x,y,z] = p
+    const {yaw, eye, center, tip} = view
+    if (material === 5) return [x,y]
+    const a = weight*yaw
+    let px = mix(SIDE/2,center,weight) + x*cos(a) - z*sin(a)
+    let py = y
+    if (material === 2 || material === 4) {
+      // The cere stays under the brow. The hook lengthens as it comes
+      // out from under the lower edge of the face.
+      const t = clamp((y-164)/172,0,1)
+      if (material === 4) px += (tip[0]-center+199*sin(a))*t
+      py += (tip[1]-336)*(.54+.46*t)
+      if (material === 2) {
+        const phase = mix(view.cere, .64+.23*yaw, ramp(201,267,y))
+        px = view.bounds(y,u-phase+PI/2)[2]
+      }
+      return [px,py]
+    }
+    if (material === 1 || material === 3) {
+      const side = Math.sign(x)
+      const d = hypot(u,v)
+      const socket = ramp(92,32,d)
+      const pupilX = side > 0 ? eye[0] : 224
+      const width = side > 0 ? cos(yaw-gaze) : cos(yaw+gaze)
+      const local = material === 3 ? 1-ramp(27,46,d) : 0
+      const dx = pupilX - (center + side*pupil[0]*cos(yaw) - pupil[2]*sin(yaw))
+      px += dx*socket*(side > 0 || !yaw ? 1 : 0)
+      px = mix(px,pupilX+side*u*width,local*(side > 0 || !yaw ? 1 : 0))
+      py += (eye[1]-eyeY)*socket
+    }
+    // Allow the last rows of nape feathers to reach the silhouette at
+    // grazing incidence, including the longer tips above the shoulders.
+    const nape = ramp(373,470,px)*ramp(34,128,y)*ramp(420,374,y)
+    px += nape*(17+19*ramp(300,363,y))
+    const fringe = ramp(265,155,px)*ramp(418,384,y)
+    px -= fringe*(22*ramp(.46,0,yaw)+15*ramp(274,334,y)*ramp(405,363,y))
+    py -= 10*ramp(104,47,y)
+    return [px,py]
+  }
+
+  // Store bill coverage in the otherwise unused alpha channel. When a
+  // camera could only see the bill, sample the throat from the other one.
+  function texture(photo) {
+    const size = 2*SIDE
+    const tile = document.createElement('canvas')
+    tile.width = tile.height = size
+    const ctx = tile.getContext('2d', {willReadFrequently:true})
+    ctx.drawImage(photo,0,0)
+    const pixels = ctx.getImageData(0,0,size,size).data
+    for (let i = 3; i < pixels.length; i+=4) pixels[i] = 0
+    for (const view of views) {
+      const [dx,dy] = view.tile
+      const stretch = view.tip[1]-336
+      for (let y = 164+Math.ceil(.54*stretch); y < view.tip[1]; y++) {
+        const h = 164 + (y-164-.54*stretch)/(1+.46*stretch/172)
+        const left = view.bounds(h,0)[2]
+        const right = view.bounds(h,PI)[2]
+        const coverage = Math.round(255*ramp(224,288,y))
+        for (let x = Math.floor(left)-2; x < right+2; x++) {
+          pixels[4*((dy+y)*size+dx+x)+3] = coverage
+        }
       }
     }
-    return {pixels,side}
+    return new Uint8Array(pixels.buffer)
   }
 
   function build() {
@@ -125,10 +186,10 @@ const BooModel = (() => {
       const first = indices.length
       for (let j = 0; j <= down; j++) {
         for (let i = 0; i <= across; i++) {
-          const [p, uv, joint, material, u = 0, v = 0, shade = 1, fill = [0,0,0]] =
-            sample(i/across, j/down)
+          const [p, joint, material, u = 0, v = 0] = sample(i/across, j/down)
           const k = points.length / stride
-          points.push(...p, 0, 0, 0, uv[0], uv[1], joint, material, u, v, shade, ...fill)
+          points.push(...p, 0, 0, 0, joint, material)
+          for (const view of views) points.push(...project(view, p, joint, material, u, v))
           if (i && j) {
             const b = k - across - 1
             if (winding > 0) indices.push(b - 1, b, k, b - 1, k, k - 1)
@@ -163,53 +224,21 @@ const BooModel = (() => {
       })
     }
 
-    // The side view projects onto the head, the frontal view onto the
-    // breast. The coordinates follow the neutral pose of the neck joint.
-    function portrait(p, joint) {
-      const [x,y,z] = p
-      const tx = SIDE/2 + mix(x,-z,joint) / hypot(1-joint,joint)
-      return [SIDE + tx, SIDE + clamp(y,44,620)]
-    }
-
-    function headMap(p, a) {
-      const [x,y,z] = p
-      const joint = ramp(421,266,y)
-      const uv = portrait(p,joint)
-      const angle = abs(a)
-      const u = (angle - azimuth) * arc
-      const v = y-eyeY
-      uv[0] = mix(SIDE+205+u,uv[0],ramp(42,81,hypot(u,v)))
-      // The three-quarter portrait supplies feathers hidden under the brow.
-      const browX = clamp(311+.76*abs(x)-.56*z+4*ramp(135,83,y),181,298)
-      const browY = clamp(23+.81*y-9*ramp(115,184,y),49,169)
-      const cheekX = 174+.46*abs(x)+.09*(y-230)
-      const cheekY = SIDE+222+.72*(y-196)
-      const feather = ramp(.80,.59,angle)
-      const blend = feather*ramp(143,163,y)*ramp(354,297,y)
-      uv[0] = mix(uv[0],SIDE+cheekX,blend)
-      uv[1] = mix(uv[1],cheekY,blend)
-      const border = 180+25*sin(3.68*angle)
-      const weight = ramp(.93,.71,angle)*ramp(border+9,border-17,y)
-      if (y < 230) return [uv,joint,[SIDE+browX,browY,weight]]
-      // The throat turns into view just behind the bill.
-      const neck = ramp(266,305,y)*ramp(403,337,y)*ramp(261,199,uv[0]-SIDE)
-      return [uv,joint,[SIDE+291+.42*abs(x),y+19,neck]]
-    }
-
     function face(p, a) {
       const u = (abs(a) - azimuth) * arc, v = p[1]-eyeY
-      const [uv,joint,front] = headMap(p,a)
-      const recess = 15*ramp(47,26,hypot(u,v))
+      const recess = 22*ramp(52,25,hypot(u,v))
       p[0] -= sin(a)*recess
       p[2] -= cos(a)*recess
-      return [p,uv,joint,1,u,v,1,front]
+      return [p,neck(p[1]),1,u,v]
     }
 
+    // The studio surrounds the mesh and catches individual feather tips
+    // outside the last section of the nape. It is behind all body parts.
+    grid('studio', 1, 1, (u,v) => [[u*SIDE,v*SIDE,-650],0,5])
     shell('head', skull, face, 64, headSections.top, 269)
     shell('neck', skull, face, 20, 269, 419)
     shell('breast', skull, face, 15, 419, headSections.bottom)
-    // Rows start under the row above. An overlapping rounded tip, cut by
-    // individual barbs in the material, floats just above the next row.
+    // Overlap the feather rows so the tips lift off the nape on rotation.
     let seed = 163
     function random() {
       seed = Math.imul(seed, 16807) >>> 0
@@ -231,7 +260,6 @@ const BooModel = (() => {
         const width = (.76+.18*random())*TAU/count
         const lift = (collar ? 7 : 6)+4*random()
         const drift = Math.sign(a)*(.075+.16*random())*(collar ? .34 : 1)
-        const tone = .98+.05*random()
         grid('contour feather', 5, 3, (u, v) => {
           const w = 2*u-1
           const s = start + length*v
@@ -241,8 +269,7 @@ const BooModel = (() => {
           p[0] += sin(angle)*h
           p[2] += cos(angle)*h
           p[1] -= h*ramp(119,47,s)
-          const [uv,joint,front] = headMap(p,angle)
-          return [p, uv, joint, collar ? 7 : 6, w, v, tone, front]
+          return [p, neck(p[1]), collar ? 7 : 6, w, v]
         })
       }
     }
@@ -251,17 +278,16 @@ const BooModel = (() => {
     for (const side of [-1, 1]) {
       function shoulder(y, a) {
         const p = wing(y,a)
-        p[0] += side*(158+45*ramp(377,510,y))
+        p[0] += side*(163+40*ramp(377,510,y))
         return p
       }
-      shell('wing', shoulder, p => [p,portrait(p,0),0,0], 17, wing.top, wing.bottom)
+      shell('wing', shoulder, p => [p,0,0], 17, wing.top, wing.bottom)
       for (let row = 5; row >= 0; row--) {
         const count = 12 + row
         for (let j = 0; j < count; j++) {
           const angle = (j+.5*(row%2)+.19*random())*TAU/count
           const root = 362+row*31+random()*8
           const length = (row ? 69 : 54)+22*random()
-          const tone = .985 + random()*.045
           grid('wing covert', 5, 3, (u, v) => {
             const w = 2*u-1
             const y = root+length*v
@@ -270,30 +296,21 @@ const BooModel = (() => {
             const lift = (row ? 13 : 17)*v*v-2*w*w+1
             p[0] += sin(a)*lift
             p[2] += cos(a)*lift
-            return [p,portrait(p,0),0,8,w,v,tone]
+            return [p,0,8,w,v]
           })
         }
       }
     }
 
-    shell('lower mandible', lower, (p, a) => {
-      const y = p[1]
-      const tx = 142 - 16*cos(a) + 6*ramp(284,251,y)
-      const ty = min(295,274 + .58*(y-273) + 8*cos(a))
-      const shadow = (.4+.68*ramp(2.16,1.32,abs(a)))*(.53+.49*ramp(238,274,y))
-      return [p,[SIDE+tx,SIDE+ty],1,4,a,y,shadow]
-    }, 26)
+    shell('lower mandible', lower, (p,a) => [p,1,4,a,p[1]], 36)
     shell('upper mandible', upper, (p, a) => {
       const y = p[1]
-      const u = (abs(a)-.64)*42, v = y-195+u*.12
+      const u = (abs(a)-.78)*42, v = y-191+u*.12
       const r = hypot(u/5.1, v/5.9)
       const depth = 4.5*ramp(1.21,.63,r) - 1.4*Math.exp(-(((r-1.37)/.41)**2))
       p[0] -= sin(a)*depth
       p[2] -= cos(a)*depth
-      const tx = mix(313-p[2]-cos(a)*depth, 113, .13)
-      const sx = 198 + 44*sin(abs(a)) - 4*cos(a)
-      const w = (1-ramp(1.06,1.58,abs(a)))*ramp(169,186,y)*(1-ramp(245,329,y))
-      return [p, [SIDE+tx,SIDE+clamp(y,170,333)],1,2,a,y,1,[SIDE+sx,y+4,w]]
+      return [p,1,2,a,y]
     }, 70)
 
     for (const side of [-1, 1]) {
@@ -304,13 +321,11 @@ const BooModel = (() => {
         const rim = 3.5 * Math.exp(-(((radius-25.5)/8.4) ** 2))
         const lift = mix(bulge, rim, ramp(20.7, 23, radius)) + .25
         const p = orbit(side,u,v,lift)
-        const [uv,,front] = headMap(p,azimuth+u/arc)
-        front[2] *= ramp(32,46,radius)
-        return [p,uv,1,3,u,v,1,front]
+        return [p,1,3,u,v]
       }, -side)
     }
     return {vertices:new Float32Array(points), indices:new Uint32Array(indices), parts}
   }
 
-  return {build, vanes, stride, pupil, gaze, iris, distance}
+  return {build, texture, stride, pupil, gaze, iris, views}
 })()
