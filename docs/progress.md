@@ -5356,6 +5356,105 @@ from CPU time on a quiet machine and measure workloads with populated
 ticket ledgers. A2, G13-recovery and F3 remain partial. The checklist
 still reports four verified entries, 37 partial and one stale.
 
+### Checking populated delivery histories, December 15
+
+Private `1c08836` reduces the cost of checking a long delivery history
+before saving a message. The [store](../kern/store/store.kn) checks
+strictly increasing integer keys in one pass and compares short text
+keys in the decoder's existing buffers. Every hit requires equal bytes.
+Wide keys and crowded buckets restart the full sort. For a reference
+to a message, the store tries the last matching row and the next two
+rows before binary search. Locking, stored bytes and sync calls
+are unchanged.
+
+#### Paired measurements
+
+The [normal run](ledger-times.kn) and [instrumented run](ledger-probe.kn)
+compare `312d801` with `1c08836` on Linux x86-64. Both use Slop
+`3ab54e88b88b408f2767c5f8eb431f2c277d44b2`. The optimized store grew
+from 348,219 to 350,899 bytes. The [reproduction steps](../kern/store/README.md#delivery-history-costs)
+use new processes, four warmups and 32 pairs per row. Each binary
+runs first four times in every block of eight. Both produced identical
+outputs and log bytes. Every edited history reopened successfully.
+Restoration and verification are outside the timer.
+
+Each cell shows earlier and current times in milliseconds. The p95
+is observation 31 of 32 in sorted order. CPU adds child user and
+system time. The first two sizes keep all tickets in tables. The
+8,192-ticket case replays half of them from 32 committed frames.
+
+| Operation | Tickets | Median elapsed | p95 elapsed | Median CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Check | 32 | 1.902 / 1.785 | 2.148 / 2.076 | 1.744 / 1.597 |
+| Edit | 32 | 2.293 / 2.418 | 3.062 / 3.204 | 1.590 / 1.636 |
+| Check | 16,384 | 56.238 / 26.390 | 77.978 / 36.598 | 55.855 / 26.049 |
+| Edit | 16,384 | 41.513 / 21.399 | 57.365 / 24.735 | 40.145 / 20.207 |
+| Check | 8,192 | 38.209 / 23.173 | 42.527 / 27.153 | 37.836 / 22.766 |
+| Edit | 8,192 | 32.505 / 22.881 | 46.556 / 31.461 | 30.906 / 21.518 |
+
+The new build finished first in 32 of 32 large edits and 30 of 32
+replay edits. It lost 18 of 32 short edits. Their median and p95
+rose by 0.125 and 0.142 ms. The short edit result changed direction
+with probes enabled, so a short history gain remains unproven.
+
+Temporary probes timed log publication and the sync calls inside it.
+The first append has two calls. Appending to the populated log has
+one. Each duration includes any pauses while the process was off CPU.
+
+| Tickets | Median publication | Median sync | p95 sync |
+| ---: | ---: | ---: | ---: |
+| 32 | 0.613 / 0.603 | 0.602 / 0.594 | 1.183 / 1.127 |
+| 16,384 | 0.886 / 0.813 | 0.872 / 0.795 | 1.548 / 1.316 |
+| 8,192 | 1.234 / 1.158 | 1.215 / 1.142 | 1.898 / 1.863 |
+
+On the larger histories the CPU reduction was much larger than the
+change in sync time. These shared-machine workloads use synthetic
+rows and placeholder proof strings. They measure the store alone.
+They cannot establish end-to-end latency or a lead over another app.
+
+#### Recovery and integration
+
+The [relationship tests](../kern/store/relations_test.py) compare
+69 additional histories with SQLite. They exercise 15 and 16 rows,
+64 and 65 bytes, 16 and 17 colliding keys, missing references, nulls
+and reordered integer keys. The same tests caught
+six temporary incorrect builds. They accepted a bucket without
+checking bytes, missed duplicate text or integer keys, retained a
+partial index after a wide key or long chain, or accepted a nearby
+but unequal ID.
+
+The [offline watcher test](../kern/send/handoff.py) sends the same
+text 20 times. A disposable child records the actual request including
+up to 32 prior messages. The controller exits before
+each acceptance and reopens for settlement. Each turn completed and
+all proofs still resolved after compaction. The store refused a second
+launch for each ticket. It rejected a
+duplicate ticket and a turn from another prompt in the same thread
+on both audit and edit, leaving the damaged log intact.
+
+The guarded optimized store, branch, project, watcher, send, account,
+statistics, cross-target sync, terminal and offscreen desktop checks
+passed on Slop `3ab54e8`. The read-only x86-64 and emulated ARM64
+snapshots agreed. The branch checks include an 84 MiB history.
+The desktop matched all 17 scenes and 5,010 pointer picks. The
+terminal used disposable PTYs. Repository boundaries and ShellCheck
+passed for the checked scripts.
+
+On published Slop `4cceb52b966c9c0e7d43db27cd9ef6dc4596e088`, compiler
+discovery, two core replays and the relationship tests passed again.
+Both `./slop` and the `./kern` compatibility name generated the exact
+optimized executable measured above. On both Slop revisions, the
+hard-break replay matched frozen Rune profile 17 and live profile 18
+at `30b9bd61eef04f10d510a97c65446ed38aa895b8` on both Linux targets.
+Each profile covers 441 layouts, 8,106 caret placements, 68,577
+pointer hits, 49,431 selections and 315,534 keyboard transitions.
+
+No live provider, native ARM64 writer, physical power loss or Apple
+device was exercised. Next, repeat short edits on a quiet machine and
+time the full path through the watcher at increasing history sizes.
+A2, G13-recovery and F3 remain partial. The checklist has four verified
+entries, 37 partial and one stale. Overall completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
