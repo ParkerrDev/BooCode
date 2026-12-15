@@ -266,6 +266,10 @@
     snapshot_prefix();
     thread_table=write_threads();
     messages=write_messages();
+    let message_end=arena_used;
+    let message_cells=cells_used;
+    let message_cols=cols_used;
+    let message_tabs=tabs_used;
     files=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
     let saved=panes_table();
     check_panes(saved,thread_table);
@@ -297,7 +301,13 @@
          arch_verify(files,messages,ids[active],file_receipt)==0) { file_receipt= -2; }
     }
     if sending==1 { check_live(); }
-    if saved_opened==1 { saved_index(); }
+    if saved_opened==1 {
+      # Saved tools needs only messages and their owners. Its close
+      # action reloads the conversation before any pane is painted.
+      arena_used=message_end; cells_used=message_cells;
+      cols_used=message_cols; tabs_used=message_tabs;
+      saved_index();
+    }
     if launch_opened==1 { launch_snapshot(); }
     view_moves= -1;
     view_branches= -1;

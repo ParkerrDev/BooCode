@@ -123,11 +123,15 @@ largest leaf must fit the existing arena and cell limits together. Each
 secondary index accepts at most 2,097,152 non-null keys. The audit does
 not reproduce every SQLite `CHECK` or trigger.
 
-For single keys on tables with at least 16 rows, a strictly increasing
-sequence can prove integer uniqueness in one pass. Short text keys
-share the decoder's hash buffers. Every match requires byte equality.
-A key longer than 64 bytes or a bucket needing more than 16 entries
-restarts the check with the full sort. No index survives a table load.
+For tables with at least 16 rows, a strictly increasing integer key
+can prove uniqueness in one pass. This also works when a second
+column holds a name. Otherwise, short text keys can share the
+decoder's hash buffers. For an integer and text pair the reader checks
+both the entire owner ID and exact text bytes on each match. It skips
+null components. A key longer than 64 bytes or a bucket needing more
+than 16 entries restarts the check with the full sort. Partial indexes
+and case-insensitive pairs keep their specialized comparisons. No
+index survives a table load.
 For integer references the last matching row and the next two rows
 are checked before binary search.
 
@@ -228,8 +232,11 @@ the ticket table after releasing the planner's temporary tables. The
 thread, messages and replies it references must still be held. New
 snapshots cannot reuse these two handles.
 
-For messages, reply turns and send tickets, a log made entirely of
-puts above the last stored ID can extend the loaded columns in memory.
+The store can replay nine history tables in the space occupied by
+their loaded columns. These are messages, reply turns, send tickets,
+first-request context, usage, turn issues, activity, tool details
+and attachments. A log made entirely of puts above the last stored
+ID can extend the loaded columns in memory.
 The reader verifies the primary keys, sorts the changes, uses the last
 put per ID and moves columns from right to left before filling the new
 rows. Edits, deletes and inserts between existing IDs use the same
@@ -252,6 +259,23 @@ oldest synthetic prompt, undoes and redoes the edit, and checks
 context, reply storage, restart, explicit recovery and duplicate
 refusal. A larger imported transcript must fail before acceptance
 and leave the log unchanged. No account or provider is required.
+
+A second history of that size includes an attachment, a first-request
+count, a usage record and two tool calls per turn. After two new sends,
+the test compares the stored reports, checks each proof and duplicate
+refusal, opens the tool details from both the CLI and the terminal,
+and checks the 90-day Usage report. It compares the attachment file
+digest and log before and after inspecting the saved replies.
+
+The relationship check keeps activity and tool details together for
+their foreign key, then releases both before the ticket check. A
+receipt writer retains IDs and source strings while it checks
+each table in turn under the same lock. A tool lookup releases the
+messages after checking the selected version. The terminal keeps its
+messages, reuses its conversation index for issue counts and releases
+the attachment and issue tables during inspection. Leaving Saved
+tools reads a fresh conversation snapshot, so changes made in another
+window can appear when returning to the conversation.
 
 #### Measuring watched delivery
 
@@ -281,6 +305,14 @@ and add `--mixed` after `"$work/base"` in the measurement command.
 This repeats the early prompt revision, updates a prior reply,
 replays a ticket and removes a temporary message before each set
 of samples. The copies are identical for each pair.
+
+To include usage, first-request counts, issues, tools and attachments,
+use `f4638e9` for the earlier archive and `--receipts` in place of
+`--mixed`. This Linux test uses 32, 8,192 and 65,536 prior turns. Each
+timed send has a fresh parent process. Its `peak_kib` field is the
+largest resident set of any single child reported by `RUSAGE_CHILDREN`.
+It excludes fixture generation and verification. Child peaks cannot
+be added to infer the memory of the whole process group.
 
 The [driver](../send/measure_watcher.py) takes four warmup pairs and
 32 measured pairs for each history. Side 0 uses the earlier store.

@@ -65,6 +65,13 @@ def plan():
         schema = {name: constraints(db, fields, name) for name in fields}
     # Load each parent once. Rewind scratch memory after each leaf table.
     parents = {p for _, _, refs, _ in schema.values() for p, _, _ in refs}
+    # Tool details are the only dependent of activity. Hold this pair
+    # together, then free it before looking up any tickets or usage.
+    leaves = sorted(set(schema) - parents)
+    assert [name for name, (_, _, refs, _) in schema.items()
+            if any(parent == "activity" for parent, _, _ in refs)] == ["tool_details"]
+    assert "tool_details" in leaves
+    parents.remove("activity")
     masks = {}
     for name, (_, _, refs, _) in schema.items():
         masks[name] = ALL | ROOTS.get(name, 0)
@@ -85,7 +92,12 @@ def plan():
             done.add(name)
     result.extend(["    let base=arena_used;", "    let used=cells_used;",
                    "    let cols=cols_used;", "    let tabs=tabs_used;", "    var item= -1;"])
-    for name in sorted(set(schema) - parents):
+    for name in leaves:
+        if name == "tool_details":
+            emit(result, "activity", schema["activity"], masks, True)
+            emit(result, name, schema[name], masks, True)
+            result.append("    link_restore(base,used,cols,tabs);")
+            continue
         emit(result, name, schema[name], masks, False)
     # Optional Slop tables refer to the same parents as the imported data.
     # Inspect one at a time before releasing those parent images.

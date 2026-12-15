@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from replay import Delete, MAGIC, Put, apply, decode, encode, record, run
+from replay import Delete, MAGIC, Put, apply, decode, encode, record, render, run
 from schema_cases import OPTIONAL
 from turns import accepted, prepare
 from forms.table import Table, parse
@@ -94,6 +94,19 @@ def tail_row(name, i, revised=False):
         return (i, 1, "user", text, "source" if revised else None)
     if name == "reply_turns":
         return (i, f"{i:032x}", 1, i * 2, i * 2 + 1 if revised else None, int(revised), 0)
+    if name == "reply_context":
+        return (i, i * 11, int(revised))
+    if name == "reply_usage":
+        return (i, i * 2, text, "claude", 1800009000, 11, None, None, 0, None, 0 if revised else None)
+    if name == "activity":
+        return (i, 1, text, "tool_call", "completed", text if revised else None, "")
+    if name == "tool_details":
+        return (i, text, 0 if revised else None, 1)
+    if name == "turn_issues":
+        return (i, f"{i:032x}", int(revised))
+    if name == "attachments":
+        return (i, 1, text, "proof.dat", "application/octet-stream", 4, b"\0\xff\n\x80" if revised else None)
+    assert name == "send_tickets"
     return (i, f"{i:032x}", "a" * 32, 0, 1, 1, i, "b" * 64, "", "c" * 64, i, text, f"{i:032x}")
 
 
@@ -136,13 +149,14 @@ def compare_history(store, tool, name, base, changes, append, tail=b""):
     assert (b"merge history" in result.stderr) == (not append and bool(base.rows))
     assert result.stdout == general.stdout
     expected = apply({name: base}, changes, {name: 1})[name]
-    assert parse(result.stdout.decode()) == expected and log.read_bytes() == data
+    assert result.stdout.decode() == render(expected) and log.read_bytes() == data
 
 
 def tails(store, tool):
     count = 0
     log = store / "log.ktl"
-    for name in ("messages", "reply_turns", "send_tickets"):
+    for name in ("messages", "reply_turns", "send_tickets", "reply_context", "reply_usage",
+                 "activity", "tool_details", "turn_issues", "attachments"):
         path = store / f"{name}.ktb"
         cols = tuple(OPTIONAL[name].split()) if name in OPTIONAL else decode(path.read_bytes()).columns
 

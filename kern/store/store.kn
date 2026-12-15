@@ -1495,7 +1495,9 @@ task(1) {
   # to another. Grow columns backwards in the freshly loaded image.
   # This leaves space to save a reply and resolve its original ticket.
   proc history_tail(t,n) {
-    if !is(want,n,"messages") && !is(want,n,"reply_turns") && !is(want,n,"send_tickets") { return 0; }
+    if !is(want,n,"messages") && !is(want,n,"reply_turns") && !is(want,n,"send_tickets") &&
+       !is(want,n,"reply_context") && !is(want,n,"reply_usage") && !is(want,n,"turn_issues") &&
+       !is(want,n,"activity") && !is(want,n,"tool_details") && !is(want,n,"attachments") { return 0; }
     let rows=tab_rows[t];
     let first=tab_first[t];
     let width=tab_width[t];
@@ -2189,7 +2191,9 @@ task(1) {
   # Use the decoder's dictionary buffers until the next table load.
   # Every hit needs equal bytes. Fall back to sorting on a long key
   # or a crowded bucket, bounding both hashing and collision work.
-  proc link_text_index(col,rows) {
+  # For an integer and text pair, owner is the first cell of the
+  # integer column. A null component excludes the row from the index.
+  proc link_text_index(col,rows,owner) {
     let first=col_cells[col];
     var size=16;
     while size<2*rows { size=size*2; }
@@ -2199,14 +2203,19 @@ task(1) {
     var r=0;
     while r<rows {
       let a=first+r;
-      if cl[a]>64 { return 0; }
-      if cl[a]>=0 {
-        let bucket=slot(cv[a],cl[a],size);
+      if cl[a]>=0 && (owner<0 || cl[owner+r]>=0) {
+        if cl[a]>64 { return 0; }
+        var bucket=slot(cv[a],cl[a],size);
+        if owner>=0 {
+          bucket=i64(bit(bxor(u64(bucket),bitcast_u64(cv[owner+r])),u64(size-1)));
+        }
         var other=hash_head[bucket]-1;
         var depth=1;
         while other>=0 {
           if depth>=16 { return 0; }
-          if same_text(a,first+other)==1 { fail("store: duplicate logical key"); }
+          if (owner<0 || cv[owner+r]==cv[owner+other]) && same_text(a,first+other)==1 {
+            fail("store: duplicate logical key");
+          }
           depth=depth+1;
           other=dict_next[other]-1;
         }
@@ -2225,10 +2234,15 @@ task(1) {
     if t<0 { return 0; }
     let col=tab_first[t]+x;
     let rows=tab_rows[t];
+    if rows>=16 && rows<=len(dict_next) && y>=0 && z<0 && mode==0 &&
+       col_tag[col]==1 && col_tag[tab_first[t]+y]==2 {
+      if link_increasing(col,rows)==1 { return 0; }
+      if link_text_index(tab_first[t]+y,rows,col_cells[col])>0 { return 0; }
+    }
     if rows>=16 && rows<=len(dict_next) && y<0 && z<0 && (mode==0 || mode==3) {
       if col_tag[col]==1 && mode==0 && link_increasing(col,rows)==1 { return 0; }
       if col_tag[col]==2 {
-        let size=link_text_index(col,rows);
+        let size=link_text_index(col,rows,-1);
         if size>0 {
           if mode==3 { return 0-size; }
           return 0;
@@ -2479,12 +2493,6 @@ task(1) {
       link_unique(link_threads,6,-1,-1,0);
       if bit(scope,9)!=0 { link_ref(link_threads,1,-1,link_projects,0,-1); }
       if bit(scope,10)!=0 { link_ref(link_threads,2,-1,link_threads,0,-1); }
-    }
-    var link_activity= -1;
-    if bit(scope,10)!=0 {
-      link_activity=link_load(put(want,0,"activity"),1,95);
-      link_unique(link_activity,1,2,-1,0);
-      if bit(scope,10)!=0 { link_ref(link_activity,1,-1,link_threads,0,-1); }
     }
     var link_github_links= -1;
     if bit(scope,10)!=0 {
@@ -2916,11 +2924,18 @@ task(1) {
       if bit(scope,10)!=0 { link_ref(item,0,-1,link_threads,0,-1); }
       link_restore(base,used,cols,tabs);
     }
-    if bit(scope,8)!=0 {
-      item=link_load(put(want,0,"tool_details"),1,11);
-      if bit(scope,8)!=0 { link_ref(item,0,-1,link_activity,0,-1); }
-      link_restore(base,used,cols,tabs);
+    var link_activity= -1;
+    if bit(scope,10)!=0 {
+      link_activity=link_load(put(want,0,"activity"),1,95);
+      link_unique(link_activity,1,2,-1,0);
+      if bit(scope,10)!=0 { link_ref(link_activity,1,-1,link_threads,0,-1); }
     }
+    var link_tool_details= -1;
+    if bit(scope,8)!=0 {
+      link_tool_details=link_load(put(want,0,"tool_details"),1,11);
+      if bit(scope,8)!=0 { link_ref(link_tool_details,0,-1,link_activity,0,-1); }
+    }
+    link_restore(base,used,cols,tabs);
     if bit(scope,8)!=0 {
       item=link_load(put(want,0,"transfer_details"),1,1);
       if bit(scope,8)!=0 { link_ref(item,0,-1,link_provider_transfers,0,-1); }
@@ -5477,14 +5492,27 @@ task(1) {
     fail("store: receipt provider changed");
   }
 
-  proc prepare_activity(thread,key) {
-    let events=layout(side(put(want,0,"activity")),put(query,0,"id thread source kind status title updated"),3);
-    let details=layout(side(put(want,0,"tool_details")),put(query,0,"activity detail elapsed_ms number"),13);
-    let id=next_key(events);
+  # Only the generated source strings and scalar IDs outlive these
+  # lookups. Release each temporary table while the same writer still
+  # owns the checked history, original receipt and transaction.
+  proc prepare_receipt(thread,key,reply) {
     let prefix=arena_used;
     let part=put(arena,prefix,"local:");
     copybytes(arena,part,arena,key,32);
     let end=put(arena,part+32,":");
+    arena_used=end;
+    let used=cells_used;
+    let cols=cols_used;
+    let tabs=tabs_used;
+    let context=layout(side(put(want,0,"reply_context")),put(query,0,"message tokens lean"),7);
+    if lookup(context,reply)>=0 { fail("store: receipt already saved"); }
+    link_restore(end,used,cols,tabs);
+    let issues=layout(side(put(want,0,"turn_issues")),put(query,0,"rowid turn problems"),5);
+    if turn_find(issues,key)>=0 { fail("store: receipt already saved"); }
+    issue_id=next_key(issues);
+    link_restore(end,used,cols,tabs);
+    let events=layout(side(put(want,0,"activity")),put(query,0,"id thread source kind status title updated"),3);
+    activity_id=next_key(events);
     var r=0;
     while r<tab_rows[events] {
       let a=cell(events,2,r);
@@ -5492,6 +5520,14 @@ task(1) {
          cmpbytes(arena,cv[a],arena,prefix,end-prefix)==0 { fail("store: activity already saved"); }
       r=r+1;
     }
+    link_restore(end,used,cols,tabs);
+    let details=layout(side(put(want,0,"tool_details")),put(query,0,"activity detail elapsed_ms number"),13);
+    var i=0;
+    while i<received[0].retained {
+      if lookup(details,activity_id+i)>=0 { fail("store: tool details already saved"); }
+      i=i+1;
+    }
+    link_restore(end,used,cols,tabs);
     activity_states[0]=end;
     activity_states[1]=put(arena,end,"tool_call");
     activity_states[2]=put(arena,activity_states[1],"completed");
@@ -5499,24 +5535,14 @@ task(1) {
     activity_states[4]=put(arena,activity_states[3],"declined");
     activity_states[5]=put(arena,activity_states[4],"interrupted");
     arena_used=activity_states[5];
-    var i=0;
+    i=0;
     while i<received[0].retained {
-      if lookup(details,id+i)>=0 { fail("store: tool details already saved"); }
       tool_source[i]=arena_used;
       copybytes(arena,arena_used,arena,prefix,end-prefix);
       arena_used=putnum(arena,arena_used+end-prefix,receipt_tools[i].number-1);
       i=i+1;
     }
     tool_source[i]=arena_used;
-    return id;
-  }
-
-  proc prepare_receipt(thread,key,reply) {
-    let context=layout(side(put(want,0,"reply_context")),put(query,0,"message tokens lean"),7);
-    let issues=layout(side(put(want,0,"turn_issues")),put(query,0,"rowid turn problems"),5);
-    if lookup(context,reply)>=0 || turn_find(issues,key)>=0 { fail("store: receipt already saved"); }
-    issue_id=next_key(issues);
-    activity_id=prepare_activity(thread,key);
     return 0;
   }
 
@@ -5623,6 +5649,10 @@ task(1) {
       body_size=received[0].bodyBytes;
     }
     if kind==1 || receipt {
+      let base=arena_used;
+      let used=cells_used;
+      let cols=cols_used;
+      let tabs=tabs_used;
       let u=layout(side(put(want,0,"reply_usage")),put(query,0,"rowid message model harness at input cached cache_write output reasoning cost_micros"),2035);
       usage=next_key(u);
       if receipt {
@@ -5632,6 +5662,7 @@ task(1) {
           i=i+1;
         }
       }
+      link_restore(base,used,cols,tabs);
       if !receipt || received[0].models>0 || received[0].retained>0 { at=store_clock(); }
     }
     let updated=arena_used;
@@ -6173,7 +6204,14 @@ task(1) {
     if thread<=0 || id<=0 || version<0 || record_<=0 { fail("store: invalid tool selection"); }
     read_lock();
     log_load();
+    # Message validation yields no handles. Keep only the selected
+    # turn table while expanding its activity under this read lock.
+    let base=arena_used;
+    let used=cells_used;
+    let cols=cols_used;
+    let tabs=tabs_used;
     check_reply(write_messages(),reply_versions(),thread,id,version);
+    link_restore(base,used,cols,tabs);
     let w=work_table();
     let r=lookup(w,record_);
     if r<0 || integer_at(w,2,r)!=thread || cl[cell(w,4,r)]<0 || integer_at(w,4,r)!=id ||
@@ -6181,10 +6219,15 @@ task(1) {
     let key=cell(w,1,r);
     let total=calls_amount(w,6,r);
     let elapsed=calls_amount(w,5,r);
+    let turns_end=arena_used;
+    let turns_cells=cells_used;
+    let turns_cols=cols_used;
+    let turns_tabs=tabs_used;
     let problems=calls_issues();
+    let issues=calls_problems(problems,calls_index(problems),key,total);
+    link_restore(turns_end,turns_cells,turns_cols,turns_tabs);
     let events=layout(side(put(want,0,"activity")),put(query,0,"id thread source kind status title updated"),3);
     let details=layout(side(put(want,0,"tool_details")),put(query,0,"activity detail elapsed_ms number"),13);
-    let issues=calls_problems(problems,calls_index(problems),key,total);
     out_n=80;
     let count=calls_collect(thread,key,events,details);
     store64(out,0,u64(thread));

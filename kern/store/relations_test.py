@@ -269,6 +269,50 @@ def colliders():
     raise AssertionError("missing collision fixture")
 
 
+def pair_keys(db, root):
+    # The three owners share their low seven bits. Equal sources
+    # therefore require checking the full owner even in small tables.
+    owners = [(-127, 1, None, "A", "Codex", "idle", None),
+              (129, 1, None, "B", "Codex", "idle", None)]
+    log = root / "log.ktl"
+    collisions = colliders()
+    count = 0
+
+    def compare(keys, duplicate):
+        nonlocal count
+        events = [(i, owner, source, "tool_call", "completed", None, "")
+                  for i, (owner, source) in enumerate(keys, start=2)]
+        db.execute("SAVEPOINT pairs")
+        try:
+            db.executemany("INSERT INTO threads VALUES(?,?,?,?,?,?,?)", owners)
+            db.executemany("INSERT INTO activity VALUES(?,?,?,?,?,?,?)", events)
+        except sqlite3.IntegrityError as exc:
+            assert duplicate and "UNIQUE constraint failed: activity.thread, activity.source" in str(exc), exc
+        else:
+            assert not duplicate and not list(db.execute("PRAGMA foreign_key_check"))
+        finally:
+            db.execute("ROLLBACK TO pairs")
+            db.execute("RELEASE pairs")
+        ops = [Put("threads", 1, row) for row in owners] + [Put("activity", 1, row) for row in events]
+        log.write_bytes(MAGIC + record(ops))
+        check(root, b"duplicate logical key" if duplicate else b"")
+        count += 1
+
+    for n in (15, 16, 17, 31, 32, 33, 63):
+        pairs = [(1, f"k{i}") for i in range(n - 4)]
+        for source in ("", "shared", "é" * 32, "é" * 32 + "x"):
+            keys = pairs + [(1, source), (-127, source), (129, source)]
+            compare(keys, False)
+            compare(keys[:-1] + [(1, source)], True)
+        for depth in (15, 16, 17):
+            if depth < n:
+                keys = [(1, key) for key in collisions[:depth]] + pairs[:n-1-depth]
+                compare(keys, False)
+                compare(keys[:-1] + [keys[0]], True)
+    log.unlink()
+    print(f"links: {count} SQLite owner and source comparisons, signed owners and colliding text")
+
+
 def populated_keys(db, root):
     log = root / "log.ktl"
     duplicate = b"duplicate logical key"
@@ -490,6 +534,7 @@ def main():
         unique(db, root, data)
         replay_edges(root, data)
         populated_keys(db, root)
+        pair_keys(db, root)
         native_edges(root)
     if sys.argv[3:4] == ["--cross"]:
         print("links: read-only x86-64 and ARM64 matched the locked store on all snapshots")
