@@ -20,7 +20,7 @@ def probe():
     # write, import or supervisor. Tests use only quiescent private copies.
     code = source()
     globals_ = """
-        format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded format_touched format_snapshot locked_snapshot locked_threads locked_messages
+        format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded format_touched format_snapshot locked_snapshot locked_threads locked_messages locked_work locked_tickets
         info incident_write_v incident_write_m dir_n out out_n query flags picks head
         log_start log_size log_valid draft_rows draft_links draft_slots pair_last
         peer_keys peer_ids peer_selected peer_order peer_count_keys peer_scope peer_at peer_end

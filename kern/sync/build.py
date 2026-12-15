@@ -17,7 +17,7 @@ def once(source, marker, replacement):
 
 
 VALUE_READERS = """cell stored_value stored_size stored_range stored_length stored_label
-    stored_values stored_mask stored_schema stored_reset stored_rows stored_problem stored_input"""
+    stored_values stored_mask stored_schema stored_reset stored_rows stored_problem stored_input extend_history history_tail"""
 
 
 def procedure(source, name):
@@ -49,7 +49,7 @@ def source():
     layout, = (s for s in core.splitlines() if s.startswith("layout DraftChange "))
     keys = (Path(os.environ["KERN_TREE"]) / "forms/native/keys.kn").read_text()
     constants = store[store.index("list incident_write_iv {"):store.index("# Rust char::is_alphanumeric")]
-    fields = "format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded format_touched format_snapshot locked_snapshot locked_threads locked_messages info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
+    fields = "format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded format_touched format_snapshot locked_snapshot locked_threads locked_messages locked_work locked_tickets info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
     globals_ = []
     for name in fields.split():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)

@@ -72,7 +72,9 @@ def plan():
             masks[name] |= ROOTS.get(p, 0)
     # Sending or editing a user message also updates the prompt catalog.
     masks["prompts"] |= ROOTS["messages"]
-    result = ["  proc link_plan(scope) {"]
+    result = ["  proc link_plan(scope,retain) {",
+              "    let initial=arena_used;", "    let initial_cells=cells_used;",
+              "    let initial_cols=cols_used;", "    let initial_tabs=tabs_used;"]
     done = set()
     while len(done) < len(parents):
         eligible = sorted(n for n in parents - done
@@ -88,10 +90,15 @@ def plan():
     # Optional Slop tables refer to the same parents as the imported data.
     # Inspect one at a time before releasing those parent images.
     result.append("    if bit(scope,14)!=0 {")
-    for call in ("link_choices(link_threads)", "link_retries(link_threads,link_messages)",
-                 "link_tickets(link_threads,link_messages,link_reply_turns)"):
+    for call in ("link_choices(link_threads)", "link_retries(link_threads,link_messages)"):
         result.extend([f"      {call};", "      link_restore(base,used,cols,tabs);"])
-    result += ["    }", "    return 0;", "  }"]
+    # A bound start already holds all three referenced tables below the
+    # initial watermark. Drop other parents before loading the ledger.
+    restore = "link_restore(initial,initial_cells,initial_cols,initial_tabs);"
+    result += [f"      if retain!=0 {{ {restore} }}",
+               "      let ledger=link_tickets(link_threads,link_messages,link_reply_turns);",
+               "      if retain!=0 { return ledger; }", "    }",
+               f"    {restore}", "    return -1;", "  }"]
     return "\n".join(result) + "\n"
 
 

@@ -319,6 +319,8 @@ task(1) {
   var locked_snapshot;
   var locked_threads;
   var locked_messages;
+  var locked_work;
+  var locked_tickets;
   buf head[16];
   var log_start;
   var log_size;
@@ -1332,6 +1334,87 @@ task(1) {
     return 0;
   }
 
+  proc extend_history(t,added) {
+    let rows=tab_rows[t];
+    let first=tab_first[t];
+    let width=tab_width[t];
+    let base=col_cells[first];
+    var i=0;
+    if cells_used+added*width>len(cv) { fail("ktl: tables exceed reader capacity"); }
+    cells_used=cells_used+added*width;
+    let total=rows+added;
+    var c=width-1;
+    while c>=0 {
+      let src=col_cells[first+c];
+      let dst=base+c*total;
+      if src!=dst {
+        i=rows;
+        while i>0 {
+          i=i-1;
+          cv[dst+i]=cv[src+i];
+          cl[dst+i]=cl[src+i];
+        }
+      }
+      col_cells[first+c]=dst;
+      # All original values survive. A nonzero KTB1 column tag
+      # guarantees at least one present value.
+      seen[c]=col_tag[first+c];
+      c=c-1;
+    }
+    i=0;
+    while i<added {
+      copy_op(sel[i],t,base,total,rows+i);
+      i=i+1;
+    }
+    c=0;
+    while c<width {
+      col_tag[first+c]=seen[c];
+      c=c+1;
+    }
+    tab_rows[t]=total;
+    return 1;
+  }
+
+  # These history tables grow by integer ID. For a log containing
+  # only puts above the base maximum, no original row moves relative
+  # to another. Grow columns backwards in the freshly loaded image.
+  # This leaves space to save a reply and resolve its original ticket.
+  proc history_tail(t,n) {
+    if !is(want,n,"messages") && !is(want,n,"reply_turns") && !is(want,n,"send_tickets") { return 0; }
+    let rows=tab_rows[t];
+    let first=tab_first[t];
+    let width=tab_width[t];
+    let base=col_cells[first];
+    if rows==0 || col_tag[first]!=1 || base+rows*width!=cells_used { return 0; }
+    let last=cv[base+rows-1];
+    var count=0;
+    var i=0;
+    while i<ops_used {
+      if op_name_n[i]==n && cmpbytes(arena,op_name[i],want,0,n)==0 {
+        let key=op_first[i];
+        if op_kind[i]!=1 || op_key[i]!=1 || otag[key]!=1 || ocv[key]<=last { return 0; }
+        if count>=len(sel) { fail("ktl: log exceeds reader capacity"); }
+        sel[count]=i;
+        count=count+1;
+      }
+      i=i+1;
+    }
+    gather(t,count,1);
+    if count==0 { return 1; }
+    # gather validates the base keys and stably sorts the log. A
+    # completed turn can replace its own start before compaction.
+    var added=0;
+    i=0;
+    while i<count {
+      if i+1==count || opcmp(sel[i],sel[i+1],1)!=0 {
+        sel[added]=sel[i];
+        added=added+1;
+      }
+      i=i+1;
+    }
+    return extend_history(t,added);
+  }
+
   # Load DIR/<name>.ktb with the change log applied. want[0..n) holds
   # the table name. The table is keyed by its first k columns.
   proc keyed_table(n,k,app) {
@@ -1350,6 +1433,7 @@ task(1) {
       }
     }
     if app==1 { stored_input(n,t,1); }
+    if app==1 && k==1 && ops_used>0 && history_tail(t,n)==1 { return t; }
     replay(t,n,k);
     return t;
   }
@@ -1361,6 +1445,8 @@ task(1) {
     if locked_snapshot==ops_used+1 {
       if locked_threads>=0 && is(want,n,"threads") { return locked_threads; }
       if locked_messages>=0 && is(want,n,"messages") { return locked_messages; }
+      if locked_work>=0 && is(want,n,"reply_turns") { return locked_work; }
+      if locked_tickets>=0 && is(want,n,"send_tickets") { return locked_tickets; }
     }
     return keyed_table(n,1,1);
   }
@@ -2221,8 +2307,8 @@ task(1) {
 
   proc link_tickets(threads,messages,turns) {
     let t=link_extra(put(want,0,"send_tickets"),8191);
-    if t<0 { return 0; }
-    if tab_rows[t]==0 { return 0; }
+    if t<0 { return t; }
+    if tab_rows[t]==0 { return t; }
     link_unique(t,1,-1,-1,0);
     let count=link_unique(turns,1,-1,-1,3);
     var r=0;
@@ -2236,13 +2322,17 @@ task(1) {
       }
       r=r+1;
     }
-    return 0;
+    return t;
   }
 
   # relations.py derives this plan from the same SQLite schema used
   # by the importer. Scope bits 1, 2 and 4 cover incoming references to
   # projects, threads and messages. Bit 8 checks the complete import.
-  proc link_plan(scope) {
+  proc link_plan(scope,retain) {
+    let initial=arena_used;
+    let initial_cells=cells_used;
+    let initial_cols=cols_used;
+    let initial_tabs=tabs_used;
     var link_experiment_runs= -1;
     if bit(scope,8)!=0 {
       link_experiment_runs=link_load(put(want,0,"experiment_runs"),1,7);
@@ -2739,29 +2829,33 @@ task(1) {
       link_restore(base,used,cols,tabs);
       link_retries(link_threads,link_messages);
       link_restore(base,used,cols,tabs);
-      link_tickets(link_threads,link_messages,link_reply_turns);
-      link_restore(base,used,cols,tabs);
+      if retain!=0 { link_restore(initial,initial_cells,initial_cols,initial_tabs); }
+      let ledger=link_tickets(link_threads,link_messages,link_reply_turns);
+      if retain!=0 { return ledger; }
     }
-    return 0;
+    link_restore(initial,initial_cells,initial_cols,initial_tabs);
+    return -1;
   }
 
   proc check_links(scope) {
-    let base=arena_used;
-    let used=cells_used;
-    let cols=cols_used;
-    let tabs=tabs_used;
-    link_plan(scope);
-    return link_restore(base,used,cols,tabs);
+    let unused=link_plan(scope,0);
+    if unused>=0 { fail("store: retained temporary ledger"); }
+    return 0;
   }
 
-  # The planners borrow only immutable roots. They must live below
-  # check_links' scratch watermark. Retain no unused transcript for
-  # operations that allocate a root thread or rearrange panes.
-  proc check_conversation(t,m) {
+  # Only a bound launch needs the ledger after checking relationships.
+  # All three owners must already live below the planner's watermark
+  # before it can release scratch and keep the last table in its place.
+  proc check_conversation(t,m,work,packet) {
     locked_threads=t;
     locked_messages=m;
+    locked_work=work;
+    locked_tickets= -1;
     locked_snapshot=ops_used+1;
-    return check_links(7);
+    var retain_ledger=0;
+    if packet==2 && t>=0 && m>=0 && work>=0 { retain_ledger=1; }
+    locked_tickets=link_plan(7,retain_ledger);
+    return 0;
   }
 
   proc begin_conversation(history) {
@@ -2769,7 +2863,15 @@ task(1) {
     let t=link_open(put(want,0,"threads"),1);
     var m= -1;
     if history!=0 { m=link_open(put(want,0,"messages"),1); }
-    return check_conversation(t,m);
+    return check_conversation(t,m,-1,0);
+  }
+
+  proc begin_turn_write() {
+    begin_write();
+    let t=link_open(put(want,0,"threads"),1);
+    let m=link_open(put(want,0,"messages"),1);
+    let work=link_open(put(want,0,"reply_turns"),1);
+    return check_conversation(t,m,work,watch_packet);
   }
 
   proc begin_linked_write() { return begin_conversation(1); }
@@ -4824,6 +4926,8 @@ task(1) {
     if locked_snapshot>0 && locked_snapshot<=ops_used {
       scene_replay(locked_threads,put(want,0,"threads"));
       scene_replay(locked_messages,put(want,0,"messages"));
+      locked_work= -1;
+      locked_tickets= -1;
       locked_snapshot=ops_used+1;
     }
     let t=write_threads();
@@ -4948,7 +5052,7 @@ task(1) {
   proc begin_turn(thread) {
     let n=read_up_to(0,131073);
     turn_prompt(n);
-    begin_linked_write();
+    begin_turn_write();
     check_log_tail();
     let t=write_threads();
     let r=lookup(t,thread);
@@ -5387,7 +5491,7 @@ task(1) {
     let m=write_messages();
     let reply=next_key(m);
     check_prompt(m,thread,integer_at(work,3,w),provider);
-    check_conversation(t,m);
+    check_conversation(t,m,work,0);
     let harness=arena_used;
     arena_used=turn_harness(provider);
     let size=arena_used-harness;

@@ -223,6 +223,58 @@ reopening and the original message file digest. The large test uses
 disposable files. Set `TMPDIR` to a directory with room for both
 the database and the imported workspace.
 
+A turn also borrows the checked reply table. A bound launch keeps
+the ticket table after releasing the planner's temporary tables. The
+thread, messages and replies it references must still be held. New
+snapshots cannot reuse these two handles.
+
+For messages, reply turns and send tickets, a log made entirely of
+puts above the last stored ID can extend the loaded columns in memory.
+The reader verifies the primary keys, sorts the changes, uses the last
+put per ID and moves columns from right to left before filling the new
+rows. The files stay unchanged. A deletion, a put at or below the
+original maximum, or a different key shape uses general replay. That
+path still needs room for the separate merged table. Both paths
+retain the native cell and byte limits.
+
+`bin/guard kern/send/check --rust` uses the [watcher regression](../send/history_test.py)
+with 160,000 synthetic tickets imported from SQLite. It covers exact
+context, room for a reply, restart, explicit recovery, duplicate
+refusal and a log that cannot fit. No account or provider is required.
+
+#### Measuring watched delivery
+
+Build the earlier checkout from a local archive and run both watchers
+against disposable copies of each history.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d "$TMPDIR/watched.XXXXXXXX")
+mkdir "$work/earlier"
+git archive c1a7dd0 | tar -xf - -C "$work/earlier"
+bin/guard cargo build --locked --offline --example store_import
+bin/guard "$work/earlier/kern/watch/build.sh" "$work/base"
+bin/guard python3 -B "$work/earlier/kern/send/build.py" "$work/base/durable"
+bin/guard kern/watch/build.sh "$work/current"
+bin/guard python3 -B kern/send/build.py "$work/current/durable"
+export STORE_TMP="$work/current"
+for run in 1 2; do
+  bin/guard python3 -B kern/send/measure_watcher.py "$STORE_TMP" "$SLOP_TREE" \
+    "${CARGO_TARGET_DIR:-target}/debug/examples/store_import" "$work/base" > "$work/times-$run.kn"
+done
+```
+
+The [driver](../send/measure_watcher.py) takes four warmup pairs and
+32 measured pairs for each history. Side 0 uses the earlier store.
+The watcher, durable controller, provider adapter and receipt binaries
+must match. Elapsed times include process startup, real sync calls and
+the offline Python child. CPU sums child user and system time. Release
+uses a simulated clock to advance past the hold. The controller exits
+before acceptance. Resolve and settle run even after a successful
+reply so the measurement includes recovery. Input copies, integrity
+checks and teardown are outside the reported total.
+
 #### Measuring the store
 
 To measure the cost of checking headers, run from the private repository
