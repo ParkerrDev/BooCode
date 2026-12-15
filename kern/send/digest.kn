@@ -3,25 +3,51 @@
   words b3_iv[8];
   words b3_state[16];
   words b3_block[16];
-  words b3_perm[16];
+  words b3_perm[112];
+  var b3_ready;
   words b3_tree[1032];
   buf b3_tmp[64];
 
-  proc b3_xor(x,y) { return i64(bxor(u64(x),u64(y))); }
-
-  proc b3_rotate(x,k) {
-    return shr(x,k)+shl(bit(x,shl(1,k)-1),32-k);
+  # Expand BLAKE3's fixed message permutation once. Each row selects
+  # the original sixteen words in the order used in that round.
+  proc b3_init() {
+    b3_iv[0]=1779033703; b3_iv[1]=3144134277; b3_iv[2]=1013904242; b3_iv[3]=2773480762;
+    b3_iv[4]=1359893119; b3_iv[5]=2600822924; b3_iv[6]=528734635; b3_iv[7]=1541459225;
+    b3_perm[16]=2; b3_perm[17]=6; b3_perm[18]=3; b3_perm[19]=10;
+    b3_perm[20]=7; b3_perm[21]=0; b3_perm[22]=4; b3_perm[23]=13;
+    b3_perm[24]=1; b3_perm[25]=11; b3_perm[26]=12; b3_perm[27]=5;
+    b3_perm[28]=9; b3_perm[29]=14; b3_perm[30]=15; b3_perm[31]=8;
+    var i=0;
+    while i<16 { b3_perm[i]=i; i=i+1; }
+    var base=32;
+    while base<112 {
+      i=0;
+      while i<16 {
+        b3_perm[base+i]=b3_perm[base-16+b3_perm[16+i]];
+        i=i+1;
+      }
+      base=base+16;
+    }
+    b3_ready=1;
+    return 0;
   }
 
+  # Work on four distinct state words. Mask each sum to 32 bits and
+  # rotate the XOR results right by 16, 12, 8 and 7 bits respectively.
   proc b3_mix(a,b,c,d,j) {
-    b3_state[a]=bit(b3_state[a]+b3_state[b]+b3_block[j],4294967295);
-    b3_state[d]=b3_rotate(b3_xor(b3_state[d],b3_state[a]),16);
-    b3_state[c]=bit(b3_state[c]+b3_state[d],4294967295);
-    b3_state[b]=b3_rotate(b3_xor(b3_state[b],b3_state[c]),12);
-    b3_state[a]=bit(b3_state[a]+b3_state[b]+b3_block[j+1],4294967295);
-    b3_state[d]=b3_rotate(b3_xor(b3_state[d],b3_state[a]),8);
-    b3_state[c]=bit(b3_state[c]+b3_state[d],4294967295);
-    b3_state[b]=b3_rotate(b3_xor(b3_state[b],b3_state[c]),7);
+    let a1=bit(b3_state[a]+b3_state[b]+b3_block[b3_perm[j]],4294967295);
+    let r16=i64(bxor(u64(b3_state[d]),u64(a1)));
+    let d1=shr(r16,16)+shl(bit(r16,65535),16);
+    let c1=bit(b3_state[c]+d1,4294967295);
+    let r12=i64(bxor(u64(b3_state[b]),u64(c1)));
+    let b1=shr(r12,12)+shl(bit(r12,4095),20);
+    let a2=bit(a1+b1+b3_block[b3_perm[j+1]],4294967295);
+    let r8=i64(bxor(u64(d1),u64(a2)));
+    let d2=shr(r8,8)+shl(bit(r8,255),24);
+    let c2=bit(c1+d2,4294967295);
+    let r7=i64(bxor(u64(b1),u64(c2)));
+    b3_state[a]=a2; b3_state[d]=d2; b3_state[c]=c2;
+    b3_state[b]=shr(r7,7)+shl(bit(r7,127),25);
     return 0;
   }
 
@@ -39,39 +65,27 @@
     b3_state[14]=n;
     b3_state[15]=mode;
     var round=0;
-    while round<7 {
-      b3_mix(0,4,8,12,0);
-      b3_mix(1,5,9,13,2);
-      b3_mix(2,6,10,14,4);
-      b3_mix(3,7,11,15,6);
-      b3_mix(0,5,10,15,8);
-      b3_mix(1,6,11,12,10);
-      b3_mix(2,7,8,13,12);
-      b3_mix(3,4,9,14,14);
-      i=0;
-      while i<16 {
-        store32(b3_tmp,i*4,b3_block[b3_perm[i]]);
-        i=i+1;
-      }
-      i=0;
-      while i<16 { b3_block[i]=load32(b3_tmp,i*4); i=i+1; }
-      round=round+1;
+    while round<112 {
+      b3_mix(0,4,8,12,round);
+      b3_mix(1,5,9,13,round+2);
+      b3_mix(2,6,10,14,round+4);
+      b3_mix(3,7,11,15,round+6);
+      b3_mix(0,5,10,15,round+8);
+      b3_mix(1,6,11,12,round+10);
+      b3_mix(2,7,8,13,round+12);
+      b3_mix(3,4,9,14,round+14);
+      round=round+16;
     }
     i=0;
-    while i<8 { b3_tree[dst+i]=b3_xor(b3_state[i],b3_state[i+8]); i=i+1; }
+    while i<8 { b3_tree[dst+i]=i64(bxor(u64(b3_state[i]),u64(b3_state[i+8]))); i=i+1; }
     return 0;
   }
 
   # Hash n bytes at off in arena. Return the offset of 64 lowercase
-  # hex digits appended to arena. No native state survives a call.
+  # hex digits appended to arena. Only the fixed tables are reused.
   proc send_digest(off,n) {
     if n<1 || n>131288 || off<0 || off+n>arena_used { fail("send: invalid digest span"); }
-    b3_iv[0]=1779033703; b3_iv[1]=3144134277; b3_iv[2]=1013904242; b3_iv[3]=2773480762;
-    b3_iv[4]=1359893119; b3_iv[5]=2600822924; b3_iv[6]=528734635; b3_iv[7]=1541459225;
-    b3_perm[0]=2; b3_perm[1]=6; b3_perm[2]=3; b3_perm[3]=10;
-    b3_perm[4]=7; b3_perm[5]=0; b3_perm[6]=4; b3_perm[7]=13;
-    b3_perm[8]=1; b3_perm[9]=11; b3_perm[10]=12; b3_perm[11]=5;
-    b3_perm[12]=9; b3_perm[13]=14; b3_perm[14]=15; b3_perm[15]=8;
+    if b3_ready==0 { b3_init(); }
     var pos3=0;
     var i=0;
     while pos3<n {

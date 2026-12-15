@@ -9,6 +9,9 @@ fn vectors() -> Result<String> {
     let mut out = String::new();
     for n in [
         1, 32, 63, 64, 65, 96, 128, 1023, 1024, 1025, 2048, 3073, 4097, 131072, 131288,
+        // Reuse the compressor for short tails after full trees and odd leaf counts.
+        3, 127, 129, 959, 960, 961, 2047, 2049, 3072, 4096, 5120, 7169, 65535, 65536, 65537, 131071,
+        131073, 131287, 2,
     ] {
         let bytes: Vec<u8> = (0..n)
             .map(|i| u8::try_from(i % 251))

@@ -532,9 +532,15 @@ The 53 desktop and terminal snapshots, five private restart comparisons,
 16 watcher outcomes, 25 store comparisons, 69 persistent branch calls
 and three Rust queue tests passed. The [Rust oracle](targets.rs) uses
 disposable state to call `Store::delivery_target` for all three presets.
-It also regenerates 15 [digest vectors](reference/digests.out) covering
-one byte through 131288 bytes. Without `--rust`, the send check uses the
-frozen vectors and skips the fresh Rust target comparison.
+It also regenerates 34 [digest vectors](reference/digests.out) from
+one byte through 131,288 bytes. Without `--rust`, the send check uses
+the frozen vectors and skips the fresh Rust target comparison.
+
+The [native BLAKE3 implementation](digest.kn) prepares the seven
+message word orders once per process. Each compression reads the
+original block through those orders. The vectors check short inputs
+after a large tree, partial blocks, odd leaf counts and both sides of
+the 128 KiB boundary. The private receipt format stays unchanged.
 
 [The handoff suite](handoff.py) verifies the actual KTL1 frame, reopened
 tables and private queue. Two watchers compete for one packet. Four
