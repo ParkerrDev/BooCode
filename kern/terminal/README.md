@@ -44,7 +44,8 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind and Providers. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers and Saved prompts. |
+| Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
 | Ctrl+B then t | Inspect saved tool calls in the focused conversation. |
@@ -58,6 +59,61 @@ product and its existing terminal command remain available.
 | Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
+
+## Reuse a saved prompt
+
+In an idle editor, press **Ctrl+P** or choose **Saved prompts** from
+Ctrl+K. The title shows the destination thread. Type or paste a substring
+to search all submitted prompts and saved user revisions in this local
+workspace. The list shows up to 500 matches, newest first. A narrower
+query can reach older entries. Latin A through Z ignore case. Other
+letters, spaces, percent signs and underscores match literally. The
+filter accepts 512 UTF-8 bytes. Ctrl+U clears it and Ctrl+R reloads
+the current catalog. The viewer leaves the catalog closed.
+
+Use Up and Down to select, PgUp and PgDn to page, Home and End to
+jump. Right opens a wrapped preview. The same keys scroll it. Left or
+Esc returns to the list. Esc from the list cancels. Browsing leaves
+each draft and selection intact. Resize to at least 32 columns and
+seven rows to use the list. Control characters appear as replacement
+symbols. Line breaks become spaces in the list and start new lines
+in the preview. Font widths follow the terminal's existing estimates.
+
+Press **Enter** separately to append the exact saved text to the end
+of the current draft. Existing text, including a selection, stays in
+place. No separator is added. The caret moves to the end. If the result
+would exceed 128 KiB the draft stays unchanged. The terminal checks
+the prompt ID and body again before saving. If either has changed,
+press Ctrl+R to review the latest results. A lost save acknowledgement
+pauses editing. Reopen the same private slot to inspect the saved draft
+before trying again.
+
+Reusing a prompt never sends it or changes its catalog position.
+Private drafts, queued text and project drafts remain outside this
+list. Finish active sends and settle queues first. Ctrl+P retains its
+existing meaning during provider confirmation and Grok review.
+
+The [catalog checks](catalog_test.py) compare the native results with
+[the Rust store and terminal](reference.rs), including the 500-result
+limit, message revisions and exact draft bytes. They exercise changed
+selections, interrupted acknowledgement, pasted controls and two
+disposable terminals. To time 50 and 5,000 prompts on the same machine,
+run the following from the repository root after sourcing `kern/env.sh`.
+
+```sh
+bench=$(mktemp -d /var/tmp/p3-catalog.XXXXXXXX)
+bin/guard python3 -B kern/terminal/freeze.py "$bench" --measure-catalog
+diff -qr kern/terminal/reference "$bench/reference"
+bin/guard python3 -B kern/terminal/build.py "$bench/.build/terminal"
+bin/guard python3 -B kern/terminal/catalog_test.py "$bench" --measure
+```
+
+Both measurements discard three warmups and take the median of 20
+samples on the same generated bodies. The Rust development build times
+the store calls alone. The Slop measurement includes a 120 by 22 frame,
+pipe traffic and Python decoding. Opening reloads the workspace. A
+subsequent query searches its snapshot. These timings cannot establish
+an end-to-end comparison between the two terminals.
 
 ## Change providers
 

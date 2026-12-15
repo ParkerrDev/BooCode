@@ -68,6 +68,13 @@ task {
   var reviewed_choice;
   var reviewed_target;
   var slot_changed;
+  var catalog_rows;
+  var catalog_w;
+  var catalog_h;
+  var catalog_error;
+  var catalog_detail;
+  var catalog_top;
+  buf catalog_fold[131072];
   var provider_panel;
   var provider_size;
   var provider_count_;
@@ -275,6 +282,7 @@ task {
 # @launch@
 # @provider_io@
 # @providers@
+# @catalog@
 # @screen@
 # @keys@
 
@@ -346,7 +354,8 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 && review_event(events)==0 {
+      if provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+         review_event(events)==0 && catalog_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
           var i=12;
@@ -360,6 +369,7 @@ task {
         if provider_panel==4 { providers_read(1); }
       }
       if picking==1 && filter_dirty==1 { search(); }
+      if picking==3 && filter_dirty==1 { catalog_filter(); }
       preserve();
       service_jobs();
       warned=blocked;

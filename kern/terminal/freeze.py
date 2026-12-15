@@ -1,6 +1,7 @@
 """Build the Rust geometry and transcript methods outside the product."""
 from pathlib import Path
 import json
+from statistics import median
 import subprocess
 import sys
 
@@ -26,6 +27,8 @@ def build():
         "store": section("../examples/store_reference.rs", "const THREADS:", "// A parent, three handoff"),
         "geometry": section("tui/grid.rs", "impl Desk {\n    pub(super) fn geometry", "\nimpl Desk {\n    pub fn restore"),
         "resize": section("tui/grid.rs", "    pub fn resize(", "\n}\n\nimpl Desk"),
+        "reuse": section("tui/picker.rs", "            Action::Prompt(i) => {",
+                         "            Action::Message(i) => {").split("{", 1)[1].rsplit("}", 1)[0],
         "next": section("tui.rs", "    fn next_pane(", "    fn handle("),
         "typing": section("tui.rs", "            KeyCode::Backspace => {", "            KeyCode::Enter if"),
         "paste": section("tui.rs", "        let text = self.store.name_thread_links(text);", "    /// Writes what Copy").split("        Ok(())")[0],
@@ -60,4 +63,14 @@ def build():
 if __name__ == "__main__":
     output = WORK / "reference"
     output.mkdir()
-    subprocess.run([build(), output], stdin=subprocess.DEVNULL, check=True, cwd=WORK, timeout=30)
+    binary = build()
+    subprocess.run([binary, output], stdin=subprocess.DEVNULL, check=True, cwd=WORK, timeout=30)
+    if sys.argv[2:] == ["--measure-catalog"]:
+        subprocess.run([binary, WORK, "--measure-catalog"], stdin=subprocess.DEVNULL,
+                       check=True, cwd=WORK, timeout=30)
+        samples = [list(map(int, line.split())) for line in (WORK / "times").read_text().splitlines()]
+        for count in (50, 5000):
+            paired = [(a, b) for n, a, b in samples if n == count]
+            assert len(paired) == 20
+            print(count, "prompts, Rust store median ms for 20 unfiltered queries and misses",
+                  *(f"{median(part)/1e6:.3f}" for part in zip(*paired)))

@@ -54,6 +54,10 @@ impl Save {
     fn edited(&self) {}
 }
 
+struct Catalog {
+    prompts: Vec<String>,
+}
+
 struct Input {
     store: omarchycode::Store,
     panes: Vec<Editor>,
@@ -63,6 +67,12 @@ struct Input {
 
 impl Input {
     // @next@
+
+    fn reuse(&mut self, menu: &Catalog, i: usize) -> Result<()> {
+        let pane = self.panes.get_mut(self.active).context("Missing pane")?;
+        // @reuse@
+        Ok(())
+    }
 
     fn paste(&mut self, text: &str) -> Result<()> {
         // @paste@
@@ -290,6 +300,104 @@ mod sample {
 
     // @store@
 
+    pub fn measure(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        use std::time::Instant;
+        for count in [50_i64, 5000] {
+            let path = home.join(format!("measure-{count}"));
+            let store = Store::at(&path)?;
+            let mut db = connect(&path)?;
+            let tx = db.transaction()?;
+            let suffix = "x".repeat(180);
+            for i in 1..=count {
+                tx.execute(
+                    "INSERT INTO prompts VALUES(?,?)",
+                    params![i, format!("saved item {i} {suffix}")],
+                )?;
+            }
+            tx.commit()?;
+            let expected = usize::try_from(count.min(500))?;
+            for run in 0..23 {
+                let start = Instant::now();
+                let opening = store.prompts("")?;
+                let middle = Instant::now();
+                let miss = store.prompts("missing")?;
+                let end = Instant::now();
+                anyhow::ensure!(opening.len() == expected && miss.is_empty(), "wrong page");
+                anyhow::ensure!(
+                    opening.first() == Some(&format!("saved item {count} {suffix}")),
+                    "wrong order"
+                );
+                if run >= 3 {
+                    let open_ns = middle.saturating_duration_since(start).as_nanos();
+                    let miss_ns = end.saturating_duration_since(middle).as_nanos();
+                    writeln!(out, "{count} {open_ns} {miss_ns}")?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn catalog(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        let store = Store::at(home)?;
+        let mut db = connect(home)?;
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM prompts", [])?;
+        let mut rows = vec![String::from("first archived")];
+        rows.extend((1..=501).map(|i| format!("item {i:03}")));
+        rows.extend([
+            "MAGIC 100%_done".into(),
+            "Magic 100XaDone".into(),
+            "Élan 猫".into(),
+            "élan ねこ".into(),
+            " cats 🐈\r\nand dogs\t ".into(),
+            " \u{2003}\t\n".into(),
+            "x".repeat(omarchycode::MAX_PROMPT_BYTES.saturating_add(1)),
+        ]);
+        for (index, text) in rows.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO prompts VALUES(?,?)",
+                params![i64::try_from(index.saturating_add(1))?, text],
+            )?;
+        }
+        tx.commit()?;
+        for query in [
+            "", "FIRST", "item", "ITEM 50", "100%_", "_", "Magic", "ÉLAN", "éLAN", "猫", "ねこ",
+            "CATS", "dogs", "absent", "xxx",
+        ] {
+            let hits = store.prompts(query)?;
+            write!(out, "{query}|")?;
+            for body in hits {
+                let id = rows
+                    .iter()
+                    .position(|s| *s == body)
+                    .context("missing prompt")?;
+                write!(out, " {}", id.saturating_add(1))?;
+            }
+            writeln!(out)?;
+        }
+        let mut input = super::Input {
+            store,
+            panes: vec![super::Editor {
+                draft: "keep π".into(),
+                ..super::Editor::default()
+            }],
+            active: 0,
+            draft_save: super::Save,
+        };
+        input.reuse(
+            &super::Catalog {
+                prompts: input.store.prompts("cats")?,
+            },
+            0,
+        )?;
+        let pane = input.panes.first().context("missing editor")?;
+        for byte in pane.draft.as_bytes() {
+            write!(out, "{byte:02x}")?;
+        }
+        writeln!(out)?;
+        Ok(())
+    }
+
     pub fn load(home: &Path) -> Result<Store> {
         let store = Store::at(home)?;
         let mut db = connect(home)?;
@@ -412,6 +520,9 @@ fn activity(out: &mut impl Write) -> Result<()> {
 fn main() -> Result<()> {
     let directory = std::env::args().nth(1).context("missing fixture path")?;
     let root = Path::new(&directory);
+    if std::env::args().nth(2).as_deref() == Some("--measure-catalog") {
+        return sample::measure(root, &mut File::create(root.join("times"))?);
+    }
     let mut width = BufWriter::new(File::create(root.join("width.kn"))?);
     widths(&mut width)?;
     width.flush()?;
@@ -421,6 +532,10 @@ fn main() -> Result<()> {
         &mut File::create(root.join("editor.out"))?,
     )?;
     activity(&mut File::create(root.join("activity.out"))?)?;
+    sample::catalog(
+        &root.parent().context("fixture root")?.join("catalog-store"),
+        &mut File::create(root.join("catalog.out"))?,
+    )?;
     transcript::preview(
         root.parent().context("fixture root")?,
         &mut File::create(root.join("preview.out"))?,

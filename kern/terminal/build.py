@@ -41,7 +41,10 @@ def program():
     calls = (
         section(store, "  proc same_text(", "  # Native profile tables")
         + section(store, "  proc matches(", "  proc saved_text(")
-        + section(store, "  proc char_size(", "  proc trimmed_start(")
+        + section(store, "  proc char_size(", "  # Rust trims the entire")
+        + section(store, "  proc catalog_table()", "  # The catalog keeps")
+        + section((HERE.parent / "branch/reading.kn").read_text(), "  proc catalog_match(",
+                  "  # Each row has a stable").replace("source_key", "catalog_fold").replace("query_n", "needle_n")
         + section(store, "  proc work_table(", "  proc selection_table(")
         + section(store, "  proc regular(", "  proc table_path(")
         + section(store, "  proc profile_image(", "  proc prepare_images(")
@@ -76,7 +79,7 @@ def program():
     }
     for part in ("clusters", "private", "live", "firsts", "view", "delivery", "queue", "text", "editor",
                  "history", "review", "rewind_io", "rewind", "launch", "provider_io",
-                 "providers", "screen", "keys"):
+                 "providers", "catalog", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"

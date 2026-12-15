@@ -167,7 +167,7 @@
     return 0;
   }
 
-  # Mode 2 holds the shared workspace lock for the confirmed private copy.
+  # Mode 2 holds the shared workspace lock through the private checkpoint.
   proc snapshot(initial) {
     view_fd=-1;
     read_lock();
@@ -185,6 +185,7 @@
     index_view();
     if sending==1 { check_live(); }
     if saved_opened==1 { saved_index(); }
+    if picking==3 { catalog_rows=catalog_table(); }
     if launch_opened==1 { launch_snapshot(); }
     view_moves= -1;
     view_branches= -1;
