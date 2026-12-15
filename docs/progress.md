@@ -2369,6 +2369,43 @@ Mac sign-in remain unverified. Next, check how handoff suggestions
 behave when multiple windows open the same branch in different slots
 and the original draft changes while the chooser is open.
 
+### Terminal handoff review across windows, December 14
+
+At `040fc9e` one window could confirm a copy after a second window
+changed the recipient from Codex to OpenCode and back. Restoring a
+different private revision under the open window could also close the
+terminal. At `26393f0`, Providers shows the private slot. Opening and
+confirming a copy compares the choice and history revisions of both
+conversations under the workspace lock. A changed offer requires a
+fresh review. A replaced private session pauses editing and keeps the
+visible panes available.
+
+* `bin/guard kern/terminal/check --rust` passed, including two simultaneous
+  terminal slots, independent copies and dismissals, directed selections,
+  a change back to the original recipient and six history edits followed
+  by undo. Three private replacements stopped before showing an offer,
+  copying a draft or publishing a handoff. The suite also checked five
+  Rust provider transitions across 15 tables, 96 pane layouts, 18 editor
+  snapshots, queue recovery, review and all four offline providers.
+* `bin/guard kern/recovery/check --rust` passed with private slot
+  conflicts, 16 MiB snapshots and ten interrupted saves and clears.
+  The offscreen desktop `handoff_test.py` and `picker_test.py` passed
+  against the existing desktop build. Both compiler names on published
+  Slop `ac460f11bff937bf21c063c7837da2daee7dc247` built nine identical
+  terminal binaries. The terminal grew from 298,635 to 302,307 bytes.
+* The [provider benchmark](../kern/terminal/providers_test.py) used
+  `--measure`, a 29-message history of 96,205 bytes and 50 opens and
+  moves per profile count. The two runs reversed build order. At four
+  choices the previous opening medians were 2.399 and 2.659 ms, versus
+  2.362 and 2.426 ms here. At 64 choices they were 2.567 and 2.921 ms,
+  versus 2.893 and 2.701 ms. The first large run lost 0.326 ms opening
+  and 0.055 ms moving. This does not establish a consistent speedup.
+
+A1-T11 remains partial. A rollback to the same private revision can
+escape detection. These checks used disposable Linux sessions. Physical
+power loss, live account consent and Mac sign-in remain open. Next,
+bring saved prompt search and draft reuse to the terminal for B3.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
