@@ -26,11 +26,10 @@
        br_prompt_n!=prior_n || cmpbytes(arena,br_prompt,arena,off+n+old+provider,prior_n)!=0 {
       fail("The prompt changed. Review it again.");
     }
-    # The current terminal sender carries only text. Never drop files.
-    var i=0;
-    while i<tab_rows[br_attachments] {
-      if br_int(br_attachments,1,i)==id { fail("Retry needs the attached files."); }
-      i=i+1;
+    let files_=arch_list(br_attachments,id);
+    if files_<0 || files_!=br_count || (files_==0 && number_arg(6)>4) || (files_>0 && number_arg(6)<=4) ||
+       (files_>0 && cmpbytes(arch_hash,0,arena,off+n+old+provider+prior_n,64)!=0) {
+      fail("Retry files changed. Review the prompt again.");
     }
     return 0;
   }
@@ -58,13 +57,19 @@
     var tip=0;
     if br_message_id!=br_max(br_messages) { tip=br_message_id; }
     tx_integer(tip);
-    tx_byte(2); tx_byte(32);
-    return put(arena,arena_used,"00000000000000000000000000000000");
+    var width_=32;
+    if arch_count>0 { width_=96; }
+    tx_byte(2); tx_byte(width_);
+    let end=put(arena,arena_used,"00000000000000000000000000000000");
+    if arch_count==0 { return end; }
+    copybytes(arena,end,arch_hash,0,64);
+    return end+64;
   }
 
   proc fork_issue(start,n) {
     if random_id()==0 { fail("Cannot identify the retry."); }
-    let off=start+n-32;
+    var off=start+n-32;
+    if arch_count>0 { off=off-64; }
     var i=0;
     while i<16 {
       arena[off+i*2]=hex(head[i]/16);
@@ -157,7 +162,9 @@
     let slot_=number_arg(3);
     let id=number_arg(4);
     let version=number_arg(5);
-    let mode=number_arg(6);
+    var mode=number_arg(6);
+    var extra=0;
+    if mode>4 { extra=64; mode=mode-2; }
     let n=number_arg(7);
     if slot_<1 || slot_>argc()-10 || id<1 || version<0 || mode<1 || mode>4 ||
        n<1 || n>2097152 { fail("Invalid branch request."); }
@@ -167,7 +174,7 @@
     let prompt=fork_number(48);
     if old<0 || old>2097152 || provider<1 || provider>512 || prompt<0 || prompt>131072 ||
        (mode<3 && prompt!=0) || (mode>=3 && prompt==0) { fail("Invalid branch lengths."); }
-    let request=96+n+old+provider+prompt;
+    let request=96+n+old+provider+prompt+extra;
     let bytes_=request-96+confirm*64;
     if read_up_to(0,bytes_)!=bytes_ { fail("Incomplete branch text."); }
     quiet_delivery();

@@ -50,15 +50,15 @@ def pending(private, store):
     return image(private, store).with_suffix(".retry.ktb")
 
 
-def prepare(store, private, *, publish=True, text=PROMPT, retain=True):
+def prepare(store, private, *, publish=True, text=PROMPT, retain=True, files=b""):
     # Pause an actual confirm helper after it holds the exclusive lock.
     # The window checkpoint and branch writer use different directories.
     private.mkdir(exist_ok=True, mode=0o700)
     wid = d.command(store, "workspace-id").decode().strip()
     old = TEXT[205].encode()
     packet = pack("<12Q", 3, 1, 205, 1, len(old), 6, len(text), 2, 61, 62, 0, 0)
-    packet += text + old + b"Claude" + text
-    args = [d.BIN / "rewind", store, "fork-view", "2", "205", "1", "3", str(len(text)),
+    packet += text + old + b"Claude" + text + files
+    args = [d.BIN / "rewind", store, "fork-view", "2", "205", "1", "5" if files else "3", str(len(text)),
             "61", "62", private, wid]
     preview = subprocess.run(args, input=packet, capture_output=True, check=True, timeout=7).stdout
     args[2] = "fork-confirm"

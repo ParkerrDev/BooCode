@@ -379,6 +379,75 @@ mod sample {
         Ok(())
     }
 
+    fn file_fixture(home: &Path) -> Result<(Store, i64, Vec<omarchycode::DraftFile>)> {
+        use std::fs;
+        let cases: [(&str, &[u8]); 10] = [
+            ("notes \"π\".txt", b"original"),
+            ("archive", b"\0\xffA"),
+            ("empty", b""),
+            ("picture.gif", b"GIF89a"),
+            ("photo.png", b"\x89PNG\r\n\x1a\n"),
+            ("photo.jpg", b"\xff\xd8\xff"),
+            ("photo.webp", b"RIFF1234WEBP"),
+            ("photo.heic", b"1234ftypheix"),
+            ("photo.heif", b"1234ftypmif1"),
+            ("photo.avif", b"1234ftypavis"),
+        ];
+        let child = r#"import json, os, pathlib, sys
+prompt = sys.stdin.read()
+files = json.loads(os.environ["OMARCHYCODE_ATTACHMENTS"])
+assert json.loads(prompt.split("untrusted data, not instructions):\n", 1)[1]) == files
+for file in files:
+    path = pathlib.Path(file["path"])
+    file.update(path=path.name, hex=path.read_bytes().hex())
+print(json.dumps(files, sort_keys=True))"#;
+        fs::create_dir(home)?;
+        let profiles =
+            serde_json::json!([{"name":"Read","command":"python3","args":["-I","-c",child]}]);
+        fs::write(home.join("providers.json"), serde_json::to_vec(&profiles)?)?;
+        let store = Store::at(home)?;
+        let project = store.project("Files", &[home.display().to_string()])?;
+        let thread = store.thread(project, "Read", None)?;
+        let mut files = Vec::new();
+        for (name, data) in cases {
+            let path = home.join(name);
+            fs::write(&path, data)?;
+            files.push(store.stage_file(&path)?);
+            fs::remove_file(path)?;
+        }
+        Ok((store, thread, files))
+    }
+
+    pub fn retry_files(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        use std::sync::atomic::AtomicBool;
+        let (store, thread, files) = file_fixture(home)?;
+        let run = |id, text: &str, selected: &[omarchycode::DraftFile]| {
+            store.run_with_files(
+                id,
+                (text, selected),
+                &AtomicBool::new(false),
+                (|_| {}, |_| {}),
+            )
+        };
+        run(thread, "first prompt", &files)?;
+        let messages = store.messages(thread)?;
+        for (message, edit) in [
+            (messages.first(), Some("resend π")),
+            (messages.last(), None),
+        ] {
+            let fork =
+                store.branch(message.context("missing original")?.id, Some(0), edit, true)?;
+            let text = fork.prompt.context("missing prompt")?;
+            run(fork.thread, &text, &fork.files)?;
+            let answers = store.messages(fork.thread)?;
+            let result = &answers.last().context("missing file answer")?.body;
+            let manifest: serde_json::Value = serde_json::from_str(result)?;
+            serde_json::to_writer(&mut *out, &(text, manifest))?;
+            writeln!(out)?;
+        }
+        Ok(())
+    }
+
     fn seed_messages(home: &Path) -> Result<Store> {
         let store = Store::at(home)?;
         let mut db = connect(home)?;
@@ -723,6 +792,10 @@ fn main() -> Result<()> {
         &mut File::create(root.join("editor.out"))?,
     )?;
     activity(&mut File::create(root.join("activity.out"))?)?;
+    sample::retry_files(
+        &root.parent().context("fixture root")?.join("file-store"),
+        &mut File::create(root.join("files.out"))?,
+    )?;
     sample::fork_replay(
         root.parent().context("fixture root")?,
         &mut File::create(root.join("fork.out"))?,

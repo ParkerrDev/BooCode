@@ -7,11 +7,15 @@ layout TextEdge { offset:i32 }
 layout ClusterWidth { cells:i32 }
 # @width@
 task {
+# @archive_fields@
   var dir_n;
   buf query[1024];
   var view_fd;
   var editing;
   var sending;
+  var file_check;
+  var file_receipt;
+  buf file_token[96];
   var provider_n;
   buf provider_name[16];
   words delivery[4];
@@ -314,6 +318,7 @@ task {
 # @call_reader@
 # @firsts@
 # @saved_index@
+# @archive@
 # @view@
 # @delivery@
 # @queue@
@@ -321,6 +326,7 @@ task {
 # @editor@
 # @history@
 # @review@
+# @files@
 # @rewind_io@
 # @rewind@
 # @saved_view@
@@ -403,7 +409,7 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+      if file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
          review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {

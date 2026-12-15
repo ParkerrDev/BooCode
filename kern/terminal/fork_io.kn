@@ -9,7 +9,9 @@
     else { n=rw_next(put(rw_spec,n,"fork-confirm")); }
     n=rw_next(putnum(rw_spec,n,active+1));
     n=rw_message(n,r);
-    n=rw_next(putnum(rw_spec,n,fork_mode));
+    var mode=fork_mode;
+    if arch_count>0 { mode=mode+2; }
+    n=rw_next(putnum(rw_spec,n,mode));
     n=rw_next(putnum(rw_spec,n,sizes[4]));
     var p=0;
     while p<pane_count {
@@ -65,6 +67,10 @@
        fork_bytes(0,cv[saved_provider],cl[saved_provider])==0 { return 0; }
     if fork_mode==3 && fork_bytes(1,524288,fork_size)==0 { return 0; }
     if fork_mode==4 && fork_bytes(0,cv[cell(messages,3,fork_user)],fork_size)==0 { return 0; }
+    if arch_count>0 {
+      if rw_ready(fd,1)!=1 { return 0; }
+      try write(fd,arch_hash,0,64) else { return 0; }
+    }
     if confirm==1 {
       if rw_ready(fd,1)!=1 { return 0; }
       try write(fd,fork_stamp,0,64) else { return 0; }

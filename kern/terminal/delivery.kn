@@ -1,8 +1,8 @@
 # Only --deliver may ask the POSIX adapter for a controller or watcher.
   # A status word and the native view accompany every synchronous reply.
   proc request_job(p,n,amount,version,index) {
-    var deciding=0;
-    if is(wire,n,"allow-once") || is(wire,n,"deny") { deciding=1; }
+    let attaching=is(wire,n,"start-files");
+    let deciding=is(wire,n,"allow-once") || is(wire,n,"deny");
     wire_n=n;
     append_number(slot_id);
     append_number(ids[p]);
@@ -13,8 +13,9 @@
     store32(frame,4,wire_n);
     write(1,frame,0,8);
     write(1,wire,0,wire_n);
-    if deciding==1 { write(1,offers,p*8320,amount); }
-    else { if amount>0 { write(1,gb_text,p*131072,amount); } }
+    if attaching { write(1,file_token,0,96); }
+    if deciding { write(1,offers,p*8320,amount); }
+    if !attaching && !deciding && amount>0 { write(1,gb_text,p*131072,amount); }
     if reply_line(0)==0 { fail("terminal: delivery interrupted"); }
     result_n=findbyte(wire,0,reply_n,32);
     token_at=result_n+1;
@@ -148,13 +149,15 @@
     return 0;
   }
 
-  proc submit(p) {
+  proc submit(p,approved) {
     if delivery[p]==5 || delivery[p]==4 || (delivery[p]==1 && following[p]==0) { return 0; }
     if sizes[p]==0 && (queue_n[p]>0 || job_phase[p]>0) { return 0; }
     if delivery[p]==13 || delivery[p]==15 { return 0; }
     preserve();
     if blocked==1 { return 0; }
+    file_check=1;
     snapshot(0);
+    file_check=0;
     let r=lookup(thread_table,ids[p]);
     let profile=cell(thread_table,4,r);
     if parents[p]!=0 || cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 {
@@ -162,6 +165,16 @@
       return 0;
     }
     if sizes[p]==0 { delivery[p]=16; return 0; }
+    if file_receipt== -2 || (approved==1 && (file_receipt<0 ||
+       cmpbytes(file_token,0,arena,cv[file_receipt],96)!=0)) { notice=43; return 0; }
+    if file_receipt>=0 {
+      if job_phase[p]!=0 || queue_n[p]>0 || following[p]==1 { notice=7; return 0; }
+      if approved==0 {
+        copybytes(file_token,0,arena,cv[file_receipt],96);
+        review_width=0; review_height=0; picking=6;
+        return 0;
+      }
+    }
     if job_phase[p]>=4 || queue_n[p]>0 || following[p]==1 {
       return queue_draft(p);
     }
@@ -171,7 +184,8 @@
     }
     relay(p,put(wire,0,"edit"),sizes[p]);
     if !is(wire,result_n,"edited") { fail("terminal: cannot stage delivery"); }
-    action(p,put(wire,0,"start"));
+    if approved==1 { relay(p,put(wire,0,"start-files"),96); }
+    else { action(p,put(wire,0,"start")); }
     if !is(wire,result_n,"save") {
       if is(wire,result_n,"target") { return retire(p,12); }
       return retire(p,16);

@@ -1,0 +1,105 @@
+  var arch_mode;
+  var arch_table;
+  var arch_root;
+  buf arch_path[256];
+  buf arch_claim[97];
+
+  # Never wait on a caller's input while holding the workspace lock.
+  proc arch_read_claim() {
+    var read_n=0;
+    var ended=0;
+    while read_n<97 && ended==0 {
+      let got=read(0,arch_claim,read_n,97-read_n);
+      if got==0 { ended=1; }
+      read_n=read_n+got;
+    }
+    if read_n!=96 { fail("send: incomplete retry review"); }
+    return 0;
+  }
+
+  # File sends use a separate route, even for the same thread, prompt
+  # and predecessor. The existing ticket covers this entire route.
+  proc arch_route(thread,provider,m,route) {
+    let receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+    let a=arch_pending(receipts,m,thread);
+    if a<0 || same_text(provider,cell(receipts,1,lookup(receipts,thread)))==0 {
+      fail("send: retry files unavailable");
+    }
+    if arch_mode==1 && cmpbytes(arch_claim,0,arena,cv[a],96)!=0 { fail("send: retry review changed"); }
+    arch_table=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    if arch_verify(arch_table,m,thread,a)==0 { fail("send: retry archive changed"); }
+    let start=arena_used;
+    copybytes(arena,start,arena,route,64);
+    copybytes(arena,start+64,arena,cv[a],96);
+    arena_used=start+160;
+    return send_digest(start,160);
+  }
+
+  proc arch_filename(i) {
+    let at=put(arch_path,putnum(arch_path,put(arch_path,arch_root,"/file-"),i),".");
+    let k=arch_kinds[i];
+    if k==1 { return put(arch_path,at,"txt"); }
+    if k==2 { return put(arch_path,at,"bin"); }
+    if k==3 { return put(arch_path,at,"png"); }
+    if k==4 { return put(arch_path,at,"jpg"); }
+    if k==5 { return put(arch_path,at,"gif"); }
+    if k==6 { return put(arch_path,at,"webp"); }
+    if k==7 { return put(arch_path,at,"heic"); }
+    if k==8 { return put(arch_path,at,"heif"); }
+    return put(arch_path,at,"avif");
+  }
+
+  # The POSIX adapter creates an empty, private directory for the
+  # lifetime of this watcher. No stored name becomes part of a path.
+  proc arch_stage(prompt) {
+    let n=arg(5,arch_path);
+    let prefix_=put(arch_literal,0,"/var/tmp/p3-files-");
+    if n<=prefix_ || n>128 || cmpbytes(arch_path,0,arch_literal,0,prefix_)!=0 ||
+       findbyte(arch_path,prefix_,n-prefix_,47)!=n || utf8(arch_path,0,n)!=n {
+      fail("send: invalid private file directory");
+    }
+    try meta(arch_path,n,0,info) else { fail("send: cannot inspect file directory"); }
+    if info[0]!=16832 { fail("send: use a private file directory"); }
+    let owner_=info[2];
+    arch_root=n;
+    let id=next_key(arch_table);
+    var i=0;
+    while i<arch_count {
+      let r=arch_rows[i];
+      let data_=cell(arch_table,6,r);
+      let end=arch_filename(i);
+      try let fd=create(arch_path,end,2,384) else { fail("send: cannot stage file"); }
+      try meta(arch_path,end,0,info) else { fail("send: cannot verify file"); }
+      if info[0]!=33152 || info[1]!=1 || info[2]!=owner_ { fail("send: unsafe file"); }
+      if cl[data_]>0 { write(fd,arena,cv[data_],cl[data_]); }
+      try close(fd) else { fail("send: cannot close file"); }
+      tx_row(put(want,0,"attachments"),7,id+i);
+      tx_integer(prompt);
+      var c=2;
+      while c<=6 {
+        let a=cell(arch_table,c,r);
+        tx_cell(col_tag[tab_first[arch_table]+c],cv[a],cl[a]);
+        c=c+1;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc arch_launch() {
+    var i=0;
+    while i<arch_count {
+      let r=arch_rows[i];
+      let name=cell(arch_table,3,r);
+      let mime=cell(arch_table,4,r);
+      let end=arch_filename(i);
+      store32(head,0,cl[name]); store32(head,4,cl[mime]);
+      store32(head,8,end); store32(head,12,integer_at(arch_table,5,r));
+      write(1,head,0,16);
+      write(1,arena,cv[name],cl[name]);
+      write(1,arena,cv[mime],cl[mime]);
+      write(1,arch_path,0,end);
+      i=i+1;
+    }
+    return 0;
+  }

@@ -59,7 +59,12 @@ def program():
     )
     # Validate the profile arguments without retaining the launcher offsets.
     calls = change(calls, "      profile_first[r]=a;\n", "")
+    archive = HERE.parent / "send"
+    fields, digest = (archive / "digest.kn").read_text().split("  proc ", 1)
+    declarations, checks = (archive / "archive.kn").read_text().split("  proc ", 1)
     components = {
+        "archive_fields": fields + declarations,
+        "archive": "  proc " + digest + "  proc " + checks + (archive / "archive_link.kn").read_text(),
         "mode_fields": section(store, "  words mode_row[", "  words profile_first["),
         "saved_index": saved[:divide],
         "saved_view": saved[divide:],
@@ -78,7 +83,7 @@ def program():
         ),
     }
     for part in ("clusters", "private", "live", "firsts", "view", "retry", "delivery", "queue", "text", "editor",
-                 "history", "review", "rewind_io", "rewind", "launch", "provider_io",
+                 "history", "review", "files", "rewind_io", "rewind", "launch", "provider_io",
                  "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
@@ -131,6 +136,9 @@ def rewind_task(root, binary):
     helpers.append((HERE / "launch_store.kn").read_text())
     profiles = (HERE.parent / "accounts/profiles.kn").read_text()
     helpers.append(section(profiles, "  proc install_schema(", "  proc ensure_schemas("))
+    declarations, checks = (HERE.parent / "send/archive.kn").read_text().split("  proc ", 1)
+    fields += declarations
+    helpers.append("  proc " + checks)
     helpers.append((HERE / "fork_store.kn").read_text())
     task = layouts + branch.STORE.read_text()
     for marker, hook in (

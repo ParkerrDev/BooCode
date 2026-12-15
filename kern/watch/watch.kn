@@ -28,6 +28,7 @@ task {
   var relaySent;
   var relayUntil;
   var bound;
+  var withFiles;
   var preview;
   var timed;
   words side[1];
@@ -257,13 +258,44 @@ task {
     return 0-1-stopped;
   }
 
+  # Only the explicitly reviewed bound route permits a file section.
+  # The store derives each basename and the runner checks type and size.
+  proc checkFiles(cursor,total_) {
+    if total_==0 { return 0; }
+    let n=path_arg(argc()-1);
+    if n>128 { return 1; }
+    var at=cursor;
+    var i=0;
+    while i<total_ {
+      if at+16>received { return 1; }
+      let name=load32(packet,at);
+      let mime=load32(packet,at+4);
+      let path_=load32(packet,at+8);
+      let bytes_=load32(packet,at+12);
+      if name<1 || name>255 || mime<1 || mime>32 || path_>160 || bytes_>16777216 { return 1; }
+      let file=at+16+name+mime;
+      let stem=put(field,putnum(field,put(field,n,"/file-"),i),".");
+      if file+path_>received || path_<stem+3 || path_>stem+4 ||
+         cmpbytes(packet,file,field,0,stem)!=0 || findbyte(packet,file+stem,path_-stem,47)!=file+path_ { return 1; }
+      at=file+path_;
+      i=i+1;
+    }
+    if at!=received { return 1; }
+    return 0;
+  }
+
   proc start(n) {
     var at=store_args();
-    if bound==1 { at=end(put(spec,at,"watch-release")); }
-    else { at=end(put(spec,at,"watch-start")); }
+    if withFiles==1 { at=end(put(spec,at,"watch-files")); }
+    else {
+      if bound==1 { at=end(put(spec,at,"watch-release")); }
+      else { at=end(put(spec,at,"watch-start")); }
+    }
     let next=end(putnum(spec,at,thread));
     copybytes(spec,next,profile,0,name_n);
-    if invoke(0,end(next+name_n),n,15000)!=0 || received<78 { return 1; }
+    var arg_end=end(next+name_n);
+    if withFiles==1 { arg_end=add_path(arg_end,argc()-1); }
+    if invoke(0,arg_end,n,15000)!=0 || received<78 { return 1; }
     # The turn is copied into the announcement, preview and finish argv.
     var digit=0;
     while digit<32 {
@@ -278,7 +310,9 @@ task {
     if prompt<1 || prompt>131072 || received<76+prompt { return 1; }
     let roots=load32(packet,48);
     if is(harness,name_n,"opencode") && (lean!=0 || roots!=1) { return 1; }
-    if roots<1 || roots>32 || load32(packet,52)!=0 || load32(packet,56)!=0 ||
+    let file_count=load32(packet,52);
+    if file_count<withFiles || file_count>100*withFiles { return 1; }
+    if roots<1 || roots>32 || load32(packet,56)!=0 ||
        load32(packet,60)!=0 || load32(packet,64)!=0 { return 1; }
     var cursor=72+prompt;
     var i=0;
@@ -289,7 +323,7 @@ task {
       cursor=cursor+4+size;
       i=i+1;
     }
-    if cursor!=received { return 1; }
+    if (withFiles==0 && cursor!=received) || checkFiles(cursor,file_count)!=0 { return 1; }
     count=received-32;
     copybytes(packet,0,packet,32,count);
     return 0;
@@ -383,18 +417,21 @@ task {
   }
 
   proc main() {
-    if argc()<7 || argc()>11 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview|activity] [review MS]]"); }
+    if argc()<7 || argc()>12 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview|activity] [review MS]]"); }
     if argc()>7 {
       let option=arg(7,field);
-      if !is(field,option,"bound") { fail("watch: unknown mode"); }
+      if is(field,option,"bound-files") { withFiles=1; }
+      if withFiles==0 && !is(field,option,"bound") { fail("watch: unknown mode"); }
+      let opts=argc()-withFiles;
+      if opts<8 || opts>11 { fail("watch: invalid bound options"); }
       bound=1;
-      if argc()==9 || argc()==11 {
+      if opts==9 || opts==11 {
         let channel=arg(8,field);
         if is(field,channel,"activity") { timed=1; }
         if timed==0 && !is(field,channel,"preview") { fail("watch: unknown channel"); }
         preview=1;
       }
-      if argc()>=10 {
+      if opts>=10 {
         let mode=arg(8+preview,field);
         if !is(field,mode,"review") { fail("watch: unknown review mode"); }
         reviewMs=number_arg(9+preview);

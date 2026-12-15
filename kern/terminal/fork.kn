@@ -9,7 +9,9 @@
       while fork_user>=0 && revision_role(fork_user)!=1 { fork_user=prior[fork_user]-1; }
       if fork_user<0 { revision_notice=11; return 0; }
     }
-    if file_head[fork_user]!=0 { revision_notice=12; return 0; }
+    if file_head[fork_user]!=0 && arch_list(files,integer_at(messages,0,fork_user))<=0 {
+      revision_notice=12; return 0;
+    }
     fork_size=sizes[4];
     if fork_mode==4 { fork_size=require_text(cell(messages,3,fork_user)); }
     if fork_size<1 || fork_size>131072 { revision_notice=13; return 0; }
@@ -24,7 +26,7 @@
     if revision_blank()==1 { revision_notice=5; return 0; }
     let r=matches[selection];
     fork_mode=revision_role(r)+retry*2;
-    fork_size=0;
+    fork_size=0; arch_count=0;
     if retry==1 && fork_retry(r)==0 { return 0; }
     if fork_exchange(r,0)==0 { revision_notice=13; return 0; }
     if draft_present(active,fork_thread)!=0 {
@@ -108,7 +110,10 @@
       wrap_lines(screen_w-3);
       review_total=rows_n;
     } else {
-      used=put(frame,used,"Open this prompt as a draft in a new branch.");
+      if arch_count==0 { used=put(frame,used,"Open this prompt as a draft in a new branch."); }
+      else {
+        used=putnum(frame,put(frame,used,"Review before sending   Archived files "),arch_count);
+      }
       let start=len(page_text)-fork_size;
       if fork_mode==3 { copybytes(page_text,start,gb_text,524288,fork_size); }
       else { copybytes(page_text,start,arena,cv[cell(messages,3,fork_user)],fork_size); }
@@ -127,6 +132,7 @@
         wrap_lines(screen_w-3);
         review_total=rows_n;
       } else { review_lines(fork_size); }
+      if arch_count>0 { file_rows(); }
     }
     move_to(0,3,2);
     if fork_moved==1 { used=put(frame,used,"Saves this pane layout and branch. No message sent."); }

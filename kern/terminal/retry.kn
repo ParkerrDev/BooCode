@@ -13,11 +13,12 @@
     let row=lookup(receipts,retry_dest);
     if row<0 { return 0; }
     let nonce=cell(receipts,3,row);
-    if cl[nonce]!=32 || cmpbytes(arena,cv[nonce],retry_token,0,32)!=0 ||
+    if (cl[nonce]!=32 && cl[nonce]!=96) || cmpbytes(arena,cv[nonce],retry_token,0,32)!=0 ||
        same_text(cell(receipts,1,row),cell(thread_table,4,dest))==0 { return 0; }
     var tip=0;
     if latest[dest]>0 { tip=integer_at(messages,0,latest[dest]-1); }
     if tip!=integer_at(receipts,2,row) { return 0; }
+    if cl[nonce]==96 && (arch_pending(receipts,messages,retry_dest)!=nonce || arch_verify(files,messages,retry_dest,nonce)==0) { return 0; }
     let branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
     if branches<0 { return 0; }
     let b=lookup(branches,retry_dest);

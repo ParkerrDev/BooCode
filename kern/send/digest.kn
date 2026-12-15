@@ -109,12 +109,12 @@
       nodes=(nodes+1)/2;
     }
     let dst=arena_used;
-    let digits=put(b3_tmp,0,"0123456789abcdef");
+    let b3_radix=put(b3_tmp,0,"0123456789abcdef");
     i=0;
     while i<32 {
       let b=bit(shr(b3_tree[i/4],(i%4)*8),255);
-      arena[dst+i*2]=b3_tmp[b/digits];
-      arena[dst+i*2+1]=b3_tmp[b%digits];
+      arena[dst+i*2]=b3_tmp[b/b3_radix];
+      arena[dst+i*2+1]=b3_tmp[b%b3_radix];
       i=i+1;
     }
     arena_used=dst+64;

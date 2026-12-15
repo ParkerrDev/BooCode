@@ -27,14 +27,14 @@ def store_source(source):
     # the private include root. Fail the build if an insertion site moves.
     hooks = (
         ('task(1) {', 'include "launch_wire.kn"'),
-        ('  proc begin_turn(thread) {', '  include "digest.kn"\n  include "ledger.kn"\n  include "target.kn"'),
+        ('  proc begin_turn(thread) {', '  include "digest.kn"\n  include "ledger.kn"\n  include "archive.kn"\n  include "archive_link.kn"\n  include "archive_store.kn"\n  include "target.kn"'),
         ('    let request=turn_context(m,thread,n);',
          '    if watch_packet==2 { send_check(thread,integer_at(t,1,r),provider,root,lean,m,work,n); }'),
         ('    start_work(next_key(work),key,thread,prompt);',
-         '    if watch_packet==2 { send_decide(prompt,n,key,32); }'),
+         '    if arch_mode==2 { arch_stage(prompt); }\n    if watch_packet==2 { send_decide(prompt,n,key,32); }'),
         ('    if recognized!=ops_used { fail("store: unsupported table in change log"); }',
          '    prepare_table(put(want,0,"send_tickets"),put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn"),1145,0);'),
-        ('  var dir_n;', '  include "send_state.kn"\n  var watch_packet;\n  buf launch_record: Launch[1];'),
+        ('  var dir_n;', '  include "send_state.kn"\n  buf launch_record: Launch[1];'),
         ('    out_n=put(out,0,"thread turn prompt provider root lean request");', '    include "watch_start.kn"'),
         ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
         ('  proc main() {', '  include "branch.kn"\n  include "commands.kn"\n  include "panes.kn"\n  include "reading.kn"\n  include "diagnosis.kn"\n  include "inbox.kn"'),
@@ -45,11 +45,24 @@ def store_source(source):
     if is(want,c,"diagnose") && argc()==5 { return crash_prompt(number_arg(3),number_arg(4)); }
     if is(want,c,"revision") && argc()==7 { return revision_page(); }
     if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
+    if is(want,c,"send-files") && argc()==5 {
+      allow_root_list=1;
+      arch_mode=1;
+      arch_read_claim();
+      return send_target(number_arg(3));
+    }
     if is(want,c,"send-target") && argc()==5 {
       allow_root_list=1;
       return send_target(number_arg(3));
     }
     if is(want,c,"send-resolve") && argc()==4 { return send_resolve(number_arg(3)); }
+    if is(want,c,"watch-files") && argc()==6 {
+      allow_root_list=1;
+      arch_mode=2;
+      watch_packet=2;
+      send_prefix(1);
+      return begin_turn(number_arg(3));
+    }
     if is(want,c,"watch-release") && argc()==5 {
       allow_root_list=1;
       watch_packet=2;
@@ -86,7 +99,8 @@ def build(root, output, planner=False):
         shutil.copyfile(HERE / "watch_start.kn", root / "watch_start.kn")
         send = HERE.parent / "send"
         declarations = []
-        for part in ("digest.kn", "ledger.kn"):
+        shutil.copyfile(send / "archive_link.kn", root / "archive_link.kn")
+        for part in ("digest.kn", "ledger.kn", "archive.kn", "archive_store.kn"):
             fields, procs = (send / part).read_text().split("  proc ", 1)
             declarations.append(fields)
             (root / part).write_text("  proc " + procs)

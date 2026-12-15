@@ -179,6 +179,7 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==43 { return put(page_text,0,"Retry files changed. Draft kept. Nothing sent"); }
     if notice==42 {
       let end_=putnum(page_text,put(page_text,0,"Private copy saved as *.terminal."),slot_id);
       let at=putnum(page_text,put(page_text,end_,".retry."),retry_copy);
@@ -191,6 +192,7 @@
     if notice==41 { return put(page_text,0,"Private retry discarded. Conversations kept   ^Q quit"); }
     if notice==38 { return put(page_text,0,"Branch created. Original kept   Tab switch   ^Q quit"); }
     if notice==39 {
+      if sending==1 && arch_count>0 { return put(page_text,0,"Retry draft saved   ^S review files   ^Q quit"); }
       if sending==1 { return put(page_text,0,"Retry draft saved   ^S send   Tab switch   ^Q quit"); }
       return put(page_text,0,"Retry draft saved. Sending disabled   Tab switch   ^Q quit");
     }
@@ -273,6 +275,7 @@
     if reviewing>0 { return review_screen(); }
     if picking==3 { return catalog_screen(); }
     if picking==4 { return revision_screen(); }
+    if picking==6 { return file_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

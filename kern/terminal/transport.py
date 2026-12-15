@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import re
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from time import monotonic_ns
 
@@ -44,6 +45,8 @@ class Transport:
         self.review_grok = review_grok
         self.positions = {}
         self.offers = {}
+        self.file_claims = {}
+        self.staged = {}
 
     def close(self):
         try:
@@ -52,13 +55,17 @@ class Transport:
             for watch in self.watches.values():
                 watch.close()
         finally:
+            for folder in self.staged.values():
+                folder.cleanup()
+            self.staged.clear()
             if self.controller:
                 self.controller.close()
 
-    def destination(self):
+    def destination(self, claim=b""):
         if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
             raise ValueError("Executable unavailable")
-        data = wire.store(self.store, "send-target", self.thread, self.provider)
+        verb = "send-files" if claim else "send-target"
+        data = wire.store(self.store, verb, self.thread, self.provider, data=claim)
         row = TARGET.fullmatch(data)
         if not row or row[1].decode() != self.args[1]:
             raise ValueError("Workspace or target changed")
@@ -169,6 +176,13 @@ class Transport:
         if pane.token != key:
             raise ValueError("Stale send event")
         watch = self.watches.get(thread)
+        if verb == "start-files":
+            if pane.phase != wire.Phase.IDLE or pane.count or len(data) != 96:
+                return "target"
+            self.file_claims[thread] = data
+            verb = "start"
+        elif verb in ("start", "close", "cancel"):
+            self.file_claims.pop(thread, None)
         if verb == "close":
             status = pipe.request("close", pane.slot, thread)
             if status == "closed":
@@ -187,10 +201,15 @@ class Transport:
                         raise ValueError("Invalid review pane")
                     self.positions[thread] = (index, pane.slot)
                     options["review_ms"] = 60_000
+                if self.file_claims.pop(thread, None):
+                    self.staged[thread] = TemporaryDirectory(dir="/var/tmp", prefix="p3-files-")
+                    options["file_root"] = self.staged[thread].name
                 self.watches[thread] = wire.Watch(self.store, thread, self.provider,
                                                   self.executable, 60_000, packet, **options)
                 self.watches[thread].preview.ordered = self.preview
             except wire.ERRORS:
+                if thread in self.staged:
+                    self.staged.pop(thread).cleanup()
                 return "lost"
             return "watching"
         if verb == "poll":
@@ -200,11 +219,15 @@ class Transport:
                 status = "lost"
             if status not in ("waiting", "started"):
                 self.watches.pop(thread).close()
+                if thread in self.staged:
+                    self.staged.pop(thread).cleanup()
             return status
         if verb == "resolve":
             status = self.resolve(pane, watch)
             if watch and status != "active":
                 self.watches.pop(thread).close()
+                if thread in self.staged:
+                    self.staged.pop(thread).cleanup()
             return status
         if verb not in EVENTS:
             raise ValueError("Unknown terminal request")
@@ -217,7 +240,7 @@ class Transport:
             kwargs.update(key=pane.revision, data=data)
         if verb in ("start", "release"):
             try:
-                destination = self.destination()
+                destination = self.destination(self.file_claims.get(thread, b""))
             except wire.ERRORS:
                 return "target"
             kwargs.update(pipe.handles(pane, destination))

@@ -63,6 +63,7 @@
     if reviewing>0 { return review_key(code); }
     if picking==3 { return catalog_key(code); }
     if picking==4 { return revision_key(code); }
+    if picking==6 { return file_key(code); }
     if queue_edit>0 && blocked==0 {
       if code==3 { return stop_job(active); }
       if code==27 { return finish_edit(active,0); }
@@ -136,7 +137,7 @@
     }
     if sending==1 {
       if code==19 && rw_ack!=0 { return 0; }
-      if code==19 { return submit(active); }
+      if code==19 { return submit(active,0); }
       if code==25 && delivery[active]==5 { return resolve_job(active,0); }
     }
     if code==9 { active=(active+1)%pane_count; }

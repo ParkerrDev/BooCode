@@ -193,7 +193,7 @@ class Watch:
     """The worker drains stdout on polls. Never wait for a provider on a tick."""
 
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
-                 timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None):
+                 timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None, file_root=None):
         self.thread = thread
         self.started_ns = monotonic_ns()
         self.expires = monotonic() + timeout_ms / 1000 + 65
@@ -201,12 +201,15 @@ class Watch:
         self.turn = None
         self.preview = Preview(activity)
         self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
-        args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), "bound"]
+        channel = "bound" if file_root is None else "bound-files"
+        args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), channel]
         writer = self.preview.open() if preview else None
         if writer is not None:
             args.append("activity" if activity else "preview")
         if self.reviews:
             args.extend(("review", str(review_ms)))
+        if file_root is not None:
+            args.append(file_root)
         try:
             self.task = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL if writer is None else writer)

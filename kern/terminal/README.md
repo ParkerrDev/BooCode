@@ -2,7 +2,8 @@
 
 The terminal opens an explicit local workspace read-only by default.
 An optional plain text composer saves private drafts. Both modes leave
-sending disabled. A separate opt-in enables text turns and follow-ups.
+sending disabled. A separate opt-in enables text turns, follow-ups and
+[retries with archived files](#retry-with-archived-files).
 The last saved pane has focus. Supply one through four
 distinct positive thread IDs to choose a different order. Without a
 layout it opens the newest thread, or shows an empty screen with a reload
@@ -161,7 +162,8 @@ open panes. To revisit a closed branch, press Ctrl+O and search for its
 thread number. You can also supply the ID at startup.
 
 **No message goes out when the branch opens.** With delivery enabled,
-press Ctrl+S again in the new composer to start the usual countdown.
+press Ctrl+S again in the new composer. Text starts the countdown.
+An attached prompt opens a separate file review first.
 Ctrl+G cancels the countdown. The original draft and its selection stay
 with their conversation. Only a submitted retry enters the prompt catalog.
 Branching a saved user edit follows the store's normal catalog rules.
@@ -170,8 +172,8 @@ Neither action replays tools or rolls back files on disk.
 Finish active work first. Review requires an editor, at least 56 columns
 by 9 rows, and a free pane. Ctrl+W closes the current pane. To keep an
 edited reply, branch it first. Regeneration uses the preceding prompt,
-even when several assistant messages follow it. Retry refuses prompts
-with attachments, local `/brain` and `/github` commands and text above
+even when several assistant messages follow it. Retry refuses local
+`/brain` and `/github` commands and text above
 128 KiB. Branches retain copied files and citations. The detached editor
 accepts replies up to 2 MiB.
 
@@ -183,6 +185,38 @@ the preview. The comparison includes the private retry text, even though
 that text stays out of the shared transaction. A mismatch leaves the edit
 open. Esc to the list, then Ctrl+R to refresh. Repeated Enter after a
 refusal cannot overwrite the original.
+
+### Retry with archived files
+
+Use Ctrl+E to find a saved prompt or reply. Open the message, then use
+Ctrl+S. Review the text and file list before opening the new branch.
+The terminal uses the copies already stored with the original prompt.
+Moving or deleting the original disk files has no effect.
+
+Edit the new draft as usual. With delivery enabled, Ctrl+S shows the
+provider, destination, prompt, filenames, types and sizes. Use PgDn
+or End to reach the last page. Press Enter separately to start the
+three-second countdown. Esc returns to the draft. Ctrl+G cancels the
+countdown. Reopening a draft requires a fresh review. Only the first
+turn on that branch carries the reviewed files. A failure after the
+store accepted the turn still counts. Retry that saved prompt if needed.
+
+The [receipt](../store/README.md#terminal-retry-receipts) links these
+files to the new branch. The private session stores the text. It never
+copies the file bodies. In a disputed recovery, Ctrl+K exports only the
+text. A changed archive can block delivery. Keep the original store
+and review its attachments before starting another retry.
+
+Limits apply to all four built-in providers. Use up to 100 archived
+files with local bytes, original lowercase hexadecimal source tokens
+and valid UTF-8 basenames. Images can use up to 10 MiB each. All files,
+prompt, ticket and row data must fit one 16 MiB log frame. Release can
+fail before launch when the frame or store is full. The terminal
+refuses a retry containing unavailable files. Rust skips some unavailable
+rows. Adding new files, changing individual attachments, queued files
+and cross-device restoration remain open. The
+[watcher](../watch/README.md#reviewed-retry-files) describes staging
+and cleanup after interruption.
 
 ### Recover an interrupted retry
 
@@ -234,7 +268,16 @@ ln -s "$PWD/kern/terminal/.build" "$work/.build"
 bin/guard python3 -B kern/terminal/freeze.py "$work" --measure-forks
 bin/guard python3 -B kern/terminal/fork_test.py "$work" --measure
 bin/guard python3 -B kern/terminal/retry_test.py "$work" --measure
+bin/guard python3 -B kern/terminal/files_test.py "$work" --measure
 ```
+
+The [file replay](files_test.py) compares both Rust retry manifests,
+including the file contents and synthetic basenames. It checks all
+four offline launch formats, stale data, interrupted confirmations,
+permissions and cleanup. Its timer measures preview, confirmation and
+target capture for a short draft with zero or one archived file. It
+reports the minimum, median and maximum of seven samples in milliseconds
+after two warmups. The zero-byte workload here means no attachment.
 
 The [retry timer](retry_test.py) measures first and second resends for
 12-byte and 128 KiB edited prompts. The first creates the optional
@@ -622,7 +665,7 @@ children. Use the check below to reproduce them.
 
 | Key | Action with delivery enabled |
 | --- | --- |
-| Ctrl+S | Start a three-second countdown. During a direct hold a repeated press has no effect. During a turn or with a queue it adds a follow-up. |
+| Ctrl+S | Review any retry files first, then start a three-second countdown. During a direct hold a repeated press has no effect. During a turn or with a queue it adds a follow-up. |
 | Ctrl+G | With no queue, undo a direct hold or request Stop from a watcher. With a queue, pause or resume it. |
 | Ctrl+C | Stop the active watcher and pause its queue. With only a timer, cancel a direct hold or pause a queued one. |
 | Ctrl+Y | Check an unconfirmed ticket with the store. Never launch it. |
@@ -705,8 +748,9 @@ Omit `--preview` to show only the saved response. The terminal uses
 [stock preset](../watch/README.md#opencode-adapter) requires one
 registered folder with matching identity, command `opencode` and sole
 preset argument `run`. It disallows custom profile metadata, thread
-folder overrides, model, effort, tier, attachments and lean mode.
+folder overrides, model, effort, tier and lean mode.
 The child receives `run --format json` with history and prompt on stdin.
+A reviewed retry adds one `--file PATH` per attachment before `--format`.
 An executable path is a separate trust decision outside the saved
 route. The terminal does not sandbox the program or block its network
 access. Only offline synthetic executables have been tested.

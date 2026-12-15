@@ -691,13 +691,23 @@ imports and ordinary branches need no migration.
 
 The key is the new thread ID. The other fields are the provider label,
 the last copied message ID (zero for an empty prefix) and a random
-128-bit receipt in lowercase hexadecimal. The request digest covers a
+128-bit receipt in lowercase hexadecimal. For a file retry the field
+also carries 64 hex digits after the first 32. The request digest covers a
 fixed placeholder during preview. After checking the request and
-proposed changes under lock, the helper replaces the final field with
+proposed changes under lock, the helper replaces the placeholder with
 fresh randomness, reseals the frame and passes the receipt to the
 terminal. The terminal acknowledges only after its private session has
 saved the retry. The branch, panes and receipt occupy one frame. A
 different attempt with identical text gets a different receipt.
+
+The [archive check](../send/archive.kn) hashes the original prompt ID,
+ordered file IDs, canonical types, length-prefixed source tokens, names
+and MIME types, sizes and BLAKE3 digests of successive 128 KiB chunks.
+The final digest uses BLAKE3 with the prefix `retry-files-v1`. A changed
+byte invalidates the review even when the name and size match. The
+[link check](../send/archive_link.kn) resolves the original prompt for
+both resend and regeneration. A file review is eligible only until
+the first new message after the copied history tip.
 
 The shared row contains neither retry text nor its digest. The store
 compacts these rows with the other changes. Older compactors that

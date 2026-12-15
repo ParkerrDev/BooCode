@@ -1,0 +1,47 @@
+  # A retry receipt has 32 random hex digits and, only for files, a
+  # 64-digit digest. Use it only for the first turn on the new branch.
+  proc arch_pending(receipts,m,thread) {
+    if receipts<0 { return -1; }
+    let r=lookup(receipts,thread);
+    if r<0 { return -1; }
+    let a=cell(receipts,3,r);
+    if cl[a]==32 { return -1; }
+    if cl[a]!=96 { return -2; }
+    let tip=integer_at(receipts,2,r);
+    var i=tab_rows[m]-1;
+    while i>=0 {
+      if integer_at(m,1,i)==thread {
+        let latest_id=integer_at(m,0,i);
+        if latest_id>tip { return -1; }
+        if latest_id==tip { return a; }
+        return -2;
+      }
+      i=i-1;
+    }
+    if tip==0 { return a; }
+    return -2;
+  }
+
+  proc arch_verify(t,m,thread,receipt) {
+    let branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
+    if branches<0 { return 0; }
+    let b=lookup(branches,thread);
+    if b<0 { return 0; }
+    let origin=integer_at(branches,2,b);
+    var i=lookup(m,integer_at(branches,3,b));
+    if i<0 || integer_at(m,1,i)!=origin { return 0; }
+    let action_=cell(branches,5,b);
+    if arch_equal(action_,put(arch_literal,0,"regenerate"))==1 {
+      if arch_equal(cell(m,2,i),put(arch_literal,0,"assistant"))==0 { return 0; }
+      i=i-1;
+      while i>=0 && (integer_at(m,1,i)!=origin || arch_equal(cell(m,2,i),put(arch_literal,0,"user"))==0) {
+        i=i-1;
+      }
+    } else {
+      if arch_equal(action_,put(arch_literal,0,"resend"))==0 ||
+         arch_equal(cell(m,2,i),put(arch_literal,0,"user"))==0 { return 0; }
+    }
+    if i<0 || arch_list(t,integer_at(m,0,i))<=0 { return 0; }
+    if cmpbytes(arch_hash,0,arena,cv[receipt]+32,64)==0 { return 1; }
+    return 0;
+  }

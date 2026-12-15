@@ -1,4 +1,4 @@
-# Watched text turns
+# Watched turns
 
 [watch.kn](watch.kn) connects the native [store](../store/README.md#text-turns),
 [runner](../provider/README.md) and [receipt reducer](../provider/README.md#reply-receipt).
@@ -64,6 +64,39 @@ unusable transcript saves a generic failure. A rejected finish leaves
 the store authoritative. The private exchange never writes raw provider
 output, prompt text or search terms to a named temporary file.
 
+## Reviewed retry files
+
+The [terminal](../terminal/README.md#retry-with-archived-files) uses
+`store DIR send-files THREAD PROVIDER` with the 96-byte receipt on
+stdin. The result has the usual workspace, route and predecessor.
+The route includes the exact reviewed receipt. A text ticket cannot
+authorize a file release, and a file ticket cannot fall back to text.
+
+Use `bound-files` in place of `bound` and append the absolute staging
+directory after any preview and review options. The
+[terminal adapter](../terminal/transport.py) owns a fresh mode 0700
+directory under `/var/tmp` with prefix `p3-files-`. It removes the
+directory after the watcher exits. The watcher calls
+`store DIR watch-files THREAD PROVIDER DIRECTORY`. This requires a
+terminal release packet. The [store](../send/archive_store.kn) checks
+the receipt, source bytes, target and predecessor under the write lock.
+It creates `file-N.EXT` with mode 0600 and exclusive creation. The
+archived names appear in the manifest only. The new attachment rows,
+prompt, live turn and acceptance ticket commit together. The same
+launch record then carries the paths to the provider.
+
+The runner supplies the JSON list in `OMARCHYCODE_ATTACHMENTS` and
+appends it to the prompt as untrusted data. Codex also gets four
+supported image types as local images. OpenCode gets one file argument
+per entry. Paths stay out of the saved user prompt and catalog. A
+provider can still echo a path in its reply.
+
+The directory owner must clean up on a refused release too. A stop
+during staging can leave a partial set of files. A forced exit of the
+POSIX adapter can leave its private directory on disk. Check that
+the watcher has stopped before removing a known leftover. The
+adapter never scans or removes directories belonging to other turns.
+
 ## Local project folders
 
 A [native project](../projects/README.md) contributes 1 to 32 ordered
@@ -108,7 +141,8 @@ watch BIN_DIR STORE_DIR THREAD OpenCode FIXTURE_PATH TIMEOUT_MS bound preview
 * The built-in or configured stock profile must be enabled with command
   `opencode`, sole argument `run`, and absent home, usage file and account.
   The project must have exactly one registered folder with a matching
-  identity. No thread folder, model, effort, tier, files or lean mode.
+  identity. No thread folder, model, effort, tier or lean mode. Files
+  require the explicit reviewed route above.
   The watcher passes the prompt with history on stdin. The root is the
   working directory and sole entry in `OMARCHYCODE_ROOTS`. The thread ID
   goes in `OMARCHYCODE_THREAD`.

@@ -1,0 +1,71 @@
+  # Both views use the frozen rows for the current snapshot. Escape all
+  # filenames before wrapping so controls and direction marks stay visible.
+  proc file_rows() {
+    var i=0;
+    while i<arch_count {
+      let r=arch_rows[i];
+      page_text[page_n]=10;
+      page_n=putnum(page_text,page_n+1,i+1);
+      page_n=put(page_text,page_n,". ");
+      escaped(cell(files,3,r));
+      page_n=put(page_text,page_n,"   ");
+      piece(cell(files,4,r));
+      page_n=putnum(page_text,put(page_text,page_n,"   "),integer_at(files,5,r));
+      page_n=put(page_text,page_n," bytes");
+      i=i+1;
+    }
+    wrap_lines(screen_w-3);
+    review_total=rows_n;
+    return 0;
+  }
+
+  proc file_screen() {
+    if screen_w==0 || screen_h==0 { return 0; }
+    if review_width!=screen_w || review_height!=screen_h {
+      review_top=0; review_end=0;
+      review_width=screen_w; review_height=screen_h;
+    }
+    move_to(0,0,1);
+    if screen_w<56 || screen_h<9 {
+      return clipped(0,put(page_text,0,"Resize to 56x9 or Esc to cancel"),screen_w-1);
+    }
+    used=put(frame,used,"Review archived files");
+    move_to(0,1,2);
+    page_n=putnum(page_text,put(page_text,0,"Thread "),ids[active]);
+    page_n=put(page_text,page_n,"   ");
+    piece(cell(thread_table,4,lookup(thread_table,ids[active])));
+    page_n=putnum(page_text,put(page_text,page_n,"   Files "),arch_count);
+    clipped(0,page_n,screen_w-1);
+    move_to(0,2,0);
+    used=put(frame,used,"Only this turn gets these saved copies.");
+    let n=sizes[active];
+    copybytes(page_text,len(page_text)-n,gb_text,active*131072,n);
+    review_lines(n);
+    page_text[page_n]=10; page_n=page_n+1;
+    file_rows();
+    review_rows(3);
+    if review_end!=review_total { used=put(frame,used,"PgDn or End to review the rest   Esc back"); }
+    else { used=put(frame,used,"Enter send with files   Esc back"); }
+    return 0;
+  }
+
+  proc file_key(code) {
+    if code==17 { quitting=1; return 0; }
+    if code==27 || code==3 { picking= -1; return 0; }
+    if screen_w<56 || screen_h<9 { return 0; }
+    if code==326 && review_total>0 {
+      review_top=review_total-screen_h+5;
+      if review_top<0 { review_top=0; }
+      return 0;
+    }
+    return review_scroll(code,screen_h-5);
+  }
+
+  proc file_event(n) {
+    if picking!=6 || n!=1 || packet[12]!=13 || blocked!=0 || escape!=0 ||
+       paste!=0 || pending_n!=0 || screen_w<56 || screen_h<9 || screen_w!=review_width ||
+       screen_h!=review_height || review_end==0 || review_end!=review_total { return 0; }
+    picking=0;
+    submit(active,1);
+    return 1;
+  }
