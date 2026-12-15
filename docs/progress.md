@@ -3440,11 +3440,12 @@ No terminal emulator or external product was timed.
 
 **Remaining work**
 
-B3 remains partial. An unsaved edit in the separate project editor
-lasts only for this process. Recovering it privately after interruption
-and testing a real Mac and phone reconnect remain open. These checks
-used local stores and synthetic providers. The published compiler still
-rejects ARM64 file changes and process operations with E09.
+At `5c930d6`, unsaved edits in the separate project editor lasted
+only for that process. [Private recovery](#private-recovery-for-terminal-project-edits-december-14)
+now covers restarts. A reconnect between a physical Mac and phone
+remains untested for this workflow. These checks used local stores and
+synthetic providers. The published compiler still rejects ARM64 file
+changes and process operations with E09.
 
 ### Rust store compatibility and crash reports, December 14
 
@@ -3502,6 +3503,88 @@ counts 37,909 nonblank Slop lines and 6,017 Python host lines.
 top-level check. Overall completion remains unknown. Next, repeat
 the interrupted draft checks with the physical keyboard and touch
 clients when their Slop builds can run.
+
+### Private recovery for terminal project edits, December 14
+
+At private revision `160383c5f5fe2249b738addf919608d2df950300`, the
+separate project editor survives a restart. With editing enabled, press
+Ctrl+W inside a changed draft to return to the conversation. In the
+same slot and conversation, Ctrl+B then d restores the text and
+selection. Saving to the project requires a new review. If someone
+else changed the original, Ctrl+P offers to save a separate copy.
+[Controls and recovery files](../kern/terminal/README.md#resume-a-private-edit)
+describe what stays local.
+
+**Verification on strixy**
+
+* Slop `c8d9b23ce757dd292e5f2195b35c45e3788d372d` built the nine
+  x86-64 terminal programs identically through `./slop` and its
+  compatibility name `./kern`. Compiler discovery and both core
+  comparisons passed. The published
+  `python3 -B -m rune.rtl_nav.test_hard --rust18 <bidi_hit> <visual>`
+  replay used Rust Rune `30b9bd61eef04f10d510a97c65446ed38aa895b8`
+  for profile 18 and frozen results for profile 17. Each profile
+  matched on x86-64 and emulated ARM64 across 441 layouts, 8,106
+  caret positions, 68,577 hits, 49,431 selections and 315,534 key
+  transitions.
+* `bin/guard kern/terminal/check --rust` passed, including 22 draft
+  pages, 17 changes, 18 rejections and a separate missing-project
+  check. `bin/guard kern/store/refresh --check-drafts`,
+  `bin/guard cargo test --locked --test drafts` (eight tests) and
+  `bin/guard kern/recovery/check` passed.
+* The [recovery replay](../kern/terminal/shelf_recovery_test.py)
+  killed the worker at five points in a save and forced a short
+  write. It checked both 128 KiB limits, reversed selections, a
+  draft that had moved off the first page, competing windows, links,
+  malformed rows, a lost reply and replacement of the recovery
+  file during confirmation. No interrupted review published itself.
+* In the [offscreen desktop and terminal replay](../kern/terminal/shelf_desktop_test.py),
+  one approved project synced between two local stores. The private
+  edit stayed local through an interrupted review. Both clients
+  rejected a stale replacement, preserved the text as a separate
+  copy on request and agreed on all three versions after compaction.
+  Conversation history and private prompts stayed intact. The test
+  found no delivery tickets.
+* After rebuilding the terminal and session worker in the local
+  checkout, both project draft tests passed again with the other
+  in-progress changes present. The isolated revision passed
+  ShellCheck and `bin/guard python3 -B tests/boundaries.py` with
+  38,229 Slop and 6,017 Python host lines. Those figures measure
+  source composition. `bin/guard bin/goal` still reports four verified,
+  37 partial and one stale top-level check. Completion is unknown.
+
+**Cost of recovery**
+
+The [timing command](../kern/terminal/README.md#check-project-drafts)
+measured inserting one byte and deleting it in an otherwise identical
+96 by 24 terminal. Each cell is the median of four run medians in
+milliseconds. The run order alternated, with two warmups and 15 timed
+pairs per run. Both builds include frame transport and decoding.
+Only the new build saves the separate editor before displaying a
+change. The baseline was `8baadaa`. Rebuilding it with
+the same published Slop revision produced the same nine binaries
+as its original timing run with `f68054e`.
+
+| Bytes after insertion | Insert before | Insert with recovery | Backspace before | Backspace with recovery |
+| ---: | ---: | ---: | ---: | ---: |
+| 40 | 0.01293 | 1.285675 | 0.013005 | 1.267525 |
+| 4,096 | 0.16879 | 1.70028 | 0.16875 | 1.696225 |
+| 131,072 | 2.110125 | 3.91930 | 2.10234 | 4.035715 |
+
+All six medians regressed. Each changed input now writes and syncs
+a full private snapshot. Measure smaller writes while preserving
+recovery at every acknowledged edit. No terminal emulator or competing
+product was measured.
+
+**Remaining work**
+
+B3-drafts remains partial. The owner-only files are unencrypted.
+Restoring through the editor requires the original workspace, project
+and conversation. Deleted conversations may leave files for manual
+recovery. Process interruptions do not establish physical power-loss
+behavior. Test the Mac keyboard, phone touch and reconnect on actual
+devices. The ARM64 Rune checks do not cover the full terminal, whose
+file changes and process operations still require compiler support.
 
 ### Physical iPhone installation, December 14
 
@@ -3786,7 +3869,7 @@ overlap the product rows. Keep them separate when counting outcomes.
 | --- | --- | --- |
 | A1-T10 | Partial | [Changes during the countdown](first-send.json), [desktop restart](desktop-recovery.json), [phone countdown](phone-composer.md#checks), [queue editing](queue-edit-checks.json) and [Rewind](rewind-latency.md) cover the desktop, terminal and iPhone simulator. Exercise the native Mac keyboard and physical iPhone with follow-ups, attachments and late replies. |
 | A1-T11 | Partial | [Live Grok to Codex handoff and offline recovery](grok-turn-checks.json) passed with 42 messages on Omarchy and terminal recovery on both hosts. The picker opened an official sign-in request and supported cancellation and retry. Verify user consent, a connected account and live use on Mac. |
-| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. Three clients agreed after two offline edits, failed sync, removal and Undo. [Slop terminal drafts](#project-drafts-in-the-slop-terminal-december-14) also passed a local two-store exchange. Check the Mac keyboard, physical touch and reconnect in D2. |
+| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. Three clients agreed after two offline edits, failed sync, removal and Undo. [Slop terminal drafts](#project-drafts-in-the-slop-terminal-december-14) and [private edit recovery](#private-recovery-for-terminal-project-edits-december-14) passed a local two-store exchange with the desktop. Check the Mac keyboard, physical touch and reconnect in D2. |
 | C4-plans | Partial | [Account and model rankings](model-rankings.md) use measured inputs. The [six-stop sequence](effort-live.json) matched all ten positions on Omarchy. [OpenCode discovery](model-rankings.md#opencode-variants) and routing passed on Omarchy. Verify other providers and devices, subsidy inputs and commentary sources. |
 | Actions | Partial | [Count operations](action-learning-checks.json), [164 requests](request-checks.json) and [three naming conventions](naming-checks.json) support checked reuse. [Branch rules](branch-actions.md) and [release titles](release-titles.md) passed in two projects each with one local model. [Scripted choices](action-language.md#how-quickly-the-estimate-changes) test five patterns. [Failure recovery](action-language.md#fix-a-failed-count) covers all seven counts. [Skill transfer](project-skills.md#what-changed-on-december-13) covers six projects, complete rules and partial updates. [Revision replay](skill-output-replay.json) checks one conflicting instruction. Investigate incorrect responses and test independent models. |
 | Website | Partial | Interactive checks cover Boo, the brain fallback, [Undo send](../website/index.html#undo-example), keyboard controls, learning and benchmark charts. Finish the physical phone review, parrot realism and missing comparisons. |
