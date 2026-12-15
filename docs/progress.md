@@ -4897,6 +4897,112 @@ in application workflows before writing and verify that every failure
 preserves the original files. A2, G13-recovery and F3 remain partial.
 The goal audit lists four verified rows, 37 partial and one stale.
 
+### Checking stored rows before use, December 15
+
+At `a3f18db`, a message with an unknown role, a thread with an
+invalid status, a zero message version and an invalid stop flag each
+allowed an application write. A negative first-request token count
+still produced a 4,313-byte desktop snapshot. Repeating the five cases
+on `1f73bbd` returned no output on stdout and left the tables and log
+unchanged. The fixtures used disposable workspaces.
+
+The [Slop store](../kern/store/store.kn) checks required fields and
+value constraints when it loads any of twelve affected tables. It reads
+the original rows and each committed change under the lock before
+replay can hide them. A later replacement or deletion cannot make a
+bad Put valid. The terminal waits for its first complete snapshot
+before acknowledging startup. This keeps a failed open out of raw mode
+and avoids allocating private recovery or starting a provider.
+
+[Store recovery checks](../kern/store/recovery.py) compared 38 valid
+values and 48 violations in three placements against SQLite. Eleven
+application cases each refused four versions of a damaged workspace.
+The low-level reader still recovered rows. Restoring the valid data
+made the original operations work. In three lock races, the waiting
+command rejected an invalid update committed by another writer. Four
+deliberately incorrect builds exposed a missing null check, an extra
+token above the limit, a skipped first row and a skipped final change.
+
+Branch checks rejected bad ancestry, action, transfer count and effort
+before copying. Both usage queries rejected six negative counters even
+outside the requested range, including after replacement. The terminal
+refused four hidden errors in viewer, editor and delivery modes, then
+opened the restored workspace.
+
+The first desktop run caught an invalid fixture. An unedited message
+has no version row. The first edit creates version one. The
+[Reply test](../kern/desktop/reply_test.py) now checks that distinction,
+including a stored zero after a click. The Rust fixture regenerated
+byte for byte and all 11 Reply traces passed.
+
+The private build used published Slop
+`5f07f5c6b346025d3f628af1f6fe07b5e6d5119a` on Linux x86-64.
+Slop was previously named Kern. Compiler discovery and both core
+replays passed. The two command names produced identical optimized
+store binaries, and the cross compiler aliases also matched. Guarded
+checks passed for `kern/store/check --opt`, `kern/branch/check`,
+`kern/projects/check`, `kern/statistics/check --rust`,
+`kern/sync/check --cross`, `kern/desktop/check` and
+`kern/terminal/check --rust`. The 17 offscreen scenes matched all
+7,079 boxes and 985 text widths. Read-only sync matched 30 exports and
+380 incompatible inputs on native x86-64 and emulated ARM64.
+
+Using the `kern` alias, `kern/watch/check` matched 28 Rust outcomes and
+`kern/send/check --rust` matched 53 desktop and terminal snapshots. The
+first limits replay selected Cargo's build-only SQLite library. The
+[limits probe](../kern/limits/reference.py) now checks declared features
+and requires the scalar functions used by the Rust desktop fixture.
+Four input orders selected the runtime library. Removing it caused an
+explicit refusal. `kern/limits/check --rust` passed through both compiler
+names, including the reset credit reports and 111 synthetic quota results.
+
+On those two targets, `rune.rtl_nav.test_hard` compared Slop with the
+live Rust editor at `30b9bd61eef04f10d510a97c65446ed38aa895b8` using
+`--rust18` and both probes from [the replay](../kern/rune-needs/replay.py).
+All 441 layouts, 8,106 carets, 68,577 hits, 49,431 selections and
+315,534 keyboard transitions matched. Profile 17 used frozen results.
+
+[Run one](checked-reads-1.kn) and [run two](checked-reads-2.kn) contain
+the optimized executable hashes, input log hash and raw nanoseconds.
+From the repository root with `kern/env.sh` sourced, run
+`bin/guard python3 -B kern/store/measure_format.py /var/tmp EARLIER CURRENT --messages`
+with both store paths. Use the same Slop build for each revision.
+Each case alternated process order, discarded four warmup pairs and
+retained 32 pairs. Times include process startup. Fixture creation,
+output and file comparisons, and reopening the four-pane save were
+outside the timer. Values are milliseconds. The p95 is the 31st sorted
+sample. Paired change is the median of current minus earlier for each
+pair.
+
+| Workload | Run | Earlier median | Current median | Earlier p95 | Current p95 | Paired change |
+| --- | --- | --- | --- | --- | --- | --- |
+| Layout | 1 | 0.884 | 0.880 | 1.055 | 1.009 | -0.001 |
+| Layout | 2 | 0.815 | 0.797 | 0.925 | 0.989 | -0.022 |
+| Layout with 16,000 changes | 1 | 16.098 | 16.619 | 20.506 | 20.389 | 1.127 |
+| Layout with 16,000 changes | 2 | 16.466 | 16.020 | 20.789 | 20.045 | -0.166 |
+| Workspace | 1 | 1.406 | 1.433 | 1.547 | 1.586 | 0.011 |
+| Workspace | 2 | 1.386 | 1.389 | 1.519 | 1.607 | 0.000 |
+| Save four panes | 1 | 18.117 | 5.861 | 23.635 | 20.618 | -6.317 |
+| Save four panes | 2 | 3.441 | 3.370 | 4.349 | 4.106 | -0.042 |
+| Find in table | 1 | 6.382 | 6.365 | 7.263 | 7.308 | 0.235 |
+| Find in table | 2 | 6.705 | 6.336 | 8.425 | 8.828 | 0.093 |
+| Find with replay | 1 | 12.458 | 13.108 | 18.111 | 19.474 | 0.682 |
+| Find with replay | 2 | 11.877 | 12.696 | 17.955 | 20.618 | 0.696 |
+
+Both searches found the final message among 32,768. The replay case
+loaded 16,384 messages from 128 log frames. Its paired median cost rose
+by 0.682 and 0.696 ms. Both searches and the workspace read had higher
+p95 in both runs. Save times varied widely between runs on this shared
+machine. These results do not establish a speed advantage.
+
+Validation covers the tables an operation actually opens. The raw
+`append` tool can still write out-of-domain values. Keep original files
+for recovery. Physical power loss, native ARM64 writes, live providers
+and interactive GTK use remain untested here. Next, test cross-table
+references and logical uniqueness before writes and reduce the cost
+of checking long message logs. A2, G13-recovery and F3 remain partial.
+The goal audit still reports four verified, 37 partial and one stale.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
