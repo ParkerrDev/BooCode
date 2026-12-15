@@ -78,6 +78,11 @@
     }
     page_n=putnum(page_text,page_n,queue_index[p]+1);
     page_n=putnum(page_text,put(page_text,page_n,"/"),queue_n[p]);
+    if queue_files[p]>0 {
+      page_n=putnum(page_text,put(page_text,page_n,"  +"),queue_files[p]);
+      page_n=put(page_text,page_n," file");
+      if queue_files[p]>1 { page_n=put(page_text,page_n,"s"); }
+    }
     page_n=put(page_text,page_n,"  ");
     copybytes(page_text,page_n,preview,p*131072,preview_n[p]);
     return clipped(0,page_n+preview_n[p],pw[p]);
@@ -180,6 +185,8 @@
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
     if notice==45 { return put(page_text,0,"This retry uses its archived files. Send or open a different thread"); }
+    if notice==46 { return put(page_text,0,"Delivery changed. Review the draft again with Ctrl+S"); }
+    if notice==47 { return put(page_text,0,"Queued files unavailable. Queue paused, check the private copies"); }
     if notice==44 { return put(page_text,0,"Check attachments with Ctrl+F. Draft kept. Nothing sent"); }
     if notice==43 { return put(page_text,0,"Retry files changed. Draft kept. Nothing sent"); }
     if notice==42 {
@@ -255,6 +262,8 @@
         var at=end;
         if queue_run[active]==1 { at=put(page_text,end,"   ^G Pause"); }
         else { at=put(page_text,end,"   ^G Resume"); }
+        if picked_present(active)==1 { at=put(page_text,at,"   ^F Attached files"); }
+        else { at=put(page_text,at,"   ^F attach"); }
         return put(page_text,at,"   ^O Edit   Esc withdraw   ↑↓ select   Ctrl+↑↓ move   ^S add   ^C Stop   ^Q quit");
       }
       if pane_count>0 && picked_present(active)==1 {

@@ -292,6 +292,79 @@ fn geometry(out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
+mod queued {
+    use super::clip;
+    use anyhow::{Context, Result, ensure};
+    use omarchycode::{DraftFile, MAX_FILES, SEND_GRACE, local_prompt, validate_body};
+    use serde::{Deserialize, Serialize};
+    use std::{collections::VecDeque, io::Write, time::Instant};
+
+    // @outbox@
+
+    #[derive(Default)]
+    struct Pane {
+        draft: String,
+        files: Vec<DraftFile>,
+        outbox: Outbox,
+    }
+
+    impl Pane {
+        // @take@
+        // @withdraw@
+    }
+
+    fn snapshot(p: &Pane, out: &mut impl Write) -> Result<()> {
+        let names = |files: &[DraftFile]| {
+            files
+                .iter()
+                .take(MAX_FILES)
+                .map(|f| f.name.clone())
+                .collect::<Vec<_>>()
+        };
+        let list: Vec<_> = p
+            .outbox
+            .items
+            .iter()
+            .take(LIMIT)
+            .map(|item| (item.prompt.as_str(), names(&item.files)))
+            .collect();
+        serde_json::to_writer(
+            &mut *out,
+            &(p.outbox.preview(120), list, &p.draft, names(&p.files)),
+        )?;
+        writeln!(out)?;
+        Ok(())
+    }
+
+    pub(super) fn capture(files: &[DraftFile], out: &mut impl Write) -> Result<()> {
+        let mut p = Pane::default();
+        for (start, count) in [(0, 1), (1, 2)] {
+            p.draft = "same".into();
+            p.files = files.iter().skip(start).take(count).cloned().collect();
+            let item = p.take_draft();
+            p.outbox.selected = p.outbox.items.len();
+            p.outbox.items.push_back(item);
+            p.outbox.running = true;
+            snapshot(&p, out)?;
+        }
+        p.outbox.shift(true, true)?;
+        snapshot(&p, out)?;
+        p.outbox.pause();
+        p.outbox
+            .items
+            .front_mut()
+            .context("missing queued item")?
+            .prompt = "edited π".into();
+        snapshot(&p, out)?;
+        p.outbox = serde_json::from_slice(&serde_json::to_vec(&p.outbox)?)?;
+        ensure!(p.outbox.valid() && !p.outbox.running);
+        snapshot(&p, out)?;
+        p.outbox.shift(false, false)?;
+        p.withdraw()?;
+        snapshot(&p, out)
+    }
+}
+
 mod sample {
     use anyhow::{Context, Result};
     use omarchycode::Store;
@@ -422,9 +495,11 @@ print(json.dumps(files, sort_keys=True))"#;
         home: &Path,
         out: &mut impl std::io::Write,
         direct: &mut impl std::io::Write,
+        queued: &mut impl std::io::Write,
     ) -> Result<()> {
         use std::sync::atomic::AtomicBool;
         let (store, thread, files) = file_fixture(home)?;
+        super::queued::capture(&files, queued)?;
         let run = |id, text: &str, selected: &[omarchycode::DraftFile]| {
             store.run_with_files(
                 id,
@@ -804,6 +879,7 @@ fn main() -> Result<()> {
         &root.parent().context("fixture root")?.join("file-store"),
         &mut File::create(root.join("files.out"))?,
         &mut File::create(root.join("direct.out"))?,
+        &mut File::create(root.join("queued-files.out"))?,
     )?;
     sample::fork_replay(
         root.parent().context("fixture root")?,

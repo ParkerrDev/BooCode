@@ -52,7 +52,8 @@ VERB NOW PANE THREAD KEY ARG ROUTE AFTER N
   AFTER means no previous accepted turn. Zero ROUTE means unbound.
   The host resolves these values at submit and again before release.
 - Use zero for unused fields. Numbers are nonnegative signed 64-bit
-  decimals. N is zero except for `edit` and `amend`. Send UTF-8 as is,
+  decimals. For the file-free controller N is zero except for `edit`
+  and `amend`. Send UTF-8 as is,
   including line breaks and whitespace. A malformed frame, header over
   255 bytes, truncated body or N above 262145 ends the task with status
   2. A complete but invalid text event returns `invalid`. Keep the
@@ -77,7 +78,8 @@ at the next second boundary or at zero. Bind each wake to the captured
 pane, thread and token. Re-read after a move.
 
 Only `view` adds rows. Read the composer, job and COUNT queue entries in
-order. Each row has a header `ROUTE AFTER N` followed by N raw bytes.
+order. Text rows have a header `ROUTE AFTER N` followed by N raw bytes.
+A [terminal file binding](#terminal-file-bindings) adds two header fields.
 The terminal keeps a direct hold in the composer and a held follow-up
 at the front of the queue until release. The desktop moves the held
 text into the job row. A desktop follow-up can advance while another
@@ -313,8 +315,36 @@ use normal state replies.
 
 `discard` takes the current queue VERSION as KEY and zero-based index
 as ARG. It removes just that item, pauses the queue and returns
-`discarded`. This differs from `withdraw`, which restores editable text.
+`discarded`. Rows with files require `withdraw` to restore the text and files.
 An armed desktop follow-up is a separate job. Cancel it explicitly.
+
+### Terminal file bindings
+
+A bound terminal can submit `queue-files` with the same TOKEN, DRAFT,
+ROUTE and AFTER as `start`. Its 65 bytes contain the lowercase hexadecimal
+selection digest and a single byte for the count (1 through 100).
+[The host](../terminal/transport.py) saves the immutable private KTB1
+image before requesting admission. It releases the draft copy only
+after the queue owns the prompt and selection. The reverse transfer
+saves the draft copy before removing the queue entry. On reconnect an
+exact duplicate can be removed according to checkpoint ownership.
+
+For a queued selection or its released job, `view` returns the row header
+`ROUTE AFTER N FILES DIGEST` followed by N bytes of text. In a format 2
+terminal snapshot the route cell for that row holds the 64-byte route,
+64-byte selection digest and a three-digit decimal file count, in order.
+The other cells are unchanged. Bare text routes and older snapshots
+remain readable. Older controllers refuse the extended route length.
+Keep the controller, terminal and POSIX host from the same build.
+
+Editing changes the text in place. Reordering and dispatch transfer the
+entire binding. Before release the host reopens the selected image and
+[the store](../watch/README.md#newly-selected-files) recomputes the
+destination over the exact selection. A missing or changed file blocks
+that release. Sealed absence puts the original row back at the paused
+head. Confirmed acceptance retires only the matching private copy.
+A lost response to a release requires the same ticket reconciliation
+as any text release. No timer is restored.
 
 ### Restart image and ownership
 
@@ -349,7 +379,8 @@ The scope and serial high-water mark repeat on every row. Workspace,
 client, route, predecessor, ticket and text are UTF-8, with empty
 strings denoting absent identities. All other cells are signed integers.
 Manual receipt windows write format 1 and bound windows write format 2.
-Either mode can read saved drafts and queues. A pending release requires
+Either mode can read saved drafts and text queues. File queues require
+the bound terminal protocol. A pending release requires
 its original receipt protocol. A kind 0 header precedes bound panes in ascending
 order. Each starts with a kind 1 draft, then an optional kind 2 release
 and up to nine kind 3 queue rows in one-based order. Position holds
@@ -362,8 +393,8 @@ When occupied, the first prompt goes to the paused queue head without
 authority to resume. A held follow-up retains its full target at the
 head. No countdown, active worker, automatic continuation or retry
 permission survives. The projection is private to at most four bound
-panes. Rich text, attachments, parked panes, legacy session import,
-desktop wiring and provider execution remain outside this build.
+panes. The file bytes live in separate private tables. Rich text, parked
+panes, legacy session import and provider execution stay outside this build.
 
 ### Durable replay checks
 

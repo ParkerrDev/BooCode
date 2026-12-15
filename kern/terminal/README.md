@@ -2,7 +2,8 @@
 
 The terminal opens an explicit local workspace read-only by default.
 An optional composer saves private drafts and [file copies](#attach-files-to-a-draft). Both modes leave
-sending disabled. A separate opt-in enables text turns, follow-ups and
+sending disabled. A separate opt-in enables direct turns,
+[queued follow-ups with files](#files-on-queued-prompts) and
 [retries with archived files](#retry-with-archived-files).
 The last saved pane has focus. Supply one through four
 distinct positive thread IDs to choose a different order. Without a
@@ -52,7 +53,7 @@ product and its existing terminal command remain available.
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
 | Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts and Edit a message. |
 | Ctrl+E | [Edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
-| Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a selected copy in an idle editor. |
+| Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a private copy, including while an accepted turn runs. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
@@ -217,8 +218,8 @@ and valid UTF-8 basenames. Images can use up to 10 MiB each. All files,
 prompt, ticket and row data must fit one 16 MiB log frame. Release can
 fail before launch when the frame or store is full. The terminal
 refuses a retry containing unavailable files. Rust skips some unavailable
-rows. Changing files on an archived retry, queued files and cross-device
-restoration remain open. The
+rows. Changing files on an archived retry and cross-device restoration
+remain open. The
 [watcher](../watch/README.md#reviewed-retry-files) describes staging
 and cleanup after interruption.
 
@@ -551,7 +552,7 @@ not write the store or require an executable to be configured.
 
 ## Attach files to a draft
 
-1. In an idle editor press Ctrl+F. Type or paste a path. Relative
+1. In the editor press Ctrl+F. Type or paste a path. Relative
    paths start in the thread folder, or the first registered project
    folder when there is no override. Absolute paths work as well.
    Enter the path literally, without shell quotes or expansion.
@@ -565,9 +566,9 @@ not write the store or require an executable to be configured.
    files until you remove them or the store accepts the send.
 4. With delivery enabled, enter a prompt and press Ctrl+S. Check the
    provider, thread, text, names, types and byte counts. Press PgDn
-   or End on long reviews. Enter on the last page starts the usual
-   countdown. Esc leaves the review and Ctrl+G undoes a hold.
-   Both keep the copies and text.
+   or End on long reviews. Enter on the last page starts a direct
+   countdown or adds a [queued prompt](#files-on-queued-prompts),
+   as shown in the footer. Esc cancels the review and keeps your files.
 
 Use at least 56 columns by 9 rows. The review escapes controls and
 non-ASCII characters. A pasted newline invalidates the path.
@@ -594,7 +595,7 @@ permissions, workspace and slot before trying again. The terminal
 never restores a countdown or sends a draft on reopen.
 
 Selection stays on the original thread during a provider handoff.
-The new thread needs its own files. Queued prompts accept text only.
+The new thread needs its own files.
 [Archived retries](#retry-with-archived-files) keep their original
 set and cannot take extra files.
 
@@ -943,6 +944,50 @@ differs from the last prefix. Previews never enter the ordinary draft,
 temporary queue edit, private checkpoint, queue, ticket or store. Reopening
 a window cannot replay them or attach to a previous watcher.
 
+### Files on queued prompts
+
+Wait for **Accepted** before attaching files while a provider is running.
+Press Ctrl+F to add copies to the next draft. Press Ctrl+S and check the
+thread, text, filenames and sizes. On the last page, **Enter queue with
+files** adds this follow-up. If the earlier turn finishes and leaves the
+queue empty while you are reviewing, press Ctrl+S again to review a
+direct send. An old confirmation cannot start a different kind of send.
+
+A label such as `Paused 1/2  +2 files` refers to that queue entry.
+Ctrl+O edits its text and Ctrl+Up or Ctrl+Down moves the whole entry.
+To change the files, withdraw with Esc into an empty composer and use
+Ctrl+F. Already selected draft files count as an occupied composer
+even if the text is empty. Opening the file picker during a follow-up
+countdown pauses the queue. Resume explicitly with Ctrl+G.
+
+Each set has a private, unencrypted copy named
+`WORKSPACE.terminal.SLOT.queued.THREAD.DIGEST.ktb`. Keep it alongside
+the [send checkpoint](../send/README.md#terminal-file-bindings).
+A changed or missing copy blocks dispatch. Restore the exact copy from
+a trusted backup before resuming or withdrawing. If the terminal closes
+during transfer, reopen the same private directory, slot and conversation
+with delivery configured. The durable queue decides which identical
+copy to keep. A newer draft remains separate. Recovery can leave
+unreferenced files after an interrupted cleanup. The host never searches
+unrelated directories for them.
+
+The [tests](queued_files_test.py) replay [six Rust queue states](reference/queued-files.out),
+then check offline delivery, changed bytes, interruptions, stale reviews
+and malformed records. To time a local build with one queued attachment,
+one paused text entry and no provider, use a fresh directory.
+
+```sh
+work=$(mktemp -d "$TMPDIR/queue-files.XXXXXXXX")
+ln -s "$PWD/kern/terminal/.build" "$work/.build"
+bin/guard python3 -B kern/terminal/queued_files_test.py "$work" --measure
+```
+
+The timer prints minimum, median and maximum milliseconds across nine
+samples after two warmups. Enqueue and withdrawal include private disk
+writes. Reopen starts a new controller and reads the paused queue.
+It defers file access until the files are needed. The timer excludes
+initial file selection, keyboard input, painting and provider work.
+
 ### Queued follow-ups
 
 Use Ctrl+S with a new draft while a watcher is starting or running, or
@@ -950,14 +995,15 @@ while the pane already has a queue. Up to eight prompts fit per thread.
 The controller reserves a ninth position for interrupted recovery. Full
 queues and rejected submissions keep the draft and its selection. A
 single preview above the composer shows the state, selected position,
-count and clipped text. The first item is next regardless of selection.
+count, attachment count when present and clipped text. The first item
+is next regardless of selection.
 
 | Key with a queue | Effect |
 | --- | --- |
 | Ctrl+G | Pause or resume. Resuming while idle starts a fresh countdown. |
 | Up, Down | Review the previous or next item. A queued countdown pauses on review. |
 | Ctrl+Up, Ctrl+Down | Move the selected item earlier or later. |
-| Esc | Withdraw the selection to an empty composer. If occupied, pause and keep both texts. |
+| Esc | Withdraw the selection and its files to an empty composer. If occupied, pause and keep both drafts. |
 | Ctrl+O | Pause and edit the selected item. Ctrl+S commits, Esc cancels. Both leave the queue paused. |
 | Ctrl+U | Clear the ordinary draft or the temporary editing text. |
 
@@ -1053,10 +1099,10 @@ place of the task's `--edit` arguments. Explicit Grok review uses
 `--deliver-review` in place of `--deliver`. Bit 2 in the frame's pending
 field requests another event after 150 ms of inactivity. Between input
 and screen the task can emit a length of 0xffffffff, followed by a u32
-header length, ASCII fields `verb slot thread token version index byte-count`
+header length, ASCII fields `verb slot thread token version index byte-count project`
 and the payload. The adapter returns `result phase token seconds
 count version selected running following draft-bytes queue-bytes live-bytes
-offer-bytes seconds-left` plus LF, any recovered draft, the selected queued
+offer-bytes seconds-left selected-file-count` plus LF, any recovered draft, the selected queued
 text, the live payload and the offer, in that order. The lengths count bytes. The host consumes these
 control records privately. Rebuild the task alongside the adapter.
 The read-only viewer keeps its original frame contract. An editor can

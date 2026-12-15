@@ -1,0 +1,456 @@
+"""Deliver queued attachments through disposable terminal sessions and offline children."""
+import json
+from pathlib import Path
+import signal
+from statistics import median
+import subprocess
+import sys
+from time import perf_counter_ns
+from types import SimpleNamespace
+
+import delivery_test as d
+import queue_test as q
+import transport
+from catalog_test import visible
+from compare import DOWN, END, ORACLE, QUIT
+from editor_test import ALL, identity, saved, terminal
+from files_test import FILES, child
+from forms.storage import decode, encode
+from forms.table import Table
+from launch_test import ENTER, ESC, replace
+from picked_test import OPEN, attach, copies
+from providers_test import setup_cli
+from pty_test import window
+
+REVIEW = b"Enter queue with files"
+
+
+def fixture(root, name, profile="Claude"):
+    store, private = d.fixture(root, name, profile, folder=name + "-project")
+    replace(store, "attachments", [])
+    folder = root / (name + "-project")
+    script = child(root)
+    code = script.read_text()
+    wait = """import time
+number = len(Path('seen').read_text().splitlines())
+for _ in range(3000):
+    if Path('finish-' + str(number)).exists():
+        break
+    time.sleep(.01)
+else:
+    raise AssertionError("Unreleased child")"""
+    script.write_text(code.replace('if Path("stall").exists():\n    import time\n    time.sleep(60)', wait))
+    def client(*ids):
+        return window(d.CLI, *d.args(store, private, *(ids or (62,)), child=script, profile=profile))
+    return store, private, folder, client
+
+
+def queue(w, folder, prompt, files, marker):
+    w.screen(prompt.encode() + OPEN, marker=b"Attach file")
+    for name, _, data, _ in files:
+        path = folder / name
+        path.write_bytes(data)
+        attach(w, name)
+        path.unlink()
+    w.screen(ESC, marker=b"^F Attached")
+    frame = visible(w.screen(d.SEND, marker=REVIEW))
+    assert "Review follow-up files" in frame and "Enter send with files" not in frame
+    return visible(w.screen(ENTER, marker=marker))
+
+
+def queued(private, store, row):
+    route = row[9]
+    assert len(route) == 131
+    return private / f"{identity(store)}.terminal.1.queued.62.{route[64:128]}.ktb"
+
+
+def compare(page, store, private, expected):
+    label, items, draft, selected = expected
+    assert label in page, (label, page[-350:])
+    assert saved(private, store).get(62, ("",))[-1] == draft
+    def names(path):
+        assert path.stat().st_mode & 0o777 == 0o600
+        return [r[3] for r in decode(path.read_bytes()).rows]
+    image = copies(store, private)
+    assert (names(image) if image.exists() else []) == selected
+    actual = [[r[-1], names(queued(private, store, r))] for r in q.pending(private)]
+    assert actual == items, actual
+
+
+def flow(root):
+    store, private, folder, client = fixture(root, "flow")
+    cases = [json.loads(line) for line in (ORACLE / "queued-files.out").read_text().splitlines()]
+    def check(page, index):
+        compare(page, store, private, cases[index])
+    with client() as w:
+        q.launch(w)
+        check(queue(w, folder, "same", FILES[:1], b"Queued 1/1"), 0)
+        check(queue(w, folder, "same", FILES[1:3], b"Queued 2/2"), 1)
+        check(visible(w.screen(q.EARLIER, marker=b"Queued 1/2")), 2)
+        w.screen(q.EDIT, marker=b"Save edit")
+        check(visible(w.screen(ALL + "edited π".encode() + d.SEND, marker=b"Paused 1/2")), 3)
+        q.finish(store, 1)
+        d.wait(w, b"Completed")
+        w.finish(0, QUIT)
+    with client(61, 62) as w:
+        check(visible(w.screen(marker=b"Paused 1/2")), 4)
+        w.screen(DOWN, marker=b"Paused 2/2")
+        check(visible(w.screen(ESC, marker=b"Draft recovered")), 5)
+        w.screen(q.TOGGLE, marker=b"Sending soon")
+        d.wait(w, b"Accepted")
+        assert len(list(private.glob("*.queued.*"))) == 0
+        assert copies(store, private).exists()
+        q.finish(store, 2)
+        d.wait(w, b"Completed")
+        w.screen(d.SEND, marker=b"Enter send with files")
+        w.screen(ENTER, marker=b"Sending in")
+        d.wait(w, b"Accepted")
+        q.finish(store, 3)
+        d.wait(w, b"Completed")
+        w.finish(0, QUIT)
+    assert not copies(store, private).exists()
+    d.command(store, "compact")
+    assert [r[11] for r in d.rows(store, "send_tickets")] == ["first", "edited π", "same"]
+    assert [(r[3], r[6]) for r in decode((store / "attachments.ktb").read_bytes()).rows] == [
+        (f[0], f[2]) for f in (FILES[1], FILES[2], FILES[0])]
+    print("queued files: six Rust states, identical prompts, reorder, amend, restart, withdraw and deliver")
+
+
+def missing(root):
+    store, private, folder, client = fixture(root, "dispute")
+    with client() as w:
+        q.launch(w)
+        queue(w, folder, "later", FILES[:1], b"Queued 1/1")
+        w.screen(q.TOGGLE, marker=b"Paused 1/1")
+        q.finish(store, 1)
+        d.wait(w, b"Completed")
+        row, = q.pending(private)
+        path = queued(private, store, row)
+        before = path.read_bytes()
+        w.screen(OPEN, marker=b"Attach file")
+        (folder / "private").write_bytes(b"my other draft")
+        attach(w, "private")
+        w.screen(ESC, marker=b"^F Attached")
+        w.screen(ESC, marker=b"Keep or clear")
+        assert [r[5:] for r in q.pending(private)] == [row[5:]]
+        w.screen(q.TOGGLE, marker=b"Sending soon")
+        path.write_bytes(before.replace(b"original", b"modified"))
+        d.wait(w, b"Blocked by change")
+        assert [r[5:] for r in q.pending(private)] == [row[5:]]
+        assert len(d.rows(store, "send_tickets")) == 1
+        w.screen(OPEN, marker=b"Attach file")
+        w.screen(b"\x04", marker=b"Enter remove")
+        w.screen(ENTER, marker=b"Attachment removed")
+        w.screen(ESC, marker=b"Paused 1/1")
+        w.screen(ESC, marker=b"Queued files unavailable")
+        path.write_bytes(before)
+        path.chmod(0o644)
+        w.screen(ESC, marker=b"Queued files unavailable")
+        path.unlink()
+        w.screen(ESC, marker=b"Queued files unavailable")
+        assert [r[5:] for r in q.pending(private)] == [row[5:]] and not copies(store, private).exists()
+        path.write_bytes(before)
+        path.chmod(0o600)
+        w.screen(ESC, marker=b"Draft recovered")
+        assert copies(store, private).read_bytes() == before and not path.exists()
+        w.finish(0, QUIT)
+    print("queued files: independent draft, changed bytes, bad modes, missing data and explicit withdrawal")
+
+
+def late(root):
+    store, private, folder, client = fixture(root, "late")
+    with client() as w:
+        q.launch(w)
+        w.screen(b"later" + OPEN, marker=b"Attach file")
+        (folder / "file").write_bytes(b"review")
+        attach(w, "file")
+        w.screen(ESC, marker=b"^F Attached")
+        w.screen(d.SEND, marker=REVIEW)
+        w.screen(d.paste(ENTER), marker=REVIEW)
+        w.screen(ENTER * 2, marker=REVIEW)
+        q.finish(store, 1)
+        for _ in range(35):
+            if not d.rows(store, "live_turns"):
+                break
+            d.wait(w, REVIEW)
+        else:
+            raise AssertionError("child did not complete")
+        for _ in range(3):
+            w.screen(END, marker=REVIEW)
+        w.screen(ENTER, marker=b"Delivery changed")
+        w.screen(d.SEND, marker=b"Enter send with files")
+        w.screen(ESC, marker=b"^F Attached")
+        assert not q.pending(private) and len(d.rows(store, "send_tickets")) == 1
+        assert saved(private, store)[62][-1] == "later" and copies(store, private).exists()
+        w.finish(0, QUIT)
+    print("queued files: completed parent during review never turns queue confirmation into a direct send")
+
+
+def lost(root):
+    store, private, folder, client = fixture(root, "ack")
+    module = d.CLI / "transport.py"
+    original = module.read_text()
+    module.write_text(original + """
+class Hidden(wire.Watch):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.hide = kwargs.get("picked")
+    def poll(self):
+        return "waiting" if self.hide else super().poll()
+wire.Watch = Hidden
+""")
+    try:
+        with client() as w:
+            q.launch(w)
+            queue(w, folder, "second", FILES[4:6], b"Queued 1/1")
+            path = queued(private, store, q.pending(private)[0])
+            w.screen(b"plain" + d.SEND + b"new", marker=b"Queued 2/2")
+            q.finish(store, 1)
+            d.wait(w, b"Sending soon")
+            d.wait(w, b"Starting")
+            q.finish(store, 2)
+            for _ in range(35):
+                if len(d.rows(store, "reply_turns")) == 2 and not d.rows(store, "live_turns"):
+                    break
+                d.wait(w, b"Starting")
+            else:
+                raise AssertionError("second child did not complete")
+            assert path.exists()
+            w.finish(128 + signal.SIGTERM, sig=signal.SIGTERM)
+    finally:
+        module.write_text(original)
+    d.command(store, "compact")
+    with client() as w:
+        w.screen(marker=b"Unconfirmed")
+        w.screen(q.TOGGLE + d.SEND, marker=b"Unconfirmed")
+        w.screen(d.CHECK, marker=b"Accepted, check history")
+        assert not path.exists() and q.prompts(private) == ["plain"]
+        q.finish(store, 3)
+        w.screen(q.TOGGLE, marker=b"Sending soon")
+        d.wait(w, b"Completed")
+        w.finish(0, QUIT)
+    assert saved(private, store)[62][-1] == "new"
+    assert [r[11] for r in d.rows(store, "send_tickets")] == ["first", "second", "plain"]
+    assert [len(json.loads(x)[1]) for x in (folder / "seen").read_text().splitlines()] == [0, 2, 0]
+    print("queued files: lost confirmation, compaction, restart, explicit reconciliation and plain successor")
+
+
+def absent(root):
+    store, private, folder, client = fixture(root, "absent")
+    module = d.CLI / "transport.py"
+    original = module.read_text()
+    module.write_text(original + """
+class Missing(wire.Watch):
+    def __init__(self, *args, **kwargs):
+        if kwargs.get("picked"):
+            raise OSError("offline")
+        super().__init__(*args, **kwargs)
+wire.Watch = Missing
+""")
+    try:
+        with client() as w:
+            q.launch(w)
+            queue(w, folder, "recover", FILES[:1], b"Queued 1/1")
+            row, = q.pending(private)
+            path = queued(private, store, row)
+            q.finish(store, 1)
+            d.wait(w, b"Sending soon")
+            d.wait(w, b"Unsent text saved for review")
+            assert q.prompts(private) == ["recover"] and path.exists()
+            w.finish(0, QUIT)
+    finally:
+        module.write_text(original)
+    with client() as w:
+        w.screen(marker=b"Paused 1/1  +1 file")
+        assert not copies(store, private).exists()
+        q.finish(store, 2)
+        w.screen(q.TOGGLE, marker=b"Sending soon")
+        d.wait(w, b"Completed")
+        w.finish(0, QUIT)
+    assert not path.exists() and len((folder / "seen").read_text().splitlines()) == 2
+    print("queued files: sealed absence restores the same paused prompt and bytes before explicit retry")
+
+
+def providers(root):
+    for profile in ("Codex", "Grok", "OpenCode"):
+        store, private, folder, client = fixture(root, "follow-" + profile, profile)
+        with client() as w:
+            q.launch(w)
+            queue(w, folder, "next", FILES[3:6], b"Queued 1/1")
+            q.finish(store, 2)
+            q.finish(store, 1)
+            d.wait(w, b"Sending soon")
+            d.wait(w, b"Completed")
+            assert not q.pending(private) and not list(private.glob("*.queued.*"))
+            w.finish(0, QUIT)
+        first, second = map(json.loads, (folder / "seen").read_text().splitlines())
+        assert not first[1]
+        assert [(f["name"], f["hex"]) for f in second[1]] == [(n, b.hex()) for n, _, b, _ in FILES[3:6]]
+        assert [r[11] for r in d.rows(store, "send_tickets")] == ["first", "next"]
+        print(f"queued files: offline {profile} next turn used the reviewed bytes")
+
+
+def host(root, name, size):
+    store, private = d.fixture(root, name)
+    private.mkdir(mode=0o700)
+    workspace = d.command(store, "workspace-id").decode().strip()
+    adapter = transport.Transport(store, private, workspace, "Claude", d.BIN / "terminal")
+    adapter.slot, adapter.thread, adapter.project = 1, 62, 3
+    adapter.picks = terminal.Picks(private, store, workspace)
+    source = root / (name + "-project") / "example"
+    source.write_bytes(b"q" * size)
+    image = adapter.picks.change(1, 62, 3, 0, bytes(64), b"example")
+    source.unlink()
+    reopen(adapter)
+    # An older unbound prompt keeps this queue paused, with no watcher.
+    for body in (b"older", b"same"):
+        pane = adapter.panes[62]
+        assert adapter.event(pane, "edit", key=pane.revision, data=body) == "edited"
+        if body == b"older":
+            pane = adapter.panes[62]
+            assert adapter.event(pane, "shelve", key=pane.revision, arg=pane.version) == "paused"
+    return adapter, image[12:76] + b"\x01"
+
+
+def reopen(adapter):
+    if adapter.controller:
+        adapter.controller.close()
+    adapter.controller = transport.wire.Controller(SimpleNamespace(args=adapter.args, slot=1),
+                                                   transport.wire.now_ms)
+    adapter.panes.clear()
+    assert adapter.request("bind", 0, 0, 0, b"") == "view"
+    assert adapter.request("inspect", 0, 0, 0, b"") == "view"
+    return adapter.panes[62]
+
+
+def interrupt(adapter, verb, after, data):
+    event = adapter.event
+    def fail(pane, op, **args):
+        assert op == verb
+        if after:
+            assert event(pane, op, **args) in ("queued", "withdrawn")
+        raise InterruptedError("lost reply")
+    adapter.event = fail
+    try:
+        pane = adapter.panes[62]
+        if verb == "withdraw":
+            adapter.withdraw_files(pane, pane.selected, pane.version)
+        else:
+            adapter.enqueue_files(pane, data)
+        raise AssertionError("missed transfer interruption")
+    except InterruptedError:
+        pass
+    finally:
+        adapter.event = event
+    return reopen(adapter)
+
+
+def transfers(root):
+    a, data = host(root, "transfers", 17)
+    source = a.picks.path(1, 62)
+    target = a.picks.queued(1, 62, data[:64])
+    before = source.read_bytes()
+    try:
+        for op, after, queued_owner in (("queue-files", False, False), ("queue-files", True, True),
+                                        ("withdraw", False, True), ("withdraw", True, False)):
+            if op == "withdraw":
+                p = a.panes[62]
+                assert a.event(p, "select", key=p.version, arg=1) == "moved"
+            pane = interrupt(a, op, after, data)
+            assert not pane.running and pane.count == 1 + int(queued_owner)
+            assert source.exists() != queued_owner and target.exists() == queued_owner
+            assert (target if queued_owner else source).read_bytes() == before
+            if queued_owner:
+                assert pane.queue[1].text == "same" and pane.queue[1].selection == data[:64]
+                assert not pane.draft.text
+            else:
+                assert pane.draft.text == "same"
+    finally:
+        a.close()
+    print("queued files: lost responses on both sides of enqueue and withdrawal, one owner after restart")
+
+
+def malformed(root):
+    a, data = host(root, "malformed", 13)
+    try:
+        p = a.panes[62]
+        binding = a.controller.handles(p, a.destination(data[:64]))
+        for body in (b"", data[:-1], data+b"x", b"g"+data[1:], data[:64]+b"\0", data[:64]+b"e"):
+            answer = a.event(p, "queue-files", key=p.token, arg=p.revision, data=body, **binding)
+            assert answer == "invalid" and a.panes[62].count == 1, answer
+        assert a.enqueue_files(p, data) == "queued"
+        p = a.panes[62]
+        assert a.event(p, "discard", key=p.version, arg=1) == "invalid"
+        assert a.event(p, "queue-files", key=p.token, arg=p.revision, data=data, **binding) == "duplicate"
+    finally:
+        a.close()
+    private, workspace, mode = a.args
+    path = private / f"send.{workspace}.terminal.1.ktb"
+    original = path.read_bytes()
+    table = decode(original)
+    last = list(table.rows[-1])
+    route = last[9]
+    rows = []
+    for value in (route[:-1], route+"1", route[:64]+"!"+route[65:], route[:-3]+"101",
+                  route[:-3]+"000", route[:-3]+"1x1", "!"+route[1:]):
+        row = list(last)
+        row[9] = value
+        rows.append((*table.rows[:-1], tuple(row)))
+    last[8] += 1
+    rows.append((*table.rows, tuple(last)))
+    for changed in rows:
+        image = encode(Table(table.columns, changed))
+        path.write_bytes(image)
+        task = subprocess.run([d.BIN/"durable", private, workspace, mode, "1", "bound"], input=b"",
+                              capture_output=True, timeout=5)
+        assert task.returncode == 2 and not task.stdout and path.read_bytes() == image, task
+    path.write_bytes(original)
+    assert reopen(a).queue[1].selection == data[:64]
+    a.close()
+    print("queued files: invalid count, digest, duplicate, discard and eight damaged recovery records refused")
+
+
+def measure(root):
+    for size in (0, 4096, 1048576):
+        a, data = host(root, "timing-" + str(size), size)
+        samples = dict(enqueue=[], reopen=[], withdraw=[])
+        try:
+            for index in range(11):
+                start = perf_counter_ns()
+                assert a.enqueue_files(a.panes[62], data) == "queued"
+                published = perf_counter_ns()
+                p = reopen(a)
+                loaded = perf_counter_ns()
+                assert p.queue[1].selection == data[:64] and not p.running
+                assert a.event(p, "select", key=p.version, arg=1) == "moved"
+                selected = a.panes[62]
+                then = perf_counter_ns()
+                assert a.withdraw_files(selected, 1, selected.version) == "withdrawn"
+                end = perf_counter_ns()
+                assert a.panes[62].draft.text == "same"
+                if index >= 2:
+                    samples["enqueue"].append((published - start) / 1e6)
+                    samples["reopen"].append((loaded - published) / 1e6)
+                    samples["withdraw"].append((end - then) / 1e6)
+        finally:
+            a.close()
+        for key, values in samples.items():
+            print(size, key, "ms", *(round(x, 3) for x in (min(values), median(values), max(values))))
+
+
+def main(work):
+    d.BIN = work / ".build"
+    terminal.TASK = d.BIN / "terminal"
+    root = work / "queued-files"
+    root.mkdir()
+    setup_cli(root)
+    transport.wire.BIN = d.BIN
+    if sys.argv[2:] == ["--measure"]:
+        return measure(root)
+    for case in (transfers, malformed, flow, missing, late, lost, absent, providers):
+        if len(sys.argv) == 2 or case.__name__ in sys.argv[2:]:
+            case(root)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).absolute())

@@ -17,7 +17,11 @@
 
   proc picked_open() {
     if editing==0 || rw_args==0 || pane_count==0 || blocked==1 { return 0; }
-    if job_phase[active]!=0 || queue_n[active]!=0 || delivery[active]==5 { notice=7; return 0; }
+    if job_phase[active]==4 || delivery[active]==5 || delivery[active]==4 ||
+       (job_phase[active]>0 && job_phase[active]<4 && following[active]==0) {
+      notice=7; return 0;
+    }
+    if sending==1 && delivery[active]==1 && following[active]==1 { pause_queue(active); }
     preserve();
     if blocked==1 { return 0; }
     if picked_present(active)==0 {

@@ -47,6 +47,10 @@ task {
   words destination[48];
   words previous[48];
   words awaiting[48];
+  # Keep the ordered selection with the row through swaps and retries.
+  # Its immutable KTB1 image lives in the private terminal directory.
+  words attachment_n[48];
+  buf attachment_id[3072];
 
   proc offset(r) { return r*262145; }
 
@@ -68,6 +72,8 @@ task {
     destination[dst]=destination[src];
     previous[dst]=previous[src];
     awaiting[dst]=awaiting[src];
+    attachment_n[dst]=attachment_n[src];
+    copybytes(attachment_id,dst*64,attachment_id,src*64,64);
     return 0;
   }
 
@@ -77,6 +83,7 @@ task {
     destination[base]=0;
     previous[base]=0;
     awaiting[base]=0;
+    attachment_n[base]=0;
     return 0;
   }
 
@@ -113,6 +120,7 @@ task {
     following[p]=0;
     stopping[p]=0;
     length[base+1]=0;
+    attachment_n[base+1]=0;
     destination[base+1]=0;
     previous[base+1]=0;
     return 0;
@@ -142,7 +150,9 @@ task {
   proc recover(unsent) {
     if queued_timer()==1 { pause(); return idle(); }
     if terminal==1 && phase[p]<4 { return idle(); }
-    if length[base]>0 || (terminal==0 && unsent==1 && following[p]==1) {
+    # An unaccepted queued file set must remain bound to its original
+    # prompt, even when the live editor happens to be empty.
+    if attachment_n[base+1]>0 || length[base]>0 || (terminal==0 && unsent==1 && following[p]==1) {
       var bound=following[p];
       if terminal==1 { bound=1; }
       put_back(bound);
@@ -342,7 +352,7 @@ task {
     }
     if phase[p]<4 {
       if is(header,verb,"cancel") || is(header,verb,"failed") {
-        if queued_timer()==1 && is(header,verb,"cancel") && length[base]==0 {
+        if queued_timer()==1 && is(header,verb,"cancel") && length[base]==0 && attachment_n[base+2]==0 {
           copy_row(base,base+2);
           draft_changed();
           remove(0);
@@ -525,7 +535,14 @@ task {
 
   proc row(r) {
     let n=putnum(response,0,destination[r]);
-    emit(number_field(number_field(n,previous[r]),length[r]));
+    var end=number_field(number_field(n,previous[r]),length[r]);
+    if attachment_n[r]>0 {
+      end=number_field(end,attachment_n[r]);
+      response[end]=32;
+      copybytes(response,end+1,attachment_id,r*64,64);
+      end=end+65;
+    }
+    emit(end);
     write(1,body,offset(r),length[r]);
     return 0;
   }

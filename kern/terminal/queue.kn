@@ -15,12 +15,13 @@
   }
 
   proc withdraw(p) {
-    if sizes[p]>0 {
+    if sizes[p]>0 || picked_present(p)==1 {
       pause_queue(p);
       notice=10;
       return 0;
     }
     queue_step(p,put(wire,0,"withdraw"),queue_index[p]);
+    if is(wire,result_n,"target") { pause_queue(p); notice=47; return 0; }
     if !is(wire,result_n,"withdrawn") { notice=9; return 0; }
     return restore_job(p);
   }

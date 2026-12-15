@@ -345,6 +345,7 @@
     copy_origin[p]=copy_origin[p+1];
     branch_origin[p]=branch_origin[p+1];
     cleared_origin[p]=cleared_origin[p+1];
+    queue_files[p]=queue_files[p+1];
     queue_n[p]=queue_n[p+1]; queue_version[p]=queue_version[p+1];
     queue_index[p]=queue_index[p+1]; queue_run[p]=queue_run[p+1];
     following[p]=following[p+1]; preview_n[p]=preview_n[p+1];

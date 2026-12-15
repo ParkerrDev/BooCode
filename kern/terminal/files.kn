@@ -29,7 +29,10 @@
     if screen_w<56 || screen_h<9 {
       return clipped(0,put(page_text,0,"Resize to 56x9 or Esc to cancel"),screen_w-1);
     }
-    if picked_review==1 { used=put(frame,used,"Review attached files"); }
+    if picked_review==1 {
+      if picked_follow==1 { used=put(frame,used,"Review follow-up files"); }
+      else { used=put(frame,used,"Review attached files"); }
+    }
     else { used=put(frame,used,"Review archived files"); }
     move_to(0,1,2);
     page_n=putnum(page_text,put(page_text,0,"Thread "),ids[active]);
@@ -53,7 +56,10 @@
     } else { file_rows(); }
     review_rows(3);
     if review_end!=review_total { used=put(frame,used,"PgDn or End to review the rest   Esc back"); }
-    else { used=put(frame,used,"Enter send with files   Esc back"); }
+    else {
+      if picked_review==1 && picked_follow==1 { used=put(frame,used,"Enter queue with files   Esc back"); }
+      else { used=put(frame,used,"Enter send with files   Esc back"); }
+    }
     return 0;
   }
 

@@ -27,6 +27,7 @@ task {
   var picked_drop;
   var picked_notice;
   var picked_review;
+  var picked_follow;
   var provider_n;
   buf provider_name[16];
   words delivery[4];
@@ -36,6 +37,7 @@ task {
   var refresh_needed;
   var result_n;
   words queue_n[4];
+  words queue_files[4];
   words queue_version[4];
   words queue_index[4];
   words queue_run[4];

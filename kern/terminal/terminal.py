@@ -67,6 +67,22 @@ class Picks:
     def path(self, slot, thread):
         return self.private / f"{self.workspace}.terminal.{slot}.files.{thread}.ktb"
 
+    def queued(self, slot, thread, selection):
+        if not re.fullmatch(rb"[0-9a-f]{64}", selection):
+            raise ValueError("Invalid queue selection")
+        return self.private / f"{self.workspace}.terminal.{slot}.queued.{thread}.{selection.decode()}.ktb"
+
+    def verify(self, slot, thread, project, selection, count, image, *, accepted=False):
+        # Verify the actual stored bytes with the native reader. The name
+        # alone is never evidence of the contents or of a matching scope.
+        cmd = [TASK.with_name("store"), self.store, "pick-files", str(thread), str(project),
+               str(slot), self.workspace]
+        query = pack("<III", len(image), 0, 0) + bytes(64) + image
+        out = subprocess.run(cmd, input=query, capture_output=True, check=True, timeout=15).stdout
+        if (len(out) < 76 or out[12:76] != selection
+                or unpack("<III", out[:12]) != (count, len(out), int(accepted))):
+            raise ValueError("Queued file selection changed")
+
     @staticmethod
     def read(path, private=False):
         before = path.lstat()

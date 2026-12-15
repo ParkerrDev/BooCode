@@ -62,20 +62,90 @@ class Transport:
             if self.controller:
                 self.controller.close()
 
-    def destination(self, claim=b""):
+    def destination(self, claim=b"", image=None):
         if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
             raise ValueError("Executable unavailable")
         verb = "send-files" if claim else "send-target"
         if len(claim) == 64:
-            path = self.picks.path(self.slot, self.thread)
-            image = self.picks.read(path, True)
-            self.pick_images[self.thread] = image
+            if image is None:
+                image = self.picks.read(self.picks.path(self.slot, self.thread), True)
+                self.pick_images[self.thread] = image
             verb, claim = "send-picked", bytes([self.slot]) + claim + image
         data = wire.store(self.store, verb, self.thread, self.provider, data=claim)
         row = TARGET.fullmatch(data)
         if not row or row[1].decode() != self.args[1]:
             raise ValueError("Workspace or target changed")
         return SimpleNamespace(route=row[2].decode(), predecessor=row[3].decode() if row[3] else None)
+
+    def enqueue_files(self, pane, data):
+        if len(data) != 65 or not 1 <= data[64] <= 100 or pane.count >= 8:
+            return "invalid"
+        selection = data[:64]
+        if any(row.selection == selection for row in pane.queue):
+            return "duplicate"
+        source = self.picks.path(self.slot, self.thread)
+        try:
+            target = self.picks.queued(self.slot, self.thread, selection)
+            image = self.picks.read(source, True)
+            self.picks.verify(self.slot, self.thread, self.project, selection, data[64], image)
+            destination = self.destination(selection, image)
+            # Publish the immutable copy before its durable queue reference.
+            if os.path.lexists(target):
+                if self.picks.read(target, True) != image:
+                    return "target"
+            else:
+                self.picks.publish(target, b"", image)
+        except wire.ERRORS:
+            return "target"
+        result = self.event(pane, "queue-files", key=pane.token, arg=pane.revision,
+                            data=data, **self.controller.handles(pane, destination))
+        discard = source if result == "queued" else target
+        self.picks.publish(discard, image, b"")
+        return result
+
+    def queued_image(self, entry, *, accepted=False):
+        path = self.picks.queued(self.slot, self.thread, entry.selection)
+        image = self.picks.read(path, True)
+        self.picks.verify(self.slot, self.thread, self.project, entry.selection, entry.files,
+                          image, accepted=accepted)
+        return path, image
+
+    def withdraw_files(self, pane, index, version):
+        if index != pane.selected or version != pane.version or pane.draft.text:
+            return "stale"
+        source = self.picks.path(self.slot, self.thread)
+        if os.path.lexists(source):
+            return "occupied"
+        try:
+            path, image = self.queued_image(pane.queue[index])
+            self.picks.publish(source, b"", image)
+        except wire.ERRORS:
+            return "target"
+        result = self.event(pane, "withdraw", key=version, arg=index)
+        self.picks.publish(path if result == "withdrawn" else source, image, b"")
+        return result
+
+    def recover_files(self, pane):
+        # A crash during a transfer can leave both private names. The
+        # checkpoint decides ownership. Preserve an unrelated newer draft.
+        path = self.picks.path(self.slot, self.thread)
+        if not os.path.lexists(path):
+            return
+        try:
+            view = self.picks.change(self.slot, self.thread, self.project, 0, bytes(64), b"")
+            selection = view[12:76]
+            target = self.picks.queued(self.slot, self.thread, selection)
+            if not os.path.lexists(target):
+                return
+            image = self.picks.read(target, True)
+            if self.picks.read(path, True) != image:
+                return
+            # Before an enqueue commits or after a withdrawal commits,
+            # only the draft owns the set. In between, only the queue does.
+            owned = any(item.selection == selection for item in (*pane.queue, pane.job))
+            self.picks.publish(path if owned else target, image, b"")
+        except wire.ERRORS:
+            return
 
     def event(self, pane, verb, **kwargs):
         result, self.panes[self.thread] = self.controller.event(pane, verb, **kwargs)
@@ -90,7 +160,15 @@ class Transport:
         if len(proof) != 160 or (watch and proof[64:96] != watch.turn.encode()):
             return "uncertain"
         result = self.event(pane, "settle", key=pane.token, data=proof)
-        if result == "active" and self.thread in self.pick_images:
+        if pane.job.files:
+            self.pick_images.pop(self.thread, None)
+            if result in ("active", "reconciled"):
+                try:
+                    path, image = self.queued_image(pane.job, accepted=True)
+                    self.picks.publish(path, image, b"")
+                except wire.ERRORS:
+                    pass  # Preserve a changed or unverified private copy.
+        elif result == "active" and self.thread in self.pick_images:
             # Never delete later typing or a replacement selection on recovery.
             before = self.pick_images.pop(self.thread)
             try:
@@ -184,11 +262,17 @@ class Transport:
             if thread not in pipe.threads and 0 not in pipe.threads:
                 return "full"
             self.panes[thread] = pipe.bind(thread)
+            if verb == "inspect":
+                self.recover_files(self.panes[thread])
             return "view"
         pane = self.panes[thread]
         if pane.token != key:
             raise ValueError("Stale send event")
         watch = self.watches.get(thread)
+        if verb == "queue-picked":
+            return self.enqueue_files(pane, data)
+        if verb == "withdraw" and index < pane.count and pane.queue[index].files:
+            return self.withdraw_files(pane, index, version)
         if verb in ("start-files", "start-picked"):
             expected = 64 if verb == "start-picked" else 96
             if pane.phase != wire.Phase.IDLE or pane.count or len(data) != expected:
@@ -260,7 +344,19 @@ class Transport:
             kwargs.update(key=pane.revision, data=data)
         if verb in ("start", "release"):
             try:
-                destination = self.destination(self.file_claims.get(thread, b""))
+                if verb == "release" and pane.following:
+                    entry = pane.queue[0]
+                    self.file_claims.pop(thread, None)
+                    self.pick_images.pop(thread, None)
+                    if entry.files:
+                        _, image = self.queued_image(entry)
+                        destination = self.destination(entry.selection, image)
+                        self.file_claims[thread] = entry.selection
+                        self.pick_images[thread] = image
+                    else:
+                        destination = self.destination()
+                else:
+                    destination = self.destination(self.file_claims.get(thread, b""))
             except wire.ERRORS:
                 return "target"
             kwargs.update(pipe.handles(pane, destination))
@@ -273,7 +369,8 @@ class Transport:
 
     def relay(self, task, length):
         header = wire.exact(task, length, 384)
-        verb, slot, thread, key, version, index, n = header.split()
+        verb, slot, thread, key, version, index, n, project = header.split()
+        self.project = int(project)
         slot, self.thread, key, n = map(int, (slot, thread, key, n))
         if not 1 <= slot <= 16 or self.thread <= 0 or (self.slot and slot != self.slot):
             raise ValueError("Invalid terminal send scope")
@@ -293,7 +390,8 @@ class Transport:
         offer, seconds = self.offer(pane)
         if self.thread not in self.watches:
             self.positions.pop(self.thread, None)
-        fields = (result, *state, len(text), len(preview), len(live), len(offer), seconds)
+        files = pane.queue[pane.selected].files if pane and pane.count else 0
+        fields = (result, *state, len(text), len(preview), len(live), len(offer), seconds, files)
         response = " ".join(map(str, fields)) + "\n"
         task.stdin.write(response.encode("ascii") + text + preview + live + offer)
         task.stdin.flush()

@@ -115,7 +115,18 @@
     num(6,r,identity[i]);
     num(7,r,kind);
     num(8,r,index);
-    identity_cell(9,r,destination[src]*bound);
+    # Only a bound terminal follow-up extends its route cell. Keep bare
+    # routes byte compatible. Older readers refuse the longer field.
+    if bound==1 && attachment_n[src]>0 {
+      let at=arena_used;
+      copybytes(arena,at,digests,destination[src]*64,64);
+      copybytes(arena,at+64,attachment_id,src*64,64);
+      let files_n=attachment_n[src];
+      arena[at+128]=48+files_n/100;
+      arena[at+129]=48+(files_n/10)%10;
+      arena[at+130]=48+files_n%10;
+      string_cell(9,r,131);
+    } else { identity_cell(9,r,destination[src]*bound); }
     identity_cell(10,r,previous[src]*bound);
     var n=0;
     var follow=0;
@@ -221,7 +232,33 @@
     copybytes(body,offset(dst),arena,value(14,r),n);
     length[dst]=n;
     if kind!=1 && (classify(dst)==0 || classify(dst)==2) { fail("send: invalid queued text"); }
-    let dest=intern(value(9,r),cell_n(9,r));
+    var route_n=cell_n(9,r);
+    if route_n==131 {
+      let at=value(9,r)+64;
+      if terminal!=1 || bound_mode!=1 || value(0,r)!=2 || kind==1 ||
+         (kind==2 && value(12,r)!=1) || valid_hex(at,64)==0 {
+        fail("send: invalid attachment binding");
+      }
+      var total_=0;
+      var i=64;
+      while i<67 {
+        if arena[at+i]<48 || arena[at+i]>57 { fail("send: invalid file count"); }
+        total_=total_*10+arena[at+i]-48;
+        i=i+1;
+      }
+      if total_<1 || total_>100 { fail("send: invalid file count"); }
+      i=0;
+      while i<dst {
+        if attachment_n[i]>0 && cmpbytes(attachment_id,i*64,arena,at,64)==0 {
+          fail("send: repeated attachment binding");
+        }
+        i=i+1;
+      }
+      attachment_n[dst]=total_;
+      copybytes(attachment_id,dst*64,arena,at,64);
+      route_n=64;
+    }
+    let dest=intern(value(9,r),route_n);
     let pred=intern(value(10,r),cell_n(10,r));
     if dest<0 || pred<0 || (dest==0 && pred!=0) || (kind==1 && dest!=0) || (kind==2 && dest==0) {
       fail("send: invalid saved target");

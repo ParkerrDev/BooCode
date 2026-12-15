@@ -113,6 +113,33 @@
     return put(response,0,"paused");
   }
 
+  # Attach only to the row actually admitted by start. The draft remains
+  # ordinary text on refusal. No authorization is carried across restart.
+  proc queue_files() {
+    if bound_mode!=1 || terminal!=1 || route<1 || route>digest_count || after>digest_count ||
+       size!=65 || incoming[64]<1 || incoming[64]>100 || phase[p]==4 ||
+       (phase[p]==0 && count[p]==0) || (phase[p]<4 && phase[p]>0 && following[p]==0) {
+      return put(response,0,"invalid");
+    }
+    copybytes(arena,0,incoming,0,64);
+    if valid_hex(0,64)==0 { return put(response,0,"invalid"); }
+    var i=0;
+    while i<count[p] {
+      let r=base+2+i;
+      if attachment_n[r]>0 && cmpbytes(attachment_id,r*64,incoming,0,64)==0 {
+        return put(response,0,"duplicate");
+      }
+      i=i+1;
+    }
+    let result=start(0);
+    if is(response,result,"queued") {
+      let dst=base+1+count[p];
+      attachment_n[dst]=incoming[64];
+      copybytes(attachment_id,dst*64,incoming,0,64);
+    }
+    return result;
+  }
+
   proc durable_event() {
     if now<clock_ms { return put(response,0,"clock"); }
     clock_ms=now;
@@ -136,9 +163,10 @@
     if unresolved[p]==1 && !is(header,verb,"view") && !is(header,verb,"edit") {
       return put(response,0,"uncertain");
     }
+    if is(header,verb,"queue-files") { return queue_files(); }
     if is(header,verb,"discard") {
       if key!=version[p] || arg1>=count[p] { return put(response,0,"stale"); }
-      if size!=0 || gate[p]!=0 { return put(response,0,"invalid"); }
+      if size!=0 || gate[p]!=0 || attachment_n[base+2+arg1]!=0 { return put(response,0,"invalid"); }
       if queued_timer()==1 { idle(); }
       remove(arg1);
       pause();

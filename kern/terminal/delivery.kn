@@ -1,14 +1,14 @@
 # Only --deliver may ask the POSIX adapter for a controller or watcher.
   # A status word and the native view accompany every synchronous reply.
   proc request_job(p,n,amount,version,index) {
-    let attaching=is(wire,n,"start-files") || is(wire,n,"start-picked");
+    let attaching=is(wire,n,"start-files") || is(wire,n,"start-picked") || is(wire,n,"queue-picked");
     let deciding=is(wire,n,"allow-once") || is(wire,n,"deny");
     wire_n=n;
     append_number(slot_id);
     append_number(ids[p]);
     append_number(job_key[p]);
     append_number(version); append_number(index);
-    append_number(amount);
+    append_number(amount); append_number(projects[p]);
     store32(frame,0,4294967295);
     store32(frame,4,wire_n);
     write(1,frame,0,8);
@@ -26,6 +26,10 @@
     let live_n=token();
     let request_n=token();
     let seconds=token();
+    queue_files[p]=token();
+    if queue_files[p]<0 || queue_files[p]>100 || (queue_n[p]==0 && queue_files[p]>0) {
+      fail("terminal: invalid queued attachment count");
+    }
     if request_n<0 || request_n>len(offer_input) || seconds<0 { fail("terminal: invalid review length"); }
     if live_n<0 || live_n>len(preview_input) { fail("terminal: invalid preview length"); }
     if job_phase[p]<0 || job_phase[p]>5 || job_key[p]<0 || remains[p]<0 ||
@@ -113,6 +117,7 @@
   proc inspect_job(p) {
     clear_live(p);
     delivery[p]=0; job_key[p]=0; job_phase[p]=0;
+    queue_files[p]=0;
     queue_n[p]=0; queue_run[p]=0; following[p]=0; preview_n[p]=0; queue_version[p]=0;
     if sending==0 || parents[p]!=0 { return 0; }
     action(p,put(wire,0,"inspect"));
@@ -131,7 +136,7 @@
     return retire(p,status);
   }
 
-  proc queue_draft(p) {
+  proc queue_draft(p,attached) {
     # Stage in the durable controller before clearing the private editor.
     # On refusal, restore that editor before retiring the staged copy.
     let n=sizes[p];
@@ -141,7 +146,12 @@
     if !is(wire,result_n,"edited") { notice=8; return 0; }
     reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
     dirty=1; preserve();
-    if blocked==0 { action(p,put(wire,0,"start")); }
+    if blocked==0 {
+      if attached==1 {
+        file_token[64]=picked_count;
+        relay(p,put(wire,0,"queue-picked"),65);
+      } else { action(p,put(wire,0,"start")); }
+    }
     if blocked==0 && is(wire,result_n,"queued") { return 0; }
     sizes[p]=n; marks[p]=a; carets[p]=b;
     dirty=1; preserve();
@@ -165,13 +175,15 @@
       return 0;
     }
     if sizes[p]==0 { delivery[p]=16; return 0; }
+    var follow=0;
+    if job_phase[p]>=4 || queue_n[p]>0 || following[p]==1 { follow=1; }
     if approved==2 || picked_present(p)==1 {
-      if job_phase[p]!=0 || queue_n[p]>0 || following[p]==1 { notice=7; return 0; }
+      if job_phase[p]==4 || (approved==2 && picked_follow!=follow) { notice=46; return 0; }
       if file_receipt!= -1 || approved==1 || picked_query(0,0)==0 || picked_count<1 ||
          load32(picked_data,8)!=0 { notice=44; return 0; }
       if approved==0 {
         copybytes(file_token,0,picked_data,12,64);
-        picked_review=1; review_width=0; review_height=0; picking=6;
+        picked_follow=follow; picked_review=1; review_width=0; review_height=0; picking=6;
         return 0;
       }
       if cmpbytes(file_token,0,picked_data,12,64)!=0 { notice=44; return 0; }
@@ -187,8 +199,9 @@
         return 0;
       }
     }
-    if job_phase[p]>=4 || queue_n[p]>0 || following[p]==1 {
-      return queue_draft(p);
+    if follow==1 {
+      if approved==2 { return queue_draft(p,1); }
+      return queue_draft(p,0);
     }
     action(p,put(wire,0,"bind"));
     if !is(wire,result_n,"view") || queue_n[p]!=0 || job_phase[p]!=0 || shadow_n>0 {
@@ -214,7 +227,10 @@
   # Settle a probe only. A receipt is the sole authority for acceptance.
   proc resolve_job(p,live) {
     action(p,put(wire,0,"resolve"));
-    if is(wire,result_n,"recovered") { return restore_job(p); }
+    if is(wire,result_n,"recovered") {
+      if shadow_n==0 && queue_n[p]>0 { delivery[p]=17; return 0; }
+      return restore_job(p);
+    }
     if is(wire,result_n,"active") {
       if live==1 {
         if delivery[p]!=4 { delivery[p]=3; }

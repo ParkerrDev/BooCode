@@ -51,6 +51,8 @@ class Entry:
     route: int
     predecessor: int
     text: str = field(repr=False)
+    files: int = 0
+    selection: bytes = field(default=b"", repr=False)
 
 
 @dataclass(frozen=True)
@@ -109,8 +111,14 @@ def exact(task, n, limit):
 
 
 def entry(task):
-    route, previous, n = map(int, line(task))
-    return Entry(route, previous, exact(task, n, 262145).decode())
+    row = line(task)
+    route, previous, n = map(int, row[:3])
+    files, selection = 0, b""
+    if len(row) != 3:
+        if len(row) != 5 or not route or not 1 <= int(row[3]) <= 100 or not re.fullmatch(HASH, row[4]):
+            raise ValueError("Invalid queue selection.")
+        files, selection = int(row[3]), row[4]
+    return Entry(route, previous, exact(task, n, 262145).decode(), files, selection)
 
 
 class Controller:
