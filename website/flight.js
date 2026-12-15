@@ -46,27 +46,6 @@ function bindPortrait() {
   const demo = document.querySelector('#try')
   const compact = matchMedia('(max-width:740px)')
   let lens, pending = 0, motion, previous
-  let blinkAt = 0, blinkTimer = 0
-
-  function blink(now, resting) {
-    if (!resting || document.hidden) {
-      clearTimeout(blinkTimer)
-      blinkTimer = blinkAt = 0
-      return 0
-    }
-    if (blinkAt && now - blinkAt >= 185) blinkAt = 0
-    if (!blinkAt && !blinkTimer) {
-      blinkTimer = setTimeout(() => {
-        blinkTimer = 0
-        blinkAt = performance.now()
-        requestRender()
-      }, 2800 + Math.random() * 4200)
-    }
-    if (!blinkAt) return 0
-    const age = now - blinkAt
-    requestRender()
-    return ramp(0, 64, age) * (1 - ramp(82, 185, age))
-  }
 
   function render(now) {
     pending = 0
@@ -82,9 +61,8 @@ function bindPortrait() {
     const target = !active ? 0 : Math.max(0, Math.min(1, (start - rect.top) / distance))
     const snap = !active || rect.bottom <= 0 || rect.top >= innerHeight
     const t = motion(now, target, snap)
-    if (t === previous && !blinkAt && (t > 0 || !compact.matches)) return
+    if (t === previous && (t > 0 || !compact.matches)) return
     previous = t
-    const lids = blink(now, active && t === 0 && box.bottom > top && box.top < innerHeight)
     intro.style.setProperty('--copy', 1 - ramp(.16, .30, t))
     demo.style.setProperty('--copy', active ? ramp(.885, .97, t) : 1)
     intro.style.pointerEvents = t >= .30 ? 'none' : ''
@@ -107,12 +85,11 @@ function bindPortrait() {
       canvas.style.height = height + 'px'
       canvas.style.transform = `translate(${-box.left}px,${top - box.top}px)`
       canvas.style.opacity = 1 - ramp(.68, .88, t)
-      lens(t, width, height, eyeX, eyeY, frame.scale, pose, lids)
+      lens(t, width, height, eyeX, eyeY, frame.scale, pose)
     }
 
     // The river first appears as a reflection inside the dark pupil.
     // Keep it centered on the eye until the view opens across the screen.
-    plumage.style.setProperty('--leaves', 1 - ramp(.04, .31, t))
     const alpha = ramp(.53, .735, t)
     const enter = ramp(.57, .80, t)
     const settle = ramp(.79, .985, t)

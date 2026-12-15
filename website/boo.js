@@ -1,31 +1,30 @@
 'use strict'
 
-// Right, down and forward basis vectors for the neck joint and shoulders.
-function orientation(yaw, pitch, roll) {
-  const a = Math.sin(yaw), b = Math.cos(yaw), c = Math.sin(pitch)
-  const d = Math.cos(pitch), e = Math.sin(roll), f = Math.cos(roll)
-  return [f*b+e*c*a, e*b-f*c*a, d*a, -e*d, f*d, c, -f*a+e*c*b, -e*a-f*c*b, d*b]
-}
-
-function poseBoo(yaw, pitch, roll, body) {
-  const head = orientation(yaw, pitch, roll)
-  const shoulders = orientation(body, 0, roll)
+// The two adjacent source cameras share one 3D point. Interpolate only
+// the calibration residual, then rotate that point around the neck.
+function referencePose(view, tilt = 0, orbit = 0) {
+  const index = Math.min(Math.floor(view), BooModel.views.length - 2)
+  const a = BooModel.views[index], b = BooModel.views[index+1]
+  const f = view - index
+  const yaw = a.yaw + (b.yaw-a.yaw)*f + orbit
+  const center = a.eye.map((v,i) => v+(b.eye[i]-v)*f)
   const [x,y,z] = BooModel.pupil
-  const focus = [0,1,2].map(i => head[i]*x + head[i+3]*(y-232) + head[i+6]*z)
-  return {head, shoulders, focus}
+  const focus = [x*Math.cos(yaw)-z*Math.sin(yaw), y-232, x*Math.sin(yaw)+z*Math.cos(yaw)]
+  const pivot = angle => x*Math.cos(angle)-z*Math.sin(angle)
+  const shift = focus[0] - pivot(a.yaw)*(1-f) - pivot(b.yaw)*f
+  // Only the source cameras have samples of the studio at the fringes.
+  // Fade them over the first two pixels of travel to avoid a second outline.
+  const fringe = 1-ramp(0,.03,Math.min(f,1-f)+orbit)
+  return {index, a, b, f, yaw, orbit, center, shift, focus, tilt, fringe, macroMix:0}
 }
 
 function cameraPose(t) {
   const turn = ramp(.005, .255, t)
-  const orbit = ramp(.276, .465, t)
+  const orbit = ramp(.385, .51, t)
   const tilt = -.092 * Math.sin(turn * Math.PI) + .045 * ramp(.18, .35, t) - .15 * ramp(.38, .69, t)
-  const yaw = Math.PI / 2 + (.49 - Math.PI / 2)*turn*(1.45-.45*turn)
-  const pitch = -.066 * turn * (1-orbit)
-  const camera = (BooModel.gaze - .49)*orbit
-  const pose = poseBoo(yaw + camera, pitch, tilt, camera)
+  const pose = referencePose(turn*2, tilt, (BooModel.gaze-BooModel.views[2].yaw)*orbit)
   pose.turn = turn
-  pose.tilt = tilt
-  pose.macroMix = ramp(.24, .335, t)
+  pose.macroMix = ramp(.255, .355, t)
   return pose
 }
 
@@ -49,110 +48,94 @@ const plumageVertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
-layout(location=2) in vec2 uv;
-layout(location=3) in float joint;
-layout(location=4) in float layer;
-layout(location=5) in vec2 local;
-layout(location=6) in float shade;
-layout(location=7) in vec3 front;
-uniform mat3 head, shoulders;
-uniform vec3 focus;
-uniform vec2 offset, extent;
-uniform float scale, distanceToEye;
+layout(location=2) in float joint;
+layout(location=3) in float layer;
+layout(location=4) in vec2 viewA;
+layout(location=5) in vec2 viewB;
+uniform vec2 center, offset, extent, roll;
+uniform vec4 angles;
+uniform float scale, fraction, shift;
 out vec3 n;
-out vec2 tex, q;
-out vec3 fill;
-out float value, height;
+out vec2 deltaA, deltaB;
 flat out int part;
 void main() {
-  mat3 rotation = shoulders * (1. - joint) + head * joint;
-  rotation[0] = normalize(rotation[0]);
-  rotation[2] = normalize(rotation[2]);
-  vec3 p = rotation * (point - vec3(0.,232.,0.)) - focus;
-  float w = distanceToEye - p.z;
-  vec2 xy = (offset + p.xy * scale * distanceToEye / w) / extent;
-  gl_Position = vec4((xy * vec2(2., -2.) + vec2(-1.,1.)) * w, w*1.1-1200., w);
-  n = rotation * normal;
-  tex = uv / 1254.;
-  fill = vec3(front.xy / 1254., front.z);
-  height = point.y;
-  value = shade;
   part = int(layer);
-  q = local;
+  float a = angles.x*joint, b = angles.y*joint;
+  float yaw = angles.z*joint + angles.w*(1.-joint);
+  vec2 right = vec2(cos(yaw),-sin(yaw));
+  vec2 forward = vec2(sin(yaw),cos(yaw));
+  vec2 xy = mix(viewA,viewB,fraction)-center;
+  float depth = dot(point.xz,forward);
+  if (part != 5) {
+    vec2 baseline = mix(vec2(cos(a),-sin(a)),vec2(cos(b),-sin(b)),fraction);
+    xy.x += dot(point.xz,right-baseline) - shift;
+  } else depth = -650.;
+  deltaA = (viewA - center) - xy;
+  deltaB = (viewB - center) - xy;
+  xy = (offset + mat2(roll,vec2(-roll.y,roll.x))*xy*scale) / extent;
+  gl_Position = vec4(xy * vec2(2., -2.) + vec2(-1.,1.),-depth/800.,1.);
+  n = vec3(dot(normal.xz,right), normal.y, dot(normal.xz,forward));
 }`
 
 const plumageFragment = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec3 n;
-in vec2 tex, q;
-in vec3 fill;
-in float value, height;
+in vec2 deltaA, deltaB;
+uniform vec2 center, offset, extent, roll;
+uniform float scale, eyeWidth;
 flat in int part;
-uniform sampler2D portrait, crown, macro, vanes;
-uniform bool detailed, sculpt;
-uniform float blink, macroMix;
+uniform sampler2D portrait, crown, macro;
+uniform bool detailed, sculpt, aligned;
+uniform float fraction, macroMix, fringe;
+uniform vec4 tiles;
 out vec4 frag;
-vec3 plumage(vec3 base) {
-  if (!detailed || macroMix == 0. || height > 310.) return base;
-  float r = length(q);
-  vec2 uv = vec2(648.,573.) + q * (97./${BooModel.iris.toFixed(2)});
-  // Follow the arc above the bill without sampling the bill a second time.
-  float brow = smoothstep(48.,107.,-q.x);
-  uv.x += 334.*brow*brow*smoothstep(71.,210.,-q.x);
-  uv.y -= 160.*brow*smoothstep(-72.,22.,q.y);
-  float mask = 1.-smoothstep(80.,139.,r);
-  mask = max(mask, .76*brow*(1.-smoothstep(-3.,21.,q.y)));
-  mask *= 1.-smoothstep(50.,79.,-q.x)*smoothstep(2.,26.,q.y);
-  vec3 feather = texture(crown,clamp(uv,vec2(3.),vec2(1249.))/1254.).rgb;
-  return mix(base,feather,mask*macroMix);
+vec4 sampleView(vec2 uv, vec2 tile) {
+  if (any(lessThan(uv,vec2(0.))) || any(greaterThanEqual(uv,vec2(627.)))) return vec4(0.);
+  if (aligned) return texelFetch(portrait,ivec2(uv+tile),0);
+  return textureLod(portrait,(clamp(uv,vec2(.5),vec2(626.5))+tile)/1254.,0.);
 }
-vec3 eye(vec3 base) {
-  if (macroMix == 0. && blink == 0.) return base;
+// The close-ups use the plane tangent to the iris. All the triangles
+// around the socket share this projection, including the lid and brow.
+vec3 detail(vec3 base, vec2 q) {
   float r = length(q);
-  vec3 iris = texture(macro, (vec2(618.,623.) + q * (241./${BooModel.iris.toFixed(2)}))/1254.).rgb;
-  vec3 color = mix(plumage(base),iris,(1.-smoothstep(29.,44.,r))*macroMix);
-  if (blink > 0. && r < 23.) {
-    float seam = -3.5 + .009*q.x*q.x;
-    float gap = 26.*(1.-blink) - abs(q.y - seam*blink);
-    vec2 skin = normalize(q+vec2(.01)) * (27. + .09*r);
-    vec3 cover = texture(macro,(vec2(618.,623.) + skin * (241./${BooModel.iris.toFixed(2)}))/1254.).rgb;
-    color = mix(cover*(.72+.28*smoothstep(0.,2.,abs(gap))),color,smoothstep(-.35,.35,gap));
-  }
-  return color;
+  if (r >= 126.) return base;
+  vec2 uv = vec2(648.,573.) + q * (97./${BooModel.iris.toFixed(2)});
+  float mask = (1.-smoothstep(64.,126.,r))*(1.-smoothstep(48.,84.,-q.x)*smoothstep(-30.,8.,q.y));
+  vec3 feather = texture(crown,uv/1254.).rgb;
+  vec3 c = mix(base,feather,mask*macroMix);
+  if (r >= 44.) return c;
+  vec3 iris = texture(macro,(vec2(618.,623.)+q*(241./${BooModel.iris.toFixed(2)}))/1254.).rgb;
+  return mix(c,iris,(1.-smoothstep(29.,44.,r))*macroMix);
 }
 void main() {
-  vec3 N = normalize(n);
-  float key = max(0.,dot(N,normalize(vec3(-.53,-.73,.53))));
-  float rim = smoothstep(.44,1.,dot(N,normalize(vec3(.54,-.68,-.44))));
-  vec3 c = texture(portrait,tex).rgb;
-  if (fill.z > 0.) c = mix(c,texture(portrait,fill.xy).rgb,fill.z);
-  float alpha = 1.;
-  if (part >= 6) {
-    vec4 fiber = texture(vanes,vec2(.5+.5*q.x,q.y));
-    if (fiber.g < .08) discard;
-    alpha = fiber.g;
-    c *= .78+.29*fiber.r;
-    c *= .93+.07*fiber.b;
+  if (sculpt) {
+    if (part == 5) discard;
+    vec3 N = normalize(n);
+    float key = max(0.,dot(N,normalize(vec3(-.53,-.73,.53))));
+    float rim = smoothstep(.44,1.,dot(N,normalize(vec3(.54,-.68,-.44))));
+    float gloss = pow(max(0.,dot(N,normalize(vec3(-.28,-.4,.93)))),26.);
+    frag = vec4(vec3(.82,.78,.73)*(.33+.49*key+.14*N.z)+.2*rim+.1*gloss,1.);
+    return;
   }
-  if (part == 1) c = plumage(c);
-  if (part == 3 && detailed) c = eye(c);
-  float gloss = pow(max(0.,dot(N,normalize(vec3(-.28,-.4,.93)))),26.);
-  vec3 color = c * (.91 + .116 * key + .04 * max(0.,N.z)) * value;
-  if (part == 1) {
-    float edge = (1.-smoothstep(-135.,-73.,q.x))*smoothstep(1.,33.,q.y);
-    color *= 1.-.54*edge*(1.-smoothstep(133.,171.,q.y));
+  // The photographs already contain the light, shadow and feather barbs.
+  vec2 pixel = vec2(gl_FragCoord.x,extent.y-gl_FragCoord.y);
+  vec2 p = mat2(roll.x,-roll.y,roll.y,roll.x)*(pixel-offset)/scale;
+  if (p.y+center.y+deltaA.y >= 627.) discard;
+  vec4 a = sampleView(p+center+deltaA,tiles.xy);
+  vec4 b = sampleView(p+center+deltaB,tiles.zw);
+  float f = smoothstep(0.,1.,fraction);
+  if (part == 5) {
+    a.rgb *= fringe;
+    b.rgb *= fringe;
+  } else if (part != 2 && part != 4) {
+    float visibleA = (1.-f)*(1.-.995*a.a);
+    float visibleB = f*(1.-.995*b.a);
+    f = visibleB/(visibleA+visibleB);
   }
-  if (part == 2) {
-    color *= .61+.35*smoothstep(178.,201.,height);
-    color *= 1.-.45*smoothstep(1.3,2.1,abs(q.x));
-    color *= 1.-.10*smoothstep(.39,1.24,abs(q.x));
-    color += .014*gloss;
-  }
-  if (part == 3) color = c;
-  if (sculpt) color = vec3(.82,.78,.73) * (.33+.49*key+.14*N.z) + .2*rim + .1*gloss;
-  // Remove the studio backdrop at the feather tips, keeping the pupil solid.
-  if (part == 1 || part >= 6) alpha *= smoothstep(.025,.105,max(c.r,max(c.g,c.b)));
-  frag = vec4(color, alpha * (1.-smoothstep(490.,626.,height)));
+  vec3 c = mix(a.rgb,b.rgb,f);
+  if (detailed && macroMix > 0.) c = detail(c,vec2(p.x/eyeWidth,p.y));
+  frag = vec4(c,1.);
 }`
 
 function createBird(canvas, photo, refresh) {
@@ -181,32 +164,29 @@ function createBird(canvas, photo, refresh) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW)
   let offset = 0
-  for (const [i, size] of [3,3,2,1,1,2,1,3].entries()) {
+  for (const [i, size] of [3,3,1,1,2,2].entries()) {
     gl.enableVertexAttribArray(i)
     gl.vertexAttribPointer(i,size,gl.FLOAT,false,BooModel.stride*4,offset)
     offset += 4*size
   }
   gl.enable(gl.DEPTH_TEST)
-  gl.enable(gl.BLEND)
-  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
   gl.enable(gl.CULL_FACE)
   gl.frontFace(gl.CW)
   gl.clearColor(0,0,0,0)
   function texture(unit, name, image) {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-    if (image.pixels) {
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.side,image.side,0,gl.RGBA,gl.UNSIGNED_BYTE,image.pixels)
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
-    } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image)
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    if (unit === 0) {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1254,1254,0,gl.RGBA,gl.UNSIGNED_BYTE,BooModel.texture(image))
+    } else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+    if (unit) gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, unit ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.uniform1i(uniform(name), unit)
   }
   texture(0, 'portrait', photo)
-  texture(3, 'vanes', BooModel.vanes())
   const load = src => {
     const image = new Image()
     image.src = src
@@ -218,23 +198,31 @@ function createBird(canvas, photo, refresh) {
     gl.uniform1i(uniform('detailed'), 1)
     refresh()
   }).catch(error => console.warn('Using the portrait texture.', error))
-  return (pose, w, h, x, y, scale, blink, sculpt = false) => {
+  return (pose, w, h, x, y, scale, sculpt = false) => {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
     }
     gl.viewport(0,0,w,h)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    gl.uniformMatrix3fv(uniform('head'),false,pose.head)
-    gl.uniformMatrix3fv(uniform('shoulders'),false,pose.shoulders)
-    gl.uniform3fv(uniform('focus'),pose.focus)
+    for (let i = 0; i < 2; i++) {
+      const offset = 8 + 2*(pose.index+i)
+      gl.vertexAttribPointer(4+i,2,gl.FLOAT,false,BooModel.stride*4,offset*4)
+    }
+    gl.uniform4f(uniform('angles'),pose.a.yaw,pose.b.yaw,pose.yaw,pose.orbit)
+    gl.uniform4f(uniform('tiles'),...pose.a.tile,...pose.b.tile)
+    gl.uniform2fv(uniform('center'),pose.center)
+    gl.uniform2f(uniform('roll'),Math.cos(pose.tilt),Math.sin(pose.tilt))
+    gl.uniform1f(uniform('shift'),pose.shift)
+    gl.uniform1f(uniform('fraction'),pose.f)
+    gl.uniform1f(uniform('fringe'),pose.fringe)
     gl.uniform2f(uniform('offset'),x,y)
     gl.uniform2f(uniform('extent'),w,h)
     gl.uniform1f(uniform('scale'),scale)
-    gl.uniform1f(uniform('distanceToEye'),BooModel.distance)
     gl.uniform1f(uniform('macroMix'),pose.macroMix)
-    gl.uniform1f(uniform('blink'),blink)
+    gl.uniform1f(uniform('eyeWidth'),Math.cos(pose.yaw-BooModel.gaze))
     gl.uniform1i(uniform('sculpt'),sculpt)
+    gl.uniform1i(uniform('aligned'),scale === 1 && !pose.tilt && !pose.orbit && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(pose.f))
     const eye = mesh.parts.at(-1)
     const inside = Math.hypot(Math.max(w-x,x),Math.max(h-y,y)) < 32*scale
     gl.drawElements(gl.TRIANGLES,inside ? eye.count : mesh.indices.length,gl.UNSIGNED_INT,inside ? eye.first*4 : 0)
@@ -264,7 +252,7 @@ function eyeLens(canvas, photo, refresh) {
   }
   if (!draw) software()
   if (!draw) return null
-  return (t, width, height, x, y, scale, pose, blink) => {
+  return (t, width, height, x, y, scale, pose) => {
     if (!draw) return
     const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000 / (width * height)))
     const w = Math.round(width * density), h = Math.round(height * density)
@@ -272,7 +260,7 @@ function eyeLens(canvas, photo, refresh) {
       canvas.width = w
       canvas.height = h
     }
-    draw(pose, w, h, x*density, y*density, scale*density, blink)
+    draw(pose, w, h, x*density, y*density, scale*density)
     ctx.setTransform(1,0,0,1,0,0)
     ctx.clearRect(0,0,w,h)
     ctx.drawImage(stage,0,0)

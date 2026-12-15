@@ -76,27 +76,28 @@ focus it and press Enter to enlarge it. Escape returns focus to the view.
 [Boo’s model](../website/boo-model.js) builds the head, neck, breast, wings,
 feathers, mandibles and eyes from cross sections and curved surfaces. The
 cere and upper bill share one surface with shallow recesses for the nostrils.
-The model generates a texture once for the shafts, barbs and soft edges of
-the overlapping feathers on the nape, breast and wings.
-[The renderer](../website/boo.js) maps the [profile and three-quarter portraits](../website/images/boo.webp)
-onto the mesh. Their blend weights stay fixed to the feathers and bill as the
-head turns. The camera follows the near pupil through the three positions
-measured in the portraits, then moves in along the eye’s line of sight.
-[Feather detail](../website/images/boo-crown.webp) and the
-[iris](../website/images/boo-eye.webp) come into focus during the approach.
+The portrait cameras register the pupils, nostrils, cutting edge of the bill and
+nape against the [four source views](../website/images/boo.webp). Portrait
+colors include the original shadows and feather detail. The studio is black.
+
+[The renderer](../website/boo.js) projects the photographs onto the turning
+mesh. The camera follows the visible pupil from profile through two intermediate
+views and moves in along the eye’s line of sight. The
+[crown](../website/images/boo-crown.webp) and [iris](../website/images/boo-eye.webp)
+share a projection centered on the pupil during the approach.
 
 WebGL 2 and the [Canvas fallback](../website/boo-canvas.js) both project the same
-indexed mesh with a depth buffer. The fallback simplifies lighting and texture
-filtering. Check the bill profile, iris and feather overlap in both directions.
+indexed mesh with a depth buffer. The fallback simplifies texture filtering.
+The brand check compares every pixel in each of the four 627 by 627 reference
+views in both renderers. It also checks the silhouette with the studio hidden.
+The angles between photographs, zoom and tilt have no pixel reference.
+Watch the gap below the hook, the catchlight and the nape in both directions.
 Use an HTTP origin for the model. A browser that blocks texture reads from disk
 keeps the still portrait. Reduced motion also keeps the portrait.
 
 [The camera](../website/flight.js) uses one scroll position for the head turn,
 eye zoom, reflection and word counter. The pupil radius sets the reflection’s
-initial size. Both renderers preserve transparency around the feathers so
-the [leaves](../website/images/canopy.webp) show through at the edges.
-Check the outline of the crown and the bottom of the breast against the leaves,
-particularly on a tall phone.
+initial size. Check that the breast fades into the black page on a tall phone.
 
 The leaf accent comes from the parrot mark. Gold highlights the word count and
 the primary chart series. The comparison line uses lilac and a dashed stroke.
@@ -106,12 +107,7 @@ Keep the original colors in product screenshots.
 
 Run `assets/render-brand` with rsvg-convert and ImageMagick to produce the website, Rune, browser and launcher icons from `assets/boo.svg`. To refresh the desktop screenshot, build the release desktop, run its `--check-render` command in an empty directory and copy `panes-black.png` to `website/images/workspace.png`. The iPhone fixture is `remote/phone/conversation.png`. Inspect both for private content before replacing the examples.
 
-## Rainforest artwork
-
-The square canopy frames Boo on three sides. Leave the center dark and open
-for his head and keep the upper right legible behind his handwritten name.
-The lower leaves sit in front of his breast. The guide and FAQ use opposite
-corners of the same picture.
+## River reflection
 
 Keep the two parrots near the center of the landscape so they stay in view
 as the reflection grows and on narrow screens. The golden river should
