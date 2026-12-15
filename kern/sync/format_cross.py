@@ -20,13 +20,13 @@ def probe():
     # write, import or supervisor. Tests use only quiescent private copies.
     code = source()
     globals_ = """
-        format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded
+        format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded format_touched format_snapshot locked_snapshot locked_threads locked_messages
         info incident_write_v incident_write_m dir_n out out_n query flags picks head
         log_start log_size log_valid draft_rows draft_links draft_slots pair_last
         peer_keys peer_ids peer_selected peer_order peer_count_keys peer_scope peer_at peer_end
     """
     methods = f"""
-        keyed read_up_to slurp format_frames log_load flush hex {VALUE_READERS} keyed_table side projects_table
+        keyed read_up_to slurp format_bucket format_lookup format_frames log_load flush hex {VALUE_READERS} keyed_table side projects_table
         column_kind typed_layout layout integer_at draft_key draft_find draft_index
         same_text check_log_tail char_size whitespace trimmed_start number_arg validate_prompt
         incident_write_rotate incident_write_mix incident_write_digest
@@ -34,7 +34,7 @@ def probe():
         peer_key peer_field peer_export format_file format_fill format_byte format_count
         format_integer format_jump format_skip format_present format_strings format_kind format_values format_columns
         format_layout format_header format_table
-        format_bucket format_lookup format_register format_registry format_identifier format_entry format_directory format_changes format_log format_scan sync_refuse sync_scan
+        format_register format_registry format_identifier format_entry format_directory format_changes format_log format_scan sync_refuse sync_scan
     """
     # The read-only ARM64 target lacks seek. Drain the identical span with
     # bounded reads. All counts, tags and name comparisons stay native.
@@ -61,7 +61,7 @@ def probe():
     # both CPUs. The cross target cannot acquire the production lock.
     store = (Path(__file__).resolve().parents[1] / "store/store.kn").read_text()
     parts.append(procedure(code, "find_key"))
-    for name in ("lookup", "link_load", "link_restore", "link_ascii", "link_compare",
+    for name in ("lookup", "link_open", "link_load", "link_restore", "link_ascii", "link_compare",
                  "link_order", "link_present", "link_unique", "link_ref", "link_plan", "check_links"):
         parts.append(procedure(store, name))
     audit = procedure(store, "inspect_links")

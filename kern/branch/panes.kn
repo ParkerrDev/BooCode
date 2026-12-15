@@ -114,7 +114,8 @@
       if n>2097152 || read_up_to(0,n)!=n { fail("Invalid edit text length."); }
     }
     let start=arena_used;
-    begin_linked_write();
+    if kind==1 || kind==3 || kind==4 || kind==6 { begin_conversation(0); }
+    else { begin_linked_write(); }
     br_check_tail(start);
     let panes=panes_table();
     let t=write_threads();

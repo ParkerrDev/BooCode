@@ -17,6 +17,7 @@ trap 'rm -rf "$build"' EXIT
 python3 -B "$here/format_test.py" "$build/store" "$build"
 PYTHONPATH="$KERN_TREE${PYTHONPATH:+:$PYTHONPATH}" python3 -B "$here/relations.py"
 STORE_TMP="$build" python3 -B "$here/relations_test.py" "$build/store" "$KERN_TREE"
+STORE_TMP="$build" python3 -B "$here/reuse_test.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/compare.py" "$build/store" "$here/reference"
 STORE_TMP="$build" python3 -B "$here/replay.py" "$build/store" "$KERN_TREE"
 STORE_TMP="$build" python3 -B "$here/writes.py" "$build/store" "$KERN_TREE"

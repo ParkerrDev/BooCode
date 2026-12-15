@@ -49,12 +49,12 @@ def source():
     layout, = (s for s in core.splitlines() if s.startswith("layout DraftChange "))
     keys = (Path(os.environ["KERN_TREE"]) / "forms/native/keys.kn").read_text()
     constants = store[store.index("list incident_write_iv {"):store.index("# Rust char::is_alphanumeric")]
-    fields = "format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
+    fields = "format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded format_touched format_snapshot locked_snapshot locked_threads locked_messages info staging incident_write_v incident_write_m dir_n out scene_mode out_n query flags picks head log_start log_size log_valid draft_rows draft_links draft_slots"
     globals_ = []
     for name in fields.split():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)
         globals_.append(line)
-    names = f"""read_up_to slurp format_frames log_load lock_exclusive publish_frame lock_shared
+    names = f"""read_up_to slurp format_bucket format_lookup format_frames log_load lock_exclusive publish_frame lock_shared
         stage install flush room emit emit_int hex random_id random_hex {VALUE_READERS} keyed_table side projects_table column_kind typed_layout
         layout integer_at draft_key draft_find draft_index same_text check_log_tail
         char_size whitespace trimmed_start number_arg validate_prompt draft_put draft_commit

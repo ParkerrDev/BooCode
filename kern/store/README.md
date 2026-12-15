@@ -147,6 +147,30 @@ probes replace locking with a format scan on quiescent copies and use
 bounded reads in place of seek. Only the normal store exercises writers
 and competing processes.
 
+#### Sharing the checked history within one write
+
+The store borrows the locked thread and message images while preparing
+a change. It retains neither across processes. Creating a root thread
+or rearranging panes can release the transcript immediately after
+the relationship checks. Finishing a turn uses the images that passed
+the ownership checks. No cache file or new workspace format is needed.
+
+While checking the locked log, the store marks the exact tables with
+committed changes. Tables outside this set still undergo value, required
+field and key order checks. They can skip scanning the same operations
+again. Adding a preview frame invalidates the set. The renderer replays
+the complete log, including the proposed puts and deletes, over the
+retained images before asking for acknowledgement. Cancelling the
+preview discards those in-memory changes.
+
+The [decode counter](reuse_test.py) runs with `kern/store/check`.
+`P3_VERIFY_GUARDED=1 bin/guard kern/branch/check` imports an 84 MiB
+SQLite conversation using Rust and saves a reply in another thread.
+It also checks cancelled and accepted edits, duplicate callbacks,
+reopening and the original message file digest. The large test uses
+disposable files. Set `TMPDIR` to a directory with room for both
+the database and the imported workspace.
+
 #### Measuring the store
 
 To measure the cost of checking headers, run from the private repository
@@ -175,6 +199,15 @@ revision and add `--opt` to both builds. Run the same benchmark with
 replayed history, thread creation and message editing. Each pair must
 leave identical files. The current reader reopens both sets of edited
 data with `check-links` outside the timer.
+
+For write latency, build `19f38e4` and the current revision with
+`--opt`. Pass `--writes` to the same benchmark. It measures a prompt
+edit, a child thread with a handoff and a root thread without one.
+The original 1,188 messages retain their references. The two longer
+workloads extend the first thread to bring the workspace to 32,768
+messages, stored either entirely in the table or half in 128 log
+frames. Each pair must produce the same output and saved bytes, keep
+the original log prefix and pass a fresh relationship check.
 
 To compare the ordered name check with its predecessor, use the same
 compiler and scratch directory. The [column benchmark](measure_columns.py)

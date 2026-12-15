@@ -376,7 +376,37 @@ def excessive_copy(work):
     reopened(path, BASE, ("threads", "messages", "conversation_branches"))
 
 
+def staged_history(work):
+    # A table absent from the on-disk log can be changed by the proposed
+    # frame. Re-read it for the preview, even when the user cancels.
+    for changed in (False, True):
+        path = shutil.copytree(HERE.parent / "store/reference/store", work / f"preview-{changed}")
+        initial = Put("analysis_cache", 1, (1, "unrelated", "value"))
+        if changed:
+            initial = Put("messages", 1, (1126, 2, "assistant", "old replayed text", None))
+        prefix = MAGIC + record([initial])
+        (path / "log.ktl").write_bytes(prefix)
+        before = image(path)
+        text = b"staged conversation 1126"
+        request = len(text).to_bytes(4, "little") + text
+        args = ("pane-change", "7", "1", "1126", "0", "1", "2", "11")
+        cancelled = invoke(path, *args, body=request + b"\0")
+        assert cancelled.returncode and b"cancelled" in cancelled.stderr, cancelled.stderr
+        assert text in cancelled.stdout and image(path) == before
+        saved = invoke(path, *args, body=request + b"\1")
+        check_response(saved, cancelled.stdout)
+        size, = unpack_from("<I", saved.stdout)
+        assert size == len(saved.stdout)-4 and log_bytes(path).startswith(prefix)
+        reopened = invoke(path, "desktop-view")
+        assert reopened.returncode == 0 and not reopened.stderr and text in reopened.stdout
+        check_response(invoke(path, "check-links"), b"ok\n")
+        stale = invoke(path, *args, body=request + b"\1")
+        assert stale.returncode and b"Message changed" in stale.stderr
+    print("ok   message previews, cancellation, save and stale retry on replayed and untouched tables")
+
+
 def main(work):
+    staged_history(work)
     calls = trace()
     history(work, calls)
     race(work, "new", calls, 0)

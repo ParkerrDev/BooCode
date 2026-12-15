@@ -314,6 +314,11 @@ task(1) {
   var format_threads;
   var format_retain;
   var format_loaded;
+  words format_touched[128];
+  var format_snapshot;
+  var locked_snapshot;
+  var locked_threads;
+  var locked_messages;
   buf head[16];
   var log_start;
   var log_size;
@@ -366,6 +371,22 @@ task(1) {
     let size=read_up_to(fd,space);
     if size==space { fail("store: input exceeds memory"); }
     return size;
+  }
+
+  # File headers and committed changes use the same schema. Look up the
+  # full name even on a hash hit. Index zero means an unrecognized table.
+  proc format_bucket(n) {
+    return bit(n*31+format_key[0]*11+format_key[n-1],255);
+  }
+
+  proc format_lookup(n) {
+    if n<1 || n>64 { return 0; }
+    var at=format_slots[format_bucket(n)];
+    while at!=0 {
+      if format_lengths[at]==n && cmpbytes(format_keys,at*64,format_key,0,n)==0 { return at; }
+      at=format_next[at];
+    }
+    return 0;
   }
 
   # A complete frame with both checksums intact can use a payload the
@@ -680,22 +701,6 @@ task(1) {
     return format_header(n,66,width,names);
   }
 
-  # File headers and committed changes use the same schema. Look up the
-  # full name even on a hash hit. Index zero means an unrecognized table.
-  proc format_bucket(n) {
-    return bit(n*31+format_key[0]*11+format_key[n-1],255);
-  }
-
-  proc format_lookup(n) {
-    if n<1 || n>64 { return 0; }
-    var at=format_slots[format_bucket(n)];
-    while at!=0 {
-      if format_lengths[at]==n && cmpbytes(format_keys,at*64,format_key,0,n)==0 { return at; }
-      at=format_next[at];
-    }
-    return 0;
-  }
-
   proc format_register(n,width,keys,names) {
     if n<1 || n>64 || format_counted>=127 || format_lookup(n)!=0 { fail("Invalid or duplicate table declaration."); }
     let hash_ix=format_bucket(n);
@@ -865,6 +870,7 @@ task(1) {
       copybytes(format_key,0,arena,op_name[i],n);
       let at=format_lookup(n);
       if at==0 { return 2; }
+      if format_retain==1 { format_touched[at]=1; }
       if format_widths[at]!=0 {
         if op_key[i]!=format_pkeys[at] || (op_kind[i]==1 && op_width[i]!=format_widths[at]) { return 2; }
         var c=0;
@@ -893,7 +899,11 @@ task(1) {
     let status=log_load();
     var result=status;
     if status==0 { result=format_changes(first); }
-    if format_retain==1 { format_loaded=1; return result; }
+    if format_retain==1 {
+      if first==0 && result==0 { format_snapshot=ops_used; }
+      format_loaded=1;
+      return result;
+    }
     arena_used=start;
     ops_used=first;
     ocells_used=cells;
@@ -1281,7 +1291,7 @@ task(1) {
     fail("store: invalid stored value");
   }
 
-  proc stored_input(n,t) {
+  proc stored_input(n,t,changes) {
     let width=tab_width[t];
     let nullable=stored_schema(n,width);
     if nullable<0 { return 0; }
@@ -1300,6 +1310,7 @@ task(1) {
       c=c+1;
     }
     if stored_rows(n,t)!=0 { return stored_problem(n); }
+    if changes==0 { return 0; }
     var i=0;
     while i<ops_used {
       if op_name_n[i]==n && cmpbytes(arena,op_name[i],want,0,n)==0 {
@@ -1327,13 +1338,32 @@ task(1) {
     let at=put(path,dir_n,"/");
     copybytes(path,at,want,0,n);
     let t=load(put(path,at+n,".ktb"));
-    if app==1 { stored_input(n,t); }
+    # Only the locked store retains the exact log checked by format_changes.
+    # An appended preview or a separately loaded log needs full replay.
+    if app==1 && ops_used>0 && ops_used==format_snapshot {
+      copybytes(format_key,0,want,0,n);
+      let field=format_lookup(n);
+      if field!=0 && format_touched[field]==0 {
+        stored_input(n,t,0);
+        gather(t,0,k);
+        return t;
+      }
+    }
+    if app==1 { stored_input(n,t,1); }
     replay(t,n,k);
     return t;
   }
 
   # Every table the store reads is keyed by its first column.
-  proc side(n) { return keyed_table(n,1,1); }
+  proc side(n) {
+    # A preview stages its own frame before reading back the new rows.
+    # Its operation count differs even before the frame reaches disk.
+    if locked_snapshot==ops_used+1 {
+      if locked_threads>=0 && is(want,n,"threads") { return locked_threads; }
+      if locked_messages>=0 && is(want,n,"messages") { return locked_messages; }
+    }
+    return keyed_table(n,1,1);
+  }
   proc threads_table() { return side(put(want,0,"threads")); }
   proc projects_table() { return side(put(want,0,"projects")); }
   proc messages_table() { return side(put(want,0,"messages")); }
@@ -1841,7 +1871,7 @@ task(1) {
   # lock. A committed change may reference another row in its own frame.
   # An absent table without changes acts like an empty table in a sparse
   # store. Never invent a missing base for a committed Put or Delete.
-  proc link_load(n,keys,required) {
+  proc link_open(n,keys) {
     path[dir_n]=47;
     copybytes(path,dir_n+1,want,0,n);
     if format_file(put(path,dir_n+1+n,".ktb"))==0 {
@@ -1855,7 +1885,13 @@ task(1) {
       }
       return -1;
     }
-    let t=keyed_table(n,keys,1);
+    if keys==1 { return side(n); }
+    return keyed_table(n,keys,1);
+  }
+
+  proc link_load(n,keys,required) {
+    let t=link_open(n,keys);
+    if t<0 { return t; }
     let rows=tab_rows[t];
     var c=0;
     while c<tab_width[t] {
@@ -2518,10 +2554,25 @@ task(1) {
     return link_restore(base,used,cols,tabs);
   }
 
-  proc begin_linked_write() {
-    begin_write();
+  # The planners borrow only immutable roots. They must live below
+  # check_links' scratch watermark. Retain no unused transcript for
+  # operations that allocate a root thread or rearrange panes.
+  proc check_conversation(t,m) {
+    locked_threads=t;
+    locked_messages=m;
+    locked_snapshot=ops_used+1;
     return check_links(7);
   }
+
+  proc begin_conversation(history) {
+    begin_write();
+    let t=link_open(put(want,0,"threads"),1);
+    var m= -1;
+    if history!=0 { m=link_open(put(want,0,"messages"),1); }
+    return check_conversation(t,m);
+  }
+
+  proc begin_linked_write() { return begin_conversation(1); }
 
   proc inspect_links() {
     lock_store(0,1);
@@ -3611,7 +3662,7 @@ task(1) {
 
   proc thread_cmd(project) {
     try let n=arg(4,source_key) else { fail("store: provider name too long"); }
-    begin_linked_write();
+    begin_conversation(argc()-5);
     if enabled_provider(n)==0 {
       write(2,query,0,put(query,0,"No enabled profile named "));
       write(2,source_key,0,n);
@@ -4558,7 +4609,21 @@ task(1) {
     return 0;
   }
 
+  # A staged frame contains absolute rows and deletions. Replay the
+  # resulting log over the checked images before rendering. Old changes
+  # are idempotent. The planner has finished using its original row slots.
+  proc scene_replay(t,n) {
+    if t<0 { return 0; }
+    stored_input(n,t,1);
+    return replay(t,n,1);
+  }
+
   proc scene_render(desktop,focus) {
+    if locked_snapshot>0 && locked_snapshot<=ops_used {
+      scene_replay(locked_threads,put(want,0,"threads"));
+      scene_replay(locked_messages,put(want,0,"messages"));
+      locked_snapshot=ops_used+1;
+    }
     let t=write_threads();
     let p=layout(projects_table(),put(query,0,"id name roots source"),1);
     var rows=argc()-3;
@@ -5110,7 +5175,7 @@ task(1) {
     return 0;
   }
 
-  proc finish_reply(thread,provider,key,kind,elapsed) {
+  proc finish_reply(thread,provider,key,kind,elapsed,t) {
     let work=work_table();
     let w=turn_find(work,key);
     if w<0 || integer_at(work,2,w)!=thread || cl[cell(work,4,w)]>=0 ||
@@ -5120,7 +5185,7 @@ task(1) {
     let m=write_messages();
     let reply=next_key(m);
     check_prompt(m,thread,integer_at(work,3,w),provider);
-    check_links(7);
+    check_conversation(t,m);
     let harness=arena_used;
     arena_used=turn_harness(provider);
     let size=arena_used-harness;
@@ -5217,7 +5282,7 @@ task(1) {
     let size=arena_used-status;
     var reply=0;
     if recovery { tx_begin(); } else {
-      reply=finish_reply(thread,cell(t,4,r),key,kind,elapsed);
+      reply=finish_reply(thread,cell(t,4,r),key,kind,elapsed,t);
     }
     turn_status(t,r,status,size,0);
     tx_row(put(want,0,"live_turns"),0,thread);

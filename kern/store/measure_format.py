@@ -43,6 +43,23 @@ def history_search():
     yield "search_replay", marker, encode(Table(columns, rows[:16384])), MAGIC + b"".join(frames)
 
 
+def write_history():
+    """Keep the original owners, prior edits and references in both layouts."""
+    from forms.log import MAGIC, Put, record
+    from forms.storage import decode, encode
+    from forms.table import Table
+
+    base = decode((REF / "store/messages.ktb").read_bytes())
+    extra = tuple((i, 1, "user" if i % 2 else "assistant", f"line {i}", None)
+                  for i in range(base.rows[-1][0] + 1, 32769))
+    rows = base.rows + extra
+    assert len(rows) == 32768
+    frames = [record([Put("messages", 1, row) for row in rows[i:i+128]])
+              for i in range(16384, 32768, 128)]
+    yield "image", encode(Table(base.columns, rows)), None
+    yield "replay", encode(Table(base.columns, rows[:16384])), MAGIC + b"".join(frames)
+
+
 def measure(program, root, args, expected, log, messages=None):
     with TemporaryDirectory(dir=root) as path:
         db = shutil.copytree(REF / "store", Path(path) / "workspace")
@@ -60,7 +77,9 @@ def measure(program, root, args, expected, log, messages=None):
         assert result.stdout == expected and not result.stderr, result
         after = contents(db)
         if args[0] in ("save-layout", "edit", "thread"):
-            assert after.pop("log.ktl").startswith(b"KTL1")
+            prior = before.pop("log.ktl", b"KTL1")
+            saved = after.pop("log.ktl")
+            assert saved.startswith(prior) and len(saved) > len(prior)
         if args[0] == "save-layout":
             opened = subprocess.run([program, db, "workspace"], env={}, input=b"",
                                     capture_output=True, timeout=5, check=True)
@@ -84,16 +103,7 @@ def workload(programs, root, args, expected, log, messages=None):
             yield i - 3, trials[0][0], trials[1][0]
 
 
-def main():
-    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["--messages"], ["--links"]):
-        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE [--messages|--links]")
-    root, *programs = map(Path, sys.argv[1:4])
-    assert root.is_dir() and all(p.is_file() for p in programs)
-    print("table executables {\nbuild sha256 bytes")
-    for index, program in enumerate(programs):
-        data = program.read_bytes()
-        print(index, '"' + sha256(data).hexdigest() + '"', len(data))
-    print("}")
+def regular_cases():
     log = history()
     print("table history {\nbytes sha256")
     print(len(log), '"' + sha256(log).hexdigest() + '"')
@@ -112,6 +122,38 @@ def main():
     if sys.argv[4:] == ["--links"]:
         cases.append(("new_thread", ("thread", "1", "Codex"), b"id\n61\n", None, None))
         cases.append(("edit", ("edit", "1"), b"", None, None))
+    return cases
+
+
+def write_cases():
+    sys.path.insert(0, os.environ["SLOP_TREE"])
+    operations = (("edit", ("edit", "1"), b""),
+                  ("child", ("thread", "1", "Codex", "1"), b"id\n61\n"),
+                  ("root", ("thread", "1", "Codex"), b"id\n61\n"))
+    cases = []
+    original = (REF/"store/messages.ktb").read_bytes()
+    print("table histories {\nlayout image_bytes image_sha256 log_bytes log_sha256")
+    for label, messages, frames in [("short", original, None), *write_history()]:
+        data = frames or b""
+        print(f'"{label}" {len(messages)} "{sha256(messages).hexdigest()}" '
+              f'{len(data)} "{sha256(data).hexdigest()}"')
+        for name, args, expected in operations:
+            cases.append((f"{name}_{label}", args, expected, frames, messages))
+    print("}")
+    return cases
+
+
+def main():
+    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["--messages"], ["--links"], ["--writes"]):
+        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE [--messages|--links|--writes]")
+    root, *programs = map(Path, sys.argv[1:4])
+    assert root.is_dir() and all(p.is_file() for p in programs)
+    print("table executables {\nbuild sha256 bytes")
+    for index, program in enumerate(programs):
+        data = program.read_bytes()
+        print(index, '"' + sha256(data).hexdigest() + '"', len(data))
+    print("}")
+    cases = write_cases() if sys.argv[4:] == ["--writes"] else regular_cases()
     for name, args, expected, frames, messages in cases:
         rows = list(workload(programs, root, args, expected, frames, messages))
         print(f"table {name} {{\nsample before_ns after_ns")
