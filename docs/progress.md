@@ -4222,6 +4222,136 @@ The audit still has four verified checks out of 42, with 37 partial
 and D4-C stale. The port inventory has 39,820 nonblank Slop lines and
 6,104 Python host lines. Workflow completion is unknown.
 
+### Workspace column compatibility, December 15
+
+On the previous private revision `e78ab63` I renamed the final column
+in a disposable copy of `reply_usage.ktb` and encoded a valid table with
+the same width and rows. The project opening check passed, requesting a
+workspace identity wrote new files, and exchanging drafts changed both
+stores. This also happened with a valid checksum.
+
+Private `de9fe0e9119f59eec4b7d11f230a491273e42d58` checks the [ordered column names](../kern/store/README.md#opening-an-existing-workspace)
+in all 87 imported and four optional schemas. With the same incompatible
+table, the project check and identity request now return 2. Sync returns
+78. Each operation emits one diagnostic and no reply, with no workspace
+or sync evidence changes. These measurements use synthetic data.
+
+KTB1 stores column names between encoded values. The Slop reader walks
+the lengths and tags leading to each name in 4 KiB pages, processes
+short strings in batches and seeks past long literals. It keeps command
+input and the store arena untouched. The read-only x86-64 and emulated
+ARM64 tests drain bytes instead of seeking because Slop currently gates
+seek on writable file support. All three builds use the same checks
+for column names, variable-width integers, null bitmaps and run lengths.
+
+#### Recovery evidence
+
+* [Store checks](../kern/store/format_test.py) refused each of 420
+  individual same-length name substitutions, 21 malformed layouts with
+  valid checksums and 90 direct commands. Eight writers or readers waited
+  while a competing writer installed a newer version or renamed field.
+  All refused the change after acquiring the lock. Restoring compatibility
+  allowed the next open. All 48 mixed layouts opened before their last
+  names changed. The corresponding writes were then refused.
+* [Project opening](../kern/projects/format_test.py) checked every known
+  table and 46 [encoded layouts](../kern/store/schema_cases.py), including
+  all column modes, nullable values, split pages and reordered fields.
+  Four disposable mutations to name matching, string lengths, seek offsets
+  and run counts each caused the corresponding test to fail.
+* [Draft exchange](../kern/sync/format_test.py) refused renamed columns on
+  either side. The full Linux build and the [read-only probes](../kern/sync/format_cross.py)
+  matched 30 Rust exports, 274 version, width and name refusals, 46
+  additional layout pairs and the restored log. A transient supervised
+  service issued one message and did not restart on either a new version
+  or a renamed field. The control hit its two-start limit. Exchange
+  completed after restoration. No installed service was modified.
+* Published Slop `ada4f0750f39885e08a20c10704a5b2beeb734c7` produced
+  identical binaries for the terminal and its helpers, sync, the account
+  manager and the standalone store through both `./slop` and `./kern`
+  (14 binaries). A separate local snapshot combining the concurrent
+  preview edits passed the turn, preview and store compatibility tests.
+  The concurrent edits remain outside this revision.
+* The complete desktop suite passed all 17 offscreen scenes, 7,079
+  boxes, 985 text widths and 5,010 pointer picks. The full terminal
+  suite regenerated its Rust fixtures and passed its disposable PTY
+  tests. The standalone store, fresh imports, branch, watcher, send,
+  account and statistics comparisons also passed. The Rune hard-break
+  replay against live Rust `30b9bd61` and the frozen editor matched
+  441 layouts and 315,534 key transitions per profile on each CPU.
+
+#### Timing the column checks
+
+I ran the [two measurements](../kern/store/README.md#opening-an-existing-workspace)
+on Linux x86-64 using Slop `ada4f07`. Each call includes spawning the
+program and acquiring the existing lock. Preparation, reply comparisons
+and file verification happen outside the interval. Times are in ms.
+The earlier store is `e78ab63`. The new binary grew from 292,571 to
+308,507 bytes.
+
+The first measurement reads the pane order on a warm local workspace.
+I used the original fixture, a copy with four 1.5 MB reply bodies and
+a copy with 65,536 short cache keys. The scalar control uses the same
+name checks but handles every string with the single-token fallback.
+After one warm-up cycle, each build ran 36 times per workload, evenly
+distributed across all six execution orders. Replies and directory
+metadata stayed unchanged. See [run 1](column-scan-1.kn) and
+[run 2](column-scan-2.kn) for every sample and executable hash.
+
+| Fixture | Run | Earlier median | Scalar median | Current median | Earlier p95 | Scalar p95 | Current p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pane order | 1 | 0.646 | 0.731 | 0.686 | 0.845 | 0.843 | 0.795 |
+| Four large replies | 1 | 0.671 | 0.713 | 0.719 | 0.745 | 0.871 | 0.838 |
+| 65,536 cache keys | 1 | 0.681 | 1.713 | 1.020 | 0.759 | 1.892 | 1.156 |
+| Pane order | 2 | 0.693 | 0.759 | 0.756 | 0.846 | 0.944 | 0.828 |
+| Four large replies | 2 | 0.717 | 0.747 | 0.737 | 0.812 | 0.911 | 0.834 |
+| 65,536 cache keys | 2 | 0.728 | 1.831 | 1.144 | 0.911 | 2.077 | 1.299 |
+
+On the dense fixture the page loop saved about 0.69 ms over the scalar
+control in both runs. The current reader still cost 0.34 and 0.42 ms
+more than the earlier one. With four large replies the extra median time
+was 0.05 and 0.02 ms. On the original fixture the median increased by
+0.04 and 0.06 ms. The scalar control was slightly faster than the page
+loop on the first large-reply run.
+
+The second measurement used fresh copies of the original store with
+four warm-up pairs and 32 measured pairs in alternating order. All
+replies and saved files matched, and the four-pane result reopened
+after every save. See [run 1](column-format-1.kn) and
+[run 2](column-format-2.kn).
+
+| Operation | Run | Earlier median | Current median | Earlier p95 | Current p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pane order | 1 | 0.743 | 0.787 | 0.884 | 0.923 |
+| Workspace | 1 | 1.394 | 1.372 | 1.556 | 1.609 |
+| Save four panes | 1 | 4.021 | 4.005 | 20.875 | 20.676 |
+| Pane order | 2 | 0.741 | 0.805 | 0.906 | 1.018 |
+| Workspace | 2 | 1.351 | 1.373 | 1.500 | 1.655 |
+| Save four panes | 2 | 4.091 | 4.033 | 4.708 | 4.673 |
+
+Reading the pane order cost more in both runs. Workspace medians moved
+in opposite directions and p95 increased in both runs. Save medians
+fell slightly. Large variation in the first run's durable save times
+limits what can be inferred. Neither measurement covers a full frame,
+a busy remote filesystem or a competing product.
+
+Use the environment and checks from the preceding section, including
+`kern/sync/check --cross --systemd`. The column fixtures require the
+Slop checkout's Python forms package. The native programs do not.
+The [store instructions](../kern/store/README.md#opening-an-existing-workspace)
+give both commands. For the second measurement use `"$work/widths"`
+as the earlier executable for `measure_format.py`.
+
+G13-recovery and F3 remain partial. Changes in type or meaning under
+unchanged names, unknown tables and a change outside the shared lock
+can escape these checks. The complete ARM64 builds for writable store
+and sync both stopped at E09 on this Slop revision. The read-only probe
+does not establish native ARM64, macOS, iPhone or remote peer recovery.
+Next, compare the writable paths after Slop publishes ARM64 file support
+and test migrations that add a table or change a column type.
+The goal audit still has four verified checks out of 42, with 37 partial
+and D4-C stale. The port inventory counts 39,997 Slop lines and 6,104
+Python host lines. This measures source composition only.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
