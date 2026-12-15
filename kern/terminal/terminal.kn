@@ -138,6 +138,8 @@ task {
   var shelf_more;
   var shelf_mode;
   var shelf_confirm;
+  var shelf_private;
+  var shelf_dirty;
   var shelf_notice;
   var shelf_valid;
   var shelf_width;
@@ -464,6 +466,7 @@ task {
       if picking==1 && filter_dirty==1 { search(); }
       if picking==3 && filter_dirty==1 { catalog_filter(); }
       if picking==4 && filter_dirty==1 { revision_filter(); }
+      shelf_backup();
       preserve();
       if retry_gate==0 { service_jobs(); }
       warned=blocked;

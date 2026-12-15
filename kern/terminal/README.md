@@ -359,6 +359,7 @@ The list shows up to 16 drafts, newest first.
 | Enter | Insert the saved text at the caret or replace the selected range. The draft remains available. |
 | Ctrl+E | Open a separate editor. Use Ctrl+J for a new line and Ctrl+S to review the replacement. |
 | Ctrl+P in that editor | Review a separate copy, including when another window has changed the original. |
+| Ctrl+W in that editor | Keep the changed text privately and return to the conversation. Ctrl+B then d resumes it. |
 | Ctrl+D | Review removal of the selected version. |
 | Ctrl+Z | Undo the last edit or removal within ten minutes. |
 | Ctrl+F in the list | Forget that project's local undo copy. |
@@ -368,8 +369,8 @@ last review page. PgDn scrolls and End reaches the bottom. Esc cancels.
 The review escapes control characters and non-ASCII text. The store
 retains the exact UTF-8. Saving identical text again leaves one live
 copy. An uncertain save keeps the private prompt. Check Ctrl+R before
-trying again. An unsaved edit to a project draft lasts only while the
-editor is open. Esc and Ctrl+Q ask before discarding changes.
+trying again. In the separate editor, Esc and Ctrl+Q ask before
+discarding changes. Ctrl+W leaves the edit on disk for later.
 
 Ctrl+S in the **conversation** keeps its usual send behavior when
 delivery is enabled. The project list never sends, attaches files or
@@ -380,22 +381,73 @@ After exchange, reload to see parallel edits. Editing or removing
 one version keeps its siblings. A new edit or removal replaces the
 previous Undo for that project.
 
-The [terminal checks](shelf_test.py) use disposable workspaces. Run
-these commands after [building](#p3-code-terminal).
+### Resume a private edit
+
+Reopen the same private directory, workspace and terminal slot. If
+needed, use `--slot N` with the number shown in the original window.
+Open the same conversation and press **Ctrl+B** then **d**. A pending
+edit opens directly with its selection restored, even if the original
+draft moved off the first page. Review the text again before saving.
+A pending confirmation never carries across a restart.
+
+* Ctrl+S checks the original draft ID, sequence and exact bytes. If
+  another writer removed or replaced it, Ctrl+P offers to save the
+  local version as a separate project draft.
+* If a save was interrupted, check the shared list in another slot
+  before publishing again. An interrupted confirmation can leave
+  a private edit after the shared version has already changed.
+* The recovery file disappears after a confirmed save, confirmed
+  discard or an edit that returns the text to its original bytes.
+  If the private file changes outside this window, the terminal
+  refuses to overwrite it. The conflicting file stays on disk.
+
+The [terminal worker](shelf_session.kn) stores one KTB1 row in
+`WORKSPACE.terminal.SLOT.project.PROJECT.THREAD.ktb` under the
+private directory. It includes the parent thread, original version,
+original and edited text, byte split and both selection offsets. The
+file is owner-only and unencrypted. It never enters the shared store,
+catalog or exchange. The project and conversation must still be
+available. There is no automatic cleanup for a deleted conversation.
+
+The worker checks the previous file under the existing slot lock.
+It syncs a temporary file, renames it and syncs the directory before
+the terminal displays the updated text or selection. A stop before
+publication preserves the last completed edit. On reopen, the worker
+cleans up that edit's abandoned staging file. Keystrokes that never
+reached the worker can be lost.
+
+### Check project drafts
+
+The [project tests](shelf_test.py) and [recovery tests](shelf_recovery_test.py)
+use disposable workspaces. Run these commands after [building](#p3-code-terminal).
 
 ```sh
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/project-drafts.XXXXXXXX")
 ln -s "$PWD/kern/terminal/.build" "$work/.build"
 bin/guard python3 -B kern/sync/build.py "$work/sync"
 bin/guard python3 -B kern/terminal/shelf_test.py "$work" --sync "$work/sync"
+bin/guard python3 -B kern/terminal/shelf_recovery_test.py "$work"
 ```
 
-The sync executable is a test dependency only. To time reload and
-selection, use a new directory with the same `.build` link and pass
-`--measure` in place of `--sync "$work/sync"`. The timer reports median
+To check how both clients handle stale edits, run the
+[desktop and terminal replay](shelf_desktop_test.py) with the same
+work directory. It uses the native desktop catalog offscreen and
+two local stores. No display or provider is needed.
+
+```sh
+bin/guard python3 -B kern/desktop/build.py
+bin/guard kern/watch/build.sh "$PWD/kern/desktop/build"
+bin/guard python3 -B kern/terminal/shelf_desktop_test.py "$work" "$work/sync"
+```
+
+The sync executable is a test dependency only. For timing, use a new
+directory with the same `.build` link. Pass `--measure` in place of
+`--sync "$work/sync"` to time reload and selection. Pass `--measure`
+to `shelf_recovery_test.py` to time insertion and Backspace with
+private recovery enabled. The timers report median
 milliseconds across 15 samples after two warmups at 96 columns by 24
-rows. It includes the private session, the native helper on reload,
-frame transport and decoding. It excludes a terminal emulator.
+rows. Measurements include the private session, the native helper on
+reload, frame transport and decoding. They exclude a terminal emulator.
 
 ## Reuse a saved prompt
 

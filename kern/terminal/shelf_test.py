@@ -389,7 +389,7 @@ sys.stdout.buffer.write(reply)
     print("shelf: lost acknowledgement, truncated list, private recovery and duplicate suppression")
 
 
-def peers(root, sync):
+def paired(root, sync):
     # Both owners explicitly approve just Alpha. Project 4 has the
     # same name too, but its drafts are outside this exchange.
     def project(label):
@@ -433,6 +433,12 @@ def peers(root, sync):
         assert list(live(left, 4).values()) == ["left excluded"]
         assert list(live(right, 4).values()) == ["right excluded"]
 
+    return left, lp, right, rp, exchange
+
+
+def peers(root, sync):
+    left, lp, right, rp, exchange = paired(root, sync)
+    pin = root / "trusted"
     with editor(lp, left) as send:
         send(CLEAR + d.paste(TEXT.encode()))
         send(DRAFTS)
@@ -442,6 +448,19 @@ def peers(root, sync):
         send(CLEAR + b"left private")
     exchange()
     assert list(live(right).values()) == [TEXT]
+    with editor(lp, left) as send:
+        send(DRAFTS)
+        send(EDIT)
+        send(ALL + b"unpublished edit")
+    exchange()
+    assert list(live(right).values()) == [TEXT]
+    assert all(b"unpublished edit" not in p.read_bytes()
+               for directory in (left, right, pin) for p in directory.rglob("*") if p.is_file())
+    with editor(lp, left) as send:
+        has(send(DRAFTS), "unpublished edit")
+        send(ESC)
+        has(send(None), "Discard unsaved")
+        has(send(ENTER), "Project drafts")
     for store, private, label in ((left, lp, "left"), (right, rp, "right")):
         with editor(private, store) as send:
             has(send(DRAFTS), "Café")

@@ -226,6 +226,24 @@ def provider_task(root, binary):
                     "--io", "--files", "-o", binary], check=True, timeout=90)
 
 
+def session_task():
+    # Extend only this client's worker so private saves share the slot lock.
+    source = (HERE.parent / "recovery/session.kn").read_text()
+    edit = (HERE / "shelf_session.kn").read_text()
+    fields, methods = edit.split("  proc edit_stem()")
+    source = change(source, "  buf workspace_id[32];", fields + "  buf workspace_id[32];")
+    source = change(source, "  proc command() {", "  proc edit_stem()" + methods + "\n  proc command() {")
+    return change(source, "  proc command() {\n    let n=findbyte(header,0,line_n,32);\n    cursor=n+1;", """  proc command() {
+    let n=findbyte(header,0,line_n,32);
+    cursor=n+1;
+    if is(client_name,client_n,"terminal") {
+      if is(header,n,"edit-open") { return edit_open(); }
+      if is(header,n,"edit-stage") { return edit_stage(); }
+      if is(header,n,"edit-check") { return edit_settle(0); }
+      if is(header,n,"edit-clear") { return edit_settle(1); }
+    }""")
+
+
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) == 2 else HERE / ".build/terminal"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -236,8 +254,9 @@ if __name__ == "__main__":
         task.write_text(program())
         subprocess.run([HERE.parent / "watch/build.sh", target.parent.absolute()], check=True)
         subprocess.run([sys.executable, "-B", HERE.parent / "send/build.py", target.with_name("durable")], check=True)
-        for source, binary in ((HERE.parent / "recovery/session.kn", target.with_name("session")),
-                               (task, target)):
+        worker = Path(folder) / "session.kn"
+        worker.write_text(session_task())
+        for source, binary in ((worker, target.with_name("session")), (task, target)):
             spawn = ["--spawn"] if source == task else []
             subprocess.run([os.environ["KERN"], "--json", "build", source, "--include", os.environ["KERN_TREE"],
                             "--io", "--files", *spawn, "-o", binary], check=True)

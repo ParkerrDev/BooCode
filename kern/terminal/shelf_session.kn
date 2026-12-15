@@ -1,0 +1,201 @@
+  # This code runs inside the terminal session worker. The slot lock
+  # covers both the normal pane file and this independent private edit.
+  # A successful read or write remembers the entire image for comparison.
+  buf edit_proof[263168];
+  var edit_length;
+  var edit_project;
+  var edit_thread;
+  var edit_parent;
+  var edit_known;
+
+  proc edit_stem() {
+    let p=putnum(path,put(path,stem,".project."),edit_project);
+    return putnum(path,put(path,p,"."),edit_thread);
+  }
+
+  proc edit_schema() {
+    editors=0;
+    return shape(-1,put(names,0,"format workspace draft_id window project thread parent sequence original_bytes anchor caret text"));
+  }
+
+  proc edit_valid() {
+    let split=value(8,0);
+    let data=value(11,0);
+    let n=cl[at(11,0)];
+    if value(0,0)!=1 || value(3,0)!=window || value(4,0)!=edit_project ||
+       value(5,0)!=edit_thread || value(6,0)!=edit_parent || value(7,0)<1 ||
+       cl[at(1,0)]!=32 || cmpbytes(arena,value(1,0),workspace_id,0,32)!=0 ||
+       cl[at(2,0)]!=32 || split<1 || split>131072 || n<split || n-split>131072 ||
+       findbyte(arena,data,n,0)!=data+n || utf8(arena,data,split)!=data+split ||
+       utf8(arena,data+split,n-split)!=data+n { return 0; }
+    var i=0;
+    while i<32 {
+      let b=arena[value(2,0)+i];
+      if (b<48 || b>57) && (b<97 || b>102) { return 0; }
+      i=i+1;
+    }
+    i=9;
+    while i<=10 {
+      let off=value(i,0);
+      if off<0 || off>n-split { return 0; }
+      if off<n-split && bit(arena[data+split+off],192)==128 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc edit_reply(ok) {
+    if ok==0 {
+      edit_known=0;
+      response_n=put(response,0,"changed");
+    } else { response_n=put(response,0,"stored"); }
+    return send_line();
+  }
+
+  # A missing file is distinct from a malformed or unsafe one. Do not
+  # follow a symlink or truncate a foreign recovery file on a conflict.
+  proc edit_read() {
+    let n=put(path,edit_stem(),".ktb");
+    try meta(path,n,0,metadata) else {
+      if errno()==2 { return 0; }
+      return -1;
+    }
+    if metadata[0]!=33152 || metadata[1]!=1 || metadata[2]!=owner_id ||
+       metadata[4]<13 || metadata[4]>len(edit_proof) { return -1; }
+    try let fd=open(path,n) else { return -1; }
+    var size=0;
+    while size<=len(edit_proof) {
+      try let got=read(fd,arena,arena_used+size,len(edit_proof)+1-size) else { close(fd); return -1; }
+      if got==0 { close(fd); if size==metadata[4] { return size; } return -1; }
+      size=size+got;
+    }
+    close(fd);
+    return -1;
+  }
+
+  proc edit_matches() {
+    if edit_known==0 { return 0; }
+    let n=edit_read();
+    if n!=edit_length { return 0; }
+    if n>0 && cmpbytes(arena,arena_used,edit_proof,0,n)!=0 { return 0; }
+    return 1;
+  }
+
+  # Only the holder of this slot may retire an uncommitted staging file.
+  proc edit_cleanup() {
+    let n=put(path,edit_stem(),".pending");
+    try meta(path,n,0,metadata) else {
+      if errno()==2 { return 1; }
+      return 0;
+    }
+    if metadata[0]!=33152 || metadata[1]!=1 || metadata[2]!=owner_id { return 0; }
+    try unlink(path,n) else { return 0; }
+    try sync(directory_fd) else { return 0; }
+    return 1;
+  }
+
+  proc edit_decode(size) {
+    if size<13 || i64(crc(0,size-4))!=load32(arena,size-4) ||
+       !is(arena,4,"KTB1") || arena[4]!=12 || arena[5]!=1 { return 0; }
+    arena_used=size;
+    let t=parse(0,size);
+    edit_schema();
+    var c=0;
+    while c<12 {
+      let from_=tab_first[t]+c;
+      let to_=tab_first[state]+c;
+      let src=col_cells[from_];
+      if col_tag[from_]!=col_tag[to_] || cl[src]<0 || col_name_n[from_]!=col_name_n[to_] ||
+         cmpbytes(arena,col_name[from_],arena,col_name[to_],col_name_n[to_])!=0 { return 0; }
+      cv[at(c,0)]=cv[src]; cl[at(c,0)]=cl[src];
+      c=c+1;
+    }
+    return edit_valid();
+  }
+
+  proc edit_open() {
+    edit_project=decimal();
+    edit_thread=decimal();
+    edit_parent=decimal();
+    complete();
+    if edit_project<1 || edit_thread<1 || edit_parent<0 { return edit_reply(0); }
+    edit_length=0;
+    edit_known=1;
+    reset_session();
+    let size=edit_read();
+    if size<0 || (size>0 && edit_decode(size)==0) || edit_cleanup()==0 { return edit_reply(0); }
+    if size==0 {
+      response_n=put(response,0,"empty");
+      return send_line();
+    }
+    copybytes(edit_proof,0,arena,0,size);
+    edit_length=size;
+    var n=putnum(response,put(response,0,"recover "),value(7,0));
+    var i=8;
+    while i<=10 {
+      n=putnum(response,put(response,n," "),value(i,0));
+      i=i+1;
+    }
+    response_n=putnum(response,put(response,n," "),cl[at(11,0)]-value(8,0));
+    send_line();
+    write(1,arena,value(2,0),32);
+    write(1,arena,value(11,0),cl[at(11,0)]);
+    return 0;
+  }
+
+  proc edit_stage() {
+    let seq=decimal();
+    let split=decimal();
+    let a=decimal();
+    let b=decimal();
+    let n=decimal();
+    complete();
+    if split<1 || split>131072 || n<0 || n>131072 { fail("Invalid private edit sizes."); }
+    reset_session();
+    edit_schema();
+    cv[at(0,0)]=1;
+    cv[at(1,0)]=arena_used; cl[at(1,0)]=32;
+    copybytes(arena,arena_used,workspace_id,0,32);
+    arena_used=arena_used+32;
+    cv[at(2,0)]=arena_used; cl[at(2,0)]=32;
+    cv[at(3,0)]=window;
+    cv[at(4,0)]=edit_project;
+    cv[at(5,0)]=edit_thread;
+    cv[at(6,0)]=edit_parent;
+    cv[at(7,0)]=seq;
+    cv[at(8,0)]=split;
+    cv[at(9,0)]=a;
+    cv[at(10,0)]=b;
+    cv[at(11,0)]=arena_used+32; cl[at(11,0)]=split+n;
+    let stop=arena_used+32+split+n;
+    while arena_used<stop {
+      let got=read(0,arena,arena_used,stop-arena_used);
+      if got==0 { fail("Incomplete private edit."); }
+      arena_used=arena_used+got;
+    }
+    if edit_valid()==0 || edit_matches()==0 { return edit_reply(0); }
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    let size=arena_used-start;
+    if size>len(edit_proof) { return edit_reply(0); }
+    let saved=stem;
+    stem=edit_stem();
+    publish(start,size);
+    stem=saved;
+    copybytes(edit_proof,0,arena,start,size);
+    edit_length=size;
+    return edit_reply(1);
+  }
+
+  proc edit_settle(clear) {
+    complete();
+    reset_session();
+    if edit_matches()==0 { return edit_reply(0); }
+    if clear==1 && edit_length>0 {
+      let n=put(path,edit_stem(),".ktb");
+      try unlink(path,n) else { return edit_reply(0); }
+      try sync(directory_fd) else { return edit_reply(0); }
+      edit_length=0;
+    }
+    return edit_reply(1);
+  }

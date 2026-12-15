@@ -22,21 +22,128 @@
     return 0;
   }
 
-  proc shelf_open() {
-    if rw_args==0 || editing==0 || pane_count==0 || rw_ack!=0 { return 0; }
-    if panes_idle()!=1 { notice=49; return 0; }
-    preserve();
-    if blocked==1 { return 0; }
-    picking=9;
-    return shelf_load(0,0);
-  }
-
   proc shelf_changed() {
     if shelf_mode!=1 { return 0; }
     let row=shelf_rows[shelf_index];
     if sizes[4]!=load32(shelf_data,row+40) ||
        cmpbytes(gb_text,524288,shelf_data,row+48,sizes[4])!=0 { return 1; }
     return 0;
+  }
+
+  # One pending private project edit per conversation and terminal slot.
+  # Keep the original row even if it was removed, changed or paged out.
+  proc shelf_receive_edit() {
+    let seq=token();
+    let original=token();
+    let a=token();
+    let b=token();
+    let size=token();
+    if seq<1 || original<1 || original>131072 || size<0 || size>131072 ||
+       token_at!=reply_n+1 { fail("terminal: invalid private edit"); }
+    let row=48+load32(shelf_data,44);
+    let start=row+48;
+    let limit=start+original+size;
+    var i=0;
+    while i<32 {
+      let got=read(rx,shelf_data,row+8+i,32-i);
+      if got==0 { fail("terminal: incomplete draft identity"); }
+      i=i+got;
+    }
+    i=start;
+    while i<limit {
+      let got=read(rx,shelf_data,i,limit-i);
+      if got==0 { fail("terminal: incomplete private edit"); }
+      i=i+got;
+    }
+    store64(shelf_data,row,u64(seq));
+    store32(shelf_data,row+40,original);
+    store32(shelf_data,row+44,0);
+    if shelf_id(row+8)==0 || utf8(shelf_data,start,original)!=start+original ||
+       utf8(shelf_data,start+original,size)!=limit || findbyte(shelf_data,start,original+size,0)!=limit {
+      fail("terminal: invalid private edit data");
+    }
+    sizes[4]=size; marks[4]=a; carets[4]=b;
+    copybytes(gb_text,524288,shelf_data,start+original,size);
+    if valid_offset(4,a)==0 || valid_offset(4,b)==0 { fail("terminal: invalid edit selection"); }
+    reset_edges(4);
+    recover_selection(4);
+    shelf_rows[0]=row; shelf_index=0; shelf_count=1;
+    shelf_more=0; shelf_undo=0;
+    revision_limit=131072;
+    shelf_mode=1; shelf_private=1; shelf_notice=13;
+    return 0;
+  }
+
+  proc shelf_reopen() {
+    shelf_private=0;
+    shelf_dirty=0;
+    shelf_load(0,0);
+    if shelf_valid!=1 { return 0; }
+    wire_n=putnum(wire,put(wire,0,"edit-open "),projects[active]);
+    append_number(ids[active]);
+    append_number(parents[active]);
+    if write_line()==0 || reply_line(rx)==0 { fail("terminal: private session unavailable"); }
+    if is(wire,reply_n,"empty") { return 0; }
+    if is(wire,reply_n,"changed") {
+      shelf_valid=0; shelf_private= -1;
+      return 0;
+    }
+    token_at=findbyte(wire,0,reply_n,32);
+    if !is(wire,token_at,"recover") { fail("terminal: wrong edit response"); }
+    token_at=token_at+1;
+    return shelf_receive_edit();
+  }
+
+  proc shelf_stored() {
+    if reply_line(rx)==0 { fail("terminal: private edit interrupted"); }
+    if is(wire,reply_n,"stored") { return 1; }
+    if !is(wire,reply_n,"changed") { fail("terminal: invalid edit confirmation"); }
+    shelf_private= -1;
+    return 0;
+  }
+
+  proc shelf_settle(clear) {
+    if shelf_private<0 { return 0; }
+    wire_n=put(wire,0,"edit-check");
+    if clear==1 { wire_n=put(wire,0,"edit-clear"); }
+    if write_line()==0 { fail("terminal: edit session closed"); }
+    if shelf_stored()==0 { return 0; }
+    if clear==1 { shelf_private=0; }
+    return 1;
+  }
+
+  # Checkpoint complete input packets, including directed selection changes.
+  # Resize and repaint alone must never rewrite the file.
+  proc shelf_backup() {
+    if shelf_dirty==0 { return 0; }
+    shelf_dirty=0;
+    if picking!=9 || shelf_mode!=1 || shelf_private<0 { return 0; }
+    if shelf_changed()==0 {
+      if shelf_private==1 && shelf_settle(1)==0 { return 0; }
+      return 0;
+    }
+    let row=shelf_rows[shelf_index];
+    let original=load32(shelf_data,row+40);
+    wire_n=putnum(wire,put(wire,0,"edit-stage "),bitcast_i64(load64(shelf_data,row)));
+    append_number(original);
+    append_number(marks[4]);
+    append_number(carets[4]);
+    append_number(sizes[4]);
+    if write_line()==0 { fail("terminal: cannot checkpoint project edit"); }
+    write(tx,shelf_data,row+8,32);
+    write(tx,shelf_data,row+48,original);
+    write(tx,gb_text,524288,sizes[4]);
+    if shelf_stored()==1 { shelf_private=1; }
+    return 0;
+  }
+
+  proc shelf_open() {
+    if rw_args==0 || editing==0 || pane_count==0 || rw_ack!=0 { return 0; }
+    if panes_idle()!=1 { notice=49; return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    picking=9;
+    return shelf_reopen();
   }
 
   proc shelf_ask(op) {
@@ -73,13 +180,18 @@
     let op=shelf_confirm;
     shelf_confirm=0;
     if op>=7 {
-      shelf_reset();
-      if op==8 { quitting=1; }
-      return 0;
+      if shelf_private==1 && shelf_settle(1)==0 { return 0; }
+      if op==8 { quitting=1; return 0; }
+      return shelf_reopen();
     }
+    if shelf_mode==1 && shelf_settle(0)==0 { return 0; }
     if shelf_exchange(op,0)==0 {
       shelf_notice=7;
       if shelf_mode==1 { shelf_notice=12; }
+      return 0;
+    }
+    if shelf_mode==1 && shelf_private==1 && shelf_settle(1)==0 {
+      shelf_notice=15;
       return 0;
     }
     return shelf_load(0,op);
@@ -97,6 +209,14 @@
     }
     if shelf_valid==0 { return 0; }
     if shelf_mode==1 {
+      if shelf_private<0 { return 0; }
+      if b==23 {
+        if shelf_private==0 { shelf_notice=6; return 1; }
+        if shelf_settle(0)==0 { return 1; }
+        shelf_reset();
+        notice=50; picking= -1;
+        return 1;
+      }
       if (b==19 || b==16) && revision_notice==0 {
         if b==16 { shelf_copy(); }
         else {
@@ -135,7 +255,7 @@
   }
 
   proc shelf_input(n) {
-    if shelf_mode!=1 || shelf_confirm!=0 || screen_w<56 || screen_h<9 || n==0 { return 0; }
+    if shelf_private<0 || shelf_mode!=1 || shelf_confirm!=0 || screen_w<56 || screen_h<9 || n==0 { return 0; }
     if n>131072 { revision_notice=1; return 0; }
     if utf8(inserted,0,n)!=n || findbyte(inserted,0,n,0)!=n { return shelf_invalid(); }
     revision_notice=0; shelf_notice=0;
@@ -149,17 +269,19 @@
         if shelf_mode!=1 { sizes[4]=0; }
         return 0;
       }
-      if shelf_changed()==1 {
+      if shelf_mode==1 && (shelf_changed()==1 || shelf_private!=0) {
         if code==17 { return shelf_ask(8); }
         return shelf_ask(7);
       }
       if code==17 { quitting=1; return 0; }
+      if shelf_mode==1 { return shelf_reopen(); }
       if shelf_mode==0 { picking= -1; }
       shelf_notice=0;
       return shelf_reset();
     }
     if screen_w<56 || screen_h<9 { return 0; }
     if shelf_confirm!=0 { return file_key_scroll(code); }
+    if shelf_mode==1 && shelf_private<0 { return 0; }
     if shelf_mode==1 {
       if code==13 { return 0; }
       if code==21 || code==8 || code==127 || code==402 || code==10 {
@@ -172,7 +294,7 @@
       if code==324 { shelf_notice=0; return shelf_reset(); }
       return file_key_scroll(code);
     }
-    if code==18 || code==400 { return shelf_load(0,0); }
+    if code==18 || code==400 { return shelf_reopen(); }
     if shelf_valid==0 || shelf_count==0 { return 0; }
     if code==401 && shelf_more==1 {
       return shelf_load(bitcast_i64(load64(shelf_data,shelf_rows[shelf_count-1])),0);
@@ -195,8 +317,11 @@
     if shelf_confirm==5 { return put(page_text,0,"Forget the local undo copy?"); }
     if shelf_confirm==7 { return put(page_text,0,"Discard unsaved changes to this project draft?"); }
     if shelf_confirm==8 { return put(page_text,0,"Discard unsaved changes and quit?"); }
+    if shelf_notice==15 { return put(page_text,0,"Saved. Private file changed. Reopen to review."); }
+    if shelf_private<0 { return put(page_text,0,"Private edit changed or unreadable. Esc to leave."); }
     if revision_notice==1 { return put(page_text,0,"Over 128 KiB. Shorten the text before saving."); }
     if revision_notice==2 { return put(page_text,0,"Invalid input. Check the text and edit before saving."); }
+    if shelf_notice==13 { return put(page_text,0,"Recovered private edit. Review before saving."); }
     if shelf_notice==1 { return put(page_text,0,"Saved to project. Private draft unchanged."); }
     if shelf_notice==2 { return put(page_text,0,"Draft updated. ^Z undo edit   ^F forget local copy"); }
     if shelf_notice==3 { return put(page_text,0,"Removed. ^Z undo removal   ^F forget local copy"); }
@@ -208,7 +333,7 @@
     if shelf_notice==9 { return put(page_text,0,"Too long to insert. Shorten the private draft."); }
     if shelf_notice==11 { return put(page_text,0,"Project drafts unavailable. Ctrl+R to retry."); }
     if shelf_notice==12 { return put(page_text,0,"Save unconfirmed. Ctrl+P saves your text as a copy."); }
-    if shelf_mode==1 { return put(page_text,0,"Editing separately. Unsaved changes are temporary."); }
+    if shelf_mode==1 { return put(page_text,0,"Editing separately. Private recovery is on."); }
     if shelf_mode==2 { return put(page_text,0,"Preview   Ctrl+E edit   Ctrl+D remove"); }
     if shelf_undo==2 { return put(page_text,0,"^Z undo edit   ^F forget local copy"); }
     if shelf_undo==1 { return put(page_text,0,"^Z undo removal   ^F forget local copy"); }
@@ -313,5 +438,9 @@
     if draft_height<ph[4] { ph[4]=draft_height; }
     composer(4,0);
     move_to(1,screen_h-1,1);
+    if shelf_private<0 { return clipped(0,put(page_text,0,"Esc back"),w); }
+    if shelf_private==1 {
+      return clipped(0,put(page_text,0,"^S save  ^P save copy  ^W keep private  Esc discard"),w);
+    }
     return clipped(0,put(page_text,0,"^S save edit   ^P save copy   ^J newline   Esc back"),w);
   }

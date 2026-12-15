@@ -1,6 +1,7 @@
 # The last slice belongs only to the detached message editor.
   proc select_range(p,a,b) {
     if p!=4 && queue_edit==0 && (marks[p]!=a || carets[p]!=b) { dirty=1; }
+    if p==4 && picking==9 && (marks[p]!=a || carets[p]!=b) { shelf_dirty=1; }
     marks[p]=a; carets[p]=b;
     return 0;
   }
@@ -23,6 +24,7 @@
     if p!=4 && a+n+tail>131072 { notice=5; return 0; }
     if a==b && n==0 { return 0; }
     if p!=4 && delivery[p]==1 && following[p]==0 { cancel_job(p,10); }
+    if p==4 && picking==9 { shelf_dirty=1; }
     invalidate_edges(p,a);
     let base=p*131072;
     copybytes(gb_text,base+a+n,gb_text,base+b,tail);
