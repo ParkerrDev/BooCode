@@ -1,7 +1,7 @@
 # P3 Code terminal
 
 The terminal opens an explicit local workspace read-only by default.
-An optional plain text composer saves private drafts. Both modes leave
+An optional composer saves private drafts and [file copies](#attach-files-to-a-draft). Both modes leave
 sending disabled. A separate opt-in enables text turns, follow-ups and
 [retries with archived files](#retry-with-archived-files).
 The last saved pane has focus. Supply one through four
@@ -18,7 +18,10 @@ or [branch and retry](#branch-or-retry-a-message) in a new pane.
 No mode discovers provider programs, accounts or a default project.
 
 From the P3 root, build with the same Slop compiler as the store.
-`kern/env.sh` accepts `SLOP` or `KERN` for the executable.
+Slop was previously named Kern. The compiler accepts both the current
+`./slop` command and the legacy `./kern` alias. Set `SLOP` to the
+executable path before sourcing `kern/env.sh` to choose a build.
+The existing `KERN` variable still works.
 
 ```sh
 export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
@@ -49,6 +52,7 @@ product and its existing terminal command remain available.
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
 | Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts and Edit a message. |
 | Ctrl+E | [Edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
+| Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a selected copy in an idle editor. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
@@ -213,8 +217,8 @@ and valid UTF-8 basenames. Images can use up to 10 MiB each. All files,
 prompt, ticket and row data must fit one 16 MiB log frame. Release can
 fail before launch when the frame or store is full. The terminal
 refuses a retry containing unavailable files. Rust skips some unavailable
-rows. Adding new files, changing individual attachments, queued files
-and cross-device restoration remain open. The
+rows. Changing files on an archived retry, queued files and cross-device
+restoration remain open. The
 [watcher](../watch/README.md#reviewed-retry-files) describes staging
 and cleanup after interruption.
 
@@ -269,6 +273,7 @@ bin/guard python3 -B kern/terminal/freeze.py "$work" --measure-forks
 bin/guard python3 -B kern/terminal/fork_test.py "$work" --measure
 bin/guard python3 -B kern/terminal/retry_test.py "$work" --measure
 bin/guard python3 -B kern/terminal/files_test.py "$work" --measure
+bin/guard python3 -B kern/terminal/picked_test.py "$work" --measure
 ```
 
 The [file replay](files_test.py) compares both Rust retry manifests,
@@ -278,6 +283,13 @@ permissions and cleanup. Its timer measures preview, confirmation and
 target capture for a short draft with zero or one archived file. It
 reports the minimum, median and maximum of seven samples in milliseconds
 after two warmups. The zero-byte workload here means no attachment.
+
+The [new attachment timer](picked_test.py) times adding one file by
+relative path, reading back its review and removing the copy. It
+includes the host, native commands and disk synchronization. It skips
+keyboard input, repainting and provider work. It prints the minimum,
+median and maximum milliseconds from nine samples after two warmups.
+The zero-byte case here attaches an empty file.
 
 The [retry timer](retry_test.py) measures first and second resends for
 12-byte and 128 KiB edited prompts. The first creates the optional
@@ -537,6 +549,61 @@ orphaned records and unfinished turns are excluded. The panel uses
 the [same native reader](../store/store.kn) as `reply-tools`. It does
 not write the store or require an executable to be configured.
 
+## Attach files to a draft
+
+1. In an idle editor press Ctrl+F. Type or paste a path. Relative
+   paths start in the thread folder, or the first registered project
+   folder when there is no override. Absolute paths work as well.
+   Enter the path literally, without shell quotes or expansion.
+2. Review the path. Press Enter separately to copy the file into
+   private storage. Watch for **File attached**. Repeat to add files.
+   Changing or deleting the original after this point leaves the
+   selected bytes unchanged.
+3. With an empty path, use Up and Down to select a copy. Ctrl+D,
+   then Enter, removes that copy. Esc cancels removal. Ctrl+U clears
+   the path. Esc returns to the editor. Clearing prompt text keeps the
+   files until you remove them or the store accepts the send.
+4. With delivery enabled, enter a prompt and press Ctrl+S. Check the
+   provider, thread, text, names, types and byte counts. Press PgDn
+   or End on long reviews. Enter on the last page starts the usual
+   countdown. Esc leaves the review and Ctrl+G undoes a hold.
+   Both keep the copies and text.
+
+Use at least 56 columns by 9 rows. The review escapes controls and
+non-ASCII characters. A pasted newline invalidates the path.
+Ctrl+U lets you start over. Links, folders, devices and pipes are
+refused. A selection can have 100 files. Each image must fit 10 MiB.
+The private table and final turn transaction must each fit 16 MiB,
+including metadata. A valid selection can exceed the final turn limit
+when the prompt and ticket are included.
+
+**Recovery.** Open the same private directory, slot and thread.
+The [native file table](../send/picked.kn) and text checkpoint are
+separate. The table has mode 0600 and contains the basenames, types,
+bytes, source tokens and scope. Its name is
+`WORKSPACE.terminal.SLOT.files.THREAD.ktb`. Source paths stay out of
+the table and prompt history. The copies are local and unencrypted.
+A forced exit can leave a temporary `.picked-*` file in the private
+directory. Keep that directory private.
+
+A confirmed acceptance removes the matching private image, even
+when the provider later fails. A lost acknowledgement can leave the
+copies. Ctrl+F flags already sent files and Ctrl+D lets you remove
+each one. If the list cannot be read, preserve it and check its
+permissions, workspace and slot before trying again. The terminal
+never restores a countdown or sends a draft on reopen.
+
+Selection stays on the original thread during a provider handoff.
+The new thread needs its own files. Queued prompts accept text only.
+[Archived retries](#retry-with-archived-files) keep their original
+set and cannot take extra files.
+
+The [replay](picked_test.py) uses disposable PTYs with the four
+built-in provider formats. It compares the [Rust direct
+send](reference/direct.out) after the original files have been
+deleted. Run `bin/guard kern/terminal/check --rust` to regenerate
+and compare the reference and exercise the terminal.
+
 ## Private editor
 
 Each pane has a separate composer. Typing or pasting replaces the
@@ -554,7 +621,7 @@ at ten lines, and keeps the caret in view when the pane is resized.
 | Ctrl+A, Esc | Select all, or collapse to the caret. |
 | Backspace, Delete | Remove the selection, previous grapheme or next grapheme. |
 | Enter | Insert LF. Enter still chooses a row in a list. |
-| Ctrl+U or Ctrl+C | Clear the focused draft. With delivery enabled, Ctrl+C takes the Stop or pause action first. |
+| Ctrl+U or Ctrl+C | Clear the focused draft text. With delivery enabled, Ctrl+C takes the Stop or pause action first. |
 | Ctrl+W | Park the draft and close the pane. Reopen with Ctrl+O. |
 
 The ordinary composer and the temporary queue editor move and select
@@ -665,7 +732,7 @@ children. Use the check below to reproduce them.
 
 | Key | Action with delivery enabled |
 | --- | --- |
-| Ctrl+S | Review any retry files first, then start a three-second countdown. During a direct hold a repeated press has no effect. During a turn or with a queue it adds a follow-up. |
+| Ctrl+S | Review any attached files first, then start a three-second countdown. During a direct hold a repeated press has no effect. During a turn or with a queue it adds a follow-up. |
 | Ctrl+G | With no queue, undo a direct hold or request Stop from a watcher. With a queue, pause or resume it. |
 | Ctrl+C | Stop the active watcher and pause its queue. With only a timer, cancel a direct hold or pause a queued one. |
 | Ctrl+Y | Check an unconfirmed ticket with the store. Never launch it. |
@@ -750,7 +817,7 @@ registered folder with matching identity, command `opencode` and sole
 preset argument `run`. It disallows custom profile metadata, thread
 folder overrides, model, effort, tier and lean mode.
 The child receives `run --format json` with history and prompt on stdin.
-A reviewed retry adds one `--file PATH` per attachment before `--format`.
+A reviewed file send adds one `--file PATH` per attachment before `--format`.
 An executable path is a separate trust decision outside the saved
 route. The terminal does not sandbox the program or block its network
 access. Only offline synthetic executables have been tested.
@@ -816,7 +883,7 @@ with the editor, use a trusted terminal with bracketed paste. A PTY
 cannot distinguish a program injecting timed raw keystrokes from
 someone pressing those keys.
 
-Before answering, Kern polls again and checks the active turn, prompt
+Before answering, Slop polls again and checks the active turn, prompt
 and delivery ticket against a fresh locked snapshot. A changed offer
 dismisses the review, even if its description is identical. The host
 checks the original watcher, pane position, controller slot, thread,
@@ -922,7 +989,7 @@ fresh submission. No command silently discards a queued item.
 
 ## Native view
 
-[build.py](build.py) composes the native Kern table and log readers with
+[build.py](build.py) composes the native Slop table and log readers with
 checked sections of the store and core sources. It checks insertion
 points, omits the unused write offsets and retains the shared lock
 descriptor until the snapshot is ready. No shared source is edited.
@@ -957,7 +1024,7 @@ search, navigation, bounded split changes and bracketed paste handling.
 The viewer caps the display at 512 columns by 256 rows. The Rust minimum
 is 8 by 4 cells for panes and 10 by 5 for a list. Up to 4,096 recent
 threads plus open panes participate in search. Search accepts 512 UTF-8
-bytes and uses Kern's Unicode lowercase tables per scalar. Contextual
+bytes and uses Slop's Unicode lowercase tables per scalar. Contextual
 case rules and long query scrolling remain open. The picker filter and
 transcript still use scalar boundaries. Each table has at most 1,048,576
 index slots, subject to the native codec's shared 160 MiB arena and cell budgets. A formatted page
@@ -970,7 +1037,7 @@ fail closed.
 [terminal.py](terminal.py) owns termios, raw bytes, window-size polling,
 alternate screen, bracketed paste mode and cursor visibility. The task
 has no terminal control syscall interface. The adapter passes raw input
-to Kern in a little-endian record, three u32 values for columns, rows
+to Slop in a little-endian record, three u32 values for columns, rows
 and byte count followed by 0 through 4,096 bytes. Zero requests a
 redraw. A count of 4,097 with no body expires an outstanding escape
 after 50 ms. Once a CSI sequence has begun it can span slower reads.
@@ -992,7 +1059,14 @@ count version selected running following draft-bytes queue-bytes live-bytes
 offer-bytes seconds-left` plus LF, any recovered draft, the selected queued
 text, the live payload and the offer, in that order. The lengths count bytes. The host consumes these
 control records privately. Rebuild the task alongside the adapter.
-The viewer and editor retain their original frame contract.
+The read-only viewer keeps its original frame contract. An editor can
+also request a [file selection change](../watch/README.md#newly-selected-files)
+instead of a screen frame. The marker 0xfffffffe precedes the path
+length in bytes, u32 slot and removal index, u64 thread and project,
+64 digest bytes and up to 4,095 path bytes. A zero path length lists
+or removes a selection. The host replies with a u32 length followed
+by the reviewed metadata, or zero length on failure. File contents
+stay outside the screen protocol.
 
 For `active` the optional live payload is the 64-byte query digest and
 32-byte turn ID from the verified receipt. A subsequent `waiting` update
@@ -1044,7 +1118,7 @@ changes panes. Ctrl+Q quits.
 
 Confirmation opens a branch immediately before that prompt. The branch
 and the replacement pane are saved together, including when four panes
-are open. Rust's terminal opens an additional pane. The Kern terminal
+are open. Rust's terminal opens an additional pane. The Slop terminal
 uses the desktop's replacement behavior. The original chat and private
 draft stay available through Ctrl+O in the same session slot. Sibling
 editors retain their drafts. Rewind never submits a prompt, reverses
@@ -1171,7 +1245,7 @@ Rust sources. It builds a disposable Rust store with the existing store
 fixture functions and calls `Transcript::load`. An initial comparison
 using only the message listing missed an attachment after message 116.
 The captured Home view now includes the Rust file line. The 1,052 width
-ranges are split across five Kern tables to fit 256 rows per table.
+ranges are split across five Slop tables to fit 256 rows per table.
 Without `--rust`, the check uses the committed captures.
 
 [compare.py](compare.py) passed 96 geometry cases and 11 transcript
@@ -1189,7 +1263,7 @@ also checked that the store images were unchanged and pipes were refused.
 [editor_test.py](editor_test.py) compares 17 screens with 18 frozen
 Rust snapshots. In [the original trace](reference/editor.out) Rust
 `String::pop` removes the accent and then the letter on separate
-Backspaces. One Kern Backspace reaches the second result. Rust's
+Backspaces. One Slop Backspace reaches the second result. Rust's
 terminal also wraps only the last 65,536 scalars. Full-draft wrapping
 can change the visible line starts for long drafts. Rune's desktop
 Backspace can remove only a combining mark. The terminal deliberately
@@ -1423,9 +1497,9 @@ general queue tests use the Claude protocol fixture. No live services
 or real terminals were used.
 
 The terminal checks, formatting, ShellCheck and boundary inventory passed on
-x86-64 Linux with shared Kern master `e187492` and concurrent local
+x86-64 Linux with shared Slop master `e187492` and concurrent local
 changes. The compiler SHA-256 was
 `1aac585ec93cb54f6b11174e0e2346a6da57433b5cb3f3294e5a54a876be3a35`.
-No public Kern edits were needed. The POSIX boundary supplies the raw
+No public Slop edits were needed. The POSIX boundary supplies the raw
 terminal operations missing from the task interface. The terminal check
 uses its own temporary build directory and leaves sibling builds untouched.

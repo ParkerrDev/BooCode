@@ -97,6 +97,43 @@ POSIX adapter can leave its private directory on disk. Check that
 the watcher has stopped before removing a known leftover. The
 adapter never scans or removes directories belonging to other turns.
 
+## Newly selected files
+
+`store DIR pick-root THREAD PROJECT SLOT WORKSPACE` returns the
+working folder for relative paths. `pick-files` uses the same scope
+and reads the previous private KTB1 image and a change on stdin.
+The [POSIX adapter](../terminal/terminal.py) opens only a regular
+file on an explicit selection, checks the descriptor against the
+path and reads a bounded snapshot. It syncs and replaces the resulting
+private table while the session holds the slot. The [native
+store](../send/picked.kn) constructs and verifies the table, derives
+MIME types from bytes and returns the metadata for the review.
+
+The request starts with three little-endian u32 fields for the old
+image length, basename length and one-based removal index. The
+previously displayed 64-byte digest follows, then the old image,
+basename and file data. An empty selection uses zero bytes for the
+image and 64 NUL bytes for the digest. A list query has no basename
+or removal. A response begins with u32 count, metadata length including
+the header, and a flag indicating a previously accepted source token.
+Next come 64 digest bytes and one row per file. A row has u32 name
+length, MIME length and file size followed by the name and MIME text.
+Changes append the replacement KTB1 image unless the last row was
+removed. Listing never returns file bodies.
+
+`send-picked THREAD PROVIDER` reads one slot byte, the reviewed
+digest and the private table. The new route binds the provider,
+thread, project, slot and exact ordered selection. The terminal
+repeats that check at release. The watcher uses `bound-picked` with
+the same private staging directory argument as `bound-files`.
+`watch-picked` checks the staged `picked.ktb` under the store lock
+against the ticket, workspace, scope and published source tokens.
+It removes the staging table before launch. The transaction then
+stores the individual copies alongside the prompt and ticket as
+described above. A text ticket, archived retry ticket or second
+release cannot authorize this path. The private editor file remains
+separate until the terminal verifies acceptance.
+
 ## Local project folders
 
 A [native project](../projects/README.md) contributes 1 to 32 ordered
@@ -304,5 +341,6 @@ The next stage must finish within 15 seconds. The runner gets ten extra
 seconds for cleanup. Deadline enforcement starts after the host supplies
 the prompt. Hard termination can leave a saved running turn requiring
 explicit recovery. No power-loss or process-tree guarantee applies after
-a forced kill of the watcher itself. This command does not implement
-attachments, model overrides, custom profiles or the desktop send button.
+a forced kill of the watcher itself. File delivery requires an explicit
+reviewed terminal route. Model overrides, custom profiles and the
+desktop send button remain outside this command.

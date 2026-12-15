@@ -34,7 +34,7 @@ def program():
         read = read.replace(assignment, "")
     main = (HERE / "terminal.kn").read_text()
     # Use Rune's forward scanner without the desktop Backspace and
-    # scalar-caret query procedures. Kern rejects unused procedures.
+    # scalar-caret query procedures. Slop rejects unused procedures.
     scan = (Path(os.environ["KERN_TREE"]) / "rune/grapheme/scan.kn").read_text()
     saved = (HERE / "saved.kn").read_text()
     divide = saved.index("  proc saved_choose(")
@@ -82,8 +82,8 @@ def program():
             + section(core, "  proc lower(c)", "  # Write code point c as UTF-8.")
         ),
     }
-    for part in ("clusters", "private", "live", "firsts", "view", "retry", "delivery", "queue", "text", "editor",
-                 "history", "review", "files", "rewind_io", "rewind", "launch", "provider_io",
+    for part in ("clusters", "private", "live", "firsts", "view", "retry", "picked_io", "delivery", "queue", "text", "editor",
+                 "history", "review", "picked_ui", "files", "rewind_io", "rewind", "launch", "provider_io",
                  "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():

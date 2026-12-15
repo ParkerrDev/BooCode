@@ -46,6 +46,7 @@ class Transport:
         self.positions = {}
         self.offers = {}
         self.file_claims = {}
+        self.pick_images = {}
         self.staged = {}
 
     def close(self):
@@ -65,6 +66,11 @@ class Transport:
         if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
             raise ValueError("Executable unavailable")
         verb = "send-files" if claim else "send-target"
+        if len(claim) == 64:
+            path = self.picks.path(self.slot, self.thread)
+            image = self.picks.read(path, True)
+            self.pick_images[self.thread] = image
+            verb, claim = "send-picked", bytes([self.slot]) + claim + image
         data = wire.store(self.store, verb, self.thread, self.provider, data=claim)
         row = TARGET.fullmatch(data)
         if not row or row[1].decode() != self.args[1]:
@@ -84,6 +90,13 @@ class Transport:
         if len(proof) != 160 or (watch and proof[64:96] != watch.turn.encode()):
             return "uncertain"
         result = self.event(pane, "settle", key=pane.token, data=proof)
+        if result == "active" and self.thread in self.pick_images:
+            # Never delete later typing or a replacement selection on recovery.
+            before = self.pick_images.pop(self.thread)
+            try:
+                self.picks.publish(self.picks.path(self.slot, self.thread), before, b"")
+            except (OSError, ValueError):
+                pass  # Native source-token matching blocks another release.
         if result == "active" and watch and (watch.preview.reader is not None or watch.reviews):
             self.confirmed[pane.thread] = (watch, pane.token, proof[:96])
         return result
@@ -176,13 +189,15 @@ class Transport:
         if pane.token != key:
             raise ValueError("Stale send event")
         watch = self.watches.get(thread)
-        if verb == "start-files":
-            if pane.phase != wire.Phase.IDLE or pane.count or len(data) != 96:
+        if verb in ("start-files", "start-picked"):
+            expected = 64 if verb == "start-picked" else 96
+            if pane.phase != wire.Phase.IDLE or pane.count or len(data) != expected:
                 return "target"
             self.file_claims[thread] = data
             verb = "start"
         elif verb in ("start", "close", "cancel"):
             self.file_claims.pop(thread, None)
+            self.pick_images.pop(thread, None)
         if verb == "close":
             status = pipe.request("close", pane.slot, thread)
             if status == "closed":
@@ -204,6 +219,11 @@ class Transport:
                 if self.file_claims.pop(thread, None):
                     self.staged[thread] = TemporaryDirectory(dir="/var/tmp", prefix="p3-files-")
                     options["file_root"] = self.staged[thread].name
+                    if thread in self.pick_images:
+                        options["picked"] = True
+                        path = Path(self.staged[thread].name) / "picked.ktb"
+                        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as target:
+                            target.write(self.pick_images[thread])
                 self.watches[thread] = wire.Watch(self.store, thread, self.provider,
                                                   self.executable, 60_000, packet, **options)
                 self.watches[thread].preview.ordered = self.preview

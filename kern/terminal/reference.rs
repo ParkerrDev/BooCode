@@ -418,7 +418,11 @@ print(json.dumps(files, sort_keys=True))"#;
         Ok((store, thread, files))
     }
 
-    pub fn retry_files(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+    pub fn retry_files(
+        home: &Path,
+        out: &mut impl std::io::Write,
+        direct: &mut impl std::io::Write,
+    ) -> Result<()> {
         use std::sync::atomic::AtomicBool;
         let (store, thread, files) = file_fixture(home)?;
         let run = |id, text: &str, selected: &[omarchycode::DraftFile]| {
@@ -431,6 +435,10 @@ print(json.dumps(files, sort_keys=True))"#;
         };
         run(thread, "first prompt", &files)?;
         let messages = store.messages(thread)?;
+        let answer = messages.last().context("missing direct file answer")?;
+        let manifest: serde_json::Value = serde_json::from_str(&answer.body)?;
+        serde_json::to_writer(&mut *direct, &("first prompt", manifest))?;
+        writeln!(direct)?;
         for (message, edit) in [
             (messages.first(), Some("resend π")),
             (messages.last(), None),
@@ -795,6 +803,7 @@ fn main() -> Result<()> {
     sample::retry_files(
         &root.parent().context("fixture root")?.join("file-store"),
         &mut File::create(root.join("files.out"))?,
+        &mut File::create(root.join("direct.out"))?,
     )?;
     sample::fork_replay(
         root.parent().context("fixture root")?,

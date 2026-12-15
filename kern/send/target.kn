@@ -93,6 +93,11 @@
       if pane!=0 { fail("send: file review requires an explicit provider"); }
       route=arch_route(thread,provider,m,route);
     }
+    if arch_mode==3 {
+      if pane!=0 { fail("send: explicit file provider required"); }
+      send_identity();
+      route=pick_route(thread,project,m,route);
+    }
     let pred=send_previous(thread,m,work_table());
     if send_ledger(1)<0 { fail("send: missing ledger"); }
     if pane==0 {
@@ -117,6 +122,10 @@
     if arch_mode==2 {
       if arena[send_header+2]!=1 { fail("send: file review requires a terminal ticket"); }
       route=arch_route(thread,provider,m,route);
+    }
+    if arch_mode==4 {
+      if arena[send_header+2]!=1 { fail("send: terminal file ticket required"); }
+      route=pick_route(thread,project,m,route);
     }
     if cmpbytes(arena,route,arena,send_header+88,64)!=0 { fail("send: destination changed"); }
     let pred=send_previous(thread,m,work);

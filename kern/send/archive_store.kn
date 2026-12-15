@@ -51,7 +51,7 @@
 
   # The POSIX adapter creates an empty, private directory for the
   # lifetime of this watcher. No stored name becomes part of a path.
-  proc arch_stage(prompt) {
+  proc arch_directory() {
     let n=arg(5,arch_path);
     let prefix_=put(arch_literal,0,"/var/tmp/p3-files-");
     if n<=prefix_ || n>128 || cmpbytes(arch_path,0,arch_literal,0,prefix_)!=0 ||
@@ -60,9 +60,21 @@
     }
     try meta(arch_path,n,0,info) else { fail("send: cannot inspect file directory"); }
     if info[0]!=16832 { fail("send: use a private file directory"); }
+    return n;
+  }
+
+  proc arch_stage(prompt) {
+    arch_root=arch_directory();
     let owner_=info[2];
-    arch_root=n;
-    let id=next_key(arch_table);
+    var table_=arch_table;
+    if arch_mode==4 {
+      table_=pick_shared;
+      # The reviewed table is transport data. Only the individual files
+      # belong in the directory when the provider starts.
+      let review_n=put(arch_path,arch_root,"/picked.ktb");
+      try unlink(arch_path,review_n) else { fail("files: cannot retire staged table"); }
+    }
+    let id=next_key(table_);
     var i=0;
     while i<arch_count {
       let r=arch_rows[i];

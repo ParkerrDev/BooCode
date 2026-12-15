@@ -1,7 +1,7 @@
 # Only --deliver may ask the POSIX adapter for a controller or watcher.
   # A status word and the native view accompany every synchronous reply.
   proc request_job(p,n,amount,version,index) {
-    let attaching=is(wire,n,"start-files");
+    let attaching=is(wire,n,"start-files") || is(wire,n,"start-picked");
     let deciding=is(wire,n,"allow-once") || is(wire,n,"deny");
     wire_n=n;
     append_number(slot_id);
@@ -13,7 +13,7 @@
     store32(frame,4,wire_n);
     write(1,frame,0,8);
     write(1,wire,0,wire_n);
-    if attaching { write(1,file_token,0,96); }
+    if attaching { write(1,file_token,0,amount); }
     if deciding { write(1,offers,p*8320,amount); }
     if !attaching && !deciding && amount>0 { write(1,gb_text,p*131072,amount); }
     if reply_line(0)==0 { fail("terminal: delivery interrupted"); }
@@ -165,11 +165,23 @@
       return 0;
     }
     if sizes[p]==0 { delivery[p]=16; return 0; }
+    if approved==2 || picked_present(p)==1 {
+      if job_phase[p]!=0 || queue_n[p]>0 || following[p]==1 { notice=7; return 0; }
+      if file_receipt!= -1 || approved==1 || picked_query(0,0)==0 || picked_count<1 ||
+         load32(picked_data,8)!=0 { notice=44; return 0; }
+      if approved==0 {
+        copybytes(file_token,0,picked_data,12,64);
+        picked_review=1; review_width=0; review_height=0; picking=6;
+        return 0;
+      }
+      if cmpbytes(file_token,0,picked_data,12,64)!=0 { notice=44; return 0; }
+    }
     if file_receipt== -2 || (approved==1 && (file_receipt<0 ||
        cmpbytes(file_token,0,arena,cv[file_receipt],96)!=0)) { notice=43; return 0; }
     if file_receipt>=0 {
       if job_phase[p]!=0 || queue_n[p]>0 || following[p]==1 { notice=7; return 0; }
       if approved==0 {
+        picked_review=0;
         copybytes(file_token,0,arena,cv[file_receipt],96);
         review_width=0; review_height=0; picking=6;
         return 0;
@@ -185,7 +197,10 @@
     relay(p,put(wire,0,"edit"),sizes[p]);
     if !is(wire,result_n,"edited") { fail("terminal: cannot stage delivery"); }
     if approved==1 { relay(p,put(wire,0,"start-files"),96); }
-    else { action(p,put(wire,0,"start")); }
+    else {
+      if approved==2 { relay(p,put(wire,0,"start-picked"),64); }
+      else { action(p,put(wire,0,"start")); }
+    }
     if !is(wire,result_n,"save") {
       if is(wire,result_n,"target") { return retire(p,12); }
       return retire(p,16);

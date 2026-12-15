@@ -270,7 +270,7 @@ Transport.live = changed
             step(store, "wrong", "end")
             assert "saved wrong" in text(wait(w, b"Completed"))
             w.finish(0, QUIT)
-    print("terminal preview: no read before settlement, foreign ticket digest refused by Kern")
+    print("terminal preview: no read before settlement, foreign ticket digest refused by Slop")
 
 
 def late(root):

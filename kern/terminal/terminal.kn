@@ -16,6 +16,17 @@ task {
   var file_check;
   var file_receipt;
   buf file_token[96];
+  buf picked_data[32768];
+  buf picked_reply[32768];
+  words picked_rows[100];
+  buf picked_input[4096];
+  buf picked_path[4352];
+  var picked_n;
+  var picked_count;
+  var picked_index;
+  var picked_drop;
+  var picked_notice;
+  var picked_review;
   var provider_n;
   buf provider_name[16];
   words delivery[4];
@@ -320,12 +331,14 @@ task {
 # @saved_index@
 # @archive@
 # @view@
+# @picked_io@
 # @delivery@
 # @queue@
 # @text@
 # @editor@
 # @history@
 # @review@
+# @picked_ui@
 # @files@
 # @rewind_io@
 # @rewind@
@@ -409,7 +422,7 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+      if picked_event(events)==0 && file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
          review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {

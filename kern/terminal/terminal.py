@@ -6,9 +6,11 @@ from pathlib import Path
 import re
 import select
 import signal
+import stat
 from struct import pack, unpack
 import subprocess
 import sys
+import tempfile
 import termios
 import tty
 
@@ -56,6 +58,110 @@ def session():
                 signal.signal(s, handler)
 
 
+class Picks:
+    """Open user-selected files and publish opaque native tables under the session slot lock."""
+
+    def __init__(self, private, store, workspace):
+        self.private, self.store, self.workspace = private, store, workspace
+
+    def path(self, slot, thread):
+        return self.private / f"{self.workspace}.terminal.{slot}.files.{thread}.ktb"
+
+    @staticmethod
+    def read(path, private=False):
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size > 16777216:
+            raise ValueError("Expected a regular file within the turn limit")
+        if private and (before.st_uid != os.getuid() or before.st_nlink != 1
+                        or stat.S_IMODE(before.st_mode) != 0o600 or not before.st_size):
+            raise ValueError("Invalid private file")
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+            opened = os.fstat(source.fileno())
+            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
+                raise ValueError("File changed")
+            data = source.read(before.st_size + 1)
+            after = os.fstat(source.fileno())
+            if (len(data) != before.st_size or after.st_mtime_ns != before.st_mtime_ns
+                    or after.st_ctime_ns != before.st_ctime_ns or after.st_size != before.st_size):
+                raise ValueError("File changed")
+            return data
+
+    def publish(self, path, old, new):
+        if len(new) > 16777216:
+            raise ValueError("Oversized private table")
+        if old:
+            if old != self.read(path, True):
+                raise ValueError("Selection changed")
+        elif os.path.lexists(path):
+            raise ValueError("Selection appeared")
+        if new:
+            with tempfile.NamedTemporaryFile(dir=self.private, prefix=".picked-", delete=False) as tmp:
+                try:
+                    tmp.write(new)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
+                    os.replace(tmp.name, path)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+        else:
+            path.unlink()
+        folder = os.open(self.private, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+
+    def change(self, slot, thread, project, drop, claim, raw):
+        path = self.path(slot, thread)
+        try:
+            old = self.read(path, True)
+        except FileNotFoundError:
+            old = b""
+        if not old and not raw and not drop:
+            return pack("<III", 0, 76, 0) + bytes(64)
+        scope = [str(thread), str(project), str(slot), self.workspace]
+
+        def call(verb, data):
+            return subprocess.run([TASK.with_name("store"), self.store, verb, *scope], input=data,
+                                  capture_output=True, check=True, timeout=15).stdout
+
+        name, content = b"", b""
+        if raw:
+            user = raw.decode()
+            if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in user) or user.endswith("/"):
+                raise ValueError("Invalid path")
+            source = Path(user)
+            if not source.is_absolute():
+                source = Path(call("pick-root", b"").decode()) / source
+            name, content = source.name.encode(), self.read(source)
+        request = pack("<III", len(old), len(name), drop) + claim + old + name + content
+        out = call("pick-files", request)
+        count, n, _ = unpack("<III", out[:12]) if len(out) >= 76 else (101, 0, 0)
+        if not 76 <= n <= min(len(out), 32768) or count > 100:
+            raise ValueError("Invalid file list")
+        if raw or drop:
+            if bool(count) != bool(out[n:]):
+                raise ValueError("Missing replacement")
+            self.publish(path, old, out[n:])
+        return out[:n]
+
+    def relay(self, task, length):
+        if length > 4095:
+            raise ValueError("Oversized file path")
+        header = task.stdout.read(88 + length)
+        if len(header) != 88 + length:
+            raise OSError("Short file request")
+        slot, drop, thread, project = unpack("<IIQQ", header[:24])
+        if not 1 <= slot <= 16 or not thread or not project or drop > 100:
+            raise ValueError("Invalid file request")
+        try:
+            data = self.change(slot, thread, project, drop, header[24:88], header[88:])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            data = b""
+        task.stdin.write(pack("<I", len(data)) + data)
+        task.stdin.flush()
+
+
 def exchange(task, size, data=b"", expired=False):
     task.stdin.write(pack("<III", *size, 4097 if expired else len(data)) + data)
     task.stdin.flush()
@@ -65,6 +171,9 @@ def exchange(task, size, data=b"", expired=False):
         if len(header) != 8:
             raise OSError("terminal task stopped")
         length, pending = unpack("<II", header)
+        if length == 0xfffffffe and getattr(task, "picks", None):
+            task.picks.relay(task, pending)
+            continue
         if length != 0xffffffff or not transport:
             break
         transport.relay(task, pending)
@@ -161,6 +270,9 @@ def launch(private, slot, args, delivery=None):
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, pass_fds=pipes, restore_signals=False) as task:
             try:
+                task.picks = Picks(private, args[0], extra[3]) if private is not None else None
+                if adapter:
+                    adapter.picks = task.picks
                 task.transport = adapter
                 yield task
             finally:

@@ -29,6 +29,7 @@ task {
   var relayUntil;
   var bound;
   var withFiles;
+  var pickedFiles;
   var preview;
   var timed;
   words side[1];
@@ -286,7 +287,10 @@ task {
 
   proc start(n) {
     var at=store_args();
-    if withFiles==1 { at=end(put(spec,at,"watch-files")); }
+    if withFiles==1 {
+      if pickedFiles==1 { at=end(put(spec,at,"watch-picked")); }
+      else { at=end(put(spec,at,"watch-files")); }
+    }
     else {
       if bound==1 { at=end(put(spec,at,"watch-release")); }
       else { at=end(put(spec,at,"watch-start")); }
@@ -421,6 +425,7 @@ task {
     if argc()>7 {
       let option=arg(7,field);
       if is(field,option,"bound-files") { withFiles=1; }
+      if is(field,option,"bound-picked") { withFiles=1; pickedFiles=1; }
       if withFiles==0 && !is(field,option,"bound") { fail("watch: unknown mode"); }
       let opts=argc()-withFiles;
       if opts<8 || opts>11 { fail("watch: invalid bound options"); }

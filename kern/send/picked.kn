@@ -1,0 +1,248 @@
+  # A private KTB1 image per terminal slot and thread. The host owns
+  # source descriptors and atomic replacement. Only the accepted turn
+  # copies these rows to the workspace.
+  var pick_shared;
+  var pick_size;
+  var pick_stale;
+
+  proc pick_columns() {
+    return put(query,0,"id thread source name mime bytes content workspace project slot");
+  }
+
+  proc pick_table(start,n) {
+    let t=typed_layout(parse(start,n),pick_columns(),803,64);
+    if tab_rows[t]<1 || tab_rows[t]>100 { fail("files: invalid count"); }
+    return t;
+  }
+
+  proc pick_scope(thread,project,slot_) {
+    if slot_<1 || slot_>16 || project<1 || thread<1 { fail("files: invalid scope"); }
+    let t=arch_table;
+    var i=0;
+    while i<tab_rows[t] {
+      let ws=cell(t,7,i);
+      if integer_at(t,0,i)!=i+1 || integer_at(t,1,i)!=thread ||
+         integer_at(t,8,i)!=project || integer_at(t,9,i)!=slot_ ||
+         cl[ws]!=32 || cmpbytes(arena,cv[ws],arena,send_workspace,32)!=0 {
+        fail("files: scope changed");
+      }
+      i=i+1;
+    }
+    if arch_list(t,thread)!=tab_rows[t] { fail("files: invalid selection"); }
+    return 0;
+  }
+
+  # A lost acknowledgement can leave the private copy in place.
+  # A source token already published may be removed but never released again.
+  proc pick_published() {
+    pick_shared=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    var i=0;
+    while i<tab_rows[pick_shared] {
+      let a=cell(pick_shared,2,i);
+      if cl[a]==38 {
+        var j=0;
+        while j<arch_count {
+          if same_text(a,cell(arch_table,2,j))==1 { return 1; }
+          j=j+1;
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Never replace archived retry files by an independent selection.
+  proc pick_available(thread,m) {
+    let receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+    if arch_pending(receipts,m,thread)!= -1 { fail("files: archived retry pending"); }
+    return 0;
+  }
+
+  proc pick_read() {
+    pick_size=read_up_to(0,16777282);
+    if pick_size<=65 || pick_size>16777281 { fail("files: invalid selection packet"); }
+    return 0;
+  }
+
+  proc pick_route(thread,project,m,route) {
+    pick_available(thread,m);
+    var slot_=0;
+    if arch_mode==3 {
+      slot_=arena[0];
+      arch_table=pick_table(65,pick_size-65);
+    } else {
+      slot_=arena[send_header+3];
+      let base=arch_directory();
+      let owner_=info[2];
+      let n=put(arch_path,base,"/picked.ktb");
+      try meta(arch_path,n,0,info) else { fail("files: missing private copy"); }
+      if info[0]!=33152 || info[1]!=1 || info[2]!=owner_ || info[4]<1 || info[4]>16777216 { fail("files: invalid private copy"); }
+      let start=arena_used;
+      let fd=open(arch_path,n);
+      let got=read_up_to(fd,info[4]+1);
+      close(fd);
+      if got!=info[4] { fail("files: short private copy"); }
+      arch_table=pick_table(start,got);
+    }
+    pick_scope(thread,project,slot_);
+    if arch_mode==3 && cmpbytes(arch_hash,0,arena,1,64)!=0 { fail("files: changed after review"); }
+    if pick_published()!=0 { fail("files: already sent"); }
+    let start=arena_used;
+    let at=put(arena,start,"picked-v1");
+    copybytes(arena,at,arena,route,64);
+    copybytes(arena,at+64,arch_hash,0,64);
+    arena[at+128]=slot_;
+    arena_used=at+129;
+    return send_digest(start,arena_used-start);
+  }
+
+  proc pick_context(thread,project) {
+    read_lock();
+    log_load();
+    send_identity();
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if arg(6,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 || r<0 ||
+       integer_at(t,1,r)!=project { fail("files: changed workspace or project"); }
+    return 0;
+  }
+
+  proc pick_root(thread,project) {
+    pick_context(thread,project);
+    let f=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
+    let r=lookup(f,thread);
+    var a=0;
+    if r>=0 { a=cell(f,1,r); }
+    else { allow_root_list=1; a=turn_root(project,0); }
+    if cl[a]<1 || cl[a]>4095 || arena[cv[a]]!=47 { fail("files: missing working folder"); }
+    write(1,arena,cv[a],cl[a]);
+    return 0;
+  }
+
+  proc pick_empty(count) {
+    if tabs_used>=len(tab_rows) || cols_used>len(col_tag)-10 ||
+       cells_used>len(cv)-count*10 { fail("files: table capacity"); }
+    let t=tabs_used; tabs_used=t+1;
+    tab_rows[t]=count; tab_first[t]=cols_used; tab_width[t]=10;
+    let n=pick_columns();
+    var i=0;
+    while i<n {
+      let end=findbyte(query,i,n-i,32);
+      let k=cols_used;
+      col_name[k]=arena_used; col_name_n[k]=end-i;
+      copybytes(arena,arena_used,query,i,end-i);
+      arena_used=arena_used+end-i;
+      col_tag[k]=column_kind(k-tab_first[t],803,64);
+      col_cells[k]=cells_used; cells_used=cells_used+count;
+      cols_used=k+1; i=end+1;
+    }
+    return t;
+  }
+
+  proc pick_set(c,r,v,n) {
+    let a=cell(arch_table,c,r);
+    cv[a]=v; cl[a]=n;
+    return 0;
+  }
+
+  proc pick_add(r,thread,project,slot_,name,n,total_) {
+    let start=arena_used;
+    let at=put(arena,start,"tasto:");
+    if random_hex(at)==0 { fail("files: random source unavailable"); }
+    arena_used=at+32;
+    let bytes_=total_-name-n;
+    pick_set(0,r,r+1,0);
+    pick_set(1,r,thread,0);
+    pick_set(2,r,start,38);
+    pick_set(3,r,name,n);
+    pick_set(5,r,bytes_,0);
+    pick_set(6,r,name+n,bytes_);
+    let width_=arch_type(arch_kind(cell(arch_table,6,r)));
+    copybytes(arena,arena_used,arch_literal,0,width_);
+    pick_set(4,r,arena_used,width_);
+    arena_used=arena_used+width_;
+    pick_set(7,r,send_workspace,32);
+    pick_set(8,r,project,0); pick_set(9,r,slot_,0);
+    return 0;
+  }
+
+  proc pick_reply(changed) {
+    let start=arena_used;
+    arena_used=start+76;
+    var i=0;
+    while i<arch_count {
+      let name=cell(arch_table,3,i);
+      let mime=cell(arch_table,4,i);
+      store32(arena,arena_used,cl[name]);
+      store32(arena,arena_used+4,cl[mime]);
+      store32(arena,arena_used+8,integer_at(arch_table,5,i));
+      copybytes(arena,arena_used+12,arena,cv[name],cl[name]);
+      copybytes(arena,arena_used+12+cl[name],arena,cv[mime],cl[mime]);
+      arena_used=arena_used+12+cl[name]+cl[mime];
+      i=i+1;
+    }
+    store32(arena,start,arch_count);
+    store32(arena,start+4,arena_used-start);
+    store32(arena,start+8,pick_stale);
+    if arch_count>0 { copybytes(arena,start+12,arch_hash,0,64); }
+    else {
+      var j=0;
+      while j<64 { arena[start+12+j]=0; j=j+1; }
+    }
+    if changed==1 && arch_count>0 {
+      let encoded=encode_table(arch_table);
+      if arena_used-encoded>16777216 { fail("files: private list too large"); }
+    }
+    write(1,arena,start,arena_used-start);
+    return 0;
+  }
+
+  # Input is three little endian sizes (old image, basename, removal
+  # index), the previously seen digest, old image, basename and bytes.
+  proc pick_edit(thread,project,slot_) {
+    let total_=read_up_to(0,16777601);
+    if total_<76 || total_>16777600 { fail("files: oversized input"); }
+    let old=load32(arena,0);
+    let n=load32(arena,4);
+    let drop=load32(arena,8);
+    let name=76+old;
+    if n>255 || old>16777216 || name+n>total_ || (n==0 && name!=total_) ||
+       (n>0 && (drop!=0 || utf8(arena,name,n)!=name+n)) { fail("files: invalid request"); }
+    pick_context(thread,project);
+    if drop==0 { pick_available(thread,write_messages()); }
+    var previous= -1;
+    if old>0 {
+      previous=pick_table(76,old);
+      arch_table=previous;
+      pick_scope(thread,project,slot_);
+    }
+    if n==0 && drop==0 {
+      if old>0 { pick_stale=pick_published(); }
+      return pick_reply(0);
+    }
+    if drop>arch_count || cmpbytes(arch_hash,0,arena,12,64)!=0 { fail("files: stale change"); }
+    var count=arch_count+1;
+    if drop>0 { count=arch_count-1; }
+    if count>100 { fail("files: attach up to 100 files"); }
+    if count==0 { arch_count=0; return pick_reply(1); }
+    arch_table=pick_empty(count);
+    var i=0;
+    var r=0;
+    while i<arch_count {
+      if i+1!=drop {
+        var c=1;
+        while c<10 {
+          let a=cell(previous,c,i);
+          pick_set(c,r,cv[a],cl[a]); c=c+1;
+        }
+        pick_set(0,r,r+1,0);
+        r=r+1;
+      }
+      i=i+1;
+    }
+    if n>0 { pick_add(r,thread,project,slot_,name,n,total_); }
+    pick_scope(thread,project,slot_);
+    pick_stale=pick_published();
+    if pick_stale!=0 && n>0 { fail("files: remove previously delivered items"); }
+    return pick_reply(1);
+  }

@@ -64,6 +64,7 @@
     if picking==3 { return catalog_key(code); }
     if picking==4 { return revision_key(code); }
     if picking==6 { return file_key(code); }
+    if picking==7 { return picked_key(code); }
     if queue_edit>0 && blocked==0 {
       if code==3 { return stop_job(active); }
       if code==27 { return finish_edit(active,0); }
@@ -113,6 +114,7 @@
         return 0;
       }
       if code==15 { return open_list(); }
+      if code==6 { return picked_open(); }
       if code==16 { return catalog_open(); }
       if code==5 { return revision_open(); }
       if code==18 { snapshot(0); notice=3; return 0; }
@@ -205,6 +207,7 @@
     if paste_n<6 { return 0; }
     paste=0; paste_n=0;
     if review_paste!=0 { review_paste=0; return 0; }
+    if picking==7 { return picked_input_bytes(insert_n); }
     if picking==3 { return catalog_input(insert_n); }
     if picking==4 { return revision_input(insert_n); }
     if editing==0 || blocked==1 || picking!=0 || pane_count==0 || insert_n==0 { return 0; }
@@ -223,6 +226,7 @@
       if b==91 { escape=2; seq_n=0; return 0; }
     }
     if b<128 || b>=192 {
+      if pending_n!=0 && picking==7 { picked_notice=4; }
       if pending_n!=0 && picking==3 { catalog_invalid(); }
       if pending_n!=0 && picking==4 { revision_input_error(); }
       pending_n=0;
@@ -234,8 +238,9 @@
     if escape>0 { return escape_byte(b); }
     if reviewing>0 || rw_slot!=0 || saved_opened==1 || launch_opened!=0 || provider_panel!=0 { return key(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
-    if picking!=1 && picking!=3 && picking!=4 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
+    if picking!=1 && picking!=3 && picking!=4 && picking!=7 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
     if pending_n==0 && b>=128 && b<192 {
+      if picking==7 { picked_notice=4; }
       if picking==3 { catalog_invalid(); }
       if picking==4 { revision_input_error(); }
       return 0;
@@ -243,13 +248,12 @@
     pending[pending_n]=b; pending_n=pending_n+1;
     if utf8(pending,0,pending_n)==pending_n {
       notice=0;
-      if picking==0 || picking==3 || picking==4 {
+      if picking==0 || picking==3 || picking==4 || picking==7 {
         copybytes(inserted,0,pending,0,pending_n);
         if picking==3 { catalog_input(pending_n); }
-        else {
-          if picking==4 { revision_input(pending_n); }
-          else { replace_text(active,pending_n); }
-        }
+        if picking==4 { revision_input(pending_n); }
+        if picking==7 { picked_input_bytes(pending_n); }
+        if picking==0 { replace_text(active,pending_n); }
       } else {
         if needle_n+pending_n>len(needle) { notice=4; }
         else {
@@ -261,6 +265,7 @@
       pending_n=0;
     }
     if pending_n==4 {
+      if picking==7 { picked_notice=4; }
       if picking==3 { catalog_invalid(); }
       if picking==4 { revision_input_error(); }
       pending_n=0;

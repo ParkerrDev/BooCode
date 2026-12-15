@@ -256,14 +256,14 @@ def disputed(root):
     print("files: stale claims, grouped, pasted and early Enter, review cancellation and countdown mutation")
 
 
-def packets(store, private, claim):
+def packets(store, private, claim, *, thread=63, verb="send-files"):
     workspace, route, predecessor = d.parse(d.command(
-        store, "send-files", 63, "Claude", data=claim).decode()).rows[0]
+        store, verb, thread, "Claude", data=claim).decode()).rows[0]
     scope = SimpleNamespace(args=(private, workspace, "terminal"), slot=1)
     clock = 1
     wire.BIN = d.BIN
     with closing(wire.Controller(scope, lambda: clock)) as pipe:
-        pane = pipe.bind(63)
+        pane = pipe.bind(thread)
         handles = pipe.handles(pane, SimpleNamespace(route=route, predecessor=predecessor))
         status, pane = pipe.event(pane, "edit", key=pane.revision, data="resend π".encode())
         assert status == "edited"

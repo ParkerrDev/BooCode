@@ -1,7 +1,4 @@
-  proc escaped(a) {
-    let n=require_text(a);
-    if n>(len(page_text)-page_n-128)/10 { fail("terminal: attachment name too long"); }
-    copybytes(page_text,len(page_text)-n,arena,cv[a],n);
+  proc escape_tail(n) {
     var i=len(page_text)-n;
     while i<len(page_text) {
       let c=scalar(i);
@@ -26,6 +23,13 @@
       i=i+step_n;
     }
     return 0;
+  }
+
+  proc escaped(a) {
+    let n=require_text(a);
+    if n>(len(page_text)-page_n-128)/10 { fail("terminal: attachment name too long"); }
+    copybytes(page_text,len(page_text)-n,arena,cv[a],n);
+    return escape_tail(n);
   }
 
   proc add_message(r) {

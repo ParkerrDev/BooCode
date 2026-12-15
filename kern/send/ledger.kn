@@ -54,7 +54,7 @@
     return start;
   }
 
-  proc send_ledger(init) {
+  proc send_identity() {
     if log_valid!=log_size || (log_size>0 && log_size<4) { fail("send: uncertain log tail"); }
     let ws=send_read_fixed(put(path,dir_n,"/sync-id"),16);
     send_workspace=arena_used;
@@ -65,6 +65,11 @@
       i=i+1;
     }
     arena_used=send_workspace+32;
+    return 0;
+  }
+
+  proc send_ledger(init) {
+    send_identity();
     let marked=regular(put(path,dir_n,"/send-count"));
     let n=put(path,dir_n,"/send_tickets.ktb");
     if regular(n)==0 {

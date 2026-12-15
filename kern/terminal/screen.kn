@@ -179,6 +179,8 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==45 { return put(page_text,0,"This retry uses its archived files. Send or open a different thread"); }
+    if notice==44 { return put(page_text,0,"Check attachments with Ctrl+F. Draft kept. Nothing sent"); }
     if notice==43 { return put(page_text,0,"Retry files changed. Draft kept. Nothing sent"); }
     if notice==42 {
       let end_=putnum(page_text,put(page_text,0,"Private copy saved as *.terminal."),slot_id);
@@ -255,11 +257,17 @@
         else { at=put(page_text,end,"   ^G Resume"); }
         return put(page_text,at,"   ^O Edit   Esc withdraw   ↑↓ select   Ctrl+↑↓ move   ^S add   ^C Stop   ^Q quit");
       }
-      return put(page_text,end,"   ^S Send   ^G Undo or Stop   Enter newline   Tab switch   ^Q quit");
+      if pane_count>0 && picked_present(active)==1 {
+        return put(page_text,end,"   ^F Attached files   ^S Review   ^G Undo or Stop   ^Q quit");
+      }
+      return put(page_text,end,"   ^S Send   ^G Undo or Stop   Enter newline   Tab switch   ^Q quit   ^F attach");
     }
     if editing==1 {
       let end=putnum(page_text,put(page_text,0," Draft only   Slot "),slot_id);
-      return put(page_text,end,"   ^Q quit   Tab switch   ^P prompts   ^E messages   Enter newline   Shift+arrows select   ^O threads   ^B panes   ^U clear");
+      if pane_count>0 && picked_present(active)==1 {
+        return put(page_text,end,"   ^F Attached files   ^Q quit   Tab switch   Enter newline");
+      }
+      return put(page_text,end,"   ^Q quit   Tab switch   ^F attach   ^P prompts   ^E messages   Enter newline   Shift+arrows select   ^O threads   ^B panes   ^U clear");
     }
     return put(page_text,0," ^Q quit   ^O threads   Tab switch   PgUp/PgDn scroll   ^B panes   ^K commands   ^Z zoom   ^W close   ^R reload   Read only");
   }
@@ -276,6 +284,7 @@
     if picking==3 { return catalog_screen(); }
     if picking==4 { return revision_screen(); }
     if picking==6 { return file_screen(); }
+    if picking==7 { return picked_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

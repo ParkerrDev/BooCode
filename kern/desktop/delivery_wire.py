@@ -193,7 +193,8 @@ class Watch:
     """The worker drains stdout on polls. Never wait for a provider on a tick."""
 
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
-                 timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None, file_root=None):
+                 timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None, file_root=None,
+                 picked=False):
         self.thread = thread
         self.started_ns = monotonic_ns()
         self.expires = monotonic() + timeout_ms / 1000 + 65
@@ -202,6 +203,10 @@ class Watch:
         self.preview = Preview(activity)
         self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
         channel = "bound" if file_root is None else "bound-files"
+        if picked:
+            if file_root is None:
+                raise ValueError("Missing private file copies")
+            channel = "bound-picked"
         args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), channel]
         writer = self.preview.open() if preview else None
         if writer is not None:
