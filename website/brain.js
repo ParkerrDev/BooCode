@@ -258,6 +258,37 @@ function softCloud(canvas, image) {
   }
 }
 
+// A critically damped camera carries its velocity across wheel ticks and
+// reversals. A tick after a pause gets one frame, never the whole idle time.
+function cameraMotion(requestRender) {
+  let position, speed = 0, previousTime
+  return (now, target, snap) => {
+    const elapsed = now - previousTime
+    previousTime = now
+    if (snap || position === undefined || (position === target && !speed)) {
+      position = target
+      speed = 0
+      return target
+    }
+    const dt = elapsed > 64 ? 1 / 60 : Math.min(32, elapsed) / 1000
+    const error = position - target
+    const damping = 17
+    const impulse = speed + damping * error
+    const decay = Math.exp(-damping * dt)
+    // Give the head enough frames to turn on a coarse wheel. Longer flings
+    // and keyboard navigation can catch up faster.
+    const limit = .58 + 2.8 * ramp(.15, .72, Math.abs(error))
+    const advance = (error + impulse * dt) * decay - error
+    position += Math.max(-limit * dt, Math.min(limit * dt, advance))
+    speed = Math.max(-limit, Math.min(limit, (speed - damping * impulse * dt) * decay))
+    if (Math.abs(target - position) < .00008 && Math.abs(speed) < .002) {
+      position = target
+      speed = 0
+    } else requestRender()
+    return Math.max(0, Math.min(1, position))
+  }
+}
+
 function bindPortrait(art, reduce, setExposed) {
   const scene = art.closest('.scene')
   const portrait = scene.querySelector('.portrait')
@@ -269,9 +300,28 @@ function bindPortrait(art, reduce, setExposed) {
   const intro = document.querySelector('.intro')
   const demo = document.querySelector('#try')
   const compact = matchMedia('(max-width:740px)')
-  const frames = ['0% 0%', '100% 0%', '0% 100%', '100% 100%']
-  let head, lens, pending = 0, position, previousTime, previousSize
-  boo.style.transformOrigin = `${EYE.x * 100}% ${EYE.y * 100}%`
+  let lens, pending = 0, motion, previous
+  let blinkAt = 0, blinkTimer = 0
+
+  function blink(now, resting) {
+    if (!resting || document.hidden) {
+      clearTimeout(blinkTimer)
+      blinkTimer = blinkAt = 0
+      return 0
+    }
+    if (blinkAt && now - blinkAt >= 185) blinkAt = 0
+    if (!blinkAt && !blinkTimer) {
+      blinkTimer = setTimeout(() => {
+        blinkTimer = 0
+        blinkAt = performance.now()
+        requestRender()
+      }, 2800 + Math.random() * 4200)
+    }
+    if (!blinkAt) return 0
+    const age = now - blinkAt
+    requestRender()
+    return ramp(0, 64, age) * (1 - ramp(82, 185, age))
+  }
 
   function render(now) {
     pending = 0
@@ -284,53 +334,40 @@ function bindPortrait(art, reduce, setExposed) {
     const start = compact.matches ? top + size * .72 : scene.parentElement.offsetTop
     const distance = compact.matches ? rect.height - size + start - 72 : demo.offsetTop - height * .05
     const target = reduce.matches ? 0 : Math.max(0, Math.min(1, (start - rect.top) / distance))
-    if (target === position && previousSize === width + ':' + height) return
-    previousSize = width + ':' + height
-    // Short wheel steps move the lens continuously. Page jumps settle at once.
-    const delta = target - position
-    const dt = Math.min(90, now - previousTime)
-    const follow = !reduce.matches && rect.bottom > 0 && rect.top < innerHeight && Math.abs(delta) > .0008 && Math.abs(delta) < .55
-    const t = follow ? position + delta * (1 - Math.exp(-dt / 58)) : target
-    previousTime = now
-    position = t
-    if (follow) requestRender()
-
+    const snap = reduce.matches || rect.bottom <= 0 || rect.top >= innerHeight
+    const t = motion(now, target, snap)
+    if (t === previous && !blinkAt && (t > 0 || !compact.matches)) return
+    previous = t
+    const lids = blink(now, !reduce.matches && t === 0 && box.bottom > top && box.top < innerHeight)
     intro.style.setProperty('--copy', 1 - ramp(.16, .30, t))
     demo.style.setProperty('--copy', reduce.matches ? 1 : ramp(.83, .95, t))
     intro.style.pointerEvents = t >= .30 ? 'none' : ''
     demo.style.pointerEvents = !reduce.matches && t <= .83 ? 'none' : ''
-    const turn = ramp(.005, .255, t)
-    const pose = 3 - 2 * turn
-    boo.style.backgroundPosition = frames[Math.round(pose)]
-    head?.set(pose)
-    head?.blinking(!reduce.matches && t < .1)
     hello.style.opacity = 1 - ramp(0, .09, t)
     hello.hidden = t >= .09
     if (hello.hidden) hello.open = false
 
-    // The first lens follows the near eye. The macro lens then fills the
-    // viewport at the same magnification, with no cut on a direction change.
-    const center = ramp(.12, .445, t)
+    const turn = ramp(.002, .212, t)
+    const center = ramp(.108, .434, t)
     const span = Math.max(width, height)
-    const radius = size * EYE.radius
-    const zoom = .44 * ramp(0, .37, t) + (Math.log(span * 1.54 / radius) - .44) * ramp(.16, .847, t)
+    const radius = size * EYE.radius / SIDE
+    const zoom = .29 * ramp(0, .33, t) + (Math.log(span * 1.54 / radius) - .29) * ramp(.128, .855, t)
     const scale = Math.exp(zoom)
-    const tilt = -.092 * Math.sin(turn * Math.PI) + .045 * ramp(.18, .35, t) - .15 * ramp(.38, .69, t)
-    const dx = (width / 2 - box.left - EYE.x * size) * center
-    const dy = (top + height / 2 - box.top - EYE.y * size) * center
-    const eyeX = box.left + EYE.x * size + dx
-    const eyeY = box.top - top + EYE.y * size + dy
-    boo.style.transform = `translate(${dx}px,${dy}px) rotate(${tilt}rad) scale(${Math.min(14, scale)})`
-    boo.style.opacity = 1 - ramp(.445, .585, t)
-    boo.hidden = t >= .585
+    const tilt = -.078 * ramp(.27, .685, t)
+    const homeX = box.left + (EYE.x + 57 * turn) * size / SIDE
+    const homeY = (compact.matches ? Math.max(start, rect.top) : box.top) - top + EYE.y * size / SIDE
+    const eyeX = homeX + (width / 2 - homeX) * center
+    const eyeY = homeY + (height / 2 - homeY) * center
+    const active = !!lens && !reduce.matches
+    boo.style.opacity = active ? '0' : ''
     plumage.hidden = t >= .88
-    canvas.hidden = t <= .24 || plumage.hidden
+    canvas.hidden = !active || plumage.hidden
     if (!canvas.hidden) {
       canvas.style.width = width + 'px'
       canvas.style.height = height + 'px'
       canvas.style.transform = `translate(${-box.left}px,${top - box.top}px)`
-      canvas.style.opacity = ramp(.24, .335, t) * (1 - ramp(.68, .88, t))
-      lens?.(t, width, height, eyeX, eyeY, radius * scale, tilt)
+      canvas.style.opacity = 1 - ramp(.68, .88, t)
+      lens(t, width, height, eyeX, eyeY, size * scale / SIDE, turn, tilt, lids)
     }
 
     const alpha = ramp(.575, .72, t)
@@ -349,17 +386,14 @@ function bindPortrait(art, reduce, setExposed) {
     if (!pending) pending = requestAnimationFrame(render)
   }
   function refresh() {
-    previousSize = undefined
+    previous = undefined
     requestRender()
   }
   function configure() {
     scene.classList.toggle('moving', !reduce.matches)
-    if (!reduce.matches) {
-      head ??= headTurner(boo)
-      lens ??= eyeLens(canvas, refresh)
-    }
-    position = undefined
-    requestRender()
+    if (!reduce.matches) lens ??= eyeLens(canvas, photo, refresh)
+    motion = cameraMotion(requestRender)
+    refresh()
   }
   const photo = new Image()
   photo.onerror = () => {
@@ -373,7 +407,8 @@ function bindPortrait(art, reduce, setExposed) {
     resize.observe(scene)
     resize.observe(portrait)
     window.addEventListener('scroll', requestRender, {passive:true})
-    window.addEventListener('resize', requestRender)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('resize', refresh)
     configure()
   }
   photo.src = 'images/boo.webp'
