@@ -5131,6 +5131,123 @@ decoding checked tables twice and cover native-only relationships.
 A2, G13-recovery and F3 remain partial. The audit still reports four
 verified checks, 37 partial and one stale.
 
+### Saving replies beside long conversations, December 15
+
+A small reply failed to save when a different thread held 84 messages
+of 1 MiB each. The imported message table took 88,080,861 bytes.
+Private `19f38e4` accepted the question, then returned exit 2 and
+`ktb: tables exceed memory` on the reply. Its log stayed unchanged.
+Private `5f0c6c5` finished that same turn, rejected a second callback and
+showed the reply once after reopening. The original message table's
+SHA-256 stayed identical.
+
+The [store](../kern/store/README.md#sharing-the-checked-history-within-one-write)
+now keeps the checked thread and message rows for the duration of a
+locked write. An edit previously decoded both tables twice. The
+[regression](../kern/store/reuse_test.py) counted one decode per table
+for each of ten commands. A table without changes in the verified
+log still gets its field and key checks. It can skip replay for that
+snapshot. No on-disk format changed.
+
+The desktop preview initially ran out of space too. The renderer now
+replays the proposed transaction over the checked rows. On the same
+large workspace, cancellation left the log byte for byte intact.
+Confirmation published the previewed text. Reopening showed the edit.
+These operations stay within the existing allocation. A larger table,
+log or set of replay cells can still exhaust it.
+
+#### Paired write times
+
+[Run 1](history-writes-1.kn) and [run 2](history-writes-2.kn) contain
+the input and executable hashes and every recorded pair in nanoseconds.
+The earlier and current optimized Linux x86-64 stores were 341,171 and
+342,939 bytes. Both used Slop `f97400bf6c7600ab8e474a78ae714be271d18c94`.
+The `slop` and compatibility `kern` commands produced identical binaries.
+
+Each run used four warmup pairs and 32 recorded pairs per row, alternating
+the order of the binaries. Times include process startup and durable
+publication. Setup, byte comparisons and reopening were outside the
+timer. Each pair produced identical output and saved files, preserved
+the log prefix and passed the current relationship check on reopening.
+
+The original workspace had 1,188 messages. The long table had 32,768.
+Replay used 16,384 base rows plus 128 frames of 128 messages each.
+Edit changed message 1, Child copied a handoff from thread 1, and Root
+created an unrelated thread. All values below are milliseconds. The
+p95 is observation 31 in sorted order. Paired change is the median of
+current minus earlier for each pair. Negative values mean less time.
+
+| Operation and history | Run | Earlier median | Current median | Earlier p95 | Current p95 | Paired change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Edit, original | 1 | 4.498 | 4.105 | 5.665 | 5.269 | -0.583 |
+| Edit, original | 2 | 4.491 | 4.238 | 5.538 | 4.838 | -0.422 |
+| Child, original | 1 | 4.634 | 3.995 | 5.610 | 4.864 | -0.664 |
+| Child, original | 2 | 4.603 | 4.628 | 6.777 | 6.022 | -0.056 |
+| Root, original | 1 | 4.246 | 4.083 | 21.181 | 5.564 | -0.065 |
+| Root, original | 2 | 4.747 | 4.645 | 5.523 | 5.684 | 0.080 |
+| Edit, long table | 1 | 10.736 | 8.810 | 14.923 | 11.581 | -2.450 |
+| Edit, long table | 2 | 12.036 | 7.853 | 15.847 | 11.894 | -3.601 |
+| Child, long table | 1 | 10.716 | 8.019 | 15.055 | 10.887 | -2.599 |
+| Child, long table | 2 | 11.341 | 8.231 | 15.169 | 11.276 | -2.964 |
+| Root, long table | 1 | 8.113 | 8.928 | 12.577 | 18.411 | 0.263 |
+| Root, long table | 2 | 9.992 | 10.046 | 12.723 | 12.163 | 0.259 |
+| Edit, replay | 1 | 19.674 | 18.236 | 28.459 | 21.685 | -5.313 |
+| Edit, replay | 2 | 19.855 | 15.881 | 32.287 | 20.645 | -5.167 |
+| Child, replay | 1 | 18.093 | 13.387 | 21.780 | 18.292 | -4.702 |
+| Child, replay | 2 | 18.975 | 14.168 | 28.675 | 19.014 | -5.737 |
+| Root, replay | 1 | 14.150 | 13.222 | 23.286 | 17.339 | -1.048 |
+| Root, replay | 2 | 14.743 | 12.953 | 20.766 | 18.582 | -1.555 |
+
+With replay, paired edits saved 5.313 and 5.167 ms. Child creation saved
+4.702 and 5.737 ms. Root creation on the long table cost an additional
+0.263 and 0.259 ms. Its p95 rose in the first run. Root on the original
+workspace also lost ground in the second run. The unpaired Child median
+on the original workspace rose slightly in that run. This comparison
+only covers two private builds on a shared machine.
+
+#### Integration and limits
+
+The offscreen desktop matched 17 scenes, 7,079 boxes, 985 text widths
+and 5,010 pointer picks. Fresh Rust search and Rewind comparisons
+passed. The full terminal suite passed before the last preview change.
+After that change, a clean build repeated the Rewind, revision,
+provider and fork tests with disposable terminals. Rune's hard-break test
+matched the live Rust editor at `30b9bd61eef04f10d510a97c65446ed38aa895b8`
+on x86-64 and emulated ARM64. Each target matched 441 layouts, 8,106
+carets, 68,577 hits, 49,431 selections and 315,534 key transitions.
+Profile 17 used the frozen reference.
+
+Reproduce with the pinned Slop checkout and cached Rust dependencies.
+For the paired measurements, build each revision's `kern/store/store.kn`
+with `--opt --files --io --include "$SLOP_TREE"`. Set `EARLIER_STORE`
+and `CURRENT_STORE` to the absolute paths of those binaries.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export P3_VERIFY_GUARDED=1
+bin/guard kern/store/check --opt
+bin/guard kern/branch/check
+bin/guard kern/projects/check
+bin/guard kern/watch/check
+bin/guard kern/send/check --rust
+bin/guard kern/accounts/check --check-rust
+bin/guard kern/statistics/check --rust
+bin/guard python3 -B kern/compiler_test.py
+bin/guard kern/sync/check --cross
+bin/guard kern/desktop/check
+bin/guard kern/terminal/check --rust
+bin/guard python3 -B kern/store/measure_format.py "$TMPDIR" "$EARLIER_STORE" "$CURRENT_STORE" --writes
+```
+
+The cross-platform sync probes read snapshots. Native ARM64 writes,
+physical power loss, live providers and interactive window behavior
+remain unverified here. The relationship audit still excludes five
+native-only tables. A2, G13-recovery and F3 remain partial. The checklist
+still has four verified entries, 37 partial and one stale. Next, isolate
+the root creation cost and verify relationships in the native-only
+tables.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
