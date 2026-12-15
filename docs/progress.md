@@ -6062,6 +6062,77 @@ The port has no direct use of the changed `put32s` writer or the Wasm
 batch target. This checks native application compatibility. It adds
 no Wasm, performance or feature-completion claim.
 
+### Inspecting large attachment histories, December 15
+
+Private `640069e81bd1a1cf4927744e1e4ee23bc102d96e` streams the content column for
+`table attachments 1` and standalone `dump PATH`. Logged replacements
+and deletions appear only in the workspace view. The input file stays
+open while the command reads each literal again. Nearby small files
+can share one 8 KiB read. The dictionary now mixes both halves of
+each fingerprint when choosing a bucket. This keeps sequential
+counters in the last bytes from putting every file on the same list.
+An exact byte comparison still decides whether two literals match.
+
+The earlier store at `d83f2b3` refused both commands at 167,772,160
+bytes. The [new tests](../kern/store/inspect_test.py) checked every
+hex digit of sparse images at that size and at 4,294,967,295 bytes.
+Each replay kept the last file alongside a logged value. Both commands
+refused 4,294,967,296 bytes without output. Checks covered nulls, empty
+files, dictionary references on either side of the read window, changed
+checksums, duplicate literals, renamed files and in-place edits.
+A change during output can leave partial text. Check the exit status.
+
+#### Small files
+
+[Run one](inspect-attachments-1.kn) and [run two](inspect-attachments-2.kn)
+used optimized standalone Linux x86-64 stores built with published Slop
+`586e022ad0f8a641e01ffe4ddc8eaddd142111ba`. The
+[driver](../kern/store/measure_inspection.py) generated 8,192 distinct
+128-byte files with either varied bytes or an eight-digit counter
+after a shared prefix. Both stores received the same base, one delete
+and one replacement. Each command started in a fresh process. Reading
+included writing the full answer to a temporary file. Compaction
+included durable publication. Fixture resets and exact comparisons
+of output, image and log were outside the timer.
+
+Each row omits four warmup pairs and includes 32 timed pairs. Each
+build ran first four times per block of eight. Durations are milliseconds
+in earlier / current order. The p95 is rank 31. CPU is median user plus
+system time. Wins count lower elapsed times for the current build.
+
+| Files | Operation | Run | Median | p95 | CPU | Wins |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Varied | Inspect | 1 | 22.139 / 6.802 | 28.072 / 8.794 | 21.861 / 6.652 | 32 |
+| Varied | Inspect | 2 | 22.908 / 6.884 | 28.248 / 8.633 | 22.693 / 6.682 | 32 |
+| Varied | Compact | 1 | 11.669 / 9.958 | 16.730 / 13.987 | 7.676 / 6.186 | 23 |
+| Varied | Compact | 2 | 11.035 / 8.708 | 15.012 / 11.983 | 7.950 / 5.941 | 30 |
+| Counter | Inspect | 1 | 14.914 / 6.935 | 21.002 / 9.024 | 14.767 / 6.784 | 32 |
+| Counter | Inspect | 2 | 14.447 / 6.697 | 17.866 / 8.520 | 14.280 / 6.490 | 32 |
+| Counter | Compact | 1 | 61.716 / 10.569 | 95.168 / 15.815 | 57.307 / 6.944 | 32 |
+| Counter | Compact | 2 | 62.237 / 10.104 | 94.568 / 14.443 | 58.413 / 6.684 | 32 |
+
+All 256 pairs produced the expected bytes. Inspection won every pair.
+Compaction lost 11 pairs on varied files. The executable grew from
+380,011 to 383,203 bytes. These results cover two synthetic local
+histories. They do not establish performance on other devices or on
+a full 4 GiB of distinct physical data.
+
+The guarded store, account and branch checks passed. The desktop
+search reader built. The terminal and send tests covered 176 MiB
+of imported attachments, recovery and a changed image compared with
+a fresh Rust import. Read-only relationship and sync probes passed
+on Linux x86-64 and emulated ARM64. A separate build with pending
+store edits passed inspection at 160 MiB and log replay.
+
+Metadata, other schemas, composite keys, log and active transactions
+still have memory limits. The selection limit remains 16 MiB. Next,
+measure repeated references in shuffled order and check raw inspection
+with metadata close to the arena limit. Native ARM64 writes, Apple
+devices, live services and physical power loss remain unverified for
+this change. A2, G13-recovery and F3 remain partial. The checklist
+still has four verified entries, 37 partial and one stale. Overall
+feature completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
