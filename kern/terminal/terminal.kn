@@ -12,6 +12,7 @@ task {
 # @archive_fields@
   var dir_n;
   buf query[1024];
+  buf head[16];
   var view_fd;
   var editing;
   var sending;
@@ -372,6 +373,7 @@ task {
   include "forms/native/log.kn"
   include "forms/native/keys.kn"
 # @readers@
+# @opening@
 # @scanner@
 # @clusters@
 # @undo@
@@ -459,6 +461,7 @@ task {
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
+    if argc()==3 && is(query,arg(2,query),"--check-format") { return check_format(); }
     split_columns=50;
     split_rows=50;
     paste_end[0]=27;

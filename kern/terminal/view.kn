@@ -216,7 +216,11 @@
   # Mode 2 holds the shared workspace lock through the private checkpoint.
   proc snapshot(initial) {
     view_fd=-1;
+    # Never create a lock in an unrecognized workspace. A writer may
+    # publish new tables while we wait, so inspect again under the lock.
+    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(); }
     read_lock();
+    format_tables();
     snapshot_prefix();
     thread_table=write_threads();
     messages=write_messages();

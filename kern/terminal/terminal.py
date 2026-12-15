@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """POSIX adapter for the offline terminal task. No store or keyboard policy."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import os
 from pathlib import Path
 import re
@@ -240,6 +240,10 @@ def exchange(task, size, data=b"", expired=False):
     while True:
         header = task.stdout.read(8)
         if len(header) != 8:
+            if task.stderr and task.wait(timeout=2) == 2:
+                reason = diagnostic(task.stderr.read(241))
+                if reason and "workspace" in reason.lower():
+                    raise WorkspaceError(reason)
             raise OSError("terminal task stopped")
         length, pending = unpack("<II", header)
         if length == 0xfffffffd and pending == 0:
@@ -331,9 +335,33 @@ def delivery_api():
         sys.path.pop(0)
 
 
+class WorkspaceError(Exception):
+    pass
+
+
+def diagnostic(raw):
+    reason = raw.removesuffix(b"\n").decode("ascii", errors="replace")
+    if 1 <= len(reason) <= 240 and reason.isascii() and reason.isprintable():
+        return reason
+    return None
+
+
+def check_format(store):
+    """Surface one native diagnostic before entering raw mode or opening a private slot."""
+    try:
+        result = subprocess.run([TASK, store, "--check-format"], input=b"", capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise WorkspaceError("Cannot verify the workspace. Check the terminal build and workspace lock.") from error
+    if result.returncode or result.stdout or result.stderr:
+        reason = diagnostic(result.stderr) if result.returncode == 2 else None
+        raise WorkspaceError(reason or "Cannot verify the workspace. Check the terminal build and store.")
+
+
 @contextmanager
-def launch(private, slot, args, delivery=None):
-    with connection(private, slot, args[0]) as (extra, pipes):
+def launch(private, slot, args, delivery=None, *, interactive=False):
+    check_format(args[0])
+    display = session() if interactive else nullcontext()
+    with display, connection(private, slot, args[0]) as (extra, pipes):
         adapter = None
         if delivery:
             adapter = delivery_api().Transport(args[0], private, extra[-1], *delivery)
@@ -343,7 +371,8 @@ def launch(private, slot, args, delivery=None):
             extra.extend(["--rewind", TASK.with_name("rewind").absolute(), private.absolute()])
         command = [TASK, args[0], *extra, *args[1:]]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, pass_fds=pipes, restore_signals=False) as task:
+                              stderr=subprocess.PIPE if interactive else subprocess.DEVNULL,
+                              pass_fds=pipes, restore_signals=False) as task:
             try:
                 task.picks = Picks(private, args[0], extra[3]) if private is not None else None
                 if adapter:
@@ -385,9 +414,12 @@ def main(args):
         print("Use one terminal for input and output.", file=sys.stderr)
         return 64
     try:
-        with session(), launch(private, slot, args, delivery) as task:
+        with launch(private, slot, args, delivery, interactive=True) as task:
             interact(task)
             return task.wait(timeout=2)
+    except WorkspaceError as error:
+        print(f"P3 Code: {error}", file=sys.stderr)
+        return 2
     except Interrupted as error:
         return 128 + error.args[0]
     except (OSError, ValueError, termios.error, subprocess.SubprocessError):

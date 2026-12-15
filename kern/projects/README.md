@@ -4,8 +4,10 @@ Build with `source kern/env.sh` and `bin/guard python3 -B kern/projects/build.py
 
 ## Native commands
 
-* `projects DIR check-format` checks the change log and up to 87 known
-  table headers before opening a workspace. Exit 0 has no output.
+* `projects DIR check-format` checks the change log and up to 91 known
+  table headers before opening a workspace. The 87 imported tables and
+  four optional native tables (profiles, arguments, assignments and
+  delivery tickets) share this check. Exit 0 has no output.
   Exit 2 reports one reason. The check takes a shared lock when one
   exists. It creates no files, even for an imported store with no lock.
   It requires a thread table, allows absent optional tables and accepts

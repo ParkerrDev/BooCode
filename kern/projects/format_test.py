@@ -37,6 +37,18 @@ def main():
         path.write_bytes(original[:4] + bytes([original[4]+1]) + original[5:])
         run(db, b"Incompatible")
         path.write_bytes(original)
+    for name, width in (("send_tickets", 13), ("provider_profiles", 8),
+                        ("provider_choices", 2), ("provider_args", 2)):
+        path = db / (name + ".ktb")
+        assert not path.exists()
+        path.write_bytes(b"KTB2" + bytes([width]))
+        run(db, b"newer format")
+        path.write_bytes(b"KTB1" + bytes([width+1]))
+        run(db, b"Incompatible")
+        # This check inspects headers only. Row decoding belongs to the reader.
+        path.write_bytes(b"KTB1" + bytes([width]))
+        run(db)
+        path.unlink()
     for length in range(5):
         log.write_bytes(b"KTL1"[:length])
         run(db)
@@ -69,7 +81,7 @@ def main():
     empty = WORK / "empty-format"
     empty.mkdir()
     run(empty, b"No thread table")
-    print("format: 87 newer tables, 87 changed widths, log versions, writer lock and no side effects passed")
+    print("format: 91 newer tables, 91 changed widths, log versions, writer lock and no side effects passed")
 
 
 if __name__ == "__main__":

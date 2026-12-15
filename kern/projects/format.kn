@@ -15,9 +15,9 @@
     let size=read_up_to(fd,5);
     close(fd);
     arena_used=start;
-    let prefix=put(head,0,"KT");
-    head[prefix]=kind;
-    head[prefix+1]=49;
+    let magic_at=put(head,0,"KT");
+    head[magic_at]=kind;
+    head[magic_at+1]=49;
     # A first append can leave any prefix of KTL1. The log reader
     # separately checks committed frames and handles a torn suffix.
     if size<4 && kind==76 && cmpbytes(arena,start,head,0,size)==0 { return 0; }
@@ -33,30 +33,44 @@
     return 0;
   }
 
+  # The generated schema list calls this once per known table.
+  # Count the expected columns without encoding any empty images.
+  proc format_table(n,columns) {
+    let at=put(path,dir_n,"/");
+    copybytes(path,at,want,0,n);
+    let end=put(path,at+n,".ktb");
+    if format_file(end)==0 {
+      if is(want,n,"threads") { fail("No thread table found. Choose an existing P3 Code workspace."); }
+      return 0;
+    }
+    var width=0;
+    var column_pos=0;
+    while column_pos<columns {
+      width=width+1;
+      column_pos=findbyte(query,column_pos,columns-column_pos,32)+1;
+    }
+    return format_header(end,66,width);
+  }
+
+# @format_schemas@
+  proc format_tables() {
+    let log_n=put(path,dir_n,"/log.ktl");
+    if format_file(log_n)==1 { format_header(log_n,76,0); }
+    format_schemas();
+    # These optional tables are installed by local profile and delivery
+    # operations after import. An empty workspace need not include them.
+    format_table(put(want,0,"provider_args"),put(query,0,"id value"));
+    format_table(put(want,0,"provider_choices"),put(query,0,"thread version"));
+    format_table(put(want,0,"provider_profiles"),put(query,0,"id version name command argc home usage_file usage_account"));
+    format_table(put(want,0,"send_tickets"),put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn"));
+    return 0;
+  }
+
   proc check_format() {
     let ln=put(path,dir_n,"/lock");
     if format_file(ln)==1 {
       try let lk=open(path,ln) else { fail("Cannot open the workspace lock."); }
       try lock(lk,1) else { fail("Cannot read the workspace under lock."); }
     }
-    let log_n=put(path,dir_n,"/log.ktl");
-    if format_file(log_n)==1 { format_header(log_n,76,0); }
-    init_schemas();
-    let threads=put(want,0,"threads");
-    var i=0;
-    var found=0;
-    while i<init_count {
-      let at=put(path,dir_n,"/");
-      copybytes(path,at,arena,init_name[i],init_length[i]);
-      let n=put(path,at+init_length[i],".ktb");
-      if format_file(n)==1 {
-        format_header(n,66,arena[init_start[i]+4]);
-        if init_length[i]==threads && cmpbytes(arena,init_name[i],want,0,threads)==0 {
-          found=1;
-        }
-      }
-      i=i+1;
-    }
-    if found==0 { fail("No thread table found. Choose an existing P3 Code workspace."); }
-    return 0;
+    return format_tables();
   }

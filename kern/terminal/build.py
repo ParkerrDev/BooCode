@@ -95,8 +95,9 @@ def program():
     archive = HERE.parent / "send"
     fields, digest = (archive / "digest.kn").read_text().split("  proc ", 1)
     declarations, checks = (archive / "archive.kn").read_text().split("  proc ", 1)
+    project = runpy.run_path(str(HERE.parent / "projects/build.py"))
     components = {
-        "archive_fields": fields + declarations,
+        "opening": project["format_source"](),        "archive_fields": fields + declarations,
         "archive": "  proc " + digest + "  proc " + checks + (archive / "archive_link.kn").read_text(),
         "mode_fields": section(store, "  words mode_row[", "  words profile_first["),
         "saved_index": saved[:divide],

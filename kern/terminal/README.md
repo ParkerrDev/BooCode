@@ -777,6 +777,23 @@ save even if the previous draft is still on disk. Earlier builds left
 no marker, so you may still see offers for drafts cleared before this
 change.
 
+## Opening an existing workspace
+
+The terminal checks [workspace headers](../projects/README.md#native-commands)
+before entering raw mode, allocating an identity or opening private
+recovery. The standalone renderer also checks before creating a missing
+lock, and again under the workspace lock each time it reads a snapshot.
+A newer version stops the session with exit status 2 and a single message.
+Use a compatible P3 Code build to open that workspace. Keep its files
+and any existing private recovery data together.
+
+This check covers KTL1 and the version and width of 91 known KTB1 tables,
+including optional profiles, assignments and delivery tickets. Unknown
+tables and changes that preserve column counts are outside the check.
+Row and checksum validation still happens when data is read. The opening
+check releases its lock before the session starts. Keep the workspace
+stable while opening it and close clients before migrating data.
+
 ## Usage
 
 Press **Ctrl+B then s** or choose **Usage** in Ctrl+K. This works in the

@@ -8,12 +8,19 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
+def format_source():
+    """Use the same generated table list for desktop and terminal opening checks."""
+    schemas = (HERE / "schemas.kn").read_text()
+    scan = schemas.replace("init_schemas()", "format_schemas()").replace("init_schema(", "format_table(")
+    return (HERE / "format.kn").read_text().replace("# @format_schemas@", scan)
+
+
 def build(output):
     source = (HERE.parent / "store/store.kn").read_text()
     fields, commands = (HERE / "projects.kn").read_text().split("  proc ", 1)
     initial, tables = (HERE / "init.kn").read_text().split("  proc ", 1)
     schemas = (HERE / "schemas.kn").read_text()
-    formats = (HERE / "format.kn").read_text()
+    formats = format_source()
     publish = (HERE / "publish.kn").read_text()
     hooks = (
         ("  var dir_n;", fields + initial),
