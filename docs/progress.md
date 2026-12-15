@@ -4092,6 +4092,136 @@ The goal audit has four verified checks, 37 partial and D4-C stale.
 The port inventory has 39,686 nonblank Slop lines and 6,104 lines of
 Python host code. This does not measure workflow completion.
 
+### Store compatibility after opening the workspace, December 15
+
+I reproduced a write on private `4e403a9`. Marking an otherwise unused
+reply usage table KTB2 stopped the desktop opening check. Running
+`store DIR workspace-id` still created a lock and a persistent identity.
+All trials used disposable copies of the same synthetic Rust store.
+
+Private `d97020d32e0673a481a5e1be7c2baf9f6179f7b6` puts the [version check](../kern/store/README.md#opening-an-existing-workspace)
+at the store lock. A fresh import is checked before creating the lock.
+A reader or writer then checks the headers under the lock before using
+the log, including after a different writer has finished an upgrade.
+This protects direct commands and the store inside the branch, picker,
+statistics, rewind, project and send helpers. Standalone Slop builds
+keep the widths in the store file. The project builder and store tests
+check them against all 87 imported and four optional schemas.
+
+The [watcher](../kern/watch/README.md) asks the store to create a missing
+thread lock under the same checks. It opens existing locks without
+creating a file. A refusal at start returns before provider launch.
+An upgrade during a run can still leave an unfinished turn. Reopen with
+a compatible client and inspect that turn before deciding how to recover.
+
+The previous OpenCode malformed-packet test supplied its fake binary
+folder as the workspace. A missing database could satisfy the assertion
+without exercising the packet reader. The [test](../kern/watch/compare.py)
+now supplies the fake executable directory in the correct argument and
+verifies the prompt received by the fake store on all four cases.
+
+#### Checks
+
+* The [refusal tests](../kern/store/format_test.py) covered 46 direct
+  commands, 18 composed requests and four upgrades while a command waited
+  for a writer. Every refusal returned status 2, one diagnostic and empty
+  stdout. The directory and file snapshots stayed unchanged. An open
+  succeeded after restoring the compatible format. Three deliberately
+  broken builds each failed. Omitting the first check left a lock.
+  Omitting the locked check or skipping the reply usage table let an
+  identity through.
+* Slop `d9ff6b2d5648838522c9fc3beac0727a62dbdea9` built the standalone
+  store byte for byte through both `./slop` and the compatibility name
+  `./kern`. Both compiler discovery and core replays passed. The newer
+  public benchmark revision `76e2307` did not change the compiler or Rune.
+* The store, branch, project, watcher, send, account and statistics
+  checks passed. These include 300 log replay seeds, 76 interrupted
+  branch replacements, all 28 watcher comparisons including 12 OpenCode
+  turns, synthetic Rust account references and 12 usage reports. A
+  separate copy combining the concurrent store and watcher work passed
+  the watcher, turn, preview and format tests. Those concurrent changes
+  remain outside this revision.
+* The full terminal suite regenerated Rust fixtures and exercised
+  disposable pseudoterminals, including private recovery, files, interrupted
+  sends, previews, queued work and Grok decisions. The desktop suite
+  matched all 17 scenes, 7,079 boxes, 985 text widths and 5,010 pointer
+  picks offscreen. The first desktop run failed when the tool activity
+  fixture destroyed a whole header to simulate a broken row. The
+  [split cases](../kern/desktop/work_test.py) now require a refusal for
+  the bad header and an intact draft when expanding a damaged payload.
+  Both cases passed. The complete rerun passed.
+* The fresh Rust store and imported table comparisons passed. The live
+  Rune hard-break replay used `python3 -B -m rune.rtl_nav.test_hard`
+  with `--rust18 BIDI_HIT VISUAL` against the Rust editor at
+  `30b9bd61eef04f10d510a97c65446ed38aa895b8`. The live Unicode 18
+  and frozen Unicode 17 profiles each matched 441 layouts, 8,106 carets,
+  68,577 pointer hits, 49,431 selections and 315,534 key transitions
+  on x86-64 and emulated ARM64.
+* Linux x86-64 and emulated Linux ARM64 matched 30 Rust sync exports,
+  183 incompatible headers and restored data. The transient Linux user
+  service exited 78 once with one diagnostic and zero restarts. The
+  control reached its restart limit. The pending exchange completed after
+  restoring the compatible files. No installed service changed.
+
+#### What the checks cost
+
+[Run 1](store-format.kn) and [run 2](store-format-repeat.kn) compare
+`4e403a9` with the guarded store on Linux x86-64. Both used Slop
+`d9ff6b2` and the [same script](../kern/store/README.md#opening-an-existing-workspace).
+For each row there were four warm-up pairs followed by 32 measured
+pairs, alternating the earlier and newer builds. Each call started a
+new process on a fresh copy with an existing lock. Times include process
+start and any durable writes. Fixture preparation and verification were
+outside the interval. All replies and saved bytes matched. Every saved
+four-pane workspace reopened with the frozen Rust result.
+
+| Operation | Run | Earlier median ms | Current median ms | Earlier p95 ms | Current p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read pane order | 1 | 0.460 | 0.612 | 0.652 | 0.792 |
+| Read pane order | 2 | 0.441 | 0.627 | 0.588 | 0.805 |
+| Read workspace | 1 | 0.987 | 1.214 | 1.169 | 1.329 |
+| Read workspace | 2 | 0.986 | 1.174 | 1.079 | 1.343 |
+| Save four panes | 1 | 3.094 | 3.208 | 4.001 | 4.352 |
+| Save four panes | 2 | 2.816 | 3.037 | 4.051 | 4.557 |
+
+Both medians and p95 increased in every case. The extra median time
+ranged from 0.114 to 0.226 ms. The binary grew from 273,211 to 292,571
+bytes. This measures the cost on a warm local filesystem. It does not
+isolate filesystem calls from process startup or measure a user-visible
+frame. Caching a successful scan across lock releases would miss the
+tested upgrade race.
+
+Use the offline environment from the preceding section. Run the
+[store timings](../kern/store/README.md#opening-an-existing-workspace)
+and the checks separately with the public Slop tree pinned.
+
+```sh
+source kern/env.sh
+bin/guard python3 -B kern/compiler_test.py
+bin/guard kern/store/refresh --check
+bin/guard kern/store/check
+bin/guard kern/branch/check
+bin/guard kern/projects/check
+bin/guard kern/accounts/check --check-rust
+bin/guard kern/statistics/check --rust
+bin/guard kern/watch/check
+bin/guard kern/send/check --rust
+bin/guard kern/sync/check --cross --systemd
+bin/guard kern/terminal/check --rust
+bin/guard kern/desktop/check
+```
+
+G13-recovery and F3 remain partial. Unknown table names and same-width
+schema changes in unread tables are still outside this check. Both
+the writable store and sync compiler probes stopped with E09 for Linux
+ARM64 on this revision of Slop. Physical phones, Macs, remote peers and
+installed product services still need equivalent evidence. Next, test
+writable recovery once the ARM64 file operations are published and
+separate header I/O from process startup on a busy filesystem.
+The audit still has four verified checks out of 42, with 37 partial
+and D4-C stale. The port inventory has 39,820 nonblank Slop lines and
+6,104 Python host lines. Workflow completion is unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
