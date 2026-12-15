@@ -106,9 +106,9 @@ class Transport:
     def queued_image(self, entry, *, accepted=False):
         path = self.picks.queued(self.slot, self.thread, entry.selection)
         image = self.picks.read(path, True)
-        self.picks.verify(self.slot, self.thread, self.project, entry.selection, entry.files,
-                          image, accepted=accepted)
-        return path, image
+        view = self.picks.verify(self.slot, self.thread, self.project, entry.selection, entry.files,
+                                 image, accepted=accepted)
+        return path, image, view
 
     def withdraw_files(self, pane, index, version):
         if index != pane.selected or version != pane.version or pane.draft.text:
@@ -117,7 +117,7 @@ class Transport:
         if os.path.lexists(source):
             return "occupied"
         try:
-            path, image = self.queued_image(pane.queue[index])
+            path, image, _ = self.queued_image(pane.queue[index])
             self.picks.publish(source, b"", image)
         except wire.ERRORS:
             return "target"
@@ -164,7 +164,7 @@ class Transport:
             self.pick_images.pop(self.thread, None)
             if result in ("active", "reconciled"):
                 try:
-                    path, image = self.queued_image(pane.job, accepted=True)
+                    path, image, _ = self.queued_image(pane.job, accepted=True)
                     self.picks.publish(path, image, b"")
                 except wire.ERRORS:
                     pass  # Preserve a changed or unverified private copy.
@@ -368,6 +368,15 @@ class Transport:
             watch.stop()
         return result
 
+    def review_files(self, entry):
+        # The controller already paused and selected this row. Only the
+        # store's checked metadata may cross the display pipe.
+        try:
+            _, _, view = self.queued_image(entry)
+            return view
+        except wire.ERRORS:
+            return b""
+
     def relay(self, task, length):
         header = wire.exact(task, length, 384)
         verb, slot, thread, key, version, index, n, project = header.split()
@@ -379,7 +388,8 @@ class Transport:
             self.slot = slot
             self.controller = wire.Controller(SimpleNamespace(args=self.args, slot=slot), wire.now_ms)
         data = wire.exact(task, n, 131072)
-        result = self.request(verb.decode("ascii"), key, int(version), int(index), data)
+        event = "begin" if verb == b"inspect-row" else verb.decode("ascii")
+        result = self.request(event, key, int(version), int(index), data)
         pane = self.panes.get(self.thread)
         state = (pane.phase, pane.token, pane.seconds, pane.count, pane.version,
                  pane.selected, pane.running, pane.following) if pane else (0,) * 8
@@ -394,5 +404,9 @@ class Transport:
         files = pane.queue[pane.selected].files if pane and pane.count else 0
         fields = (result, *state, len(text), len(preview), len(live), len(offer), seconds, files)
         response = " ".join(map(str, fields)) + "\n"
-        task.stdin.write(response.encode("ascii") + text + preview + live + offer)
+        extra = b""
+        if verb == b"inspect-row" and result == "editing" and files:
+            view = self.review_files(pane.queue[pane.selected])
+            extra = len(view).to_bytes(4, "little") + view
+        task.stdin.write(response.encode("ascii") + text + preview + live + offer + extra)
         task.stdin.flush()

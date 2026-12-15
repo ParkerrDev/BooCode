@@ -954,6 +954,19 @@ queue empty while you are reviewing, press Ctrl+S again to review a
 direct send. An old confirmation cannot start a different kind of send.
 
 A label such as `Paused 1/2  +2 files` refers to that queue entry.
+Press **Ctrl+B, then q** to pause and inspect it without withdrawing.
+The review opens on the saved filenames, types and byte counts. Tab
+switches between the files and the full prompt. A text-only item opens
+on the prompt. Use Left and Right for adjacent entries, Up and Down to
+scroll, PgUp and PgDn for pages, and Home and End for the edges.
+Esc returns to the same draft and selection. Ctrl+G resumes separately.
+
+Review needs 44 columns and eight rows. Filenames and prompts escape
+controls and non-ASCII characters. If the saved private copy is missing
+or has changed, its list stays hidden. Tab still shows the prompt.
+Ctrl+R checks the selected entry again. Viewing it cannot authorize
+delivery. The store validates the files again before release.
+
 Ctrl+O edits its text and Ctrl+Up or Ctrl+Down moves the whole entry.
 To change the files, withdraw with Esc into an empty composer and use
 Ctrl+F. Already selected draft files count as an occupied composer
@@ -1000,6 +1013,7 @@ is next regardless of selection.
 
 | Key with a queue | Effect |
 | --- | --- |
+| Ctrl+B then q | Pause and inspect the full prompt and its files. Esc leaves the queue paused. |
 | Ctrl+G | Pause or resume. Resuming while idle starts a fresh countdown. |
 | Up, Down | Review the previous or next item. A queued countdown pauses on review. |
 | Ctrl+Up, Ctrl+Down | Move the selected item earlier or later. |

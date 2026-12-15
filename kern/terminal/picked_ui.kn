@@ -2,8 +2,8 @@
     let at=picked_rows[i];
     let a=load32(picked_data,at);
     let b=load32(picked_data,at+4);
-    page_text[page_n]=10;
-    page_n=putnum(page_text,page_n+1,i+1);
+    if page_n>0 { page_text[page_n]=10; page_n=page_n+1; }
+    page_n=putnum(page_text,page_n,i+1);
     page_n=put(page_text,page_n,". ");
     copybytes(page_text,len(page_text)-a,picked_data,at+12,a);
     escape_tail(a);

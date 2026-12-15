@@ -65,6 +65,7 @@
     if picking==4 { return revision_key(code); }
     if picking==6 { return file_key(code); }
     if picking==7 { return picked_key(code); }
+    if picking==8 { return queue_review_key(code); }
     if queue_edit>0 && blocked==0 {
       if code==3 { return stop_job(active); }
       if code==27 { return finish_edit(active,0); }
@@ -127,6 +128,9 @@
       return scroll(active,0,leader);
     }
     if leader==1 {
+      if code==113 && sending==1 && queue_controls(active)==1 {
+        return inspect_queued(active,queue_index[active]);
+      }
       if code==114 { return start_rewind(); }
       if code==116 { return saved_open(); }
       if code==104 { return launch_open(1); }

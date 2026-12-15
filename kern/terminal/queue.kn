@@ -41,6 +41,40 @@
     return 0;
   }
 
+  # Use the same native begin event as an amendment. It selects a
+  # versioned row and cancels a queued countdown before any file reads.
+  # The parked buffer is shared with editing, which cannot run here.
+  proc inspect_queued(p,index) {
+    if job_phase[p]==4 { notice=13; return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    queue_step(p,put(wire,0,"inspect-row"),index);
+    if !is(wire,result_n,"editing") {
+      picking= -1; notice=9;
+      return 0;
+    }
+    if queue_run[p]!=0 || queue_index[p]!=index || index>=queue_n[p] {
+      fail("terminal: invalid queue review");
+    }
+    edit_version=queue_version[p]; edit_index=index;
+    parked_n=preview_n[p];
+    copybytes(parked,0,preview,p*131072,parked_n);
+    picked_count=0;
+    inspect_list=0;
+    if queue_files[p]>0 {
+      inspect_list=1;
+      if picked_response()==1 {
+        if picked_count!=queue_files[p] || load32(picked_data,8)!=0 {
+          fail("terminal: invalid reviewed files");
+        }
+      }
+    }
+    picking=8;
+    review_width=0; review_height=0;
+    review_top=0; review_end=0; review_total=0;
+    return 0;
+  }
+
   # A temporary edit never replaces the ordinary draft in recovery.
   proc edit_queued(p) {
     # A pending launch can still restore an unsent draft into this pane.

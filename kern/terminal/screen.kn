@@ -250,6 +250,9 @@
     if notice==4 { return put(page_text,0,"Search is limited to 512 bytes"); }
     if picking==1 { return put(page_text,0," ↑↓ Select   Enter open   Esc back   Type to filter"); }
     if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
+    if prefix==1 && sending==1 && pane_count>0 && queue_controls(active)==1 {
+      return put(page_text,0," q Review queue   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel");
+    }
     if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if pane_count>0 && copy_origin[active]>0 && sizes[active]==0 && panes_idle()==1 {
@@ -260,11 +263,12 @@
       let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
       if pane_count>0 && queue_controls(active)==1 {
         var at=end;
-        if queue_run[active]==1 { at=put(page_text,end,"   ^G Pause"); }
-        else { at=put(page_text,end,"   ^G Resume"); }
-        if picked_present(active)==1 { at=put(page_text,at,"   ^F Attached files"); }
-        else { at=put(page_text,at,"   ^F attach"); }
-        return put(page_text,at,"   ^O Edit   Esc withdraw   ↑↓ select   Ctrl+↑↓ move   ^S add   ^C Stop   ^Q quit");
+        if queue_run[active]==1 { at=put(page_text,end,"  ^G Pause"); }
+        else { at=put(page_text,end,"  ^G Resume"); }
+        at=put(page_text,at,"  ^B q Review");
+        if picked_present(active)==1 { at=put(page_text,at,"  ^F Attached"); }
+        else { at=put(page_text,at,"  ^F attach"); }
+        return put(page_text,at,"  ^O Edit  Esc withdraw  ↑↓ select  Ctrl+↑↓ move  ^S add  ^C Stop  ^Q quit");
       }
       if pane_count>0 && picked_present(active)==1 {
         return put(page_text,end,"   ^F Attached files   ^S Review   ^G Undo or Stop   ^Q quit");
@@ -294,6 +298,7 @@
     if picking==4 { return revision_screen(); }
     if picking==6 { return file_screen(); }
     if picking==7 { return picked_screen(); }
+    if picking==8 { return queue_review_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

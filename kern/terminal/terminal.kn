@@ -209,6 +209,7 @@ task {
   var queue_edit;
   var edit_version;
   var edit_index;
+  var inspect_list;
   var parked_n;
   var parked_mark;
   var parked_caret;

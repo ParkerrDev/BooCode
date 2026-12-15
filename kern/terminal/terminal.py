@@ -82,6 +82,7 @@ class Picks:
         if (len(out) < 76 or out[12:76] != selection
                 or unpack("<III", out[:12]) != (count, len(out), int(accepted))):
             raise ValueError("Queued file selection changed")
+        return out
 
     @staticmethod
     def read(path, private=False):

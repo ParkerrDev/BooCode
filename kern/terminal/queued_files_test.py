@@ -1,5 +1,6 @@
 """Deliver queued attachments through disposable terminal sessions and offline children."""
 import json
+import os
 from pathlib import Path
 import signal
 from statistics import median
@@ -12,7 +13,7 @@ import delivery_test as d
 import queue_test as q
 import transport
 from catalog_test import visible
-from compare import DOWN, END, ORACLE, QUIT
+from compare import B, DOWN, END, HOME, LEFT, ORACLE, PAGE_DOWN, QUIT, RIGHT, TAB
 from editor_test import ALL, identity, saved, terminal
 from files_test import FILES, child
 from forms.storage import decode, encode
@@ -20,7 +21,7 @@ from forms.table import Table
 from launch_test import ENTER, ESC, replace
 from picked_test import OPEN, attach, copies
 from providers_test import setup_cli
-from pty_test import window
+from pty_test import read_until, window
 
 REVIEW = b"Enter queue with files"
 
@@ -452,12 +453,135 @@ def volume(root):
         assert source.read_bytes() == before and len(list(source.parent.glob("*.queued.*"))) == 7
         # Use the native reader for large tables, then compare all bytes.
         for item, original in zip(pane.queue[1:3], originals, strict=True):
-            _, image = a.queued_image(item)
+            _, image, _ = a.queued_image(item)
             assert len(image) > size and image == original
         print("queued files: two 10 MiB sets, full queue, rejected overflow and retained draft,",
               checkpoint.stat().st_size, "checkpoint bytes")
     finally:
         a.close()
+
+
+INSPECT = B + b"q"
+
+
+def selected(w, keys, marker):
+    # The ordinary snapshot parser intentionally disallows reverse video.
+    if keys:
+        assert os.write(w.master, keys) == len(keys)
+    data = read_until(w.master, marker)
+    assert b"draf" in data and b"\x1b[7mt\x1b[27m" in data
+
+
+def inspect_queue(root):
+    store, private, folder, client = fixture(root, "review")
+    cases = [json.loads(line) for line in (ORACLE / "queued-files.out").read_text().splitlines()]
+    with client() as w:
+        q.launch(w)
+        queue(w, folder, "same", FILES[:1], b"Queued 1/1")
+        queue(w, folder, "same", FILES[1:3], b"Queued 2/2")
+        compare(visible(w.screen(q.EARLIER, marker=b"Queued 1/2")), store, private, cases[2])
+        w.screen(OPEN, marker=b"Attach file")
+        (folder / "unsent").write_bytes(b"other")
+        attach(w, "unsent")
+        w.screen(ESC, marker=b"^F Attached")
+        selected(w, b"draft" + q.SHIFT_LEFT, b"^F Attached")
+        before = saved(private, store)[62]
+        assert before[-3:] == (5, 4, "draft"), before
+        draft = copies(store, private).read_bytes()
+        original = {p: p.read_bytes() for p in private.glob("*.queued.*")}
+        page = visible(w.screen(INSPECT, marker=b"Queue review 1/2"))
+        assert "Paused" in page and "Thread 62" in page and "Files 2" in page, page
+        assert "1. archive   application/octet-stream   3 bytes" in page, page
+        assert "2. empty   text/plain   0 bytes" in page and "notes" not in page
+        assert "unsent" not in page and "draft" not in page and "Enter" not in page
+        page = visible(w.screen(TAB, marker=b"Prompt"))
+        assert "| same" in page and "archive" not in page
+        page = visible(w.screen(RIGHT, marker=b"Queue review 2/2"))
+        assert r'1. notes \"\u{3c0}\".txt' in page and "8 bytes" in page, page
+        assert "archive" not in page
+        inert = ENTER + d.SEND + q.TOGGLE + q.EDIT + OPEN + b"\x04" + d.paste(ESC + d.SEND + b"other")
+        page = visible(w.screen(inert, marker=b"Queue review 2/2"))
+        assert "other" not in page
+        w.screen(LEFT, marker=b"Queue review 1/2")
+        q.finish(store, 1)
+        d.wait(w, b"Queue review 1/2")
+        selected(w, ESC, b"Paused 1/2")
+        assert saved(private, store)[62] == before and copies(store, private).read_bytes() == draft
+        assert {p: p.read_bytes() for p in private.glob("*.queued.*")} == original
+        assert q.prompts(private) == ["same", "same"]
+        w.finish(0, QUIT)
+    with client() as w:
+        selected(w, b"", b"Paused 1/2")
+        selected(w, q.TOGGLE, b"Sending soon")
+        w.screen(INSPECT, marker=b"Queue review 1/2")
+        selected(w, ESC, b"Paused 1/2")
+        assert saved(private, store)[62][-3:] == before[-3:]
+        w.finish(0, QUIT)
+    assert len(d.rows(store, "send_tickets")) == 1
+    print("queue review: Rust reorder, paused countdown, sibling copies, selection, inert keys and restart")
+
+
+def inspect_limits(root):
+    a, data = host(root, "many", 17)
+    store, private, slot = a.store, a.picks.private, 1
+    head = "show \u202e π\\x\n".encode()
+    prompt = head + b"x" * (131072 - len(head) - 8) + b"end-here"
+    try:
+        for i in range(2, 101):
+            name = ("odd-\u202e-π" if i == 2 else f"part-{i}") + ".txt"
+            path = root / "many-project" / name
+            path.write_bytes(b"hidden bytes")
+            result = a.picks.change(slot, 62, 3, 0, data[:64], name.encode())
+            path.unlink()
+            data = result[12:76] + bytes([i])
+        p = a.panes[62]
+        assert a.event(p, "edit", key=p.revision, data=prompt) == "edited"
+        assert a.enqueue_files(a.panes[62], data) == "queued"
+        p = reopen(a)
+        entry = p.queue[1]
+        view = a.review_files(entry)
+        assert entry.files == 100 and 76 < len(view) <= 32768 and b"hidden bytes" not in view
+        assert a.event(p, "begin", key=p.version - 1, arg=1) == "stale"
+    finally:
+        a.close()
+    image = queued(private, store, q.pending(private)[1])
+    old = image.read_bytes()
+    with window(d.CLI, *d.args(store, private, 62, child=child(root))) as w:
+        w.screen(marker=b"Paused 1/2")
+        page = visible(w.screen(INSPECT, marker=b"Queue review 1/2"))
+        assert "Prompt" in page and "| older" in page and "Tab files" not in page, page
+        page = visible(w.screen(RIGHT, marker=b"Queue review 2/2"))
+        assert "Files 100" in page and r"odd-\u{202e}-\u{3c0}.txt" in page and "hidden bytes" not in page
+        assert "1. example" not in visible(w.screen(PAGE_DOWN, marker=b"Tab prompt"))
+        assert "100. part-100.txt" in visible(w.screen(END, marker=b"Tab prompt"))
+        w.screen(resize=(7, 43), marker=b"Resize to 44x8")
+        page = visible(w.screen(resize=(8, 44), marker=b"Tab prompt"))
+        assert "1. example" in page
+        page = visible(w.screen(TAB, marker=b"Tab files"))
+        assert r"show \u{202e} \u{3c0}\\x" in page and "end-here" not in page, page
+        assert "end-here" in visible(w.screen(END, marker=b"Tab files"))
+        assert "show " in visible(w.screen(HOME, marker=b"Tab files"))
+        w.screen(resize=(22, 120), marker=b"Queue review 2/2")
+        for fault in ("changed", "permissions", "missing"):
+            if fault == "changed":
+                image.write_bytes(old.replace(b"hidden bytes", b"altered data"))
+            elif fault == "permissions":
+                image.write_bytes(old)
+                image.chmod(0o644)
+            else:
+                image.unlink()
+            page = visible(w.screen(b"\x12", marker=b"Saved files unavailable"))
+            assert "example" not in page and "part-" not in page and "Tab prompt" in page, page
+            assert "show " in visible(w.screen(TAB, marker=b"Tab files"))
+        image.write_bytes(old)
+        image.chmod(0o600)
+        page = visible(w.screen(b"\x12", marker=b"1. example"))
+        assert "Files 100" in page
+        w.screen(ESC, marker=b"Paused 2/2")
+        w.finish(0, QUIT)
+    assert q.prompts(private) == ["older", prompt.decode()] and image.read_bytes() == old
+    assert not (root / "many-project/seen").exists()
+    print("queue review: 100 files, 128 KiB, text-only row, resize, escaped labels and rejected stale copies")
 
 
 def measure(root):
@@ -497,7 +621,7 @@ def main(work):
     transport.wire.BIN = d.BIN
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
-    for case in (transfers, malformed, volume, flow, missing, late, lost, absent, providers):
+    for case in (transfers, malformed, volume, inspect_queue, inspect_limits, flow, missing, late, lost, absent, providers):
         if len(sys.argv) == 2 or case.__name__ in sys.argv[2:]:
             case(root)
 
