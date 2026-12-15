@@ -4640,6 +4640,91 @@ four verified checks, 37 partial and one stale. The private port counts
 40,201 Slop and 6,104 Python host lines. Source composition does not
 measure completion.
 
+### SQLite declarations before Slop import, December 15
+
+Private `ceff07c4c3299aa1afbb1967db6173c09eeb710b` uses the [declarations stored by SQLite](../src/store/declarations.rs)
+to check 87 tables, 25 indexes and nine triggers. [The build](../build.rs)
+derives these from P3's SQL. On `d562263` a change to an empty cost
+column, project nullability, a folder default, message roles, parent
+trigger logic or an extra table passed both Rust startup and import.
+Only the extra table was distinguishable in the resulting Slop data.
+The other five changes left no evidence in the table images.
+
+Rust now inspects one read snapshot before opening a healthy workspace.
+Migration, first project creation, draft expiry and interrupted turn
+recovery share a writer lock and repeat the check inside it.
+`Store::write` and the separate preferences transaction also check again.
+An early build took the writer lock on every open. With another writer
+active, both an idle status read and rejection of version five stalled
+past 800 ms. The final probe returned in 7.88 ms and 1.90 ms respectively.
+The importer checks the complete current schema in the transaction
+that supplies the rows, before it creates the staging directory.
+
+#### Verification
+
+The private build used published Slop `491528ca6aab90ed33f3e455a654b396b34408cf`.
+The project command built through either compiler spelling had SHA-256
+`987be0c6337b23126844546e2590e05952fb5da44e98d4ff5bca2ca785b8a857`.
+It also matched the build with `4e293a6be7824ebff53fe5351edc910d06ccb376`.
+Checks used temporary stores on strixy under `bin/guard`, two build jobs,
+offline Cargo and disk scratch space under `/var/tmp`.
+
+* [Import checks](../kern/store/import_test.py) exercised 13 altered
+  declarations with the same version. Import, status and the alerts
+  watcher each returned 78 with one diagnostic. The sources retained
+  their original bytes. No destination appeared. Unknown legacy columns
+  and trigger bodies blocked upgrade. Three missing objects required
+  a compatible upgrade before export. A late incompatible commit stopped
+  the waiting writer before first project recovery.
+* `kern/store/refresh --check` reproduced the frozen data.
+  `kern/store/refresh --check-history` replayed the 29 commits affecting
+  the schema or catalog through `d562263`. Each retained its seeded
+  project and prompt, exported 87 images and passed Slop's native
+  `projects DIR check-format`.
+* `kern/store/check` matched all 25 Rust answers and passed the native
+  replay, recovery, refusal, compaction and concurrent writer cases.
+  `cargo test --locked --lib --test workspace --test migration --test migration_state`
+  passed 209 tests. The existing live network check and fixture writer
+  stayed ignored. Rustfmt, Clippy for all root targets and features
+  with warnings denied, ShellCheck and the file inventory passed.
+
+#### Timing on matched copies
+
+[Run 1](sqlite-declarations-1.kn) and [run 2](sqlite-declarations-2.kn)
+compare development builds of `d562263` and this change. Each used four
+warmups and 32 alternating pairs per operation with warm caches on the
+shared machine. The [driver](../kern/store/measure_import.py) includes
+process launch, excludes verification and checks response and database
+bytes on each pair. Import compared 87 images against the reference and
+checked the unchanged source. Times are milliseconds, with nearest-rank p95.
+
+| Operation | Run | Earlier median | Current median | Earlier p95 | Current p95 |
+| --- | --- | --- | --- | --- | --- |
+| Recover 15 of 60 threads | 1 | 46.578 | 16.728 | 172.154 | 33.367 |
+| Recover 15 of 60 threads | 2 | 59.614 | 16.632 | 82.234 | 33.197 |
+| Read idle status | 1 | 8.860 | 7.572 | 11.473 | 10.041 |
+| Read idle status | 2 | 10.984 | 9.684 | 12.718 | 11.098 |
+| Add one project | 1 | 25.344 | 22.509 | 32.204 | 29.682 |
+| Add one project | 2 | 23.883 | 24.464 | 30.055 | 29.508 |
+| Import the SQLite store | 1 | 202.076 | 199.894 | 647.975 | 333.513 |
+| Import the SQLite store | 2 | 229.226 | 223.776 | 736.392 | 595.836 |
+
+Recovery and idle reads improved in both runs. The median paired
+difference for project creation was 0.715 and 0.553 ms slower. Import
+was 0.499 ms slower then 1.577 ms faster by the same measure. One new
+import took 1,155.150 ms. Storage latency varied considerably. Reproduce
+with `bin/guard python3 -B kern/store/measure_import.py OLD_IMPORT NEW_IMPORT STORE_REFERENCE OLD_CLI NEW_CLI`.
+
+A2, G13-recovery and F3 remain partial. Exact SQL comparisons can
+refuse an equivalent reformatted declaration. Generic databases with
+no recognized workspace names retain generic conversion. Changes in
+meaning with identical declarations and data remain undetectable here.
+Historical checks used synthetic rows. Live migration, power loss,
+remote filesystems and ARM64 file writes remain open. Next, check
+whether stored values satisfy the declared domains before conversion
+and audit direct writers outside the shared transaction helper.
+The goal audit still has four verified rows, 37 partial and one stale.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
