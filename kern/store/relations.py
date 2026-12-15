@@ -85,7 +85,13 @@ def plan():
                    "    let cols=cols_used;", "    let tabs=tabs_used;", "    var item= -1;"])
     for name in sorted(set(schema) - parents):
         emit(result, name, schema[name], masks, False)
-    result += ["    return 0;", "  }"]
+    # Optional Slop tables refer to the same parents as the imported data.
+    # Inspect one at a time before releasing those parent images.
+    result.append("    if bit(scope,14)!=0 {")
+    for call in ("link_choices(link_threads)", "link_retries(link_threads,link_messages)",
+                 "link_tickets(link_threads,link_messages,link_reply_turns)"):
+        result.extend([f"      {call};", "      link_restore(base,used,cols,tabs);"])
+    result += ["    }", "    return 0;", "  }"]
     return "\n".join(result) + "\n"
 
 

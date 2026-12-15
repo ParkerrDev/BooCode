@@ -1,5 +1,6 @@
 """Deliver queued attachments through disposable terminal sessions and offline children."""
 import dataclasses
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -696,7 +697,24 @@ def check_retirement_evidence(store, private, path, before):
     for queued, job in ((ref, blank), (blank, ref)):
         host.retire_accepted(SimpleNamespace(queue=(queued,), job=job))
         assert path.read_bytes() == before
-    print("queue cleanup: 14 scope and ticket rejections, pending and uncertain ownership")
+    # A confirmed copy is still private until this inspection verifies
+    # the saved bytes. Hold the writer lock past the cleanup deadline.
+    expired = []
+    retire = host.picks.retire_copy
+
+    def blocked(*args):
+        try:
+            return retire(*args)
+        except subprocess.TimeoutExpired:
+            expired.append(args[3])
+            raise
+
+    with (store / "lock").open("rb") as gate, patch.object(host.picks, "retire_copy", blocked):
+        fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        host.retire_accepted(None)
+    assert expired == [claim] and path.read_bytes() == before
+    check(args, True)
+    print("queue cleanup: 14 scope and ticket rejections, pending ownership and timed out evidence")
 
 
 def retirement(root):

@@ -1,6 +1,7 @@
 """Pair each store operation with the same call on an identical imported workspace."""
 from hashlib import sha256
 import os
+from random import Random
 from pathlib import Path
 import shutil
 from statistics import median
@@ -93,10 +94,26 @@ def measure(program, root, args, expected, log, messages=None):
         return elapsed, contents(db)
 
 
-def workload(programs, root, args, expected, log, messages=None):
-    for i in range(36):
+def order(shuffle):
+    starts = [0, 1] * 16
+    if shuffle:
+        # Balance each eight-pair block while breaking the two-pair period.
+        rng = Random(1)
+        for offset in range(0, len(starts), 8):
+            block = starts[offset:offset+8]
+            rng.shuffle(block)
+            starts[offset:offset+8] = block
+        print("table order {\nsample first_build")
+        for i, first in enumerate(starts, 1):
+            print(i, first)
+        print("}")
+    return (0, 1, 0, 1, *starts)
+
+
+def workload(programs, root, args, expected, log, messages=None, *, starts):
+    for i, first in enumerate(starts):
         trials = {}
-        for side in (i % 2, 1 - i % 2):
+        for side in (first, 1 - first):
             trials[side] = measure(programs[side], root, args, expected, log, messages)
         assert trials[0][1] == trials[1][1], "saved files changed"
         if i >= 4:
@@ -144,8 +161,10 @@ def write_cases():
 
 
 def main():
-    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["--messages"], ["--links"], ["--writes"]):
-        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE [--messages|--links|--writes]")
+    options = sys.argv[4:]
+    if len(sys.argv) < 4 or options not in ([], ["--messages"], ["--links"], ["--writes"], ["--writes", "--shuffle"]):
+        raise SystemExit("usage: measure_format.py TEMP_DIR EARLIER_STORE CURRENT_STORE "
+                         "[--messages|--links|--writes [--shuffle]]")
     root, *programs = map(Path, sys.argv[1:4])
     assert root.is_dir() and all(p.is_file() for p in programs)
     print("table executables {\nbuild sha256 bytes")
@@ -153,9 +172,10 @@ def main():
         data = program.read_bytes()
         print(index, '"' + sha256(data).hexdigest() + '"', len(data))
     print("}")
-    cases = write_cases() if sys.argv[4:] == ["--writes"] else regular_cases()
+    cases = write_cases() if "--writes" in options else regular_cases()
+    starts = order("--shuffle" in options)
     for name, args, expected, frames, messages in cases:
-        rows = list(workload(programs, root, args, expected, frames, messages))
+        rows = list(workload(programs, root, args, expected, frames, messages, starts=starts))
         print(f"table {name} {{\nsample before_ns after_ns")
         for row in rows:
             print(*row)

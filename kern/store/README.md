@@ -107,7 +107,8 @@ a low-level tool and can create records the application refuses.
 
 Run `store DIR check-links` on a complete import or an initialized
 workspace. Under one shared lock it checks the final replayed rows
-across the 87 imported tables. Success prints `ok`. An invalid link,
+across all 87 imported tables and any of the five optional native
+tables below. Success prints `ok`. An invalid link,
 missing base, required null or duplicate logical key stops the read
 with exit 2. Opening the workspace can create its lock. The command
 never rewrites a table or the log.
@@ -120,14 +121,30 @@ generation step need Python and SQLite. Slop checks primary key order,
 reuses the decoder scratch space for sorted secondary keys and releases
 each leaf table after checking it. Parent tables and the largest leaf
 must fit the existing arena and cell limits together. Each secondary
-index accepts at most 2,097,152 non-null keys. This audit excludes the
-five application-specific tables and does not reproduce every SQLite
-`CHECK` or trigger.
+index accepts at most 2,097,152 non-null keys. The audit does not
+reproduce every SQLite `CHECK` or trigger.
+
+| Native table | Relationship checked after replay |
+| --- | --- |
+| `provider_profiles` | Ordered profile IDs, distinct names and declared argument counts |
+| `provider_args` | Every required position belongs to its profile, with no surplus slots |
+| `provider_choices` | Every positive version belongs to a saved thread |
+| `retry_receipts` | The destination exists. A nonzero tip is a message in that thread |
+| `send_tickets` | Tickets have sequential IDs and unique keys. Acceptance links a user prompt and its turn to the same thread |
+
+The audit accepts an empty arguments table installed before the first
+profile. A retry still points at the copied prefix after later replies.
+A sealed absence can refer to a thread that is gone. Its prompt ID must
+be zero and its body and turn empty. An accepted prompt can be edited,
+so the current message can differ from the original send text. Keep the
+ticket ledger and its count together. The delivery protocol still checks
+the count, digests and exact request before resolving a ticket.
 
 Before allocating identities, conversation writers check the incoming
 references to projects, threads and messages, plus secondary keys in
 the tables they load, including the prompt catalog. Project creation
-checks incoming project and thread references. These checks run inside
+checks incoming project and thread references. Both paths include
+provider choices, retry receipts and send tickets. These checks run inside
 the write lock before publication. They prevent a newly allocated ID
 from taking ownership of unrelated history. Sparse fixtures may omit
 an unused table. A committed change to a missing table in scope or
@@ -208,6 +225,12 @@ workloads extend the first thread to bring the workspace to 32,768
 messages, stored either entirely in the table or half in 128 log
 frames. Each pair must produce the same output and saved bytes, keep
 the original log prefix and pass a fresh relationship check.
+
+Use `--writes --shuffle` to test whether the alternating order affects
+a result. This keeps four warmup pairs, then shuffles who starts within
+each eight-pair block using seed 1. Both builds go first four times per
+block. The `order` table records which build went first in each measured
+pair. Every workload uses the same order.
 
 To compare the ordered name check with its predecessor, use the same
 compiler and scratch directory. The [column benchmark](measure_columns.py)

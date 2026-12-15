@@ -54,16 +54,28 @@ def probe():
     for field in globals_.split():
         line, = re.findall(rf"^  (?:words|var|buf) {field}\b.*;$", code, re.M)
         parts.append(line)
-    parts.append('  var link_complete;')
+    store = (Path(__file__).resolve().parents[1] / "store/store.kn").read_text()
+    for field in ("link_complete", "profiles_loaded", "profile_rows", "profile_args",
+                  "profile_count"):
+        line, = re.findall(rf"^  (?:words|var) {field}\b.*;$", store, re.M)
+        parts.append(line)
     parts.append('  include "forms/native/log.kn"')
     parts.extend(procedure(code, name) for name in methods.split())
     # Check quiescent copies with the same native relationship code on
     # both CPUs. The cross target cannot acquire the production lock.
-    store = (Path(__file__).resolve().parents[1] / "store/store.kn").read_text()
     parts.append(procedure(code, "find_key"))
-    for name in ("lookup", "link_open", "link_load", "link_restore", "link_ascii", "link_compare",
-                 "link_order", "link_present", "link_unique", "link_ref", "link_plan", "check_links"):
-        parts.append(procedure(store, name))
+    for name in ("lookup", "regular", "profile_image", "profile_tables", "link_open", "link_load",
+                 "link_restore", "link_ascii", "link_compare", "link_order", "link_present",
+                 "link_unique", "link_ids", "link_row", "link_ref", "link_extra", "link_choices",
+                 "link_message", "link_retries", "link_acceptance", "link_tickets",
+                 "link_plan", "check_links"):
+        body = procedure(store, name)
+        if name == "profile_tables":
+            # The audit validates definitions without caching UI indexes.
+            for marker in ("hidden_profiles=", "      profile_first[r]=a;"):
+                assert body.count(marker) == 1
+                body = body.replace(marker, "")
+        parts.append(body)
     audit = procedure(store, "inspect_links")
     assert audit.count("lock_store(0,1);") == 1
     parts.append(audit.replace("lock_store(0,1);", "if sync_scan(0)!=0 { return 78; }"))

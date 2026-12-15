@@ -254,6 +254,137 @@ def replay_edges(root, data):
     print("links: nullable keys, mixed case, partial indexes, deletes, forward links and missing tables")
 
 
+def native_row(table, **fields):
+    columns = OPTIONAL[table].split()
+    assert not set(fields).difference(columns)
+    return tuple(fields.get(name) for name in columns)
+
+
+def native_snapshot(root):
+    # Optional schemas are installed before the transaction. A sealed
+    # absence has no live destination. A retry can predate newer messages.
+    profile = (1, 1, "Offline", "tool", 1, None, None, None)
+    retry = (1, "Codex", 2, "a"*32)
+    send = (1, "1"*32, "2"*32, 0, 1, 1, 9, "3"*64, "", "4"*64, 1, "original", "sample")
+    absent = (2, "5"*32, "2"*32, 0, 2, 101, 10, "3"*64, "", "6"*64, 0, "", "")
+    rows = {
+        "provider_args": ((1, "option"),),
+        "provider_profiles": (profile,),
+        "provider_choices": ((10, 2),),
+        "retry_receipts": (retry, (10, "Claude", 0, "b"*96)),
+        "send_tickets": (send, absent),
+    }
+    assert rows.keys() == OPTIONAL.keys()
+    log = root/"log.ktl"
+    log.write_bytes(MAGIC)
+    for name in rows:
+        (root/f"{name}.ktb").write_bytes(encode(Table(tuple(OPTIONAL[name].split()), ())))
+        check(root)
+    for name, group in rows.items():
+        (root/f"{name}.ktb").write_bytes(encode(Table(tuple(OPTIONAL[name].split()), group)))
+    check(root)
+    return rows
+
+
+def native_edges(root):
+    rows = native_snapshot(root)
+    log = root/"log.ktl"
+    cases = [
+        ("provider_choices", 0, dict(thread=101), b"unresolved workspace reference"),
+        ("provider_choices", 0, dict(version=0), b"invalid provider choice version"),
+        ("provider_choices", 0, dict(version=None), b"null in required field"),
+        ("retry_receipts", 0, dict(thread=101), b"unresolved workspace reference"),
+        ("retry_receipts", 0, dict(tip=3), b"invalid message owner"),
+        ("retry_receipts", 1, dict(tip=1), b"invalid message owner"),
+        ("retry_receipts", 0, dict(tip=-1), b"missing message evidence"),
+        ("send_tickets", 0, dict(thread=101), b"missing send thread"),
+        ("send_tickets", 0, dict(prompt=3), b"invalid message owner"),
+        ("send_tickets", 0, dict(thread=10), b"invalid message owner"),
+        ("send_tickets", 0, dict(prompt=2), b"mismatched send turn"),
+        ("send_tickets", 0, dict(turn="other"), b"unresolved workspace reference"),
+        ("send_tickets", 0, dict(turn=""), b"missing send turn"),
+        ("send_tickets", 1, dict(body="should be empty"), b"invalid absent send"),
+        ("send_tickets", 1, dict(turn="missing"), b"invalid absent send"),
+        ("send_tickets", 1, dict(ticket="1"*32), b"duplicate logical key"),
+        ("send_tickets", 1, dict(id=4), b"broken ticket sequence"),
+        ("provider_profiles", 0, dict(argc=0), b"orphan provider arguments"),
+        ("provider_profiles", 0, dict(argc=2), b"invalid provider arguments"),
+        ("provider_profiles", 0, dict(version=-1), b"invalid provider profile"),
+        ("provider_args", 0, dict(id=65), b"invalid provider arguments"),
+    ]
+    for name, index, updates, reason in cases:
+        before = rows[name][index]
+        fields = dict(zip(OPTIONAL[name].split(), before, strict=True))
+        row = native_row(name, **(fields | updates))
+        delete = [Delete(name, (before[0],))] if before[0] != row[0] else []
+        data = MAGIC + record([*delete, Put(name, 1, row)])
+        restore = record([Delete(name, (row[0],)), Put(name, 1, before)])
+        log.write_bytes(data + restore[:-1])
+        check(root, reason)
+        log.write_bytes(data + restore)
+        check(root)
+    # Both a native ticket and a SQL secondary reference must be able to
+    # resolve a turn past row zero, in a different order from the row IDs.
+    third = (3, "7"*32, *rows["send_tickets"][0][2:10], 2, "earlier body", "another")
+    log.write_bytes(MAGIC + record([
+        Put("turn_issues", 1, (2, "another", 1)),
+        Put("send_tickets", 1, third),
+        Put("reply_turns", 1, (2, "another", 1, 2, None, 0, 0)),
+    ]))
+    check(root)
+    log.write_bytes(MAGIC + record([Put("messages", 1, (1, 1, "assistant", "edited", "sample"))]))
+    check(root, b"missing send prompt")
+    log.write_bytes(MAGIC + record([Put("reply_turns", 1, (1, "sample", 10, 1, 1, 0, 0))]))
+    check(root, b"mismatched send turn")
+    log.write_bytes(MAGIC + record([Put("provider_profiles", 1, (2, 1, "Offline", "x", 0, None, None, None))]))
+    check(root, b"duplicate provider name")
+    for name, group in rows.items():
+        path = root/f"{name}.ktb"
+        raw = path.read_bytes()
+        path.unlink()
+        log.write_bytes(MAGIC + record([Delete(name, (group[0][0],))]))
+        check(root, b"missing table for committed changes" if name == "send_tickets"
+              else b"missing provider table")
+        path.write_bytes(raw)
+    log.write_bytes(MAGIC)
+    check(root)
+    print(f"links: five native tables, {len(cases)} torn and complete repairs, absent sends and missing images")
+
+
+def native_writes(work):
+    sample, data = prepare(work, "native")
+    next_thread = data["threads"].rows[-1][0] + 1
+    next_message = data["messages"].rows[-1][0] + 1
+    cases = [
+        ("provider_choices", (next_thread, 9), b"unresolved workspace reference"),
+        ("retry_receipts", (next_thread, "Codex", 0, "a"*32), b"unresolved workspace reference"),
+        ("retry_receipts", (61, "Codex", next_message, "b"*32), b"invalid message owner"),
+        ("send_tickets", (1, "1"*32, "2"*32, 0, 1, next_thread, 9, "3"*64, "",
+                          "4"*64, next_message, "old", "5"*32), b"missing send thread"),
+    ]
+    check(sample)
+    for i, (name, row, reason) in enumerate(cases):
+        root, _ = prepare(work, f"native-{i}")
+        log = root/"log.ktl"
+        table = root/f"{name}.ktb"
+        cols = tuple(OPTIONAL[name].split())
+        args = ("begin", "61") if i == 2 else ("thread", "3", "Codex")
+        put = record([Put(name, 1, row)])
+        for saved in (False, True):
+            table.write_bytes(encode(Table(cols, (row,) if saved else ())))
+            log.write_bytes(MAGIC if saved else MAGIC + put)
+            before = state(root)
+            result = run(root, *args, data=b"new prompt")
+            assert result.returncode == 2 and not result.stdout and reason in result.stderr, result
+            check(root, reason)
+            assert state(root) == before
+        log.write_bytes(MAGIC + record([Delete(name, (row[0],))]))
+        result = run(root, *args, data=b"new prompt")
+        assert not result.returncode and not result.stderr, result
+        check(root)
+    print("links: stale native owners refused during allocation, repaired histories reopened")
+
+
 def repeated_search(work):
     root, _ = prepare(work, "repeated")
     # A shared KTB1 string can be referenced more often than all the
@@ -282,11 +413,13 @@ def main():
         foreign(db, root, data)
         unique(db, root, data)
         replay_edges(root, data)
+        native_edges(root)
     if sys.argv[3:4] == ["--cross"]:
         print("links: read-only x86-64 and ARM64 matched the locked store on all snapshots")
         return
     with tempfile.TemporaryDirectory() as d:
         writes(Path(d))
+        native_writes(Path(d))
         race(Path(d))
         repeated_search(Path(d))
 
