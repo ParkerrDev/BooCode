@@ -20,3 +20,7 @@ timeout 90s python3 -B peers.py "$work"
 timeout 90s python3 -B pair_test.py "$work"
 timeout 90s python3 -B run_test.py "$work"
 timeout 90s python3 -B host_test.py "$work"
+timeout 90s python3 -B format_test.py "$work"
+if [[ ${1:-} == --systemd ]]; then
+  timeout 45s python3 -B service_test.py "$work"
+fi

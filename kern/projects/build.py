@@ -1,5 +1,6 @@
 """Compose project commands with a private copy of the native store."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -8,11 +9,33 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
-def format_source():
-    """Use the same generated table list for desktop and terminal opening checks."""
+def header_source():
+    """Compile the imported widths once for desktop, terminal and draft sync."""
     schemas = (HERE / "schemas.kn").read_text()
-    scan = schemas.replace("init_schemas()", "format_schemas()").replace("init_schema(", "format_table(")
-    return (HERE / "format.kn").read_text().replace("# @format_schemas@", scan)
+    rows = re.findall(r'^    init_schema\(put\(want,0,"(\w+)"\),put\(query,0,"([\w ]+)"\)\);$', schemas, re.M)
+    if len(rows) != 87 or schemas.count("init_schema(") != len(rows):
+        raise ValueError("Review the imported workspace schemas")
+    rows.extend([
+        ("provider_args", "id value"),
+        ("provider_choices", "thread version"),
+        ("provider_profiles", "id version name command argc home usage_file usage_account"),
+        ("send_tickets", "id ticket workspace client window thread token route predecessor binding prompt body turn"),
+    ])
+    widths = {name: len(columns.split()) for name, columns in rows}
+    if len(widths) != len(rows) or "threads" not in widths:
+        raise ValueError("Expected unique table names and one thread table")
+    scan = []
+    for name, width in widths.items():
+        required = "require_threads" if name == "threads" else "0"
+        scan.append(f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),{width},{required}); }}')
+    source = (HERE / "headers.kn").read_text()
+    if source.count("# @format_schemas@") != 1:
+        raise ValueError("Expected one workspace header scan")
+    return source.replace("# @format_schemas@", "\n".join(scan))
+
+
+def format_source():
+    return header_source() + (HERE / "format.kn").read_text()
 
 
 def build(output):

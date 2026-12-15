@@ -1,0 +1,51 @@
+  # The two Omarchy user services already reserve exit 78 for a reader
+  # that cannot open a workspace. Leave stdout empty on every refusal.
+  proc sync_refuse(issue) {
+    if issue==1 { warn("This workspace uses a newer format. Update P3 Code before syncing drafts."); }
+    else { warn("Incompatible workspace format. Check your P3 Code version before syncing drafts."); }
+    return 78;
+  }
+
+  # A standalone draft export can contain just the three shared tables.
+  # Never consume unrelated private tables as input to those reads.
+  proc sync_scan(writing) {
+    if writing==1 || format_file(put(path,dir_n,"/threads.ktb"))==1 { return format_scan(0); }
+    var issue=format_log();
+    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0); }
+    return issue;
+  }
+
+  # The store lock can be missing on a fresh import. Avoid creating it
+  # on refusal, then recheck under lock before interpreting the log.
+  proc sync_open(writing) {
+    if format_file(put(path,dir_n,"/lock"))==0 {
+      let prior=sync_scan(writing);
+      if prior!=0 { return prior; }
+    }
+    if writing==1 { exclusive(); } else { read_lock(); }
+    return sync_scan(writing);
+  }
+
+  # Check both proofs and checkpoint copies under the pair locks before
+  # replay or reset, even when a copy at the other end is missing.
+  proc sync_evidence(n,width) {
+    if pair_safe(n,1)==0 { return 0; }
+    return format_header(n,66,width);
+  }
+
+  proc sync_pair() {
+    var i=0;
+    while i<2 {
+      pair_path(i);
+      let issue=format_scan(1);
+      if issue!=0 { return issue; }
+      let header=sync_evidence(pair_name(i,0),11);
+      if header!=0 { return header; }
+      let proof=sync_evidence(pair_name(i,1),9);
+      if proof!=0 { return proof; }
+      i=i+1;
+    }
+    return 0;
+  }

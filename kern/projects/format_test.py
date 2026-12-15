@@ -3,7 +3,7 @@ import fcntl
 import os
 import subprocess
 
-from test import PROJECTS, WORK, fixture
+from test import OPEN, PROJECTS, WORK, fixture, packet
 
 
 def run(db, reason=b""):
@@ -22,7 +22,35 @@ def snapshot(db):
             for p in db.iterdir() for s in (p.lstat(),)}
 
 
+def direct():
+    db = fixture("direct-format")
+    folder = WORK / "admission"
+    folder.mkdir()
+    body = packet("Fresh", [folder])
+    commands = [(("create",), body), (OPEN, body+b"\1"), (("roots", "1"), b""),
+                (("plan-open", *OPEN[1:]), body), (("save-open", *OPEN[1:]), body+b"\1")]
+    for locked in (False, True):
+        if locked:
+            (db/"lock").touch()
+        for name, header in (("reply_usage.ktb", b"KTB2"), ("log.ktl", b"KTL2")):
+            path = db/name
+            original = path.read_bytes() if path.exists() else None
+            path.write_bytes(header)
+            before = snapshot(db)
+            for args, data in commands:
+                response = subprocess.run([PROJECTS, db, *args], input=data, capture_output=True, timeout=5)
+                assert response.returncode == 2 and not response.stdout, response
+                assert response.stderr == b"This workspace uses a newer format. Update P3 Code before opening it.\n"
+                assert snapshot(db) == before
+            if original is None:
+                path.unlink()
+            else:
+                path.write_bytes(original)
+    print("format: 20 direct requests stopped without a preview, transaction or new lock")
+
+
 def main():
+    direct()
     db = fixture("format")
     log = db / "log.ktl"
     lock = db / "lock"

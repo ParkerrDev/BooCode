@@ -253,11 +253,13 @@
       init_schemas();
       if init_count!=len(init_name) { fail("Incomplete workspace schemas."); }
     } else {
-      if form_commit>=0 && format_file(put(path,dir_n,"/lock"))==0 {
-        fail("Reopen the workspace first.");
+      if format_file(put(path,dir_n,"/lock"))==0 {
+        format_tables();
+        if form_commit>=0 { fail("Reopen the workspace first."); }
       }
-      begin_write();
-      if form_commit>=0 { format_tables(); }
+      exclusive();
+      format_tables();
+      log_load();
       check_log_tail();
     }
     let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
@@ -314,7 +316,9 @@
   }
 
   proc project_roots(id) {
+    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(); }
     read_lock();
+    format_tables();
     log_load();
     let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
     let r=lookup(projects,id);

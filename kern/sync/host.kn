@@ -107,6 +107,8 @@
     }
     pair_user();
     host_open();
+    let pin_issue=sync_evidence(host_name(0),8);
+    if pin_issue!=0 { return sync_refuse(pin_issue); }
     if mode==1 { host_absent(); }
     else {
       host_read();
@@ -115,6 +117,8 @@
     pair_lock(0,host_walk(3));
     pair_lock(1,host_walk(4));
     if cmpbytes(arena,pair_id[0],arena,pair_id[1],32)==0 { fail("Choose another workspace."); }
+    let issue=sync_pair();
+    if issue!=0 { return sync_refuse(issue); }
     pair_resume();
     if mode==3 {
       host_match();

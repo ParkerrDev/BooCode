@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -49,7 +50,7 @@ def source():
     for name in fields.split():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)
         globals_.append(line)
-    names = """read_up_to slurp log_load exclusive begin_write publish_frame read_lock
+    names = """read_up_to slurp log_load exclusive publish_frame read_lock
         stage install flush room emit emit_int hex random_id random_hex keyed_table side projects_table column_kind typed_layout
         layout cell integer_at draft_key draft_find draft_index same_text check_log_tail
         char_size whitespace trimmed_start number_arg validate_prompt draft_put draft_commit
@@ -63,6 +64,7 @@ def source():
     methods = once(methods, '    return publish_frame(start,n);', """
     if pair_active==1 { pair_start=start; pair_size=n; return 0; }
     return publish_frame(start,n);""")
+    headers = runpy.run_path(str(HERE.parent / "projects/build.py"))["header_source"]()
     digest = (HERE.parent / "send/digest.kn").read_text()
     digest = once(digest, "b3_tree[1032]", "b3_tree[8192]")
     digest = once(digest, "n>131288", "n>1048576")
@@ -75,6 +77,7 @@ def source():
                       "  proc " + digest_code,
                       (HERE / "projects.kn").read_text(), merge(core), (HERE / "page.kn").read_text(),
                       (HERE / "pair_files.kn").read_text(), (HERE / "evidence.kn").read_text(),
+                      headers, (HERE / "format.kn").read_text(),
                       (HERE / "pin.kn").read_text(), (HERE / "pair.kn").read_text(),
                       (HERE / "run.kn").read_text(), (HERE / "host.kn").read_text(),
                       (HERE / "sync.kn").read_text()])

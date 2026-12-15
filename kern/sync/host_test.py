@@ -318,7 +318,8 @@ def lost(p):
     print("host: lost pin and exchange replies, exact multi-project manifest and no duplicate append")
 
 
-pause_build()
-for test in (consent, paths, damage, failed, compete, interrupted, lost):
-    with tempfile.TemporaryDirectory(dir=WORK) as folder:
-        test(Pair(Path(folder)))
+if __name__ == "__main__":
+    pause_build()
+    for test in (consent, paths, damage, failed, compete, interrupted, lost):
+        with tempfile.TemporaryDirectory(dir=WORK) as folder:
+            test(Pair(Path(folder)))

@@ -169,12 +169,24 @@
     return 0;
   }
 
+  # An explicit reset can repair mismatched positions. Do not replace
+  # a newer layout that retained the old column count, or a file whose
+  # schema cannot be established. Missing checkpoints can be rebuilt.
+  proc pair_reset_layout(side_,proof) {
+    let start=pair_read(side_,proof);
+    let t=parse(start,arena_used-start);
+    if proof==1 { return layout(t,pair_fields(),451); }
+    return typed_layout(t,pair_columns(),56,448);
+  }
+
   proc pair_reset(fresh) {
     var i=0;
     while i<2 {
       let header=pair_safe(pair_name(i,0),1);
       let proof=pair_safe(pair_name(i,1),1);
       if fresh==1 && header+proof>0 { fail("Existing draft checkpoint. Use an explicit rescan."); }
+      if header==1 && tab_rows[pair_reset_layout(i,0)]!=1 { fail("Invalid draft checkpoint."); }
+      if proof==1 && tab_rows[pair_reset_layout(i,1)]>4096 { fail("Too many saved drafts for checkpoint."); }
       i=i+1;
     }
     pair_epoch=arena_used;
