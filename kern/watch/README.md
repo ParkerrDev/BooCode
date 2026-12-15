@@ -99,19 +99,30 @@ adapter never scans or removes directories belonging to other turns.
 
 ### Add files to a retry
 
-For a retry with additions, the terminal uses `send-picked` and
-`watch-picked`. The private table holds just the additions. Each row
-has an eleventh text column named `retry` containing the exact 96-byte
-receipt. The list response includes that receipt once, after the file
-metadata and within its stated length. The ordinary ten-column format
-is unchanged.
+The terminal uses `send-picked` and `watch-picked` for a retry with
+additions or exclusions. Ordinary selections keep ten columns. With
+additions, each row also carries the 96-byte `retry` receipt. When any
+saved files are omitted, an `omit` column follows. It contains 100 ASCII
+digits in original order. A 1 omits that file and a 0 includes it.
+Positions beyond the archive must be zero. All rows must agree. With
+exclusions alone, the table holds one row with columns
+`thread workspace project slot retry omit`. Restoring all originals
+without additions removes the private table.
 
-The selection digest covers `retry-additions-v1`, the receipt and the
-ordinary digest of the additions. The store resolves the original
-message and verifies its ordered bytes under the same lock as the
-added files. The watcher stages the saved files first. It commits both
-groups with the new prompt, preserving the original rows. Duplicate
+With all originals included, the digest covers `retry-additions-v1`,
+the receipt and the ordinary digest of the additions. With exclusions it
+covers `retry-choice-v1`, the 100 digits, the receipt and the digest of
+the additions (64 NUL bytes if absent). The store verifies the entire
+original archive under the same lock before filtering. It stages the
+included originals in order, followed by additions. The prompt, files
+and ticket commit together. The original rows remain intact. Duplicate
 basenames have separate numbered paths.
+
+Only a verified selection that excludes all originals and has no
+additions produces a version 2 store launch record. The watcher accepts
+this record only in `bound-picked` mode with zero files and no trailing
+data. It passes the usual version 1 launch to the provider. Every other
+file launch still requires at least one file.
 
 Changed or consumed receipts block release. Stale additions can be
 removed locally. The combined selection cannot be queued or accepted
@@ -131,23 +142,35 @@ store](../send/picked.kn) constructs and verifies the table, derives
 MIME types from bytes and returns the metadata for the review.
 
 The request starts with three little-endian u32 fields for the old
-image length, basename length and one-based removal index. The
-previously displayed 64-byte digest follows, then the old image,
-basename and file data. An empty selection uses zero bytes for the
-image and 64 NUL bytes for the digest. A list query has no basename
-or removal. A response begins with u32 count, metadata length including
+image length, basename length and operation. The previously displayed
+64-byte digest follows, then the old image. An empty selection uses
+zero bytes for the image and 64 NUL bytes for the digest.
+
+| Operation | Remaining input |
+| --- | --- |
+| 0 | Basename and file data for an addition, or empty for a list query |
+| 1 through 100 | Empty. Remove that one-based addition. |
+| 101 through 200 | Current 96-byte receipt. Toggle original 1 through 100. |
+| 201 or 202 | Current receipt. Omit or restore all originals, respectively. |
+| 203 | Empty. Clear stale exclusions once all additions are gone. |
+
+Only additions have a basename. A response begins with u32 addition count, metadata length including
 the header, and a flag indicating a previously accepted source token.
 Next come 64 digest bytes and one row per file. A row has u32 name
 length, MIME length and file size followed by the name and MIME text.
-Changes append the replacement KTB1 image unless the last row was
-removed. Listing never returns file bodies.
+For a retry, the receipt follows the rows once, then the 100 digits
+if any files were excluded. Both are inside the metadata length.
+A response with no additions and some exclusions has 272 metadata
+bytes, compared with 76 for no private selection. Changes append the
+replacement KTB1 image when one is needed. Listing never returns file
+bodies.
 
 `store DIR pick-list THREAD PROJECT SLOT WORKSPACE` accepts the raw
 private KTB1 table on stdin. The host passes an open descriptor,
 checks it again after the read and uses the same list response as
 `pick-files`. A consumed or mismatched retry receipt sets the stale
 flag. The terminal can still show the additions for removal. The
-[queue reader](#review-queued-files) rejects retry additions entirely.
+[queue reader](#review-queued-files) rejects retry additions and exclusions.
 
 `send-picked THREAD PROVIDER` reads one slot byte, the reviewed
 digest and the private table. For a queued prompt use

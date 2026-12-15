@@ -5,16 +5,33 @@
   var pick_size;
   var pick_stale;
   var pick_provider;
+  var pick_skip;
+  var pick_loaded;
+
+  # The six-column form stores only an exclusion list. It never
+  # fabricates a zero-byte attachment to hold private editor state.
+  proc pick_count() {
+    if tab_width[arch_table]==6 { return 0; }
+    return tab_rows[arch_table];
+  }
+
+  proc pick_kinds(width_) {
+    if width_==6 { return 13; }
+    return 803;
+  }
 
   proc pick_columns(width_) {
+    if width_==6 { return put(query,0,"thread workspace project slot retry omit"); }
     let n=put(query,0,"id thread source name mime bytes content workspace project slot");
+    if width_==12 { return put(query,n," retry omit"); }
     if width_==11 { return put(query,n," retry"); }
     return n;
   }
 
   proc pick_table(start,n) {
     let id=parse(start,n);
-    let t=typed_layout(id,pick_columns(tab_width[id]),803,64);
+    let t=typed_layout(id,pick_columns(tab_width[id]),pick_kinds(tab_width[id]),64);
+    if tab_width[t]==6 && tab_rows[t]!=1 { fail("files: invalid retry choice"); }
     if tab_rows[t]<1 || tab_rows[t]>100 { fail("files: invalid count"); }
     return t;
   }
@@ -22,15 +39,37 @@
   # Retry additions retain the exact receipt across restarts. A changed
   # branch must not turn a saved addition into a standalone selection.
   proc pick_receipt() {
-    if tab_width[arch_table]==11 { return cell(arch_table,10,0); }
+    if tab_width[arch_table]==6 { return cell(arch_table,4,0); }
+    if tab_width[arch_table]>=11 { return cell(arch_table,10,0); }
     return -1;
+  }
+
+  proc pick_omissions(t) {
+    if tab_width[t]!=6 && tab_width[t]!=12 { return 0; }
+    let a=cell(t,tab_width[t]-1,0);
+    if cl[a]!=100 { fail("files: invalid retry choices"); }
+    var i=0;
+    var has_skip=0;
+    while i<100 {
+      let b=arena[cv[a]+i];
+      if b==49 { has_skip=1; }
+      else { if b!=48 { fail("files: invalid retry choice"); } }
+      i=i+1;
+    }
+    if has_skip==0 { fail("files: empty exclusion list"); }
+    return cv[a];
   }
 
   proc pick_digest() {
     let receipt=pick_receipt();
     if receipt<0 { return 0; }
     let start=arena_used;
-    let at=put(arena,start,"retry-additions-v1");
+    var at=put(arena,start,"retry-additions-v1");
+    if pick_skip>0 {
+      at=put(arena,start,"retry-choice-v1");
+      copybytes(arena,at,arena,pick_skip,100);
+      at=at+100;
+    }
     copybytes(arena,at,arena,cv[receipt],96);
     copybytes(arena,at+96,arch_hash,0,64);
     arena_used=at+160;
@@ -44,9 +83,23 @@
     if slot_<1 || slot_>16 || project<1 || thread<1 { fail("files: invalid scope"); }
     let t=arch_table;
     let receipt=pick_receipt();
+    pick_skip=pick_omissions(t);
+    if tab_width[t]==6 {
+      let workspace_=cell(t,1,0);
+      if integer_at(t,0,0)!=thread || integer_at(t,2,0)!=project || integer_at(t,3,0)!=slot_ ||
+         cl[workspace_]!=32 || cmpbytes(arena,cv[workspace_],arena,send_workspace,32)!=0 ||
+         cl[receipt]!=96 { fail("files: retry scope changed"); }
+      arch_count=0;
+      var j=0;
+      while j<64 { arch_hash[j]=0; j=j+1; }
+      return pick_digest();
+    }
     var i=0;
     while i<tab_rows[t] {
       let ws=cell(t,7,i);
+      if pick_skip>0 && same_text(cell(t,11,0),cell(t,11,i))==0 {
+        fail("files: inconsistent retry choices");
+      }
       if receipt>=0 && (cl[receipt]!=96 || same_text(receipt,cell(t,10,i))==0) {
         fail("files: inconsistent retry receipt");
       }
@@ -62,13 +115,18 @@
   }
 
   proc pick_attachments() {
-    return typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    if pick_loaded==0 {
+      pick_shared=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+      pick_loaded=1;
+    }
+    return 0;
   }
 
   # A source token already published may be removed but never released
   # again. When adding to a retry, reuse the verified archive table.
   proc pick_published() {
-    if arch_prefix==0 { pick_shared=pick_attachments(); }
+    pick_attachments();
+    if arch_count==0 { return 0; }
     var i=0;
     while i<tab_rows[pick_shared] {
       let a=cell(pick_shared,2,i);
@@ -102,18 +160,34 @@
 
   # The two tables remain separate. Resolve the original rows under
   # the same lock and enforce the turn limits across both lists.
-  proc pick_join(thread,m,receipt) {
+  proc pick_originals(thread,m,receipt) {
+    pick_attachments();
     if arch_verify(pick_shared,m,thread,receipt)==0 { fail("files: retry archive changed"); }
-    arch_prefix=arch_count;
-    if arch_count+tab_rows[arch_table]>100 { fail("files: attach up to 100 files"); }
+    return 0;
+  }
+
+  # The checked row indices remain valid until the next arch_list.
+  # Compact them in order before appending the private rows.
+  proc pick_join() {
     var total_=0;
     var i=0;
+    arch_prefix=0;
     while i<arch_count {
-      total_=total_+cl[cell(pick_shared,6,arch_rows[i])];
+      if pick_skip==0 || arena[pick_skip+i]==48 {
+        total_=total_+cl[cell(pick_shared,6,arch_rows[i])];
+        arch_rows[arch_prefix]=arch_rows[i];
+        arch_kinds[arch_prefix]=arch_kinds[i];
+        arch_prefix=arch_prefix+1;
+      }
       i=i+1;
     }
+    if pick_skip>0 && findbyte(arena,pick_skip+i,100-i,49)!=pick_skip+100 {
+      fail("files: saved choice out of range");
+    }
+    arch_count=arch_prefix;
+    if arch_count+pick_count()>100 { fail("files: attach up to 100 files"); }
     i=0;
-    while i<tab_rows[arch_table] {
+    while i<pick_count() {
       let a=cell(arch_table,6,i);
       total_=total_+cl[a];
       if total_>16777216 { fail("files: retry too large"); }
@@ -169,7 +243,7 @@
     arena[at+128]=slot_;
     arena_used=at+129;
     let result=send_digest(start,arena_used-start);
-    if receipt>=0 { pick_join(thread,m,receipt); }
+    if receipt>=0 { pick_originals(thread,m,receipt); pick_join(); }
     return result;
   }
 
@@ -286,9 +360,14 @@
     return 0;
   }
 
-  proc pick_empty(count,receipt) {
+  proc pick_empty(number_,receipt) {
     var width_=10;
+    var count=number_;
     if receipt>=0 { width_=11; }
+    if pick_skip>0 {
+      width_=12;
+      if count==0 { width_=6; count=1; }
+    }
     if tabs_used>=len(tab_rows) || cols_used>len(col_tag)-width_ ||
        cells_used>len(cv)-count*width_ { fail("files: table capacity"); }
     let t=tabs_used; tabs_used=t+1;
@@ -301,7 +380,7 @@
       col_name[k]=arena_used; col_name_n[k]=end-i;
       copybytes(arena,arena_used,query,i,end-i);
       arena_used=arena_used+end-i;
-      col_tag[k]=column_kind(k-tab_first[t],803,64);
+      col_tag[k]=column_kind(k-tab_first[t],pick_kinds(width_),64);
       col_cells[k]=cells_used; cells_used=cells_used+count;
       cols_used=k+1; i=end+1;
     }
@@ -350,19 +429,23 @@
       arena_used=arena_used+12+cl[name]+cl[mime];
       i=i+1;
     }
-    if arch_count>0 && pick_receipt()>=0 {
+    if (arch_count>0 || pick_skip>0) && pick_receipt()>=0 {
       copybytes(arena,arena_used,arena,cv[pick_receipt()],96);
       arena_used=arena_used+96;
+      if pick_skip>0 {
+        copybytes(arena,arena_used,arena,pick_skip,100);
+        arena_used=arena_used+100;
+      }
     }
     store32(arena,start,arch_count);
     store32(arena,start+4,arena_used-start);
     store32(arena,start+8,pick_stale);
-    if arch_count>0 { copybytes(arena,start+12,arch_hash,0,64); }
+    if arch_count>0 || pick_skip>0 { copybytes(arena,start+12,arch_hash,0,64); }
     else {
       var j=0;
       while j<64 { arena[start+12+j]=0; j=j+1; }
     }
-    if changed==1 && arch_count>0 {
+    if changed==1 && (arch_count>0 || pick_skip>0) {
       let encoded=encode_table(arch_table);
       if arena_used-encoded>16777216 { fail("files: private list too large"); }
     }
@@ -385,8 +468,75 @@
     return pick_reply(0);
   }
 
-  # Input is three little endian sizes (old image, basename, removal
-  # index), the previously seen digest, old image, basename and bytes.
+  # Changes 101 through 200 toggle a one-based original. 201 leaves
+  # all out, 202 restores all. An edit must name the displayed receipt
+  # as well as the current private digest, even with no private file yet.
+  proc pick_choose(thread,m,receipt,at,op) {
+    if receipt<0 || pick_stale!=0 || cmpbytes(arena,cv[receipt],arena,at,96)!=0 {
+      fail("files: retry binding changed");
+    }
+    pick_originals(thread,m,receipt);
+    if op<=200 && op-100>arch_count { fail("files: invalid saved position"); }
+    let next=arena_used;
+    arena_used=next+100;
+    var i=0;
+    var omitted=0;
+    while i<100 {
+      var b=48;
+      if pick_skip>0 { b=arena[pick_skip+i]; }
+      if i>=arch_count && b!=48 { fail("files: saved choice out of range"); }
+      if op==101+i { b=97-b; }
+      if op==201 && i<arch_count { b=49; }
+      if op==202 { b=48; }
+      arena[next+i]=b;
+      if b==49 { omitted=1; }
+      i=i+1;
+    }
+    pick_skip=0;
+    if omitted==1 { pick_skip=next; }
+    return 0;
+  }
+
+  proc pick_rebuild(previous,added,drop,receipt,count) {
+    arch_table=pick_empty(count,receipt);
+    var i=0;
+    var r=0;
+    while i<added {
+      if i+1!=drop {
+        var c=1;
+        while c<10 {
+          let a=cell(previous,c,i);
+          pick_set(c,r,cv[a],cl[a]); c=c+1;
+        }
+        pick_set(0,r,r+1,0);
+        r=r+1;
+      }
+      i=i+1;
+    }
+    if receipt>=0 {
+      i=0;
+      while i<count {
+        pick_set(10,i,cv[receipt],96);
+        if pick_skip>0 { pick_set(11,i,pick_skip,100); }
+        i=i+1;
+      }
+    }
+    return r;
+  }
+
+  proc pick_choices_only(thread,project,slot_,receipt) {
+    pick_set(0,0,thread,0);
+    pick_set(1,0,send_workspace,32);
+    pick_set(2,0,project,0);
+    pick_set(3,0,slot_,0);
+    pick_set(4,0,cv[receipt],96);
+    pick_set(5,0,pick_skip,100);
+    return 0;
+  }
+
+  # Three little endian fields (image length, basename length, operation),
+  # the prior digest and image, then basename and bytes for an addition,
+  # or the 96-byte retry receipt for an edit to the saved selection.
   proc pick_edit(thread,project,slot_) {
     let total_=read_up_to(0,16777601);
     if total_<76 || total_>16777600 { fail("files: oversized input"); }
@@ -394,7 +544,9 @@
     let n=load32(arena,4);
     let drop=load32(arena,8);
     let name=76+old;
-    if n>255 || old>16777216 || name+n>total_ || (n==0 && name!=total_) ||
+    var end=total_;
+    if drop>=101 && drop<=202 { end=total_-96; }
+    if drop>203 || n>255 || old>16777216 || name+n>end || (n==0 && name!=end) ||
        (n>0 && (drop!=0 || utf8(arena,name,n)!=name+n)) { fail("files: invalid request"); }
     pick_context(thread,project);
     let m=write_messages();
@@ -412,37 +564,33 @@
       if old>0 && pick_stale==0 { pick_stale=pick_published(); }
       return pick_reply(0);
     }
-    if drop>arch_count || cmpbytes(arch_hash,0,arena,12,64)!=0 { fail("files: stale change"); }
-    var count=arch_count+1;
-    if drop>0 { count=arch_count-1; }
-    if count>100 { fail("files: attach up to 100 files"); }
-    if count==0 { arch_count=0; pick_stale=0; return pick_reply(1); }
-    if n>0 && (pick_stale!=0 || current== -2) { fail("files: retry binding changed"); }
-    arch_table=pick_empty(count,receipt);
-    var i=0;
-    var r=0;
-    while i<arch_count {
-      if i+1!=drop {
-        var c=1;
-        while c<tab_width[previous] {
-          let a=cell(previous,c,i);
-          pick_set(c,r,cv[a],cl[a]); c=c+1;
-        }
-        pick_set(0,r,r+1,0);
-        r=r+1;
-      }
-      i=i+1;
+    if cmpbytes(arch_hash,0,arena,12,64)!=0 { fail("files: stale change"); }
+    let added=arch_count;
+    var count=added;
+    if drop>100 {
+      if drop==203 {
+        if pick_stale==0 || added>0 || pick_skip==0 { fail("files: no stale choice"); }
+        pick_skip=0;
+      } else { pick_choose(thread,m,receipt,name,drop); }
+    } else {
+      if drop>added { fail("files: stale change"); }
+      if drop>0 { count=added-1; }
+      else { count=added+1; }
     }
-    if n>0 {
-      pick_add(r,thread,project,slot_,name,n,total_);
-      if receipt>=0 {
-        pick_set(10,r,cv[receipt],96);
-        pick_shared=pick_attachments();
-        pick_join(thread,m,receipt);
-      }
+    if count>100 { fail("files: attach up to 100 files"); }
+    if count==0 && pick_skip==0 { arch_count=0; pick_stale=0; return pick_reply(1); }
+    if n>0 && (pick_stale!=0 || current== -2) { fail("files: retry binding changed"); }
+    let r=pick_rebuild(previous,added,drop,receipt,count);
+    if count==0 { pick_choices_only(thread,project,slot_,receipt); }
+    if n>0 { pick_add(r,thread,project,slot_,name,n,total_); }
+    if receipt>=0 && (n>0 || drop>100) {
+      # A toggle already loaded and verified this exact snapshot in
+      # pick_choose. Rebuilding the private table never moves those rows.
+      if n>0 { pick_originals(thread,m,receipt); }
+      pick_join();
     }
     pick_scope(thread,project,slot_);
     if pick_stale==0 { pick_stale=pick_published(); }
-    if pick_stale!=0 && n>0 { fail("files: remove previously delivered items"); }
+    if pick_stale!=0 && (n>0 || drop>100) { fail("files: remove previously delivered items"); }
     return pick_reply(1);
   }

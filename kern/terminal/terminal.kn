@@ -25,6 +25,10 @@ task {
   var picked_count;
   var picked_bound;
   var picked_saved;
+  var picked_skip;
+  var picked_choices;
+  var picked_cursor;
+  var picked_reveal;
   var picked_index;
   var picked_drop;
   var picked_notice;

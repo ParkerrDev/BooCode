@@ -50,13 +50,37 @@
       i=i+1; at=at+12+a+b;
     }
     picked_bound=0;
-    if count>0 && at+96==total_ { picked_bound=at; }
-    else {
-      if at!=total_ { fail("terminal: extra file data"); }
+    picked_skip=0;
+    if at+196==total_ {
+      picked_bound=at; picked_skip=at+96;
+      i=picked_skip;
+      while i<total_ {
+        if picked_reply[i]!=48 && picked_reply[i]!=49 { fail("terminal: invalid retry choice"); }
+        i=i+1;
+      }
+      if findbyte(picked_reply,picked_skip,100,49)==total_ { fail("terminal: empty exclusions"); }
+    } else {
+      if count>0 && at+96==total_ { picked_bound=at; }
+      else { if at!=total_ { fail("terminal: extra file data"); } }
     }
     copybytes(picked_data,0,picked_reply,0,total_);
     picked_count=count;
     return 1;
+  }
+
+  proc picked_omit(i) {
+    if picked_skip>0 && picked_data[picked_skip+i]==49 { return 1; }
+    return 0;
+  }
+
+  proc picked_kept(n) {
+    var i=0;
+    var count=0;
+    while i<n {
+      if picked_omit(i)==0 { count=count+1; }
+      i=i+1;
+    }
+    return count;
   }
 
   proc picked_query(n,drop) {

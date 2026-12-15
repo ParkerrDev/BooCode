@@ -15,6 +15,18 @@
     return 0;
   }
 
+  proc archived_line(i,ordinal) {
+    let r=arch_rows[i];
+    page_n=putnum(page_text,page_n,ordinal);
+    page_n=put(page_text,page_n,". ");
+    escaped(cell(files,3,r));
+    page_n=put(page_text,page_n,"   ");
+    piece(cell(files,4,r));
+    page_n=putnum(page_text,put(page_text,page_n,"   "),integer_at(files,5,r));
+    page_n=put(page_text,page_n," bytes");
+    return 0;
+  }
+
   proc picked_open() {
     if editing==0 || rw_args==0 || pane_count==0 || blocked==1 { return 0; }
     if job_phase[active]==4 || delivery[active]==5 || delivery[active]==4 ||
@@ -29,6 +41,11 @@
     if file_receipt== -2 && picked_present(active)==0 { notice=43; return 0; }
     if file_receipt>=0 { picked_saved=arch_count; }
     if picked_query(0,0)==0 { notice=44; return 0; }
+    if picked_bound>0 && (file_receipt<0 || cmpbytes(picked_data,picked_bound,arena,cv[file_receipt],96)!=0) {
+      if load32(picked_data,8)==0 { notice=44; return 0; }
+      picked_saved=0;
+    }
+    picked_choices=0; picked_cursor=0; picked_reveal=1;
     picking=7; picked_n=0; picked_index=0; picked_drop=0;
     picked_notice=0; review_width=0; review_height=0;
     return 0;
@@ -36,7 +53,7 @@
 
   # A malformed paste must never leave a different, selectable prefix.
   proc picked_input_bytes(n) {
-    if picked_drop!=0 || picked_notice==4 { return 0; }
+    if picked_choices==1 || picked_drop!=0 || picked_notice==4 { return 0; }
     if n<1 || n>4095-picked_n || utf8(inserted,0,n)!=n { picked_notice=4; return 0; }
     var i=0;
     while i<n {
@@ -60,12 +77,30 @@
       return 0;
     }
     if screen_w<56 || screen_h<9 { return 0; }
+    if code==9 && picked_drop==0 && picked_n==0 && picked_saved>0 &&
+       picked_notice!=4 && load32(picked_data,8)==0 {
+      picked_choices=1-picked_choices;
+      review_top=0; review_width=0; picked_reveal=1; picked_notice=0;
+      return 0;
+    }
+    if picked_choices==1 {
+      if code==400 || code==401 { return file_key_scroll(code); }
+      if code==321 && picked_cursor>0 { picked_cursor=picked_cursor-1; }
+      if code==322 && picked_cursor+1<picked_saved { picked_cursor=picked_cursor+1; }
+      if code==328 { picked_cursor=0; }
+      if code==326 { picked_cursor=picked_saved-1; }
+      picked_reveal=1;
+      return 0;
+    }
     if code==21 { picked_n=0; picked_notice=0; picked_drop=0; review_top=0; return 0; }
     if picked_notice==4 { return 0; }
     if code==400 || code==401 || code==328 || code==326 { return file_key_scroll(code); }
     if picked_drop!=0 { return 0; }
     if code==321 && picked_index>0 { picked_index=picked_index-1; review_top=0; }
     if code==322 && picked_index+1<picked_count { picked_index=picked_index+1; review_top=0; }
+    if code==4 && picked_count==0 && picked_skip>0 && load32(picked_data,8)==1 && picked_n==0 {
+      picked_drop=203; review_width=0; picked_notice=0;
+    }
     if code==4 && picked_count>0 && picked_n==0 {
       picked_drop=picked_index+1; review_width=0; picked_notice=0;
     }
@@ -77,9 +112,27 @@
     return 0;
   }
 
+  # A toggle names a saved ordinal in this exact retry. Keep pasted
+  # bytes, a hidden cursor and stale frames out of the change path.
+  proc picked_choice_event(n) {
+    if n!=1 || blocked!=0 || escape!=0 || paste!=0 || pending_n!=0 ||
+       screen_w<56 || screen_h<9 || screen_w!=review_width || screen_h!=review_height ||
+       picked_reveal!=0 || file_receipt<0 || picked_cursor>=picked_saved { return 0; }
+    var op=0;
+    if packet[12]==32 { op=101+picked_cursor; }
+    if packet[12]==1 { op=202; }
+    if packet[12]==4 { op=201; }
+    if op==0 { return 0; }
+    copybytes(picked_input,0,arena,cv[file_receipt],96);
+    picked_notice=0;
+    if picked_query(96,op)==0 { picked_notice=3; }
+    return 1;
+  }
+
   # Enter must be a fresh keystroke after the path or removal review has
   # actually reached the screen. A paste never opens a descriptor.
   proc picked_event(n) {
+    if picking==7 && picked_choices==1 { return picked_choice_event(n); }
     if picking!=7 || n!=1 || packet[12]!=13 || blocked!=0 || escape!=0 || paste!=0 ||
        pending_n!=0 || screen_w<56 || screen_h<9 || screen_w!=review_width ||
        screen_h!=review_height || review_end==0 || review_end!=review_total ||
@@ -89,8 +142,10 @@
       return 1;
     }
     picked_notice=1;
-    if picked_drop>0 { picked_notice=2; }
-    else { picked_index=picked_count-1; }
+    if picked_drop==203 { picked_notice=5; }
+    else { if picked_drop>0 { picked_notice=2; }
+      else { picked_index=picked_count-1; }
+    }
     if picked_index>=picked_count && picked_index>0 { picked_index=picked_index-1; }
     picked_n=0; picked_drop=0; review_top=0;
     return 1;
@@ -99,12 +154,54 @@
   proc picked_hint() {
     if picked_notice==4 { return put(page_text,0,"Invalid path. Ctrl+U clears it"); }
     if picked_notice==3 { return put(page_text,0,"File unavailable, too large or list changed. Reopen to check"); }
+    if picked_drop==203 { return put(page_text,0,"Clear outdated choices? Saved files stay unchanged."); }
     if picked_drop>0 { return put(page_text,0,"Remove the selected private copy? The original stays on disk."); }
+    if load32(picked_data,8)==1 && picked_skip>0 && picked_count==0 {
+      return put(page_text,0,"Retry changed. Ctrl+D clears outdated choices.");
+    }
     if load32(picked_data,8)==1 && picked_bound>0 { return put(page_text,0,"Retry changed. Remove the added copies to continue."); }
     if load32(picked_data,8)==1 { return put(page_text,0,"Already sent. Remove the private copies to continue."); }
+    if picked_notice==5 { return put(page_text,0,"Outdated choices cleared. Saved files unchanged."); }
     if picked_notice==1 { return put(page_text,0,"File attached. Add another or press Esc to return."); }
     if picked_notice==2 { return put(page_text,0,"Attachment removed. Original file unchanged."); }
     return put(page_text,0,"Enter an absolute path or one relative to the working folder.");
+  }
+
+  proc picked_choice_screen() {
+    page_n=putnum(page_text,put(page_text,0,"Saved files   "),picked_kept(picked_saved));
+    page_n=putnum(page_text,put(page_text,page_n," of "),picked_saved);
+    clipped(0,put(page_text,page_n," included"),screen_w-1);
+    move_to(0,1,2);
+    if picked_notice==3 { page_n=put(page_text,0,"Change refused. Check limits or reopen the list."); }
+    else { page_n=put(page_text,0,"Up/Down select. Only checked files will be sent."); }
+    clipped(0,page_n,screen_w-1);
+    page_n=0;
+    var i=0;
+    var focus_at=0;
+    while i<picked_saved {
+      if i>0 { page_text[page_n]=10; page_n=page_n+1; }
+      if i==picked_cursor { focus_at=page_n; page_n=put(page_text,page_n,"> "); }
+      else { page_n=put(page_text,page_n,"  "); }
+      if picked_omit(i)==1 { page_n=put(page_text,page_n,"[ ] "); }
+      else { page_n=put(page_text,page_n,"[x] "); }
+      archived_line(i,i+1);
+      i=i+1;
+    }
+    wrap_lines(screen_w-3);
+    review_total=rows_n;
+    var row=0;
+    while row+1<rows_n && starts[row+1].offset<=focus_at { row=row+1; }
+    if picked_reveal==1 {
+      if row<review_top { review_top=row; }
+      if row>=review_top+screen_h-5 { review_top=row-screen_h+6; }
+    }
+    review_rows(3);
+    picked_reveal=0;
+    if row<review_top || row>=review_end {
+      picked_reveal=2;
+      used=put(frame,used,"Up/Down select   Tab add   Esc back");
+    } else { used=put(frame,used,"Space toggle   ^A all   ^D none   Tab add   Esc back"); }
+    return 0;
   }
 
   proc picked_screen() {
@@ -114,11 +211,12 @@
       return clipped(0,put(page_text,0,"Resize to 56x9 or Esc to cancel"),screen_w-1);
     }
     if screen_w!=review_width || screen_h!=review_height {
-      review_width=screen_w; review_height=screen_h; review_top=0;
+      review_width=screen_w; review_height=screen_h; review_top=0; picked_reveal=1;
     }
+    if picked_choices==1 { return picked_choice_screen(); }
     page_n=putnum(page_text,put(page_text,0,"Attach file   Thread "),ids[active]);
     if picked_saved>0 {
-      page_n=putnum(page_text,put(page_text,page_n,"   Saved "),picked_saved);
+      page_n=putnum(page_text,put(page_text,page_n,"   Saved "),picked_kept(picked_saved));
       page_n=putnum(page_text,put(page_text,page_n,"   Added "),picked_count);
     } else { page_n=putnum(page_text,put(page_text,page_n,"   Attached "),picked_count); }
     clipped(0,page_n,screen_w-1);
@@ -128,7 +226,7 @@
       copybytes(page_text,len(page_text)-picked_n,picked_input,0,picked_n);
       escape_tail(picked_n);
     }
-    if picked_count>0 { picked_line(picked_index,picked_saved); }
+    if picked_count>0 { picked_line(picked_index,picked_kept(picked_saved)); }
     wrap_lines(screen_w-3);
     review_total=rows_n;
     review_rows(3);
@@ -137,7 +235,14 @@
       if picked_drop>0 { used=put(frame,used,"Enter remove   Esc cancel"); }
       else {
         if picked_n>0 || picked_notice==4 { used=put(frame,used,"Enter attach   ^U clear path   Esc back"); }
-        else { used=put(frame,used,"Type path   Up/Down select   ^D remove   Esc back"); }
+        else {
+          if load32(picked_data,8)==1 && picked_skip>0 && picked_count==0 {
+            used=put(frame,used,"^D clear choices   Esc back"); return 0;
+          }
+          if picked_saved>0 && load32(picked_data,8)==0 {
+            used=put(frame,used,"Type path   Tab saved files   ^D remove   Esc back");
+          } else { used=put(frame,used,"Type path   Up/Down select   ^D remove   Esc back"); }
+        }
       }
     }
     return 0;

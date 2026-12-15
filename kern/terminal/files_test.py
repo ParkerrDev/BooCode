@@ -14,7 +14,7 @@ import sys
 
 import delivery_test as d
 from catalog_test import visible
-from compare import END, ORACLE, QUIT
+from compare import DOWN, END, HOME, ORACLE, QUIT
 from forms.storage import decode, encode
 from forms.table import Table
 from editor_test import editor, identity, image, saved, terminal
@@ -606,6 +606,270 @@ def cancelled(root):
     print("files: multi-chunk copy, stop after acceptance, cleanup and independent new draft")
 
 
+def choose_saved(root, index, profile="Claude"):
+    label = f"choices-{profile}-{index}"
+    store, private = fixture(root, label, False)
+    replace(store, "attachments", rows())
+    if profile != "Claude":
+        current = d.rows(store, "threads")
+        replace(store, "threads", [(*r[:4], profile, *r[5:]) if r[0] == 62 else r for r in current])
+    prompt, expected = json.loads((ORACLE / "files.out").read_text().splitlines()[index])
+    receipt = retry(store, private, 201, prompt, profile)
+    folder = root / (label + "-project")
+    host = terminal.Picks(private, store, identity(store))
+    path = host.path(1, 63)
+    with window(d.CLI, "--edit", private, store) as w:
+        w.screen()
+        w.screen(b"\x06", marker=b"Tab saved files")
+        w.screen(b"\t", marker=b"10 of 10 included")
+        w.screen(d.paste(b" \x04\t\r"), marker=b"Space toggle")
+        w.screen(b"  ", marker=b"Space toggle")
+        assert not path.exists()
+        page = visible(w.screen(END, resize=(9, 56), marker=b"Space toggle"))
+        assert "> [x] 10. photo.avif" in page, page
+        w.screen(b" ", marker=b"9 of 10 included")
+        w.screen(b"\x01", marker=b"10 of 10 included")
+        assert not path.exists()
+        if index == 5:
+            w.screen(b"\x04", marker=b"0 of 10 included")
+        else:
+            w.screen(HOME, marker=b"> [x] 1.")
+            w.screen(DOWN, marker=b"> [x] 2.")
+            page = visible(w.screen(b" ", marker=b"9 of 10 included"))
+            assert "> [ ] 2. archive" in page, page
+            for n in range(3, 7):
+                w.screen(DOWN, marker=f"> [x] {n}.".encode())
+            w.screen(b" ", marker=b"8 of 10 included")
+        w.screen(b"\t", marker=b"Tab saved files")
+        if index == 4:
+            for file in expected[8:]:
+                source = folder / file["name"]
+                source.write_bytes(bytes.fromhex(file["hex"]))
+                w.screen(d.paste(source.name.encode()), marker=b"Enter attach")
+                w.screen(ENTER, marker=b"File attached")
+                source.unlink()
+        w.screen(ESC, marker=b"^F Attached")
+        w.finish(0, QUIT)
+    raw = path.read_bytes()
+    table = decode(raw)
+    assert len(table.columns) == (12 if index == 4 else 6)
+    assert all(row[-2].encode() == receipt for row in table.rows)
+    if index == 4:
+        assert [r[6] for r in table.rows] == [b"new copy", b"GIF89a!"]
+    else:
+        assert len(table.rows) == 1 and all(not isinstance(v, bytes) for v in table.rows[0])
+    assert saved(private, store)[63][-1] == prompt
+    no_tickets(store)
+    d.command(store, "compact")
+    args = d.args(store, private, child=child(root), profile=profile)
+    confirm = b"Enter send with files" if expected else b"Enter send text only"
+    with window(d.CLI, *args) as w:
+        w.screen()
+        page = visible(w.screen(d.SEND, resize=(32, 120), marker=confirm))
+        assert f"Files {len(expected)}" in page and "Review retry files" in page, page
+        if expected:
+            assert "Saved files included 8 of 10" in page and "photo.jpg" not in page, page
+            assert "2. empty" in page and ("9. archive" in page) == (index == 4)
+        else:
+            assert "Text only." in page and "photo" not in page
+        if profile == "Claude":
+            w.screen(ENTER, marker=b"Sending in")
+            w.screen(d.STOP, marker=b"Cancelled")
+            assert path.read_bytes() == raw and not (folder / "seen").exists()
+            no_tickets(store)
+            w.screen(d.SEND, marker=confirm)
+        w.screen(ENTER, marker=b"Sending in")
+        d.wait(w, b"Completed")
+        assert not path.exists()
+        w.finish(0, QUIT)
+    (text, copies), = map(json.loads, (folder / "seen").read_text().splitlines())
+    assert text.split("\n\nAttached files")[0] == prompt
+    assert [dict(f, path=Path(f["path"]).name) for f in copies] == expected
+    assert not any(Path(f["path"]).parent.exists() for f in copies)
+    d.command(store, "compact")
+    user, = [r[0] for r in d.rows(store, "messages") if r[1] == 63 and r[2] == "user"]
+    selected = [r for i, r in enumerate(rows()) if table.rows[0][-1][i] == "0"]
+    if index == 4:
+        selected.extend(table.rows)
+    assert decode((store / "attachments.ktb").read_bytes()).rows == tuple(rows() + [
+        (i + len(FILES), user, *r[2:7]) for i, r in enumerate(selected, 1)])
+    assert len(d.rows(store, "send_tickets")) == 1
+    print(f"files: {profile} {prompt}, saved choices, restart, Rust manifest and history")
+
+
+def choice_rejections(root):
+    store, private = fixture(root, "choice-changes", False)
+    replace(store, "attachments", rows())
+    token = retry(store, private)
+    d.command(store, "compact")
+    host = terminal.Picks(private, store, identity(store))
+    path = host.path(1, 63)
+    first = host.change(1, 63, 3, 101, bytes(64), token)
+    raw = path.read_bytes()
+    digest = first[12:76]
+    assert first[-196:] == token + b"1" + b"0"*99
+    assert first == host.change(1, 63, 3, 0, bytes(64), b"")
+    scope = ("pick-files", 63, 3, 1, identity(store))
+    for code, key, body in ((101, bytes(64), token), (111, digest, token),
+                            (201, digest, token[:-1]), (202, digest, bytes(96)),
+                            (203, digest, b""), (204, digest, b"")):
+        reject(store, *scope, data=pack("<III", len(raw), 0, code) + key + raw + body)
+    route = ("send-picked", 63, "Claude")
+    claim = b"\x01" + digest + raw
+    isolated = root / "choice-proof"
+    isolated.mkdir(mode=0o700)
+    launch, _ = packets(store, isolated, claim, verb="send-picked")
+    reject(store, *route, 3, 0, data=claim)
+    reject(store, *route, data=b"\x02" + claim[1:])
+    reject(store, "pick-review", *scope[1:], data=raw)
+    table = decode(raw)
+    row, = table.rows
+    changed = []
+    for mask in ("0"*100, "0"*99 + "1", "X"*100, "1"*99, "01" + "0"*98):
+        image = encode(Table(table.columns, ((*row[:-1], mask),)))
+        reject(store, *route, data=claim[:65] + image)
+        changed.append(image)
+    # A valid but different subset can obtain its own destination. It
+    # must never satisfy a ticket issued for the original subset.
+    log = store / "log.ktl"
+    before = log.read_bytes()
+    with TemporaryDirectory(dir="/var/tmp", prefix="p3-files-") as temp:
+        stage = Path(temp) / "picked.ktb"
+        stage.write_bytes(changed[-1])
+        stage.chmod(0o600)
+        args = ("watch-picked", 63, "Claude", temp)
+        reject(store, *args, data=launch)
+        stage.write_bytes(raw)
+        replace_body(store)  # even the excluded first item must still match
+        reject(store, *route, data=claim)
+        reject(store, *args, data=launch)
+        reject(store, *scope, data=pack("<III", len(raw), 0, 201) + digest + raw + token)
+        assert list(Path(temp).iterdir()) == [stage]
+    replace(store, "attachments", rows())
+    assert log.read_bytes() == before and path.read_bytes() == raw
+    with window(d.CLI, *d.args(store, private, child=child(root))) as w:
+        w.screen()
+        w.screen(d.SEND, resize=(32, 100), marker=b"Enter send with files")
+        path.write_bytes(changed[-1])
+        w.screen(ENTER, marker=b"Check attachments")
+        path.write_bytes(raw)
+        w.screen(b"\x06", marker=b"Tab saved files")
+        w.screen(b"\t", marker=b"9 of 10 included")
+        replace(store, "retry_receipts", [])
+        w.screen(b" ", marker=b"Change refused")
+        assert path.read_bytes() == raw
+        w.screen(ESC, marker=b"^F Attached")
+        w.screen(d.SEND, marker=b"Check attachments")
+        w.screen(b"\x06", marker=b"Ctrl+D clears")
+        w.screen(b"\x04", marker=b"Clear outdated choices")
+        w.screen(ESC, marker=b"Ctrl+D clears")
+        assert path.read_bytes() == raw
+        w.screen(b"\x04", marker=b"Clear outdated choices")
+        w.screen(ENTER, marker=b"Outdated choices cleared")
+        assert not path.exists()
+        w.finish(0, QUIT)
+    no_tickets(store)
+    assert log.read_bytes() == before and saved(private, store)[63][-1] == "resend π"
+    assert not (root / "choice-changes-project/seen").exists()
+    print("files: stale selection, slot, receipt, omitted bytes, private changes and substituted ticket refused")
+
+
+def choice_roundtrip(root):
+    # Toggle after adding two files. Returning to the full list must
+    # restore the exact earlier table, digest and source identities.
+    store, private = fixture(root, "choice-cycle", False)
+    replace(store, "attachments", rows())
+    receipt = retry(store, private)
+    host = terminal.Picks(private, store, identity(store))
+    path = host.path(1, 63)
+    view = bytes(76)
+    for name in ("one", "two"):
+        source = root / "choice-cycle-project" / name
+        source.write_bytes(name.encode())
+        view = host.change(1, 63, 3, 0, view[12:76], name.encode())
+        source.unlink()
+    original = path.read_bytes()
+    omitted = host.change(1, 63, 3, 201, view[12:76], receipt)
+    assert omitted[-100:] == b"1"*10 + b"0"*90
+    both = path.read_bytes()
+    a, b = decode(both).rows
+    assert a[:-1] == decode(original).rows[0] and b[:-1] == decode(original).rows[1]
+    assert a[-1] == b[-1] and a[-1].encode() == omitted[-100:]
+    d.command(store, "send-picked", 63, "Claude", data=b"\x01" + omitted[12:76] + both)
+    mixed = encode(Table(decode(both).columns, (a, (*b[:-1], "1" + "0"*99))))
+    reject(store, "pick-list", 63, 3, 1, identity(store), data=mixed)
+    reject(store, "send-picked", 63, "Claude", data=b"\x01" + omitted[12:76] + mixed)
+    restored = host.change(1, 63, 3, 202, omitted[12:76], receipt)
+    assert view == restored and path.read_bytes() == original
+    no_tickets(store)
+    print("files: additions retained across exclusions, altered masks refused, original digest restored")
+
+
+def choice_bounds(root):
+    choice_roundtrip(root)
+    store, private = fixture(root, "choice-limit", False)
+    replace(store, "attachments", rows(items=FILES[:1] * 100))
+    token = retry(store, private)
+    host = terminal.Picks(private, store, identity(store))
+    path = host.path(1, 63)
+    view = host.change(1, 63, 3, 200, bytes(64), token)
+    assert view[-100:] == b"0"*99 + b"1"
+    (root / "choice-limit-project/extra").write_bytes(b"100")
+    view = host.change(1, 63, 3, 0, view[12:76], b"extra")
+    before = path.read_bytes()
+    d.command(store, "send-picked", 63, "Claude", data=b"\x01" + view[12:76] + before)
+    for op in (200, 202):
+        try:
+            host.change(1, 63, 3, op, view[12:76], token)
+        except subprocess.CalledProcessError as e:
+            assert b"attach up to 100 files" in e.stderr
+        else:
+            raise AssertionError("101 files")
+        assert path.read_bytes() == before
+    view = host.change(1, 63, 3, 1, view[12:76], b"")
+    assert len(view) == 272
+    view = host.change(1, 63, 3, 202, view[12:76], token)
+    assert view == pack("<III", 0, 76, 0) + bytes(64) and not path.exists()
+    no_tickets(store)
+    print("files: replaced original 100, refused 101, restored canonical all-files state")
+
+
+def choice_cases(root):
+    choice_rejections(root)
+    choice_bounds(root)
+    for index in (3, 4, 5):
+        choose_saved(root, index)
+    for profile in ("Codex", "Grok", "OpenCode"):
+        choose_saved(root, 4, profile)
+
+
+def measure_choices(root):
+    # Repeated edits include both durable replacements. Keep one small
+    # omitted file in the table to avoid timing unlink vs overwrite.
+    for size in (4096, 1048576, 3145728):
+        label = f"measure-choice-{size}"
+        store, private = fixture(root, label, False)
+        items = [*FILES[:2], ("large", "text/plain", b"y" * size, "txt")]
+        replace(store, "attachments", rows(items=items))
+        receipt = retry(store, private)
+        host = terminal.Picks(private, store, identity(store))
+        first = host.change(1, 63, 3, 101, bytes(64), receipt)
+        size_on_disk = host.path(1, 63).stat().st_size
+        times = []
+        for i in range(11):
+            start = perf_counter_ns()
+            other = host.change(1, 63, 3, 103, first[12:76], receipt)
+            result = host.change(1, 63, 3, 103, other[12:76], receipt)
+            stop = perf_counter_ns()
+            assert first == result and other[-100:-97] == b"101"
+            assert host.path(1, 63).stat().st_size == size_on_disk
+            if i >= 2:
+                times.append((stop - start) / 1e6)
+        no_tickets(store)
+        print(size, "private bytes", size_on_disk, "pair ms",
+              *(round(x, 3) for x in (min(times), median(times), max(times))))
+
+
 def measure_additions(root):
     # Measure a listing with the ten originals in the store and only
     # the new item in the private table. Exclude selection and staging.
@@ -680,6 +944,13 @@ def main(work):
     root = work / "file-cases"
     root.mkdir()
     setup_cli(root)
+    if sys.argv[2:] == ["--measure-choices"]:
+        return measure_choices(root)
+    if sys.argv[2:] == ["--choice-errors"]:
+        choice_rejections(root)
+        return choice_bounds(root)
+    if sys.argv[2:] == ["--choices"]:
+        return choice_cases(root)
     if sys.argv[2:] == ["--measure-additions"]:
         return measure_additions(root)
     if sys.argv[2:] == ["--measure"]:
@@ -698,6 +969,7 @@ def main(work):
     append_bounds(root)
     for profile in ("Claude", "Codex", "Grok", "OpenCode"):
         appended(root, profile)
+    choice_cases(root)
     cancelled(root)
     for profile in ("Codex", "Grok", "OpenCode"):
         delivery(root, 0, profile)

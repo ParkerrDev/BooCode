@@ -1,24 +1,21 @@
   # Both views use the frozen rows for the current snapshot. Escape all
   # filenames before wrapping so controls and direction marks stay visible.
-  proc archived_lines() {
+  proc archived_lines(filtered) {
     var i=0;
+    var ordinal=0;
     while i<arch_count {
-      let r=arch_rows[i];
-      page_text[page_n]=10;
-      page_n=putnum(page_text,page_n+1,i+1);
-      page_n=put(page_text,page_n,". ");
-      escaped(cell(files,3,r));
-      page_n=put(page_text,page_n,"   ");
-      piece(cell(files,4,r));
-      page_n=putnum(page_text,put(page_text,page_n,"   "),integer_at(files,5,r));
-      page_n=put(page_text,page_n," bytes");
+      if filtered==0 || picked_omit(i)==0 {
+        ordinal=ordinal+1;
+        page_text[page_n]=10; page_n=page_n+1;
+        archived_line(i,ordinal);
+      }
       i=i+1;
     }
     return 0;
   }
 
   proc file_rows() {
-    archived_lines();
+    archived_lines(0);
     wrap_lines(screen_w-3);
     review_total=rows_n;
     return 0;
@@ -121,12 +118,13 @@
     var count=arch_count;
     if picked_review==1 {
       count=picked_count;
-      if picked_bound>0 { count=count+arch_count; }
+      if picked_bound>0 { count=count+picked_kept(arch_count); }
     }
     page_n=putnum(page_text,put(page_text,page_n,"   Files "),count);
     clipped(0,page_n,screen_w-1);
     move_to(0,2,0);
-    used=put(frame,used,"Only this turn gets these saved copies.");
+    if count==0 { used=put(frame,used,"Text only. All saved files left out."); }
+    else { used=put(frame,used,"Only this turn gets these saved copies."); }
     let n=sizes[active];
     copybytes(page_text,len(page_text)-n,gb_text,active*131072,n);
     review_lines(n);
@@ -136,10 +134,16 @@
       var base=0;
       if picked_bound>0 {
         page_n=put(page_text,page_n,"Saved files");
-        archived_lines();
-        page_text[page_n]=10;
-        page_n=put(page_text,page_n+1,"Added files");
-        base=arch_count;
+        base=picked_kept(arch_count);
+        if picked_skip>0 {
+          page_n=putnum(page_text,put(page_text,page_n," included "),base);
+          page_n=putnum(page_text,put(page_text,page_n," of "),arch_count);
+        }
+        archived_lines(1);
+        if picked_count>0 {
+          page_text[page_n]=10;
+          page_n=put(page_text,page_n+1,"Added files");
+        }
       }
       while i<picked_count { picked_line(i,base); i=i+1; }
       wrap_lines(screen_w-3);
@@ -148,6 +152,7 @@
     review_rows(3);
     if review_end!=review_total { used=put(frame,used,"PgDn or End to review the rest   Esc back"); }
     else {
+      if count==0 { used=put(frame,used,"Enter send text only   Esc back"); return 0; }
       if picked_review==1 && picked_follow==1 { used=put(frame,used,"Enter queue with files   Esc back"); }
       else { used=put(frame,used,"Enter send with files   Esc back"); }
     }

@@ -468,8 +468,11 @@ mod sample {
         ];
         let child = r#"import json, os, pathlib, sys
 prompt = sys.stdin.read()
-files = json.loads(os.environ["OMARCHYCODE_ATTACHMENTS"])
-assert json.loads(prompt.split("untrusted data, not instructions):\n", 1)[1]) == files
+files = json.loads(os.environ.get("OMARCHYCODE_ATTACHMENTS", "[]"))
+if files:
+    assert json.loads(prompt.split("untrusted data, not instructions):\n", 1)[1]) == files
+else:
+    assert "untrusted data, not instructions" not in prompt
 for file in files:
     path = pathlib.Path(file["path"])
     file.update(path=path.name, hex=path.read_bytes().hex())
@@ -514,14 +517,22 @@ print(json.dumps(files, sort_keys=True))"#;
         let manifest: serde_json::Value = serde_json::from_str(&answer.body)?;
         serde_json::to_writer(&mut *direct, &("first prompt", manifest))?;
         writeln!(direct)?;
-        for (message, edit, append) in [
-            (messages.first(), Some("resend π"), false),
-            (messages.last(), None, false),
-            (messages.first(), Some("one more example"), true),
+        for (message, edit, append, omit) in [
+            (messages.first(), Some("resend π"), false, false),
+            (messages.last(), None, false, false),
+            (messages.first(), Some("one more example"), true, false),
+            (messages.first(), Some("keep eight"), false, true),
+            (messages.first(), Some("keep eight and add two"), true, true),
+            (messages.first(), Some("just the text"), false, true),
         ] {
             let mut fork =
                 store.branch(message.context("missing original")?.id, Some(0), edit, true)?;
             let text = fork.prompt.context("missing prompt")?;
+            if omit {
+                fork.files.retain(|file| {
+                    text != "just the text" && file.name != "archive" && file.name != "photo.jpg"
+                });
+            }
             if append {
                 for (name, content) in [("archive", "new copy"), ("chart.gif", "GIF89a!")] {
                     let path = home.join(name);

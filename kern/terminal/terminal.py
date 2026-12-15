@@ -90,7 +90,7 @@ class Picks:
         if not 76 <= len(out) <= 32768:
             raise ValueError("Invalid file list")
         count, length, stale = unpack("<III", out[:12])
-        if not 1 <= count <= 100 or length != len(out) or stale > 1:
+        if count > 100 or (count == 0 and length != 272) or length != len(out) or stale > 1:
             raise ValueError("Invalid file list")
         return out
 
@@ -191,7 +191,11 @@ class Picks:
                                   capture_output=True, check=True, timeout=15).stdout
 
         name, content = b"", b""
-        if raw:
+        if 101 <= drop <= 202:
+            if len(raw) != 96:
+                raise ValueError("Missing retry receipt")
+            content = raw
+        elif raw:
             user = raw.decode()
             if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in user) or user.endswith("/"):
                 raise ValueError("Invalid path")
@@ -204,7 +208,10 @@ class Picks:
         count, n, _ = unpack("<III", out[:12]) if len(out) >= 76 else (101, 0, 0)
         if not 76 <= n <= min(len(out), 32768) or count > 100:
             raise ValueError("Invalid file list")
-        if bool(count) != bool(out[n:]):
+        # An exclusion without additions has a receipt and 100 choices.
+        if not count and n not in (76, 272):
+            raise ValueError("Invalid saved selection")
+        if (count > 0 or n == 272) != bool(out[n:]):
             raise ValueError("Missing replacement")
         self.publish(path, old, out[n:])
         return out[:n]
@@ -216,7 +223,7 @@ class Picks:
         if len(header) != 88 + length:
             raise OSError("Short file request")
         slot, drop, thread, project = unpack("<IIQQ", header[:24])
-        if not 1 <= slot <= 16 or not thread or not project or drop > 100:
+        if not 1 <= slot <= 16 or not thread or not project or drop > 203 or (drop == 203 and length):
             raise ValueError("Invalid file request")
         try:
             data = self.change(slot, thread, project, drop, header[24:88], header[88:])

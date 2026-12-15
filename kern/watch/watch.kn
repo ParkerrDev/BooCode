@@ -309,13 +309,19 @@ task {
     }
     copybytes(key,0,packet,0,32);
     lean=load32(packet,36);
-    if load32(packet,32)!=1 || lean>1 || bitcast_i64(load64(packet,40))!=thread { return 1; }
+    let version=load32(packet,32);
+    if lean>1 || bitcast_i64(load64(packet,40))!=thread { return 1; }
     let prompt=load32(packet,68);
     if prompt<1 || prompt>131072 || received<76+prompt { return 1; }
     let roots=load32(packet,48);
     if is(harness,name_n,"opencode") && (lean!=0 || roots!=1) { return 1; }
     let file_count=load32(packet,52);
-    if file_count<withFiles || file_count>100*withFiles { return 1; }
+    # Only the private selection reader may explicitly confirm no files.
+    # Keep the provider launch format unchanged after this check.
+    if version==2 && pickedFiles==1 && file_count==0 { store32(packet,32,1); }
+    else {
+      if version!=1 || file_count<withFiles || file_count>100*withFiles { return 1; }
+    }
     if roots<1 || roots>32 || load32(packet,56)!=0 ||
        load32(packet,60)!=0 || load32(packet,64)!=0 { return 1; }
     var cursor=72+prompt;
@@ -327,7 +333,7 @@ task {
       cursor=cursor+4+size;
       i=i+1;
     }
-    if (withFiles==0 && cursor!=received) || checkFiles(cursor,file_count)!=0 { return 1; }
+    if (file_count==0 && cursor!=received) || checkFiles(cursor,file_count)!=0 { return 1; }
     count=received-32;
     copybytes(packet,0,packet,32,count);
     return 0;

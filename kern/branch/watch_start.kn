@@ -2,6 +2,8 @@
     if watch_packet==2 { send_mark(send_rows+1); }
     if watch_packet!=0 {
       launch_record[0].version=1;
+      # A picked retry can intentionally omit every saved file.
+      if arch_mode==4 && pick_skip>0 && arch_count==0 { launch_record[0].version=2; }
       launch_record[0].flags=lean;
       launch_record[0].thread=thread;
       launch_record[0].roots=turn_path_count;

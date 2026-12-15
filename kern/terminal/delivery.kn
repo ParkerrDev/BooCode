@@ -180,11 +180,12 @@
     if approved==2 || picked_present(p)==1 {
       if job_phase[p]==4 || (approved==2 && picked_follow!=follow) { notice=46; return 0; }
       if file_receipt== -2 || approved==1 { notice=43; return 0; }
-      if picked_query(0,0)==0 || picked_count<1 ||
+      if picked_query(0,0)==0 || (picked_count<1 && picked_skip==0) ||
          load32(picked_data,8)!=0 { notice=44; return 0; }
       if file_receipt>=0 {
         if job_phase[p]!=0 || follow==1 { notice=7; return 0; }
-        if picked_bound==0 || arch_count+picked_count>100 ||
+        if picked_bound==0 || picked_kept(arch_count)+picked_count>100 ||
+           (picked_skip>0 && findbyte(picked_data,picked_skip+arch_count,100-arch_count,49)!=picked_skip+100) ||
            cmpbytes(picked_data,picked_bound,arena,cv[file_receipt],96)!=0 {
           notice=43; return 0;
         }

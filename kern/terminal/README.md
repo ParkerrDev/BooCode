@@ -198,11 +198,17 @@ Ctrl+S. Review the text and file list before opening the new branch.
 The terminal uses the copies already stored with the original prompt.
 Moving or deleting the original disk files has no effect.
 
-Use **Ctrl+F** in the new draft to attach more files. The header shows
-how many files came from the saved message and how many you added.
-Up and Down select an addition. Ctrl+D and a separate Enter remove
-that private copy. The saved files stay on the original message.
-Removing all additions restores the original list for this retry.
+Press **Ctrl+F**, then **Tab** with the path empty to choose saved files.
+All files start checked. Use Up and Down to select a row and Space to
+toggle it. Home and End jump to the first and last file. Ctrl+A includes
+all saved files. Ctrl+D leaves them all out. Tab returns to the path.
+Esc returns to the draft. Each change is saved locally as you make it.
+
+In the path view, type a file path and press Enter to attach a new
+copy. Up and Down select an addition. Ctrl+D and a separate Enter remove
+that copy. Changing the saved list leaves additions in place. To send
+only the text, leave all saved files unchecked and remove any additions.
+These controls leave the original message and its files intact.
 
 Edit the new draft as usual. With delivery enabled, Ctrl+S shows the
 provider, destination, prompt, filenames, types and sizes. Use PgDn
@@ -212,13 +218,15 @@ countdown. Reopening a draft requires a fresh review. Only the first
 turn on that branch carries the reviewed files. A failure after the
 store accepted the turn still counts. Retry that saved prompt if needed.
 
-The review shows **Saved files** first and **Added files** second.
-Repeated names keep separate numbers. Only additions have a private
-[file table](../watch/README.md#add-files-to-a-retry) in this slot.
-The [receipt](../store/README.md#terminal-retry-receipts) links both
-lists to the new branch. The session record stores text. In a
-disputed recovery, Ctrl+K exports only the text. A changed archive can block delivery. Keep the original store
-and review its attachments before starting another retry.
+The review lists the included **Saved files** in original order, then
+**Added files** in attachment order. Repeated names get separate numbers.
+A text-only retry explicitly asks you to confirm sending just the text.
+The slot's private [file table](../watch/README.md#add-files-to-a-retry)
+holds exclusions and the new files. The [receipt](../store/README.md#terminal-retry-receipts)
+links them to the branch. In a disputed recovery, Ctrl+K exports only the
+text. Any changed original can block delivery, even an unchecked one.
+If the retry has expired, remove additions first. Ctrl+D and Enter
+in the path view clear the outdated choices when prompted.
 
 Limits apply to all four built-in providers. Use up to 100 files
 across both lists with local bytes, original lowercase hexadecimal source tokens
@@ -226,8 +234,8 @@ and valid UTF-8 basenames. Images can use up to 10 MiB each. All files,
 prompt, ticket and row data must fit one 16 MiB log frame. Release can
 fail before launch when the frame or store is full. The terminal
 refuses a retry containing unavailable files. Rust skips some unavailable
-rows. Removing saved files from the retry and cross-device restoration
-remain open. The [watcher](../watch/README.md#reviewed-retry-files) describes staging
+rows. Restoring the selection on a different device remains open.
+The [watcher](../watch/README.md#reviewed-retry-files) describes staging
 and cleanup after interruption.
 
 ### Recover an interrupted retry
@@ -284,13 +292,22 @@ bin/guard python3 -B kern/terminal/files_test.py "$work" --measure
 bin/guard python3 -B kern/terminal/picked_test.py "$work" --measure
 ```
 
-The [file replay](files_test.py) compares three Rust retry manifests,
+The [file replay](files_test.py) compares six Rust retry manifests,
 including the file contents and synthetic basenames. It checks all
 four offline launch formats, stale data, interrupted confirmations,
 permissions and cleanup. Its timer measures preview, confirmation and
 target capture for a short draft with zero or one archived file. It
 reports the minimum, median and maximum of seven samples in milliseconds
 after two warmups. The zero-byte workload here means no attachment.
+
+Use `--choices` in place of `--measure` with `files_test.py` to check
+saved file selection, cancellation, restart, changed receipts and
+offline delivery. Use a fresh directory per run. `--measure-choices`
+times omitting and restoring a file with one other exclusion held
+constant. It includes both private table replacements and the store
+checks. It excludes screen rendering and delivery. The output gives the
+table size and minimum, median and maximum time in milliseconds for nine
+pairs after two warmups.
 
 Use `--measure-additions` in place of `--measure` with
 `files_test.py` and a fresh work directory. It times listing one
@@ -611,7 +628,8 @@ never restores a countdown or sends a draft on reopen.
 Selection stays on the original thread during a provider handoff.
 The new thread needs its own files.
 On an [archived retry](#retry-with-archived-files), Ctrl+F adds files
-after the original set. Review both groups before confirming.
+after the retained originals. Tab with an empty path opens the saved
+file list. Review both groups before confirming.
 
 The [replay](picked_test.py) uses disposable PTYs with the four
 built-in provider formats. It compares the [Rust direct
