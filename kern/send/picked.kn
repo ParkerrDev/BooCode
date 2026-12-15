@@ -292,6 +292,19 @@
     return 0;
   }
 
+  # Read a queued table directly through a checked, read-only descriptor.
+  # Use the same scope, type and publication checks as the draft list.
+  proc pick_review(thread,project,slot_) {
+    let n=read_up_to(0,16777217);
+    if n==0 || n>16777216 { fail("files: invalid private copy"); }
+    pick_context(thread,project);
+    pick_available(thread,write_messages());
+    arch_table=pick_table(0,n);
+    pick_scope(thread,project,slot_);
+    pick_stale=pick_published();
+    return pick_reply(0);
+  }
+
   # Input is three little endian sizes (old image, basename, removal
   # index), the previously seen digest, old image, basename and bytes.
   proc pick_edit(thread,project,slot_) {

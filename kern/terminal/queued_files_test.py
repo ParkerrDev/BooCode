@@ -1,4 +1,5 @@
 """Deliver queued attachments through disposable terminal sessions and offline children."""
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 from time import perf_counter_ns
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import delivery_test as d
 import queue_test as q
@@ -453,7 +455,7 @@ def volume(root):
         assert source.read_bytes() == before and len(list(source.parent.glob("*.queued.*"))) == 7
         # Use the native reader for large tables, then compare all bytes.
         for item, original in zip(pane.queue[1:3], originals, strict=True):
-            _, image, _ = a.queued_image(item)
+            _, image = a.queued_image(item)
             assert len(image) > size and image == original
         print("queued files: two 10 MiB sets, full queue, rejected overflow and retained draft,",
               checkpoint.stat().st_size, "checkpoint bytes")
@@ -521,6 +523,47 @@ def inspect_queue(root):
     print("queue review: Rust reorder, paused countdown, sibling copies, selection, inert keys and restart")
 
 
+def inspect_descriptor(root):
+    a, data = host(root, "descriptor", 4096)
+    try:
+        assert a.enqueue_files(a.panes[62], data) == "queued"
+        item = a.panes[62].queue[1]
+        path = a.picks.queued(1, 62, item.selection)
+        image = path.read_bytes()
+        expected = a.picks.verify(1, 62, 3, item.selection, 1, image)
+        assert a.review_files(item) == expected and b"q" * 128 not in expected
+        assert a.review_files(dataclasses.replace(item, files=2)) == b""
+        a.project = 4
+        assert a.review_files(item) == b""
+        a.project = 3
+        run = subprocess.run
+
+        def swap(*args, **kwargs):
+            assert args[0][2] == "pick-review" and "input" not in kwargs
+            assert os.path.samefile(kwargs["stdin"].fileno(), path)
+            result = run(*args, **kwargs)
+            assert result.stdout == expected
+            other = path.with_suffix(".swap")
+            other.write_bytes(image)
+            other.chmod(0o600)
+            os.replace(other, path)
+            return result
+
+        with patch.object(subprocess, "run", swap):
+            assert a.review_files(item) == b""
+        assert a.review_files(item) == expected
+        try:
+            with a.picks.opened(path, True) as (source, size):
+                assert size == len(image) and source.read(1) == image[:1]
+        except ValueError as error:
+            assert str(error) == "File changed"
+        else:
+            raise AssertionError("accepted a partial descriptor read")
+    finally:
+        a.close()
+    print("queued review matched the native list and refused wrong scope, count, replacement and short reads")
+
+
 def inspect_limits(root):
     a, data = host(root, "many", 17)
     store, private, slot = a.store, a.picks.private, 1
@@ -540,6 +583,8 @@ def inspect_limits(root):
         p = reopen(a)
         entry = p.queue[1]
         view = a.review_files(entry)
+        _, checked = a.queued_image(entry)
+        assert view == a.picks.verify(slot, 62, 3, entry.selection, 100, checked)
         assert entry.files == 100 and 76 < len(view) <= 32768 and b"hidden bytes" not in view
         assert a.event(p, "begin", key=p.version - 1, arg=1) == "stale"
     finally:
@@ -706,6 +751,34 @@ def retirement(root):
     print("queued files: interrupted retirement after acceptance, exact archived bytes, scoped retry and compaction")
 
 
+def measure_review_memory(root):
+    # Measure one warmed host call at a time. Child allocations and
+    # queue setup are deliberately outside the Python allocation trace.
+    import tracemalloc
+    if tracemalloc.is_tracing():
+        raise RuntimeError("Run without an existing allocation trace")
+    for size in (0, 4096, 1048576, 10485760):
+        a, data = host(root, "review-memory-" + str(size), size)
+        try:
+            assert a.enqueue_files(a.panes[62], data) == "queued"
+            row = a.panes[62].queue[1]
+            expected = a.review_files(row)
+            assert 76 < len(expected) <= 32768 and expected[12:76] == data[:64]
+            peaks = []
+            for _ in range(5):
+                tracemalloc.start()
+                try:
+                    actual = a.review_files(row)
+                    _, peak = tracemalloc.get_traced_memory()
+                finally:
+                    tracemalloc.stop()
+                assert actual == expected
+                peaks.append(peak)
+            print(size, "host peak bytes", min(peaks), median(peaks), max(peaks))
+        finally:
+            a.close()
+
+
 def measure_review(root):
     # Time the real Slop processes and protocol up to the completed ANSI
     # frame. The collector takes the place of the emulator's output fd.
@@ -786,12 +859,14 @@ def main(work):
     root.mkdir()
     setup_cli(root)
     transport.wire.BIN = d.BIN
+    if sys.argv[2:] == ["--measure-review-memory"]:
+        return measure_review_memory(root)
     if sys.argv[2:] == ["--measure-review"]:
         return measure_review(root)
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
-    cases = (transfers, malformed, volume, inspect_queue, inspect_limits, retirement,
-             flow, missing, late, lost, absent, providers)
+    cases = (transfers, malformed, volume, inspect_queue, inspect_limits, inspect_descriptor,
+             retirement, flow, missing, late, lost, absent, providers)
     unknown = set(sys.argv[2:]).difference(case.__name__ for case in cases)
     if unknown:
         raise SystemExit(f"Unknown queue checks: {sorted(unknown)}")

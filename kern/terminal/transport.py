@@ -106,9 +106,9 @@ class Transport:
     def queued_image(self, entry, *, accepted=False):
         path = self.picks.queued(self.slot, self.thread, entry.selection)
         image = self.picks.read(path, True)
-        view = self.picks.verify(self.slot, self.thread, self.project, entry.selection, entry.files,
-                                 image, accepted=accepted)
-        return path, image, view
+        self.picks.verify(self.slot, self.thread, self.project, entry.selection, entry.files,
+                          image, accepted=accepted)
+        return path, image
 
     def withdraw_files(self, pane, index, version):
         if index != pane.selected or version != pane.version or pane.draft.text:
@@ -117,7 +117,7 @@ class Transport:
         if os.path.lexists(source):
             return "occupied"
         try:
-            path, image, _ = self.queued_image(pane.queue[index])
+            path, image = self.queued_image(pane.queue[index])
             self.picks.publish(source, b"", image)
         except wire.ERRORS:
             return "target"
@@ -189,7 +189,7 @@ class Transport:
             self.pick_images.pop(self.thread, None)
             if result in ("active", "reconciled"):
                 try:
-                    path, image, _ = self.queued_image(pane.job, accepted=True)
+                    path, image = self.queued_image(pane.job, accepted=True)
                     self.picks.publish(path, image, b"")
                 except wire.ERRORS:
                     pass  # Preserve a changed or unverified private copy.
@@ -399,8 +399,7 @@ class Transport:
         # The controller already paused and selected this row. Only the
         # store's checked metadata may cross the display pipe.
         try:
-            _, _, view = self.queued_image(entry)
-            return view
+            return self.picks.review(self.slot, self.thread, self.project, entry)
         except wire.ERRORS:
             return b""
 

@@ -80,13 +80,33 @@ class Picks:
                str(slot), self.workspace]
         query = pack("<III", len(image), 0, 0) + bytes(64) + image
         out = subprocess.run(cmd, input=query, capture_output=True, check=True, timeout=15).stdout
-        if (len(out) < 76 or out[12:76] != selection
+        return self.verified(out, selection, count, accepted)
+
+    def review(self, slot, thread, project, entry):
+        cmd = [TASK.with_name("store"), self.store, "pick-review", str(thread), str(project),
+               str(slot), self.workspace]
+        with self.opened(self.queued(slot, thread, entry.selection), True) as (source, _):
+            out = subprocess.run(cmd, stdin=source, capture_output=True, check=True, timeout=15).stdout
+        return self.verified(out, entry.selection, entry.files, False)
+
+    @staticmethod
+    def verified(out, selection, count, accepted):
+        if (not 76 <= len(out) <= 32768 or out[12:76] != selection
                 or unpack("<III", out[:12]) != (count, len(out), int(accepted))):
             raise ValueError("Queued file selection changed")
         return out
 
     @staticmethod
     def read(path, private=False):
+        with Picks.opened(path, private) as (source, size):
+            data = source.read(size + 1)
+            if len(data) != size:
+                raise ValueError("File changed")
+            return data
+
+    @staticmethod
+    @contextmanager
+    def opened(path, private):
         before = path.lstat()
         if not stat.S_ISREG(before.st_mode) or before.st_size > 16777216:
             raise ValueError("Expected a regular file within the turn limit")
@@ -97,12 +117,13 @@ class Picks:
             opened = os.fstat(source.fileno())
             if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
                 raise ValueError("File changed")
-            data = source.read(before.st_size + 1)
+            yield source, before.st_size
             after = os.fstat(source.fileno())
-            if (len(data) != before.st_size or after.st_mtime_ns != before.st_mtime_ns
+            if (source.tell() != before.st_size or after.st_mtime_ns != before.st_mtime_ns
                     or after.st_ctime_ns != before.st_ctime_ns or after.st_size != before.st_size):
                 raise ValueError("File changed")
-            return data
+            if not os.path.samestat(after, path.lstat()):
+                raise ValueError("File replaced")
 
     def publish(self, path, old, new):
         if len(new) > 16777216:

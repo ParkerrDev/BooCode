@@ -994,7 +994,12 @@ can take longer. Skipped copies may remain until a later open.
 Use `--measure-review` in place of `--measure` below to time startup,
 opening the review and switching to the prompt. The timer includes
 Slop rendering and the local pipes. It stops before emulator paint.
-Use a fresh work directory for each run.
+
+Use `--measure-review-memory` for the minimum, median and maximum peak
+bytes allocated by the Python host across five reviews after one warmup.
+This traces only the call that retrieves [file metadata](../watch/README.md#review-queued-files).
+It excludes the Slop child, the terminal frame, queue setup and existing
+allocations. Use a fresh work directory for each run.
 
 The [tests](queued_files_test.py) replay [six Rust queue states](reference/queued-files.out),
 then check offline delivery, changed bytes, interruptions, stale reviews

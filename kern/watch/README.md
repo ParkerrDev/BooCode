@@ -139,6 +139,20 @@ described above. A text ticket, archived retry ticket or second
 release cannot authorize this path. The private editor file remains
 separate until the terminal verifies acceptance.
 
+### Review queued files
+
+`store DIR pick-review THREAD PROJECT SLOT WORKSPACE` takes one private
+KTB1 image on stdin, up to 16 MiB. The [terminal](../terminal/terminal.py)
+passes the open file directly to Slop. It checks the owner, mode, link
+count and file identity before review, then verifies the read length,
+timestamps and current path before using the result.
+
+The store checks the same scope, file types and publication state as a
+`pick-files` list request. Only the list header and metadata return to
+the host. The terminal requires an unpublished selection with the exact
+queued digest and file count. If any check fails, it hides the list.
+Review cannot publish a ticket. Release checks the files again.
+
 ### Interrupted queue cleanup
 
 `store DIR pick-saved THREAD PROJECT SLOT WORKSPACE` reads one private
