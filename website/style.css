@@ -94,7 +94,7 @@ main{overflow-x:clip}
 .portrait{width:min(111%,calc(100svh - 94px));margin-inline:auto;aspect-ratio:1;position:sticky;top:clamp(88px,calc(50svh - 19vw),136px);isolation:isolate}
 .plumage{position:absolute;inset:0;pointer-events:none}
 .boo{position:absolute;inset:0;background:url(images/boo.webp) 100% 100%/200% 200% no-repeat}
-.lens{position:fixed;left:0;pointer-events:none}
+.lens,.starlight{position:fixed;left:0;pointer-events:none}
 .eyebrow,code,kbd,textarea,pre{font-family:Mono,monospace}
 .eyebrow{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:500}
 .eyebrow{color:var(--sun);gap:11px;margin-bottom:23px}
