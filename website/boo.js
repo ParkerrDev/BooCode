@@ -105,35 +105,31 @@ precision highp sampler2D;
 in vec3 n;
 in vec2 incidence;
 in vec2 deltaA, deltaB;
-uniform vec2 center, offset, extent, roll;
-uniform float scale, eyeWidth;
+uniform vec2 center, offset, extent;
+uniform float scale, level;
 flat in int part;
-uniform sampler2D portrait, crown, macro;
-uniform bool detailed, sculpt, aligned;
-uniform float fraction, macroMix, fringe;
+uniform sampler2D portrait;
+uniform bool sculpt, aligned;
+uniform float fraction, fringe;
 uniform vec4 tiles;
 out vec4 frag;
 vec4 sampleView(vec2 uv, vec2 tile) {
   if (any(lessThan(uv,vec2(0.))) || any(greaterThanEqual(uv,vec2(627.)))) return vec4(0.);
   if (aligned) return texelFetch(portrait,ivec2(uv+tile),0);
-  return textureLod(portrait,(clamp(uv,vec2(.5),vec2(626.5))+tile)/1254.,max(0.,-log2(scale)));
-}
-// The close-ups use the plane tangent to the iris. All the triangles
-// around the socket share this projection, including the lid and brow.
-vec3 detail(vec3 base, vec2 q) {
-  float r = length(q);
-  if (r >= 126.) return base;
-  vec2 uv = vec2(648.,573.) + q * (97./${BooModel.iris.toFixed(2)});
-  float mask = (1.-smoothstep(64.,126.,r))*(1.-smoothstep(48.,84.,-q.x)*smoothstep(-30.,8.,q.y));
-  vec3 feather = texture(crown,uv/1254.).rgb;
-  vec3 c = mix(base,feather,mask*macroMix);
-  if (r >= 44.) return c;
-  vec3 iris = texture(macro,(vec2(618.,623.)+q*(241./${BooModel.iris.toFixed(2)}))/1254.).rgb;
-  return mix(c,iris,(1.-smoothstep(29.,44.,r))*macroMix);
+  vec2 st = (clamp(uv,vec2(.5),vec2(626.5))+tile)/1254.;
+  vec4 color = textureLod(portrait,st,level);
+  // Restore local contrast where two cameras resolve different barbs.
+  // The enhancement vanishes at the calibrated portrait angles.
+  if (fraction > 0. && fraction < 1. && part != 5) {
+    vec3 soft = textureLod(portrait,st,level+2.).rgb;
+    float sharpness = smoothstep(0.,.5,min(fraction,1.-fraction));
+    color.rgb += (color.rgb-soft)*.64*sharpness;
+  }
+  return color;
 }
 void main() {
   if (sculpt) {
-    if (part == 5) discard;
+    if (part == 5) { frag = vec4(0.); return; }
     vec3 N = normalize(n);
     float key = max(0.,dot(N,normalize(vec3(-.53,-.73,.53))));
     float rim = smoothstep(.44,1.,dot(N,normalize(vec3(.54,-.68,-.44))));
@@ -144,28 +140,37 @@ void main() {
   // The photographs already contain the light, shadow and feather barbs.
   vec2 pixel = vec2(gl_FragCoord.x,extent.y-gl_FragCoord.y);
   vec2 p = (pixel-offset)/scale;
-  if (p.y+center.y+deltaA.y >= 627.) discard;
+  if (p.y+center.y+deltaA.y >= 627.) {
+    frag = vec4(0.);
+    return;
+  }
   vec4 a = sampleView(p+center+deltaA,tiles.xy);
+  if (fraction == 0.) {
+    vec3 c = part == 5 ? a.rgb*fringe : a.rgb;
+    frag = vec4(c,1.);
+    return;
+  }
   vec4 b = sampleView(p+center+deltaB,tiles.zw);
   float f = smoothstep(0.,1.,fraction);
   if (part == 5) {
     a.rgb *= fringe;
     b.rgb *= fringe;
   } else if (part != 2 && part != 4) {
-    vec2 weight = .24+smoothstep(vec2(-.1),vec2(.78),incidence);
+    vec2 weight = .09+smoothstep(vec2(-.04),vec2(.74),incidence);
     float visibleA = (1.-f)*(1.-.995*a.a)*weight.x;
     float visibleB = f*(1.-.995*b.a)*weight.y;
+    // A surface behind the hook is in shadow even if the adjacent
+    // camera sees a sunlit throat. Ease that shadow off with the bill.
+    float shadow = .94*(a.a-b.a);
+    a.rgb *= 1.+f*min(0.,shadow);
+    b.rgb *= 1.-(1.-f)*max(0.,shadow);
     f = visibleB/(visibleA+visibleB);
   }
   vec3 c = mix(a.rgb,b.rgb,f);
-  if (detailed && macroMix > 0.) {
-    vec2 q = mat2(roll.x,-roll.y,roll.y,roll.x)*p;
-    c = detail(c,vec2(q.x/eyeWidth,q.y));
-  }
   frag = vec4(c,1.);
 }`
 
-function createBird(canvas, photo, refresh) {
+function createBird(canvas, photo, mesh = BooModel.build()) {
   const gl = canvas.getContext('webgl2', {alpha:true, antialias:false, preserveDrawingBuffer:false})
   if (!gl) return null
   const program = gl.createProgram()
@@ -185,7 +190,6 @@ function createBird(canvas, photo, refresh) {
     if (!locations.has(name)) locations.set(name, gl.getUniformLocation(program, name))
     return locations.get(name)
   }
-  const mesh = BooModel.build()
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
@@ -204,31 +208,10 @@ function createBird(canvas, photo, refresh) {
   gl.enable(gl.CULL_FACE)
   gl.frontFace(gl.CW)
   gl.clearColor(0,0,0,0)
-  function texture(unit, name, image) {
-    gl.activeTexture(gl.TEXTURE0 + unit)
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-    if (unit === 0) {
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1254,1254,0,gl.RGBA,gl.UNSIGNED_BYTE,BooModel.texture(image))
-    } else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.uniform1i(uniform(name), unit)
-  }
-  texture(0, 'portrait', photo)
-  const load = src => {
-    const image = new Image()
-    image.src = src
-    return image.decode().then(() => image)
-  }
-  Promise.all([load('images/boo-crown.webp'), load('images/boo-eye.webp')]).then(([crown, iris]) => {
-    texture(1, 'crown', crown)
-    texture(2, 'macro', iris)
-    gl.uniform1i(uniform('detailed'), 1)
-    refresh()
-  }).catch(error => console.warn('Using the portrait texture.', error))
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1254,1254,0,gl.RGBA,gl.UNSIGNED_BYTE,BooModel.texture(photo))
+  gl.generateMipmap(gl.TEXTURE_2D)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   return (pose, w, h, x, y, scale, sculpt = false) => {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
@@ -244,7 +227,6 @@ function createBird(canvas, photo, refresh) {
     gl.uniform2f(uniform('cameras'),pose.a.yaw,pose.b.yaw)
     gl.uniform4f(uniform('tiles'),...pose.a.tile,...pose.b.tile)
     gl.uniform2fv(uniform('center'),pose.center)
-    gl.uniform2f(uniform('roll'),Math.cos(pose.tilt),Math.sin(pose.tilt))
     gl.uniform2fv(uniform('focus'),pose.focus)
     gl.uniform4fv(uniform('weights'),pose.weights)
     gl.uniform1f(uniform('fraction'),pose.f)
@@ -252,13 +234,13 @@ function createBird(canvas, photo, refresh) {
     gl.uniform2f(uniform('offset'),x,y)
     gl.uniform2f(uniform('extent'),w,h)
     gl.uniform1f(uniform('scale'),scale)
-    gl.uniform1f(uniform('macroMix'),pose.macroMix)
-    gl.uniform1f(uniform('eyeWidth'),Math.cos(pose.yaw-BooModel.gaze))
+    gl.uniform1f(uniform('level'),Math.max(0,-Math.log2(scale)))
     gl.uniform1i(uniform('sculpt'),sculpt)
     gl.uniform1i(uniform('aligned'),scale === 1 && !pose.tilt && !pose.pitch && !pose.orbit && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(pose.f))
     const eye = mesh.parts.at(-1)
-    const inside = Math.hypot(Math.max(w-x,x),Math.max(h-y,y)) < 32*scale
-    const first = inside ? eye.first : pose.fringe && !sculpt ? 0 : mesh.parts[1].first
-    gl.drawElements(gl.TRIANGLES,mesh.indices.length-first,gl.UNSIGNED_INT,first*4)
+    const radius = Math.hypot(Math.max(w-x,x),Math.max(h-y,y))/scale
+    const inside = radius < 32
+    const count = inside ? eye.count : pose.fringe && !sculpt ? mesh.indices.length : mesh.indices.length-mesh.parts[0].count
+    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0)
   }
 }
