@@ -607,10 +607,12 @@ def wrong_offers(root):
     print("terminal handoffs: eight malformed or contradictory offer replies rejected before first frame")
 
 
-def orphan(root, name):
+def orphan(root, name, earlier=None):
     # Model exit between the helper's real commit and the terminal's
     # private checkpoint. No terminal is present to copy the draft.
     store, private = d.fixture(root, "resume-"+name)
+    if earlier:
+        d.command(store, "message", 62, "earlier", earlier, data=b"first message")
     d.command(store, "message", 62, "sent", "user", data=b"previous")
     with editor(private, store) as send:
         send()
@@ -763,6 +765,127 @@ def cleared_handoff(root):
     print("terminal handoffs: deliberate clears, typed replacements, compaction, pane moves and untouched offers")
 
 
+def independent_handoffs(root):
+    store, private = orphan(root, "windows")
+    with editor(private, store) as first:
+        first()
+        assert "copy private draft from 62" in text(first(OPEN))
+        with editor(private, store, 62) as edit:
+            edit("second Ω".encode() + SHIFT_LEFT, selected=("Ω",))
+        original = saved(private, store, 1)
+        other = saved(private, store, 2)
+        with editor(private, store) as second:
+            assert "Draft on thread 62" in text(second())
+            assert "Slot 2" in text(second(OPEN))
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda send: text(send(d.CHECK, selected=None)), (first, second)))
+            assert all("Draft copied" in s for s in results)
+            for slot, source in ((1, original), (2, other)):
+                result = saved(private, store, slot)
+                assert result.pop(63)[-3:] == source[62][-3:]
+                assert result == source
+            first(CLEAR)
+            assert "copy private draft" not in text(first(OPEN))
+            assert saved(private, store, 2)[63][-1] == "second Ω"
+    no_tickets(store)
+    print("terminal handoffs: concurrent copies kept each slot's text, direction and dismissal private")
+
+
+def stale_handoff(root):
+    store, private = orphan(root, "retarget")
+    with editor(private, store) as first, editor(private, store) as second:
+        first()
+        second()
+        assert "copy private draft" in text(first(OPEN))
+        choose(second, "OpenCode", "Return to the sender")
+        choose(second, "Codex", "Change the recipient")
+        old = image(private, store).read_bytes()
+        log = (store / "log.ktl").read_bytes()
+        assert "Handoff changed" in text(first(d.CHECK, selected=None)), "accepted an obsolete choice"
+        assert image(private, store).read_bytes() == old
+        assert "Slot 1" in text(first(OPEN))
+        assert "Draft copied" in text(first(d.CHECK, selected=("猫",)))
+        assert (store / "log.ktl").read_bytes() == log
+    for thread in (62, 63):
+        for role in ("user", "assistant", "error"):
+            store, private = orphan(root, f"edit-{thread}-{role}", role)
+            mid = next(r[0] for r in d.rows(store, "messages") if r[1] == thread)
+            with editor(private, store) as send:
+                send()
+                assert "copy private draft" in text(send(OPEN))
+                d.command(store, "edit", mid, 0, data=b"changed")
+                d.command(store, "undo", mid, 1)
+                old = image(private, store).read_bytes()
+                log = (store / "log.ktl").read_bytes()
+                assert "Handoff changed" in text(send(d.CHECK, selected=None)), (thread, role)
+                assert image(private, store).read_bytes() == old
+                assert "copy private draft" in text(send(OPEN))
+                assert "Draft copied" in text(send(d.CHECK, selected=("猫",)))
+                assert (store / "log.ktl").read_bytes() == log
+    print("terminal handoffs: retarget and return, six restored history edits, fresh review required")
+
+
+def replaced_session(root):
+    for when in ("opening", "confirming", "assigning"):
+        store, private = orphan(root, "replace-" + when)
+        path = image(private, store)
+        with editor(private, store) as send:
+            send()
+            if when == "confirming":
+                assert "copy private draft" in text(send(OPEN))
+            if when == "assigning":
+                # Switch to the other pane and force a branch on that thread.
+                d.command(store, "message", 61, "start", "user", data=b"hello")
+                send(TAB)
+                assert "To    Codex" in text(send(OPEN + ENTER))
+            # Simulate a restored backup outside the cooperating window lock.
+            table = decode(path.read_bytes())
+            rows = tuple((*r[:4], r[4]+1, *r[5:9], 0, 3, "new") if r[6] == 62
+                         else (*r[:4], r[4]+1, *r[5:]) for r in table.rows)
+            snapshot = encode(Table(table.columns, rows))
+            path.write_bytes(snapshot)
+            log = (store / "log.ktl").read_bytes()
+            key = {"opening": OPEN, "confirming": d.CHECK, "assigning": CONFIRM}[when]
+            assert "Private session changed" in text(send(key))
+            assert "Editing paused" in text(send(b"ignored" + TAB + CLEAR + RELOAD))
+            competing_writer(store, False)
+            assert path.read_bytes() == snapshot and (store / "log.ktl").read_bytes() == log
+        with editor(private, store, 62) as send:
+            assert "new" in text(send(selected=("new",)))
+    print("terminal handoffs: private replacement paused before offer, copy or branch publication")
+
+
+def handoff_windows(root):
+    store, private = orphan(root, "tty")
+    with editor(private, store, 62) as send:
+        send(b"one")
+    with window(d.CLI, "--edit", private, "--slot", "1", store) as a:
+        a.screen(marker=b"Draft on thread 62")
+        a.screen(OPEN, marker=b"Slot 1")
+        with window(d.CLI, "--edit", private, "--slot", "2", store, "62") as b:
+            b.screen(marker=b"Slot 2")
+            b.screen(b"only two", marker=b"only two")
+            b.finish(0, QUIT)
+        with window(d.CLI, "--edit", private, "--slot", "2", store) as b:
+            b.screen(marker=b"Draft on thread 62")
+            b.screen(OPEN, marker=b"Slot 2")
+            b.screen(DOWN + ENTER, marker=b"To    OpenCode")
+            b.screen(CONFIRM, marker=b"Provider changed")
+            b.screen(OPEN + ENTER, marker=b"To    Codex")
+            b.screen(CONFIRM, marker=b"Provider changed")
+            a.screen(d.CHECK, marker=b"Handoff changed")
+            assert 63 not in saved(private, store)
+            a.screen(OPEN, marker=b"copy private draft")
+            a.screen(d.CHECK, marker=b"Draft copied")
+            b.screen(OPEN, marker=b"copy private draft")
+            b.screen(d.CHECK, marker=b"Draft copied")
+            b.finish(0, QUIT)
+        a.finish(0, QUIT)
+    assert saved(private, store)[63][-1] == "keep\none"
+    assert saved(private, store, 2)[63][-1] == "only two"
+    print("terminal PTY: two slots, edited source, changed recipient, rejected stale copy and explicit retry")
+
+
 def queued_copy(root):
     from queue_test import finish, prompts
     store, private = orphan(root, "held")
@@ -834,6 +957,10 @@ def main(root):
     queued_copy(root)
     recover_copy(root)
     cleared_handoff(root)
+    independent_handoffs(root)
+    stale_handoff(root)
+    replaced_session(root)
+    handoff_windows(root)
     lost_reply(root)
     conflicts(root)
     occupied(root)

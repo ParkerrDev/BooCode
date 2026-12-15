@@ -63,6 +63,11 @@ task {
   words cleared_origin[4];
   var view_branches;
   var view_moves;
+  var reviewed_source;
+  var reviewed_context;
+  var reviewed_choice;
+  var reviewed_target;
+  var slot_changed;
   var provider_panel;
   var provider_size;
   var provider_count_;

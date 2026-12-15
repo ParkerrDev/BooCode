@@ -7,6 +7,7 @@
     }
     provider_panel=3;
     snapshot(0);
+    if blocked==1 { provider_panel=0; return 0; }
     if picker_exchange(0)==0 { return 0; }
     provider_pick=0;
     var i=0;
@@ -38,7 +39,7 @@
   proc providers_apply() {
     provider_panel=3;
     if panes_idle()==0 || park_delivery()==0 || picker_exchange(1)==0 {
-      if rw_ack!=0 { provider_panel=0; }
+      if rw_ack!=0 || blocked==1 { provider_panel=0; }
       return 0;
     }
     snapshot(0);
@@ -184,7 +185,7 @@
       return provider_line(0,1,put(page_text,0,"Resize to 54x14 or press Esc"));
     }
     var n=putnum(page_text,put(page_text,0,"Providers   Thread "),ids[active]);
-    provider_line(0,1,n);
+    provider_line(0,1,putnum(page_text,put(page_text,n,"   Slot "),slot_id));
     if provider_panel==3 {
       provider_line(2,0,put(page_text,0,"Choice unavailable. No change confirmed."));
       provider_line(3,2,put(page_text,0,"Check saved panes, queues and other sessions."));

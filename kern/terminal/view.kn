@@ -119,6 +119,49 @@
     return origin;
   }
 
+  proc handoff_version(table_,id) {
+    if table_<0 { return 0; }
+    let r=lookup(table_,id);
+    if r<0 { return 0; }
+    let v=integer_at(table_,1,r);
+    if v<0 { fail("terminal: invalid handoff revision"); }
+    return v;
+  }
+
+  # Match choice_revision. Error edits advance only their message version.
+  proc handoff_context(context,id) {
+    var v=handoff_version(context,id);
+    let t=lookup(thread_table,id);
+    if t<0 { fail("terminal: missing handoff thread"); }
+    var cursor_=latest[t];
+    while cursor_>0 {
+      let row=cursor_-1;
+      if label_eq(cell(messages,2,row),put(want,0,"error"))==1 {
+        let extra=handoff_version(rw_versions,integer_at(messages,0,row));
+        if extra>9223372036854775807-v { fail("terminal: invalid handoff revision"); }
+        v=v+extra;
+      }
+      cursor_=prior[row];
+    }
+    return v;
+  }
+
+  # A second window can retarget a handoff and restore its old label
+  # between review and confirmation. Bind both sides under the view lock.
+  proc handoff_review(p,mode,choices,contexts) {
+    let source=copy_origin[p];
+    let a=handoff_version(choices,source);
+    let b=handoff_context(contexts,source);
+    let c=handoff_version(choices,ids[p]);
+    let d=handoff_context(contexts,ids[p]);
+    if mode==2 {
+      if a!=reviewed_source || b!=reviewed_context || c!=reviewed_choice || d!=reviewed_target { return 0; }
+    } else {
+      reviewed_source=a; reviewed_context=b; reviewed_choice=c; reviewed_target=d;
+    }
+    return 1;
+  }
+
   proc release_view() {
     if view_fd>=0 { close(view_fd); view_fd= -1; }
     return 0;
@@ -152,6 +195,12 @@
         view_branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
       }
     }
+    var choices= -1;
+    var contexts= -1;
+    if probe && provider_panel==3 && view_branches>=0 && sizes[active]==0 && lookup(view_branches,ids[active])>=0 {
+      choices=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
+      contexts=profile_image(put(want,0,"context_versions"),put(query,0,"thread version"),3);
+    }
     if initial!=2 { release_view(); }
     if initial==1 || pane_count==0 { restore(saved); }
     var p=0;
@@ -165,6 +214,9 @@
         branch_origin[p]=handoff_source(p,r,view_branches,view_moves);
         copy_origin[p]=0;
         if sizes[p]==0 { copy_origin[p]=branch_origin[p]; }
+        if provider_panel==3 && copy_origin[p]>0 && handoff_review(p,initial,choices,contexts)==0 {
+          copy_origin[p]=0;
+        }
         if initial!=2 && opening_panes==0 && copy_origin[p]>0 && source_available(p)==0 {
           copy_origin[p]=0;
         }

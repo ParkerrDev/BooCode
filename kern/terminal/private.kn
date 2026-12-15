@@ -29,6 +29,7 @@
     if is(wire,n,"reserved") { return 4; }
     if is(wire,n,"offers") { return 5; }
     if is(wire,n,"occupied") { return 6; }
+    if is(wire,n,"conflict") { return 7; }
     return 0;
   }
 
@@ -233,9 +234,26 @@
     return 0;
   }
 
+  proc handoff_reply(kind) {
+    if write_line()==0 { fail("terminal: session closed"); }
+    let status=status_word();
+    if status==7 {
+      let newer_revision=token();
+      let n=token();
+      if newer_revision<0 || newer_revision==revision || n<0 || n>68 || token_at!=reply_n+1 {
+        fail("terminal: invalid conflict");
+      }
+      slot_changed=1;
+      blocked=1;
+      return 0;
+    }
+    if status!=kind || token()!=revision { fail("terminal: session changed"); }
+    return 1;
+  }
+
   # Metadata replies are bounded and contain no parked draft bytes.
   proc draft_status(kind) {
-    if write_line()==0 || status_word()!=kind || token()!=revision { fail("terminal: session changed"); }
+    if handoff_reply(kind)==0 { return -1; }
     let present=token();
     if token_at!=reply_n+1 || present<0 || present>1 { fail("terminal: invalid presence"); }
     return present;
@@ -244,20 +262,22 @@
   proc draft_present(p,id) {
     wire_n=putnum(wire,put(wire,0,"occupied "),revision);
     append_number(projects[p]); append_number(id);
-    return draft_status(6);
+    if draft_status(6)==0 { return 0; }
+    return 1;
   }
 
   proc source_available(p) {
     wire_n=putnum(wire,put(wire,0,"eligible "),revision);
     append_number(projects[p]); append_number(copy_origin[p]); append_number(ids[p]);
-    return draft_status(5);
+    if draft_status(5)==1 { return 1; }
+    return 0;
   }
 
   # Called only after the user confirms this source in the provider list.
   proc take_source(p,origin) {
     wire_n=putnum(wire,put(wire,0,"take-source "),revision);
     append_number(projects[p]); append_number(origin); append_number(ids[p]);
-    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
+    if handoff_reply(2)==0 { return 0; }
     let count=token();
     if token_at!=reply_n+1 { fail("terminal: invalid source count"); }
     if count==0 { return 0; }

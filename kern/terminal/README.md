@@ -121,6 +121,18 @@ newer typing intact. A later message, a return to the original provider,
 a busy pane or a source draft over 128 KiB prevents recovery here.
 Open the original conversation to inspect it separately.
 
+Check **Slot** beside the thread number in Providers. Two windows can
+share a conversation and keep different drafts. Each one copies only
+from its own slot. A change to either conversation's provider selection
+or history invalidates the open offer, even if someone restores the
+previous provider or undoes an edit. Reopen Providers to review again.
+
+If the saved editor revision changes under the slot lock, for example
+when a backup is restored outside the app, the terminal pauses editing
+and keeps the visible panes available for review. Use Tab to inspect
+them, then Ctrl+Q and reopen the same slot. A same-revision rollback
+cannot be distinguished by the revision check alone.
+
 [Slop checks all candidate sources](../recovery/README.md#terminal-handoff-queries)
 while restoring the opening panes. An offer gives the renderer a yes or
 no answer. Opening the provider list rechecks that answer without

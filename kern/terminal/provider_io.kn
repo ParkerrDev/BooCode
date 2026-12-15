@@ -74,6 +74,9 @@
        cmpbytes(provider_view,68,arena,cv[a],cl[a])!=0 { return 0; }
     provider_effect=load32(provider_view,32);
     let last=bitcast_i64(load64(provider_view,40));
+    if provider_effect==3 && copy_origin[active]>0 &&
+       (bitcast_i64(load64(provider_view,16))!=reviewed_choice ||
+        bitcast_i64(load64(provider_view,48))!=reviewed_target) { return 0; }
     if provider_effect>3 || last<0 || load32(provider_view,120)>32 ||
        load32(provider_view,124)>98304 { return 0; }
     if latest[row]>0 {

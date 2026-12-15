@@ -173,6 +173,7 @@
   }
 
   proc hint() {
+    if slot_changed==1 { return put(page_text,0,"Private session changed. Editing paused. Tab to review, ^Q quit"); }
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
