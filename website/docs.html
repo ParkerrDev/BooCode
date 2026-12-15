@@ -34,6 +34,7 @@
         <a href="#reuse">Reuse in a thread</a>
         <a href="#improve">Test a faster version</a>
         <a href="#workspace">Work with agents</a>
+        <a href="#usage">Usage and limits</a>
         <a href="#keys">Shortcuts</a>
         <a href="#controls">Project controls</a>
       </nav>
@@ -47,6 +48,8 @@
         <p>See <a href="./#model">what the model sees</a> or follow the steps below to teach your first Action.</p>
         <h3>Install BooCode</h3>
         <p>The source is private. With access, run <code>bin/install</code> on Omarchy or <code>bin/mac-build</code> to build the Apple Silicon app. Both builds include pBrain. Source builds need Git access to the engine, Rust and SQLite with FTS5. The Mac build also uses Xcode, ImageMagick and Python 3.</p>
+        <p>For a smaller development build on Omarchy, run <code>bin/build-quiet</code>. It uses one job, idle CPU and disk scheduling, and at most half of one logical CPU. It keeps the files in <code>target/quiet</code> and leaves your installed app alone.</p>
+        <p>On Apple Silicon, open <strong>BooCode</strong> in your Applications folder. When you upgrade from P3 Code, the installer keeps the earlier app as a backup.</p>
         <p>After installation, check <code>pbrain protocol</code> in your terminal. Make sure <code>~/.local/bin</code> is on your PATH. pBrainShell is optional.</p>
         <p>Use <code>boocode open</code> for the desktop or <code>boocode tui</code> for the terminal. Upgrading from P3 Code? The commands <code>p3code</code>, <code>pbraincode</code> and <code>omarchycode</code> still open the same sessions and settings.</p>
         <p>Use <strong>Organize threads</strong> to preview shorter titles and folders. You can apply the changes together and undo the last sort. Use the pencil by a project to rename it or choose a different checkout.</p>
@@ -191,6 +194,13 @@ pbrain skills release</code></pre>
         <p>Tap <strong>Refresh</strong> and check the latest reply. <strong>Send draft</strong> sends just what’s in your editor. To pick a paused follow-up, empty the editor, tap <strong>Review</strong> and choose <strong>Take back</strong>. Check the attachments and send when you’re ready.</p>
         <a class="text-link" href="index.html#phone-queue">See the phone screenshots</a>
       </section>
+      <section id="usage">
+        <h2>Usage and limits</h2>
+        <p>Open <strong>Settings › Usage</strong> on your desktop. In <strong>Limits</strong>, compare the percentage left in each window and the time until it resets. Linked ChatGPT accounts stay visible here even if you hide them from the model picker.</p>
+        <p>Choose <strong>Cost</strong> for reported spend or <strong>Tokens</strong> to include unpriced activity. For example, a Codex reply can add to the token count without reporting a price. <strong>Unpriced</strong> means the amount is unknown.</p>
+        <p>Pick a period, then click a model to see its input, output and cache hit rate. The Rust desktop remembers the tab and period for that window when you quit. Opening Usage again loads fresh figures.</p>
+        <p><a href="index.html#usage">Try the sample report</a></p>
+      </section>
       <section id="keys">
         <h2>Shortcuts</h2>
         <p>Use Command in place of Ctrl in the Mac desktop app.</p>
@@ -201,6 +211,8 @@ pbrain skills release</code></pre>
             <tr><td>Switch panes</td><td>Ctrl+1 to 4</td><td>Tab</td></tr>
             <tr><td>Zoom or restore</td><td>Ctrl+M</td><td>Ctrl+Z</td></tr>
             <tr><td>Delegate</td><td>Ctrl+D</td><td>Ctrl+D</td></tr>
+            <tr><td>Usage tabs</td><td>C for Cost, T for Tokens, L for Limits</td><td>Desktop only</td></tr>
+            <tr><td>Cost or Tokens period</td><td>Ctrl+Shift+1 to 4 for 24 hours, 7, 30 or 90 days</td><td>Desktop only</td></tr>
             <tr><td>Reuse a prompt</td><td>Ctrl+K</td><td>Ctrl+P</td></tr>
           </tbody>
         </table>

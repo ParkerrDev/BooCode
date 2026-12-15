@@ -202,7 +202,7 @@
       <div class="wrap">
         <div class="eyebrow">The workspace</div>
         <h2>Four panes. <em>One project.</em></h2>
-        <p>Ask one agent to fix a bug and another to review it. Keep both conversations open on your desktop or in the terminal. Check in from your iPhone.</p>
+        <p>Ask one agent to fix a bug and another to review it. Keep both conversations open on your Mac or Omarchy desktop, switch to the terminal, or check in from your iPhone.</p>
         <div class="tour" data-switch>
           <div class="switch" role="group" aria-label="Workspace screenshots">
             <button aria-pressed="true" aria-controls="panes">Agents</button>
@@ -271,6 +271,40 @@
             <span><img src="images/providers/muse.svg" width="26" height="26" alt="">Muse</span>
             <span><svg class="icon" aria-hidden="true"><use href="icons.svg#terminal"/></svg>Hermes Agent</span>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="usage" class="wrap chapter">
+      <div class="usage-copy">
+        <div class="eyebrow">Settings › Usage</div>
+        <h2>How much can<br> I <em>still use?</em></h2>
+        <p>Check which account has room for another run and when its limit resets. Switch to Cost or Tokens to see where your usage went.</p>
+        <a class="text-link" href="docs.html#usage">Read your usage report <svg class="icon" aria-hidden="true"><use href="icons.svg#diagonal"/></svg></a>
+      </div>
+      <div class="usage-example" data-switch>
+        <div class="usage-top">
+          <div class="switch" role="group" aria-label="Example usage report">
+            <button aria-pressed="true" aria-controls="usage-limits">Limits</button>
+            <button aria-pressed="false" aria-controls="usage-cost">Cost</button>
+            <button aria-pressed="false" aria-controls="usage-tokens">Tokens</button>
+          </div>
+          <small>Sample data</small>
+        </div>
+        <div id="usage-limits">
+          <h3>Codex <span>5-hour window</span></h3>
+          <div class="usage-line"><strong>Personal</strong><span>72% left</span><meter aria-label="Personal remaining" max="100" value="72">72%</meter><small>Resets in 3h 12m</small></div>
+          <div class="usage-line"><strong>Work</strong><span>18% left</span><meter aria-label="Work remaining" max="100" value="18">18%</meter><small>Resets in 42m</small></div>
+        </div>
+        <div id="usage-cost" hidden>
+          <h3>Reported cost <span>Last 7 days</span></h3>
+          <div class="usage-line"><strong>Claude Code</strong><span>$6.40</span><small>Cost reported by the provider</small></div>
+          <div class="usage-line"><strong>Codex</strong><span>Unpriced</span><small>Tokens reported without a dollar amount</small></div>
+        </div>
+        <div id="usage-tokens" hidden>
+          <h3>1.2M tokens <span>Last 7 days</span></h3>
+          <div class="usage-line"><strong>Claude Code</strong><span>900K</span><meter aria-label="Claude Code share" value="75" max="100">75%</meter><small>75% of reported tokens</small></div>
+          <div class="usage-line"><strong>Codex</strong><span>300K</span><meter aria-label="Codex share" value="25" max="100">25%</meter><small>25% of reported tokens</small></div>
         </div>
       </div>
     </section>
@@ -1732,7 +1766,7 @@
   </main>
   <footer><div class="wrap bar">
     <a href="./" class="brand" aria-label="BooCode"><img src="images/boo.svg" width="40" height="40" alt="">BooCode</a>
-    <a href="#benchmarks">Benchmarks</a><a href="#code">Workspace</a><a href="docs.html">Docs</a>
+    <a href="#benchmarks">Benchmarks</a><a href="#code">Workspace</a><a href="#usage">Usage</a><a href="docs.html">Docs</a>
     <a class="top" href="#overview" aria-label="Back to top"><svg class="icon"><use href="icons.svg#up"/></svg></a>
   </div></footer>
   <dialog aria-label="Product screenshot"><button class="close" aria-label="Close image"><svg class="icon"><use href="icons.svg#close"/></svg></button><img alt=""></dialog>
