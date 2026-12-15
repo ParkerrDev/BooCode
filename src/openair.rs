@@ -18,7 +18,7 @@ pub fn control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
             store.allow_openair_stop(id.parse()?, turn, access == "allow")?;
             Ok(json!({"openair_stop":access == "allow"}))
         }
-        _ => bail!("Check the arguments in tasto help"),
+        _ => bail!("Check the arguments in boocode help"),
     }
 }
 

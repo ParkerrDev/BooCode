@@ -120,6 +120,7 @@ def exercise(app, root, old):
                 cli(case,tid,last)
             _,err=proc.communicate(timeout=5)
             assert bool(proc.returncode)==(case=='stop'),err
+            assert f'Review with boocode permission {tid}\n'.encode() in err, err
             assert json.loads(cli('permission',tid)) is None
             cli('approve',tid,last,fail=True)
             assert (project/'example.txt').exists()==(case=='approve')

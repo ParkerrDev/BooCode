@@ -11,18 +11,18 @@ use crate::{
 };
 
 pub const USAGE: &str =
-    "Usage: tasto remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]
-       tasto remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
-       tasto remote pair PROFILE    Read a scanned sync invitation from stdin
-       tasto remote devices | revoke ID
-       tasto remote links offer DEVICE_ID THREAD
-       tasto remote links available PROFILE
-       tasto remote links join PROFILE THREAD CODE
-       tasto remote links list | stop CODE
-       tasto remote links sync PROFILE [THREAD]
-       tasto remote sync PROFILE [--prefer-local|--prefer-remote]
-       tasto remote pull KEY_FILE https://computer
-       tasto remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
+    "Usage: boocode remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]
+       boocode remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
+       boocode remote pair PROFILE    Read a scanned sync invitation from stdin
+       boocode remote devices | revoke ID
+       boocode remote links offer DEVICE_ID THREAD
+       boocode remote links available PROFILE
+       boocode remote links join PROFILE THREAD CODE
+       boocode remote links list | stop CODE
+       boocode remote links sync PROFILE [THREAD]
+       boocode remote sync PROFILE [--prefer-local|--prefer-remote]
+       boocode remote pull KEY_FILE https://computer
+       boocode remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
 
 pub enum Command {
     Help,

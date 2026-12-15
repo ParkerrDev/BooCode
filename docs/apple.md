@@ -6,6 +6,25 @@ under Dev and a temporary job in the developer's login session. This keeps
 the signing identity and phone pairing on the Mac. A Mac with little free
 space can use release binaries cross-compiled on strixy.
 
+## Update just the Mac from Omarchy
+
+With the Apple Silicon Rust target and macOS SDK available, use the
+existing Mac release cache and send only the desktop bundle, installer
+and terminal check to the trusted Mac host.
+
+```sh
+bin/build-quiet mac
+bin/apple-stage mac --mac-only
+```
+
+In the verified directory on the Mac, run
+`python3 apple-install mac-local --smoke` for a local ad hoc signature.
+The short check exercises terminal redraw and Unicode editing. The
+signature, engine, command links, remote help, layout and rollback checks
+still run. Omit `--smoke` to exercise the complete terminal script.
+For an existing certificate-signed installation, use the development
+signing procedure below.
+
 ## Prepare on strixy
 
 ```sh
@@ -68,9 +87,10 @@ Choose a new output directory each time or omit it to check pixels in memory.
 These commands create no window and use disposable local tasks and a test
 plugin library. Test native window activation, input and display scaling separately.
 
-The canonical Mac app is `~/Applications/Tasto.app`. The installer
-keeps `~/Applications/pBrainCode.app` and `~/Applications/OmarchyCode.app` as
-links. It checks `tasto`, `pbraincode` and `omarchycode` against the same app
+Open `~/Applications/BooCode.app`. This links to the existing bundle
+location at `~/Applications/Tasto.app`. The installer keeps the P3 Code,
+pBrainCode and OmarchyCode links. It checks `boocode`, `p3code`,
+`tasto`, `pbraincode` and `omarchycode` against the same app
 and preserves the bundle identifiers and workspace database.
 An upgrade saves the previous verified bundle under
 `~/Library/Application Support/OmarchyCode/Backups`. A failed CLI, terminal

@@ -112,7 +112,7 @@ impl Studio {
         self.devices.profile = None;
         self.device_task("Checking profile…", move |_| {
             let profile = SyncProfile::inspect(&path).map_err(|_| {
-                anyhow::anyhow!("Choose a private sync profile created by tasto remote pair.")
+                anyhow::anyhow!("Choose a private sync profile created by boocode remote pair.")
             })?;
             Ok(Response::Review(Arc::new(profile)))
         });

@@ -223,7 +223,7 @@ pub(super) async fn permission(
     };
     emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(
-        "Permission requested · {what}\nReview with tasto permission {}",
+        "Permission requested · {what}\nReview with boocode permission {}",
         req.thread
     )));
     let result = watch.wait_for_decision(&request.ticket).await;

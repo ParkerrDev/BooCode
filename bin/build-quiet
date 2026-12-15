@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Build the Rust applications on Omarchy. Keep the development cache small
+# and reuse the existing release cache when targeting Apple Silicon.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+if (( $# > 1 )) || [[ $# == 1 && $1 != mac ]]; then
+  echo 'usage: bin/build-quiet [mac]' >&2
+  exit 64
+fi
+if [[ ${1:-} == mac ]]; then
+  export CARGO_TARGET_DIR="$PWD/target/mac-build"
+  export SDKROOT="${SDKROOT:-$HOME/xcode-apple-sdk-src/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk}"
+  [[ -d "$SDKROOT" ]] || { echo 'Set SDKROOT to the macOS SDK.' >&2; exit 1; }
+  build=(bin/mac-build)
+else
+  export CARGO_TARGET_DIR="$PWD/target/quiet"
+  export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols
+  build=(cargo build --locked --jobs 1 -p omarchycode -p omarchycode-remote -p omarchycode-desktop
+    --bin omarchycode --bin omarchycode-remote --bin omarchycode-desktop)
+fi
+
+export TMPDIR="$CARGO_TARGET_DIR/tmp"
+mkdir -p "$TMPDIR"
+export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RAYON_NUM_THREADS=1
+export P3_RUSTC_SLOTS=1 P3_GUARD_SLOTS=1
+# Stay under the caller's user slice so the desktop's resource accounting
+# still applies. A login shell outside the user manager uses its default.
+scope=()
+group=$(sed -n 's/^0:://p' /proc/self/cgroup)
+parent=$(dirname "$group")
+if [[ $parent == */user@"$UID".service/*.slice ]]; then
+  scope=(--slice="${parent##*/}")
+fi
+exec systemd-run --user --quiet --scope --collect --expand-environment=no "${scope[@]}" \
+  -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwapMax=0 \
+  -p CPUWeight=1 -p IOWeight=1 -p CPUQuota=100% \
+  bin/guard nice -n 8 ionice -c 3 "${build[@]}"

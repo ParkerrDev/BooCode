@@ -2,19 +2,28 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 host="${1:-mac}"
+if (( $# > 2 )) || [[ $# == 2 && $2 != --mac-only ]]; then
+  echo 'usage: bin/apple-stage [HOST [--mac-only]]' >&2
+  exit 64
+fi
 [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || exit 2
 root="${CARGO_TARGET_DIR:-target/mac-build}/aarch64-apple-darwin/release"
 phone="${IPHONE_IPA:-target/iphone-rune/Tasto-release-unsigned.ipa}"
 test -x "$root/Tasto.app/Contents/MacOS/mac-launch"
-test -f "$phone"
+if [[ ${2:-} != --mac-only ]]; then test -f "$phone"; fi
 stage=$(mktemp -d "$PWD/target/apple.XXXXXXXX")
 tar -czf "$stage/desktop.tar.gz" -C "$root" Tasto.app
-cp "$phone" "$stage/phone.ipa"
-mkdir "$stage/bin" "$stage/tests"
-cp bin/check-knowledge "$stage/bin/"
-cp tests/action_choices.py tests/project_skills.py "$stage/tests/"
-cp bin/apple-job bin/apple-install tests/terminal.py tests/structured.py tests/phone_review.py tests/phone_grok.py tests/openair_launch.py tests/provider-fixture.py tests/handoff.py tests/brain.py tests/action_learning.py tests/action_naming.py tests/naming_model.py tests/branch_actions.py tests/title_actions.py tests/title_upgrade.py tests/branch_workload.py tests/action_requests.py bin/bench-actions bin/bench-routing tests/terminal_learning.py tests/github.py tests/watches.py tests/incidents.py tests/delegation.py bin/check-knowledge bin/check-mac integrations/browser/tests/host.py bin/check-openair openair/cases.json remote/phone/ios-release.pbxproj "$stage/"
-(cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa tests/action_choices.py tests/project_skills.py bin/check-knowledge apple-install apple-job terminal.py structured.py phone_review.py phone_grok.py openair_launch.py provider-fixture.py handoff.py brain.py action_learning.py action_naming.py naming_model.py branch_actions.py title_actions.py title_upgrade.py branch_workload.py action_requests.py bench-actions bench-routing terminal_learning.py github.py watches.py incidents.py delegation.py check-knowledge check-mac host.py check-openair cases.json ios-release.pbxproj >SHA256SUMS)
+if [[ ${2:-} == --mac-only ]]; then
+  cp bin/apple-install tests/terminal.py "$stage/"
+  (cd "$stage" && shasum -a 256 desktop.tar.gz apple-install terminal.py >SHA256SUMS)
+else
+  cp "$phone" "$stage/phone.ipa"
+  mkdir "$stage/bin" "$stage/tests"
+  cp bin/check-knowledge "$stage/bin/"
+  cp tests/action_choices.py tests/project_skills.py "$stage/tests/"
+  cp bin/apple-job bin/apple-install tests/terminal.py tests/structured.py tests/phone_review.py tests/phone_grok.py tests/openair_launch.py tests/provider-fixture.py tests/handoff.py tests/brain.py tests/action_learning.py tests/action_naming.py tests/naming_model.py tests/branch_actions.py tests/title_actions.py tests/title_upgrade.py tests/branch_workload.py tests/action_requests.py bin/bench-actions bin/bench-routing tests/terminal_learning.py tests/github.py tests/watches.py tests/incidents.py tests/delegation.py bin/check-knowledge bin/check-mac integrations/browser/tests/host.py bin/check-openair openair/cases.json remote/phone/ios-release.pbxproj "$stage/"
+  (cd "$stage" && shasum -a 256 desktop.tar.gz phone.ipa tests/action_choices.py tests/project_skills.py bin/check-knowledge apple-install apple-job terminal.py structured.py phone_review.py phone_grok.py openair_launch.py provider-fixture.py handoff.py brain.py action_learning.py action_naming.py naming_model.py branch_actions.py title_actions.py title_upgrade.py branch_workload.py action_requests.py bench-actions bench-routing terminal_learning.py github.py watches.py incidents.py delegation.py check-knowledge check-mac host.py check-openair cases.json ios-release.pbxproj >SHA256SUMS)
+fi
 remote="Dev/omarchycode-build/${stage##*/}"
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$host" "umask 077 && mkdir -p Dev/omarchycode-build && mkdir '$remote'"
 rsync -rt -e 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' "$stage/" "$host:$remote/"

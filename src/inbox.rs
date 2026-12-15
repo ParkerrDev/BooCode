@@ -14,7 +14,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let target = match source.as_str() {
                 "omarchy" => Destination::Omarchy,
                 "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode" => Destination::Code,
-                _ => bail!("Choose omarchy or tasto"),
+                _ => bail!("Choose omarchy or boocode"),
             };
             store.suggest(target, component)?.to_string()
         }
@@ -35,7 +35,7 @@ pub fn run(args: &[String]) -> Result<()> {
         [op] if op == "open" => return show(0),
         [op, id] if op == "open" => return show(store.incident(id.parse()?)?.id),
         _ => bail!(
-            "Use inbox list [--all], suggest omarchy|tasto COMPONENT, capture PID EXE SIGNAL, show ID, draft ID, open [ID] or dismiss ID COUNT"
+            "Use inbox list [--all], suggest omarchy|boocode COMPONENT, capture PID EXE SIGNAL, show ID, draft ID, open [ID] or dismiss ID COUNT"
         ),
     };
     writeln!(io::stdout(), "{out}")?;

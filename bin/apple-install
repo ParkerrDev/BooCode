@@ -53,7 +53,7 @@ def verify(app, bundle):
     require(plistlib.loads(info.read_bytes())['CFBundleIdentifier'] == bundle, 'Unexpected application ID')
 
 
-def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
+def mac(stage, signer, terminal_check=ROOT / 'terminal.py', *, smoke=False):
     run('tar', 'xzf', ROOT / 'desktop.tar.gz', '-C', stage)
     app = stage / APP
     content = app / 'Contents'
@@ -113,7 +113,8 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         for link, target in links:
             require(link.resolve(strict=True) == target.resolve(strict=True), 'Unexpected installed link')
         print('Mac version', run(exe, '--version').decode().strip())
-        run('python3', terminal_check, exe)
+        terminal_args = ['--paint-only'] if smoke else []
+        run('python3', terminal_check, exe, *terminal_args)
         print('Mac PTY passed')
         for link in commands:
             require(b'browser' in run(link, 'tool', 'list'), 'CLI bundle lookup failed')
@@ -268,7 +269,10 @@ def iphone(stage, use_xcode, update=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('platform', choices=('mac', 'mac-local', 'iphone', 'iphone-xcode', 'iphone-provision', 'check-xcode'))
+    parser.add_argument('--smoke', action='store_true', help='Run the short terminal check during Mac installation')
     args = parser.parse_args()
+    if args.smoke and args.platform not in ('mac', 'mac-local'):
+        parser.error('--smoke applies only to Mac installation')
     os.umask(0o077)
     os.chdir(ROOT)
     run('shasum', '-a', '256', '-c', 'SHA256SUMS')
@@ -279,4 +283,4 @@ if __name__ == '__main__':
         elif args.platform in ('iphone', 'iphone-xcode', 'iphone-provision'):
             iphone(Path(tmp), args.platform != 'iphone', args.platform == 'iphone-provision')
         else:
-            mac(Path(tmp), '-' if args.platform == 'mac-local' else identity())
+            mac(Path(tmp), '-' if args.platform == 'mac-local' else identity(), smoke=args.smoke)

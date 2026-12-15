@@ -832,6 +832,26 @@ scheduling and rich provider event streams remain unfinished. The
 [integration inventory](integrations/DECISIONS.md) records what is bundled
 and which existing services still need to stay installed.
 
+## Small Rust builds on Omarchy
+
+Run `bin/build-quiet` to build the Rust CLI, Rune desktop and remote gateway.
+The binaries go in `target/quiet/debug`. This leaves the installed version and
+other build directories alone. The first build compiles dependencies. Later
+builds reuse them. A changed crate recompiles in full because this profile
+disables incremental compilation and strips debug symbols.
+
+The command uses one Cargo job, idle disk priority and a systemd user scope
+with one CPU's worth of time, a 5 GiB memory pressure threshold, a 6 GiB
+ceiling and no swap. A cold build takes longer. For a quick local check
+after changing the interface, run the two commands below.
+
+```sh
+target/quiet/debug/omarchycode-desktop --check-ui
+python3 -B tests/terminal.py target/quiet/debug/omarchycode --paint-only
+```
+
+For the Apple Silicon package, see [Mac installation](docs/apple.md).
+
 ## Verify
 
 Use `bin/check-actions ~/.local/bin/boocode` on Linux with Bubblewrap,
@@ -847,8 +867,9 @@ with temporary project data.
 Run `bin/test` with the build dependencies, ShellCheck, jq, Lua, Bend,
 desktop-file-utils and Node 22+. It runs strict Clippy, Rust tests, an
 isolated terminal session, the integration checks and the Bend laws.
-It runs inside `bin/guard`: lower CPU priority, and on Linux a 13 GB
-memory ceiling with no swap, so a build or test cannot starve the desktop.
+It runs inside `bin/guard` at lower CPU priority. On Linux the guard
+inherits an existing memory limit. Otherwise, with a systemd user session,
+it requests a 13 GiB ceiling with no swap.
 Guarded commands take turns, one at a time by default (`P3_GUARD_SLOTS=N`
 allows N, 0 turns the queue off). Cargo starts every compiler through
 `bin/rustc-slot`, so at most six compile at once on the whole machine,

@@ -118,7 +118,7 @@ checkout. Work that has no implementation contributes no lines.
 | `omarchy/check*.mjs`, `omarchy/tests/*` | Dev tool | Checks for the bar widget and installed meters. |
 | `integrations/check`, `integrations/*/tests/*` | Dev tool | The integration bundle's test suite. |
 | `openair/cases.json` | Dev tool | Cases for `bin/check-openair`. |
-| `bin/test`, `bin/guard`, `bin/rustc-slot`, `bin/offload`, `bin/goal` | Dev tool | Local CI, the build guard, the machine-wide compiler limit, remote test runs and the goal tracker. |
+| `bin/test`, `bin/guard`, `bin/build-quiet`, `bin/rustc-slot`, `bin/offload`, `bin/goal` | Dev tool | Local CI, resource limits for builds, remote test runs and the goal tracker. |
 | `bin/bench-*`, `bin/check-*`, `bin/*-results`, `bin/audit-t3`, `bin/prepare-e3`, `bin/paired-*`, `bin/verify-grok`, `bin/rune-mounts`, `bin/*.py` | Dev tool | Benchmarks, release checks and measurement helpers. |
 | `inference-bench/*` | Dev tool | A separate inference benchmark page. |
 | `website/*` | Documentation | The public site, published separately. |

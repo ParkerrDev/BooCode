@@ -90,7 +90,7 @@ impl Studio {
         );
         if self.upstream.items.is_empty() {
             return list.child(
-                text("No reviews on this device. Run tasto upstream watch on your review host.")
+                text("No reviews on this device. Run boocode upstream watch on your review host.")
                     .font(BODY)
                     .color(c.muted)
                     .wrap(),
