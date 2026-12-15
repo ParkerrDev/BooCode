@@ -2406,6 +2406,56 @@ escape detection. These checks used disposable Linux sessions. Physical
 power loss, live account consent and Mac sign-in remain open. Next,
 bring saved prompt search and draft reuse to the terminal for B3.
 
+### Reuse a saved prompt in the terminal, December 14
+
+At `c91576d`, Ctrl+P in an idle Slop editor opens
+[Saved prompts](../kern/terminal/README.md#reuse-a-saved-prompt).
+Search by substring, press Right to preview, then Enter separately to
+append the exact text. The selected range survives cancellation and
+its text stays in place on append. The catalog and conversation stay
+unchanged. Ctrl+P still confirms a reviewed provider change and opens
+a pending Grok review in their respective contexts.
+
+* `bin/guard kern/terminal/check --rust` passed on x86-64 Linux. All
+  15 searches and 1,013 ordered results matched the Rust store. The
+  Rust terminal's append produced identical bytes, including spaces,
+  CRLF, emoji and a tab. The suite included private recovery, editor
+  navigation, four offline providers, queued sends and Grok review.
+* The [targeted catalog checks](../kern/terminal/catalog_test.py) also
+  sent one synthetic turn, compacted the workspace, read the desktop's
+  catalog page and reused the prompt in a second conversation. One
+  ticket remained. Project drafts and private typing stayed separate.
+  Tests covered two slots, termination during preview, a 512-byte query,
+  a 128 KiB draft, pasted controls, changed and deleted rows and a held
+  acknowledgement. A competing writer stayed out until the renderer
+  finished. Losing the acknowledgement reopened exactly one copy.
+  Removing the byte comparison let a same-length change through and
+  failed the test.
+* On published Slop `86120b71818bbb3d7fe0e98b2728d976c6ff91f3`, the
+  two compiler names produced nine identical terminal binaries. The
+  terminal grew by 15,544 bytes to 317,851. The regenerated fixtures,
+  standalone Rust reference Clippy with warnings denied, rustfmt and
+  ShellCheck passed. The isolated inventory covered 1,921 files outside
+  Rust. Slop accounted for 34,070 nonblank lines and Python for 5,659.
+  The goal still has four verified rows, 37 partial and one stale.
+
+The [reproduction commands](../kern/terminal/README.md#reuse-a-saved-prompt)
+generate identical prompt bodies for the two builds. These are median
+milliseconds after three warmups and 20 samples.
+
+| Prompts | Rust unfiltered | Slop open | Rust miss | Slop miss |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 1.120 | 0.486 | 1.097 | 0.027 |
+| 5,000 | 1.801 | 4.574 | 5.105 | 1.636 |
+
+The large open took 2.773 ms longer. Slop loads the workspace on open,
+then searches its snapshot. Its numbers include the frame, pipe and
+Python decoder. Rust times the development build's store calls alone.
+These numbers cannot rank the complete clients. B3 remains partial.
+Cross-device sharing, revision browsing and terminal undo of a saved
+message remain open. Next, isolate the cost of reopening a large catalog
+while keeping the identity and byte checks at insertion.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
