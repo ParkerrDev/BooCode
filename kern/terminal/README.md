@@ -840,13 +840,16 @@ Use a compatible P3 Code build to open that workspace. Keep its files
 and any existing private recovery data together.
 
 This check covers KTL1 and the version, width, ordered names and
-encoded types of 91 known KTB1 tables, including optional profiles,
-assignments and delivery tickets. The [shared reader](../store/README.md#opening-an-existing-workspace)
+encoded types of 92 known KTB1 tables, including optional profiles,
+assignments, retry receipts and delivery tickets. The [shared reader](../store/README.md#opening-an-existing-workspace)
 refuses renamed, reordered or retyped columns before opening the viewer,
 editor or delivery session. Empty and all-null columns carry no type.
-Unknown tables and changes in meaning within one type also remain
-outside the check. The reader validates rows and checksums when
-loading a table. Close clients before migrating data.
+A new table in the workspace namespace or an incompatible committed
+change also stops startup. A change in meaning within one type may
+go undetected. The terminal checks the locked log image once per
+reload. A parked catalog can reuse its validated changes only after
+both files match byte for byte. The reader validates rows and checksums
+when loading a table. Close clients before migrating data.
 
 The renderer performs that initial check in the same process that
 loads the first frame. A viewer requests `--open-view` and waits for

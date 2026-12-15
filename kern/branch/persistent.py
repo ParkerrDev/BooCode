@@ -300,16 +300,17 @@ def malformed(work):
     data = (REF / "expected.ktl").read_bytes()
     row = BASE["attachments"].rows[0]
     valid = Put("attachments", 1, row)
+    incompatible = b"Incompatible workspace format. Check your P3 Code version before opening it."
     for bad, reason in [
-        (Put("attachments", 1, (*row[:-1], "text")), b"unexpected change type"),
-        (Put("attachments", 1, (*row[:2], None, *row[3:])), b"unexpected null in change"),
-        (Put("transfer_details", 1, (1, None, None, "1", None)), b"unexpected change type"),
-        (Put("prompt_models", 1, (1, None, None, None)), b"unexpected null in change"),
-        (Put("live_turns", 1, (1, "stop", 0, None)), b"unexpected null in change"),
-        (Put("other", 1, (1,)), b"unsupported table in change log"),
+        (Put("attachments", 1, (*row[:-1], "text")), incompatible),
+        (Put("attachments", 1, (*row[:2], None, *row[3:])), b"store: unexpected null in change"),
+        (Put("transfer_details", 1, (1, None, None, "1", None)), incompatible),
+        (Put("prompt_models", 1, (1, None, None, None)), b"store: unexpected null in change"),
+        (Put("live_turns", 1, (1, "stop", 0, None)), b"store: unexpected null in change"),
+        (Put("other", 1, (1,)), incompatible),
     ]:
         (path / "log.ktl").write_bytes(data + record([bad, valid]))
-        refused(path, ("compact",), error=b"store: " + reason)
+        refused(path, ("compact",), error=reason)
     (path / "log.ktl").write_bytes(data)
     table = Table(BASE["attachments"].columns, ((*row[:-1], "text"),))
     (path / "attachments.ktb").write_bytes(encode(table))

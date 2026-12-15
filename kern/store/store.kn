@@ -297,6 +297,21 @@ task(1) {
   var format_used;
   var format_end;
   var format_left;
+  buf format_key[64];
+  buf format_keys[8192];
+  buf format_specs[65536];
+  buf format_dir[8192];
+  buf format_suffix[4];
+  words format_slots[256];
+  words format_next[128];
+  words format_lengths[128];
+  words format_sizes[128];
+  words format_widths[128];
+  words format_pkeys[128];
+  var format_counted;
+  var format_threads;
+  var format_retain;
+  var format_loaded;
   buf head[16];
   var log_start;
   var log_size;
@@ -351,9 +366,32 @@ task(1) {
     return size;
   }
 
+  # A complete frame with both checksums intact can use a payload the
+  # installed decoder does not know. Never discard it as a torn write.
+  # Leave partial headers, failed checksums and interior damage to Slop.
+  proc format_frames(start,size) {
+    if size<4 { return log_check(start,size,0); }
+    var at=start+log_check(start,4,0);
+    let stop=start+size;
+    while at<stop {
+      if stop-at<12 { return at-start; }
+      let n=load32(arena,at);
+      if n>stop-at-12 || i64(crc(at,8))!=load32(arena,at+8) ||
+         i64(crc(at+12,n))!=load32(arena,at+4) {
+        return log_check(start,size,0);
+      }
+      if n<1 || n>16777216 || lpayload(at+12,n,1)!=1 { return -1; }
+      at=at+12+n;
+    }
+    return at-start;
+  }
+
   # Read DIR/log.ktl when it exists and record its committed changes.
   # A torn tail is ignored. Damage before committed data stops the store.
   proc log_load() {
+    # The single-command store keeps the locked, validated image.
+    # Sync and the terminal load independently for each new snapshot.
+    if format_loaded==1 { format_loaded=0; return 0; }
     let n=put(path,put(path,dir_n,"/"),"log.ktl");
     try let fd=open(path,n) else {
       if errno()==2 { return 0; }
@@ -362,7 +400,8 @@ task(1) {
     let start=arena_used;
     let size=slurp(fd);
     close(fd);
-    let valid=log_check(start,size,1);
+    let valid=format_frames(start,size);
+    if valid<0 { return 2; }
     log_start=start;
     log_valid=valid;
     log_size=size;
@@ -639,114 +678,248 @@ task(1) {
     return format_header(n,66,width,names);
   }
 
-  proc format_log() {
+  # File headers and committed changes use the same schema. Look up the
+  # full name even on a hash hit. Index zero means an unrecognized table.
+  proc format_bucket(n) {
+    return bit(n*31+format_key[0]*11+format_key[n-1],255);
+  }
+
+  proc format_lookup(n) {
+    if n<1 || n>64 { return 0; }
+    var at=format_slots[format_bucket(n)];
+    while at!=0 {
+      if format_lengths[at]==n && cmpbytes(format_keys,at*64,format_key,0,n)==0 { return at; }
+      at=format_next[at];
+    }
+    return 0;
+  }
+
+  proc format_register(n,width,keys,names) {
+    if n<1 || n>64 || format_counted>=127 || format_lookup(n)!=0 { fail("Invalid or duplicate table declaration."); }
+    let hash_ix=format_bucket(n);
+    format_counted=format_counted+1;
+    let at=format_counted;
+    format_next[at]=format_slots[hash_ix];
+    format_slots[hash_ix]=at;
+    format_lengths[at]=n;
+    format_widths[at]=width;
+    format_pkeys[at]=keys;
+    format_sizes[at]=names;
+    copybytes(format_keys,at*64,format_key,0,n);
+    copybytes(format_specs,at*512,format_names,0,names);
+    return 0;
+  }
+
+  proc format_registry() {
+    if format_counted!=0 { return 0; }
+    format_register(put(format_key,0,"activity"),7,1,put(format_names,0,"IITTTTT id thread source kind status title updated"));
+    format_register(put(format_key,0,"analysis_backoff"),2,1,put(format_names,0,"II singleton until"));
+    format_register(put(format_key,0,"analysis_cache"),3,1,put(format_names,0,"ITT rowid lookup result"));
+    format_register(put(format_key,0,"attachments"),7,1,put(format_names,0,"IITTTIB id message source name mime bytes content"));
+    format_register(put(format_key,0,"brain_choices"),4,1,put(format_names,0,"IIBI id thread bucket picked"));
+    format_register(put(format_key,0,"brain_failures"),4,1,put(format_names,0,"IIBI id thread request attempts"));
+    format_register(put(format_key,0,"brain_menus"),5,1,put(format_names,0,"ITTTI thread ticket inputs fingerprint created"));
+    format_register(put(format_key,0,"bs_permissions"),4,1,put(format_names,0,"ITTI thread ticket what decision"));
+    format_register(put(format_key,0,"bs_sessions"),5,1,put(format_names,0,"ITITT thread scope message session usage"));
+    format_register(put(format_key,0,"child_progress"),4,1,put(format_names,0,"ITII rowid turn output_bytes tools"));
+    format_register(put(format_key,0,"ci_events"),9,1,put(format_names,0,"ITIITTTTI id repo run attempt digest sha prs event thread"));
+    format_register(put(format_key,0,"ci_owners"),4,1,put(format_names,0,"ITTI rowid repo target thread"));
+    format_register(put(format_key,0,"ci_receipts"),2,1,put(format_names,0,"IT id digest"));
+    format_register(put(format_key,0,"ci_repos"),7,1,put(format_names,0,"ITIIIII rowid repo project enabled since next_poll failures"));
+    format_register(put(format_key,0,"ci_turns"),3,1,put(format_names,0,"ITI rowid tag thread"));
+    format_register(put(format_key,0,"context_versions"),2,1,put(format_names,0,"II thread version"));
+    format_register(put(format_key,0,"conversation_branches"),6,1,put(format_names,0,"IIIIIT thread root origin message version action"));
+    format_register(put(format_key,0,"count_evidence"),5,1,put(format_names,0,"IITTT message prompt root provider request"));
+    format_register(put(format_key,0,"count_learning"),6,1,put(format_names,0,"IBTIIT thread route action revision remaining notice"));
+    format_register(put(format_key,0,"count_reviews"),3,1,put(format_names,0,"IIB thread message route"));
+    format_register(put(format_key,0,"disabled"),2,1,put(format_names,0,"IT rowid name"));
+    format_register(put(format_key,0,"draft_families"),3,1,put(format_names,0,"ITT rowid draft family"));
+    format_register(put(format_key,0,"draft_files"),6,1,put(format_names,0,"ITTTIB rowid token name mime bytes content"));
+    format_register(put(format_key,0,"draft_undo"),6,1,put(format_names,0,"ITTTTI project original replacement family body expires"));
+    format_register(put(format_key,0,"experiment_runs"),3,1,put(format_names,0,"ITT id digest report"));
+    format_register(put(format_key,0,"folder_identities"),4,1,put(format_names,0,"IITT rowid project path identity"));
+    format_register(put(format_key,0,"github_creations"),5,1,put(format_names,0,"ITTTI rowid turn item url withdrawn"));
+    format_register(put(format_key,0,"github_link_shares"),9,1,put(format_names,0,"ITITIIITT rowid channel thread peer device round synced_at proposal agreed"));
+    format_register(put(format_key,0,"github_link_status"),6,1,put(format_names,0,"IITTTT rowid thread url status checked_at revision"));
+    format_register(put(format_key,0,"github_links"),4,1,put(format_names,0,"IITT rowid thread url title"));
+    format_register(put(format_key,0,"github_review_events"),6,1,put(format_names,0,"IITTTI id watch head notice created delivered"));
+    format_register(put(format_key,0,"github_views"),5,1,put(format_names,0,"ITTTI id repo name listing revision"));
+    format_register(put(format_key,0,"github_watches"),9,1,put(format_names,0,"IITTIIIIT id thread url snapshot failures rounds partial next_poll stopped"));
+    format_register(put(format_key,0,"handoff_revisions"),4,1,put(format_names,0,"IIII rowid child message version"));
+    format_register(put(format_key,0,"handoffs"),2,1,put(format_names,0,"II child last_message"));
+    format_register(put(format_key,0,"harness_modes"),3,1,put(format_names,0,"ITI rowid command lean"));
+    format_register(put(format_key,0,"import_roots"),2,1,put(format_names,0,"IT project path"));
+    format_register(put(format_key,0,"incidents"),13,1,put(format_names,0,"ITTTTIIIIITTI id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue"));
+    format_register(put(format_key,0,"interface"),3,1,put(format_names,0,"IIT id revision body"));
+    format_register(put(format_key,0,"live_turns"),4,1,put(format_names,0,"ITII thread turn openair_stop stopping"));
+    format_register(put(format_key,0,"message_citations"),2,1,put(format_names,0,"IT message quotes"));
+    format_register(put(format_key,0,"message_versions"),2,1,put(format_names,0,"II message version"));
+    format_register(put(format_key,0,"messages"),5,1,put(format_names,0,"IITTT id thread role body source"));
+    format_register(put(format_key,0,"model_links"),4,1,put(format_names,0,"ITTT rowid profile variant model"));
+    format_register(put(format_key,0,"name_formats"),9,1,put(format_names,0,"IITTTITTI revision project root identity action parent model source created"));
+    format_register(put(format_key,0,"organization_plans"),2,1,put(format_names,0,"IT message plan"));
+    format_register(put(format_key,0,"organization_undo"),5,1,put(format_names,0,"ITTTT thread old_title old_group new_title new_group"));
+    format_register(put(format_key,0,"organizer_versions"),7,1,put(format_names,0,"IITIITI id run instructions previous restored_from skill created"));
+    format_register(put(format_key,0,"panes"),2,1,put(format_names,0,"II position thread"));
+    format_register(put(format_key,0,"plan_fees"),3,1,put(format_names,0,"ITI rowid identity cents"));
+    format_register(put(format_key,0,"preference_receipts"),4,2,put(format_names,0,"IBBI sender pair request accepted_provider"));
+    format_register(put(format_key,0,"project_drafts"),4,1,put(format_names,0,"IITT seq project draft body"));
+    format_register(put(format_key,0,"projects"),4,1,put(format_names,0,"ITTT id name roots source"));
+    format_register(put(format_key,0,"prompt_models"),4,1,put(format_names,0,"ITTT message provider model effort"));
+    format_register(put(format_key,0,"prompts"),2,1,put(format_names,0,"IT id body"));
+    format_register(put(format_key,0,"provider_transfers"),3,1,put(format_names,0,"ITT message sender recipient"));
+    format_register(put(format_key,0,"recovery_files"),9,1,put(format_names,0,"IITTTIBIB id prompt root identity path old_mode old_body new_mode new_body"));
+    format_register(put(format_key,0,"recovery_roots"),4,1,put(format_names,0,"IITT rowid project root identity"));
+    format_register(put(format_key,0,"recovery_turns"),5,1,put(format_names,0,"IIITI prompt project created warning bytes"));
+    format_register(put(format_key,0,"redo_edits"),3,1,put(format_names,0,"IIT id message body"));
+    format_register(put(format_key,0,"reply_context"),3,1,put(format_names,0,"III message tokens lean"));
+    format_register(put(format_key,0,"reply_turns"),7,1,put(format_names,0,"ITIIIII rowid turn thread prompt reply elapsed_ms tools"));
+    format_register(put(format_key,0,"reply_usage"),11,1,put(format_names,0,"IITTIIIIIII rowid message model harness at input cached cache_write output reasoning cost_micros"));
+    format_register(put(format_key,0,"revisions"),3,1,put(format_names,0,"IIT id message body"));
+    format_register(put(format_key,0,"settings"),2,1,put(format_names,0,"IT id body"));
+    format_register(put(format_key,0,"skill_reviews"),5,1,put(format_names,0,"ITIBT thread ticket reply fingerprint proposal"));
+    format_register(put(format_key,0,"source_cache"),4,1,put(format_names,0,"ITTI rowid source result saved"));
+    format_register(put(format_key,0,"t3_configuration"),3,1,put(format_names,0,"ITT id preferences documents"));
+    format_register(put(format_key,0,"t3_project_state"),2,1,put(format_names,0,"IT project state"));
+    format_register(put(format_key,0,"t3_schedules"),16,1,put(format_names,0,"IIITTTTTTIITTTIT id project thread source title prompt schedule mode model enabled webhook next_run last_run last_status runs updated"));
+    format_register(put(format_key,0,"t3_selections"),2,1,put(format_names,0,"IT thread selection"));
+    format_register(put(format_key,0,"t3_thread_state"),2,1,put(format_names,0,"IT thread state"));
+    format_register(put(format_key,0,"t3_unsupported"),3,2,put(format_names,0,"TTI scope key count"));
+    format_register(put(format_key,0,"t3_work"),8,1,put(format_names,0,"IITTTTIR id thread source kind status detail child updated"));
+    format_register(put(format_key,0,"t3_work_turns"),3,1,put(format_names,0,"III work created reported"));
+    format_register(put(format_key,0,"thread_effort"),2,1,put(format_names,0,"IT thread level"));
+    format_register(put(format_key,0,"thread_folders"),2,1,put(format_names,0,"IT thread path"));
+    format_register(put(format_key,0,"thread_groups"),2,1,put(format_names,0,"IT thread name"));
+    format_register(put(format_key,0,"thread_merges"),3,1,put(format_names,0,"III thread source through"));
+    format_register(put(format_key,0,"thread_models"),2,1,put(format_names,0,"IT thread model"));
+    format_register(put(format_key,0,"thread_speed"),2,1,put(format_names,0,"IT thread tier"));
+    format_register(put(format_key,0,"threads"),7,1,put(format_names,0,"IIITTTT id project parent title provider status source"));
+    format_register(put(format_key,0,"tool_details"),4,1,put(format_names,0,"ITII activity detail elapsed_ms number"));
+    format_register(put(format_key,0,"transfer_details"),5,1,put(format_names,0,"ITIII message sender_model shared_messages shared_bytes shared_files"));
+    format_register(put(format_key,0,"turn_issues"),3,1,put(format_names,0,"ITI rowid turn problems"));
+    format_register(put(format_key,0,"upstream_heads"),3,1,put(format_names,0,"ITT rowid repo tip"));
+    format_register(put(format_key,0,"upstream_reviews"),12,1,put(format_names,0,"ITTTTTTTTIII id repo sha title analysis sample model state detail attempts retry created"));
+    format_register(put(format_key,0,"provider_args"),2,1,put(format_names,0,"IT id value"));
+    format_register(put(format_key,0,"provider_choices"),2,1,put(format_names,0,"II thread version"));
+    format_register(put(format_key,0,"provider_profiles"),8,1,put(format_names,0,"IITTITTT id version name command argc home usage_file usage_account"));
+    format_register(put(format_key,0,"send_tickets"),13,1,put(format_names,0,"ITTIIIITTTITT id ticket workspace client window thread token route predecessor binding prompt body turn"));
+    format_register(put(format_key,0,"retry_receipts"),4,1,put(format_names,0,"ITIT thread provider tip receipt"));
+    return 0;
+  }
+
+  # Only names expressible by the native KTL1 table codec are part
+  # of this namespace. Checkpoints and staging files have other names.
+  proc format_identifier(n) {
+    if n<1 || n>64 || format_key[0]<97 || format_key[0]>122 { return 0; }
+    var i=1;
+    while i<n {
+      let b=format_key[i];
+      if !(b>=97 && b<=122) && !(b>=48 && b<=57) && b!=95 { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc format_entry(start,size) {
+    if size<5 || size>68 || cmpbytes(format_dir,start+size-4,format_suffix,0,4)!=0 { return 0; }
+    let n=size-4;
+    copybytes(format_key,0,format_dir,start,n);
+    if format_identifier(n)==0 { return 0; }
+    let at=format_lookup(n);
+    if at==0 { return 2; }
+    if is(format_key,n,"threads") { format_threads=1; }
+    if format_widths[at]==0 { return 0; }
+    path[dir_n]=47;
+    copybytes(path,dir_n+1,format_dir,start,size);
+    let names=format_sizes[at];
+    copybytes(format_names,0,format_specs,at*512,names);
+    return format_table(dir_n+1+size,format_widths[at],1,names);
+  }
+
+  proc format_directory(fd) {
+    var pages=0;
+    while pages<4096 {
+      try let n=entries(fd,format_dir) else { fail("Cannot list workspace tables."); }
+      if n==0 { return 0; }
+      var entry_at=0;
+      while entry_at<n {
+        let entry=dirrecord(format_dir,entry_at,n);
+        if entry<20 { fail("Invalid workspace directory record."); }
+        let issue=format_entry(entry_at+19,shr(entry,16));
+        if issue!=0 { return issue; }
+        entry_at=entry_at+bit(entry,65535);
+      }
+      pages=pages+1;
+    }
+    fail("Workspace directory exceeds the reader limit.");
+  }
+
+  # A Delete carries just the key. A Put carries every field, even
+  # when a later change overwrites it before the next compaction.
+  proc format_changes(first) {
+    var i=first;
+    while i<ops_used {
+      let n=op_name_n[i];
+      copybytes(format_key,0,arena,op_name[i],n);
+      let at=format_lookup(n);
+      if at==0 { return 2; }
+      if format_widths[at]!=0 {
+        if op_key[i]!=format_pkeys[at] || (op_kind[i]==1 && op_width[i]!=format_widths[at]) { return 2; }
+        var c=0;
+        while c<op_width[i] {
+          if format_kind(otag[op_first[i]+c],1,format_specs[at*512+c])==0 { return 2; }
+          c=c+1;
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Reuse the native decoder and its torn-tail rules. Scratch starts
+  # after the caller's own buffers. A locked terminal validates its
+  # replay image directly so reloads need room for only one copy.
+  proc format_log(check_changes) {
+    format_registry();
     let n=put(path,dir_n,"/log.ktl");
     if format_file(n)==0 { return 0; }
-    return format_header(n,76,0,0);
+    let issue=format_header(n,76,0,0);
+    if issue!=0 || info[4]<=4 || check_changes==0 { return issue; }
+    let start=arena_used;
+    let first=ops_used;
+    let cells=ocells_used;
+    let status=log_load();
+    var result=status;
+    if status==0 { result=format_changes(first); }
+    if format_retain==1 { format_loaded=1; return result; }
+    arena_used=start;
+    ops_used=first;
+    ocells_used=cells;
+    return result;
   }
 
-  proc format_scan(require_threads) {
-    var issue=format_log();
-    if issue==0 { issue=format_table(put(path,dir_n,"/activity.ktb"),7,0,put(format_names,0,"IITTTTT id thread source kind status title updated")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_backoff.ktb"),2,0,put(format_names,0,"II singleton until")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_cache.ktb"),3,0,put(format_names,0,"ITT rowid lookup result")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/attachments.ktb"),7,0,put(format_names,0,"IITTTIB id message source name mime bytes content")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/brain_choices.ktb"),4,0,put(format_names,0,"IIBI id thread bucket picked")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/brain_failures.ktb"),4,0,put(format_names,0,"IIBI id thread request attempts")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/brain_menus.ktb"),5,0,put(format_names,0,"ITTTI thread ticket inputs fingerprint created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/bs_permissions.ktb"),4,0,put(format_names,0,"ITTI thread ticket what decision")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/bs_sessions.ktb"),5,0,put(format_names,0,"ITITT thread scope message session usage")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/child_progress.ktb"),4,0,put(format_names,0,"ITII rowid turn output_bytes tools")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_events.ktb"),9,0,put(format_names,0,"ITIITTTTI id repo run attempt digest sha prs event thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_owners.ktb"),4,0,put(format_names,0,"ITTI rowid repo target thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_receipts.ktb"),2,0,put(format_names,0,"IT id digest")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_repos.ktb"),7,0,put(format_names,0,"ITIIIII rowid repo project enabled since next_poll failures")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_turns.ktb"),3,0,put(format_names,0,"ITI rowid tag thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/context_versions.ktb"),2,0,put(format_names,0,"II thread version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/conversation_branches.ktb"),6,0,put(format_names,0,"IIIIIT thread root origin message version action")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/count_evidence.ktb"),5,0,put(format_names,0,"IITTT message prompt root provider request")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/count_learning.ktb"),6,0,put(format_names,0,"IBTIIT thread route action revision remaining notice")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/count_reviews.ktb"),3,0,put(format_names,0,"IIB thread message route")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/disabled.ktb"),2,0,put(format_names,0,"IT rowid name")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0,put(format_names,0,"ITT rowid draft family")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_files.ktb"),6,0,put(format_names,0,"ITTTIB rowid token name mime bytes content")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_undo.ktb"),6,0,put(format_names,0,"ITTTTI project original replacement family body expires")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/experiment_runs.ktb"),3,0,put(format_names,0,"ITT id digest report")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/folder_identities.ktb"),4,0,put(format_names,0,"IITT rowid project path identity")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_creations.ktb"),5,0,put(format_names,0,"ITTTI rowid turn item url withdrawn")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_shares.ktb"),9,0,put(format_names,0,"ITITIIITT rowid channel thread peer device round synced_at proposal agreed")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_status.ktb"),6,0,put(format_names,0,"IITTTT rowid thread url status checked_at revision")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_links.ktb"),4,0,put(format_names,0,"IITT rowid thread url title")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_review_events.ktb"),6,0,put(format_names,0,"IITTTI id watch head notice created delivered")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_views.ktb"),5,0,put(format_names,0,"ITTTI id repo name listing revision")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_watches.ktb"),9,0,put(format_names,0,"IITTIIIIT id thread url snapshot failures rounds partial next_poll stopped")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/handoff_revisions.ktb"),4,0,put(format_names,0,"IIII rowid child message version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/handoffs.ktb"),2,0,put(format_names,0,"II child last_message")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/harness_modes.ktb"),3,0,put(format_names,0,"ITI rowid command lean")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/import_roots.ktb"),2,0,put(format_names,0,"IT project path")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/incidents.ktb"),13,0,put(format_names,0,"ITTTTIIIIITTI id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/interface.ktb"),3,0,put(format_names,0,"IIT id revision body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/live_turns.ktb"),4,0,put(format_names,0,"ITII thread turn openair_stop stopping")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/message_citations.ktb"),2,0,put(format_names,0,"IT message quotes")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/message_versions.ktb"),2,0,put(format_names,0,"II message version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/messages.ktb"),5,0,put(format_names,0,"IITTT id thread role body source")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/model_links.ktb"),4,0,put(format_names,0,"ITTT rowid profile variant model")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/name_formats.ktb"),9,0,put(format_names,0,"IITTTITTI revision project root identity action parent model source created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/organization_plans.ktb"),2,0,put(format_names,0,"IT message plan")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/organization_undo.ktb"),5,0,put(format_names,0,"ITTTT thread old_title old_group new_title new_group")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/organizer_versions.ktb"),7,0,put(format_names,0,"IITIITI id run instructions previous restored_from skill created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/panes.ktb"),2,0,put(format_names,0,"II position thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/plan_fees.ktb"),3,0,put(format_names,0,"ITI rowid identity cents")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/preference_receipts.ktb"),4,0,put(format_names,0,"IBBI sender pair request accepted_provider")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0,put(format_names,0,"IITT seq project draft body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0,put(format_names,0,"ITTT id name roots source")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/prompt_models.ktb"),4,0,put(format_names,0,"ITTT message provider model effort")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/prompts.ktb"),2,0,put(format_names,0,"IT id body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_transfers.ktb"),3,0,put(format_names,0,"ITT message sender recipient")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_files.ktb"),9,0,put(format_names,0,"IITTTIBIB id prompt root identity path old_mode old_body new_mode new_body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_roots.ktb"),4,0,put(format_names,0,"IITT rowid project root identity")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_turns.ktb"),5,0,put(format_names,0,"IIITI prompt project created warning bytes")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/redo_edits.ktb"),3,0,put(format_names,0,"IIT id message body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/reply_context.ktb"),3,0,put(format_names,0,"III message tokens lean")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/reply_turns.ktb"),7,0,put(format_names,0,"ITIIIII rowid turn thread prompt reply elapsed_ms tools")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/reply_usage.ktb"),11,0,put(format_names,0,"IITTIIIIIII rowid message model harness at input cached cache_write output reasoning cost_micros")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/revisions.ktb"),3,0,put(format_names,0,"IIT id message body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/settings.ktb"),2,0,put(format_names,0,"IT id body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/skill_reviews.ktb"),5,0,put(format_names,0,"ITIBT thread ticket reply fingerprint proposal")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/source_cache.ktb"),4,0,put(format_names,0,"ITTI rowid source result saved")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_configuration.ktb"),3,0,put(format_names,0,"ITT id preferences documents")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_project_state.ktb"),2,0,put(format_names,0,"IT project state")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_schedules.ktb"),16,0,put(format_names,0,"IIITTTTTTIITTTIT id project thread source title prompt schedule mode model enabled webhook next_run last_run last_status runs updated")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_selections.ktb"),2,0,put(format_names,0,"IT thread selection")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_thread_state.ktb"),2,0,put(format_names,0,"IT thread state")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_unsupported.ktb"),3,0,put(format_names,0,"TTI scope key count")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work.ktb"),8,0,put(format_names,0,"IITTTTIR id thread source kind status detail child updated")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work_turns.ktb"),3,0,put(format_names,0,"III work created reported")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_effort.ktb"),2,0,put(format_names,0,"IT thread level")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_folders.ktb"),2,0,put(format_names,0,"IT thread path")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_groups.ktb"),2,0,put(format_names,0,"IT thread name")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_merges.ktb"),3,0,put(format_names,0,"III thread source through")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_models.ktb"),2,0,put(format_names,0,"IT thread model")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_speed.ktb"),2,0,put(format_names,0,"IT thread tier")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/threads.ktb"),7,require_threads,put(format_names,0,"IIITTTT id project parent title provider status source")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/tool_details.ktb"),4,0,put(format_names,0,"ITII activity detail elapsed_ms number")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/transfer_details.ktb"),5,0,put(format_names,0,"ITIII message sender_model shared_messages shared_bytes shared_files")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/turn_issues.ktb"),3,0,put(format_names,0,"ITI rowid turn problems")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_heads.ktb"),3,0,put(format_names,0,"ITT rowid repo tip")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_reviews.ktb"),12,0,put(format_names,0,"ITTTTTTTTIII id repo sha title analysis sample model state detail attempts retry created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_args.ktb"),2,0,put(format_names,0,"IT id value")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_choices.ktb"),2,0,put(format_names,0,"II thread version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_profiles.ktb"),8,0,put(format_names,0,"IITTITTT id version name command argc home usage_file usage_account")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/send_tickets.ktb"),13,0,put(format_names,0,"ITTIIIITTTITT id ticket workspace client window thread token route predecessor binding prompt body turn")); }
-    return issue;
+  proc format_scan(require_threads,check_changes) {
+    let issue=format_log(check_changes);
+    if issue!=0 { return issue; }
+    format_threads=0;
+    if put(format_suffix,0,".ktb")!=4 { return 2; }
+    # Paired sync passes a pinned /proc/self/fd directory path here.
+    try let fd=dir(path,dir_n,1) else { fail("Cannot open workspace directory."); }
+    let result=format_directory(fd);
+    close(fd);
+    if result==0 && require_threads==1 && format_threads==0 {
+      fail("No thread table found. Choose an existing P3 Code workspace.");
+    }
+    return result;
   }
 
-  proc format_tables(required) {
-    let issue=format_scan(required);
+  proc format_assert(issue) {
     if issue==1 { fail("This workspace uses a newer format. Update P3 Code before opening it."); }
     if issue!=0 { fail("Incompatible workspace format. Check your P3 Code version before opening it."); }
     return 0;
   }
+
+  proc format_tables(required) { return format_assert(format_scan(required,1)); }
 
   # A fresh import has no lock. Check before creating one, then
   # inspect the stable headers after waiting for a concurrent writer.
@@ -764,6 +937,7 @@ task(1) {
   proc lock_store(writing,required) {
     if lock_present()==0 { format_tables(required); }
     if writing==1 { lock_exclusive(); } else { lock_shared(); }
+    format_retain=1;
     return format_tables(required);
   }
 
@@ -812,6 +986,24 @@ task(1) {
     return log_append(start,arena_used-start);
   }
 
+  # Low-level tools can explicitly declare extra tables by name.
+  # The application never interprets unregistered names. A declaration
+  # cannot replace a built-in schema, or refer to a missing file.
+  proc raw_tables(index) {
+    format_registry();
+    var i=index;
+    while i<argc() {
+      try let n=arg(i,format_key) else { fail("Invalid extra table name."); }
+      if format_identifier(n)==0 { fail("Invalid extra table name."); }
+      path[dir_n]=47;
+      copybytes(path,dir_n+1,format_key,0,n);
+      if format_file(put(path,dir_n+1+n,".ktb"))==0 { fail("Missing extra table."); }
+      format_register(n,0,0,0);
+      i=i+1;
+    }
+    return 0;
+  }
+
   # Append the transaction payload read from standard input.
   proc append_cmd() {
     let start=arena_used+12;
@@ -819,7 +1011,10 @@ task(1) {
     let n=slurp(0);
     if n<1 { fail("ktl: invalid transaction"); }
     begin_write();
-    return log_append(start,n);
+    let first=ops_used;
+    tx_frame(start,n,1);
+    if format_changes(first)!=0 { fail("Incompatible transaction for this workspace."); }
+    return publish_frame(start,n);
   }
 
   # ---- Output in Kern table syntax ----
@@ -4607,9 +4802,9 @@ task(1) {
     if is(want,c,"threads") && argc()==3 { cmd=1; }
     if is(want,c,"messages") && argc()==4 { cmd=2; }
     if is(want,c,"find") && argc()==4 { cmd=3; }
-    if is(want,c,"table") && argc()==5 { cmd=4; }
+    if is(want,c,"table") && argc()>=5 { raw_tables(5); cmd=4; }
     if is(want,c,"dump") && argc()==4 { cmd=5; }
-    if is(want,c,"append") && argc()==3 { cmd=6; }
+    if is(want,c,"append") { raw_tables(3); cmd=6; }
     if is(want,c,"begin") && (argc()==4 || argc()==5) { return begin_turn(number_arg(3)); }
     if is(want,c,"finish-receipt") && argc()==7 { return end_turn(number_arg(3),2); }
     if is(want,c,"finish") && argc()==7 { return end_turn(number_arg(3),0); }

@@ -1,12 +1,16 @@
 """Valid KTB1 images with columns the installed client understands or must refuse."""
+from binascii import crc32
 from contextlib import closing
+from struct import pack
 from pathlib import Path
 import sqlite3
 
+from forms.log import Delete, Put, record
 from forms.storage import decode, encode
 from forms.table import Table
 
 OPTIONAL = {
+    "retry_receipts": "thread provider tip receipt",
     "provider_args": "id value",
     "provider_choices": "thread version",
     "provider_profiles": "id version name command argc home usage_file usage_account",
@@ -34,9 +38,10 @@ def swapped(raw):
     return encode(Table((b, a, *others), table.rows))
 
 
-# Only these four schemas are native to Slop. The masks follow the
-# profile, assignment and ticket writers, with bit zero for column one.
-INTEGER_MASKS = {"provider_args": 1, "provider_choices": 3, "provider_profiles": 19, "send_tickets": 1145}
+# Only these five schemas are native to Slop. The masks follow the
+# profile, assignment, retry and ticket writers, with bit zero for column one.
+INTEGER_MASKS = {"retry_receipts": 5, "provider_args": 1, "provider_choices": 3,
+                 "provider_profiles": 19, "send_tickets": 1145}
 VALUES = {"INTEGER": 1, "TEXT": "x", "BLOB": b"x", "REAL": 0.5}
 
 
@@ -63,6 +68,41 @@ def typed_tables():
             fields = {"rowid": "INTEGER", **fields}
         assert tuple(fields) == columns, name
         yield name, fields
+
+
+def future_files(db):
+    # "threaxs" and "threads" share length, first and last bytes.
+    # A name lookup must also compare the bytes between them.
+    for name in ("a", "future_jobs", "threaxs", "x" * 64):
+        yield db / (name + ".ktb"), encode(Table(("id", "phase"), ((1, "ready"),)))
+    path = db / "log.ktl"
+    prefix = path.read_bytes() if path.exists() else b"KTL1"
+    for op in (Put("future_jobs", 1, (1, "ready")), Delete("threaxs", (1,)),
+               Put("reply_usage", 1, (3, "x")), Delete("messages", (1, 2)),
+               Put("reply_usage", 1, (1, 1, "model", "codex", 100, 4, 3, 2, 1, 0, "1.25"))):
+        yield path, prefix + record([op])
+    # Preserve complete checksum-valid frames even if a future codec adds
+    # a cell tag. Check the last record and a record before a readable one.
+    payload = record([Put("prompts", 1, (1, "ready"))])[12:]
+    assert payload.endswith(b"\x02\x05ready")
+    data = payload[:-7] + b"\x08\x05ready"
+    header = pack("<II", len(data), crc32(data))
+    changed = prefix + header + pack("<I", crc32(header)) + data
+    yield path, changed
+    yield path, changed + record([Delete("prompts", (1,))])
+
+
+def changes():
+    # Derive keys independently from SQLite's WITHOUT ROWID declarations.
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.executescript((Path(__file__).resolve().parents[2] / "src/schema.sql").read_text())
+        keys = {name: conn.execute("SELECT count(*) FROM pragma_table_info(?) WHERE pk>0",
+                                  (name,)).fetchone()[0]
+                for name, in conn.execute("SELECT name FROM pragma_table_list WHERE wr=1")}
+    for name, fields in typed_tables():
+        values = tuple(VALUES[kind] for kind in fields.values())
+        width = keys.get(name, 1)
+        yield Put(name, width, values), Delete(name, values[:width])
 
 
 def wrong_last(raw, fields):

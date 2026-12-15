@@ -26,11 +26,15 @@ the status. No unit or schedule is installed by this command.
 
 * The [shared reader](../store/store.kn) checks the four-byte
   change log version and the version, width, names and encoded types of each
-  present table in the 87 imported and four optional schemas. A first
+  present table in the 87 imported and five optional schemas. A first
   torn prefix of KTL1 is left to the log recovery logic. The build checks
   names against [the imported list](../projects/schemas.kn). Renaming,
   reordering or changing the type of a column stops exchange with status
-  78 before either workspace is changed.
+  78 before either workspace is changed. A new table in the
+  [workspace namespace](../store/README.md#opening-an-existing-workspace)
+  also stops a full scan. Committed changes to unknown tables, changes
+  to key length, width or type and complete checksum-valid frames with
+  unreadable payloads stop exchange before either side can publish.
 * [Single-store commands](format.kn) check before creating a missing
   lock and again after locking. Read-only commands on directories
   without a thread table need only the three shared table headers and
@@ -47,7 +51,8 @@ the status. No unit or schedule is installed by this command.
   and layout failures found only during row decoding. Check the
   diagnostic before retrying. Header checks cannot distinguish
   changes to empty or all-null column types, changes in meaning within
-  one type or unknown tables. Only decoded tables get full layout checks.
+  one type or unused files outside the table namespace. Only decoded
+  tables get full layout checks.
 
 ## Choosing projects
 
@@ -250,7 +255,7 @@ source kern/env.sh
 work=$(mktemp -d "$TMPDIR/p3-draft-times.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 mkdir "$work/base" "$work/new"
-bin/guard git archive bfb10a2dc6b556001c138f835490a5ecde1e6431 | tar -xf - -C "$work/base"
+bin/guard git archive c6e4cd46ab6ef8f5bc0f8d18dac25f617c6cf39f | tar -xf - -C "$work/base"
 bin/guard python3 -B "$work/base/kern/sync/build.py" "$work/earlier"
 bin/guard python3 -B kern/projects/build.py "$work/new/projects"
 bin/guard "$SLOP" build kern/store/store.kn --include "$SLOP_TREE" --files --io -o "$work/new/store"

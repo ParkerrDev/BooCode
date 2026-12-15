@@ -42,12 +42,12 @@ def damaged(work):
     # The later valid put must not hide an invalid change.
     valid = Put("prompts", 1, (1, "valid"))
     for bad, reason in (
-        (Delete("unknown", (1,)), b"unsupported table"),
+        (Delete("unknown", (1,)), b"Incompatible workspace format"),
         (Delete("projects", (1,)), b"unsupported table"),
-        (Delete("prompts", ("unexpected",)), b"unexpected change type"),
-        (Put("prompts", 2, (1, "wide")), b"change dimensions"),
-        (Put("prompts", 1, (1,)), b"change dimensions"),
-        (Put("prompts", 1, (1, b"raw")), b"unexpected change type"),
+        (Delete("prompts", ("unexpected",)), b"Incompatible workspace format"),
+        (Put("prompts", 2, (1, "wide")), b"Incompatible workspace format"),
+        (Put("prompts", 1, (1,)), b"Incompatible workspace format"),
+        (Put("prompts", 1, (1, b"raw")), b"Incompatible workspace format"),
         (Put("prompts", 1, (1, None)), b"unexpected null"),
     ):
         path.write_bytes(LOG + record([bad, valid]))

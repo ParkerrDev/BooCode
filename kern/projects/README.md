@@ -4,10 +4,10 @@ Build with `source kern/env.sh` and `bin/guard python3 -B kern/projects/build.py
 
 ## Native commands
 
-* `projects DIR check-format` checks the change log and up to 91 known
+* `projects DIR check-format` checks the change log and up to 92 known
   table headers before opening a workspace. The 87 imported tables and
-  four optional native tables (profiles, arguments, assignments and
-  delivery tickets) share this check. Exit 0 has no output.
+  five optional native tables (profiles, arguments, assignments,
+  retry receipts and delivery tickets) share this check. Exit 0 has no output.
   Exit 2 reports one reason. The check takes a shared lock when one
   exists. It creates no files, even for an imported store with no lock.
   It requires a thread table, allows absent optional tables and accepts
@@ -16,8 +16,9 @@ Build with `source kern/env.sh` and `bin/guard python3 -B kern/projects/build.py
   types of each known table. A renamed, reordered or retyped column
   prevents opening even if the count stays the same. Newer numbered
   versions require an update. Columns with no non-null values carry no
-  type. Unknown tables and changes in meaning within one type also
-  remain outside this check. Readers verify rows and checksums on load.
+  type. A new table in the [workspace namespace](../store/README.md#opening-an-existing-workspace)
+  or an incompatible committed change also stops startup. A change of
+  meaning within one type can pass. Readers verify rows and checksums on load.
 
   The [shared header reader](../store/store.kn) also runs for `create`, `open`,
   `plan-open`, `save-open` and `roots`. It runs before creating a missing

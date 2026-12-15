@@ -34,44 +34,68 @@ by hand can make incompatible records appear readable.
 The same checks protect the store inside the picker, branch, statistics,
 rewind and delivery helpers. The [project build](../projects/build.py)
 and [store tests](format_test.py) check the ordered names and encoded
-types against 87 imported and four optional schemas. Sparse commands can read a
-subset. Opening a project, starting a watcher on a new thread and opening
+types against 87 imported and five optional schemas. These include
+`retry_receipts` for file retries. Sparse commands can read a subset. Opening a project, starting a watcher on a new thread and opening
 the terminal require a thread table. [Draft sync](../sync/README.md#workspace-compatibility)
 has its own exit status and rules for partial exports.
 
 KTB1 places each name and type tag before its values. The reader walks
 lengths, presence bits and tags in 4 KiB pages, skips long literals by
-file offset and stops after the final tag. It checks all 420 columns
+file offset and stops after the final tag. It checks all 424 columns
 without decoding text, constructing rows or using the store arena.
 For example, changing `reply_usage.cost_micros` from integers to text
 blocks even an unrelated pane save until a compatible copy is restored.
 
-Each string in `format_scan` starts with one letter per column. I accepts
+Each signature in `format_registry` starts with one letter per column. I accepts
 plain, fixed-width, delta and run-encoded integers. T accepts text, B
 binary data and R real numbers. The nullable flag does not change the
 type. The [test fixtures](schema_cases.py) derive the expected types from
 [the application schema](../../src/schema.sql) in memory, plus the row IDs
-added by the importer and the four native tables. The shipped reader
+added by the importer and the five native tables. The shipped reader
 uses only Slop.
 
-A column with no values or only nulls has no encoded type. The check
-cannot detect a change to its declaration, a new table, a change in
-meaning within one type or an incompatible value confined to the log.
-Normal decoders still check rows and checksums on demand. Cooperating
-writers must share the lock and keep the workspace directory stable.
+Opening also checks the directory for new tables. The table namespace
+is a lowercase ASCII letter followed by zero to 63 lowercase letters,
+digits or underscores, then `.ktb`. A new name in that namespace stops
+the application even when no change to the table has been logged. The
+scan accepts up to 4,096 directory reads of 8 KiB including the final
+read. Staging files and sync checkpoints have separate naming rules.
+
+Every committed KTL1 put and delete must refer to a known table, including
+changes later overwritten or deleted. The reader checks key length, put
+width and the kind of every non-null cell, including each delete key.
+A complete frame with valid checksums but an unreadable payload stops
+the operation even at the end of the log. A partial append still follows
+Slop's torn-write recovery rules. Under the workspace lock the store
+keeps the validated changes for replay. It decodes each valid frame once.
+
+The low-level `table NAME KEYS [EXTRA ...]` and `append [EXTRA ...]`
+commands let a caller declare additional existing tables for a single
+operation. For example, `store DIR table notes 1 notes links` inspects
+a separate store with two extra tables named `notes` and `links`.
+List all extras each time. A missing, repeated or built-in name is
+refused. The caller supplies the schema for such data and assumes
+responsibility for the raw payload. A declaration never changes the
+application's accepted schemas. Keep experiments in disposable copies.
+
+An empty or entirely null column has no encoded type. A change of
+meaning within a type, or a change to a constraint alone, can remain
+invisible. Readers still verify checksums and rows on demand. Writers
+must share the lock and keep the workspace directory stable.
 
 To measure the cost of checking headers, run from the private repository
 root with the compiler environment configured. Use the same compiler
 for both builds. The [measurement](measure_format.py) times fresh
 processes, alternates execution order and verifies every reply and
 saved file on independent copies of the same synthetic workspace.
-The save includes durable publication. Verification happens outside
+The logged layout case adds 16,000 changes in 160 complete transactions
+on a table outside the pane query. The save includes durable publication. Verification happens outside
 the timed interval.
 
 ```sh
 source kern/env.sh
 work=$(mktemp -d /var/tmp/p3-format.XXXXXXXX)
-git show 4e403a9:kern/store/store.kn > "$work/earlier.kn"
+git show c6e4cd4:kern/store/store.kn > "$work/earlier.kn"
 bin/guard "$SLOP" build "$work/earlier.kn" --io --files --include "$SLOP_TREE" -o "$work/earlier"
 bin/guard "$SLOP" build kern/store/store.kn --io --files --include "$SLOP_TREE" -o "$work/current"
 bin/guard python3 -B kern/store/measure_format.py "$work" "$work/earlier" "$work/current"

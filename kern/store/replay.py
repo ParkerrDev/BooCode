@@ -31,6 +31,7 @@ from forms.table import Table  # noqa: E402
 
 KEYS = {"threads": 1, "messages": 1, "message_versions": 1, "attachments": 1,
         "context_versions": 1, "pairs": 2, "blobs": 1}
+EXTRA = ("pairs", "blobs")
 failures = []
 
 
@@ -113,7 +114,7 @@ def run(store, *args, data=None):
 def compare(name, store, tables, transactions, touched):
     final = apply(tables, transactions, {n: KEYS[n] for n in tables})
     for table in touched:
-        r = run(store, "table", table, str(KEYS[table]))
+        r = run(store, "table", table, str(KEYS[table]), *EXTRA)
         if r.returncode != 0:
             failures.append(f"{name} {table}: exit {r.returncode} {r.stderr.decode()}")
             return
@@ -153,10 +154,25 @@ def main():
             if len(failures) > 5:
                 break
         damaged(store, tables, log_path)
+        writer(store, tables, log_path)
+        log_path.unlink()
+        for command in (("threads",), ("table", "threads", "1"), ("append",), ("append", "pairs")):
+            result = subprocess.run([STORE, store, *command], input=payload((Delete("threads", (1,)),)),
+                                    capture_output=True, timeout=5)
+            assert result.returncode == 2 and b"Incompatible workspace" in result.stderr
+            assert not result.stdout and not log_path.exists()
+        for name in ("threads", "pairs", "missing", "../blobs", "x"*65):
+            result = subprocess.run([STORE, store, "append", *EXTRA, name],
+                                    input=payload((Delete("threads", (1,)),)), capture_output=True, timeout=5)
+            assert result.returncode == 2 and not result.stdout and not log_path.exists()
+        assert run(store, "table", "pairs", "2", *EXTRA).stdout.decode() == render(extra["pairs"])
+        for name in EXTRA:
+            path = Path(store, name + ".ktb")
+            assert path.read_bytes() == encode(extra[name])
+            path.unlink()
         unchanged(store, log_path)
         answers(store, tables, log_path)
         readers_wait(store)
-        writer(store, tables, log_path)
     for f in failures:
         print("FAIL", f)
     print(f"replay: {len(failures)} failures")
@@ -170,7 +186,7 @@ def damaged(store, tables, log_path):
         data = bytearray(MAGIC + first + second)
         data[at] ^= 0x10
         log_path.write_bytes(bytes(data))
-        r = run(store, "table", "threads", "1")
+        r = run(store, "table", "threads", "1", *EXTRA)
         if r.returncode == 0 or b"damaged record before committed data" not in r.stderr:
             failures.append(f"damage at {at} was not refused")
     for bad in (b"KTB1", b"XX", b"KTL2" + first):
@@ -184,8 +200,9 @@ def damaged(store, tables, log_path):
                        Delete("pairs", (1,))):
         log_path.write_bytes(MAGIC + record((bad_change,)))
         table = bad_change.table
-        r = run(store, "table", table, str(KEYS[table]))
-        if r.returncode == 0 or b"ktl: change does not match" not in r.stderr:
+        r = run(store, "table", table, str(KEYS[table]), *EXTRA)
+        reason = b"ktl: change does not match" if table in EXTRA else b"Incompatible workspace format"
+        if r.returncode != 2 or r.stdout or reason not in r.stderr:
             failures.append(f"mismatched change {bad_change!r} was not refused: {r.stderr!r}")
 
 
@@ -271,7 +288,7 @@ def writer(store, tables, log_path):
         if i % 5 == 3:
             with open(log_path, "ab") as f:
                 f.write(rng.choice([bytes(7), record(transaction)[:-2], b"\0" * 30]))
-        r = run(store, "append", data=payload(transaction))
+        r = run(store, "append", *EXTRA, data=payload(transaction))
         if r.returncode != 0:
             failures.append(f"append {i}: {r.stderr.decode()}")
             return
@@ -282,18 +299,18 @@ def writer(store, tables, log_path):
     compare("appended", store, tables, done, sorted(KEYS))
     before = log_path.read_bytes()
     for bad in (b"", b"\x01\x09", payload((Put("threads", 1, (1,)),))[:-1]):
-        r = run(store, "append", data=bad)
+        r = run(store, "append", *EXTRA, data=bad)
         if r.returncode == 0 or b"invalid transaction" not in r.stderr:
             failures.append(f"bad payload {bad!r} was accepted")
     damaged_log = bytearray(before)
     damaged_log[10] ^= 1
     log_path.write_bytes(bytes(damaged_log))
-    r = run(store, "append", data=payload((Delete("threads", (1,)),)))
+    r = run(store, "append", *EXTRA, data=payload((Delete("threads", (1,)),)))
     if r.returncode == 0 or log_path.read_bytes() != bytes(damaged_log):
         failures.append("append after damage was not refused")
     log_path.unlink()
     one = payload((Put("message_versions", 1, (999999, 1)),))
-    procs = [subprocess.Popen([STORE, store, "append"], stdin=subprocess.PIPE,
+    procs = [subprocess.Popen([STORE, store, "append", *EXTRA], stdin=subprocess.PIPE,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for _ in range(8)]
     for p in procs:
         p.stdin.write(one)

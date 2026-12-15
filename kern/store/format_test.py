@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.environ["KERN_TREE"])
-from schema_cases import OPTIONAL, VALUES, optional, renamed, retyped, swapped, typed_tables
+from schema_cases import OPTIONAL, VALUES, changes, future_files, optional, renamed, retyped, swapped, typed_tables
+from forms.log import Delete, Put, record
 from forms.storage import decode, encode
 from forms.table import Table
 
@@ -67,8 +68,8 @@ def standalone(store, db):
     print(f"format: {len(commands)*10+2} refused commands with no data, identity or lock changes")
 
 
-def racing_upgrade(store, db, header, diagnostic):
-    path = db / "provider_choices.ktb"
+def racing_upgrade(store, db, header, diagnostic, name="provider_choices.ktb"):
+    path = db / name
     with (db / "lock").open("rb") as lock:
         for command in ("workspace-id", "threads", "compact", "save-layout 2"):
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -92,10 +93,12 @@ def upgrades(store, db):
     racing_upgrade(store, db, b"KTB2\x02", NEWER)
     racing_upgrade(store, db, renamed(optional("provider_choices")), INCOMPATIBLE)
     racing_upgrade(store, db, retyped(optional("provider_choices")), INCOMPATIBLE)
+    racing_upgrade(store, db, optional("provider_choices"), INCOMPATIBLE, "future_choices.ktb")
+    racing_upgrade(store, db, b"KTL1" + record([Delete("future_jobs", (3,))]), INCOMPATIBLE, "log.ktl")
     # A compatible open requires no restart, repair or stale format cache.
     result = subprocess.run([store, db, "workspace-id"], capture_output=True, timeout=5, check=True)
     assert result.stdout == (db / "sync-id").read_bytes().hex().encode() + b"\n"
-    print("format: twelve upgrades while waiting for the lock and subsequent compatible open passed")
+    print("format: twenty upgrades while waiting for the lock and subsequent compatible open passed")
 
 
 def all_columns(store, db):
@@ -117,7 +120,7 @@ def all_columns(store, db):
             path.unlink()
         else:
             path.write_bytes(original)
-    print(f"format: all {count} individual equal-length field substitutions across 91 tables refused")
+    print(f"format: all {count} individual equal-length field substitutions across 92 tables refused")
 
 
 def changed_types(store, db):
@@ -143,7 +146,7 @@ def changed_types(store, db):
             path.unlink()
         else:
             path.write_bytes(original)
-    assert total == 3*420
+    assert total == 3*424
     print(f"format: {total} wrong kinds across every column, including mixed nulls, refused")
 
 
@@ -226,6 +229,53 @@ def usage_migration(store, db):
     print(f"format: {len(rows)} Rust usage rows, text costs refused and integer costs reopened")
 
 
+def admission(store, db):
+    commands = ("workspace-id", "threads", "save-layout 2", "compact", "append", "table messages 1")
+    for existing in (False, True):
+        if existing:
+            (db / "lock").touch(mode=0o600)
+        for i, (path, data) in enumerate(future_files(db), start=1):
+            path.write_bytes(data)
+            for command in commands:
+                refused(store, db, command, b"payload", INCOMPATIBLE)
+            path.unlink()
+    print(f"format: {2*i*len(commands)} added table and log-only upgrades, no file changes")
+    log = db / "log.ktl"
+    good = list(changes())
+    compatible = b"KTL1" + record([op for pair in good for op in pair])
+
+    def accepted(data):
+        log.write_bytes(data)
+        before = image(db)
+        result = subprocess.run([store, db, "table", "panes", "1"], capture_output=True, timeout=5)
+        assert result.returncode == 0 and not result.stderr and result.stdout, result
+        assert image(db) == before
+
+    accepted(compatible)
+    invalid = []
+    for put, delete in good:
+        name, row = put.table, put.row
+        invalid.extend((Put(name, put.key, row + (None,)), Delete(name, (*delete.key, 2))))
+        for j, value in enumerate(row):
+            bad = "wrong" if type(value) is int else 42
+            invalid.append(Put(name, put.key, (*row[:j], bad, *row[j+1:])))
+        invalid.append(Delete(name, ("bad" if type(row[0]) is int else 42, *delete.key[1:])))
+    for op in invalid:
+        # Later compatible changes cannot make an incompatible record safe.
+        log.write_bytes(b"KTL1" + record([op]) + compatible[4:])
+        refused(store, db, "workspace-id", reason=INCOMPATIBLE)
+    tail = record([Put("future_jobs", 1, (1, "pending"))])
+    for size in range(len(tail)):
+        accepted(compatible + tail[:size])
+    log.write_bytes(compatible + tail)
+    refused(store, db, "save-layout 2", reason=INCOMPATIBLE)
+    log.unlink()
+    print(f"format: {len(good)} log schemas, {len(invalid)} incompatible changes and {len(tail)} torn prefixes")
+    for op in (invalid[0], Delete("future_jobs", (1,))):
+        refused(store, db, "append", record([op])[12:], b"Incompatible transaction for this workspace.\n")
+    (db / "lock").unlink()
+
+
 def mixed_pages(store, db):
     # Mix inline strings and references of one and several bytes.
     # Fresh values near the page edge exercise the optimized loop.
@@ -275,6 +325,7 @@ def main():
         if target.is_dir():
             composed(target, db)
         else:
+            admission(target, db)
             all_columns(target, db)
             changed_types(target, db)
             invalid_spans(target, db)

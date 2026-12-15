@@ -19,6 +19,7 @@ def header_source():
     if len(rows) != 87 or schemas.count("init_schema(") != len(rows):
         raise ValueError("Review the imported workspace schemas")
     rows.extend([
+        ("retry_receipts", "thread provider tip receipt"),
         ("provider_args", "id value"),
         ("provider_choices", "thread version"),
         ("provider_profiles", "id version name command argc home usage_file usage_account"),
@@ -27,21 +28,21 @@ def header_source():
     if len(dict(rows)) != len(rows) or "threads" not in dict(rows):
         raise ValueError("Expected unique table names and one thread table")
     source = STORE.read_text()
-    headers = source[source.index("  # Opening a workspace"):source.index("  proc format_tables(")]
-    checks = headers.split("    var issue=format_log();\n", 1)[1].split("    return issue;", 1)[0]
-    for (name, columns), check in zip(rows, checks.splitlines(), strict=True):
+    headers = source[source.index("  # Opening a workspace"):source.index("  proc format_assert(")]
+    checks = [line for line in headers.splitlines() if line.startswith("    format_register(put(")]
+    for (name, columns), check in zip(sorted(rows), sorted(checks), strict=True):
         width = len(columns.split())
-        required = "require_threads" if name == "threads" else "0"
-        start = f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),{width},{required},put(format_names,0,"'
-        end = f' {columns}")); }}'
+        keys = 2 if name in ("preference_receipts", "t3_unsupported") else 1
+        start = f'    format_register(put(format_key,0,"{name}"),{width},{keys},put(format_names,0,"'
+        end = f' {columns}"));'
         if not re.fullmatch(re.escape(start) + rf"[ITBR]{{{width}}}" + re.escape(end), check):
-            raise ValueError(f"Update format_scan in store.kn for {name}")
+            raise ValueError(f"Update format_registry in store.kn for {name}")
     return headers
 
 
 def format_source():
     source = STORE.read_text()
-    version = source[source.index("  proc format_tables("):source.index("  # A fresh import")]
+    version = source[source.index("  proc format_assert("):source.index("  # A fresh import")]
     return header_source() + version + (HERE / "format.kn").read_text()
 
 

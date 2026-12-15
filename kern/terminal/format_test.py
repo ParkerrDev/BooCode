@@ -14,7 +14,8 @@ from editor_test import RELOAD, saved, terminal
 from providers_test import competing_writer, setup_cli
 from pty_test import LEAVE, read_until, window
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from schema_cases import OPTIONAL, optional, renamed, retyped, typed_tables, wrong_last
+from forms.log import Delete, MAGIC, record
+from schema_cases import OPTIONAL, future_files, optional, renamed, retyped, typed_tables, wrong_last
 
 FUTURE = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
 
@@ -70,7 +71,7 @@ def headers(root):
     log.unlink()
     (db / "threads.ktb").unlink()
     native(db, b"No thread table")
-    print("opening: 91 newer tables, 91 changed widths, 91 renamed columns, 91 changed types, log prefixes, FIFO and missing threads")
+    print("opening: 92 newer tables, 92 changed widths, 92 renamed columns, 92 changed types, log prefixes, FIFO and missing threads")
 
 
 def refused(args, reason=FUTURE):
@@ -100,6 +101,14 @@ def modes(root):
             path.unlink()
         else:
             path.write_bytes(old)
+    for path, data in future_files(store):
+        assert not path.exists()
+        path.write_bytes(data)
+        before = contents(store)
+        for command in args:
+            refused(command, b"Incompatible workspace format. Check your P3 Code version before opening it.\n")
+            assert contents(store) == before and not private.exists()
+        path.unlink()
     usage = store / "reply_usage.ktb"
     usage.write_bytes(retyped(usage.read_bytes()))
     before = contents(store)
@@ -108,6 +117,21 @@ def modes(root):
         assert contents(store) == before and not private.exists()
     assert not child.with_suffix(".ran").exists()
     print("opening: viewer, editor and configured delivery stopped before PTY, identity and private slot")
+
+
+def long_reload(root):
+    # Two copies would exceed the 262,144 decoded change limit.
+    store = synthetic(root, "long-history")
+    log = store / "log.ktl"
+    log.write_bytes(MAGIC + record([Delete("analysis_cache", (1,))]*2048)*65)
+    (store / "lock").touch(mode=0o600)
+    before = contents(store)
+    with window(d.CLI, store) as w:
+        w.screen()
+        w.screen(RELOAD, marker=b"Reloaded")
+        w.finish(0, QUIT)
+    assert contents(store) == before
+    print("opening: 133120 committed changes on first load and refresh without a second decoded image")
 
 
 def recheck(root):
@@ -275,6 +299,7 @@ if __name__ == "__main__":
     setup_cli(root)
     headers(root)
     modes(root)
+    long_reload(root)
     recheck(root)
     no_helpers(root)
     first_editors(root)

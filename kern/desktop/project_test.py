@@ -261,18 +261,26 @@ def incompatible_workspace(root):
     modes = (["--store", folder], ["--workspace", folder, "--recovery", private, "--slot", "1"],
              ["--workspace", folder, "--diagnose-report", "1"])
     newer = b"This workspace uses a newer format. Update P3 Code before opening it."
-    for name, prefix in (("log.ktl", b"KTL2"), ("reply_usage.ktb", b"KTB2")):
-        path = folder / name
-        path.write_bytes(prefix + (path.read_bytes()[4:] if path.exists() else b""))
+    incompatible = b"Incompatible workspace format. Check your P3 Code version before opening it."
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
+    from schema_cases import future_files
+    changes = list(future_files(folder))
+    for path, data, reason in ((folder / "log.ktl", b"KTL2", newer),
+                               (folder / "reply_usage.ktb", b"KTB2", newer),
+                               (*changes[0], incompatible), (*changes[-1], incompatible)):
+        previous = path.read_bytes() if path.exists() else None
+        path.write_bytes(data)
         original = {p.name: p.read_bytes() for p in folder.iterdir()}
         for args in modes:
             result = subprocess.run([sys.executable, "-B", host, *args], input=b"", capture_output=True,
                                     timeout=6, env=env)
             assert result.returncode == 2 and not result.stdout, result
-            assert len(result.stderr.splitlines()) == 1 and newer in result.stderr, result
+            assert len(result.stderr.splitlines()) == 1 and reason in result.stderr, result
             assert not private.exists() and original == {p.name: p.read_bytes() for p in folder.iterdir()}
-        if name == "log.ktl":
+        if previous is None:
             path.unlink()
+        else:
+            path.write_bytes(previous)
     print("projects: incompatible workspace stopped before recovery, diagnosis and window creation")
 
 

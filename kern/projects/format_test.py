@@ -7,7 +7,7 @@ from pathlib import Path
 
 from test import OPEN, PROJECTS, WORK, fixture, packet
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from schema_cases import OPTIONAL, VALUES, optional, renamed, spans, swapped, typed_tables, wrong_last
+from schema_cases import OPTIONAL, VALUES, future_files, optional, renamed, spans, swapped, typed_tables, wrong_last
 from forms.storage import encode
 from forms.table import Table
 
@@ -70,7 +70,7 @@ def typed(root):
         path.write_bytes(wrong_last(original, fields))
         run(root, b"Incompatible")
         path.write_bytes(original)
-    print("format: 91 schemas with typed, mixed and untyped columns accepted, 91 changed final types refused")
+    print("format: 92 schemas with typed, mixed and untyped columns accepted, 92 changed final types refused")
 
 
 def main():
@@ -81,6 +81,10 @@ def main():
     lock = db / "lock"
     assert not lock.exists()
     run(db)
+    for path, changed in future_files(db):
+        path.write_bytes(changed)
+        run(db, b"Incompatible")
+        path.unlink()
     tables = sorted(db.glob("*.ktb"))
     assert len(tables) == 87
     for path in tables:
@@ -119,7 +123,7 @@ def main():
             path.unlink()
         else:
             path.write_bytes(original)
-    print(f"format: 91 renamed columns, {i} encoded spans including page splits and reordered columns")
+    print(f"format: 92 renamed columns, {i} encoded spans including page splits and reordered columns")
     for length in range(5):
         log.write_bytes(b"KTL1"[:length])
         run(db)
@@ -152,7 +156,7 @@ def main():
     empty = WORK / "empty-format"
     empty.mkdir()
     run(empty, b"No thread table")
-    print("format: 91 newer tables, 91 changed widths, log versions, writer lock and no side effects passed")
+    print("format: 92 newer tables, 92 changed widths, log versions, writer lock and no side effects passed")
 
 
 if __name__ == "__main__":

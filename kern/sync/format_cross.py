@@ -10,7 +10,7 @@ from build import source, procedure
 from cases import WORK, SYNC, call
 from compare import exports
 from format_test import NEWER, LAYOUT, bound_pair, replaced, tree
-from schema_cases import OPTIONAL, optional, renamed, spans, typed_tables, wrong_last
+from schema_cases import OPTIONAL, future_files, optional, renamed, spans, typed_tables, wrong_last
 from pair_test import SCOPE
 
 
@@ -19,21 +19,21 @@ def probe():
     # write, import or supervisor. Tests use only quiescent private copies.
     code = source()
     globals_ = """
-        format_names format_page format_fd format_used format_end format_left
+        format_names format_page format_fd format_used format_end format_left format_key format_keys format_specs format_dir format_suffix format_slots format_next format_lengths format_sizes format_widths format_pkeys format_counted format_threads format_retain format_loaded
         info incident_write_v incident_write_m dir_n out out_n query flags picks head
         log_start log_size log_valid draft_rows draft_links draft_slots pair_last
         peer_keys peer_ids peer_selected peer_order peer_count_keys peer_scope peer_at peer_end
     """
     methods = """
-        keyed read_up_to slurp log_load flush hex keyed_table side projects_table
+        keyed read_up_to slurp format_frames log_load flush hex keyed_table side projects_table
         column_kind typed_layout layout cell integer_at draft_key draft_find draft_index
         same_text check_log_tail char_size whitespace trimmed_start number_arg validate_prompt
         incident_write_rotate incident_write_mix incident_write_digest
         peer_take peer_u32 peer_add peer_catalog peer_manifest peer_select peer_match
         peer_key peer_field peer_export format_file format_fill format_byte format_count
         format_integer format_jump format_skip format_present format_strings format_kind format_values format_columns
-        format_layout format_header format_table format_log
-        format_scan sync_refuse sync_scan
+        format_layout format_header format_table
+        format_bucket format_lookup format_register format_registry format_identifier format_entry format_directory format_changes format_log format_scan sync_refuse sync_scan
     """
     # The read-only ARM64 target lacks seek. Drain the identical span with
     # bounded reads. All counts, tags and name comparisons stay native.
@@ -151,10 +151,13 @@ def check(tmp):
         with replaced(path, renamed(raw)):
             assert read() == LAYOUT
     print(f"schema scan: {i} encoded spans and last-column changes compared on both CPUs")
+    for target, data in future_files(db):
+        with replaced(target, data):
+            assert read() == LAYOUT
     with replaced(db / "log.ktl", b"KTL3"):
         assert read() == NEWER
     assert read() == reference
-    print("read-only x86-64 and ARM64: 30 exports, 365 incompatible headers, names or types and restored log matched")
+    print("read-only x86-64 and ARM64: 30 exports, 380 incompatible headers, names, types or changes and restored log matched")
 
 
 if __name__ == "__main__":

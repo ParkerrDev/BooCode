@@ -112,7 +112,7 @@ def invalid(work):
         ([Put("panes", 1, (1, 2))], b"repeated pane thread"),
         ([Put("panes", 1, (1, 9999))], b"unknown pane thread"),
         ([Put("panes", 1, (0, None))], b"unexpected null"),
-        ([Put("panes", 1, (0, "2"))], b"unexpected change type"),
+        ([Put("panes", 1, (0, "2"))], b"Incompatible workspace format"),
     ):
         path.write_bytes(MAGIC + record(changes))
         refused(store, reason)

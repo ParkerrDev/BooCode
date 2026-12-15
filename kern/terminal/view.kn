@@ -203,7 +203,8 @@
     }
     arena_used=0; cols_used=0; cells_used=0; tabs_used=0;
     ops_used=0; ocells_used=0;
-    log_load();
+    format_assert(log_load());
+    format_assert(format_changes(0));
     if picking==3 {
       catalog_log=arena_used;
       catalog_rows=catalog_table();
@@ -221,19 +222,16 @@
   # under the lock so racing first opens both use the winning identity.
   proc lock_view() {
     view_fd=-1;
-    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(1); }
+    if format_file(put(path,dir_n,"/lock"))==0 {
+      catalog_end=0;
+      arena_used=0; ops_used=0; ocells_used=0;
+      format_tables(1);
+    }
     if startup==2 && format_file(put(path,dir_n,"/sync-id"))==0 {
       lock_exclusive();
       start_writes=1;
     } else { lock_shared(); }
-    format_tables(1);
-    if startup==1 {
-      let n=put(query,0,"view");
-      query[n]=10;
-      write(1,query,0,n+1);
-      startup=0;
-    }
-    return 0;
+    return format_assert(format_scan(1,0));
   }
 
   # The host attaches a nonblocking slot worker only after receiving
@@ -266,6 +264,12 @@
   proc snapshot(initial) {
     lock_view();
     snapshot_prefix();
+    if startup==1 {
+      let n=put(query,0,"view");
+      query[n]=10;
+      write(1,query,0,n+1);
+      startup=0;
+    }
     thread_table=write_threads();
     if startup==2 { start_editor(); }
     messages=write_messages();

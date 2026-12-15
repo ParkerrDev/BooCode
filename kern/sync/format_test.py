@@ -12,7 +12,7 @@ from host_test import Host
 from pair_test import Pair, SCOPE, TEXT, save, versions, local
 from run_test import command
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from schema_cases import OPTIONAL, optional, renamed, retyped, typed_tables, wrong_last
+from schema_cases import OPTIONAL, future_files, optional, renamed, retyped, typed_tables, wrong_last
 
 NEWER = b"This workspace uses a newer format. Update P3 Code before syncing drafts.\n"
 LAYOUT = b"Incompatible workspace format. Check your P3 Code version before syncing drafts.\n"
@@ -108,6 +108,10 @@ def workspaces(h):
     roots = p.a, p.b, h.root
     exchange = h.command(h.args())
     for db in (p.a, p.b):
+        for target, changed in future_files(db):
+            with replaced(target, changed):
+                refuse(roots, exchange, reason=LAYOUT)
+                refuse(roots, [SYNC, db, "export", "0"], SCOPE, LAYOUT)
         paths = [f for f in db.glob("*.ktb") if not f.name.startswith("draft-peer-")]
         assert len(paths) == 87
         for f in paths:
@@ -140,7 +144,7 @@ def workspaces(h):
         os.mkfifo(bad, 0o600)
         refuse(roots, exchange, reason=b"Expected a regular workspace file.\n", status=2)
         bad.unlink()
-    print("formats: 91 future versions, 91 changed widths, 91 renamed columns, 91 changed types, KTL and FIFO on each side")
+    print("formats: 92 future versions, 92 changed widths, 92 renamed columns, 92 changed types, eleven additions or log changes, KTL and FIFO on each side")
 
 
 def evidence(h):
