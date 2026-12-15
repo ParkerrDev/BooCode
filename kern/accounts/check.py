@@ -59,7 +59,7 @@ def request(store, *args, data=b"", error=None):
         assert image(store) == before
     else:
         assert result.returncode == 0 and not result.stderr, result
-        if args[0] in ("add", "import", "update", "hide", "show"):
+        if args[0] in ("add", "import", "update", "hide", "show", "link-codex", "unlink-codex"):
             assert not result.stdout
             after = image(store)
             if after != before:

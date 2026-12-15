@@ -49,6 +49,9 @@ Rejections return status 2 and a diagnostic on stderr.
 | `add` | Append one definition from stdin |
 | `update NAME VERSION` | Replace one definition from stdin, preserving its name and visibility |
 | `hide NAME VERSION`, `show NAME VERSION` | Change picker availability without deleting history or configuration |
+| `codex-links` | All exact Codex profiles and their optional home paths |
+| `link-codex NAME VERSION` | Set one Codex home from a framed UTF-8 path on stdin |
+| `unlink-codex NAME VERSION` | Clear one Codex home without reading stdin |
 | `selection THREAD` | Inspect the saved provider and the effect of choosing another one |
 | `assign THREAD PROJECT VERSION PROVIDER PROFILE ACTION LAST REVISION NAME TARGET_VERSION COMMAND` | Save a provider default against the exact picker snapshot |
 
@@ -85,6 +88,63 @@ optional. Paths and the collector label are opaque metadata. No command
 opens those paths. Only supply nonsecret values, including arguments.
 There is no credential handling, discovery, sign-in, reset, usage lookup,
 notification file, UI binding or execution of custom commands here.
+
+## Codex home links
+
+`accounts DIR codex-links` takes no input and returns exactly one named
+Kern text table on stdout, including the header and closing brace even
+when there are no matches. For example, a hidden sixth profile can appear
+immediately after the first.
+
+```text
+table codex_links {
+id version name enabled home
+1 0 "Codex" 1 ~
+6 3 "Café 工作" 0 "/synthetic/雪 \"one\"\\two"
+}
+```
+
+Every line ends in LF. Cells have a single ASCII space between them.
+ID, version and enabled are decimal integers. Names and non-null homes
+are always double-quoted UTF-8 strings with the store's JSON escaping.
+Quote and backslash become `\"` and `\\`. Backspace, tab, LF, form feed and
+CR use `\b`, `\t`, `\n`, `\f` and `\r`. Other ASCII controls below 32 use
+lowercase `\u00xx`. Slashes and non-ASCII text remain literal. A bare
+`~` means unlinked. The table includes all 0 to 64 definitions whose
+command is exactly `codex`, including hidden rows (`enabled = 0`). IDs,
+versions and order match `list`. The ID is only a list position.
+
+* Pass the exact name and decimal version from that row as separate
+  arguments. For `link-codex`, write one little-endian u32 byte count,
+  then exactly that many UTF-8 bytes, then close stdin. Add no terminator,
+  quoting or newline. The path must be absolute, 2 to 4095 bytes, with
+  components of 1 to 255 bytes. Root alone, repeated or trailing slashes,
+  `.` and `..` components, NUL, C0, DEL and C1 controls are rejected.
+  Whitespace within a component, case and Unicode spelling are preserved.
+* The caller obtains consent and supplies the authorized canonical path.
+  The command never resolves, opens or creates that path. It checks
+  every other exact Codex profile for a duplicate, including hidden ones.
+  As with Rust path equality it skips redundant separators and single
+  dots in legacy definitions. Only the caller can check symlinks, parent
+  traversal in legacy data, filesystem aliases and ownership.
+* `unlink-codex` clears the home without touching files. Either operation
+  refuses a home change if `usage_file` or `usage_account` is set. Changing
+  the home alone could associate an external reading with the wrong
+  profile. Review such settings separately. Both operations require the
+  current version even when unchanged. Setting the same unique home or
+  clearing an absent one is a successful no-op.
+* A change increments only that profile's version and writes the home
+  under the existing exclusive lock in one synced KTL1 frame. The first
+  write also materializes the implicit defaults. Arguments, visibility,
+  saved choices, threads and history stay intact. Launcher policy is
+  unchanged. A linked built-in no longer qualifies for the home-free
+  preset until safely unlinked. No cache, sign-in or usage read occurs.
+* Success is silent. On stale state or a lost reply, read `codex-links`
+  again before acting. The write checks the exact version, command and
+  bindings after replay. Invalid input and conflicts leave the log intact.
+  The dedicated link checks do not change the general profile import and
+  replacement formats. Existing ambiguous definitions can be inspected
+  and an eligible duplicate can be unlinked explicitly.
 
 ## Desktop picker contract
 
@@ -190,8 +250,8 @@ includes the native tests.
 [Picker tests](selection_test.py) compare 15 tables with the
 [frozen results](reference/selection.out) of an isolated
 [Rust example](../../examples/store_reference_selection.rs), with and
-without compaction after each call. Both Rust commands above cover both
-examples. Cases include a Unicode profile, hidden choices, restoring a
+without compaction after each call. Both Rust commands above also cover the
+linkage probe. Cases include a Unicode profile, hidden choices, restoring a
 built-in, a revised reply with a citation, an attached prompt, retargeting
 and returning to the sender. Additional checks cover missing and updated
 definitions, blocked execution, same-name resets, version exhaustion,
@@ -202,3 +262,15 @@ in a handoff compaction. Inspection skips attachment contents. A fork
 requires all copy tables and must fit the existing 16 MiB transaction
 and store memory limits. Desktop integration and custom execution remain
 outside this command.
+
+[Link tests](links_test.py) compare six [frozen snapshots](reference/links.out)
+and a stale update with a [disposable Rust probe](links_reference.rs).
+It uses `Store::configured`, `profiles` and `save_profile` with synthetic path
+strings. It checks the importer’s path equality rule without running
+discovery or reading homes. Versions, framing and selector safeguards
+are native checks. Additional cases cover zero and 64 matches, quotes,
+Unicode, legacy paths and duplicate repair, hidden rows, invalid frames
+and components, the 4095-byte boundary, version exhaustion, six torn
+prefixes, damaged data, compaction, unchanged history and two competing
+writer pairs with readers. Run both commands under [Offline use](#offline-use)
+to compare fresh Rust results and exercise the native implementation.

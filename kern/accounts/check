@@ -16,15 +16,16 @@ if [[ ${1:-} != --check-rust && ${1:-} != --refresh ]]; then
   python3 -B "$here/build.py" "$work/accounts"
   STORE_TMP="$work" python3 -B "$here/check.py" "$store" "$KERN_TREE" "$work/accounts"
   STORE_TMP="$work" python3 -B "$here/selection_test.py" "$store" "$KERN_TREE" "$work/accounts"
+  STORE_TMP="$work" python3 -B "$here/links_test.py" "$store" "$KERN_TREE" "$work/accounts"
   exit
 fi
 mkdir "$work/home" "$work/project"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
-bin/guard cargo build --locked --example store_reference_accounts --example store_reference_selection
+bin/guard cargo build --locked --offline --lib --example store_reference_accounts --example store_reference_selection
 for pair in accounts:profiles selection:selection; do
   name=${pair#*:}.out
-  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+  (cd "$work/project" && env -i HOME="$work/home" TMPDIR="$work" \
     "$CARGO_TARGET_DIR/debug/examples/store_reference_${pair%:*}") > "$work/$name"
   if [[ ${1:-} == --check-rust ]]; then
     cmp "$here/reference/$name" "$work/$name"
@@ -32,3 +33,12 @@ for pair in accounts:profiles selection:selection; do
     cp "$work/$name" "$here/reference/$name"
   fi
 done
+bin/guard bin/rustc-slot rustc --edition=2024 -Funsafe_code -Dwarnings "$here/links_reference.rs" \
+  -L "dependency=$CARGO_TARGET_DIR/debug/deps" --extern "omarchycode=$CARGO_TARGET_DIR/debug/libomarchycode.rlib" \
+  -o "$work/links_reference"
+(cd "$work/project" && env -i HOME="$work/home" TMPDIR="$work" "$work/links_reference") > "$work/links.out"
+if [[ ${1:-} == --check-rust ]]; then
+  cmp "$here/reference/links.out" "$work/links.out"
+else
+  cp "$work/links.out" "$here/reference/links.out"
+fi
