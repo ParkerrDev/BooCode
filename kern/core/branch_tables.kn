@@ -1,7 +1,9 @@
   # The host supplies side(n), loading and replaying a first-key table
   # named by want[0..n). Check the entire layout before copying rows.
   proc br_table(name_n,n,ints,blobs) {
-    let t=side(name_n);
+    var t= -1;
+    if blobs==64 && is(want,name_n,"attachments") { t=attachment_index(name_n,1); }
+    else { t=side(name_n); }
     var i=0;
     var c=0;
     while i<n {

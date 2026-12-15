@@ -226,6 +226,10 @@ layout QuoteSpan { start: i64, end: i64, present: u64 }
       c=c+1;
     }
     tx_integer(cl[a]);
+    let original=cv[a];
+    let start=arena_used;
+    attachment_fetch(a);
+    let hashes=arena_used;
     var at=0;
     while at<cl[a] {
       var n=cl[a]-at;
@@ -234,6 +238,11 @@ layout QuoteSpan { start: i64, end: i64, present: u64 }
       if send_digest(cv[a]+at,n)!=expected { fail("Invalid file digest."); }
       at=at+n;
     }
+    if hashes>start {
+      copybytes(arena,start,arena,hashes,arena_used-hashes);
+      arena_used=start+(arena_used-hashes);
+    }
+    cv[a]=original;
     return 0;
   }
 

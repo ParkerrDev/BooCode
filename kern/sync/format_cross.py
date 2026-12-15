@@ -59,8 +59,10 @@ def probe():
                   "profile_count"):
         line, = re.findall(rf"^  (?:words|var) {field}\b.*;$", store, re.M)
         parts.append(line)
+    parts.append(store[store.index("  buf blob_page["):store.index("  buf head[16]")])
     parts.append('  include "forms/native/log.kn"')
     parts.extend(procedure(code, name) for name in methods.split())
+    parts.append(store[store.index("  proc blob_slices("):store.index("  # A pinned descriptor")])
     # Check quiescent copies with the same native relationship code on
     # both CPUs. The cross target cannot acquire the production lock.
     parts.append(procedure(code, "find_key"))

@@ -104,6 +104,9 @@
     while r<tab_rows[t] {
       if integer_at(t,1,r)==msg {
         if arch_count==100 { return -1; }
+        let data_cell=cell(t,6,r);
+        if cl[data_cell]<0 || cl[data_cell]>16777216-total_ { return -1; }
+        attachment_fetch(data_cell);
         let k=arch_valid(t,r);
         if k==0 { return -1; }
         total_=total_+cl[cell(t,6,r)];

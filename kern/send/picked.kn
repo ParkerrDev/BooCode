@@ -116,7 +116,7 @@
 
   proc pick_attachments() {
     if pick_loaded==0 {
-      pick_shared=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+      pick_shared=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
       pick_loaded=1;
     }
     return 0;
@@ -263,7 +263,7 @@
   # A single reused source token blocks another launch, but cannot prove
   # that every selected byte survived in the accepted turn.
   proc pick_saved_message() {
-    let t=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    let t=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
     let first=cell(arch_table,2,0);
     var prompt=0;
     var i=0;
@@ -284,7 +284,11 @@
            same_text(cell(t,2,i),cell(arch_table,2,row))==0 ||
            same_text(cell(t,3,i),cell(arch_table,3,row))==0 ||
            same_text(cell(t,4,i),cell(arch_table,4,row))==0 ||
-           same_text(cell(t,6,i),cell(arch_table,6,row))==0 {
+           cl[cell(t,6,i)]!=cl[cell(arch_table,6,row)] {
+          fail("files: saved selection changed");
+        }
+        attachment_fetch(cell(t,6,i));
+        if same_text(cell(t,6,i),cell(arch_table,6,row))==0 {
           fail("files: saved selection changed");
         }
         row=row+1;

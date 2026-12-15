@@ -277,6 +277,61 @@ the attachment and issue tables during inspection. Leaving Saved
 tools reads a fresh conversation snapshot, so changes made in another
 window can appear when returning to the conversation.
 
+#### Reading large attachment histories
+
+The relationship audit, terminal, branch planner and retry paths
+can read an attachment table larger than the store's 160 MiB arena.
+For images from 1 MiB through 4,294,967,295 bytes with a binary content
+column, the reader retains the six metadata columns and any presence
+bitmap. It reads the binary dictionary in 64 KiB pages. The ordinary
+decoder still handles smaller images that fit and all-null columns.
+
+Before using a row, the reader checks the entire image, including
+the checksum, dictionary references and duplicate literals. An equal
+length and fingerprint trigger an exact comparison of the two spans.
+A negative content offset is a private in-memory reference to the
+original file. It never appears in a stored record. A reference in
+the dictionary shares its literal's file position. Replayed content
+in the log remains in memory.
+
+The audit closes its file after verification. A client that can select
+a file retains the open descriptor so a replacement at the same path
+cannot silently change its selection. Copying, retry and Rewind
+read the selected bytes from that descriptor, check the fingerprint
+and use the original content for transaction rows and review digests.
+Writers must honor the workspace lock and replace complete images.
+The short fingerprint checks consistency. It cannot authenticate data.
+
+Metadata, the log and pending transactions still need to fit in memory.
+The 16 MiB selection and transaction limits still apply. Raw dumps and
+compaction of a changed attachment table still use full images. A
+successful send does not imply that a large file history can be copied
+into one transaction.
+
+The [large file tests](../send/attachment_test.py) run in
+`bin/guard kern/send/check --rust`. The
+[measurement driver](../send/measure_attachments.py) compares checks
+and single-frame terminal sessions on the same synthetic workspaces.
+Run it on Linux from the project root with a published Slop checkout.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d "$TMPDIR/attachment.XXXXXXXX")
+mkdir "$work/earlier"
+git archive 195ffb1 | tar -xf - -C "$work/earlier"
+bin/guard cargo build --locked --offline --example store_import
+bin/guard python3 -B "$work/earlier/kern/terminal/build.py" "$work/base/terminal"
+bin/guard python3 -B kern/terminal/build.py "$work/current/terminal"
+export STORE_TMP="$work/current"
+driver=(python3 -B kern/send/measure_attachments.py "$STORE_TMP" "$SLOP_TREE"
+  "${CARGO_TARGET_DIR:-target}/debug/examples/store_import" "$work/base")
+for run in 1 2; do
+  bin/guard "${driver[@]}" > "$work/attachment-$run.kn"
+done
+bin/guard "${driver[@]}" --resident > "$work/resident.kn"
+```
+
 #### Measuring watched delivery
 
 Build the earlier checkout from a local archive and run both watchers

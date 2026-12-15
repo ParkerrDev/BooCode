@@ -15,6 +15,17 @@ task {
     return t;
   }
 
+  # The read-only planner always uses resident file bytes.
+  proc attachment_index(n,retain) {
+    if retain!=1 { fail("branch: expected file content"); }
+    return side(n);
+  }
+
+  proc attachment_fetch(a) {
+    if cv[a]<0 { fail("branch: expected resident file"); }
+    return 0;
+  }
+
   include "branch.kn"
 
   proc send_field(off,n) {

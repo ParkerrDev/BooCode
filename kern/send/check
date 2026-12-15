@@ -28,6 +28,8 @@ STORE_TMP="$bin" timeout 45s python3 -B "$here/opencode.py" "$bin" "$KERN_TREE"
 if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   cd "$here/../.."
   cargo build --locked --offline --example store_import
+  STORE_TMP="$bin" timeout 120s python3 -B "$here/attachment_test.py" "$bin" "$KERN_TREE" \
+    "${CARGO_TARGET_DIR:-target}/debug/examples/store_import"
   STORE_TMP="$bin" timeout 120s python3 -B "$here/history_test.py" "$bin" "$KERN_TREE" \
     "${CARGO_TARGET_DIR:-target}/debug/examples/store_import"
 fi

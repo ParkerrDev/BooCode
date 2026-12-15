@@ -3,7 +3,18 @@
 
   proc br_copy(t,c,r) {
     let a=br_cell(t,c,r);
-    return tx_cell(col_tag[tab_first[t]+c],cv[a],cl[a]);
+    let tag=col_tag[tab_first[t]+c];
+    if tag==6 && cl[a]>=0 && cv[a]<0 {
+      # Append the selected bytes directly inside this pending frame.
+      # The table must never retain a pointer into a cancelled preview.
+      let original=cv[a];
+      tx_byte(6);
+      tx_var(u64(cl[a]));
+      attachment_fetch(a);
+      cv[a]=original;
+      return 0;
+    }
+    return tx_cell(tag,cv[a],cl[a]);
   }
 
   proc br_suffix(t,start,r) {

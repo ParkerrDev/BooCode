@@ -26,7 +26,11 @@
        br_prompt_n!=prior_n || cmpbytes(arena,br_prompt,arena,off+n+old+provider,prior_n)!=0 {
       fail("The prompt changed. Review it again.");
     }
+    # File verification can fetch bytes after the last transaction
+    # row. Only the manifest hash and count belong to the retry proof.
+    let frame_end=arena_used;
     let files_=arch_list(br_attachments,id);
+    arena_used=frame_end;
     if files_<0 || files_!=br_count || (files_==0 && number_arg(6)>4) || (files_>0 && number_arg(6)<=4) ||
        (files_>0 && cmpbytes(arch_hash,0,arena,off+n+old+provider+prior_n,64)!=0) {
       fail("Retry files changed. Review the prompt again.");

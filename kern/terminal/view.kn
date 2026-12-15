@@ -270,7 +270,7 @@
     let message_cells=cells_used;
     let message_cols=cols_used;
     let message_tabs=tabs_used;
-    files=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    files=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
     let saved=panes_table();
     check_panes(saved,thread_table);
     if rw_args>0 { rw_versions=reply_versions(); }

@@ -27,7 +27,7 @@
       fail("send: retry files unavailable");
     }
     if arch_mode==1 && cmpbytes(arch_claim,0,arena,cv[a],96)!=0 { fail("send: retry review changed"); }
-    arch_table=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    arch_table=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
     if arch_verify(arch_table,m,thread,a)==0 { fail("send: retry archive changed"); }
     let start=arena_used;
     copybytes(arena,start,arena,route,64);

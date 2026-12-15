@@ -409,6 +409,29 @@ if __name__ == "__main__":
                 pass
             assert store(scene, "table", "attachments", 1).count(b"0x"+data.hex().encode()) == 2
 
+        def test_streamed_file(self):
+            # The preview carries block digests. The stored copy must
+            # still contain the original bytes through the final block.
+            scene = sample(self.root, "streamed attachment")
+            data = bytes(range(256))*4096 + b"tail"
+            row = (1, 50001, "archive", "stream.bin", "application/octet-stream", len(data))
+            replace(scene, "attachments", ((*row, data),))
+            proof = review(scene, ARGS)
+            assert len(proof) < 1024
+            for offset in (0, 65535, 65536, 131071, 131072, len(data)-1):
+                other = data[:offset] + bytes([data[offset]^1]) + data[offset+1:]
+                replace(scene, "attachments", ((*row, other),))
+                before = image(scene)
+                refused(reject_stage, scene, ARGS, proof)
+                assert before == image(scene)
+            replace(scene, "attachments", ((*row, data),))
+            with staged(scene, ARGS, proof):
+                pass
+            store(scene, "compact")
+            saved = decode((scene.directory / "attachments.ktb").read_bytes()).rows
+            assert len(saved) == 2 and saved[0][1] != saved[1][1]
+            assert [r[2:] for r in saved] == [(*row[2:], data)] * 2
+
         def test_stream_quotes(self):
             scene = sample(self.root, "stream")
             quote = dict(thread=102, turn="ab"*16, prefix_hash="A0"*32, span=dict(start=1, end=9),
