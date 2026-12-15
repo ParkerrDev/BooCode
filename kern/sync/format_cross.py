@@ -1,0 +1,132 @@
+"""Read frozen draft data through Slop on both Linux targets, without a writable adapter."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+
+from build import source, procedure
+from cases import WORK, SYNC, call
+from compare import exports
+from format_test import NEWER, LAYOUT, bound_pair, replaced, tree
+from pair_test import SCOPE
+
+
+def probe():
+    # Compose the production table reader and exporter, with no lock,
+    # write, import or supervisor. Tests use only quiescent private copies.
+    code = source()
+    globals_ = """
+        info incident_write_v incident_write_m dir_n out out_n query flags picks head
+        log_start log_size log_valid draft_rows draft_links draft_slots pair_last
+        peer_keys peer_ids peer_selected peer_order peer_count_keys peer_scope peer_at peer_end
+    """
+    methods = """
+        keyed read_up_to slurp log_load flush hex keyed_table side projects_table
+        column_kind typed_layout layout cell integer_at draft_key draft_find draft_index
+        same_text check_log_tail char_size whitespace trimmed_start number_arg validate_prompt
+        incident_write_rotate incident_write_mix incident_write_digest
+        peer_take peer_u32 peer_add peer_catalog peer_manifest peer_select peer_match
+        peer_key peer_field peer_export format_file format_header format_table format_log
+        format_scan sync_refuse sync_scan
+    """
+    parts = [code[:code.index("layout DraftChange ")], "task(1) {"]
+    for field in globals_.split():
+        line, = re.findall(rf"^  (?:words|var|buf) {field}\b.*;$", code, re.M)
+        parts.append(line)
+    parts.append('  include "forms/native/log.kn"')
+    parts.extend(procedure(code, name) for name in methods.split())
+    parts.append("""
+  proc main() {
+    crc_init();
+    if argc()!=4 || !is(want,arg(2,want),"export") { return 64; }
+    dir_n=arg(1,path);
+    if dir_n<1 || dir_n+200>len(path) { return 64; }
+    let sent=number_arg(3);
+    if sent<0 { fail("Invalid draft cursor"); }
+    peer_end=read_up_to(0,700001);
+    if peer_end>700000 { fail("Invalid draft page"); }
+    let issue=sync_scan(0);
+    if issue!=0 { return sync_refuse(issue); }
+    log_load();
+    check_log_tail();
+    peer_catalog();
+    peer_match(0);
+    if peer_at!=peer_end { fail("Unexpected projects"); }
+    draft_rows=layout(side(put(want,0,"project_drafts")),put(query,0,"seq project draft body"),3);
+    draft_links=layout(side(put(want,0,"draft_families")),put(query,0,"rowid draft family"),1);
+    draft_index();
+    peer_export(sent);
+    if pair_last!=0 && pair_last<=sent { fail("Invalid last sequence"); }
+    return flush();
+  }
+}
+""")
+    return "\n".join(parts)
+
+
+def compile_probes(root):
+    program = root / "export.kn"
+    program.write_text(probe())
+    compiler = Path(os.environ["SLOP"])
+    emulator = shutil.which("qemu-aarch64-static")
+    assert emulator, "Need qemu-aarch64-static"
+    for arch, runner in (("x86_64", []), ("aarch64", [emulator])):
+        target = root / arch
+        binary = compiler.with_name(compiler.name + "-cross") if runner else compiler
+        flags = ["--target", arch] if runner else []
+        subprocess.run([binary, "build", program, "--io", "--include", os.environ["SLOP_TREE"],
+                        *flags, "-o", target], check=True, timeout=60)
+        yield [*runner, target]
+
+
+def compare(tools, db, *args, data, error=None):
+    values = []
+    # Allow only the normal sync executable to create the store lock.
+    for index, tool in enumerate(tools):
+        before = tree(db)
+        result = subprocess.run([*tool, db, *map(str, args)], env={}, input=data,
+                                capture_output=True, timeout=6)
+        if index or result.returncode == 78:
+            assert tree(db) == before
+        values.append((result.returncode, result.stdout, result.stderr))
+    assert values[0] == values[1] == values[2], [v[0] for v in values]
+    code, reply, reason = values[0]
+    if error is not None:
+        assert code == 2 and not reply and error.encode() in reason
+        return reason.rstrip(b"\n")
+    if code == 78:
+        assert not reply and reason in (NEWER, LAYOUT)
+        return reason
+    assert not code and not reason
+    return reply
+
+
+def check(tmp):
+    tools = [[SYNC], *compile_probes(tmp)]
+    exports(lambda *args, **kwargs: compare(tools, *args, **kwargs))
+    h = bound_pair(tmp)
+    db = h.p.a
+    def read():
+        return compare(tools, db, "export", 0, data=SCOPE)
+    reference = call(db, "export", 0, data=SCOPE)
+    assert reference.startswith(b"DSC1") and read() == reference
+    tables = [f for f in db.glob("*.ktb") if not f.name.startswith("draft-peer-")]
+    assert len(tables) == 87
+    tables.extend(db / f"{name}.ktb" for name in
+                  ("provider_args", "provider_choices", "provider_profiles", "send_tickets"))
+    for path in tables:
+        with replaced(path, b"KTB2"):
+            assert read() == NEWER
+        with replaced(path, b"KTB1\x3f"):
+            assert read() == LAYOUT
+    with replaced(db / "log.ktl", b"KTL3"):
+        assert read() == NEWER
+    assert read() == reference
+    print("read-only x86-64 and ARM64: 30 exports, 183 incompatible headers and restored log matched")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory(dir=WORK) as folder:
+        check(Path(folder))

@@ -3989,6 +3989,109 @@ startup against a future workspace. The audit still has four verified
 checks out of 42, with 37 partial and one stale. Inventory counts
 39,618 Slop and 6,104 Python host lines. Feature completion is unknown.
 
+### Workspace compatibility during draft sync, December 15
+
+I reproduced two writes with the old private build `bfb10a2` in disposable
+workspaces. The desktop reader refused a newer reply usage table. Draft
+exchange still advanced the receiving log, checkpoints and caller pin.
+A separate rescan replaced a proof marked as a later file version.
+
+Private `dcf396fecebff989602247177b3d8218fc587743` checks the [known headers](../kern/projects/headers.kn)
+before replay. [Draft exchange](../kern/sync/README.md#workspace-compatibility)
+checks both stores and the selected evidence while holding the locks.
+A newer file version or incompatible header exits 78 with one line and
+no reply. A busy pair remains a different error. Rescan now validates
+the layouts of the files it would replace, including names, order and
+types. Keep original files and recover any damaged copies before rescan.
+The [direct project commands](../kern/projects/README.md#native-commands)
+retain their interactive status and diagnostic.
+
+* `c0f74bf29c77449c0a3b546ad4417c37397595fe` fixes the project
+  integration test that stopped at the old picker invocation. It reads
+  the rendered transfer counts and candidate launch choice. Each of five
+  individual stale values must fail before the real offline handoff.
+  I tested this commit in isolation. A separate local edit to the same
+  test remains byte-for-byte unchanged in the working directory.
+* Published Slop `1edc64352a77a3d90b76624db09005cb1e71eb93` passed
+  the project, sync, terminal and desktop suites with fresh Rust references
+  on Linux x86-64. The [project cases](../kern/projects/format_test.py)
+  include 20 direct calls with and without a lock. The sync checks replay
+  216 imports, 30 exports, 251 torn log prefixes and a 4,096-draft run.
+  [Refusal checks](../kern/sync/format_test.py) cover 91 newer tables
+  and 91 changed widths on each side, private evidence, a concurrent
+  writer, malformed files, recovery and compaction. The terminal suite
+  used disposable PTYs. The desktop checks ran offscreen.
+* [The user service check](../kern/sync/service_test.py) ran the
+  native exchange against a newer receiver under the two existing
+  Omarchy restart settings. The protected transient unit reported exit
+  78, one diagnostic and zero restarts. The control without the exception
+  reached its two-start limit. The files stayed unchanged in both cases.
+  Restoring the compatible table let the saved drafts converge. No
+  installed service changed. This exercises the restart policy and
+  native sync executable. The alerts and upstream watchers still run
+  the Rust product.
+
+Both compiler names at Slop `58a62399aef452bd7ef9f5804db0351715f84a56`
+and `5c000b29035b531b7a0097f211c34be66a6b1e44` reproduced the 12 Linux
+x86-64 binaries, including sync and the terminal, byte for byte.
+The latest of these also passed the compiler discovery replay and the
+full sync check with `--cross --systemd`. The full writable sync build
+for ARM64 stopped at compiler error E09 on both `1edc643` and
+`5c000b2`. [The read-only test](../kern/sync/format_cross.py) compared
+30 Rust exports, 183 incompatible headers and restored log data on
+x86-64 and emulated Linux ARM64. The test does not cover ARM64 locks,
+writes, native macOS or the iPhone.
+
+The [first run](sync-format.kn) and [repeat](sync-format-repeat.kn)
+used Slop `1edc643`. [Run 3](sync-format-reproduction.kn) followed the
+[documented commands](../kern/sync/README.md#reproduce-the-exchange-timings)
+under `5c000b2` and reproduced both executable hashes.
+Each run used two disposable local workspaces. Each row
+covers 32 measured pairs after four warm-up pairs with alternating order.
+Times include spawning the native process and all syncs. Both replies
+and every saved file matched byte for byte. Times are milliseconds.
+
+| Workload | Run | Earlier median | New median | Earlier p95 | New p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two drafts | 1 | 12.096 | 13.266 | 18.785 | 17.910 |
+| Caught up | 1 | 1.525 | 2.077 | 2.291 | 2.514 |
+| Two drafts | 2 | 11.406 | 12.570 | 13.358 | 17.393 |
+| Caught up | 2 | 1.596 | 2.138 | 1.994 | 2.666 |
+| Two drafts | 3 | 12.272 | 12.437 | 36.956 | 18.573 |
+| Caught up | 3 | 1.575 | 2.068 | 2.255 | 2.492 |
+
+The first benchmark assertion counted only distinct drafts. I corrected
+it to check the two acknowledged rows in each direction, including
+echoes, and the exact generation and cursor values. All three runs were slower at
+the median. Two saves took an extra 0.17 to 1.17 ms. Already caught up,
+the extra time was 0.49 to 0.55 ms. The updated sync binary grew from
+141,611 to 162,483 bytes. The productive p95 varied in both directions,
+with high variation in the earlier build on the third run.
+The next performance check should separate filesystem calls from
+process startup under storage load while preserving the locked reads.
+
+Reproduce with `TMPDIR=/var/tmp`, `CARGO_NET_OFFLINE=true`,
+`CARGO_BUILD_JOBS=2`, `RUST_TEST_THREADS=2`, `P3_VERIFY_GUARDED=1`
+and the pinned Slop paths. The cross test needs `make cross` in Slop
+and `qemu-aarch64-static` on PATH. The service test uses a Linux user
+manager. Run these commands one at a time.
+
+```sh
+source kern/env.sh
+bin/guard kern/projects/check
+bin/guard kern/sync/check --cross --systemd
+bin/guard kern/terminal/check --rust
+bin/guard kern/desktop/check
+```
+
+G13-recovery and F3 stay partial. A new table name or a change with the
+same width in a table that this client never decodes can escape the
+header scan. Additional store entry points, remote peers, physical
+devices and comparisons with other products still need evidence.
+The goal audit has four verified checks, 37 partial and D4-C stale.
+The port inventory has 39,686 nonblank Slop lines and 6,104 lines of
+Python host code. This does not measure workflow completion.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on

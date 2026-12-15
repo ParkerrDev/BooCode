@@ -2,6 +2,15 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
+cross=0
+service=0
+for option in "$@"; do
+  case "$option" in
+    --cross) cross=1 ;;
+    --systemd) service=1 ;;
+    *) echo "usage: kern/sync/check [--cross] [--systemd]" >&2; exit 64 ;;
+  esac
+done
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-sync.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$here"
@@ -21,6 +30,9 @@ timeout 90s python3 -B pair_test.py "$work"
 timeout 90s python3 -B run_test.py "$work"
 timeout 90s python3 -B host_test.py "$work"
 timeout 90s python3 -B format_test.py "$work"
-if [[ ${1:-} == --systemd ]]; then
+if ((cross)); then
+  timeout 120s python3 -B format_cross.py "$work"
+fi
+if ((service)); then
   timeout 45s python3 -B service_test.py "$work"
 fi

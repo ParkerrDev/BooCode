@@ -1,6 +1,6 @@
 # Offline project draft exchange
 
-The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). The workspace commands open one trusted native workspace or a pair of them. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and projects, project_drafts and draft_families tables. It never opens the local undo table, private recovery or queue files. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
+The native task exchanges only text explicitly saved with [project drafts](../store/README.md#explicit-project-drafts). The workspace commands open one trusted native workspace or a pair of them. It has no network, discovery, installation, home lookup, provider or editor integration. It reads the workspace log and decodes projects, project_drafts and draft_families. Other known workspace tables, including local undo, contribute only their five header bytes. Private editor recovery and queue files stay closed. It never sends paths, local project numbers, messages, attachments or undo text. A removed save travels as a tombstone.
 
 For two accessible local workspaces use [checkpointed pairs](#checkpointed-offline-draft-exchange) and [a private caller pin](#private-caller-pin). The native host holds the independent generation across restarts. Callers with their own durable evidence can still [run both directions](#run-both-directions) directly. The commands below retain their original caller-managed protocol.
 
@@ -14,6 +14,39 @@ bin/guard python3 -B kern/sync/build.py "$work/sync"
 ```
 
 [build.py](build.py) composes the real [store](../store/store.kn) with the [core](../core/core.kn) immutable merge procedures. Core sees numeric local owners, exact byte slices and negative lengths for absence. At most 32 changes and 32 prior versions enter its tentative log. The binary has the commands below and the paired commands and needs no Python or Rust at runtime.
+
+## Workspace compatibility
+
+On **exit 78**, stop and update P3 Code or check that the intended
+workspace was selected. Do not retry automatically. The command writes
+one diagnostic to stderr and no reply. It leaves the workspaces, caller
+pin and pair checkpoints intact. Use `RestartPreventExitStatus=78` in
+a service that runs the native executable. A wrapper must propagate
+the status. No unit or schedule is installed by this command.
+
+* The [shared reader](../projects/headers.kn) checks the four-byte
+  change log version and the version and column count of each present
+  table in the 87 imported and four optional schemas. A first torn
+  prefix of KTL1 is left to the log recovery logic. Column widths
+  are computed from [the imported list](../projects/schemas.kn) at
+  build time. The header reader stops before the row count in each table.
+* [Single-store commands](format.kn) check before creating a missing
+  lock and again after locking. Read-only commands on directories
+  without a thread table need only the three shared table headers and
+  the log. Writes scan all present known headers. Paired operations
+  require a thread table and hold both locks during the checks.
+* The same status applies to a newer or incompatible header on either
+  checkpoint copy, either proof or the selected caller pin. A pin is
+  local to its caller. Manual pair operations have no access to it.
+  `rescan` checks the column names, order and types of present pair
+  files before replacing them. It can still repair missing files and
+  divergent positions. Keep the originals and recover damaged files
+  from a verified copy before retrying a rejected rescan.
+* Exit 2 still covers a busy pair, unsafe file types, corrupted data
+  and layout failures found only during row decoding. Check the
+  diagnostic before retrying. Header checks cannot distinguish
+  changed meanings with the same format and width or discover
+  unknown tables. Only decoded tables get full layout checks.
 
 ## Choosing projects
 
@@ -48,7 +81,7 @@ Use stdin and stdout. Close input at the end of a request. All integers are litt
 
 ## Durability and boundaries
 
-The task buffers input before locking. Reads hold a shared lock. Import and reconciliation hold one exclusive lock through replay, preflight, the single KTL1 append if needed, sync and reply. These caller-managed commands do not read or update the paired checkpoints. Use the ordinary store compactor. On validation failure the task exits 2 with a diagnostic and no response. A lost response or write error can leave a complete commit. Retry at the original cursors. Exchange ignores incomplete final records and refuses suspect complete tails on reads and writes.
+The task buffers input before locking. Reads hold a shared lock. Import and reconciliation hold one exclusive lock through replay, preflight, the single KTL1 append if needed, sync and reply. These caller-managed commands do not read or update the paired checkpoints. Use the ordinary store compactor. Other validation failures exit 2 with a diagnostic and no response. A lost response or write error can leave a complete commit. Retry at the original cursors. Exchange ignores incomplete final records and refuses suspect complete tails on reads and writes.
 
 This protocol assumes trusted local bytes and a stable workspace. It does not authenticate peers, protect packet integrity or provide encryption. It is separate from Rust's HTTP protocol. Use the paired commands for identity binding and durable progress. Permission UI, transport, discovery and background scheduling remain outside this milestone. A full rescan from zero is safe for unchanged mappings. Keep exchange data private and discard it after use.
 
@@ -73,7 +106,7 @@ All commands below take absolute directory arguments. Keep A and B in the origin
 | `sync A apply B A_ID B_ID EPOCH GENERATION ab` | Same DSP1 followed by the entire offer | Verify and apply that page under both locks. Return position. |
 | `sync A rescan B A_ID B_ID` | Freshly approved DSP1 | Explicitly replace this pair's progress with a new epoch at zero. Leaves the drafts untouched. |
 
-A position is a Kern table body with columns `epoch generation sent received` and one row. The epoch is a 32-character lowercase hex string. Generation is a signed 64-bit counter shared by both directions. Sent is A's last acknowledged outgoing sequence. Received is B's. Only a nonempty page advances the generation, even if its changes have already merged. Use the resulting position for the next operation.
+A position is a Slop table body with columns `epoch generation sent received` and one row. The epoch is a 32-character lowercase hex string. Generation is a signed 64-bit counter shared by both directions. Sent is A's last acknowledged outgoing sequence. Received is B's. Only a nonempty page advances the generation, even if its changes have already merged. Use the resulting position for the next operation.
 
 For manual exchange repeat offer and apply in both directions until both pages are empty. Limit a driver to 128 rounds per invocation and resume from verified progress. Keep the exact local approval, expected IDs and the latest trusted epoch and generation. Never accept a lower generation in the same epoch or a new epoch without checking who authorized a rescan. If an acknowledgement is lost, check status before retrying. With unchanged position, replay the page or obtain a fresh offer. A higher generation requires a fresh offer. A replay with old arguments fails without changing any data.
 
@@ -124,7 +157,7 @@ sync A run B A_ID B_ID EPOCH LAST_GENERATION [ROUNDS]
 
 Both paths are absolute. IDs and epoch are pinned lowercase hex strings. LAST_GENERATION is the exact decimal generation from the host's independent record. Both older and newer disk generations fail. ROUNDS is optional, 1 to 128 inclusive, default 128. The command never approves, resets, discovers projects or substitutes a newly read generation.
 
-Exit 0 returns exactly one Kern table body on stdout, LF after each line. For example, a left save with sequence 5 can become sequence 8 on the right and be acknowledged in both directions in one round.
+Exit 0 returns exactly one Slop table body on stdout, LF after each line. For example, a left save with sequence 5 can become sequence 8 on the right and be acknowledged in both directions in one round.
 
 ```text
 left right epoch generation sent received rounds pages_ab pages_ba rows_ab rows_ba outcome
@@ -140,7 +173,7 @@ Keep the ordered IDs, exact manifest, epoch and last accepted generation in user
 
 After a lost reply, verify `status` with the pinned IDs and manifest. Reject a different epoch or lower generation. If unchanged, retry with the original evidence. A higher generation requires independent confirmation that an authorized operation could have advanced it. For one outstanding run the increase cannot exceed twice its round budget. Only after resolving this discrepancy should the host explicitly adopt the verified position and run again. If the independent record is missing, re-establish trust separately. The driver cannot establish trust from the stores themselves.
 
-The driver holds both nonblocking locks throughout. Before publishing it checks both full approved views, including acknowledged counterparts, cross-project collisions, immutable text, families and combined checkpoint capacity even beyond the requested rounds. It stages and replays the bounded pages in memory and checks the resulting views again. Validation failure returns exit 2 with a diagnostic and no response or writes. The ordinary reader and replay limits apply to both views and staged transactions together. A lower round budget can reduce staging space.
+The driver holds both nonblocking locks throughout. Before publishing it checks both full approved views, including acknowledged counterparts, cross-project collisions, immutable text, families and combined checkpoint capacity even beyond the requested rounds. It stages and replays the bounded pages in memory and checks the resulting views again. Other validation failures return exit 2 with a diagnostic and no response or writes. The ordinary reader and replay limits apply to both views and staged transactions together. A lower round budget can reduce staging space.
 
 The stores commit separately in page order. Each changed page gets a synced KTL1 frame. The run installs one final set of proofs and checkpoints after the log writes. A process killed between complete appends can leave a prefix of merges with the old position. Retry after verification. The same immutable versions merge idempotently. Torn logs and inconsistent checkpoint sets require the recovery steps below. A new run will never silently rescan.
 
@@ -156,6 +189,84 @@ Before offering or consuming a page, each saved ID must still exist in the same 
 A page is merged using the normal draft transaction. The task checks replay and prepares the new checkpoint images before appending to the receiver's KTL1 log. It syncs both logs and directories before installing the two proofs and checkpoint copies. Each file uses a new private temporary, file sync, rename and directory sync. The four replacements are separate. A failure after the log append may leave the receiver ahead of its old checkpoint. Repeating the page is idempotent. If only some replacements succeeded, verification fails closed. A torn store log needs ordinary store recovery before pairing.
 
 If progress is missing, inconsistent or untrusted, verify the actual stores and recover any damaged data first. Explicitly select the subset again, run `rescan` and reconcile from zero. Rescan trusts current contents, including current tombstones. It cannot recover records lost from both stores. A coordinated rollback of both workspaces and all evidence cannot be detected without an independent trusted generation. There is no authentication, encryption, background scheduling, permission UI or protection from a malicious local owner. The caller is responsible for trusted paths, identity pinning, project approval, rollback checks against its last observed generation and any decision to reset progress.
+
+## Supervised startup
+
+After building with the exports above, run the Linux user manager check
+from the repository root.
+
+```sh
+P3_VERIFY_GUARDED=1 bin/guard kern/sync/check --systemd
+```
+
+[The integration test](service_test.py) runs the native `exchange` on
+synthetic stores under two transient user services. It reads the restart
+rules from [alerts](../../omarchy/pbraincode-alerts.service) and
+[upstream](../../omarchy/pbraincode-upstream.service). The first service
+must report zero restarts, one diagnostic and an unchanged fixture.
+The control omits the status exception and must hit a two-start limit.
+The test shortens the delay to 100 ms, removes both temporary units
+and checks recovery after the compatible file returns. It never runs
+the installed watchers or changes the user's settings. Use the ordinary
+check without this option on machines without a systemd user manager.
+
+[The file tests](format_test.py) check each table on each side, lost
+compatibility while waiting for a writer, changed proof layouts, busy
+pairs and the exact bytes, names, inodes, modes and modification and
+change times on refusal. No test reads a real workspace.
+
+## Linux ARM64 read checks
+
+With `qemu-aarch64-static` on PATH and `make cross` built in the Slop
+checkout, add `--cross` to `kern/sync/check`. [The probe](format_cross.py)
+compiles the header reader, log replay, project matching and draft export
+procedures directly from the assembled task. It compares exit status,
+stdout and stderr against the regular x86-64 sync executable on the
+same disposable data. Each target also replays the 30 Rust export cases.
+
+Only the full x86-64 executable acquires the workspace lock. The two
+readers run sequentially against frozen fixtures. They have no write
+adapter, no concurrent writers and no ability to publish changes.
+They are test programs. Use the full sync executable for live stores.
+
+## Reproduce the exchange timings
+
+Use one Linux machine, one Slop build and the same disk for both
+versions. From the private repository root set `SLOP_TREE` to the
+absolute path of the built compiler checkout. These commands create
+only synthetic stores and temporary binaries.
+
+```sh
+set -euo pipefail
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export SLOP="$SLOP_TREE/slop"
+source kern/env.sh
+work=$(mktemp -d "$TMPDIR/p3-draft-times.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+mkdir "$work/base" "$work/new"
+bin/guard git archive bfb10a2dc6b556001c138f835490a5ecde1e6431 | tar -xf - -C "$work/base"
+bin/guard python3 -B "$work/base/kern/sync/build.py" "$work/earlier"
+bin/guard python3 -B kern/projects/build.py "$work/new/projects"
+bin/guard "$SLOP" build kern/store/store.kn --include "$SLOP_TREE" --files --io -o "$work/new/store"
+bin/guard python3 -B kern/sync/build.py "$work/new/sync"
+bin/guard python3 -B kern/sync/measure_exchange.py "$work/new" "$work/earlier"
+```
+
+[The driver](measure_exchange.py) starts with two private workspaces
+and a separate pin. One project is approved. Each side has a new saved
+draft. The second workload starts after the two drafts have converged.
+Each trial copies the same files into a new directory, reads their
+contents to warm the cache, then times one native child from launch
+through exit. Each pair must give identical stdout and file names and
+contents. Setup, comparison and cleanup fall outside the timer.
+
+Four warm-up pairs precede 32 measured pairs per workload, alternating
+launch order. The Slop tables include binary hashes and nanoseconds.
+Build 0 is the earlier one. Median and p95 (the 31st smallest time)
+go to stderr. The storage work includes directory syncs and, for a
+productive exchange, the log append and checkpoint and pin publication.
+No network, cold-cache trial or comparison with another product is
+included.
 
 ## Offline checks
 

@@ -41,7 +41,7 @@ def imports():
     print(f"sync: Rust import results and durable rows, {accepted} accepted with retry, {refused} rejected")
 
 
-def exports():
+def exports(reader=call):
     db = WORK / "exports"
     scope = manifest(A)
     count = 0
@@ -62,9 +62,9 @@ def exports():
         seed(db, rows)
         cursor = int(fields[1])
         if cursor < 0:
-            assert call(db, "export", cursor, data=scope, error=expected.decode()) == expected
+            assert reader(db, "export", cursor, data=scope, error=expected.decode()) == expected
         else:
-            result = unpack(call(db, "export", cursor, data=scope), scope, cursor)
+            result = unpack(reader(db, "export", cursor, data=scope), scope, cursor)
             assert [r[0] for r in result] == list(map(int, expected.splitlines()))
             for seq, key, uid, body, family in result:
                 _, project, name, text, link = rows[seq-1]
@@ -76,5 +76,6 @@ def exports():
     print("sync: 30 Rust export selections including row and byte boundaries")
 
 
-imports()
-exports()
+if __name__ == "__main__":
+    imports()
+    exports()
