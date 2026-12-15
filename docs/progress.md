@@ -2707,6 +2707,86 @@ reuse and separate file rollback remain unverified here. Next, recover
 interrupted draft transfers without attaching text to a reused thread ID
 and compare attachment-bearing retries against the reference.
 
+### Recovering interrupted terminal retries, December 14
+
+Private commit `d52d762` closes the gap recorded above for text retries.
+I reproduced it on `832213f` by dropping the final confirmation.
+The shared store had thread 63 and the session still contained only
+thread 62. The same test now compacts the shared log and reopens the
+terminal. Both drafts survive and there is no send ticket.
+
+The [session](../kern/recovery/README.md#terminal-retry-recovery)
+preflights the complete private editor checkpoint and syncs a pending
+record before the terminal authorizes the branch. The
+[store](../kern/store/README.md#terminal-retry-receipts) publishes
+the branch, pane order and a fresh 128-bit receipt in one frame.
+The new shared row records the thread, provider, last copied message
+and receipt. It contains neither the retry text nor a hash of it.
+
+On reopen the [terminal](../kern/terminal/retry.kn) checks the evidence
+under the workspace lock. It restores a matching draft once, including
+when the pane is closed. The [review](../kern/terminal/README.md#recover-an-interrupted-retry)
+keeps unverified text separate. Ctrl+K then Enter saves a new private
+UTF-8 file. Ctrl+D then Enter on the last review page discards the
+pending record. Ctrl+Q leaves it for the next open. None sends a prompt.
+
+**Verification on strixy**
+
+* The [interruption tests](../kern/terminal/retry_test.py) killed a
+  disposable instrumented session at five private staging steps and six
+  checkpoint or cleanup steps. An identical second attempt on the same
+  thread number received a different receipt. A changed provider, new
+  tip, revised prefix, newer private editor, absent branch and wrong
+  receipt all kept the prompt separate.
+* Tests covered the 128 KiB limit, compaction, hidden destinations,
+  another private slot, corrupt records, unsafe permissions and a
+  replacement between review and acceptance. All 48 incomplete branch frames
+  kept the draft separate. Restoring the complete frame recovered it
+  once. A disposable PTY with delivery enabled saved a private copy
+  and returned to editing without sending.
+* Guarded `kern/terminal/check --rust`, `kern/recovery/check --rust`,
+  `kern/store/check`, `kern/branch/check`, `kern/send/check --rust`,
+  ShellCheck and the repository inventory passed. The full suites used
+  published Slop `a82f15482c2bbfc9b326cd086ab62b3a65065f22`.
+  At `4e96a44010b42eeedbd7069207c8c514db36fa76` both `./slop` and
+  `./kern` produced all nine terminal executables byte for byte as
+  tested. The branch and recovery tests passed again on this build.
+* The Rune hard-break replay on Linux x86-64 and emulated ARM64
+  matched live Rust `30b9bd61` and the frozen profile. Each covered
+  441 layouts, 8,106 carets, 68,577 hits, 49,431 selections and
+  315,534 keyboard transitions.
+
+**Local timing**
+
+The [retry timer](../kern/terminal/README.md#check-branch-behavior-and-timing)
+ran three paired trials in alternating order on disposable workspaces.
+Each cell gives the median of three run medians in milliseconds, with
+ten samples after three warmups per run. The first retry creates the
+receipt table. The second reuses it. The timers include pipes and
+frame decoding and exclude provider work and emulator painting.
+
+| Retry and prompt | Preview `832213f` | Preview `d52d762` | Confirm `832213f` | Confirm `d52d762` |
+| --- | ---: | ---: | ---: | ---: |
+| First, 12 bytes | 1.103 | 1.184 | 3.495 | 7.110 |
+| First, 128 KiB | 10.615 | 11.076 | 15.597 | 22.655 |
+| Second, 12 bytes | 0.869 | 0.908 | 3.531 | 5.467 |
+| Second, 128 KiB | 10.631 | 12.275 | 17.273 | 22.323 |
+
+All four confirmation medians grew. Confirmation now includes syncing
+the private retry before branch publication and clearing it after
+the private checkpoint. Preview also measured slower in all four cases.
+These timings do not isolate the cost of each operation.
+
+B3 remains partial. Recovery uses the original private directory and
+slot. A failure before private staging can lose the unsaved edit without
+committing a branch. A stop during export can leave a partial file and
+the pending original. Receipt rows are retained. Coordinated rollback
+of both directories, physical power loss, cross-device recovery and
+physical terminal behavior remain unverified. Retry still refuses prompts
+with files. Next, compare the Rust retry attachment manifest and native
+branch output, then carry the verified bytes through private recovery
+and bound delivery.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
