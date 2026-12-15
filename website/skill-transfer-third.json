@@ -1,0 +1,766 @@
+{
+  "binary": "49a637cfbb3aca3fb92e71d2991c59d4cb5ba76c577531eb8e83eec820299f4c",
+  "engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772",
+  "model": "qwen4-35b-a3b-geode-q4i",
+  "runs": [
+    {
+      "project": "release",
+      "phases": [
+        {
+          "initial": null,
+          "teaching": {
+            "text": "Restore themes (UI-91)",
+            "input_tokens": 72,
+            "output_tokens": 9,
+            "correct": true,
+            "ms": 288.573
+          },
+          "proposal": {
+            "calls": 1,
+            "content": "Format release titles using sentence case for the description text, followed by a space and the original issue ID enclosed in parentheses at the end. Do not add a final period. The description should be a concise, imperative-style phrase summarizing the change.",
+            "input_tokens": 337,
+            "model": "qwen4-35b-a3b-geode-q4i",
+            "name": "release-title-format",
+            "output_tokens": 60,
+            "previous": null
+          },
+          "propose_ms": 1721.226,
+          "save_ms": 84.149,
+          "skill": {
+            "content": "Format release titles using sentence case for the description text, followed by a space and the original issue ID enclosed in parentheses at the end. Do not add a final period. The description should be a concise, imperative-style phrase summarizing the change.",
+            "name": "release-title-format",
+            "revision": 1
+          },
+          "trials": [
+            {
+              "input": "Write a release title for SYNC-10 keep drafts",
+              "expected": "Keep drafts (SYNC-10)",
+              "plain": {
+                "text": "SYNC-10: Draft Retention & Version History Update",
+                "input_tokens": 50,
+                "output_tokens": 13,
+                "correct": false,
+                "ms": 1939.019,
+                "total_ms": 1950.859
+              },
+              "written": {
+                "text": "Keep drafts (SYNC-10)",
+                "input_tokens": 72,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 9766.47,
+                "total_ms": 9772.787
+              },
+              "insert_ms": 29.016,
+              "learned": {
+                "text": "Keep drafts (SYNC-10)",
+                "input_tokens": 107,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 3106.051,
+                "total_ms": 3147.721
+              }
+            },
+            {
+              "input": "Write a release title for MAC-306 resolve paths",
+              "expected": "Resolve paths (MAC-306)",
+              "written": {
+                "text": "Resolve paths (MAC-306)",
+                "input_tokens": 73,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 816.03,
+                "total_ms": 821.27
+              },
+              "insert_ms": 11.804,
+              "learned": {
+                "text": "Resolve paths (MAC-306)",
+                "input_tokens": 108,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 859.525,
+                "total_ms": 876.085
+              },
+              "plain": {
+                "text": "MAC-306: Resolve Path Handling Issues",
+                "input_tokens": 51,
+                "output_tokens": 11,
+                "correct": false,
+                "ms": 776.383,
+                "total_ms": 783.146
+              }
+            },
+            {
+              "input": "Write a release title for CLI-7 display usage",
+              "expected": "Display usage (CLI-7)",
+              "insert_ms": 13.118,
+              "learned": {
+                "text": "Display usage for CLI-7",
+                "input_tokens": 106,
+                "output_tokens": 7,
+                "correct": false,
+                "ms": 842.461,
+                "total_ms": 863.072
+              },
+              "plain": {
+                "text": "CLI-7 Display Usage Release",
+                "input_tokens": 49,
+                "output_tokens": 7,
+                "correct": false,
+                "ms": 915.867,
+                "total_ms": 950.455
+              },
+              "written": {
+                "text": "CLI-7 Display usage",
+                "input_tokens": 71,
+                "output_tokens": 6,
+                "correct": false,
+                "ms": 669.374,
+                "total_ms": 679.912
+              }
+            }
+          ]
+        },
+        {
+          "initial": null,
+          "teaching": {
+            "text": "[PDF-37] Fix printing",
+            "input_tokens": 77,
+            "output_tokens": 9,
+            "correct": true,
+            "ms": 771.665
+          },
+          "proposal": {
+            "calls": 1,
+            "content": "Format release titles by leading with the original issue ID enclosed in square brackets, followed by a space and the description in sentence case. The description should be a concise, imperative-style phrase summarizing the change. Do not add a final period.",
+            "input_tokens": 402,
+            "model": "qwen4-35b-a3b-geode-q4i",
+            "name": "release-title-format",
+            "output_tokens": 59,
+            "previous": {
+              "content": "Format release titles using sentence case for the description text, followed by a space and the original issue ID enclosed in parentheses at the end. Do not add a final period. The description should be a concise, imperative-style phrase summarizing the change.",
+              "name": "release-title-format",
+              "revision": 1
+            }
+          },
+          "propose_ms": 1948.282,
+          "save_ms": 271.476,
+          "skill": {
+            "content": "Format release titles by leading with the original issue ID enclosed in square brackets, followed by a space and the description in sentence case. The description should be a concise, imperative-style phrase summarizing the change. Do not add a final period.",
+            "name": "release-title-format",
+            "revision": 2
+          },
+          "trials": [
+            {
+              "input": "Write a release title for SYNC-10 keep drafts",
+              "expected": "[SYNC-10] Keep drafts",
+              "written": {
+                "text": "[SYNC-10] Keep drafts",
+                "input_tokens": 77,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 886.619,
+                "total_ms": 892.778
+              },
+              "insert_ms": 17.154,
+              "learned": {
+                "text": "[SYNC-10] Keep drafts",
+                "input_tokens": 106,
+                "output_tokens": 9,
+                "correct": true,
+                "ms": 887.608,
+                "total_ms": 912.289
+              },
+              "plain": {
+                "text": "SYNC-10: Draft Retention & Version Control Release",
+                "input_tokens": 50,
+                "output_tokens": 13,
+                "correct": false,
+                "ms": 816.164,
+                "total_ms": 824.604
+              }
+            },
+            {
+              "input": "Write a release title for MAC-306 resolve paths",
+              "expected": "[MAC-306] Resolve paths",
+              "insert_ms": 66.917,
+              "learned": {
+                "text": "[MAC-306] Resolve paths",
+                "input_tokens": 107,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 956.631,
+                "total_ms": 1089.473
+              },
+              "plain": {
+                "text": "MAC-306: Resolve Paths",
+                "input_tokens": 51,
+                "output_tokens": 9,
+                "correct": false,
+                "ms": 759.89,
+                "total_ms": 767.251
+              },
+              "written": {
+                "text": "[MAC-306] Resolve paths",
+                "input_tokens": 78,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 1073.692,
+                "total_ms": 1079.874
+              }
+            },
+            {
+              "input": "Write a release title for CLI-7 display usage",
+              "expected": "[CLI-7] Display usage",
+              "plain": {
+                "text": "CLI-7 Display Usage Release",
+                "input_tokens": 49,
+                "output_tokens": 7,
+                "correct": false,
+                "ms": 853.835,
+                "total_ms": 874.184
+              },
+              "written": {
+                "text": "[CLI-7] Display usage",
+                "input_tokens": 76,
+                "output_tokens": 8,
+                "correct": true,
+                "ms": 818.382,
+                "total_ms": 826.575
+              },
+              "insert_ms": 16.1,
+              "learned": {
+                "text": "[CLI-7] Display usage",
+                "input_tokens": 105,
+                "output_tokens": 8,
+                "correct": true,
+                "ms": 885.264,
+                "total_ms": 908.854
+              }
+            }
+          ]
+        }
+      ],
+      "restored": {
+        "content": "Format release titles using sentence case for the description text, followed by a space and the original issue ID enclosed in parentheses at the end. Do not add a final period. The description should be a concise, imperative-style phrase summarizing the change.",
+        "name": "release-title-format",
+        "revision": 1
+      },
+      "rollback": {
+        "text": "Keep drafts",
+        "input_tokens": 107,
+        "output_tokens": 3,
+        "correct": false,
+        "ms": 790.844
+      }
+    },
+    {
+      "project": "triage",
+      "phases": [
+        {
+          "initial": null,
+          "teaching": {
+            "text": "PAY",
+            "input_tokens": 78,
+            "output_tokens": 2,
+            "correct": true,
+            "ms": 1029.771
+          },
+          "proposal": {
+            "calls": 1,
+            "content": "When routing a support ticket, assign exactly one routing code. Use PAY for billing-related issues such as invoices, charges, or payment questions. Use AUTH for sign-in or authentication problems. Use CARE for all other issues that do not fall under billing or authentication. Return only the routing code itself with no additional explanation or text.",
+            "input_tokens": 335,
+            "model": "qwen4-35b-a3b-geode-q4i",
+            "name": "single-routing-code-ticket",
+            "output_tokens": 77,
+            "previous": null
+          },
+          "propose_ms": 2695.809,
+          "save_ms": 66.855,
+          "skill": {
+            "content": "When routing a support ticket, assign exactly one routing code. Use PAY for billing-related issues such as invoices, charges, or payment questions. Use AUTH for sign-in or authentication problems. Use CARE for all other issues that do not fall under billing or authentication. Return only the routing code itself with no additional explanation or text.",
+            "name": "single-routing-code-ticket",
+            "revision": 1
+          },
+          "trials": [
+            {
+              "input": "Route this support ticket. Could you refund my duplicate payment?",
+              "expected": "PAY",
+              "plain": {
+                "text": "Billing",
+                "input_tokens": 51,
+                "output_tokens": 2,
+                "correct": false,
+                "ms": 730.189,
+                "total_ms": 735.516
+              },
+              "written": {
+                "text": "PAY",
+                "input_tokens": 77,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 823.31,
+                "total_ms": 832.535
+              },
+              "insert_ms": 18.078,
+              "learned": {
+                "text": "PAY",
+                "input_tokens": 125,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 888.16,
+                "total_ms": 913.413
+              }
+            },
+            {
+              "input": "Route this support ticket. I am locked out of my account.",
+              "expected": "AUTH",
+              "written": {
+                "text": "AUTH",
+                "input_tokens": 78,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 821.677,
+                "total_ms": 829.367
+              },
+              "insert_ms": 15.339,
+              "learned": {
+                "text": "**AUTH**",
+                "input_tokens": 126,
+                "output_tokens": 4,
+                "correct": false,
+                "ms": 862.009,
+                "total_ms": 885.315
+              },
+              "plain": {
+                "text": "Account Access / IT Support",
+                "input_tokens": 52,
+                "output_tokens": 6,
+                "correct": false,
+                "ms": 984.061,
+                "total_ms": 993.161
+              }
+            },
+            {
+              "input": "Route this support ticket. How do I change the theme?",
+              "expected": "CARE",
+              "insert_ms": 36.248,
+              "learned": {
+                "text": "CARE",
+                "input_tokens": 125,
+                "output_tokens": 3,
+                "correct": true,
+                "ms": 1028.35,
+                "total_ms": 1078.607
+              },
+              "plain": {
+                "text": "**Route to:** Product Support / UI Configuration Team",
+                "input_tokens": 51,
+                "output_tokens": 11,
+                "correct": false,
+                "ms": 854.535,
+                "total_ms": 865.913
+              },
+              "written": {
+                "text": "CARE",
+                "input_tokens": 77,
+                "output_tokens": 3,
+                "correct": true,
+                "ms": 1105.218,
+                "total_ms": 1118.768
+              }
+            }
+          ]
+        },
+        {
+          "initial": null,
+          "teaching": {
+            "text": "LOGIN",
+            "input_tokens": 82,
+            "output_tokens": 2,
+            "correct": true,
+            "ms": 796.123
+          },
+          "proposal": {
+            "calls": 1,
+            "content": "When routing a support ticket, assign exactly one routing code. Use MONEY for billing-related issues such as invoices, charges, or payment questions. Use LOGIN for sign-in or authentication problems. Use HELP for all other issues that do not fall under billing or authentication. Return only the routing code itself with no additional explanation or text.",
+            "input_tokens": 416,
+            "model": "qwen4-35b-a3b-geode-q4i",
+            "name": "single-routing-code-ticket",
+            "output_tokens": 77,
+            "previous": {
+              "content": "When routing a support ticket, assign exactly one routing code. Use PAY for billing-related issues such as invoices, charges, or payment questions. Use AUTH for sign-in or authentication problems. Use CARE for all other issues that do not fall under billing or authentication. Return only the routing code itself with no additional explanation or text.",
+              "name": "single-routing-code-ticket",
+              "revision": 1
+            }
+          },
+          "propose_ms": 2471.089,
+          "save_ms": 202.956,
+          "skill": {
+            "content": "When routing a support ticket, assign exactly one routing code. Use MONEY for billing-related issues such as invoices, charges, or payment questions. Use LOGIN for sign-in or authentication problems. Use HELP for all other issues that do not fall under billing or authentication. Return only the routing code itself with no additional explanation or text.",
+            "name": "single-routing-code-ticket",
+            "revision": 2
+          },
+          "trials": [
+            {
+              "input": "Route this support ticket. Could you refund my duplicate payment?",
+              "expected": "MONEY",
+              "written": {
+                "text": "MONEY",
+                "input_tokens": 81,
+                "output_tokens": 3,
+                "correct": true,
+                "ms": 931.356,
+                "total_ms": 945.048
+              },
+              "insert_ms": 25.85,
+              "learned": {
+                "text": "MONEY",
+                "input_tokens": 125,
+                "output_tokens": 3,
+                "correct": true,
+                "ms": 1054.2,
+                "total_ms": 1090.544
+              },
+              "plain": {
+                "text": "**Billing / Refunds**",
+                "input_tokens": 51,
+                "output_tokens": 7,
+                "correct": false,
+                "ms": 924.342,
+                "total_ms": 932.584
+              }
+            },
+            {
+              "input": "Route this support ticket. I am locked out of my account.",
+              "expected": "LOGIN",
+              "insert_ms": 16.0,
+              "learned": {
+                "text": "LOGIN",
+                "input_tokens": 126,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 1055.219,
+                "total_ms": 1078.433
+              },
+              "plain": {
+                "text": "Account Access / IT Support",
+                "input_tokens": 52,
+                "output_tokens": 6,
+                "correct": false,
+                "ms": 862.031,
+                "total_ms": 873.632
+              },
+              "written": {
+                "text": "LOGIN",
+                "input_tokens": 82,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 885.874,
+                "total_ms": 898.067
+              }
+            },
+            {
+              "input": "Route this support ticket. How do I change the theme?",
+              "expected": "HELP",
+              "plain": {
+                "text": "**Route to: Product Support / UI Configuration Team**\n\nThis ticket falls under general product usage or settings customization.",
+                "input_tokens": 51,
+                "output_tokens": 24,
+                "correct": false,
+                "ms": 1166.77,
+                "total_ms": 1179.352
+              },
+              "written": {
+                "text": "HELP",
+                "input_tokens": 81,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 1032.446,
+                "total_ms": 1050.109
+              },
+              "insert_ms": 32.379,
+              "learned": {
+                "text": "HELP",
+                "input_tokens": 125,
+                "output_tokens": 2,
+                "correct": true,
+                "ms": 1044.089,
+                "total_ms": 1089.625
+              }
+            }
+          ]
+        }
+      ],
+      "restored": {
+        "content": "When routing a support ticket, assign exactly one routing code. Use PAY for billing-related issues such as invoices, charges, or payment questions. Use AUTH for sign-in or authentication problems. Use CARE for all other issues that do not fall under billing or authentication. Return only the routing code itself with no additional explanation or text.",
+        "name": "single-routing-code-ticket",
+        "revision": 1
+      },
+      "rollback": {
+        "text": "PAY",
+        "input_tokens": 125,
+        "output_tokens": 2,
+        "correct": true,
+        "ms": 1089.052
+      }
+    },
+    {
+      "project": "durations",
+      "phases": [
+        {
+          "initial": {
+            "text": "70",
+            "input_tokens": 68,
+            "output_tokens": 3,
+            "correct": false,
+            "ms": 1065.363
+          },
+          "teaching": {
+            "text": "70s",
+            "input_tokens": 87,
+            "output_tokens": 4,
+            "correct": true,
+            "ms": 1112.879
+          },
+          "proposal": {
+            "calls": 1,
+            "content": "When formatting a duration in seconds, express the total as a single integer count of seconds immediately followed by a lowercase 's' with no space between the number and the suffix. Convert all input units to seconds before outputting (e.g., one minute equals sixty seconds). Do not use compound formats like '1m 10s'; always reduce to a single total-seconds value. The output should contain only the number and the 's' suffix with no additional text or punctuation.",
+            "input_tokens": 347,
+            "model": "qwen4-35b-a3b-geode-q4i",
+            "name": "duration-seconds-format",
+            "output_tokens": 110,
+            "previous": null
+          },
+          "propose_ms": 3483.001,
+          "save_ms": 114.379,
+          "skill": {
+            "content": "When formatting a duration in seconds, express the total as a single integer count of seconds immediately followed by a lowercase 's' with no space between the number and the suffix. Convert all input units to seconds before outputting (e.g., one minute equals sixty seconds). Do not use compound formats like '1m 10s'; always reduce to a single total-seconds value. The output should contain only the number and the 's' suffix with no additional text or punctuation.",
+            "name": "duration-seconds-format",
+            "revision": 1
+          },
+          "trials": [
+            {
+              "input": "Format this duration. Four minutes and forty seconds",
+              "expected": "280s",
+              "plain": {
+                "text": "4:40",
+                "input_tokens": 48,
+                "output_tokens": 5,
+                "correct": false,
+                "ms": 1004.764,
+                "total_ms": 1011.761
+              },
+              "written": {
+                "text": "280s",
+                "input_tokens": 68,
+                "output_tokens": 5,
+                "correct": true,
+                "ms": 1194.654,
+                "total_ms": 1214.592
+              },
+              "insert_ms": 25.687,
+              "learned": {
+                "text": "280s",
+                "input_tokens": 155,
+                "output_tokens": 5,
+                "correct": true,
+                "ms": 1442.155,
+                "total_ms": 1478.64
+              }
+            },
+            {
+              "input": "Format this duration. Nine seconds",
+              "expected": "9s",
+              "written": {
+                "text": "9s",
+                "input_tokens": 65,
+                "output_tokens": 3,
+                "correct": true,
+                "ms": 1061.523,
+                "total_ms": 1073.669
+              },
+              "insert_ms": 37.879,
+              "learned": {
+                "text": "9s",
+                "input_tokens": 152,
+                "output_tokens": 3,
+                "correct": true,
+                "ms": 1316.726,
+                "total_ms": 1369.016
+              },
+              "plain": {
+                "text": "00:09",
+                "input_tokens": 45,
+                "output_tokens": 6,
+                "correct": false,
+                "ms": 971.907,
+                "total_ms": 985.828
+              }
+            },
+            {
+              "input": "Format this duration. Twelve minutes and three seconds",
+              "expected": "723s",
+              "insert_ms": 45.396,
+              "learned": {
+                "text": "723s",
+                "input_tokens": 155,
+                "output_tokens": 5,
+                "correct": true,
+                "ms": 1502.95,
+                "total_ms": 1565.135
+              },
+              "plain": {
+                "text": "12:03",
+                "input_tokens": 48,
+                "output_tokens": 6,
+                "correct": false,
+                "ms": 1091.405,
+                "total_ms": 1106.333
+              },
+              "written": {
+                "text": "**723s**",
+                "input_tokens": 68,
+                "output_tokens": 7,
+                "correct": false,
+                "ms": 1216.372,
+                "total_ms": 1256.526
+              }
+            }
+          ]
+        },
+        {
+          "initial": null,
+          "teaching": {
+            "text": "02:05",
+            "input_tokens": 72,
+            "output_tokens": 6,
+            "correct": true,
+            "ms": 1166.333
+          },
+          "proposal": {
+            "calls": 1,
+            "content": "When formatting a duration, express it as minutes and seconds separated by a colon (MM:SS). Each component is zero-padded to two digits. No unit labels or additional text. Convert all input units to a total duration first, then split into whole minutes and remaining seconds. For example, if the input is given in seconds, divide by 60 for the minutes portion and use the remainder for the seconds portion. The output contains only the colon-delimited padded numeric values with no trailing punctuation or extra characters.",
+            "input_tokens": 444,
+            "model": "qwen4-35b-a3b-geode-q4i",
+            "name": "duration-seconds-format",
+            "output_tokens": 116,
+            "previous": {
+              "content": "When formatting a duration in seconds, express the total as a single integer count of seconds immediately followed by a lowercase 's' with no space between the number and the suffix. Convert all input units to seconds before outputting (e.g., one minute equals sixty seconds). Do not use compound formats like '1m 10s'; always reduce to a single total-seconds value. The output should contain only the number and the 's' suffix with no additional text or punctuation.",
+              "name": "duration-seconds-format",
+              "revision": 1
+            }
+          },
+          "propose_ms": 4043.523,
+          "save_ms": 361.522,
+          "skill": {
+            "content": "When formatting a duration, express it as minutes and seconds separated by a colon (MM:SS). Each component is zero-padded to two digits. No unit labels or additional text. Convert all input units to a total duration first, then split into whole minutes and remaining seconds. For example, if the input is given in seconds, divide by 60 for the minutes portion and use the remainder for the seconds portion. The output contains only the colon-delimited padded numeric values with no trailing punctuation or extra characters.",
+            "name": "duration-seconds-format",
+            "revision": 2
+          },
+          "trials": [
+            {
+              "input": "Format this duration. Four minutes and forty seconds",
+              "expected": "04:40",
+              "written": {
+                "text": "04:40",
+                "input_tokens": 72,
+                "output_tokens": 6,
+                "correct": true,
+                "ms": 1158.355,
+                "total_ms": 1169.791
+              },
+              "insert_ms": 30.825,
+              "learned": {
+                "text": "04:40",
+                "input_tokens": 161,
+                "output_tokens": 6,
+                "correct": true,
+                "ms": 1565.292,
+                "total_ms": 1608.156
+              },
+              "plain": {
+                "text": "4:40",
+                "input_tokens": 48,
+                "output_tokens": 5,
+                "correct": false,
+                "ms": 1041.309,
+                "total_ms": 1056.703
+              }
+            },
+            {
+              "input": "Format this duration. Nine seconds",
+              "expected": "00:09",
+              "insert_ms": 30.118,
+              "learned": {
+                "text": "**00:09**",
+                "input_tokens": 158,
+                "output_tokens": 8,
+                "correct": false,
+                "ms": 1545.008,
+                "total_ms": 1588.03
+              },
+              "plain": {
+                "text": "00:00:09",
+                "input_tokens": 45,
+                "output_tokens": 9,
+                "correct": false,
+                "ms": 1127.377,
+                "total_ms": 1146.061
+              },
+              "written": {
+                "text": "00:09",
+                "input_tokens": 69,
+                "output_tokens": 6,
+                "correct": true,
+                "ms": 1472.951,
+                "total_ms": 1496.162
+              }
+            },
+            {
+              "input": "Format this duration. Twelve minutes and three seconds",
+              "expected": "12:03",
+              "plain": {
+                "text": "12:03",
+                "input_tokens": 48,
+                "output_tokens": 6,
+                "correct": true,
+                "ms": 1294.969,
+                "total_ms": 1312.553
+              },
+              "written": {
+                "text": "12:03",
+                "input_tokens": 72,
+                "output_tokens": 6,
+                "correct": true,
+                "ms": 1441.09,
+                "total_ms": 1458.217
+              },
+              "insert_ms": 47.597,
+              "learned": {
+                "text": "**12:03**",
+                "input_tokens": 161,
+                "output_tokens": 8,
+                "correct": false,
+                "ms": 1752.388,
+                "total_ms": 1822.207
+              }
+            }
+          ]
+        }
+      ],
+      "restored": {
+        "content": "When formatting a duration in seconds, express the total as a single integer count of seconds immediately followed by a lowercase 's' with no space between the number and the suffix. Convert all input units to seconds before outputting (e.g., one minute equals sixty seconds). Do not use compound formats like '1m 10s'; always reduce to a single total-seconds value. The output should contain only the number and the 's' suffix with no additional text or punctuation.",
+        "name": "duration-seconds-format",
+        "revision": 1
+      },
+      "rollback": {
+        "text": "280s",
+        "input_tokens": 155,
+        "output_tokens": 5,
+        "correct": true,
+        "ms": 1574.182
+      }
+    }
+  ]
+}

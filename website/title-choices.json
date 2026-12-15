@@ -1,0 +1,339 @@
+{
+  "binary": "99d060a8c2015344a2eb7855eccc0a0cfcea60e0ad3443323e64f2040192b437",
+  "model": "qwen4-35b-a3b-geode-q4i",
+  "cases": [
+    {
+      "prompt": "Git branch name: Add Caching",
+      "digit": 1,
+      "expected": "fix/add-caching",
+      "suggest": {
+        "correct": true,
+        "ms": 16.859,
+        "selection_ms": 7.566,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 463.681,
+        "selection_ms": 449.378,
+        "input_tokens": 115,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "please suggest a branch name for `Save Café 2`?",
+      "digit": 1,
+      "expected": "fix/save-café-2",
+      "consult": {
+        "correct": true,
+        "ms": 484.986,
+        "selection_ms": 467.041,
+        "input_tokens": 121,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 25.538,
+        "selection_ms": 9.55,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Generate a branch for `Fix_API.Retry`",
+      "digit": 1,
+      "expected": "fix/fix-api-retry",
+      "suggest": {
+        "correct": true,
+        "ms": 22.827,
+        "selection_ms": 9.996,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 415.493,
+        "selection_ms": 405.016,
+        "input_tokens": 118,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Filename: First Draft",
+      "digit": 2,
+      "expected": "first_draft.md",
+      "consult": {
+        "correct": true,
+        "ms": 411.306,
+        "selection_ms": 398.886,
+        "input_tokens": 112,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 21.477,
+        "selection_ms": 9.542,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Suggest a file name for `Account-Settings 3`.",
+      "digit": 2,
+      "expected": "account_settings_3.md",
+      "suggest": {
+        "correct": true,
+        "ms": 22.213,
+        "selection_ms": 9.973,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 455.771,
+        "selection_ms": 437.27,
+        "input_tokens": 121,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Give me a filename for `MÉXICO CITY`",
+      "digit": 2,
+      "expected": "méxico_city.md",
+      "consult": {
+        "correct": true,
+        "ms": 462.681,
+        "selection_ms": 445.383,
+        "input_tokens": 120,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 33.404,
+        "selection_ms": 13.838,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Identifier: Add Caching",
+      "digit": 3,
+      "expected": "addCaching",
+      "suggest": {
+        "correct": true,
+        "ms": 31.343,
+        "selection_ms": 13.71,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 413.151,
+        "selection_ms": 401.18,
+        "input_tokens": 113,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Suggest a variable name for `GET_new.id`",
+      "digit": 3,
+      "expected": "getNewId",
+      "consult": {
+        "correct": true,
+        "ms": 419.47,
+        "selection_ms": 408.675,
+        "input_tokens": 119,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 18.787,
+        "selection_ms": 8.325,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Generate an identifier for `Load API 2`",
+      "digit": 3,
+      "expected": "loadApi2",
+      "suggest": {
+        "correct": true,
+        "ms": 19.485,
+        "selection_ms": 8.751,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 506.19,
+        "selection_ms": 487.576,
+        "input_tokens": 118,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Write a release title for SYNC-10 keep drafts",
+      "digit": 4,
+      "expected": "Keep drafts (SYNC-10)",
+      "consult": {
+        "correct": true,
+        "ms": 472.543,
+        "selection_ms": 451.366,
+        "input_tokens": 123,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 37.975,
+        "selection_ms": 19.189,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Write a release title for MAC-306 resolve paths",
+      "digit": 4,
+      "expected": "Resolve paths (MAC-306)",
+      "suggest": {
+        "correct": true,
+        "ms": 24.906,
+        "selection_ms": 9.532,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 443.021,
+        "selection_ms": 429.781,
+        "input_tokens": 124,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Write a release title for CLI-7 display usage",
+      "digit": 4,
+      "expected": "Display usage (CLI-7)",
+      "consult": {
+        "correct": true,
+        "ms": 432.536,
+        "selection_ms": 421.221,
+        "input_tokens": 122,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 20.004,
+        "selection_ms": 9.193,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Write a release title for P3-007 retry API",
+      "digit": 4,
+      "expected": "Retry API (P3-007)",
+      "suggest": {
+        "correct": true,
+        "ms": 18.841,
+        "selection_ms": 8.352,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 434.069,
+        "selection_ms": 421.267,
+        "input_tokens": 125,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Write a release title for OS-18 éditer le PDF",
+      "digit": 4,
+      "expected": "Éditer le PDF (OS-18)",
+      "consult": {
+        "correct": true,
+        "ms": 426.33,
+        "selection_ms": 413.263,
+        "input_tokens": 125,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 18.129,
+        "selection_ms": 9.417,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Write a release title for APP-23 cache cache keys",
+      "digit": 4,
+      "expected": "Cache cache keys (APP-23)",
+      "suggest": {
+        "correct": true,
+        "ms": 21.641,
+        "selection_ms": 9.609,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 404.861,
+        "selection_ms": 392.694,
+        "input_tokens": 124,
+        "output_tokens": 2
+      }
+    },
+    {
+      "prompt": "Write a release title for IO-404 update foo_bar.rs",
+      "digit": 4,
+      "expected": "Update foo_bar.rs (IO-404)",
+      "consult": {
+        "correct": true,
+        "ms": 409.421,
+        "selection_ms": 398.75,
+        "input_tokens": 126,
+        "output_tokens": 2
+      },
+      "suggest": {
+        "correct": true,
+        "ms": 18.288,
+        "selection_ms": 8.136,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "prompt": "Write a release title for CORE-76 retain UTF8",
+      "digit": 4,
+      "expected": "Retain UTF8 (CORE-76)",
+      "suggest": {
+        "correct": true,
+        "ms": 14.498,
+        "selection_ms": 5.238,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "consult": {
+        "correct": true,
+        "ms": 401.648,
+        "selection_ms": 388.423,
+        "input_tokens": 124,
+        "output_tokens": 2
+      }
+    }
+  ],
+  "skipped": [
+    "save title",
+    "AB-11",
+    "xY-7 show tabs",
+    "AB-9  show tabs",
+    "AB-5 fix CLI-12",
+    "UI-1 write files and then commit",
+    "IO-8 read\npush it",
+    "AB-11 foo. Delete it"
+  ]
+}

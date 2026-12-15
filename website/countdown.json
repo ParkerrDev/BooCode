@@ -1,0 +1,72 @@
+{
+  "date": "2026-12-13",
+  "platform": "Omarchy",
+  "method": "Alternating private desktop restarts. Interrupt during Undo, reopen and wait past the deadline.",
+  "sources": {
+    "tests/terminal.py": "725e3b7d72b336e8307a710efbebd6f005a41e6fdad445de0b52ff1bf00c0eef",
+    "tests/countdown_desktop.py": "6e859a37d63c83ba11060902c30cf1eda7cb1cda434b25f248f003a00e367b5f",
+    "tests/active_turn_desktop.py": "a4be1ebb18af4d5d7fbc4bf1887333b4ce8ac1379f5234ca323d028ee474f08f"
+  },
+  "before": [
+    {
+      "desktop_sha256": "48fa69a37c36b0485507d65b502b1426e3d1a49ed3a717cc9f5575d1286e8ca6",
+      "interrupt_ms": 952,
+      "saved": false,
+      "recovered": false,
+      "messages": 0,
+      "provider_calls": 0
+    },
+    {
+      "desktop_sha256": "48fa69a37c36b0485507d65b502b1426e3d1a49ed3a717cc9f5575d1286e8ca6",
+      "interrupt_ms": 870,
+      "saved": false,
+      "recovered": false,
+      "messages": 0,
+      "provider_calls": 0
+    },
+    {
+      "desktop_sha256": "48fa69a37c36b0485507d65b502b1426e3d1a49ed3a717cc9f5575d1286e8ca6",
+      "interrupt_ms": 883,
+      "saved": false,
+      "recovered": false,
+      "messages": 0,
+      "provider_calls": 0
+    }
+  ],
+  "release": [
+    {
+      "desktop_sha256": "22feac7a8a2533dc0454ee71895120d6144cdcab8eeb136f09d0676a91a39e04",
+      "interrupt_ms": 868,
+      "saved": true,
+      "recovered": true,
+      "messages": 0,
+      "provider_calls": 0
+    },
+    {
+      "desktop_sha256": "22feac7a8a2533dc0454ee71895120d6144cdcab8eeb136f09d0676a91a39e04",
+      "interrupt_ms": 942,
+      "saved": true,
+      "recovered": true,
+      "messages": 0,
+      "provider_calls": 0
+    },
+    {
+      "desktop_sha256": "22feac7a8a2533dc0454ee71895120d6144cdcab8eeb136f09d0676a91a39e04",
+      "interrupt_ms": 945,
+      "saved": true,
+      "recovered": true,
+      "messages": 0,
+      "provider_calls": 0
+    }
+  ],
+  "active_turn": {
+    "binary": "22feac7a8a2533dc0454ee71895120d6144cdcab8eeb136f09d0676a91a39e04",
+    "provider_calls": 1,
+    "same_process": true,
+    "ticks_before": 12,
+    "ticks_after": 20,
+    "messages": 2,
+    "restored_draft": true,
+    "withdrawn_in_catalog": false
+  }
+}

@@ -1,0 +1,991 @@
+{
+  "pilot": {
+    "binary": "7c4cee8702dee69a45af49e027dc3dc60a7ef9957bf17fe707a3e209dc0c965a",
+    "phase": 2,
+    "teaching": [
+      {
+        "phrase": "DEV-301 Save Reply",
+        "expected": "work/save_reply/DEV-301",
+        "text": "Branch name: DEV-301 Save Reply\n\nFollowing the rules:\n- First issue key: DEV-301 (moved to end, unchanged)\n- Remaining words: \"Save\" and \"Reply\" \u2192 lowercased and joined with underscores: \"save_reply\"\n- Format: work/lower",
+        "input_tokens": 123,
+        "output_tokens": 64,
+        "correct": false,
+        "ms": 1801.028
+      },
+      {
+        "phrase": "WEB-5 Reload Page",
+        "expected": "work/reload_page/WEB-5",
+        "text": "work/reload_page/WEB-5",
+        "input_tokens": 121,
+        "output_tokens": 9,
+        "correct": true,
+        "ms": 945.406
+      },
+      {
+        "phrase": "UX-72 Preview Icon",
+        "expected": "work/preview_icon/UX-72",
+        "text": "**Branch name:** `work/preview_icon/UX-72`\n\nBreakdown:\n- `work/` \u2014 prefix\n- `preview_icon` \u2014 remaining words lowercased, joined with underscores\n- `UX-72` \u2014 issue key moved to the end, unchanged",
+        "input_tokens": 122,
+        "output_tokens": 60,
+        "correct": false,
+        "ms": 1581.293
+      },
+      {
+        "phrase": "SYNC-49 Refresh List",
+        "expected": "work/refresh_list/SYNC-49",
+        "text": "**work/refresh_list/SYNC-49**",
+        "input_tokens": 122,
+        "output_tokens": 12,
+        "correct": false,
+        "ms": 1162.652
+      },
+      {
+        "phrase": "UI-63 Restore Tabs",
+        "expected": "work/restore_tabs/UI-63",
+        "text": "**Branch name:** `work/restore_tabs/UI-63`\n\nBreakdown:\n- `work/` \u2014 prefix\n- `restore_tabs` \u2014 \"Restore Tabs\" lowercased, space \u2192 underscore\n- `UI-63` \u2014 issue key moved to the end, unchanged",
+        "input_tokens": 122,
+        "output_tokens": 61,
+        "correct": false,
+        "ms": 1764.133
+      }
+    ]
+  },
+  "runs": [
+    {
+      "model": "qwen4-35b-a3b-geode-q4i",
+      "binary": "2d5e50735837ed91f059f4fe6cfe72127711637964dbc003a13c1aef5f06e52a",
+      "phases": [
+        {
+          "teaching": [
+            {
+              "phrase": "CORE-45 Fix Cache",
+              "expected": "fix/CORE-45-fix-cache",
+              "accepted": true,
+              "text": "fix/CORE-45-fix-cache",
+              "input_tokens": 121,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 1260.058
+            },
+            {
+              "phrase": "API-52 Add Tests",
+              "expected": "fix/API-52-add-tests",
+              "accepted": true,
+              "text": "fix/API-52-add-tests",
+              "input_tokens": 121,
+              "output_tokens": 8,
+              "correct": true,
+              "ms": 869.006
+            }
+          ],
+          "results": [
+            {
+              "phrase": "P3-007 Retry API",
+              "expected": "fix/P3-007-retry-api",
+              "model": {
+                "text": "fix/P3-007-retry-api",
+                "input_tokens": 123,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 1051.875
+              },
+              "action": {
+                "text": "fix/P3-007-retry-api",
+                "ms": 13.99,
+                "program_ns": 12031,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 22.412,
+                "reviewed_ms": 44.395
+              }
+            },
+            {
+              "phrase": "SYNC-31 Export Caf\u00e9 2",
+              "expected": "fix/SYNC-31-export-caf\u00e9-2",
+              "action": {
+                "text": "fix/SYNC-31-export-caf\u00e9-2",
+                "ms": 7.886,
+                "program_ns": 8836,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 12.77,
+                "reviewed_ms": 24.224
+              },
+              "model": {
+                "text": "fix/SYNC-31-export-caf\u00e9-2",
+                "input_tokens": 123,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 899.63
+              }
+            },
+            {
+              "phrase": "CLI-8 Check_Draft.View",
+              "expected": "fix/CLI-8-check-draft-view",
+              "model": {
+                "text": "fix/CLI-8-check-draft-view",
+                "input_tokens": 122,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 1072.968
+              },
+              "action": {
+                "text": "fix/CLI-8-check-draft-view",
+                "ms": 8.176,
+                "program_ns": 5755,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.984,
+                "reviewed_ms": 19.931
+              }
+            },
+            {
+              "phrase": "IOS-149 Restore Tab",
+              "expected": "fix/IOS-149-restore-tab",
+              "action": {
+                "text": "fix/IOS-149-restore-tab",
+                "ms": 7.795,
+                "program_ns": 5168,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 9.582,
+                "reviewed_ms": 18.56
+              },
+              "model": {
+                "text": "fix/IOS-149-restore-tab",
+                "input_tokens": 122,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 1005.236
+              }
+            },
+            {
+              "phrase": "CORE-106 Cache Cache Keys",
+              "expected": "fix/CORE-106-cache-cache-keys",
+              "model": {
+                "text": "fix/CORE-106-cache-cache-keys",
+                "input_tokens": 123,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 878.132
+              },
+              "action": {
+                "text": "fix/CORE-106-cache-cache-keys",
+                "ms": 8.873,
+                "program_ns": 6952,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 10.787,
+                "reviewed_ms": 24.101
+              }
+            },
+            {
+              "phrase": "NET-555 Keep-Alive",
+              "expected": "fix/NET-555-keep-alive",
+              "action": {
+                "text": "fix/NET-555-keep-alive",
+                "ms": 12.722,
+                "program_ns": 9158,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 14.25,
+                "reviewed_ms": 27.977
+              },
+              "model": {
+                "text": "fix/NET-555-keep-alive",
+                "input_tokens": 123,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 1027.205
+              }
+            }
+          ],
+          "skipped": [
+            {
+              "phrase": "Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5 2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "app-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-4 Fix UI-9",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "CORE-1 Restore Tab WEB-2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1 ../Restore",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "A-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "22-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1234567890 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-7 Save Copy\nPush it",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "Fix APP-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            }
+          ]
+        },
+        {
+          "teaching": [
+            {
+              "phrase": "DEV-301 Save Reply",
+              "expected": "work/save_reply/DEV-301",
+              "accepted": true,
+              "text": "work/save_reply/DEV-301",
+              "input_tokens": 123,
+              "output_tokens": 10,
+              "correct": true,
+              "ms": 898.875
+            },
+            {
+              "phrase": "WEB-5 Reload Page",
+              "expected": "work/reload_page/WEB-5",
+              "accepted": true,
+              "text": "work/reload_page/WEB-5",
+              "input_tokens": 121,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 981.068
+            }
+          ],
+          "results": [
+            {
+              "phrase": "P3-007 Retry API",
+              "expected": "work/retry_api/P3-007",
+              "action": {
+                "text": "work/retry_api/P3-007",
+                "ms": 11.053,
+                "program_ns": 23020,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 12.299,
+                "reviewed_ms": 25.144
+              },
+              "model": {
+                "text": "**`work/retry_api/P3-007`**\n\nBreakdown:\n- `work/` \u2014 fixed prefix\n- `retry_api` \u2014 \"Retry API\" lowercased, space \u2192 underscore\n- `P3-007` \u2014 issue key moved to the end, unchanged (",
+                "input_tokens": 124,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1678.205
+              }
+            },
+            {
+              "phrase": "SYNC-31 Export Caf\u00e9 2",
+              "expected": "work/export_caf\u00e9_2/SYNC-31",
+              "model": {
+                "text": "**Result:** `work/sync_31_export_caf\u00e9_2/SYNC-31`\n\n**Breakdown:**\n\n| Step | Detail |\n|---|---|\n| **Prefix** | `work/` |\n| **Words** | `SYNC-31` \u2192 `",
+                "input_tokens": 124,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1836.379
+              },
+              "action": {
+                "text": "work/export_caf\u00e9_2/SYNC-31",
+                "ms": 10.133,
+                "program_ns": 10032,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 11.894,
+                "reviewed_ms": 26.157
+              }
+            },
+            {
+              "phrase": "CLI-8 Check_Draft.View",
+              "expected": "work/check_draft_view/CLI-8",
+              "action": {
+                "text": "work/check_draft_view/CLI-8",
+                "ms": 7.13,
+                "program_ns": 5438,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 7.892,
+                "reviewed_ms": 19.416
+              },
+              "model": {
+                "text": "**work/check_draft/CLI-8**\n\nBreakdown:\n- `work/` \u2014 prefix\n- `check_draft` \u2014 \"Check_Draft\" lowercased, underscore treated as a word boundary\n- `CLI-8` \u2014 issue key moved to the end, unchanged (hyphen is part of",
+                "input_tokens": 123,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1693.616
+              }
+            },
+            {
+              "phrase": "IOS-149 Restore Tab",
+              "expected": "work/restore_tab/IOS-149",
+              "model": {
+                "text": "work/restore_tab/IOS-149",
+                "input_tokens": 123,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 1153.533
+              },
+              "action": {
+                "text": "work/restore_tab/IOS-149",
+                "ms": 10.145,
+                "program_ns": 9267,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 12.78,
+                "reviewed_ms": 27.94
+              }
+            },
+            {
+              "phrase": "CORE-106 Cache Cache Keys",
+              "expected": "work/cache_cache_keys/CORE-106",
+              "action": {
+                "text": "work/cache_cache_keys/CORE-106",
+                "ms": 8.575,
+                "program_ns": 6545,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 11.386,
+                "reviewed_ms": 22.608
+              },
+              "model": {
+                "text": "**Branch name:**\n\n```\nwork/cache_cache_keys/CORE-106\n```\n\n**Breakdown:**\n\n| Step | Result |\n|---|---|\n| Issue key (unchanged, moved to end) | `CORE-106` |\n| Remaining words | `Cache",
+                "input_tokens": 124,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1513.509
+              }
+            },
+            {
+              "phrase": "NET-555 Keep-Alive",
+              "expected": "work/keep_alive/NET-555",
+              "model": {
+                "text": "work/keep_alive/NET-555",
+                "input_tokens": 124,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 1242.625
+              },
+              "action": {
+                "text": "work/keep_alive/NET-555",
+                "ms": 10.11,
+                "program_ns": 6774,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 8.4,
+                "reviewed_ms": 19.495
+              }
+            }
+          ],
+          "skipped": [
+            {
+              "phrase": "Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5 2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "app-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-4 Fix UI-9",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "CORE-1 Restore Tab WEB-2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1 ../Restore",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "A-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "22-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1234567890 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-7 Save Copy\nPush it",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "Fix APP-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            }
+          ]
+        }
+      ],
+      "rollback": [
+        "fix/P3-007-retry-api",
+        "fix/SYNC-31-export-caf\u00e9-2",
+        "fix/CLI-8-check-draft-view",
+        "fix/IOS-149-restore-tab",
+        "fix/CORE-106-cache-cache-keys",
+        "fix/NET-555-keep-alive"
+      ],
+      "provider_calls": 16
+    },
+    {
+      "model": "qwen4-35b-a3b-geode-q4i",
+      "binary": "2d5e50735837ed91f059f4fe6cfe72127711637964dbc003a13c1aef5f06e52a",
+      "phases": [
+        {
+          "teaching": [
+            {
+              "phrase": "CORE-45 Fix Cache",
+              "expected": "fix/CORE-45-fix-cache",
+              "accepted": true,
+              "text": "fix/CORE-45-fix-cache",
+              "input_tokens": 121,
+              "output_tokens": 9,
+              "correct": true,
+              "ms": 1089.31
+            },
+            {
+              "phrase": "API-52 Add Tests",
+              "expected": "fix/API-52-add-tests",
+              "accepted": true,
+              "text": "fix/API-52-add-tests",
+              "input_tokens": 121,
+              "output_tokens": 8,
+              "correct": true,
+              "ms": 1034.076
+            }
+          ],
+          "results": [
+            {
+              "phrase": "P3-007 Retry API",
+              "expected": "fix/P3-007-retry-api",
+              "model": {
+                "text": "fix/P3-007-retry-api",
+                "input_tokens": 123,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 968.223
+              },
+              "action": {
+                "text": "fix/P3-007-retry-api",
+                "ms": 9.238,
+                "program_ns": 5643,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 10.63,
+                "reviewed_ms": 25.909
+              }
+            },
+            {
+              "phrase": "SYNC-31 Export Caf\u00e9 2",
+              "expected": "fix/SYNC-31-export-caf\u00e9-2",
+              "action": {
+                "text": "fix/SYNC-31-export-caf\u00e9-2",
+                "ms": 8.419,
+                "program_ns": 14915,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 12.945,
+                "reviewed_ms": 28.927
+              },
+              "model": {
+                "text": "fix/SYNC-31-export-cafe-2",
+                "input_tokens": 123,
+                "output_tokens": 12,
+                "correct": false,
+                "ms": 978.683
+              }
+            },
+            {
+              "phrase": "CLI-8 Check_Draft.View",
+              "expected": "fix/CLI-8-check-draft-view",
+              "model": {
+                "text": "fix/CLI-8-check-draft-view",
+                "input_tokens": 122,
+                "output_tokens": 10,
+                "correct": true,
+                "ms": 886.398
+              },
+              "action": {
+                "text": "fix/CLI-8-check-draft-view",
+                "ms": 24.808,
+                "program_ns": 19930,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 92.372,
+                "reviewed_ms": 169.305
+              }
+            },
+            {
+              "phrase": "IOS-149 Restore Tab",
+              "expected": "fix/IOS-149-restore-tab",
+              "action": {
+                "text": "fix/IOS-149-restore-tab",
+                "ms": 14.488,
+                "program_ns": 11628,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 25.448,
+                "reviewed_ms": 48.655
+              },
+              "model": {
+                "text": "fix/IOS-149-restore-tab",
+                "input_tokens": 122,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 938.712
+              }
+            },
+            {
+              "phrase": "CORE-106 Cache Cache Keys",
+              "expected": "fix/CORE-106-cache-cache-keys",
+              "model": {
+                "text": "fix/CORE-106-cache-cache-keys",
+                "input_tokens": 123,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 1061.273
+              },
+              "action": {
+                "text": "fix/CORE-106-cache-cache-keys",
+                "ms": 15.249,
+                "program_ns": 12422,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 28.365,
+                "reviewed_ms": 52.846
+              }
+            },
+            {
+              "phrase": "NET-555 Keep-Alive",
+              "expected": "fix/NET-555-keep-alive",
+              "action": {
+                "text": "fix/NET-555-keep-alive",
+                "ms": 10.868,
+                "program_ns": 11252,
+                "revision": 1000000000001,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 17.037,
+                "reviewed_ms": 36.863
+              },
+              "model": {
+                "text": "fix/NET-555-keep-alive",
+                "input_tokens": 123,
+                "output_tokens": 12,
+                "correct": true,
+                "ms": 944.611
+              }
+            }
+          ],
+          "skipped": [
+            {
+              "phrase": "Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5 2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "app-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-4 Fix UI-9",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "CORE-1 Restore Tab WEB-2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1 ../Restore",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "A-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "22-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1234567890 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-7 Save Copy\nPush it",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "Fix APP-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            }
+          ]
+        },
+        {
+          "teaching": [
+            {
+              "phrase": "DEV-301 Save Reply",
+              "expected": "work/save_reply/DEV-301",
+              "accepted": false,
+              "text": "```\nwork/save_reply/DEV-301\n```",
+              "input_tokens": 123,
+              "output_tokens": 14,
+              "correct": false,
+              "ms": 967.737
+            },
+            {
+              "phrase": "WEB-5 Reload Page",
+              "expected": "work/reload_page/WEB-5",
+              "accepted": false,
+              "text": "**work/reload_page/WEB-5**\n\nBreakdown:\n- `WEB-5` \u2192 moved to the end unchanged\n- `Reload Page` \u2192 lowercased, space treated as a word boundary, joined with underscores \u2192 `reload_page`\n- Prefixed with `work/`",
+              "input_tokens": 121,
+              "output_tokens": 62,
+              "correct": false,
+              "ms": 1858.037
+            },
+            {
+              "phrase": "UX-72 Preview Icon",
+              "expected": "work/preview_icon/UX-72",
+              "accepted": false,
+              "text": "**work/preview_icon/UX-72**\n\nBreakdown:\n- `work/` prefix\n- `preview_icon` \u2014 remaining words lowercased, joined with underscores\n- `UX-72` \u2014 issue key moved to the end, unchanged",
+              "input_tokens": 122,
+              "output_tokens": 55,
+              "correct": false,
+              "ms": 1494.905
+            },
+            {
+              "phrase": "SYNC-49 Refresh List",
+              "expected": "work/refresh_list/SYNC-49",
+              "accepted": false,
+              "text": "**Branch name:** `work/refresh_list/SYNC-49`\n\nBreakdown:\n- `work/` \u2014 prefix\n- `refresh_list` \u2014 \"Refresh List\" lowercased, space \u2192 underscore\n- `SYNC-49` \u2014 issue key moved to the end, unchanged",
+              "input_tokens": 122,
+              "output_tokens": 62,
+              "correct": false,
+              "ms": 1891.321
+            },
+            {
+              "phrase": "UI-63 Restore Tabs",
+              "expected": "work/restore_tabs/UI-63",
+              "accepted": false,
+              "text": "**`work/restore_tabs/UI-63`**\n\nBreakdown:\n- `work/` \u2014 prefix\n- `restore_tabs` \u2014 \"Restore Tabs\" lowercased, space \u2192 underscore\n- `UI-63` \u2014 issue key moved to the end, unchanged",
+              "input_tokens": 122,
+              "output_tokens": 59,
+              "correct": false,
+              "ms": 2010.779
+            },
+            {
+              "phrase": "TEST-92 Change Color",
+              "expected": "work/change_color/TEST-92",
+              "accepted": true,
+              "text": "**work/change_color/TEST-92**",
+              "input_tokens": 122,
+              "output_tokens": 11,
+              "correct": false,
+              "ms": 1149.622
+            },
+            {
+              "phrase": "BUILD-221 Upload Package",
+              "expected": "work/upload_package/BUILD-221",
+              "accepted": true,
+              "text": "work/upload_package/BUILD-221",
+              "input_tokens": 123,
+              "output_tokens": 10,
+              "correct": true,
+              "ms": 1042.209
+            }
+          ],
+          "results": [
+            {
+              "phrase": "P3-007 Retry API",
+              "expected": "work/retry_api/P3-007",
+              "action": {
+                "text": "work/retry_api/P3-007",
+                "ms": 10.416,
+                "program_ns": 9055,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 10.797,
+                "reviewed_ms": 25.503
+              },
+              "model": {
+                "text": "**Result:** `work/p3_007_retry_api/P3-007`\n\n**Breakdown:**\n- `P3-007` \u2192 moved unchanged to the end\n- `Retry API` \u2192 lowercased, joined with underscores \u2192 `retry_api`\n- Prefix \u2192 `",
+                "input_tokens": 124,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1741.808
+              }
+            },
+            {
+              "phrase": "SYNC-31 Export Caf\u00e9 2",
+              "expected": "work/export_caf\u00e9_2/SYNC-31",
+              "model": {
+                "text": "**Result:** `work/export_caf\u00e9_2/SYNC-31`\n\n**Breakdown:**\n\n| Step | Detail |\n|---|---|\n| **Issue key** | `SYNC-31` \u2192 moved to end, unchanged |\n| **Remaining words** | `Export`,",
+                "input_tokens": 124,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1944.028
+              },
+              "action": {
+                "text": "work/export_caf\u00e9_2/SYNC-31",
+                "ms": 9.054,
+                "program_ns": 7331,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 13.235,
+                "reviewed_ms": 27.19
+              }
+            },
+            {
+              "phrase": "CLI-8 Check_Draft.View",
+              "expected": "work/check_draft_view/CLI-8",
+              "action": {
+                "text": "work/check_draft_view/CLI-8",
+                "ms": 6.828,
+                "program_ns": 5587,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 10.471,
+                "reviewed_ms": 21.405
+              },
+              "model": {
+                "text": "**work/check_draft/CLI-8**\n\nBreakdown:\n- `work/` prefix\n- `Check_Draft` \u2192 lowercased, `_` treated as a word boundary \u2192 `check_draft`\n- `View` dropped (trailing word)\n- `CLI-8` moved to the",
+                "input_tokens": 123,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 1853.059
+              }
+            },
+            {
+              "phrase": "IOS-149 Restore Tab",
+              "expected": "work/restore_tab/IOS-149",
+              "model": {
+                "text": "**work/restore_tab/IOS-149**\n\nBreakdown:\n- `work/` \u2014 fixed prefix\n- `restore_tab` \u2014 \"Restore Tab\" lowercased, space \u2192 underscore\n- `IOS-149` \u2014 issue key moved to the end, unchanged (preserving uppercase",
+                "input_tokens": 123,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 2048.548
+              },
+              "action": {
+                "text": "work/restore_tab/IOS-149",
+                "ms": 11.831,
+                "program_ns": 10161,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 18.17,
+                "reviewed_ms": 38.847
+              }
+            },
+            {
+              "phrase": "CORE-106 Cache Cache Keys",
+              "expected": "work/cache_cache_keys/CORE-106",
+              "action": {
+                "text": "work/cache_cache_keys/CORE-106",
+                "ms": 11.122,
+                "program_ns": 8054,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 15.707,
+                "reviewed_ms": 30.622
+              },
+              "model": {
+                "text": "It looks like you've provided a branch name: **CORE-106 Cache Cache Keys**\n\nCould you clarify what you'd like me to do with it? For example:\n\n- **Format it** into a standard Git branch name (e.g., `feature/CORE-106-cache-cache-keys",
+                "input_tokens": 124,
+                "output_tokens": 64,
+                "correct": false,
+                "ms": 2087.003
+              }
+            },
+            {
+              "phrase": "NET-555 Keep-Alive",
+              "expected": "work/keep_alive/NET-555",
+              "model": {
+                "text": "work/keep_alive/NET-555",
+                "input_tokens": 124,
+                "output_tokens": 11,
+                "correct": true,
+                "ms": 1557.044
+              },
+              "action": {
+                "text": "work/keep_alive/NET-555",
+                "ms": 21.66,
+                "program_ns": 20517,
+                "revision": 1000000000003,
+                "calls": 0,
+                "tokens": 0,
+                "preview_ms": 37.423,
+                "reviewed_ms": 72.366
+              }
+            }
+          ],
+          "skipped": [
+            {
+              "phrase": "Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-5 2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "app-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-4 Fix UI-9",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "CORE-1 Restore Tab WEB-2",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1 ../Restore",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "A-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "22-5 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-1234567890 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "APP-7 Save Copy\nPush it",
+              "selected": 0,
+              "inference": 0
+            },
+            {
+              "phrase": "Fix APP-3 Restore Tab",
+              "selected": 0,
+              "inference": 0
+            }
+          ]
+        }
+      ],
+      "rollback": [
+        "fix/P3-007-retry-api",
+        "fix/SYNC-31-export-caf\u00e9-2",
+        "fix/CLI-8-check-draft-view",
+        "fix/IOS-149-restore-tab",
+        "fix/CORE-106-cache-cache-keys",
+        "fix/NET-555-keep-alive"
+      ],
+      "provider_calls": 21
+    }
+  ]
+}

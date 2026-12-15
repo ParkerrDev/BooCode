@@ -1,0 +1,566 @@
+{
+ "date": "2026-12-13",
+ "machine": {
+  "cpu": "Intel Core i9-14900HX",
+  "memory_gib": 62,
+  "os": "Omarchy (Arch Linux), Linux 7.3.6",
+  "note": "Other work ran on this host during the trials."
+ },
+ "tools": {
+  "p3": {
+   "name": "P3 Code",
+   "version": "0.1.0 (installed build, desktop sha256 b5922f4a0c53156a...)"
+  },
+  "hermes": {
+   "name": "Hermes Agent",
+   "version": "0.19.0 (2026.7.20), PyPI package hermes-agent in a Python 3.12 virtual environment"
+  },
+  "opencode": {
+   "name": "OpenCode",
+   "version": "2.5.1 (Arch package)"
+  },
+  "t3": {
+   "name": "T3 Code",
+   "version": "0.1.9-nightly.20261110.4491 (AppImage)"
+  }
+ },
+ "method": {
+  "terminal": "Each launch runs in a 120x40 pseudo terminal inside new user, PID, mount and network namespaces (offline, loopback only) with a new empty home. Ready is the first output that contains the prompt marker. Memory is the summed proportional set size (PSS) of every process in the namespace 5 s after ready. One discarded warm-up launch per tool, then 10 rounds in alternating order.",
+  "terminal_commands": {
+   "p3": "omarchycode tui (marker: idle>)",
+   "opencode": "opencode (marker: Ask anything)",
+   "hermes": "hermes (marker: the ❯ prompt)"
+  },
+  "desktop": "Each launch runs in bubblewrap with no network and a new empty home and project, on a private 1600x1000 Wayland desk. Window time is from spawn until the compositor lists a mapped window. Memory is the summed PSS of the whole process tree 10 s later. Both apps show their first-run welcome screen. One discarded warm-up per app, then 6 rounds in alternating order.",
+  "desktop_commands": {
+   "p3": "omarchycode-desktop",
+   "t3": "t3code from the unpacked AppImage, --ozone-platform=wayland"
+  },
+  "version": "Wall time of the version command from spawn to exit, with a new empty home. One warm-up each, then 20 runs in alternating order.",
+  "version_commands": {
+   "p3": "omarchycode --version",
+   "opencode": "opencode --version",
+   "hermes": "hermes --version",
+   "t3": "t3 --version (the CLI bundled in the T3 Code AppImage)"
+  },
+  "size": "Bytes of regular files as installed. P3 Code: its four installed binaries. OpenCode: every file in the package. Hermes Agent: the virtual environment, not counting the Python 3.12 runtime it needs (104,938,086 bytes for the uv build used here). T3 Code: the AppImage file; unpacked it holds 615,108,186 bytes."
+ },
+ "results": {
+  "terminal_ready_ms": {
+   "p3": {
+    "median": 22.4,
+    "min": 16.5,
+    "max": 23.4,
+    "n": 10
+   },
+   "opencode": {
+    "median": 488.3,
+    "min": 423.2,
+    "max": 530.2,
+    "n": 10
+   },
+   "hermes": {
+    "median": 999.8,
+    "min": 775.7,
+    "max": 1198.0,
+    "n": 10
+   },
+   "t3": {
+    "status": "not applicable",
+    "reason": "T3 Code has no terminal interface."
+   }
+  },
+  "terminal_idle_pss_kib": {
+   "p3": {
+    "median": 2571.0,
+    "min": 2429,
+    "max": 2976,
+    "n": 10
+   },
+   "opencode": {
+    "median": 340650.5,
+    "min": 332838,
+    "max": 344753,
+    "n": 10
+   },
+   "hermes": {
+    "median": 104279.0,
+    "min": 104149,
+    "max": 104337,
+    "n": 10
+   },
+   "t3": {
+    "status": "not applicable",
+    "reason": "T3 Code has no terminal interface."
+   }
+  },
+  "desktop_window_ms": {
+   "p3": {
+    "median": 289.2,
+    "min": 258.4,
+    "max": 402.0,
+    "n": 6
+   },
+   "t3": {
+    "median": 1621.2,
+    "min": 1420.8,
+    "max": 2120.6,
+    "n": 6
+   },
+   "opencode": {
+    "status": "not measured",
+    "reason": "The OpenCode desktop app is not installed on this machine."
+   },
+   "hermes": {
+    "status": "not applicable",
+    "reason": "Hermes Agent has no desktop app."
+   }
+  },
+  "desktop_idle_pss_kib": {
+   "p3": {
+    "median": 113783.5,
+    "min": 112796,
+    "max": 113913,
+    "n": 6
+   },
+   "t3": {
+    "median": 863709.0,
+    "min": 856429,
+    "max": 871894,
+    "n": 6
+   },
+   "opencode": {
+    "status": "not measured",
+    "reason": "The OpenCode desktop app is not installed on this machine."
+   },
+   "hermes": {
+    "status": "not applicable",
+    "reason": "Hermes Agent has no desktop app."
+   }
+  },
+  "version_ms": {
+   "p3": {
+    "median": 1.01,
+    "min": 0.65,
+    "max": 1.25,
+    "n": 20,
+    "output": "0.1.0"
+   },
+   "opencode": {
+    "median": 59.93,
+    "min": 49.98,
+    "max": 89.58,
+    "n": 20,
+    "output": "opencode v2.5.1"
+   },
+   "hermes": {
+    "median": 228.92,
+    "min": 183.27,
+    "max": 307.66,
+    "n": 20,
+    "output": "Hermes Agent v0.19.0 (2026.7.20)"
+   },
+   "t3": {
+    "median": 857.95,
+    "min": 779.01,
+    "max": 908.69,
+    "n": 20,
+    "output": "t3 v0.1.9-nightly.20261110.4491"
+   }
+  },
+  "size_bytes": {
+   "p3": 91993616,
+   "opencode": 274456047,
+   "hermes": 162203390,
+   "t3": 216476941
+  },
+  "first_token_ms": {
+   "p3": {
+    "status": "not measured",
+    "reason": "LM Studio is not installed here (only its settings folder exists, no lms command), and the one local model on this machine was held on the GPU by another running job. Loading a second copy would have disturbed that job."
+   },
+   "hermes": {
+    "status": "not measured",
+    "reason": "LM Studio is not installed here (only its settings folder exists, no lms command), and the one local model on this machine was held on the GPU by another running job. Loading a second copy would have disturbed that job."
+   },
+   "opencode": {
+    "status": "not measured",
+    "reason": "LM Studio is not installed here (only its settings folder exists, no lms command), and the one local model on this machine was held on the GPU by another running job. Loading a second copy would have disturbed that job."
+   },
+   "t3": {
+    "status": "not measured",
+    "reason": "LM Studio is not installed here (only its settings folder exists, no lms command), and the one local model on this machine was held on the GPU by another running job. Loading a second copy would have disturbed that job."
+   }
+  }
+ },
+ "trials": {
+  "terminal": {
+   "p3": [
+    {
+     "ready_ms": 18.201031,
+     "idle_pss_kib": 2976,
+     "processes": 1,
+     "round": 1
+    },
+    {
+     "ready_ms": 16.508674,
+     "idle_pss_kib": 2837,
+     "processes": 1,
+     "round": 2
+    },
+    {
+     "ready_ms": 18.478542,
+     "idle_pss_kib": 2731,
+     "processes": 1,
+     "round": 3
+    },
+    {
+     "ready_ms": 23.38856,
+     "idle_pss_kib": 2702,
+     "processes": 1,
+     "round": 4
+    },
+    {
+     "ready_ms": 22.618409,
+     "idle_pss_kib": 2615,
+     "processes": 1,
+     "round": 5
+    },
+    {
+     "ready_ms": 22.443878,
+     "idle_pss_kib": 2523,
+     "processes": 1,
+     "round": 6
+    },
+    {
+     "ready_ms": 21.378669,
+     "idle_pss_kib": 2527,
+     "processes": 1,
+     "round": 7
+    },
+    {
+     "ready_ms": 22.630648,
+     "idle_pss_kib": 2507,
+     "processes": 1,
+     "round": 8
+    },
+    {
+     "ready_ms": 22.342023,
+     "idle_pss_kib": 2461,
+     "processes": 1,
+     "round": 9
+    },
+    {
+     "ready_ms": 22.573409,
+     "idle_pss_kib": 2429,
+     "processes": 1,
+     "round": 10
+    }
+   ],
+   "opencode": [
+    {
+     "ready_ms": 423.156257,
+     "idle_pss_kib": 340396,
+     "processes": 2,
+     "round": 1
+    },
+    {
+     "ready_ms": 426.743848,
+     "idle_pss_kib": 344753,
+     "processes": 2,
+     "round": 2
+    },
+    {
+     "ready_ms": 486.840836,
+     "idle_pss_kib": 343196,
+     "processes": 2,
+     "round": 3
+    },
+    {
+     "ready_ms": 506.123761,
+     "idle_pss_kib": 333133,
+     "processes": 2,
+     "round": 4
+    },
+    {
+     "ready_ms": 463.65591,
+     "idle_pss_kib": 334839,
+     "processes": 2,
+     "round": 5
+    },
+    {
+     "ready_ms": 489.834345,
+     "idle_pss_kib": 340905,
+     "processes": 2,
+     "round": 6
+    },
+    {
+     "ready_ms": 430.245006,
+     "idle_pss_kib": 343923,
+     "processes": 2,
+     "round": 7
+    },
+    {
+     "ready_ms": 490.570264,
+     "idle_pss_kib": 332838,
+     "processes": 2,
+     "round": 8
+    },
+    {
+     "ready_ms": 530.179116,
+     "idle_pss_kib": 341636,
+     "processes": 2,
+     "round": 9
+    },
+    {
+     "ready_ms": 529.087709,
+     "idle_pss_kib": 334134,
+     "processes": 2,
+     "round": 10
+    }
+   ],
+   "hermes": [
+    {
+     "ready_ms": 886.50236,
+     "idle_pss_kib": 104337,
+     "processes": 1,
+     "round": 1
+    },
+    {
+     "ready_ms": 775.70382,
+     "idle_pss_kib": 104271,
+     "processes": 1,
+     "round": 2
+    },
+    {
+     "ready_ms": 1112.030334,
+     "idle_pss_kib": 104187,
+     "processes": 1,
+     "round": 3
+    },
+    {
+     "ready_ms": 1059.423387,
+     "idle_pss_kib": 104290,
+     "processes": 1,
+     "round": 4
+    },
+    {
+     "ready_ms": 839.755095,
+     "idle_pss_kib": 104287,
+     "processes": 1,
+     "round": 5
+    },
+    {
+     "ready_ms": 992.814119,
+     "idle_pss_kib": 104309,
+     "processes": 1,
+     "round": 6
+    },
+    {
+     "ready_ms": 1006.714304,
+     "idle_pss_kib": 104226,
+     "processes": 1,
+     "round": 7
+    },
+    {
+     "ready_ms": 978.204828,
+     "idle_pss_kib": 104149,
+     "processes": 1,
+     "round": 8
+    },
+    {
+     "ready_ms": 1197.991545,
+     "idle_pss_kib": 104296,
+     "processes": 1,
+     "round": 9
+    },
+    {
+     "ready_ms": 1065.406305,
+     "idle_pss_kib": 104268,
+     "processes": 1,
+     "round": 10
+    }
+   ]
+  },
+  "desktop": {
+   "p3": [
+    {
+     "window_ms": 402.0,
+     "idle_pss_kib": 113913,
+     "processes": 5,
+     "round": 1
+    },
+    {
+     "window_ms": 355.7,
+     "idle_pss_kib": 113833,
+     "processes": 5,
+     "round": 2
+    },
+    {
+     "window_ms": 283.2,
+     "idle_pss_kib": 113758,
+     "processes": 5,
+     "round": 3
+    },
+    {
+     "window_ms": 295.3,
+     "idle_pss_kib": 112796,
+     "processes": 5,
+     "round": 4
+    },
+    {
+     "window_ms": 258.4,
+     "idle_pss_kib": 113809,
+     "processes": 5,
+     "round": 5
+    },
+    {
+     "window_ms": 267.9,
+     "idle_pss_kib": 113489,
+     "processes": 5,
+     "round": 6
+    }
+   ],
+   "t3": [
+    {
+     "window_ms": 1924.9,
+     "idle_pss_kib": 866573,
+     "processes": 15,
+     "round": 1
+    },
+    {
+     "window_ms": 2120.6,
+     "idle_pss_kib": 860845,
+     "processes": 15,
+     "round": 2
+    },
+    {
+     "window_ms": 1694.4,
+     "idle_pss_kib": 871894,
+     "processes": 15,
+     "round": 3
+    },
+    {
+     "window_ms": 1519.8,
+     "idle_pss_kib": 867219,
+     "processes": 15,
+     "round": 4
+    },
+    {
+     "window_ms": 1548.1,
+     "idle_pss_kib": 856894,
+     "processes": 15,
+     "round": 5
+    },
+    {
+     "window_ms": 1420.8,
+     "idle_pss_kib": 856429,
+     "processes": 15,
+     "round": 6
+    }
+   ]
+  },
+  "desktop_warmup_discarded": {
+   "p3": {
+    "window_ms": 657.5,
+    "idle_pss_kib": 112126,
+    "processes": 5
+   },
+   "t3": {
+    "window_ms": 1841.0,
+    "idle_pss_kib": 856314,
+    "processes": 15
+   }
+  },
+  "version_ms": {
+   "p3": [
+    0.97,
+    1.25,
+    0.97,
+    1.13,
+    0.9,
+    1.16,
+    1.05,
+    1.07,
+    0.96,
+    0.65,
+    0.9,
+    1.04,
+    0.84,
+    1.11,
+    0.98,
+    1.14,
+    0.87,
+    1.22,
+    0.97,
+    1.13
+   ],
+   "opencode": [
+    52.22,
+    89.58,
+    79.72,
+    79.71,
+    79.98,
+    77.81,
+    52.5,
+    64.97,
+    54.89,
+    50.53,
+    50.72,
+    65.26,
+    49.98,
+    52.16,
+    77.3,
+    80.91,
+    80.23,
+    51.85,
+    53.59,
+    51.54
+   ],
+   "hermes": [
+    195.87,
+    234.66,
+    288.19,
+    266.14,
+    307.66,
+    271.6,
+    183.27,
+    197.83,
+    190.96,
+    188.92,
+    216.72,
+    245.33,
+    263.17,
+    195.51,
+    249.21,
+    241.18,
+    212.83,
+    293.71,
+    223.18,
+    198.69
+   ],
+   "t3": [
+    859.23,
+    881.81,
+    835.74,
+    907.2,
+    908.69,
+    877.06,
+    821.94,
+    817.45,
+    858.19,
+    837.7,
+    858.64,
+    851.0,
+    865.12,
+    814.0,
+    870.7,
+    847.01,
+    800.04,
+    779.01,
+    857.71,
+    878.31
+   ]
+  }
+ }
+}
