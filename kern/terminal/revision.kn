@@ -154,6 +154,14 @@
     return 1;
   }
 
+  proc revision_speaker(r) {
+    if revision_role(r)==1 { page_n=put(page_text,page_n,"You"); }
+    else { piece(cell(thread_table,4,lookup(thread_table,ids[active]))); }
+    return 0;
+  }
+
+# @fork@
+
   proc revision_save() {
     let r=matches[selection];
     var op=0;
@@ -192,8 +200,16 @@
       revision_choose(code);
       return 1;
     }
+    if revision_mode==1 && (code==2 || code==19) {
+      if code==2 { fork_start(0); } else { fork_start(1); }
+      return 1;
+    }
+    if revision_mode>=5 {
+      if code==13 { fork_confirm(); return 1; }
+      return 0;
+    }
     if code!=13 || revision_mode==0 || revision_mode==2 { return 0; }
-    if revision_mode==1 && (revision_notice==1 || revision_notice==2) { return 1; }
+    if revision_mode==1 && (revision_notice==1 || revision_notice==2 || revision_notice>=8) { return 1; }
     revision_save();
     return 1;
   }
@@ -244,15 +260,27 @@
 
   proc revision_key(code) {
     if code==17 { quitting=1; return 0; }
+    if rw_ack==4 && revision_mode>=5 {
+      if screen_w<56 || screen_h<9 { return 0; }
+      return review_scroll(code,screen_h-6);
+    }
     if code==27 || code==3 {
       revision_notice=0;
-      if revision_mode==2 { revision_mode=1; return 0; }
+      if revision_mode==2 || revision_mode>=5 { revision_mode=1; return 0; }
       if revision_mode>0 { revision_mode=0; sizes[4]=0; reset_edges(4); return 0; }
       revision_exit();
       picking= -1;
       return 0;
     }
     if screen_w<40 || screen_h<8 || code==13 { return 0; }
+    if revision_mode>=5 {
+      if code==326 && review_total>0 && screen_h>=9 {
+        review_top=review_total-screen_h+6;
+        if review_top<0 { review_top=0; }
+        return 0;
+      }
+      return review_scroll(code,screen_h-6);
+    }
     if revision_mode==0 { revision_notice=0; return revision_list_key(code); }
     if revision_mode==1 {
       if code==18 {
@@ -275,12 +303,6 @@
     if code==401 { revision_top=revision_top+screen_h-5; }
     if code==328 { revision_top=0; }
     if code==326 { revision_top=len(page_text); }
-    return 0;
-  }
-
-  proc revision_speaker(r) {
-    if revision_role(r)==1 { page_n=put(page_text,page_n,"You"); }
-    else { piece(cell(thread_table,4,lookup(thread_table,ids[active]))); }
     return 0;
   }
 
@@ -348,6 +370,7 @@
   }
 
   proc revision_help() {
+    if revision_notice>=8 { return fork_help(); }
     if revision_notice==1 { return put(page_text,0,"Text too long. Shorten before saving"); }
     if revision_notice==2 { return put(page_text,0,"Invalid text. Use UTF-8 without NUL"); }
     if revision_notice==3 { return put(page_text,0,"No earlier revision"); }
@@ -367,6 +390,7 @@
     revision_w=screen_w; revision_h=screen_h;
     if screen_w==0 || screen_h==0 { return 0; }
     move_to(1,0,1);
+    if revision_mode>=5 { return fork_screen(); }
     if screen_w<40 || screen_h<8 {
       return clipped(0,put(page_text,0,"Resize to 40x8 or press Esc"),screen_w-1);
     }
@@ -400,7 +424,11 @@
     }
     move_to(1,screen_h-2,2);
     page_n=put(page_text,0,"↑↓ select   ^G clear   ^R reload");
-    if revision_mode==1 || revision_mode>=3 {
+    if revision_mode==1 {
+      page_n=put(page_text,0,"^B branch   ^S retry   ^J newline");
+      if screen_w>=75 { page_n=put(page_text,page_n,"   Save updates future context only"); }
+    }
+    if revision_mode>=3 {
       page_n=put(page_text,0,"Changes future context. No tools rerun");
     }
     if revision_mode==2 { page_n=put(page_text,0,"Read only   ↑↓ scroll"); }

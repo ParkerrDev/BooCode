@@ -1,0 +1,151 @@
+  proc fork_retry(r) {
+    fork_user=r;
+    if fork_mode==4 {
+      let a=cell(messages,3,r);
+      if cl[a]!=sizes[4] || cmpbytes(arena,cv[a],gb_text,524288,sizes[4])!=0 {
+        revision_notice=10; return 0;
+      }
+      fork_user=prior[r]-1;
+      while fork_user>=0 && revision_role(fork_user)!=1 { fork_user=prior[fork_user]-1; }
+      if fork_user<0 { revision_notice=11; return 0; }
+    }
+    if file_head[fork_user]!=0 { revision_notice=12; return 0; }
+    fork_size=sizes[4];
+    if fork_mode==4 { fork_size=require_text(cell(messages,3,fork_user)); }
+    if fork_size<1 || fork_size>131072 { revision_notice=13; return 0; }
+    return 1;
+  }
+
+  proc fork_start(retry) {
+    if revision_notice==1 || revision_notice==2 { return 0; }
+    revision_notice=0;
+    if pane_count>=4 { revision_notice=8; return 0; }
+    if screen_w<56 || screen_h<9 { revision_notice=9; return 0; }
+    if revision_blank()==1 { revision_notice=5; return 0; }
+    let r=matches[selection];
+    fork_mode=revision_role(r)+retry*2;
+    fork_size=0;
+    if retry==1 && fork_retry(r)==0 { return 0; }
+    if fork_exchange(r,0)==0 { revision_notice=13; return 0; }
+    if draft_present(active,fork_thread)!=0 {
+      if blocked!=0 { return revision_exit(); }
+      revision_notice=14; return 0;
+    }
+    revision_mode=5+retry;
+    review_width=0; review_height=0;
+    return 0;
+  }
+
+  proc fork_confirm() {
+    if screen_w<56 || screen_h<9 || review_width!=screen_w || review_height!=screen_h ||
+       review_end==0 || review_end!=review_total { return 0; }
+    if draft_present(active,fork_thread)!=0 || fork_exchange(matches[selection],1)==0 {
+      # A lost final reply leaves publication uncertain. Keep the text
+      # available to copy, without accepting edits or another confirmation.
+      if rw_ack==4 { return 0; }
+      if blocked!=0 { return revision_exit(); }
+      revision_mode=1; revision_notice=15;
+      return 0;
+    }
+    # Snapshot reload will replace the source arena. Keep the actual
+    # reviewed prompt separate from every private editor until reopen.
+    if fork_mode==3 { copybytes(parked,0,gb_text,524288,fork_size); }
+    if fork_mode==4 { copybytes(parked,0,arena,cv[cell(messages,3,fork_user)],fork_size); }
+    revision_exit();
+    rw_ack=0;
+    snapshot(0);
+    open_thread(fork_thread);
+    if ids[active]!=fork_thread || sizes[active]!=0 { fail("terminal: check the new branch"); }
+    inspect_job(active);
+    notice=38;
+    if fork_size>0 {
+      if sizes[active]!=0 || panes_idle()==0 { fail("terminal: check the new prompt"); }
+      copybytes(gb_text,active*131072,parked,0,fork_size);
+      sizes[active]=fork_size; marks[active]=fork_size; carets[active]=fork_size;
+      dirty=1;
+      preserve();
+      notice=39;
+    }
+    return 0;
+  }
+
+  proc fork_help() {
+    if revision_notice==8 { return put(page_text,0,"Close a pane before branching"); }
+    if revision_notice==9 { return put(page_text,0,"Resize to 56x9 for branch review"); }
+    if revision_notice==10 { return put(page_text,0,"Branch the edited reply first. Regenerate uses the original prompt"); }
+    if revision_notice==11 { return put(page_text,0,"No earlier prompt for this reply"); }
+    if revision_notice==12 { return put(page_text,0,"Retry needs files. You can branch this message instead"); }
+    if revision_notice==13 { return put(page_text,0,"Branch unavailable. Check saved panes, active sends and prompt"); }
+    if revision_notice==14 { return put(page_text,0,"A private draft already uses the proposed thread"); }
+    return put(page_text,0,"Branch cancelled. Check changes and review again");
+  }
+
+  proc fork_screen() {
+    if review_width!=screen_w || review_height!=screen_h {
+      review_width=screen_w; review_height=screen_h;
+      review_top=0; review_end=0; review_total=0;
+    }
+    if screen_w<56 || screen_h<9 {
+      if rw_ack==4 { return clipped(0,put(page_text,0,"Branch unconfirmed. Resize or ^Q quit"),screen_w-1); }
+      return clipped(0,put(page_text,0,"Resize to 56x9 or press Esc"),screen_w-1);
+    }
+    let r=matches[selection];
+    page_n=put(page_text,0,"New branch");
+    if fork_mode==3 { page_n=put(page_text,0,"Resend prompt"); }
+    if fork_mode==4 { page_n=put(page_text,0,"Regenerate reply"); }
+    page_n=putnum(page_text,put(page_text,page_n,"   Thread "),ids[active]);
+    page_n=putnum(page_text,put(page_text,page_n," to "),fork_thread);
+    clipped(0,page_n,screen_w-1);
+    move_to(0,1,2);
+    page_n=putnum(page_text,put(page_text,0,"Message "),integer_at(messages,0,r));
+    page_n=put(page_text,page_n,"   ");
+    if fork_mode==4 { page_n=putnum(page_text,put(page_text,page_n,"Prompt "),integer_at(messages,0,fork_user)); }
+    else { revision_speaker(r); }
+    if fork_mode!=2 {
+      page_n=put(page_text,page_n,"   ");
+      piece(cell(thread_table,4,lookup(thread_table,ids[active])));
+    }
+    clipped(0,page_n,screen_w-1);
+    move_to(0,2,2);
+    if revision_mode==5 {
+      used=put(frame,used,"Copy through this message. Keep the original chat.");
+      page_n=sizes[4];
+      copybytes(page_text,0,gb_text,524288,page_n);
+      wrap_lines(screen_w-3);
+      review_total=rows_n;
+    } else {
+      used=put(frame,used,"Open this prompt as a draft in a new branch.");
+      let start=len(page_text)-fork_size;
+      if fork_mode==3 { copybytes(page_text,start,gb_text,524288,fork_size); }
+      else { copybytes(page_text,start,arena,cv[cell(messages,3,fork_user)],fork_size); }
+      # Readable Unicode for ordinary prompts. Escape the entire input
+      # if terminal controls would otherwise disappear during review.
+      var i=start;
+      var readable=1;
+      while i<len(page_text) && readable==1 {
+        let c=scalar(i);
+        if c!=10 && unsafe_char(c)==1 { readable=0; }
+        i=i+step_n;
+      }
+      if readable==1 {
+        page_n=fork_size;
+        copybytes(page_text,0,page_text,start,page_n);
+        wrap_lines(screen_w-3);
+        review_total=rows_n;
+      } else { review_lines(fork_size); }
+    }
+    move_to(0,3,2);
+    if fork_moved==1 { used=put(frame,used,"Saves this pane layout and branch. No message sent."); }
+    else { used=put(frame,used,"No message sent. Files on disk stay unchanged."); }
+    review_rows(4);
+    if rw_ack==4 {
+      used=put(frame,used,"Branch unconfirmed. Copy text, then reopen. ^Q quit");
+      return 0;
+    }
+    if review_end!=review_total { used=put(frame,used,"PgDn or End to review the rest   Esc back"); }
+    else {
+      if revision_mode==5 { used=put(frame,used,"Enter create branch   Esc back"); }
+      else { used=put(frame,used,"Enter open draft   Esc back"); }
+    }
+    return 0;
+  }

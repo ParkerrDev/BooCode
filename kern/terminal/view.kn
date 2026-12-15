@@ -223,6 +223,19 @@
     check_panes(saved,thread_table);
     if rw_args>0 { rw_versions=reply_versions(); }
     if picking==4 {
+      let versions=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
+      fork_context=handoff_version(versions,ids[active]);
+      fork_saved=tab_rows[saved]; fork_moved=0;
+      if fork_saved!=pane_count { fork_moved=1; }
+      var slot_=0;
+      while slot_<4 {
+        fork_order[slot_]=0;
+        if slot_<fork_saved {
+          fork_order[slot_]=integer_at(saved,1,slot_);
+          if slot_>=pane_count || fork_order[slot_]!=ids[slot_] { fork_moved=1; }
+        }
+        slot_=slot_+1;
+      }
       revision_undo=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
       revision_redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
     }

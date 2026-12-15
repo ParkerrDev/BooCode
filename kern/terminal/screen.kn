@@ -179,6 +179,11 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==38 { return put(page_text,0,"Branch created. Original kept   Tab switch   ^Q quit"); }
+    if notice==39 {
+      if sending==1 { return put(page_text,0,"Retry draft saved   ^S send   Tab switch   ^Q quit"); }
+      return put(page_text,0,"Retry draft saved. Sending disabled   Tab switch   ^Q quit");
+    }
     if rw_ack==3 { return put(page_text,0,"Edit unconfirmed. Reopen to check before sending   ^Q quit"); }
     if notice==34 { return put(page_text,0,"Finish sends and clear queues before editing messages"); }
     if notice==35 { return put(page_text,0,"Message saved. No tools rerun   ^E messages   ^Q quit"); }

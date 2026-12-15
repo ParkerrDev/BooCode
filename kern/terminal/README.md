@@ -12,7 +12,8 @@ and replaces the selected pane in the saved workspace. Confirming a
 [launch setting](#first-request-and-launch-settings) changes how future
 turns start in this workspace. The [provider picker](#change-providers)
 can switch a blank thread or branch a conversation for another provider.
-You can also [edit saved messages](#edit-a-saved-message) from either speaker.
+You can [edit saved messages](#edit-a-saved-message) from either speaker
+or [branch and retry](#branch-or-retry-a-message) in a new pane.
 No mode discovers provider programs, accounts or a default project.
 
 From the P3 root, build with the same Slop compiler as the store.
@@ -46,7 +47,7 @@ product and its existing terminal command remain available.
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
 | Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts and Edit a message. |
-| Ctrl+E | [Edit a saved message](#edit-a-saved-message) or review history in an idle editor. |
+| Ctrl+E | [Edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
@@ -137,6 +138,79 @@ transcript refresh after a save. The separate 2 MiB case measures
 opening the editor from a populated list and replacing the last ASCII
 byte over ten samples after three warmups. Neither measures emulator
 painting or a network service. The directory contains disposable data.
+
+## Branch or retry a message
+
+Press **Ctrl+E**, select a user message or reply and press Enter. The
+editor starts with the saved text. Change it here if you want a different
+version. At this point **Enter saves over the selected message**. Choose
+one of these shortcuts to keep the original conversation intact.
+
+| In the message editor | Result after review |
+| --- | --- |
+| Ctrl+B | Copy the conversation through this message into a new pane. Apply any edit to the copy. |
+| Ctrl+S on a user message | Copy everything before that message. Put the edited or original prompt in the new pane as a private draft. |
+| Ctrl+S on an unchanged reply | Find the preceding user prompt and copy the conversation up to it. Restore that prompt as a private draft. |
+
+The review shows the proposed thread ID. Use PgUp and PgDn to inspect
+the text, or End to jump to the last page. Esc returns to your edit.
+On the last page press **Enter separately** to create the branch.
+This saves the current pane order with the new pane last. If you changed
+the panes locally, review calls out that change. Tab switches between
+open panes. To revisit a closed branch, press Ctrl+O and search for its
+thread number. You can also supply the ID at startup.
+
+**No message goes out when the branch opens.** With delivery enabled,
+press Ctrl+S again in the new composer to start the usual countdown.
+Ctrl+G cancels the countdown. The original draft and its selection stay
+with their conversation. Only a submitted retry enters the prompt catalog.
+Branching a saved user edit follows the store's normal catalog rules.
+Neither action replays tools or rolls back files on disk.
+
+Finish active work first. Review requires an editor, at least 56 columns
+by 9 rows, and a free pane. Ctrl+W closes the current pane. To keep an
+edited reply, branch it first. Regeneration uses the preceding prompt,
+even when several assistant messages follow it. Retry refuses prompts
+with attachments, local `/brain` and `/github` commands and text above
+128 KiB. Branches retain copied files and citations. The detached editor
+accepts replies up to 2 MiB.
+
+The [terminal](fork_io.kn) passes text through pipes. The
+[helper](fork_store.kn) uses the same branch planner as the store. Under
+the write lock it checks the workspace, saved panes, thread, provider,
+context, message versions, original bytes and proposed changes against
+the preview. The comparison includes the private retry text, even though
+that text stays out of the shared transaction. A mismatch leaves the edit
+open. Esc to the list, then Ctrl+R to refresh. Repeated Enter after a
+refusal cannot overwrite the original.
+
+The branch and pane order commit together. The private draft checkpoint
+follows that commit. If the last reply is lost, the review stays open for
+copying and blocks further sends. Copy any unsaved text before quitting.
+Reopen the workspace and check the proposed thread before retrying. An
+interruption between the two writes can leave a branch with an empty
+composer. Restart never sends a retry.
+
+### Check branch behavior and timing
+
+The [tests](fork_test.py) compare ten branches against the
+[Rust recording](reference/fork.out). The guarded terminal check also
+runs the competing writer, interrupted exchange and offline delivery
+cases. To measure locally after building, use a fresh directory.
+
+```sh
+work=$(mktemp -d "$TMPDIR/forks.XXXXXXXX")
+ln -s "$PWD/kern/terminal/.build" "$work/.build"
+bin/guard python3 -B kern/terminal/freeze.py "$work" --measure-forks
+bin/guard python3 -B kern/terminal/fork_test.py "$work" --measure
+```
+
+Both measurements regenerate the last reply in a six-message conversation
+with one earlier edit. Each uses three warmups and ten timed samples.
+Rust times the store call. The Slop terminal times the review and the
+confirmation separately, including pipes and frame decoding. Confirmation
+also saves the layout, reloads the transcript and checkpoints the private
+draft. Neither timer includes human review, terminal painting or a provider.
 
 ## Reuse a saved prompt
 

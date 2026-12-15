@@ -79,7 +79,7 @@ def program():
     }
     for part in ("clusters", "private", "live", "firsts", "view", "delivery", "queue", "text", "editor",
                  "history", "review", "rewind_io", "rewind", "launch", "provider_io",
-                 "providers", "catalog", "revision_io", "revision", "screen", "keys"):
+                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     for name, body in components.items():
         marker = "# @" + name + "@"
@@ -129,12 +129,15 @@ def rewind_task(root, binary):
                     "    scene_render(1,br_thread);")
     helpers.append(change(reader, "argc()-8", "argc()-10"))
     helpers.append((HERE / "launch_store.kn").read_text())
+    helpers.append((HERE / "fork_store.kn").read_text())
     task = layouts + branch.STORE.read_text()
     for marker, hook in (
         ("  var dir_n;", fields + state + buffers + "  buf reviewed[790528];"),
         ('  include "forms/native/write.kn"', '  include "branch_state.kn"'),
         ("  proc main() {", "\n".join(helpers)),
         ("    # Decide the command before anything reuses want.", """
+    if is(want,c,"fork-view") { return terminal_fork(0); }
+    if is(want,c,"fork-confirm") { return terminal_fork(1); }
     if is(want,c,"launch") { return terminal_launch(); }
     if is(want,c,"review") { return rewind_read(0); }
     if is(want,c,"confirm") { return rewind_read(1); }

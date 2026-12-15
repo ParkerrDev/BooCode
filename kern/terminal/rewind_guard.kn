@@ -15,6 +15,9 @@
     if safe(end)!=1 || acquire(fd)!=1 { fail("Close delivery sessions before rewinding."); }
     let n=put(path,stem,".ktb");
     if safe(n)==0 { return 0; }
+    # A branch request can already occupy the arena. Drop only bytes
+    # appended by this slot before inspecting the next delivery file.
+    let request_end=arena_used;
     if metadata[4]>16777216 || load(n)!=0 { fail("Invalid delivery snapshot."); }
     scope_check(w,mode);
     var last=0;
@@ -28,7 +31,9 @@
       last=s;
       r=r+1;
     }
-    return reset_table();
+    reset_table();
+    arena_used=request_end;
+    return 0;
   }
 
   proc quiet_delivery() {

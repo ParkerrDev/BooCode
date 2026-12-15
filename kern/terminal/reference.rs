@@ -300,6 +300,85 @@ mod sample {
 
     // @store@
 
+    fn fork_store(home: &Path) -> Result<Store> {
+        let store = Store::at(home)?;
+        let db = connect(home)?;
+        db.execute_batch(
+            "INSERT INTO threads(id,project,provider) VALUES(62,1,'Claude');
+             INSERT INTO thread_models VALUES(62,'chosen');
+             INSERT INTO messages(id,thread,role,body) VALUES
+             (201,62,'user','first prompt'), (202,62,'assistant','first reply'),
+             (203,62,'error','stopped'), (204,62,'assistant','continued'),
+             (205,62,'user','old'), (206,62,'assistant','last reply');",
+        )?;
+        store.revise_if_unchanged(205, 0, Some("later edited"))?;
+        Ok(store)
+    }
+
+    pub fn measure_forks(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        for index in 0..13 {
+            let store = fork_store(&home.join(format!("sample-{index}")))?;
+            let start = std::time::Instant::now();
+            let branch = store.branch(206, Some(0), Some("last reply"), true)?;
+            let elapsed = start.elapsed();
+            anyhow::ensure!(
+                branch.prompt.as_deref() == Some("later edited"),
+                "wrong prompt"
+            );
+            anyhow::ensure!(store.messages(branch.thread)?.len() == 4, "wrong history");
+            if index >= 3 {
+                writeln!(out, "{}", elapsed.as_nanos())?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn fork_replay(home: &Path, out: &mut impl std::io::Write) -> Result<()> {
+        for (id, resend, body) in [
+            (201, false, "first prompt"),
+            (201, false, "  Title 猫  \nfirst 🐈"),
+            (202, false, "first reply"),
+            (204, false, "continued with e\u{301}"),
+            (205, false, "changed on branch"),
+            (206, false, "new reply"),
+            (201, true, "first prompt"),
+            (205, true, "different retry\nπ"),
+            (204, true, "continued"),
+            (206, true, "last reply"),
+        ] {
+            let path = home.join(format!("fork-{id}-{resend}-{}", body.len()));
+            let store = fork_store(&path)?;
+            let result = store.branch(id, Some(i64::from(id == 205)), Some(body), resend)?;
+            anyhow::ensure!(result.files.is_empty(), "unexpected retry files");
+            let transcript = store.messages(result.thread)?;
+            let history = transcript
+                .iter()
+                .map(|m| store.revisions(m.id))
+                .collect::<omarchycode::Result<Vec<_>>>()?;
+            let family = store.branches(result.thread, 0)?;
+            let prompts = store.prompts("")?;
+            let binding: String = connect(&path)?.query_row(
+                "SELECT model FROM thread_models WHERE thread=?",
+                [result.thread],
+                |r| r.get(0),
+            )?;
+            let record = (
+                id,
+                resend,
+                body,
+                result.prompt,
+                family,
+                transcript,
+                history,
+                prompts,
+                binding,
+            );
+            serde_json::to_writer(&mut *out, &record)?;
+            writeln!(out)?;
+        }
+        Ok(())
+    }
+
     fn seed_messages(home: &Path) -> Result<Store> {
         let store = Store::at(home)?;
         let mut db = connect(home)?;
@@ -626,6 +705,9 @@ fn activity(out: &mut impl Write) -> Result<()> {
 fn main() -> Result<()> {
     let directory = std::env::args().nth(1).context("missing fixture path")?;
     let root = Path::new(&directory);
+    if std::env::args().nth(2).as_deref() == Some("--measure-forks") {
+        return sample::measure_forks(root, &mut File::create(root.join("fork-times"))?);
+    }
     if std::env::args().nth(2).as_deref() == Some("--measure-messages") {
         return sample::measure_messages(root, &mut File::create(root.join("message-times"))?);
     }
@@ -641,6 +723,10 @@ fn main() -> Result<()> {
         &mut File::create(root.join("editor.out"))?,
     )?;
     activity(&mut File::create(root.join("activity.out"))?)?;
+    sample::fork_replay(
+        root.parent().context("fixture root")?,
+        &mut File::create(root.join("fork.out"))?,
+    )?;
     sample::messages_replay(
         &root
             .parent()

@@ -65,6 +65,12 @@ if __name__ == "__main__":
     output.mkdir()
     binary = build()
     subprocess.run([binary, output], stdin=subprocess.DEVNULL, check=True, cwd=WORK, timeout=30)
+    if sys.argv[2:] == ["--measure-forks"]:
+        subprocess.run([binary, WORK, "--measure-forks"], stdin=subprocess.DEVNULL,
+                       check=True, cwd=WORK, timeout=30)
+        samples = [int(line) for line in (WORK / "fork-times").read_text().splitlines()]
+        assert len(samples) == 10
+        print(f"regenerate six rows, Rust store median {median(samples)/1e6:.3f} ms")
     if sys.argv[2:] == ["--measure-messages"]:
         subprocess.run([binary, WORK, "--measure-messages"], stdin=subprocess.DEVNULL,
                        check=True, cwd=WORK, timeout=30)

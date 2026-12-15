@@ -70,6 +70,15 @@ task {
   var reviewed_target;
   var slot_changed;
   # One detached editor after the four private pane slices.
+  var fork_mode;
+  var fork_user;
+  var fork_context;
+  var fork_thread;
+  var fork_size;
+  var fork_saved;
+  var fork_moved;
+  words fork_order[4];
+  buf fork_stamp[64];
   var revision_mode;
   var revision_notice;
   var revision_w;
@@ -308,6 +317,7 @@ task {
 # @providers@
 # @catalog@
 # @revision_io@
+# @fork_io@
 # @revision@
 # @screen@
 # @keys@

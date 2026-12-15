@@ -1,0 +1,115 @@
+  # Put the proposed pane order in argv and the saved order on the pipe.
+  # The private delivery directory and workspace stay in the last two slots.
+  proc fork_args(r,confirm) {
+    var n=rw_path_arg(0,rw_args);
+    if n<0 { return 0; }
+    n=rw_path_arg(n,1);
+    if n<0 { return 0; }
+    if confirm==0 { n=rw_next(put(rw_spec,n,"fork-view")); }
+    else { n=rw_next(put(rw_spec,n,"fork-confirm")); }
+    n=rw_next(putnum(rw_spec,n,active+1));
+    n=rw_message(n,r);
+    n=rw_next(putnum(rw_spec,n,fork_mode));
+    n=rw_next(putnum(rw_spec,n,sizes[4]));
+    var p=0;
+    while p<pane_count {
+      n=rw_next(putnum(rw_spec,n,ids[p]));
+      p=p+1;
+    }
+    n=rw_path_arg(n,rw_args+1);
+    if n<0 { return 0; }
+    copybytes(rw_spec,n,workspace,0,32);
+    return rw_next(n+32);
+  }
+
+  # Keep edited text in the detached editor throughout both exchanges.
+  proc fork_bytes(local,off,n) {
+    var at=0;
+    while at<n {
+      let fd=rw_fds[1];
+      if rw_ready(fd,1)!=1 { return 0; }
+      var amount=n-at;
+      if amount>4096 { amount=4096; }
+      if local==1 { try write(fd,gb_text,off+at,amount) else { return 0; } }
+      else { try write(fd,arena,off+at,amount) else { return 0; } }
+      at=at+amount;
+    }
+    return 1;
+  }
+
+  proc fork_request(r,confirm) {
+    let a=cell(messages,3,r);
+    let saved_provider=cell(thread_table,4,lookup(thread_table,ids[active]));
+    if cl[saved_provider]<1 || cl[saved_provider]>512 { return 0; }
+    store64(wire,0,u64(projects[active]));
+    store64(wire,8,u64(fork_context));
+    store64(wire,16,u64(0));
+    store64(wire,24,u64(0));
+    if fork_mode>=3 {
+      store64(wire,16,u64(integer_at(messages,0,fork_user)));
+      store64(wire,24,u64(revision_version(fork_user)));
+    }
+    store64(wire,32,u64(cl[a]));
+    store64(wire,40,u64(cl[saved_provider]));
+    store64(wire,48,u64(fork_size));
+    store64(wire,56,u64(fork_saved));
+    var p=0;
+    while p<4 {
+      store64(wire,64+p*8,u64(fork_order[p]));
+      p=p+1;
+    }
+    let fd=rw_fds[1];
+    if rw_ready(fd,1)!=1 { return 0; }
+    try write(fd,wire,0,96) else { return 0; }
+    if fork_bytes(1,524288,sizes[4])==0 || fork_bytes(0,cv[a],cl[a])==0 ||
+       fork_bytes(0,cv[saved_provider],cl[saved_provider])==0 { return 0; }
+    if fork_mode==3 && fork_bytes(1,524288,fork_size)==0 { return 0; }
+    if fork_mode==4 && fork_bytes(0,cv[cell(messages,3,fork_user)],fork_size)==0 { return 0; }
+    if confirm==1 {
+      if rw_ready(fd,1)!=1 { return 0; }
+      try write(fd,fork_stamp,0,64) else { return 0; }
+    }
+    return 1;
+  }
+
+  proc fork_reply(confirm) {
+    let start=24+pane_count*8;
+    var at=0;
+    while at<start+64 {
+      let got=rw_read(at,start+64);
+      if got<=0 { return 0; }
+      at=at+got;
+    }
+    let dest=bitcast_i64(load64(rw_result,0));
+    if dest<=0 || lookup(thread_table,dest)>=0 || bitcast_i64(load64(rw_result,8))!=ids[active] ||
+       bitcast_i64(load64(rw_result,start-8))!=dest { return 0; }
+    var i=0;
+    while i<pane_count {
+      if bitcast_i64(load64(rw_result,16+i*8))!=ids[i] { return 0; }
+      i=i+1;
+    }
+    if confirm==0 {
+      if rw_read(0,1)!=0 { return 0; }
+      fork_thread=dest;
+      copybytes(fork_stamp,0,rw_result,start,64);
+      return 1;
+    }
+    if dest!=fork_thread || cmpbytes(fork_stamp,0,rw_result,start,64)!=0 ||
+       rw_ready(rw_fds[1],1)!=1 { return 0; }
+    rw_ack=4;
+    rw_result[0]=1;
+    try write(rw_fds[1],rw_result,0,1) else { return 0; }
+    if rw_read(0,2)!=1 || rw_result[0]!=1 || rw_read(1,2)!=0 { return 0; }
+    return 1;
+  }
+
+  proc fork_exchange(r,confirm) {
+    let n=fork_args(r,confirm);
+    if n==0 || panes_idle()==0 || park_delivery()==0 { return 0; }
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+10000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    var ok=fork_request(r,confirm);
+    if ok==1 { ok=fork_reply(confirm); }
+    return rw_finish(pid,ok);
+  }
