@@ -144,20 +144,20 @@ async function motion(browser, width, software) {
     }
     delete ctx.clearRect
     if (still !== 3) throw Error('The scroll animation did not settle')
-    // Check the rendered pupil at the lens axis. Measure the amber ring
-    // on both sides, so a double eye or a drift off axis fails the test.
+    // Read the vertical diameter. The horizontal diameter foreshortens as
+    // the eye turns away from the camera, even while the camera advances.
     let pupil = 0, x = 0, y = 0
     if (!lens.hidden) {
       const center = ctx.getTransform()
       x = Math.round(center.e)
       y = Math.round(center.f)
-      const line = ctx.getImageData(0, y, lens.width, 1).data
+      const line = ctx.getImageData(x, 0, 1, lens.height).data
       const amber = px => line[px * 4] > 105 && line[px * 4 + 1] > 40 && line[px * 4 + 2] < 85
-      if (line[x * 4] < 24 && line[x * 4 + 3] > 240) {
-        let left = x, right = x
-        while (left && !amber(left)) left--
-        while (right < lens.width && !amber(right)) right++
-        if (left && right < lens.width) pupil = right - left
+      if (line[y * 4] < 24 && line[y * 4 + 3] > 240) {
+        let top = y, bottom = y
+        while (top && !amber(top)) top--
+        while (bottom < lens.height && !amber(bottom)) bottom++
+        if (top && bottom < lens.height) pupil = bottom - top
       }
     }
     return {
@@ -189,6 +189,19 @@ async function motion(browser, width, software) {
       last = next
     }
     if (last !== 0) throw Error('Camera did not return to rest')
+  })
+  await page.evaluate(() => {
+    const {vertices, indices, parts} = BooModel.build()
+    if (!vertices.every(Number.isFinite)) throw Error('Invalid model coordinates')
+    const eyes = parts.filter(p => p.name === 'eye')
+    if (eyes.length !== 2) throw Error('Missing eye')
+    const [far, near] = eyes.map(p => indices[p.first] * BooModel.stride)
+    if (vertices[far] >= 0 || vertices[near] <= 0) throw Error('Eyes on the same side')
+    const bill = parts.find(p => p.name === 'upper mandible')
+    const point = indices[bill.first + bill.count - 2] * BooModel.stride
+    if (vertices[point+2] <= vertices[near+2]) throw Error('Bill must extend beyond the eyes')
+    const side = cameraPose(0), front = cameraPose(.19)
+    if (side.focus[0] >= 0 || front.focus[0] <= 0) throw Error('Head did not turn')
   })
   const initial = await sample(0)
   const glance = await sample(.12)

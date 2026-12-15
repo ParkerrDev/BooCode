@@ -72,16 +72,18 @@ Boo turns toward you as you scroll. The camera follows his near eye, then
 moves through the pupil. The particle brain settles beside the word counter.
 Scroll up to reverse the sequence.
 
-[The portrait renderer](../website/boo.js) wraps one [profile](../website/images/boo.webp)
-around a depth mesh. The crown, bill and cheeks turn about the neck while
-the shoulders stay still. The [feathers](../website/images/boo-crown.webp) and
-[iris](../website/images/boo-eye.webp) share the projected pupil center from the
-first frame. Check the reflection and beak outline in both directions when
-changing those measurements.
+[Boo’s model](../website/boo-model.js) builds the head, neck, breast, wings,
+feathers, mandibles, cere and eyes from cross sections and curved surfaces.
+[The renderer](../website/boo.js) uses the [portrait views](../website/images/boo.webp),
+[feather detail](../website/images/boo-crown.webp) and
+[iris](../website/images/boo-eye.webp) as textures. The head turns at the neck.
+The camera follows the center of the near cornea, then moves around to face it.
 
-The turn uses Canvas 2D with or without WebGL. Opening the page directly from
-disk can block pixel reads, leaving a tilt and zoom. Reduced motion skips
-the extra images and keeps the still portrait.
+WebGL 2 and the [Canvas fallback](../website/boo-canvas.js) both project the same
+indexed mesh with a depth buffer. The fallback simplifies lighting and texture
+filtering. Check the bill profile, iris and feather overlap in both directions.
+Use an HTTP origin for the model. A browser that blocks texture reads from disk
+keeps the still portrait. Reduced motion also keeps the portrait.
 
 The WebGL 2 renderer in [brain.js](../website/brain.js) uses the existing illustration for color, silhouette and fold depth. It samples up to 1.3 million points per frame and lowers the sampling budget on slower devices. Move the pointer to light nearby particles. Click, tap or press Enter on the focused brain to send a pulse.
 

@@ -1,130 +1,246 @@
 'use strict'
 
-// A single profile, lit and textured in its rest pose. All distances below
-// are in the 627 px square at the bottom right of the portrait sheet.
-const SIDE = 627
-const EYE = {x:205, y:172, radius:22}
-
-function ramp(from, to, t) {
-  const f = Math.max(0, Math.min(1, (t - from) / (to - from)))
-  return f * f * (3 - 2 * f)
+// Right, down and forward basis vectors for the neck joint and shoulders.
+function orientation(yaw, pitch, roll) {
+  const a = Math.sin(yaw), b = Math.cos(yaw), c = Math.sin(pitch)
+  const d = Math.cos(pitch), e = Math.sin(roll), f = Math.cos(roll)
+  return [f*b+e*c*a, e*b-f*c*a, d*a, -e*d, f*d, c, -f*a+e*c*b, -e*a-f*c*b, d*b]
 }
 
-// Orthographic head model. The bill sits in front of the neck, below the
-// brow. The near cheek and eye have the longest lever arm about the spine.
-// The joints taper off across the ruff, leaving the shoulders planted.
-function vertexAt(u, v) {
-  const x = u - 313, y = v - 221
-  const dome = 180 - (x + 33) ** 2 / 548 - (y + 2) ** 2 / 224
-  const cheek = ramp(104, 223, u) * ramp(86, 162, v)
-  const bill = 52 + 47 * ramp(244, 347, v)
-  const brow = ramp(85, 165, v) * ramp(214, 143, u) * ramp(367, 342, v)
-  const neck = ramp(479, 287, v)
-  const z = Math.max(0, dome + (bill - dome) * (1 - cheek) * brow)
-  return {u, v, x, y, z, neck}
+function poseBoo(yaw, pitch, roll, body) {
+  const head = orientation(yaw, pitch, roll)
+  const shoulders = orientation(body, 0, 0)
+  const [x,y,z] = BooModel.pupil
+  const focus = [0,1,2].map(i => head[i]*x + head[i+3]*(y-232) + head[i+6]*z)
+  return {head, shoulders, focus}
 }
 
-function project(p, yaw, pitch, roll) {
-  const a = yaw * p.neck, b = pitch * p.neck, c = roll * p.neck
-  const x = p.x * Math.cos(a) + p.z * Math.sin(a)
-  const z = p.z * Math.cos(a) - p.x * Math.sin(a)
-  const y = p.y * Math.cos(b) - z * Math.sin(b)
-  p.sx = 313 + x * Math.cos(c) - y * Math.sin(c)
-  p.sy = 221 + x * Math.sin(c) + y * Math.cos(c)
+function cameraPose(t) {
+  const turn = ramp(.004, .197, t)
+  const orbit = ramp(.195, .463, t)
+  const cock = Math.sin(Math.PI * turn)
+  const yaw = 1.48 - 1.165 * turn + (BooModel.gaze - .315) * orbit
+  const pitch = (.069 * cock - .031 * turn) * (1 - orbit)
+  const roll = -.122 * cock - .085 * turn + .05 * orbit
+  return poseBoo(yaw, pitch, roll, .31 - .086 * turn + (BooModel.gaze - .315) * orbit)
 }
 
-// Rasterize at the source resolution on both GPU and software-only browsers.
-// Scan the projected triangles at pixel centers, carrying the original
-// texture coordinates along each row. No intermediate poses are cached.
-function rasterizer(input, output) {
-  const rgb = new Uint32Array(input.data.buffer)
-  const pixels = new Uint32Array(output.data.buffer)
-  const rb = 0xff00ff, g = 0x00ff00
-  function mix(a, b, t) {
-    const r = (a & rb) * (256 - t) + (b & rb) * t
-    const green = (a & g) * (256 - t) + (b & g) * t
-    return ((r >>> 8) & rb) | ((green >>> 8) & g)
+const plumageVertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 point;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in float joint;
+layout(location=4) in float layer;
+layout(location=5) in vec2 local;
+layout(location=6) in float shade;
+uniform mat3 head, shoulders;
+uniform vec3 focus;
+uniform vec2 offset, extent;
+uniform float scale, distanceToEye;
+out vec3 n;
+out vec2 tex, q;
+out float value, height, lateral;
+flat out int part;
+void main() {
+  mat3 rotation = shoulders * (1. - joint) + head * joint;
+  rotation[0] = normalize(rotation[0]);
+  rotation[2] = normalize(rotation[2]);
+  vec3 p = rotation * (point - vec3(0.,232.,0.)) - focus;
+  float w = distanceToEye - p.z;
+  vec2 xy = (offset + p.xy * scale * distanceToEye / w) / extent;
+  gl_Position = vec4((xy * vec2(2., -2.) + vec2(-1.,1.)) * w, w*1.03-140., w);
+  n = rotation * normal;
+  tex = uv / 1254.;
+  height = point.y;
+  lateral = point.x;
+  value = shade;
+  part = int(layer);
+  q = local;
+}`
+
+const plumageFragment = `#version 300 es
+precision highp float;
+in vec3 n;
+in vec2 tex, q;
+in float value, height, lateral;
+flat in int part;
+uniform sampler2D portrait, crown, macro;
+uniform bool detailed, sculpt;
+uniform float blink;
+uniform mat3 head;
+out vec4 frag;
+vec3 plumage(vec3 base) {
+  float r = length(q);
+  float angle = q.x/178. + 1.038;
+  if (angle < .97) {
+    vec2 uv = vec2(320.+lateral*.81, height-4.);
+    vec3 front = texture(portrait,uv/1254.).rgb;
+    vec2 cheekUV = vec2(627.+316.+abs(lateral)*.65,244.+(height-192.)*.77);
+    vec3 cheek = texture(portrait,cheekUV/1254.).rgb;
+    front = mix(front,cheek,smoothstep(167.,182.,height));
+    float extent = mix(.97, .69, smoothstep(104.,160.,height));
+    base = mix(front,base,smoothstep(extent-.36,extent,angle));
   }
-  return (a, b, c) => {
-    const bx = b.sx - a.sx, by = b.sy - a.sy
-    const cx = c.sx - a.sx, cy = c.sy - a.sy
-    const det = bx * cy - cx * by
-    if (det <= 0) return
-    const du = ((b.u - a.u) * cy - (c.u - a.u) * by) / det
-    const dv = ((b.v - a.v) * cy - (c.v - a.v) * by) / det
-    if (a.sy > b.sy) [a, b] = [b, a]
-    if (b.sy > c.sy) [b, c] = [c, b]
-    if (a.sy > b.sy) [a, b] = [b, a]
-    const end = Math.min(SIDE, Math.ceil(c.sy - .5))
-    for (let y = Math.max(0, Math.ceil(a.sy - .5)); y < end; y++) {
-      const t = (y + .5 - a.sy) / (c.sy - a.sy)
-      const x1 = a.sx + (c.sx - a.sx) * t
-      const left = y + .5 < b.sy ? a : b, right = left === a ? b : c
-      const x2 = left.sx + (right.sx - left.sx) * (y + .5 - left.sy) / (right.sy - left.sy)
-      const start = Math.max(0, Math.ceil(Math.min(x1, x2) - .5))
-      const stop = Math.min(SIDE, Math.ceil(Math.max(x1, x2) - .5))
-      let u = a.u + (c.u - a.u) * t + du * (start + .5 - x1) - .5
-      let v = a.v + (c.v - a.v) * t + dv * (start + .5 - x1) - .5
-      for (let x = start; x < stop; x++, u += du, v += dv) {
-        const i = (v | 0) * SIDE + (u | 0)
-        const fx = (u - (u | 0)) * 256 | 0, fy = (v - (v | 0)) * 256 | 0
-        const top = mix(rgb[i], rgb[i + 1], fx)
-        const bottom = mix(rgb[i + SIDE], rgb[i + SIDE + 1], fx)
-        pixels[y * SIDE + x] = mix(top, bottom, fy) | 0xff000000
-      }
+  if (height > 266.) {
+    float center = 1.-smoothstep(0.,.64,angle);
+    float u = 127.*sin(angle*.94);
+    vec2 uv = vec2(313.+u, min(596.,height*.87+74.+center*18.));
+    vec3 ruff = texture(portrait, uv/1254.).rgb;
+    base = mix(base, ruff, smoothstep(276.,353.,height));
+  }
+  if (!detailed || r > 99.) return base;
+  vec3 feather = texture(crown, (vec2(648.,573.) + q * (97./22.))/1254.).rgb;
+  return mix(base, feather, 1.-smoothstep(53.,99.,r));
+}
+vec3 eye() {
+  float r = length(q);
+  vec2 p = q;
+  // The reflection is lit in view space on the convex cornea.
+  vec3 iris = texture(macro, (vec2(618.,623.) + p * (241./22.))/1254.).rgb;
+  float region = 1.-smoothstep(2.4,4.2,length(p-vec2(-6.3,-6.4)));
+  if (region > 0.) {
+    vec3 opposite = texture(macro,(vec2(618.,623.) - p * (241./22.))/1254.).rgb;
+    iris = mix(iris,opposite,region);
+  }
+  vec3 c = iris;
+  if (r > 31.) {
+    vec3 ring = texture(crown, (vec2(648.,573.) + q * (97./22.))/1254.).rgb;
+    c = mix(iris, ring, smoothstep(31.,45.,r));
+  }
+  if (blink > 0. && r < 23.) {
+    float seam = -3.5 + .009*q.x*q.x;
+    float lid = mix(-24., seam, blink);
+    float lower = mix(24., seam, blink);
+    float gap = min(q.y-lid, lower-q.y);
+    vec2 skin = normalize(q+vec2(.01)) * (25. + .09*r);
+    vec3 cover = texture(macro,(vec2(618.,623.) + skin * (241./22.))/1254.).rgb;
+    c = mix(cover*(.72+.28*smoothstep(0.,2.,abs(gap))), c, smoothstep(-.35,.35,gap));
+  }
+  return c;
+}
+void main() {
+  vec3 N = normalize(n);
+  vec3 L = normalize(vec3(-.53,-.73,.53));
+  float key = max(0.,dot(N,L));
+  float rim = smoothstep(.44,1.,dot(N,normalize(vec3(.54,-.68,-.44))));
+  vec3 c = texture(portrait,tex).rgb;
+  if (part == 1) c = plumage(c);
+  if (part == 5) {
+    float rim = length(q/vec2(6.9,8.2));
+    vec3 skin = detailed ? texture(crown,tex).rgb * .85 : vec3(.78,.64,.53);
+    c = mix(vec3(.21,.085,.053),skin,smoothstep(.41,.99,rim));
+  }
+  if (part == 2) {
+    vec2 uv = vec2(320.+.88*lateral, max(222.,177.+(height-174.)*1.095));
+    vec3 front = texture(portrait,uv/1254.).rgb;
+    c = mix(front,c,smoothstep(.18,1.15,abs(q.x)));
+  }
+  if (part == 3) {
+    c = detailed ? eye() : texture(portrait,(vec2(832.,799.)+q)/1254.).rgb;
+  }
+  float gloss = pow(max(0.,dot(N,normalize(vec3(-.28,-.4,.93)))),26.);
+  vec3 color = c * (.76 + .29 * key + .10 * max(0.,N.z)) * value;
+  color += rim * vec3(.09,.105,.15);
+  if (part == 2) {
+    color *= .8+.2*smoothstep(199.,215.,height);
+    color += .048 * gloss;
+  }
+  if (part == 5) color *= .63+.37*smoothstep(167.,191.,height);
+  if (part == 1 || part == 6) {
+    float shade = 1.-smoothstep(24.,89.,abs(lateral));
+    color *= 1.-.47*shade*smoothstep(155.,199.,height)*(1.-smoothstep(289.,352.,height));
+    color *= .85+.15*smoothstep(314.,368.,height)+.15*(1.-smoothstep(254.,314.,height));
+  }
+  if (part == 3 && length(q) < 22. && detailed) {
+    vec3 light = transpose(head) * normalize(vec3(-.29,-.29,1.));
+    vec2 reflected = vec2(dot(light,vec3(sign(lateral)*.39,0.,-.921)), light.y);
+    vec2 delta = q - 19.*reflected;
+    float d = length(delta);
+    float shine = 1.-smoothstep(1.26,2.29,d) + .16*exp(-d*d*.074);
+    shine += .78*(1.-smoothstep(.18,.62,length(delta-vec2(-2.3,.75))));
+    float lid = 1.-smoothstep(.45,.99,blink);
+    color = c + lid*vec3(1.,.985,.94)*shine;
+  }
+  if (sculpt) color = vec3(.82,.78,.73) * (.33+.49*key+.14*N.z) + .2*rim + .1*gloss;
+  frag = vec4(color * (1.-smoothstep(459.,620.,height)), 1.);
+}`
+
+function createBird(canvas, photo, refresh) {
+  const gl = canvas.getContext('webgl2', {alpha:false, antialias:false, preserveDrawingBuffer:false})
+  if (!gl) return null
+  const program = gl.createProgram()
+  for (const [type, src] of [[gl.VERTEX_SHADER, plumageVertex],[gl.FRAGMENT_SHADER, plumageFragment]]) {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, src)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+    gl.attachShader(program, shader)
+    gl.deleteShader(shader)
+  }
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+  gl.useProgram(program)
+  const locations = new Map()
+  const uniform = name => {
+    if (!locations.has(name)) locations.set(name, gl.getUniformLocation(program, name))
+    return locations.get(name)
+  }
+  const mesh = BooModel.build()
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+  gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW)
+  let offset = 0
+  for (const [i, size] of [3,3,2,1,1,2,1].entries()) {
+    gl.enableVertexAttribArray(i)
+    gl.vertexAttribPointer(i,size,gl.FLOAT,false,BooModel.stride*4,offset)
+    offset += 4*size
+  }
+  gl.enable(gl.DEPTH_TEST)
+  gl.enable(gl.CULL_FACE)
+  gl.frontFace(gl.CW)
+  gl.clearColor(0,0,0,1)
+  function texture(unit, name, image) {
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.uniform1i(uniform(name), unit)
+  }
+  texture(0, 'portrait', photo)
+  const load = src => {
+    const image = new Image()
+    image.src = src
+    return image.decode().then(() => image)
+  }
+  Promise.all([load('images/boo-crown.webp'), load('images/boo-eye.webp')]).then(([crown, iris]) => {
+    texture(1, 'crown', crown)
+    texture(2, 'macro', iris)
+    gl.uniform1i(uniform('detailed'), 1)
+    refresh()
+  }).catch(error => console.warn('Using the portrait texture.', error))
+  return (pose, w, h, x, y, scale, blink, sculpt = false) => {
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
     }
-  }
-}
-
-function headModel(photo) {
-  const surface = document.createElement('canvas')
-  surface.width = surface.height = SIDE
-  const ctx = surface.getContext('2d', {willReadFrequently:true})
-  if (!ctx) return null
-  ctx.drawImage(photo, -SIDE, -SIDE)
-  const edge = ctx.createLinearGradient(0, SIDE * .73, 0, SIDE * .99)
-  edge.addColorStop(0, '#000')
-  edge.addColorStop(1, 'transparent')
-  ctx.globalCompositeOperation = 'destination-in'
-  ctx.fillStyle = edge
-  let input
-  try {
-    input = ctx.getImageData(0, 0, SIDE, SIDE)
-  } catch (error) {
-    // Some browsers prohibit reading pixels when opening index.html from disk.
-    // Keep the camera and head tilt available on the unmodified profile.
-    if (error.name !== 'SecurityError') throw error
-    ctx.fillRect(0, 0, SIDE, SIDE)
-    return turn => ({surface, x:EYE.x, y:EYE.y, roll:0, tilt:-.16 * Math.sin(turn * Math.PI)})
-  }
-  const output = ctx.createImageData(SIDE, SIDE)
-  const draw = rasterizer(input, output)
-  const grid = []
-  const stride = 12, columns = (SIDE - 3) / stride + 1
-  for (let v = 1; v < SIDE - 1; v += stride) {
-    for (let u = 1; u < SIDE - 1; u += stride) grid.push(vertexAt(u, v))
-  }
-  const pupil = vertexAt(EYE.x, EYE.y)
-  let lastTurn
-  return turn => {
-    const nod = Math.sin(Math.PI * turn)
-    const yaw = turn * .561
-    const pitch = .076 * nod + .033 * turn
-    const roll = -.16 * nod - .055 * turn
-    if (turn !== lastTurn) {
-      project(pupil, yaw, pitch, roll)
-      for (const p of grid) project(p, yaw, pitch, roll)
-      output.data.fill(0)
-      for (let i = columns + 1; i < grid.length; i++) {
-        if (i % columns === 0) continue
-        draw(grid[i - columns - 1], grid[i - columns], grid[i])
-        draw(grid[i - columns - 1], grid[i], grid[i - 1])
-      }
-      ctx.putImageData(output, 0, 0)
-      ctx.fillRect(0, 0, SIDE, SIDE)
-      lastTurn = turn
-    }
-    return {surface, x:pupil.sx, y:pupil.sy, roll, tilt:0}
+    gl.viewport(0,0,w,h)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    gl.uniformMatrix3fv(uniform('head'),false,pose.head)
+    gl.uniformMatrix3fv(uniform('shoulders'),false,pose.shoulders)
+    gl.uniform3fv(uniform('focus'),pose.focus)
+    gl.uniform2f(uniform('offset'),x,y)
+    gl.uniform2f(uniform('extent'),w,h)
+    gl.uniform1f(uniform('scale'),scale)
+    gl.uniform1f(uniform('distanceToEye'),1650)
+    gl.uniform1f(uniform('blink'),blink)
+    gl.uniform1i(uniform('sculpt'),sculpt)
+    const eye = mesh.parts.at(-1)
+    const inside = Math.hypot(Math.max(w-x,x),Math.max(h-y,y)) < 32*scale
+    gl.drawElements(gl.TRIANGLES,inside ? eye.count : mesh.indices.length,gl.UNSIGNED_INT,inside ? eye.first*4 : 0)
   }
 }
 
@@ -175,45 +291,32 @@ function starlight() {
   }
 }
 
-function detail(src, x, y, radius, inner, outer, refresh) {
-  const image = new Image()
-  const tile = document.createElement('canvas')
-  let ready = false
-  image.onload = () => {
-    const side = image.naturalWidth
-    tile.width = tile.height = side
-    const ctx = tile.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(image, 0, 0)
-    const mask = ctx.createRadialGradient(x, y, inner, x, y, outer)
-    mask.addColorStop(0, '#000')
-    mask.addColorStop(1, 'transparent')
-    ctx.globalCompositeOperation = 'destination-in'
-    ctx.fillStyle = mask
-    ctx.fillRect(0, 0, side, side)
-    ready = true
-    refresh()
-  }
-  image.src = src
-  return (ctx, irisRadius) => {
-    if (!ready) return
-    const ratio = irisRadius / radius
-    const size = tile.width * ratio
-    ctx.drawImage(tile, -x * ratio, -y * ratio, size, size)
-  }
-}
-
-// The feathers, eyelids, iris and catchlight share one optical axis from
-// the first frame. Their edges are feathered in space, never in time.
 function eyeLens(canvas, photo, refresh) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
-  const head = headModel(photo)
-  if (!head) return null
   const flight = starlight()
-  const crown = detail('images/boo-crown.webp', 648, 573, 97, 184, 397, refresh)
-  const eye = detail('images/boo-eye.webp', 618, 623, 241, 299, 544, refresh)
-  return (t, width, height, x, y, scale, turn, tilt, blink) => {
+  let stage = document.createElement('canvas')
+  let draw
+  function software() {
+    stage = document.createElement('canvas')
+    try {
+      draw = canvasBird(stage, photo, refresh)
+    } catch (error) {
+      console.warn('The browser blocked the model textures.', error)
+      draw = null
+    }
+    refresh()
+  }
+  try {
+    draw = createBird(stage, photo, refresh)
+    stage.addEventListener('webglcontextlost', software, {once:true})
+  } catch (error) {
+    console.warn('Drawing Boo without WebGL.', error)
+  }
+  if (!draw) software()
+  if (!draw) return null
+  return (t, width, height, x, y, scale, pose, blink) => {
+    if (!draw) return
     const span = Math.max(width, height)
     const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000 / (width * height)))
     const w = Math.round(width * density), h = Math.round(height * density)
@@ -221,23 +324,12 @@ function eyeLens(canvas, photo, refresh) {
       canvas.width = w
       canvas.height = h
     }
-    const pose = head(turn)
-    const irisRadius = EYE.radius * scale
-    const reach = irisRadius * (98 / 241)
-    ctx.setTransform(density, 0, 0, density, 0, 0)
-    ctx.clearRect(0, 0, width, height)
-    ctx.translate(x, y)
-    ctx.save()
-    ctx.imageSmoothingQuality = 'medium'
-    ctx.rotate(tilt + pose.tilt)
-    ctx.scale(scale, scale)
-    ctx.drawImage(pose.surface, -pose.x, -pose.y)
-    ctx.rotate(pose.roll)
-    ctx.scale(1 - .062 * (1 - turn), 1)
-    crown(ctx, EYE.radius)
-    eye(ctx, EYE.radius)
-    if (blink > 0) eyelids(ctx, blink)
-    ctx.restore()
+    draw(pose, w, h, x*density, y*density, scale*density, blink)
+    ctx.setTransform(1,0,0,1,0,0)
+    ctx.clearRect(0,0,w,h)
+    ctx.drawImage(stage,0,0)
+    ctx.setTransform(density,0,0,density,x*density,y*density)
+    const reach = BooModel.iris * scale * (98 / 241)
     const flare = ramp(.46, .63, t) * (1 - ramp(.66, .78, t))
     if (flare > 0) {
       ctx.save()
@@ -256,30 +348,4 @@ function eyeLens(canvas, photo, refresh) {
     }
     flight(ctx, t, reach, span)
   }
-}
-
-// Keep blinks on the resting portrait. The lower lid travels farther.
-function eyelids(ctx, closure) {
-  const r = EYE.radius
-  ctx.save()
-  ctx.beginPath()
-  ctx.arc(0, 0, r * 1.06, 0, 2 * Math.PI)
-  ctx.clip()
-  const skin = ctx.createRadialGradient(-4, -6, 0, 0, 0, r * 1.2)
-  skin.addColorStop(0, '#cdaa83')
-  skin.addColorStop(.8, '#9c7358')
-  skin.addColorStop(1, '#473124')
-  ctx.fillStyle = skin
-  ctx.strokeStyle = '#493324'
-  for (const side of [-1, 1]) {
-    const edge = side * r * 1.08 * (1 - closure) - 4 * closure
-    ctx.beginPath()
-    ctx.moveTo(-r * 1.1, edge)
-    ctx.quadraticCurveTo(0, edge + 5 * closure, r * 1.1, edge)
-    ctx.lineTo(r * 1.1, side * r * 1.1)
-    ctx.lineTo(-r * 1.1, side * r * 1.1)
-    ctx.fill()
-    ctx.stroke()
-  }
-  ctx.restore()
 }

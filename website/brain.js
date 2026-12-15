@@ -347,15 +347,14 @@ function bindPortrait(art, reduce, setExposed) {
     hello.hidden = t >= .09
     if (hello.hidden) hello.open = false
 
-    const turn = ramp(.002, .212, t)
-    const center = ramp(.108, .434, t)
+    const pose = cameraPose(t)
+    const center = ramp(.102, .416, t)
     const span = Math.max(width, height)
-    const radius = size * EYE.radius / SIDE
-    const zoom = .29 * ramp(0, .33, t) + (Math.log(span * 1.54 / radius) - .29) * ramp(.128, .855, t)
+    const radius = size * BooModel.iris / SIDE
+    const zoom = .235 * ramp(0, .31, t) + (Math.log(span * 1.54 / radius) - .235) * ramp(.158, .841, t)
     const scale = Math.exp(zoom)
-    const tilt = -.078 * ramp(.27, .685, t)
-    const homeX = box.left + (EYE.x + 57 * turn) * size / SIDE
-    const homeY = (compact.matches ? Math.max(start, rect.top) : box.top) - top + EYE.y * size / SIDE
+    const homeX = box.left + (SIDE/2 + pose.focus[0]) * size / SIDE
+    const homeY = (compact.matches ? Math.max(start, rect.top) : box.top) - top + (232 + pose.focus[1]) * size / SIDE
     const eyeX = homeX + (width / 2 - homeX) * center
     const eyeY = homeY + (height / 2 - homeY) * center
     const active = !!lens && !reduce.matches
@@ -367,7 +366,7 @@ function bindPortrait(art, reduce, setExposed) {
       canvas.style.height = height + 'px'
       canvas.style.transform = `translate(${-box.left}px,${top - box.top}px)`
       canvas.style.opacity = 1 - ramp(.68, .88, t)
-      lens(t, width, height, eyeX, eyeY, size * scale / SIDE, turn, tilt, lids)
+      lens(t, width, height, eyeX, eyeY, size * scale / SIDE, pose, lids)
     }
 
     const alpha = ramp(.575, .72, t)
