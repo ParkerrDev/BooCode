@@ -82,11 +82,21 @@ class Picks:
         out = subprocess.run(cmd, input=query, capture_output=True, check=True, timeout=15).stdout
         return self.verified(out, selection, count, accepted)
 
-    def review(self, slot, thread, project, entry):
-        cmd = [TASK.with_name("store"), self.store, "pick-review", str(thread), str(project),
+    def listing(self, path, slot, thread, project, verb):
+        cmd = [TASK.with_name("store"), self.store, verb, str(thread), str(project),
                str(slot), self.workspace]
-        with self.opened(self.queued(slot, thread, entry.selection), True) as (source, _):
+        with self.opened(path, True) as (source, _):
             out = subprocess.run(cmd, stdin=source, capture_output=True, check=True, timeout=15).stdout
+        if not 76 <= len(out) <= 32768:
+            raise ValueError("Invalid file list")
+        count, length, stale = unpack("<III", out[:12])
+        if not 1 <= count <= 100 or length != len(out) or stale > 1:
+            raise ValueError("Invalid file list")
+        return out
+
+    def review(self, slot, thread, project, entry):
+        path = self.queued(slot, thread, entry.selection)
+        out = self.listing(path, slot, thread, project, "pick-review")
         return self.verified(out, entry.selection, entry.files, False)
 
     @staticmethod
@@ -164,12 +174,16 @@ class Picks:
 
     def change(self, slot, thread, project, drop, claim, raw):
         path = self.path(slot, thread)
+        if not raw and not drop:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                return pack("<III", 0, 76, 0) + bytes(64)
+            return self.listing(path, slot, thread, project, "pick-list")
         try:
             old = self.read(path, True)
         except FileNotFoundError:
             old = b""
-        if not old and not raw and not drop:
-            return pack("<III", 0, 76, 0) + bytes(64)
         scope = [str(thread), str(project), str(slot), self.workspace]
 
         def call(verb, data):
@@ -190,10 +204,9 @@ class Picks:
         count, n, _ = unpack("<III", out[:12]) if len(out) >= 76 else (101, 0, 0)
         if not 76 <= n <= min(len(out), 32768) or count > 100:
             raise ValueError("Invalid file list")
-        if raw or drop:
-            if bool(count) != bool(out[n:]):
-                raise ValueError("Missing replacement")
-            self.publish(path, old, out[n:])
+        if bool(count) != bool(out[n:]):
+            raise ValueError("Missing replacement")
+        self.publish(path, old, out[n:])
         return out[:n]
 
     def relay(self, task, length):

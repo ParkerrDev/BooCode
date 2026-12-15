@@ -292,6 +292,13 @@ target capture for a short draft with zero or one archived file. It
 reports the minimum, median and maximum of seven samples in milliseconds
 after two warmups. The zero-byte workload here means no attachment.
 
+Use `--measure-additions` in place of `--measure` with
+`files_test.py` and a fresh work directory. It times listing one
+addition to a retry with ten archived files. It reports the minimum,
+median and maximum of nine samples after two warmups. A separate
+five-call pass measures peak new Python allocations per listing.
+This excludes child memory, terminal frames, selection and delivery.
+
 The [new attachment timer](picked_test.py) times adding one file by
 relative path, reading back its review and removing the copy. It
 includes the host, native commands and disk synchronization. It skips

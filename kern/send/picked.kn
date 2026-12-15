@@ -125,13 +125,6 @@
     return 0;
   }
 
-  # Never replace archived retry files by an independent selection.
-  proc pick_available(thread,m) {
-    let receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
-    if arch_pending(receipts,m,thread)!= -1 { fail("files: archived retry pending"); }
-    return 0;
-  }
-
   proc pick_read() {
     pick_size=read_up_to(0,16777282);
     if pick_size<=65 || pick_size>16777281 { fail("files: invalid selection packet"); }
@@ -377,17 +370,18 @@
     return 0;
   }
 
-  # Read a queued table directly through a checked, read-only descriptor.
-  # Use the same scope, type and publication checks as the draft list.
-  proc pick_review(thread,project,slot_) {
+  # Read a private table directly through a checked, read-only descriptor.
+  # The queue never owns additions to a pending retry.
+  proc pick_review(thread,project,slot_,queued) {
     let n=read_up_to(0,16777217);
     if n==0 || n>16777216 { fail("files: invalid private copy"); }
     pick_context(thread,project);
-    pick_available(thread,write_messages());
+    let current=pick_binding(thread,write_messages(),pick_provider);
     arch_table=pick_table(0,n);
-    if pick_receipt()>=0 { fail("files: not a queued selection"); }
+    if queued==1 && (current!= -1 || pick_receipt()>=0) { fail("files: not a queued selection"); }
     pick_scope(thread,project,slot_);
-    pick_stale=pick_published();
+    if pick_matches(current)==0 { pick_stale=1; }
+    else { pick_stale=pick_published(); }
     return pick_reply(0);
   }
 

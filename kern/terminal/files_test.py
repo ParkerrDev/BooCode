@@ -6,7 +6,9 @@ from struct import pack
 from tempfile import TemporaryDirectory
 from time import monotonic, perf_counter_ns, sleep
 from types import SimpleNamespace
+from unittest.mock import patch
 import json
+import os
 import subprocess
 import sys
 
@@ -193,6 +195,43 @@ def reject(store, *args, data):
     assert result.returncode == 2 and not result.stdout and result.stderr, args
 
 
+def list_descriptor(store, private, path, scope, expected):
+    host = terminal.Picks(private, store, identity(store))
+    assert d.command(store, "pick-list", *scope[1:], data=path.read_bytes()) == expected
+    assert host.change(1, 63, 3, 0, bytes(64), b"") == expected
+    run = subprocess.run
+    original = path.read_bytes()
+
+    def change(*args, **kwargs):
+        assert args[0][2] == "pick-list" and "input" not in kwargs
+        assert os.path.samefile(kwargs["stdin"].fileno(), path)
+        result = run(*args, **kwargs)
+        assert result.stdout == expected
+        replacement = path.with_suffix(".replacement")
+        replacement.write_bytes(original)
+        replacement.chmod(0o600)
+        replacement.replace(path)
+        return result
+
+    with patch.object(subprocess, "run", change):
+        try:
+            host.change(1, 63, 3, 0, bytes(64), b"")
+        except ValueError as error:
+            assert str(error) in ("File changed", "File replaced")
+        else:
+            raise AssertionError("returned metadata from a replaced descriptor")
+    assert path.read_bytes() == original
+
+
+def changed_addition(raw):
+    # Re-encode the table so the checksum passes. This exercises the
+    # selection and ticket checks independently of file corruption.
+    table = decode(raw)
+    first, second = table.rows
+    assert first[6] == b"new copy"
+    return encode(Table(table.columns, ((*first[:6], b"replaced", *first[7:]), second)))
+
+
 def append_transaction(root):
     store, private, folder, path, token, _, _ = append_fixture(root, label="mixed-ticket")
     raw = path.read_bytes()
@@ -200,6 +239,7 @@ def append_transaction(root):
     scope = ("pick-files", 63, 3, 1, identity(store))
     meta = d.command(store, *scope, data=pack("<III", len(raw), 0, 0) + bytes(64) + raw)
     assert meta[-96:] == token and b"new copy" not in meta
+    list_descriptor(store, private, path, scope, meta)
     claim = b"\x01" + meta[12:76] + raw
     route = ("send-picked", 63, "Claude")
     assert d.command(store, *route, data=claim) != d.command(store, "send-files", 63, "Claude", data=token)
@@ -231,10 +271,11 @@ def append_transaction(root):
         replace(store, "retry_receipts", [(*prior[0][:3], replacement)])
         reject(store, *cmd, data=launch)
         # Even changing the receipt in both places cannot reuse the reviewed ticket.
-        stage.write_bytes(raw.replace(token, replacement.encode()))
+        changed = tuple((*row[:-1], replacement) for row in table.rows)
+        stage.write_bytes(encode(Table(table.columns, changed)))
         reject(store, *cmd, data=launch)
         replace(store, "retry_receipts", prior)
-        stage.write_bytes(raw.replace(b"new copy", b"replaced"))
+        stage.write_bytes(changed_addition(raw))
         reject(store, *cmd, data=launch)
         assert log.read_bytes() == before and list(Path(work).iterdir()) == [stage]
         stage.write_bytes(raw)
@@ -254,6 +295,8 @@ def append_transaction(root):
     assert len(decode((store / "attachments.ktb").read_bytes()).rows) == 22
     reject(store, *route, data=claim)
     assert path.read_bytes() == raw and not (folder / "seen").exists()
+    stale = d.command(store, "pick-list", *scope[1:], data=raw)
+    assert stale == meta[:8] + pack("<I", 1) + meta[12:]
     print("files: retry route, swapped proof, slots, changed staging, five torn commits and lost acknowledgement")
 
 
@@ -265,7 +308,7 @@ def append_stale(root):
         w.screen()
         review = b"Enter send with files"
         w.screen(d.SEND, resize=(30, 100), marker=review)
-        path.write_bytes(raw.replace(b"new copy", b"replaced"))
+        path.write_bytes(changed_addition(raw))
         w.screen(ENTER, marker=b"Check attachments")
         path.write_bytes(raw)
         w.screen(d.SEND, marker=review)
@@ -280,7 +323,7 @@ def append_stale(root):
         replace(store, "retry_receipts", prior)
         w.screen(d.SEND, marker=review)
         w.screen(ENTER, marker=b"Sending in")
-        path.write_bytes(raw.replace(b"new copy", b"replaced"))
+        path.write_bytes(changed_addition(raw))
         d.wait(w, b"Blocked by change")
         path.write_bytes(raw)
         assert token in raw

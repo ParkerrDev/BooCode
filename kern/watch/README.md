@@ -142,6 +142,13 @@ length, MIME length and file size followed by the name and MIME text.
 Changes append the replacement KTB1 image unless the last row was
 removed. Listing never returns file bodies.
 
+`store DIR pick-list THREAD PROJECT SLOT WORKSPACE` accepts the raw
+private KTB1 table on stdin. The host passes an open descriptor,
+checks it again after the read and uses the same list response as
+`pick-files`. A consumed or mismatched retry receipt sets the stale
+flag. The terminal can still show the additions for removal. The
+[queue reader](#review-queued-files) rejects retry additions entirely.
+
 `send-picked THREAD PROVIDER` reads one slot byte, the reviewed
 digest and the private table. For a queued prompt use
 `send-picked THREAD PROVIDER PROJECT COUNT` with the same body.
