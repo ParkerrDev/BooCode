@@ -62,18 +62,36 @@ pub(crate) fn current(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Check a source schema without classifying it for conversion.
+///
+/// # Errors
+/// Rejects incompatible workspaces. Supply all names as for [`inspect_import_schema`].
+pub fn check_import_schema(db: &Connection, tables: &[String]) -> Result<()> {
+    inspect_import_schema(db, tables).map(|_| ())
+}
+
+/// Trusted application declaration for isolated constraint checks during export.
+/// Definitions always come from this build, never from the source database.
+#[must_use]
+pub fn workspace_table_sql(name: &str) -> Option<&'static str> {
+    let (_, sql) = OBJECTS.get(position(name)?)?;
+    sql.starts_with("CREATE TABLE ").then_some(*sql)
+}
+
 /// Require a complete, upgraded schema before discarding SQLite declarations.
-/// The generic table converter also accepts databases without workspace names.
+/// Returns true for a workspace. The generic converter also accepts databases
+/// without workspace names and returns false for those.
 ///
 /// # Errors
 /// Rejects incompatible workspaces. Supply the complete table list read in
 /// the same transaction as the subsequent export.
-pub fn check_import_schema(db: &Connection, tables: &[String]) -> Result<()> {
+pub fn inspect_import_schema(db: &Connection, tables: &[String]) -> Result<bool> {
     if tables
         .iter()
         .any(|name| position(&name.to_ascii_lowercase()).is_some())
     {
         current(db)?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }

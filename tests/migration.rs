@@ -830,3 +830,32 @@ fn an_open_editor_refuses_a_changed_workspace_before_mutating_it() -> Result<()>
     assert_eq!(store.interface()?.value, changed);
     Ok(())
 }
+
+#[test]
+fn first_use_of_an_older_project_records_identity_only_in_a_compatible_workspace() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let root = tempfile::tempdir()?;
+    let store = Store::at(home.path())?;
+    let path = root.path().canonicalize()?.to_string_lossy().into_owned();
+    let project = store.project("older", std::slice::from_ref(&path))?;
+    let db = Connection::open(home.path().join("state.db"))?;
+    db.execute("DELETE FROM folder_identities WHERE project=?", [project])?;
+    let count = || {
+        db.query_row(
+            "SELECT count(*) FROM folder_identities WHERE project=?",
+            [project],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    db.execute_batch("CREATE TABLE future(id INTEGER)")?;
+    assert!(matches!(
+        store.verify_directory(project, &path),
+        Err(omarchycode::Error::Incompatible)
+    ));
+    assert_eq!(count()?, 0);
+    db.execute_batch("DROP TABLE future")?;
+    store.verify_directory(project, &path)?;
+    store.verify_directory(project, &path)?;
+    assert_eq!(count()?, 1);
+    Ok(())
+}

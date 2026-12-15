@@ -149,6 +149,7 @@ impl Store {
     /// # Errors
     /// Returns a failure if another poll owns the lock or a read failed.
     pub fn poll_reviews(&self, force: bool) -> Result<usize> {
+        self.check_workspace()?;
         let _guard = crate::lock::Lock::acquire(std::fs::File::create(
             self.directory().join("reviews.lock"),
         )?)
@@ -187,7 +188,9 @@ impl Store {
         let store = self.clone();
         std::thread::spawn(move || {
             for _ in 0..u32::MAX {
-                let _result = store.poll_reviews(false);
+                if matches!(store.poll_reviews(false), Err(crate::Error::Incompatible)) {
+                    break;
+                }
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
         });

@@ -55,7 +55,7 @@ impl Store {
     /// # Errors
     /// No permission is saved for an idle, stopped or replacement task.
     pub fn allow_openair_stop(&self, thread: i64, turn: &str, grant: bool) -> Result<()> {
-        let changed = self.db()?.execute(
+        let changed = self.change(
             "UPDATE live_turns SET openair_stop=? WHERE thread=? AND turn=? AND stopping=0",
             params![grant, thread, turn],
         )?;
@@ -65,7 +65,7 @@ impl Store {
     /// # Errors
     /// Rejects a stale turn, a duplicate stop or a missing `OpenAir` grant.
     pub fn stop_turn(&self, thread: i64, turn: &str, origin: Origin) -> Result<()> {
-        let changed = self.db()?.execute(
+        let changed = self.change(
             "UPDATE live_turns SET stopping=1,openair_stop=0 WHERE thread=? AND turn=?
              AND stopping=0 AND (openair_stop=1 OR ?)",
             params![thread, turn, matches!(origin, Origin::Local)],
@@ -94,7 +94,7 @@ impl Watch {
         prompt: &str,
         inbox: Option<crate::alerts::inbox::Inbox>,
     ) -> Result<Self> {
-        let db = store.db()?;
+        let db = store.writer()?;
         db.busy_timeout(Duration::from_millis(100))?;
         Ok(Self {
             decisions: store.decisions.clone(),
@@ -105,6 +105,12 @@ impl Watch {
             inbox,
             completed: std::cell::OnceCell::new(),
         })
+    }
+    pub(crate) fn write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        crate::store::checked_write(&self.db, op)
+    }
+    pub(crate) fn change(&self, sql: &str, params: impl rusqlite::Params) -> Result<usize> {
+        self.write(|db| Ok(db.execute(sql, params)?))
     }
     pub fn provider_prompt(&self) -> std::borrow::Cow<'_, str> {
         match self.inbox.as_ref().filter(|v| !v.initial.is_empty()) {
@@ -163,7 +169,7 @@ impl Store {
     }
 
     fn answer(&self, thread: i64, turn: Option<&str>, ticket: &str, allow: bool) -> Result<()> {
-        let n = self.db()?.execute(
+        let n = self.change(
             "UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
              AND decision IS NULL AND EXISTS(
                  SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0
@@ -197,11 +203,13 @@ impl Watch {
     }
 
     pub fn ask(&self, what: &str) -> Result<String> {
-        Ok(self.db.query_row(
-            "INSERT INTO bs_permissions(thread,what) VALUES(?,?) RETURNING ticket",
-            params![self.id, what],
-            |r| r.get(0),
-        )?)
+        self.write(|db| {
+            Ok(db.query_row(
+                "INSERT INTO bs_permissions(thread,what) VALUES(?,?) RETURNING ticket",
+                params![self.id, what],
+                |r| r.get(0),
+            )?)
+        })
     }
 
     fn decision_ready(&self, ticket: &str) -> Result<bool> {
@@ -215,11 +223,13 @@ impl Watch {
     fn take_decision(&self, ticket: &str) -> Result<bool> {
         // At expiration an answer may have committed after our last read.
         // Atomically take that answer or expire the still-unanswered ticket.
-        Ok(self.db.query_row(
+        self.write(|db| {
+            Ok(db.query_row(
             "DELETE FROM bs_permissions WHERE thread=? AND ticket=? RETURNING coalesce(decision,0)",
             params![self.id, ticket],
             |r| r.get(0),
         )?)
+        })
     }
 
     pub async fn wait_for_decision(&self, ticket: &str) -> Result<bool> {
@@ -261,6 +271,83 @@ mod tests {
         task::{Context, Poll, Waker},
     };
 
+    #[test]
+    fn upgraded_workspace_blocks_an_existing_turn_and_preserves_its_ticket() -> anyhow::Result<()> {
+        use crate::{Error::Incompatible, Output, delegation::Progress};
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let id = store.thread(1, "Codex", None)?;
+        let owner = store.writer()?;
+        let turn: String = owner.query_row(
+            "INSERT INTO live_turns(thread) VALUES(?) RETURNING turn",
+            [id],
+            |r| r.get(0),
+        )?;
+        let watch = Watch::new(&store, id, &turn, "review", None)?;
+        let ticket = watch.ask("edit")?;
+        for (upgrade, restore) in [
+            ("PRAGMA user_version=5", "PRAGMA user_version=4"),
+            ("CREATE TABLE future(id)", "DROP TABLE future"),
+            (
+                "DROP INDEX transcript",
+                "CREATE INDEX transcript ON messages(thread,id)",
+            ),
+        ] {
+            owner.execute_batch(upgrade)?;
+            assert!(matches!(
+                store.allow_openair_stop(id, &turn, true),
+                Err(Incompatible)
+            ));
+            assert!(matches!(
+                store.stop_turn(id, &turn, super::Origin::Local),
+                Err(Incompatible)
+            ));
+            assert!(matches!(
+                store.decide_on_turn(id, &turn, &ticket, true),
+                Err(Incompatible)
+            ));
+            assert!(matches!(watch.take_decision(&ticket), Err(Incompatible)));
+            assert!(matches!(watch.ask("other"), Err(Incompatible)));
+            assert!(matches!(watch.accepted("event"), Err(Incompatible)));
+            Progress::default().observe(&watch, Output::Text("partial"));
+            let count = owner.query_row("SELECT count(*) FROM child_progress", [], |r| {
+                r.get::<_, i64>(0)
+            })?;
+            assert_eq!(count, 0);
+            owner.execute_batch(restore)?;
+            assert!(!watch.decision_ready(&ticket)?);
+            let state = store.inspect(id)?;
+            assert!(!state.stopping && !state.openair_stop);
+        }
+        store.decide_on_turn(id, &turn, &ticket, false)?;
+        assert!(!watch.take_decision(&ticket)?);
+        assert!(store.permission(id)?.is_none());
+        store.allow_openair_stop(id, &turn, true)?;
+        store.stop_turn(id, &turn, super::Origin::OpenAir)?;
+        assert!(store.inspect(id)?.stopping);
+        Ok(())
+    }
+
+    #[test]
+    fn readers_reject_writes_and_open_handles_never_recreate_missing_workspaces()
+    -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let reader = store.db()?;
+        assert!(reader.is_readonly(rusqlite::MAIN_DB)?);
+        assert!(reader.execute("DELETE FROM projects", []).is_err());
+        drop(reader);
+        let source = dir.path().join("state.db");
+        let saved = dir.path().join("recovery.db");
+        std::fs::rename(&source, &saved)?;
+        assert!(store.snapshot().is_err());
+        assert!(store.thread(1, "Codex", None).is_err());
+        assert!(!source.exists());
+        std::fs::rename(saved, source)?;
+        assert_eq!(store.snapshot()?.projects.len(), 1);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn cloned_store_wakes_waiter_and_expiry_cannot_discard_a_saved_answer()
     -> anyhow::Result<()> {
@@ -271,7 +358,7 @@ mod tests {
         )?;
         let store = Store::at(dir.path())?;
         let id = store.thread(1, "Echo", None)?;
-        let turn: String = store.db()?.query_row(
+        let turn: String = store.writer()?.query_row(
             "INSERT INTO live_turns(thread) VALUES(?) RETURNING turn",
             [id],
             |r| r.get(0),

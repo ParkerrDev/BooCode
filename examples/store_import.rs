@@ -156,15 +156,24 @@ fn payload(tag: u8, present: &[&Value]) -> Result<(u8, Vec<u8>)> {
     Ok((tag, out))
 }
 
-fn column(out: &mut Vec<u8>, table: &str, name: &str, cells: &[Value]) -> Result<()> {
+fn column(out: &mut Vec<u8>, table: &str, field: &Field, cells: &[Value]) -> Result<()> {
+    let name = &field.name;
     out.push(u8::try_from(name.len())?);
     out.extend_from_slice(name.as_bytes());
     let present: Vec<&Value> = cells.iter().filter(|v| class(v) != 0).collect();
+    ensure!(
+        !field.required || present.len() == cells.len(),
+        "{table}.{name} is missing a required value"
+    );
     let Some(first) = present.first() else {
         out.push(0);
         return Ok(());
     };
     let tag = class(first);
+    ensure!(
+        field.tag.is_none_or(|expected| expected == tag),
+        "{table}.{name} has the wrong storage class"
+    );
     for v in &present {
         ensure!(class(v) == tag, "{table}.{name} mixes storage classes");
         if let Value::Text(s) = v {
@@ -197,70 +206,138 @@ fn valid_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+struct Field {
+    name: String,
+    key: i64,
+    integer: bool,
+    tag: Option<u8>,
+    required: bool,
+}
+
+fn fields(db: &Connection, table: &str, workspace: bool) -> Result<Vec<Field>> {
+    let mut info = db.prepare_cached(
+        "SELECT name,type,pk,hidden,[notnull] FROM pragma_table_xinfo(?1) ORDER BY cid",
+    )?;
+    let mut rows = info.query([table])?;
+    let mut result = Vec::new();
+    for _ in 0..MAX_COLUMNS {
+        let Some(row) = rows.next()? else {
+            ensure!(!result.is_empty(), "{table} has no columns");
+            return Ok(result);
+        };
+        let name = row.get::<_, String>(0)?;
+        let kind = row.get::<_, String>(1)?;
+        let key = row.get::<_, i64>(2)?;
+        ensure!(
+            row.get::<_, i64>(3)? == 0,
+            "{table} has a hidden or generated column"
+        );
+        ensure!(
+            valid_name(&name),
+            "{table} has a column name Slop tables refuse"
+        );
+        let tag = if workspace {
+            Some(match kind.as_str() {
+                "INTEGER" => 1,
+                "TEXT" => 2,
+                "BLOB" => 6,
+                "REAL" => 7,
+                _ => bail!("unknown workspace type for {table}.{name}"),
+            })
+        } else {
+            None
+        };
+        result.push(Field {
+            name,
+            key,
+            integer: kind.eq_ignore_ascii_case("INTEGER"),
+            tag,
+            // Ordinary SQLite rowid tables allow NULL in non-integer primary keys.
+            required: workspace && (key > 0 || row.get::<_, bool>(4)?),
+        });
+    }
+    bail!("{table} has an unsupported column count")
+}
+
 struct Shape {
-    names: Vec<String>,
+    fields: Vec<Field>,
     select: String,
 }
 
-fn shape(db: &Connection, table: &str) -> Result<Shape> {
-    let mut info = db.prepare(&format!(
-        "SELECT name,type,pk,hidden FROM pragma_table_xinfo('{table}')"
-    ))?;
-    let cols: Vec<(String, String, i64)> = info
-        .query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?))
-        })?
-        .take(MAX_COLUMNS)
-        .map(|entry| {
-            let (name, kind, pk, hidden) = entry?;
-            ensure!(hidden == 0, "{table} has a hidden or generated column");
-            Ok((name, kind, pk))
-        })
-        .collect::<Result<_>>()?;
-    ensure!(
-        !cols.is_empty() && cols.len() < MAX_COLUMNS,
-        "{table} has an unsupported column count"
-    );
-    let keys: Vec<&(String, String, i64)> = cols.iter().filter(|c| c.2 > 0).collect();
+fn shape(db: &Connection, table: &str, workspace: bool) -> Result<Shape> {
+    let mut cols = fields(db, table, workspace)?;
+    let mut sorted: Vec<&Field> = cols.iter().filter(|c| c.key > 0).collect();
     let rowid = db
         .prepare(&format!("SELECT rowid FROM \"{table}\" LIMIT 0"))
         .is_ok();
-    let alias = keys.len() == 1 && keys.iter().all(|c| c.1.eq_ignore_ascii_case("INTEGER"));
-    let mut names: Vec<String> = cols.iter().map(|c| c.0.clone()).collect();
-    for name in &names {
-        ensure!(
-            valid_name(name),
-            "{table} has a column name Slop tables refuse"
-        );
-    }
-    let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
-    let mut sorted: Vec<&(String, String, i64)> = keys.clone();
-    sorted.sort_by_key(|c| c.2);
+    let alias = matches!(sorted.as_slice(), [key] if key.integer);
+    let quoted: Vec<String> = cols.iter().map(|c| format!("\"{}\"", c.name)).collect();
+    sorted.sort_by_key(|c| c.key);
     let order = if rowid {
         "rowid".to_owned()
     } else {
         sorted
             .iter()
-            .map(|c| format!("\"{}\"", c.0))
+            .map(|c| format!("\"{}\"", c.name))
             .collect::<Vec<_>>()
             .join(",")
     };
     let mut fields = quoted.join(",");
     if rowid && !alias {
         ensure!(
-            !names.iter().any(|n| n == "rowid"),
+            !cols.iter().any(|c| c.name == "rowid"),
             "{table} already names a rowid column"
         );
-        names.insert(0, "rowid".to_owned());
+        cols.insert(
+            0,
+            Field {
+                name: "rowid".to_owned(),
+                key: 0,
+                integer: true,
+                tag: Some(1),
+                required: true,
+            },
+        );
         fields = format!("rowid,{fields}");
     }
     let select = format!("SELECT {fields} FROM \"{table}\" ORDER BY {order}");
-    Ok(Shape { names, select })
+    Ok(Shape {
+        fields: cols,
+        select,
+    })
 }
 
-fn export(db: &Connection, table: &str) -> Result<Vec<u8>> {
-    let shape = shape(db, table)?;
-    let width = shape.names.len();
+// SQLite 3.54 omits CHECK expressions when loading a read-only database.
+// Use the same snapshot and the compiled definition in the writable TEMP
+// schema. Each row is discarded immediately. No app triggers run here.
+fn check_constraints(db: &Connection, table: &str, count: usize) -> Result<()> {
+    let sql = omarchycode::workspace_table_sql(table).context("unknown workspace table")?;
+    if count == 0 || !sql.to_ascii_uppercase().contains("CHECK") {
+        return Ok(());
+    }
+    let declaration = sql
+        .strip_prefix(&format!("CREATE TABLE {table}"))
+        .context("unexpected workspace declaration")?;
+    db.execute_batch(&format!(
+        "CREATE TEMP TABLE checked_row{declaration};
+         CREATE TEMP TRIGGER forget_row AFTER INSERT ON checked_row
+         BEGIN DELETE FROM checked_row; END;"
+    ))?;
+    let copied = db.execute(
+        &format!("INSERT INTO temp.checked_row SELECT * FROM main.\"{table}\" WHERE 1"),
+        [],
+    );
+    ensure!(
+        matches!(copied, Ok(n) if n == count),
+        "Workspace row violates the {table} constraints"
+    );
+    db.execute_batch("DROP TABLE temp.checked_row")?;
+    Ok(())
+}
+
+fn export(db: &Connection, table: &str, workspace: bool) -> Result<Vec<u8>> {
+    let shape = shape(db, table, workspace)?;
+    let width = shape.fields.len();
     let mut columns: Vec<Vec<Value>> = vec![Vec::new(); width];
     let mut stmt = db.prepare(&shape.select)?;
     let mut rows = stmt.query([])?;
@@ -276,14 +353,20 @@ fn export(db: &Connection, table: &str) -> Result<Vec<u8>> {
     let mut out = b"KTB1".to_vec();
     out.push(u8::try_from(width)?);
     varint(&mut out, u64::try_from(count)?);
-    for (name, cells) in shape.names.iter().zip(&columns) {
-        column(&mut out, table, name, cells)?;
+    for (field, cells) in shape.fields.iter().zip(&columns) {
+        column(&mut out, table, field, cells)?;
     }
-    let crc = crc32_table();
-    let sum = crc32(&crc, &out);
+    if workspace {
+        drop(rows);
+        drop(stmt);
+        check_constraints(db, table, count)?;
+    }
+    let sum = crc32(&CRC32, &out);
     out.extend_from_slice(&sum.to_le_bytes());
     Ok(out)
 }
+
+static CRC32: std::sync::LazyLock<[u32; 256]> = std::sync::LazyLock::new(crc32_table);
 
 fn crc32_table() -> [u32; 256] {
     let mut table = [0u32; 256];
@@ -324,9 +407,9 @@ fn tables(db: &Connection) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn write_image(db: &Connection, dir: &Path, table: &str) -> Result<()> {
+fn write_image(db: &Connection, dir: &Path, table: &str, workspace: bool) -> Result<()> {
     ensure!(valid_name(table), "unsupported table name for Slop");
-    let bytes = export(db, table)?;
+    let bytes = export(db, table, workspace)?;
     let path = dir.join(format!("{table}.ktb"));
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -338,12 +421,35 @@ fn write_image(db: &Connection, dir: &Path, table: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_rows(db: &Connection) -> Result<()> {
+    // SQLite's messages can include row values. Keep them inside the transaction.
+    let valid = db.query_row("PRAGMA main.integrity_check", [], |row| {
+        Ok(row.get_ref(0)?.as_str() == Ok("ok"))
+    })?;
+    ensure!(
+        valid,
+        "Workspace integrity check failed. Keep the source and use a verified backup."
+    );
+    let orphan = db.prepare("PRAGMA main.foreign_key_check")?.exists([])?;
+    ensure!(
+        !orphan,
+        "Workspace contains a missing reference. Keep the source and use a verified backup."
+    );
+    Ok(())
+}
+
 fn import(source: &Path, out: &Path) -> Result<()> {
     let mut db = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // TEMP holds one constraint-check row. Its references belong to the
+    // source, which we check explicitly with main.foreign_key_check.
+    db.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=OFF;")?;
     let snapshot = db.transaction()?;
     omarchycode::checked_workspace_version(&snapshot)?;
     let names = tables(&snapshot)?;
-    omarchycode::check_import_schema(&snapshot, &names)?;
+    let workspace = omarchycode::inspect_import_schema(&snapshot, &names)?;
+    if workspace {
+        validate_rows(&snapshot)?;
+    }
     let leaf = out.file_name().context("OUT must be a new directory")?;
     let parent = out
         .parent()
@@ -359,7 +465,7 @@ fn import(source: &Path, out: &Path) -> Result<()> {
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)?;
     for table in &names {
-        write_image(&snapshot, stage.path(), table)?;
+        write_image(&snapshot, stage.path(), table, workspace)?;
     }
     snapshot.commit()?;
     fs::File::open(stage.path())?.sync_all()?;

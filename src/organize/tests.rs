@@ -74,7 +74,7 @@ fn merge_during_run_keeps_originals_and_skips_new_output() -> Result<()> {
     let store = Store::at(dir.path())?;
     let a = store.thread(1, "Codex", None)?;
     let b = store.thread(1, "Claude", None)?;
-    let db = store.db()?;
+    let db = store.writer()?;
     db.execute(
         "INSERT INTO messages(thread,role,body) VALUES(?,'user','Alpha'),(?,'assistant','Beta')",
         [a, b],
@@ -113,7 +113,7 @@ fn grouping_undo_and_project_edits_refuse_stale_writes() -> Result<()> {
     let store = Store::at(dir.path())?;
     let a = store.thread(1, "Codex", None)?;
     let b = store.thread(1, "Claude", None)?;
-    let db = store.db()?;
+    let db = store.writer()?;
     db.execute("INSERT INTO messages(thread,role,body) VALUES(?,'user','Design sidebar'),(?,'user','Fix search')",[a,b])?;
     let plan = store.organize_preview(false)?;
     let project = store
@@ -187,7 +187,7 @@ fn labels_must_cover_each_thread_exactly_once() -> Result<()> {
     let store = Store::at(dir.path())?;
     let a = store.thread(1, "Codex", None)?;
     let b = store.thread(1, "Claude", None)?;
-    store.db()?.execute("INSERT INTO messages(thread,role,body) VALUES(?,'user','Design sidebar'),(?,'user','Fix search')",[a,b])?;
+    store.writer()?.execute("INSERT INTO messages(thread,role,body) VALUES(?,'user','Design sidebar'),(?,'user','Fix search')",[a,b])?;
     let mut batch = store.organize_preview(false)?;
     let label = |id| json!({"id":id,"title":"Check sync","group":"Sync"});
     let response = |id| json!({"items":[label(a),label(id)]}).to_string();
@@ -276,7 +276,7 @@ print(json.dumps({'items':[{'id': row['id'] if len(items)>1 else -1, 'group':'Do
         usage_account: None,
         usage_file: None,
     })?;
-    let db = store.db()?;
+    let db = store.writer()?;
     for _ in 0..33 {
         let id = store.thread(1, "Codex", None)?;
         db.execute(
@@ -317,7 +317,7 @@ fn legacy_plan_recovers_its_project_and_rejects_moves_before_apply() -> Result<(
     let other = store.project("Other", &[dir.path().to_string_lossy().into_owned()])?;
     let thread = store.thread(1, "Codex", None)?;
     let organizer = store.thread(1, "Claude", None)?;
-    let db = store.db()?;
+    let db = store.writer()?;
     db.execute(
         "INSERT INTO messages(thread,role,body) VALUES(?,'assistant','Review')",
         [organizer],

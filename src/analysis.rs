@@ -171,7 +171,7 @@ impl crate::Store {
         if wait <= 0
             && let Some(delay) = retry_after(&reason)
         {
-            self.db()?.execute(
+            self.change(
                 "INSERT INTO analysis_backoff VALUES(1,unixepoch()+?)
                          ON CONFLICT(singleton) DO UPDATE SET until=max(until,excluded.until)",
                 [delay],
@@ -429,7 +429,7 @@ mod tests {
         assert!(reopened.lookup("two", call).is_err());
         assert!(reopened.lookup("one", call)?.report().contains("Original"));
         store
-            .db()?
+            .writer()?
             .execute("UPDATE analysis_backoff SET until=unixepoch()-1", [])?;
         let updated = reopened.lookup("one", call)?;
         assert!(updated.variants.is_empty() && updated.warning.is_none());

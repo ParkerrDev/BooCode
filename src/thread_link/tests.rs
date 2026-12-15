@@ -77,7 +77,7 @@ fn copy_reference_prefers_the_latest_linked_pull_request() -> crate::Result<()> 
     let project = store.snapshot()?.projects.first().map_or(1, |p| p.id);
     let linked = store.thread(project, "Codex", None)?;
     let plain = store.thread(project, "Codex", None)?;
-    store.db()?.execute_batch(&format!(
+    store.writer()?.execute_batch(&format!(
         "INSERT INTO github_links(thread,url,title) VALUES
          ({linked},'https://github.com/o/r/pull/3','Older'),
          ({linked},'https://github.com/o/r/pull/7','Newer'),

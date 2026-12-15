@@ -89,15 +89,17 @@ impl Watch {
     }
 
     pub(crate) fn accepted(&self, key: &str) -> Result<()> {
-        if delivery::acknowledge(&self.db, self.id, key, Some(&self.turn))? {
-            return Ok(());
-        }
-        self.db.execute(
-            "INSERT OR IGNORE INTO ci_receipts(digest) SELECT digest FROM ci_events
+        self.write(|db| {
+            if delivery::acknowledge(db, self.id, key, Some(&self.turn))? {
+                return Ok(());
+            }
+            db.execute(
+                "INSERT OR IGNORE INTO ci_receipts(digest) SELECT digest FROM ci_events
             JOIN live_turns USING(thread) WHERE thread=?1 AND turn=?2 AND digest=?3",
-            params![self.id, self.turn, key],
-        )?;
-        Ok(())
+                params![self.id, self.turn, key],
+            )?;
+            Ok(())
+        })
     }
 }
 

@@ -122,7 +122,7 @@ pub(super) fn record(dest: &Path) -> Result<()> {
     ensure!(thread == 1);
     let folder = dest.join("review");
     fs::create_dir(&folder)?;
-    let db = store.db()?;
+    let db = store.writer()?;
     for case in CASES {
         let cwd = root.join(case);
         fs::create_dir(&cwd)?;

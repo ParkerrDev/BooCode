@@ -165,7 +165,7 @@ impl Progress {
         }
         self.last = Some(Instant::now());
         // Losing a progress sample to a busy writer must never repeat provider work.
-        let _saved=watch.db.execute(
+        let _saved=watch.change(
             "INSERT INTO child_progress(turn,output_bytes,tools) VALUES(?,?,?)
              ON CONFLICT(turn) DO UPDATE SET output_bytes=excluded.output_bytes,tools=excluded.tools",
             params![watch.turn,self.bytes,self.tools]);

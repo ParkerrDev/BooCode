@@ -36,7 +36,7 @@ impl Checks {
 
     fn submit(&mut self, watch: &Watch, Candidate { id, pr }: Candidate) -> Result<()> {
         let url = pr.url();
-        let saved = watch.db.execute(
+        let saved = watch.change(
             "INSERT OR IGNORE INTO github_creations(turn,item,url)
              SELECT turn,?3,?4 FROM live_turns WHERE thread=?1 AND turn=?2 AND stopping=0
              AND (SELECT count(*) FROM github_creations WHERE turn=?2)<16
@@ -107,23 +107,23 @@ impl Checks {
 
 impl Verified {
     fn record(&self, watch: &Watch) -> Result<bool> {
-        let tx = watch.db.unchecked_transaction()?;
-        let url = self.pr.url();
-        let n = tx.execute(
-            "INSERT OR IGNORE INTO github_links(thread,url,title)
+        watch.write(|tx| {
+            let url = self.pr.url();
+            let n = tx.execute(
+                "INSERT OR IGNORE INTO github_links(thread,url,title)
              SELECT thread,url,?4 FROM github_creations JOIN live_turns USING(turn)
              WHERE thread=?1 AND turn=?2 AND url=?3 AND stopping=0 AND withdrawn=0
              AND (SELECT count(*) FROM github_links WHERE thread=?1)<256",
-            params![watch.id, watch.turn, url, self.title],
-        )?;
-        if n == 0 {
-            return Ok(false);
-        }
-        remember(&tx, watch.id, &url, &self.status)?;
-        if watch.inbox.as_ref().is_some_and(|i| i.tag.is_some()) {
-            alerts::claim_created(&tx, watch.id, &self.pr.repo, self.pr.number)?;
-        }
-        tx.commit()?;
-        Ok(true)
+                params![watch.id, watch.turn, url, self.title],
+            )?;
+            if n == 0 {
+                return Ok(false);
+            }
+            remember(tx, watch.id, &url, &self.status)?;
+            if watch.inbox.as_ref().is_some_and(|i| i.tag.is_some()) {
+                alerts::claim_created(tx, watch.id, &self.pr.repo, self.pr.number)?;
+            }
+            Ok(true)
+        })
     }
 }

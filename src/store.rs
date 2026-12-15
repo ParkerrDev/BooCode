@@ -1,6 +1,6 @@
 use crate::{Error, Message, Project, Result, Snapshot, Thread, check};
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use std::{
     env, fs,
     os::unix::fs::DirBuilderExt,
@@ -8,8 +8,8 @@ use std::{
 };
 
 mod declarations;
-pub use declarations::check_import_schema;
 pub(crate) use declarations::current as check_writable_schema;
+pub use declarations::{check_import_schema, inspect_import_schema, workspace_table_sql};
 
 const SCHEMA_VERSION: i64 = 4;
 
@@ -78,6 +78,19 @@ fn initialize_schema(tx: &Connection) -> Result<()> {
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     declarations::current(tx)
+}
+
+pub(crate) fn checked_write<T>(
+    db: &Connection,
+    op: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
+    // A turn watcher reuses one connection. A nested transaction fails before
+    // the callback runs. No write can occur between validation and commit.
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    check_writable_schema(&tx)?;
+    let out = op(&tx)?;
+    tx.commit()?;
+    Ok(out)
 }
 
 #[derive(Clone, Debug)]
@@ -165,7 +178,8 @@ impl Store {
             path: path.as_ref().canonicalize()?,
             decisions: std::sync::Arc::default(),
         };
-        let mut db = s.db()?;
+        let mut db =
+            s.connection(OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
         if !ready(&mut db)? {
             s.startup(&mut db)?;
         }
@@ -221,7 +235,16 @@ impl Store {
         &self.path
     }
     pub(crate) fn db(&self) -> Result<Connection> {
-        let db = Connection::open(self.path.join("state.db"))?;
+        self.connection(OpenFlags::SQLITE_OPEN_READ_ONLY)
+    }
+    pub(crate) fn writer(&self) -> Result<Connection> {
+        self.connection(OpenFlags::SQLITE_OPEN_READ_WRITE)
+    }
+    fn connection(&self, mode: OpenFlags) -> Result<Connection> {
+        let db = Connection::open_with_flags(
+            self.path.join("state.db"),
+            mode | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
         db.pragma_update(None, "foreign_keys", true)?;
         db.create_scalar_function(
             "reusable",
@@ -235,12 +258,16 @@ impl Store {
         Ok(db)
     }
     pub(crate) fn write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        checked_write(&self.writer()?, op)
+    }
+    pub(crate) fn change(&self, sql: &str, params: impl rusqlite::Params) -> Result<usize> {
+        self.write(|db| Ok(db.execute(sql, params)?))
+    }
+
+    pub(crate) fn check_workspace(&self) -> Result<()> {
         let mut db = self.db()?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_writable_schema(&tx)?;
-        let out = op(&tx)?;
-        tx.commit()?;
-        Ok(out)
+        let snapshot = db.transaction()?;
+        declarations::current(&snapshot)
     }
     /// Add a project using existing local directories.
     /// # Errors

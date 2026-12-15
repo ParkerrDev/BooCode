@@ -73,7 +73,8 @@ pub use run::{DeliveryTarget, Output};
 use serde::{Deserialize, Serialize};
 pub use session::{Client, Session, drafts::DraftSave};
 pub use store::{
-    PhonePage, Settings, Store, check_import_schema, schema_version as checked_workspace_version,
+    PhonePage, Settings, Store, check_import_schema, inspect_import_schema,
+    schema_version as checked_workspace_version, workspace_table_sql,
 };
 pub use turn::{Origin, Permission, Turn};
 

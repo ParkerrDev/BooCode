@@ -111,6 +111,7 @@ impl Store {
     /// # Errors
     /// Failed reads remain eligible for retry and are visible in project status.
     pub fn poll_actions(&self, force: bool) -> Result<usize> {
+        self.check_workspace()?;
         let _guard = crate::lock::Lock::acquire(std::fs::File::create(
             self.directory().join("actions.lock"),
         )?)
@@ -141,13 +142,13 @@ impl Store {
         for (repo, project, since, scan) in repos {
             if let Ok(count) = rt.block_on(github::poll(self, &repo, project, since, scan)) {
                 total = total.saturating_add(count);
-                db.execute(
+                self.change(
                     "UPDATE ci_repos SET failures=0,next_poll=unixepoch()+60 WHERE repo=?",
                     [repo],
                 )?;
             } else {
                 failed = true;
-                db.execute("UPDATE ci_repos SET failures=min(failures+1,6),next_poll=unixepoch()+min(900,30<<failures) WHERE repo=?",[repo])?;
+                self.change("UPDATE ci_repos SET failures=min(failures+1,6),next_poll=unixepoch()+min(900,30<<failures) WHERE repo=?",[repo])?;
             }
         }
         check(
@@ -163,7 +164,9 @@ impl Store {
         let store = self.clone();
         std::thread::spawn(move || {
             for _ in 0..u32::MAX {
-                let _result = store.poll_actions(false);
+                if matches!(store.poll_actions(false), Err(crate::Error::Incompatible)) {
+                    break;
+                }
                 std::thread::sleep(Duration::from_secs(10));
             }
         });

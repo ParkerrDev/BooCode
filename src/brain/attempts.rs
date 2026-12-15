@@ -60,7 +60,7 @@ impl Store {
             if !scope.failures.0.contains_key(&request) {
                 return Ok(());
             }
-            self.db()?.execute(
+            self.change(
                 "DELETE FROM brain_failures WHERE thread=? AND request=?",
                 params![scope.thread, request],
             )?;

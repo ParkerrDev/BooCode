@@ -185,7 +185,7 @@ impl Store {
     }
 
     pub(super) fn discard_skill(&self, thread: i64, ticket: &str) -> Result<()> {
-        let rows = self.db()?.execute(
+        let rows = self.change(
             "DELETE FROM skill_reviews WHERE thread=? AND ticket=?",
             params![thread, ticket],
         )?;

@@ -85,7 +85,7 @@ impl Store {
                 .unwrap_or_default(),
             180,
         );
-        Ok(self.db()?.execute(
+        Ok(self.change(
             "INSERT OR IGNORE INTO upstream_reviews(repo,sha,title) VALUES(?,?,?)",
             params![repo, sha, title],
         )? == 1)
@@ -95,6 +95,7 @@ impl Store {
     /// # Errors
     /// An exclusive watcher and a writable store are required.
     pub fn poll_upstream(&self) -> Result<Poll> {
+        self.check_workspace()?;
         let _guard =
             crate::lock::Lock::acquire(File::create(self.directory().join("upstream.lock"))?)
                 .map_err(|_| invalid("Upstream check already running"))?;
@@ -124,7 +125,7 @@ impl Store {
         for (id, repo, sha) in jobs {
             match rt.block_on(agent::review(&repo, &sha)) {
                 Ok((model, analysis, sample)) => {
-                    let count=db.execute("UPDATE upstream_reviews SET state='ready',analysis=?,sample=?,model=?,detail=NULL WHERE id=? AND state='queued'",params![serde_json::to_string(&analysis)?,sample,model,id])?;
+                    let count=self.change("UPDATE upstream_reviews SET state='ready',analysis=?,sample=?,model=?,detail=NULL WHERE id=? AND state='queued'",params![serde_json::to_string(&analysis)?,sample,model,id])?;
                     if count == 1 {
                         result.ready.push(id);
                     }
@@ -134,7 +135,7 @@ impl Store {
                     result
                         .failed
                         .push(format!("Review {id} deferred. {message}"));
-                    db.execute("UPDATE upstream_reviews SET detail=?,retry=unixepoch()+min(3600,60<<attempts),attempts=min(6,attempts+1) WHERE id=? AND state='queued'",params![message,id])?;
+                    self.change("UPDATE upstream_reviews SET detail=?,retry=unixepoch()+min(3600,60<<attempts),attempts=min(6,attempts+1) WHERE id=? AND state='queued'",params![message,id])?;
                 }
             }
         }
@@ -220,7 +221,7 @@ impl Store {
             ),
             Err(error) => ("stopped", clean(&error, 240)),
         };
-        self.db()?.execute(
+        self.change(
             "UPDATE upstream_reviews SET state=?,detail=? WHERE id=? AND state='working'",
             params![state, note, job.id],
         )?;
@@ -239,7 +240,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let s = Store::at(dir.path())?;
         let sha = "a".repeat(40);
-        let db = s.db()?;
+        let db = s.writer()?;
         for repo in ["pingdotgg/t3code", "herdrdev/herdr"] {
             db.execute(
                 "INSERT INTO upstream_reviews(repo,sha,title) VALUES(?,?,'Test')",

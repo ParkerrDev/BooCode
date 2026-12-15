@@ -19,7 +19,7 @@ const FILES: [(&str, &[u8]); 7] = [
 ];
 
 fn staged(store: &Store, thread: i64) -> crate::Result<Option<TurnFiles>> {
-    let db = store.db()?;
+    let db = store.writer()?;
     db.execute(
         "INSERT INTO messages(thread,role,body) VALUES(?,'user',?)",
         rusqlite::params![thread, PROMPT],

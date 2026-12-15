@@ -225,7 +225,7 @@ impl Store {
     /// # Errors
     /// Reports concurrent edits, contention and invalid input without replacing newer values.
     pub fn save_interface(&self, revision: i64, next: &Interface) -> Result<i64> {
-        let mut db = self.db()?;
+        let mut db = self.writer()?;
         db.busy_timeout(Duration::from_millis(12))?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         crate::store::check_writable_schema(&tx)?;

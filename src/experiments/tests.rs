@@ -125,7 +125,7 @@ fn approval_undo_and_tamper_checks_survive_restart() -> Result<()> {
     assert!(reopened.undo_experiment(rev.id).is_err());
     assert!(reopened.approve_experiment(run.id, &run.digest).is_err());
     reopened
-        .db()?
+        .writer()?
         .execute("UPDATE experiment_runs SET report='{}'", [])?;
     assert!(reopened.experiment(run.id).is_err());
     Ok(())

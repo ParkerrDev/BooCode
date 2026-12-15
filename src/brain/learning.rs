@@ -313,8 +313,7 @@ impl Store {
     }
 
     pub(super) fn stop_learning(&self, thread: i64) -> Result<()> {
-        self.db()?
-            .execute("DELETE FROM count_learning WHERE thread=?", [thread])?;
+        self.change("DELETE FROM count_learning WHERE thread=?", [thread])?;
         Ok(())
     }
 
@@ -363,7 +362,7 @@ impl Store {
         let replace = matches!(approval, Some(Teach::Restart(..)));
         let remaining = if let Some(choice) = approval {
             example.check_approval(choice)?;
-            db.execute(
+            self.change(
                 "INSERT OR REPLACE INTO count_learning(thread,route,action,revision,remaining,notice)
                  VALUES(?,?,?,0,0,?)",
                 params![thread, key, example.action, PAUSED],
@@ -382,7 +381,7 @@ impl Store {
             }
             // Spend the grant before any RPC. After an interrupted request, never
             // retry it silently or let the next reply rearm learning.
-            let held = db.execute(
+            let held = self.change(
                 "UPDATE count_learning SET remaining=0,notice=? WHERE thread=? AND route=?",
                 params![PAUSED, thread, key],
             )?;
@@ -408,7 +407,7 @@ impl Store {
             string(&reply, "action")? == example.action,
             "Unexpected Action returned",
         )?;
-        Self::save_lesson(&db, &scope, &reply, remaining)
+        self.write(|db| Self::save_lesson(db, &scope, &reply, remaining))
     }
 
     fn save_lesson(

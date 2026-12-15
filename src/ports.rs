@@ -39,6 +39,7 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
 
 fn watch(store: &Store) -> Result<()> {
     let runner = store.clone();
+    let (stop, stopped) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
         for _ in 0..u32::MAX {
             let result = runner.run_port(|job| {
@@ -48,6 +49,10 @@ fn watch(store: &Store) -> Result<()> {
                 notify(&format!(
                     "Port {id} finished. Check upstream reviews for the result."
                 ));
+            }
+            if let Err(omarchycode::Error::Incompatible) = result {
+                let _sent = stop.send(());
+                return;
             }
             if let Err(e) = result {
                 let _logged = writeln!(io::stderr(), "Port check failed. {e}");
@@ -65,9 +70,14 @@ fn watch(store: &Store) -> Result<()> {
                     writeln!(io::stderr(), "{message}")?;
                 }
             }
+            Err(error @ omarchycode::Error::Incompatible) => return Err(error.into()),
             Err(error) => writeln!(io::stderr(), "Review check deferred. {error}")?,
         }
-        std::thread::sleep(std::time::Duration::from_secs(120));
+        match stopped.recv_timeout(std::time::Duration::from_secs(120)) {
+            Ok(()) => return Err(omarchycode::Error::Incompatible.into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => bail!("Port worker stopped"),
+        }
     }
     Ok(())
 }

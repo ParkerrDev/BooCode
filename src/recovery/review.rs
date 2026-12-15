@@ -209,7 +209,7 @@ impl Store {
     /// # Errors
     /// Returns an error if the entry is missing or corrupt.
     pub fn recovery_preview(&self, id: i64) -> Result<Preview> {
-        let db = self.db()?;
+        let db = self.writer()?;
         let file = Record::read(&db, id)?;
         let (current, blocked) = match file.locate(&db) {
             Ok((_, _, side)) => (Some(side), None),

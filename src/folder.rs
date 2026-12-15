@@ -7,7 +7,7 @@ impl Store {
     /// # Errors
     /// Rejects a missing, moved or unrelated folder.
     pub fn verify_directory(&self, project: i64, path: &str) -> Result<()> {
-        let db = self.db()?;
+        let db = self.writer()?;
         let _ = Self::scope(&db, project, Some(path))?;
         verify_root(&db, project, path)
     }
@@ -127,10 +127,23 @@ pub(crate) fn verify_root(db: &Connection, project: i64, root: &str) -> Result<(
     };
     let mut recorded = read()?;
     if recorded.is_none() {
-        db.execute(
-            "INSERT OR IGNORE INTO folder_identities(project,path,identity) VALUES(?,?,?)",
-            params![project, root, current],
-        )?;
+        let remember = |tx: &Connection| {
+            tx.execute(
+                "INSERT OR IGNORE INTO folder_identities(project,path,identity) VALUES(?,?,?)",
+                params![project, root, current],
+            )?;
+            Ok(())
+        };
+        if db.is_autocommit() {
+            // Older projects can reach first use before an identity was saved.
+            // The root must still belong to this project after the lock wait.
+            crate::store::checked_write(db, |tx| {
+                let _ = Store::scope(tx, project, Some(root))?;
+                remember(tx)
+            })?;
+        } else {
+            remember(db)?;
+        }
         recorded = read()?;
     }
     check(

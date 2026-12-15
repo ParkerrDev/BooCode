@@ -188,6 +188,30 @@ pass the native Slop format check.
 The ordinary check includes the incompatible declarations, concurrent
 writer and interrupted import cases without requiring Git history.
 
+#### Values and references
+
+The one-time importer checks SQLite integrity, foreign keys, required
+fields, primary keys and storage classes before publishing a workspace.
+A declared integer cost must be an integer when present. Missing cost
+and measured zero remain distinct. Objects outside the trusted schema
+cannot supply definitions for these checks.
+
+The bundled SQLite version skips CHECK expressions when reading a
+read-only schema. The importer uses the compiled table definition in
+SQLite's temporary memory database to enforce these expressions. Each
+insert reads the original snapshot, checks one row and discards it.
+The source stays read-only. The temporary table has no application
+triggers. References are checked in the source, where the other tables
+exist. A bad row stops conversion with exit 1. Keep the source intact
+and investigate a private backup.
+
+Ordinary Rust reads open SQLite read-only. Writers validate the workspace
+after taking the writer lock. A turn watcher reuses its connection for
+each short transaction. The alerts and upstream CLI services exit with
+78 when a poll detects an incompatible workspace, including after startup.
+That status prevents the installed units from relaunching them. An
+in-flight external operation can still finish before the next check.
+
 `store DIR workspace [ID ...]` reads the saved pane order or one to four
 thread IDs under a single shared lock. It replays the log and returns only
 the selected conversations and project names. It leaves out root paths,

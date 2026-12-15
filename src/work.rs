@@ -272,9 +272,9 @@ mod tests {
         let thread = store.thread(1, "Codex", None)?;
         let turn = "ff".repeat(16);
         store
-            .db()?
+            .writer()?
             .execute_batch("DROP TABLE tool_details; DROP TABLE turn_issues;")?;
-        store.db()?.execute(
+        store.writer()?.execute(
             "INSERT INTO activity(thread,source,kind,status,title,updated)
             VALUES(?,?,'tool_call','failed','read','')",
             params![thread, format!("local:{turn}:0")],

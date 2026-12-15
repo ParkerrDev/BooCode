@@ -409,6 +409,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
             store.monitor_reviews();
             for _ in 0..u32::MAX {
                 match store.poll_actions(false) {
+                    Err(err @ omarchycode::Error::Incompatible) => return Err(err.into()),
                     Err(err) => writeln!(io::stderr(), "{err}")?,
                     Ok(count) if count > 0 => {
                         writeln!(io::stdout(), "{count} new GitHub Actions failures")?;

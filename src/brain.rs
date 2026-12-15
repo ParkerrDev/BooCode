@@ -167,7 +167,7 @@ impl Store {
     }
 
     fn count_scope(&self, thread: i64, idle: bool) -> Result<Scope> {
-        let db = self.db()?;
+        let db = self.writer()?;
         let current = Self::stored_thread(&db, thread)?;
         check(
             !idle || current.status == "idle",
@@ -462,7 +462,7 @@ impl Store {
     /// # Errors
     /// Refuses unregistered or replaced roots and malformed or incompatible runtime responses.
     pub fn action_log(&self, project: i64, root: &str) -> Result<ActionLog> {
-        let db = self.db()?;
+        let db = self.writer()?;
         Self::scope(&db, project, Some(root))?;
         crate::folder::verify_root(&db, project, root)?;
         let nonce: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
@@ -531,7 +531,7 @@ impl Store {
         root: &str,
         item: &ActionRevision,
     ) -> Result<ActionEvidence> {
-        let db = self.db()?;
+        let db = self.writer()?;
         Self::scope(&db, project, Some(root))?;
         crate::folder::verify_root(&db, project, root)?;
         if item.revision >= naming::BASE {

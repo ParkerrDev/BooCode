@@ -14,7 +14,7 @@ impl Store {
     /// Returns errors for unknown projects and folders.
     pub fn review_folder(&self, project: i64, folder: Option<&str>) -> Result<String> {
         let mut sections = self.project_failures(project)?;
-        let db = self.db()?;
+        let db = self.writer()?;
         for root in Self::scope(&db, project, folder)?.iter().take(32) {
             let path = Path::new(root);
             let changes = crate::folder::verify_root(&db, project, root)

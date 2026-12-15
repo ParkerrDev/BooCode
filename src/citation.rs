@@ -178,7 +178,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = Store::at(dir.path())?;
         let thread = store.thread(1, "Codex", None)?;
-        let db = store.db()?;
+        let db = store.writer()?;
         db.execute(
             "INSERT INTO messages(thread,role,body) VALUES(?,'user','go')",
             [thread],
