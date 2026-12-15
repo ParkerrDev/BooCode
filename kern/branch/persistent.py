@@ -313,7 +313,7 @@ def malformed(work):
     (path / "log.ktl").write_bytes(data)
     table = Table(BASE["attachments"].columns, ((*row[:-1], "text"),))
     (path / "attachments.ktb").write_bytes(encode(table))
-    refused(path, ("compact",), error=b"store: unexpected column type")
+    refused(path, ("compact",), error=b"Incompatible workspace format. Check your P3 Code version before opening it.")
     print("ok   malformed branch tables and hidden changes preserve all files")
 
 

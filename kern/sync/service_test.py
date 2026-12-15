@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from cases import HERE, WORK
 from format_test import LAYOUT, NEWER, bound_pair, replaced, resume, tree
-from schema_cases import renamed
+from schema_cases import renamed, retyped
 
 
 def restart_policy():
@@ -70,6 +70,10 @@ if __name__ == "__main__":
             supervise(host, True)
         usage = host.p.b / "reply_usage.ktb"
         with replaced(usage, renamed(usage.read_bytes())):
+            supervise(host, False, LAYOUT)
+        with replaced(usage, retyped(usage.read_bytes())):
+            supervise(host, False, LAYOUT)
+        with replaced(host.record, retyped(host.record.read_bytes(), value=0.25)):
             supervise(host, False, LAYOUT)
         resume(host)
         print("service: restored compatible files and completed the pending exchange")

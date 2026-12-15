@@ -1,4 +1,8 @@
 """Valid KTB1 images with columns the installed client understands or must refuse."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+
 from forms.storage import decode, encode
 from forms.table import Table
 
@@ -30,9 +34,72 @@ def swapped(raw):
     return encode(Table((b, a, *others), table.rows))
 
 
+# Only these four schemas are native to Slop. The masks follow the
+# profile, assignment and ticket writers, with bit zero for column one.
+INTEGER_MASKS = {"provider_args": 1, "provider_choices": 3, "provider_profiles": 19, "send_tickets": 1145}
+VALUES = {"INTEGER": 1, "TEXT": "x", "BLOB": b"x", "REAL": 0.5}
+
+
+def declarations():
+    # Use the actual Rust schema independently of the Slop signatures.
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.executescript((Path(__file__).resolve().parents[2] / "src/schema.sql").read_text())
+        names = [name for name, in conn.execute("SELECT name FROM sqlite_schema WHERE type='table'")
+                 if name != "sqlite_sequence"]
+        assert len(names) == 87
+        result = {name: dict(conn.execute("SELECT name,type FROM pragma_table_info(?)", (name,)))
+                  for name in names}
+    for name, mask in INTEGER_MASKS.items():
+        result[name] = {c: "INTEGER" if mask & 1 << i else "TEXT" for i, c in enumerate(OPTIONAL[name].split())}
+    return result
+
+
+def typed_tables():
+    source = Path(__file__).resolve().parent / "reference/store"
+    for name, fields in declarations().items():
+        raw = optional(name) if name in OPTIONAL else (source / f"{name}.ktb").read_bytes()
+        columns = decode(raw).columns
+        if columns[0] == "rowid":
+            fields = {"rowid": "INTEGER", **fields}
+        assert tuple(fields) == columns, name
+        yield name, fields
+
+
+def wrong_last(raw, fields):
+    kind = next(reversed(fields.values()))
+    return retyped(raw, value=1 if kind != "INTEGER" else "one")
+
+
+def retyped(raw, value="changed"):
+    original = decode(raw)
+    rows = original.rows or ((None,)*len(original.columns),)
+    table = Table(original.columns, tuple((*row[:-1], value) for row in rows))
+    data = encode(table)
+    assert decode(data) == table
+    return data
+
+
+def span(mode, values, nullable=False):
+    # Use a declared column of the requested kind so each valid span
+    # reaches the next name. The only real column is at the end of t3_work.
+    name, columns, index = {
+        2: ("t3_unsupported", "scope key count", 0),
+        6: ("preference_receipts", "sender pair request accepted_provider", 1),
+        7: ("t3_work", "id thread source kind status detail child updated", 7),
+    }.get(mode, ("provider_args", "id value", 0))
+    fields = tuple(columns.split())
+    blank = (None,)*len(fields)
+    rows = tuple((*blank[:index], v, *blank[index+1:]) for v in values)
+    table = Table(fields, rows)
+    raw = encode(table)
+    assert decode(raw) == table
+    label = fields[index].encode()
+    tag = raw.index(bytes([len(label)])+label) + 1 + len(label)
+    assert raw[tag] == mode + 128*nullable, (mode, raw[tag])
+    return name, raw
+
+
 def spans():
-    # Two-column images let the probe check the final name beyond every
-    # supported encoding without requiring a row decoder on this path.
     maximum = 2**63 - 1
     layouts = (
         (0, [None]), (1, [0, 2, -1, 4]), (2, ["hi", "hi", "π"]),
@@ -47,16 +114,11 @@ def spans():
             data = list(values)
             if nullable:
                 data[1:1] = [None]*17
-            table = Table(("id", "value"), tuple((v, None) for v in data))
-            raw = encode(table)
-            assert decode(raw) == table
-            tag = raw.index(b"\x02id") + 3
-            assert raw[tag] == mode + 128*nullable, (mode, raw[tag])
-            yield raw
+            yield span(mode, data, nullable)
     # Align lengths, names and encoded values on both sides of a page.
     for size in (*range(4072, 4099), 8192, 131072):
-        yield encode(Table(("id", "value"), (("a"*size, None),)))
-    yield encode(Table(("id", "value"), tuple((None if i%3 else i, i) for i in range(33000))))
+        yield span(2, ["a"*size])
+    yield span(5, [None if i%3 else i for i in range(33000)], True)
     values = [str(i % 4096) for i in range(16000)]
     values[25] = "π"*33000
-    yield encode(Table(("id", "value"), tuple((v, None) for v in values)))
+    yield span(2, values)

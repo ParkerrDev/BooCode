@@ -526,10 +526,22 @@ task(1) {
     return 1;
   }
 
+  # The signature before the first space gives the declared kinds in
+  # order. An empty or entirely null column carries no kind in KTB1.
+  proc format_kind(tag,rows,expected) {
+    if tag==0 { return 1; }
+    if tag<0 || rows==0 { return 0; }
+    let mode=bit(tag,127);
+    if expected==73 && (mode==1 || (mode>=3 && mode<=5)) { return 1; }  # I, integer
+    if expected==84 && mode==2 { return 1; }  # T, text
+    if expected==66 && mode==6 { return 1; }  # B, blob
+    if expected==82 && mode==7 { return 1; }  # R, real
+    return 0;
+  }
+
   proc format_values(tag,rows) {
     if tag==0 { return 1; }
     let mode=bit(tag,127);
-    if mode<1 || mode>7 || rows==0 { return 0; }
     var count=rows;
     if tag>=128 {
       count=format_present(rows);
@@ -557,8 +569,9 @@ task(1) {
   proc format_columns(width,names) {
     let rows=format_count();
     if rows<0 || rows>16777216 { return 2; }
+    if width>=names || format_names[width]!=32 { return 2; }
     var field_ix=0;
-    var at=0;
+    var at=width+1;
     while field_ix<width {
       let n=format_byte();
       if n<1 || n>64 || at+n>names { return 2; }
@@ -567,16 +580,18 @@ task(1) {
         if format_byte()!=format_names[at] { return 2; }
         at=at+1;
       }
+      let tag=format_byte();
+      if format_kind(tag,rows,format_names[field_ix])==0 { return 2; }
       field_ix=field_ix+1;
-      # No later name depends on the final payload. Row decoding and
-      # the checksum remain the responsibility of the actual reader.
+      # The last tag must precede the four checksum bytes. Leave payload
+      # decoding and checksum verification to the reader of this table.
       if field_ix==width {
-        if at!=names { return 2; }
+        if at!=names || format_end-format_used+format_left<4 { return 2; }
         return 0;
       }
       if at>=names || format_names[at]!=32 { return 2; }
       at=at+1;
-      if format_values(format_byte(),rows)==0 { return 2; }
+      if format_values(tag,rows)==0 { return 2; }
     }
     return 2;
   }
@@ -601,7 +616,6 @@ task(1) {
     }
     if kind==76 { return 0; }
     if format_byte()!=width { return 2; }
-    if names==0 { return 0; }
     return format_columns(width,names);
   }
 
@@ -611,7 +625,7 @@ task(1) {
     format_used=0;
     format_end=0;
     format_left=info[4];
-    if names==0 && format_left>5 { format_left=5; }
+    if kind==76 && format_left>4 { format_left=4; }
     let issue=format_layout(kind,width,names);
     close(fd);
     return issue;
@@ -633,97 +647,97 @@ task(1) {
 
   proc format_scan(require_threads) {
     var issue=format_log();
-    if issue==0 { issue=format_table(put(path,dir_n,"/activity.ktb"),7,0,put(format_names,0,"id thread source kind status title updated")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_backoff.ktb"),2,0,put(format_names,0,"singleton until")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_cache.ktb"),3,0,put(format_names,0,"rowid lookup result")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/attachments.ktb"),7,0,put(format_names,0,"id message source name mime bytes content")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/brain_choices.ktb"),4,0,put(format_names,0,"id thread bucket picked")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/brain_failures.ktb"),4,0,put(format_names,0,"id thread request attempts")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/brain_menus.ktb"),5,0,put(format_names,0,"thread ticket inputs fingerprint created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/bs_permissions.ktb"),4,0,put(format_names,0,"thread ticket what decision")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/bs_sessions.ktb"),5,0,put(format_names,0,"thread scope message session usage")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/child_progress.ktb"),4,0,put(format_names,0,"rowid turn output_bytes tools")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_events.ktb"),9,0,put(format_names,0,"id repo run attempt digest sha prs event thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_owners.ktb"),4,0,put(format_names,0,"rowid repo target thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_receipts.ktb"),2,0,put(format_names,0,"id digest")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_repos.ktb"),7,0,put(format_names,0,"rowid repo project enabled since next_poll failures")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/ci_turns.ktb"),3,0,put(format_names,0,"rowid tag thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/context_versions.ktb"),2,0,put(format_names,0,"thread version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/conversation_branches.ktb"),6,0,put(format_names,0,"thread root origin message version action")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/count_evidence.ktb"),5,0,put(format_names,0,"message prompt root provider request")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/count_learning.ktb"),6,0,put(format_names,0,"thread route action revision remaining notice")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/count_reviews.ktb"),3,0,put(format_names,0,"thread message route")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/disabled.ktb"),2,0,put(format_names,0,"rowid name")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0,put(format_names,0,"rowid draft family")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_files.ktb"),6,0,put(format_names,0,"rowid token name mime bytes content")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/draft_undo.ktb"),6,0,put(format_names,0,"project original replacement family body expires")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/experiment_runs.ktb"),3,0,put(format_names,0,"id digest report")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/folder_identities.ktb"),4,0,put(format_names,0,"rowid project path identity")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_creations.ktb"),5,0,put(format_names,0,"rowid turn item url withdrawn")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_shares.ktb"),9,0,put(format_names,0,"rowid channel thread peer device round synced_at proposal agreed")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_status.ktb"),6,0,put(format_names,0,"rowid thread url status checked_at revision")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_links.ktb"),4,0,put(format_names,0,"rowid thread url title")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_review_events.ktb"),6,0,put(format_names,0,"id watch head notice created delivered")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_views.ktb"),5,0,put(format_names,0,"id repo name listing revision")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/github_watches.ktb"),9,0,put(format_names,0,"id thread url snapshot failures rounds partial next_poll stopped")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/handoff_revisions.ktb"),4,0,put(format_names,0,"rowid child message version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/handoffs.ktb"),2,0,put(format_names,0,"child last_message")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/harness_modes.ktb"),3,0,put(format_names,0,"rowid command lean")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/import_roots.ktb"),2,0,put(format_names,0,"project path")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/incidents.ktb"),13,0,put(format_names,0,"id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/interface.ktb"),3,0,put(format_names,0,"id revision body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/live_turns.ktb"),4,0,put(format_names,0,"thread turn openair_stop stopping")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/message_citations.ktb"),2,0,put(format_names,0,"message quotes")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/message_versions.ktb"),2,0,put(format_names,0,"message version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/messages.ktb"),5,0,put(format_names,0,"id thread role body source")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/model_links.ktb"),4,0,put(format_names,0,"rowid profile variant model")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/name_formats.ktb"),9,0,put(format_names,0,"revision project root identity action parent model source created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/organization_plans.ktb"),2,0,put(format_names,0,"message plan")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/organization_undo.ktb"),5,0,put(format_names,0,"thread old_title old_group new_title new_group")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/organizer_versions.ktb"),7,0,put(format_names,0,"id run instructions previous restored_from skill created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/panes.ktb"),2,0,put(format_names,0,"position thread")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/plan_fees.ktb"),3,0,put(format_names,0,"rowid identity cents")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/preference_receipts.ktb"),4,0,put(format_names,0,"sender pair request accepted_provider")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0,put(format_names,0,"seq project draft body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0,put(format_names,0,"id name roots source")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/prompt_models.ktb"),4,0,put(format_names,0,"message provider model effort")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/prompts.ktb"),2,0,put(format_names,0,"id body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_transfers.ktb"),3,0,put(format_names,0,"message sender recipient")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_files.ktb"),9,0,put(format_names,0,"id prompt root identity path old_mode old_body new_mode new_body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_roots.ktb"),4,0,put(format_names,0,"rowid project root identity")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_turns.ktb"),5,0,put(format_names,0,"prompt project created warning bytes")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/redo_edits.ktb"),3,0,put(format_names,0,"id message body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/reply_context.ktb"),3,0,put(format_names,0,"message tokens lean")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/reply_turns.ktb"),7,0,put(format_names,0,"rowid turn thread prompt reply elapsed_ms tools")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/reply_usage.ktb"),11,0,put(format_names,0,"rowid message model harness at input cached cache_write output reasoning cost_micros")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/revisions.ktb"),3,0,put(format_names,0,"id message body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/settings.ktb"),2,0,put(format_names,0,"id body")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/skill_reviews.ktb"),5,0,put(format_names,0,"thread ticket reply fingerprint proposal")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/source_cache.ktb"),4,0,put(format_names,0,"rowid source result saved")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_configuration.ktb"),3,0,put(format_names,0,"id preferences documents")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_project_state.ktb"),2,0,put(format_names,0,"project state")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_schedules.ktb"),16,0,put(format_names,0,"id project thread source title prompt schedule mode model enabled webhook next_run last_run last_status runs updated")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_selections.ktb"),2,0,put(format_names,0,"thread selection")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_thread_state.ktb"),2,0,put(format_names,0,"thread state")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_unsupported.ktb"),3,0,put(format_names,0,"scope key count")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work.ktb"),8,0,put(format_names,0,"id thread source kind status detail child updated")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work_turns.ktb"),3,0,put(format_names,0,"work created reported")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_effort.ktb"),2,0,put(format_names,0,"thread level")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_folders.ktb"),2,0,put(format_names,0,"thread path")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_groups.ktb"),2,0,put(format_names,0,"thread name")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_merges.ktb"),3,0,put(format_names,0,"thread source through")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_models.ktb"),2,0,put(format_names,0,"thread model")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/thread_speed.ktb"),2,0,put(format_names,0,"thread tier")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/threads.ktb"),7,require_threads,put(format_names,0,"id project parent title provider status source")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/tool_details.ktb"),4,0,put(format_names,0,"activity detail elapsed_ms number")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/transfer_details.ktb"),5,0,put(format_names,0,"message sender_model shared_messages shared_bytes shared_files")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/turn_issues.ktb"),3,0,put(format_names,0,"rowid turn problems")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_heads.ktb"),3,0,put(format_names,0,"rowid repo tip")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_reviews.ktb"),12,0,put(format_names,0,"id repo sha title analysis sample model state detail attempts retry created")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_args.ktb"),2,0,put(format_names,0,"id value")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_choices.ktb"),2,0,put(format_names,0,"thread version")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/provider_profiles.ktb"),8,0,put(format_names,0,"id version name command argc home usage_file usage_account")); }
-    if issue==0 { issue=format_table(put(path,dir_n,"/send_tickets.ktb"),13,0,put(format_names,0,"id ticket workspace client window thread token route predecessor binding prompt body turn")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/activity.ktb"),7,0,put(format_names,0,"IITTTTT id thread source kind status title updated")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_backoff.ktb"),2,0,put(format_names,0,"II singleton until")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_cache.ktb"),3,0,put(format_names,0,"ITT rowid lookup result")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/attachments.ktb"),7,0,put(format_names,0,"IITTTIB id message source name mime bytes content")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/brain_choices.ktb"),4,0,put(format_names,0,"IIBI id thread bucket picked")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/brain_failures.ktb"),4,0,put(format_names,0,"IIBI id thread request attempts")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/brain_menus.ktb"),5,0,put(format_names,0,"ITTTI thread ticket inputs fingerprint created")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/bs_permissions.ktb"),4,0,put(format_names,0,"ITTI thread ticket what decision")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/bs_sessions.ktb"),5,0,put(format_names,0,"ITITT thread scope message session usage")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/child_progress.ktb"),4,0,put(format_names,0,"ITII rowid turn output_bytes tools")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_events.ktb"),9,0,put(format_names,0,"ITIITTTTI id repo run attempt digest sha prs event thread")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_owners.ktb"),4,0,put(format_names,0,"ITTI rowid repo target thread")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_receipts.ktb"),2,0,put(format_names,0,"IT id digest")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_repos.ktb"),7,0,put(format_names,0,"ITIIIII rowid repo project enabled since next_poll failures")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_turns.ktb"),3,0,put(format_names,0,"ITI rowid tag thread")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/context_versions.ktb"),2,0,put(format_names,0,"II thread version")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/conversation_branches.ktb"),6,0,put(format_names,0,"IIIIIT thread root origin message version action")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/count_evidence.ktb"),5,0,put(format_names,0,"IITTT message prompt root provider request")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/count_learning.ktb"),6,0,put(format_names,0,"IBTIIT thread route action revision remaining notice")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/count_reviews.ktb"),3,0,put(format_names,0,"IIB thread message route")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/disabled.ktb"),2,0,put(format_names,0,"IT rowid name")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0,put(format_names,0,"ITT rowid draft family")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_files.ktb"),6,0,put(format_names,0,"ITTTIB rowid token name mime bytes content")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_undo.ktb"),6,0,put(format_names,0,"ITTTTI project original replacement family body expires")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/experiment_runs.ktb"),3,0,put(format_names,0,"ITT id digest report")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/folder_identities.ktb"),4,0,put(format_names,0,"IITT rowid project path identity")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_creations.ktb"),5,0,put(format_names,0,"ITTTI rowid turn item url withdrawn")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_shares.ktb"),9,0,put(format_names,0,"ITITIIITT rowid channel thread peer device round synced_at proposal agreed")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_status.ktb"),6,0,put(format_names,0,"IITTTT rowid thread url status checked_at revision")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_links.ktb"),4,0,put(format_names,0,"IITT rowid thread url title")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_review_events.ktb"),6,0,put(format_names,0,"IITTTI id watch head notice created delivered")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_views.ktb"),5,0,put(format_names,0,"ITTTI id repo name listing revision")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_watches.ktb"),9,0,put(format_names,0,"IITTIIIIT id thread url snapshot failures rounds partial next_poll stopped")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/handoff_revisions.ktb"),4,0,put(format_names,0,"IIII rowid child message version")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/handoffs.ktb"),2,0,put(format_names,0,"II child last_message")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/harness_modes.ktb"),3,0,put(format_names,0,"ITI rowid command lean")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/import_roots.ktb"),2,0,put(format_names,0,"IT project path")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/incidents.ktb"),13,0,put(format_names,0,"ITTTTIIIIITTI id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/interface.ktb"),3,0,put(format_names,0,"IIT id revision body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/live_turns.ktb"),4,0,put(format_names,0,"ITII thread turn openair_stop stopping")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/message_citations.ktb"),2,0,put(format_names,0,"IT message quotes")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/message_versions.ktb"),2,0,put(format_names,0,"II message version")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/messages.ktb"),5,0,put(format_names,0,"IITTT id thread role body source")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/model_links.ktb"),4,0,put(format_names,0,"ITTT rowid profile variant model")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/name_formats.ktb"),9,0,put(format_names,0,"IITTTITTI revision project root identity action parent model source created")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/organization_plans.ktb"),2,0,put(format_names,0,"IT message plan")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/organization_undo.ktb"),5,0,put(format_names,0,"ITTTT thread old_title old_group new_title new_group")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/organizer_versions.ktb"),7,0,put(format_names,0,"IITIITI id run instructions previous restored_from skill created")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/panes.ktb"),2,0,put(format_names,0,"II position thread")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/plan_fees.ktb"),3,0,put(format_names,0,"ITI rowid identity cents")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/preference_receipts.ktb"),4,0,put(format_names,0,"IBBI sender pair request accepted_provider")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0,put(format_names,0,"IITT seq project draft body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0,put(format_names,0,"ITTT id name roots source")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/prompt_models.ktb"),4,0,put(format_names,0,"ITTT message provider model effort")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/prompts.ktb"),2,0,put(format_names,0,"IT id body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_transfers.ktb"),3,0,put(format_names,0,"ITT message sender recipient")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_files.ktb"),9,0,put(format_names,0,"IITTTIBIB id prompt root identity path old_mode old_body new_mode new_body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_roots.ktb"),4,0,put(format_names,0,"IITT rowid project root identity")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_turns.ktb"),5,0,put(format_names,0,"IIITI prompt project created warning bytes")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/redo_edits.ktb"),3,0,put(format_names,0,"IIT id message body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/reply_context.ktb"),3,0,put(format_names,0,"III message tokens lean")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/reply_turns.ktb"),7,0,put(format_names,0,"ITIIIII rowid turn thread prompt reply elapsed_ms tools")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/reply_usage.ktb"),11,0,put(format_names,0,"IITTIIIIIII rowid message model harness at input cached cache_write output reasoning cost_micros")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/revisions.ktb"),3,0,put(format_names,0,"IIT id message body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/settings.ktb"),2,0,put(format_names,0,"IT id body")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/skill_reviews.ktb"),5,0,put(format_names,0,"ITIBT thread ticket reply fingerprint proposal")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/source_cache.ktb"),4,0,put(format_names,0,"ITTI rowid source result saved")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_configuration.ktb"),3,0,put(format_names,0,"ITT id preferences documents")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_project_state.ktb"),2,0,put(format_names,0,"IT project state")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_schedules.ktb"),16,0,put(format_names,0,"IIITTTTTTIITTTIT id project thread source title prompt schedule mode model enabled webhook next_run last_run last_status runs updated")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_selections.ktb"),2,0,put(format_names,0,"IT thread selection")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_thread_state.ktb"),2,0,put(format_names,0,"IT thread state")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_unsupported.ktb"),3,0,put(format_names,0,"TTI scope key count")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work.ktb"),8,0,put(format_names,0,"IITTTTIR id thread source kind status detail child updated")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work_turns.ktb"),3,0,put(format_names,0,"III work created reported")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_effort.ktb"),2,0,put(format_names,0,"IT thread level")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_folders.ktb"),2,0,put(format_names,0,"IT thread path")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_groups.ktb"),2,0,put(format_names,0,"IT thread name")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_merges.ktb"),3,0,put(format_names,0,"III thread source through")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_models.ktb"),2,0,put(format_names,0,"IT thread model")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_speed.ktb"),2,0,put(format_names,0,"IT thread tier")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/threads.ktb"),7,require_threads,put(format_names,0,"IIITTTT id project parent title provider status source")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/tool_details.ktb"),4,0,put(format_names,0,"ITII activity detail elapsed_ms number")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/transfer_details.ktb"),5,0,put(format_names,0,"ITIII message sender_model shared_messages shared_bytes shared_files")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/turn_issues.ktb"),3,0,put(format_names,0,"ITI rowid turn problems")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_heads.ktb"),3,0,put(format_names,0,"ITT rowid repo tip")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_reviews.ktb"),12,0,put(format_names,0,"ITTTTTTTTIII id repo sha title analysis sample model state detail attempts retry created")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_args.ktb"),2,0,put(format_names,0,"IT id value")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_choices.ktb"),2,0,put(format_names,0,"II thread version")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_profiles.ktb"),8,0,put(format_names,0,"IITTITTT id version name command argc home usage_file usage_account")); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/send_tickets.ktb"),13,0,put(format_names,0,"ITTIIIITTTITT id ticket workspace client window thread token route predecessor binding prompt body turn")); }
     return issue;
   }
 

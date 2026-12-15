@@ -25,11 +25,12 @@ a service that runs the native executable. A wrapper must propagate
 the status. No unit or schedule is installed by this command.
 
 * The [shared reader](../store/store.kn) checks the four-byte
-  change log version and the version, width and column order of each
+  change log version and the version, width, names and encoded types of each
   present table in the 87 imported and four optional schemas. A first
   torn prefix of KTL1 is left to the log recovery logic. The build checks
-  names against [the imported list](../projects/schemas.kn). A renamed
-  or reordered column returns 78 before either workspace is changed.
+  names against [the imported list](../projects/schemas.kn). Renaming,
+  reordering or changing the type of a column stops exchange with status
+  78 before either workspace is changed.
 * [Single-store commands](format.kn) check before creating a missing
   lock and again after locking. Read-only commands on directories
   without a thread table need only the three shared table headers and
@@ -45,8 +46,8 @@ the status. No unit or schedule is installed by this command.
 * Exit 2 still covers a busy pair, unsafe file types, corrupted data
   and layout failures found only during row decoding. Check the
   diagnostic before retrying. Header checks cannot distinguish
-  changed meanings under unchanged column names or discover
-  unknown tables. Only decoded tables get full layout checks.
+  changes to empty or all-null column types, changes in meaning within
+  one type or unknown tables. Only decoded tables get full layout checks.
 
 ## Choosing projects
 
@@ -200,12 +201,13 @@ P3_VERIFY_GUARDED=1 bin/guard kern/sync/check --systemd
 ```
 
 [The integration test](service_test.py) runs the native `exchange` on
-synthetic stores under two transient user services. It reads the restart
+synthetic stores under transient user services. It reads the restart
 rules from [alerts](../../omarchy/pbraincode-alerts.service) and
-[upstream](../../omarchy/pbraincode-upstream.service). The first service
-must report zero restarts, one diagnostic and an unchanged fixture.
+[upstream](../../omarchy/pbraincode-upstream.service). A newer format,
+a renamed column or a changed type in the workspace or private pin must
+each yield zero restarts, one diagnostic and an unchanged fixture.
 The control omits the status exception and must hit a two-start limit.
-The test shortens the delay to 100 ms, removes both temporary units
+The test shortens the delay to 100 ms, removes every temporary unit
 and checks recovery after the compatible file returns. It never runs
 the installed watchers or changes the user's settings. Use the ordinary
 check without this option on machines without a systemd user manager.

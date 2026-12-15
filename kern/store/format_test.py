@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.environ["KERN_TREE"])
-from schema_cases import OPTIONAL, optional, renamed, swapped
+from schema_cases import OPTIONAL, VALUES, optional, renamed, retyped, swapped, typed_tables
 from forms.storage import decode, encode
 from forms.table import Table
 
@@ -57,14 +57,14 @@ def standalone(store, db):
                 path.unlink()
             else:
                 path.write_bytes(original)
-        for changed in (renamed(original), swapped(original)):
+        for changed in (renamed(original), swapped(original), retyped(original)):
             table.write_bytes(changed)
             for command, data in commands:
                 refused(store, db, command, data, reason=INCOMPATIBLE)
         table.write_bytes(original[:4] + bytes([original[4] + 1]) + original[5:])
         refused(store, db, "workspace-id", reason=INCOMPATIBLE)
         table.write_bytes(original)
-    print(f"format: {len(commands)*8+2} refused commands with no data, identity or lock changes")
+    print(f"format: {len(commands)*10+2} refused commands with no data, identity or lock changes")
 
 
 def racing_upgrade(store, db, header, diagnostic):
@@ -91,10 +91,11 @@ def racing_upgrade(store, db, header, diagnostic):
 def upgrades(store, db):
     racing_upgrade(store, db, b"KTB2\x02", NEWER)
     racing_upgrade(store, db, renamed(optional("provider_choices")), INCOMPATIBLE)
+    racing_upgrade(store, db, retyped(optional("provider_choices")), INCOMPATIBLE)
     # A compatible open requires no restart, repair or stale format cache.
     result = subprocess.run([store, db, "workspace-id"], capture_output=True, timeout=5, check=True)
     assert result.stdout == (db / "sync-id").read_bytes().hex().encode() + b"\n"
-    print("format: eight upgrades while waiting for the lock and subsequent compatible open passed")
+    print("format: twelve upgrades while waiting for the lock and subsequent compatible open passed")
 
 
 def all_columns(store, db):
@@ -119,6 +120,33 @@ def all_columns(store, db):
     print(f"format: all {count} individual equal-length field substitutions across 91 tables refused")
 
 
+def changed_types(store, db):
+    total = 0
+    for name, fields in typed_tables():
+        path = db / f"{name}.ktb"
+        original = path.read_bytes() if path.exists() else None
+        columns = tuple(fields)
+        good = tuple(VALUES[t] for t in fields.values())
+        for i, declared in enumerate(fields.values()):
+            for kind, value in VALUES.items():
+                if kind == declared:
+                    continue
+                row = (*good[:i], value, *good[i+1:])
+                rows = (row,) if total % 2 == 0 else (row, (None,)*len(fields))
+                table = Table(columns, rows)
+                encoded = encode(table)
+                assert decode(encoded) == table
+                path.write_bytes(encoded)
+                refused(store, db, "workspace-id", reason=INCOMPATIBLE)
+                total += 1
+        if original is None:
+            path.unlink()
+        else:
+            path.write_bytes(original)
+    assert total == 3*420
+    print(f"format: {total} wrong kinds across every column, including mixed nulls, refused")
+
+
 def invalid_spans(store, db):
     # A valid file checksum and target-name bytes are insufficient when
     # an invalid earlier field makes the next name impossible to locate.
@@ -134,9 +162,18 @@ def invalid_spans(store, db):
         (b"\2", b"\x81\x04\0"), (b"\0", b"\1"),
         (b"\1", b"\2\x80\x80\x01"), (b"\1", b"\2\x7e"),
     )
-    path = db / "provider_args.ktb"
     for height, field in malformed:
-        data = b"KTB1\2" + height + b"\2id" + field + b"\5value\0"
+        if field[0] == 2:
+            path = db / "t3_unsupported.ktb"
+            data = b"KTB1\3" + height + b"\5scope" + field + b"\3key\0\5count\0"
+        elif field[0] == 6:
+            path = db / "preference_receipts.ktb"
+            data = (b"KTB1\4" + height + b"\6sender\0\4pair" + field +
+                    b"\7request\0\21accepted_provider\0")
+        else:
+            path = db / "provider_args.ktb"
+            data = b"KTB1\2" + height + b"\2id" + field + b"\5value\0"
+        original = path.read_bytes() if path.exists() else None
         raw = data + crc32(data).to_bytes(4, "little")
         try:
             decode(raw)
@@ -146,8 +183,47 @@ def invalid_spans(store, db):
             raise AssertionError("expected a malformed fixture")
         path.write_bytes(raw)
         refused(store, db, "workspace-id", reason=INCOMPATIBLE)
+        if original is None:
+            path.unlink()
+        else:
+            path.write_bytes(original)
+    path = db / "provider_args.ktb"
+    for final in (b"", b"\x80", b"\x08", b"\x02"):
+        data = b"KTB1\2\0\2id\0\5value"+final
+        path.write_bytes(data + crc32(data).to_bytes(4, "little"))
+        refused(store, db, "workspace-id", reason=INCOMPATIBLE)
+    # Omitting the final tag here leaves a valid checksum starting
+    # with zero. Without a boundary check it becomes the all-null tag.
+    data = encode(Table(("id", "value"), ((260, None),)))[:-5]
+    checksum = crc32(data).to_bytes(4, "little")
+    assert checksum[0] == 0 and data.endswith(b"value")
+    path.write_bytes(data + checksum)
+    refused(store, db, "workspace-id", reason=INCOMPATIBLE)
     path.unlink()
-    print(f"format: {len(malformed)} malformed spans with valid checksums refused")
+    print(f"format: {len(malformed)} malformed spans and five invalid final tags with valid checksums refused")
+
+
+def usage_migration(store, db):
+    path = db / "reply_usage.ktb"
+    original = path.read_bytes()
+    imported = (HERE / "reference/receipts/reply_usage.ktb").read_bytes()
+    table = decode(imported)
+    assert table.columns[-1] == "cost_micros" and table.types[-1] == "INTEGER"
+    rows = tuple((*row[:-1], None if row[-1] is None else str(row[-1])) for row in table.rows)
+    changed = Table(table.columns, rows)
+    assert changed.types[-1] == "TEXT" and changed.types[:-1] == table.types[:-1]
+    path.write_bytes(imported)
+    before = subprocess.run([store, db, "layout"], capture_output=True, timeout=5, check=True)
+    assert before.stdout == b"id\n2\n11\n" and not before.stderr
+    path.write_bytes(encode(changed))
+    assert decode(path.read_bytes()) == changed
+    for command in ("layout", "compact", "save-layout 11"):
+        refused(store, db, command, reason=INCOMPATIBLE)
+    path.write_bytes(imported)
+    restored = subprocess.run([store, db, "layout"], capture_output=True, timeout=5, check=True)
+    assert restored.stdout == before.stdout and not restored.stderr and path.read_bytes() == imported
+    path.write_bytes(original)
+    print(f"format: {len(rows)} Rust usage rows, text costs refused and integer costs reopened")
 
 
 def mixed_pages(store, db):
@@ -179,13 +255,17 @@ def composed(folder, db):
         ("statistics", "statistics day 1710072900 UTC"), ("projects", "roots 1"),
         ("rewind", "launch claude lean default " + "f"*32),
     )
-    (db / "reply_usage.ktb").write_bytes(b"KTB9")
+    path = db / "reply_usage.ktb"
+    incompatible = retyped(path.read_bytes())
     for locked in (False, True):
         if locked:
             (db / "lock").touch(mode=0o600)
-        for name, command in commands:
-            refused(folder / name, db, command, b"edit" if command == "branch-edit 2" else b"")
-    print(f"format: {2*len(commands)} composed calls refused without side effects")
+        for raw, reason in ((b"KTB9", NEWER), (incompatible, INCOMPATIBLE)):
+            path.write_bytes(raw)
+            for name, command in commands:
+                body = b"edit" if command == "branch-edit 2" else b""
+                refused(folder / name, db, command, body, reason)
+    print(f"format: {4*len(commands)} composed calls refused without side effects")
 
 
 def main():
@@ -196,9 +276,11 @@ def main():
             composed(target, db)
         else:
             all_columns(target, db)
+            changed_types(target, db)
             invalid_spans(target, db)
             standalone(target, db)
             upgrades(target, db)
+            usage_migration(target, db)
             mixed_pages(target, db)
 
 

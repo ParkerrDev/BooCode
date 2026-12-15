@@ -12,7 +12,7 @@ from host_test import Host
 from pair_test import Pair, SCOPE, TEXT, save, versions, local
 from run_test import command
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from schema_cases import OPTIONAL, optional, renamed
+from schema_cases import OPTIONAL, optional, renamed, retyped, typed_tables, wrong_last
 
 NEWER = b"This workspace uses a newer format. Update P3 Code before syncing drafts.\n"
 LAYOUT = b"Incompatible workspace format. Check your P3 Code version before syncing drafts.\n"
@@ -77,6 +77,10 @@ def single(root):
         for name in ("projects.ktb", "project_drafts.ktb", "draft_families.ktb", "log.ktl"):
             with replaced(db / name, b"KTL2" if name.endswith("ktl") else b"KTB2"):
                 refuse([db], [SYNC, db, *args], data)
+        for table in ("projects", "project_drafts", "draft_families"):
+            path = db / (table + ".ktb")
+            with replaced(path, retyped(path.read_bytes(), value=1)):
+                refuse([db], [SYNC, db, *args], data, LAYOUT)
     assert not (db/"lock").exists()
     lock = db / "lock"
     with lock.open("xb") as writer:
@@ -96,7 +100,7 @@ def single(root):
                 assert task.wait(timeout=5) == 78
                 assert not task.stdout.read() and task.stderr.read() == NEWER
                 assert tree(db) == before
-    print("formats: 20 lockless refusals, no lock creation, writer replaced log before import")
+    print("formats: 35 lockless refusals, no lock creation, writer replaced log before import")
 
 
 def workspaces(h):
@@ -122,6 +126,11 @@ def workspaces(h):
                 refuse(roots, exchange)
             with replaced(db/(name+".ktb"), b"KTB1"+bytes([width+1])):
                 refuse(roots, exchange, reason=LAYOUT)
+        for name, fields in typed_tables():
+            path = db / f"{name}.ktb"
+            raw = path.read_bytes() if path.exists() else optional(name)
+            with replaced(path, wrong_last(raw, fields)):
+                refuse(roots, exchange, reason=LAYOUT)
         with replaced(db / "log.ktl", b"KTL3"):
             refuse(roots, exchange)
         with replaced(db / "reply_usage.ktb", b"KTB7"):
@@ -131,7 +140,7 @@ def workspaces(h):
         os.mkfifo(bad, 0o600)
         refuse(roots, exchange, reason=b"Expected a regular workspace file.\n", status=2)
         bad.unlink()
-    print("formats: 91 future versions, 91 changed widths, 91 renamed columns, KTL and FIFO on each side")
+    print("formats: 91 future versions, 91 changed widths, 91 renamed columns, 91 changed types, KTL and FIFO on each side")
 
 
 def evidence(h):
@@ -149,9 +158,11 @@ def evidence(h):
             with replaced(f, replacement):
                 refuse(roots, exchange, reason=reason)
                 refuse(roots, other, body, reason)
-        with replaced(f, encode(changed)):
-            refuse(roots, other, body, b"store: unexpected column order\n", 2)
-    print("formats: future pin and both checkpoints and proofs, width and same-width layout rejection")
+        for replacement in (encode(changed), retyped(raw, value=0.25)):
+            with replaced(f, replacement):
+                refuse(roots, other, body, LAYOUT)
+                refuse(roots, exchange, reason=LAYOUT)
+    print("formats: pin, checkpoints and proofs refused on version, width, name and type changes")
 
 
 def commands(h):

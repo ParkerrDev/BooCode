@@ -7,7 +7,9 @@ from pathlib import Path
 
 from test import OPEN, PROJECTS, WORK, fixture, packet
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from schema_cases import OPTIONAL, optional, renamed, spans, swapped
+from schema_cases import OPTIONAL, VALUES, optional, renamed, spans, swapped, typed_tables, wrong_last
+from forms.storage import encode
+from forms.table import Table
 
 
 def run(db, reason=b""):
@@ -53,8 +55,27 @@ def direct():
     print("format: 20 direct requests stopped without a preview, transaction or new lock")
 
 
+def typed(root):
+    # Exercise every declared kind with nonempty, mixed and untyped columns.
+    for nulls in (0, 1, 2):
+        for name, fields in typed_tables():
+            row = tuple(VALUES[kind] for kind in fields.values())
+            blank = (None,)*len(row)
+            rows = ((row,), (row, blank), (blank,))[nulls]
+            (root / f"{name}.ktb").write_bytes(encode(Table(tuple(fields), rows)))
+        run(root)
+    for name, fields in typed_tables():
+        path = root / f"{name}.ktb"
+        original = path.read_bytes()
+        path.write_bytes(wrong_last(original, fields))
+        run(root, b"Incompatible")
+        path.write_bytes(original)
+    print("format: 91 schemas with typed, mixed and untyped columns accepted, 91 changed final types refused")
+
+
 def main():
     direct()
+    typed(fixture("column-types"))
     db = fixture("format")
     log = db / "log.ktl"
     lock = db / "lock"
@@ -86,14 +107,18 @@ def main():
         path.write_bytes(optional(name))
         run(db)
         path.unlink()
-    path = db / "provider_args.ktb"
-    for i, raw in enumerate(spans(), start=1):
+    for i, (name, raw) in enumerate(spans(), start=1):
+        path = db / f"{name}.ktb"
+        original = path.read_bytes() if path.exists() else None
         path.write_bytes(raw)
         run(db)
         for invalid in (renamed(raw), swapped(raw)):
             path.write_bytes(invalid)
             run(db, b"Incompatible")
-    path.unlink()
+        if original is None:
+            path.unlink()
+        else:
+            path.write_bytes(original)
     print(f"format: 91 renamed columns, {i} encoded spans including page splits and reordered columns")
     for length in range(5):
         log.write_bytes(b"KTL1"[:length])

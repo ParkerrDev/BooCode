@@ -14,7 +14,7 @@ from editor_test import RELOAD, saved, terminal
 from providers_test import competing_writer, setup_cli
 from pty_test import LEAVE, read_until, window
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
-from schema_cases import OPTIONAL, optional, renamed
+from schema_cases import OPTIONAL, optional, renamed, retyped, typed_tables, wrong_last
 
 FUTURE = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
 
@@ -46,6 +46,7 @@ def headers(root):
         paths.append(extra)
         extra.write_bytes(optional(name))
     native(db, b"", "--check-format")
+    fields = dict(typed_tables())
     for path in paths:
         data = path.read_bytes()
         path.write_bytes(b"KTB9" + data[4:])
@@ -53,6 +54,8 @@ def headers(root):
         path.write_bytes(data[:4] + bytes([data[4]+1]) + data[5:])
         native(db, b"Incompatible", "--check-format")
         path.write_bytes(renamed(data))
+        native(db, b"Incompatible", "--check-format")
+        path.write_bytes(wrong_last(data, fields[path.stem]))
         native(db, b"Incompatible", "--check-format")
         path.write_bytes(data)
     log = db / "log.ktl"
@@ -67,7 +70,7 @@ def headers(root):
     log.unlink()
     (db / "threads.ktb").unlink()
     native(db, b"No thread table")
-    print("opening: 91 newer tables, 91 changed widths, 91 renamed columns, log prefixes, FIFO and missing threads")
+    print("opening: 91 newer tables, 91 changed widths, 91 renamed columns, 91 changed types, log prefixes, FIFO and missing threads")
 
 
 def refused(args, reason=FUTURE):
@@ -97,6 +100,12 @@ def modes(root):
             path.unlink()
         else:
             path.write_bytes(old)
+    usage = store / "reply_usage.ktb"
+    usage.write_bytes(retyped(usage.read_bytes()))
+    before = contents(store)
+    for command in args:
+        refused(command, b"Incompatible workspace format. Check your P3 Code version before opening it.\n")
+        assert contents(store) == before and not private.exists()
     assert not child.with_suffix(".ran").exists()
     print("opening: viewer, editor and configured delivery stopped before PTY, identity and private slot")
 

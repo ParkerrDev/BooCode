@@ -839,13 +839,14 @@ A newer version stops the session with exit status 2 and a single message.
 Use a compatible P3 Code build to open that workspace. Keep its files
 and any existing private recovery data together.
 
-This check covers KTL1 and the version, width and ordered column names
-of 91 known KTB1 tables, including optional profiles, assignments and
-delivery tickets. The [shared reader](../store/README.md#opening-an-existing-workspace)
-can refuse a renamed or reordered column even when the width stays the
-same. Unknown tables and changes in meaning under unchanged names
-remain outside the check. The normal reader validates rows and checksums
-when loading a table. Close clients before migrating data.
+This check covers KTL1 and the version, width, ordered names and
+encoded types of 91 known KTB1 tables, including optional profiles,
+assignments and delivery tickets. The [shared reader](../store/README.md#opening-an-existing-workspace)
+refuses renamed, reordered or retyped columns before opening the viewer,
+editor or delivery session. Empty and all-null columns carry no type.
+Unknown tables and changes in meaning within one type also remain
+outside the check. The reader validates rows and checksums when
+loading a table. Close clients before migrating data.
 
 The renderer performs that initial check in the same process that
 loads the first frame. A viewer requests `--open-view` and waits for

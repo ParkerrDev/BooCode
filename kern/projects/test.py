@@ -102,7 +102,7 @@ def invalid(body):
     f.write_bytes(encode(Table(t.columns, ((1, 3, "orphan", "missing"),))))
     run(db, "create", body=body, error="Conflicting")
     f.write_bytes(encode(Table(t.columns, (("1", 1, "path", "identity"),))))
-    run(db, "create", body=body, error="store:")
+    run(db, "create", body=body, error="Incompatible workspace format. Check your P3 Code version before opening it.")
     print("projects: malformed fields, stale layout, cancellation and malformed native tables refused")
 
 

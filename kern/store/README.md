@@ -33,24 +33,32 @@ by hand can make incompatible records appear readable.
 
 The same checks protect the store inside the picker, branch, statistics,
 rewind and delivery helpers. The [project build](../projects/build.py)
-and [store tests](format_test.py) compare the ordered column names against
-87 imported and four optional schemas. Sparse store commands can read a
+and [store tests](format_test.py) check the ordered names and encoded
+types against 87 imported and four optional schemas. Sparse commands can read a
 subset. Opening a project, starting a watcher on a new thread and opening
 the terminal require a thread table. [Draft sync](../sync/README.md#workspace-compatibility)
 has its own exit status and rules for partial exports.
 
-The check rejects renamed or reordered columns even when the width is
-unchanged. KTB1 stores each name immediately before the encoded values
-for that column. The reader uses a 4 KiB page to walk lengths, presence
-bits and encoding tags just far enough to find the next name. It skips
-large literals by file offset and stops at the final name. It does not
-decode text, construct rows or populate the store arena. An invalid
-length or tag that hides a later name blocks opening.
+KTB1 places each name and type tag before its values. The reader walks
+lengths, presence bits and tags in 4 KiB pages, skips long literals by
+file offset and stops after the final tag. It checks all 420 columns
+without decoding text, constructing rows or using the store arena.
+For example, changing `reply_usage.cost_micros` from integers to text
+blocks even an unrelated pane save until a compatible copy is restored.
 
-This cannot establish the meaning or type of a column with an unchanged
-name, identify unknown tables or verify every payload. Normal decoders
-still check rows and checksums on demand. Cooperating writers must share
-the lock and keep the workspace directory stable.
+Each string in `format_scan` starts with one letter per column. I accepts
+plain, fixed-width, delta and run-encoded integers. T accepts text, B
+binary data and R real numbers. The nullable flag does not change the
+type. The [test fixtures](schema_cases.py) derive the expected types from
+[the application schema](../../src/schema.sql) in memory, plus the row IDs
+added by the importer and the four native tables. The shipped reader
+uses only Slop.
+
+A column with no values or only nulls has no encoded type. The check
+cannot detect a change to its declaration, a new table, a change in
+meaning within one type or an incompatible value confined to the log.
+Normal decoders still check rows and checksums on demand. Cooperating
+writers must share the lock and keep the workspace directory stable.
 
 To measure the cost of checking headers, run from the private repository
 root with the compiler environment configured. Use the same compiler

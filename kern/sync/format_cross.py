@@ -10,7 +10,7 @@ from build import source, procedure
 from cases import WORK, SYNC, call
 from compare import exports
 from format_test import NEWER, LAYOUT, bound_pair, replaced, tree
-from schema_cases import OPTIONAL, optional, renamed, spans
+from schema_cases import OPTIONAL, optional, renamed, spans, typed_tables, wrong_last
 from pair_test import SCOPE
 
 
@@ -31,7 +31,7 @@ def probe():
         incident_write_rotate incident_write_mix incident_write_digest
         peer_take peer_u32 peer_add peer_catalog peer_manifest peer_select peer_match
         peer_key peer_field peer_export format_file format_fill format_byte format_count
-        format_integer format_jump format_skip format_present format_strings format_values format_columns
+        format_integer format_jump format_skip format_present format_strings format_kind format_values format_columns
         format_layout format_header format_table format_log
         format_scan sync_refuse sync_scan
     """
@@ -133,6 +133,7 @@ def check(tmp):
     tables = [f for f in db.glob("*.ktb") if not f.name.startswith("draft-peer-")]
     assert len(tables) == 87
     tables.extend(db / f"{name}.ktb" for name in OPTIONAL)
+    fields = dict(typed_tables())
     for path in tables:
         with replaced(path, b"KTB2"):
             assert read() == NEWER
@@ -141,8 +142,10 @@ def check(tmp):
         raw = path.read_bytes() if path.exists() else optional(path.stem)
         with replaced(path, renamed(raw)):
             assert read() == LAYOUT
-    path = db / "provider_args.ktb"
-    for i, raw in enumerate(spans(), start=1):
+        with replaced(path, wrong_last(raw, fields[path.stem])):
+            assert read() == LAYOUT
+    for i, (name, raw) in enumerate(spans(), start=1):
+        path = db / f"{name}.ktb"
         with replaced(path, raw):
             assert read() == reference
         with replaced(path, renamed(raw)):
@@ -151,7 +154,7 @@ def check(tmp):
     with replaced(db / "log.ktl", b"KTL3"):
         assert read() == NEWER
     assert read() == reference
-    print("read-only x86-64 and ARM64: 30 exports, 274 incompatible headers or names and restored log matched")
+    print("read-only x86-64 and ARM64: 30 exports, 365 incompatible headers, names or types and restored log matched")
 
 
 if __name__ == "__main__":

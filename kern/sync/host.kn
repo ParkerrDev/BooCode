@@ -107,7 +107,8 @@
     }
     pair_user();
     host_open();
-    let pin_issue=sync_evidence(host_name(0),8);
+    let pin_issue=sync_evidence(host_name(0),8,
+      put(format_names,0,"TTTIIIBT left right epoch generation sent received scope checkpoint"));
     if pin_issue!=0 { return sync_refuse(pin_issue); }
     if mode==1 { host_absent(); }
     else {

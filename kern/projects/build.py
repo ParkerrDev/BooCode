@@ -13,7 +13,7 @@ STORE = HERE.parent / "store/store.kn"
 
 
 def header_source():
-    """Check all embedded names and widths against the imported tables."""
+    """Check names and signature widths without a database at build time."""
     schemas = (HERE / "schemas.kn").read_text()
     rows = re.findall(r'^    init_schema\(put\(want,0,"(\w+)"\),put\(query,0,"([\w ]+)"\)\);$', schemas, re.M)
     if len(rows) != 87 or schemas.count("init_schema(") != len(rows):
@@ -26,17 +26,16 @@ def header_source():
     ])
     if len(dict(rows)) != len(rows) or "threads" not in dict(rows):
         raise ValueError("Expected unique table names and one thread table")
-    scan = []
-    for name, columns in rows:
-        width = len(columns.split())
-        required = "require_threads" if name == "threads" else "0"
-        scan.append(f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),'
-                    f'{width},{required},put(format_names,0,"{columns}")); }}')
     source = STORE.read_text()
     headers = source[source.index("  # Opening a workspace"):source.index("  proc format_tables(")]
     checks = headers.split("    var issue=format_log();\n", 1)[1].split("    return issue;", 1)[0]
-    if checks.splitlines() != scan:
-        raise ValueError("Update format_scan in store.kn for the current workspace schemas")
+    for (name, columns), check in zip(rows, checks.splitlines(), strict=True):
+        width = len(columns.split())
+        required = "require_threads" if name == "threads" else "0"
+        start = f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),{width},{required},put(format_names,0,"'
+        end = f' {columns}")); }}'
+        if not re.fullmatch(re.escape(start) + rf"[ITBR]{{{width}}}" + re.escape(end), check):
+            raise ValueError(f"Update format_scan in store.kn for {name}")
     return headers
 
 
