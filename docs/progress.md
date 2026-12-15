@@ -2921,6 +2921,76 @@ and terminal painting. Hardware ARM64 timings and energy use are
 unknown. Next, isolate the text preview cost and cover new files,
 individual removal and queued attachments.
 
+### Attaching files to new terminal prompts, December 14
+
+Private `6152b18` adds [terminal attachments](../kern/terminal/README.md#attach-files-to-a-draft).
+In an idle editor, Ctrl+F opens the file list. Enter saves an individual
+copy. Ctrl+D then Enter removes a copy. Ctrl+S shows the prompt,
+destination and file details before the user starts the three-second
+countdown. Closing the editor or cancelling a send preserves the copies.
+The first full replay caught a conflict with Grok permission confirmation.
+Ctrl+T is reserved for that confirmation.
+
+Slop builds the scoped KTB1 table, verifies the selection and publishes
+the files with the prompt and delivery ticket. The POSIX host reads file
+descriptors and replaces the private table under the editor slot lock.
+[The watcher](../kern/watch/README.md#newly-selected-files) uses fresh
+private filenames and removes the transport table before launch.
+If acknowledgement is lost, previously committed source tokens block
+a duplicate release.
+
+**Evidence**
+
+* Four Rust attachment tests passed. The [direct Rust reference](../kern/terminal/reference/direct.out)
+  records ten files including binary data, an empty file, Unicode and
+  seven image types. The [PTY replay](../kern/terminal/picked_test.py)
+  matched names, bytes and types after deleting the originals and
+  reopening, then checked the compacted store for each of four offline
+  provider fixtures. No live provider or personal file was used.
+* Tests covered first-folder and thread-specific paths, changed folder
+  identity, individual removal, separate panes and slots, changed
+  selections during confirmation and countdown, lost acknowledgement,
+  five torn transaction prefixes, 100 and 101 files, and the 10 MiB
+  image boundary. A build that skipped the reviewed digest comparison
+  failed the altered-selection test.
+* Guarded `kern/send/check --rust`, `kern/watch/check`,
+  `kern/branch/check` and `kern/store/check` passed with published Slop
+  `3dc3bfb642e017fc3d70bb1b2728981e9aad35a1`. The final
+  `kern/terminal/check --rust`, offscreen desktop delivery, queue and
+  preview checks used `8a175eb11110690d4f8048879d9cfea322099456`.
+  Slop's current command and legacy alias produced identical copies of
+  all nine terminal executables. Compiler discovery, reference Clippy,
+  rustfmt, ShellCheck and the source inventory passed.
+* The [local timer](../kern/terminal/README.md#check-branch-behavior-and-timing)
+  measured one relative path at a time on this Linux machine. After
+  two warmups, nine 1 MiB samples had medians of 21.582 ms to attach,
+  22.874 ms to read back the review and 25.899 ms to remove the copy.
+  The slowest attach took 47.554 ms. These include process and disk
+  costs and exclude typing, rendering and provider work. There is no
+  matched cross-product timing for this workflow.
+* All nine [attachment groups](../kern/terminal/picked_test.py) also
+  passed on the local build in the shared application checkout.
+  The compiler, Rune, forms and text sources at published Slop
+  `e16135b305cf28970436ff27cd385834b39f40c7` were unchanged from
+  the final replay. No public files changed in this work.
+* Private `6baaf9c` updates the [port guide](../kern/README.md) and
+  [source inventory](boundaries.md#slop-port) for the language rename.
+  Slop accounts for 36,593 of 42,405 nonblank lines counted in this
+  port. The Python host accounts for the other 5,812. This measure
+  excludes features that have no implementation. The goal audit still
+  has four verified rows, 37 partial and one stale. Overall completion
+  remains unknown.
+
+**Limits and next work**
+
+Copies are local and unencrypted. Clearing prompt text keeps them.
+An abrupt exit can leave private staging files. Each private table and
+final transaction must fit 16 MiB with metadata, below the Rust limits.
+The file picker handles direct prompts. Queued file delivery, combining
+a new selection with an archived retry, device transfer and physical
+power-loss tests remain open. Next, bind files to queue entries so that
+reordering, editing and restarting cannot move them to another prompt.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
