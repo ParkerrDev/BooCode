@@ -132,13 +132,15 @@ kern/desktop/window.py --store /path/to/imported-store
 Use an existing private parent directory on a local filesystem that
 supports renaming a directory without replacing a destination. Keep the
 source and its SQLite side files together. The importer reads one
-transaction, checks the same version as the Rust app and writes to a
+transaction, checks the version and declarations, then writes to a
 private sibling whose name starts with `.p3-import-`. The destination
 appears after file and directory syncs and one rename. Another program
 can create the target first. The importer then refuses to replace it.
 
-* Exit 78 means the application does not support the source version.
-  Choose a compatible reader. Do not edit `user_version`.
+* Exit 78 means the workspace needs a compatible reader. Keep the
+  original intact. For a known older format, upgrade a private backup
+  with the Rust app before conversion. Do not edit `user_version` or
+  drop an unfamiliar table to make the check pass.
 * If the destination is absent after a crash, retry from the original
   database. A hidden staging directory may remain. Keep it private and
   separate from the new attempt. It may contain an incomplete history.
@@ -159,6 +161,32 @@ The importer cannot certify that every query will fit in the native
 reader's memory budget. `bin/guard kern/store/refresh --check` regenerates
 the synthetic images, exercises [import interruptions](import_test.py)
 and compares all reference files.
+
+#### SQLite declarations
+
+[The build](../../build.rs) creates a temporary in-memory database from
+the application's SQL with bundled SQLite. It records the stored SQL for
+87 tables, 25 explicit indexes and nine triggers. The [reader](../../src/store/declarations.rs)
+compares these definitions exactly, including defaults, constraints and
+the types of empty columns. Reformatting a declaration by hand can
+cause refusal even when it means the same thing. SQLite's own internal
+objects are excluded.
+
+A clean WAL database can open while a writer is active. Rust checks
+again under the writer lock before upgrading, creating a first project,
+expiring draft undo or recovering abandoned turns. Rust may add missing
+objects and replace specific older name formats and prompt triggers.
+The importer requires a complete current schema in the same snapshot
+as the rows. Generic databases with no matching workspace object names
+among their tables still use the ordinary table conversion rules.
+
+Run `bin/guard kern/store/refresh --check-history` with the private Git
+history available. It builds disposable stores from every change to
+`src/schema.sql` or `src/catalog.sql` through `d562263`. Each upgraded
+store must keep the original project and prompt, export 87 images and
+pass the native Slop format check.
+The ordinary check includes the incompatible declarations, concurrent
+writer and interrupted import cases without requiring Git history.
 
 `store DIR workspace [ID ...]` reads the saved pane order or one to four
 thread IDs under a single shared lock. It replays the log and returns only

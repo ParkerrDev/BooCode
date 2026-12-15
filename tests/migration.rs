@@ -794,3 +794,39 @@ fn imported_codex_instance_uses_the_linked_account_directory() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn an_open_editor_refuses_a_changed_workspace_before_mutating_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let settings = store.interface()?;
+    let mut changed = settings.value.clone();
+    changed.compact = !changed.compact;
+    let db = Connection::open(dir.path().join("state.db"))?;
+    let projects = store.snapshot()?.projects.len();
+    let roots = [dir.path().to_string_lossy().to_string()];
+    for (upgrade, restore) in [
+        ("CREATE TABLE newer(id INTEGER)", "DROP TABLE newer"),
+        ("PRAGMA user_version=5", "PRAGMA user_version=4"),
+        (
+            "DROP INDEX transcript",
+            "CREATE INDEX transcript ON messages(thread,id)",
+        ),
+    ] {
+        db.execute_batch(upgrade)?;
+        assert!(matches!(
+            store.project("new project", &roots),
+            Err(omarchycode::Error::Incompatible)
+        ));
+        assert!(matches!(
+            store.save_interface(settings.revision, &changed),
+            Err(omarchycode::Error::Incompatible)
+        ));
+        db.execute_batch(restore)?;
+        assert_eq!(store.snapshot()?.projects.len(), projects);
+        assert_eq!(store.interface()?, settings);
+    }
+    store.save_interface(settings.revision, &changed)?;
+    assert_eq!(store.interface()?.value, changed);
+    Ok(())
+}

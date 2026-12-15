@@ -4,8 +4,8 @@
 # Rust behavior changes on purpose. With --check, only compare in a fresh
 # directory. Never point this at real user data.
 set -euo pipefail
-if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-receipts && $1 != --check-harness && $1 != --check-incidents && $1 != --check-drafts ]]; then
-  echo "usage: kern/store/refresh [--check|--check-receipts|--check-harness|--check-incidents|--check-drafts]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-history && $1 != --check-receipts && $1 != --check-harness && $1 != --check-incidents && $1 != --check-drafts ]]; then
+  echo "usage: kern/store/refresh [--check|--check-history|--check-receipts|--check-harness|--check-incidents|--check-drafts]" >&2
   exit 64
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,11 +18,18 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 [[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
 mkdir -p "$work/project" "$work/home" "$work/reference/receipts"
 capture_store() {
-  bin/guard cargo build --locked --example store_reference --example store_import
+  bin/guard cargo build --locked --bin omarchycode --example store_reference --example store_import
   (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
     "$CARGO_TARGET_DIR/debug/examples/store_reference" "$work/data" "$work/reference")
   "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" "$work/reference/store"
 }
+if [[ ${1:-} == --check-history ]]; then
+  capture_store
+  python3 -B "$root/kern/projects/build.py" "$work/projects"
+  python3 -B "$here/import_test.py" "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" \
+    "$CARGO_TARGET_DIR/debug/omarchycode" "$root" d5622637ce7bb9417e947e47674a2553c5669de8 "$work/projects"
+  exit 0
+fi
 if [[ ${1:-} == --check-drafts ]]; then
   capture_store
   python3 -B "$here/freeze_drafts.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
@@ -65,7 +72,8 @@ if [[ ${1:-} == --check-receipts ]]; then
   exit 0
 fi
 capture_store
-python3 -B "$here/import_test.py" "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db"
+python3 -B "$here/import_test.py" "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" \
+  "$CARGO_TARGET_DIR/debug/omarchycode"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/edited.db" "$work/reference/edited"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/inserted.db" "$work/reference/inserted"
 python3 -B "$here/freeze_revisions.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"

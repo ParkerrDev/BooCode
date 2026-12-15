@@ -175,11 +175,154 @@ def competing(root, current):
     print("import: consistent WAL snapshot, directory collision, killed import and independent retry")
 
 
+def run_cli(cli, root, *args, code=78):
+    run = subprocess.run([cli, *args], cwd=root, env={"OMARCHYCODE_HOME": str(root)},
+                         stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    assert run.returncode == code, (args, run)
+    if code == 78:
+        assert b"compatible version" in run.stderr and len(run.stderr.splitlines()) == 1, run
+        assert not run.stdout
+
+
+def declarations(cli, current):
+    src = Path(__file__).resolve().parents[2] / "src"
+    original = (src / "schema.sql").read_text() + (src / "catalog.sql").read_text()
+    cases = [
+        ("cost_micros INTEGER", "cost_micros TEXT"),
+        ("name TEXT NOT NULL, roots", "name TEXT, roots"),
+        ("roots TEXT NOT NULL", "roots TEXT NOT NULL DEFAULT 'remote'"),
+        ("'user','assistant','error'", "'user','assistant','error','agent'"),
+        ("AFTER INSERT ON threads WHEN NEW.parent IS NOT NULL",
+         "AFTER INSERT ON threads WHEN NEW.parent IS NULL"),
+        ("projects ON DELETE CASCADE", "projects ON DELETE RESTRICT"),
+        ("transcript ON messages(thread,id)", "transcript ON messages(id,thread)"),
+        ("AND reusable(NEW.body)", "AND 1"),
+        ("CREATE TABLE IF NOT EXISTS projects(", "CREATE TABLE IF NOT EXISTS Projects("),
+    ]
+    variants = []
+    for old, new in cases:
+        assert old in original
+        variants.append(original.replace(old, new, 1))
+    for addition in (
+        "CREATE TABLE jobs(id INTEGER PRIMARY KEY)",
+        "CREATE VIEW future AS SELECT id FROM projects",
+        "CREATE INDEX new_index ON projects(roots)",
+        "CREATE TRIGGER extra AFTER INSERT ON projects BEGIN SELECT 1; END",
+    ):
+        variants.append(original + addition + ";")
+    for ddl in variants:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "state.db"
+            with closing(sqlite3.connect(db)) as con:
+                con.executescript(ddl + f"PRAGMA user_version={current};")
+            saved = contents(root)
+            invoke(db, root / "out", 78, b"compatible version")
+            for args in (("status",), ("alerts", "watch")):
+                run_cli(cli, root, *args)
+                assert contents(root) == saved and list(root.iterdir()) == [db]
+    print(f"import: {len(variants)} changed declarations refused by importer, status and alerts")
+
+    for change in ("DROP TABLE tool_details", "DROP TRIGGER remember", "DROP INDEX transcript"):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "state.db"
+            with closing(sqlite3.connect(db)) as con:
+                con.executescript(original + f"PRAGMA user_version={current};" + change)
+            saved = contents(root)
+            invoke(db, root / "out", 78, b"compatible version")
+            assert contents(root) == saved and not (root / "out").exists()
+            run_cli(cli, root, "status", code=0)
+            invoke(db, root / "out")
+            assert len(list((root / "out").glob("*.ktb"))) == 87
+    print("import: incomplete tables, triggers and indexes require a successful Rust upgrade first")
+
+
+def legacy_refusal(cli):
+    src = Path(__file__).resolve().parents[2] / "src"
+    schema = (src / "schema.sql").read_text() + (src / "catalog.sql").read_text()
+    for version, change in (
+        (3, "ALTER TABLE name_formats ADD COLUMN future TEXT DEFAULT 'keep'"),
+        (2, "DROP TRIGGER remember; CREATE TRIGGER remember AFTER INSERT ON messages BEGIN SELECT 1; END"),
+    ):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "state.db"
+            with closing(sqlite3.connect(db)) as con:
+                con.executescript(schema + f"PRAGMA user_version={version};" + change)
+            saved = contents(root)
+            invoke(db, root / "out", 78, b"compatible version")
+            run_cli(cli, root, "status")
+            assert contents(root) == saved and list(root.iterdir()) == [db]
+    print("import: unknown legacy columns and trigger bodies survived refused upgrades")
+
+
+def racing_upgrade(cli, root):
+    db = root / "state.db"
+    run_cli(cli, root, "status", code=0)
+    with closing(sqlite3.connect(db)) as con:
+        for sql, status in (("", 0), ("PRAGMA user_version=5;", 78),
+                            ("PRAGMA user_version=4; CREATE TABLE future(id);", 78)):
+            con.executescript(sql + "BEGIN IMMEDIATE;")
+            run_cli(cli, root, "status", code=status)
+            con.rollback()
+        con.executescript("DROP TABLE future; DELETE FROM projects; BEGIN IMMEDIATE; CREATE TABLE newer(id);")
+        with subprocess.Popen([cli, "status"], cwd=root, env={"OMARCHYCODE_HOME": str(root)},
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as child:
+            sleep(0.15)
+            assert child.poll() is None
+            con.commit()
+            saved = (db.read_bytes(), (root / "state.db-wal").read_bytes())
+            out, err = child.communicate(timeout=10)
+            assert child.returncode == 78 and not out and b"compatible version" in err, err
+            invoke(db, root / "out", 78, b"compatible version")
+            assert not (root / "out").exists()
+            assert saved == (db.read_bytes(), (root / "state.db-wal").read_bytes())
+            assert con.execute("SELECT count(*) FROM projects").fetchone() == (0,)
+    print("import: busy reads, two busy refusals and a schema change before project recovery")
+
+
+def history(cli, repo, pin, projects):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", repo, *args], timeout=20, text=True)
+
+    revisions = git("rev-list", "--reverse", pin, "--", "src/schema.sql", "src/catalog.sql").split()
+    assert revisions and revisions[0].startswith("9e51313")
+    for rev in revisions:
+        schema = git("show", rev + ":src/schema.sql")
+        catalog = "" if rev == revisions[0] else git("show", rev + ":src/catalog.sql")
+        if "SCHEMA_VERSION: i64 = 4;" in git("show", rev + ":src/store.rs"):
+            catalog += "\nPRAGMA user_version=4;"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "state.db"
+            with closing(sqlite3.connect(db)) as con:
+                con.executescript(schema + "\n" + catalog)
+                con.execute("INSERT INTO projects(id,name,roots) VALUES(1,'original','[]')")
+                con.execute("INSERT INTO prompts(body) VALUES('preserved')")
+                con.commit()
+            run_cli(cli, root, "status", code=0)
+            invoke(db, root / "out")
+            assert len(list((root / "out").glob("*.ktb"))) == 87, rev
+            assert decode((root / "out/projects.ktb").read_bytes()).rows[0][1] == "original"
+            assert decode((root / "out/prompts.ktb").read_bytes()).rows[0][1] == "preserved"
+            subprocess.run([projects, root / "out", "check-format"], check=True, timeout=10)
+    print(f"import: {len(revisions)} shipped schema and catalog revisions kept projects and prompts")
+
+
 if __name__ == "__main__":
+    cli = Path(sys.argv[3]).resolve()
     source = Path(sys.argv[2]).resolve()
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro", uri=True)) as db:
         version, = db.execute("PRAGMA user_version").fetchone()
     assert version > 0
+    declarations(cli, version)
+    legacy_refusal(cli)
+    with TemporaryDirectory() as folder:
+        racing_upgrade(cli, Path(folder))
+    if len(sys.argv) == 7:
+        history(cli, *sys.argv[4:])
     with TemporaryDirectory() as folder:
         errors(Path(folder), version)
     with TemporaryDirectory() as folder:

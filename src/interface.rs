@@ -228,6 +228,7 @@ impl Store {
         let mut db = self.db()?;
         db.busy_timeout(Duration::from_millis(12))?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        crate::store::check_writable_schema(&tx)?;
         let current = read(&tx)?.ok_or_else(|| Error::Invalid("Open preferences first".into()))?;
         check(
             current.revision == revision,

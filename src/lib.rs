@@ -72,7 +72,9 @@ pub use model::ModelLink;
 pub use run::{DeliveryTarget, Output};
 use serde::{Deserialize, Serialize};
 pub use session::{Client, Session, drafts::DraftSave};
-pub use store::{PhonePage, Settings, Store, schema_version as checked_workspace_version};
+pub use store::{
+    PhonePage, Settings, Store, check_import_schema, schema_version as checked_workspace_version,
+};
 pub use turn::{Origin, Permission, Turn};
 
 pub const MAX_REPLY_BYTES: usize = 2 * 1024 * 1024;

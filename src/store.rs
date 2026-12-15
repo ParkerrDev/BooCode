@@ -7,6 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod declarations;
+pub use declarations::check_import_schema;
+pub(crate) use declarations::current as check_writable_schema;
+
 const SCHEMA_VERSION: i64 = 4;
 
 /// Check a workspace on the supplied connection without migrating or writing to it.
@@ -23,21 +27,38 @@ pub fn schema_version(db: &Connection) -> Result<i64> {
     }
 }
 
-fn initialize_schema(db: &mut Connection) -> Result<()> {
-    let version = schema_version(db)?;
-    db.execute_batch("PRAGMA journal_mode=WAL;")?;
+fn ready(db: &mut Connection) -> Result<bool> {
+    // A healthy WAL workspace needs no writer slot. Even if another writer
+    // is active we can report an incompatible committed schema immediately.
+    let tx = db.transaction()?;
+    let version = schema_version(&tx)?;
+    let complete = declarations::inspect(&tx, version)?;
+    if version != SCHEMA_VERSION || !complete {
+        return Ok(false);
+    }
+    let wal = tx.pragma_query_value(None, "journal_mode", |row| {
+        Ok(row.get_ref(0)?.as_str().is_ok_and(|mode| mode == "wal"))
+    })?;
+    Ok(wal
+        && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects)
+            AND NOT EXISTS(SELECT 1 FROM draft_undo WHERE expires<=unixepoch())
+            AND NOT EXISTS(SELECT 1 FROM threads WHERE status='running')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?)
+}
+
+fn initialize_schema(tx: &Connection) -> Result<()> {
+    // Inspect under the same writer lock as migration and startup recovery.
+    let current = schema_version(tx)?;
+    let complete = declarations::inspect(tx, current)?;
+    if current == SCHEMA_VERSION && complete {
+        return Ok(());
+    }
     let schema = include_str!("schema.sql");
-    if version == SCHEMA_VERSION {
-        return Ok(db.execute_batch(schema)?);
-    }
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // A second client can complete the upgrade while this one waits for the lock.
-    let current = schema_version(&tx)?;
-    if current == SCHEMA_VERSION {
-        return Ok(tx.commit()?);
-    }
     // SQLite cannot extend an existing CHECK constraint in place.
-    let previous = tx.table_exists(None, "name_formats")?;
+    let previous = current < 4 && tx.table_exists(None, "name_formats")?;
     if previous {
         tx.execute_batch(
             "ALTER TABLE name_formats RENAME TO name_formats_v3;
@@ -52,11 +73,11 @@ fn initialize_schema(db: &mut Connection) -> Result<()> {
              DROP TABLE name_formats_v3;",
         )?;
     }
-    if current < 3 {
+    if current < 3 || !complete {
         tx.execute_batch(include_str!("catalog.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    Ok(tx.commit()?)
+    declarations::current(tx)
 }
 
 #[derive(Clone, Debug)]
@@ -145,24 +166,31 @@ impl Store {
             decisions: std::sync::Arc::default(),
         };
         let mut db = s.db()?;
-        initialize_schema(&mut db)?;
-        if !db.query_row("SELECT EXISTS(SELECT 1 FROM projects)", [], |r| {
+        if !ready(&mut db)? {
+            s.startup(&mut db)?;
+        }
+        crate::incidents::recover(&s);
+        Ok(s)
+    }
+    fn startup(&self, db: &mut Connection) -> Result<()> {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        initialize_schema(&tx)?;
+        if !tx.query_row("SELECT EXISTS(SELECT 1 FROM projects)", [], |r| {
             r.get::<_, bool>(0)
         })? {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            s.initialize_project(&tx)?;
-            tx.commit()?;
+            self.initialize_project(&tx)?;
         }
-        if db.query_row(
+        if tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM draft_undo WHERE expires<=unixepoch())",
             [],
             |r| r.get::<_, bool>(0),
         )? {
-            db.execute("DELETE FROM draft_undo WHERE expires<=unixepoch()", [])?;
+            tx.execute("DELETE FROM draft_undo WHERE expires<=unixepoch()", [])?;
         }
-        s.recover(&db)?;
-        crate::incidents::recover(&s);
-        Ok(s)
+        self.recover(&tx)?;
+        tx.commit()?;
+        db.execute_batch("PRAGMA journal_mode=WAL;")?;
+        Ok(())
     }
     fn initialize_project(&self, db: &Connection) -> Result<()> {
         let mut cwd = env::current_dir()?;
@@ -209,6 +237,7 @@ impl Store {
     pub(crate) fn write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_writable_schema(&tx)?;
         let out = op(&tx)?;
         tx.commit()?;
         Ok(out)

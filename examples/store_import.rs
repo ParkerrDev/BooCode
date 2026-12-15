@@ -343,6 +343,7 @@ fn import(source: &Path, out: &Path) -> Result<()> {
     let snapshot = db.transaction()?;
     omarchycode::checked_workspace_version(&snapshot)?;
     let names = tables(&snapshot)?;
+    omarchycode::check_import_schema(&snapshot, &names)?;
     let leaf = out.file_name().context("OUT must be a new directory")?;
     let parent = out
         .parent()
