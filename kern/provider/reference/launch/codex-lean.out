@@ -10,7 +10,7 @@ CLAUDE_CONFIG_DIR None
 init.id 1
 init.method 'initialize'
 init.params.clientInfo.name 'tasto'
-init.params.clientInfo.title 'P3 Code'
+init.params.clientInfo.title 'BooCode'
 init.params.clientInfo.version '0.1.0'
 ready.method 'initialized'
 thread.id 2

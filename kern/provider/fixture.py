@@ -168,7 +168,7 @@ def request(method, ident=None):
 def codex():
     assert sys.argv[1:] == ["app-server"]
     init = request("initialize", 1)
-    assert init == dict(clientInfo=dict(name="tasto", title="P3 Code", version="0.1.0"))
+    assert init == dict(clientInfo=dict(name="tasto", title="BooCode", version="0.1.0"))
     send(id=1, result={})
     request("initialized")
     thread = request("thread/start", 2)

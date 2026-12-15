@@ -13,7 +13,7 @@
     hello[0].params.clientInfo.name.start=32;
     hello[0].params.clientInfo.name.length=put(wire,32,"tasto")-32;
     hello[0].params.clientInfo.title.start=64;
-    hello[0].params.clientInfo.title.length=put(wire,64,"P3 Code")-64;
+    hello[0].params.clientInfo.title.length=put(wire,64,"BooCode")-64;
     hello[0].params.clientInfo.version.start=96;
     hello[0].params.clientInfo.version.length=put(wire,96,"0.1.0")-96;
     try let end=jsonwrite(input,0,hello,0,wire) else { return 19; }
