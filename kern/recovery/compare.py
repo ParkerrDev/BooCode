@@ -242,6 +242,62 @@ def terminal_sources():
     print("ok   terminal handoff masks, source sizes, parked destinations, conflicts and client isolation")
 
 
+def terminal_clears():
+    path = ROOT / "terminal-clears"
+    scope = (A, "terminal", 1)
+    body = b"1 10 0 1 0 3 3\nold1 11 0 2 0 3 3\nnew2 10 0 3 0 3 3\ntwo"
+    ready = b"ready 1 1 3\n"
+    success(run(path, b"replace 0 3\n" + body, *scope), b"ready 1 0 0\nok 1 3\n")
+    table = image(path, "terminal")
+    mark = table.with_suffix(".cleared.1.10.20")
+    original = table.read_bytes()
+    row = b"1 20 0 1 0 0 0\n"
+    clear = b"checkpoint-clears 1 1 10\n" + row
+    success(run(path, clear.replace(b" 1 1 10", b" 0 1 10"), *scope), ready + b"conflict 1 3\n")
+    failure(run(path, clear), b"unknown command", b"ready 1 0 0\n")
+    for frame, error in (
+        (b"1 1 0\n" + row, b"missing handoff clear"),
+        (b"1 1 -1\n" + row, b"invalid handoff clear"),
+        (b"1 1 20\n" + row, b"invalid handoff clear"),
+        (b"1 1 10\n1 20 7 1 0 0 0\n", b"invalid handoff clear"),
+        (b"1 1 10\n1 20 0 1 0 0 1\nx", b"invalid handoff clear"),
+        (b"1 2 10 21\n" + row + b"1 21 0 2 0 0 0\n", b"invalid handoff clear"),
+        (b"1 2 10\n", b"missing number"),
+    ):
+        failure(run(path, b"checkpoint-clears " + frame, *scope), error, ready)
+    assert not list(path.glob("*.cleared.*")) and table.read_bytes() == original
+    # An unexpected file blocks the offer. No object can be followed
+    # or overwritten, including when only a later pane is affected.
+    later = table.with_suffix(".cleared.1.11.21")
+    later.symlink_to(table)
+    failure(run(path, b"checkpoint-clears 1 2 10 11\n" + row + b"1 21 0 2 0 0 0\n", *scope),
+            b"regular session file", ready)
+    assert not mark.exists() and later.is_symlink()
+    success(run(path, b"eligible 1 1 11 21\n", *scope), ready + b"offers 1 0\n")
+    later.unlink()
+    mark.touch(mode=0o600)
+    mark.write_bytes(b"preserve")
+    failure(run(path, clear, *scope), b"invalid handoff clear", ready)
+    assert mark.read_bytes() == b"preserve" and table.read_bytes() == original
+    mark.unlink()
+    success(run(path, clear, *scope), ready + b"ok 2 3\n")
+    assert mark.read_bytes() == b"" and stat.S_IMODE(mark.stat().st_mode) == 0o600
+    checks = (b"eligible 2 1 10 20\ntake-source 2 1 10 20\neligible 2 1 11 20\n"
+              b"eligible 2 1 10 21\neligible 2 2 10 20\noccupied 2 1 20\n")
+    expect = b"offers 2 0\nrows 2 0\noffers 2 1\noffers 2 1\noffers 2 1\noccupied 2 0\n"
+    success(run(path, checks, *scope), b"ready 1 2 3\n" + expect)
+    for workspace, slot in ((A, 2), (B, 1)):
+        success(run(path, b"replace 0 3\n" + body + b"eligible 1 1 10 20\n", workspace, "terminal", slot),
+                f"ready {slot} 0 0\nok 1 3\noffers 1 1\n".encode())
+    # A marker must neither displace editors nor require a free slot.
+    more = b"".join(f"1 {n} 0 1 1 0 1\nz".encode() for n in range(100, 165))
+    success(run(path, b"replace 2 68\n" + body + more, *scope), b"ready 1 2 3\nok 3 68\n")
+    many = b"checkpoint-clears 3 1 11\n" + row + b"list\n"
+    success(run(path, many, *scope), b"ready 1 3 68\nok 4 68\nrows 4 68\n" + body + more)
+    assert len(list(path.glob("*.cleared.*"))) == 2
+    print("ok   scoped clear markers, stale and invalid requests, protected files and 68 parked drafts")
+
+
 def edits():
     path = ROOT / "edits"
     text = "a👨‍👩‍👧‍👦\r\né\tשלום".encode()
@@ -456,12 +512,31 @@ def interruption():
             success(run(path, b"list\n"),
                     b"ready 1 2 2\nrows 2 2\n1 9 0 1 0 3 3\nnew1 11 0 2 1 0 1\ny")
     print("ok   five process interruptions around file sync, rename and directory sync")
+    scope = (A, "terminal", 1)
+    both = b"1 10 0 1 0 3 3\nold1 20 0 2 1 0 1\nx"
+    for index in range(len(pauses)):
+        path = ROOT / f"stop-clear-{index}"
+        success(run(path, b"replace 0 2\n" + both, *scope), b"ready 1 0 0\nok 1 2\n")
+        with window(path, *scope, tool=tool) as p:
+            exchange(p, b"checkpoint-clears 1 1 10\n1 20 0 1 0 0 0\n", b"ready 1 1 2\n.")
+            for _ in range(index):
+                exchange(p, b"+", b".")
+            p.kill()
+            assert p.wait(timeout=5) == -signal.SIGKILL
+        assert image(path, "terminal").with_suffix(".cleared.1.10.20").read_bytes() == b""
+        if index < 3:
+            success(run(path, b"list\n", *scope), b"ready 1 1 2\nrows 1 2\n" + both)
+        else:
+            success(run(path, b"list\neligible 2 1 10 20\n", *scope),
+                    b"ready 1 2 1\nrows 2 1\n1 10 0 1 0 3 3\noldoffers 2 0\n")
+    print("ok   five interrupted terminal clears, complete old or new rows and no renewed offer")
 
 
 if __name__ == "__main__":
     histories()
     opening()
     terminal_sources()
+    terminal_clears()
     slots()
     edits()
     invalid()

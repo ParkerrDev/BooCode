@@ -27,7 +27,16 @@
     copybytes(gb_text,base+a+n,gb_text,base+b,tail);
     copybytes(gb_text,base+a,inserted,0,n);
     sizes[p]=a+n+tail;
-    if queue_edit==0 { dirty=1; }
+    if queue_edit==0 {
+      dirty=1;
+      # Only a direct edit that removes the last byte dismisses a handoff.
+      # Sending, moving a selection and editing a queue leave hints alone.
+      cleared_origin[p]=0;
+      if sizes[p]==0 {
+        cleared_origin[p]=branch_origin[p];
+        copy_origin[p]=0;
+      }
+    }
     let joined_end=ceiling_edge(p,a+n);
     return select_range(p,joined_end,joined_end);
   }

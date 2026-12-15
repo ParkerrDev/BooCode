@@ -59,6 +59,10 @@ task {
   words visible_reply[4];
   buf provider_view[4736];
   words copy_origin[4];
+  words branch_origin[4];
+  words cleared_origin[4];
+  var view_branches;
+  var view_moves;
   var provider_panel;
   var provider_size;
   var provider_count_;

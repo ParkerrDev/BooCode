@@ -1,8 +1,9 @@
 # Escape sequences may span reads. Paste payloads never re-enter the command decoder.
 
   proc open_list() {
+    picking=1;
     snapshot(0);
-    picking=1; needle_n=0;
+    needle_n=0;
     return search();
   }
 
@@ -24,7 +25,10 @@
       } else {
         let old_count=pane_count;
         open_thread(integer_at(thread_table,0,matches[selection]));
-        if pane_count>old_count { inspect_job(active); }
+        if pane_count>old_count {
+          if rw_args>0 { branch_origin[active]=handoff_source(active,matches[selection],view_branches,view_moves); }
+          inspect_job(active);
+        }
         if notice!=1 { picking=0; }
       }
     }

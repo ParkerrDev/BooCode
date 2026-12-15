@@ -158,6 +158,39 @@ The session alone cannot establish a valid shared branch. These calls
 reduce private data sent over the local pipe. The session holder can
 still read its own data with ordinary editor commands.
 
+### Deliberate clears in the terminal
+
+`checkpoint-clears REV COUNT ORIGINS...` accepts one original thread ID
+per pane, followed by the same editor rows as `checkpoint`. Zero keeps
+ordinary behavior for that pane. At least one origin must be positive.
+Each positive origin must differ from its destination, which must be
+a top-level thread with empty text. The terminal supplies the branch
+identity after matching the shared handoff or creating the branch.
+The session verifies the private revision and all pane identities.
+It has no access to the shared workspace.
+
+Each deliberate clear creates an empty file named
+`WORKSPACE.terminal.SLOT.cleared.PROJECT.ORIGIN.DEST` in the private
+directory. Its name records local IDs and its mode is 0600. It takes
+no editor slot. The session never follows a link at that path. An
+unexpected object suppresses the hint and blocks overwriting the
+marker. The marker applies to opening hints, `eligible` and
+`take-source`. It leaves original and future drafts accessible via
+ordinary editor commands.
+
+After validating the whole batch, the session syncs the markers and
+their directory before publishing the editor snapshot. The intent to
+dismiss a hint can survive a failed or interrupted save. Several
+dismissals can persist separately if the process stops while creating
+their files. The editor snapshot still publishes as one unit. A
+missing acknowledgement requires inspecting the saved draft again.
+
+Preserve these files when moving a private directory. They last for
+the life of the slot unless explicitly removed. The terminal cannot
+infer a clear made by older builds. Removing a marker or rolling back
+the private directory can restore a suggestion. Copying still requires
+explicit confirmation.
+
 ### Interrupted desktop handoffs
 
 The desktop has three additional commands. The regular editor table and

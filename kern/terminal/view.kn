@@ -90,7 +90,7 @@
   # Only an unedited tip copied by a provider handoff can suggest a
   # source. Ordinary branches and later turns never borrow another draft.
   proc handoff_source(p,r,branches,moves) {
-    if sizes[p]!=0 || parents[p]!=0 || latest[r]==0 || branches<0 || moves<0 { return 0; }
+    if parents[p]!=0 || latest[r]==0 || branches<0 || moves<0 { return 0; }
     let id=ids[p];
     let b=lookup(branches,id);
     if b<0 || label_eq(cell(branches,5,b),put(want,0,"branch"))==0 { return 0; }
@@ -143,13 +143,13 @@
     if sending==1 { check_live(); }
     if saved_opened==1 { saved_index(); }
     if launch_opened==1 { launch_snapshot(); }
-    var moves= -1;
-    var branches= -1;
+    view_moves= -1;
+    view_branches= -1;
     let probe=rw_args>0 && rw_ack==0 && (initial==1 || provider_panel==3);
-    if probe {
-      moves=profile_image(put(want,0,"provider_transfers"),put(query,0,"message sender recipient"),1);
-      if moves>=0 && tab_rows[moves]>0 {
-        branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
+    if probe || (rw_args>0 && picking==1) {
+      view_moves=profile_image(put(want,0,"provider_transfers"),put(query,0,"message sender recipient"),1);
+      if view_moves>=0 && tab_rows[view_moves]>0 {
+        view_branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
       }
     }
     if initial!=2 { release_view(); }
@@ -162,7 +162,9 @@
         fail("terminal: editor identity changed");
       }
       if probe && (initial==1 || p==active) {
-        copy_origin[p]=handoff_source(p,r,branches,moves);
+        branch_origin[p]=handoff_source(p,r,view_branches,view_moves);
+        copy_origin[p]=0;
+        if sizes[p]==0 { copy_origin[p]=branch_origin[p]; }
         if initial!=2 && opening_panes==0 && copy_origin[p]>0 && source_available(p)==0 {
           copy_origin[p]=0;
         }

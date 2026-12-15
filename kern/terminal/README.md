@@ -114,9 +114,8 @@ Ctrl+Y in the list to copy its saved text and selection into the empty
 editor. Esc leaves it alone. No provider change, launch or send follows.
 Outside the list, Ctrl+Y keeps its separate delivery recovery behavior.
 
-This is a copy of the original thread's **current saved draft**. The
-terminal cannot tell an interrupted copy from an intentional clear.
-It checks the workspace, project, threads, handoff, sender, recipient,
+This is a copy of the original thread's **current saved draft**.
+The terminal checks the workspace, project, threads, handoff, sender, recipient,
 last message and source revision again before copying. It leaves
 newer typing intact. A later message, a return to the original provider,
 a busy pane or a source draft over 128 KiB prevents recovery here.
@@ -130,6 +129,19 @@ the destination protects it even if the row stores an empty string.
 Only the explicit copy requests the original editor text. The terminal
 holds a shared workspace lock during confirmation until the private
 save returns. It releases the lock before waiting for another key.
+
+When you clear the last character of a recognized handoff draft, the
+terminal remembers that decision in this private slot. The suggestion
+stays hidden after restart. You can still open the original thread or
+type a new draft here. Sending, editing a queue or clearing another pane
+does not dismiss this suggestion. Replacing text within the same input
+batch counts as an edit if the result is nonempty.
+
+The [private marker](../recovery/README.md#deliberate-clears-in-the-terminal)
+is empty. Its filename contains local IDs. It can survive an interrupted
+save even if the previous draft is still on disk. Earlier builds left
+no marker, so you may still see offers for drafts cleared before this
+change.
 
 ## First request and launch settings
 

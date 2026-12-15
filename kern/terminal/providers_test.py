@@ -16,7 +16,7 @@ from time import perf_counter_ns
 
 import delivery_test as d
 from compare import B, DOWN, HERE, HOME, END, PAGE_DOWN, QUIT, TAB, UP, client
-from editor_test import BEGIN as PASTE, END as PASTE_END, SHIFT_LEFT, editor, first_frame, image, saved, terminal
+from editor_test import BEGIN as PASTE, END as PASTE_END, CLEAR, SHIFT_LEFT, editor, first_frame, image, saved, terminal
 from forms.log import read
 from forms.storage import decode, encode
 from forms.table import Table, parse
@@ -683,6 +683,86 @@ def recover_copy(root):
     print("terminal providers: explicit recovery, directed selection, stale sources, newer drafts and cancellation")
 
 
+def cleared_handoff(root):
+    store, private = orphan(root, "clear")
+    log = (store / "log.ktl").read_bytes()
+    original = saved(private, store)
+    with editor(private, store) as send:
+        send()
+        send(OPEN)
+        assert "Draft copied" in text(send(d.CHECK, selected=("猫",)))
+    with editor(private, store) as send:
+        send(selected=("猫",))
+        assert "Draft on thread" not in text(send(CLEAR))
+        assert saved(private, store) == original
+        assert "copy private draft" not in text(send(OPEN)), "cleared handoff offered again"
+    with editor(private, store) as send:
+        assert "Draft on thread" not in text(send())
+        assert "copy private draft" not in text(send(OPEN))
+    assert saved(private, store) == original and (store / "log.ktl").read_bytes() == log
+
+    mark = image(private, store).with_suffix(".cleared.3.62.63")
+    assert mark.read_bytes() == b"" and mark.stat().st_mode & 0o777 == 0o600
+    d.command(store, "compact")
+    with editor(private, store, 63) as send:
+        assert "Draft on thread" not in text(send())
+        send("new 猫".encode())
+    with editor(private, store) as send:
+        assert "new 猫" in text(send(), 60)
+        send(CLEAR)
+    assert saved(private, store) == original
+
+    # Clearing the new branch without first reopening the terminal also
+    # covers a normal handoff. The new key is learned after confirmation.
+    store, private = d.fixture(root, "fresh-clear")
+    d.command(store, "message", 62, "sent", "user", data=b"previous")
+    with editor(private, store) as send:
+        send(b"draft")
+        before = saved(private, store)
+        assert "Handoff ready" in choose(send, "Codex", "Branch")
+        send(CLEAR)
+        assert saved(private, store) == before
+        assert "copy private draft" not in text(send(OPEN))
+    with editor(private, store) as send:
+        assert "Draft on thread" not in text(send())
+
+    # An unrelated save and a clear immediately followed by new text
+    # must not silently dismiss other pending copies.
+    store, private, panes = pending_forks(root, 54, 0)
+    original = saved(private, store)
+    with editor(private, store) as send:
+        send()
+        send(b"temp" + CLEAR + b"retained")
+        assert not list(private.glob("*.cleared.*"))
+        send(TAB + b"x" + CLEAR + TAB + "猫".encode() + b"\x7f")
+        assert "Draft on thread" not in text(send())
+        assert "Draft on thread 63" in text(send(TAB))
+        send(TAB + CLEAR)
+    assert saved(private, store) == original
+    files = {x.name.split(".cleared.")[1] for x in private.glob("*.cleared.*")}
+    assert files == {"3.61.65", "3.62.66", "3.64.68"}, files
+    for dest in panes:
+        with editor(private, store, dest) as send:
+            assert ("Draft on thread" in text(send())) == (dest == 67)
+            assert ("copy private draft" in text(send(OPEN))) == (dest == 67)
+    with editor(private, store, 65, 67) as send:
+        send()
+        send(TAB + b"\x17")
+        send(b"delete" + CLEAR)
+    assert saved(private, store) == original and len(list(private.glob("*.cleared.*"))) == 4
+    store, private = orphan(root, "via-list")
+    with editor(private, store, 61) as send:
+        send()
+        send(CLEAR)
+        assert not list(private.glob("*.cleared.*"))
+        send(b"\x0f")
+        send(ENTER)
+        send(b"new" + CLEAR)
+        assert "copy private draft" not in text(send(OPEN))
+    assert image(private, store).with_suffix(".cleared.3.62.63").is_file()
+    print("terminal handoffs: deliberate clears, typed replacements, compaction, pane moves and untouched offers")
+
+
 def queued_copy(root):
     from queue_test import finish, prompts
     store, private = orphan(root, "held")
@@ -753,6 +833,7 @@ def main(root):
     copy_limits(root)
     queued_copy(root)
     recover_copy(root)
+    cleared_handoff(root)
     lost_reply(root)
     conflicts(root)
     occupied(root)

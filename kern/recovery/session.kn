@@ -272,7 +272,44 @@ task {
     return validate_rows();
   }
 
-  proc save() {
+  # An intentional deletion revokes the hint for this pair, even if
+  # publication of the new editor snapshot is interrupted. The marker
+  # contains no text and does not consume a parked editor slot.
+  proc clear_path(project,origin,dest) {
+    let a=putnum(path,put(path,stem,".cleared."),project);
+    let b=putnum(path,put(path,a,"."),origin);
+    return putnum(path,put(path,b,"."),dest);
+  }
+
+  proc cleared(project,origin,dest) {
+    let n=clear_path(project,origin,dest);
+    try meta(path,n,0,metadata) else {
+      if errno()==2 { return 0; }
+      fail("recovery: cannot inspect handoff clear");
+    }
+    # An unexpected object also suppresses the offer. Never follow it.
+    return 1;
+  }
+
+  proc record_clears(count) {
+    var i=0;
+    while i<count {
+      if source_ids[i]>0 {
+        let n=clear_path(value(5,69+i),source_ids[i],value(6,69+i));
+        if safe(n)==0 {
+          try let fd=create(path,n,2,384) else { fail("recovery: cannot record handoff clear"); }
+          try sync(fd) else { fail("recovery: cannot sync handoff clear"); }
+          close(fd);
+        }
+        if safe(n)!=1 || metadata[4]!=0 { fail("recovery: invalid handoff clear"); }
+      }
+      i=i+1;
+    }
+    try sync(directory_fd) else { fail("recovery: cannot sync private directory"); }
+    return 0;
+  }
+
+  proc save(clear_count) {
     validate_rows();
     if revision==9223372036854775807 { fail("recovery: revision exhausted"); }
     revision=revision+1;
@@ -300,6 +337,10 @@ task {
     }
     tab_rows[state]=editors+1;
     let start=encode_table(state);
+    if clear_count>0 {
+      if arena_used-start>16777216 { fail("Session exceeds 16 MiB"); }
+      record_clears(clear_count);
+    }
     return publish(start,arena_used-start);
   }
 
@@ -443,13 +484,13 @@ task {
       }
     }
     if expected!=revision { return send_status(put(response,0,"conflict "),previous); }
-    save();
+    save(0);
     return send_status(put(response,0,"ok "),editors);
   }
 
   # An open pane has an existing thread. Keep the other editors parked.
   # Clear empty editors before inserting, even when all slots are used.
-  proc checkpoint(count) {
+  proc checkpoint(count,clear_count) {
     var r=69;
     while r<69+count {
       if cl[at(11,r)]==0 {
@@ -474,7 +515,7 @@ task {
       }
       r=r+1;
     }
-    save();
+    save(clear_count);
     return send_status(put(response,0,"ok "),editors);
   }
 
@@ -503,6 +544,7 @@ task {
     if find_editor(project,dest,0,1,editors)!=0 { return 0; }
     let r=find_editor(project,origin,0,1,editors);
     if r==0 || cl[at(11,r)]<1 || cl[at(11,r)]>131072 { return 0; }
+    if cleared(project,origin,dest)==1 { return 0; }
     return r;
   }
 
@@ -558,7 +600,7 @@ task {
     if expected<0 || count<0 || count>4 || (count==0 && (opening!=1 || !is(client_name,client_n,"terminal"))) {
       fail("recovery: invalid pane batch");
     }
-    if opening==2 {
+    if opening==2 || saving==2 {
       var i=0;
       while i<count { source_ids[i]=decimal(); i=i+1; }
     }
@@ -577,7 +619,25 @@ task {
       r=r+1;
     }
     if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
-    if saving==1 { return checkpoint(count); }
+    if saving==2 {
+      var i=0;
+      var found=0;
+      while i<count {
+        let key=69+i;
+        if source_ids[i]!=0 {
+          if source_ids[i]<0 || source_ids[i]==value(6,key) || value(7,key)!=0 || cl[at(11,key)]!=0 {
+            fail("recovery: invalid handoff clear");
+          }
+          let n=clear_path(value(5,key),source_ids[i],value(6,key));
+          if safe(n)==1 && metadata[4]!=0 { fail("recovery: invalid handoff clear"); }
+          found=1;
+        }
+        i=i+1;
+      }
+      if found==0 { fail("recovery: missing handoff clear"); }
+      return checkpoint(count,count);
+    }
+    if saving==1 { return checkpoint(count,0); }
     if opening==2 { source_offers(count); }
     return match_panes(count);
   }
@@ -739,6 +799,7 @@ task {
     if is(header,n,"checkpoint") { return panes(1,0); }
     if is(header,n,"match") { return panes(0,0); }
     if is(client_name,client_n,"terminal") {
+      if is(header,n,"checkpoint-clears") { return panes(2,0); }
       if is(header,n,"eligible") { return terminal_handoff(0); }
       if is(header,n,"take-source") { return terminal_handoff(1); }
       if is(header,n,"occupied") { return occupied(); }
