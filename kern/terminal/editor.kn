@@ -16,7 +16,7 @@
     return carets[p];
   }
 
-  proc replace_text(p,n) {
+  proc replace_action(p,n,kind,old_mark,old_caret) {
     let a=range_start(p);
     let b=range_end(p);
     let tail=sizes[p]-b;
@@ -29,6 +29,7 @@
       shelf_changes=shelf_changes+1;
       shelf_from=a; shelf_cut=b-a; shelf_added=n;
     }
+    undo_begin(p,kind,a,tail,old_mark,old_caret);
     invalidate_edges(p,a);
     let base=p*131072;
     copybytes(gb_text,base+a+n,gb_text,base+b,tail);
@@ -46,6 +47,10 @@
     }
     let joined_end=ceiling_edge(p,a+n);
     return select_range(p,joined_end,joined_end);
+  }
+
+  proc replace_text(p,n) {
+    return replace_action(p,n,0,marks[p],carets[p]);
   }
 
   # Row breaks and advances use cluster ordinals, while draft offsets
@@ -170,17 +175,19 @@
   }
 
   proc edit_key(p,code) {
+    let a=marks[p];
+    let b=carets[p];
     if code==1 { return select_range(p,0,sizes[p]); }
     if code==21 || code==3 {
       marks[p]=0; carets[p]=sizes[p];
-      return replace_text(p,0);
+      return replace_action(p,0,0,a,b);
     }
     if code==127 || code==8 || code==402 {
       if marks[p]==carets[p] {
         if code==402 { marks[p]=next_cluster(p,carets[p]); }
         else { marks[p]=previous_cluster(p,carets[p]); }
       }
-      return replace_text(p,0);
+      return replace_action(p,0,2,a,b);
     }
     if code==10 || code==13 { inserted[0]=10; return replace_text(p,1); }
     if code>=321 && code<=324 { return move_caret(p,code,0); }

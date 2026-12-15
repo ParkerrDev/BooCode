@@ -102,6 +102,7 @@
       }
       if sizes[p]==0 {
         reset_edges(p);
+        clear_edits(p);
         copybytes(gb_text,off,shadow,0,shadow_n);
         marks[p]=shadow_n; carets[p]=shadow_n; sizes[p]=shadow_n;
       }
@@ -152,7 +153,7 @@
         relay(p,put(wire,0,"queue-picked"),65);
       } else { action(p,put(wire,0,"start")); }
     }
-    if blocked==0 && is(wire,result_n,"queued") { return 0; }
+    if blocked==0 && is(wire,result_n,"queued") { return clear_edits(p); }
     sizes[p]=n; marks[p]=a; carets[p]=b;
     dirty=1; preserve();
     if blocked==0 { forget_copy(p); notice=8; }
@@ -292,6 +293,7 @@
       return cancel_job(p,11);
     }
     if job_phase[p]!=4 { fail("terminal: missing release ticket"); }
+    if queued==0 { clear_edits(p); }
     request_job(p,put(wire,0,"dispatch"),0,0,p+1);
     if is(wire,result_n,"lost") { return resolve_job(p,0); }
     if !is(wire,result_n,"watching") { fail("terminal: interrupted dispatch"); }

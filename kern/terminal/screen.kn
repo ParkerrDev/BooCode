@@ -207,6 +207,11 @@
     }
     if rw_ack==3 { return put(page_text,0,"Edit unconfirmed. Reopen to check before sending   ^Q quit"); }
     if notice==49 { return put(page_text,0,"Finish sends and clear queues before opening project drafts"); }
+    if notice==51 { return put(page_text,0,"Reply in draft   ^B u undo"); }
+    if notice==52 { return put(page_text,0,"Nothing to undo in this draft"); }
+    if notice==53 { return put(page_text,0,"Nothing to redo in this draft"); }
+    if notice==54 { return put(page_text,0,"Undone   ^B y redo"); }
+    if notice==55 { return put(page_text,0,"Redone   ^B u undo"); }
     if notice==50 { return put(page_text,0,"Edit kept privately. ^B d reopen   ^Q quit"); }
     if notice==48 { return put(page_text,0,"Project draft inserted. Nothing sent   ^Q quit"); }
     if notice==34 { return put(page_text,0,"Finish sends and clear queues before editing messages"); }
@@ -256,6 +261,8 @@
     if prefix==1 && sending==1 && pane_count>0 && queue_controls(active)==1 {
       return put(page_text,0," q Review queue   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel");
     }
+    if prefix==1 && editing==1 && rw_args>0 { return put(page_text,0," u undo   y redo   1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && editing==1 { return put(page_text,0," u undo   y redo   1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 && rw_args>0 { return put(page_text,0," 1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 { return put(page_text,0," 1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if pane_count>0 && copy_origin[active]>0 && sizes[active]==0 && panes_idle()==1 {

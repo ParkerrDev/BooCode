@@ -1,0 +1,67 @@
+  # Keep one before-image across the scalars of a typing packet. The
+  # desktop recorder then coalesces adjacent runs across packet boundaries.
+  proc undo_flush() {
+    if undo_pane==0 { return 0; }
+    let p=undo_pane-1;
+    undo_pane=0;
+    return record_edit(p,undo_kind,undo_start,undo_old-undo_start-undo_tail,
+                       sizes[p]-undo_start-undo_tail,carets[p]);
+  }
+
+  proc undo_begin(p,kind,start,tail,a,b) {
+    if p==4 || queue_edit!=0 { return 0; }
+    if undo_pane==p+1 && kind==1 && undo_kind==1 {
+      if start<undo_start { undo_start=start; }
+      if tail<undo_tail { undo_tail=tail; }
+      return 0;
+    }
+    undo_flush();
+    undo_pane=p+1;
+    undo_old=sizes[p]; undo_kind=kind;
+    undo_start=start; undo_tail=tail;
+    undo_mark=a; undo_caret=b;
+    copybytes(undo_text,0,gb_text,p*131072,undo_old);
+    return 0;
+  }
+
+  proc shift_edits(p) {
+    let from_=(p+1)*129;
+    let to=p*129;
+    let count=edit_count[p+1];
+    copybytes(draft_changes,p*1052160,draft_changes,(p+1)*1052160,change_at[from_+count]-(p+1)*1052160);
+    var i=0;
+    while i<=count {
+      change_at[to+i]=change_at[from_+i]-1052160;
+      i=i+1;
+    }
+    edit_run[p]=edit_run[p+1];
+    edit_cursor[p]=edit_cursor[p+1];
+    edit_count[p]=count;
+    return 0;
+  }
+
+  proc undo_apply(p,redo) {
+    if editing==0 || queue_edit!=0 { return 0; }
+    if job_phase[p]!=0 || queue_n[p]!=0 || following[p]!=0 || delivery[p]==5 {
+      notice=34;
+      return 0;
+    }
+    edit_run[p]=0;
+    let i=edit_cursor[p]+redo-1;
+    if i<0 || i>=edit_count[p] { notice=52+redo; return 0; }
+    let at=change_at[p*129+i];
+    copybytes(undo_text,0,gb_text,p*131072,sizes[p]);
+    let next=patch_edit(at,sizes[p],redo);
+    if next<0 { notice=52+redo; return clear_edits(p); }
+    copybytes(gb_text,p*131072,undo_text,0,next);
+    sizes[p]=next;
+    marks[p]=load32(draft_changes,at+16+8*redo);
+    carets[p]=load32(draft_changes,at+20+4*redo);
+    reset_edges(p);
+    recover_selection(p);
+    edit_cursor[p]=i+redo;
+    cleared_origin[p]=0;
+    if next==0 { cleared_origin[p]=branch_origin[p]; copy_origin[p]=0; }
+    dirty=1; notice=54+redo;
+    return 0;
+  }

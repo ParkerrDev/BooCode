@@ -1,0 +1,38 @@
+  proc reply_check(r,body) {
+    var n=picker_path();
+    if n==0 { return 0; }
+    n=rw_next(put(rw_spec,n,"message-reply"));
+    n=rw_next(putnum(rw_spec,n,ids[active]));
+    n=rw_next(putnum(rw_spec,n,projects[active]));
+    n=rw_message(n,r);
+    n=rw_next(putnum(rw_spec,n,cl[body]));
+    copybytes(rw_spec,n,workspace,0,32);
+    n=rw_next(n+32);
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+10000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    return rw_finish(pid,revision_packet(r,body,0,1));
+  }
+
+  proc reply_insert(r) {
+    revision_notice=21;
+    if revision_role(r)!=2 { return 0; }
+    let body=cell(messages,3,r);
+    let size=require_text(body);
+    if size>2097152 { revision_notice=22; return 0; }
+    copybytes(page_text,0,arena,cv[body],size);
+    let n=reply_prefix(0,size);
+    if n==0 { return 0; }
+    if sizes[active]+n>131072 { revision_notice=22; return 0; }
+    if panes_idle()!=1 || reply_check(r,body)!=1 { revision_notice=23; return 0; }
+    revision_exit();
+    # Rune records the insertion at byte zero, then moves to the end.
+    # Redo places the caret just after the quotation.
+    select_range(active,0,0);
+    copybytes(inserted,0,reply_quote,0,n);
+    replace_text(active,n);
+    undo_flush();
+    select_range(active,sizes[active],sizes[active]);
+    notice=51;
+    return 0;
+  }

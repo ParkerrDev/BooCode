@@ -141,6 +141,7 @@
   }
 
   proc recover(p,r) {
+    clear_edits(p);
     if editing==0 { return 0; }
     projects[p]=integer_at(thread_table,1,r); parents[p]=parent_id(r);
     copy_origin[p]=0; branch_origin[p]=0; cleared_origin[p]=0;
@@ -342,6 +343,7 @@
   }
 
   proc shift_editor(p) {
+    shift_edits(p);
     copy_origin[p]=copy_origin[p+1];
     branch_origin[p]=branch_origin[p+1];
     cleared_origin[p]=cleared_origin[p+1];

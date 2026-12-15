@@ -52,7 +52,8 @@ product and its existing terminal command remain available.
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
 | Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts, Edit a message and Project drafts. |
-| Ctrl+E | [Edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
+| Ctrl+E | [Reply](#reply-to-an-assistant-message), [edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
+| Ctrl+B then u or y | Undo or redo a [private draft edit](#private-editor) in the current pane. |
 | Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a private copy, including while an accepted turn runs. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then d | [Project drafts](#project-drafts) for the active conversation. |
@@ -145,6 +146,54 @@ transcript refresh after a save. The separate 2 MiB case measures
 opening the editor from a populated list and replacing the last ASCII
 byte over ten samples after three warmups. Neither measures emulator
 painting or a network service. The directory contains disposable data.
+
+## Reply to an assistant message
+
+In an idle editor, press **Ctrl+E**, select a response and press
+**Ctrl+P** by itself. The terminal puts a Markdown quote above the
+current draft. It preserves all your text, including the selection
+contents, and keeps any attached files in place. The caret moves to
+the end. You can keep typing or undo with **Ctrl+B** then **u**.
+Nothing is sent. Outside the message list, Ctrl+P still opens saved
+prompts.
+
+Reply uses the same Slop formatter as the desktop. It trims outer
+whitespace, quotes up to 600 Unicode scalars, adds an ellipsis when
+text remains and leaves a blank line before the original draft. This
+is plain text. Editing the source later leaves the quote untouched.
+
+The terminal checks the workspace, project, thread, assistant role,
+message ID, version and complete body under a shared store lock. The
+reader gets the source text alone. A missing or changed response leaves
+the draft untouched. Press **Ctrl+R** in the list to refresh and select
+again. Blank responses, user messages, bodies over 2 MiB and results
+over the 128 KiB draft limit cannot be quoted.
+
+### Verify Reply and draft history
+
+Run from the repository root with the compiler environment loaded.
+The temporary directory holds only synthetic workspaces and programs.
+
+```sh
+source kern/env.sh
+work=$(mktemp -d /var/tmp/p3-reply.XXXXXXXX)
+bin/guard python3 -B kern/terminal/build.py "$work/.build/terminal"
+bin/guard python3 -B kern/terminal/reply_test.py "$work"
+timing=$(mktemp -d /var/tmp/p3-quote.XXXXXXXX)
+ln -s "$work/.build" "$timing/.build"
+bin/guard python3 -B kern/terminal/reply_test.py "$timing" --measure
+```
+
+The tests use the desktop Rust captures for Reply and edit history.
+One Backspace action restores the base letter after removing its
+grapheme to reproduce the desktop's scalar deletion. The suite also
+tests changed sources, incomplete reader responses, draft limits,
+pane removal and one reviewed attachment send to a local fixture.
+
+The timer measures key to decoded frame, including private recovery.
+It excludes terminal painting. It starts each Reply with the list open.
+Use `--typing` with a separate directory and an older build to compare
+just the typing workload. Both measurements skip three warmups.
 
 ## Branch or retry a message
 
@@ -831,7 +880,22 @@ at ten lines, and keeps the caret in view when the pane is resized.
 | Backspace, Delete | Remove the selection, previous grapheme or next grapheme. |
 | Enter | Insert LF. Enter still chooses a row in a list. |
 | Ctrl+U or Ctrl+C | Clear the focused draft text. With delivery enabled, Ctrl+C takes the Stop or pause action first. |
+| Ctrl+B then u | Undo the last text change in this pane. |
+| Ctrl+B then y | Redo it. A new change discards the redo steps. |
 | Ctrl+W | Park the draft and close the pane. Reopen with Ctrl+O. |
+
+Each open composer keeps up to 128 steps and 1 MiB of changed text in
+memory. Typing can join an adjacent typing or deletion run. A paste,
+newline or Reply gets its own step. Undo restores the previous text and
+directed selection. As on the desktop, undoing Reply places the caret at
+the start, and redoing it places the caret immediately after the quote.
+
+These keys apply to the ordinary composer when its delivery and queue
+are idle. Saved message revisions have [separate controls](#edit-a-saved-message).
+Private recovery saves the current draft and selection. Closing the
+pane, switching to a different thread or restarting drops its undo
+history. Submitting a draft to the queue or releasing it for delivery
+also clears those steps. Cancelling the countdown keeps them.
 
 The ordinary composer and the temporary queue editor move and select
 in logical text order. Backspace removes a whole grapheme. For example,

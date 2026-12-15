@@ -53,6 +53,7 @@
     # copy, and checkpoint the exact directed selection under the new ID.
     if provider_dest!=ids[active] {
       branch_origin[active]=ids[active];
+      clear_edits(active);
       ids[active]=provider_dest;
       before[active]=0; depth[active]=0; older[active]=0; anchor[active]=-1;
       dirty=1;

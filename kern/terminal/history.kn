@@ -37,7 +37,7 @@
     page_n=put(page_text,page_n,"   ");
     piece(cell(messages,3,r));
     page_text[page_n]=10; page_n=page_n+1;
-    var link=file_head[r];
+    var link=file_head[r].row;
     var count=0;
     while link>0 && count<128 {
       if len(page_text)-page_n<144 { fail("terminal: attachment list too long"); }
@@ -46,7 +46,7 @@
       page_n=putnum(page_text,put(page_text,page_n," ("),integer_at(files,5,link-1));
       page_n=put(page_text,page_n," bytes)");
       page_text[page_n]=10; page_n=page_n+1;
-      link=next_file[link-1]; count=count+1;
+      link=next_file[link-1].row; count=count+1;
     }
     return caption(r);
   }

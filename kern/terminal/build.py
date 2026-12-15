@@ -1,6 +1,7 @@
 """Build the terminal and its private session, controller and watcher tools."""
 from importlib.util import module_from_spec, spec_from_file_location
 import os
+import re
 import runpy
 from pathlib import Path
 import subprocess
@@ -15,6 +16,38 @@ def section(source, first, last):
         raise ValueError(f"Review the native source boundary {first!r} to {last!r}")
     start = source.index(first)
     return source[start:source.index(last, start)]
+
+
+def composer_parts():
+    # Use the desktop's exact excerpt, delta format, budget and coalescing
+    # rules. The terminal has fixed pane slices and its own scalar decoder.
+    desktop = HERE.parent / "desktop/src"
+    reply = section((desktop / "messages.kn").read_text(),
+                    "  proc reply_start(", "  # Only the locked reader can")
+    reply += section((desktop / "reply.kn").read_text(),
+                     "  proc reply_end(", "  proc reply_apply(")
+    if reply.count("let next = decode(p);") != 2:
+        raise ValueError("Review the desktop reply decoder")
+    reply = reply.replace("let next = decode(p);", "let cp = scalar(p);\n      let next = p + step_n;")
+    reply = change(reply, "copybytes(reply_quote, n, ar,", "copybytes(reply_quote, n, page_text,")
+    storage = (desktop / "editor_storage.kn").read_text()
+    fields = section(storage, "  buf changes[", "  # Optional in-memory")
+    editor = (desktop / "editor.kn").read_text()
+    undo = section(editor, "  proc clear_edits(", "  # Another editor")
+    undo = change(undo, "    reset_column(r);\n", "")
+    undo += editor[editor.index("  proc reserve_edit("):]
+    undo = change(undo, section(undo, "    let cell = draft_cell(r);", "    if kind == 0"),
+                  "    let n = undo_old;\n")
+    undo = change(undo, "    copybytes(gb_text, 0, ar, s, n);\n", "")
+    undo = change(undo, "cmpbytes(ar, s+start,", "cmpbytes(gb_text, start,")
+    undo = undo.replace("gb_text", "undo_text").replace("ar[base_ap+", "gb_text[r*131072+")
+    undo = undo.replace("ar, base_ap+", "gb_text, r*131072+")
+    undo = change(change(undo, "anchors[r]", "undo_mark"), "carets[r]", "undo_caret")
+    for word in ("anchor", "prefix", "changes"):
+        undo = re.sub(rf"\b{word}\b", "draft_" + word, undo)
+    fields = change(fields, "buf changes[", "buf draft_changes[")
+    return {"undo_fields": fields, "undo": undo + (HERE / "undo.kn").read_text(),
+            "reply": reply + (HERE / "reply.kn").read_text()}
 
 
 def program():
@@ -86,6 +119,7 @@ def program():
                  "history", "review", "picked_ui", "files", "rewind_io", "rewind", "launch", "provider_io",
                  "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "shelf_io", "shelf", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
+    components.update(composer_parts())
     for name, body in components.items():
         marker = "# @" + name + "@"
         assert main.count(marker) == 1
@@ -200,6 +234,7 @@ def provider_task(root, binary):
       fail("Earlier revision changed.");
     }"""),
         ("    var cmd=0;", """
+    if is(want,c,"message-reply") && argc()==9 { return terminal_reply(); }
     if is(want,c,"message-change") && argc()==13 { return terminal_change(); }
     if is(want,c,"provider-view") && argc()==5 {
       if arg(4,workspace_id)!=32 { fail("Invalid workspace."); }

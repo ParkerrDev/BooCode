@@ -17,7 +17,7 @@
     }
     i=0;
     while i<tab_rows[messages] {
-      file_head[i]=0;
+      file_head[i].row=0;
       let r=lookup(thread_table,integer_at(messages,1,i));
       if r>=0 {
         if integer_at(messages,0,i)<1 { fail("terminal: invalid message"); }
@@ -30,8 +30,8 @@
     while i>=0 {
       let r=lookup(messages,integer_at(files,1,i));
       if r>=0 {
-        next_file[i]=file_head[r];
-        file_head[r]=i+1;
+        next_file[i].row=file_head[r].row;
+        file_head[r].row=i+1;
       }
       i=i-1;
     }

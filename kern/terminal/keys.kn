@@ -54,6 +54,7 @@
   }
 
   proc key(code) {
+    undo_flush();
     if retry_gate>=2 { return retry_key(code); }
     if picking<0 { return 0; }
     notice=0;
@@ -130,6 +131,8 @@
       return scroll(active,0,leader);
     }
     if leader==1 {
+      if code==117 { return undo_apply(active,0); }
+      if code==121 { return undo_apply(active,1); }
       if code==113 && sending==1 && queue_controls(active)==1 {
         return inspect_queued(active,queue_index[active]);
       }
@@ -264,7 +267,7 @@
         if picking==4 { revision_input(pending_n); }
         if picking==7 { picked_input_bytes(pending_n); }
         if picking==9 { shelf_input(pending_n); }
-        if picking==0 { replace_text(active,pending_n); }
+        if picking==0 { replace_action(active,pending_n,1,marks[active],carets[active]); }
       } else {
         if needle_n+pending_n>len(needle) { notice=4; }
         else {

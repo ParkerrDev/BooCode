@@ -161,6 +161,7 @@
   }
 
 # @fork@
+# @reply@
 
   proc revision_save() {
     let r=matches[selection];
@@ -195,6 +196,10 @@
        blocked!=0 || rw_ack!=0 || filter_dirty!=0 || matches_n==0 || screen_w<40 ||
        screen_h<8 || screen_w!=revision_w || screen_h!=revision_h { return 0; }
     let code=packet[12];
+    if revision_mode==0 && code==16 {
+      reply_insert(matches[selection]);
+      return 1;
+    }
     if revision_mode==0 && (code==21 || code==25 || code==13) {
       revision_notice=0;
       revision_choose(code);
@@ -370,6 +375,9 @@
   }
 
   proc revision_help() {
+    if revision_notice==21 { return put(page_text,0,"Select a nonempty assistant message"); }
+    if revision_notice==22 { return put(page_text,0,"Reply too long for this draft"); }
+    if revision_notice==23 { return put(page_text,0,"Cannot verify message. ^R reload"); }
     if revision_notice>=8 { return fork_help(); }
     if revision_notice==1 { return put(page_text,0,"Text too long. Shorten before saving"); }
     if revision_notice==2 { return put(page_text,0,"Invalid text. Use UTF-8 without NUL"); }
@@ -378,8 +386,8 @@
     if revision_notice==5 { return put(page_text,0,"Enter a message before saving"); }
     if revision_notice==6 { return put(page_text,0,"Message unchanged"); }
     if revision_notice==7 { return put(page_text,0,"Not saved. Esc then ^R to reload. Check for changes or active sends"); }
-    if screen_w<44 && revision_mode==0 { return put(page_text,0,"Enter edit  ^U undo  ^Y redo  Esc back"); }
-    if revision_mode==0 { return put(page_text,0,"Enter edit   ^U undo   ^Y redo   Esc back"); }
+    if screen_w<66 && revision_mode==0 { return put(page_text,0,"Enter edit ^P Reply ^U undo ^Y redo"); }
+    if revision_mode==0 { return put(page_text,0,"Enter edit   ^P Reply   ^U undo   ^Y redo   ^R reload   Esc back"); }
     if revision_mode==1 { return put(page_text,0,"Enter save   ^R history   Esc cancel   ^J newline   ^U clear"); }
     if revision_mode==2 { return put(page_text,0,"← older   → newer   Esc back to edit"); }
     if revision_mode==3 { return put(page_text,0,"Enter confirm undo   Esc cancel"); }

@@ -9,7 +9,7 @@
       while fork_user>=0 && revision_role(fork_user)!=1 { fork_user=prior[fork_user]-1; }
       if fork_user<0 { revision_notice=11; return 0; }
     }
-    if file_head[fork_user]!=0 && arch_list(files,integer_at(messages,0,fork_user))<=0 {
+    if file_head[fork_user].row!=0 && arch_list(files,integer_at(messages,0,fork_user))<=0 {
       revision_notice=12; return 0;
     }
     fork_size=sizes[4];
