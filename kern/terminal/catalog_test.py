@@ -12,6 +12,8 @@ from time import perf_counter_ns
 import delivery_test as d
 from compare import DOWN, END, HERE, HOME, LEFT, ORACLE, PAGE_DOWN, PAGE_UP, QUIT, RIGHT, TAB, client
 from editor_test import BACK, BEGIN, CLEAR, END as FINISH, SHIFT_LEFT, editor, image, saved, terminal
+from forms.log import Delete, Put, record
+from forms.storage import decode
 from launch_test import ENTER, ESC, RELOAD, replace
 from providers_test import MENU, competing_writer, expect, no_tickets, setup_cli
 from pty_test import window
@@ -295,6 +297,109 @@ def acknowledgement(root):
     print("terminal catalog: writer excluded through acknowledgement, lost reply reopened once")
 
 
+def cached_files(root):
+    # The first 128 KiB agree in each pair. Keep size and mtime identical.
+    pad = [(i, f"prior {i} " + "z"*193) for i in range(1, 801)]
+    for where in ("table", "log"):
+        store, private = fixture(root, "changed-" + where, [])
+        path = store / ("prompts.ktb" if where == "table" else "log.ktl")
+        prefix = (store / "log.ktl").read_bytes()
+
+        def publish(word):
+            items = [*pad, (801, word)]
+            if where == "table":
+                replace(store, "prompts", items)
+            else:
+                earlier = record([Put("prompts", 1, row) for row in pad])
+                path.write_bytes(prefix + earlier + record([Put("prompts", 1, items[-1])]))
+
+        publish("violet")
+        old = path.read_bytes()
+        state = path.stat()
+        with editor(private, store) as send:
+            send(b"stay")
+            before = image(private, store).read_bytes()
+            expected = send(PROMPTS)
+            assert "violet" in visible(expected)
+            for _ in range(3):
+                assert send(RELOAD) == expected
+            publish("orange")
+            os.utime(path, ns=(state.st_atime_ns, state.st_mtime_ns))
+            now = path.read_bytes()
+            assert len(now) == len(old) > MAXIMUM and now[:MAXIMUM] == old[:MAXIMUM] and now != old
+            assert "Prompt changed" in visible(send(ENTER))
+            assert image(private, store).read_bytes() == before
+            assert "orange" in visible(send(RELOAD))
+            assert "appended" in visible(send(ENTER))
+            assert saved(private, store)[62][-1] == "stayorange"
+            send(PROMPTS)
+            # Exercise both a shorter image and an extension at a frame boundary.
+            if where == "table":
+                replace(store, "prompts", [])
+            else:
+                path.write_bytes(prefix)
+            assert "No saved prompts" in visible(send(RELOAD))
+            publish("returned")
+            assert "returned" in visible(send(RELOAD))
+        competing_writer(store, False)
+    print("terminal catalog: multi-block table and log changes, identical size and mtime, truncation and growth")
+
+
+def replay(root):
+    store, private = fixture(root, "replay", [(1, "base")])
+    log = store / "log.ktl"
+    with editor(private, store) as send:
+        assert "base" in visible(send(PROMPTS))
+        # Even a matching prefix is insufficient when a writer appended a frame.
+        with log.open("ab") as sink:
+            sink.write(record([Delete("prompts", (1,)), Put("prompts", 1, (3, "incoming"))]))
+        assert "Prompt changed" in visible(send(ENTER))
+        fresh = send(RELOAD)
+        assert "incoming" in visible(fresh) and "base" not in visible(fresh)
+        d.command(store, "compact")
+        assert send(RELOAD) == fresh
+        send(ESC)
+        send(None)
+        send(RELOAD)
+        assert send(PROMPTS) == fresh
+        with log.open("ab") as sink:
+            sink.write(record([Put("prompts", 1, (4, "torn"))])[:-1])
+        assert send(RELOAD) == fresh
+        send(ENTER)
+        assert saved(private, store)[62][-1] == "incoming"
+    print("terminal catalog: appended changes, compaction, ordinary workspace reload and torn tail")
+
+
+def isolation(root):
+    store, private = fixture(root, "independent", [(2, "present")])
+    with editor(private, store) as send:
+        send(b"unsent")
+        before = image(private, store).read_bytes()
+        expected = send(PROMPTS)
+        rows = decode((store / "threads.ktb").read_bytes()).rows
+        replace(store, "threads", [(*r[:4], "Codex", *r[5:]) if r[0] == 62 else r for r in rows])
+        assert send(RELOAD) == expected
+        send(ESC)
+        assert "Codex  /  62" in visible(send(None))
+        assert image(private, store).read_bytes() == before
+    for name in ("prompts.ktb", "sync-id"):
+        path = store / name
+        old = path.read_bytes()
+        with terminal.launch(private, "1", [store]) as task:
+            task.stdin.write(pack("<III", 90, 14, 1) + PROMPTS)
+            task.stdin.flush()
+            size, _ = unpack("<II", task.stdout.read(8))
+            assert b"Saved prompts" in task.stdout.read(size)
+            path.write_bytes(old[:-1] + bytes([old[-1] ^ 4]))
+            task.stdin.write(pack("<III", 90, 14, 1) + ENTER)
+            task.stdin.flush()
+            assert task.wait(timeout=4) != 0 and not task.stdout.read()
+        path.write_bytes(old)
+        assert image(private, store).read_bytes() == before
+        competing_writer(store, False)
+    print("terminal catalog: unrelated thread changes refreshed, bad checksum and workspace replacement refused")
+
+
 def measure(root):
     for count in (50, 5000):
         store, private = fixture(root, "measure-" + str(count),
@@ -317,17 +422,54 @@ def measure(root):
               *(f"{median(samples)/1e6:.3f}" for samples in zip(*timings[3:])))
 
 
+def paired(root, previous):
+    current = terminal.TASK
+    for count in (50, 5000):
+        store, private = fixture(root, "pairs-" + str(count),
+                                 [(i, f"saved item {i} " + "x" * 180) for i in range(1, count+1)])
+        times = {previous: [], current: []}
+        for i in range(23):
+            frames = []
+            for exe in ((previous, current) if i % 2 == 0 else (current, previous)):
+                terminal.TASK = exe
+                with editor(private, store) as send:
+                    send()
+                    start = perf_counter_ns()
+                    opened = send(PROMPTS)
+                    cold = perf_counter_ns()-start
+                    send(ESC)
+                    send(None)
+                    start = perf_counter_ns()
+                    reopened = send(PROMPTS)
+                    warm = perf_counter_ns()-start
+                    assert opened == reopened and f"1 of {min(count, 500)} " in visible(opened)
+                    frames.append(opened)
+                    if i >= 3:
+                        times[exe].append((cold, warm))
+            assert frames[0] == frames[1]
+        for exe, samples in times.items():
+            print(count, "prompts,", "previous" if exe == previous else "current",
+                  "median ms for 20 first opens and reopens",
+                  *(f"{median(part)/1e6:.3f}" for part in zip(*samples)))
+    terminal.TASK = current
+
+
 def main(root):
     d.BIN = root / ".build"
     terminal.TASK = d.BIN / "terminal"
     root = root / "catalog-cases"
     root.mkdir()
+    if len(sys.argv) == 4 and sys.argv[2] == "--measure-reopens":
+        return paired(root, Path(sys.argv[3]).absolute())
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
     setup_cli(root)
     captures(root)
     browse(root)
     stale(root)
+    cached_files(root)
+    replay(root)
+    isolation(root)
     boundaries(root)
     sessions(root)
     submission(root)

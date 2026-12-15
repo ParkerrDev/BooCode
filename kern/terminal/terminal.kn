@@ -69,6 +69,13 @@ task {
   var reviewed_target;
   var slot_changed;
   var catalog_rows;
+  var catalog_log;
+  var catalog_end;
+  var catalog_columns;
+  var catalog_cells;
+  var catalog_tables;
+  var catalog_ops;
+  var catalog_values;
   var catalog_w;
   var catalog_h;
   var catalog_error;

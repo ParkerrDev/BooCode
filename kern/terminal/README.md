@@ -115,6 +115,41 @@ pipe traffic and Python decoding. Opening reloads the workspace. A
 subsequent query searches its snapshot. These timings cannot establish
 an end-to-end comparison between the two terminals.
 
+### Reopening a catalog
+
+The first open reads and validates the transaction log and prompts
+table before the other workspace tables. Reopening, reloading or
+appending can reuse those decoded rows. Under the shared workspace lock
+the reader checks the workspace identity and compares the entire log
+and table with the bytes it decoded, including both file ends. It reads
+in 128 KiB blocks using the existing search buffer. No additional copy
+of the catalog is retained. A difference in either file triggers full
+validation and replay. A snapshot outside the catalog drops the cache.
+
+Other tables still refresh on each open. Enter rechecks the selected
+ID and body and keeps the lock until the private editor acknowledges
+the save. Writers must follow the store locking protocol. A program
+that edits files in place during a read can violate that protocol.
+
+To compare first opens and reopens with the uncached terminal, use
+the same compiler for both builds and an empty benchmark directory.
+
+```sh
+bench=$(mktemp -d /var/tmp/p3-reopens.XXXXXXXX)
+mkdir "$bench/prior"
+git archive 1a2b94b kern | tar -xf - -C "$bench/prior"
+bin/guard python3 -B "$bench/prior/kern/terminal/build.py" "$bench/prior/.build/terminal"
+bin/guard python3 -B kern/terminal/build.py "$bench/.build/terminal"
+bin/guard python3 -B kern/terminal/catalog_test.py "$bench" --measure-reopens "$bench/prior/.build/terminal"
+```
+
+The two builds alternate order on each pair. Each fresh terminal opens
+the same catalog twice and every rendered frame must agree. The
+measurement includes the request, workspace reads and frame decoding.
+It excludes startup, process shutdown and terminal painting. A first
+open has no decoded catalog yet. The filesystem may already have the
+bytes cached.
+
 ## Change providers
 
 Open an editor with `--edit`. Press Ctrl+B then p, or choose **Providers**
