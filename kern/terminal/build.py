@@ -106,10 +106,10 @@ def program():
     project = runpy.run_path(str(HERE.parent / "projects/build.py"))
     components = {
         "format_fields": section(store, "  buf format_names[", "  buf head[16]"),
-        "opening": project["format_source"]() + section(store, "  proc attachment_index(", "  proc threads_table("),
+        "opening": project["format_source"]() + section(store, "  proc attachment_base(", "  proc threads_table("),
         "identity": (
             exclusive
-            + section(store, "  proc stage(m)", "  proc check_log_tail()").replace("prefix", "temp_prefix")
+            + section(store, "  proc stage(m)", "  proc install_blob(").replace("prefix", "temp_prefix")
             + section(store, "  proc random_id()", "  # Use the same 16 big-endian bytes")
             + "  proc workspace_identity(n,start) {\n" + body + "    return 0;\n  }\n"
         ),
@@ -125,7 +125,7 @@ def program():
         "readers": (
             read
             + lock
-            + section(store, "  proc cell(", "  proc attachment_index(")
+            + section(store, "  proc cell(", "  proc attachment_base(")
             + section(store, "  proc threads_table(", "  proc projects_table()")
             + section(store, "  proc messages_table()", "  # Compaction only replaces")
             + section(store, "  proc ieq(", "  proc threads_cmd()")

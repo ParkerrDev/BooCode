@@ -314,10 +314,10 @@ def instrument(work, source=None):
     # original command, file descriptors, lock and durable writes run as usual.
     if source is None:
         source = (HERE / "store.kn").read_text()
-    start = source.index("  proc install(")
+    start = source.index("  proc publish_stage(")
     end = source.index("  proc compact_cmd(")
     lines = source[start:end].splitlines(keepends=True)
-    steps = ("write(fd,", "try sync(fd)", "try rename(", "try sync(directory)")
+    steps = ("try sync(fd)", "try rename(", "try sync(directory)", "write(fd,", "blob_output(fd,")
     matches = [i for i, line in enumerate(lines) if line.strip().startswith(steps)]
     assert len(matches) == len(steps)
     for i, step in zip(matches, steps, strict=True):
@@ -376,6 +376,136 @@ def interrupted(work, tool):
             if step % 4 < 2:
                 assert staged.read_bytes() == saved
     print(f"recovery: {total} interrupted table and log replacements passed")
+
+
+def attachment_rows(contents):
+    return tuple((i, 1, f"file{i}", f"{i}.bin", "application/octet-stream", len(data or b""), data)
+                 for i, data in enumerate(contents, start=1))
+
+
+def binary_history(work):
+    # The first and second log literals match a later and an earlier
+    # image literal respectively. Another file loses its first reference.
+    root = fixture(work, "binary-input", None)
+    original = snapshot(root)
+    page = bytes(range(256)) * 256
+    big = page * 16 + b"tail"
+    small = page[:-1]
+    files = (None, small, big, big, None, b"x", b"", b"", None, b"\0\xff")
+    name = "attachments"
+    base = Table(decode(original[name]).columns, attachment_rows(files))
+    original[name] = encode(base)
+    new = attachment_rows((small, small, big, big, big, small[:-1]+b"y",
+                           b"", None, None, b"\0\xff", b"\0\xff"))
+    changes = [Put("prompts", 1, (1, "before")), Delete(name, (3,)),
+               *(Put(name, 1, new[i]) for i in (0, 4, 5, 7, 10)),
+               Put("disabled", 1, (1, "after"))]
+    tables_in = {key: decode(original[key]) for key in ("prompts", name, "disabled")}
+    result = apply(tables_in, [changes], dict.fromkeys(tables_in, 1))
+    final = original | {key: encode(value) for key, value in result.items()}
+    return original, MAGIC + record(changes), final
+
+
+def binary_interruptions(work):
+    original, log, final = binary_history(work)
+    source = (HERE / "store.kn").read_text()
+    mark = "    blob_written=blob_written+blob_end;"
+    assert source.count(mark) == 1
+    # Stop after the first 64 KiB while the new image is still incomplete.
+    probe = source.replace(mark, """    if blob_written==0 {
+      write(1,head,0,put(head,0,"."));
+      if read(0,head,0,1)!=1 { fail("missing test acknowledgement"); }
+    }
+""" + mark)
+    tool = instrument(work, probe)
+    for step in range(17):
+        with tempfile.TemporaryDirectory(dir=work) as folder:
+            store = fixture(Path(folder), "restart", log)
+            path = store / "attachments.ktb"
+            path.write_bytes(original["attachments"])
+            with process(tool, store, "compact") as child:
+                pause(child, step)
+                child.kill()
+                assert child.wait(timeout=10) == -signal.SIGKILL
+            expected = original.copy()
+            for key, at in (("prompts", 2), ("attachments", 7), ("disabled", 11)):
+                if step >= at:
+                    expected[key] = final[key]
+            assert snapshot(store) == expected, step
+            assert image(store) == (log if step < 15 else MAGIC), step
+            staged = store / ".compact.0"
+            leftover = staged.read_bytes() if staged.exists() else None
+            if step == 4:
+                assert leftover == final["attachments"][:65536]
+            if step in (5, 6):
+                assert leftover == final["attachments"]
+            compact(store)
+            assert snapshot(store) == final and image(store) == MAGIC, step
+            if leftover is not None:
+                assert staged.read_bytes() == leftover
+    # Simulate a writer ignoring the workspace lock and mutating the
+    # pinned input in place after the first output page. The source
+    # needs repair, but the compactor must never publish its own copy.
+    store = fixture(work, "interference", log)
+    path = store / "attachments.ktb"
+    raw = original["attachments"]
+    path.write_bytes(raw)
+    with process(tool, store, "compact") as child:
+        pause(child, 4)
+        offset = raw.index(b"tail", 1 << 20)
+        altered = raw[:offset] + b"T" + raw[offset+1:]
+        with path.open("r+b") as stream:
+            stream.seek(offset)
+            stream.write(b"T")
+        output, error = child.communicate(b"+", timeout=10)
+        assert (child.returncode, output, error) == (2, b"", b"store: attachment changed\n"), error
+    assert path.read_bytes() == altered and image(store) == log
+    path.write_bytes(raw)
+    compact(store)
+    assert snapshot(store) == final and image(store) == MAGIC
+    print("recovery: 17 interrupted binary writes and replacements plus a changed source during publication")
+
+
+def binary_variants(work):
+    store = fixture(work, "binary-cases", None)
+    path = store / "attachments.ktb"
+    log = store / "log.ktl"
+    keys = {"attachments": 1}
+    columns = decode(path.read_bytes()).columns
+    edge = bytes(range(256)) * 4096
+    values = (None, b"", b"\x00", b"a"*63, b"b"*64, b"c"*8191, b"d"*8192,
+              edge[:65535], edge[:65536], edge[:65537], edge+b"e")
+    count = 0
+    for initial in ((), (None,)*11, values[:-1], values):
+        base = Table(columns, attachment_rows(initial))
+        for new in ((), (None,)*11, values, values[::-1], (*values[:9], b"", b"x")):
+            change = [Put("attachments", 1, row) for row in attachment_rows(new)]
+            change.extend(Delete("attachments", (i+1,)) for i in range(len(new), len(initial)))
+            if not change:
+                continue
+            path.write_bytes(encode(base))
+            frame = MAGIC + record(change)
+            expected = apply({"attachments": base}, [change], keys)["attachments"]
+            for _ in range(2):
+                log.write_bytes(frame)
+                compact(store)
+                assert path.read_bytes() == encode(expected) and image(store) == MAGIC
+                count += 1
+    with tempfile.TemporaryDirectory(dir=work) as case:
+        original, frame, final = binary_history(Path(case))
+    log.write_bytes(frame)
+    broken = bytearray(original["attachments"])
+    broken[-5] ^= 1
+    path.write_bytes(broken)
+    refused(store, b"checksum")
+    path.write_bytes(original["attachments"])
+    log.write_bytes(frame + record([Put("reply_context", 1, (2, -1, 0))]))
+    refused(store, b"invalid stored value")
+    assert not list(store.glob(".compact.*"))
+    log.write_bytes(frame)
+    compact(store)
+    assert snapshot(store) == final
+    print(f"recovery: {count} binary compactions across size boundaries, empty and null columns, duplicate replay and two refusals")
 
 
 def resume_write(work, tool):
@@ -452,4 +582,6 @@ if __name__ == "__main__":
         interrupted(work, tool)
         resume_write(work, tool)
         concurrent(work, tool)
+        binary_variants(work)
+        binary_interruptions(work)
     print("recovery: damage, unsupported changes, stale files and concurrent access passed")

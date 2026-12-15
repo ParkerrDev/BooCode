@@ -2,6 +2,7 @@
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
+import filecmp
 import runpy
 import sqlite3
 import subprocess
@@ -93,6 +94,35 @@ def delivery(store, address, peer):
     refused(launch_store(store, launch), b"already decided")
 
 
+def changed_file(work, importer):
+    # Compact the existing history after a single three-byte replacement.
+    # Ask the Rust importer for an independent image even when the Python
+    # table reader cannot fit it. Keep all ten other literals intact.
+    db_path = work / "payloads.db"
+    with closing(sqlite3.connect(db_path)) as db:
+        db.execute("UPDATE sample_attachments SET bytes=3, content=? WHERE id=1001", (b"new",))
+        row = db.execute("SELECT * FROM sample_attachments WHERE id=1001").fetchone()
+        db.commit()
+    changed = work / "changed"
+    success(subprocess.run([importer, db_path, changed], capture_output=True, timeout=90))
+    expected = changed / "sample_attachments.ktb"
+    return record([Put("attachments", 1, row)]), expected
+
+
+def compact_changed(work, importer, store):
+    frame, expected = changed_file(work, importer)
+    assert expected.stat().st_size > 160 << 20
+    path = store / "attachments.ktb"
+    for _ in range(2):
+        with (store / "log.ktl").open("ab") as log:
+            log.write(frame)
+        success(run(store, "compact"))
+        assert image(store) == MAGIC and filecmp.cmp(path, expected, shallow=False)
+        assert success(run(store, "check-links")) == b"ok\n"
+        assert b"final" in success(run(store, "messages", "61"))
+    print("attachments: changed image over 160 MiB matched fresh Rust import before and after duplicate replay")
+
+
 def capacity(work, importer, binary):
     store, address, peer, _ = populate(work, importer, 16 << 20)
     path = store / "attachments.ktb"
@@ -116,6 +146,7 @@ def capacity(work, importer, binary):
     assert digest(path) == original and image(store) == MAGIC
     assert b"final" in success(run(store, "messages", "61"))
     print("attachments: 176 MiB imported, terminal and desktop, send, settlement, recovery and compaction")
+    compact_changed(work, importer, store)
 
 
 def sealed(body):

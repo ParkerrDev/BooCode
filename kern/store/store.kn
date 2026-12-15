@@ -345,6 +345,10 @@ task(1) {
   words table_op[64];
   words image_start[64];
   words image_size[64];
+  var blob_target;
+  var blob_header;
+  var blob_total;
+  var blob_written;
   var prepared_threads;
   var recognized;
   var extra_bytes;
@@ -1830,12 +1834,12 @@ task(1) {
     return t;
   }
 
-  proc attachment_index(n,retain) {
+  proc attachment_base(retain) {
     if retain!=0 && blob_pin>0 { close(blob_pin-1); blob_pin=0; }
     let length=put(path,dir_n,"/attachments.ktb");
     try meta(path,length,0,blob_info) else { fail("ktb: cannot open a table file"); }
     let size=blob_info[4];
-    if size<1048576 && size<len(arena)-arena_used { return side(n); }
+    if size<1048576 && size<len(arena)-arena_used { return load(length); }
     if size<13 || size>4294967295 || bit(blob_info[0],61440)!=32768 {
       fail("ktb: invalid attachment table size");
     }
@@ -1844,36 +1848,32 @@ task(1) {
     let issue=format_layout(66,7,put(format_names,0,"IITTTIB id message source name mime bytes content"));
     close(header);
     if issue!=0 { fail("ktb: invalid attachment layout"); }
-    if format_page[format_used-1]==0 { return side(n); }
+    if format_page[format_used-1]==0 { return load(length); }
     let blob_prefix_n=size-format_left-(format_end-format_used);
     blob_size=size-4;
     let t=blob_table(length,blob_prefix_n);
     if retain!=0 { blob_pin=blob_fd+1; } else { close(blob_fd); }
-    return apply_image(t,n,1,1);
+    return t;
+  }
+
+  proc attachment_index(n,retain) {
+    return apply_image(attachment_base(retain),n,1,1);
   }
 
   # A pinned descriptor follows the snapshot through a compaction
   # rename. Never follow a changed path to fetch a selected file.
-  proc attachment_fetch(a) {
-    if cl[a]<0 || cv[a]>=0 { return 0; }
-    if blob_pin==0 || cl[a]>16777216 || cl[a]>len(arena)-arena_used {
-      fail("store: cannot load the selected attachment");
-    }
-    let handle=0-cv[a];
-    let off=bit(handle,4294967295);
+  proc blob_position(offset) {
+    if blob_pin==0 { fail("store: attachment file unavailable"); }
     let fd=blob_pin-1;
-    try let at=seek(fd,off,0) else { fail("store: attachment position unavailable"); }
-    if at!=off { fail("store: attachment position changed"); }
-    let start=arena_used;
-    let end=start+cl[a];
+    try let at=seek(fd,offset,0) else { fail("store: attachment position unavailable"); }
+    if at!=offset { fail("store: attachment position changed"); }
+    return fd;
+  }
+
+  proc blob_memory_stamp(start,n) {
+    let end=start+n;
     var j=start;
-    while j<end {
-      let got=read(fd,arena,j,end-j);
-      if got==0 { fail("store: attachment truncated"); }
-      j=j+got;
-    }
     var h=14695981039346656037u;
-    j=start;
     while j+8<=end {
       h=wrap_mul(bxor(h,load64(arena,j)),1099511628211u);
       j=j+8;
@@ -1882,7 +1882,26 @@ task(1) {
       h=wrap_mul(bxor(h,u64(arena[j])),1099511628211u);
       j=j+1;
     }
-    if i64(shr(h,33))!=shr(handle,32) { fail("store: attachment changed"); }
+    return i64(shr(h,33));
+  }
+
+  proc attachment_fetch(a) {
+    if cl[a]<0 || cv[a]>=0 { return 0; }
+    if blob_pin==0 || cl[a]>16777216 || cl[a]>len(arena)-arena_used {
+      fail("store: cannot load the selected attachment");
+    }
+    let handle=0-cv[a];
+    let off=bit(handle,4294967295);
+    let fd=blob_position(off);
+    let start=arena_used;
+    let end=start+cl[a];
+    var j=start;
+    while j<end {
+      let got=read(fd,arena,j,end-j);
+      if got==0 { fail("store: attachment truncated"); }
+      j=j+got;
+    }
+    if blob_memory_stamp(start,cl[a])!=shr(handle,32) { fail("store: attachment changed"); }
     cv[a]=start;
     arena_used=end;
     return 0;
@@ -2116,6 +2135,206 @@ task(1) {
     return id;
   }
 
+  # Plan the binary dictionary before the first replacement. Existing
+  # literals were checked for uniqueness while reading the pinned image.
+  # A log value can match either kind of literal, including an empty one.
+  proc blob_compare_log(handle,off,n) {
+    if n==0 { return 1; }
+    let start=bit(0-handle,4294967295);
+    let fd=blob_position(start);
+    var i=0;
+    while i<n {
+      var take=n-i;
+      if take>len(blob_a) { take=len(blob_a); }
+      let got=read(fd,blob_a,0,take);
+      if got==0 { fail("store: attachment truncated"); }
+      if cmpbytes(blob_a,0,arena,off+i,got)!=0 { return 0; }
+      i=i+got;
+    }
+    return 1;
+  }
+
+  proc blob_equal(a,b,n) {
+    if a==b { return 1; }
+    if a<0 && b<0 { return 0; }
+    if a<0 { return blob_compare_log(a,b,n); }
+    if b<0 { return blob_compare_log(b,a,n); }
+    if cmpbytes(arena,a,arena,b,n)==0 { return 1; }
+    return 0;
+  }
+
+  # Store only the canonical varints after the header. Each even token
+  # schedules one literal from the corresponding row at publication.
+  proc blob_plan_tokens(first,rows,present) {
+    var size=16;
+    while size<2*present { size=size*2; }
+    if size>len(hash_head) || present>len(dict_off) { fail("ktb: column exceeds reader capacity"); }
+    var i=0;
+    while i<size { hash_head[i]=0; i=i+1; }
+    var known=0;
+    var bytes_=0;
+    var a=first;
+    while a<first+rows {
+      let n=cl[a];
+      if n>=0 {
+        let off=cv[a];
+        var stamp=0;
+        if off<0 { stamp=shr(0-off,32); }
+        else { stamp=blob_memory_stamp(off,n); }
+        let bucket=bit(stamp+n,size-1);
+        var e=hash_head[bucket]-1;
+        while e>=0 && (dict_len[e]!=n || blob_equal(dict_off[e],off,n)==0) {
+          e=dict_next[e]-1;
+        }
+        if e>=0 { tx_var(u64(2*e+1)); }
+        else {
+          dict_off[known]=off;
+          dict_len[known]=n;
+          dict_next[known]=hash_head[bucket];
+          hash_head[bucket]=known+1;
+          known=known+1;
+          tx_var(u64(2*n));
+          bytes_=bytes_+n;
+        }
+      }
+      a=a+1;
+    }
+    return bytes_;
+  }
+
+  proc blob_plan(t) {
+    let start=arena_used;
+    let rows=tab_rows[t];
+    arena_used=put(arena,start,"KTB1");
+    tx_byte(7);
+    tx_var(u64(rows));
+    var c=0;
+    while c<6 { encode_column(tab_first[t]+c,rows); c=c+1; }
+    tx_byte(7);
+    arena_used=put(arena,arena_used,"content");
+    let first=col_cells[tab_first[t]+6];
+    var present=0;
+    var i=0;
+    while i<rows {
+      if cl[first+i]>=0 { present=present+1; }
+      i=i+1;
+    }
+    if present==0 { tx_byte(0); }
+    else {
+      if present==rows { tx_byte(6); }
+      else {
+        tx_byte(134);
+        i=0;
+        while i<rows {
+          if i%8==0 { tx_byte(0); }
+          if cl[first+i]>=0 { arena[arena_used-1]=arena[arena_used-1]+shl(1,i%8); }
+          i=i+1;
+        }
+      }
+    }
+    blob_header=arena_used-start;
+    let bytes_=blob_plan_tokens(first,rows,present);
+    blob_total=arena_used-start+bytes_+4;
+    if blob_total>4294967295 { fail("store: attachment image too large"); }
+    blob_target=t+1;
+    # Reserve a full read if the next image is small or all null.
+    if present==0 || blob_total<1048576 { return blob_total; }
+    return blob_header;
+  }
+
+  proc blob_flush(fd) {
+    if blob_end==0 { return 0; }
+    blob_update(0,blob_end);
+    write(fd,blob_page,0,blob_end);
+    blob_written=blob_written+blob_end;
+    blob_end=0;
+    return 0;
+  }
+
+  proc blob_emit(fd,off,n) {
+    var i=0;
+    while i<n {
+      if blob_end==len(blob_page) { blob_flush(fd); }
+      var take=n-i;
+      if take>len(blob_page)-blob_end { take=len(blob_page)-blob_end; }
+      copybytes(blob_page,blob_end,arena,off+i,take);
+      blob_end=blob_end+take;
+      i=i+take;
+    }
+    return 0;
+  }
+
+  # The input descriptor pins the file whose literals passed the CRC
+  # and dictionary checks. Check each fingerprint again as we copy.
+  proc blob_copy(fd,handle,n) {
+    let offset=bit(handle,4294967295);
+    let source=blob_position(offset);
+    var h=14695981039346656037u;
+    var left_=n;
+    while left_>0 {
+      var take=left_;
+      if take>len(blob_a) { take=len(blob_a); }
+      var got=0;
+      while got<take {
+        let more=read(source,blob_a,got,take-got);
+        if more==0 { fail("store: attachment truncated"); }
+        got=got+more;
+      }
+      var j=0;
+      while j+8<=take {
+        h=wrap_mul(bxor(h,load64(blob_a,j)),1099511628211u);
+        j=j+8;
+      }
+      while j<take {
+        h=wrap_mul(bxor(h,u64(blob_a[j])),1099511628211u);
+        j=j+1;
+      }
+      j=0;
+      while j<take {
+        if blob_end==len(blob_page) { blob_flush(fd); }
+        var part=take-j;
+        if part>len(blob_page)-blob_end { part=len(blob_page)-blob_end; }
+        copybytes(blob_page,blob_end,blob_a,j,part);
+        blob_end=blob_end+part;
+        j=j+part;
+      }
+      left_=left_-take;
+    }
+    if i64(shr(h,33))!=shr(handle,32) { fail("store: attachment changed"); }
+    return 0;
+  }
+
+  proc blob_output(fd,t) {
+    blob_slices();
+    blob_crc=4294967295u;
+    blob_end=0;
+    blob_written=0;
+    let start=image_start[t];
+    blob_emit(fd,start,blob_header);
+    var p=start+blob_header;
+    let first=col_cells[tab_first[t]+6];
+    var a=first;
+    while a<first+tab_rows[t] {
+      if cl[a]>=0 {
+        let token=p;
+        while arena[p]>=128 { p=p+1; }
+        p=p+1;
+        blob_emit(fd,token,p-token);
+        if bit(arena[token],1)==0 {
+          if cv[a]<0 { blob_copy(fd,0-cv[a],cl[a]); }
+          else { blob_emit(fd,cv[a],cl[a]); }
+        }
+      }
+      a=a+1;
+    }
+    blob_flush(fd);
+    if p!=start+image_size[t] || blob_written+4!=blob_total { fail("store: invalid attachment plan"); }
+    store32(blob_page,0,i64(bxor(blob_crc,4294967295u)));
+    write(fd,blob_page,0,4);
+    if blob_pin>0 { close(blob_pin-1); blob_pin=0; }
+    return 0;
+  }
+
   # Prepare every image before publishing any of them. Reserve enough
   # capacity to replay the same log over any prefix of replacements.
   proc prepare_typed(nn,columns,integers,nullable,blobs) {
@@ -2134,7 +2353,10 @@ task(1) {
     let n=table_path(first);
     if regular(n)==0 { fail("store: missing compaction table"); }
     let before=arena_used;
-    let t=typed_layout(load(n),columns,integers,blobs);
+    var base=0;
+    if blobs!=0 { base=attachment_base(1); }
+    else { base=load(n); }
+    let t=typed_layout(base,columns,integers,blobs);
     let size=arena_used-before;
     let rows=tab_rows[t];
     var c=0;
@@ -2184,10 +2406,16 @@ task(1) {
       check_panes(t,threads);
     }
     table_op[t]=first;
-    let start=encode_table(t);
+    let start=arena_used;
+    var needed=0;
+    if blobs!=0 { needed=blob_plan(t); }
+    else {
+      let encoded=encode_table(t);
+      needed=arena_used-encoded;
+    }
     image_start[t]=start;
     image_size[t]=arena_used-start;
-    if image_size[t]>size { extra_bytes=extra_bytes+image_size[t]-size; }
+    if needed>size { extra_bytes=extra_bytes+needed-size; }
     if tab_rows[t]>rows { extra_cells=extra_cells+2*(tab_rows[t]-rows)*tab_width[t]; }
     return 0;
   }
@@ -2336,7 +2564,7 @@ task(1) {
     return fd;
   }
 
-  proc install(directory,n,start,size) {
+  proc open_stage() {
     copybytes(staging,0,path,0,dir_n);
     let prefix=put(staging,dir_n,"/.compact.");
     var i=0;
@@ -2348,12 +2576,29 @@ task(1) {
       m=putnum(staging,prefix,i);
       fd=stage(m);
     }
-    write(fd,arena,start,size);
+    staging[m]=0;
+    return fd;
+  }
+
+  proc publish_stage(fd,directory,n) {
+    let m=findbyte(staging,0,len(staging),0);
     try sync(fd) else { fail("store: cannot sync replacement"); }
     try close(fd) else { fail("store: cannot close replacement"); }
     try rename(staging,m,path,n) else { fail("store: cannot install replacement"); }
     try sync(directory) else { fail("store: cannot sync replacement directory"); }
     return 0;
+  }
+
+  proc install(directory,n,start,size) {
+    let fd=open_stage();
+    write(fd,arena,start,size);
+    return publish_stage(fd,directory,n);
+  }
+
+  proc install_blob(directory,n,t) {
+    let fd=open_stage();
+    blob_output(fd,t);
+    return publish_stage(fd,directory,n);
   }
 
   proc check_log_tail() {
@@ -2382,7 +2627,11 @@ task(1) {
     prepare_images();
     var t=0;
     while t<tabs_used {
-      if image_size[t]>0 { install(directory,table_path(table_op[t]),image_start[t],image_size[t]); }
+      if blob_target==t+1 {
+        install_blob(directory,table_path(table_op[t]),t);
+      } else {
+        if image_size[t]>0 { install(directory,table_path(table_op[t]),image_start[t],image_size[t]); }
+      }
       t=t+1;
     }
     let end=put(arena,0,"KTL1");

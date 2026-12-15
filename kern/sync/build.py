@@ -56,7 +56,7 @@ def source():
         line, = re.findall(rf"^  (?:words|var|buf) {name}\b.*;$", store, re.M)
         globals_.append(line)
     names = f"""read_up_to slurp format_bucket format_lookup format_frames log_load lock_exclusive publish_frame lock_shared
-        stage install flush room emit emit_int hex random_id random_hex {VALUE_READERS} keyed_table side projects_table column_kind typed_layout
+        stage open_stage publish_stage install flush room emit emit_int hex random_id random_hex {VALUE_READERS} keyed_table side projects_table column_kind typed_layout
         layout integer_at draft_key draft_find draft_index same_text check_log_tail
         char_size whitespace trimmed_start number_arg validate_prompt draft_put draft_commit
         incident_write_rotate incident_write_mix incident_write_digest"""

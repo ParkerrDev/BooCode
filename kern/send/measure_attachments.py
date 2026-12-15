@@ -3,12 +3,13 @@ from hashlib import sha256
 from pathlib import Path
 from struct import pack
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-from attachment_test import ROOT, populate
+from attachment_test import MAGIC, ROOT, changed_file, digest, populate
 from measure_format import order
 
 
@@ -50,6 +51,31 @@ def compare(work, earlier, importer, label, size, starts):
                 print(i-3, first, *data[0][0], *data[1][0], flush=True)
         print("}")
     assert (store / "log.ktl").read_bytes() == before
+
+
+def compact_pair(work, earlier, importer, label, size, starts):
+    store, _, _, _ = populate(work, importer, size)
+    path = store / "attachments.ktb"
+    backup = work / "original.ktb"
+    path.rename(backup)
+    log = store / "log.ktl"
+    assert log.read_bytes() == MAGIC
+    frame, expected = changed_file(work, importer)
+    checksum = digest(expected)
+    assert checksum != digest(backup)
+    print(f"table {label}_compact {{")
+    print("sample first_build earlier_ns earlier_cpu_ns earlier_peak_kib current_ns current_cpu_ns current_peak_kib")
+    for i, first in enumerate(starts):
+        data = {}
+        for side in (first, 1 - first):
+            shutil.copyfile(backup, path)
+            log.write_bytes(MAGIC + frame)
+            program = (earlier, ROOT)[side] / "store"
+            data[side], answer = timed([str(program), str(store), "compact"], b"")
+            assert not answer and log.read_bytes() == MAGIC and digest(path) == checksum
+        if i >= 4:
+            print(i-3, first, *data[0], *data[1], flush=True)
+    print("}")
 
 
 def resident_frame(process, key):
@@ -114,6 +140,12 @@ def main():
     print("}")
     if sys.argv[5:] == ["--resident"]:
         return resident(earlier, Path(sys.argv[3]).resolve())
+    if sys.argv[5:] == ["--compact"]:
+        starts = order(True)
+        for label, size in (("small", 4096), ("medium", 256 << 10), ("large", 2 << 20)):
+            with tempfile.TemporaryDirectory() as work:
+                compact_pair(Path(work), earlier, Path(sys.argv[3]).resolve(), label, size, starts)
+        return
     assert len(sys.argv) == 5
     starts = order(True)
     for label, size in (("small", 4096), ("medium", 2 << 20), ("large", 12 << 20)):

@@ -303,10 +303,9 @@ Writers must honor the workspace lock and replace complete images.
 The short fingerprint checks consistency. It cannot authenticate data.
 
 Metadata, the log and pending transactions still need to fit in memory.
-The 16 MiB selection and transaction limits still apply. Raw dumps and
-compaction of a changed attachment table still use full images. A
-successful send does not imply that a large file history can be copied
-into one transaction.
+The 16 MiB selection and transaction limits still apply. Raw dumps
+still use full images. A successful send does not imply that a large
+file history can be copied into one transaction.
 
 The [large file tests](../send/attachment_test.py) run in
 `bin/guard kern/send/check --rust`. The
@@ -330,6 +329,49 @@ for run in 1 2; do
   bin/guard "${driver[@]}" > "$work/attachment-$run.kn"
 done
 bin/guard "${driver[@]}" --resident > "$work/resident.kn"
+```
+
+#### Compacting changed attachments
+
+The compactor reads the same verified image, applies every log change
+and prepares the new metadata, presence bitmap and dictionary tokens
+in memory. It assigns literal numbers in final row order. Removing
+the first reference to a file can turn a later reference into a new
+literal. Two distinct positions in the validated input already name
+distinct values. For bytes in the log, matching lengths and hash
+buckets lead to an exact comparison with the earlier file or log value.
+
+Before replacing any table, P3 checks the resulting file size against
+the 4,294,967,295 byte reader limit and reserves space to read back
+either image on restart. The replacement file gets a new checksum.
+The compactor writes in 64 KiB pages and rechecks each pinned literal
+as it copies it. Small images and columns with only nulls still use
+the normal in-memory input reader. Every table and the final log use
+the same [durable replacement procedure](#compaction-and-restart).
+
+After an interrupted write, keep the original tables and log together
+and rerun `compact`. A leftover temporary file never serves as the
+input. If the source changed in place or became unreadable, restore a
+verified copy before retrying. The lock is required throughout.
+
+The [recovery checks](recovery.py) compare the installed bytes with
+Slop's reference encoder after 17 interruptions. They also test a
+source changed during the write, invalid input, mixed log and file
+references, all-null and empty output and duplicate replay.
+The [delivery check](../send/attachment_test.py) compares the large
+output with a fresh Rust import after replacing one of eleven 16 MiB
+files with three bytes.
+
+To compare compaction with the preceding reader revision, run
+the build steps above using `git archive 6a97d1a` for the earlier tree.
+The driver times a single changed image, including file and directory
+syncs. It verifies every result against the Rust import outside the
+timer.
+
+```sh
+for run in 1 2; do
+  bin/guard "${driver[@]}" --compact > "$work/compact-$run.kn"
+done
 ```
 
 #### Measuring watched delivery
@@ -1268,7 +1310,9 @@ individual values. Compare two optimized store binaries on identical
 files with `python3 -B kern/store/measure_values.py OLD_STORE NEW_STORE`
 after sourcing `kern/env.sh`.
 
-The task prepares the KTB1 images in memory. For each changed table it
+The task prepares each KTB1 image or its
+[attachment write plan](#compacting-changed-attachments) in memory.
+For each changed table it
 creates a new file with mode 0600, writes the image, syncs and closes it,
 renames it over the table and syncs the directory. Only after the last
 directory sync does it install a four-byte `KTL1` log the same way.
@@ -1285,8 +1329,9 @@ A short magic prefix or incomplete append can be retired. Compaction
 refuses damage before committed data, an invalid full frame header or
 a complete final frame that fails validation. Normal reads still use
 KTL1 torn-tail rules. The 160 MiB arena must fit the log, changed input
-files and encoded outputs. The task reserves room for replay after any
-partial installation, including growth in the decoded cell pool. It fails
+files and encoded outputs except for streamed attachment literals.
+The task reserves room for replay after any partial installation,
+including growth in the decoded cell pool. It fails
 before replacing files if these limits would be exceeded.
 
 [compact.py](compact.py) starts on the imported store and compacts the
