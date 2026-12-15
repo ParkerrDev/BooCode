@@ -3571,10 +3571,10 @@ as its original timing run with `f68054e`.
 | 4,096 | 0.16879 | 1.70028 | 0.16875 | 1.696225 |
 | 131,072 | 2.110125 | 3.91930 | 2.10234 | 4.035715 |
 
-All six medians regressed. Each changed input now writes and syncs
-a full private snapshot. Measure smaller writes while preserving
-recovery at every acknowledged edit. No terminal emulator or competing
-product was measured.
+All six medians regressed at `160383c`. That version wrote and synced
+a full private snapshot for each change. The [subsequent comparison](#faster-project-draft-recovery-in-slop-december-14)
+measured smaller writes with the same recovery guarantee. No terminal
+emulator or competing product was measured.
 
 **Remaining work**
 
@@ -3585,6 +3585,97 @@ recovery. Process interruptions do not establish physical power-loss
 behavior. Test the Mac keyboard, phone touch and reconnect on actual
 devices. The ARM64 Rune checks do not cover the full terminal, whose
 file changes and process operations still require compiler support.
+
+### Faster project draft recovery in Slop, December 14
+
+Private revision `e44028358d9f32e092036b91d1a87b6f5bee41cb` keeps one complete private row and
+appends the changed range or selection for small edits. The terminal
+still waits for the edit to sync before showing it. Ctrl+W reduces the
+file to the current draft and its original version. That lets the
+previous build reopen it. [Recovery and compatibility](../kern/terminal/README.md#how-the-private-file-changes)
+cover the format, limits and behavior on interruption.
+
+**Local measurements on strixy**
+
+Both builds used published Slop
+`b6633f27ed68ea9f02888782390054474a7f3400`. The baseline at
+`72740ef` rewrote the whole snapshot for each edit. The
+[executable hashes and all 48 run results](terminal-edit-timings.kn)
+include the short tests and a separate 128-edit sequence. The
+[reproduction commands](../kern/terminal/README.md#compare-edit-latency)
+run the same harness against both builds. Each ran first four times
+and second four times. The table gives medians across eight runs
+per build in milliseconds, including native editing, disk sync, frame
+transport and decoding at 96 columns by 24 rows.
+
+| Draft bytes | Operation | Full snapshot | Change log |
+| ---: | --- | ---: | ---: |
+| 40 | Insert one byte | 1.27172 | 0.61684 |
+| 4,096 | Insert one byte | 1.702435 | 0.835785 |
+| 131,072 | Insert one byte | 4.155855 | 2.05445 |
+| 40 | Backspace | 1.26709 | 0.64048 |
+| 4,096 | Backspace | 1.72559 | 0.820435 |
+| 131,072 | Backspace | 3.94135 | 2.070785 |
+
+All six ordinary edit medians improved. For 128 alternating edits to
+a 128 KiB draft, the median serialized byte count fell from 33,580,352
+to 6,140. The median of each run's 95th percentile fell from 5.946749
+to 3.47974 ms. The byte count excludes the first snapshot, metadata
+and physical write amplification.
+
+**Losses and limits**
+
+On edit 129 the log is replaced with a full snapshot. That edit took
+1.2796105 ms versus 1.2728775 at 40 bytes and 1.7457535 ms versus
+1.624933 at 4,096 bytes. Reopening the 40-byte draft after 128 changes
+took 1.7086925 ms versus 0.829203. Individual runs varied substantially.
+These are single-machine results on Btrfs. They do not establish a lead
+over other terminals. A [second eight-run comparison](terminal-edit-repeat.kn)
+again reduced all six short test medians and all three 95th percentiles.
+Reopen was slower at 40 and 4,096 bytes in the repeat. Rollover was
+slower at 131,072 bytes in that comparison. Neither series measured
+physical power loss or terminal emulator overhead.
+
+**Checks**
+
+* `bin/guard kern/terminal/check --rust`, `bin/guard kern/recovery/check`
+  and the offscreen desktop and terminal draft exchange passed.
+  The separate project, recovery and log checks also passed with
+  the concurrent checkout changes before and after updating the local
+  terminal and session binaries.
+* The [log replay](../kern/terminal/shelf_log_test.py) matched all
+  320 text and selection states from `72740ef` over eight opens. That
+  binary left active logs alone and recovered a parked edit. The
+  independent Slop forms reader decoded and re-encoded the records.
+  The tests checked 44 incomplete prefixes, four forced short writes,
+  four interrupted append stages, 24 damaged files, seven invalid
+  changes and compaction after 128 changes. Five deliberately
+  incorrect workers failed the tests for checksum chaining, rollover,
+  replacement detection, selection order and partial records.
+* The project and recovery tests, desktop exchange and compiler
+  discovery checks passed on two later published Slop revisions,
+  `92c0e3c78f0e4e43af1f300660ea5093ba7451ab` and
+  `1e39d921a84f918c5590a1c699a39403d3b4f8c2`. On each of
+  the three pins, `./slop` and `./kern` produced identical sets
+  of nine terminal binaries. The newest runtime changed the binaries
+  relative to the timed pair. The full terminal suite and timings
+  above refer to `b6633f2`.
+* On Slop `1e39d92`, the Rune hard-break replay matched the frozen
+  profile 17 and live profile 18 with Rust Rune `30b9bd61`. Each
+  profile passed 441 layouts and 315,534 key transitions on x86-64
+  and emulated ARM64.
+* ShellCheck and `bin/guard python3 -B tests/boundaries.py` passed
+  with 38,481 Slop lines and 6,017 Python host lines. The goal audit
+  still has four verified, 37 partial and one stale top-level check.
+  The source mix cannot establish feature completion.
+
+B3-drafts remains partial. An active unencrypted file can retain
+superseded private text until compaction, Ctrl+W, save or discard.
+The worker checks the whole previous file under the terminal slot
+lock. Checksums detect damage but cannot authenticate the file.
+Physical power loss, the full ARM64 terminal and a real Mac and
+iPhone reconnect still need evidence. Measure the reopen and rollover
+costs separately before changing the log bound.
 
 ### Physical iPhone installation, December 14
 
@@ -3869,7 +3960,7 @@ overlap the product rows. Keep them separate when counting outcomes.
 | --- | --- | --- |
 | A1-T10 | Partial | [Changes during the countdown](first-send.json), [desktop restart](desktop-recovery.json), [phone countdown](phone-composer.md#checks), [queue editing](queue-edit-checks.json) and [Rewind](rewind-latency.md) cover the desktop, terminal and iPhone simulator. Exercise the native Mac keyboard and physical iPhone with follow-ups, attachments and late replies. |
 | A1-T11 | Partial | [Live Grok to Codex handoff and offline recovery](grok-turn-checks.json) passed with 42 messages on Omarchy and terminal recovery on both hosts. The picker opened an official sign-in request and supported cancellation and retry. Verify user consent, a connected account and live use on Mac. |
-| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. Three clients agreed after two offline edits, failed sync, removal and Undo. [Slop terminal drafts](#project-drafts-in-the-slop-terminal-december-14) and [private edit recovery](#private-recovery-for-terminal-project-edits-december-14) passed a local two-store exchange with the desktop. Check the Mac keyboard, physical touch and reconnect in D2. |
+| B3-drafts | Partial | [Private editors](draft-restarts.json) survived forced exits on the Omarchy desktop and in both terminals. [Shared project drafts](../website/drafts.json) cover offline conflicts, interrupted delivery, deletion and Undo. Three clients agreed after two offline edits, failed sync, removal and Undo. [Slop terminal drafts](#project-drafts-in-the-slop-terminal-december-14) and [private edit recovery](#private-recovery-for-terminal-project-edits-december-14) passed a local two-store exchange with the desktop. [Smaller writes](#faster-project-draft-recovery-in-slop-december-14) reduced typing delay. Check the Mac keyboard, physical touch and reconnect in D2. |
 | C4-plans | Partial | [Account and model rankings](model-rankings.md) use measured inputs. The [six-stop sequence](effort-live.json) matched all ten positions on Omarchy. [OpenCode discovery](model-rankings.md#opencode-variants) and routing passed on Omarchy. Verify other providers and devices, subsidy inputs and commentary sources. |
 | Actions | Partial | [Count operations](action-learning-checks.json), [164 requests](request-checks.json) and [three naming conventions](naming-checks.json) support checked reuse. [Branch rules](branch-actions.md) and [release titles](release-titles.md) passed in two projects each with one local model. [Scripted choices](action-language.md#how-quickly-the-estimate-changes) test five patterns. [Failure recovery](action-language.md#fix-a-failed-count) covers all seven counts. [Skill transfer](project-skills.md#what-changed-on-december-13) covers six projects, complete rules and partial updates. [Revision replay](skill-output-replay.json) checks one conflicting instruction. Investigate incorrect responses and test independent models. |
 | Website | Partial | Interactive checks cover Boo, the brain fallback, [Undo send](../website/index.html#undo-example), keyboard controls, learning and benchmark charts. Finish the physical phone review, parrot realism and missing comparisons. |
