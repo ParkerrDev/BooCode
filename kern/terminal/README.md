@@ -980,9 +980,21 @@ A changed or missing copy blocks dispatch. Restore the exact copy from
 a trusted backup before resuming or withdrawing. If the terminal closes
 during transfer, reopen the same private directory, slot and conversation
 with delivery configured. The durable queue decides which identical
-copy to keep. A newer draft remains separate. Recovery can leave
-unreferenced files after an interrupted cleanup. The host never searches
-unrelated directories for them.
+copy to keep. A newer draft remains separate.
+
+After an interruption between acceptance and cleanup, reopen the same
+thread with delivery configured. While holding the slot lock the host
+checks leftover queue copies against the [saved turn](../watch/README.md#interrupted-queue-cleanup).
+It keeps unconfirmed work, files referenced by the queue, changed copies
+and copies without complete evidence. Recovery checks at most eight
+candidates among the first 4,096 entries in the private directory per
+thread. It budgets 250 ms for lookup and verification. Filesystem calls
+can take longer. Skipped copies may remain until a later open.
+
+Use `--measure-review` in place of `--measure` below to time startup,
+opening the review and switching to the prompt. The timer includes
+Slop rendering and the local pipes. It stops before emulator paint.
+Use a fresh work directory for each run.
 
 The [tests](queued_files_test.py) replay [six Rust queue states](reference/queued-files.out),
 then check offline delivery, changed bytes, interruptions, stale reviews

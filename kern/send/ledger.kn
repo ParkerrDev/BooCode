@@ -68,12 +68,13 @@
     return 0;
   }
 
+  # Mode 2 only checks existing evidence under a shared lock.
   proc send_ledger(init) {
     send_identity();
     let marked=regular(put(path,dir_n,"/send-count"));
     let n=put(path,dir_n,"/send_tickets.ktb");
     if regular(n)==0 {
-      if init==0 || marked==1 { fail("send: missing ticket history"); }
+      if init!=1 || marked==1 { fail("send: missing ticket history"); }
       let directory=open(path,dir_n);
       send_initialize(directory,n);
       close(directory);
@@ -82,7 +83,7 @@
     send_rows=tab_rows[t];
     let gn=put(path,dir_n,"/log.ktl");
     if log_size==0 {
-      if init==0 || marked==1 || send_rows!=0 { fail("send: missing log"); }
+      if init!=1 || marked==1 || send_rows!=0 { fail("send: missing log"); }
       let directory=open(path,dir_n);
       arena_used=put(arena,arena_used,"KTL1");
       install(directory,gn,arena_used-4,4);
@@ -105,6 +106,7 @@
     } else {
       if init==0 || send_rows!=0 { fail("send: missing decision count"); }
     }
+    if init==2 && (marked==0 || send_rows!=floor) { fail("send: unconfirmed decision count"); }
     if marked==0 || send_rows>floor { send_mark(send_rows); }
     return t;
   }
@@ -219,6 +221,25 @@
     return 0;
   }
 
+  proc send_turn(t,thread,r,n) {
+    let prompt=integer_at(t,10,r);
+    let key=cell(t,12,r);
+    if prompt<1 || cl[key]!=32 { fail("send: incomplete acceptance"); }
+    send_hex(cv[key],32);
+    send_equals(cell(t,11,r),0,n);
+    let work=work_table();
+    let w=turn_find(work,cv[key]);
+    if w<0 || integer_at(work,2,w)!=thread || integer_at(work,3,w)!=prompt {
+      fail("send: missing turn evidence");
+    }
+    let m=write_messages();
+    let msg=lookup(m,prompt);
+    if msg<0 || integer_at(m,1,msg)!=thread || matches(cell(m,2,msg),put(want,0,"user"))==0 {
+      fail("send: missing prompt evidence");
+    }
+    return cv[key];
+  }
+
   proc send_resolve(thread) {
     var got=0;
     while got<4 {
@@ -246,18 +267,5 @@
     let prompt=integer_at(t,10,r);
     let key=cell(t,12,r);
     if prompt==0 && cl[key]==0 && cl[cell(t,11,r)]==0 { return send_proof(0,0); }
-    if prompt<1 || cl[key]!=32 { fail("send: incomplete acceptance"); }
-    send_hex(cv[key],32);
-    send_equals(cell(t,11,r),0,n);
-    let work=work_table();
-    let w=turn_find(work,cv[key]);
-    if w<0 || integer_at(work,2,w)!=thread || integer_at(work,3,w)!=prompt {
-      fail("send: missing turn evidence");
-    }
-    let m=write_messages();
-    let msg=lookup(m,prompt);
-    if msg<0 || integer_at(m,1,msg)!=thread || matches(cell(m,2,msg),put(want,0,"user"))==0 {
-      fail("send: missing prompt evidence");
-    }
-    return send_proof(cv[key],32);
+    return send_proof(send_turn(t,thread,r,n),32);
   }

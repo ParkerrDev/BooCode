@@ -49,6 +49,7 @@ def store_source(source):
     if is(want,c,"revision") && argc()==7 { return revision_page(); }
     if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
     if is(want,c,"pick-root") && argc()==7 { return pick_root(number_arg(3),number_arg(4)); }
+    if is(want,c,"pick-saved") && argc()==7 { return pick_saved(number_arg(3),number_arg(4),number_arg(5)); }
     if is(want,c,"pick-files") && argc()==7 { return pick_edit(number_arg(3),number_arg(4),number_arg(5)); }
     if is(want,c,"send-picked") && (argc()==5 || argc()==7) {
       allow_root_list=1;

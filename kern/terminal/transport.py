@@ -125,6 +125,31 @@ class Transport:
         self.picks.publish(path if result == "withdrawn" else source, image, b"")
         return result
 
+    def retire_accepted(self, pane):
+        # Inspection holds the private slot. Never touch a live queue
+        # reference or an unconfirmed job, even if the turn was saved.
+        owned = {row.selection for row in (*pane.queue, pane.job)} if pane else set()
+        prefix = f"{self.args[1]}.terminal.{self.slot}.queued.{self.thread}."
+        deadline = monotonic_ns() + 250_000_000
+        try:
+            with os.scandir(self.picks.private) as directory:
+                candidates = 0
+                for i, entry in enumerate(directory):
+                    if i >= 4096 or candidates >= 8 or monotonic_ns() >= deadline:
+                        break
+                    if not entry.name.startswith(prefix) or not entry.name.endswith(".ktb"):
+                        continue
+                    token = os.fsencode(entry.name[len(prefix):-4])
+                    if token in owned or not re.fullmatch(wire.HASH, token):
+                        continue
+                    candidates += 1
+                    try:
+                        self.picks.retire_copy(self.slot, self.thread, self.project, token, deadline)
+                    except wire.ERRORS:
+                        continue  # Keep every disputed or changed copy.
+        except OSError:
+            return
+
     def recover_files(self, pane):
         # A crash during a transfer can leave both private names. The
         # checkpoint decides ownership. Preserve an unrelated newer draft.
@@ -257,6 +282,7 @@ class Transport:
             self.controller = None
             return "parked"
         if verb == "inspect" and thread not in pipe.threads:
+            self.retire_accepted(None)
             return "empty"
         if verb in ("bind", "inspect"):
             if thread not in pipe.threads and 0 not in pipe.threads:
@@ -264,6 +290,7 @@ class Transport:
             self.panes[thread] = pipe.bind(thread)
             if verb == "inspect":
                 self.recover_files(self.panes[thread])
+                self.retire_accepted(self.panes[thread])
             return "view"
         pane = self.panes[thread]
         if pane.token != key:

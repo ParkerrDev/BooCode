@@ -114,6 +114,94 @@
     return 0;
   }
 
+  # Interrupted private cleanup requires the complete accepted selection.
+  # A single reused source token blocks another launch, but cannot prove
+  # that every selected byte survived in the accepted turn.
+  proc pick_saved_message() {
+    let t=typed_layout(side(put(want,0,"attachments")),put(query,0,"id message source name mime bytes content"),35,64);
+    let first=cell(arch_table,2,0);
+    var prompt=0;
+    var i=0;
+    while i<tab_rows[t] {
+      if same_text(first,cell(t,2,i))==1 {
+        if prompt!=0 { fail("files: ambiguous saved selection"); }
+        prompt=integer_at(t,1,i);
+        if prompt<=0 { fail("files: no saved prompt"); }
+      }
+      i=i+1;
+    }
+    if prompt==0 { fail("files: missing source"); }
+    i=0;
+    var row=0;
+    while i<tab_rows[t] {
+      if integer_at(t,1,i)==prompt {
+        if row>=arch_count || integer_at(t,5,i)!=integer_at(arch_table,5,row) ||
+           same_text(cell(t,2,i),cell(arch_table,2,row))==0 ||
+           same_text(cell(t,3,i),cell(arch_table,3,row))==0 ||
+           same_text(cell(t,4,i),cell(arch_table,4,row))==0 ||
+           same_text(cell(t,6,i),cell(arch_table,6,row))==0 {
+          fail("files: saved selection changed");
+        }
+        row=row+1;
+      }
+      i=i+1;
+    }
+    if row!=arch_count { fail("files: incomplete saved selection"); }
+    return prompt;
+  }
+
+  # Reconstruct the exact terminal query, including any predecessor.
+  # send_lookup checks the ticket chain, binding and complete scope.
+  proc pick_saved_ticket(t,thread,slot_,prompt) {
+    var r= -1;
+    var i=0;
+    while i<tab_rows[t] {
+      if integer_at(t,10,i)==prompt {
+        if r>=0 { fail("files: duplicate acceptance"); }
+        r=i;
+      }
+      i=i+1;
+    }
+    if r<0 { fail("files: missing acceptance"); }
+    let ticket=cell(t,1,r);
+    let route=cell(t,7,r);
+    let pred=cell(t,8,r);
+    let proof=cell(t,9,r);
+    let text_=cell(t,11,r);
+    let n=cl[text_];
+    if n<1 || n>131072 || cl[ticket]!=32 || cl[route]!=64 || cl[proof]!=64 ||
+       (cl[pred]!=0 && cl[pred]!=64) { fail("files: invalid acceptance"); }
+    copybytes(send_wire,0,arena,cv[proof],64);
+    send_wire[64]=1; send_wire[65]=2;
+    send_wire[66]=1; send_wire[67]=slot_;
+    store32(send_wire,68,n);
+    store64(send_wire,72,u64(thread));
+    store64(send_wire,80,u64(integer_at(t,6,r)));
+    copybytes(send_wire,88,arena,send_workspace,32);
+    copybytes(send_wire,120,arena,cv[ticket],32);
+    copybytes(send_wire,152,arena,cv[route],64);
+    if cl[pred]==64 { copybytes(send_wire,216,arena,cv[pred],64); }
+    copybytes(arena,0,arena,cv[text_],n);
+    if send_lookup(t,thread,n)!=r { fail("files: unverified acceptance"); }
+    return send_turn(t,thread,r,n);
+  }
+
+  proc pick_saved(thread,project,slot_) {
+    # Reserve the original prompt area for the standard packet verifier.
+    arena_used=131072;
+    let n=read_up_to(0,16777217);
+    if n==0 || n>16777216 { fail("files: invalid private copy"); }
+    pick_context(thread,project);
+    arch_table=pick_table(131072,n);
+    pick_scope(thread,project,slot_);
+    let prompt=pick_saved_message();
+    let tickets=send_ledger(2);
+    let accepted=pick_saved_ticket(tickets,thread,slot_,prompt);
+    if accepted<=0 { fail("files: missing accepted turn"); }
+    write(1,arch_hash,0,64);
+    return 0;
+  }
+
   proc pick_root(thread,project) {
     pick_context(thread,project);
     let f=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);

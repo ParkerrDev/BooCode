@@ -139,6 +139,23 @@ described above. A text ticket, archived retry ticket or second
 release cannot authorize this path. The private editor file remains
 separate until the terminal verifies acceptance.
 
+### Interrupted queue cleanup
+
+`store DIR pick-saved THREAD PROJECT SLOT WORKSPACE` reads one private
+KTB1 image from stdin. On success it returns only the 64-byte lowercase
+selection digest. The host compares it with the digest in the queued
+filename and rereads the private bytes before removing the copy. A
+refusal leaves the copy alone. The store never removes a file here.
+
+Under a shared lock the [native reader](../send/picked.kn) checks every
+source token, filename, media type, size and byte in order against one
+saved user message. It requires a unique terminal ticket in this slot,
+reconstructs its query binding, and checks the turn and message records.
+Missing, divergent or ambiguous evidence prevents cleanup. The receipt
+query cannot create a ticket, repair a decision count or launch a turn.
+The weaker check for any previously sent token still blocks duplicate
+sends. It cannot authorize cleanup.
+
 ## Local project folders
 
 A [native project](../projects/README.md) contributes 1 to 32 ordered

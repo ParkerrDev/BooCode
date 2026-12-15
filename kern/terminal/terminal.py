@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+from time import monotonic_ns
 import tty
 
 TASK = Path(__file__).resolve().parent / ".build/terminal"
@@ -127,6 +128,18 @@ class Picks:
             os.fsync(folder)
         finally:
             os.close(folder)
+
+    def retire_copy(self, slot, thread, project, token, deadline):
+        path = self.queued(slot, thread, token)
+        image = self.read(path, True)
+        cmd = [TASK.with_name("store"), self.store, "pick-saved", str(thread), str(project),
+               str(slot), self.workspace]
+        left = deadline - monotonic_ns()
+        if left <= 0:
+            return
+        proof = subprocess.run(cmd, input=image, capture_output=True, check=True, timeout=left/1e9)
+        if not proof.stderr and proof.stdout == token:
+            self.publish(path, image, b"")
 
     def change(self, slot, thread, project, drop, claim, raw):
         path = self.path(slot, thread)

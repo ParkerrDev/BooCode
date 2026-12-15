@@ -584,6 +584,173 @@ def inspect_limits(root):
     print("queue review: 100 files, 128 KiB, text-only row, resize, escaped labels and rejected stale copies")
 
 
+def abandoned_copy(root):
+    store, private, folder, client = fixture(root, "retired")
+    module = d.CLI / "terminal.py"
+    original = module.read_text()
+    # Interrupt cleanup after successful settlement, just before unlink.
+    # The previous queue snapshot no longer knows the filename.
+    spot = "    def publish(self, path, old, new):\n"
+    assert original.count(spot) == 1
+    module.write_text(original.replace(spot, spot + """
+        if ".queued." in path.name and not new:
+            raise InterruptedError("stop before retiring accepted queue files")
+"""))
+    try:
+        with client() as w:
+            q.launch(w)
+            queue(w, folder, "accepted", FILES[1:4], b"Queued 1/1")
+            path = queued(private, store, q.pending(private)[0])
+            before = path.read_bytes()
+            q.finish(store, 2)
+            q.finish(store, 1)
+            d.wait(w, b"Sending soon")
+            d.wait(w, b"Completed")
+            assert path.read_bytes() == before and not q.pending(private)
+            w.finish(0, QUIT)
+    finally:
+        module.write_text(original)
+    d.command(store, "compact")
+    assert len(d.rows(store, "send_tickets")) == 2
+    return store, private, folder, client, path, before
+
+
+def check_retirement_evidence(store, private, path, before):
+    slot, project, thread = 1, 3, 62
+    workspace = identity(store)
+    claim = path.stem.rsplit(".", 1)[1].encode()
+    args = ["pick-saved", thread, project, slot, workspace]
+    def check(request, expected):
+        result = subprocess.run([d.BIN/"store", store, *map(str, request)], input=before,
+                                capture_output=True, timeout=8)
+        if expected:
+            assert result.returncode == 0 and result.stdout == claim and not result.stderr, result.stderr
+        else:
+            assert result.returncode and not result.stdout
+    check(args, True)
+    for i, bad in ((1, 61), (2, 4), (3, 2), (4, "f"*32)):
+        request = args.copy()
+        request[i] = bad
+        check(request, False)
+    tickets = store / "send_tickets.ktb"
+    serialized = tickets.read_bytes()
+    rows = list(decode(serialized).rows)
+    for column, bad in ((3, 0), (4, 2), (5, 61), (6, 1), (7, "e"*64),
+                        (8, "9"*64), (9, "0"*64), (10, 0), (11, "edited"), (12, "7"*32)):
+        turn = list(rows[1])
+        assert bad != turn[column]
+        turn[column] = bad
+        replace(store, "send_tickets", [rows[0], tuple(turn)])
+        check(args, False)
+    tickets.write_bytes(serialized)
+    check(args, True)
+    host = transport.Transport(store, private, workspace, "Claude", d.BIN / "terminal")
+    host.slot, host.thread, host.project = slot, thread, project
+    host.picks = terminal.Picks(private, store, workspace)
+    ref, blank = SimpleNamespace(selection=claim), SimpleNamespace(selection=b"")
+    for queued, job in ((ref, blank), (blank, ref)):
+        host.retire_accepted(SimpleNamespace(queue=(queued,), job=job))
+        assert path.read_bytes() == before
+    print("queue cleanup: 14 scope and ticket rejections, pending and uncertain ownership")
+
+
+def retirement(root):
+    store, private, folder, client, path, before = abandoned_copy(root)
+    check_retirement_evidence(store, private, path, before)
+    seen = (folder / "seen").read_bytes()
+    wrong = path.with_name(path.name.replace(".queued.62.", ".queued.61."))
+    wrong.write_bytes(before)
+    wrong.chmod(0o600)
+    altered = path.with_name(path.name[:-68] + "f" * 64 + ".ktb")
+    altered.write_bytes(before)
+    altered.chmod(0o600)
+    foreign = path.with_name(path.name.replace(".terminal.1.", ".terminal.2."))
+    foreign.write_bytes(before)
+    foreign.chmod(0o600)
+
+    def restart():
+        with client() as w:
+            w.screen()
+            w.finish(0, QUIT)
+        assert (folder / "seen").read_bytes() == seen
+        assert wrong.read_bytes() == altered.read_bytes() == foreign.read_bytes() == before
+
+    path.chmod(0o644)
+    restart()
+    assert path.exists()
+    path.chmod(0o600)
+    path.write_bytes(before.replace(b"GIF89a", b"GIF87a"))
+    restart()
+    assert path.read_bytes() != before
+    path.write_bytes(before)
+    ledger = store / "send-count"
+    original = ledger.read_bytes()
+    ledger.unlink()
+    restart()
+    assert path.exists() and not ledger.exists()
+    ledger.write_bytes(original)
+    ledger.chmod(0o600)
+    archive = store / "attachments.ktb"
+    public = archive.read_bytes()
+    rows = decode(public).rows
+    assert len(rows) == 3 and rows[-1][6] == b"GIF89a"
+    for replacement in (rows[:1], [*rows[:2], (*rows[2][:6], b"GIF87a")]):
+        replace(store, "attachments", replacement)
+        restart()
+        assert path.read_bytes() == before
+    archive.write_bytes(public)
+    restart()
+    assert not path.exists()
+    restart()
+    assert len(d.rows(store, "send_tickets")) == 2 and archive.read_bytes() == public
+    print("queued files: interrupted retirement after acceptance, exact archived bytes, scoped retry and compaction")
+
+
+def measure_review(root):
+    # Time the real Slop processes and protocol up to the completed ANSI
+    # frame. The collector takes the place of the emulator's output fd.
+    for size in (0, 4096, 1048576):
+        a, data = host(root, "review-timing-" + str(size), size)
+        try:
+            assert a.enqueue_files(a.panes[62], data) == "queued"
+            private, store = a.picks.private, a.store
+        finally:
+            a.close()
+        delivery = ("Claude", d.BIN / "terminal", False, False)
+        frames, samples = [], dict(open=[], review=[], switch=[])
+        write = terminal.write
+        terminal.write = frames.append
+        try:
+            for i in range(11):
+                start = perf_counter_ns()
+                with terminal.launch(private, "1", [store, "62"], delivery) as task:
+                    def send(keys):
+                        terminal.exchange(task, (120, 22), keys)
+                        return frames.pop()
+                    first = send(b"")
+                    opened = perf_counter_ns()
+                    assert b"Paused 1/2" in first
+                    assert b"Paused 2/2" in send(DOWN)
+                    ready = perf_counter_ns()
+                    files = send(INSPECT)
+                    shown = perf_counter_ns()
+                    text = send(TAB)
+                    end = perf_counter_ns()
+                    assert b"Queue review 2/2" in files and b"1. example" in files
+                    assert b"Prompt" in text and b"| same" in text
+                    assert not send(QUIT)
+                    assert task.wait(timeout=5) == 0
+                if i >= 2:
+                    samples["open"].append((opened-start)/1e6)
+                    samples["review"].append((shown-ready)/1e6)
+                    samples["switch"].append((end-shown)/1e6)
+        finally:
+            terminal.write = write
+        assert not d.rows(store, "send_tickets")
+        for key, values in samples.items():
+            print(size, key, "ms", *(round(x, 3) for x in (min(values), median(values), max(values))))
+
+
 def measure(root):
     for size in (0, 4096, 1048576):
         a, data = host(root, "timing-" + str(size), size)
@@ -619,9 +786,16 @@ def main(work):
     root.mkdir()
     setup_cli(root)
     transport.wire.BIN = d.BIN
+    if sys.argv[2:] == ["--measure-review"]:
+        return measure_review(root)
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
-    for case in (transfers, malformed, volume, inspect_queue, inspect_limits, flow, missing, late, lost, absent, providers):
+    cases = (transfers, malformed, volume, inspect_queue, inspect_limits, retirement,
+             flow, missing, late, lost, absent, providers)
+    unknown = set(sys.argv[2:]).difference(case.__name__ for case in cases)
+    if unknown:
+        raise SystemExit(f"Unknown queue checks: {sorted(unknown)}")
+    for case in cases:
         if len(sys.argv) == 2 or case.__name__ in sys.argv[2:]:
             case(root)
 
