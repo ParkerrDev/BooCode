@@ -3764,6 +3764,82 @@ terminal run when a published ARM64 compiler supports the required
 file operations. Measure long-response revalidation separately and
 compare the same workflow with the other clients before ranking it.
 
+### Terminal Usage in Slop, December 14
+
+Private `d7ca32cfc873bc8de529198acc8c589bd85d451d` adds
+[Usage](../kern/terminal/README.md#usage) to both terminal modes.
+Ctrl+B then s opens the workspace report. Ctrl+K also lists Usage.
+Choose 24 hours, 7 days, 30 days or 90 days. Tab moves through the
+overview, provider shares, local timeline and model rankings. The
+terminal reads the desktop's five tables under the same store lock.
+Slop handles input, validation, formatting and charts. The Python
+adapter supplies Unix time. Usage neither queries a provider nor
+changes the conversation.
+
+* Published Slop `0f25a1916adc48fe6f57d98041ded76dafc3bcb0`
+  built the terminal, desktop renderer and shared statistics reader.
+  `bin/guard kern/statistics/check --rust` passed 12 Rust reports, 98
+  share labels, 30 additional time comparisons and 25 store queries.
+  The offscreen desktop statistics test passed. The full
+  `bin/guard kern/terminal/check --rust` passed before the final change
+  to reject a backslash followed by a space in a quoted label.
+* The [focused suite](../kern/terminal/usage_test.py) passed again
+  after that change. It checked 131 provider rows, 404 periods and 338
+  model rows against the 12 reports. All 22 malformed or failed reads
+  left the last valid view intact. Disposable terminals checked two
+  private drafts, selection, undo, a held countdown and cancellation.
+  Two synthetic Codex turns measured 10 and 3 first-request tokens
+  for Default and Lean. Each recorded 21 processed tokens. Both
+  measurements survived compaction and reopen. The fixture supplies
+  those values. It cannot establish real token savings.
+* Published Slop `624a6fc60ee77a3e131d556029e2c58fd78e11bc`
+  passed compiler discovery and both core replays. All ten terminal
+  executables matched between `./slop` and its old name `./kern`, and
+  between the two published revisions. The focused suite passed again.
+  The local workspace also passed with its separately rebuilt statistics
+  reader, including the Rust date comparisons. Concurrent store changes
+  are outside the private commit.
+* [The rendering replay](../kern/terminal/usage_cross.py) matched
+  1,350 frames at four widths on Linux x86-64 and emulated ARM64.
+  Both rejected 12 truncated reports before emitting a frame. This
+  covers the parser and renderer. The host provided the store data.
+  Full ARM64 builds of Rewind, the reader and the terminal stopped at
+  compiler error E09 for file changes on `0f25a19`.
+* On both Slop revisions the Rune hard-break comparison with the
+  original `30b9bd61` Rust editor used
+  `python3 -B -m rune.rtl_nav.test_hard --rust18 BIDI_HIT VISUAL`.
+  The frozen Unicode 17 and live Unicode 18 runs each covered 441
+  layouts, 8,106 carets, 68,577 hits, 49,431 selections and 315,534
+  key transitions on both Linux targets.
+
+[Raw timings](terminal-usage-timings.kn) come from
+[32 alternating pairs](../kern/terminal/measure_usage.py) on strixy,
+Linux x86-64, Python 3.14.10 and America/Los_Angeles. Four warmups were
+excluded. Both frontends opened the same 30-day fixture at Unix time
+1710072900 with byte-identical statistics helpers.
+
+| Operation | Median, ms | p95, ms |
+| --- | ---: | ---: |
+| Open in a running terminal, 120 by 22 | 0.9324665 | 1.247257 |
+| Open a detached desktop renderer | 5.864567 | 6.683875 |
+| Refresh terminal data | 0.903453 | 1.141424 |
+| Switch to Providers in memory | 0.1383025 | 0.257876 |
+
+The desktop started a new renderer on every open. The terminal reused
+its running process. Times end at a decoded frame or layout tree and
+exclude painting, shutdown and application launch. The terminal binary
+grew by 29,720 bytes from `1d6bc2a`. The additional reader is 302,171
+bytes. No comparison with other clients or live accounts was made.
+
+G13-statistics remains partial. Reported cost can be missing and cache
+savings have no verified price source. The local reader accepts dates
+through 2037. Next, check real provider measurements with authorized
+inputs, repeat the complete terminal run when ARM64 file changes are
+available and time painted frames against the other clients. Inventory
+counts 39,151 nonblank Slop lines and 6,021 Python host lines. The goal
+audit still has four verified, 37 partial and one stale top-level check.
+Source composition cannot establish a completion percentage.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on

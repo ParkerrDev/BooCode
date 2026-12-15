@@ -827,6 +827,13 @@ control characters, reject incomplete snapshots and exercise Default
 and Lean with a disposable Codex protocol fixture. Regenerate and check
 the report references separately with `bin/guard kern/statistics/check --rust`.
 
+With the Slop cross compiler and `qemu-aarch64-static` available, run
+`bin/guard python3 -B kern/terminal/usage_cross.py` after building the
+terminal. The [cross check](usage_cross.py) feeds the same reports to
+the parser and renderer on both Linux targets. It compares every page
+with the x86-64 terminal at 40, 111, 112 and 120 columns. Store access
+and input dispatch stay on the host.
+
 After the terminal build above, compare a warm terminal with the
 desktop's detached Usage renderer on the same 30-day report.
 
