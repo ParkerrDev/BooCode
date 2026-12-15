@@ -924,9 +924,27 @@ Local reports use `incidents`. The compactor accepts ordered inserts to
 `projects` and `folder_identities`. Previously installed rows must match
 exactly, including after interrupted compaction.
 All use a single leading integer key,
-including the imported rowid of `handoff_revisions`. The checks cover
-column order, types, nullability and keys. They do not enforce all SQL
-constraints or foreign keys for raw `append` calls.
+including the imported rowid of `handoff_revisions`.
+
+Compaction checks column order, types, nullability and keys. It applies
+the SQLite value rules to every original row and every committed Put
+in a changed table, even when a later edit would hide an invalid value.
+The checks cover pane positions, thread status, message roles, positive
+message and context versions, live stop flags, branch actions and ancestry,
+transfer limits, model and effort lengths, launch settings, first context
+and reported usage. Text limits count Unicode scalars. Usage fields keep
+missing values distinct from zero.
+
+On `store: invalid stored value`, keep the tables and log together.
+No replacement has started. Work from a copy and inspect the original
+records before attempting recovery. Compaction checks only the affected
+tables. It does not enforce every foreign key or uniqueness constraint.
+The raw `append` command and ordinary reads retain their existing checks.
+
+[Recovery tests](recovery.py) use the application schema to judge
+individual values. Compare two optimized store binaries on identical
+files with `python3 -B kern/store/measure_values.py OLD_STORE NEW_STORE`
+after sourcing `kern/env.sh`.
 
 The task prepares the KTB1 images in memory. For each changed table it
 creates a new file with mode 0600, writes the image, syncs and closes it,

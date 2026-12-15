@@ -1,16 +1,17 @@
 """Interrupt a disposable build at each durable replacement boundary."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import fcntl
 import os
 from pathlib import Path
 import select
 import signal
+import sqlite3
 import subprocess
 import tempfile
 
 from compact import BASE, COMMITS, KEYS, LOG, NAMES, compact, fixture, verify_images
 from freeze_revisions import snapshot
-from replay import HERE, KERN, MAGIC, STORE, Delete, Put, Table, apply, encode, record, render, run
+from replay import HERE, KERN, MAGIC, STORE, Delete, Put, Table, apply, decode, encode, record, render, run
 from writes import image, tables
 
 
@@ -21,6 +22,115 @@ def refused(store, reason):
     assert p.returncode == 2 and not p.stdout and reason in p.stderr, p
     assert (snapshot(store), image(store)) == before
     assert {p: p.lstat().st_ino for p in store.iterdir() if p.name != "lock"} == inodes
+
+
+# One legal native row, followed by column changes to exercise both
+# sides of the SQLite CHECKs. The shipped schema decides each outcome.
+def value_samples():
+    top = 2**63 - 1
+    model = "🎵" * 32768
+    effort = "e\u0301" * 128
+    flag = (1, -1, 2)
+    version = (top, 0, -1)
+    yield "threads", (1, 1, None, "title", "Codex", "idle", None), {
+        5: ("running", "stopped", "failed", "Idle", "", "idle ")}
+    yield "messages", (1, 1, "user", "text", None), {
+        2: ("assistant", "error", "bot", "userx", "User")}
+    yield "message_versions", (1, 1), {1: version}
+    yield "context_versions", (1, 1), {1: version}
+    yield "live_turns", (1, "turn", 0, 0), {2: flag, 3: flag}
+    yield "conversation_branches", (3, 1, 2, 1, 0, "branch"), {
+        1: (2, 3), 2: (1, 3, 0), 5: ("resend", "regenerate", "branch ", "fork")}
+    yield "transfer_details", (1, None, None, None, None), {
+        1: (model, model + "a"), 2: (0, 32, -1, 33), 3: (0, 2**27, -1, 2**27+1),
+        4: (0, 1024, -1, 1025)}
+    yield "prompt_models", (1, "Codex", None, None), {
+        2: (model, model + "a"), 3: (effort, effort + "a")}
+    yield "harness_modes", (1, "codex", 0), {1: ("claude", "Codex", "unknown"), 2: flag}
+    yield "reply_context", (1, 0, 0), {1: (-1, 100000000, 100000001), 2: flag}
+    yield "reply_usage", (1, 1, "m", "codex", -1, *([None] * 6)), {
+        c: (0, top, -1, -2**63) for c in range(5, 11)}
+
+
+def accepted(db, name, columns, row):
+    marks = ",".join("?" for _ in columns)
+    try:
+        db.execute(f"INSERT INTO {name}({','.join(columns)}) VALUES({marks})", row)
+        return True
+    except sqlite3.IntegrityError as exc:
+        assert exc.sqlite_errorname == "SQLITE_CONSTRAINT_CHECK", (name, exc)
+        return False
+    finally:
+        db.rollback()
+
+
+def value_checks(work):
+    # Build only the real table declarations. Keep foreign keys and app
+    # triggers outside this row-local comparison.
+    with closing(sqlite3.connect(":memory:")) as schema, closing(sqlite3.connect(":memory:")) as db:
+        schema.executescript((HERE.parents[1] / "src/schema.sql").read_text())
+        db.execute("PRAGMA foreign_keys=OFF")
+        store = fixture(work, "values", None)
+        log = store / "log.ktl"
+        prefix = MAGIC + record([Put("prompts", 1, (1, "must not publish early"))])
+        good = bad = 0
+        for name, base, variants in value_samples():
+            db.execute(schema.execute("SELECT sql FROM sqlite_schema WHERE name=?", (name,)).fetchone()[0])
+            image_path = store / (name + ".ktb")
+            columns = decode(image_path.read_bytes()).columns
+            assert accepted(db, name, columns, base)
+            first = encode(Table(columns, (base,)))
+            reset = record([Put(name, 1, base)])
+            for col, values in variants.items():
+                for value in values:
+                    row = (*base[:col], value, *base[col+1:])
+                    entry = record([Put(name, 1, row)])
+                    image_path.write_bytes(first)
+                    if accepted(db, name, columns, row):
+                        log.write_bytes(MAGIC + entry)
+                        compact(store)
+                        assert decode(image_path.read_bytes()).rows == (row,)
+                        log.write_bytes(MAGIC + reset)
+                        compact(store)
+                        assert decode(image_path.read_bytes()).rows == (base,)
+                        good += 1
+                        continue
+                    # A later valid replacement cannot hide a bad committed
+                    # value. A valid table earlier in the batch must survive.
+                    for suffix in (b"", reset):
+                        log.write_bytes(prefix + entry + suffix)
+                        refused(store, b"invalid stored value")
+                    image_path.write_bytes(encode(Table(columns, (row,))))
+                    log.write_bytes(prefix + reset)
+                    refused(store, b"invalid stored value")
+                    bad += 1
+            image_path.write_bytes(first)
+        assert good > 0 and bad > 0
+        print(f"recovery: {good} SQLite values preserved, {bad} violations refused in all three positions")
+
+
+def repeated_text(work):
+    # One dictionary entry can serve many rows. A new literal must still
+    # be checked even when it has the same byte length as its predecessor.
+    store = fixture(work, "repeated", None)
+    log = store / "log.ktl"
+    for name, base, c, bad in (
+        ("messages", (1, "assistant", "a", None), 2, "assistann"),
+        ("prompt_models", ("Codex", None, "é" * 256), 3, "é" * 255 + "ab"),
+        ("transfer_details", ("🎵" * 32768, None, None, None), 1, "🎵" * 32767 + "éé"),
+    ):
+        table = store / (name + ".ktb")
+        columns = decode(table.read_bytes()).columns
+        rows = tuple((k, *base) for k in range(1, 17))
+        end = (*rows[-1][:c], bad, *rows[-1][c+1:])
+        assert len(bad.encode()) == len(rows[-1][c].encode())
+        table.write_bytes(encode(Table(columns, (*rows[:-1], end))))
+        log.write_bytes(MAGIC + record([Put(name, 1, rows[-1])]))
+        refused(store, b"invalid stored value")
+        table.write_bytes(encode(Table(columns, rows)))
+        compact(store)
+        assert decode(table.read_bytes()).rows == rows
+    print("recovery: repeated roles and Unicode limits, equal-byte bad final literals refused")
 
 
 def damaged(work):
@@ -231,6 +341,8 @@ def concurrent(work, tool):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as directory:
         work = Path(directory)
+        value_checks(work)
+        repeated_text(work)
         damaged(work)
         stale(work)
         tool = instrument(work)

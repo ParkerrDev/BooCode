@@ -1318,6 +1318,120 @@ task(1) {
     return 0;
   }
 
+  # Validate CHECK expressions on the original image and every Put before
+  # replay can hide a bad value. Columns and nullability are checked first.
+  # A negative table selects the log, with r pointing at its first cell.
+  proc stored_value(t,r,c) {
+    if t<0 { return ocv[r+c]; }
+    return cv[cell(t,c,r)];
+  }
+
+  proc stored_size(t,r,c) {
+    if t<0 { return ocl[r+c]; }
+    return cl[cell(t,c,r)];
+  }
+
+  proc stored_range(t,r,c,low,high) {
+    if t<0 {
+      let i=r+c;
+      if ocl[i]>=0 && (ocv[i]<low || ocv[i]>high) { fail("store: invalid stored value"); }
+    } else {
+      let i=cell(t,c,r);
+      if cl[i]>=0 && (cv[i]<low || cv[i]>high) { fail("store: invalid stored value"); }
+    }
+    return 0;
+  }
+
+  # These fields have already passed strict UTF-8 validation. SQLite
+  # length(text) counts scalars, including each combining mark.
+  proc stored_length(t,r,c,limit) {
+    let n=stored_size(t,r,c);
+    if n<=limit { return 0; }
+    if n>4*limit { fail("store: invalid stored value"); }
+    let start=stored_value(t,r,c);
+    # Repeated KTB1 dictionary entries share an offset within one column.
+    # Long literals occupy disjoint spans of at least 257 bytes. Compaction
+    # owns flags until draft_index resets it after these tables.
+    let bucket=start/256;
+    if flags[bucket]==start+1 { return 0; }
+    var p=start;
+    var left=limit;
+    while p<start+n {
+      if bit(arena[p],192)!=128 {
+        if left==0 { fail("store: invalid stored value"); }
+        left=left-1;
+      }
+      p=p+1;
+    }
+    flags[bucket]=start+1;
+    return 0;
+  }
+
+  # The column names in query are no longer needed after typed_layout.
+  proc stored_label(t,r,c) {
+    let n=stored_size(t,r,c);
+    if n<1 || n>10 { fail("store: invalid stored value"); }
+    copybytes(query,0,arena,stored_value(t,r,c),n);
+    return n;
+  }
+
+  proc stored_values(nn,t,r) {
+    if is(want,nn,"messages") {
+      # Adjacent references to the same checked dictionary entry are common.
+      if t>=0 && r>0 {
+        let a=cell(t,2,r);
+        if cv[a]==cv[a-1] && cl[a]==cl[a-1] { return 0; }
+      }
+      let n=stored_label(t,r,2);
+      if is(query,n,"user") || is(query,n,"assistant") || is(query,n,"error") { return 0; }
+      fail("store: invalid stored value");
+    }
+    if is(want,nn,"threads") {
+      let n=stored_label(t,r,5);
+      if is(query,n,"idle") || is(query,n,"running") || is(query,n,"stopped") || is(query,n,"failed") { return 0; }
+      fail("store: invalid stored value");
+    }
+    if is(want,nn,"message_versions") || is(want,nn,"context_versions") {
+      return stored_range(t,r,1,1,9223372036854775807);
+    }
+    if is(want,nn,"live_turns") {
+      stored_range(t,r,2,0,1);
+      return stored_range(t,r,3,0,1);
+    }
+    if is(want,nn,"conversation_branches") {
+      let origin=stored_value(t,r,2);
+      if stored_value(t,r,0)<=origin || origin<stored_value(t,r,1) { fail("store: invalid stored value"); }
+      let n=stored_label(t,r,5);
+      if is(query,n,"branch") || is(query,n,"resend") || is(query,n,"regenerate") { return 0; }
+      fail("store: invalid stored value");
+    }
+    if is(want,nn,"reply_context") {
+      stored_range(t,r,1,0,100000000);
+      return stored_range(t,r,2,0,1);
+    }
+    if is(want,nn,"reply_usage") {
+      var c=5;
+      while c<11 { stored_range(t,r,c,0,9223372036854775807); c=c+1; }
+      return 0;
+    }
+    if is(want,nn,"harness_modes") {
+      let n=stored_label(t,r,1);
+      if !is(query,n,"codex") && !is(query,n,"claude") { fail("store: invalid stored value"); }
+      return stored_range(t,r,2,0,1);
+    }
+    if is(want,nn,"prompt_models") {
+      stored_length(t,r,2,32768);
+      return stored_length(t,r,3,256);
+    }
+    if is(want,nn,"transfer_details") {
+      stored_length(t,r,1,32768);
+      stored_range(t,r,2,0,32);
+      stored_range(t,r,3,0,134217728);
+      return stored_range(t,r,4,0,1024);
+    }
+    return 0;
+  }
+
   # Local projects and their ordered roots only append. An interrupted
   # checkpoint can leave the same rows installed already, byte for byte.
   proc check_project_insert(t,o,previous,integers) {
@@ -1377,6 +1491,8 @@ task(1) {
       }
       c=c+1;
     }
+    var row=0;
+    while row<rows { stored_values(nn,t,row); row=row+1; }
     let panes=is(want,nn,"panes");
     let drafts=is(want,nn,"project_drafts");
     let links=is(want,nn,"draft_families");
@@ -1387,6 +1503,7 @@ task(1) {
     o=0;
     while o<count {
       check_change(sel[o],tab_width[t],integers,nullable,blobs);
+      if op_kind[sel[o]]==1 { stored_values(nn,-1,op_first[sel[o]]); }
       if local_rows { prior_key=check_project_insert(t,sel[o],prior_key,integers); }
       if panes { check_position(ocv[op_first[sel[o]]]); }
       if op_kind[sel[o]]==1 && (drafts || links || undo) {
