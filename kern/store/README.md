@@ -22,6 +22,45 @@ database for recovery.
 Slop returns a table with a header and one row per line. Strings use
 JSON escaping, null is `~` and booleans are 0 or 1.
 
+### Opening an existing workspace
+
+The [store](store.kn) checks the log and all known table headers before
+creating a missing lock and again after acquiring the lock. A concurrent
+upgrade blocks the next read or write. A newer numbered format returns
+status 2, one update message and no output on stdout. Keep the workspace
+intact and open it with a compatible version. Replacing the version bytes
+by hand can make incompatible records appear readable.
+
+The same checks protect the store inside the picker, branch, statistics,
+rewind and delivery helpers. The [project build](../projects/build.py)
+and [store tests](format_test.py) compare the embedded widths against
+87 imported and four optional schemas. Sparse store commands can read a
+subset. Opening a project, starting a watcher on a new thread and opening
+the terminal require a thread table. [Draft sync](../sync/README.md#workspace-compatibility)
+has its own exit status and rules for partial exports.
+
+These are format checks. They do not detect unknown tables, same-width
+schema changes or corruption after the header. Normal decoders still
+check the tables they use. Cooperating writers must share the lock and
+keep the workspace directory stable.
+
+To measure the cost of checking headers, run from the private repository
+root with the compiler environment configured. Use the same compiler
+for both builds. The [measurement](measure_format.py) times fresh
+processes, alternates execution order and verifies every reply and
+saved file on independent copies of the same synthetic workspace.
+The save includes durable publication. Verification happens outside
+the timed interval.
+
+```sh
+source kern/env.sh
+work=$(mktemp -d /var/tmp/p3-format.XXXXXXXX)
+git show 4e403a9:kern/store/store.kn > "$work/earlier.kn"
+bin/guard "$SLOP" build "$work/earlier.kn" --io --files --include "$SLOP_TREE" -o "$work/earlier"
+bin/guard "$SLOP" build kern/store/store.kn --io --files --include "$SLOP_TREE" -o "$work/current"
+bin/guard python3 -B kern/store/measure_format.py "$work" "$work/earlier" "$work/current"
+```
+
 ### Workspace snapshots
 
 To try the [offline desktop](../desktop/README.md#offline-window) on a
@@ -399,9 +438,9 @@ The writable `desktop-view` includes an optional `saved_work` table before
 Rows are sorted by message ID. The store joins issues by turn and projects
 saved replies in open threads with calls or at least 2,000 ms of work.
 An unfinished turn, ambiguous reply or invalid turn key gets no header.
-This summary does not scan the activity or tool detail tables. For
-consecutive IDs the reader checks the predicted row against the real
-message ID. Gaps fall back to a binary search. Only the three validated
+Opening checks the activity and tool detail headers. The summary leaves
+their rows unread. For consecutive IDs the reader checks the predicted
+row against the real message ID. Gaps fall back to a binary search. Only the three validated
 roles and hexadecimal turn keys bypass general JSON string escaping.
 
 Use `store DIR reply-tools THREAD MESSAGE VERSION RECORD` to expand one

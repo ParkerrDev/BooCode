@@ -119,16 +119,7 @@ def labels(root):
                 assert children(w, "call-12-0") == ["Read  file.rs", duration, "Declined"]
             else:
                 assert not present(w, "tools-12")
-    # Listing replies never opens the detail tables. Expanding a damaged
-    # log must keep the existing draft and transcript usable.
-    (scene.directory / "activity.ktb").write_bytes(b"bad")
-    with connect(scene) as w:
-        w.send(14, value="unsent")
-        before = w.editors()
-        name, args = click(w, "tools-12")
-        assert name == "reply-tools"
-        refused(read_calls, scene, args)
-        assert w.editors() == before and not present(w, "calls-12")
+    damaged_activity(scene)
     print(f"saved work: {len(expected)} Rust caption cases including zero, missing and maximum duration")
 
 
@@ -199,6 +190,28 @@ def refused(call, *args):
     raise AssertionError(f"unexpected success for {call}")
 
 
+def damaged_activity(scene):
+    # Check the header even before anyone asks for tool details.
+    activity = scene.directory / "activity.ktb"
+    original = activity.read_bytes()
+    activity.write_bytes(b"bad")
+    try:
+        with connect(scene):
+            raise AssertionError("unrecognized activity header accepted")
+    except ValueError as error:
+        assert "Unrecognized workspace header" in str(error), error
+    # A damaged payload still permits the summary. Expanding it must
+    # leave the open transcript and draft usable.
+    activity.write_bytes(original[:-1])
+    with connect(scene) as w:
+        w.send(14, value="unsent")
+        before = w.editors()
+        name, args = click(w, "tools-12")
+        assert name == "reply-tools"
+        refused(read_calls, scene, args)
+        assert w.editors() == before and not present(w, "calls-12")
+
+
 def damage(root):
     scene = fixture(root, "changed")
     setup(scene.directory, sample(3))
@@ -226,16 +239,7 @@ def damage(root):
         w.send(25, 1, 12, 0, "replaced")
         refused(w.install_calls, raw)
         assert not present(w, "tools-12")
-    # Listing replies never opens the detail tables. Expanding a damaged
-    # log must keep the existing draft and transcript usable.
-    (scene.directory / "activity.ktb").write_bytes(b"bad")
-    with connect(scene) as w:
-        w.send(14, value="unsent")
-        before = w.editors()
-        name, args = click(w, "tools-12")
-        assert name == "reply-tools"
-        refused(read_calls, scene, args)
-        assert w.editors() == before and not present(w, "calls-12")
+    damaged_activity(scene)
     print(f"saved work: {len(invalid)} damaged frames, replay, stale selection and changed body rejected")
 
 

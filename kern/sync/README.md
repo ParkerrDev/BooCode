@@ -24,11 +24,11 @@ pin and pair checkpoints intact. Use `RestartPreventExitStatus=78` in
 a service that runs the native executable. A wrapper must propagate
 the status. No unit or schedule is installed by this command.
 
-* The [shared reader](../projects/headers.kn) checks the four-byte
+* The [shared reader](../store/store.kn) checks the four-byte
   change log version and the version and column count of each present
   table in the 87 imported and four optional schemas. A first torn
   prefix of KTL1 is left to the log recovery logic. Column widths
-  are computed from [the imported list](../projects/schemas.kn) at
+  are checked against [the imported list](../projects/schemas.kn) at
   build time. The header reader stops before the row count in each table.
 * [Single-store commands](format.kn) check before creating a missing
   lock and again after locking. Read-only commands on directories

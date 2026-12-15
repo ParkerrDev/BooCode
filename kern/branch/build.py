@@ -90,6 +90,12 @@ def store_source(source):
       send_prefix(1);
       return begin_turn(number_arg(3));
     }
+    if is(want,c,"watch-lock") && argc()==4 {
+      let thread=number_arg(3);
+      if thread<=0 { fail("store: invalid watch thread"); }
+      lock_store(1,1);
+      return abandoned(thread);
+    }
     if is(want,c,"watch-start") && argc()==5 {
       allow_root_list=1;
       watch_packet=1;

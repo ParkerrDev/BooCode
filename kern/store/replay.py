@@ -176,7 +176,8 @@ def damaged(store, tables, log_path):
     for bad in (b"KTB1", b"XX", b"KTL2" + first):
         log_path.write_bytes(bad)
         r = run(store, "threads")
-        if r.returncode == 0 or b"not a KTL1 log" not in r.stderr:
+        reason = b"newer format" if bad.startswith(b"KTL2") else b"Unrecognized workspace header"
+        if r.returncode != 2 or r.stdout or reason not in r.stderr:
             failures.append(f"bad magic {bad[:4]!r} was not refused")
     for bad_change in (Put("threads", 1, (1, 2)), Put("threads", 2, tables["threads"].rows[0]),
                        Put("threads", 1, (1, "text") + tables["threads"].rows[0][2:]),

@@ -221,12 +221,12 @@
   # under the lock so racing first opens both use the winning identity.
   proc lock_view() {
     view_fd=-1;
-    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(); }
+    if format_file(put(path,dir_n,"/lock"))==0 { format_tables(1); }
     if startup==2 && format_file(put(path,dir_n,"/sync-id"))==0 {
-      exclusive();
+      lock_exclusive();
       start_writes=1;
-    } else { read_lock(); }
-    format_tables();
+    } else { lock_shared(); }
+    format_tables(1);
     if startup==1 {
       let n=put(query,0,"view");
       query[n]=10;

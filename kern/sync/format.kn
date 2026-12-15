@@ -24,7 +24,7 @@
       let prior=sync_scan(writing);
       if prior!=0 { return prior; }
     }
-    if writing==1 { exclusive(); } else { read_lock(); }
+    if writing==1 { lock_exclusive(); } else { lock_shared(); }
     return sync_scan(writing);
   }
 

@@ -364,15 +364,213 @@ task(1) {
     return 0;
   }
 
-  # Read under one exclusive lock and retain the committed offset. Do
-  # not even create the log until validation and serialization succeed.
-  proc exclusive() {
+  # Low-level workspace locks. Sync and the terminal use these with
+  # their own version checks and lock lifetimes.
+  proc lock_exclusive() {
     let ln=put(path,put(path,dir_n,"/"),"lock");
     try let lk=create(path,ln,1,384) else { fail("store: cannot open the lock file"); }
     try lock(lk,2) else { fail("store: cannot lock the store"); }
     return 0;
   }
 
+  # Keep the shared lock until exit. Only a read-only snapshot with no
+  # existing lock file can be read without a lock.
+  proc lock_shared() {
+    let n=put(path,put(path,dir_n,"/"),"lock");
+    try let fd=create(path,n,1,384) else {
+      let err=errno();
+      if err!=13 && err!=30 { fail("store: cannot open the lock file"); }
+      try let ro=open(path,n) else {
+        if errno()==2 { return 0; }
+        fail("store: cannot open the lock file");
+      }
+      try lock(ro,1) else { fail("store: cannot lock the store"); }
+      return 0;
+    }
+    try lock(fd,1) else { fail("store: cannot lock the store"); }
+    return 0;
+  }
+
+  # Opening a workspace must not allocate an identity, lock or recovery
+  # slot before the installed reader has recognized its file formats.
+  proc format_file(n) {
+    try meta(path,n,0,info) else {
+      if errno()==2 { return 0; }
+      fail("Cannot inspect the workspace format.");
+    }
+    if bit(info[0],61440)!=32768 { fail("Expected a regular workspace file."); }
+    return 1;
+  }
+
+  # 1 is a numbered successor, 2 is an incompatible layout.
+  # Callers choose the exit contract without parsing diagnostic text.
+  proc format_header(n,kind,width) {
+    try let fd=open(path,n) else { fail("Cannot read the workspace format."); }
+    let start=arena_used;
+    var limit=5;
+    if kind==76 { limit=4; }
+    let size=read_up_to(fd,limit);
+    close(fd);
+    arena_used=start;
+    let magic_at=put(head,0,"KT");
+    head[magic_at]=kind;
+    head[magic_at+1]=49;
+    # A first append can leave any prefix of KTL1. The log reader
+    # separately checks committed frames and handles a torn suffix.
+    if size<4 && kind==76 && cmpbytes(arena,start,head,0,size)==0 { return 0; }
+    if size<4 || cmpbytes(arena,start,head,0,3)!=0 {
+      fail("Unrecognized workspace header. Check the workspace or restore a verified backup.");
+    }
+    if arena[start+3]>=50 && arena[start+3]<=57 {
+      return 1;
+    }
+    if arena[start+3]!=49 || (kind==66 && (size<5 || arena[start+4]!=width)) {
+      return 2;
+    }
+    return 0;
+  }
+
+  proc format_table(n,width,required) {
+    if format_file(n)==0 {
+      if required==1 { fail("No thread table found. Choose an existing P3 Code workspace."); }
+      return 0;
+    }
+    return format_header(n,66,width);
+  }
+
+  proc format_log() {
+    let n=put(path,dir_n,"/log.ktl");
+    if format_file(n)==0 { return 0; }
+    return format_header(n,76,0);
+  }
+
+  proc format_scan(require_threads) {
+    var issue=format_log();
+    if issue==0 { issue=format_table(put(path,dir_n,"/activity.ktb"),7,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_backoff.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/analysis_cache.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/attachments.ktb"),7,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/brain_choices.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/brain_failures.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/brain_menus.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/bs_permissions.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/bs_sessions.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/child_progress.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_events.ktb"),9,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_owners.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_receipts.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_repos.ktb"),7,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/ci_turns.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/context_versions.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/conversation_branches.ktb"),6,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/count_evidence.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/count_learning.ktb"),6,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/count_reviews.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/disabled.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_families.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_files.ktb"),6,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/draft_undo.ktb"),6,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/experiment_runs.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/folder_identities.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_creations.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_shares.ktb"),9,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_link_status.ktb"),6,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_links.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_review_events.ktb"),6,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_views.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/github_watches.ktb"),9,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/handoff_revisions.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/handoffs.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/harness_modes.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/import_roots.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/incidents.ktb"),13,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/interface.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/live_turns.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/message_citations.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/message_versions.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/messages.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/model_links.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/name_formats.ktb"),9,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/organization_plans.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/organization_undo.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/organizer_versions.ktb"),7,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/panes.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/plan_fees.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/preference_receipts.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/project_drafts.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/projects.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/prompt_models.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/prompts.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_transfers.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_files.ktb"),9,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_roots.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/recovery_turns.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/redo_edits.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/reply_context.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/reply_turns.ktb"),7,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/reply_usage.ktb"),11,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/revisions.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/settings.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/skill_reviews.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/source_cache.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_configuration.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_project_state.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_schedules.ktb"),16,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_selections.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_thread_state.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_unsupported.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work.ktb"),8,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/t3_work_turns.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_effort.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_folders.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_groups.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_merges.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_models.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/thread_speed.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/threads.ktb"),7,require_threads); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/tool_details.ktb"),4,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/transfer_details.ktb"),5,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/turn_issues.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_heads.ktb"),3,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/upstream_reviews.ktb"),12,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_args.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_choices.ktb"),2,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/provider_profiles.ktb"),8,0); }
+    if issue==0 { issue=format_table(put(path,dir_n,"/send_tickets.ktb"),13,0); }
+    return issue;
+  }
+
+  proc format_tables(required) {
+    let issue=format_scan(required);
+    if issue==1 { fail("This workspace uses a newer format. Update P3 Code before opening it."); }
+    if issue!=0 { fail("Incompatible workspace format. Check your P3 Code version before opening it."); }
+    return 0;
+  }
+
+  # A fresh import has no lock. Check before creating one, then
+  # inspect the stable headers after waiting for a concurrent writer.
+  # Low-level store commands also support sparse sets of tables.
+  proc lock_present() {
+    let ln=put(path,dir_n,"/lock");
+    try meta(path,ln,0,info) else {
+      if errno()==2 { return 0; }
+      fail("store: cannot open the lock file");
+    }
+    if bit(info[0],61440)!=32768 { fail("store: cannot open the lock file"); }
+    return 1;
+  }
+
+  proc lock_store(writing,required) {
+    if lock_present()==0 { format_tables(required); }
+    if writing==1 { lock_exclusive(); } else { lock_shared(); }
+    return format_tables(required);
+  }
+
+  proc read_lock() { return lock_store(0,0); }
+  proc exclusive() { return lock_store(1,0); }
+
+  # Read under one exclusive lock and retain the committed offset. Do
+  # not even create the log until validation and serialization succeed.
   proc begin_write() {
     exclusive();
     return log_load();
@@ -411,24 +609,6 @@ task(1) {
     if tx_count==0 { return 0; }
     let start=tx_finish();
     return log_append(start,arena_used-start);
-  }
-
-  # Keep the shared lock until exit. Only a read-only snapshot with no
-  # existing lock file can be read without a lock.
-  proc read_lock() {
-    let n=put(path,put(path,dir_n,"/"),"lock");
-    try let fd=create(path,n,1,384) else {
-      let err=errno();
-      if err!=13 && err!=30 { fail("store: cannot open the lock file"); }
-      try let ro=open(path,n) else {
-        if errno()==2 { return 0; }
-        fail("store: cannot open the lock file");
-      }
-      try lock(ro,1) else { fail("store: cannot lock the store"); }
-      return 0;
-    }
-    try lock(fd,1) else { fail("store: cannot lock the store"); }
-    return 0;
   }
 
   # Append the transaction payload read from standard input.

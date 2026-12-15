@@ -9,8 +9,11 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
+STORE = HERE.parent / "store/store.kn"
+
+
 def header_source():
-    """Compile the imported widths once for desktop, terminal and draft sync."""
+    """Keep standalone Slop builds in sync with the imported table widths."""
     schemas = (HERE / "schemas.kn").read_text()
     rows = re.findall(r'^    init_schema\(put\(want,0,"(\w+)"\),put\(query,0,"([\w ]+)"\)\);$', schemas, re.M)
     if len(rows) != 87 or schemas.count("init_schema(") != len(rows):
@@ -28,22 +31,27 @@ def header_source():
     for name, width in widths.items():
         required = "require_threads" if name == "threads" else "0"
         scan.append(f'    if issue==0 {{ issue=format_table(put(path,dir_n,"/{name}.ktb"),{width},{required}); }}')
-    source = (HERE / "headers.kn").read_text()
-    if source.count("# @format_schemas@") != 1:
-        raise ValueError("Expected one workspace header scan")
-    return source.replace("# @format_schemas@", "\n".join(scan))
+    source = STORE.read_text()
+    headers = source[source.index("  # Opening a workspace"):source.index("  proc format_tables(")]
+    checks = headers.split("    var issue=format_log();\n", 1)[1].split("    return issue;", 1)[0]
+    if checks.splitlines() != scan:
+        raise ValueError("Update format_scan in store.kn for the current workspace schemas")
+    return headers
 
 
 def format_source():
-    return header_source() + (HERE / "format.kn").read_text()
+    source = STORE.read_text()
+    version = source[source.index("  proc format_tables("):source.index("  # A fresh import")]
+    return header_source() + version + (HERE / "format.kn").read_text()
 
 
 def build(output):
-    source = (HERE.parent / "store/store.kn").read_text()
+    header_source()
+    source = STORE.read_text()
     fields, commands = (HERE / "projects.kn").read_text().split("  proc ", 1)
     initial, tables = (HERE / "init.kn").read_text().split("  proc ", 1)
     schemas = (HERE / "schemas.kn").read_text()
-    formats = format_source()
+    formats = (HERE / "format.kn").read_text()
     publish = (HERE / "publish.kn").read_text()
     hooks = (
         ("  var dir_n;", fields + initial),

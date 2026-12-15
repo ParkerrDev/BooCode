@@ -285,6 +285,32 @@ task {
     return 0;
   }
 
+  proc thread_path() {
+    let dir_n=path_arg(2);
+    return put(field,putnum(field,put(field,dir_n,"/thread-"),thread),".lock");
+  }
+
+  # Only the store can create a missing thread lock. It checks the
+  # workspace under its own lock before publishing the empty file.
+  proc prepare_lock() {
+    let at=end(put(spec,store_args(),"watch-lock"));
+    let code=invoke(0,end(putnum(spec,at,thread)),0,15000);
+    if code==2 && received==0 { return -1; }
+    if code!=0 || received!=0 { fail("watch: cannot prepare thread lock"); }
+    let n=thread_path();
+    try let fd=create(field,n,0,384) else { fail("watch: cannot open thread lock"); }
+    return fd;
+  }
+
+  proc thread_file() {
+    let n=thread_path();
+    try let fd=create(field,n,0,384) else {
+      if errno()==2 { return prepare_lock(); }
+      fail("watch: cannot open thread lock");
+    }
+    return fd;
+  }
+
   proc start(n) {
     var at=store_args();
     if withFiles==1 {
@@ -299,7 +325,9 @@ task {
     copybytes(spec,next,profile,0,name_n);
     var arg_end=end(next+name_n);
     if withFiles==1 { arg_end=add_path(arg_end,argc()-1); }
-    if invoke(0,arg_end,n,15000)!=0 || received<78 { return 1; }
+    let code=invoke(0,arg_end,n,15000);
+    if code==2 && received==0 { return 2; }
+    if code!=0 || received<78 { return 1; }
     # The turn is copied into the announcement, preview and finish argv.
     var digit=0;
     while digit<32 {
@@ -469,11 +497,12 @@ task {
       if got==0 { fail("watch: truncated prompt"); }
       size=size+got;
     }
-    let dir_n=path_arg(2);
-    let path_n=put(field,putnum(field,put(field,dir_n,"/thread-"),thread),".lock");
-    try let fd=create(field,path_n,1,384) else { fail("watch: cannot open thread lock"); }
+    let fd=thread_file();
+    if fd<0 { return 2; }
     try lock(fd,6) else { fail("Thread already has a running agent"); }
-    if start(n)!=0 { fail("watch: start not confirmed, check the store before retrying"); }
+    let accepted=start(n);
+    if accepted==2 { return 2; }
+    if accepted!=0 { fail("watch: start not confirmed, check the store before retrying"); }
     if announce()!=0 { return finish(2,0); }
     let started=clock_ms();
     let outcome=run();

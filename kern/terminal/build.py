@@ -55,17 +55,17 @@ def program():
     core = (HERE.parent / "core/core.kn").read_text()
     # The CLI retains its shared lock until exit. Return the descriptor
     # here so a live view can release it immediately after loading.
-    lock = section(store, "  proc read_lock()", "  # Append the transaction payload")
+    lock = section(store, "  proc lock_shared()", "  # Opening a workspace")
     for fd in ("ro", "fd"):
         line = f'try lock({fd},1) else {{ fail("store: cannot lock the store"); }}'
         assert lock.count(line) == 1
         lock = lock.replace(line, line + f"\n    view_fd={fd};")
-    read = section(store, "  proc read_up_to(", "  # Read under one exclusive lock")
+    read = section(store, "  proc read_up_to(", "  # Low-level workspace locks")
     for field in ("start", "valid", "size"):
         assignment = f"    log_{field}={field};\n"
         assert read.count(assignment) == 1
         read = read.replace(assignment, "")
-    exclusive = section(store, "  proc exclusive()", "  proc begin_write()")
+    exclusive = section(store, "  proc lock_exclusive()", "  # Keep the shared lock")
     exclusive = change(exclusive, "    return 0;", "    view_fd=lk;\n    return 0;")
     # Share the store's staged publication and identity checks. The
     # renderer owns the lock and has already decoded the thread table.

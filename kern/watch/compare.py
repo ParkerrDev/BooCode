@@ -146,11 +146,13 @@ def opencode_faults(work):
     fake = work / "bad-launch"
     fake.mkdir()
     data, _ = setup(work, "bad-header", "opencode")
+    (data / "thread-61.lock").touch(mode=0o600)
     cmd = command(data, "opencode")
-    cmd[2] = fake
+    cmd[1] = fake
     (fake / "store").write_text("""#!/usr/bin/python3 -I
 import pathlib, sys
-sys.stdin.buffer.read()
+assert sys.argv[2:] == ["watch-start", "61", "OpenCode"]
+pathlib.Path(__file__).with_name("seen").write_bytes(sys.stdin.buffer.read())
 sys.stdout.buffer.write(pathlib.Path(__file__).with_name("packet").read_bytes())
 """)
     (fake / "store").chmod(0o700)
@@ -161,9 +163,27 @@ sys.stdout.buffer.write(pathlib.Path(__file__).with_name("packet").read_bytes())
         (fake / "packet").write_bytes(packet + (pack("<I", len(root)) + root)*roots)
         p = subprocess.run(cmd, input=frame("split"), capture_output=True, timeout=5)
         assert p.returncode == 2 and not p.stdout and b"start not confirmed" in p.stderr, p
+        assert (fake / "seen").read_bytes() == frame("split")[4:]
+        (fake / "seen").unlink()
+
+
+def workspace_image(data):
+    return {p.name: (s.st_ino, s.st_size, s.st_ctime_ns, s.st_mtime_ns)
+            for p in data.iterdir() for s in (p.lstat(),)}
 
 
 def faults(work):
+    data, _ = setup(work, "incompatible")
+    (data / "reply_usage.ktb").write_bytes(b"KTB2")
+    for existing in (False, True):
+        if existing:
+            (data / "thread-61.lock").touch(mode=0o600)
+            (data / "lock").touch(mode=0o600)
+        before = workspace_image(data)
+        result = subprocess.run(command(data), input=frame("paired"), timeout=5, capture_output=True)
+        assert result.returncode == 2 and not result.stdout, result
+        assert result.stderr == b"This workspace uses a newer format. Update P3 Code before opening it.\n", result
+        assert workspace_image(data) == before
     data, _ = setup(work, "invalid")
     before = image(data)
     for raw in (b"", b"1", pack("<I", 0), pack("<I", 131073), pack("<I", 2)+b"x",

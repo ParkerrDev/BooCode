@@ -38,7 +38,7 @@ def damaged(work):
         path.write_bytes(data)
         refused(store, b"suspect final record")
     path.write_bytes(b"KTL2" + LOG[4:])
-    refused(store, b"not a KTL1 log")
+    refused(store, b"newer format")
     # The later valid put must not hide an invalid change.
     valid = Put("prompts", 1, (1, "valid"))
     for bad, reason in (
@@ -73,7 +73,7 @@ def damaged(work):
         else:
             target.rename(saved)
         target.symlink_to(saved)
-        refused(store, b"unsafe compaction target")
+        refused(store, b"regular workspace file")
         assert target.is_symlink()
         target.unlink()
         target.hardlink_to(saved)

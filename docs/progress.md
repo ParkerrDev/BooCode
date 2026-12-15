@@ -3996,7 +3996,7 @@ workspaces. The desktop reader refused a newer reply usage table. Draft
 exchange still advanced the receiving log, checkpoints and caller pin.
 A separate rescan replaced a proof marked as a later file version.
 
-Private `dcf396fecebff989602247177b3d8218fc587743` checks the [known headers](../kern/projects/headers.kn)
+Private `dcf396fecebff989602247177b3d8218fc587743` checks the [known headers](../kern/store/store.kn)
 before replay. [Draft exchange](../kern/sync/README.md#workspace-compatibility)
 checks both stores and the selected evidence while holding the locks.
 A newer file version or incompatible header exits 78 with one line and

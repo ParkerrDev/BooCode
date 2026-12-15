@@ -53,7 +53,14 @@ the environment. Grok interactive review is disabled in this path.
    the status. On a nonzero exit, reopen the store before deciding what
    happened. A lost acknowledgement cannot prove that no write occurred.
 
-The watcher holds the thread lock from before `watch-start` until exit.
+The watcher opens an existing thread lock without creating it. On the
+first launch for a thread, it calls `store DIR watch-lock THREAD` with
+no prompt. The store checks [workspace compatibility](../store/README.md#opening-an-existing-workspace)
+under its exclusive lock before creating the thread lock. The watcher
+then takes the thread lock without waiting and keeps it from before
+`watch-start` until exit. The store checks the version again at start
+and finish. If an upgrade prevents saving a reply, inspect the saved
+turn with a compatible client before deciding how to recover it.
 The [store extension](../branch/watch_start.kn) returns the saved turn
 and [launch record](../provider/launch_wire.kn) from one transaction.
 The watcher keeps that turn, its provider, its lean bit and its output
