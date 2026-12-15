@@ -124,7 +124,8 @@
   }
 
   proc commands(i) {
-    if i==matches_n-1 { page_n=put(page_text,0,"Usage   ^B s"); return 0; }
+    if i==11 { page_n=put(page_text,0,"New project   ^B n"); return 0; }
+    if i==matches_n-1 || i==10 { page_n=put(page_text,0,"Usage   ^B s"); return 0; }
     if i==0 { page_n=put(page_text,0,"Open a conversation"); }
     if i==1 { page_n=put(page_text,0,"Zoom or restore"); }
     if i==2 { page_n=put(page_text,0,"Reload workspace"); }
@@ -209,6 +210,8 @@
     if rw_ack==3 { return put(page_text,0,"Edit unconfirmed. Reopen to check before sending   ^Q quit"); }
     if notice==49 { return put(page_text,0,"Finish sends and clear queues before opening project drafts"); }
     if notice==56 { return put(page_text,0,"Finish active sends before opening Usage"); }
+    if notice==57 { return put(page_text,0,"Finish sends and queues before adding a project"); }
+    if notice==58 { return put(page_text,0,"New project opened"); }
     if notice==51 { return put(page_text,0,"Reply in draft   ^B u undo"); }
     if notice==52 { return put(page_text,0,"Nothing to undo in this draft"); }
     if notice==53 { return put(page_text,0,"Nothing to redo in this draft"); }
@@ -263,7 +266,7 @@
     if prefix==1 && sending==1 && pane_count>0 && queue_controls(active)==1 {
       return put(page_text,0," q Review queue   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel");
     }
-    if prefix==1 && editing==1 && rw_args>0 { return put(page_text,0," u undo   y redo   s Usage   1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && editing==1 && rw_args>0 { return put(page_text,0," u undo   y redo   s Usage   n project   1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 && editing==1 { return put(page_text,0," u undo   y redo   s Usage   1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 && rw_args>0 { return put(page_text,0," s Usage   1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
     if prefix==1 { return put(page_text,0," s Usage   1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
@@ -313,6 +316,7 @@
     if picking==8 { return queue_review_screen(); }
     if picking==9 { return shelf_screen(); }
     if picking==10 { return usage_screen(); }
+    if picking==11 { return form_screen(); }
     if screen_w==0 || screen_h==0 { return 0; }
     if too_small()==1 {
       move_to(0,0,0);

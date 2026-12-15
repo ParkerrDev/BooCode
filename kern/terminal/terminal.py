@@ -283,6 +283,22 @@ def interact(task):
         elif current != size or pending:
             length, pending = exchange(task, current, expired=bool(pending & 1))
         size = current
+    return pending
+
+
+def first_workspace(store):
+    with subprocess.Popen([TASK, store, "--new-workspace"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, restore_signals=False) as task:
+        try:
+            result = interact(task)
+            if result is None:
+                return False
+            if task.wait(timeout=2):
+                raise WorkspaceError("Check the workspace before opening it again.")
+            return result == 2
+        finally:
+            if task.poll() is None:
+                task.kill()
 
 
 def options(args):
@@ -298,14 +314,18 @@ def options(args):
     return private, slot, args
 
 
+def check_private(private, store):
+    if (private.resolve().is_relative_to(Path(store).resolve()) or private.is_symlink()
+            or (private.exists() and (not private.is_dir() or private.stat().st_uid != os.getuid()))):
+        raise ValueError
+
+
 @contextmanager
 def connection(private, slot, store):
     if private is None:
         yield [], ()
         return
-    if (private.resolve().is_relative_to(Path(store).resolve()) or private.is_symlink()
-            or (private.exists() and private.stat().st_uid != os.getuid())):
-        raise ValueError
+    check_private(private, store)
     identity = subprocess.run([TASK.with_name("store"), store, "workspace-id"],
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
     if not re.fullmatch(rb"[0-9a-f]{32}\n", identity.stdout):
@@ -406,17 +426,30 @@ def main(args):
                 raise ValueError
             delivery = profile, path, preview, review
             args = args[:index] + args[end+int(review):]
+        creating = "--new-workspace" in args
+        if creating:
+            if delivery or args.index("--new-workspace") != len(args)-2 or not Path(args[-1]).is_absolute():
+                raise ValueError
+            args = [*args[:-2], args[-1]]
         private, slot, args = options(args)
-    except ValueError:
-        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview] [--review-grok]]] STORE [THREAD ...]", file=sys.stderr)
+        if creating and len(args) != 1:
+            raise ValueError
+        if creating and private:
+            check_private(private, args[0])
+    except (ValueError, OSError):
+        print("usage: terminal.py [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview] [--review-grok]]] STORE [THREAD ...]\n"
+              "       terminal.py [--edit PRIVATE [--slot N]] --new-workspace /absolute/store", file=sys.stderr)
         return 64
     if not os.isatty(0) or not os.isatty(1) or os.fstat(0).st_rdev != os.fstat(1).st_rdev:
         print("Use one terminal for input and output.", file=sys.stderr)
         return 64
     try:
-        with launch(private, slot, args, delivery, interactive=True) as task:
-            interact(task)
-            return task.wait(timeout=2)
+        with session() if creating else nullcontext():
+            if creating and not first_workspace(args[0]):
+                return 0
+            with launch(private, slot, args, delivery, interactive=not creating) as task:
+                interact(task)
+                return task.wait(timeout=2)
     except WorkspaceError as error:
         print(f"P3 Code: {error}", file=sys.stderr)
         return 2

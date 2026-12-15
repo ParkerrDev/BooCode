@@ -15,7 +15,8 @@
       if matches_n==0 { return 0; }
       if picking==2 {
         picking=0;
-        if selection==matches_n-1 { return usage_open(); }
+        if selection==11 { return form_open(0); }
+        if selection==matches_n-1 || selection==10 { return usage_open(); }
         if selection==0 { return open_list(); }
         if selection==1 && pane_count>0 { zoom=1-zoom; }
         if selection==2 { snapshot(0); notice=3; }
@@ -71,6 +72,7 @@
     if picking==8 { return queue_review_key(code); }
     if picking==9 { return shelf_key(code); }
     if picking==10 { return usage_key(code); }
+    if picking==11 { return form_key(code); }
     if queue_edit>0 && blocked==0 {
       if code==3 { return stop_job(active); }
       if code==27 { return finish_edit(active,0); }
@@ -116,7 +118,7 @@
     if leader==0 {
       if code==11 {
         picking=2; selection=0; matches_n=3; needle_n=0;
-        if pane_count>0 { matches_n=5; if rw_args>0 { matches_n=10; } }
+        if pane_count>0 { matches_n=5; if rw_args>0 { matches_n=11; } }
         matches_n=matches_n+1;
         return 0;
       }
@@ -128,6 +130,7 @@
       if code==2 { prefix=1; return 0; }
     }
     if leader==1 && code==115 { return usage_open(); }
+    if leader==1 && code==110 { return form_open(0); }
     if pane_count==0 { return 0; }
     if code==400 || code==401 {
       geometry();
@@ -221,6 +224,7 @@
     if paste_n<6 { return 0; }
     paste=0; paste_n=0;
     if review_paste!=0 { review_paste=0; return 0; }
+    if picking==11 { return form_input(insert_n); }
     if picking==7 { return picked_input_bytes(insert_n); }
     if picking==9 { return shelf_input(insert_n); }
     if picking==3 { return catalog_input(insert_n); }
@@ -245,6 +249,7 @@
       if pending_n!=0 && picking==3 { catalog_invalid(); }
       if pending_n!=0 && picking==4 { revision_input_error(); }
       if pending_n!=0 && picking==9 { shelf_invalid(); }
+      if pending_n!=0 && picking==11 { form_invalid(); }
       pending_n=0;
     }
     # A fresh ESC starts a new sequence even after a truncated CSI.
@@ -254,22 +259,24 @@
     if escape>0 { return escape_byte(b); }
     if reviewing>0 || rw_slot!=0 || saved_opened==1 || launch_opened!=0 || provider_panel!=0 { return key(b); }
     if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
-    if picking!=1 && picking!=3 && picking!=4 && picking!=7 && picking!=9 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
+    if picking!=1 && picking!=3 && picking!=4 && picking!=7 && picking!=9 && picking!=11 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
     if pending_n==0 && b>=128 && b<192 {
       if picking==7 { picked_notice=4; }
       if picking==3 { catalog_invalid(); }
       if picking==4 { revision_input_error(); }
       if picking==9 { shelf_invalid(); }
+      if picking==11 { form_invalid(); }
       return 0;
     }
     pending[pending_n]=b; pending_n=pending_n+1;
     if utf8(pending,0,pending_n)==pending_n {
       notice=0;
-      if picking==0 || picking==3 || picking==4 || picking==7 || picking==9 {
+      if picking==0 || picking==3 || picking==4 || picking==7 || picking==9 || picking==11 {
         copybytes(inserted,0,pending,0,pending_n);
         if picking==3 { catalog_input(pending_n); }
         if picking==4 { revision_input(pending_n); }
         if picking==7 { picked_input_bytes(pending_n); }
+        if picking==11 { form_input(pending_n); }
         if picking==9 { shelf_input(pending_n); }
         if picking==0 { replace_action(active,pending_n,1,marks[active],carets[active]); }
       } else {
@@ -287,6 +294,7 @@
       if picking==3 { catalog_invalid(); }
       if picking==4 { revision_input_error(); }
       if picking==9 { shelf_invalid(); }
+      if picking==11 { form_invalid(); }
       pending_n=0;
     }
     return 0;

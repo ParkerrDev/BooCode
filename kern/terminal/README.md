@@ -33,6 +33,7 @@ bin/guard python3 -B kern/terminal/build.py
 Choose one invocation of the POSIX entry point.
 
 ```text
+kern/terminal/terminal.py [--edit PRIVATE [--slot N]] --new-workspace /absolute/store
 kern/terminal/terminal.py STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] STORE [THREAD ...]
 kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] [--review-grok] STORE [THREAD ...]
@@ -51,12 +52,13 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Usage, Launch settings and, in an editor, Rewind, Providers, Saved prompts, Edit a message and Project drafts. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Usage, Launch settings and, in an editor, Rewind, Providers, Saved prompts, Edit a message, Project drafts and New project. |
 | Ctrl+E | [Reply](#reply-to-an-assistant-message), [edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
 | Ctrl+B then u or y | Undo or redo a [private draft edit](#private-editor) in the current pane. |
 | Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a private copy, including while an accepted turn runs. |
 | Ctrl+P | [Reuse a saved prompt](#reuse-a-saved-prompt) in an idle editor. |
 | Ctrl+B then d | [Project drafts](#project-drafts) for the active conversation. |
+| Ctrl+B then n | [Add a local project](#start-a-workspace-or-add-a-project) in an idle editor. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
 | Ctrl+B then s | Open [Usage](#usage) for the workspace. |
@@ -776,6 +778,56 @@ is empty. Its filename contains local IDs. It can survive an interrupted
 save even if the previous draft is still on disk. Earlier builds left
 no marker, so you may still see offers for drafts cleared before this
 change.
+
+## Start a workspace or add a project
+
+After building the terminal, choose a **new absolute path** for the
+workspace data under an existing trusted parent. Keep that directory
+and the private draft directory outside your project folders.
+
+```sh
+kern/terminal/terminal.py --edit PRIVATE --new-workspace /absolute/path/to/new-store
+```
+
+Omit `--edit PRIVATE` to open the viewer after creation. Reopen the
+workspace later with its ordinary STORE path. First launch does not
+accept a provider executable. No account discovery or send runs.
+
+In an existing editor press **Ctrl+B then n** or choose **New project**
+from Ctrl+K. Leave at least one of the four panes free, finish queued
+and active sends and use the same pane order as the saved workspace.
+The new pane opens alongside existing drafts.
+
+1. Type an absolute folder path. Ctrl+N begins another folder. You can
+   also paste a list with one path per line. Choose up to 32 folders.
+2. Tab switches between folders and the optional name. An omitted name
+   uses the last component of the first supplied path. Backspace removes
+   the last character. Ctrl+U clears the field.
+3. Enter shows the resolved folders and the new idle Codex thread.
+   The review escapes non-ASCII characters and control bytes. Use PgDn
+   to read the remaining pages. Esc returns to editing. Esc in the
+   editor cancels without creating anything.
+4. Press Enter separately on the last page to create the project. A
+   pasted Enter cannot confirm. If a root or the saved panes changed,
+   review the new plan before trying again.
+
+Use at least 56 columns and 9 rows. The [native protocol](../projects/README.md#terminal-project-plans)
+supports names up to 128 UTF-8 bytes and existing folders with paths up
+to 4,095 bytes each. No project directory is created, modified or scanned.
+If the result is uncertain, quit with Ctrl+Q and reopen the workspace to
+inspect it. A failed first publication can leave a reserved data directory.
+Follow the [first workspace recovery notes](../projects/README.md#first-workspace)
+and keep any files in place. Opening a multi-folder project does not
+enable unsupported provider launches.
+
+After building, run the [project checks](project_test.py) through
+`bin/guard kern/terminal/check`. For a separate rendering check, install
+the Slop cross compiler and `qemu-aarch64-static`, source `kern/env.sh`
+and run `bin/guard python3 -B kern/terminal/project_cross.py`. The
+[comparison](project_cross.py) feeds real plans to the Slop editor and
+review screens on x86-64 and emulated ARM64. It checks every page
+against the running terminal at 56, 79, 120 and 512 columns. The host
+owns the filesystem and keyboard during this test.
 
 ## Opening an existing workspace
 

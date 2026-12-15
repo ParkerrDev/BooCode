@@ -118,7 +118,7 @@ def program():
     }
     for part in ("clusters", "private", "live", "firsts", "view", "retry", "picked_io", "delivery", "queue", "text", "editor",
                  "history", "review", "picked_ui", "files", "rewind_io", "rewind", "launch", "provider_io",
-                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "shelf_io", "shelf", "usage_io", "usage", "screen", "keys"):
+                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "shelf_io", "shelf", "usage_io", "usage", "project_io", "project", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     components.update(composer_parts())
     # Keep ties, very small shares and integer overflow handling identical
@@ -296,6 +296,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         rewind_task(Path(folder), target.with_name("rewind"))
         provider_task(Path(folder), target.with_name("picker"))
+        subprocess.run([sys.executable, "-B", HERE.parent / "projects/build.py",
+                        target.with_name("projects")], check=True)
         subprocess.run([sys.executable, "-B", HERE.parent / "statistics/build.py",
                         target.with_name("statistics")], check=True)
         task = Path(folder) / "viewer.kn"

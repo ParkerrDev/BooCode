@@ -42,6 +42,31 @@ One KTL1 record inserts projects(id, name, roots, source) and ordered folder_ide
 
 The Rust desktop selects a blank target and its dialog takes one folder. The Kern desktop can submit multiple folders to match the Rust store. Saved native panes require a thread id, so opening adds an empty thread and refuses a full layout without evicting a draft. The direct create command leaves panes and threads alone.
 
+## Terminal project plans
+
+The [terminal form](../terminal/README.md#start-a-workspace-or-add-a-project)
+uses `plan-init` and `save-init` for a first workspace. In an existing
+editor it calls `plan-open THREAD ...` and `save-open THREAD ...` with
+the current saved order. Each takes the same name and folder packet as
+`init`. Existing workspaces require a lock and workspace identity.
+
+The planning task returns a binary preview and exits without publishing.
+The saving task builds another preview under the same transaction rules.
+The terminal compares every byte, including resolved paths, filesystem
+identities, the new thread and the proposed transaction. Only then does
+it send one byte with value 1. After that point, a missing success status
+leaves the result uncertain. Reopen before attempting another operation.
+
+All offsets and numbers are little-endian. Offset 0 holds the complete
+length as u32. Project and thread IDs occupy offsets 4 and 12 as u64.
+Offset 20 holds the display length as u32. Three u64 values at 24, 32
+and 40 hold the directory inode and device numbers. For initialization
+these describe the parent. For an existing workspace they describe the
+store and are followed by 32 ASCII hex bytes identifying it. The display
+text begins at 48 or 80, followed by the exact proposed transaction
+payload. The terminal limits the preview to 350,000 bytes. The project
+commands for desktop callers retain their existing response format.
+
 ## Checks
 
 Run `TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true P3_VERIFY_GUARDED=1 bin/guard kern/projects/check` at the repository root. Without P3_VERIFY_GUARDED it uses the checked-in capture. The isolated Rust example freezes 12 positive and negative cases, including symlinks, order, duplicate paths, missing paths, files, multibyte byte limits and 0, 32 and 33 roots. The native suite uses disposable directories, independent Kern readers, a separately compiled unmodified store and actual process interruption. It checks malformed frames and tables, cancellation, stale pane order, alias redirection, directory replacement, every truncated prefix of a multi-table open, retries, complete corrupt records, and successive mixed old and checkpointed images. It simulates interruption at those boundaries without simulating hardware failure.

@@ -26,13 +26,13 @@ task {
   var screen_w;
   var screen_h;
 """ + "".join(section(text, start, stop) for start, stop in (
-        ("  buf usage_text[", "  var saved_turns;"),
+        ("  buf usage_text[", "  buf form_fields["),
         ("  var step_n;", "  words pattern["),
         ("  proc scalar(i)", "  proc piece(a)"),
         ("  proc csi()", "  proc title(r)"),
         ("  proc usage_line(n)", "  proc usage_receive()"),
         ("  proc usage_share(part,", "  proc usage_refresh(days)"),
-        ("  proc usage_print(x,", "  proc span(total,"),
+        ("  proc usage_print(x,", "  proc form_command("),
     )) + """
   proc main() {
     var i=0;

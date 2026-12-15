@@ -201,6 +201,16 @@ task {
   var usage_providers;
   var usage_models;
   var usage_error;
+  buf form_fields[131208];
+  buf form_plan[350000];
+  var form_init;
+  var form_created;
+  var form_name;
+  var form_paths;
+  var form_follow;
+  var form_problem;
+  var form_field;
+  var form_size;
   var saved_turns;
   var saved_problems;
   var saved_hash;
@@ -414,6 +424,8 @@ task {
 # @shelf@
 # @usage_io@
 # @usage@
+# @project_io@
+# @project@
 # @screen@
 # @keys@
 
@@ -468,10 +480,14 @@ task {
     let stop_n=put(paste_end,1,"[201~");
     let digit_n=put(digits,0,"0123456789abcdef");
     if stop_n!=6 || digit_n!=16 { fail("terminal: invalid constants"); }
-    session_args();
     init_width();
     crc_init();
-    snapshot(1);
+    if argc()==3 && is(query,arg(2,query),"--new-workspace") {
+      form_open(1);
+    } else {
+      session_args();
+      snapshot(1);
+    }
     var first_frame=1;
     while receive(0,12)==1 {
       screen_w=load32(packet,0);
@@ -486,7 +502,7 @@ task {
         while p<pane_count { inspect_job(p); p=p+1; }
         first_frame=0;
       }
-      if shelf_event(events)==0 && picked_event(events)==0 && file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+      if form_event(events)==0 && shelf_event(events)==0 && picked_event(events)==0 && file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
          review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
         if events==4097 { timeout_escape(); }
         else {
@@ -513,6 +529,7 @@ task {
       if quitting==0 { paint(); }
       store32(frame,0,used-8);
       store32(frame,4,escape%2+busy_panes()*4);
+      if form_created==1 { store32(frame,4,2); }
       write(1,frame,0,used);
       if quitting==1 { return 0; }
     }

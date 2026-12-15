@@ -177,15 +177,87 @@
     return picks[count];
   }
 
+  # The plan is computed twice. No process holds a store lock while the
+  # user reads it. The second plan needs a matching receipt and one ack.
+  proc form_identity(preview) {
+    var fd=init_parent;
+    if preview==1 { fd=open(path,dir_n); }
+    try dirmeta(fd,info) else { fail("Cannot check the workspace directory."); }
+    if preview==1 { close(fd); }
+    store64(out,24,u64(info[6]));
+    store64(out,32,u64(info[7]));
+    store64(out,40,u64(info[8]));
+    out_n=48;
+    if preview==1 {
+      let sync_n=put(path,dir_n,"/sync-id");
+      if format_file(sync_n)!=1 { fail("Missing workspace identity."); }
+      let sync_fd=open(path,sync_n);
+      let at=arena_used;
+      if read_up_to(sync_fd,17)!=16 { fail("Invalid workspace identity."); }
+      close(sync_fd);
+      var i=0;
+      while i<16 {
+        emit(hex(arena[at+i]/16));
+        emit(hex(arena[at+i]%16));
+        i=i+1;
+      }
+    }
+    return 0;
+  }
+
+  proc form_line(at,n) {
+    if n<1 || n>4095 || findbyte(arena,at,n,10)<at+n || findbyte(arena,at,n,13)<at+n {
+      fail("Invalid project label or path.");
+    }
+    copybytes(out,out_n,arena,at,n);
+    out_n=out_n+n;
+    return emit(10);
+  }
+
+  proc form_plan(preview,id,focus,off,size,form_commit) {
+    if size<1 || size>196608 { fail("Project change exceeds the preview limit."); }
+    store64(out,4,u64(id));
+    store64(out,12,u64(focus));
+    form_identity(preview);
+    let start=out_n;
+    out_n=put(out,out_n,"Workspace  ");
+    form_line(local_store,local_store_n);
+    out_n=put(out,out_n,"Project    ");
+    form_line(local_title,local_title_n);
+    var i=0;
+    while i<local_count {
+      out_n=putnum(out,put(out,out_n,"Folder "),i+1);
+      out_n=put(out,out_n,"   ");
+      form_line(local_root[i],local_length[i]);
+      i=i+1;
+    }
+    out_n=putnum(out,put(out,out_n,"New idle Codex thread "),focus);
+    store32(out,20,out_n-start);
+    # The transaction binds folder identities, pane order and all new rows.
+    copybytes(out,out_n,arena,off,size);
+    out_n=out_n+size;
+    store32(out,0,out_n);
+    flush();
+    if form_commit==0 { return 0; }
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Project creation cancelled."); }
+    local_recheck();
+    if preview==2 { return init_publish(off,size); }
+    return publish_frame(off,size);
+  }
+
   # 0 creates only a project, 1 opens in a saved layout, 2 initializes DIR.
-  proc project_create(preview) {
+  proc project_create(preview,form_commit) {
     local_request(preview);
     if preview==2 {
       init_parent=init_walk();
       init_schemas();
       if init_count!=len(init_name) { fail("Incomplete workspace schemas."); }
     } else {
+      if form_commit>=0 && format_file(put(path,dir_n,"/lock"))==0 {
+        fail("Reopen the workspace first.");
+      }
       begin_write();
+      if form_commit>=0 { format_tables(); }
       check_log_tail();
     }
     let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
@@ -230,6 +302,7 @@
     let off=tx_finish();
     let size=arena_used-off;
     tx_frame(off,size,1);
+    if form_commit>=0 { return form_plan(preview,id,focus,off,size,form_commit); }
     scene_render(1,focus);
     store32(head,0,out_n);
     write(1,head,0,4);
