@@ -5248,6 +5248,114 @@ still has four verified entries, 37 partial and one stale. Next, isolate
 the root creation cost and verify relationships in the native-only
 tables.
 
+### Checking native send and profile links, December 15
+
+Private `fe6e530` reported `ok` for five damaged workspaces. A provider
+choice, retry receipt or accepted ticket could refer to thread 65
+before it existed. In all three cases creating a new thread assigned
+that ID. Two further cases involved an orphan argument and a profile
+without its argument table. The profile loader already refused those
+writes, while the general audit missed both problems.
+
+Private `82d867b` now [checks the five optional native tables](../kern/store/README.md#checking-workspace-relationships)
+alongside the 87 imported tables. Thread and message allocation checks
+the incoming links in the same transaction. A receipt may describe an
+older prefix. A sealed absence needs no destination. An accepted ticket
+must resolve to a user prompt and a turn in the same thread. Editing
+the message leaves its original delivery evidence valid. The audit
+does not replace the delivery protocol's digest and count checks.
+
+The [relationship cases](../kern/store/relations_test.py) exercised 21
+incomplete and complete repairs, all five missing base images, an
+empty profile installation, a sealed absence and two different
+references to a later turn. The native x86-64 and emulated ARM64
+readers matched the locked store on quiescent copies. Four allocation
+cases from both base tables and logs refused stale owners without
+changing the workspace. Each succeeded after repair.
+
+Eight deliberately incorrect builds failed the checks. They skipped
+version, ownership, absence, turn, duplicate, profile or allocation
+checks, or treated a successful nonzero row position as an error.
+That last case reproduced a real terminal retry failure during
+development. The picker also keeps its existing error when a committed
+choice loses its base image.
+
+#### Integration and recovery
+
+Slop `f97400bf6c7600ab8e474a78ae714be271d18c94` produced the same
+optimized store through `slop` and `kern`. The newer public revision
+`4ededf67844a272e1a32436bc53f9c89b9b0b358` produced that same store through
+both entry points. Its compiler discovery, core replays, relationship
+tests, large import and staged edit passed. Rune hard breaks matched
+the live profile 18 editor at `30b9bd61` on Linux x86-64 and emulated
+ARM64, including 315,534 key transitions per target.
+
+The guarded store, branch, project, watcher, send, account, statistics,
+compiler, cross-target sync and offscreen desktop checks above passed
+on `f97400b`. The desktop matched 17 scenes and 5,010 pointer picks.
+With an 84 MiB history in a separate thread, the store still saved
+the reply and previewed the edit.
+
+The terminal run reached queued files before a restart retained an
+accepted attachment. The precise cause was not captured. Cleanup has
+a 250 ms budget. The final build passed the provider, retry, queued files,
+preview, activity, review and OpenCode suites. Three
+[forced timeouts](../kern/terminal/queued_files_test.py) held the store
+lock until the evidence reader timed out. Each retained the exact
+private file, verified the claim after unlocking and removed only
+the accepted copy on restart. The tests used disposable terminals
+and offline providers.
+No native ARM64 writes, interactive desktop session or physical power
+loss were tested.
+
+#### Paired write times with native checks
+
+[All 2,432 pairs](native-links.kn) include the executable and input
+hashes, invocation order and elapsed nanoseconds. Build 0 is
+`19f38e4`, build 1 is `fe6e530`, build 2 is the development build before
+restoring the missing-table diagnostic, and build 3 is `82d867b`.
+The first side is 0 for the earlier binary and 1 for the candidate.
+The four extra long-table root runs comparing builds 0 and 1 had
+paired medians of -0.081, 0.224, -0.656 and -0.430 ms. The original
+slowdown did not repeat consistently.
+
+For builds 1 and 2 one alternating run measured a 9.855 ms penalty
+for short edits. Two shuffled runs measured 0.079 and -0.475 ms.
+The order alone cannot explain the variation. Run the measurement
+above twice with `--writes` and twice with `--writes --shuffle`.
+The latter uses seed 1 to give each binary four starts within every
+eight recorded pairs. The binaries in each pair produced identical outputs and
+saved bytes. All results passed the relationship check on reopening.
+
+The following table compares builds 1 and 3. Each value is the median
+paired change in milliseconds over 32 samples after four warmups.
+
+| Operation and history | Alternating 1 | Alternating 2 | Shuffled 1 | Shuffled 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Edit, original | -2.460 | -5.901 | -3.335 | -1.411 |
+| Child, original | -2.954 | -5.628 | -2.800 | 0.121 |
+| Root, original | 7.715 | 0.673 | 0.066 | 0.478 |
+| Edit, long table | 2.409 | -0.158 | -0.569 | -0.234 |
+| Child, long table | -0.005 | -0.680 | 1.308 | 1.004 |
+| Root, long table | 0.779 | 0.458 | 0.773 | -1.135 |
+| Edit, replay | 0.460 | -0.283 | -1.028 | 0.130 |
+| Child, replay | -1.827 | -1.820 | -0.333 | -1.230 |
+| Root, replay | -2.261 | -0.406 | -2.017 | 0.362 |
+
+Short edits and child creation with replay had lower paired medians
+in all four runs. Creating an unrelated root on the original workspace
+was slower in all four. For the long table, child creation had higher
+p95 in every run. Nine candidate writes and five baseline writes took
+over 250 ms. The largest times were 1,365 and 1,419 ms respectively.
+All samples remain in the record. These shared-machine results do not
+establish a speed lead.
+
+The audit covers relationships, with some SQL checks and triggers
+still outside its scope. Next, separate time waiting for durable writes
+from CPU time on a quiet machine and measure workloads with populated
+ticket ledgers. A2, G13-recovery and F3 remain partial. The checklist
+still reports four verified entries, 37 partial and one stale.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
