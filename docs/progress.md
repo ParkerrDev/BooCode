@@ -5941,6 +5941,106 @@ remain unverified for this change. A2, G13-recovery and F3 remain
 partial. Four of 42 checklist entries are verified, 37 are partial
 and one is stale. Overall feature completion remains unknown.
 
+### Compacting an edited attachment history, December 15
+
+At `6a97d1a`, a workspace with eleven 16 MiB files opened but replacing
+one with three bytes and compacting exceeded the 160 MiB reader arena.
+The failed operation left both input hashes unchanged. Private
+`1b95250` compacted the 184,549,600 bytes to 167,772,386 bytes.
+The output matched a fresh Rust import exactly. The
+[send regression](../kern/send/attachment_test.py) also checks the
+replacement in an imported workspace, repeats the same log record and
+verifies that the earlier synthetic reply remains readable.
+
+The [Slop store](../kern/store/store.kn) plans the metadata, presence
+bitmap and dictionary references after replay, before replacing any
+table. It copies each distinct payload once in final row order, checks
+the pinned bytes and writes a fresh checksum. It retains the original
+log until every table replacement and directory sync finishes. This
+also handles a deleted first reference, a later surviving reference
+and the same bytes appearing in both the image and the log.
+
+#### Restart evidence
+
+The [recovery suite](../kern/store/recovery.py) matched Slop's encoder
+through 38 compactions and 17 forced exits across three tables and
+the log. Tests checked the first output page, full staged file,
+installed tables, log and eventual restart separately. An in-place
+change during copying stopped publication of that table. The log
+survived. After restoring the input, replay recovered the exact
+expected bytes. The lock remains mandatory.
+
+Additional disposable checks covered 128 seeded histories, including
+42 that shrank below 1 MiB. Seven-byte and 4,093-byte reads still
+matched with all hash buckets forced together. A reduced size ceiling
+accepted the exact output and rejected one byte over before installation.
+Four file size limits interrupted the write at 65,536, 65,537, 1,179,911
+and 1,179,913 bytes. Each left the original attachment image and log
+available for a successful retry. Five deliberately incorrect builds
+failed the byte comparisons for checksum, reference number, null
+bitmap, shared literals and copied data.
+
+#### Matched compaction measurements
+
+[Run one](compact-attachments-1.kn) and [run two](compact-attachments-2.kn)
+compare `6a97d1a` / `1b95250` with the
+[Linux driver](../kern/store/README.md#compacting-changed-attachments).
+The size column counts the eleven payloads before replacing one with
+three bytes. Each row used four warmup pairs followed by 32 measured
+pairs. Each build went first four times in every block of eight.
+Each timed process opens the store, compacts the change, syncs the
+replacements and exits. Restoring the fixture and matching the output
+SHA-256 to the Rust import are outside the timer. All 192 pairs
+produced the expected image and empty log.
+
+Elapsed p95 is rank 31. CPU is median user plus system time. Peak is
+median maximum RSS from `wait4` and can include pages inherited from
+the parent before execution. Faster pairs count elapsed wins for the
+new build out of 32.
+
+| Files | Run | Median ms | p95 ms | CPU ms | Peak MiB | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 44 KiB | 1 | 5.184 / 4.764 | 6.209 / 9.667 | 2.130 / 1.978 | 27.691 / 27.691 | 18 |
+| 44 KiB | 2 | 4.406 / 4.431 | 6.199 / 6.353 | 1.983 / 1.992 | 27.359 / 27.359 | 16 |
+| 2.75 MiB | 1 | 22.330 / 11.138 | 28.937 / 15.036 | 18.013 / 7.280 | 29.359 / 29.359 | 32 |
+| 2.75 MiB | 2 | 21.860 / 11.476 | 28.623 / 14.916 | 17.919 / 8.090 | 29.043 / 29.043 | 32 |
+| 22 MiB | 1 | 151.252 / 56.074 | 203.182 / 76.082 | 136.768 / 48.703 | 42.473 / 35.695 | 32 |
+| 22 MiB | 2 | 143.014 / 51.700 | 179.073 / 66.146 | 128.623 / 46.280 | 42.473 / 35.230 | 32 |
+
+The new compactor won all 128 pairs at 2.75 and 22 MiB. At 44 KiB
+it lost p95 in both runs and the median in run two. The composed
+store grew from 543,451 to 551,435 bytes. These measurements compare
+two private builds on synthetic local data.
+
+#### Compiler and integration
+
+Published Slop `ef90d35b9d97eb534a09bf50971771f5f5babf44`
+built both timed versions. Slop `ea630a6c66ce97b1a4a03b060ef5145206a622a8`
+reproduced eight new executables byte for byte, including the timed
+store and terminal. The `slop` and `kern` entry points produced the
+same optimized standalone store. The desktop checks passed with the
+shared Z3 5.5.0 solver, 17 scenes, 7,079 boxes, 985 widths and 5,010
+pointer picks. Rune passed 441 hard-break layouts and 315,534
+transitions per profile on x86-64 and emulated ARM64 with frozen
+profile 17 and live profile 18 at Rust
+`30b9bd61eef04f10d510a97c65446ed38aa895b8`.
+
+Guarded store, account, branch, project, cross-target sync, watcher,
+send and terminal checks passed. A separate build with the concurrent
+store edits passed replay, relationship checks, the binary cases and
+the large Rust comparison. Uncommitted changes in other workstreams
+remain outside this checkpoint.
+
+Raw table dumps, non-attachment tables, metadata, log and the active
+transaction still have memory limits. The maximum supported attachment
+image is 4,294,967,295 bytes. The reduced ceiling test leaves performance
+at that maximum unknown. Next, measure large histories with many distinct
+small files and check raw inspection at the byte limit. Native ARM64
+writes, Apple devices, live services and physical power loss remain
+unverified for this change. A2, G13-recovery and F3 remain partial.
+The checklist still has four verified entries, 37 partial and one
+stale. Overall feature completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
