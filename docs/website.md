@@ -68,9 +68,20 @@ The [December 12 Rust snapshot](desktop-phone-checks.json) recorded 332 tests wi
 
 ## Boo and the live brain
 
-[The portrait](../website/images/boo.webp) shows Boo, a lilac-crowned Amazon, in four poses. As you scroll, Boo turns toward you and the camera moves in on his eye. Light trails pass through the pupil and the pink particle brain settles beside the word counter. Scroll up to reverse the sequence.
+Boo turns toward you as you scroll. The camera follows his near eye, then
+moves through the pupil. The particle brain settles beside the word counter.
+Scroll up to reverse the sequence.
 
-WebGL interpolates the poses. Without WebGL, scrolling selects the nearest pose. [The camera](../website/boo.js) aligns the [feathers](../website/images/boo-crown.webp) and [iris](../website/images/boo-eye.webp) by the pupil center and iris radius in each image. If you change the photos, check those measurements in both directions. Reduced motion skips the extra images and keeps the still portrait. If the portrait cannot load, the scan takes its place.
+[The portrait renderer](../website/boo.js) wraps one [profile](../website/images/boo.webp)
+around a depth mesh. The crown, bill and cheeks turn about the neck while
+the shoulders stay still. The [feathers](../website/images/boo-crown.webp) and
+[iris](../website/images/boo-eye.webp) share the projected pupil center from the
+first frame. Check the reflection and beak outline in both directions when
+changing those measurements.
+
+The turn uses Canvas 2D with or without WebGL. Opening the page directly from
+disk can block pixel reads, leaving a tilt and zoom. Reduced motion skips
+the extra images and keeps the still portrait.
 
 The WebGL 2 renderer in [brain.js](../website/brain.js) uses the existing illustration for color, silhouette and fold depth. It samples up to 1.3 million points per frame and lowers the sampling budget on slower devices. Move the pointer to light nearby particles. Click, tap or press Enter on the focused brain to send a pulse.
 

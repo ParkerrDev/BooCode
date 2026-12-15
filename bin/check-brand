@@ -124,33 +124,44 @@ async function motion(browser, width, software) {
     if (innerWidth > 740) return [0, document.querySelector('#try').offsetTop - (innerHeight - header) * .05]
     return [scene.top - header - size * .72, scene.bottom - size - 72]
   })
-  const sample = fraction => page.evaluate(async y => {
-    scrollTo({top:y, behavior:'instant'})
-    const bird = document.querySelector('.boo')
+  const sample = fraction => page.evaluate(async offset => {
+    scrollTo({top:offset, behavior:'instant'})
     const lens = document.querySelector('.lens')
     const art = document.querySelector('.art')
     const demo = document.querySelector('#try')
-    let prior, still = 0
-    for (let i = 0; i < 100 && still < 3; i++) {
-      await new Promise(requestAnimationFrame)
-      const state = bird.style.transform + lens.style.opacity + art.style.transform
-      still = state === prior ? still + 1 : 0
-      prior = state
+    const ctx = lens.getContext('2d')
+    let still = 0
+    const clear = ctx.clearRect
+    ctx.clearRect = function (...args) {
+      still = 0
+      return clear.apply(this, args)
     }
+    let prior
+    for (let i = 0; i < 160 && still < 3; i++) {
+      await new Promise(requestAnimationFrame)
+      still = prior === art.style.transform ? still + 1 : 0
+      prior = art.style.transform
+    }
+    delete ctx.clearRect
     if (still !== 3) throw Error('The scroll animation did not settle')
-    // At the macro stop the pupil should be dark and the iris around it amber.
-    let iris = false
+    // Check the rendered pupil at the lens axis. Measure the amber ring
+    // on both sides, so a double eye or a drift off axis fails the test.
+    let pupil = 0, x = 0, y = 0
     if (!lens.hidden) {
-      const pen = lens.getContext('2d')
-      const mid = lens.width / 2, line = lens.height / 2
-      const pixels = pen.getImageData(mid, line, mid, 1).data
-      const amber = pixels.some((r, i) => i % 4 === 0 && r > 120 && pixels[i+1] > 48 && pixels[i+2] < 80)
-      iris = pixels[0] < 24 && pixels[3] > 240 && amber
+      const center = ctx.getTransform()
+      x = Math.round(center.e)
+      y = Math.round(center.f)
+      const line = ctx.getImageData(0, y, lens.width, 1).data
+      const amber = px => line[px * 4] > 105 && line[px * 4 + 1] > 40 && line[px * 4 + 2] < 85
+      if (line[x * 4] < 24 && line[x * 4 + 3] > 240) {
+        let left = x, right = x
+        while (left && !amber(left)) left--
+        while (right < lens.width && !amber(right)) right++
+        if (left && right < lens.width) pupil = right - left
+      }
     }
     return {
-      pose: bird.style.backgroundPosition,
-      zoom: new DOMMatrix(getComputedStyle(bird).transform).a,
-      iris,
+      x, y, pupil,
       lens: !lens.hidden,
       scan: Number(getComputedStyle(art).opacity),
       demo: Number(getComputedStyle(demo).opacity),
@@ -164,23 +175,42 @@ async function motion(browser, width, software) {
   assert(note.y > 0 && note.y < 844)
   await page.goto(origin)
   await page.waitForSelector('.scene.moving')
+  // A wheel notch after a long pause used to spend most of its travel
+  // in the first frame. Exercise the same camera with a fixed frame clock.
+  await page.evaluate(() => {
+    const step = cameraMotion(() => {})
+    step(0, 0, false)
+    const first = step(5000, .1, false)
+    if (!(first > 0 && first < .01)) throw Error('Jump on the first wheel tick')
+    let last = first
+    for (let frame = 1; frame <= 90; frame++) {
+      const next = step(5000 + frame * 1000 / 60, frame < 7 ? .1 : 0, false)
+      if (Math.abs(next - last) > .011 || next > .1) throw Error('Jump on reversal')
+      last = next
+    }
+    if (last !== 0) throw Error('Camera did not return to rest')
+  })
   const initial = await sample(0)
+  const glance = await sample(.12)
   const turn = await sample(.22)
-  assert.notEqual(turn.pose, initial.pose)
-  assert(turn.zoom > 1.2 && !turn.lens && !turn.scan)
+  assert(initial.pupil > 4 && glance.x > initial.x && glance.pupil >= initial.pupil)
+  assert(turn.pupil > initial.pupil && !turn.scan)
+  const approach = await sample(.34)
   const close = await sample(.52)
-  assert(close.iris && close.zoom > turn.zoom && !close.scan && !close.demo)
+  assert(approach.pupil > turn.pupil && close.pupil > approach.pupil)
+  assert(Math.abs(close.x - width / 2) <= 1 && !close.scan && !close.demo)
   const transition = await sample(.67)
   assert(transition.lens && transition.scan > 0 && transition.scan < 1 && !transition.demo)
   const brain = await sample(1)
   assert(brain.scan === 1 && brain.interactive && !brain.lens && brain.demo === 1)
   assert.deepEqual(await sample(.52), close)
+  assert.deepEqual(await sample(.12), glance)
   assert.deepEqual(await sample(0), initial)
   await page.emulateMedia({reducedMotion:'reduce'})
   await page.waitForSelector('.scene:not(.moving)')
   const reduced = await sample(.7)
-  assert.equal(reduced.pose, initial.pose)
-  assert(!reduced.lens && !reduced.scan && reduced.zoom === 1 && reduced.demo === 1)
+  assert(await page.locator('.boo').isVisible())
+  assert(!reduced.lens && !reduced.scan && reduced.demo === 1)
   await page.close()
 }
 

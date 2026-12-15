@@ -1,241 +1,131 @@
 'use strict'
-// Boo turns his head between four photographs of him (images/boo.webp:
-// front, three quarter, half and full profile). For each neighbouring pair,
-// images/boo-turn.png stores a smooth correspondence field both ways: the
-// front to three quarter field comes from hand placed landmarks (beak tip,
-// cere, eyes, forehead, crown, cheeks), the others from optical flow. The
-// shader moves both photographs toward the in-between pose and blends them
-// late, so the beak, eye and crown travel along one path instead of fading.
 
-// Field range in frame widths for each pair, matching how the PNG was written.
-const TURN_RANGE = [119 / 627, 56 / 627, 97 / 627]
-// Eye opening per photograph in source pixels: centre, height radius and
-// width over height (the front view sees each eye edge on, so it is narrow).
-// The far eye shows only in the front view and slides behind the beak.
-const NEAR_EYE = [[414, 180, 20, .6], [338, 177, 22, .97], [293, 177, 23, 1.15], [205, 172, 23, 1.08]]
-const FAR_EYE = [[224, 182, 21, .62], [188, 172, 12, .5], [188, 172, 0, .5], [188, 172, 0, .5]]
-
-const TURN_SHADER = `
-precision highp float;
-varying vec2 v;
-uniform sampler2D photo, field;
-uniform float pair, s, w, range;
-uniform vec4 nearEye, farEye;
-uniform vec2 aspects;
-vec2 shift(vec2 p, float row) {
-  vec2 q = clamp(p, vec2(.006), vec2(.994));
-  vec2 t = texture2D(field, vec2((pair + q.x) / 3., (row + q.y) / 2.)).rg;
-  return (t * 255. - 127.5) / 127.5 * range;
-}
-vec2 solve(vec2 p, float row, float k) {
-  vec2 x = p;
-  for (int i = 0; i < 6; i++) x = p - k * shift(x, row);
-  return x;
-}
-vec3 frame(float f, vec2 q) {
-  vec2 cell = vec2(mod(f, 2.), floor(f / 2.));
-  return texture2D(photo, (cell + clamp(q, vec2(.001), vec2(.999))) * .5).rgb;
-}
-vec3 pose(vec2 p) {
-  vec3 a = frame(pair, solve(p, 0., s));
-  vec3 b = frame(pair + 1., solve(p, 1., 1. - s));
-  return mix(a, b, w);
-}
-float pale(vec3 c) {
-  return dot(c, vec3(.3, .5, .2)) - 2. * (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)));
-}
-// Birds close mostly with the lower lid. The lid is the bare eye ring skin,
-// so it is sampled from the ring just outside the iris, with a crease line.
-vec3 lid(vec3 color, vec4 eye, float aspect) {
-  if (eye.w <= 0. || eye.z <= 0.) return color;
-  vec2 d = (v - eye.xy) / eye.z;
-  d.x /= aspect;
-  float r = length(d);
-  if (r > 1.08) return color;
-  float top = -1.1 + 1.38 * eye.w, bottom = 1.1 - .82 * eye.w;
-  float px = 1.2 / (eye.z * 627.);
-  float cover = max(smoothstep(top + px, top - px, d.y), smoothstep(bottom - px, bottom + px, d.y));
-  cover *= smoothstep(1.08, .96, r);
-  if (cover <= 0.) return color;
-  // Skin tone from the bare ring beside the eye, shaded as a rounded lid
-  // with a darker crease where the lids meet. The photo's own fine grain
-  // under the lid keeps it from looking flat.
-  // The ring is the palest thing around the eye: take the two palest of
-  // eight samples just outside the iris, so feathers never tint the lid.
-  vec3 best = vec3(0.), next = vec3(0.);
-  for (int i = 0; i < 8; i++) {
-    float a = float(i) * .785398;
-    vec3 c = pose(eye.xy + vec2(cos(a) * aspect, sin(a)) * eye.z * 1.22);
-    float l = pale(c);
-    if (l > pale(best)) { next = best; best = c; }
-    else if (l > pale(next)) next = c;
-  }
-  vec3 skin = (best + next) * .5;
-  float meet = mix(top, bottom, .5);
-  float edge = min(abs(d.y - top), abs(d.y - bottom));
-  float shade = 1. - .18 * dot(d, d);
-  float grain = dot(color, vec3(.3, .5, .2)) - .35;
-  skin *= shade * (.8 + .2 * smoothstep(0., .28, edge)) * (1. + .12 * grain);
-  skin *= 1. - .25 * (1. - smoothstep(0., .06, abs(d.y - meet))) * eye.w;
-  return mix(color, skin, cover);
-}
-void main() {
-  vec3 color = pose(v);
-  color = lid(color, nearEye, aspects.x);
-  color = lid(color, farEye, aspects.y);
-  gl_FragColor = vec4(color, 1.);
-}`
-
-function headTurner(boo) {
-  const canvas = document.createElement('canvas')
-  canvas.setAttribute('aria-hidden', 'true')
-  const gl = canvas.getContext('webgl', {alpha: false, antialias: false, preserveDrawingBuffer: true})
-  if (!gl) return null
-  const program = gl.createProgram()
-  for (const [type, text] of [[gl.VERTEX_SHADER,
-    'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x+1.,1.-a.y)*.5;gl_Position=vec4(a,0.,1.);}'],
-  [gl.FRAGMENT_SHADER, TURN_SHADER]]) {
-    const shader = gl.createShader(type)
-    gl.shaderSource(shader, text)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return null
-    gl.attachShader(program, shader)
-  }
-  gl.bindAttribLocation(program, 0, 'a')
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
-  gl.useProgram(program)
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-  gl.enableVertexAttribArray(0)
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-  const at = name => gl.getUniformLocation(program, name)
-  const u = Object.fromEntries(['photo', 'field', 'pair', 's', 'w', 'range', 'nearEye', 'farEye', 'aspects'].map(n => [n, at(n)]))
-  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-
-  function texture(unit, image) {
-    gl.activeTexture(gl.TEXTURE0 + unit)
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE)
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image)
-  }
-  const load = src => new Promise((resolve, reject) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = reject
-    image.src = src
-  })
-  let allowed = false, ready = false, turn = 3, closure = 0, blinkAt = 0, timer = 0, pending = 0
-  const ease = (a, b, x) => {
-    const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
-    return t * t * (3 - 2 * t)
-  }
-  const eye = (list, pair, s) => {
-    const [a, b] = [list[pair], list[pair + 1]]
-    return a.map((value, i) => (value + (b[i] - value) * s) / (i < 3 ? 627 : 1))
-  }
-
-  function draw() {
-    pending = 0
-    if (!ready) return
-    const size = Math.min(1254, Math.round(boo.clientWidth * Math.min(2, devicePixelRatio || 1)))
-    if (size && canvas.width !== size) canvas.width = canvas.height = size
-    gl.viewport(0, 0, canvas.width, canvas.height)
-    const pair = Math.min(2, Math.floor(turn)), s = turn - pair
-    gl.uniform1f(u.pair, pair)
-    gl.uniform1f(u.s, s)
-    gl.uniform1f(u.w, ease(.3, .7, s))
-    gl.uniform1f(u.range, TURN_RANGE[pair])
-    const near = eye(NEAR_EYE, pair, s), far = eye(FAR_EYE, pair, s)
-    gl.uniform4f(u.nearEye, near[0], near[1], near[2], closure)
-    gl.uniform4f(u.farEye, far[0], far[1], far[2], pair === 0 ? closure * (1 - ease(.2, .6, s)) : 0)
-    gl.uniform2f(u.aspects, near[3], far[3])
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    boo.dataset.turn = turn.toFixed(3)
-    boo.dataset.blink = closure.toFixed(2)
-  }
-  const request = () => { if (!pending) pending = requestAnimationFrame(draw) }
-
-  // A blink lasts about 150 ms: the lid closes faster than it opens.
-  function blink(now) {
-    if (!allowed) {
-      closure = blinkAt = 0
-      return draw()
-    }
-    if (!blinkAt) blinkAt = now
-    const t = (now - blinkAt) / 1000
-    closure = t < .06 ? ease(0, .06, t) : 1 - ease(.09, .19, t)
-    draw()
-    if (t < .19) requestAnimationFrame(blink)
-    else {
-      closure = 0
-      blinkAt = 0
-      draw()
-      schedule(Math.random() < .2 ? 260 : 2600 + Math.random() * 4200)
-    }
-  }
-  function schedule(delay) {
-    clearTimeout(timer)
-    if (!allowed) return
-    timer = setTimeout(() => {
-      const box = boo.getBoundingClientRect()
-      const seen = box.bottom > 0 && box.top < innerHeight && +getComputedStyle(boo).opacity > .1
-      if (allowed && seen && !document.hidden) requestAnimationFrame(blink)
-      else schedule(1500)
-    }, delay)
-  }
-
-  // Without a context the photographs underneath (the CSS sprite) take over.
-  canvas.addEventListener('webglcontextlost', () => {
-    ready = allowed = false
-    clearTimeout(timer)
-    canvas.remove()
-    boo.classList.remove('turning')
-  })
-  Promise.all([load('images/boo.webp'), load('images/boo-turn.png')]).then(([photo, field]) => {
-    texture(0, photo)
-    texture(1, field)
-    gl.uniform1i(u.photo, 0)
-    gl.uniform1i(u.field, 1)
-    ready = true
-    boo.prepend(canvas)
-    draw()
-    boo.classList.add('turning')
-  }).catch(error => console.warn('Boo keeps the four still poses.', error))
-  const api = {
-    set(value) {
-      if (value === turn) return
-      turn = Math.max(0, Math.min(3, value))
-      request()
-    },
-    blinking(on) {
-      if (allowed === on) return
-      allowed = on
-      closure = 0
-      if (on) schedule(1200)
-      else clearTimeout(timer)
-      request()
-    },
-    // For the site checks: draw one pose and lid position immediately.
-    hold(value, lids) {
-      turn = value
-      closure = lids
-      draw()
-    }
-  }
-  boo.head = api
-  return api
-}
-
-// Keep the optical center at the near pupil as the camera changes lenses.
-// The pupil moves with the head until it settles in the three-quarter pose.
-const EYE = {x: 338 / 627, y: 177 / 627, radius: 22 / 627}
+// A single profile, lit and textured in its rest pose. All distances below
+// are in the 627 px square at the bottom right of the portrait sheet.
+const SIDE = 627
+const EYE = {x:205, y:172, radius:22}
 
 function ramp(from, to, t) {
   const f = Math.max(0, Math.min(1, (t - from) / (to - from)))
   return f * f * (3 - 2 * f)
+}
+
+// Orthographic head model. The bill sits in front of the neck, below the
+// brow. The near cheek and eye have the longest lever arm about the spine.
+// The joints taper off across the ruff, leaving the shoulders planted.
+function vertexAt(u, v) {
+  const x = u - 313, y = v - 221
+  const dome = 180 - (x + 33) ** 2 / 548 - (y + 2) ** 2 / 224
+  const cheek = ramp(104, 223, u) * ramp(86, 162, v)
+  const bill = 52 + 47 * ramp(244, 347, v)
+  const brow = ramp(85, 165, v) * ramp(214, 143, u) * ramp(367, 342, v)
+  const neck = ramp(479, 287, v)
+  const z = Math.max(0, dome + (bill - dome) * (1 - cheek) * brow)
+  return {u, v, x, y, z, neck}
+}
+
+function project(p, yaw, pitch, roll) {
+  const a = yaw * p.neck, b = pitch * p.neck, c = roll * p.neck
+  const x = p.x * Math.cos(a) + p.z * Math.sin(a)
+  const z = p.z * Math.cos(a) - p.x * Math.sin(a)
+  const y = p.y * Math.cos(b) - z * Math.sin(b)
+  p.sx = 313 + x * Math.cos(c) - y * Math.sin(c)
+  p.sy = 221 + x * Math.sin(c) + y * Math.cos(c)
+}
+
+// Rasterize at the source resolution on both GPU and software-only browsers.
+// Scan the projected triangles at pixel centers, carrying the original
+// texture coordinates along each row. No intermediate poses are cached.
+function rasterizer(input, output) {
+  const rgb = new Uint32Array(input.data.buffer)
+  const pixels = new Uint32Array(output.data.buffer)
+  const rb = 0xff00ff, g = 0x00ff00
+  function mix(a, b, t) {
+    const r = (a & rb) * (256 - t) + (b & rb) * t
+    const green = (a & g) * (256 - t) + (b & g) * t
+    return ((r >>> 8) & rb) | ((green >>> 8) & g)
+  }
+  return (a, b, c) => {
+    const bx = b.sx - a.sx, by = b.sy - a.sy
+    const cx = c.sx - a.sx, cy = c.sy - a.sy
+    const det = bx * cy - cx * by
+    if (det <= 0) return
+    const du = ((b.u - a.u) * cy - (c.u - a.u) * by) / det
+    const dv = ((b.v - a.v) * cy - (c.v - a.v) * by) / det
+    if (a.sy > b.sy) [a, b] = [b, a]
+    if (b.sy > c.sy) [b, c] = [c, b]
+    if (a.sy > b.sy) [a, b] = [b, a]
+    const end = Math.min(SIDE, Math.ceil(c.sy - .5))
+    for (let y = Math.max(0, Math.ceil(a.sy - .5)); y < end; y++) {
+      const t = (y + .5 - a.sy) / (c.sy - a.sy)
+      const x1 = a.sx + (c.sx - a.sx) * t
+      const left = y + .5 < b.sy ? a : b, right = left === a ? b : c
+      const x2 = left.sx + (right.sx - left.sx) * (y + .5 - left.sy) / (right.sy - left.sy)
+      const start = Math.max(0, Math.ceil(Math.min(x1, x2) - .5))
+      const stop = Math.min(SIDE, Math.ceil(Math.max(x1, x2) - .5))
+      let u = a.u + (c.u - a.u) * t + du * (start + .5 - x1) - .5
+      let v = a.v + (c.v - a.v) * t + dv * (start + .5 - x1) - .5
+      for (let x = start; x < stop; x++, u += du, v += dv) {
+        const i = (v | 0) * SIDE + (u | 0)
+        const fx = (u - (u | 0)) * 256 | 0, fy = (v - (v | 0)) * 256 | 0
+        const top = mix(rgb[i], rgb[i + 1], fx)
+        const bottom = mix(rgb[i + SIDE], rgb[i + SIDE + 1], fx)
+        pixels[y * SIDE + x] = mix(top, bottom, fy) | 0xff000000
+      }
+    }
+  }
+}
+
+function headModel(photo) {
+  const surface = document.createElement('canvas')
+  surface.width = surface.height = SIDE
+  const ctx = surface.getContext('2d', {willReadFrequently:true})
+  if (!ctx) return null
+  ctx.drawImage(photo, -SIDE, -SIDE)
+  const edge = ctx.createLinearGradient(0, SIDE * .73, 0, SIDE * .99)
+  edge.addColorStop(0, '#000')
+  edge.addColorStop(1, 'transparent')
+  ctx.globalCompositeOperation = 'destination-in'
+  ctx.fillStyle = edge
+  let input
+  try {
+    input = ctx.getImageData(0, 0, SIDE, SIDE)
+  } catch (error) {
+    // Some browsers prohibit reading pixels when opening index.html from disk.
+    // Keep the camera and head tilt available on the unmodified profile.
+    if (error.name !== 'SecurityError') throw error
+    ctx.fillRect(0, 0, SIDE, SIDE)
+    return turn => ({surface, x:EYE.x, y:EYE.y, roll:0, tilt:-.16 * Math.sin(turn * Math.PI)})
+  }
+  const output = ctx.createImageData(SIDE, SIDE)
+  const draw = rasterizer(input, output)
+  const grid = []
+  const stride = 12, columns = (SIDE - 3) / stride + 1
+  for (let v = 1; v < SIDE - 1; v += stride) {
+    for (let u = 1; u < SIDE - 1; u += stride) grid.push(vertexAt(u, v))
+  }
+  const pupil = vertexAt(EYE.x, EYE.y)
+  let lastTurn
+  return turn => {
+    const nod = Math.sin(Math.PI * turn)
+    const yaw = turn * .561
+    const pitch = .076 * nod + .033 * turn
+    const roll = -.16 * nod - .055 * turn
+    if (turn !== lastTurn) {
+      project(pupil, yaw, pitch, roll)
+      for (const p of grid) project(p, yaw, pitch, roll)
+      output.data.fill(0)
+      for (let i = columns + 1; i < grid.length; i++) {
+        if (i % columns === 0) continue
+        draw(grid[i - columns - 1], grid[i - columns], grid[i])
+        draw(grid[i - columns - 1], grid[i], grid[i - 1])
+      }
+      ctx.putImageData(output, 0, 0)
+      ctx.fillRect(0, 0, SIDE, SIDE)
+      lastTurn = turn
+    }
+    return {surface, x:pupil.sx, y:pupil.sy, roll, tilt:0}
+  }
 }
 
 // A short flight through the pupil. Every light has a position in space.
@@ -285,9 +175,7 @@ function starlight() {
   }
 }
 
-// Cut a soft edge once per source texture. Only the visible viewport is
-// redrawn on scroll, even when the virtual image is many screens across.
-function detail(src, x, y, radius, refresh) {
+function detail(src, x, y, radius, inner, outer, refresh) {
   const image = new Image()
   const tile = document.createElement('canvas')
   let ready = false
@@ -297,7 +185,7 @@ function detail(src, x, y, radius, refresh) {
     const ctx = tile.getContext('2d')
     if (!ctx) return
     ctx.drawImage(image, 0, 0)
-    const mask = ctx.createRadialGradient(x, y, side * .26, x, y, side * .45)
+    const mask = ctx.createRadialGradient(x, y, inner, x, y, outer)
     mask.addColorStop(0, '#000')
     mask.addColorStop(1, 'transparent')
     ctx.globalCompositeOperation = 'destination-in'
@@ -315,13 +203,17 @@ function detail(src, x, y, radius, refresh) {
   }
 }
 
-function eyeLens(canvas, refresh) {
+// The feathers, eyelids, iris and catchlight share one optical axis from
+// the first frame. Their edges are feathered in space, never in time.
+function eyeLens(canvas, photo, refresh) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
+  const head = headModel(photo)
+  if (!head) return null
   const flight = starlight()
-  const crown = detail('images/boo-crown.webp', 648, 573, 97, refresh)
-  const eye = detail('images/boo-eye.webp', 618, 623, 241, refresh)
-  return (t, width, height, x, y, irisRadius, tilt) => {
+  const crown = detail('images/boo-crown.webp', 648, 573, 97, 184, 397, refresh)
+  const eye = detail('images/boo-eye.webp', 618, 623, 241, 299, 544, refresh)
+  return (t, width, height, x, y, scale, turn, tilt, blink) => {
     const span = Math.max(width, height)
     const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000 / (width * height)))
     const w = Math.round(width * density), h = Math.round(height * density)
@@ -329,15 +221,22 @@ function eyeLens(canvas, refresh) {
       canvas.width = w
       canvas.height = h
     }
+    const pose = head(turn)
+    const irisRadius = EYE.radius * scale
+    const reach = irisRadius * (98 / 241)
     ctx.setTransform(density, 0, 0, density, 0, 0)
     ctx.clearRect(0, 0, width, height)
-    const reach = irisRadius * (98 / 241)
     ctx.translate(x, y)
     ctx.save()
-    ctx.rotate(tilt)
-    crown(ctx, irisRadius)
-    ctx.globalAlpha = ramp(.32, .466, t)
-    eye(ctx, irisRadius)
+    ctx.imageSmoothingQuality = 'medium'
+    ctx.rotate(tilt + pose.tilt)
+    ctx.scale(scale, scale)
+    ctx.drawImage(pose.surface, -pose.x, -pose.y)
+    ctx.rotate(pose.roll)
+    ctx.scale(1 - .062 * (1 - turn), 1)
+    crown(ctx, EYE.radius)
+    eye(ctx, EYE.radius)
+    if (blink > 0) eyelids(ctx, blink)
     ctx.restore()
     const flare = ramp(.46, .63, t) * (1 - ramp(.66, .78, t))
     if (flare > 0) {
@@ -357,4 +256,30 @@ function eyeLens(canvas, refresh) {
     }
     flight(ctx, t, reach, span)
   }
+}
+
+// Keep blinks on the resting portrait. The lower lid travels farther.
+function eyelids(ctx, closure) {
+  const r = EYE.radius
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(0, 0, r * 1.06, 0, 2 * Math.PI)
+  ctx.clip()
+  const skin = ctx.createRadialGradient(-4, -6, 0, 0, 0, r * 1.2)
+  skin.addColorStop(0, '#cdaa83')
+  skin.addColorStop(.8, '#9c7358')
+  skin.addColorStop(1, '#473124')
+  ctx.fillStyle = skin
+  ctx.strokeStyle = '#493324'
+  for (const side of [-1, 1]) {
+    const edge = side * r * 1.08 * (1 - closure) - 4 * closure
+    ctx.beginPath()
+    ctx.moveTo(-r * 1.1, edge)
+    ctx.quadraticCurveTo(0, edge + 5 * closure, r * 1.1, edge)
+    ctx.lineTo(r * 1.1, side * r * 1.1)
+    ctx.lineTo(-r * 1.1, side * r * 1.1)
+    ctx.fill()
+    ctx.stroke()
+  }
+  ctx.restore()
 }
