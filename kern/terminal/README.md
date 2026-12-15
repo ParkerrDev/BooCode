@@ -302,8 +302,14 @@ after two warmups. The zero-byte workload here means no attachment.
 
 Use `--choices` in place of `--measure` with `files_test.py` to check
 saved file selection, cancellation, restart, changed receipts and
-offline delivery. Use a fresh directory per run. `--measure-choices`
-times omitting and restoring a file with one other exclusion held
+offline delivery. `--choice-interruptions` isolates eleven abrupt exits
+during selection changes. On reopen, only the published table counts.
+A stop before rename may leave an owner-only `.picked-*` temporary file.
+The terminal ignores it. The test covers process exits on a local
+filesystem. It does not simulate a power failure.
+
+Use a fresh directory per run. `--measure-choices` times omitting
+and restoring a file with one other exclusion held
 constant. It includes both private table replacements and the store
 checks. It excludes screen rendering and delivery. The output gives the
 table size and minimum, median and maximum time in milliseconds for nine

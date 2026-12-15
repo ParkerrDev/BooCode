@@ -834,7 +834,96 @@ def choice_bounds(root):
     print("files: replaced original 100, refused 101, restored canonical all-files state")
 
 
+# Run the real private adapter in a short-lived process. Exit without
+# cleanup, including the temporary-file finally block, at a chosen edge.
+INTERRUPT_EDIT = r"""
+from pathlib import Path
+import os, stat, sys
+from terminal import Picks
+
+step, folder, store, workspace, op = sys.argv[1:]
+host = Picks(Path(folder), Path(store), workspace)
+path = host.path(1, 63)
+sync, rename, remove = os.fsync, os.replace, os.unlink
+
+def stop(edge):
+    if edge == step:
+        os._exit(73)
+
+def flush(fd):
+    sync(fd)
+    stop("directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "temporary")
+
+def publish(source, target):
+    assert Path(target) == path
+    stop("before")
+    rename(source, target)
+    stop("after")
+
+def unlink(target, *args, **kwargs):
+    if Path(target) == path:
+        stop("before")
+        remove(target, *args, **kwargs)
+        stop("after")
+    else:
+        remove(target, *args, **kwargs)
+
+os.fsync, os.replace, os.unlink = flush, publish, unlink
+host.change(1, 63, 3, int(op), sys.stdin.buffer.read(64), sys.stdin.buffer.read())
+"""
+
+
+def interrupted_choice(root, op, edge):
+    label = f"interrupted-choice-{op}-{edge}"
+    store, private = fixture(root, label, False)
+    replace(store, "attachments", rows())
+    receipt = retry(store, private)
+    host = terminal.Picks(private, store, identity(store))
+    path = host.path(1, 63)
+    key = bytes(64)
+    if op != 101:
+        key = host.change(1, 63, 3, 101, key, receipt)[12:76]
+    with editor(private, store) as send:
+        send()
+        send(b" updated")
+    text = saved(private, store)[63][-1]
+    assert " updated" in text
+    before = image(private, store).read_bytes()
+    result = subprocess.run([sys.executable, "-B", "-c", INTERRUPT_EDIT, edge, private,
+                             store, identity(store), str(op)], cwd=d.CLI, input=key+receipt,
+                            capture_output=True, timeout=15)
+    assert result.returncode == 73 and not result.stderr, (label, result)
+    published = edge in ("after", "directory")
+    omitted = {101: 1, 102: 2, 202: 0}[op] if published else int(op != 101)
+    assert path.exists() == bool(omitted)
+    if omitted:
+        mask = decode(path.read_bytes()).rows[0][-1]
+        assert mask == "1"*omitted + "0"*(100-omitted)
+    orphans = list(private.glob(".picked-*"))
+    assert len(orphans) == int(op != 202 and not published)
+    assert all((p.stat().st_mode & 0o777) == 0o600 for p in orphans)
+    assert image(private, store).read_bytes() == before
+    with window(d.CLI, *d.args(store, private, child=child(root))) as w:
+        w.screen()
+        page = visible(w.screen(d.SEND, resize=(32, 112), marker=b"Enter send with files"))
+        assert f"Files {10-omitted}" in page and text.replace("π", r"\u{3c0}") in page, (label, page)
+        assert ("Review retry files" in page) == bool(omitted)
+        w.finish(0, QUIT)
+    assert saved(private, store)[63][-1] == text
+    assert not (root / (label + "-project") / "seen").exists()
+    no_tickets(store)
+
+
+def interrupted_choices(root):
+    for op in (101, 102, 202):
+        for edge in ("temporary", "before", "after", "directory"):
+            if op != 202 or edge != "temporary":
+                interrupted_choice(root, op, edge)
+    print("files: 11 interrupted choice edits, exact recovery, separate draft and fresh review")
+
+
 def choice_cases(root):
+    interrupted_choices(root)
     choice_rejections(root)
     choice_bounds(root)
     for index in (3, 4, 5):
@@ -946,6 +1035,8 @@ def main(work):
     setup_cli(root)
     if sys.argv[2:] == ["--measure-choices"]:
         return measure_choices(root)
+    if sys.argv[2:] == ["--choice-interruptions"]:
+        return interrupted_choices(root)
     if sys.argv[2:] == ["--choice-errors"]:
         choice_rejections(root)
         return choice_bounds(root)
