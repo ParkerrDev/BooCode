@@ -2514,6 +2514,111 @@ sync and physical ARM hardware remain unverified. Next, compare the
 Rust terminal's saved message picker, revision history and undo against
 the existing Slop store before exposing revision controls.
 
+### Editing saved messages in the Slop terminal, December 14
+
+B3 advanced on the private `kern-port` branch. At `4b06b83`,
+[Ctrl+E](../kern/terminal/README.md#edit-a-saved-message) searches the
+focused conversation by speaker or text. Enter opens a detached editor.
+Ctrl+R shows earlier versions. From the list, Ctrl+U and Ctrl+Y preview
+Undo and Redo. Each change needs a separate Enter. It updates future
+context without rerunning a tool or touching the private composer.
+User edits update the prompt catalog. Assistant edits leave it alone.
+
+The [helper](../kern/terminal/revision_store.kn) checks the workspace,
+project, thread, speaker, version, current text and any chosen restore
+text before committing through the original store planner. A competing
+edit leaves the attempted replacement visible. If the final answer is
+lost, the session blocks further edits and sends until reopened. The
+[tests](../kern/terminal/revision_test.py) interrupted the writer before
+confirmation and dropped a successful reply. They found zero changes
+in the first case and one in the second.
+
+**Local verification on strixy**
+
+* Started with the published private tree `512cdbf` and built published
+  Slop `8af2d57` in separate directories. The guarded
+  `kern/terminal/check --rust` regenerated all Rust references. The new
+  [recording](../kern/terminal/reference/revision.out) matched 1,677 hits
+  over 13 pages and 12 saved changes for both speakers, including history,
+  versions, redo eligibility and complete catalog order.
+* The native store suite passed, including 19 revision commits, 17
+  refusals and three stale writer races. Seven focused Rust workspace
+  tests, standalone reference Clippy with warnings denied, rustfmt and
+  ShellCheck passed. Disposable terminals covered competing editors,
+  a held send, SIGTERM, selection recovery, undo after compaction and
+  both size limits. Additional checks held desktop and terminal delivery
+  locks and edited past an exact 32 MiB search page built from 16 log
+  records. The Python table writer caps a single snapshot at 8 MiB.
+* On published Slop `1af0371`, the live hard-break comparison used
+  `python3 -B -m rune.rtl_nav.test_hard --rust18` with freshly linked
+  `bidi_hit` and `visual` from Rune `30b9bd61`. Native x86-64 and
+  emulated ARM64 each matched 441 layouts, 8,106 carets, 68,577 hits,
+  49,431 selections and 315,534 key transitions. Profile 17 used frozen
+  references.
+
+**Codex and compiler integration**
+
+The first fresh provider replay failed because the Codex double expected
+the former display title. The published Rust client at `512cdbf` sends
+`BooCode`. At `3cd5b25` the private Slop client and double use that same
+title. The client ID is still `tasto`. Only the title changed in the 11
+affected launch records. No public source changed.
+
+* On Slop `1af03714f76751c17779774f0787a7b02b72defc`, the guarded
+  `kern/provider/check --rust` reproduced the Rust fixtures, including
+  79 streams, 57 launches, 16 reviews and 16 receipts. OpenCode added
+  27 streams, 14 launches and 13 measurements. `kern/watch/check`
+  passed 28 outcomes plus cancellation, exclusion and pressure tests.
+  After the title fix, the terminal revision, launch and delivery tests
+  passed again with the updated provider. The full terminal run above
+  preceded that fix. All provider children were synthetic.
+* All nine final terminal binaries matched byte for byte between
+  `./slop` and `./kern` on that revision and on published Slop
+  `e8b6d51d473a9c201d92b08bfa04739d360fde61`. The earlier full terminal
+  run used `8af2d5788bb0721995e6825865321c4efdbb5903`. The only final
+  binary difference from that run was the provider executable.
+  The repository inventory passed for 1,935 tracked files outside Rust.
+
+**Measurements**
+
+The [measurement commands](../kern/terminal/README.md#measure-saved-messages)
+used 523 synthetic messages and an independent store per build.
+These are medians of three run medians in milliseconds, with three
+warmups followed by 20 samples per run. Rust times the locked debug
+store calls. Slop includes the terminal pipes, rendering and host frame
+decoder. Saving includes the transcript refresh in Slop. These scopes
+differ and neither includes screen painting.
+
+| Operation | Rust store | Slop terminal |
+| --- | ---: | ---: |
+| First page | 2.390 | 0.348 |
+| Query with no match | 1.936 | 0.112 |
+| Edit the latest reply | 17.315 | 2.417 |
+
+The Rust save medians ranged from 5.061 to 18.387 ms. For a 2 MiB
+ASCII reply the original Rune scanner took 104.126 ms to open the
+editor and 32.486 ms to replace the last byte. Skipping the property
+lookup for adjacent ASCII except after CR and using direct widths for
+printable ASCII reduced those to 24.890 and 20.286 ms. Both improved in
+all three runs of ten samples each. The short save was slower in two
+of the three runs, by up to 0.175 ms. That comparison used the same
+Slop compiler and two local builds before and after the shortcut.
+
+Five timed builds after one warmup each alternated `512cdbf` and
+`4b06b83` with Slop `8af2d57`. Median time to build all nine terminal
+executables increased from 179.241 to 183.261 ms. Their combined size
+grew from 1,918,275 to 1,948,963 bytes. On the same 523-message store,
+ten alternating launches after three warmups took 1.577 and 1.496 ms
+to the first frame through the Python host. The viewer's median Linux
+resident high water mark at that frame rose from 642 to 676 KiB.
+That excludes the host and helper processes.
+
+B3 remains partial. Unsaved message edits are window-local. Movement is
+logical. The editor changes text only. It cannot branch or retry directly
+from the selected message. Cross-device reuse, physical terminals and
+file rollback remain unverified here. Next, compare Rust branches and
+retries from either speaker with the existing Slop branch transaction.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
