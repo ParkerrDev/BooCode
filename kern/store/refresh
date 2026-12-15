@@ -65,6 +65,7 @@ if [[ ${1:-} == --check-receipts ]]; then
   exit 0
 fi
 capture_store
+python3 -B "$here/import_test.py" "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/edited.db" "$work/reference/edited"
 "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/inserted.db" "$work/reference/inserted"
 python3 -B "$here/freeze_revisions.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"

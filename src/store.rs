@@ -9,7 +9,12 @@ use std::{
 
 const SCHEMA_VERSION: i64 = 4;
 
-fn schema_version(db: &Connection) -> Result<i64> {
+/// Check a workspace on the supplied connection without migrating or writing to it.
+///
+/// # Errors
+/// Returns [`Error::Incompatible`] for unsupported versions, or the SQLite error
+/// if the workspace version cannot be read.
+pub fn schema_version(db: &Connection) -> Result<i64> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if (0..=SCHEMA_VERSION).contains(&version) {
         Ok(version)

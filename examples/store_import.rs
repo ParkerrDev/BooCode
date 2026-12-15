@@ -1,4 +1,6 @@
-//! One-time import of a P3 SQLite store into Kern tables.
+//! One-time import of a P3 SQLite snapshot into Slop tables.
+//!
+//! OUT appears only after every table has been written and synced.
 //!
 //! Usage: `store_import STATE_DB OUT` writes one KTB1 file per table into
 //! the new directory OUT. Rowid tables without an integer primary key gain
@@ -7,11 +9,20 @@
 //! binary64 (tag 7). A column whose present values mix classes is refused.
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OpenFlags, types::Value};
-use std::{fs, io::Write as _, path::Path};
+use rustix::fs::{RenameFlags, renameat_with};
+use std::{
+    fs,
+    io::Write as _,
+    os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
+    path::Path,
+    process::ExitCode,
+};
 
 const NULLABLE: u8 = 0x80;
 const MAX_TABLES: usize = 4096;
 const MAX_COLUMNS: usize = 64;
+// The native reader uses one cell slot for every row and column pair.
+const MAX_CELLS: usize = 6_291_456;
 
 fn varint(out: &mut Vec<u8>, mut n: u64) {
     for _ in 0..10 {
@@ -193,11 +204,19 @@ struct Shape {
 
 fn shape(db: &Connection, table: &str) -> Result<Shape> {
     let mut info = db.prepare(&format!(
-        "SELECT name,type,pk FROM pragma_table_info('{table}')"
+        "SELECT name,type,pk,hidden FROM pragma_table_xinfo('{table}')"
     ))?;
     let cols: Vec<(String, String, i64)> = info
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?))
+        })?
+        .take(MAX_COLUMNS)
+        .map(|entry| {
+            let (name, kind, pk, hidden) = entry?;
+            ensure!(hidden == 0, "{table} has a hidden or generated column");
+            Ok((name, kind, pk))
+        })
+        .collect::<Result<_>>()?;
     ensure!(
         !cols.is_empty() && cols.len() < MAX_COLUMNS,
         "{table} has an unsupported column count"
@@ -211,7 +230,7 @@ fn shape(db: &Connection, table: &str) -> Result<Shape> {
     for name in &names {
         ensure!(
             valid_name(name),
-            "{table} has a column name Kern tables refuse"
+            "{table} has a column name Slop tables refuse"
         );
     }
     let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
@@ -245,7 +264,10 @@ fn export(db: &Connection, table: &str) -> Result<Vec<u8>> {
     let mut columns: Vec<Vec<Value>> = vec![Vec::new(); width];
     let mut stmt = db.prepare(&shape.select)?;
     let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
+    let limit = MAX_CELLS.checked_div(width).context("empty table schema")?;
+    for i in 0..=limit {
+        let Some(row) = rows.next()? else { break };
+        ensure!(i < limit, "{table} exceeds the Slop cell limit");
         for (i, cells) in columns.iter_mut().enumerate() {
             cells.push(row.get::<_, Value>(i)?);
         }
@@ -288,28 +310,82 @@ fn crc32(table: &[u32; 256], data: &[u8]) -> u32 {
     !c
 }
 
-fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().collect();
-    let (Some(source), Some(out)) = (args.get(1), args.get(2)) else {
+fn tables(db: &Connection) -> Result<Vec<String>> {
+    let names = db
+        .prepare(
+            "SELECT name FROM sqlite_schema
+             WHERE type='table' AND lower(name) NOT GLOB 'sqlite_*' ORDER BY name",
+        )?
+        .query_map([], |r| r.get(0))?
+        .take(MAX_TABLES.saturating_add(1))
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    ensure!(names.len() <= MAX_TABLES, "too many tables to import");
+    ensure!(!names.is_empty(), "no tables to import");
+    Ok(names)
+}
+
+fn write_image(db: &Connection, dir: &Path, table: &str) -> Result<()> {
+    ensure!(valid_name(table), "unsupported table name for Slop");
+    let bytes = export(db, table)?;
+    let path = dir.join(format!("{table}.ktb"));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+fn import(source: &Path, out: &Path) -> Result<()> {
+    let mut db = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let snapshot = db.transaction()?;
+    omarchycode::checked_workspace_version(&snapshot)?;
+    let names = tables(&snapshot)?;
+    let leaf = out.file_name().context("OUT must be a new directory")?;
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let directory = fs::File::open(parent)?;
+    ensure!(
+        matches!(out.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "OUT must be a new directory"
+    );
+    let stage = tempfile::Builder::new()
+        .prefix(".p3-import-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)?;
+    for table in &names {
+        write_image(&snapshot, stage.path(), table)?;
+    }
+    snapshot.commit()?;
+    fs::File::open(stage.path())?.sync_all()?;
+    let start = stage
+        .path()
+        .file_name()
+        .context("missing staging directory")?;
+    renameat_with(&directory, start, &directory, leaf, RenameFlags::NOREPLACE)
+        .context("could not publish import without replacing OUT")?;
+    let _ = stage.keep();
+    directory
+        .sync_all()
+        .context("import published but parent sync failed")?;
+    Ok(())
+}
+
+fn main() -> Result<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    let (Some(source), Some(out), None) = (args.next(), args.next(), args.next()) else {
         bail!("usage: store_import STATE_DB OUT");
     };
-    let db = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let tables: Vec<String> = db
-        .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
-        .query_map([], |r| r.get(0))?
-        .take(MAX_TABLES)
-        .collect::<rusqlite::Result<_>>()?;
-    fs::create_dir(out).context("OUT must be a new directory")?;
-    for table in &tables {
-        ensure!(
-            valid_name(table),
-            "table {table} has a name Kern tables refuse"
-        );
-        let bytes = export(&db, table)?;
-        let path = Path::new(out).join(format!("{table}.ktb"));
-        let mut file = fs::File::create_new(&path)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
+    match import(Path::new(&source), Path::new(&out)) {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) if matches!(error.downcast_ref(), Some(omarchycode::Error::Incompatible)) => {
+            writeln!(std::io::stderr().lock(), "{error}")?;
+            Ok(ExitCode::from(omarchycode::INCOMPATIBLE_EXIT))
+        }
+        Err(error) => Err(error),
     }
-    Ok(())
 }
