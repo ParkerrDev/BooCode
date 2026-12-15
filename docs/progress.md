@@ -2991,6 +2991,98 @@ a new selection with an archived retry, device transfer and physical
 power-loss tests remain open. Next, bind files to queue entries so that
 reordering, editing and restarting cannot move them to another prompt.
 
+### Queued terminal attachments, December 14
+
+Private `ba4f429` adds [files on queued prompts](../kern/terminal/README.md#files-on-queued-prompts).
+After **Accepted**, Ctrl+F attaches files to a new prompt. Ctrl+S
+shows the text, destination, names and sizes. Enter on the final page
+queues the reviewed prompt. A parent that finishes during review cannot
+turn that confirmation into a direct send. Move and amend preserve the
+attachment list. Esc withdraws both text and files into an empty composer.
+
+The [Slop controller](../kern/send/README.md#terminal-file-bindings)
+persists a count and selection digest with each route. The POSIX host
+publishes an owner-only copy before changing ownership in the checkpoint.
+A restart leaves the queue paused. Lost acknowledgements require explicit
+ticket reconciliation. A missing or changed copy blocks release.
+
+**Evidence**
+
+* Six Rust outbox states cover duplicate text with different attachments,
+  reorder, amendment, restart, withdrawal and delivery. A deliberately
+  broken reorder that swapped the file identity failed the comparison.
+  The [regressions](../kern/terminal/queued_files_test.py) cover four
+  interrupted transfers, eight damaged records, sealed absence, lost
+  acceptance after compaction and all four offline provider children.
+* A full eight-entry queue with two 10 MiB selections used 1,204 bytes
+  for the checkpoint. Both private tables matched their original bytes
+  on reopen and the rejected ninth prompt retained its draft and files.
+  Slop validated those tables. The Python fixture decoder limits expanded
+  values below this size, so this test compares whole images.
+* Slop `e16135b305cf28970436ff27cd385834b39f40c7` passed the guarded
+  terminal and send Rust replays, watcher and branch checks, offscreen
+  desktop delivery, queue and preview checks, two Rust outbox tests,
+  three Rust destination tests, reference Clippy, rustfmt and ShellCheck.
+  The send suite includes 53 Rust state snapshots and five recovery
+  snapshots. The watcher suite covers 28 Rust outcomes.
+* Private `7c1090d` checks the project and count in the same locked
+  store read that validates the selection and resolves its destination.
+  The first implementation misclassified Grok because the extra arguments
+  bypassed the watched provider check. Both forms now apply that check.
+  Replayed send, branch, watcher, direct attachment and queued file cases.
+  All nine terminal executables matched byte for byte across both compiler
+  names and published Slop `85ce9b3b5bbdee3a6dedbe685cf6f7ec8cfe78bf`.
+  The newer revision also passed compiler discovery and a separate replay
+  of interrupted transfers, corrupt checkpoints and capacity limits.
+  At public `c511e6f` the compiler, Rune, text and forms sources were
+  unchanged. The installed terminal passed the six-state flow, transfer,
+  corrupt checkpoint and capacity tests.
+* In a separate compatibility run, the local desktop excerpt changes
+  and this queue format passed four offscreen desktop tests together.
+  That run used the matching base renderer and host. An attempt
+  to combine the unfinished artwork host with the older renderer failed
+  on the paint header. The new artwork also needs unpublished Rune SVG
+  sources. Neither the artwork nor the excerpt work is in these commits.
+
+**Local timing in milliseconds**
+
+The [terminal timer](../kern/terminal/queued_files_test.py) used one
+paused text entry plus one file on this Linux host. Four paired runs
+alternated build order. Each number is the median of four medians,
+each based on nine samples after two warmups. Enqueue and withdrawal
+include private disk writes. Reopen reads the paused controller state.
+File selection, paint and provider execution are outside this timer.
+
+| File bytes | Operation | ba4f429 | 7c1090d |
+| ---: | --- | ---: | ---: |
+| 0 | Enqueue | 5.8925 | 5.1480 |
+| 0 | Reopen | 1.8160 | 1.8550 |
+| 0 | Withdraw | 4.8875 | 5.1350 |
+| 4,096 | Enqueue | 6.6625 | 5.4740 |
+| 4,096 | Reopen | 1.8065 | 1.9170 |
+| 4,096 | Withdraw | 5.3390 | 5.1215 |
+| 1,048,576 | Enqueue | 43.9220 | 24.4195 |
+| 1,048,576 | Reopen | 1.9360 | 1.9765 |
+| 1,048,576 | Withdraw | 22.9015 | 26.0940 |
+
+All twelve paired enqueue medians improved. Reopen medians were higher
+at every size. Withdrawal was slower for empty and 1 MiB files. Neither
+path changed in the optimization. The measurements include host load
+and process startup. There is no matched cross-product result here.
+
+**Limits and next work**
+
+Private files stay local and unencrypted. Abrupt cleanup can leave
+unreferenced copies. Each selection allows 100 files and 10 MiB per
+image. Private tables and turn transactions each have a 16 MiB limit
+including metadata. To change a queued file, withdraw the prompt first.
+Next, support reviewing individual queued filenames in place and test
+interrupted cleanup. Combining new files with archived retries, device
+transfer, live providers and power-loss testing remain open. The source
+inventory counts 36,720 Slop and 5,929 Python host lines. The goal
+audit still has four verified rows, 37 partial and one stale. Overall
+completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
