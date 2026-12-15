@@ -4372,6 +4372,150 @@ test. Both modes passed the column checks, 25 Rust query comparisons,
 29 receipt comparisons and the account tests on Linux x86-64. The
 default product build is unchanged. ARM64 writes remain unverified.
 
+### Workspace column types and one-time import, December 15
+
+#### Slop workspace checks
+
+I encoded text instead of integer microcosts in a valid `reply_usage`
+table without changing its name, width or column order. At private
+`c0dfa6b` the project check passed, `workspace-id` created files and
+`exchange` changed both stores and their independent pin. At
+`f1d8a82fe5cd4bdc4fb49299196106a448aae1c1` the same inputs returned
+2, 2 and 78 with one diagnostic each, no stdout and no changes.
+The [admission check](../kern/store/README.md#opening-an-existing-workspace)
+covers visible type tags, including the last column, and reads no
+additional files. The [sync checks](../kern/sync/README.md#workspace-compatibility)
+also cover the caller pin and both copies of the checkpoint and proofs.
+
+* The [store test](../kern/store/format_test.py) derives expected types
+  from the [Rust schema](../src/schema.sql), importer row IDs and the four
+  native tables. It refused all 1,260 substitutions of the other three
+  types in 420 columns, with and without nulls. It checked 112 commands,
+  12 upgrades while waiting for a writer and 36 calls through composed
+  binaries. Converting costs to text in six Rust receipt rows blocked
+  reading, compaction and a pane save. Restoring integer costs reopened
+  the same pane order.
+* [Project checks](../kern/projects/format_test.py) opened all 91 layouts
+  with values, mixed nulls and all nulls. The [terminal test](../kern/terminal/format_test.py)
+  checked all 91 last-column type changes and stopped the viewer, editor
+  and configured delivery before entering raw mode or allocating private
+  recovery. No provider ran.
+* x86-64 and emulated ARM64 readers matched on 30 Rust exports, 365
+  incompatible layouts and 46 more encoding cases. [Service tests](../kern/sync/service_test.py)
+  used temporary systemd units. A future version, renamed column, text
+  cost and wrongly typed pin each produced one message and zero restarts.
+  The unprotected control hit its start limit. Restoration converged and
+  reopened after compaction. No installed units were changed.
+* The first two suites with old diagnostics expected the error from a
+  later decoder. The project and compaction tests now check the earlier
+  refusal and unchanged files. Of five incorrect builds, one passed the
+  initial tests. It could read a checksum byte as a missing tag. A valid
+  checksum starting with zero now exposes it. The suite also detected
+  skipping the final kind, ignoring nullable types, allowing binary data
+  as text and allowing an integer in a real column.
+
+* I ran the guarded project, branch, sync, store, terminal, desktop,
+  watcher, send, account and statistics checks on Linux x86-64. The
+  desktop matched 17 offscreen scenes, 7,079 boxes, 985 widths and 5,010
+  pointer picks. The terminal ran through disposable PTYs. The watcher
+  matched 28 Rust outcomes with synthetic children.
+* The first compiler was published Slop `8bdb3d308b35d0db0bc2fbc4a6705d351d00b1d4`.
+  On `0f42e33266a16623a1c28454442bf1579e66bd60`, 14 default
+  binaries were byte-identical to the first build. The optimized store
+  changed and passed the complete store suite again. All 15 outputs
+  matched between `./slop` and `./kern` within each revision.
+
+#### SQLite handoff
+
+On the old importer both a negative schema version and a future version
+produced output. A storage class error in the final table left the first
+file in the destination. The [one-time importer](../examples/store_import.rs)
+at `1478fd200618d45f005408fec6314ba92e7e0e88` checks the Rust
+application version inside one read transaction. It rejects those
+versions with status 78 before staging any output. A directory rename
+that refuses replacement publishes all files together.
+
+The [migration tests](../kern/store/import_test.py) observed the first
+file in a private staging directory and paused the real process. A
+concurrent SQLite writer committed changes to two tables and bumped
+the version. Both exported tables came from the earlier snapshot. A
+subsequent import refused the new version and preserved the database
+and committed WAL bytes. A competing empty directory retained its inode.
+Killing the importer during staging left no destination. A fresh retry
+read the newer data after version compatibility returned and preserved
+the interrupted files. These are disposable test stores.
+
+The first test assumed no side files after a closed WAL database was
+reopened. SQLite created its shared-memory index and an empty log.
+The test now checks for those two permitted files, unchanged original
+bytes and no added WAL frames. The [recovery instructions](../kern/store/README.md#import-and-recovery)
+explain how to retry. The 87 Rust tables matched byte for byte, native
+opening and the workspace reply matched, and all 21 Rust migration
+tests passed. Cargo formatting, Clippy with warnings denied, ShellCheck
+and the repository inventory passed.
+
+#### Paired recovery measurements
+
+Each row reports milliseconds for 32 pairs after four warm-up pairs.
+The tools alternate order on the same local filesystem. The p95 is
+the 31st sorted sample. These are whole process calls, including locks
+and any required writes. Fixture preparation, output comparisons and
+cleanup happen outside the timed interval. The store and sync used the
+default compiler mode on Slop `8bdb3d3`. The importers used the Cargo
+development profile. The prior source is `c0dfa6b`. The current source
+is `f1d8a82` for store and sync and `1478fd2` for import.
+
+| Operation | Run | Prior median | Current median | Prior p95 | Current p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pane order | 1 | 0.735 | 0.694 | 0.896 | 0.831 |
+| Workspace | 1 | 1.245 | 1.313 | 1.347 | 1.487 |
+| Save four panes | 1 | 4.094 | 4.852 | 23.039 | 20.158 |
+| Pane order | 2 | 0.761 | 0.741 | 0.966 | 0.891 |
+| Workspace | 2 | 1.311 | 1.267 | 1.483 | 1.393 |
+| Save four panes | 2 | 3.313 | 3.319 | 4.255 | 4.161 |
+| Exchange two drafts | 1 | 13.100 | 13.277 | 19.405 | 18.673 |
+| No changes | 1 | 2.159 | 2.235 | 2.625 | 2.837 |
+| Exchange two drafts | 2 | 13.753 | 13.870 | 19.747 | 18.984 |
+| No changes | 2 | 2.441 | 2.535 | 3.652 | 3.008 |
+| Import 87 tables | 1 | 71.922 | 72.825 | 104.077 | 81.983 |
+| Import 87 tables | 2 | 72.116 | 73.445 | 80.773 | 83.872 |
+
+Pane order reads improved in both runs. Workspace medians moved in
+opposite directions. The four-pane save was 0.758 ms slower in one
+run and 0.006 ms slower in the other, with large variation in p95.
+Median two-draft sync time increased by 0.12 to 0.18 ms and median
+import time increased by 0.90 to 1.33 ms. Each measured import matched
+every reference table. The importer grew from 2,482,432 to 3,028,608
+bytes after stripping the development binaries. No release build,
+device transfer or competitor was measured here.
+
+| Raw samples and executable digests | Run 1 | Run 2 |
+| --- | --- | --- |
+| Pane and workspace operations | [Store 1](typed-store-1.kn) | [Store 2](typed-store-2.kn) |
+| Paired draft exchange | [Sync 1](typed-sync-1.kn) | [Sync 2](typed-sync-2.kn) |
+| SQLite conversion | [Import 1](typed-import-1.kn) | [Import 2](typed-import-2.kn) |
+
+Repeat the [store](../kern/store/README.md#opening-an-existing-workspace)
+and [sync](../kern/sync/README.md#reproduce-the-exchange-timings) commands
+with `c0dfa6b` as the prior source. To reproduce the import comparison,
+build both [importers](../examples/store_import.rs) and the current Rust
+`store_reference` example with `cargo build --locked` under `bin/guard`.
+Copy each executable to its own path before switching builds. Run
+`bin/guard python3 -B kern/store/measure_import.py PRIOR CURRENT STORE_REFERENCE`
+twice. For the compatibility replay, use `bin/guard kern/store/check`
+with and without `--opt`, `bin/guard kern/store/refresh --check`,
+`bin/guard cargo test --locked --test migration` and
+`P3_VERIFY_GUARDED=1 bin/guard kern/sync/check --cross --systemd`.
+
+A2, G13-recovery and F3 remain partial. A type change in an empty or
+all-null column is invisible to this check. Additional tables, changes
+confined to log records and changes in meaning need separate coverage.
+ARM64 writes, physical power loss, remote filesystems and a complete
+migration from T3 remain unverified. Next, test added tables and
+log-only changes with compatible extension tables and active writers.
+The audit still has four verified checks, 37 partial and one stale.
+The port inventory counts 40,013 Slop lines and 6,104 Python host lines.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on

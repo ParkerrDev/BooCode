@@ -103,6 +103,39 @@ bin/guard kern/desktop/check
 kern/desktop/window.py --store /path/to/imported-store
 ```
 
+#### Import and recovery
+
+Use an existing private parent directory on a local filesystem that
+supports renaming a directory without replacing a destination. Keep the
+source and its SQLite side files together. The importer reads one
+transaction, checks the same version as the Rust app and writes to a
+private sibling whose name starts with `.p3-import-`. The destination
+appears after file and directory syncs and one rename. Another program
+can create the target first. The importer then refuses to replace it.
+
+* Exit 78 means the application does not support the source version.
+  Choose a compatible reader. Do not edit `user_version`.
+* If the destination is absent after a crash, retry from the original
+  database. A hidden staging directory may remain. Keep it private and
+  separate from the new attempt. It may contain an incomplete history.
+* If the destination exists, including after a parent sync error, keep
+  it intact. Compare it with the source snapshot and check it with
+  [the native reader](../projects/README.md#native-commands) before use.
+  Choose a different unused path for another import. Concurrent commits
+  made after the snapshot belong to the next import.
+* Read-only SQLite access can create or update a shared-memory index
+  and open an empty write-ahead log. Do not delete these files or copy a
+  live database without its committed log.
+
+The importer copies data, including binary fields and row IDs. The
+SQLite schema, constraints and triggers stay with the source. Hidden or
+generated columns, mixed storage classes within one column, more than
+4,096 tables and tables above the native cell limit stop the export.
+The importer cannot certify that every query will fit in the native
+reader's memory budget. `bin/guard kern/store/refresh --check` regenerates
+the synthetic images, exercises [import interruptions](import_test.py)
+and compares all reference files.
+
 `store DIR workspace [ID ...]` reads the saved pane order or one to four
 thread IDs under a single shared lock. It replays the log and returns only
 the selected conversations and project names. It leaves out root paths,
