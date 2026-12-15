@@ -254,6 +254,82 @@ def replay_edges(root, data):
     print("links: nullable keys, mixed case, partial indexes, deletes, forward links and missing tables")
 
 
+def colliders():
+    # Low seven FNV-1a bits also collide for all the smaller test capacities.
+    keys = []
+    for i in range(8192):
+        key = f"{i:08x}"
+        h = 14695981039346656037
+        for byte in key.encode():
+            h = ((h ^ byte) * 1099511628211) & 127
+        if h == 0:
+            keys.append(key)
+            if len(keys) == 18:
+                return keys
+    raise AssertionError("missing collision fixture")
+
+
+def populated_keys(db, root):
+    log = root / "log.ktl"
+    duplicate = b"duplicate logical key"
+    missing = b"unresolved workspace reference"
+    conflicts = colliders()
+    count = 0
+
+    def compare(turns, issues, prompts, reason=b""):
+        nonlocal count
+        size = len(turns) + 1
+        assert len(issues) == len(prompts) == size - 1
+        tables = {
+            "messages": [(i, 1, "user", "prompt", None) for i in range(3, size + 1)],
+            "reply_turns": [(i, key, 1, prompt, None, 1, 0)
+                            for i, (key, prompt) in enumerate(zip(turns, prompts), 2)],
+            "turn_issues": [(i, key, 1) for i, key in enumerate(issues, 2)],
+        }
+        db.execute("SAVEPOINT ledger")
+        try:
+            for name, rows in tables.items():
+                cols = ",".join(typed[name])
+                marks = ",".join("?" for _ in rows[0])
+                db.executemany(f"INSERT INTO {name} ({cols}) VALUES ({marks})", rows)
+        except sqlite3.IntegrityError as exc:
+            assert reason == duplicate and "UNIQUE constraint failed" in str(exc), exc
+        else:
+            assert (missing if list(db.execute("PRAGMA foreign_key_check")) else b"") == reason
+        finally:
+            db.execute("ROLLBACK TO ledger")
+            db.execute("RELEASE ledger")
+        ops = [Put(name, 1, row) for name, rows in tables.items() for row in rows]
+        log.write_bytes(MAGIC + record(ops))
+        check(root, reason)
+        count += 1
+
+    typed = dict(typed_tables())
+    # Include the original row in each threshold. Null keys may repeat.
+    for n in (15, 16, 31, 32, 33, 64, 65):
+        prompts = list(range(2, n + 1))
+        keys = ["", None, None, "é" * 32] + [str(i) for i in range(6, n + 1)]
+        issues = keys[::-1]
+        compare(keys, issues, prompts)
+        compare(keys, issues, prompts[::-1])
+        compare(keys, issues, prompts[:-1] + [n - 1], duplicate)
+        compare(keys, issues, prompts[:-1] + [2], duplicate)
+        compare(keys, issues, prompts[:-1] + [n + 1], missing)
+        compare(keys[:-1] + [""], issues, prompts, duplicate)
+        compare(keys, issues[:-1] + ["é" * 32 + "x"], prompts, missing)
+        wide = keys[:-1] + ["é" * 32 + "x"]
+        compare(wide, wide[::-1], prompts)
+        compare(wide, issues, prompts, missing)
+    for depth in (16, 17):
+        keys = conflicts[:depth] + [None] * (31 - depth)
+        prompts = list(range(2, 33))
+        compare(keys, keys[::-1], prompts)
+        compare(keys, keys[:-1] + [conflicts[-1]], prompts, missing)
+        compare(keys[:-1] + [keys[0]], keys, prompts, duplicate)
+    log.unlink()
+    print(f"links: {count} SQLite histories with colliding keys, wide text, nulls and reordered IDs")
+
+
 def native_row(table, **fields):
     columns = OPTIONAL[table].split()
     assert not set(fields).difference(columns)
@@ -413,6 +489,7 @@ def main():
         foreign(db, root, data)
         unique(db, root, data)
         replay_edges(root, data)
+        populated_keys(db, root)
         native_edges(root)
     if sys.argv[3:4] == ["--cross"]:
         print("links: read-only x86-64 and ARM64 matched the locked store on all snapshots")

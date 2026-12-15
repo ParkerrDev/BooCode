@@ -66,7 +66,8 @@ def probe():
     parts.append(procedure(code, "find_key"))
     for name in ("lookup", "regular", "profile_image", "profile_tables", "link_open", "link_load",
                  "link_restore", "link_ascii", "link_compare", "link_order", "link_present",
-                 "link_unique", "link_ids", "link_row", "link_ref", "link_extra", "link_choices",
+                 "link_increasing", "link_text_index", "link_unique", "link_ids", "link_row",
+                 "link_ref", "link_extra", "link_choices",
                  "link_message", "link_retries", "link_acceptance", "link_tickets",
                  "link_plan", "check_links"):
         body = procedure(store, name)

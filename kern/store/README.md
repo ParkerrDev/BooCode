@@ -117,12 +117,19 @@ The [schema comparison](relations.py) derives the 85 foreign keys
 and 53 secondary unique keys from the pinned SQLite schema. These
 include compound references, nullable keys, the open incident index
 and ASCII case folding on GitHub view names. Only the tests and
-generation step need Python and SQLite. Slop checks primary key order,
-reuses the decoder scratch space for sorted secondary keys and releases
-each leaf table after checking it. Parent tables and the largest leaf
-must fit the existing arena and cell limits together. Each secondary
-index accepts at most 2,097,152 non-null keys. The audit does not
-reproduce every SQLite `CHECK` or trigger.
+generation step need Python and SQLite. Slop checks primary key order
+and releases each leaf table after checking it. Parent tables and the
+largest leaf must fit the existing arena and cell limits together. Each
+secondary index accepts at most 2,097,152 non-null keys. The audit does
+not reproduce every SQLite `CHECK` or trigger.
+
+For single keys on tables with at least 16 rows, a strictly increasing
+sequence can prove integer uniqueness in one pass. Short text keys
+share the decoder's hash buffers. Every match requires byte equality.
+A key longer than 64 bytes or a bucket needing more than 16 entries
+restarts the check with the full sort. No index survives a table load.
+For integer references the last matching row and the next two rows
+are checked before binary search.
 
 | Native table | Relationship checked after replay |
 | --- | --- |
@@ -163,6 +170,34 @@ to run the same snapshot checks on x86-64 and emulated ARM64. The
 probes replace locking with a format scan on quiescent copies and use
 bounded reads in place of seek. Only the normal store exercises writers
 and competing processes.
+
+#### Delivery history costs
+
+The [ledger measurement](measure_ledger.py) compares two versions of the
+store on disposable workspaces. From the repository root, use Slop with
+both its native storage library and its Python table tools available.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2
+scratch=$(mktemp -d "$TMPDIR/ledger.XXXXXXXX")
+git show 312d801:kern/store/store.kn > "$scratch/earlier.kn"
+bin/guard python3 -B kern/store/measure_ledger.py "$scratch" "$scratch/earlier.kn" kern/store/store.kn > "$scratch/times.kn"
+bin/guard python3 -B kern/store/measure_ledger.py "$scratch" "$scratch/earlier.kn" kern/store/store.kn --probe > "$scratch/probe.kn"
+```
+
+Each table has 32 measured pairs after four warmups. Side 0 is the earlier
+store, side 1 the current store. Each runs in a new process on the same
+input. The runner compares the committed log bytes, reopens each edited
+history and restores the starting log outside the timer. The second run
+also measures publication and time inside file and directory sync calls
+in temporary builds. These intervals include time off CPU.
+
+The rows model relational checks at three sizes. Their proof strings
+are placeholders. For real ticket binding, `bin/guard kern/send/check --rust`
+uses an offline child, compares the exact prompt including a rolling
+32 messages, then checks recovery, duplicate rejection and ownership
+after compaction.
 
 #### Sharing the checked history within one write
 

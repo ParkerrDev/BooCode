@@ -100,8 +100,8 @@ def resolve(store, query):
     return proof
 
 
-def watch(store, packet):
-    cmd = [ROOT / "watch", ROOT, store, "61", "Claude", PROVIDER / "fixture.py", "6000", "bound"]
+def watch(store, packet, peer=PROVIDER / "fixture.py"):
+    cmd = [ROOT / "watch", ROOT, store, "61", "Claude", peer, "6000", "bound"]
     return subprocess.run(cmd, input=packet, capture_output=True, timeout=12)
 
 
@@ -157,6 +157,62 @@ def accepted_history(work):
     with window(store, address) as w:
         assert not w.state.phase and not w.state.running and w.bodies() == [NEW, b"", NEXT]
     print("handoff: committed watch, compact, lost acceptance and paused Rust sibling passed")
+
+
+def populated_history(work):
+    store, address = fixture(work, "ledger")
+    peer = work / "ledger-peer"
+    peer.write_text("""#!/usr/bin/python3 -I
+from pathlib import Path
+import sys
+Path(__file__).with_suffix(".prompt").write_bytes(sys.stdin.buffer.read())
+print('{"type":"result","subtype":"success","result":"final"}')
+""")
+    peer.chmod(0o700)
+    saved = []
+    # Identical text makes the stored prompt identity decisive.
+    for _ in range(20):
+        with window(store, address) as w:
+            launch, query = release(w, PAIRED)
+            interrupt(w)
+        started, answer = success(watch(store, launch, peer)).split(b"\n", 1)
+        expected = PAIRED
+        if saved:
+            history = (b"user: " + PAIRED + b"\nassistant: final\n") * min(len(saved), 16)
+            expected = b"Conversation history for context:\n" + history + b"\nCurrent request:\n" + PAIRED
+        assert peer.with_suffix(".prompt").read_bytes() == expected, len(saved)
+        _, thread, key, lean = started.decode().split()
+        reply, = parse(answer.decode()).rows
+        assert (thread, lean) == ("61", "0") and reply[:2] == (61, key) and reply[3] == "idle"
+        proof = resolve(store, query)
+        assert proof[64:96] == key.encode()
+        saved.append((launch, query, proof))
+        with window(store, address) as w:
+            w.call("settle", "reconciled", proof)
+        assert success(run(store, "check-links")) == b"ok\n"
+        address = target(store, turn=key, rust=False)
+        if len(saved) in (16, 20):
+            compact(store)
+            assert success(run(store, "check-links")) == b"ok\n"
+    for launch, query, proof in saved:
+        assert resolve(store, query) == proof
+        refused(launch_store(store, launch), b"already decided")
+    tickets = rows(store, "send_tickets")
+    assert len(tickets) == len(saved) and image(store) == MAGIC
+    # A real turn from the right conversation still belongs to a different prompt.
+    log = store / "log.ktl"
+    for column, reason in ((12, b"mismatched send turn"), (1, b"duplicate logical key")):
+        row = list(tickets[-1])
+        row[column] = tickets[0][column]
+        raw = MAGIC + record([Put("send_tickets", 1, tuple(row))])
+        log.write_bytes(raw)
+        refused(run(store, "check-links"), reason)
+        refused(run(store, "edit", str(row[10]), data=b"changed"), reason)
+        assert image(store) == raw
+        log.write_bytes(MAGIC)
+    assert success(run(store, "check-links")) == b"ok\n"
+    assert rows(store, "send_tickets") == tickets
+    print("handoff: 20 reconciled releases survived compaction, wrong turns and duplicates refused")
 
 
 def refused(p, reason=b""):
@@ -441,6 +497,7 @@ def interruption(work):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT) as root:
         accepted_history(Path(root))
+        populated_history(Path(root))
         sealed(Path(root))
         stale(Path(root))
         damage(Path(root))
