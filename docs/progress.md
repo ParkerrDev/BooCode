@@ -2908,8 +2908,13 @@ and one flag.
   passed. Both `./slop` and `./kern` at
   `9409fc2f17dcc5d423ee357d5b89eb38d5715b25`
   produced the same nine terminal executables byte for byte.
-  Published Slop `d3f3c91` has identical compiler, Rune, forms and
-  text sources. Unpublished shared edits were excluded.
+* I rebuilt private checkpoint `87360a6` against published Slop
+  `3dc3bfb642e017fc3d70bb1b2728981e9aad35a1`. Both compiler names
+  produced the same nine terminal executables as the full test run.
+  The ARM64 digest executable also matched byte for byte. The fresh
+  Rust send replay and all 34 emulated ARM64 digests passed again.
+  The locally installed terminal passed the complete archived file
+  replay. Unpublished shared edits were excluded.
 
 A1 and B3 remain partial. The measurements exclude live providers
 and terminal painting. Hardware ARM64 timings and energy use are
