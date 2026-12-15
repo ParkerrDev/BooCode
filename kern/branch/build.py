@@ -27,6 +27,9 @@ def store_source(source):
     # the private include root. Fail the build if an insertion site moves.
     hooks = (
         ('task(1) {', 'include "launch_wire.kn"'),
+        # Both send-picked signatures use watched provider restrictions.
+        # The queued form also has project and count arguments.
+        ('    if watch_packet!=0 || argc()==5 { return 1; }', '    if arch_mode==3 { return 1; }'),
         ('  proc begin_turn(thread) {', '  include "digest.kn"\n  include "ledger.kn"\n  include "archive.kn"\n  include "archive_link.kn"\n  include "archive_store.kn"\n  include "picked.kn"\n  include "target.kn"'),
         ('    let request=turn_context(m,thread,n);',
          '    if watch_packet==2 { send_check(thread,integer_at(t,1,r),provider,root,lean,m,work,n); }'),
@@ -47,7 +50,7 @@ def store_source(source):
     if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
     if is(want,c,"pick-root") && argc()==7 { return pick_root(number_arg(3),number_arg(4)); }
     if is(want,c,"pick-files") && argc()==7 { return pick_edit(number_arg(3),number_arg(4),number_arg(5)); }
-    if is(want,c,"send-picked") && argc()==5 {
+    if is(want,c,"send-picked") && (argc()==5 || argc()==7) {
       allow_root_list=1;
       arch_mode=3;
       pick_read();

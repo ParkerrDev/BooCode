@@ -62,7 +62,7 @@ class Transport:
             if self.controller:
                 self.controller.close()
 
-    def destination(self, claim=b"", image=None):
+    def destination(self, claim=b"", image=None, files=0):
         if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
             raise ValueError("Executable unavailable")
         verb = "send-files" if claim else "send-target"
@@ -71,7 +71,8 @@ class Transport:
                 image = self.picks.read(self.picks.path(self.slot, self.thread), True)
                 self.pick_images[self.thread] = image
             verb, claim = "send-picked", bytes([self.slot]) + claim + image
-        data = wire.store(self.store, verb, self.thread, self.provider, data=claim)
+        scope = (self.project, files) if files else ()
+        data = wire.store(self.store, verb, self.thread, self.provider, *scope, data=claim)
         row = TARGET.fullmatch(data)
         if not row or row[1].decode() != self.args[1]:
             raise ValueError("Workspace or target changed")
@@ -87,8 +88,7 @@ class Transport:
         try:
             target = self.picks.queued(self.slot, self.thread, selection)
             image = self.picks.read(source, True)
-            self.picks.verify(self.slot, self.thread, self.project, selection, data[64], image)
-            destination = self.destination(selection, image)
+            destination = self.destination(selection, image, data[64])
             # Publish the immutable copy before its durable queue reference.
             if os.path.lexists(target):
                 if self.picks.read(target, True) != image:
@@ -349,8 +349,9 @@ class Transport:
                     self.file_claims.pop(thread, None)
                     self.pick_images.pop(thread, None)
                     if entry.files:
-                        _, image = self.queued_image(entry)
-                        destination = self.destination(entry.selection, image)
+                        path = self.picks.queued(self.slot, thread, entry.selection)
+                        image = self.picks.read(path, True)
+                        destination = self.destination(entry.selection, image, entry.files)
                         self.file_claims[thread] = entry.selection
                         self.pick_images[thread] = image
                     else:

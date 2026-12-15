@@ -85,7 +85,14 @@
       arch_table=pick_table(start,got);
     }
     pick_scope(thread,project,slot_);
-    if arch_mode==3 && cmpbytes(arch_hash,0,arena,1,64)!=0 { fail("files: changed after review"); }
+    if arch_mode==3 {
+      if cmpbytes(arch_hash,0,arena,1,64)!=0 { fail("files: changed after review"); }
+      # Queue admission and release already need the target. Check their
+      # expected project and file count here under the same store lock.
+      if argc()==7 && (number_arg(5)!=project || number_arg(6)!=arch_count) {
+        fail("files: queued selection changed");
+      }
+    }
     if pick_published()!=0 { fail("files: already sent"); }
     let start=arena_used;
     let at=put(arena,start,"picked-v1");

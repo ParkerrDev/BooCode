@@ -122,7 +122,12 @@ Changes append the replacement KTB1 image unless the last row was
 removed. Listing never returns file bodies.
 
 `send-picked THREAD PROVIDER` reads one slot byte, the reviewed
-digest and the private table. The new route binds the provider,
+digest and the private table. For a queued prompt use
+`send-picked THREAD PROVIDER PROJECT COUNT` with the same body.
+Both forms check the watched provider. The queued form also checks
+the expected project and file count under the same store lock, so the
+terminal can validate the selection and resolve its destination in one
+call at enqueue and again at release. The new route binds the provider,
 thread, project, slot and exact ordered selection. The terminal
 repeats that check at release. The watcher uses `bound-picked` with
 the same private staging directory argument as `bound-files`.

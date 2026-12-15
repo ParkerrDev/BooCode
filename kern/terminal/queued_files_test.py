@@ -378,6 +378,12 @@ def malformed(root):
         for body in (b"", data[:-1], data+b"x", b"g"+data[1:], data[:64]+b"\0", data[:64]+b"e"):
             answer = a.event(p, "queue-files", key=p.token, arg=p.revision, data=body, **binding)
             assert answer == "invalid" and a.panes[62].count == 1, answer
+        project = a.project
+        a.project = project + 1
+        assert a.enqueue_files(p, data) == "target"
+        a.project = project
+        assert a.enqueue_files(p, data[:64] + b"\x02") == "target"
+        assert not list(a.picks.private.glob("*.queued.*"))
         assert a.enqueue_files(p, data) == "queued"
         p = a.panes[62]
         assert a.event(p, "discard", key=p.version, arg=1) == "invalid"
@@ -408,6 +414,50 @@ def malformed(root):
     assert reopen(a).queue[1].selection == data[:64]
     a.close()
     print("queued files: invalid count, digest, duplicate, discard and eight damaged recovery records refused")
+
+
+def volume(root):
+    # Twice the total size of a normal send frame must still fit a
+    # single queue. Only per-entry references belong in the checkpoint.
+    size = 10 * 1024 * 1024
+    a, data = host(root, "volume", size)
+    source = a.picks.path(1, 62)
+    checkpoint = a.picks.private / f"send.{a.picks.workspace}.terminal.1.ktb"
+    try:
+        refs, originals = [], []
+        for n in range(8):
+            pane = a.panes[62]
+            if n:
+                name = f"sample-{n}"
+                path = root / "volume-project" / name
+                path.write_bytes(b"z" * (size if n == 1 else 4096))
+                view = a.picks.change(1, 62, 3, 0, bytes(64), name.encode())
+                path.unlink()
+                data = view[12:76] + b"\x01"
+                assert a.event(pane, "edit", key=pane.revision, data=b"same") == "edited"
+            if n < 2:
+                originals.append(source.read_bytes())
+            result = a.enqueue_files(a.panes[62], data)
+            if n == 7:
+                assert result == "invalid" and source.is_file()
+            else:
+                assert result == "queued" and not source.exists()
+                refs.append(data[:64])
+        before = source.read_bytes()
+        pane = reopen(a)
+        assert pane.count == 8 and checkpoint.stat().st_size < 8192
+        assert [r.selection for r in pane.queue[1:]] == refs
+        assert a.withdraw_files(pane, 1, pane.version) == "stale"
+        assert not pane.running and pane.draft.text == "same"
+        assert source.read_bytes() == before and len(list(source.parent.glob("*.queued.*"))) == 7
+        # Use the native reader for large tables, then compare all bytes.
+        for item, original in zip(pane.queue[1:3], originals, strict=True):
+            _, image = a.queued_image(item)
+            assert len(image) > size and image == original
+        print("queued files: two 10 MiB sets, full queue, rejected overflow and retained draft,",
+              checkpoint.stat().st_size, "checkpoint bytes")
+    finally:
+        a.close()
 
 
 def measure(root):
@@ -447,7 +497,7 @@ def main(work):
     transport.wire.BIN = d.BIN
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
-    for case in (transfers, malformed, flow, missing, late, lost, absent, providers):
+    for case in (transfers, malformed, volume, flow, missing, late, lost, absent, providers):
         if len(sys.argv) == 2 or case.__name__ in sys.argv[2:]:
             case(root)
 
