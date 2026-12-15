@@ -3293,6 +3293,95 @@ remain unverified. The inventory counts 37,070 Slop lines and 6,010
 Python host lines. The goal audit has four verified checks, 37 partial
 and one stale. Overall completion remains unknown.
 
+### Choosing saved files on a terminal retry in Slop, December 14
+
+At `79e3fab`, press **Ctrl+F**, then **Tab** in a retry draft to
+[choose saved files](../kern/terminal/README.md#retry-with-archived-files).
+Space toggles one file. Ctrl+D leaves all saved files out. Ctrl+A
+restores them. Additions stay separate. Ctrl+S shows what will go to
+the selected provider, including an explicit text-only confirmation
+when the list is empty. Esc returns to editing and Ctrl+G cancels the
+countdown.
+
+The [store](../kern/watch/README.md#add-files-to-a-retry) records
+exclusions with the private slot, thread, project and exact branch
+receipt. It verifies every original under the same lock before
+filtering. The watcher stages included originals in order, followed
+by additions. Turning off all saved files requires a reviewed ticket
+even when only text remains. Restoring the complete original selection
+returns to the existing format. No attachment on the source message
+is edited or removed.
+
+**Evidence**
+
+* The [Rust reference](../kern/terminal/reference.rs) now captures six
+  [retry manifests](../kern/terminal/reference/files.out). The new
+  cases retain eight of ten originals, retain eight and add two, or
+  send only text. The four offline provider formats matched the mixed
+  manifest. The saved-only subset and text-only case used Claude's
+  protocol. All cases checked stored history after compaction.
+* Run [files_test.py](../kern/terminal/files_test.py) with
+  [a fresh directory](../kern/terminal/README.md#check-branch-behavior-and-timing)
+  and `--choices`. The cases cover a restart, cancellation, narrow
+  screens, pasted keys, stale changes, mismatched slots, different
+  masks on two rows, replacement of item 100 and refusal of item 101.
+  Restoring all originals after adding two files reproduced the
+  previous private image and digest byte for byte. A deliberately
+  weakened build that ignored changed archive bytes for exclusions
+  failed the test that changes an unchecked original.
+* At `963558e`, `--choice-interruptions` stops the private adapter
+  during initial save, replacement and removal. All eleven exits
+  preserved the independently edited draft. Reopening displayed the
+  old list before the rename or unlink and the new list afterwards.
+  No turn started. Pre-rename exits left a private temporary file
+  with mode 0600 that the restarted terminal ignored.
+* Published Slop `1a62f5b096fea3ed060022b3b0da8a9c32f26d2d` and
+  `97023f4ba4ec423d7383b7d1360d3fd739468bb8` produced nine
+  byte-identical terminal binaries. On the latter revision, both
+  `./slop` and its `./kern` compatibility entry built those same
+  files. Compiler discovery, Rust fixture regeneration, rustfmt,
+  `kern/send/check --rust`, branch, watcher and store checks passed.
+  The attachment suites covered archived, newly attached and queued
+  files in disposable terminals. ShellCheck and the repository
+  inventory also passed. The locally installed store, watcher and
+  terminal passed the selection tests again. The compatibility build
+  also passed the eleven additional interruption cases.
+
+**Selection timing**
+
+Use `files_test.py` with `--measure-choices`. Each sample omits and
+restores the largest file, with one small file already unchecked.
+Both operations include the store process and durable private
+replacement. The private record stayed at 293 bytes. The timer excludes
+rendering, dispatch and provider work. Each column gives the two
+run medians in milliseconds, nine pairs per run after two warmups.
+The runs alternated between two builds of this change. The first
+verified the archive twice per edit. The second reused the checked row
+indices for that edit only, under the same lock.
+
+| Original size | Two checks per edit (ms) | One check per edit (ms) |
+| --- | ---: | ---: |
+| 4 KiB | 4.493, 6.368 | 5.182, 4.908 |
+| 1 MiB | 61.786, 87.778 | 41.936, 37.123 |
+| 3 MiB | 219.760, 230.534 | 122.588, 126.881 |
+
+The first 4 KiB pair regressed. Both larger inputs improved in both
+runs. The fixture writer rejected larger samples at its expanded
+table limit. These results measure one local operation only.
+
+**Limits and next work**
+
+The selection is local and unencrypted. It belongs to the first
+direct turn on a retry branch. Missing archive bytes still block
+delivery. Live providers, physical power loss and cross-device recovery
+remain unverified. Next, check the same selection flow on
+ARM64 once the required filesystem operations are available in a
+published compiler. Temporary file cleanup after abrupt exit still
+needs a safe way to distinguish other active slots. The inventory
+counts 37,353 Slop lines and 6,017 Python host lines. The goal audit
+has four verified rows, 37 partial and one stale. Overall completion
+remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
