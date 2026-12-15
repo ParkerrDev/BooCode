@@ -184,6 +184,22 @@ task {
   var launch_profile;
   var launch_version;
   var saved_opened;
+  # Overview and first requests, then 90 periods, 64 providers and
+  # 256 models. Validate in the other bank before replacing the view.
+  buf usage_text[917504];
+  words usage_value[5232];
+  words usage_size[5232];
+  var usage_stage;
+  var usage_base;
+  var usage_pos;
+  var usage_end;
+  var usage_days;
+  var usage_tab;
+  var usage_top;
+  var usage_peak;
+  var usage_providers;
+  var usage_models;
+  var usage_error;
   var saved_turns;
   var saved_problems;
   var saved_hash;
@@ -394,6 +410,8 @@ task {
 # @retry_ui@
 # @shelf_io@
 # @shelf@
+# @usage_io@
+# @usage@
 # @screen@
 # @keys@
 

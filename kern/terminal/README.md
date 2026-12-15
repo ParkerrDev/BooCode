@@ -51,7 +51,7 @@ product and its existing terminal command remain available.
 | Key | Action |
 | --- | --- |
 | Ctrl+O | Open Conversations. Type to filter by label, use arrows to select, Enter to open or focus, Esc to cancel. |
-| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Launch settings and, in an editor, Rewind, Providers, Saved prompts, Edit a message and Project drafts. |
+| Ctrl+K | Open the command list for Conversations, zoom, reload, Saved tools, Usage, Launch settings and, in an editor, Rewind, Providers, Saved prompts, Edit a message and Project drafts. |
 | Ctrl+E | [Reply](#reply-to-an-assistant-message), [edit a saved message](#edit-a-saved-message), inspect history or [create a branch](#branch-or-retry-a-message) in an idle editor. |
 | Ctrl+B then u or y | Undo or redo a [private draft edit](#private-editor) in the current pane. |
 | Ctrl+F | [Attach a file](#attach-files-to-a-draft) or remove a private copy, including while an accepted turn runs. |
@@ -59,6 +59,7 @@ product and its existing terminal command remain available.
 | Ctrl+B then d | [Project drafts](#project-drafts) for the active conversation. |
 | Ctrl+B then p | Review a provider change in an editor. |
 | Ctrl+B then h | Inspect first-request measurements and choose launch modes. |
+| Ctrl+B then s | Open [Usage](#usage) for the workspace. |
 | Ctrl+B then t | Inspect saved tool calls in the focused conversation. |
 | Ctrl+B then r | Review the last saved text turn in an editor. |
 | Tab | Focus the next pane, wrapping at the last. |
@@ -775,6 +776,73 @@ is empty. Its filename contains local IDs. It can survive an interrupted
 save even if the previous draft is still on disk. Earlier builds left
 no marker, so you may still see offers for drafts cleared before this
 change.
+
+## Usage
+
+Press **Ctrl+B then s** or choose **Usage** in Ctrl+K. This works in the
+viewer and editor. Finish any active send first. The report includes the
+workspace's saved replies, even for conversations outside the open panes.
+It reads the local store without contacting providers. Ctrl+U keeps its
+usual composer action.
+
+| Key | Action |
+| --- | --- |
+| 1, 2, 3, 4 | Read the last 24 hours, 7 days, 30 days (default) or 90 days. Keep the current view. |
+| Tab or Right, Left | Move forward or back through Overview, Providers, Timeline and Models. |
+| Up, Down, PgUp, PgDn, Home, End | Move through rows or pages. |
+| Ctrl+R | Refresh the current range. |
+| Esc or Ctrl+C | Return to the same drafts, selections and undo histories. |
+
+**Overview** shows processed tokens and reported dollars. Count uncached
+input, cached input, cache writes and output once each. Reasoning is
+already included in output. Default and Lean show average tokens on the
+[first request](#first-request-and-launch-settings) with sample counts
+in parentheses. These samples can differ from the number of replies.
+
+Read the chart from oldest to newest. A dot marks an idle period, a
+question mark means no token measurement and zero is a measured zero.
+When columns run short, each cell shows the highest reading in its
+interval. **Timeline** lists individual local periods newest first.
+Its bars use the peak for the entire range, including rows offscreen.
+
+**Providers** shows the share of all retained tokens and of reported
+cost across pages. **Models** identifies the provider beside each model.
+Both rank by processed tokens. An asterisk marks a partial figure.
+Unknown costs and cache savings stay unknown. No prices are inferred.
+
+The [shared reader](../statistics/README.md) uses the machine's local
+time zone and supports dates through 2037. It reads up to 262,144
+matching usage rows. The terminal accepts up to 64 providers, 256 models
+and 917,504 report bytes. It needs at least 40 columns and 8 rows.
+At 112 columns the rankings fit one row per entry. If a refresh fails,
+the last successful range remains visible with a warning. Retry with
+Ctrl+R after checking the store and the `statistics` executable beside
+`terminal`.
+
+### Verify Usage
+
+Run `bin/guard kern/terminal/check --rust` for the terminal comparisons.
+The [Usage tests](usage_test.py) replay the frozen Rust reports, filter
+control characters, reject incomplete snapshots and exercise Default
+and Lean with a disposable Codex protocol fixture. Regenerate and check
+the report references separately with `bin/guard kern/statistics/check --rust`.
+
+After the terminal build above, compare a warm terminal with the
+desktop's detached Usage renderer on the same 30-day report.
+
+```sh
+bin/guard python3 -B kern/desktop/build.py
+bin/guard python3 -B kern/statistics/build.py kern/desktop/build/statistics
+bin/guard python3 -B kern/terminal/measure_usage.py
+```
+
+[The measurement](measure_usage.py) alternates which frontend goes
+first, discards four warmups and writes 32 paired samples in nanoseconds.
+Both start a fresh copy of the same reader. The terminal processes keys
+through a 120 by 22 frame and the desktop creates a new renderer and
+reads its first tree. Timings include pipe transfer and decoding.
+They exclude painting, shutdown and the outer application launch.
+Refresh rereads the store. Switching to Providers reuses the snapshot.
 
 ## First request and launch settings
 

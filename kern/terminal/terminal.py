@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import termios
-from time import monotonic_ns
+from time import monotonic_ns, time_ns
 import tty
 
 TASK = Path(__file__).resolve().parent / ".build/terminal"
@@ -242,6 +242,10 @@ def exchange(task, size, data=b"", expired=False):
         if len(header) != 8:
             raise OSError("terminal task stopped")
         length, pending = unpack("<II", header)
+        if length == 0xfffffffd and pending == 0:
+            task.stdin.write(pack("<Q", time_ns() // 1_000_000_000))
+            task.stdin.flush()
+            continue
         if length == 0xfffffffe and getattr(task, "picks", None):
             task.picks.relay(task, pending)
             continue

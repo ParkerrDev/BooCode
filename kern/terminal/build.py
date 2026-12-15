@@ -117,9 +117,15 @@ def program():
     }
     for part in ("clusters", "private", "live", "firsts", "view", "retry", "picked_io", "delivery", "queue", "text", "editor",
                  "history", "review", "picked_ui", "files", "rewind_io", "rewind", "launch", "provider_io",
-                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "shelf_io", "shelf", "screen", "keys"):
+                 "providers", "catalog", "revision_io", "fork_io", "revision", "fork", "retry_ui", "shelf_io", "shelf", "usage_io", "usage", "screen", "keys"):
         components[part] = (HERE / f"{part}.kn").read_text()
     components.update(composer_parts())
+    # Keep ties, very small shares and integer overflow handling identical
+    # to the desktop. Both readers use the same five native tables.
+    rows = (HERE.parent / "desktop/src/statistics_rows.kn").read_text()
+    share = section(rows, "  proc usage_share(", "  proc usage_columns(")
+    share = re.sub(r"\bap\b", "page_n", re.sub(r"\bar\b", "page_text", share))
+    components["usage"] = share + components["usage"]
     for name, body in components.items():
         marker = "# @" + name + "@"
         assert main.count(marker) == 1
@@ -289,6 +295,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         rewind_task(Path(folder), target.with_name("rewind"))
         provider_task(Path(folder), target.with_name("picker"))
+        subprocess.run([sys.executable, "-B", HERE.parent / "statistics/build.py",
+                        target.with_name("statistics")], check=True)
         task = Path(folder) / "viewer.kn"
         task.write_text(program())
         subprocess.run([HERE.parent / "watch/build.sh", target.parent.absolute()], check=True)
