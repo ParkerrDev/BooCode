@@ -46,7 +46,8 @@ function canvasBird(canvas, photo, refresh) {
       const nx = vertices[i+3], ny = vertices[i+4], nz = vertices[i+5]
       const light = -.53*(nx*m[0]+ny*m[3]+nz*m[6]) - .73*(nx*m[1]+ny*m[4]+nz*m[7])
         + .53*(nx*m[2]+ny*m[5]+nz*m[8])
-      screen[i+3] = (.94+.116*Math.max(0,light))*vertices[i+12]*(1-ramp(490,626,vertices[i+1]))
+      screen[i+3] = (.94+.116*Math.max(0,light))*vertices[i+12]
+      screen[i+4] = 1-ramp(490,626,vertices[i+1])
     }
   }
 
@@ -132,10 +133,17 @@ function canvasBird(canvas, photo, refresh) {
         }
         depth[index] = z
         const i = index*4
-        out[i] = (pigment & 255)*lit*alpha + out[i]*(1-alpha)
-        out[i+1] = ((pigment>>>8)&255)*lit*alpha + out[i+1]*(1-alpha)
-        out[i+2] = ((pigment>>>16)&255)*lit*alpha + out[i+2]*(1-alpha)
-        out[i+3] = 255
+        const red = pigment & 255, green = (pigment>>>8)&255, blue = (pigment>>>16)&255
+        if (id === 1 || id >= 6) alpha *= ramp(.025,.105,Math.max(red,green,blue)/255)
+        alpha *= w*screen[a+4]+u*screen[b+4]+v*screen[c+4]
+        // ImageData stores straight alpha. Keep the canopy visible through the tips.
+        const under = out[i+3]/255 * (1-alpha)
+        const coverage = alpha + under
+        if (!coverage) continue
+        out[i] = (red*lit*alpha + out[i]*under)/coverage
+        out[i+1] = (green*lit*alpha + out[i+1]*under)/coverage
+        out[i+2] = (blue*lit*alpha + out[i+2]*under)/coverage
+        out[i+3] = 255*coverage
       }
     }
   }
