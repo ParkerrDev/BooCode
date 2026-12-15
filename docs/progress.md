@@ -5573,6 +5573,130 @@ machine. A2, G13-recovery and F3 remain partial. The audit still
 reports four verified, 37 partial and one stale. Overall completion
 remains unknown.
 
+### Reopening an edited conversation at 160,000 tickets, December 15
+
+Private `80c7cb3` fixes reopening after an early edit in a long
+conversation. Slop `2cd81eece40afd53a4621a8f8124a79d3b090943` built
+both versions. The earlier private revision was `a3cab1c`.
+
+#### Failure and recovery
+
+The [fixture](../kern/send/history_test.py) imports synthetic history
+through the Rust SQLite importer. The earlier store committed an edit
+to the oldest synthetic prompt. The next relationship audit, target
+lookup and undo all failed with a reader capacity error. Replacing the
+executable allowed the same workspace to reopen. The test then
+undid and redid the edit, sent once, reconciled the ticket and
+refused a second launch. All 88 original KTB1 files had identical
+SHA-256 hashes and the original log remained a byte-exact prefix.
+No compaction, import or history deletion was needed to resume.
+
+The [Slop reader](../kern/store/store.kn) sorts the log and keeps the
+last operation for each integer key. It finds the runs of original
+rows that survive, moves them within the loaded columns and fills in
+the replacements. It skips empty runs, including consecutive inserts.
+Only a surviving non-null cell can preserve an old column type. The
+sort and decode scratch space holds the plan. Stored tables and log
+frames retain their existing format.
+
+The watched test edits, undoes and redoes the prompt, replays an old
+ticket, changes a reply record and discards a temporary message.
+It checks the last 32 messages, exact reply, proof settlement and
+duplicate refusal. An interrupted second turn recovers as stopped.
+The larger test adds another thread's messages until the actual live
+tables exceed the 6,291,456-cell budget. Acceptance then fails with
+the original log intact.
+
+#### Offline send latency
+
+[First run](mixed-delivery-1.kn) and [second run](mixed-delivery-2.kn)
+follow the [measurement procedure](../kern/store/README.md#measuring-watched-delivery)
+using `--mixed`. Each build starts from a separate copy of the same
+edited history. In the 8,192-ticket case, half of the previous turns
+also come from the log. Only the store binary changed, from 523,259
+to 526,563 bytes. The watcher, provider adapter, receipt reader and
+durable controller matched byte for byte.
+
+The timer includes target lookup, release with a simulated countdown,
+an offline child, durable writes, restart, proof lookup and settlement.
+The [driver](../kern/send/measure_watcher.py) checks the saved rows
+and reopens the result outside the timer. Times are milliseconds,
+earlier / current. Each row uses four warmup pairs followed by 32
+measured pairs. The p95 is rank 31. CPU is combined child user and
+system time. The last column counts lower elapsed times in a pair.
+
+| Prior tickets | Run | Median total | p95 total | Median CPU | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1 | 40.865 / 40.755 | 54.034 / 53.761 | 26.409 / 25.849 | 16 |
+| 32 | 2 | 41.124 / 38.675 | 49.865 / 54.716 | 26.950 / 25.109 | 19 |
+| 8,192 | 1 | 168.538 / 159.209 | 193.784 / 186.160 | 149.163 / 139.235 | 21 |
+| 8,192 | 2 | 177.461 / 163.762 | 260.882 / 226.798 | 137.276 / 131.712 | 22 |
+| 16,384 | 1 | 181.079 / 162.221 | 206.873 / 214.314 | 159.397 / 142.101 | 22 |
+| 16,384 | 2 | 316.426 / 295.990 | 937.546 / 617.387 | 165.917 / 142.872 | 27 |
+
+At 16,384 tickets, median time to acceptance went from 46.095 to
+40.234 ms and from 67.793 to 64.216 ms. Median time from acceptance
+to completion went from 53.141 to 52.241 ms and from 63.807 to
+58.103 ms. The first run lost on p95 for this history. The second
+lost on p95 for 32 tickets. Short sends split evenly in the first
+run. Terminal tests were running on the same machine. The second
+large run had much higher elapsed times on both builds. Two runs do
+not establish a stable latency bound or performance on a live service.
+
+#### Verification and limits
+
+The [differential tests](../kern/store/reuse_test.py) matched all
+315 histories against general replay and the Python reference. These
+include mixed directions within one column, all rows removed, repeated
+edits, torn tails and 64 deterministic random cases per table. They
+also checked invalid key order, null column tags, the last available
+row, a one-row overflow and a delete that makes the result fit.
+
+In separate scratch builds, all 315 histories matched on Linux x86-64
+and emulated ARM64. The read-only sync probe called the production
+table reader with application validation on quiescent test copies.
+The optimized x86-64 reader also matched signed integer key extremes
+and four frames of 65,536 unordered deletes. One extra change was
+refused with the entire log intact. Seven deliberately broken builds
+failed the regression checks. They changed the winning operation,
+a source run, column order, null type retention, the capacity boundary,
+delete handling or replacement of the last original key.
+
+The guarded store, branch, project, watcher, send, account, statistics
+and cross-target sync suites passed.
+The terminal fixtures matched the Rust capture. The full terminal
+suite passed on the final reader, including queued files, previews,
+permission decisions and lost acknowledgements. The offscreen
+desktop matched 17 scenes, 7,079 boxes, 985 text widths and 5,010
+pointer picks.
+
+The two command names `./slop` and `./kern` built byte-identical
+optimized stores. The follow-up on published Slop
+`c5dd8df1ac5d927383ac46205808704a2253c0e4` reproduced those binaries
+and the measured store, watcher, adapter, receipt reader and durable
+controller. The relationship, replay and 160,000-ticket checks passed
+again. Both compiler revisions passed the Rune hard-break comparisons
+on x86-64 and emulated ARM64. Frozen profile 17 and live profile 18
+at `30b9bd61` each covered 441 layouts and 315,534 key transitions.
+
+A separate build over the concurrent working changes passed the store
+replay checks. Its unfinished sync and watcher builds failed with the
+published compiler both before and after this patch. Those changes
+refer to operations including `b3compress` that are absent from
+`c5dd8df`. They are excluded from this checkpoint. Retest the combined
+build when the matching compiler is published.
+
+The original and resulting table must each fit alongside the other
+live tables. The reader still needs space for the log and decoded bytes.
+Empty tables, other key shapes and other tables can still require
+a separate merged copy. These checks used synthetic local workspaces.
+Live providers, physical power loss, native ARM64 writes and Apple
+devices remain outside this evidence. Next, repeat the latency runs
+on an idle machine and measure the remaining memory cost of large
+attachment and receipt histories. A2, G13-recovery and F3 remain
+partial. Four of 42 top-level checks are verified, 37 partial and
+one stale. Feature completion remains unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
