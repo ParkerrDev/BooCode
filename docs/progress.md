@@ -4352,6 +4352,26 @@ The goal audit still has four verified checks out of 42, with 37 partial
 and D4-C stale. The port inventory counts 39,997 Slop lines and 6,104
 Python host lines. This measures source composition only.
 
+#### Slop optimizer replay
+
+Slop `5337e2d49f64ee1c9ad57ec631fe9f54fb0a52c4` shortened x86-64
+constant masks after the timings above. I rebuilt the standalone store
+from private `09494f3` with both published compilers. The default
+binary was byte-identical at 308,507 bytes. The optimized build went
+from 292,579 bytes on `ada4f07` to 292,507 bytes on `5337e2d`.
+The new compiler produced identical optimized binaries through
+`./slop` and its `./kern` alias. The terminal and 13 companion programs
+also matched byte for byte across both revisions and aliases in their
+default builds. These checks establish no speed advantage.
+
+Run `bin/guard kern/store/check` and `bin/guard kern/store/check --opt`
+with `SLOP_TREE` pointing to the built checkout and `PYTHONPATH`
+including that directory. The flag applies only to the store under
+test. Both modes passed the column checks, 25 Rust query comparisons,
+300 replay seeds, interrupted writes and compaction, concurrent access,
+29 receipt comparisons and the account tests on Linux x86-64. The
+default product build is unchanged. ARM64 writes remain unverified.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on

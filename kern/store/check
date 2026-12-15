@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Build the Kern store and compare its answers with the frozen Rust answers.
+# Build the Slop store and compare its answers with the frozen Rust answers.
 # The store under reference/store comes from the one-time import of the
 # synthetic SQLite store (examples/store_import.rs). Regenerate both with
 # kern/store/refresh when the Rust behavior changes on purpose. Then check
 # the native change-log replay against Kern's forms/log.py reference.
 set -euo pipefail
+if (( $# > 1 )) || [[ $# == 1 && $1 != --opt ]]; then
+  echo "usage: kern/store/check [--opt]" >&2
+  exit 64
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 build=$(mktemp -d "${TMPDIR:-/var/tmp}/kern-store.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-"$KERN" --json build "$here/store.kn" --io --files --include "$KERN_TREE" -o "$build/store"
+"$KERN" --json build "$here/store.kn" "$@" --io --files --include "$KERN_TREE" -o "$build/store"
 python3 -B "$here/format_test.py" "$build/store" "$build"
 STORE_TMP="$build" python3 -B "$here/compare.py" "$build/store" "$here/reference"
 STORE_TMP="$build" python3 -B "$here/replay.py" "$build/store" "$KERN_TREE"
