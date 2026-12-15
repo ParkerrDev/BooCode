@@ -18,6 +18,8 @@
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="apple-touch-icon" href="images/icon.png">
   <link rel="preload" href="images/boo.webp" as="image">
+  <link rel="preload" href="images/boo-crown.webp" as="image" media="(prefers-reduced-motion: no-preference)" fetchpriority="low">
+  <link rel="preload" href="images/boo-eye.webp" as="image" media="(prefers-reduced-motion: no-preference)" fetchpriority="low">
   <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
@@ -61,7 +63,7 @@
         <div class="portrait">
           <div class="plumage">
             <div class="boo" role="img" aria-label="Boo, a green lilac-crowned Amazon parrot"></div>
-            <canvas class="feathers" aria-hidden="true" hidden></canvas>
+            <canvas class="lens" aria-hidden="true" hidden></canvas>
           </div>
           <details class="hello">
             <summary aria-label="Meet Boo">

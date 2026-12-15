@@ -68,9 +68,9 @@ The [December 12 Rust snapshot](desktop-phone-checks.json) recorded 332 tests wi
 
 ## Boo and the live brain
 
-[The portrait](../website/images/boo.webp) shows Boo, a lilac-crowned Amazon, in four poses. Scroll down to move in as Boo turns toward you, then back into profile. The feathers scatter from the crown to reveal a pink particle brain beside the word counter. Scroll up to reverse the sequence.
+[The portrait](../website/images/boo.webp) shows Boo, a lilac-crowned Amazon, in four poses. As you scroll, Boo turns toward you and the camera moves in on his eye. Light trails pass through the pupil and the pink particle brain settles beside the word counter. Scroll up to reverse the sequence.
 
-WebGL interpolates the four head poses. Without WebGL, scrolling selects the nearest pose. The particle effect in [boo.js](../website/boo.js) samples colors from the profile, then projects each point outward according to its depth and scroll position. It draws only during the reveal. Reduced motion keeps the still portrait. If the portrait cannot load, the scan takes its place.
+WebGL interpolates the poses. Without WebGL, scrolling selects the nearest pose. [The camera](../website/boo.js) aligns the [feathers](../website/images/boo-crown.webp) and [iris](../website/images/boo-eye.webp) by the pupil center and iris radius in each image. If you change the photos, check those measurements in both directions. Reduced motion skips the extra images and keeps the still portrait. If the portrait cannot load, the scan takes its place.
 
 The WebGL 2 renderer in [brain.js](../website/brain.js) uses the existing illustration for color, silhouette and fold depth. It samples up to 1.3 million points per frame and lowers the sampling budget on slower devices. Move the pointer to light nearby particles. Click, tap or press Enter on the focused brain to send a pulse.
 

@@ -5,7 +5,7 @@ precision highp int;
 uniform sampler2D scan;
 uniform vec2 angles;
 uniform vec3 pointer, wave;
-uniform float time, size, exposure;
+uniform float time, size, exposure, approach;
 out vec3 glow;
 
 uint mixBits(uint x) {
@@ -45,6 +45,10 @@ void main() {
   float z = float(seed >> 16) / 65535.;
   float inner = z * z;
   vec3 point = vec3(xy, depth * (1. - inner * .32) - .24);
+  // The outer points settle first. The deeper folds follow from the iris.
+  float spread = approach * approach;
+  point.z += spread * (noise - .5) * .68;
+  point.xy = turn(spread * (.72 + inner)) * (point.xy * (1. - .29 * spread));
   point.xz = turn(angles.x) * point.xz;
   point.yz = turn(angles.y) * point.yz;
   point.xy *= 1. + point.z * .06;
@@ -65,6 +69,7 @@ void main() {
   gl_Position = vec4(point.x, point.y / aspect, 0., 1.);
   gl_PointSize = size * (.82 + noise * .33 + spark * .64 + influence * .11 + pulse * .13);
   vec3 light = color + vec3(.12, .21, .15) * color.r * (influence + pulse);
+  light = mix(light, color.r * vec3(1., .59, .19), approach);
   glow = light * exposure * (1.12 - inner * .41) * (1. + .1 * flicker + .45 * pulse + spark);
 }`
 
@@ -101,22 +106,23 @@ function pointCloud(canvas, image) {
   gl.blendFunc(gl.ONE, gl.ONE)
   const uniform = name => gl.getUniformLocation(program, name)
   const angle = uniform('angles'), mouse = uniform('pointer'), wave = uniform('wave'), time = uniform('time')
-  const size = uniform('size'), exposure = uniform('exposure')
+  const size = uniform('size'), exposure = uniform('exposure'), approach = uniform('approach')
   let count
   return {
     resize(quality) {
-      const density = Math.min(2, Math.max(1.6, devicePixelRatio))
+      const density = Math.min(2, Math.max(1, devicePixelRatio))
       canvas.width = Math.round(canvas.clientWidth * density)
       canvas.height = Math.round(canvas.clientHeight * density)
       const area = canvas.width * canvas.height
-      count = Math.round(Math.min(1300000, area * 1.12) * quality)
+      count = Math.round(Math.min(1300000, area * .9) * quality)
       const diameter = Math.sqrt(area / count) * 2.05
       gl.uniform1f(size, diameter)
       gl.uniform1f(exposure, .6)
       gl.viewport(0, 0, canvas.width, canvas.height)
     },
-    draw(t, x, y, hover, origin, age) {
-      gl.uniform2f(angle, .027 * Math.sin(t * .48) - x * .16 * hover, .017 * Math.cos(t * .61) - y * .15 * hover)
+    draw(t, x, y, hover, origin, age, travel) {
+      gl.uniform1f(approach, travel)
+      gl.uniform2f(angle, .027 * Math.sin(t * .48) - x * .16 * hover + .87 * travel, .017 * Math.cos(t * .61) - y * .15 * hover - .28 * travel)
       gl.uniform3f(mouse, x, y, hover)
       gl.uniform3f(wave, origin.x, origin.y, age)
       gl.uniform1f(time, t)
@@ -193,10 +199,11 @@ function softCloud(canvas, image) {
       // Each lit pixel receives the scan's color once, whatever the count.
       gain = 1.5 * lit * area / count
     },
-    draw(t, px, py, hover, origin, age) {
+    draw(t, px, py, hover, origin, age, travel) {
       const w = canvas.width, h = canvas.height, out = frame.data
       black.fill(0xff000000)
-      const ax = .027 * Math.sin(t * .48) - px * .16 * hover, ay = .017 * Math.cos(t * .61) - py * .15 * hover
+      const ax = .027 * Math.sin(t * .48) - px * .16 * hover + .87 * travel
+      const ay = .017 * Math.cos(t * .61) - py * .15 * hover - .28 * travel
       const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay)
       const fading = Math.max(0, 1 - .74 * age), pulsing = age < 1.4, near = hover > .004
       for (let n = 0, i = 0; n < count; n++, i += fields) {
@@ -235,8 +242,9 @@ function softCloud(canvas, image) {
         if (col < 0 || row < 0 || col >= w - 1 || row >= h - 1) continue
         const heat = dots[i + 5] * (influence + pulse)
         const power = gain * (1.12 - inner * .41) * (1 + .1 * flicker + .45 * pulse + 3 * spark)
-        const r = (dots[i + 5] + .12 * heat) * power, g = (dots[i + 6] + .21 * heat) * power
-        const b = (dots[i + 7] + .15 * heat) * power
+        const r = (dots[i + 5] + .12 * heat) * power
+        const g = (dots[i + 6] + .21 * heat) * power * (1 - travel) + .59 * r * travel
+        const b = (dots[i + 7] + .15 * heat) * power * (1 - travel) + .19 * r * travel
         const u = fx - col, v = fy - row
         const at = (row * w + col) * 4, under = at + w * 4
         const a = (1 - u) * (1 - v), c = u * (1 - v), d = (1 - u) * v, e = u * v
@@ -255,96 +263,117 @@ function bindPortrait(art, reduce, setExposed) {
   const portrait = scene.querySelector('.portrait')
   const plumage = portrait.querySelector('.plumage')
   const boo = plumage.querySelector('.boo')
-  const feathers = plumage.querySelector('.feathers')
+  const canvas = plumage.querySelector('.lens')
   const hello = portrait.querySelector('.hello')
-  const image = art.querySelector('img')
-  const aspect = image.naturalHeight / image.naturalWidth
+  const header = document.querySelector('header')
+  const intro = document.querySelector('.intro')
+  const demo = document.querySelector('#try')
   const compact = matchMedia('(max-width:740px)')
   const frames = ['0% 0%', '100% 0%', '0% 100%', '100% 100%']
-  const clamp = value => Math.max(0, Math.min(1, value))
-  function ease(start, end, value) {
-    const t = clamp((value - start) / (end - start))
-    return t * t * (3 - 2 * t)
-  }
-  const photo = new Image()
-  let head, scatter, pending = 0, previous, width
-  function render() {
-    pending = 0
-    const box = scene.getBoundingClientRect()
-    const size = portrait.offsetWidth
-    const start = compact.matches ? 72 + size * .72 : scene.parentElement.offsetTop
-    const distance = compact.matches ? box.height - size + start - 72 : box.height / 2
-    const progress = reduce.matches ? 0 : clamp((start - box.top) / Math.max(1, distance))
-    if (progress === previous && width === size) return
-    previous = progress
-    width = size
+  let head, lens, pending = 0, position, previousTime, previousSize
+  boo.style.transformOrigin = `${EYE.x * 100}% ${EYE.y * 100}%`
 
-    // Hold eye contact briefly, then follow the crown back to profile.
-    const glance = ease(0, .30, progress) - ease(.34, .57, progress)
-    const pose = 3 * (1 - glance)
+  function render(now) {
+    pending = 0
+    const rect = scene.getBoundingClientRect()
+    const box = portrait.getBoundingClientRect()
+    const size = box.width
+    const top = header.offsetHeight
+    const width = document.documentElement.clientWidth
+    const height = innerHeight - top
+    const start = compact.matches ? top + size * .72 : scene.parentElement.offsetTop
+    const distance = compact.matches ? rect.height - size + start - 72 : demo.offsetTop - height * .05
+    const target = reduce.matches ? 0 : Math.max(0, Math.min(1, (start - rect.top) / distance))
+    if (target === position && previousSize === width + ':' + height) return
+    previousSize = width + ':' + height
+    // Short wheel steps move the lens continuously. Page jumps settle at once.
+    const delta = target - position
+    const dt = Math.min(90, now - previousTime)
+    const follow = !reduce.matches && rect.bottom > 0 && rect.top < innerHeight && Math.abs(delta) > .0008 && Math.abs(delta) < .55
+    const t = follow ? position + delta * (1 - Math.exp(-dt / 58)) : target
+    previousTime = now
+    position = t
+    if (follow) requestRender()
+
+    intro.style.setProperty('--copy', 1 - ramp(.16, .30, t))
+    demo.style.setProperty('--copy', reduce.matches ? 1 : ramp(.83, .95, t))
+    intro.style.pointerEvents = t >= .30 ? 'none' : ''
+    demo.style.pointerEvents = !reduce.matches && t <= .83 ? 'none' : ''
+    const turn = ramp(.005, .255, t)
+    const pose = 3 - 2 * turn
     boo.style.backgroundPosition = frames[Math.round(pose)]
     head?.set(pose)
-    hello.hidden = progress > .1
+    head?.blinking(!reduce.matches && t < .1)
+    hello.style.opacity = 1 - ramp(0, .09, t)
+    hello.hidden = t >= .09
     if (hello.hidden) hello.open = false
 
-    const approach = ease(.015, .62, progress)
-    const pass = ease(.58, .94, progress)
-    const scale = 1 + .55 * approach + .78 * pass
-    const pan = .07 * ease(.34, .56, progress) - .12 * ease(.56, .81, progress)
-    const cx = .55 + .05 * (scale - 1) * glance + pan
-    const cy = .22 + .17 * approach
-    boo.style.transform = `translate(${(cx - .55) * 100}%,${(cy - .22) * 100}%) scale(${scale})`
-    plumage.style.setProperty('--edge', (95 - 43 * approach) + '%')
-    plumage.style.setProperty('--tall', (95 - 39 * approach) + '%')
-
-    // The mask, loose feathers and brain share the same point in the skull.
-    const radius = .85 * ease(.565, .925, progress)
-    const edge = radius * size / scale
-    boo.style.maskImage = radius ? `radial-gradient(circle at 55% 22%,transparent ${edge * .68}px,#000 ${edge}px)` : ''
-    plumage.hidden = radius >= .85
-    feathers.hidden = radius === 0 || plumage.hidden
-    if (!feathers.hidden) {
-      if (scatter === undefined) {
-        try {
-          scatter = typeof featherCloud === 'function' && featherCloud(feathers, photo)
-        } catch (error) {
-          // Some browsers block reading image pixels from a local file.
-          console.warn('Revealing the scan without feather particles.', error)
-        }
-        scatter = scatter || null
-      }
-      feathers.hidden = !scatter
-      scatter?.(radius, scale, cx, cy)
+    // The first lens follows the near eye. The macro lens then fills the
+    // viewport at the same magnification, with no cut on a direction change.
+    const center = ramp(.12, .445, t)
+    const span = Math.max(width, height)
+    const radius = size * EYE.radius
+    const zoom = .44 * ramp(0, .37, t) + (Math.log(span * 1.54 / radius) - .44) * ramp(.16, .847, t)
+    const scale = Math.exp(zoom)
+    const tilt = -.092 * Math.sin(turn * Math.PI) + .045 * ramp(.18, .35, t) - .15 * ramp(.38, .69, t)
+    const dx = (width / 2 - box.left - EYE.x * size) * center
+    const dy = (top + height / 2 - box.top - EYE.y * size) * center
+    const eyeX = box.left + EYE.x * size + dx
+    const eyeY = box.top - top + EYE.y * size + dy
+    boo.style.transform = `translate(${dx}px,${dy}px) rotate(${tilt}rad) scale(${Math.min(14, scale)})`
+    boo.style.opacity = 1 - ramp(.445, .585, t)
+    boo.hidden = t >= .585
+    plumage.hidden = t >= .88
+    canvas.hidden = t <= .24 || plumage.hidden
+    if (!canvas.hidden) {
+      canvas.style.width = width + 'px'
+      canvas.style.height = height + 'px'
+      canvas.style.transform = `translate(${-box.left}px,${top - box.top}px)`
+      canvas.style.opacity = ramp(.24, .335, t) * (1 - ramp(.68, .88, t))
+      lens?.(t, width, height, eyeX, eyeY, radius * scale, tilt)
     }
-    const alpha = ease(.58, .71, progress)
-    const expand = ease(.63, .94, progress)
-    const dx = (cx - .5) * (1 - expand)
-    const dy = (cy - .5) * (1 - expand) / aspect
-    art.style.transform = `translate(${dx * 100}%,${dy * 100}%) scale(${.37 + .63 * expand})`
+
+    const alpha = ramp(.575, .72, t)
+    const enter = ramp(.59, .81, t)
+    const settle = ramp(.755, .98, t)
+    const full = Math.min(width * .92, height * 1.04) / size
+    const brainSize = (.045 + (full - .045) * enter) * (1 - settle) + settle
+    const x = (width / 2 - box.left - size / 2) * (1 - settle)
+    const y = (top + height / 2 - box.top - size / 2) * (1 - settle)
+    art.style.transform = `translate(${x}px,${y}px) scale(${brainSize})`
     portrait.style.setProperty('--scan', alpha)
-    art.inert = alpha < .5
-    setExposed(alpha > 0)
+    art.inert = t < .91
+    setExposed(alpha > 0, ramp(.624, .835, t))
   }
   function requestRender() {
     if (!pending) pending = requestAnimationFrame(render)
   }
-  function configure() {
-    scene.classList.toggle('moving', !reduce.matches)
-    if (!reduce.matches && typeof headTurner === 'function') head ??= headTurner(boo)
-    head?.blinking(!reduce.matches)
+  function refresh() {
+    previousSize = undefined
     requestRender()
   }
+  function configure() {
+    scene.classList.toggle('moving', !reduce.matches)
+    if (!reduce.matches) {
+      head ??= headTurner(boo)
+      lens ??= eyeLens(canvas, refresh)
+    }
+    position = undefined
+    requestRender()
+  }
+  const photo = new Image()
   photo.onerror = () => {
     portrait.classList.add('open')
     boo.hidden = hello.hidden = true
-    setExposed(true)
+    setExposed(true, 1)
   }
   photo.onload = () => {
     reduce.addEventListener('change', configure)
-    const resize = new ResizeObserver(requestRender)
+    const resize = new ResizeObserver(refresh)
     resize.observe(scene)
     resize.observe(portrait)
     window.addEventListener('scroll', requestRender, {passive:true})
+    window.addEventListener('resize', requestRender)
     configure()
   }
   photo.src = 'images/boo.webp'
@@ -357,7 +386,7 @@ async function animateBrain() {
   const cloud = art.querySelector('.cloud')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   await image.decode()
-  let view, frame, last, t = 0, age = 2, paused = reduce.matches
+  let view, frame, last, t = 0, age = 2, travel = 0, paused = reduce.matches
   let visible = true, exposed = false, quality = 1, slow = 0
   const target = {x:0, y:0, hover:0}
   let x = 0, y = 0, hover = 0, origin = target
@@ -384,7 +413,7 @@ async function animateBrain() {
       view.resize(quality)
       slow = 0
     }
-    view.draw(t, x, y, hover, origin, age)
+    view.draw(t, x, y, hover, origin, age, travel)
     if (!art.classList.contains('live')) art.classList.add('live')
     frame = requestAnimationFrame(tick)
   }
@@ -447,7 +476,8 @@ async function animateBrain() {
     view?.resize(quality)
     update()
   }, {once:true})
-  bindPortrait(art, reduce, showing => {
+  bindPortrait(art, reduce, (showing, arrival) => {
+    travel = 1 - arrival
     if (exposed === showing) return
     exposed = showing
     update()

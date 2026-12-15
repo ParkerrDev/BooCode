@@ -229,68 +229,132 @@ function headTurner(boo) {
   return api
 }
 
-// A point keeps its feather's color and position as the scan reaches it.
-// Sample only the final profile. The cut through the crown starts after
-// the turn has settled. All motion is a function of scroll, including depth.
-function featherCloud(canvas, photo) {
-  const side = 224
-  const ctx = canvas.getContext('2d', {alpha: false})
-  if (!ctx) return
-  canvas.width = canvas.height = side
-  const half = photo.naturalWidth / 2
-  ctx.drawImage(photo, half, half, half, half, 0, 0, side, side)
-  const rgba = ctx.getImageData(0, 0, side, side).data
-  const points = []
-  for (let i = 0; i < side * side; i++) {
-    const u = (i % side + (i * .754877666) % 1) / side
-    const v = (Math.floor(i / side) + (i * .56984029) % 1) / side
-    const x = u - .55, y = v - .22
-    const r = Math.hypot(x, y)
-    const red = rgba[i * 4], green = rgba[i * 4 + 1], blue = rgba[i * 4 + 2]
-    if (r > .42 || red + green + blue < 55) continue
-    const depth = Math.sqrt(Math.max(0, 1 - (x / .37) ** 2 - (y / .39) ** 2))
-    const seed = (i * .61803398875) % 1
-    const angle = i * 2.4
-    points.push({x, y, r, red, green, blue, seed, depth, dx:Math.sin(angle), dy:Math.cos(angle)})
+// Keep the optical center at the near pupil as the camera changes lenses.
+// The pupil moves with the head until it settles in the three-quarter pose.
+const EYE = {x: 338 / 627, y: 177 / 627, radius: 22 / 627}
+
+function ramp(from, to, t) {
+  const f = Math.max(0, Math.min(1, (t - from) / (to - from)))
+  return f * f * (3 - 2 * f)
+}
+
+// A short flight through the pupil. Every light has a position in space.
+// Project both ends of its exposure so nearby lights leave longer trails.
+function starlight() {
+  const stars = []
+  let seed = 3784
+  const random = () => {
+    seed = Math.imul(seed, 16807) >>> 0
+    return seed / 4294967296
   }
-  let frame
-  return (radius, scale, cx, cy) => {
-    const size = Math.min(900, Math.round(canvas.clientWidth * Math.min(1.5, devicePixelRatio)))
-    if (!size) return
-    if (!frame || frame.width !== size) {
-      canvas.width = canvas.height = size
-      frame = ctx.createImageData(size, size)
+  for (let i = 0; i < 5400; i++) {
+    const a = random() * Math.PI * 2
+    const r = .12 + .7 * random() ** 2
+    const z = random() * 6
+    stars.push({x: r * Math.cos(a), y: r * Math.sin(a), z, shine: random() ** 5})
+  }
+  const colors = ['#ff973b', '#ffd287', '#ff8156', '#ff427d', '#c197ff', '#fff1dd']
+  return (ctx, t, reach, span) => {
+    const burst = ramp(.5, .67, t) * (1 - ramp(.69, .88, t))
+    if (!burst) return
+    const distance = ramp(.47, .91, t) * 6.5
+    const focus = span * (.23 + .28 * ramp(.54, .81, t))
+    const tint = ramp(.57, .75, t)
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.lineCap = 'round'
+    ctx.rotate(.55 * tint)
+    for (const star of stars) {
+      const z = star.z + 1.4 - distance
+      if (z < .06 || z > 4) continue
+      const size = focus / z
+      const x = star.x * size, y = star.y * size, r = Math.hypot(x, y)
+      if (r > reach) continue
+      const light = (1 - ramp(2, 4, z)) * (1 - ramp(reach * .76, reach, r))
+      const band = star.shine > .86 ? 5 : Math.floor(2.3 * star.shine + 2.6 * tint)
+      const tail = z / (z + .09 * burst * (.1 + star.shine))
+      ctx.globalAlpha = light * burst * (.28 + .65 * star.shine)
+      ctx.strokeStyle = colors[band]
+      ctx.lineWidth = Math.min(2, .35 + star.shine * .9 / z)
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x * tail, y * tail)
+      ctx.stroke()
     }
-    const pixels = frame.data
-    pixels.fill(0)
-    for (const p of points) {
-      const age = (radius - p.r * scale + .09 * p.seed) / .36
-      if (age <= 0 || age >= 1) continue
-      const travel = age * age
-      const z = travel * (p.depth * .5 + p.seed - .8)
-      const projection = size / (1 - z)
-      const drift = travel * (.12 + p.seed * .25)
-      const x = Math.floor(cx * size + (p.x * scale + p.dx * drift - p.y * age) * projection)
-      const y = Math.floor(cy * size + (p.y * scale + p.dy * drift + p.x * age - travel * .16) * projection)
-      if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1) continue
-      const energy = (1 - age) * (.9 + p.seed * 1.6)
-      const tint = Math.min(1, age * 2)
-      const red = energy * (p.red + (255 - p.red) * tint)
-      const green = energy * (p.green + (84 - p.green) * tint)
-      const blue = energy * (p.blue + (184 - p.blue) * tint)
-      const at = (y * size + x) * 4
-      pixels[at] += red
-      pixels[at + 1] += green
-      pixels[at + 2] += blue
-      if (p.seed < .78) continue
-      const next = at + size * 4
-      pixels[next] += red * .6
-      pixels[next + 1] += green * .6
-      pixels[next + 2] += blue * .6
-      pixels[at + 4] += red * .6
-      pixels[at + 5] += green * .6
-      pixels[at + 6] += blue * .6
+    ctx.restore()
+  }
+}
+
+// Cut a soft edge once per source texture. Only the visible viewport is
+// redrawn on scroll, even when the virtual image is many screens across.
+function detail(src, x, y, radius, refresh) {
+  const image = new Image()
+  const tile = document.createElement('canvas')
+  let ready = false
+  image.onload = () => {
+    const side = image.naturalWidth
+    tile.width = tile.height = side
+    const ctx = tile.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(image, 0, 0)
+    const mask = ctx.createRadialGradient(x, y, side * .26, x, y, side * .45)
+    mask.addColorStop(0, '#000')
+    mask.addColorStop(1, 'transparent')
+    ctx.globalCompositeOperation = 'destination-in'
+    ctx.fillStyle = mask
+    ctx.fillRect(0, 0, side, side)
+    ready = true
+    refresh()
+  }
+  image.src = src
+  return (ctx, irisRadius) => {
+    if (!ready) return
+    const ratio = irisRadius / radius
+    const size = tile.width * ratio
+    ctx.drawImage(tile, -x * ratio, -y * ratio, size, size)
+  }
+}
+
+function eyeLens(canvas, refresh) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const flight = starlight()
+  const crown = detail('images/boo-crown.webp', 648, 573, 97, refresh)
+  const eye = detail('images/boo-eye.webp', 618, 623, 241, refresh)
+  return (t, width, height, x, y, irisRadius, tilt) => {
+    const span = Math.max(width, height)
+    const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000 / (width * height)))
+    const w = Math.round(width * density), h = Math.round(height * density)
+    if (w !== canvas.width || h !== canvas.height) {
+      canvas.width = w
+      canvas.height = h
     }
-    ctx.putImageData(frame, 0, 0)
+    ctx.setTransform(density, 0, 0, density, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+    const reach = irisRadius * (98 / 241)
+    ctx.translate(x, y)
+    ctx.save()
+    ctx.rotate(tilt)
+    crown(ctx, irisRadius)
+    ctx.globalAlpha = ramp(.32, .466, t)
+    eye(ctx, irisRadius)
+    ctx.restore()
+    const flare = ramp(.46, .63, t) * (1 - ramp(.66, .78, t))
+    if (flare > 0) {
+      ctx.save()
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach * 1.65)
+      glow.addColorStop(0, '#ff386615')
+      glow.addColorStop(.39, '#ff63301a')
+      glow.addColorStop(.59, '#ff75335c')
+      glow.addColorStop(.61, '#ffc96873')
+      glow.addColorStop(.68, '#fe79221a')
+      glow.addColorStop(1, 'transparent')
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = flare
+      ctx.fillStyle = glow
+      ctx.fillRect(-width, -height, width * 2, height * 2)
+      ctx.restore()
+    }
+    flight(ctx, t, reach, span)
   }
 }
