@@ -233,9 +233,12 @@ const BooModel = (() => {
     }
 
     function shell(name, shape, map, rows, top = shape.top, bottom = shape.bottom) {
-      const columns = name === 'upper mandible' ? 128 : name === 'wing' ? 40 : 96
+      const columns = name === 'upper mandible' ? 88 : name === 'wing' ? 28 : 60
       grid(name, columns, rows, (u, v) => {
-        const a = (u - .5) * TAU
+        // Put more vertices along the two nostril rims and the bone
+        // ridge. The hidden underside of the bill needs fewer sections.
+        const angle = (u - .5) * TAU
+        const a = shape === upper ? angle-.52*sin(angle) : angle
         const y = mix(top, bottom, .5 - .5*cos(PI*v))
         return map(shape(y, a), a)
       })
@@ -252,9 +255,9 @@ const BooModel = (() => {
     // The studio surrounds the mesh and catches individual feather tips
     // outside the last section of the nape. It is behind all body parts.
     grid('studio', 1, 1, (u,v) => [[u*SIDE,v*SIDE,-650],0,5])
-    shell('head', skull, face, 84, headSections.top, 269)
-    shell('neck', skull, face, 36, 269, 419)
-    shell('breast', skull, face, 15, 419, headSections.bottom)
+    shell('head', skull, face, 48, headSections.top, 269)
+    shell('neck', skull, face, 26, 269, 419)
+    shell('breast', skull, face, 12, 419, headSections.bottom)
     // Overlap the feather rows so the tips lift off the nape on rotation.
     let seed = 163
     function random() {
@@ -283,7 +286,7 @@ const BooModel = (() => {
         const width = (.76+.18*random())*TAU/count
         const lift = (collar ? 7 : 6)+4*random()
         const drift = Math.sign(a)*(.075+.16*random())*(collar ? .34 : 1)
-        grid('contour feather', 6, 4, (u, v) => {
+        grid('contour feather', 4, 3, (u, v) => {
           const w = 2*u-1
           const s = start + length*vane(w,v)
           const angle = a + width*w*(.62+.35*sin(PI*.95*v)) + drift*v
@@ -311,7 +314,7 @@ const BooModel = (() => {
           const angle = (j+.5*(row%2)+.19*random())*TAU/count
           const root = 362+row*31+random()*8
           const length = (row ? 69 : 54)+22*random()
-          grid('wing covert', 6, 3, (u, v) => {
+          grid('wing covert', 4, 2, (u, v) => {
             const w = 2*u-1
             const y = root+length*vane(w,v)
             const a = angle + w*4.93*(1-.28*v*v)/count + side*.37*v
@@ -325,7 +328,7 @@ const BooModel = (() => {
       }
     }
 
-    shell('lower mandible', lower, (p,a) => [p,1,4,a,p[1]], 36)
+    shell('lower mandible', lower, (p,a) => [p,1,4,a,p[1]], 24)
     shell('upper mandible', upper, (p, a) => {
       const y = p[1]
       const u = (abs(a)-.78)*42, v = y-191+u*.12
@@ -336,11 +339,13 @@ const BooModel = (() => {
       p[0] -= sin(a)*depth
       p[2] -= cos(a)*depth
       return [p,1,2,a,y]
-    }, 94)
+    }, 68)
 
     for (const side of [-1, 1]) {
-      grid('eye', 96, 48, (s, t) => {
-        const a = TAU*s, radius = 46*t
+      grid('eye', 80, 36, (s, t) => {
+        const a = TAU*s
+        // Concentrate the rings where the cornea meets the eyelid.
+        const radius = 46*t + 3.8*sin(TAU*t)
         const u = cos(a)*radius, v = sin(a)*radius
         // A spherical cornea meets the raised lid, then a second,
         // shallower orbital fold. Both roll into the cheek at the edge.
@@ -352,8 +357,36 @@ const BooModel = (() => {
         return [p,1,3,u,v]
       }, -side)
     }
-    return {vertices:new Float32Array(points), indices:new Uint32Array(indices), parts}
+    // Draw the visible surfaces first. Depth rejection then skips most
+    // of the work behind the bill, plumage and eyes.
+    const order = new Uint32Array(indices.length)
+    let at = 0
+    for (const part of parts.slice().reverse()) {
+      order.set(indices.slice(part.first,part.first+part.count),at)
+      part.first = at
+      at += part.count
+    }
+    return {vertices:new Float32Array(points), indices:order, parts}
   }
 
-  return {build, texture, stride, pupil, gaze, iris, views}
+  // Keep the main thread available for input and the first paint.
+  function prepare() {
+    return new Promise((resolve,reject) => {
+      const worker = new Worker('boo-model.js')
+      worker.onmessage = event => {
+        worker.terminate()
+        resolve(event.data)
+      }
+      worker.onerror = () => {
+        worker.terminate()
+        reject()
+      }
+    }).catch(build)
+  }
+  return {build, prepare, texture, stride, pupil, gaze, iris, views}
 })()
+
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  const mesh = BooModel.build()
+  postMessage(mesh,[mesh.vertices.buffer,mesh.indices.buffer])
+}

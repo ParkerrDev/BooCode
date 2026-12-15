@@ -1,7 +1,19 @@
 'use strict'
 
-// A critically damped camera carries its velocity across wheel ticks and
-// reversals. A tick after a pause gets one frame, never the whole idle time.
+// Exact critical damping at the display's frame interval. Keep velocity
+// across changes of direction and bound the distance after a stalled frame.
+function spring(position, speed, target, dt, rate, limit) {
+  const error = position-target
+  const impulse = speed+rate*error
+  const decay = Math.exp(-rate*dt)
+  const advance = (error+impulse*dt)*decay-error
+  return {
+    position: position+Math.max(-limit*dt,Math.min(limit*dt,advance)),
+    speed: Math.max(-limit,Math.min(limit,(speed-rate*impulse*dt)*decay))
+  }
+}
+
+
 function cameraMotion(requestRender) {
   let position, speed = 0, previousTime
   return (now, target, snap) => {
@@ -12,22 +24,74 @@ function cameraMotion(requestRender) {
       speed = 0
       return target
     }
-    const dt = elapsed > 64 ? 1 / 60 : Math.min(32, elapsed) / 1000
-    const error = position - target
-    const damping = 17
-    const impulse = speed + damping * error
-    const decay = Math.exp(-damping * dt)
-    // Give the head enough frames to turn on a coarse wheel. Longer flings
-    // and keyboard navigation can catch up faster.
-    const limit = .58 + 2.8 * ramp(.15, .72, Math.abs(error))
-    const advance = (error + impulse * dt) * decay - error
-    position += Math.max(-limit * dt, Math.min(limit * dt, advance))
-    speed = Math.max(-limit, Math.min(limit, (speed - damping * impulse * dt) * decay))
+    const dt = speed === 0 && elapsed > 64 ? 1 / 60 : Math.min(32, elapsed) / 1000
+    const limit = .58 + 2.8 * ramp(.15,.72,Math.abs(position-target))
+    const next = spring(position,speed,target,dt,15,limit)
+    position = next.position
+    speed = next.speed
     if (Math.abs(target - position) < .00008 && Math.abs(speed) < .002) {
       position = target
       speed = 0
     } else requestRender()
     return Math.max(0, Math.min(1, position))
+  }
+}
+
+// A detented wheel can move an entire paragraph in one event. Spread
+// those steps across frames, leaving precise deltas and touch to the OS.
+function wheelMotion(requestRender, reduce) {
+  let position, destination, speed, previous, lastScroll
+  const cancel = () => { position = undefined }
+  function wheel(event) {
+    const {deltaY, deltaMode, target} = event
+    const notches = Math.abs(event.wheelDeltaY || 0)
+    const discrete = deltaMode === 1 || (deltaMode === 0 && Math.abs(deltaY) >= 40 &&
+      (notches ? notches % 120 === 0 && notches !== 3*Math.abs(deltaY) : deltaY % 100 === 0))
+    if (!discrete || event.defaultPrevented || !event.cancelable || event.deltaX ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        !(target instanceof Element) || target.closest('dialog, header nav.visible, textarea, input, select, pre, [contenteditable]')) return cancel()
+    const end = Math.max(0,document.documentElement.scrollHeight - innerHeight)
+    if (position === undefined || lastScroll !== scrollY) {
+      position = destination = lastScroll = scrollY
+      speed = 0
+      previous = performance.now()
+    }
+    const step = deltaY * (deltaMode === 1 ? 32 : 1)
+    destination = Math.max(0,Math.min(end,destination+step))
+    if (position === destination && !speed) {
+      if (deltaY < 0 && position > 0 || deltaY > 0 && position < end) event.preventDefault()
+      return cancel()
+    }
+    event.preventDefault()
+    requestRender()
+  }
+
+  function listen() {
+    cancel()
+    window.removeEventListener('wheel',wheel)
+    if (!reduce.matches) window.addEventListener('wheel',wheel,{passive:false})
+  }
+  listen()
+  reduce.addEventListener('change',listen)
+  for (const input of ['touchstart','pointerdown','keydown','hashchange']) {
+    window.addEventListener(input,cancel,{passive:true})
+  }
+  return now => {
+    if (position === undefined || lastScroll !== scrollY) return cancel()
+    const dt = Math.min(.032,Math.max(0,now-previous)/1000)
+    previous = now
+    // A burst of notches should still leave intermediate poses visible.
+    const limit = Math.max(1050,innerHeight*1.45) + 3*Math.abs(position-destination)
+    const next = spring(position,speed,destination,dt,17,limit)
+    position = next.position
+    speed = next.speed
+    if (Math.abs(position-destination) < .1 && Math.abs(speed) < 2) position = destination
+    scrollTo({top:position,behavior:'instant'})
+    lastScroll = scrollY
+    const fraction = position-lastScroll
+    if (position === destination && Math.abs(speed) < 2) cancel()
+    else requestRender()
+    return fraction
   }
 }
 
@@ -71,7 +135,7 @@ function starlight(canvas) {
     const span = Math.max(width, height)
     const corner = Math.hypot(width/2, height/2)
     const burst = ramp(.5, .68, t) * (1 - ramp(.76, .86, t))
-    const distance = ramp(.47, .91, t) * 6.5
+    const distance = ramp(.47, .91, t) * 3.9
     const focus = span * (.23 + .28 * ramp(.54, .81, t))
     const tint = ramp(.59, .75, t)
     const colors = [
@@ -88,7 +152,7 @@ function starlight(canvas) {
     ctx.lineCap = 'round'
     ctx.rotate(.55 * tint)
     for (const star of stars) {
-      const z = star.z + 1.4 - distance
+      const z = star.z + .86 - distance
       if (z >= 4) continue
       const tail = z + .23 * burst * (.12 + star.shine)
       if (tail <= 0 || star.r * focus > Math.min(reach,corner) * tail) continue
@@ -138,16 +202,19 @@ function bindPortrait() {
   const plumage = portrait.querySelector('.plumage')
   const boo = plumage.querySelector('.boo')
   let canvas = plumage.querySelector('.lens')
+  const detail = plumage.querySelector('.detail')
   const sky = plumage.querySelector('.starlight')
   const hello = portrait.querySelector('.hello')
   const header = document.querySelector('header')
   const intro = document.querySelector('.intro')
   const demo = document.querySelector('#try')
   const compact = matchMedia('(max-width:740px)')
-  let lens, lights, pending = 0, motion, previous
+  let lens, macro, lights, mesh, pending = 0, motion = cameraMotion(requestRender), previous
 
+  const wheel = wheelMotion(requestRender, reduce)
   function render(now) {
     pending = 0
+    const subpixel = wheel(now)
     const rect = scene.getBoundingClientRect()
     const box = portrait.getBoundingClientRect()
     const size = box.width
@@ -160,8 +227,11 @@ function bindPortrait() {
     // Stop the camera at its last visible frame. Scrolling back from
     // the editor then reveals the trails on the very first wheel tick.
     const exit = .88
-    const target = active ? Math.max(0, Math.min(exit, (start - rect.top)/distance)) : 0
-    const snap = !active || rect.bottom <= 0 || rect.top >= innerHeight
+    // A wheel frame has already been eased. Use its fractional position
+    // directly, otherwise the camera lags behind the copy by a second spring.
+    const progress = (start - rect.top + (subpixel ?? 0))/distance
+    const target = active ? Math.max(0, Math.min(exit, progress)) : 0
+    const snap = !active || subpixel !== undefined || rect.bottom <= 0 || rect.top >= innerHeight
     const t = motion(now, target, snap)
     if (t === previous && (t > 0 || !compact.matches)) return
     previous = t
@@ -178,17 +248,26 @@ function bindPortrait() {
     plumage.hidden = t >= exit
     canvas.hidden = !active || t >= .76
     sky.hidden = !active || t <= .46 || plumage.hidden
+    detail.hidden = canvas.hidden
     if (canvas.hidden && sky.hidden) return
     const density = Math.min(2, devicePixelRatio, Math.sqrt(2350000/(width*height)))
     const w = Math.round(width*density), h = Math.round(height*density)
     const {pose,x,y,scale} = portraitCamera(t,width,height,box,top,compact.matches,distance)
-    for (const layer of [canvas,sky]) {
+    detail.hidden = detail.hidden || !pose.macroMix || !macro
+    if (!detail.hidden) canvas.hidden = macro(pose,w,h,x*density,y*density,scale*density)
+    for (const layer of [canvas,detail,sky]) {
       if (layer.hidden) continue
       layer.style.width = width + 'px'
       layer.style.height = height + 'px'
       layer.style.top = top + 'px'
     }
-    if (!canvas.hidden) lens(pose,w,h,x*density,y*density,scale*density)
+    if (!canvas.hidden) {
+      // Once the atlas texels are enlarged, more fragments cannot
+      // reveal more barbs. The two close-ups keep their full density.
+      const level = Math.max(0,Math.floor(Math.log2(scale*density)))
+      const ratio = density / (2 ** level)
+      lens(pose,Math.round(width*ratio),Math.round(height*ratio),x*ratio,y*ratio,scale*ratio)
+    }
     if (!sky.hidden) {
       if (sky.width !== w) sky.width = w
       if (sky.height !== h) sky.height = h
@@ -212,7 +291,7 @@ function bindPortrait() {
     canvas.replaceWith(replacement)
     canvas = replacement
     try {
-      lens = canvasBird(canvas, photo, refresh)
+      lens = canvasBird(canvas, photo, mesh)
     } catch (error) {
       console.warn('The browser blocked the model textures.', error)
       lens = null
@@ -225,10 +304,13 @@ function bindPortrait() {
     motion = cameraMotion(requestRender)
     refresh()
   }
-  function start() {
+  async function start() {
     if (reduce.matches || lens) return configure()
+    mesh = await (prepared ??= BooModel.prepare())
+    if (reduce.matches || lens) return configure()
+    macro = eyeDetail(detail,refresh)
     try {
-      lens = createBird(canvas, photo, refresh)
+      lens = createBird(canvas, photo, mesh)
     } catch (error) {
       console.warn('Drawing Boo without WebGL.', error)
     }
@@ -236,6 +318,7 @@ function bindPortrait() {
     canvas.addEventListener('webglcontextlost',software,{once:true})
     configure()
   }
+  let prepared = reduce.matches ? null : BooModel.prepare()
   const photo = new Image()
   photo.onerror = () => {
     scene.classList.add('still')

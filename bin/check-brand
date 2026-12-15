@@ -113,7 +113,7 @@ async function portraits(page, software) {
     photo.src = 'images/boo.webp'
     await photo.decode()
     const stage = document.createElement('canvas')
-    const draw = (software ? canvasBird : createBird)(stage,photo,() => {})
+    const draw = (software ? canvasBird : createBird)(stage,photo)
     if (!draw) throw Error('Portrait renderer unavailable')
     const test = document.createElement('canvas')
     test.width = test.height = 627
@@ -182,17 +182,18 @@ async function motion(browser, width, software) {
     ]) {
       const draw = type.prototype[name]
       type.prototype[name] = function (...args) {
-        if (this.canvas.matches('.lens,.starlight')) window.framesDrawn++
+        if (this.canvas.matches('.lens,.detail,.starlight')) window.framesDrawn++
         return draw.apply(this,args)
       }
     }
     window.readLens = () => {
-      const lens = document.querySelector('.lens')
       const copy = document.createElement('canvas')
-      copy.width = lens.width
-      copy.height = lens.height
+      copy.width = document.documentElement.clientWidth
+      copy.height = innerHeight-document.querySelector('header').offsetHeight
       const ctx = copy.getContext('2d',{willReadFrequently:true})
-      ctx.drawImage(lens,0,0)
+      for (const layer of document.querySelectorAll('.lens,.detail')) {
+        if (!layer.hidden) ctx.drawImage(layer,0,0,copy.width,copy.height)
+      }
       return ctx
     }
   }, software)
@@ -208,6 +209,7 @@ async function motion(browser, width, software) {
   const sample = fraction => page.evaluate(async offset => {
     scrollTo({top:offset, behavior:'instant'})
     const lens = document.querySelector('.lens')
+    const detail = document.querySelector('.detail')
     const sky = document.querySelector('.starlight')
     const demo = document.querySelector('#try')
     let still = 0, prior
@@ -218,7 +220,7 @@ async function motion(browser, width, software) {
       prior = stamp
     }
     if (still !== 3) throw Error('The scroll animation did not settle')
-    for (const layer of [lens,sky]) {
+    for (const layer of [lens,detail,sky]) {
       if (layer.hidden) continue
       const bounds = layer.getBoundingClientRect()
       if (getComputedStyle(layer).maskImage !== 'none' || bounds.bottom !== innerHeight) {
@@ -228,7 +230,7 @@ async function motion(browser, width, software) {
     // Read the vertical diameter. The horizontal diameter foreshortens as
     // the eye turns away from the camera, even while the camera advances.
     let pupil = 0, x = 0, y = 0
-    if (!lens.hidden) {
+    if (!lens.hidden || !detail.hidden) {
       const ctx = window.readLens()
       const box = document.querySelector('.portrait').getBoundingClientRect()
       const scene = document.querySelector('.scene').getBoundingClientRect()
@@ -237,24 +239,25 @@ async function motion(browser, width, software) {
       const start = phone ? header+box.width*.72 : scene.top+scrollY
       const distance = scene.height+start-header
       const t = Math.max(0, Math.min(1,(start-scene.top)/distance))
-      const center = portraitCamera(t, lens.width, lens.height, box, header, phone, distance)
+      const center = portraitCamera(t, ctx.canvas.width, ctx.canvas.height, box, header, phone, distance)
       x = Math.round(center.x)
       y = Math.round(center.y)
-      const line = ctx.getImageData(x, 0, 1, lens.height).data
+      const line = ctx.getImageData(x, 0, 1, ctx.canvas.height).data
       // The catchlight can obscure the amber above the pupil. Measure
       // the dark span itself and verify the golden iris on its lower edge.
       const dark = px => line[px*4] < 56 && line[px*4+3] > 240
       if (line[y*4] < 24 && dark(y)) {
         let top = y, bottom = y
         while (top && dark(top)) top--
-        while (bottom < lens.height && dark(bottom)) bottom++
+        while (bottom < ctx.canvas.height && dark(bottom)) bottom++
         const amber = line[bottom*4] > line[bottom*4+2] + 30
-        if (top && bottom < lens.height && amber) pupil = bottom - top
+        if (top && bottom < ctx.canvas.height && amber) pupil = bottom - top
       }
     }
     return {
       x, y, pupil,
       lens: !lens.hidden,
+      detail: !detail.hidden,
       stars: sky.hidden ? 0 : Number(getComputedStyle(sky).opacity),
       opacity: Number(getComputedStyle(lens).opacity),
       demo: Number(getComputedStyle(demo).opacity),
@@ -268,6 +271,29 @@ async function motion(browser, width, software) {
   assert(note.y > 0 && note.y < 844)
   await page.goto(origin)
   await page.waitForSelector('.scene.moving')
+  if (!software) await page.evaluate(async () => {
+    const wheel = (options, target = document.body) => {
+      const event = new WheelEvent('wheel',{bubbles:true,cancelable:true,...options})
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const notch = {deltaMode:1,deltaY:3}
+    if (wheel({deltaY:2.5}) || wheel({...notch,ctrlKey:true}) ||
+        wheel(notch,document.querySelector('#note'))) throw Error('Intercepted native scrolling')
+    if (!wheel(notch) || !wheel(notch)) throw Error('Wheel steps did not accumulate')
+    const trace = []
+    for (let i = 0; i < 100; i++) {
+      await new Promise(requestAnimationFrame)
+      trace.push(scrollY)
+      if (scrollY === 192) break
+    }
+    if (trace.at(-1) !== 192 || trace.some((y,i) => y-(trace[i-1] || 0) > 42)) {
+      throw Error('Wheel jumped or lost travel: ' + trace.join(','))
+    }
+    wheel({...notch,deltaY:-6})
+    for (let i = 0; i < 100 && scrollY; i++) await new Promise(requestAnimationFrame)
+    if (scrollY) throw Error('Wheel reversal did not reach the top')
+  })
   // A wheel notch after a long pause used to spend most of its travel
   // in the first frame. Exercise the same camera with a fixed frame clock.
   await page.evaluate(() => {
@@ -337,9 +363,9 @@ async function motion(browser, width, software) {
   const approach = await sample(.39)
   const close = await sample(.52)
   assert(approach.pupil > turn.pupil && close.pupil > approach.pupil)
-  assert(Math.abs(close.x-width/2) <= 1 && close.opacity === 1 && !close.demo)
+  assert(close.detail && Math.abs(close.x-width/2) <= 1 && close.opacity === 1 && !close.demo)
   const iris = await sample(.64)
-  assert(iris.lens && iris.opacity === 1 && iris.stars === 1 && !iris.demo)
+  assert(iris.detail && !iris.lens && iris.stars === 1 && !iris.demo)
   const burst = await sample(.75)
   assert(burst.stars === 1 && !burst.demo)
   // Measure the trails at the viewport edges, including the last rows
@@ -360,10 +386,10 @@ async function motion(browser, width, software) {
   const trails = await edges()
   assert(trails.every(n => n > 20), 'Insufficient stars at viewport edges: ' + trails)
   const transition = await sample(.83)
-  assert(!transition.lens && transition.stars > 0 && transition.stars < 1)
+  assert(!transition.lens && !transition.detail && transition.stars > 0 && transition.stars < 1)
   assert(transition.demo > 0 && transition.demo < 1)
   const settled = await sample(1)
-  assert(settled.interactive && !settled.lens && !settled.stars && settled.demo === 1)
+  assert(settled.interactive && !settled.lens && !settled.detail && !settled.stars && settled.demo === 1)
   const box = await page.locator('#note').boundingBox()
   assert(box.y > 0 && box.y+box.height <= 844)
   await page.locator('#note').fill('Run it again')
@@ -378,7 +404,10 @@ async function motion(browser, width, software) {
   await page.waitForSelector('.scene:not(.moving)')
   const reduced = await sample(.7)
   assert(await page.locator('.boo').isVisible())
-  assert(!reduced.lens && !reduced.stars && reduced.demo === 1)
+  assert(!reduced.lens && !reduced.detail && !reduced.stars && reduced.demo === 1)
+  assert(await page.evaluate(() => document.body.dispatchEvent(new WheelEvent('wheel',{
+    deltaMode:1, deltaY:3, bubbles:true, cancelable:true
+  }))))
   await page.close()
 }
 

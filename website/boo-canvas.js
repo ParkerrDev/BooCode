@@ -2,38 +2,20 @@
 
 // The same indexed model for browsers without WebGL. Project the joints
 // once per vertex, then depth-test textured triangles in a bounded buffer.
-function canvasBird(canvas, photo, refresh) {
+function canvasBird(canvas, photo, mesh = BooModel.build()) {
   const ctx = canvas.getContext('2d')
-  const mesh = BooModel.build()
   const {vertices,indices,parts} = mesh
   const stride = BooModel.stride
   const screen = new Float32Array(vertices.length)
   let frame, depth, color, bottom
-  function read(image) {
-    const tile = document.createElement('canvas')
-    tile.width = tile.height = 1254
-    const pen = tile.getContext('2d', {willReadFrequently:true})
-    pen.drawImage(image, 0, 0)
-    return new Uint32Array(pen.getImageData(0,0,1254,1254).data.buffer)
-  }
   const base = new Uint32Array(BooModel.texture(photo).buffer)
-  let eye, crown
-  function detail(src, accept) {
-    const image = new Image()
-    image.onload = () => { accept(read(image)); refresh() }
-    image.src = src
-  }
-  detail('images/boo-eye.webp', pixels => {eye = pixels})
-  detail('images/boo-crown.webp', pixels => {crown = pixels})
 
-  function project(pose, x, y, scale, start) {
+  function project(pose, x, y, scale) {
     const {a, b, yaw, orbit, weights, center, focus, pitch, tilt} = pose
     const [w0,w1,w2,w3] = weights
     const uv = 8 + 2*pose.index
-    const eyeWidth = Math.cos(yaw-BooModel.gaze)
-    const c = Math.cos(tilt), s = Math.sin(tilt)
     let last = -1, cy, sy, cp, sp, cr, sr
-    for (let i = start; i < vertices.length; i += stride) {
+    for (let i = 0; i < vertices.length; i += stride) {
       const joint = vertices[i+6], studio = vertices[i+7] === 5
       if (joint !== last) {
         const angle = yaw*joint + orbit*(1-joint)
@@ -60,8 +42,6 @@ function canvasBird(canvas, photo, refresh) {
       screen[i+4] = vertices[i+uv+1]+a.tile[1]
       screen[i+5] = vertices[i+uv+2]+b.tile[0]
       screen[i+6] = vertices[i+uv+3]+b.tile[1]
-      screen[i+7] = (tx*c+ty*s)/eyeWidth
-      screen[i+8] = ty*c-tx*s
     }
   }
 
@@ -74,56 +54,49 @@ function canvasBird(canvas, photo, refresh) {
     const g = ((a & 0xff00)*(256-w) + (b & 0xff00)*w) >>> 8
     return (rb & 0xff00ff) | (g & 0xff00)
   }
-  function triangle(a, b, c, f, macroMix, fringe) {
+  function triangle(a, b, c, f, fringe) {
     const ax = screen[a], ay = screen[a+1]
     const bx = screen[b]-ax, by = screen[b+1]-ay, cx = screen[c]-ax, cy = screen[c+1]-ay
     const area = bx*cy - by*cx
     if (area <= .0001) return
+    const inverse = 1/area
     const minX = Math.max(0, Math.floor(ax + Math.min(0,bx,cx)))
     const minY = Math.max(0, Math.floor(ay + Math.min(0,by,cy)))
     const maxX = Math.min(frame.width, Math.ceil(ax + Math.max(0,bx,cx)))
     const maxY = Math.min(frame.height, Math.ceil(ay + Math.max(0,by,cy)))
     if (minX >= maxX || minY >= maxY) return
     const id = vertices[a+7]
+    const du = cy*inverse, dv = -by*inverse
     for (let y = minY; y < maxY; y++) {
-      for (let x = minX; x < maxX; x++) {
-        const u = ((x+.5-ax)*cy - (y+.5-ay)*cx)/area
-        const v = ((y+.5-ay)*bx - (x+.5-ax)*by)/area
+      let u = ((minX+.5-ax)*cy - (y+.5-ay)*cx)*inverse
+      let v = ((y+.5-ay)*bx - (minX+.5-ax)*by)*inverse
+      for (let x = minX; x < maxX; x++, u+=du, v+=dv) {
         const w = 1-u-v
-        if (u < 0 || v < 0 || w < 0) continue
+        if (u < -1e-8 || v < -1e-8 || w < -1e-8) continue
         const index = y*frame.width+x
         const z = w*screen[a+2]+u*screen[b+2]+v*screen[c+2]
         if (z < depth[index]) continue
         const x1 = w*screen[a+3]+u*screen[b+3]+v*screen[c+3]
         const y1 = w*screen[a+4]+u*screen[b+4]+v*screen[c+4]
-        const x2 = w*screen[a+5]+u*screen[b+5]+v*screen[c+5]
-        const y2 = w*screen[a+6]+u*screen[b+6]+v*screen[c+6]
         if (y1 >= bottom) continue
-        const left = sample(base,x1,y1), right = sample(base,x2,y2)
-        let weight = f
-        if (id !== 2 && id !== 4 && id !== 5) {
-          const visibleA = (1-f)*(1-.995*(left>>>24)/255)
-          const visibleB = f*(1-.995*(right>>>24)/255)
-          weight = visibleB/(visibleA+visibleB)
+        let pigment = sample(base,x1,y1)
+        if (f) {
+          const x2 = w*screen[a+5]+u*screen[b+5]+v*screen[c+5]
+          const y2 = w*screen[a+6]+u*screen[b+6]+v*screen[c+6]
+          let right = sample(base,x2,y2)
+          let weight = f
+          if (((pigment|right)>>>24) && id !== 2 && id !== 4 && id !== 5) {
+            const leftMask = (pigment>>>24)/255, rightMask = (right>>>24)/255
+            const visibleA = (1-f)*(1-.995*leftMask)
+            const visibleB = f*(1-.995*rightMask)
+            weight = visibleB/(visibleA+visibleB)
+            const shadow = .94*(leftMask-rightMask)
+            if (shadow > 0) right = blend(0,right,1-(1-f)*shadow)
+            else if (shadow < 0) pigment = blend(0,pigment,1+f*shadow)
+          }
+          pigment = blend(pigment,right,weight)
         }
-        let pigment = blend(left,right,weight)
         if (id === 5) pigment = blend(0,pigment,fringe)
-        if (macroMix && eye && crown) {
-          const dx = w*screen[a+7]+u*screen[b+7]+v*screen[c+7]
-          const dy = w*screen[a+8]+u*screen[b+8]+v*screen[c+8]
-          const r = Math.sqrt(dx*dx+dy*dy)
-          if (r < 126) {
-            const k = 97/BooModel.iris
-            const mask = (1-ramp(64,126,r))*(1-ramp(48,84,-dx)*ramp(-30,8,dy))
-            const feather = sample(crown,648+dx*k,573+dy*k)
-            pigment = blend(pigment,feather,mask*macroMix)
-          }
-          if (r < 44) {
-            const k = 241/BooModel.iris
-            const iris = sample(eye,618+dx*k,623+dy*k)
-            pigment = blend(pigment,iris,(1-ramp(29,44,r))*macroMix)
-          }
-        }
         depth[index] = z
         color[index] = pigment | 0xff000000
       }
@@ -139,14 +112,65 @@ function canvasBird(canvas, photo, refresh) {
     }
     color.fill(0)
     depth.fill(-Infinity)
-    const inside = Math.hypot(Math.max(width-x,x),Math.max(height-y,y)) < 32*scale
-    const first = inside ? parts.at(-1).first : pose.fringe ? 0 : parts[1].first
-    project(pose,x,y,scale,indices[first]*stride)
+    project(pose,x,y,scale)
     bottom = pose.a.tile[1]+SIDE
     const f = ramp(0,1,pose.f)
-    for (let i = first; i < indices.length; i += 3) {
-      triangle(indices[i]*stride,indices[i+1]*stride,indices[i+2]*stride,f,pose.macroMix,pose.fringe)
+    const count = pose.fringe ? indices.length : indices.length-parts[0].count
+    for (let i = 0; i < count; i += 3) {
+      triangle(indices[i]*stride,indices[i+1]*stride,indices[i+2]*stride,f,pose.fringe)
     }
     ctx.putImageData(frame,0,0)
+  }
+}
+
+// Both renderers project the crown and cornea onto the plane tangent
+// to the eye. Filter the source textures at screen resolution, even
+// after the portrait behind them is completely outside the frame.
+function eyeDetail(canvas, refresh) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  function detail(src, cx, cy, radius, inner, outer, cheekMask = false) {
+    const image = new Image()
+    const unit = radius/BooModel.iris
+    const tile = document.createElement('canvas')
+    image.onload = () => {
+      tile.width = tile.height = 1254
+      const brush = tile.getContext('2d')
+      brush.drawImage(image,0,0)
+      const pixels = brush.getImageData(0,0,1254,1254)
+      for (let y = 0; y < 1254; y++) {
+        const dy = (y+.5-cy)/unit
+        for (let x = 0; x < 1254; x++) {
+          const dx = (x+.5-cx)/unit
+          const r = Math.sqrt(dx*dx+dy*dy)
+          const cheek = cheekMask ? ramp(48,84,-dx)*ramp(-30,8,dy) : 0
+          pixels.data[4*(1254*y+x)+3] = 255*(1-ramp(inner,outer,r))*(1-cheek)
+        }
+      }
+      brush.putImageData(pixels,0,0)
+      refresh()
+    }
+    image.src = src
+    return {tile,draw:() => ctx.drawImage(tile,-cx/unit,-cy/unit,1254/unit,1254/unit)}
+  }
+  const crown = detail('images/boo-crown.webp',648,573,97,64,126,true)
+  const eye = detail('images/boo-eye.webp',618,623,241,29,44)
+
+  return (pose, w, h, x, y, scale) => {
+    if (eye.tile.width !== 1254 || crown.tile.width !== 1254) return false
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
+    const foreshortening = Math.cos(pose.yaw-BooModel.gaze)
+    const radius = Math.hypot(Math.max(w-x,x),Math.max(h-y,y))/(scale*foreshortening)
+    ctx.clearRect(0,0,w,h)
+    ctx.save()
+    ctx.translate(x,y)
+    ctx.rotate(pose.tilt)
+    ctx.scale(scale*foreshortening,scale)
+    ctx.globalAlpha = pose.macroMix
+    if (radius >= 29 || pose.macroMix < 1) crown.draw()
+    eye.draw()
+    ctx.restore()
+    return pose.macroMix === 1 && radius < 48
   }
 }

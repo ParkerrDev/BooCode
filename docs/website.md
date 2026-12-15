@@ -89,10 +89,13 @@ reference cameras changes. The
 [crown](../website/images/boo-crown.webp) and [iris](../website/images/boo-eye.webp)
 share a projection centered on the pupil during the approach.
 
-WebGL 2 and the [Canvas fallback](../website/boo-canvas.js) both project the same
-indexed mesh with a depth buffer. Each draws directly into the visible
-canvas. If WebGL loses its context, the page replaces the canvas and
-continues with software rendering.
+A worker builds the mesh while the portrait loads. WebGL 2 and the
+[Canvas fallback](../website/boo-canvas.js) draw the eyes, bill and outer
+feathers first so the depth buffer can reject hidden surfaces. Both use
+the same close-up textures, projected at screen resolution with the
+eye's angle and foreshortening. Once those textures cover the viewport,
+the mesh stops drawing. If WebGL loses its context, the page replaces
+the canvas and continues with software rendering.
 
 The brand check compares every pixel in each of the four 627 by 627 reference
 views in both renderers. It also checks the catchlight between views and the silhouette
@@ -106,9 +109,11 @@ keeps the still portrait. Reduced motion also keeps the portrait.
 eye zoom, star trails and word counter. The lights use a fixed set of 3D
 positions so scrolling back retraces the same flight. The brand check
 samples the outer eight pixels on each edge in both directions.
-Check the change of direction at the middle
-portrait and the first scroll back from the word counter. On a phone the
-portrait eases into its sticky position below the header.
+Wheel notches ease across frames. The text and camera follow the same
+fractional scroll position. Precise scrolling, touch, zoom gestures and
+the editor keep native input. Check the change of direction at the middle
+portrait and the first scroll back from the word counter. On a phone
+the portrait eases into its sticky position below the header.
 
 The leaf accent comes from the parrot mark. Gold highlights the word count and
 the primary chart series. The comparison line uses lilac and a dashed stroke.
