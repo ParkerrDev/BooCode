@@ -3931,6 +3931,64 @@ Of 42 top-level checks, the goal audit reports four verified, 37 partial
 and one stale. Port inventory counts 39,550 nonblank Slop lines and 6,076
 Python host lines. The source split does not measure completion.
 
+### Terminal startup and private recovery, December 15
+
+Private `72a61ab4b989b7e497d59b096240a49094abdfa1` replaces two preliminary processes on editor
+launch. The Slop renderer checks file formats in the first locked read.
+It obtains the workspace identity there and waits up to five seconds
+for the private worker to reserve its slot. The first editor publishes
+a missing identity under an exclusive lock. The viewer opens no slot
+and creates no identity. [The protocol](../kern/terminal/README.md#opening-an-existing-workspace)
+keeps explicit IDs and the standalone format check available. Rebuild
+the renderer when updating the adapter.
+
+* [Startup checks](../kern/terminal/format_test.py) passed 91 newer
+  headers and 91 changed widths, including optional account and send
+  tables. Two simultaneous first editors obtained one identity and
+  saved different private drafts. A malformed identity, a stale slot
+  response, a stalled greeting and a FIFO replacement all stopped
+  safely. No test used a real account or the user's terminal.
+* The first full run stopped at an editor test expecting a raw terminal
+  transition for an invalid private directory. The launcher now checks
+  directory type, ownership and mode first. The updated test requires
+  status 2, a diagnostic, no terminal output and no new identity or
+  workspace lock for a nested directory, a public directory or a link.
+  The complete `bin/guard kern/terminal/check --rust` rerun passed on
+  the isolated private tree with Slop `26b4c3bb34f51360ffc66ff38560a6b98b7685a4`.
+* Both compiler commands on that published revision and `./slop` at
+  `e99bd8376cc9e5879d875d93d564e635e64103da` reproduced all 11 terminal
+  executables byte for byte. The newer compiler passed the core checks,
+  1,350 Usage frames and 94 project frames on x86-64 and emulated ARM64.
+  `python3 -B -m rune.rtl_nav.test_hard --rust18 BIDI_HIT VISUAL` passed
+  both targets using the live `30b9bd61` editor and frozen Unicode 17
+  reference. Each profile covered 441 layouts, 8,106 carets, 68,577 hits,
+  49,431 selections and 315,534 transitions. ARM64 coverage here concerns
+  rendering and Rune. The full application ran on Linux x86-64.
+* I replaced only the ignored terminal executable after testing it
+  with the installed helpers in a disposable copy. The full local
+  checkout reproduced the terminal binary. Format, editor and project
+  tests passed again with the original helpers. Concurrent source
+  changes remain separate from this commit.
+
+See the [launch report](terminal-startup.md) for commands, raw Slop
+tables, p95, variation, processor time, memory and losses.
+Two 32-pair runs compared `5f8f538` and `72a61ab` through the first
+saved edit in a fresh process. Median time fell from 46.05 to 42.84 ms
+and from 40.38 to 34.77 ms for one new pane. With four private drafts
+it fell from 38.52 to 33.15 ms and from 37.09 to 32.29 ms. First-run
+variation was high. Median pane switching and editor reloads regressed
+on both runs. These are Linux pseudoterminal timings without display
+painting or live providers.
+
+G13-recovery and F3 remain partial. Same-width schema changes, service
+restart behavior, hardware painting and external comparisons remain
+open. The previously documented `kern/projects/check` picker fixture
+still has a separate pending correction. Next, compare first-write
+latency under controlled storage load and check an actual supervised
+startup against a future workspace. The audit still has four verified
+checks out of 42, with 37 partial and one stale. Inventory counts
+39,618 Slop and 6,104 Python host lines. Feature completion is unknown.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on

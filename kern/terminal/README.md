@@ -842,9 +842,21 @@ and any existing private recovery data together.
 This check covers KTL1 and the version and width of 91 known KTB1 tables,
 including optional profiles, assignments and delivery tickets. Unknown
 tables and changes that preserve column counts are outside the check.
-Row and checksum validation still happens when data is read. The opening
-check releases its lock before the session starts. Keep the workspace
-stable while opening it and close clients before migrating data.
+Row and checksum validation still happens when data is read. Close
+clients before migrating data.
+
+The renderer performs that initial check in the same process that
+loads the first frame. A viewer requests `--open-view` and waits for
+`view` followed by LF. Both editor modes supply `--open` in place of
+the fixed workspace ID and wait for 32 lowercase hexadecimal digits
+followed by LF. The host waits up to 15 seconds for this reply before
+enabling terminal modes. The separate `--check-format` command and
+direct frame clients with explicit IDs still work. Rebuild the terminal
+when updating the adapter.
+
+[Launch measurements](../../docs/terminal-startup.md) include the
+time to a visible edit, restored panes and a separate comparison of
+first frames and reloads.
 
 ## Usage
 
@@ -1111,10 +1123,21 @@ looks like typing and the first literal closing marker ends the paste.
 ### Recovery contract
 
 The build compiles the composed store, private recovery, durable send
-controller, watcher, runner and receipt reducer. Both editing modes call `store STORE workspace-id`. This may create the 16-byte
-`sync-id` in a writable workspace. The host starts
-`session PRIVATE WORKSPACE terminal SLOT` and passes the two pipe
-descriptors and the lowercase hex workspace ID to the terminal task.
+controller, watcher, runner and receipt reducer. Both editor modes use
+the renderer's locked opening snapshot. The renderer reuses the store's
+[workspace identity](../store/README.md) checks and durable publication
+code. The first editor takes an exclusive lock to create a missing
+16-byte `sync-id`. Concurrent editors recheck its presence after
+acquiring the lock. Subsequent opens use a shared lock.
+
+The host passes the ends of two pipes to the renderer. On receipt of a
+valid workspace ID it starts `session PRIVATE WORKSPACE terminal SLOT panes`
+with the other two ends. The private worker tries the slot without
+waiting. The renderer allows five seconds for its reservation reply
+while holding the workspace lock. It rejects an invalid or incomplete
+reply and releases the lock on exit. A pending retry keeps the lock
+through [reconciliation](#recover-an-interrupted-retry).
+
 [private.kn](private.kn) reads the native [session protocol](../recovery/README.md#window-api)
 directly. The directory is owner-only (0700), and the session's lock
 and KTB1 file are private (0600). Terminal and desktop slots are separate.
