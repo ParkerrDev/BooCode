@@ -140,6 +140,10 @@ task {
   var shelf_confirm;
   var shelf_private;
   var shelf_dirty;
+  var shelf_changes;
+  var shelf_from;
+  var shelf_cut;
+  var shelf_added;
   var shelf_notice;
   var shelf_valid;
   var shelf_width;

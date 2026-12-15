@@ -106,15 +106,33 @@
     if shelf_private<0 { return 0; }
     wire_n=put(wire,0,"edit-check");
     if clear==1 { wire_n=put(wire,0,"edit-clear"); }
+    if clear==2 { wire_n=put(wire,0,"edit-park"); }
     if write_line()==0 { fail("terminal: edit session closed"); }
     if shelf_stored()==0 { return 0; }
     if clear==1 { shelf_private=0; }
     return 1;
   }
 
+  # One input packet can change several ranges. In that case replace
+  # the whole image. A selection alone is an empty splice at byte zero.
+  proc shelf_splice(changes) {
+    if changes==0 { shelf_from=0; shelf_cut=0; shelf_added=0; }
+    wire_n=putnum(wire,put(wire,0,"edit-splice "),shelf_from);
+    append_number(shelf_cut);
+    append_number(marks[4]);
+    append_number(carets[4]);
+    append_number(shelf_added);
+    if write_line()==0 { fail("terminal: cannot checkpoint project edit"); }
+    if shelf_added>0 { write(tx,gb_text,524288+shelf_from,shelf_added); }
+    if shelf_stored()==1 { shelf_private=1; }
+    return 0;
+  }
+
   # Checkpoint complete input packets, including directed selection changes.
   # Resize and repaint alone must never rewrite the file.
   proc shelf_backup() {
+    let changes=shelf_changes;
+    shelf_changes=0;
     if shelf_dirty==0 { return 0; }
     shelf_dirty=0;
     if picking!=9 || shelf_mode!=1 || shelf_private<0 { return 0; }
@@ -123,6 +141,7 @@
       return 0;
     }
     let row=shelf_rows[shelf_index];
+    if shelf_private==1 && changes<=1 { return shelf_splice(changes); }
     let original=load32(shelf_data,row+40);
     wire_n=putnum(wire,put(wire,0,"edit-stage "),bitcast_i64(load64(shelf_data,row)));
     append_number(original);
@@ -212,7 +231,7 @@
       if shelf_private<0 { return 0; }
       if b==23 {
         if shelf_private==0 { shelf_notice=6; return 1; }
-        if shelf_settle(0)==0 { return 1; }
+        if shelf_settle(2)==0 { return 1; }
         shelf_reset();
         notice=50; picking= -1;
         return 1;

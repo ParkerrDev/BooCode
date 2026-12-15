@@ -401,25 +401,49 @@ A pending confirmation never carries across a restart.
   If the private file changes outside this window, the terminal
   refuses to overwrite it. The conflicting file stays on disk.
 
-The [terminal worker](shelf_session.kn) stores one KTB1 row in
+The [terminal worker](shelf_session.kn) keeps
 `WORKSPACE.terminal.SLOT.project.PROJECT.THREAD.ktb` under the
-private directory. It includes the parent thread, original version,
-original and edited text, byte split and both selection offsets. The
-file is owner-only and unencrypted. It never enters the shared store,
-catalog or exchange. The project and conversation must still be
-available. There is no automatic cleanup for a deleted conversation.
+private directory. This owner-only file is **unencrypted**. It
+never enters the shared store, catalog or exchange. The project and
+conversation must still be available. Deleted conversations may leave
+a file for manual recovery.
 
-The worker checks the previous file under the existing slot lock.
-It syncs a temporary file, renames it and syncs the directory before
-the terminal displays the updated text or selection. A stop before
-publication preserves the last completed edit. On reopen, the worker
-cleans up that edit's abandoned staging file. Keystrokes that never
-reached the worker can be lost.
+### How the private file changes
+
+The worker checks the exact previous bytes under the slot lock.
+It finishes each sync before showing the changed text or selection.
+Keystrokes that never reached the worker can be lost. Full snapshots
+use a temporary file, file sync, rename and directory sync. Reopening
+cleans up the abandoned temporary file for this edit.
+
+* An active file begins with `KTL1`. Its first transaction contains
+  one `edit` row with the original and current text, their byte split,
+  the selection, and the workspace, slot, project, conversation, parent,
+  draft ID and revision that identify this edit.
+* Each small change appends a `splice` row. It records the step number,
+  previous payload checksum, start byte, removed length, selection
+  anchor and caret, and inserted UTF-8 text. Selection moves carry no
+  inserted text. Each append uses the existing file and syncs it.
+* The file can retain superseded private text while editing. A fresh
+  snapshot replaces it after 128 changes, when either side of a
+  replacement exceeds 4,096 bytes, or when the estimated overhead
+  would exceed 16 KiB. Several replacements in one input packet
+  also produce a single new snapshot.
+* On restart the worker replays complete records. An incomplete last
+  append stays on disk until the next change, park or removal. A bad
+  checksum in a complete record, an invalid selection or an unexpected
+  version stops recovery. Preserve the original file for inspection.
+* Ctrl+W replaces the active log with a single `KTB1` row, dropping
+  intermediate edits. This also lets the previous terminal at
+  `72740ef` resume the file. That version refuses an active log.
+  The current terminal reads either format and leaves the previous
+  snapshot intact until you change or discard it.
 
 ### Check project drafts
 
-The [project tests](shelf_test.py) and [recovery tests](shelf_recovery_test.py)
-use disposable workspaces. Run these commands after [building](#p3-code-terminal).
+The [project tests](shelf_test.py), [recovery tests](shelf_recovery_test.py)
+and [log tests](shelf_log_test.py) use disposable workspaces. Run
+these commands after [building](#p3-code-terminal).
 
 ```sh
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/project-drafts.XXXXXXXX")
@@ -427,6 +451,7 @@ ln -s "$PWD/kern/terminal/.build" "$work/.build"
 bin/guard python3 -B kern/sync/build.py "$work/sync"
 bin/guard python3 -B kern/terminal/shelf_test.py "$work" --sync "$work/sync"
 bin/guard python3 -B kern/terminal/shelf_recovery_test.py "$work"
+bin/guard python3 -B kern/terminal/shelf_log_test.py "$work"
 ```
 
 To check how both clients handle stale edits, run the
@@ -448,6 +473,43 @@ private recovery enabled. The timers report median
 milliseconds across 15 samples after two warmups at 96 columns by 24
 rows. Measurements include the private session, the native helper on
 reload, frame transport and decoding. They exclude a terminal emulator.
+
+### Compare edit latency
+
+The [comparison](shelf_bench.py) uses the published Slop compiler,
+its Python forms package and the same tests against two disposable
+builds. The following commands keep your checkout and installed
+executables unchanged. Use a private directory on disk as `TMPDIR`.
+
+```sh
+source kern/env.sh
+export TMPDIR=/var/tmp
+work=$(mktemp -d "$TMPDIR/project-timing.XXXXXXXX")
+mkdir "$work/previous"
+bin/guard git archive 72740ef | tar -x -C "$work/previous"
+bin/guard python3 -B "$work/previous/kern/terminal/build.py" "$work/base/terminal"
+bin/guard python3 -B kern/terminal/build.py "$work/current/terminal"
+mkdir "$work/replay"
+ln -s "$work/current" "$work/replay/.build"
+bin/guard python3 -B kern/terminal/shelf_log_test.py "$work/replay" "$work/base/terminal"
+bin/guard python3 -B kern/terminal/shelf_bench.py --run "$work/base" "$work/current" > "$work/results.kn"
+python3 -B kern/terminal/shelf_bench.py --read "$work/results.kn"
+python3 -B kern/terminal/shelf_bench.py --read docs/terminal-edit-timings.kn
+python3 -B kern/terminal/shelf_bench.py --read docs/terminal-edit-repeat.kn
+```
+
+Each build runs eight times, with four runs first and four second.
+`insert` and `backspace` are the short test above. A separate test
+alternates one Backspace and one insertion 64 times. It measures the
+median and 95th percentile of all 128 inputs, then times the next
+Backspace, when the log rolls over. It restores the file from input
+128 to time reopening it in a fresh terminal process after startup.
+The reader reports the median of the eight runs in milliseconds.
+`written` counts serialized bytes for those first 128 inputs, before
+filesystem overhead and excluding the initial snapshot. The
+[first run](../../docs/terminal-edit-timings.kn) and
+[repeat](../../docs/terminal-edit-repeat.kn) store the sum of the two
+middle nanosecond values to preserve half-nanosecond medians.
 
 ## Reuse a saved prompt
 

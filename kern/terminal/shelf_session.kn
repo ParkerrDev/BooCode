@@ -1,7 +1,18 @@
   # This code runs inside the terminal session worker. The slot lock
   # covers both the normal pane file and this independent private edit.
   # A successful read or write remembers the entire image for comparison.
-  buf edit_proof[263168];
+  buf edit_proof[294912];
+  buf edit_id[32];
+  buf edit_document[262144];
+  var edit_seq;
+  var edit_original;
+  var edit_size;
+  var edit_a;
+  var edit_b;
+  var edit_steps;
+  var edit_crc;
+  var edit_appending;
+  var edit_sync_dir;
   var edit_length;
   var edit_project;
   var edit_thread;
@@ -54,6 +65,16 @@
 
   # A missing file is distinct from a malformed or unsafe one. Do not
   # follow a symlink or truncate a foreign recovery file on a conflict.
+  proc edit_contents(fd) {
+    var size=0;
+    while size<=len(edit_proof) {
+      try let got=read(fd,arena,arena_used+size,len(edit_proof)+1-size) else { return -1; }
+      if got==0 { if size==metadata[4] { return size; } return -1; }
+      size=size+got;
+    }
+    return -1;
+  }
+
   proc edit_read() {
     let n=put(path,edit_stem(),".ktb");
     try meta(path,n,0,metadata) else {
@@ -63,14 +84,9 @@
     if metadata[0]!=33152 || metadata[1]!=1 || metadata[2]!=owner_id ||
        metadata[4]<13 || metadata[4]>len(edit_proof) { return -1; }
     try let fd=open(path,n) else { return -1; }
-    var size=0;
-    while size<=len(edit_proof) {
-      try let got=read(fd,arena,arena_used+size,len(edit_proof)+1-size) else { close(fd); return -1; }
-      if got==0 { close(fd); if size==metadata[4] { return size; } return -1; }
-      size=size+got;
-    }
+    let size=edit_contents(fd);
     close(fd);
-    return -1;
+    return size;
   }
 
   proc edit_matches() {
@@ -113,6 +129,114 @@
     return edit_valid();
   }
 
+  # Keep the validated working copy independent of the session arena.
+  # Other session commands may use the arena between two input packets.
+  proc edit_remember() {
+    copybytes(edit_id,0,arena,value(2,0),32);
+    edit_seq=value(7,0);
+    edit_original=value(8,0);
+    edit_a=value(9,0);
+    edit_b=value(10,0);
+    edit_size=cl[at(11,0)]-edit_original;
+    copybytes(edit_document,0,arena,value(11,0),edit_original+edit_size);
+    return 0;
+  }
+
+  proc edit_offset(x) {
+    if x<0 || x>edit_size { return 0; }
+    if x<edit_size && bit(edit_document[edit_original+x],192)==128 { return 0; }
+    return 1;
+  }
+
+  proc edit_replace(start,cut,a,b,off,n) {
+    if start<0 || start>edit_size || cut<0 || cut>edit_size-start ||
+       n<0 || n>131072-edit_size+cut || edit_offset(start)==0 || edit_offset(start+cut)==0 ||
+       utf8(arena,off,n)!=off+n || findbyte(arena,off,n,0)!=off+n { return 0; }
+    let p=edit_original+start;
+    if n!=cut { copybytes(edit_document,p+n,edit_document,p+cut,edit_size-start-cut); }
+    copybytes(edit_document,p,arena,off,n);
+    edit_size=edit_size+n-cut;
+    if edit_offset(a)==0 || edit_offset(b)==0 { return 0; }
+    edit_a=a; edit_b=b;
+    return 1;
+  }
+
+  proc edit_base() {
+    if op_name_n[0]!=4 || cmpbytes(arena,op_name[0],want,0,put(want,0,"edit"))!=0 || op_width[0]!=12 { return 0; }
+    edit_schema();
+    var c=0;
+    while c<12 {
+      if otag[c]!=col_tag[tab_first[state]+c] || ocl[c]<0 { return 0; }
+      c=c+1;
+    }
+    tab_rows[state]=0;
+    replay(state,put(want,0,"edit"),1);
+    if tab_rows[state]!=1 || edit_valid()==0 { return 0; }
+    edit_remember();
+    return 1;
+  }
+
+  proc edit_delta() {
+    if op_name_n[0]!=6 || cmpbytes(arena,op_name[0],want,0,put(want,0,"splice"))!=0 || op_width[0]!=7 ||
+       edit_steps>=128 || otag[6]!=2 || ocl[6]>4096 { return 0; }
+    var c=0;
+    while c<6 {
+      if otag[c]!=1 { return 0; }
+      c=c+1;
+    }
+    if ocv[0]!=edit_steps+1 || ocv[1]!=edit_crc || ocv[3]>4096 { return 0; }
+    edit_steps=edit_steps+1;
+    return edit_replace(ocv[2],ocv[3],ocv[4],ocv[5],ocv[6],ocl[6]);
+  }
+
+  # Unlike an ordinary log tail, a complete frame with a bad checksum
+  # is never discarded. Leave a short final append untouched until the
+  # next explicit change can atomically replace the entire image.
+  proc edit_replay(size) {
+    if is(arena,4,"KTB1") {
+      if size>263168 || edit_decode(size)==0 { return 0; }
+      edit_remember();
+      return 1;
+    }
+    if !is(arena,4,"KTL1") { return 0; }
+    arena_used=size;
+    var p=4;
+    while p<size {
+      if size-p<4 { if p==4 { return 0; } return 1; }
+      let n=load32(arena,p);
+      if n<25 || n>263168 || (p>4 && (n>4160 || edit_steps>=128)) { return 0; }
+      if size-p<12 { if p==4 { return 0; } return 1; }
+      if i64(crc(p,8))!=load32(arena,p+8) { return 0; }
+      if n>size-p-12 {
+        if p==4 { return 0; }
+        # A complete record after the break means interior damage.
+        var later=p+1;
+        while later+12<=size {
+          if lframe(later,size)>=0 { return 0; }
+          later=later+1;
+        }
+        return 1;
+      }
+      let check=load32(arena,p+4);
+      ops_used=0; ocells_used=0;
+      if p==4 {
+        if log_check(0,p+12+n,1)!=p+12+n { return 0; }
+      } else {
+        if check!=i64(crc(p+12,n)) || lpayload(p+12,n,1)!=1 { return 0; }
+      }
+      if ops_used!=1 || op_kind[0]!=1 || op_key[0]!=1 { return 0; }
+      if p==4 {
+        if edit_base()==0 { return 0; }
+      } else {
+        if edit_delta()==0 { return 0; }
+      }
+      edit_crc=check;
+      p=p+12+n;
+    }
+    edit_appending=1;
+    return 1;
+  }
+
   proc edit_open() {
     edit_project=decimal();
     edit_thread=decimal();
@@ -121,38 +245,68 @@
     if edit_project<1 || edit_thread<1 || edit_parent<0 { return edit_reply(0); }
     edit_length=0;
     edit_known=1;
+    edit_steps=0; edit_appending=0; edit_sync_dir=1;
     reset_session();
     let size=edit_read();
-    if size<0 || (size>0 && edit_decode(size)==0) || edit_cleanup()==0 { return edit_reply(0); }
+    if size<0 || (size>0 && edit_replay(size)==0) || edit_cleanup()==0 { return edit_reply(0); }
     if size==0 {
       response_n=put(response,0,"empty");
       return send_line();
     }
     copybytes(edit_proof,0,arena,0,size);
     edit_length=size;
-    var n=putnum(response,put(response,0,"recover "),value(7,0));
-    var i=8;
-    while i<=10 {
-      n=putnum(response,put(response,n," "),value(i,0));
-      i=i+1;
-    }
-    response_n=putnum(response,put(response,n," "),cl[at(11,0)]-value(8,0));
+    var n=putnum(response,put(response,0,"recover "),edit_seq);
+    n=putnum(response,put(response,n," "),edit_original);
+    n=putnum(response,put(response,n," "),edit_a);
+    n=putnum(response,put(response,n," "),edit_b);
+    response_n=putnum(response,put(response,n," "),edit_size);
     send_line();
-    write(1,arena,value(2,0),32);
-    write(1,arena,value(11,0),cl[at(11,0)]);
+    write(1,edit_id,0,32);
+    write(1,edit_document,0,edit_original+edit_size);
     return 0;
   }
 
-  proc edit_stage() {
-    let seq=decimal();
-    let split=decimal();
-    let a=decimal();
-    let b=decimal();
-    let n=decimal();
-    complete();
-    if split<1 || split>131072 || n<0 || n>131072 { fail("Invalid private edit sizes."); }
+  proc edit_install(start,size,active) {
+    if size>len(edit_proof) { return edit_reply(0); }
+    let saved=stem;
+    stem=edit_stem();
+    publish(start,size);
+    stem=saved;
+    copybytes(edit_proof,0,arena,start,size);
+    edit_length=size;
+    edit_steps=0; edit_appending=active; edit_sync_dir=0;
+    return edit_reply(1);
+  }
+
+  # Start a new log with exactly one complete typed row. The same row
+  # is written as KTB1 when the user explicitly parks this edit.
+  proc edit_snapshot(park) {
+    if park==1 {
+      tab_rows[state]=1;
+      let start=encode_table(state);
+      return edit_install(start,arena_used-start,0);
+    }
+    arena_used=arena_used+4;
+    tx_begin();
+    tx_change(put(want,0,"edit"),1,12);
+    var c=0;
+    while c<12 {
+      tx_cell(col_tag[tab_first[state]+c],value(c,0),cl[at(c,0)]);
+      c=c+1;
+    }
+    let body=tx_finish();
+    tx_frame(body,arena_used-body,0);
+    edit_crc=load32(arena,body-8);
+    let base=body-16;
+    if put(arena,base,"KTL1")!=body-12 { fail("recovery: invalid log header"); }
+    return edit_install(base,arena_used-base,1);
+  }
+
+  proc edit_fields(seq,split,a,b,n) {
     reset_session();
     edit_schema();
+    var c=0;
+    while c<12 { cl[at(c,0)]=0; c=c+1; }
     cv[at(0,0)]=1;
     cv[at(1,0)]=arena_used; cl[at(1,0)]=32;
     copybytes(arena,arena_used,workspace_id,0,32);
@@ -167,24 +321,111 @@
     cv[at(9,0)]=a;
     cv[at(10,0)]=b;
     cv[at(11,0)]=arena_used+32; cl[at(11,0)]=split+n;
-    let stop=arena_used+32+split+n;
+    return 0;
+  }
+
+  proc edit_receive(n) {
+    let stop=arena_used+n;
     while arena_used<stop {
       let got=read(0,arena,arena_used,stop-arena_used);
       if got==0 { fail("Incomplete private edit."); }
       arena_used=arena_used+got;
     }
+    return 0;
+  }
+
+  proc edit_stage() {
+    let seq=decimal();
+    let split=decimal();
+    let a=decimal();
+    let b=decimal();
+    let n=decimal();
+    complete();
+    if split<1 || split>131072 || n<0 || n>131072 { fail("Invalid private edit sizes."); }
+    edit_fields(seq,split,a,b,n);
+    edit_receive(32+split+n);
     if edit_valid()==0 || edit_matches()==0 { return edit_reply(0); }
-    tab_rows[state]=1;
-    let start=encode_table(state);
-    let size=arena_used-start;
-    if size>len(edit_proof) { return edit_reply(0); }
-    let saved=stem;
-    stem=edit_stem();
-    publish(start,size);
-    stem=saved;
-    copybytes(edit_proof,0,arena,start,size);
-    edit_length=size;
+    if edit_length>0 && (seq!=edit_seq || split!=edit_original ||
+       cmpbytes(arena,value(2,0),edit_id,0,32)!=0 ||
+       cmpbytes(arena,value(11,0),edit_document,0,split)!=0) { return edit_reply(0); }
+    edit_remember();
+    return edit_snapshot(0);
+  }
+
+  proc edit_compact(park) {
+    edit_fields(edit_seq,edit_original,edit_a,edit_b,edit_size);
+    copybytes(arena,arena_used,edit_id,0,32);
+    copybytes(arena,arena_used+32,edit_document,0,edit_original+edit_size);
+    arena_used=arena_used+32+edit_original+edit_size;
+    return edit_snapshot(park);
+  }
+
+  proc edit_park() {
+    complete();
+    reset_session();
+    if edit_length==0 || edit_matches()==0 { return edit_reply(0); }
+    if is(edit_proof,4,"KTB1") { return edit_reply(1); }
+    return edit_compact(1);
+  }
+
+  proc edit_append(start,n) {
+    # Read back the exact old image on the same no-follow descriptor
+    # used for the append. Never create a missing file on this path.
+    let size=put(path,edit_stem(),".ktb");
+    try meta(path,size,0,metadata) else { return edit_reply(0); }
+    if metadata[0]!=33152 || metadata[1]!=1 || metadata[2]!=owner_id ||
+       metadata[4]!=edit_length { return edit_reply(0); }
+    try let fd=create(path,size,4,384) else { return edit_reply(0); }
+    if edit_contents(fd)!=edit_length || cmpbytes(arena,arena_used,edit_proof,0,edit_length)!=0 {
+      close(fd); return edit_reply(0);
+    }
+    # A previous worker may have died between rename and directory sync.
+    if edit_sync_dir==1 {
+      try sync(directory_fd) else { fail("recovery: cannot sync private directory"); }
+      edit_sync_dir=0;
+    }
+    try write(fd,arena,start,n) else { fail("recovery: cannot append edit"); }
+    try sync(fd) else { fail("recovery: cannot sync edit"); }
+    try close(fd) else { fail("recovery: cannot close edit"); }
+    copybytes(edit_proof,edit_length,arena,start,n);
+    edit_length=edit_length+n;
+    edit_steps=edit_steps+1;
+    edit_crc=load32(arena,start+4);
     return edit_reply(1);
+  }
+
+  proc edit_splice() {
+    let from_=decimal();
+    let cut=decimal();
+    let a=decimal();
+    let b=decimal();
+    let n=decimal();
+    complete();
+    if n<0 || n>131072 { fail("Invalid private edit size."); }
+    reset_session();
+    edit_receive(n);
+    if edit_known==0 || edit_length==0 || edit_replace(from_,cut,a,b,0,n)==0 {
+      return edit_reply(0);
+    }
+    # Bound both replay work and superseded private text. The 80-byte
+    # reservation covers the frame header, row metadata and integers.
+    if edit_appending==0 || edit_steps>=128 || n>4096 || cut>4096 ||
+       edit_length+n+80>edit_original+edit_size+16384 {
+      if edit_matches()==0 { return edit_reply(0); }
+      return edit_compact(0);
+    }
+    tx_begin();
+    tx_row(put(want,0,"splice"),7,edit_steps+1);
+    tx_integer(edit_crc);
+    tx_integer(from_);
+    tx_integer(cut);
+    tx_integer(a);
+    tx_integer(b);
+    tx_text(0,n);
+    let body=tx_finish();
+    tx_frame(body,arena_used-body,0);
+    let start=body-12;
+    return edit_append(start,arena_used-start);
   }
 
   proc edit_settle(clear) {

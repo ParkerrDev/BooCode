@@ -229,6 +229,8 @@ def provider_task(root, binary):
 def session_task():
     # Extend only this client's worker so private saves share the slot lock.
     source = (HERE.parent / "recovery/session.kn").read_text()
+    source = change(source, '  include "forms/native/storage.kn"\n  include "forms/native/pack.kn"',
+                    '  include "forms/native/write.kn"\n  include "forms/native/row.kn"')
     edit = (HERE / "shelf_session.kn").read_text()
     fields, methods = edit.split("  proc edit_stem()")
     source = change(source, "  buf workspace_id[32];", fields + "  buf workspace_id[32];")
@@ -239,6 +241,8 @@ def session_task():
     if is(client_name,client_n,"terminal") {
       if is(header,n,"edit-open") { return edit_open(); }
       if is(header,n,"edit-stage") { return edit_stage(); }
+      if is(header,n,"edit-splice") { return edit_splice(); }
+      if is(header,n,"edit-park") { return edit_park(); }
       if is(header,n,"edit-check") { return edit_settle(0); }
       if is(header,n,"edit-clear") { return edit_settle(1); }
     }""")

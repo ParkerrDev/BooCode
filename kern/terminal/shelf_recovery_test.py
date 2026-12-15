@@ -13,6 +13,7 @@ from time import perf_counter_ns
 from shelf_test import (ALL, CLEAR, COPY, DRAFTS, EDIT, ENTER, ESC, LIMIT, SAVE, SHIFT_LEFT,
                         accepted, change, d, editor, has, identity, image, live, no_tickets,
                         saved, terminal)
+from forms.log import Put, read, record as transaction
 from forms.storage import decode, encode
 from forms.table import Table
 
@@ -24,6 +25,33 @@ RECOVER = "Recovered private edit"
 
 def record(private, store, thread=62, slot=1):
     return private / f"{identity(store)}.terminal.{slot}.project.3.{thread}.ktb"
+
+
+def recovered(data):
+    if data.startswith(b"KTB1"):
+        row, = decode(data).rows
+        return row
+    log = read(data)
+    assert log.valid == len(data) and not log.torn
+    assert data == b"KTL1" + b"".join(map(transaction, log.transactions))
+    (base,), *edits = log.transactions
+    assert isinstance(base, Put) and (base.table, base.key) == ("edit", 1)
+    row = list(base.row)
+    source = row[11].encode()[:row[8]]
+    text = row[11].encode()[row[8]:]
+    proof = transaction([base])
+    for step, (op,) in enumerate(edits, 1):
+        assert isinstance(op, Put) and (op.table, op.key) == ("splice", 1)
+        number, prev, start, cut, a, b, change = op.row
+        assert number == step and prev == unpack("<I", proof[4:8])[0]
+        assert 0 <= start <= start+cut <= len(text)
+        text = text[:start] + change.encode() + text[start+cut:]
+        assert 0 <= min(a, b) <= max(a, b) <= len(text) <= LIMIT
+        text[:a].decode()
+        text[:b].decode()
+        row[9:] = a, b, (source+text).decode()
+        proof = transaction([op])
+    return tuple(row)
 
 
 def seed(root, name, original=BASE):
@@ -60,7 +88,7 @@ def interrupted(root):
     kill_editor(store, private, [ALL + LOCAL.encode(), SHIFT_LEFT, SAVE])
     assert path.stat().st_mode & 0o777 == 0o600
     raw = path.read_bytes()
-    row, = decode(raw).rows
+    row = recovered(raw)
     assert row[:8] == (1, identity(store), key, 1, 3, 62, 0, 1)
     assert row[8:] == (len(BASE.encode()), len(LOCAL.encode()), len(LOCAL.encode())-4, BASE+LOCAL)
     assert shared == (store/"log.ktl").read_bytes() and before == image(private, store).read_bytes()
@@ -76,7 +104,7 @@ def interrupted(root):
         assert path.read_bytes() == raw and path.stat().st_ino == stamp.st_ino
         send("é".encode())
         updated = LOCAL[:-1] + "é"
-        assert decode(path.read_bytes()).rows[0][-1] == BASE+updated
+        assert recovered(path.read_bytes())[-1] == BASE+updated
         accepted(send, SAVE, "Replace this", "Draft updated")
         assert not path.exists()
     assert key not in live(store) and updated in live(store).values()
@@ -146,8 +174,9 @@ def conflicts(root):
 
 def protected(root):
     store, private, path = seed(root, "protected")
-    kill_editor(store, private, [ALL + SECRET.encode()])
+    kill_editor(store, private, [ALL + SECRET.encode(), b"\x17"])
     raw = path.read_bytes()
+    assert raw.startswith(b"KTB1")
     image_ = decode(raw)
     values, = image_.rows
     log = (store/"log.ktl").read_bytes()
@@ -214,11 +243,11 @@ def bounds(root):
     kill_editor(store, private, [CLEAR])
     with editor(private, store) as send:
         has(send(DRAFTS), RECOVER)
-        assert decode(path.read_bytes()).rows[0][-1] == original
+        assert recovered(path.read_bytes())[-1] == original
         for _ in range(32):
             send(b"y"*4096)
         has(send(b"z"), "Over 128 KiB")
-    assert decode(path.read_bytes()).rows[0][-1] == original+"y"*LIMIT
+    assert recovered(path.read_bytes())[-1] == original+"y"*LIMIT
     with editor(private, store) as send:
         has(send(DRAFTS), RECOVER)
         send(CLEAR)
@@ -347,7 +376,7 @@ def publication(root):
         assert (path.read_bytes() == prev) == (expected == "first")
         with editor(private, store) as send:
             has(send(DRAFTS), expected)
-            assert decode(path.read_bytes()).rows[0][-1] == BASE+expected
+            assert recovered(path.read_bytes())[-1] == BASE+expected
             assert not pending.exists()
             discard(send)
         assert not path.exists() and (store/"log.ktl").read_bytes() == public
