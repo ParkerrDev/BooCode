@@ -122,6 +122,15 @@ newer typing intact. A later message, a return to the original provider,
 a busy pane or a source draft over 128 KiB prevents recovery here.
 Open the original conversation to inspect it separately.
 
+[Slop checks all candidate sources](../recovery/README.md#terminal-handoff-queries)
+while restoring the opening panes. An offer gives the renderer a yes or
+no answer. Opening the provider list rechecks that answer without
+loading a parked draft into the terminal. An existing private row for
+the destination protects it even if the row stores an empty string.
+Only the explicit copy requests the original editor text. The terminal
+holds a shared workspace lock during confirmation until the private
+save returns. It releases the lock before waiting for another key.
+
 ## First request and launch settings
 
 A muted line under a measured reply shows the token count of the first
@@ -779,6 +788,32 @@ to the absolute terminal build directory, and run
 The test measures 50 opens and 50 moves at 120 by 22 cells with four
 choices, then 64. Each open includes a workspace reload and a new
 helper process. Both timings include pipe transport and frame decoding.
+
+### Measure terminal handoff recovery
+
+Run these commands from the repository root on Linux. Both versions
+use the same Slop build and Rune sources. Give each run a fresh directory.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+source kern/env.sh
+bench=$(mktemp -d /var/tmp/p3-handoffs.XXXXXXXX)
+mkdir "$bench/prior"
+git archive a8c0b5b kern | tar -xf - -C "$bench/prior"
+bin/guard python3 -B "$bench/prior/kern/terminal/build.py" "$bench/prior/.build/terminal"
+bin/guard python3 -B kern/terminal/build.py "$bench/.build/terminal"
+bin/guard python3 -B kern/terminal/providers_test.py "$bench" --measure-handoffs "$bench/prior/.build"
+```
+
+The test commits four handoffs and stops before their private saves.
+It compares one, two and four visible panes with absent, small and
+maximum-size sources. For each case it alternates launch order for
+three warmup pairs and 20 measured pairs. The output gives median
+milliseconds through the first frame and the private session's
+`rchar` and `wchar` byte counts from `/proc`. This includes both process
+starts and pipe transport. It excludes terminal emulator painting and
+shutdown. Each pair must produce identical frames and leave the
+private snapshot and workspace log untouched.
 
 The geometry test, all three Rust transcript tests and both outbox tests passed.
 The isolated [reference](reference.rs) uses the Rust 2024 edition and

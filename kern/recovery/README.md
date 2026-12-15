@@ -124,6 +124,40 @@ save, reconnect in the original mode with the known slot and compare
 the revision. Opening a fresh session cannot acknowledge an earlier
 write.
 
+### Terminal handoff queries
+
+The terminal checks the branch, last message and transfer in the shared
+workspace before proposing an original thread. In a freshly reserved
+terminal session it can replace `open` with `open-sources COUNT ORIGINS...`.
+Supply one origin ID per opening pane, in order, followed by the same
+pane rows as `open`. Zero skips that pane. A positive ID requires an
+empty top-level target distinct from its source. Use ordinary `open`
+when there are no candidates.
+
+The first reply is `offers REV MASK`, followed by the ordinary
+`rows REV COUNT` and matching editors from the same private read.
+Bit zero addresses pane one. A set bit requires a requested source
+with a nonempty draft of at most 131,072 bytes in the same project,
+and no private destination row. An explicitly saved empty destination
+counts as occupied. No source body accompanies an offer. A source
+separately opened as an editor still restores its own text.
+
+Subsequent terminal queries each recheck the private revision. A
+conflict returns the usual `conflict REV COUNT` and no text.
+
+| Request | Reply |
+| --- | --- |
+| `occupied REV PROJECT THREAD` | `occupied REV FLAG` for a saved top-level key, including oversized or empty drafts |
+| `eligible REV PROJECT ORIGIN DEST` | `offers REV FLAG` using the same eligibility check for one candidate |
+| `take-source REV PROJECT ORIGIN DEST` | `rows REV COUNT` with zero rows or the single eligible source row and its exact bytes |
+
+The terminal uses `take-source` only on explicit confirmation and keeps
+the shared workspace read lock through the private checkpoint. If
+publication fails, the existing unconfirmed-save behavior applies.
+The session alone cannot establish a valid shared branch. These calls
+reduce private data sent over the local pipe. The session holder can
+still read its own data with ordinary editor commands.
+
 ### Interrupted desktop handoffs
 
 The desktop has three additional commands. The regular editor table and

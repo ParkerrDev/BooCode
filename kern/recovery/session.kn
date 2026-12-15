@@ -21,6 +21,7 @@ task {
   buf response[256];
   var response_n;
   buf names[128];
+  words source_ids[4];
 
   include "forms/native/storage.kn"
   include "forms/native/pack.kn"
@@ -200,14 +201,18 @@ task {
     return 0;
   }
 
-  proc lookup(r,through) {
+  proc find_editor(project,thread,parent,pane,through) {
     var i=1;
     while i<=through {
-      if value(5,i)==value(5,r) && value(6,i)==value(6,r) && value(7,i)==value(7,r) &&
-         (value(6,r)!=0 || value(8,i)==value(8,r)) { return i; }
+      if value(5,i)==project && value(6,i)==thread && value(7,i)==parent &&
+         (thread!=0 || value(8,i)==pane) { return i; }
       i=i+1;
     }
     return 0;
+  }
+
+  proc lookup(r,through) {
+    return find_editor(value(5,r),value(6,r),value(7,r),value(8,r),through);
   }
 
   proc validate_rows() {
@@ -491,14 +496,73 @@ task {
     return rows(69,matched);
   }
 
+  # Only a confirmed copy reads text from a parked source over the pipe.
+  # A parked destination, including an explicitly empty row, takes priority.
+  proc terminal_source(project,origin,dest) {
+    if project<=0 || origin<=0 || dest<=0 || origin==dest { fail("recovery: invalid terminal handoff"); }
+    if find_editor(project,dest,0,1,editors)!=0 { return 0; }
+    let r=find_editor(project,origin,0,1,editors);
+    if r==0 || cl[at(11,r)]<1 || cl[at(11,r)]>131072 { return 0; }
+    return r;
+  }
+
+  proc terminal_handoff(fetch) {
+    let expected=decimal();
+    let project=decimal();
+    let origin=decimal();
+    let dest=decimal();
+    complete();
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let r=terminal_source(project,origin,dest);
+    if fetch==0 {
+      var available=0;
+      if r!=0 { available=1; }
+      return send_status(put(response,0,"offers "),available);
+    }
+    if r==0 { return rows(0,0); }
+    return rows(r,1);
+  }
+
+  proc occupied() {
+    let expected=decimal();
+    let project=decimal();
+    let dest=decimal();
+    complete();
+    if project<=0 || dest<=0 { fail("recovery: invalid terminal destination"); }
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    var present=0;
+    if find_editor(project,dest,0,1,editors)!=0 { present=1; }
+    return send_status(put(response,0,"occupied "),present);
+  }
+
+  proc source_offers(count) {
+    var mask=0;
+    var weight=1;
+    var i=0;
+    while i<count {
+      let r=69+i;
+      if source_ids[i]!=0 {
+        if value(7,r)!=0 || cl[at(11,r)]!=0 { fail("recovery: expected empty top-level pane"); }
+        if terminal_source(value(5,r),source_ids[i],value(6,r))!=0 { mask=mask+weight; }
+      }
+      weight=weight*2;
+      i=i+1;
+    }
+    return send_status(put(response,0,"offers "),mask);
+  }
+
   proc panes(saving,opening) {
     var expected=revision;
     if opening==0 { expected=decimal(); }
     let count=decimal();
-    complete();
-    if expected<0 || count<0 || count>4 || (count==0 && (opening==0 || !is(client_name,client_n,"terminal"))) {
+    if expected<0 || count<0 || count>4 || (count==0 && (opening!=1 || !is(client_name,client_n,"terminal"))) {
       fail("recovery: invalid pane batch");
     }
+    if opening==2 {
+      var i=0;
+      while i<count { source_ids[i]=decimal(); i=i+1; }
+    }
+    complete();
     total_text=0;
     var r=69;
     while r<69+count {
@@ -514,6 +578,7 @@ task {
     }
     if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
     if saving==1 { return checkpoint(count); }
+    if opening==2 { source_offers(count); }
     return match_panes(count);
   }
 
@@ -673,6 +738,11 @@ task {
     if is(header,n,"replace") { return update(3); }
     if is(header,n,"checkpoint") { return panes(1,0); }
     if is(header,n,"match") { return panes(0,0); }
+    if is(client_name,client_n,"terminal") {
+      if is(header,n,"eligible") { return terminal_handoff(0); }
+      if is(header,n,"take-source") { return terminal_handoff(1); }
+      if is(header,n,"occupied") { return occupied(); }
+    }
     if is(client_name,client_n,"desktop") {
       if is(header,n,"handoff") { return handoff_stage(); }
       if is(header,n,"pending") { return handoff_offer(0); }
@@ -724,10 +794,12 @@ task {
     send_line();
     if read_header()==0 { fail("recovery: missing opening panes"); }
     let n=findbyte(header,0,line_n,32);
-    if !is(header,n,"open") { fail("recovery: open panes first"); }
+    var mode=1;
+    if is(header,n,"open-sources") && is(client_name,client_n,"terminal") { mode=2; }
+    else { if !is(header,n,"open") { fail("recovery: open panes first"); } }
     cursor=n+1;
     restore();
-    return panes(0,1);
+    return panes(0,mode);
   }
 
   proc main() {

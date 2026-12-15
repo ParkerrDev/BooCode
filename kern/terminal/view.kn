@@ -116,10 +116,15 @@
     let n=putnum(want,put(want,prefix_n,":"),old);
     if label_eq(cell(messages,4,copied),n)==0 || same_text(cell(messages,2,copied),cell(messages,2,row))==0 ||
        same_text(cell(messages,3,copied),cell(messages,3,row))==0 { return 0; }
-    if draft_present(p,origin)==1 && copy_n>0 { return origin; }
+    return origin;
+  }
+
+  proc release_view() {
+    if view_fd>=0 { close(view_fd); view_fd= -1; }
     return 0;
   }
 
+  # Mode 2 holds the shared workspace lock for the confirmed private copy.
   proc snapshot(initial) {
     view_fd=-1;
     read_lock();
@@ -147,9 +152,8 @@
         branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
       }
     }
-    if view_fd>=0 { close(view_fd); }
+    if initial!=2 { release_view(); }
     if initial==1 || pane_count==0 { restore(saved); }
-    if opening_panes==1 { open_editors(); }
     var p=0;
     while p<pane_count {
       let r=lookup(thread_table,ids[p]);
@@ -157,9 +161,15 @@
       if editing==1 && (projects[p]!=integer_at(thread_table,1,r) || parents[p]!=parent_id(r)) {
         fail("terminal: editor identity changed");
       }
-      if probe && (initial==1 || p==active) { copy_origin[p]=handoff_source(p,r,branches,moves); }
+      if probe && (initial==1 || p==active) {
+        copy_origin[p]=handoff_source(p,r,branches,moves);
+        if initial!=2 && opening_panes==0 && copy_origin[p]>0 && source_available(p)==0 {
+          copy_origin[p]=0;
+        }
+      }
       p=p+1;
     }
+    if opening_panes==1 { open_editors(); }
     return 0;
   }
 

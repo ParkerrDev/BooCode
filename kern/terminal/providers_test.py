@@ -1,18 +1,22 @@
 """Exercise provider handoffs through the actual native terminal and on disk."""
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import fcntl
+import os
+import select
 from pathlib import Path
 from shutil import copyfile
 from statistics import median
-from struct import pack
+from struct import pack, unpack
 import subprocess
 import sys
+import tempfile
 from time import perf_counter_ns
 
 import delivery_test as d
 from compare import B, DOWN, HERE, HOME, END, PAGE_DOWN, QUIT, TAB, UP, client
-from editor_test import BEGIN as PASTE, END as PASTE_END, SHIFT_LEFT, editor, image, saved, terminal
+from editor_test import BEGIN as PASTE, END as PASTE_END, SHIFT_LEFT, editor, first_frame, image, saved, terminal
 from forms.log import read
 from forms.storage import decode, encode
 from forms.table import Table, parse
@@ -426,6 +430,183 @@ def measure(root):
               f"{median(opens)/1e6:.3f}", f"{median(moves)/1e6:.3f}")
 
 
+def pending_forks(root, size, parked):
+    store, private = d.fixture(root, f"four-{size}-{parked}")
+    for _ in range(2):
+        d.command(store, "thread", 3, "Claude")
+    origins = [61, 62, 63, 64]
+    layout = origins.copy()
+    d.command(store, "save-layout", *layout)
+    workspace = d.command(store, "workspace-id").decode().strip()
+    drafts = []
+    for pane, thread in enumerate(origins, 1):
+        d.command(store, "message", thread, f"prior-{thread}", "user", data=f"message {pane}".encode())
+        if size:
+            body = (f"private {pane} ".encode() + b"x" * size)[:size-3] + "猫".encode()
+            drafts.append(f"3 {thread} 0 {pane} {size} {size-3} {size}\n".encode() + body)
+    if parked:
+        drafts.append(f"3 991 0 1 0 0 {parked}\n".encode() + b"z" * parked)
+    cmd = [d.BIN / "session", private, workspace, "terminal", "1"]
+    data = f"replace 0 {len(drafts)}\n".encode() + b"".join(drafts)
+    p = subprocess.run(cmd, input=data, capture_output=True, check=True, timeout=10)
+    assert p.stdout.endswith(f"ok 1 {len(drafts)}\n".encode())
+    for index, thread in enumerate(origins):
+        view = profiles(store, "provider-view", thread, workspace)
+        reply = profiles(store, "provider-apply", thread, 0, len(view), *layout, private, workspace,
+                         data=view + b"\x01")
+        assert reply == pack("<QB", 65+index, 1)
+        layout[index] = 65+index
+    return store, private, layout
+
+
+def opening_handoffs(root, prior=None):
+    for size, parked in ((0, 1048576), (128, 0), (131072, 1048576)):
+        store, private, layout = pending_forks(root, size, parked)
+        original = image(private, store).read_bytes()
+        log = (store / "log.ktl").read_bytes()
+        for n in (1, 2, 4):
+            samples = defaultdict(list)
+            for pair in range(23 if prior else 1):
+                frames = []
+                order = [prior, d.BIN] if prior else [d.BIN]
+                if pair % 2:
+                    order.reverse()
+                for binaries in order:
+                    body, ms, reads, writes = first_frame(private, store, layout[:n], True, helpers=binaries)
+                    assert (f"Draft on thread {60+n}".encode() in body) == bool(size)
+                    assert b"private " not in body
+                    frames.append(body)
+                    if binaries == d.BIN:
+                        assert len(original) <= reads <= len(original) + 1024 and writes < 64, (reads, writes)
+                    if pair >= 3:
+                        samples[binaries].append((ms, reads, writes))
+                assert frames[0] == frames[-1]
+                assert image(private, store).read_bytes() == original and (store / "log.ktl").read_bytes() == log
+            if prior:
+                results = [tuple(round(median(v), 3) for v in zip(*samples[key])) for key in (prior, d.BIN)]
+                print(size, parked, n, "panes, median (ms, read, written)", *results)
+        if size and not prior:
+            with editor(private, store) as send:
+                for i in (64, 61, 62, 63):
+                    assert f"Draft on thread {i}" in text(send())
+                    assert f"copy private draft from {i}" in text(send(OPEN))
+                    send(ESC)
+                    send(None)
+                    send(TAB)
+            assert image(private, store).read_bytes() == original
+    print("terminal handoffs: all four sources, absent and maximum drafts, one snapshot read and no source text")
+
+
+def expect(fd, wanted):
+    data = bytearray()
+    while len(data) < len(wanted):
+        assert select.select([fd], [], [], 5)[0], (wanted[:100], data[:100])
+        chunk = os.read(fd, len(wanted)-len(data))
+        assert chunk, (wanted[:100], data[:100])
+        data.extend(chunk)
+        assert wanted.startswith(data), (wanted[:100], data[:100])
+
+
+def competing_writer(store, locked):
+    with (store / "lock").open("rb") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            assert locked, "the copy retained its read lock after publication"
+        else:
+            assert not locked, "a writer entered while copying the private draft"
+
+
+def copy_exchange(root):
+    # Relay a real session one message at a time, checking the shared
+    # read lock while the client waits for each private acknowledgement.
+    store, private, panes = pending_forks(root, 128, 2048)
+    workspace = (store / "sync-id").read_bytes().hex()
+    original = saved(private, store)
+    previous = (store / "log.ktl").read_bytes()
+    source = original[64][-1].encode()
+    with ExitStack() as stack:
+        request, tx = os.pipe()
+        rx, response = os.pipe()
+        for fd in (request, tx, rx, response):
+            stack.callback(os.close, fd)
+        cmd = [d.BIN / "session", private, workspace, "terminal", "1", "panes"]
+        worker = stack.enter_context(subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+        args = [terminal.TASK, store, "--edit", str(tx), str(rx), workspace, "--rewind",
+                d.BIN / "rewind", private, *map(str, panes)]
+        task = stack.enter_context(subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                   pass_fds=(tx, rx), restore_signals=False))
+        stack.callback(task.kill)
+        stack.callback(worker.kill)
+
+        def relay(command, reply, locked=False):
+            if command:
+                expect(request, command)
+                competing_writer(store, locked)
+                worker.stdin.write(command)
+                worker.stdin.flush()
+            expect(worker.stdout.fileno(), reply)
+            if command:
+                competing_writer(store, locked)
+            assert os.write(response, reply) == len(reply)
+
+        def key(data):
+            task.stdin.write(pack("<III", 174, 44, len(data)) + data)
+            task.stdin.flush()
+
+        def screen():
+            length, _ = unpack("<II", task.stdout.read(8))
+            assert 0 < length <= 4194304
+            return task.stdout.read(length)
+
+        empty = b"".join(f"3 {thread} 0 {i} 0 0 0\n".encode() for i, thread in enumerate(panes, 1))
+        relay(b"", b"reserved 1\n")
+        relay(b"open-sources 4 61 62 63 64\n" + empty, b"offers 1 15\nrows 1 0\n")
+        key(b"")
+        assert b"Draft on thread 64" in screen()
+        key(OPEN)
+        relay(b"eligible 1 3 64 68\n", b"offers 1 1\n")
+        assert b"copy private draft from 64" in screen()
+        key(d.CHECK)
+        relay(b"take-source 1 3 64 68\n", b"rows 1 1\n3 64 0 4 128 125 128\n" + source, True)
+        checkpoint = b"checkpoint 1 4\n" + empty.replace(b"68 0 4 0 0 0\n", b"68 0 4 128 125 128\n") + source
+        relay(checkpoint, b"ok 2 6\n", True)
+        assert b"Draft copied" in screen()
+        competing_writer(store, False)
+        task.stdin.close()
+        assert task.wait(timeout=5) == 0
+        worker.stdin.close()
+        assert worker.wait(timeout=5) == 0
+    after = saved(private, store)
+    assert after.pop(68)[-3:] == original[64][-3:] and after == original
+    assert (store / "log.ktl").read_bytes() == previous
+    print("terminal handoffs: explicit copy only, one source body, writer excluded through private acknowledgement")
+
+
+def wrong_offers(root):
+    store, private, panes = pending_forks(root, 64, 0)
+    workspace = (store / "sync-id").read_bytes().hex()
+    image_before = image(private, store).read_bytes()
+    # Two panes, only the first is a branch. No other bit is possible.
+    bad = (b"rows 1 0\n", b"offers 1 -1\n", b"offers 1 2\n", b"offers 1 3\n",
+           b"offers 1 1 0\n", b"offers 0 1\n", b"offers 1 1\nrows 2 0\n",
+           b"offers 1 1\nrows 1 1\n3 65 0 1 0 0 1\nx")
+    for reply in bad:
+        with tempfile.TemporaryFile() as tx, tempfile.TemporaryFile() as rx:
+            rx.write(b"reserved 1\n" + reply)
+            rx.seek(0)
+            fds = tx.fileno(), rx.fileno()
+            args = [terminal.TASK, store, "--edit", *map(str, fds), workspace,
+                    "--rewind", d.BIN / "rewind", private, str(panes[0]), "62"]
+            p = subprocess.run(args, input=pack("<III", 120, 22, 0), pass_fds=fds,
+                               capture_output=True, timeout=5)
+            assert p.returncode == 2 and b"terminal:" in p.stderr and not p.stdout
+            tx.seek(0)
+            assert tx.read() == b"open-sources 2 61 0\n3 65 0 1 0 0 0\n3 62 0 2 0 0 0\n"
+    assert image(private, store).read_bytes() == image_before
+    print("terminal handoffs: eight malformed or contradictory offer replies rejected before first frame")
+
+
 def orphan(root, name):
     # Model exit between the helper's real commit and the terminal's
     # private checkpoint. No terminal is present to copy the draft.
@@ -557,11 +738,16 @@ def copy_limits(root):
 def main(root):
     d.BIN = root / ".build"
     terminal.TASK = d.BIN / "terminal"
+    if len(sys.argv) == 4 and sys.argv[2] == "--measure-handoffs":
+        return opening_handoffs(root, Path(sys.argv[3]).absolute())
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
     root = root / "provider-cases"
     root.mkdir()
     setup_cli(root)
+    opening_handoffs(root)
+    copy_exchange(root)
+    wrong_offers(root)
     rust(root)
     controls(root)
     copy_limits(root)

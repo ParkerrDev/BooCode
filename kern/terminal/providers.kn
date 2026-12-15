@@ -78,19 +78,17 @@
     let p=active;
     let source=copy_origin[p];
     provider_panel=3;
-    snapshot(0);
+    snapshot(2);
     provider_panel=0;
     notice=31;
-    if source!=copy_origin[p] || copy_n==0 || sizes[p]!=0 || panes_idle()==0 || picker_valid()==0 {
-      copy_origin[p]=0;
-      return 1;
+    if view_fd>=0 && source==copy_origin[p] && sizes[p]==0 && panes_idle()==1 &&
+       picker_valid()==1 && take_source(p,source)==1 {
+      dirty=1;
+      preserve();
+      if blocked==0 { notice=30; }
     }
-    copybytes(gb_text,p*131072,shadow,0,copy_n);
-    sizes[p]=copy_n; marks[p]=copy_mark; carets[p]=copy_caret;
-    reset_edges(p); recover_selection(p);
-    copy_origin[p]=0; dirty=1;
-    preserve();
-    notice=30;
+    copy_origin[p]=0;
+    release_view();
     return 1;
   }
 

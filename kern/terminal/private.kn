@@ -27,6 +27,8 @@
     if is(wire,n,"rows") { return 2; }
     if is(wire,n,"ok") { return 3; }
     if is(wire,n,"reserved") { return 4; }
+    if is(wire,n,"offers") { return 5; }
+    if is(wire,n,"occupied") { return 6; }
     return 0;
   }
 
@@ -152,10 +154,45 @@
     return read_draft(p,token());
   }
 
+  proc opening_request() {
+    var requested=0;
+    var weight=1;
+    var p=0;
+    while p<pane_count {
+      if copy_origin[p]>0 { requested=requested+weight; }
+      weight=weight*2;
+      p=p+1;
+    }
+    if requested>0 {
+      wire_n=putnum(wire,put(wire,0,"open-sources "),pane_count);
+      p=0;
+      while p<pane_count { append_number(copy_origin[p]); p=p+1; }
+    } else { wire_n=putnum(wire,put(wire,0,"open "),pane_count); }
+    return requested;
+  }
+
+  proc opening_offers(requested) {
+    if status_word()!=5 { fail("terminal: missing handoff offers"); }
+    let expected=token();
+    let available_bits=token();
+    if expected<0 || available_bits<0 || bit(available_bits,requested)!=available_bits ||
+       (expected==0 && available_bits!=0) || token_at!=reply_n+1 {
+      fail("terminal: invalid handoff offers");
+    }
+    var p=0;
+    var weight=1;
+    while p<pane_count {
+      if bit(available_bits,weight)==0 { copy_origin[p]=0; }
+      weight=weight*2;
+      p=p+1;
+    }
+    return expected;
+  }
+
   # Send all initial identities before accepting any recovered editor.
   # Later pane opens use get with the revision returned by this exchange.
   proc open_editors() {
-    wire_n=putnum(wire,put(wire,0,"open "),pane_count);
+    let requested=opening_request();
     if write_line()==0 { fail("terminal: session closed"); }
     var p=0;
     while p<pane_count {
@@ -165,8 +202,11 @@
       if write_line()==0 { fail("terminal: session closed"); }
       p=p+1;
     }
+    var expected= -1;
+    if requested>0 { expected=opening_offers(requested); }
     if status_word()!=2 { fail("terminal: missing saved panes"); }
     revision=token();
+    if expected>=0 && expected!=revision { fail("terminal: wrong handoff revision"); }
     let count=token();
     if revision<0 || count<0 || count>pane_count || (revision==0 && count!=0) || token_at!=reply_n+1 {
       fail("terminal: invalid opening count");
@@ -184,6 +224,7 @@
       if project!=projects[p] || thread!=ids[p] || parent!=parents[p] {
         fail("terminal: wrong opening editor");
       }
+      if copy_origin[p]!=0 { fail("terminal: handoff on occupied pane"); }
       read_draft(p,pane_no);
       previous=pane_no;
       i=i+1;
@@ -192,41 +233,40 @@
     return 0;
   }
 
-  # Probe a session key without opening a pane, rewriting the saved layout
-  # or taking the original editor out of recovery. Oversized parked drafts
-  # still occupy their keys but cannot be copied into this terminal.
+  # Metadata replies are bounded and contain no parked draft bytes.
+  proc draft_status(kind) {
+    if write_line()==0 || status_word()!=kind || token()!=revision { fail("terminal: session changed"); }
+    let present=token();
+    if token_at!=reply_n+1 || present<0 || present>1 { fail("terminal: invalid presence"); }
+    return present;
+  }
+
   proc draft_present(p,id) {
-    copy_n=0;
-    wire_n=putnum(wire,put(wire,0,"get "),projects[p]);
-    append_number(id); append_number(0); append_number(p+1);
+    wire_n=putnum(wire,put(wire,0,"occupied "),revision);
+    append_number(projects[p]); append_number(id);
+    return draft_status(6);
+  }
+
+  proc source_available(p) {
+    wire_n=putnum(wire,put(wire,0,"eligible "),revision);
+    append_number(projects[p]); append_number(copy_origin[p]); append_number(ids[p]);
+    return draft_status(5);
+  }
+
+  # Called only after the user confirms this source in the provider list.
+  proc take_source(p,origin) {
+    wire_n=putnum(wire,put(wire,0,"take-source "),revision);
+    append_number(projects[p]); append_number(origin); append_number(ids[p]);
     if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
     let count=token();
-    if token_at!=reply_n+1 { fail("terminal: invalid session reply"); }
+    if token_at!=reply_n+1 { fail("terminal: invalid source count"); }
     if count==0 { return 0; }
-    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=id || token()!=0 {
+    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=origin || token()!=0 {
       fail("terminal: wrong saved editor");
     }
-    let old=token();
-    copy_mark=token(); copy_caret=token();
-    let n=token();
-    if old<1 || old>4 || n<0 || n>16777216 || token_at!=reply_n+1 {
-      fail("terminal: invalid saved editor");
-    }
-    var i=0;
-    while i<n {
-      var at=i;
-      if n>len(shadow) { at=0; }
-      var left=n-i;
-      if left>len(shadow) { left=len(shadow); }
-      let got=read(rx,shadow,at,left);
-      if got==0 { fail("terminal: incomplete editor"); }
-      i=i+got;
-    }
-    if n<=len(shadow) && copy_mark>=0 && copy_mark<=n && copy_caret>=0 && copy_caret<=n &&
-       utf8(shadow,0,n)==n && findbyte(shadow,0,n,0)==n {
-      if (copy_mark==n || shadow[copy_mark]<128 || shadow[copy_mark]>=192) &&
-         (copy_caret==n || shadow[copy_caret]<128 || shadow[copy_caret]>=192) { copy_n=n; }
-    }
+    reset_edges(p);
+    read_draft(p,token());
+    if sizes[p]==0 { fail("terminal: empty saved editor"); }
     return 1;
   }
 

@@ -59,9 +59,6 @@ task {
   words visible_reply[4];
   buf provider_view[4736];
   words copy_origin[4];
-  var copy_mark;
-  var copy_caret;
-  var copy_n;
   var provider_panel;
   var provider_size;
   var provider_count_;

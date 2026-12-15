@@ -196,6 +196,52 @@ def opening():
     print("ok   both pane clients, opening locks, exact match, invalid batches and changed checkpoints")
 
 
+def terminal_sources():
+    path = ROOT / "source-lookup"
+    scope = (A, "terminal", 1)
+    reserved = b"reserved 1\n"
+    full = b"1 10 0 4 131072 131069 131072\n" + b"x" * 131069 + "猫".encode()
+    large = b"1 11 0 1 0 0 131073\n" + b"x" * 131073
+    other = b"1 12 7 3 0 0 1\nx1 13 0 1 0 0 0\n2 14 0 1 0 0 1\ny"
+    occupied = b"1 23 0 4 0 4 4\nmine1 24 0 3 0 0 0\n"
+    body = full + large + other + occupied
+    success(run(path, b"replace 0 7\n" + body, *scope), b"ready 1 0 0\nok 1 7\n")
+    original = image(path, "terminal").read_bytes()
+    panes = b"1 20 0 1 0 0 0\n1 21 0 2 0 0 0\n1 22 0 3 0 0 0\n1 23 0 4 0 0 0\n"
+    first = b"open-sources 4 10 11 10 10\n" + panes
+    with window(path, *scope, opening=True) as p:
+        exchange(p, first, reserved + b"offers 1 5\nrows 1 1\n1 23 0 4 0 4 4\nmine")
+        for n in (10, 11, 12, 13, 14, 99):
+            key = f"1 1 {n} 20\n".encode()
+            exchange(p, b"eligible " + key, b"offers 1 1\n" if n == 10 else b"offers 1 0\n")
+            exchange(p, b"take-source " + key, b"rows 1 1\n" + full if n == 10 else b"rows 1 0\n")
+        for dest in (23, 24):
+            key = f"1 1 10 {dest}\n".encode()
+            exchange(p, b"eligible " + key, b"offers 1 0\n")
+            exchange(p, b"take-source " + key, b"rows 1 0\n")
+        for n in (10, 11, 13, 20, 23, 24):
+            exchange(p, f"occupied 1 1 {n}\n".encode(), b"occupied 1 0\n" if n == 20 else b"occupied 1 1\n")
+        for wrong in (b"occupied 2 1 10\n", b"take-source 0 1 10 20\n", b"eligible 2 1 10 20\n"):
+            exchange(p, wrong, b"conflict 1 7\n")
+    for request, error in (
+        (b"open-sources 0\n", b"invalid pane batch"),
+        (b"open-sources 2 10\n", b"missing number"),
+        (b"open-sources 1 10 11\n", b"unexpected arguments"),
+        (b"open-sources 1 10\n1 10 0 1 0 0 0\n", b"invalid terminal handoff"),
+        (b"open-sources 1 -1\n1 20 0 1 0 0 0\n", b"invalid terminal handoff"),
+        (b"open-sources 1 10\n1 20 8 1 0 0 0\n", b"empty top-level pane"),
+        (b"open-sources 1 10\n1 20 0 1 0 0 1\nx", b"empty top-level pane"),
+    ):
+        p = subprocess.run(args(path, *scope) + ["panes"], input=request, capture_output=True, timeout=5)
+        failure(p, error, reserved)
+    for cmd in (b"eligible 0 1 10 20\n", b"take-source 0 1 10 20\n", b"occupied 0 1 20\n"):
+        failure(run(path, cmd), b"unknown command", b"ready 1 0 0\n")
+    failure(subprocess.run(args(path) + ["panes"], input=first, capture_output=True, timeout=5),
+            b"open panes first", reserved)
+    assert image(path, "terminal").read_bytes() == original
+    print("ok   terminal handoff masks, source sizes, parked destinations, conflicts and client isolation")
+
+
 def edits():
     path = ROOT / "edits"
     text = "a👨‍👩‍👧‍👦\r\né\tשלום".encode()
@@ -415,6 +461,7 @@ def interruption():
 if __name__ == "__main__":
     histories()
     opening()
+    terminal_sources()
     slots()
     edits()
     invalid()

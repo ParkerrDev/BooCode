@@ -270,15 +270,19 @@ def refusal(root):
     print("terminal PTY: unsafe paths, stale save, interrupted worker, corruption, changed parent and sync id")
 
 
-def first_frame(private, store, threads, batch):
-    """Measure both protocols in the same build with identical store and pane input."""
+def first_frame(private, store, threads, batch, *, helpers=None):
+    """Measure the private session and first frame with the requested pane order."""
     started = perf_counter_ns()
-    command = [terminal.TASK.with_name("session"), private, identity(store), "terminal", "1"]
+    task_path = helpers / "terminal" if helpers else terminal.TASK
+    command = [task_path.with_name("session"), private, identity(store), "terminal", "1"]
     if batch:
         command.append("panes")
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
         pipes = worker.stdin.fileno(), worker.stdout.fileno()
-        args = [terminal.TASK, store, "--edit", *map(str, pipes), identity(store), *map(str, threads)]
+        args = [task_path, store, "--edit", *map(str, pipes), identity(store)]
+        if helpers:
+            args.extend(["--rewind", helpers / "rewind", private])
+        args.extend(map(str, threads))
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=pipes,
                               restore_signals=False) as task:
             try:
@@ -290,10 +294,10 @@ def first_frame(private, store, threads, batch):
                 elapsed = (perf_counter_ns() - started) / 1e6
                 assert len(body) == size
                 io = Path(f"/proc/{worker.pid}/io")
-                count = int(dict(line.split(": ") for line in io.read_text().splitlines())["rchar"])
+                counters = dict(line.split(": ") for line in io.read_text().splitlines())
                 task.stdin.close()
                 assert task.wait(timeout=5) == 0
-                return body, elapsed, count
+                return body, elapsed, int(counters["rchar"]), int(counters["wchar"])
             finally:
                 if task.poll() is None:
                     task.kill()
@@ -328,7 +332,7 @@ def opening_frames(root, measure=False):
             for pair in range(23 if measure else 1):
                 bodies = []
                 for batch in ((False, True) if pair % 2 else (True, False)):
-                    body, elapsed, count = first_frame(private, store, panes, batch)
+                    body, elapsed, count, _ = first_frame(private, store, panes, batch)
                     bodies.append(body)
                     if pair >= 3 or not measure:
                         samples[batch].append((elapsed, count))
