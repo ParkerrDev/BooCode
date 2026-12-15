@@ -2456,6 +2456,64 @@ Cross-device sharing, revision browsing and terminal undo of a saved
 message remain open. Next, isolate the cost of reopening a large catalog
 while keeping the identity and byte checks at insertion.
 
+### Reopening the terminal prompt catalog, December 14
+
+At `9b9a221`, an unchanged transaction log and prompts table can keep
+their decoded rows between opens. The reader compares every file byte
+and both ends under the shared lock. It still checks workspace identity,
+refreshes the other tables and revalidates the selected ID and prompt
+before appending. A change in either file triggers normal parsing,
+checksum validation and replay. A noncatalog snapshot drops the cache.
+The comparison uses the existing 128 KiB search buffer. The terminal
+grew by 1,264 bytes to 319,115.
+
+The [paired check](../kern/terminal/README.md#reopening-a-catalog)
+compared `1a2b94b` with this terminal on strixy. Every pair started
+fresh processes, alternated the order of the builds and checked that
+the frames matched on both opens. Five runs each discarded three
+warmup pairs and measured 20 pairs per size. Values are the median
+of the five run medians in milliseconds. Losses count runs where the
+new build took longer.
+
+| Prompts | Operation | Previous ms | Current ms | Losses |
+| ---: | --- | ---: | ---: | ---: |
+| 50 | First open | 0.800 | 0.803 | 3 |
+| 50 | Reopen | 0.773 | 0.725 | 0 |
+| 5,000 | First open | 6.710 | 6.485 | 1 |
+| 5,000 | Reopen | 4.277 | 0.751 | 0 |
+
+The largest first-open loss was 0.969 ms at 5,000 prompts. The repeated
+opens improved in all five runs. The tests include the host pipe and
+decoder. They exclude startup and painting, and the filesystem may
+already hold the bytes. The previous Rust store timing used a different
+boundary and cannot establish which terminal opens faster.
+
+* The guarded `kern/terminal/check --rust` passed at published Slop
+  `b3096c6ca02527209bbcc4b5fa253b7c5f1b8c9b`. I also built all nine
+  terminal programs and ran the catalog tests at
+  `206ca56610e524a79f407b6db88b6c03b744dd4e`. Both compiler names on
+  both revisions produced identical programs. They also matched the
+  terminal build used for timing at `86120b7`.
+* The [catalog regressions](../kern/terminal/catalog_test.py) covered
+  unchanged files and same-size replacements past 128 KiB with the same
+  modification time, file growth and truncation, torn transactions,
+  compaction, unrelated thread updates, workspace replacement and a
+  damaged checksum. A build comparing only the first block failed
+  on a changed prompt. The file inventory passed for 1,921 tracked
+  files outside Rust.
+* On both published revisions, `python3 -B -m rune.rtl_nav.test_hard`
+  with `--rust18` and freshly compiled `bidi_hit` and `visual` probes
+  matched the locked Rune `30b9bd61eef04f10d510a97c65446ed38aa895b8`.
+  Native x86-64 and emulated ARM64 each passed 441 layouts, 8,106
+  carets, 68,577 hits, 49,431 selections and 315,534 key transitions.
+  Profile 17 used frozen references.
+
+B3 remains partial. Every reopen still reads both files and the first
+open still decodes them. This covers cooperating local writers. Device
+sync and physical ARM hardware remain unverified. Next, compare the
+Rust terminal's saved message picker, revision history and undo against
+the existing Slop store before exposing revision controls.
+
 ### Physical iPhone installation, December 14
 
 At 09:19 Pacific the Mac installed the signed Rune reference client on
