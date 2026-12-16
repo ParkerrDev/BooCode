@@ -1,10 +1,26 @@
 # pBrainCode
 
-Run up to four coding sessions side by side. Open a provider picker in a new pane, inspect the conversation and check its usage. Reopen the same threads in the terminal or on your phone.
+Run up to four coding sessions side by side.
 
-![A screenshot tour of the workspace, provider picker, conversation and usage panels](docs/demo.webp)
+[Visit BooCode](https://pbraincode.netlify.app/)
 
-Formerly OmarchyCode. Both `pbraincode` and `omarchycode` open the same
+<p align="center">
+  <a href="https://pbraincode.netlify.app/">
+    <img src="https://api.microlink.io?url=https://pbraincode.netlify.app/&amp;screenshot=true&amp;fullpage=true&amp;crop=center&amp;embed=screenshot.url" alt="BooCode" width="100%">
+  </a>
+</p>
+
+<details>
+<summary><b>Desktop workspace</b></summary>
+
+![pBrainCode with four independent conversations](desktop/workspace.png)
+
+</details>
+
+<details>
+<summary><b>Existing installations</b></summary>
+
+This project was previously called OmarchyCode. Both `pbraincode` and `omarchycode` open the same
 workspace. Existing provider names, launchers, plugin IDs, bundle IDs and
 the data directory remain compatible. Use `PBRAINCODE_HOME` for a separate
 workspace. With it unset, the original `OMARCHYCODE_HOME` still applies.
@@ -13,7 +29,10 @@ workspace. With it unset, the original `OMARCHYCODE_HOME` still applies.
 iPhone clients. The terminal uses Crossterm. The pane shortcuts and zoom
 interaction take inspiration from [Herdr](https://github.com/herdrdev/herdr).
 
-## Start on Omarchy
+</details>
+
+<details>
+<summary><a name="start-on-omarchy"></a><b>Start on Omarchy</b></summary>
 
 Build with recent stable Rust, a C compiler, Git, pkg-config and the Wayland,
 Vulkan, XKB, font and D-Bus development libraries. The bundled integrations
@@ -42,7 +61,10 @@ OpenAir's black background, white actions and neutral surfaces. Preferences
 are under Ctrl+Comma or `pbraincode settings black`. The launcher's accent
 always follows Omarchy. The white prompt inside the Omarchy mark stays fixed.
 
-## Work in panes
+</details>
+
+<details>
+<summary><a name="work-in-panes"></a><b>Work in panes</b></summary>
 
 Use Cmd on macOS in place of Ctrl for desktop shortcuts. Press F1 for help.
 Click a pane or choose its number to focus it. On normal exit, each desktop
@@ -124,7 +146,10 @@ Use `pbraincode revisions MESSAGE`
 to inspect older versions. Page backwards with `pbraincode messages THREAD BEFORE`,
 where BEFORE is the oldest message ID displayed.
 
-## GitHub Actions alerts
+</details>
+
+<details>
+<summary><a name="github-actions-alerts"></a><b>GitHub Actions alerts</b></summary>
 
 Use `pbraincode status` to find the local project and thread IDs. With
 `gh` on PATH and read access to Actions on github.com, subscribe a project
@@ -189,7 +214,10 @@ The repository, run ID and attempt identify a notice across restarts.
 shares delivery receipts. Sync before resuming on another device. Devices
 that deliver before exchanging receipts can both show the same failure.
 
-## Providers and tools
+</details>
+
+<details>
+<summary><a name="providers-and-tools"></a><b>Providers and tools</b></summary>
 
 ```sh
 omarchycode help
@@ -281,7 +309,10 @@ its shell. It receives the child reply on stdout. Use a thread ID in
 place of `here` outside an agent. A dash in place of TEXT reads stdin.
 Use `pbraincode project NAME FOLDER...` to create a multi-folder project.
 
-## Shell permissions and project knowledge
+</details>
+
+<details>
+<summary><a name="shell-permissions-and-project-knowledge"></a><b>Shell permissions and project knowledge</b></summary>
 
 The Brainshell profile checks `bs --help` before negotiating protocol v1.
 An older shell keeps its original command. Once a task has started it is
@@ -349,7 +380,10 @@ The host forwards `PBRAIN_RECORD`, `PBRAIN_LEARN`, `BS_RECORD` and
 `BS_LEARN`. Setting any of them to `off` prevents new observations,
 imports, verification, learning, optimization and feedback through the host.
 
-## Devices
+</details>
+
+<details>
+<summary><a name="devices"></a><b>Devices</b></summary>
 
 - **Mac**. On Apple Silicon, run `bin/mac-build` with Xcode, ImageMagick,
   Python 3 and the ARM64 Rust target. The application is under
@@ -377,7 +411,10 @@ imports, verification, learning, optimization and feedback through the host.
   turn. Replace `allow` with `deny` to revoke. The plugin can count threads
   and check status without receiving the transcript or account name.
 
-## Migration and scope
+</details>
+
+<details>
+<summary><a name="migration-and-scope"></a><b>Migration and scope</b></summary>
 
 The workspace lives in `~/.local/share/omarchycode`. Override it with
 `OMARCHYCODE_HOME`. History, revisions and prompts are local plaintext.
@@ -415,7 +452,10 @@ scheduling and rich provider event streams remain unfinished. The
 [integration inventory](integrations/DECISIONS.md) records what is bundled
 and which existing services still need to stay installed.
 
-## Verify
+</details>
+
+<details>
+<summary><a name="verify"></a><b>Verify</b></summary>
 
 Use `bin/check-actions ~/.local/bin/pbraincode` on Linux with Bubblewrap,
 Codex and zstd under /usr. It exercises real steering against a loopback
@@ -448,3 +488,5 @@ the pane and on the CLI's standard error stream. Conversation history and subseq
 turns use the answer text without the timing footer. Run
 `pbraincode activity THREAD` to inspect the saved tool names and outcomes.
 See [measurements](docs/startup.md) for the terminal startup procedure.
+
+</details>
