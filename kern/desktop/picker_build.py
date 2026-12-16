@@ -1,4 +1,5 @@
 """Add pane staging to the accounts task in a private desktop build."""
+import argparse
 import os
 from pathlib import Path
 import runpy
@@ -59,8 +60,11 @@ def source():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", nargs="?", type=Path, default=HERE / "build/picker")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         path = Path(folder) / "picker.kn"
         path.write_text(source())
         subprocess.run([os.environ["KERN"], "--json", "build", path, "--include", os.environ["KERN_TREE"],
-                        "--io", "--files", "-o", HERE / "build/picker"], check=True, timeout=90)
+                        "--io", "--files", "-o", args.output], check=True, timeout=90)

@@ -3,6 +3,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
@@ -15,7 +16,7 @@ def insert(text, marker, addition):
     return text.replace(marker, addition + "\n" + marker)
 
 
-def compile_task(root):
+def compile_task(root, output=HERE/"build/rewind"):
     spec = spec_from_file_location("branch_build", BRANCH/"build.py")
     branch = module_from_spec(spec)
     spec.loader.exec_module(branch)
@@ -46,9 +47,9 @@ def compile_task(root):
     path = root/"rewind.kn"
     path.write_text(task)
     subprocess.run([os.environ["KERN"], "build", path, "--include", root, "--files", "--io",
-                    "-o", HERE/"build/rewind"], check=True, timeout=90)
+                    "-o", output], check=True, timeout=90)
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as work:
-        compile_task(Path(work))
+        compile_task(Path(work), *map(Path, sys.argv[1:]))
