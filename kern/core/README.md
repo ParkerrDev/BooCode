@@ -285,4 +285,5 @@ range, a missing surrogate check) each fail the check.
 | No code sharing between Kern files | closed by Kern `364b3e32` (`include` with `--include DIR`); `check` includes Kern's text files instead of joining them with `cat` |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
-| `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |
+| `len`, `open`, `close`, `arg` and `bytes` are reserved in tasks and report only "E03 expected a name" | open |
+| A local that shadows a global or procedure reports "E15 duplicate name or shadowing" without the name or the first declaration (hit with `slot`, `back`, `count`, `sp`, `depth`, `known`, `pe`) | open |
