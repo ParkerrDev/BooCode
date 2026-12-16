@@ -9,6 +9,23 @@ Run `bin/guard kern/desktop/check` from the project root to build the Kern task 
 role, box, tree order and every measured text width in all seventeen scenes.
 It rejects duplicate paths and text ids, malformed inputs and excess history.
 
+[The SlopLang launcher](launch.kn) parses the desktop arguments before
+the host opens a store or a private session. Run `window.py --help` after
+building to list the samples and options. The build takes the sample names
+from the reference directory. The launcher checks for conflicting sources,
+duplicate panes, missing recovery and duplicate or relative provider paths.
+It keeps everything after `--diagnose` as crash facts, even a process name
+that starts with a hyphen.
+
+[The launch rule](src/launch_route.kn) selects the host actions for a sample,
+a snapshot, an existing workspace or a new project. The [specification](src/launch_route.spec.kn)
+checks each action independently. A valid plan starts with a zero byte,
+the action bits, slot, review flag and four counts for threads, executables,
+reports and crash facts. Zero-terminated fields carry the sample, directory,
+private directory, snapshot, usage executable and report ID, then the
+counted groups. Paths retain their original filesystem bytes. The host
+checks the frame length before invoking the selected bindings.
+
 Opening an existing store with `--workspace` or `--store` first runs
 [check-format](../projects/README.md#native-commands). An incompatible
 header stops startup once with a message on stderr, before reading

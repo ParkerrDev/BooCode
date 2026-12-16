@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Linux host for the offline Kern desktop. Native windows require explicit launch."""
-import argparse
-from collections import deque
+import os
+import sys
+from collections import deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -23,7 +24,7 @@ from paint import Painter
 from recovery import Autosave, Recovery
 from reply import Reply
 from delivery_editor import current_editor
-from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
+from outbox import BUTTONS, Outbox, Schedule, editors, message, refreshed
 from queue_page import QueueAction, QueuePage, StaleQueue
 from project_form import ProjectForm, ProjectPage, check_format, fields
 
@@ -1260,80 +1261,68 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 display.close()
 
 
-if __name__ == "__main__":
-    names = sorted(p.name.removesuffix(".boxes.kn") for p in (HERE / "reference").glob("*.boxes.kn"))
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", choices=names, nargs="?")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--store", type=Path, help="Open a read-only snapshot of a Kern store")
-    modes.add_argument("--workspace", type=Path, help="Open saved panes with local layout and branch writes")
-    modes.add_argument("--new-workspace", type=Path, help="Choose the first project for a new local store")
-    readings = parser.add_mutually_exclusive_group()
-    readings.add_argument("--limits-snapshot", type=Path, help="Explicit local limits tables for Ctrl+L")
-    readings.add_argument("--limits-codex", type=Path, metavar="EXECUTABLE",
-                          help="Trust this absolute Codex executable and linked folders to check usage on Ctrl+L")
-    readings.add_argument("--limits-report", nargs=5, action="append",
-                          metavar=("NAME", "ENABLED", "SIGNED_IN", "SELECTOR", "FILE"),
-                          help="Read one nonsecret offline report on Ctrl+L or reload. Repeat for each account.")
-    parser.add_argument("--delivery", action="append", default=[], metavar="NAME=/PATH",
-                        help="Enable text delivery via this explicit Claude, Codex, Grok or OpenCode executable")
-    parser.add_argument("--review-grok", action="store_true",
-                        help="Offer single-use Grok permission reviews during explicitly enabled delivery")
-    parser.add_argument("--recovery", type=Path, help="Keep private drafts in a separate local directory")
-    parser.add_argument("--slot", type=int, choices=range(1, 17), help="Reopen a specific private session")
-    parser.add_argument("--thread", type=int, action="append", default=[],
-                        help="Choose a thread instead of the saved layout. Repeat for up to four panes.")
-    crash = parser.add_mutually_exclusive_group()
-    crash.add_argument("--diagnose-report", metavar="ID", help="Draft a diagnosis for a local crash report")
-    crash.add_argument("--diagnose", nargs=argparse.REMAINDER, metavar="FACT",
-                       help="Draft a diagnosis from PID [PROCESS BINARY SIGNAL]. Put this option last.")
-    args = parser.parse_args()
-    if not (HERE / "build/desktop").is_file():
-        parser.error("build the Kern task with kern/desktop/check first")
-    writable = args.workspace or args.new_workspace
-    directory = args.store or writable
-    if directory and args.scene:
-        parser.error("choose either a sample scene or a store")
-    if args.thread and not args.store:
-        parser.error("--thread requires --store")
-    if (args.limits_snapshot or args.limits_report or args.limits_codex or args.recovery) and not writable:
-        parser.error("usage readings and recovery require --workspace or --new-workspace")
-    if args.delivery and not args.recovery:
-        parser.error("--delivery requires a writable workspace and --recovery")
-    diagnose = args.diagnose is not None or args.diagnose_report is not None
-    if diagnose and not args.workspace:
-        parser.error("diagnosis requires --workspace")
-    if args.slot and not args.recovery:
-        parser.error("--slot requires --recovery")
-    if directory and not (HERE / "build/store").is_file():
-        parser.error("build the store with kern/desktop/check first")
-    scene = (Workspace(directory.absolute(), tuple(args.thread), bool(writable))
-             if directory else args.scene or "split-black")
-    if args.store or args.workspace:
-        try:
-            check_format(scene)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            parser.exit(2, f"P3 Code: {error}\n")
+Launch = namedtuple("Launch", "scene route private slot review enabled readings codex report facts")
+
+
+def launch(argv, program=HERE / "build/launch"):
+    """Decode the validated launch plan without opening any workspace or provider."""
     try:
-        readings = (limits.Reports(tuple(map(tuple, args.limits_report)))
-                    if args.limits_report else args.limits_snapshot)
-        enabled = programs(args.delivery)
-        if args.review_grok and "Grok" not in enabled:
-            parser.error("--review-grok requires --delivery Grok=/absolute/path")
-        initial = prompt(scene, args.diagnose, args.diagnose_report) if diagnose else None
-        with ExitStack() as leases:
-            if args.limits_codex:
-                readings = leases.enter_context(closing(limits.Live(args.limits_codex)))
+        result = subprocess.run([program, *argv], capture_output=True, timeout=5)
+    except subprocess.TimeoutExpired:
+        raise ValueError("Desktop argument validation timed out.") from None
+    if result.returncode or result.stderr:
+        reason = result.stderr.decode(errors="replace").strip() or "Invalid desktop arguments."
+        raise ValueError(f"{reason}\nusage: window.py [SCENE] [OPTIONS] (see --help)")
+    data = result.stdout
+    if data.startswith(b"usage: "):
+        sys.stdout.buffer.write(data)
+        raise SystemExit(0)
+    if len(data) < 14 or data[0] or data[-1]:
+        raise ValueError("Invalid desktop launch plan.")
+    route, slot, review, nt, np, nr, nf = data[1:8]
+    fields = data[8:-1].split(b"\0")
+    if len(fields) != 6+nt+np+5*nr+nf or route not in (0, 1, 3, 6, 11, 14):
+        raise ValueError("Incomplete desktop launch plan.")
+    values = map(os.fsdecode, fields)
+    sample, directory, private, snapshot, codex, report = (next(values) for _ in range(6))
+    threads = tuple(int(next(values)) for _ in range(nt))
+    enabled = dict(next(values).split("=", 1) for _ in range(np))
+    reports = tuple(tuple(next(values) for _ in range(5)) for _ in range(nr))
+    scene = Workspace(Path(directory).absolute(), threads, bool(route & 2)) if route else sample
+    readings = limits.Reports(reports) if reports else Path(snapshot) if snapshot else None
+    return Launch(scene, route, private, slot, bool(review), {k: Path(v) for k, v in enabled.items()},
+                  readings, codex, report or None, list(values) or None)
 
-            def open_session():
-                if args.recovery:
-                    recovery = Recovery(scene, args.recovery, args.slot or 0, opening=not args.new_workspace)
-                    return leases.enter_context(closing(recovery))
-                return None
 
-            create = open_session if args.new_workspace else None
-            session = None if create else open_session()
-            raise SystemExit(run(scene, session, initial, limits_snapshot=readings,
-                                 executables=enabled, create=create, grok_review=args.review_grok))
+def main(argv):
+    if not all((HERE / "build" / name).is_file() for name in ("desktop", "launch")):
+        raise ValueError("Build the desktop with kern/desktop/check first.")
+    plan = launch(argv)
+    if plan.route and not (HERE / "build/store").is_file():
+        raise ValueError("Build the store with kern/desktop/check first.")
+    if plan.route & 1:
+        check_format(plan.scene)
+    initial = prompt(plan.scene, plan.facts, plan.report) if plan.facts or plan.report else None
+    readings = plan.readings
+    with ExitStack() as leases:
+        if plan.codex:
+            readings = leases.enter_context(closing(limits.Live(Path(plan.codex))))
+
+        def open_session():
+            if plan.route & 8:
+                recovery = Recovery(plan.scene, Path(plan.private), plan.slot, opening=bool(plan.route & 1))
+                return leases.enter_context(closing(recovery))
+            return None
+
+        create = open_session if plan.route & 4 else None
+        session = None if create else open_session()
+        return run(plan.scene, session, initial, limits_snapshot=readings, executables=plan.enabled,
+                   create=create, grok_review=plan.review)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        parser.error(str(error))
+        print(f"P3 Code: {error}", file=sys.stderr)
+        raise SystemExit(2)

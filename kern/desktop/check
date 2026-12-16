@@ -52,6 +52,7 @@ timeout 40s python3 -B history_transfer_test.py || status=1
 timeout 40s python3 -B paint_test.py || status=1
 timeout 40s python3 -B workspace_test.py || status=1
 timeout 55s python3 -B panes_test.py || status=1
+timeout 45s python3 -B launch_test.py || status=1
 timeout 60s python3 -B project_test.py || status=1
 timeout 60s python3 -B revision_test.py || status=1
 timeout 45s python3 -B recovery_test.py || status=1

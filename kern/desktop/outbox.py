@@ -1,8 +1,7 @@
 """Serialize desktop send events with private saves. Only the native controller grants release."""
-from pathlib import Path
 
 from delivery import Delivery, Outcome, Phase, editors
-from delivery_wire import ERRORS, PRESETS, now_ms
+from delivery_wire import ERRORS, now_ms
 from host import Display, read_calls
 from preview import LiveReply, Preview
 from queue_page import ACTIONS, Queued, QueueAction, StaleQueue, excerpt
@@ -10,17 +9,6 @@ from queue_page import ACTIONS, Queued, QueueAction, StaleQueue, excerpt
 BUTTONS = ("submit", "undo", "now", "stop", "withdraw", "resume", "preserve", "reconcile", "pause")
 WATCH = (Phase.RELEASED, Phase.ACTIVE)
 TERMINAL = (Outcome.COMPLETED, Outcome.FAILED, Outcome.STOPPED, Outcome.INTERRUPTED)
-
-
-def programs(values):
-    enabled = {}
-    for value in values:
-        provider, sep, path = value.partition("=")
-        if (provider not in PRESETS or provider in enabled
-                or not sep or not Path(path).is_absolute()):
-            raise ValueError("Use one absolute executable path per provider, for example Claude=/path/to/claude.")
-        enabled[provider] = Path(path)
-    return enabled
 
 
 def refreshed(scene, state, snapshot, expanded=()):

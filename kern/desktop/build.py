@@ -200,6 +200,13 @@ def main():
         sys.exit("build.py: source ../env.sh first")
     out = HERE / "build"
     out.mkdir(exist_ok=True)
+    names = sorted(p.name.removesuffix(".boxes.kn") for p in (HERE / "reference").glob("*.boxes.kn"))
+    if "split-black" not in names or any(not re.fullmatch("[a-z0-9-]+", n) for n in names):
+        raise ValueError("Invalid desktop sample names.")
+    launch = out / "launch.kn"
+    launch.write_text((HERE / "launch.kn").read_text().replace("SCENE_NAMES", " ".join(names)))
+    subprocess.run([kern, "build", launch, "--io", "--opt", "--include", HERE, "-o", out / "launch"],
+                   check=True, timeout=30)
     path = out / "desktop.kn"
     path.with_suffix(".faces").write_bytes(pack_faces())
     path.write_text(source())

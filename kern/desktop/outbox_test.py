@@ -10,7 +10,7 @@ from delivery_test import CLIENT, FIRST, NEXT, TYPING, private, rows, workspace
 from delivery_editor import Change
 from grok_review import Decision, DecisionResult, Requests, decide
 from host import Display
-from outbox import BUTTONS, Outbox, Schedule, controls, editors, message, programs, refreshed, status
+from outbox import BUTTONS, Outbox, Schedule, controls, editors, message, refreshed, status
 from panes_test import click, store
 from recovery import Recovery
 
@@ -76,6 +76,14 @@ class OutboxTest(unittest.TestCase):
         self.scene = workspace(Path(directory.name), "desktop")
 
     def test_explicit_executables(self):
+        from window import launch
+
+        def programs(options):
+            args = ["--workspace", "work", "--recovery", "private"]
+            for value in options:
+                args.extend(("--delivery", value))
+            return launch(args).enabled
+
         self.assertEqual(programs([]), {})
         self.assertEqual(programs([f"Claude={CLIENT}"]), {"Claude": CLIENT})
         self.assertEqual(programs([f"OpenCode={CLIENT}"]), {"OpenCode": CLIENT})
