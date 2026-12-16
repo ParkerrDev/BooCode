@@ -4,20 +4,23 @@
 # `Client` in src/provider/grok.rs, and `Reply` in src/provider/grok/
 # reply.rs. Usage:
 #
-#   grok ROOT PROGRAM ARGS... < PROMPT
+#   grok [OPTIONS] PROGRAM ARGS... < PROMPT
 #
-# ARGS are the provider profile's arguments, which must have the shape
-# `grok::options` accepts: "--prompt-file /dev/stdin", then nothing,
-# "--model M" or "--model M --reasoning-effort E". The program starts
-# PROGRAM with "agent --no-leader", those options and "stdio" in ROOT, in a
-# new process group, with standard error discarded. It speaks JSON-RPC over
-# the pipes: it initializes, opens a session in ROOT, sends the prompt,
-# answers the agent's requests and turns its updates into thread events.
-# Every event is written to standard output as one JSON object per line,
-# ending with the reply or the error that P3 would show. A permission
-# request that P3 would put to the user is refused, because that needs an
-# approval channel. Put text/props/white_space.kn from the Kern tree and
-# pow10.kn before this file, and splice serde.kn in place of its marker.
+# OPTIONS describe a watched request, as launch.kn reads them. ARGS are the
+# provider profile's arguments, which must have the shape `grok::options`
+# accepts: "--prompt-file /dev/stdin", then nothing, "--model M" or
+# "--model M --reasoning-effort E". The program starts PROGRAM with
+# "agent --no-leader", those options and "stdio" in the first project
+# folder, with the environment P3 gives it, in a new process group, with
+# standard error discarded. It speaks JSON-RPC over the pipes: it
+# initializes, opens a session in that folder, sends the prompt, answers
+# the agent's requests and turns its updates into thread events. Every
+# event is written to standard output as one JSON object per line, ending
+# with the reply or the error that P3 would show. A permission request
+# that P3 would put to the user is refused, because that needs an approval
+# channel. Put text/props/white_space.kn from the Kern tree and pow10.kn
+# before this file, and splice launch_vars.kn, serde.kn and launch.kn in
+# place of their markers.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -53,7 +56,7 @@ layout Out { event: Text, text: Text, name: Text, state: Text, detail: Text, id:
 task {
   # The prompt, then the project folder, the session id and constants.
   buf strs[17960960];
-  buf spec[1048576];
+  buf spec[18874368];
   buf abuf[131072];
   # Everything the agent writes, at most the 32 MiB P3 reads.
   buf data[33554432];
@@ -131,7 +134,12 @@ task {
   var width;
   var label_at;
   var label_n;
+  # Where the program's arguments start, after the launch options and
+  # the program.
+  var argb;
+  # launch_vars.kn
   # serde.kn
+  # launch.kn
 
   # ---- Places in strs ----
 
@@ -1190,9 +1198,10 @@ task {
     if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
     if fault == 14 && fault_a == 32 { m = put(otext, e, "Broken pipe (os error 32)"); }
     if fault == 14 && fault_a != 32 { quit(); fail("a request could not be written"); }
-    if fault == 15 && fault_a == 2 { m = put(otext, e, "Could not launch Grok in this project: No such file or directory (os error 2)"); }
-    if fault == 15 && fault_a == 13 { m = put(otext, e, "Could not launch Grok in this project: Permission denied (os error 13)"); }
-    if fault == 15 && fault_a != 2 && fault_a != 13 { quit(); fail("Grok could not be started"); }
+    if fault == 28 {
+      copybytes(otext, e, l_msg, 0, l_msg_n);
+      m = e + l_msg_n;
+    }
     if fault == 16 {
       m = put(otext, e, "Invalid JSON: ");
       copybytes(otext, m, sj_text, 0, fault_b);
@@ -1261,43 +1270,42 @@ task {
 
   # ---- Command line ----
 
-  # grok::options on ARGS, which start at argument 3. An empty value cannot
-  # be passed, because spawn ends the argument list at an empty field.
+  # grok::options on ARGS, which start at argument argb. An empty value
+  # cannot be passed, because spawn ends the argument list at an empty field.
   proc shape() {
     let argn = argc();
-    let extra = argn - 5;
+    let extra = argn - argb - 2;
     if extra != 0 && extra != 2 && extra != 4 { return 0; }
-    try let a = arg(3, abuf) else { return 0; }
+    try let a = arg(argb, abuf) else { return 0; }
     if !is(abuf, a, "--prompt-file") { return 0; }
-    try let b = arg(4, abuf) else { return 0; }
+    try let b = arg(argb + 1, abuf) else { return 0; }
     if !is(abuf, b, "/dev/stdin") { return 0; }
     if extra >= 2 {
-      try let c = arg(5, abuf) else { return 0; }
+      try let c = arg(argb + 2, abuf) else { return 0; }
       if !is(abuf, c, "--model") { return 0; }
-      try let d = arg(6, abuf) else { return 0; }
+      try let d = arg(argb + 3, abuf) else { return 0; }
       if d == 0 { return 0; }
     }
     if extra == 4 {
-      try let f = arg(7, abuf) else { return 0; }
+      try let f = arg(argb + 4, abuf) else { return 0; }
       if !is(abuf, f, "--reasoning-effort") { return 0; }
-      try let g = arg(8, abuf) else { return 0; }
+      try let g = arg(argb + 5, abuf) else { return 0; }
       if g == 0 { return 0; }
     }
     return 1;
   }
 
-  # ROOT and PROGRAM, the arguments' shape, and the spawn spec: PROGRAM
-  # agent --no-leader OPTIONS stdio, no environment edits, ROOT.
+  # The launch options, PROGRAM, the arguments' shape, and the start of the
+  # spawn spec: PROGRAM agent --no-leader OPTIONS stdio.
   proc command() {
-    if argc() < 5 { quit(); fail("usage: grok ROOT PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
+    let first = l_options();
+    if first >= argc() { quit(); fail("usage: grok [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--] PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
+    if l_thread == 0 { quit(); fail("the Grok agent runs only for a watched turn, named by --thread"); }
+    argb = first + 1;
     if shape() == 0 {
       quit(); fail("only the stock Grok profile is supported: --prompt-file /dev/stdin [--model M [--reasoning-effort E]] with values that are not empty");
     }
-    try let r = arg(1, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
-    if r == 0 { quit(); fail("the project folder cannot be empty"); }
-    copybytes(strs, root_at(), abuf, 0, r);
-    root_n = r;
-    try let p = arg(2, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+    try let p = arg(first, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
     if p == 0 { quit(); fail("the program cannot be empty"); }
     copybytes(spec, 0, abuf, 0, p);
     spec[p] = 0;
@@ -1307,7 +1315,7 @@ task {
     spec[at] = 0;
     at = at + 1;
     let argn = argc();
-    var i = 5;
+    var i = argb + 2;
     while i < argn {
       try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
       copybytes(spec, at, abuf, 0, n);
@@ -1317,11 +1325,7 @@ task {
     }
     at = put(spec, at, "stdio");
     spec[at] = 0;
-    spec[at + 1] = 0;
-    spec[at + 2] = 0;
-    copybytes(spec, at + 3, strs, root_at(), r);
-    spec[at + 3 + r] = 0;
-    slen = at + 4 + r;
+    slen = at + 1;
     return 0;
   }
 
@@ -1343,15 +1347,39 @@ task {
     return 0;
   }
 
+  # The folders and the account folder, as prepare_command and
+  # configure_home check them, then the first folder for the session/new
+  # request and the spec's environment and directory. 0 when the program
+  # can start.
+  proc launchable() {
+    if l_verify(l_roots) != 0 {
+      fault = 28;
+      return 28;
+    }
+    if l_home_ok() == 0 {
+      fault = 28;
+      return l_message(3, 0);
+    }
+    copybytes(strs, root_at(), l_opts, l_root_at[0], l_root_n[0]);
+    root_n = l_root_n[0];
+    l_edits(1, 0);
+    if slen + l_env_n > len(spec) { quit(); fail("the command line and its environment exceed the spec"); }
+    copybytes(spec, slen, l_env, 0, l_env_n);
+    slen = slen + l_env_n;
+    return 0;
+  }
+
   proc main() {
-    var got = read(0, strs, 0, 16777216);
+    command();
+    plen = l_prefix();
+    copybytes(strs, 0, l_json, 0, plen);
+    var got = read(0, strs, plen, 16777216 - plen);
     while got > 0 {
       plen = plen + got;
       if plen == 16777216 { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, strs, plen, 16777216 - plen);
     }
     if utf8(strs, 0, plen) != plen { quit(); fail("the prompt is not UTF-8"); }
-    command();
     fds[0] = -1;
     fds[1] = -1;
     fds[2] = -1;
@@ -1361,11 +1389,15 @@ task {
       emit_error();
       return 0;
     }
+    if launchable() != 0 {
+      emit_error();
+      return 0;
+    }
     try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
     deadline = t0 + 3600000000000;
-    try let p = spawn(spec, slen, 144, ids) else {
-      fault = 15;
-      fault_a = errno();
+    try let p = spawn(spec, slen, 144 + l_mode, ids) else {
+      fault = 28;
+      fault_a = l_message(4, errno());
       emit_error();
       return 0;
     }

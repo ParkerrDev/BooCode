@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Stand in for any provider command line when a test checks how it starts.
+
+The tests link this script into BASE/bin under each command name and put
+that folder first on PATH. Every run appends one JSON line to
+BASE/report.jsonl with the name it was started as, its arguments, its
+working folder, its whole environment and what it read, with BASE written
+as @BASE@ and each text over 4096 bytes as its length and FNV-1a hash. The environment
+can be emptied by the caller, so the script reads nothing from it.
+
+What it then does depends on the arguments, as the real programs differ:
+
+* `--help` prints a usage without the structured protocol, as the legacy
+  brainshell does.
+* `app-server` or `stdio` reads the first request line and exits, so the
+  client sees the server close before it answers.
+* `-p ... --output-format stream-json` answers with one stream-json result.
+* `run ... --format json` answers with one OpenCode text event.
+* An argument `hang` waits silently, so only the time limit ends the run.
+* Anything else reads its input and prints `launched`.
+"""
+import json
+import os
+import sys
+import time
+
+
+def short(text, base):
+    """A text with the case's folder written as @BASE@, and over 4096 bytes
+    as its length and FNV-1a hash, so that it does not depend on where the
+    folder is."""
+    data = text.replace(base, "@BASE@").encode("utf-8", "surrogateescape")
+    if len(data) <= 4096:
+        return data.decode("utf-8", "surrogateescape")
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) % (1 << 64)
+    return f"{len(data)} bytes, fnv {h:016x}"
+
+
+def report(args, read):
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    base = os.path.dirname(here)
+    line = {
+        "program": os.path.basename(sys.argv[0]),
+        "args": [short(a, base) for a in args],
+        "cwd": short(os.getcwd(), base),
+        "env": {k: short(v, base) for k, v in sorted(os.environ.items())},
+        "stdin": short(read.decode("utf-8", "replace"), base),
+    }
+    with open(os.path.join(here, "..", "report.jsonl"), "a", encoding="utf-8") as out:
+        out.write(json.dumps(line, sort_keys=True) + "\n")
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--help"]:
+        report(args, b"")
+        sys.stdout.write("Usage:\n  bs TASK\n")
+        return 0
+    if "app-server" in args or "stdio" in args:
+        report(args, sys.stdin.buffer.readline())
+        return 0
+    read = sys.stdin.buffer.read()
+    report(args, read)
+    if "hang" in args:
+        time.sleep(120)
+        return 0
+    if "-p" in args and "stream-json" in args:
+        line = {"type": "result", "subtype": "success", "is_error": False, "result": "launched"}
+    elif args[:1] == ["run"] and "json" in args:
+        line = {"type": "text", "part": {"type": "text", "text": "launched"}}
+    else:
+        sys.stdout.write("launched\n")
+        return 0
+    sys.stdout.write(json.dumps(line) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

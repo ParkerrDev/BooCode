@@ -1,0 +1,10 @@
+{
+ "command": "agy",
+ "args": [
+  "-p"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b"
+ ]
+}

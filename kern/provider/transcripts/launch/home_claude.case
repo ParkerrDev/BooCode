@@ -1,0 +1,10 @@
+{
+ "command": "claude",
+ "args": [
+  "-p"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "home": "@BASE@/home"
+}

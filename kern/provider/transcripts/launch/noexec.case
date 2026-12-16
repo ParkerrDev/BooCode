@@ -1,0 +1,7 @@
+{
+ "command": "noexec",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ]
+}

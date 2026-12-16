@@ -6,13 +6,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 build=$here/.build
 mkdir -p "$build"
 python3 "$here/pow10.py" --check
-cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
+# launch_vars.kn, launch.kn and serde.kn go inside a task, each in place of
+# its marker line.
+splice() {
+  sed -e '/^  # launch_vars.kn$/{r '"$here/launch_vars.kn" -e 'd}' \
+    -e '/^  # launch.kn$/{r '"$here/launch.kn" -e 'd}' \
+    -e '/^  # serde.kn$/{r '"$here/serde.kn" -e 'd}' "$1"
+}
+{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/claude.kn"; } > "$build/claude.kn"
 rm -f "$build/claude"
 "$KERN" build "$build/claude.kn" --io --spawn -o "$build/claude"
-# serde.kn goes inside a task, in place of its marker line.
-splice() {
-  sed -e '/^  # serde.kn$/{r '"$here/serde.kn" -e 'd}' "$1"
-}
 { cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/codex.kn"; } > "$build/codex.kn"
 rm -f "$build/codex"
 "$KERN" build "$build/codex.kn" --io --spawn -o "$build/codex"
@@ -39,6 +42,7 @@ for runner in claude codex; do
   "$KERN" build "$build/${runner}_limit.kn" --io --spawn -o "$build/${runner}_limit"
 done
 python3 "$here/compare.py" --limit "$build/claude_limit" "$build/codex_limit"
+python3 "$here/compare.py" --launch "$build/claude" "$build/codex" "$build/grok"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived its run" >&2
@@ -46,10 +50,12 @@ if pgrep -f "^python3 $here/fake/" >/dev/null; then
 fi
 
 # Command lines this runner does not handle must be refused, not run. Any
-# other command line runs, as plain text when it is not stream-json.
+# other command line runs, as plain text when it is not stream-json. Each
+# runner is told about a watched turn in this folder, as compare.py does.
+launch=(--root "$here" --thread 1 --name Tester)
 refuse() {
   local status=0
-  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/basic.jsonl" "$build/claude" "$@" >"$build/refused.out" 2>&1 || status=$?
+  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/basic.jsonl" "$build/claude" "${launch[@]}" "$@" >"$build/refused.out" 2>&1 || status=$?
   if [ "$status" -ne 2 ] || [ "$(wc -c <"$build/refused.out")" -eq 0 ]; then
     echo "expected a refusal for: $*" >&2
     exit 1
@@ -71,38 +77,35 @@ ln -sf "$here/fake/claude" "$build/bin/agent"
 printf 'x' >"$build/abort.out"
 echo '{"signal": 6, "nodump": true}' >"$build/abort.case"
 status=0
-printf 'Say hello.' | PATH="$build/bin:$PATH" FAKE_TRANSCRIPT="$build/abort.out" "$build/claude" agent >"$build/refused.out" 2>&1 || status=$?
+printf 'Say hello.' | PATH="$build/bin:$PATH" FAKE_TRANSCRIPT="$build/abort.out" "$build/claude" "${launch[@]}" agent >"$build/refused.out" 2>&1 || status=$?
 if [ "$status" -ne 2 ] || ! grep -q "dump core" "$build/refused.out"; then
   echo "expected a refusal for a provider stopped by SIGABRT" >&2
   exit 1
 fi
 echo "6 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
 
-# The legacy brainshell is refused when bs is missing, because P3 names the
-# provider profile then, and when its usage offers the structured protocol,
-# whose path is not ported. Words are split at Unicode white space.
+# The legacy brainshell is refused when its usage offers the structured
+# protocol, whose path is not ported. Words are split at Unicode white space.
 refuse_bs() {
   local path=$1 want=$2 status=0
-  printf 'x' | PATH="$path" FAKE_TRANSCRIPT="$build/structured.out" "$build/claude" bs >"$build/refused.out" 2>&1 || status=$?
+  printf 'x' | PATH="$path" FAKE_TRANSCRIPT="$build/structured.out" "$build/claude" "${launch[@]}" bs >"$build/refused.out" 2>&1 || status=$?
   if [ "$status" -ne 2 ] || ! grep -q "$want" "$build/refused.out"; then
     echo "expected a refusal saying '$want' for bs on $path" >&2
     exit 1
   fi
 }
-mkdir -p "$build/nobs"
 ln -sf "$here/fake/claude" "$build/bin/bs"
 printf 'x' >"$build/structured.out"
 echo '{"command": "bs", "usage": "Usage:\n  bs protocol  Print it\n  bs rpc\n"}' >"$build/structured.case"
-refuse_bs "$build/nobs" "not installed"
 refuse_bs "$build/bin:$PATH" "structured protocol"
 echo '{"command": "bs", "usage": "bs\u2003protocol\r\n\u00a0bs\u0085rpc x"}' >"$build/structured.case"
 refuse_bs "$build/bin:$PATH" "structured protocol"
-echo "a missing bs and 2 structured ones refused"
+echo "2 brainshells with the structured protocol refused"
 
 # Codex profiles that codex::active rejects never reach the app server.
 refuse_codex() {
   local status=0
-  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/codex/basic.jsonl" "$build/codex" "$@" >"$build/refused.out" 2>&1 || status=$?
+  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/codex/basic.jsonl" "$build/codex" "${launch[@]}" "$@" >"$build/refused.out" 2>&1 || status=$?
   if [ "$status" -ne 2 ] || [ "$(wc -c <"$build/refused.out")" -eq 0 ]; then
     echo "expected a refusal for: $*" >&2
     exit 1
@@ -111,19 +114,26 @@ refuse_codex() {
 codex=$here/fake/codex
 base=(exec --skip-git-repo-check --sandbox workspace-write)
 refuse_codex
-refuse_codex "$here"
-refuse_codex "$here" "$codex"
-refuse_codex "$here" "$codex" "${base[@]}"
-refuse_codex "$here" "$codex" exec --skip-git-repo-check --sandbox read-only -
-refuse_codex "$here" "$codex" "${base[@]}" --model -
-refuse_codex "$here" "$codex" "${base[@]}" -c other=1 -
-refuse_codex "$here" "$codex" "${base[@]}" -c service_tier=a extra -
-refuse_codex "$here" "$codex" "${base[@]}" -c service_tier=a -c service_tier=b -c service_tier=c -
-refuse_codex "$here" "$codex" "${base[@]}" -c -
-refuse_codex "$here" "$codex" "${base[@]}" --model m --model n -
-refuse_codex "" "$codex" "${base[@]}" -
-P3_CANCEL_FD=x refuse_codex "$here" "$codex" "${base[@]}" -
-echo "12 unsupported Codex command lines and 1 bad cancel descriptor refused"
+refuse_codex --
+refuse_codex "$codex"
+refuse_codex "$codex" "${base[@]}"
+refuse_codex "$codex" exec --skip-git-repo-check --sandbox read-only -
+refuse_codex "$codex" "${base[@]}" --model -
+refuse_codex "$codex" "${base[@]}" -c other=1 -
+refuse_codex "$codex" "${base[@]}" -c service_tier=a extra -
+refuse_codex "$codex" "${base[@]}" -c service_tier=a -c service_tier=b -c service_tier=c -
+refuse_codex "$codex" "${base[@]}" -c -
+refuse_codex "$codex" "${base[@]}" --model m --model n -
+refuse_codex --unknown "$codex" "${base[@]}" -
+P3_CANCEL_FD=x refuse_codex "$codex" "${base[@]}" -
+# A request without a watched thread never runs the app server in P3.
+status=0
+printf 'x' | "$build/codex" --root "$here" "$codex" "${base[@]}" - >"$build/refused.out" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "watched" "$build/refused.out"; then
+  echo "expected a refusal for an unwatched Codex request" >&2
+  exit 1
+fi
+echo "12 unsupported Codex command lines, 1 unwatched request and 1 bad cancel descriptor refused"
 
 # Grok profiles that grok::options rejects never reach the agent, and the
 # requests P3 would put to the user are refused, because answering them
@@ -131,7 +141,7 @@ echo "12 unsupported Codex command lines and 1 bad cancel descriptor refused"
 refuse_grok() {
   local script=$1 want=$2 status=0
   shift 2
-  printf 'x' | FAKE_TRANSCRIPT="$script" "$build/grok" "$@" >"$build/refused.out" 2>&1 || status=$?
+  printf 'x' | FAKE_TRANSCRIPT="$script" "$build/grok" "${launch[@]}" "$@" >"$build/refused.out" 2>&1 || status=$?
   if [ "$status" -ne 2 ] || ! grep -q "$want" "$build/refused.out"; then
     echo "expected a refusal saying '$want' for: $script $*" >&2
     exit 1
@@ -140,24 +150,30 @@ refuse_grok() {
 grok_basic=$here/transcripts/grok/basic.jsonl
 stdin=(--prompt-file /dev/stdin)
 refuse_grok "$grok_basic" usage
-refuse_grok "$grok_basic" usage "$here" "$codex"
-refuse_grok "$grok_basic" stock "$here" "$codex" --prompt-file /dev/tty
-refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model
-refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model ''
-refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --effort high
-refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model m --reasoning-effort ''
-refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model m --effort high
-refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model m --reasoning-effort e x
-refuse_grok "$grok_basic" "project folder" "" "$codex" "${stdin[@]}"
-P3_CANCEL_FD=x refuse_grok "$grok_basic" P3_CANCEL_FD "$here" "$codex" "${stdin[@]}"
+refuse_grok "$grok_basic" usage --
+refuse_grok "$grok_basic" stock "$codex"
+refuse_grok "$grok_basic" stock "$codex" --prompt-file /dev/tty
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model ''
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --effort high
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model m --reasoning-effort ''
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model m --effort high
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model m --reasoning-effort e x
+P3_CANCEL_FD=x refuse_grok "$grok_basic" P3_CANCEL_FD "$codex" "${stdin[@]}"
+status=0
+printf 'x' | "$build/grok" --root "$here" "$codex" "${stdin[@]}" >"$build/refused.out" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "watched" "$build/refused.out"; then
+  echo "expected a refusal for an unwatched Grok request" >&2
+  exit 1
+fi
 asks=0
 for script in "$here"/transcripts/grok_ask/*.jsonl; do
   want="approval channel"
   case $script in *float*) want="is unknown" ;; esac
-  refuse_grok "$script" "$want" "$here" "$codex" "${stdin[@]}"
+  refuse_grok "$script" "$want" "$codex" "${stdin[@]}"
   asks=$((asks + 1))
 done
-echo "10 unsupported Grok command lines, 1 bad cancel descriptor and $asks requests for the user refused"
+echo "10 unsupported Grok command lines, 1 unwatched request, 1 bad cancel descriptor and $asks requests for the user refused"
 # A refusal stops the agent it started.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived a refusal" >&2

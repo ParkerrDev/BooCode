@@ -6,7 +6,17 @@ This folder ports how P3 runs an agent command line and turns its output into th
 kern/provider/check
 ```
 
-The check builds [claude.kn](claude.kn), [codex.kn](codex.kn) and [grok.kn](grok.kn), runs each on every recorded transcript, plain output or script under three different chunkings and compares its events, and for Codex and Grok the requests it sent, with the Rust reference byte for byte. It checks serde_json's syntax error messages on 2,588 texts, then that command lines the runners do not handle are refused.
+The check builds [claude.kn](claude.kn), [codex.kn](codex.kn) and [grok.kn](grok.kn), runs each on every recorded transcript, plain output or script under three different chunkings and compares its events, and for Codex and Grok the requests it sent, with the Rust reference byte for byte. It runs 57 requests through the runner P3 would pick and compares how each program started: its folder, arguments, environment and input. It checks serde_json's syntax error messages on 2,588 texts, then that command lines the runners do not handle are refused.
+
+Each runner takes the request's launch options before the program and its arguments, reads the prompt on standard input and writes one JSON event per line:
+
+```sh
+claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--] PROGRAM [ARGS...] < PROMPT
+codex  [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--] PROGRAM exec --skip-git-repo-check --sandbox workspace-write [...] - < PROMPT
+grok   [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--] PROGRAM --prompt-file /dev/stdin [...] < PROMPT
+```
+
+`--root` names the project folders in order, `--thread` the watched thread, `--delegated` a delegated request, `--home` the profile's account folder and `--name` the profile's name. Codex and Grok need `--thread`, since P3 runs them as such only for a watched turn and as plain command lines otherwise.
 
 ## Ported
 
@@ -23,7 +33,10 @@ The check builds [claude.kn](claude.kn), [codex.kn](codex.kn) and [grok.kn](grok
 | Usage per model or for the turn, and costs read as serde_json reads them | `claude_result`, `dollars` in `src/statistics/parse.rs`; `f64_from_parts` in serde_json 1.0.157 without `float_roundtrip` | `usage`, `models`, `dollars`, `as_f64`, [pow10.kn](pow10.kn) | `usage_*`, `costs_*` |
 | Format detection and the stream-json flags: the profile's command compared as written and found on PATH, `claude -p` with its pairs as stream-json, `opencode run` with its `--model` pairs as OpenCode's JSON, every other command line as plain text; P3's own command is refused | `Format::detect`, `Format::flags`, `requested_model`, `executable` | `program`, `command` | the fake checks its arguments; `opencode_model*`; `claude_*`, `opencode_*`, `codex_exec`, `grok_prompt` in `plain`; `check` refuses 6 command lines |
 | Plain-text command lines: the prompt on standard input, or for Antigravity (`agy`) without a print flag as one `--print=` argument under 120,000 bytes, the output read 8 KiB at a time into at most 2 MiB and shown as text once it is valid UTF-8, with tokio's UTF-8 errors counted from the first byte not shown | `command`, `communicate`, `decode`, `stream` in `src/provider.rs` | `print_arg`, `pump_plain`, `emit_text` | 79 outputs in [transcripts/plain](transcripts/plain); `agy_*` |
-| The legacy brainshell (`bs`): its usage from `bs --help`, which must exit within 12 seconds with at most 1 MiB of UTF-8, the structured protocol only when the usage names both `bs protocol` and `bs rpc`, the prompt as a `Task: ` argument under 120,000 bytes, and the output decoded: plain lines shown as they come, tool lines marked done or failed as tools without ids, time and call footers dropped, other lines held until they end | `available`, `rpc::bounded`, `command`, `decode`; `Decoder`, `tool`, `summary` in `src/provider/brainshell.rs` | `probe`, `help_run`, `hint`, `line_hint`, `task_arg`, `bs_push`, `bs_end_line`, `bs_text`, `bs_tool`, `bs_summary`, `bs_finish` | `bs_*` in `plain`, with every footer and tool line near miss; `check` refuses a missing `bs` and 2 structured ones |
+| Starting the program as `prepare_command` does: every project folder checked to be a directory at its canonical path, the program run in the first, `OMARCHYCODE_THREAD` set for a watched turn and removed otherwise, `OMARCHYCODE_ROOTS` as serde_json writes the list, `OMARCHYCODE_ATTACHMENTS` removed, a delegated request started from the 20 whitelisted variables alone, and an account folder checked, set as `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `GROK_HOME` with the API keys removed; then `--add-dir` for each further folder (Codex, Claude Code and Antigravity) and the `Project folders:` line before the prompt, counted in Antigravity's and the brainshell's argument limits | `prepare_command`, `restrict_environment`, `configure_home`, `command` in `src/provider.rs`; `verify` in `src/folder.rs` | `l_options`, `l_folder`, `l_verify`, `l_home_ok`, `l_edits`, `l_list`, `l_prefix` in [launch.kn](launch.kn); `add_dirs`, `launchable` in each runner | `root_*`, `roots_*`, `delegated*`, `home_*`, `agy_roots_*`, `bs_roots*` in [transcripts/launch](transcripts/launch) |
+| What stops a launch: no folder (`Provider pipe unavailable`), a program that cannot start (`Could not launch NAME in this project:` and Rust's text for the errno), a missing `bs` named after the profile, and the order `execute` checks them in, the brainshell's `--help` run first in the first folder with only the whitelist applied | `execute`, `absent` and `available` in `src/provider/structured.rs` | `l_message`, `l_strerror`, `probe` | `missing_*`, `noexec`, `badexec`, `name_odd`, `bs_missing`, `bs_none`, `bs_*_bad`, `bs_delegated` |
+| A request without a watched thread: plain text whatever the command line, and 20 seconds instead of the hour | `execute`, `Format::detect`, `codex::active`, `grok::options` | `command`, `run` | `unwatched*` |
+| The legacy brainshell (`bs`): its usage from `bs --help`, which must exit within 12 seconds with at most 1 MiB of UTF-8, the structured protocol only when the usage names both `bs protocol` and `bs rpc`, the prompt as a `Task: ` argument under 120,000 bytes, and the output decoded: plain lines shown as they come, tool lines marked done or failed as tools without ids, time and call footers dropped, other lines held until they end | `available`, `rpc::bounded`, `command`, `decode`; `Decoder`, `tool`, `summary` in `src/provider/brainshell.rs` | `probe`, `help_run`, `hint`, `line_hint`, `task_arg`, `bs_push`, `bs_end_line`, `bs_text`, `bs_tool`, `bs_summary`, `bs_finish` | `bs_*` in `plain`, with every footer and tool line near miss; `check` refuses 2 structured ones |
 | How a plain run ends: a failed exit or a blank reply becomes `Provider ended (STATUS). HINT`, with the status as Rust's `ExitStatus` shows it, signal names included, and the last line of standard error that is not blank, lossy and within 512 characters; then a refused approval | `ended`, `refused`; `ExitStatus`'s `Display` in Rust's std | `ended`, `signal_name`, `last_line`, `diag_blank`, `lossy`, `refused` | `empty`, `blank`, `exit*`, `signal_*`, `hint_*`, `refused*` |
 | Codex's app server: the `initialize`, `thread/start` and `turn/start` requests with the model, effort and service tier, the thread and turn ids, sorted keys and serde_json's string escapes | `communicate`, `start`, `setting`, `requested_model`, `Session::response`, `Session::inputs` in `src/provider/codex.rs` | `send_init`, `send_start`, `send_turn`, `response`, `keep_thread`, `keep_turn` in [codex.kn](codex.kn) | 92 scripts; every request line is compared |
 | Approvals: every request from the server is refused with JSON-RPC error -32601, its id echoed | `communicate` | `refuse` | `approval*` |
@@ -59,6 +72,8 @@ The same fake stands in for Grok's `agent stdio`. [grok_inputs.py](grok_inputs.p
 
 [plain_inputs.py](plain_inputs.py) writes [transcripts/plain](transcripts/plain): each `NAME.out` holds what the fake writes to standard output for a command line that is not stream-json, and `NAME.case` the profile's command and arguments, standard error, exit status or signal. The test `plain_runs_match_the_kern_reference` runs them through the same `communicate`, joining consecutive text events because where a read splits the output follows the pipe's timing; [compare.py](compare.py) joins the runner's text events the same way. Cases that test a UTF-8 error's index, which counts from the first byte not yet shown, write their output in one write or after a pause, so the reads split it the same way on both sides. [claude_inputs.py](claude_inputs.py) and [codex_inputs.py](codex_inputs.py) write [transcripts](transcripts) and [transcripts/codex](transcripts/codex) the same way; rerun one after editing it, then write the reference again.
 
+[launch_inputs.py](launch_inputs.py) writes [transcripts/launch](transcripts/launch): each case is a request, with the profile's command, arguments, name and account folder, its project folders, whether it is watched or delegated, and the programs to take away. `launches_match_the_kern_reference` in `src/provider/kern_reference/launch.rs` lays out a fresh folder for each, with folders, a link, a file, a folder whose name JSON must escape, and a `bin` folder where every command name leads to [fake/launch](fake/launch), beside a program without execute permission and one that is not a program. It runs the request through the whole `execute` in a child test process whose environment is exactly a fixed list: its path is that `bin` folder alone, so no real provider can be found, and stale or placeholder values show which variables are set, kept or removed. fake/launch appends its arguments, folder, environment and input to a report and answers in the shape the command line expects. The reference holds the events, then the report, with the folder written as `@BASE@`; [compare.py](compare.py) lays out the same folder and runs the runner P3 would pick.
+
 [limit_inputs.py](limit_inputs.py) writes [transcripts/limit](transcripts/limit): turns that show part of an answer, then wait with their streams open for longer than the hour. The ignored test `time_limits_match_the_kern_reference` runs them side by side through the whole `execute` and takes the hour, so it runs only when asked, with the test binary copied out of the build folder so that it does not hold `bin/guard`:
 
 ```sh
@@ -89,14 +104,14 @@ For Codex:
 - serde_json writes a request id again from its own reading of it, so an id that is a fraction, an object or a list is refused. Strings, integers, booleans and null are echoed exactly.
 - The prompt holds at most 16 MiB, a thread, turn or model id 1 MiB, and one request 104 MiB of JSON.
 - An object of command actions with more than 256 members is refused.
-- `execute` also checks the project folder, sets `OMARCHYCODE_*` variables, and steers a turn with inbox notices; pull request checks follow commands that create one. None of these is ported yet.
+- `execute` also steers a turn with inbox notices, whose tag it writes to `GIT_REFLOG_ACTION`, and pull request checks follow commands that create one. Neither is ported yet.
 
 For Grok:
 
 - A permission request P3 would put to the user is refused: answering it needs an approval channel through the store (`structured::permission`), which is not ported.
 - When that decision depends on the size of a `rawInput` holding a fraction, an exponent or an integer beyond 64 bits, which serde_json writes in its own float form, or more than 8 MiB of compact JSON, the request is refused as of unknown size.
 - Request ids are echoed as for Codex. The prompt holds at most 16 MiB, the session id 1 MiB, and option and model values cannot be empty (see gaps).
-- The runner is given the program to start; P3 runs `grok` from the path and only for a watched turn with the stock profile, and the caller decides that.
+- The runner is given the program to start; P3 runs `grok` from the path with the stock profile, and the caller decides that.
 
 For Claude:
 
@@ -104,10 +119,14 @@ For Claude:
 - One event's JSON holds at most 64 MiB, so a 32 MiB tool id made of control characters cannot be written.
 - A `modelUsage` object is sorted in a 64 MiB buffer with 8,388,608 words of workspace, about 700,000 members.
 - An empty argument, as in `--tools ""` or `opencode run --model ""`, cannot be passed yet (see gaps).
-- A `bs` whose usage offers the structured protocol is refused, since that path is not ported, and so is a missing `bs`, whose message names the provider profile, which the runner is not given. P3's own command is refused. The notice hooks and pull request checks are not ported yet.
-- The runner runs in the folder it starts in. P3 runs a provider in the project's first folder after checking that it is a directory at its canonical path, with `OMARCHYCODE_THREAD` and `OMARCHYCODE_ROOTS` set (`prepare_command`); none of that is ported yet.
+- A `bs` whose usage offers the structured protocol is refused, since that path is not ported. P3's own command is refused. The notice hooks, pull request checks and attachments (`OMARCHYCODE_ATTACHMENTS`, `--image`, `--file`) are not ported yet.
 - A plain provider that dies by a signal whose default action dumps core is refused after it is stopped, because `reap` does not say whether it dumped core and Rust's status text says so.
-- The runner runs a watched turn. A request without a watch, which only the account check sends, skips Format::detect and has 20 seconds; it is not ported.
+
+For every runner:
+
+- The launch options hold at most 1 MiB, 256 project folders and one argument of 128 KiB each. Folders and the profile name must be UTF-8, as Rust's strings are.
+- A program that cannot start is reported with Rust's text for 15 common errnos; any other errno stops the runner.
+- The folder check is the same comparison, made one component at a time without following links, so a folder that changes while it is checked can be judged at a different moment than Rust would.
 - The check runs the time limit's cases on test builds whose limit is 3 seconds, so it shows what a turn ends with but not that the hour itself is kept; the reference behind it did run for the hour. Grok's limit is the same code without a case of its own. Rust checks for a cancellation every 50 ms and the runner at once, which no case can observe.
 
 ## Kern gaps
@@ -127,14 +146,17 @@ For Claude:
 | No shortest round-trip binary64 formatting, which serde_json uses to write a float again | Open: Codex refuses fractional request ids |
 | A repeated nested object member is reset before the later one is decoded, as serde_json keeps only the last | Confirmed in Kern; the `duplicate_keys` script relies on it |
 | A task map keys only 32-bit integers (`map32`), so a set of byte strings such as tool ids needs its own table | Worked around in `find_slot`: an open table of 524,288 slots probed from an FNV-1a hash (`wrap_mul`, `bxor`), with every id kept whole and compared |
+| No way to resolve a path to its canonical form, which `folder::verify` compares a project folder with | Worked around in `l_folder`: each component inspected with `filemark`, which does not follow links |
+| No text for an errno, which Rust's `io::Error` shows after a failed start | Worked around in `l_strerror`: glibc's text for 15 errnos a start can report |
+| A task cannot include another file, and its globals must all come before its procedures, so a fragment with globals of its own is spliced in two parts | Worked around by `check`'s `splice`, with [launch_vars.kn](launch_vars.kn) and [launch.kn](launch.kn) |
 | Kern's compact JSON writer escapes DEL as `\u007f`, which serde_json writes as is, and keeps each number's text, which serde_json rewrites for floats | Worked around in `serde_len`, which counts the escape as one byte and refuses floats. A serde_json-compatible spelling would let other programs write JSON byte for byte |
 
 ## Next
 
 A runner that refuses a line or a limit kills the provider's process group before it exits, and `check` fails if any fake outlives its run.
 
-The runners share their process and line code by copy for now (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`, and `wait_for`, `send`, `next_line` and `settle` between Codex and Grok). A shared fragment would need procs that read globals both programs declare.
+The runners share [launch.kn](launch.kn), spliced in after its globals from [launch_vars.kn](launch_vars.kn), because a task's globals all come before its procedures. Their process and line code is still shared by copy (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`, and `wait_for`, `send`, `next_line` and `settle` between Codex and Grok) and could move into fragments the same way.
 
 1. Let a spawn spec carry empty arguments, then accept `--tools ""`, and let `reap` report a core dump; both wait for another agent's uncommitted changes to the Kern process files.
 2. Port the structured RPC providers in `src/provider/structured.rs`, which can reuse [grok.kn](grok.kn)'s frame and [serde.kn](serde.kn). Their permission requests, and Grok's, wait for the store agent's approval channel.
-3. Give the runners the request's thread, folders, profile name and delegation, so they can set the working folder and environment as `prepare_command` and `restrict_environment` do and name the profile in messages, then port `execute`'s dispatch between the runners.
+3. Port `execute`'s dispatch between the runners, which compare.py's `launch_command` now does by hand, then the inbox tag in `GIT_REFLOG_ACTION` and the attachments: `OMARCHYCODE_ATTACHMENTS`, Codex's `--image` and OpenCode's `--file` arguments, and the files listed before the prompt.

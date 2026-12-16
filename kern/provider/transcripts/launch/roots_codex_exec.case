@@ -1,0 +1,11 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "-"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b"
+ ]
+}

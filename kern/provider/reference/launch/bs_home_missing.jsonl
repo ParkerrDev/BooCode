@@ -1,0 +1,2 @@
+{"event":"error","message":"The account directory is unavailable"}
+{"args": ["--help"], "cwd": "@BASE@/a", "env": {"ANTHROPIC_API_KEY": "placeholder", "BS_LEARN": "1", "CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GIT_REFLOG_ACTION": "stale", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ATTACHMENTS": "stale", "OMARCHYCODE_THREAD": "77", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "bs", "stdin": ""}

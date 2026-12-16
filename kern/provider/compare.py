@@ -4,6 +4,7 @@ with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
 Usage: compare.py [--codex | --grok | --plain] RUNNER [NAME...]
        compare.py --limit RUNNER CODEX_RUNNER [NAME...]
+       compare.py --launch RUNNER CODEX_RUNNER GROK_RUNNER [NAME...]
        compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
@@ -12,7 +13,9 @@ every transcript runs once per seed, split into different chunks.
 Each transcript runs as a fake Claude command line under the runner, with
 the prompt and arguments from its .case file. The runner is given the
 profile's command, "claude" unless the case names another, and finds it on
-a PATH where every such name leads to fake/claude. The output must match the
+a PATH where every such name leads to fake/claude and nothing else is
+found, so no real provider can start. It runs in this folder as a watched
+turn, as the reference does. The output must match the
 reference byte for byte, except that a string longer than 4096 bytes is
 compared by its length and FNV-1a hash, as the reference stores it.
 
@@ -32,6 +35,12 @@ With --limit the turns under transcripts/limit run until the time limit
 ends them: the Codex case under CODEX_RUNNER, the others under RUNNER. The
 runners are test builds whose hour is a few seconds; the message still names
 the hour, as the reference records it after a real one.
+
+With --launch the requests under transcripts/launch run in a fresh folder
+laid out as src/provider/kern_reference/launch.rs lays it out, with only
+the environment it gives, under the runner P3 would pick for them. The
+programs are fake/launch, whose report of how each started is appended to
+the events, with the folder written as @BASE@.
 
 With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
 and must print "ok" or serde_json's message for each, as the Rust reference
@@ -61,7 +70,13 @@ BIN = tempfile.mkdtemp(prefix="kern-provider-bin.")
 atexit.register(shutil.rmtree, BIN, True)
 for command in ["claude", "agent", "opencode", "codex", "grok", "agy", "bs"]:
     os.symlink(os.path.join(here, "fake", "claude"), os.path.join(BIN, command))
-PATH = BIN + os.pathsep + os.environ.get("PATH", "")
+# The fakes' interpreter, found through env, is the only other program there.
+PYTHON = "/usr/bin/python3"
+os.symlink(PYTHON, os.path.join(BIN, "python3"))
+PATH = BIN
+# What every runner is told about the request: a watched turn in this folder.
+LAUNCH = ["--root", here, "--thread", "1", "--name", "Claude"]
+launch = False
 
 
 def fnv(data):
@@ -108,7 +123,7 @@ def run_codex(runner, name, seed, kind="codex"):
     with tempfile.TemporaryDirectory() as scratch:
         log = os.path.join(scratch, "requests")
         env = dict(os.environ, FAKE_TRANSCRIPT=script, FAKE_SEED=seed, FAKE_LOG=log)
-        cmd = [runner, here, os.path.join(here, "fake", "codex")] + case.get("args", CODEX_ARGS)
+        cmd = [runner] + LAUNCH + [os.path.join(here, "fake", "codex")] + case.get("args", CODEX_ARGS)
         if case.get("cancel") in ("before", "hung"):
             got = cancelled(cmd, prompt, env, case["cancel"])
         else:
@@ -145,6 +160,8 @@ def joined(lines):
 
 
 def run(runner, name, seed):
+    if launch:
+        return run_launch(runner, name)
     if codex:
         return run_codex(runner, name, seed)
     if grok:
@@ -174,7 +191,7 @@ def run_case(runner, name, seed, transcript, is_plain, kind=None):
             case = json.load(f)
     prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
     env = dict(os.environ, FAKE_TRANSCRIPT=transcript, FAKE_SEED=seed, PATH=PATH)
-    cmd = [runner, case.get("command", "claude")] + case.get("args", [] if is_plain else ["-p"])
+    cmd = [runner] + LAUNCH + [case.get("command", "claude")] + case.get("args", [] if is_plain else ["-p"])
     if case.get("cancel") in ("before", "hung"):
         got = cancelled(cmd, prompt, env, case["cancel"])
     else:
@@ -191,6 +208,83 @@ def run_case(runner, name, seed, transcript, is_plain, kind=None):
     out = b"\n".join(lines)
     if got.returncode != 0 or got.stderr or out != want:
         return f"{name} (seed {seed}): status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
+    return None
+
+
+ODD = "odd \"\\\t \u00e9"
+NAMES = ["claude", "codex", "grok", "opencode", "agy", "bs", "plain"]
+
+
+def layout(base, unlink):
+    """The folders, links and programs every launch case starts from."""
+    for folder in ["a/sub", "b", "c", ODD, "home", "bin", "tmp"]:
+        os.makedirs(os.path.join(base, folder))
+    os.symlink("a", os.path.join(base, "link"))
+    with open(os.path.join(base, "file"), "w") as f:
+        f.write("not a folder\n")
+    for name in NAMES:
+        os.symlink(os.path.join(here, "fake", "launch"), os.path.join(base, "bin", name))
+    os.symlink(PYTHON, os.path.join(base, "bin", "python3"))
+    for name, text, mode in [("noexec", "#!/bin/sh\n", 0o644), ("badexec", "not a program\n", 0o755)]:
+        path = os.path.join(base, "bin", name)
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, mode)
+    for name in unlink:
+        os.remove(os.path.join(base, "bin", name))
+
+
+def environment(base):
+    env = {"PATH": base + "/bin", "HOME": base, "TMPDIR": base + "/tmp"}
+    env.update(LANG="C.UTF-8", USER="tester", BS_LEARN="1", FAKE_CANARY="kept",
+               OMARCHYCODE_THREAD="77", OMARCHYCODE_ATTACHMENTS="stale", GIT_REFLOG_ACTION="stale",
+               CODEX_HOME="stale", CLAUDE_CONFIG_DIR="stale", GROK_HOME="stale",
+               OPENAI_API_KEY="placeholder", ANTHROPIC_API_KEY="placeholder", XAI_API_KEY="placeholder")
+    return env
+
+
+def launch_command(runners, case, base):
+    """The runner P3 would pick and the options that describe the request."""
+    at = lambda text: text.replace("@BASE@", base)
+    watched = case.get("watch", True)
+    command, args = case.get("command", "plain"), case.get("args", [])
+    runner = runners[0]
+    if watched and command == "codex" and args[:4] == CODEX_ARGS[:4] and args[-1:] == ["-"]:
+        runner = runners[1]
+    if watched and command == "grok" and args[:2] == ["--prompt-file", "/dev/stdin"]:
+        runner = runners[2]
+    cmd = [runner]
+    for root in case.get("roots", []):
+        cmd += ["--root", at(root)]
+    if watched:
+        cmd += ["--thread", "1"]
+    if case.get("delegated"):
+        cmd.append("--delegated")
+    if "home" in case:
+        cmd += ["--home", at(case["home"])]
+    cmd += ["--name", case.get("name", "Tester")]
+    return cmd + [command] + args
+
+
+def run_launch(runners, name):
+    with open(os.path.join(here, "transcripts", "launch", name + ".case"), encoding="utf-8") as f:
+        case = json.load(f)
+    prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
+    with tempfile.TemporaryDirectory() as scratch:
+        base = os.path.realpath(scratch)
+        layout(base, case.get("unlink", []))
+        got = subprocess.run(launch_command(runners, case, base), input=prompt, env=environment(base),
+                             capture_output=True, timeout=300)
+        report = os.path.join(base, "report.jsonl")
+        lines = joined(got.stdout.split(b"\n"))[:-1]
+        if os.path.exists(report):
+            with open(report, "rb") as f:
+                lines += f.read().split(b"\n")[:-1]
+        out = b"\n".join(lines + [b""]).replace(base.encode(), b"@BASE@")
+    with open(os.path.join(here, "reference", "launch", name + ".jsonl"), "rb") as f:
+        want = f.read()
+    if got.returncode != 0 or got.stderr or out != want:
+        return f"{name}: status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
     return None
 
 
@@ -260,7 +354,7 @@ def serde(checker):
 
 
 def main():
-    global codex, grok, plain, limit
+    global codex, grok, plain, limit, launch
     argv = sys.argv[1:]
     if argv and argv[0] == "--serde":
         serde(argv[1])
@@ -276,6 +370,9 @@ def main():
     if argv and argv[0] == "--limit":
         limit = True
         argv = [(argv[1], argv[2])] + argv[3:]
+    if argv and argv[0] == "--launch":
+        launch = True
+        argv = [(argv[1], argv[2], argv[3])] + argv[4:]
     runner = argv[0]
     folder = os.path.join(here, "transcripts", "codex" if codex else "grok" if grok else "")
     extension = ".jsonl"
@@ -283,14 +380,16 @@ def main():
         folder, extension = os.path.join(here, "transcripts", "plain"), ".out"
     if limit:
         folder, extension = os.path.join(here, "transcripts", "limit"), ".case"
+    if launch:
+        folder, extension = os.path.join(here, "transcripts", "launch"), ".case"
     names = argv[1:] or sorted(n[:-len(extension)] for n in os.listdir(folder) if n.endswith(extension))
-    seeds = os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
+    seeds = ["-"] if launch else os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
     jobs = [(n, s) for s in seeds for n in names]
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "transcripts"
+    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "requests" if launch else "transcripts"
     print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)

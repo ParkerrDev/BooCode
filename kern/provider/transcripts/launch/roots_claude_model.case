@@ -1,0 +1,12 @@
+{
+ "command": "claude",
+ "args": [
+  "-p",
+  "--model",
+  "m"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b"
+ ]
+}

@@ -6,19 +6,24 @@
 # `ended` and `refused` for every other command line, with the brainshell
 # decoder in src/provider/brainshell.rs for the legacy `bs`. Usage:
 #
-#   claude PROGRAM ARGS... < PROMPT
+#   claude [OPTIONS] PROGRAM ARGS... < PROMPT
 #
+# OPTIONS describe the request, as launch.kn reads them: its project
+# folders, watched thread, delegation, account folder and profile name.
 # PROGRAM is the provider profile's command, found on PATH as P3 finds it,
-# and ARGS are its arguments. "claude -p" with up to three of "--model M"
-# and "--effort E" runs with the stream-json flags, "opencode run" with up
-# to three of "--model M" runs with "--format json", and each line becomes
-# thread events. "bs" whose usage lacks the structured protocol takes the
-# prompt as a "Task: " argument and its output is decoded into text and
-# tools. Any other command line streams its output as text. The program starts in a new process group and gets the prompt on
+# and ARGS are its arguments. For a watched turn, "claude -p" with up to
+# three of "--model M" and "--effort E" runs with the stream-json flags,
+# "opencode run" with up to three of "--model M" runs with "--format json",
+# and each line becomes thread events. "bs" whose usage lacks the
+# structured protocol takes the prompt as a "Task: " argument and its
+# output is decoded into text and tools. Any other command line streams
+# its output as text. The program starts in the first folder with the
+# environment P3 gives it, in a new process group, and gets the prompt on
 # its input while both output streams are read. Every event is written to
 # standard output as one JSON object per line, ending with the reply or the
-# error that P3 would show. Append text/props/white_space.kn from the Kern
-# tree and pow10.kn before this file.
+# error that P3 would show. Put text/props/white_space.kn from the Kern
+# tree and pow10.kn before this file, and splice launch_vars.kn and
+# launch.kn in place of their markers.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -60,14 +65,14 @@ layout Out {
 task {
   # The prompt, the spawn spec and one argument at a time.
   buf prompt[16777216];
-  buf spec[4194304];
+  buf spec[23068672];
   buf abuf[131072];
   # The legacy brainshell: the line held back, the answer, the patterns
   # its lines are matched against, and what `bs --help` prints.
   buf bpend[2097152];
   buf bans[2097152];
   buf pat[64];
-  buf hspec[64];
+  buf hspec[16777280];
   buf helptext[1048577];
   words hids[4];
   # Unread standard output: at most the 32 MiB plus one byte P3 reads.
@@ -163,6 +168,14 @@ task {
   var task_fault;
   var hpid;
   var hused;
+  # The command for the account folder's variable: 1 codex, 2 claude, 0
+  # any other; 1 when it gets an --add-dir for each further folder.
+  var ckind;
+  var adds;
+
+  # launch_vars.kn
+
+  # launch.kn
 
   # Kill the provider's whole process group, as execute does after a fault.
   proc halt() {
@@ -1557,7 +1570,10 @@ task {
   # Write, read and drain until every stream is closed or a fault.
   proc run() {
     try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
-    let deadline = t0 + 3600000000000;
+    # execute gives a watched turn an hour and any other request 20 seconds.
+    var limit = 3600000000000;
+    if l_thread == 0 { limit = 20000000000; }
+    let deadline = t0 + limit;
     if plen == 0 { shut(0); }
     while fds[0] >= 0 || fds[1] >= 0 || fds[2] >= 0 {
       try let now = monotonic() else { quit(); fail("no monotonic clock"); }
@@ -1784,7 +1800,8 @@ task {
       m = lossy(m, 400);
       m = put(otext, m, ". Allow it in this provider's arguments, then send again.");
     }
-    if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
+    if fault == 13 && l_thread == 1 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
+    if fault == 13 && l_thread == 0 { m = put(otext, e, "Agent exceeded 20 seconds"); }
     if fault == 14 {
       m = put(otext, e, "Could not write the prompt (os error ");
       m = putnum(otext, m, fault_a);
@@ -1802,10 +1819,9 @@ task {
     if fault == 25 { m = put(otext, e, "RPC timed out"); }
     if fault == 26 { m = put(otext, e, "RPC response exceeds one MiB"); }
     if fault == 27 { m = put(otext, e, "RPC process failed"); }
-    if fault == 15 {
-      m = put(otext, e, "Could not launch the provider (os error ");
-      m = putnum(otext, m, fault_a);
-      m = put(otext, m, ")");
+    if fault == 28 {
+      copybytes(otext, e, l_msg, 0, l_msg_n);
+      m = e + l_msg_n;
     }
     outrec[0].event.start = 0;
     outrec[0].event.length = e;
@@ -1845,7 +1861,7 @@ task {
   # Antigravity without a print flag takes the prompt as one "--print="
   # argument, shorter than 120,000 bytes, and nothing on standard input.
   proc print_arg() {
-    if plen >= 120000 { fault = 23; return 0; }
+    if plen >= 120000 { task_fault = 23; return 0; }
     if findbyte(prompt, 0, plen, 0) < plen { quit(); fail("a prompt with a NUL byte cannot be an argument"); }
     let at = put(spec, slen, "--print=");
     copybytes(spec, at, prompt, 0, plen);
@@ -1868,48 +1884,79 @@ task {
     return 0;
   }
 
-  # Format::detect: "claude -p", or "opencode run", then up to three pairs
-  # of --model, --effort (Claude) or --tools with an empty value (Claude),
-  # and nothing else. Anything else is plain text. Copy the program and the
-  # arguments into the spawn spec, with the stream-json flags for Claude,
-  # and keep the value after the first --model.
-  proc command() {
+  # The command's kind, as configure_home and command compare it, for the
+  # program's name in abuf.
+  proc kinds(n) {
+    if is(abuf, n, "codex") { ckind = 1; }
+    if is(abuf, n, "claude") { ckind = 2; }
+    if ckind > 0 || is(abuf, n, "agy") { adds = 1; }
+    return 0;
+  }
+
+  # command: "--add-dir FOLDER" for each folder after the first, at `at` in
+  # the spec, for Codex, Claude Code and Antigravity.
+  proc add_dirs(at) {
+    var e = at;
+    var k = 1;
+    while adds == 1 && k < l_roots {
+      e = put(spec, e, "--add-dir");
+      spec[e] = 0;
+      copybytes(spec, e + 1, l_opts, l_root_at[k], l_root_n[k]);
+      e = e + 1 + l_root_n[k];
+      spec[e] = 0;
+      e = e + 1;
+      k = k + 1;
+    }
+    return e;
+  }
+
+  # Format::detect: for a watched turn, "claude -p", or "opencode run",
+  # then up to three pairs of --model, --effort (Claude) or --tools with an
+  # empty value (Claude), and nothing else. Anything else is plain text.
+  # Copy the program and the arguments from argument `first` on into the
+  # spawn spec, with the stream-json flags for Claude and the further
+  # folders, and keep the value after the first --model.
+  proc command(first) {
     let argn = argc();
     var at = 0;
-    var i = 1;
+    var i = first;
     var model_next = 0;
     var shape = 0;
     var agy = 0;
     var printed = 0;
     while i < argn {
+      let j = i - first + 1;
       try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
       if n == 0 { quit(); fail("empty arguments cannot be passed to spawn yet"); }
-      if i == 1 { shape = program(n); }
-      if i == 1 && is(abuf, n, "agy") { agy = 1; }
-      if i >= 2 && (is(abuf, n, "-p") || is(abuf, n, "--print") || is(abuf, n, "--prompt")) { printed = 1; }
-      if i >= 2 && is_print_value(n) == 1 { printed = 1; }
-      if i == 2 && shape == 1 && !is(abuf, n, "-p") { shape = 0; }
-      if i == 2 && shape == 2 && !is(abuf, n, "run") { shape = 0; }
-      if i > 2 && i % 2 == 1 && i < 9 {
+      if at + n + 1 > 4194304 { quit(); fail("the command line exceeds 4 MiB"); }
+      if j == 1 { shape = program(n); }
+      if j == 1 { kinds(n); }
+      if j == 1 && is(abuf, n, "agy") { agy = 1; }
+      if j >= 2 && (is(abuf, n, "-p") || is(abuf, n, "--print") || is(abuf, n, "--prompt")) { printed = 1; }
+      if j >= 2 && is_print_value(n) == 1 { printed = 1; }
+      if j == 2 && shape == 1 && !is(abuf, n, "-p") { shape = 0; }
+      if j == 2 && shape == 2 && !is(abuf, n, "run") { shape = 0; }
+      if j > 2 && j % 2 == 1 && j < 9 {
         if !is(abuf, n, "--model") && (shape != 1 || !is(abuf, n, "--effort")) { shape = 0; }
       }
-      if i >= 9 { shape = 0; }
-      if i >= 2 && model_next == 1 {
+      if j >= 9 { shape = 0; }
+      if j >= 2 && model_next == 1 {
         copybytes(model, 0, abuf, 0, n);
         mlen = n;
         model_next = 2;
       }
-      if i >= 2 && model_next == 0 && is(abuf, n, "--model") { model_next = 1; }
+      if j >= 2 && model_next == 0 && is(abuf, n, "--model") { model_next = 1; }
       copybytes(spec, at, abuf, 0, n);
       spec[at + n] = 0;
       at = at + n + 1;
       i = i + 1;
     }
-    if argn < 3 || argn % 2 == 0 { shape = 0; }
+    let count = argn - first + 1;
+    if count < 3 || count % 2 == 0 || l_thread == 0 { shape = 0; }
     format = shape;
     if shape == 0 {
       plain = 1;
-      slen = at;
+      slen = add_dirs(at);
       if agy == 1 && printed == 0 { return print_arg(); }
       if bs == 1 { return task_arg(); }
       return 0;
@@ -1930,7 +1977,7 @@ task {
     spec[at] = 0;
     at = put(spec, at + 1, "--include-partial-messages");
     spec[at] = 0;
-    slen = at + 1;
+    slen = add_dirs(at + 1);
     return 0;
   }
 
@@ -2078,14 +2125,21 @@ task {
   # input closed and its errors discarded, must come within 12 seconds. A
   # usage naming both `bs protocol` and `bs rpc` means the structured path.
   proc probe() {
+    if l_verify(1) != 0 {
+      fault = 28;
+      return 28;
+    }
     var at = put(hspec, 0, "bs");
     hspec[at] = 0;
     at = put(hspec, at + 1, "--help");
     hspec[at] = 0;
+    l_edits(0, 0);
+    copybytes(hspec, at + 1, l_env, 0, l_env_n);
     try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
-    try let p = spawn(hspec, at + 1, 16, hids) else {
-      if errno() == 2 { quit(); fail("bs is not installed, and P3 names the provider profile in that message, which this runner is not given"); }
-      quit(); fail("bs --help could not be started");
+    try let p = spawn(hspec, at + 1 + l_env_n, 16 + l_mode, hids) else {
+      fault = 28;
+      if errno() == 2 { return l_message(5, 0); }
+      return l_message(6, errno());
     }
     hpid = p;
     try close(hids[1]) else { quit(); fail("could not close the input of bs --help"); }
@@ -2098,16 +2152,35 @@ task {
     return 0;
   }
 
+  # The folders, the account folder, then a prompt too long for its
+  # argument, in the order command and configure_home check them: 0 when
+  # the program can start.
+  proc launchable() {
+    if l_verify(l_roots) != 0 {
+      fault = 28;
+      return 28;
+    }
+    if l_home_ok() == 0 {
+      fault = 28;
+      return l_message(3, 0);
+    }
+    fault = task_fault;
+    return fault;
+  }
+
   proc main() {
-    if argc() < 2 { quit(); fail("usage: claude PROGRAM [ARGS...] < PROMPT"); }
+    let first = l_options();
+    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--] PROGRAM [ARGS...] < PROMPT"); }
     mlen = -1;
-    var got = read(0, prompt, 0, len(prompt));
+    plen = l_prefix();
+    copybytes(prompt, 0, l_json, 0, plen);
+    var got = read(0, prompt, plen, len(prompt) - plen);
     while got > 0 {
       plen = plen + got;
       if plen == len(prompt) { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, prompt, plen, len(prompt) - plen);
     }
-    command();
+    command(first);
     fds[0] = -1;
     fds[1] = -1;
     fds[2] = -1;
@@ -2117,20 +2190,20 @@ task {
       emit_error();
       return 0;
     }
-    if bs == 1 {
-      if probe() != 0 {
-        emit_error();
-        return 0;
-      }
-      fault = task_fault;
-    }
-    if fault != 0 {
+    if bs == 1 && probe() != 0 {
       emit_error();
       return 0;
     }
-    try let p = spawn(spec, slen, 128, ids) else {
-      fault = 15;
-      fault_a = errno();
+    if launchable() != 0 {
+      emit_error();
+      return 0;
+    }
+    l_edits(1, ckind);
+    if slen + l_env_n > len(spec) { quit(); fail("the command line and its environment exceed 22 MiB"); }
+    copybytes(spec, slen, l_env, 0, l_env_n);
+    try let p = spawn(spec, slen + l_env_n, 128 + l_mode, ids) else {
+      fault = 28;
+      fault_a = l_message(4, errno());
       emit_error();
       return 0;
     }

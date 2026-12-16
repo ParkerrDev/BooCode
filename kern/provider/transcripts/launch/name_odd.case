@@ -1,0 +1,8 @@
+{
+ "command": "nosuch",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "name": "Café \"x\"\t\\"
+}

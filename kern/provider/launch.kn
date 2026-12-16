@@ -1,0 +1,391 @@
+  # ---- How P3 starts a provider ----
+  #
+  # Spliced into a task after its globals and those of launch_vars.kn, and
+  # after serde.kn when the task uses it. It ports `prepare_command`,
+  # `restrict_environment` and `configure_home` in src/provider.rs, the
+  # `--add-dir` arguments and folder list in `command`, `folder::verify` in
+  # src/folder.rs, and the messages `execute` and `structured::available`
+  # give when a program cannot start. A runner reads its launch options
+  # with l_options, before the program and its arguments:
+  #
+  #   --root DIR    a project folder; the first is where the program runs
+  #   --thread ID   the watched thread; without it the request is unwatched
+  #   --delegated   start from the environment's whitelist alone
+  #   --home DIR    the profile's account folder
+  #   --name NAME   the profile's name, for messages
+  #   --            the end of the options
+  #
+  # Roots and the name must be UTF-8, as Rust's strings are.
+
+  # The value of the option at i, copied to l_opts. Its start is returned
+  # and its length left in l_msg_n.
+  proc l_value(i, argn) {
+    if i >= argn { fail("a launch option needs a value"); }
+    try let n = arg(i, l_arg) else { fail("an argument exceeds 128 KiB"); }
+    if l_used + n > len(l_opts) { fail("the launch options exceed 1 MiB"); }
+    copybytes(l_opts, l_used, l_arg, 0, n);
+    let at = l_used;
+    l_used = l_used + n;
+    l_msg_n = n;
+    return at;
+  }
+
+  # 1 when the n bytes at `at` in l_opts are UTF-8.
+  proc l_utf8(at, n) {
+    if utf8(l_opts, at, n) == at + n { return 1; }
+    return 0;
+  }
+
+  # The thread id, written back as Rust writes an i64, must be as given.
+  proc l_thread_value(at, n) {
+    try let id = parse64(l_opts, at, n) else { fail("--thread needs a decimal thread id"); }
+    let m = putnum(l_word, 0, id);
+    if m != n || cmpbytes(l_word, 0, l_opts, at, n) != 0 { fail("--thread needs a decimal thread id"); }
+    l_thread = 1;
+    l_thread_at = at;
+    l_thread_n = n;
+    return 0;
+  }
+
+  # One option with a value, named by the argument in l_arg: 1 root,
+  # 2 thread, 3 home, 4 name.
+  proc l_option(which, i, argn) {
+    let at = l_value(i + 1, argn);
+    let n = l_msg_n;
+    if which == 1 {
+      if l_roots == 256 { fail("at most 256 project folders"); }
+      if l_utf8(at, n) == 0 { fail("a project folder must be UTF-8"); }
+      l_root_at[l_roots] = at;
+      l_root_n[l_roots] = n;
+      l_roots = l_roots + 1;
+    }
+    if which == 2 { l_thread_value(at, n); }
+    if which == 3 {
+      l_home_at = at;
+      l_home_n = n;
+    }
+    if which == 4 {
+      if l_utf8(at, n) == 0 { fail("the profile name must be UTF-8"); }
+      l_name_at = at;
+      l_name_n = n;
+    }
+    return 0;
+  }
+
+  # Read the launch options. The index of the program's argument is
+  # returned; every option before it starts with two dashes.
+  proc l_options() {
+    let argn = argc();
+    var i = 1;
+    while i < argn {
+      try let n = arg(i, l_arg) else { fail("an argument exceeds 128 KiB"); }
+      if n < 2 || l_arg[0] != 45 || l_arg[1] != 45 { return i; }
+      if n == 2 { return i + 1; }
+      var which = 0;
+      if is(l_arg, n, "--root") { which = 1; }
+      if is(l_arg, n, "--thread") { which = 2; }
+      if is(l_arg, n, "--home") { which = 3; }
+      if is(l_arg, n, "--name") { which = 4; }
+      if is(l_arg, n, "--delegated") { which = 5; }
+      if which == 0 { fail("an unknown launch option"); }
+      if which == 5 {
+        l_delegated = 1;
+        i = i + 1;
+      }
+      if which < 5 {
+        l_option(which, i, argn);
+        i = i + 2;
+      }
+    }
+    return i;
+  }
+
+  # folder::verify: 1 when root k is a directory at its canonical path,
+  # which is how Rust compares the two: an absolute path whose components,
+  # apart from empty and "." ones, are directories and never links or "..".
+  proc l_folder(k) {
+    let at = l_root_at[k];
+    let n = l_root_n[k];
+    if n == 0 || l_opts[at] != 47 { return 0; }
+    var i = 0;
+    var p = 0;
+    while i < n {
+      if l_opts[at + i] == 47 {
+        i = i + 1;
+      } else {
+        let e = findbyte(l_opts, at + i, n - i, 47) - at;
+        let c = e - i;
+        if c == 2 && l_opts[at + i] == 46 && l_opts[at + i + 1] == 46 { return 0; }
+        if c != 1 || l_opts[at + i] != 46 {
+          if p + 1 + c > len(l_path) { return 0; }
+          l_path[p] = 47;
+          copybytes(l_path, p + 1, l_opts, at + i, c);
+          p = p + 1 + c;
+          try filemark(l_path, p, l_info) else { return 0; }
+          if bit(l_info[0], 61440) != 16384 { return 0; }
+        }
+        i = e;
+      }
+    }
+    return 1;
+  }
+
+  # configure_home: 1 when there is no account folder or it is a
+  # directory, links followed.
+  proc l_home_ok() {
+    if l_home_n == 0 { return 1; }
+    if l_home_n > len(l_path) { return 0; }
+    copybytes(l_path, 0, l_opts, l_home_at, l_home_n);
+    try diskmeta(l_path, l_home_n, 1, l_info) else { return 0; }
+    if bit(l_info[0], 61440) != 16384 { return 0; }
+    return 1;
+  }
+
+  # glibc's text for an errno, as Rust's io::Error shows it, appended to
+  # l_msg at m. An errno without a known text stops the runner.
+  proc l_strerror(m, code) {
+    var e = m;
+    if code == 1 { e = put(l_msg, m, "Operation not permitted"); }
+    if code == 2 { e = put(l_msg, m, "No such file or directory"); }
+    if code == 5 { e = put(l_msg, m, "Input/output error"); }
+    if code == 7 { e = put(l_msg, m, "Argument list too long"); }
+    if code == 8 { e = put(l_msg, m, "Exec format error"); }
+    if code == 11 { e = put(l_msg, m, "Resource temporarily unavailable"); }
+    if code == 12 { e = put(l_msg, m, "Cannot allocate memory"); }
+    if code == 13 { e = put(l_msg, m, "Permission denied"); }
+    if code == 20 { e = put(l_msg, m, "Not a directory"); }
+    if code == 21 { e = put(l_msg, m, "Is a directory"); }
+    if code == 23 { e = put(l_msg, m, "Too many open files in system"); }
+    if code == 24 { e = put(l_msg, m, "Too many open files"); }
+    if code == 26 { e = put(l_msg, m, "Text file busy"); }
+    if code == 36 { e = put(l_msg, m, "File name too long"); }
+    if code == 40 { e = put(l_msg, m, "Too many levels of symbolic links"); }
+    if e == m { fail("the program could not start, with an errno whose text is not known"); }
+    e = put(l_msg, e, " (os error ");
+    e = putnum(l_msg, e, code);
+    return put(l_msg, e, ")");
+  }
+
+  # The profile name at m in l_msg.
+  proc l_name(m) {
+    copybytes(l_msg, m, l_opts, l_name_at, l_name_n);
+    return m + l_name_n;
+  }
+
+  # The message of a launch fault, in l_msg[0..l_msg_n]: 1 a folder (root
+  # `err`), 2 no folder, 3 the account folder, 4 a program that could not
+  # start (errno `err`), 5 a missing bs, 6 a bs --help that could not start.
+  proc l_message(code, err) {
+    var m = 0;
+    if code == 1 {
+      m = put(l_msg, 0, "Folder unavailable or moved: ");
+      copybytes(l_msg, m, l_opts, l_root_at[err], l_root_n[err]);
+      m = m + l_root_n[err];
+    }
+    if code == 2 { m = put(l_msg, 0, "Provider pipe unavailable"); }
+    if code == 3 { m = put(l_msg, 0, "The account directory is unavailable"); }
+    if code == 4 {
+      m = put(l_msg, l_name(put(l_msg, 0, "Could not launch ")), " in this project: ");
+      m = l_strerror(m, err);
+    }
+    if code == 5 {
+      m = put(l_msg, l_name(0), " needs the bs command from pBrainShell, which is not installed. Install pBrainShell or choose another provider.");
+    }
+    if code == 6 { m = l_strerror(0, err); }
+    l_msg_n = m;
+    return code;
+  }
+
+  # Check the folders as prepare_command does, the first `count` of them:
+  # 0, or the launch fault with its message.
+  proc l_verify(count) {
+    var k = 0;
+    while k < count && k < l_roots {
+      if l_folder(k) == 0 { return l_message(1, k); }
+      k = k + 1;
+    }
+    if l_roots == 0 { return l_message(2, 0); }
+    return 0;
+  }
+
+  # serde_json's spelling of root k as a JSON string, appended to l_json:
+  # quotes, backslashes and control characters escaped, lowercase hex.
+  proc l_quote(k) {
+    let at = l_root_at[k];
+    var j = l_json_n;
+    l_json[j] = 34;
+    j = j + 1;
+    var i = 0;
+    while i < l_root_n[k] {
+      let b = l_opts[at + i];
+      var c = 0;
+      if b == 34 || b == 92 { c = b; }
+      if b == 8 { c = 98; }
+      if b == 9 { c = 116; }
+      if b == 10 { c = 110; }
+      if b == 12 { c = 102; }
+      if b == 13 { c = 114; }
+      if c != 0 {
+        l_json[j] = 92;
+        l_json[j + 1] = c;
+        j = j + 2;
+      }
+      if c == 0 && b < 32 {
+        j = put(l_json, j, "\u00");
+        l_json[j] = 48 + b / 16;
+        l_json[j + 1] = 48 + b % 16;
+        if b % 16 >= 10 { l_json[j + 1] = 87 + b % 16; }
+        j = j + 2;
+      }
+      if c == 0 && b >= 32 {
+        l_json[j] = b;
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+    l_json[j] = 34;
+    l_json_n = j + 1;
+    return 0;
+  }
+
+  # serde_json::to_string of the roots, in l_json[0..l_json_n].
+  proc l_list() {
+    l_json[0] = 91;
+    l_json_n = 1;
+    var k = 0;
+    while k < l_roots {
+      if k > 0 {
+        l_json[l_json_n] = 44;
+        l_json_n = l_json_n + 1;
+      }
+      l_quote(k);
+      k = k + 1;
+    }
+    l_json[l_json_n] = 93;
+    l_json_n = l_json_n + 1;
+    return l_json_n;
+  }
+
+  # One of the 20 variables a delegated run keeps, named in l_word.
+  proc l_key(i) {
+    if i == 0 { return put(l_word, 0, "PATH"); }
+    if i == 1 { return put(l_word, 0, "HOME"); }
+    if i == 2 { return put(l_word, 0, "USER"); }
+    if i == 3 { return put(l_word, 0, "LOGNAME"); }
+    if i == 4 { return put(l_word, 0, "LANG"); }
+    if i == 5 { return put(l_word, 0, "LC_ALL"); }
+    if i == 6 { return put(l_word, 0, "TERM"); }
+    if i == 7 { return put(l_word, 0, "TMPDIR"); }
+    if i == 8 { return put(l_word, 0, "XDG_RUNTIME_DIR"); }
+    if i == 9 { return put(l_word, 0, "XDG_STATE_HOME"); }
+    if i == 10 { return put(l_word, 0, "XDG_DATA_HOME"); }
+    if i == 11 { return put(l_word, 0, "XDG_CONFIG_HOME"); }
+    if i == 12 { return put(l_word, 0, "XDG_CACHE_HOME"); }
+    if i == 13 { return put(l_word, 0, "TASTO_HOME"); }
+    if i == 14 { return put(l_word, 0, "PBRAINCODE_HOME"); }
+    if i == 15 { return put(l_word, 0, "OMARCHYCODE_HOME"); }
+    if i == 16 { return put(l_word, 0, "PBRAIN_RECORD"); }
+    if i == 17 { return put(l_word, 0, "PBRAIN_LEARN"); }
+    if i == 18 { return put(l_word, 0, "BS_LEARN"); }
+    return put(l_word, 0, "BS_RECORD");
+  }
+
+  # The value of the variable named by l_word[0..n] in l_val, or -1 when
+  # it is unset.
+  proc l_getenv(n) {
+    try let v = getenv(l_word, n, l_val) else {
+      if errno() == 2 { return -1; }
+      fail("an environment variable exceeds 128 KiB");
+    }
+    return v;
+  }
+
+  # The edit KEY=VALUE for l_word[0..n] and l_val[0..v].
+  proc l_keep(n, v) {
+    copybytes(l_env, l_env_n, l_word, 0, n);
+    l_env[l_env_n + n] = 61;
+    copybytes(l_env, l_env_n + n + 1, l_val, 0, v);
+    l_env[l_env_n + n + 1 + v] = 0;
+    l_env_n = l_env_n + n + v + 2;
+    return 0;
+  }
+
+  # A field ending at e in l_env.
+  proc l_end(e) {
+    l_env[e] = 0;
+    l_env_n = e + 1;
+    return 0;
+  }
+
+  # configure_home: the API keys removed and the account folder set, under
+  # CODEX_HOME for cmd 1 (codex), CLAUDE_CONFIG_DIR for 2 (claude) and
+  # GROK_HOME for any other.
+  proc l_account(cmd) {
+    l_end(put(l_env, l_env_n, "OPENAI_API_KEY"));
+    l_end(put(l_env, l_env_n, "ANTHROPIC_API_KEY"));
+    l_end(put(l_env, l_env_n, "ANTHROPIC_AUTH_TOKEN"));
+    l_end(put(l_env, l_env_n, "CLAUDE_CODE_OAUTH_TOKEN"));
+    l_end(put(l_env, l_env_n, "XAI_API_KEY"));
+    l_end(put(l_env, l_env_n, "CODEX_API_KEY"));
+    var e = put(l_env, l_env_n, "GROK_HOME=");
+    if cmd == 1 { e = put(l_env, l_env_n, "CODEX_HOME="); }
+    if cmd == 2 { e = put(l_env, l_env_n, "CLAUDE_CONFIG_DIR="); }
+    copybytes(l_env, e, l_opts, l_home_at, l_home_n);
+    return l_end(e + l_home_n);
+  }
+
+  # The variables prepare_command sets and removes.
+  proc l_variables(cmd) {
+    if l_thread == 1 {
+      let t = put(l_env, l_env_n, "OMARCHYCODE_THREAD=");
+      copybytes(l_env, t, l_opts, l_thread_at, l_thread_n);
+      l_end(t + l_thread_n);
+    }
+    if l_thread == 0 { l_end(put(l_env, l_env_n, "OMARCHYCODE_THREAD")); }
+    let e = put(l_env, l_env_n, "OMARCHYCODE_ROOTS=");
+    copybytes(l_env, e, l_json, 0, l_list());
+    l_end(e + l_json_n);
+    l_end(put(l_env, l_env_n, "OMARCHYCODE_ATTACHMENTS"));
+    if l_home_n > 0 { l_account(cmd); }
+    return 0;
+  }
+
+  # The groups that end a spawn spec, in l_env[0..l_env_n]: the environment
+  # edits, then the first folder, with l_mode holding the bit for an empty
+  # environment. With full 0 the edits are only a delegated run's
+  # whitelist, as for `bs --help`. cmd is as for l_account. Call it after
+  # l_verify passes.
+  proc l_edits(full, cmd) {
+    l_env[0] = 0;
+    l_env_n = 1;
+    l_mode = 0;
+    if l_delegated == 1 {
+      l_mode = 64;
+      var i = 0;
+      while i < 20 {
+        let n = l_key(i);
+        let v = l_getenv(n);
+        if v >= 0 { l_keep(n, v); }
+        i = i + 1;
+      }
+    }
+    if full == 1 { l_variables(cmd); }
+    l_env[l_env_n] = 0;
+    copybytes(l_env, l_env_n + 1, l_opts, l_root_at[0], l_root_n[0]);
+    return l_end(l_env_n + 1 + l_root_n[0]);
+  }
+
+  # The prompt's prefix for several folders, "Project folders: LIST" and a
+  # blank line, in l_json[0..l_json_n]; nothing for one folder.
+  proc l_prefix() {
+    l_json_n = 0;
+    if l_roots < 2 { return 0; }
+    let n = l_list();
+    copybytes(l_env, 0, l_json, 0, n);
+    let e = put(l_json, 0, "Project folders: ");
+    copybytes(l_json, e, l_env, 0, n);
+    l_json[e + n] = 10;
+    l_json[e + n + 1] = 10;
+    l_json_n = e + n + 2;
+    return l_json_n;
+  }

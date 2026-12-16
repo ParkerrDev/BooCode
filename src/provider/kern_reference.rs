@@ -13,7 +13,10 @@
 //! `reference/serde.jsonl` holds what P3 reports for each text
 //! in `serde/inputs.jsonl` when a Codex event line holds it. The turns under
 //! `transcripts/limit` run until `execute`'s hour limit ends them, so their
-//! test runs only when asked.
+//! test runs only when asked. The cases under `transcripts/launch` check how
+//! `execute` starts a command line, in the `launch` module.
+mod launch;
+
 use super::{arguments, codex, communicate, execute, grok, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
 use serde_json::Value;

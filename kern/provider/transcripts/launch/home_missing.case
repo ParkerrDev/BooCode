@@ -1,0 +1,10 @@
+{
+ "command": "plain",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "home": "@BASE@/nohome"
+}
