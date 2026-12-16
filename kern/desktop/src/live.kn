@@ -437,6 +437,7 @@
       let key = load32(packet, 0);
       if key == 18 { reveal_caret(); }
       if key == 27 { project_action(); }
+      if key == 113 { project_fields(); }
       if key == 28 {
         if load32(packet, 4) == 2 {
           export_heights();
@@ -469,7 +470,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 113 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

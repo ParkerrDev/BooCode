@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -139,6 +140,31 @@ def create(root):
     with connect(scene) as reopened:
         assert any(n.text == "Research 雪" for n in reopened.tree)
         assert editors(reopened) == ["", "", ""]
+
+
+def snapshots(root):
+    scene = fixture(root, "snapshot")
+    with connect(scene) as main:
+        refuse("Expected the local project form", fields, main)
+        dialog = target(scene, main)
+        with closing(dialog.page()) as page:
+            w = page.window
+            assert fields(w) == bytes(8)
+            name = "雪"*42 + "é"
+            paths = "/雪\n" + "a"*131067
+            w.send(14, value=name)
+            w.send(29, 2)
+            w.send(14, value=paths)
+            w.send(0, 1)
+            selection = w.active, w.anchor, w.focus
+            expected = struct.pack("<II", 128, 131072) + name.encode() + paths.encode()
+            assert fields(w) == fields(w) == expected
+            assert (w.active, w.anchor, w.focus) == selection
+            w.send(11, 2, value="z")
+            assert fields(w) == struct.pack("<II", 128, 0) + name.encode()
+            w.send(11, 3, value="z")
+            assert fields(w) == expected
+    print("projects: exact field packets, both byte limits, selection, undo and redo")
 
 
 def refusals(root):
@@ -321,6 +347,9 @@ def first_workspace(root):
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         root = Path(directory)
+        snapshots(root)
+        if sys.argv[1:] == ["--fields"]:
+            sys.exit(0)
         create(root)
         refusals(root)
         incompatible_workspace(root)

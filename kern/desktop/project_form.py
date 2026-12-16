@@ -17,13 +17,11 @@ def check_format(scene):
 
 
 def fields(window):
-    if window.tree[0].key != "new-project":
-        raise ValueError("Expected the local project form.")
-    values = {node.key: node.text.encode() for node in window.tree if node.role == 5}
-    name, paths = values["pane-1/prompt"], values["pane-2/prompt"]
-    if len(name) > 128 or len(paths) > 131072:
-        raise ValueError("Use up to 128 bytes for the name and 128 KiB for folders.")
-    return struct.pack("<II", len(name), len(paths)) + name + paths
+    window.request(113, 0, 0, 0, "")
+    status, data = window.read_record(8 + 128 + 131072)
+    if status != "ok":
+        raise ValueError(status)
+    return data
 
 
 def failure(task):

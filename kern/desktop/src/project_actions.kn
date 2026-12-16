@@ -1,3 +1,26 @@
+  # Serialize the two editor cells in the project writer's input format.
+  # Reading a form must not change focus, selection or either undo stack.
+  proc project_fields() {
+    if workspace_key(0,put(name,0,"new-project")) == 0 {
+      return workspace_reply(put(out,0,"Expected the local project form. 0"));
+    }
+    let title = draft_cell(0);
+    let paths = draft_cell(1);
+    let a = cb[title];
+    let b = cb[paths];
+    if a > 128 || b > 131072 {
+      return workspace_reply(put(out,0,"Use up to 128 bytes for the name and 128 KiB for folders. 0"));
+    }
+    let end = putnum(out,put(out,0,"ok "),8+a+b);
+    out[end] = 10;
+    store32(out,end+1,a);
+    store32(out,end+5,b);
+    copybytes(out,end+9,ar,ca[title],a);
+    copybytes(out,end+9+a,ar,ca[paths],b);
+    op = end+9+a+b;
+    return flush();
+  }
+
   proc project_action() {
     let key = load32(packet, 4);
     if (key == 79 || key == 0) && workspace_key(0, put(name, 0, "workspace")) == 1 &&

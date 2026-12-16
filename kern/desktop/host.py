@@ -307,14 +307,17 @@ class Window:
 
     def record(self, row=0):
         self.request(33, row, 0, 0, "")
+        version_size = 0 if row == 0 or row >= 18 or self.tree[0].key == "sent" else 32
+        maximum = 1048576 if row >= 19 else 262144
+        return self.read_record(maximum, version_size)
+
+    def read_record(self, maximum, version_size=None):
         header = self.task.stdout.readline(64)
         if not header.endswith(b"\n"):
             raise ValueError("Incomplete draft header.")
-        version, size = header.split(b" ", 1)
+        version, size = header.rsplit(b" ", 1)
         n = int(size)
-        version_size = 0 if row == 0 or row >= 18 or self.tree[0].key == "sent" else 32
-        maximum = 1048576 if row >= 19 else 262144
-        if len(version) != version_size or not 0 <= n <= maximum:
+        if (version_size is not None and len(version) != version_size) or not 0 <= n <= maximum:
             raise ValueError("Invalid draft record.")
         body = self.task.stdout.read(n)
         if len(body) != n:
