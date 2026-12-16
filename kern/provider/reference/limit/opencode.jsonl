@@ -1,0 +1,3 @@
+{"event":"preview","text":"Partial"}
+{"event":"tool","name":"bash","state":"running","detail":"","id":"call_long"}
+{"event":"error","message":"Agent exceeded 3600 seconds"}

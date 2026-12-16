@@ -27,6 +27,18 @@ python3 "$here/compare.py" --codex "$build/codex"
 rm -f "$build/grok"
 "$KERN" build "$build/grok.kn" --io --spawn -o "$build/grok"
 python3 "$here/compare.py" --grok "$build/grok"
+# Test builds whose hour limit is three seconds run the turns that only the
+# limit ends. The reference recorded those after a real hour.
+for runner in claude codex; do
+  if [ "$(grep -c '3600000000000' "$build/$runner.kn")" -ne 1 ]; then
+    echo "$runner.kn must hold the hour limit exactly once" >&2
+    exit 1
+  fi
+  sed 's/3600000000000/3000000000/' "$build/$runner.kn" > "$build/${runner}_limit.kn"
+  rm -f "$build/${runner}_limit"
+  "$KERN" build "$build/${runner}_limit.kn" --io --spawn -o "$build/${runner}_limit"
+done
+python3 "$here/compare.py" --limit "$build/claude_limit" "$build/codex_limit"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived its run" >&2

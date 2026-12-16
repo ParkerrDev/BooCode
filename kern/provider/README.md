@@ -14,6 +14,7 @@ The check builds [claude.kn](claude.kn), [codex.kn](codex.kn) and [grok.kn](grok
 | --- | --- | --- | --- |
 | Running Claude Code with stream-json, or OpenCode with JSON: start it in its own process group, write the prompt while reading both output streams, cap standard error at 8 MiB, require a zero exit, report a refused approval | `communicate`, `refused` in `src/provider.rs` | `run`, `feed`, `pump`, `drain`, `refused`, `main` in [claude.kn](claude.kn) | 148 transcripts |
 | Cancelling a turn: before the provider starts, or while it runs, after which its whole process group is killed and the turn ends with `Stopped` | `execute`, `cancelled` in `src/provider.rs` | `cancel_fd`, `cancelled`, `run`, `stop` | `cancel_*` |
+| The hour limit: a watched turn still running after 3600 seconds ends with `Agent exceeded 3600 seconds` and its process group is killed, whatever it has shown so far | `execute` | the deadline in `run` (Claude) and `wait_for` (Codex and Grok), then `stop` | [transcripts/limit](transcripts/limit) for Claude, OpenCode, a plain command line and Codex, against a reference recorded over a real hour |
 | Reading the stream: lines of at most 32 MiB in all, tokio's UTF-8 errors, Unicode blank lines, 262,144 lines at most | `read` in `src/provider/native.rs` | `split`, `line`, `check_utf8`, `blank`, `finish_stream` | `bad_utf8*`, `blank_lines`, `stream_limit*`, `*_events*` |
 | Claude events: context of the first request, previews within 2 MiB, tool calls and results, the result, the model from `init`, data after the result | `Answer::claude`, `claude_tool`, `first_request`, `Answer::finish` | `event`, `stream_event`, `first_request`, `content`, `tool_use`, `tool_result`, `result`, `system` | `basic`, `tools`, `context_*`, `start_with_delta`, `result_*`, `*_reply` |
 | OpenCode events: steps, texts joined by a blank line within 2 MiB, tool parts with their state, file, exit code and duration, an error, a stop for any other reason, and a reply only after a finished step | `Answer::opencode`, `opencode_tool`, `elapsed`, `Answer::finish`; `metadata` in `src/provider/native/creation.rs` | `oc_line`, `oc_event`, `oc_text`, `oc_finish`, `oc_tool`, `oc_status`, `oc_path`, `oc_code`, `oc_exit`, `oc_elapsed` | 40 `opencode_*` transcripts |
@@ -58,6 +59,14 @@ The same fake stands in for Grok's `agent stdio`. [grok_inputs.py](grok_inputs.p
 
 [plain_inputs.py](plain_inputs.py) writes [transcripts/plain](transcripts/plain): each `NAME.out` holds what the fake writes to standard output for a command line that is not stream-json, and `NAME.case` the profile's command and arguments, standard error, exit status or signal. The test `plain_runs_match_the_kern_reference` runs them through the same `communicate`, joining consecutive text events because where a read splits the output follows the pipe's timing; [compare.py](compare.py) joins the runner's text events the same way. Cases that test a UTF-8 error's index, which counts from the first byte not yet shown, write their output in one write or after a pause, so the reads split it the same way on both sides. [claude_inputs.py](claude_inputs.py) and [codex_inputs.py](codex_inputs.py) write [transcripts](transcripts) and [transcripts/codex](transcripts/codex) the same way; rerun one after editing it, then write the reference again.
 
+[limit_inputs.py](limit_inputs.py) writes [transcripts/limit](transcripts/limit): turns that show part of an answer, then wait with their streams open for longer than the hour. The ignored test `time_limits_match_the_kern_reference` runs them side by side through the whole `execute` and takes the hour, so it runs only when asked, with the test binary copied out of the build folder so that it does not hold `bin/guard`:
+
+```sh
+P3_KERN_REFERENCE=write ./tests --exact provider::kern_reference::time_limits_match_the_kern_reference --ignored
+```
+
+`check` builds copies of [claude.kn](claude.kn) and [codex.kn](codex.kn) whose limit is 3 seconds and compares them with that reference.
+
 The runner learns of a cancellation through the descriptor named by `P3_CANCEL_FD`: the turn is cancelled once that descriptor is readable, with data or at its end. [compare.py](compare.py) passes a pipe and closes its write end at the same moments.
 
 | Event | Fields |
@@ -80,7 +89,7 @@ For Codex:
 - serde_json writes a request id again from its own reading of it, so an id that is a fraction, an object or a list is refused. Strings, integers, booleans and null are echoed exactly.
 - The prompt holds at most 16 MiB, a thread, turn or model id 1 MiB, and one request 104 MiB of JSON.
 - An object of command actions with more than 256 members is refused.
-- `execute` also checks the project folder, sets `OMARCHYCODE_*` variables, and steers a turn with inbox notices; pull request checks follow commands that create one. None of these is ported yet. The time limit is ported as for Claude without a reference.
+- `execute` also checks the project folder, sets `OMARCHYCODE_*` variables, and steers a turn with inbox notices; pull request checks follow commands that create one. None of these is ported yet.
 
 For Grok:
 
@@ -99,7 +108,7 @@ For Claude:
 - The runner runs in the folder it starts in. P3 runs a provider in the project's first folder after checking that it is a directory at its canonical path, with `OMARCHYCODE_THREAD` and `OMARCHYCODE_ROOTS` set (`prepare_command`); none of that is ported yet.
 - A plain provider that dies by a signal whose default action dumps core is refused after it is stopped, because `reap` does not say whether it dumped core and Rust's status text says so.
 - The runner runs a watched turn. A request without a watch, which only the account check sends, skips Format::detect and has 20 seconds; it is not ported.
-- The time limit is P3's 3600 seconds and is not covered by the reference. Rust checks for a cancellation every 50 ms and the runner at once, which no case can observe.
+- The check runs the time limit's cases on test builds whose limit is 3 seconds, so it shows what a turn ends with but not that the hour itself is kept; the reference behind it did run for the hour. Grok's limit is the same code without a case of its own. Rust checks for a cancellation every 50 ms and the runner at once, which no case can observe.
 
 ## Kern gaps
 
@@ -127,6 +136,5 @@ A runner that refuses a line or a limit kills the provider's process group befor
 The runners share their process and line code by copy for now (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`, and `wait_for`, `send`, `next_line` and `settle` between Codex and Grok). A shared fragment would need procs that read globals both programs declare.
 
 1. Let a spawn spec carry empty arguments, then accept `--tools ""`, and let `reap` report a core dump; both wait for another agent's uncommitted changes to the Kern process files.
-2. Cover the time limit with a reference that does not need an hour.
-3. Port the structured RPC providers in `src/provider/structured.rs`, which can reuse [grok.kn](grok.kn)'s frame and [serde.kn](serde.kn). Their permission requests, and Grok's, wait for the store agent's approval channel.
-4. Give the runners the request's thread, folders, profile name and delegation, so they can set the working folder and environment as `prepare_command` and `restrict_environment` do and name the profile in messages, then port `execute`'s dispatch between the runners.
+2. Port the structured RPC providers in `src/provider/structured.rs`, which can reuse [grok.kn](grok.kn)'s frame and [serde.kn](serde.kn). Their permission requests, and Grok's, wait for the store agent's approval channel.
+3. Give the runners the request's thread, folders, profile name and delegation, so they can set the working folder and environment as `prepare_command` and `restrict_environment` do and name the profile in messages, then port `execute`'s dispatch between the runners.
