@@ -14,7 +14,7 @@ object with these optional keys:
   diag       [text, count] writes text*count to standard error first
   exit       exit status (default 0)
   signal     a signal number to stop with instead of exiting
-  seed       seed for the chunk sizes (default the transcript name)
+  seed       seed for the chunk sizes (default FAKE_SEED and the transcript name)
   chunk      largest chunk in bytes (default 700)
 
 The stream is written in chunks of random size, so lines arrive split. A
@@ -71,7 +71,7 @@ def main():
         except BrokenPipeError:
             pass
     data = stream(path, case)
-    rng = random.Random(case.get("seed", os.path.basename(path)))
+    rng = random.Random(case.get("seed", os.environ.get("FAKE_SEED", "") + os.path.basename(path)))
     top = case.get("chunk", 700)
     out = sys.stdout.buffer
     at = 0

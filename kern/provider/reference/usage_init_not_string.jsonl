@@ -1,1 +1,4 @@
-{"event":"error","message":"Provider ended (exit status: 97). fake claude: arguments ['-p', '--tools', 'x', '--model', 'kept'], expected ['-p', '--tools', 'x', '--model', 'kept', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']"}
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"kept","uncached":1,"cached":5,"cache_write":0,"output":2,"reasoning":0}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}

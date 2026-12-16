@@ -1,0 +1,1137 @@
+# Run one Claude Code turn and report what it produced.
+#
+# This ports P3's provider run for Claude's stream-json format: the
+# `communicate` function in src/provider.rs and `read` with `Answer::claude`
+# in src/provider/native.rs. Usage:
+#
+#   claude PROGRAM ARGS... < PROMPT
+#
+# ARGS are the provider profile's arguments ("-p", then up to three of
+# "--model M" and "--effort E"). The program starts PROGRAM with those
+# arguments and the stream-json flags in a new process group, writes the
+# prompt to its input while it reads both output streams, and turns each
+# stream-json line into thread events. Every event is written to standard
+# output as one JSON object per line, ending with the reply or the error
+# that P3 would show. Append text/props/white_space.kn from the Kern tree
+# and pow10.kn before this file.
+
+layout Text { start: i64, length: i64 }
+layout Value { start: i64, length: i64, kind: u8 }
+layout Usage { input_tokens: u64, cache_creation_input_tokens: u64, cache_read_input_tokens: u64, present: u64 }
+layout Message { usage: Usage, content: Value }
+layout Delta { type: Text, text: Text }
+layout Inner { type: Text, message: Message, delta: Delta }
+layout Outcome { interrupted: Value, exitCode: i64, present: u64 }
+layout Event {
+  type: Text, subtype: Text, is_error: Value, result: Text, model: Text,
+  event: Inner, message: Message, tool_use_result: Outcome,
+  modelUsage: Value, usage: Value, total_cost_usd: Value, present: u64
+}
+layout Input { file_path: Text }
+layout Part { type: Text, name: Text, id: Text, input: Input, is_error: Value, tool_use_id: Text }
+layout Spent {
+  name: Text, inputTokens: u64, outputTokens: u64, cacheReadInputTokens: u64,
+  cacheCreationInputTokens: u64, costUSD: Value, present: u64
+}
+layout Totals { input_tokens: u64, output_tokens: u64, cache_read_input_tokens: u64, cache_creation_input_tokens: u64, present: u64 }
+layout Out {
+  event: Text, tokens: u64, text: Text, name: Text, state: Text, detail: Text,
+  elapsed: u64, id: Text, rows: u64, model: Text, uncached: u64, cached: u64,
+  cache_write: u64, output: u64, reasoning: u64, cost: u64, message: Text, present: u64
+}
+
+task {
+  # The prompt, the spawn spec and one argument at a time.
+  buf prompt[16777216];
+  buf spec[4194304];
+  buf abuf[131072];
+  # Unread standard output: at most the 32 MiB plus one byte P3 reads.
+  buf data[33554433];
+  # Decoded strings of one line, and of its content parts or usage report.
+  buf arena1[33619969];
+  buf arena2[33619969];
+  # The usage report with sorted, unique model names.
+  buf sorted[67108864];
+  words work[8388608];
+  # One output event: its strings, then its JSON.
+  buf otext[33619969];
+  buf out[67108864];
+  # Standard error, the reply and the model.
+  buf diag[8388609];
+  buf reply[2097152];
+  buf model[262144];
+  buf tmp[64];
+  buf ev: Event[1];
+  buf parts: Part[4096];
+  buf spent: Spent[8];
+  buf totals: Totals[1];
+  buf outrec: Out[1];
+  words cursor1[1];
+  words cursor2[1];
+  words cursor3[1];
+  words ids[4];
+  words fds[3];
+  words chosen[8];
+  words costs:u64[8];
+
+  var pid;
+  var slen;
+  var plen;
+  var ppos;
+  var used;
+  var scan;
+  var consumed;
+  var lines;
+  var dlen;
+  var finished;
+  var measured;
+  var emitted;
+  var mlen;
+  var rlen;
+  var fault;
+  var fault_a;
+  var fault_b;
+  var ot;
+  var width;
+  var label_at;
+  var label_n;
+  var call_at;
+  var call_n;
+  var pi;
+  var pend;
+  var cost:f64;
+  var cost_bits:u64;
+
+  # ---- Output events ----
+
+  proc flush() {
+    try let e = jsonwrite(out, 0, outrec, 0, otext) else { fail("an event does not fit the output buffer"); }
+    out[e] = 10;
+    write(1, out, 0, e + 1);
+    return 0;
+  }
+
+  proc emit_context(tokens:u64) {
+    let e = put(otext, 0, "context");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].tokens = tokens;
+    outrec[0].present = 3u;
+    return flush();
+  }
+
+  proc emit_preview(s, n) {
+    let e = put(otext, 0, "preview");
+    copybytes(otext, e, arena1, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = n;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # The final text, as "confirmed" (1) or "reply" (0).
+  proc emit_reply(confirmed) {
+    var e = 0;
+    if confirmed == 1 { e = put(otext, 0, "confirmed"); } else { e = put(otext, 0, "reply"); }
+    copybytes(otext, e, reply, 0, rlen);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = rlen;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  proc emit_rows(n) {
+    let e = put(otext, 0, "usage");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].rows = u64(n);
+    outrec[0].present = 257u;
+    return flush();
+  }
+
+  # ---- Text ----
+
+  proc same1(s, n, m) {
+    if n == m && cmpbytes(arena1, s, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  proc same2(s, n, m) {
+    if n == m && cmpbytes(arena2, s, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  proc same_out(s, n, m) {
+    if n == m && cmpbytes(otext, s, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  # The code point of valid UTF-8 at i, with its width in `width`.
+  proc cp_data(i) {
+    let b = data[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + data[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + data[i + 1] - 128) * 64 + data[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + data[i + 1] - 128) * 64 + data[i + 2] - 128) * 64 + data[i + 3] - 128;
+  }
+
+  proc cp_arena2(i) {
+    let b = arena2[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + arena2[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + arena2[i + 1] - 128) * 64 + arena2[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + arena2[i + 1] - 128) * 64 + arena2[i + 2] - 128) * 64 + arena2[i + 3] - 128;
+  }
+
+  proc cp_reply(i) {
+    let b = reply[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + reply[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + reply[i + 1] - 128) * 64 + reply[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + reply[i + 1] - 128) * 64 + reply[i + 2] - 128) * 64 + reply[i + 3] - 128;
+  }
+
+  # Rust's str::trim().is_empty() on a line of standard output.
+  proc blank(at, n) {
+    var i = at;
+    while i < at + n {
+      let c = cp_data(i);
+      if !is_white_space(c) { return 0; }
+      i = i + width;
+    }
+    return 1;
+  }
+
+  proc reply_blank() {
+    var i = 0;
+    while i < rlen {
+      let c = cp_reply(i);
+      if !is_white_space(c) { return 0; }
+      i = i + width;
+    }
+    return 1;
+  }
+
+  # The length of the invalid sequence at p, as Rust's Utf8Error::error_len
+  # reports it, or 0 when the slice ends before the sequence does.
+  proc bad_length(lead, second, third, have) {
+    var need = 0;
+    var lo = 128;
+    var hi = 191;
+    if lead >= 194 && lead <= 223 { need = 2; }
+    if lead >= 224 && lead <= 239 { need = 3; }
+    if lead >= 240 && lead <= 244 { need = 4; }
+    if lead == 224 { lo = 160; }
+    if lead == 237 { hi = 159; }
+    if lead == 240 { lo = 144; }
+    if lead == 244 { hi = 143; }
+    if need == 0 { return 1; }
+    if have < 2 { return 0; }
+    if second < lo || second > hi { return 1; }
+    if need == 2 { return 1; }
+    if have < 3 { return 0; }
+    if third < 128 || third > 191 { return 2; }
+    if need == 3 { return 2; }
+    if have < 4 { return 0; }
+    return 3;
+  }
+
+  # Check a line of standard output as tokio's read_line does: the bytes
+  # through the line feed must be UTF-8. Record Rust's error text.
+  proc check_utf8(at, n) {
+    let p = utf8(data, at, n);
+    if p == at + n { return 0; }
+    let have = at + n - p;
+    var second = 0;
+    var third = 0;
+    if have >= 2 { second = data[p + 1]; }
+    if have >= 3 { third = data[p + 2]; }
+    fault = 9;
+    fault_a = p - at;
+    fault_b = bad_length(data[p], second, third, have);
+    return 9;
+  }
+
+  # Copy the first 256 characters of a name from arena2 into otext with
+  # bidirectional controls and control characters as spaces, then trim
+  # white space: the label rule of src/work/tool.rs.
+  proc label(s, n) {
+    var i = s;
+    var count = 0;
+    let base = ot;
+    var first = -1;
+    var last = -1;
+    while i < s + n && count < 256 {
+      let c = cp_arena2(i);
+      let w = width;
+      let pos = ot;
+      var mapped = c;
+      if (c >= 8234 && c <= 8238) || (c >= 8294 && c <= 8297) || c < 32 || (c >= 127 && c <= 159) {
+        mapped = 32;
+        otext[ot] = 32;
+        ot = ot + 1;
+      } else {
+        copybytes(otext, ot, arena2, i, w);
+        ot = ot + w;
+      }
+      if !is_white_space(mapped) {
+        if first < 0 { first = pos; }
+        last = ot;
+      }
+      i = i + w;
+      count = count + 1;
+    }
+    if first < 0 {
+      label_at = base;
+      label_n = 0;
+    } else {
+      label_at = first;
+      label_n = last - first;
+    }
+    return 0;
+  }
+
+  # ---- Costs, read the way serde_json reads a number ----
+
+  proc power(a):f64 {
+    if a < 256 { return from_bits64(u64(pow10_low[a])); }
+    return from_bits64(u64(pow10_high[a - 256]));
+  }
+
+  proc digit_at(i) {
+    if i < pend {
+      let b = arena2[i];
+      if b >= 48 && b <= 57 { return b - 48; }
+    }
+    return -1;
+  }
+
+  proc overflows(sig:u64, d) {
+    if sig > 1844674407370955161u { return 1; }
+    if sig == 1844674407370955161u && d > 5 { return 1; }
+    return 0;
+  }
+
+  # f64_from_parts: 1 with the value in `cost`, or -1 when serde_json
+  # reports the number out of range.
+  proc from_parts(positive, sig:u64, exponent) {
+    var f = f64(sig);
+    var e = exponent;
+    var steps = 0;
+    var done = 0;
+    while done == 0 && steps < 64 {
+      steps = steps + 1;
+      var a = e;
+      if a < 0 { a = 0 - a; }
+      if a <= 308 {
+        let p = power(a);
+        if e >= 0 {
+          f = f * p;
+          if !isfinite(f) { return -1; }
+        } else {
+          f = f / p;
+        }
+        done = 1;
+      } else {
+        if f == f64(0) {
+          done = 1;
+        } else {
+          if e >= 0 { return -1; }
+          f = f / power(308);
+          e = e + 308;
+        }
+      }
+    }
+    if positive == 1 { cost = f; } else { cost = -f; }
+    return 1;
+  }
+
+  proc clamp32(x) {
+    if x > 2147483647 { return 2147483647; }
+    if x < -2147483648 { return -2147483648; }
+    return x;
+  }
+
+  # parse_exponent from the e at pi.
+  proc exponent_part(positive, sig:u64, start) {
+    pi = pi + 1;
+    var up = 1;
+    if arena2[pi] == 43 { pi = pi + 1; } else {
+      if arena2[pi] == 45 { up = 0; pi = pi + 1; }
+    }
+    var x = digit_at(pi);
+    pi = pi + 1;
+    var d = digit_at(pi);
+    while d >= 0 {
+      pi = pi + 1;
+      if x >= 214748364 && (x > 214748364 || d > 7) {
+        if sig != 0u && up == 1 { return -1; }
+        if positive == 1 { cost = f64(0); } else { cost = -f64(0); }
+        return 1;
+      }
+      x = x * 10 + d;
+      d = digit_at(pi);
+    }
+    if up == 1 { return from_parts(positive, sig, clamp32(start + x)); }
+    return from_parts(positive, sig, clamp32(start - x));
+  }
+
+  # parse_decimal from the point at pi.
+  proc decimal_part(positive, start:u64, before) {
+    pi = pi + 1;
+    var sig = start;
+    var after = 0;
+    var d = digit_at(pi);
+    var going = 1;
+    while going == 1 && d >= 0 {
+      if overflows(sig, d) == 1 {
+        while digit_at(pi) >= 0 { pi = pi + 1; }
+        going = 0;
+      } else {
+        sig = sig * 10u + u64(d);
+        after = after - 1;
+        pi = pi + 1;
+        d = digit_at(pi);
+      }
+    }
+    if pi < pend && (arena2[pi] == 101 || arena2[pi] == 69) {
+      return exponent_part(positive, sig, before + after);
+    }
+    return from_parts(positive, sig, before + after);
+  }
+
+  # A JSON number in arena2 as Value::as_f64 sees it. 1 with the value in
+  # `cost`, 0 when it has no binary64 value of its own sign (a negative
+  # integer), -1 when serde_json rejects it as out of range.
+  proc as_f64(s, n) {
+    pi = s;
+    pend = s + n;
+    var positive = 1;
+    if arena2[pi] == 45 { positive = 0; pi = pi + 1; }
+    let lead = arena2[pi];
+    pi = pi + 1;
+    var sig = 0u;
+    var exponent = 0;
+    var long = 0;
+    if lead != 48 {
+      sig = u64(lead - 48);
+      var d = digit_at(pi);
+      while d >= 0 && long == 0 {
+        if overflows(sig, d) == 1 {
+          long = 1;
+          while digit_at(pi) >= 0 {
+            pi = pi + 1;
+            exponent = exponent + 1;
+          }
+        } else {
+          sig = sig * 10u + u64(d);
+          pi = pi + 1;
+          d = digit_at(pi);
+        }
+      }
+    }
+    if pi < pend && arena2[pi] == 46 { return decimal_part(positive, sig, exponent); }
+    if pi < pend && (arena2[pi] == 101 || arena2[pi] == 69) { return exponent_part(positive, sig, exponent); }
+    if long == 1 { return from_parts(positive, sig, exponent); }
+    if positive == 1 { cost = f64(sig); return 1; }
+    if sig == 0u { cost = -f64(0); return 1; }
+    if sig > 9223372036854775808u { cost = -f64(sig); return 1; }
+    return 0;
+  }
+
+  # statistics::dollars: a finite, nonnegative number. 1 with its bits in
+  # `cost_bits`, 0 for none, -1 for a number serde_json rejects.
+  proc dollars(kind, s, n) {
+    if kind != 2 { return 0; }
+    let r = as_f64(s, n);
+    if r != 1 { return r; }
+    if !isfinite(cost) || !(cost >= f64(0)) { return 0; }
+    cost_bits = to_bits(cost);
+    return 1;
+  }
+
+  # ---- Usage ----
+
+  # The rows of a modelUsage object: sorted by name, the last of each name,
+  # the first eight, then those with input and output tokens.
+  proc models() {
+    let ms = ev[0].modelUsage.start;
+    let ml = ev[0].modelUsage.length;
+    try let e = jsonwrite(sorted, 0, work, arena1, ms, ml, 2) else { fail("the usage report does not fit the sorting buffers"); }
+    cursor3[0] = 0;
+    try let k = jsonmap(spent, arena2, cursor3, sorted, 0, e) else { fail("the sorted usage report did not decode"); }
+    var take = k;
+    if take > 8 { take = 8; }
+    var listed = 0;
+    var i = 0;
+    while i < 8 {
+      chosen[i] = 0;
+      i = i + 1;
+    }
+    i = 0;
+    while i < take {
+      if bit(spent[i].present, 6u) == 6u {
+        let r = dollars(spent[i].costUSD.kind, spent[i].costUSD.start, spent[i].costUSD.length);
+        if r < 0 { return -1; }
+        chosen[i] = 1 + r;
+        costs[i] = cost_bits;
+        listed = listed + 1;
+      }
+      i = i + 1;
+    }
+    return listed;
+  }
+
+  proc emit_spent(i) {
+    let e = put(otext, 0, "model_usage");
+    let n = spent[i].name.length;
+    copybytes(otext, e, arena2, spent[i].name.start, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].model.start = e;
+    outrec[0].model.length = n;
+    outrec[0].uncached = spent[i].inputTokens;
+    outrec[0].cached = spent[i].cacheReadInputTokens;
+    outrec[0].cache_write = spent[i].cacheCreationInputTokens;
+    outrec[0].output = spent[i].outputTokens;
+    outrec[0].reasoning = 0u;
+    outrec[0].present = 32257u;
+    if chosen[i] == 2 {
+      outrec[0].cost = costs[i];
+      outrec[0].present = 65025u;
+    }
+    return flush();
+  }
+
+  # The single row of a result without listed models.
+  proc emit_total(has_tokens, has_cost) {
+    let e = put(otext, 0, "model_usage");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    var mask = 1u;
+    if mlen >= 0 {
+      copybytes(otext, e, model, 0, mlen);
+      outrec[0].model.start = e;
+      outrec[0].model.length = mlen;
+      mask = mask + 512u;
+    }
+    if has_tokens == 1 {
+      outrec[0].uncached = totals[0].input_tokens;
+      outrec[0].cached = totals[0].cache_read_input_tokens;
+      outrec[0].cache_write = totals[0].cache_creation_input_tokens;
+      outrec[0].output = totals[0].output_tokens;
+      outrec[0].reasoning = 0u;
+      mask = mask + 31744u;
+    }
+    if has_cost == 1 {
+      outrec[0].cost = cost_bits;
+      mask = mask + 32768u;
+    }
+    outrec[0].present = mask;
+    return flush();
+  }
+
+  # statistics::claude_result, emitted as one usage event and its rows.
+  proc usage() {
+    var listed = 0;
+    if ev[0].modelUsage.kind == 5 {
+      listed = models();
+      if listed < 0 { fault = 5; return 5; }
+    }
+    if listed > 0 {
+      emit_rows(listed);
+      var i = 0;
+      while i < 8 {
+        if chosen[i] > 0 { emit_spent(i); }
+        i = i + 1;
+      }
+      return 0;
+    }
+    if bit(ev[0].present, 512u) == 0u {
+      emit_rows(0);
+      return 0;
+    }
+    var has_tokens = 0;
+    if ev[0].usage.kind == 5 {
+      cursor3[0] = 0;
+      try let k = json(totals, arena2, cursor3, arena1, ev[0].usage.start, ev[0].usage.length) else { fail("the usage totals did not decode"); }
+      if k == 1 && bit(totals[0].present, 3u) == 3u { has_tokens = 1; }
+    }
+    var has_cost = 0;
+    if ev[0].total_cost_usd.kind == 2 {
+      let n = ev[0].total_cost_usd.length;
+      copybytes(arena2, 0, arena1, ev[0].total_cost_usd.start, n);
+      has_cost = dollars(2, 0, n);
+      if has_cost < 0 { fault = 5; return 5; }
+    }
+    emit_rows(1);
+    return emit_total(has_tokens, has_cost);
+  }
+
+  # ---- Events ----
+
+  # The first API request's tokens: fresh, cache-written and cached input.
+  proc first_request() {
+    if bit(ev[0].event.message.usage.present, 1u) == 0u { return 0; }
+    let fresh = ev[0].event.message.usage.input_tokens;
+    let written = ev[0].event.message.usage.cache_creation_input_tokens;
+    let read_back = ev[0].event.message.usage.cache_read_input_tokens;
+    if written > 18446744073709551615u - fresh { return 0; }
+    let some = fresh + written;
+    if read_back > 18446744073709551615u - some { return 0; }
+    measured = 1;
+    return emit_context(some + read_back);
+  }
+
+  proc preview(s, n) {
+    emitted = emitted + n;
+    if emitted > 2097152 { fault = 3; return 3; }
+    return emit_preview(s, n);
+  }
+
+  proc stream_event() {
+    var m = put(tmp, 0, "message_start");
+    if measured == 0 && same1(ev[0].event.type.start, ev[0].event.type.length, m) == 1 {
+      return first_request();
+    }
+    m = put(tmp, 0, "text_delta");
+    if same1(ev[0].event.delta.type.start, ev[0].event.delta.type.length, m) == 1 {
+      if ev[0].event.delta.text.length >= 0 {
+        return preview(ev[0].event.delta.text.start, ev[0].event.delta.text.length);
+      }
+    }
+    return 0;
+  }
+
+  # Set the event, state and an empty detail of a tool event.
+  proc tool_head(state) {
+    let e = put(otext, 0, "tool");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    var s = e;
+    if state == 0 { s = put(otext, e, "running"); }
+    if state == 1 { s = put(otext, e, "completed"); }
+    if state == 2 { s = put(otext, e, "failed"); }
+    if state == 3 { s = put(otext, e, "interrupted"); }
+    outrec[0].state.start = e;
+    outrec[0].state.length = s - e;
+    outrec[0].detail.start = s;
+    outrec[0].detail.length = 0;
+    ot = s;
+    return 0;
+  }
+
+  proc tool_id(s, n) {
+    copybytes(otext, ot, arena2, s, n);
+    outrec[0].id.start = ot;
+    outrec[0].id.length = n;
+    ot = ot + n;
+    outrec[0].present = 185u;
+    return flush();
+  }
+
+  # Tool::include_file: the last path component of a file tool's path.
+  proc include_file(i) {
+    var m = put(tmp, 0, "read");
+    var hit = same_out(label_at, label_n, m);
+    m = put(tmp, 0, "Read");
+    hit = hit + same_out(label_at, label_n, m);
+    m = put(tmp, 0, "edit");
+    hit = hit + same_out(label_at, label_n, m);
+    m = put(tmp, 0, "Edit");
+    hit = hit + same_out(label_at, label_n, m);
+    m = put(tmp, 0, "write");
+    hit = hit + same_out(label_at, label_n, m);
+    m = put(tmp, 0, "Write");
+    hit = hit + same_out(label_at, label_n, m);
+    let fs = parts[i].input.file_path.start;
+    let fl = parts[i].input.file_path.length;
+    if hit == 0 || fl < 0 { return 0; }
+    var from = fs;
+    let slash = rfindbyte(arena2, fs, fl, 47);
+    if slash < fs + fl { from = slash + 1; }
+    let back = rfindbyte(arena2, fs, fl, 92);
+    if back < fs + fl && back + 1 > from { from = back + 1; }
+    let n = fs + fl - from;
+    if n > 160 || findbyte(arena2, from, n, 63) < from + n || findbyte(arena2, from, n, 35) < from + n {
+      return 0;
+    }
+    label(from, n);
+    outrec[0].detail.start = label_at;
+    outrec[0].detail.length = label_n;
+    return 0;
+  }
+
+  proc tool_use(i) {
+    let ns = parts[i].name.start;
+    let nn = parts[i].name.length;
+    if nn <= 0 { fault = 1; return 1; }
+    tool_head(0);
+    label(ns, nn);
+    outrec[0].name.start = label_at;
+    outrec[0].name.length = label_n;
+    include_file(i);
+    if parts[i].id.length <= 0 { fault = 1; return 1; }
+    return tool_id(parts[i].id.start, parts[i].id.length);
+  }
+
+  proc tool_result(i) {
+    var state = 1;
+    let code = ev[0].tool_use_result.exitCode;
+    if parts[i].is_error.kind == 3 || (bit(ev[0].tool_use_result.present, 2u) == 2u && code != 0) {
+      state = 2;
+    }
+    if ev[0].tool_use_result.interrupted.kind == 3 { state = 3; }
+    if parts[i].tool_use_id.length <= 0 { fault = 1; return 1; }
+    tool_head(state);
+    let e = put(otext, ot, "Tool");
+    outrec[0].name.start = ot;
+    outrec[0].name.length = e - ot;
+    ot = e;
+    return tool_id(parts[i].tool_use_id.start, parts[i].tool_use_id.length);
+  }
+
+  # The parts of an assistant (2) or user (3) message, at most 4096.
+  proc content(role) {
+    cursor2[0] = 0;
+    try let k = json(parts, arena2, cursor2, arena1, ev[0].message.content.start, ev[0].message.content.length) else {
+      fail("message content did not decode");
+    }
+    var take = k;
+    if take > 4096 { take = 4096; }
+    var i = 0;
+    while i < take {
+      let ts = parts[i].type.start;
+      let tn = parts[i].type.length;
+      var m = put(tmp, 0, "tool_use");
+      if role == 2 && same2(ts, tn, m) == 1 {
+        let a = tool_use(i);
+        if a != 0 { return a; }
+      }
+      m = put(tmp, 0, "tool_result");
+      if role == 3 && same2(ts, tn, m) == 1 {
+        let b = tool_result(i);
+        if b != 0 { return b; }
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  proc result() {
+    let ss = ev[0].subtype.start;
+    let sn = ev[0].subtype.length;
+    if sn <= 0 { fault = 1; return 1; }
+    let m = put(tmp, 0, "success");
+    if same1(ss, sn, m) == 0 || ev[0].is_error.kind == 3 { fault = 4; return 4; }
+    let rn = ev[0].result.length;
+    if rn <= 0 { fault = 1; return 1; }
+    if rn > 2097152 { fault = 3; return 3; }
+    copybytes(reply, 0, arena1, ev[0].result.start, rn);
+    rlen = rn;
+    finished = 1;
+    return usage();
+  }
+
+  # system init: the model's first 200 characters.
+  proc system() {
+    let m = put(tmp, 0, "init");
+    if same1(ev[0].subtype.start, ev[0].subtype.length, m) == 0 || ev[0].model.length < 0 { return 0; }
+    let s = ev[0].model.start;
+    let end = s + ev[0].model.length;
+    var i = s;
+    var count = 0;
+    while i < end && (count < 200 || (arena1[i] >= 128 && arena1[i] < 192)) {
+      if arena1[i] < 128 || arena1[i] >= 192 { count = count + 1; }
+      i = i + 1;
+    }
+    copybytes(model, 0, arena1, s, i - s);
+    mlen = i - s;
+    return 0;
+  }
+
+  # 1 stream_event, 2 assistant, 3 user, 4 result, 5 system,
+  # 6 command_lifecycle, 0 anything else.
+  proc classify(s, n) {
+    var m = put(tmp, 0, "stream_event");
+    if same1(s, n, m) == 1 { return 1; }
+    m = put(tmp, 0, "assistant");
+    if same1(s, n, m) == 1 { return 2; }
+    m = put(tmp, 0, "user");
+    if same1(s, n, m) == 1 { return 3; }
+    m = put(tmp, 0, "result");
+    if same1(s, n, m) == 1 { return 4; }
+    m = put(tmp, 0, "system");
+    if same1(s, n, m) == 1 { return 5; }
+    m = put(tmp, 0, "command_lifecycle");
+    if same1(s, n, m) == 1 { return 6; }
+    return 0;
+  }
+
+  # Answer::claude for one nonblank line.
+  proc event(at, n) {
+    cursor1[0] = 0;
+    try let k = json(ev, arena1, cursor1, data, at, n) else {
+      if errno() == 74 { fault = 1; return 1; }
+      if errno() == 28 { fail("a line does not fit the text arena"); }
+      fault = 5;
+      return 5;
+    }
+    var i = at;
+    while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
+    if k != 1 || data[i] != 123 { fault = 1; return 1; }
+    let tn = ev[0].type.length;
+    if tn <= 0 { fault = 1; return 1; }
+    let kind = classify(ev[0].type.start, tn);
+    if finished == 1 && kind != 5 && kind != 6 { fault = 2; return 2; }
+    if kind == 1 { return stream_event(); }
+    if (kind == 2 || kind == 3) && ev[0].message.content.kind == 6 { return content(kind); }
+    if kind == 4 { return result(); }
+    if kind == 5 { return system(); }
+    return 0;
+  }
+
+  # One line of standard output, with its line feed when nl is 1.
+  proc line(at, n, nl) {
+    lines = lines + 1;
+    let bad = check_utf8(at, n);
+    if bad != 0 { return bad; }
+    var m = n;
+    if nl == 1 {
+      m = m - 1;
+      if m > 0 && data[at + m - 1] == 13 { m = m - 1; }
+    }
+    if blank(at, m) == 0 {
+      let r = event(at, m);
+      if r != 0 { return r; }
+    }
+    if lines == 262144 { fault = 6; return 6; }
+    return 0;
+  }
+
+  proc shut(i) {
+    if fds[i] < 0 { return 0; }
+    try close(fds[i]) else { fds[i] = -1; return 0; }
+    fds[i] = -1;
+    return 0;
+  }
+
+  # Handle every complete line, then keep the rest at the front.
+  proc split() {
+    var at = 0;
+    var end = findbyte(data, scan, used - scan, 10);
+    while end < used {
+      let r = line(at, end + 1 - at, 1);
+      if r != 0 { return r; }
+      at = end + 1;
+      end = findbyte(data, at, used - at, 10);
+    }
+    if at > 0 {
+      copybytes(data, 0, data, at, used - at);
+      used = used - at;
+    }
+    scan = used;
+    return 0;
+  }
+
+  # End of standard output, or its 32 MiB limit: the last line, then
+  # Answer::finish.
+  proc finish_stream() {
+    shut(1);
+    if used > 0 {
+      let r = line(0, used, 0);
+      if r != 0 { return r; }
+    }
+    used = 0;
+    if consumed >= 33554433 { fault = 7; return 7; }
+    if finished == 0 || reply_blank() == 1 || findbyte(reply, 0, rlen, 0) < rlen { fault = 8; return 8; }
+    return 0;
+  }
+
+  proc pump() {
+    var want = 33554433 - consumed;
+    if want > 65536 { want = 65536; }
+    let got = read(fds[1], data, used, want);
+    if got > 0 {
+      used = used + got;
+      consumed = consumed + got;
+      let r = split();
+      if r != 0 { return r; }
+      if consumed < 33554433 { return 0; }
+    }
+    return finish_stream();
+  }
+
+  proc drain() {
+    let got = read(fds[2], diag, dlen, 8388609 - dlen);
+    if got == 0 { return shut(2); }
+    dlen = dlen + got;
+    if dlen > 8388608 { fault = 10; return 10; }
+    return 0;
+  }
+
+
+  # Write the next piece of the prompt. A closed pipe ends the prompt.
+  proc feed() {
+    var n = plen - ppos;
+    if n > 4096 { n = 4096; }
+    try write(fds[0], prompt, ppos, n) else {
+      if errno() == 32 { return shut(0); }
+      fault = 14;
+      fault_a = errno();
+      return 14;
+    }
+    ppos = ppos + n;
+    if ppos == plen { return shut(0); }
+    return 0;
+  }
+
+  # Write, read and drain until every stream is closed or a fault.
+  proc run() {
+    try let t0 = monotonic() else { fail("no monotonic clock"); }
+    let deadline = t0 + 3600000000000;
+    if plen == 0 { shut(0); }
+    while fds[0] >= 0 || fds[1] >= 0 || fds[2] >= 0 {
+      try let now = monotonic() else { fail("no monotonic clock"); }
+      if now >= deadline { fault = 13; return 13; }
+      try let ready = waitfds(fds, 3, 1, (deadline - now) / 1000000 + 1) else { fail("waitfds failed"); }
+      if bit(ready, 1) != 0 {
+        let a = feed();
+        if a != 0 { return a; }
+      }
+      if bit(ready, 2) != 0 {
+        let b = pump();
+        if b != 0 { return b; }
+      }
+      if bit(ready, 4) != 0 {
+        let c = drain();
+        if c != 0 { return c; }
+      }
+    }
+    return 0;
+  }
+
+  # ---- Standard error ----
+
+  # The length of an invalid sequence in standard error, for lossy text.
+  proc bad_diag(p, end) {
+    let have = end - p;
+    var second = 0;
+    var third = 0;
+    if have >= 2 { second = diag[p + 1]; }
+    if have >= 3 { third = diag[p + 2]; }
+    let k = bad_length(diag[p], second, third, have);
+    if k == 0 { return have; }
+    return k;
+  }
+
+  # The first of the first 4096 lines of standard error that reports a
+  # tool call the agent could not get approval for.
+  proc refused() {
+    var at = 0;
+    var count = 0;
+    while at < dlen && count < 4096 {
+      let end = findbyte(diag, at, dlen - at, 10);
+      var n = end - at;
+      if end < dlen && n > 0 && diag[end - 1] == 13 { n = n - 1; }
+      count = count + 1;
+      let m = put(tmp, 0, "permission required:");
+      if n >= m && cmpbytes(diag, at, tmp, 0, m) == 0 {
+        let w = put(tmp, 0, "cannot ask for approval");
+        if findbytes(diag, at, n, tmp, 0, w) < at + n {
+          call_at = at;
+          call_n = n;
+          return 1;
+        }
+      }
+      at = end + 1;
+    }
+    return 0;
+  }
+
+  # Append the first 400 characters of the refused line to otext at o,
+  # with U+FFFD for each invalid sequence as from_utf8_lossy writes it.
+  proc lossy(o) {
+    var at = o;
+    var i = call_at;
+    let end = call_at + call_n;
+    var count = 0;
+    while i < end && count < 400 {
+      let b = diag[i];
+      var w = 1;
+      if b >= 192 { w = 2; }
+      if b >= 224 { w = 3; }
+      if b >= 240 { w = 4; }
+      if i + w <= end && utf8(diag, i, w) == i + w {
+        copybytes(otext, at, diag, i, w);
+        at = at + w;
+        i = i + w;
+      } else {
+        otext[at] = 239;
+        otext[at + 1] = 191;
+        otext[at + 2] = 189;
+        at = at + 3;
+        i = i + bad_diag(i, end);
+      }
+      count = count + 1;
+    }
+    return at;
+  }
+
+  proc emit_error() {
+    let e = put(otext, 0, "error");
+    var m = e;
+    if fault == 1 { m = put(otext, e, "Incomplete provider event"); }
+    if fault == 2 { m = put(otext, e, "Data after Claude result"); }
+    if fault == 3 { m = put(otext, e, "Reply exceeds size limit"); }
+    if fault == 4 { m = put(otext, e, "Claude Code did not complete the turn. Check account and model settings."); }
+    if fault == 5 { m = put(otext, e, "Invalid structured provider response"); }
+    if fault == 6 { m = put(otext, e, "Too many provider events"); }
+    if fault == 7 { m = put(otext, e, "Provider stream exceeded 32 MiB"); }
+    if fault == 8 { m = put(otext, e, "Provider ended without a complete reply"); }
+    if fault == 9 && fault_b == 0 {
+      m = put(otext, e, "incomplete utf-8 byte sequence from index ");
+      m = putnum(otext, m, fault_a);
+    }
+    if fault == 9 && fault_b > 0 {
+      m = put(otext, e, "invalid utf-8 sequence of ");
+      m = putnum(otext, m, fault_b);
+      m = put(otext, m, " bytes from index ");
+      m = putnum(otext, m, fault_a);
+    }
+    if fault == 10 { m = put(otext, e, "Provider diagnostics exceeded 8 MiB"); }
+    if fault == 11 { m = put(otext, e, "Provider exited before confirming the response"); }
+    if fault == 12 {
+      m = put(otext, e, "The agent stopped early: ");
+      m = lossy(m);
+      m = put(otext, m, ". Allow it in this provider's arguments, then send again.");
+    }
+    if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
+    if fault == 14 {
+      m = put(otext, e, "Could not write the prompt (os error ");
+      m = putnum(otext, m, fault_a);
+      m = put(otext, m, ")");
+    }
+    if fault == 15 {
+      m = put(otext, e, "Could not launch the provider (os error ");
+      m = putnum(otext, m, fault_a);
+      m = put(otext, m, ")");
+    }
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].message.start = e;
+    outrec[0].message.length = m - e;
+    outrec[0].present = 65537u;
+    return flush();
+  }
+
+  # ---- Command line ----
+
+  # Format::detect: "-p", then up to three pairs of --model, --effort or
+  # --tools with an empty value, and nothing else. Copy the program, the
+  # arguments and the stream-json flags into the spawn spec, and keep the
+  # value after the first --model.
+  proc command() {
+    let argn = argc();
+    var at = 0;
+    var i = 1;
+    var model_next = 0;
+    var shape = 1;
+    while i < argn {
+      try let n = arg(i, abuf) else { fail("an argument exceeds 128 KiB"); }
+      if n == 0 { fail("empty arguments cannot be passed to spawn yet"); }
+      if i == 2 && !is(abuf, n, "-p") { shape = 0; }
+      if i > 2 && i % 2 == 1 && i < 9 {
+        if !is(abuf, n, "--model") && !is(abuf, n, "--effort") { shape = 0; }
+      }
+      if i >= 9 { shape = 0; }
+      if i >= 2 && model_next == 1 {
+        copybytes(model, 0, abuf, 0, n);
+        mlen = n;
+        model_next = 2;
+      }
+      if i >= 2 && model_next == 0 && is(abuf, n, "--model") { model_next = 1; }
+      copybytes(spec, at, abuf, 0, n);
+      spec[at + n] = 0;
+      at = at + n + 1;
+      i = i + 1;
+    }
+    if argn < 3 || argn % 2 == 0 { shape = 0; }
+    if shape == 0 { fail("only a Claude stream-json command line is supported: PROGRAM -p [--model M] [--effort E]"); }
+    at = put(spec, at, "--output-format");
+    spec[at] = 0;
+    at = put(spec, at + 1, "stream-json");
+    spec[at] = 0;
+    at = put(spec, at + 1, "--verbose");
+    spec[at] = 0;
+    at = put(spec, at + 1, "--include-partial-messages");
+    spec[at] = 0;
+    slen = at + 1;
+    return 0;
+  }
+
+  proc halt() {
+    try kill(0 - pid, 9) else { return 0; }
+    return 0;
+  }
+
+  # Stop the provider's whole process group after a fault, as execute does.
+  proc stop() {
+    halt();
+    shut(0);
+    shut(1);
+    shut(2);
+    try let status = reap(pid, 1) else { fail("could not reap the provider"); }
+    if status < 0 { fail("could not reap the provider"); }
+    return 0;
+  }
+
+  proc main() {
+    if argc() < 2 { fail("usage: claude PROGRAM -p [--model M] [--effort E] < PROMPT"); }
+    mlen = -1;
+    var got = read(0, prompt, 0, len(prompt));
+    while got > 0 {
+      plen = plen + got;
+      if plen == len(prompt) { fail("the prompt exceeds 16 MiB"); }
+      got = read(0, prompt, plen, len(prompt) - plen);
+    }
+    command();
+    try let p = spawn(spec, slen, 128, ids) else {
+      fault = 15;
+      fault_a = errno();
+      emit_error();
+      return 0;
+    }
+    pid = p;
+    fds[0] = ids[1];
+    fds[1] = ids[2];
+    fds[2] = ids[3];
+    let r = run();
+    if r != 0 {
+      stop();
+      emit_error();
+      return 0;
+    }
+    try let status = reap(pid, 1) else { fail("could not reap the provider"); }
+    if status != 0 {
+      fault = 11;
+      emit_error();
+      return 0;
+    }
+    emit_reply(1);
+    if refused() == 1 {
+      fault = 12;
+      emit_error();
+      return 0;
+    }
+    emit_reply(0);
+    return 0;
+  }
+}

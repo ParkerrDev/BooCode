@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Build the Kern provider runner and compare it with the Rust reference.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+build=$here/.build
+mkdir -p "$build"
+python3 "$here/pow10.py" --check
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
+rm -f "$build/claude"
+"$KERN" build "$build/claude.kn" --io --spawn -o "$build/claude"
+python3 "$here/compare.py" "$build/claude"
+
+# Command lines this runner does not handle must be refused, not run.
+refuse() {
+  local status=0
+  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/basic.jsonl" "$build/claude" "$@" >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || [ "$(wc -c <"$build/refused.out")" -eq 0 ]; then
+    echo "expected a refusal for: $*" >&2
+    exit 1
+  fi
+}
+fake=$here/fake/claude
+refuse
+refuse "$fake"
+refuse "$fake" --print
+refuse "$fake" -p --model
+refuse "$fake" -p --tools x
+refuse "$fake" -p --tools ''
+refuse "$fake" -p --model a --model b --model c --model d
+echo "7 unsupported command lines refused"
