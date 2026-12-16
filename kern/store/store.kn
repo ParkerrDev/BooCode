@@ -1,6 +1,6 @@
 # P3's thread store over Kern tables. Each table is one KTB1 file in the
 # store directory, changed by the KTL1 log DIR/log.ktl. Usage:
-# store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
+# store DIR begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | preview-current THREAD PANE | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE
 # Answers are Kern table bodies: text in JSON string syntax, ~ for null.
 include "text/props/white_space.kn"
 
@@ -6032,19 +6032,41 @@ task(1) {
     return 0;
   }
 
+  proc valid_turn_id(key) {
+    var i=0;
+    while i<32 {
+      let b=arena[key+i];
+      if !(b>=48 && b<=57) && !(b>=97 && b<=102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
   proc turn_key() {
     try let n=arg(4,source_key) else { fail("store: invalid turn id"); }
     if n!=32 { fail("store: invalid turn id"); }
     let key=arena_used;
-    var i=0;
-    while i<n {
-      let b=source_key[i];
-      if !(b>=48 && b<=57) && !(b>=97 && b<=102) { fail("store: invalid turn id"); }
-      i=i+1;
-    }
     copybytes(arena,key,source_key,0,n);
     arena_used=key+n;
+    if valid_turn_id(key)==0 { fail("store: invalid turn id"); }
     return key;
+  }
+
+  # Read the private turn id before acquiring the shared lock. Load the
+  # pane order and the live row from the same committed log prefix.
+  proc preview_current(thread,pane) {
+    let key=arena_used;
+    if read_up_to(0,33)!=32 || valid_turn_id(key)==0 { return 0; }
+    read_lock();
+    log_load();
+    let panes=panes_table();
+    check_panes(panes,-1);
+    if pane<1 || pane>tab_rows[panes] || integer_at(panes,1,pane-1)!=thread { return 0; }
+    let live=live_table();
+    let r=lookup(live,thread);
+    if r<0 || turn_find(live,key)!=r { return 0; }
+    if integer_at(live,2,r)!=0 || integer_at(live,3,r)!=0 { return 0; }
+    return 1;
   }
 
   proc check_prompt(m,thread,prompt,provider) {
@@ -7030,7 +7052,7 @@ task(1) {
   proc main() {
     crc_init();
     if argc()<3 {
-      warn("usage: store DIR check-links | harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
+      warn("usage: store DIR check-links | harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | preview-current THREAD PANE | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE");
       return 64;
     }
     try let n=arg(1,path) else { fail("store: directory path too long"); }
@@ -7045,6 +7067,11 @@ task(1) {
     var cmd=0;
     if is(want,c,"thread") && (argc()==5 || argc()==6) { return thread_cmd(number_arg(3)); }
     if is(want,c,"layout") && argc()==3 { return layout_cmd(); }
+    if is(want,c,"preview-current") && argc()==5 {
+      let current=preview_current(number_arg(3),number_arg(4));
+      emit(48+current); emit(10);
+      return flush();
+    }
     if is(want,c,"save-layout") { return save_layout_cmd(); }
     if is(want,c,"workspace") { return workspace_cmd(0); }
     if is(want,c,"reply-tools") && argc()==7 {
@@ -7105,7 +7132,7 @@ task(1) {
     if cmd==8 { status=title_cmd(number_arg(3),number_arg(4)); }
     if cmd==9 { status=message_cmd(number_arg(3)); }
     flush();
-    if status==64 { warn("usage: store DIR check-links | harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
+    if status==64 { warn("usage: store DIR check-links | harness [COMMAND MODE [EXPECTED [THREAD MESSAGE VERSION]]] | harness-lean COMMAND | first-requests THREAD | first-request THREAD MESSAGE [VERSION] | begin THREAD [PROVIDER] | finish THREAD TURN KIND MS | finish-receipt THREAD TURN MS LEAN | recover THREAD TURN | threads | thread PROJECT PROVIDER [PARENT] | workspace [ID ...] | layout | preview-current THREAD PANE | save-layout [ID ...] | messages ID | find TEXT | table NAME KEYS | append | compact | edit ID [VERSION] | undo ID [VERSION] | redo ID [VERSION] | title THREAD ID | message THREAD SOURCE ROLE"); }
     return status;
   }
 }

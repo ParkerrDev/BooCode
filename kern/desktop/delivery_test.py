@@ -98,6 +98,41 @@ def session(scene, executable=CLIENT, *, preview=False, activity=False, provider
             yield s
 
 
+def bound_targets(root):
+    from delivery_editor import Editor
+    from delivery_wire import target
+    from panes_test import image
+
+    for provider in ("Claude", "Codex", "Grok", "OpenCode"):
+        scene = workspace(root, provider, provider=provider)
+        identity = store(scene, "workspace-id").decode().strip()
+        other = ("1" if identity[0] == "0" else "0") + identity[1:]
+        editor = Editor(3, 61, 0, 1, 0, 0, "", 0)
+        before = image(scene)
+        assert "send-count" not in before and "send_tickets.ktb" not in before
+        for key, changes in ((other, {}), (identity[:-1], {}), (identity+"0", {}),
+                             (identity, dict(project=4)), (identity, dict(pane=2)),
+                             (identity, dict(parent=1)), (identity, dict(thread=62))):
+            try:
+                target(scene.directory, key, replace(editor, **changes))
+            except ValueError as error:
+                assert "workspace or pane changed" in str(error), error
+            else:
+                raise AssertionError("accepted stale delivery target")
+            assert image(scene) == before
+
+        for i, slot in enumerate((1, 2)):
+            if i:
+                turn = parse(store(scene, "begin", 61, provider, data=b"prior").decode()).rows[0][1]
+                store(scene, "finish", 61, turn, "assistant", 8, data=b"done")
+                store(scene, "save-layout", 62, 61)
+            current = target(scene.directory, identity, replace(editor, pane=slot))
+            row, = parse(store(scene, "send-target", 61, "desktop").decode()).rows
+            assert row == (identity, 3, 61, slot, provider, current.route, current.predecessor)
+            assert current.provider == provider and bool(current.predecessor) == bool(i)
+    print("delivery: four profiles, 28 unchanged stale snapshots, 8 targets and predecessor checks")
+
+
 def countdown(root):
     scene = workspace(root, "countdown")
     with session(scene) as s:
@@ -859,7 +894,7 @@ def review_frames(root):
 
 class OfflineDelivery(unittest.TestCase):
     def test_compiled_transport(self):
-        for case in (countdown, send, restart, queued, interrupted, cancel, stale, refusals,
+        for case in (bound_targets, countdown, send, restart, queued, interrupted, cancel, stale, refusals,
                      previews, preview_pressure, preview_binding, preview_wire, activity_channels,
                      review_actions, review_refusals, review_native, review_channels, review_frames):
             with self.subTest(case=case.__name__), tempfile.TemporaryDirectory(

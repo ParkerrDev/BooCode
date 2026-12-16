@@ -19,9 +19,7 @@ HEX = rb'[a-f0-9]{32}'
 HASH = rb'[a-f0-9]{64}'
 PRESETS = ("Claude", "Codex", "Grok", "OpenCode")
 PROVIDERS = b"|".join(name.encode("ascii") for name in PRESETS)
-TARGET = re.compile(rb'workspace project thread pane provider route predecessor\n"(' + HEX +
-                    rb')" (\d+) (\d+) (\d) "(' + PROVIDERS + rb')" "(' + HASH +
-                    rb')" (?:~|"(' + HASH + rb')")\n')
+TARGET = re.compile(rb'"(' + PROVIDERS + rb')" "(' + HASH + rb')" (?:~|"(' + HASH + rb')")\n')
 START = re.compile(rb'started (\d+) (' + HEX + rb') ([01])\n')
 COMPLETION = Struct("<4sQ32sB")
 OUTCOMES = {1: "idle", 2: "failed", 3: "stopped"}
@@ -91,13 +89,11 @@ def store(directory, *args, data=b""):
 
 
 def target(directory, workspace, editor):
-    match = TARGET.fullmatch(store(directory, "send-target", editor.thread, "desktop"))
+    match = TARGET.fullmatch(store(directory, "desktop-target", editor.thread, workspace,
+                                   editor.project, editor.pane, editor.parent))
     if not match:
         raise ValueError("Invalid send target.")
-    identity, project, thread, pane, provider, route, pred = match.groups()
-    if (identity.decode(), int(project), int(thread), int(pane), 0) != (
-            workspace, editor.project, editor.thread, editor.pane, editor.parent):
-        raise ValueError("The workspace or pane changed. Reload before sending.")
+    provider, route, pred = match.groups()
     return Target(workspace, editor.project, editor.thread, editor.pane,
                   provider.decode(), route.decode(), pred.decode() if pred else None)
 

@@ -27,9 +27,9 @@ def store_source(source):
     # the private include root. Fail the build if an insertion site moves.
     hooks = (
         ('task(1) {', 'include "launch_wire.kn"'),
-        # Both send-picked signatures use watched provider restrictions.
+        # Picked files and bound desktop queries use watched provider restrictions.
         # The queued form also has project and count arguments.
-        ('    if watch_packet!=0 || argc()==5 { return 1; }', '    if arch_mode==3 { return 1; }'),
+        ('    if watch_packet!=0 || argc()==5 { return 1; }', '    if arch_mode==3 || send_bound==1 { return 1; }'),
         ('  proc begin_turn(thread) {', '  include "digest.kn"\n  include "ledger.kn"\n  include "archive.kn"\n  include "archive_link.kn"\n  include "archive_store.kn"\n  include "picked.kn"\n  include "target.kn"'),
         ('    let request=turn_context(m,thread,n);',
          '    if watch_packet==2 { send_check(thread,integer_at(t,1,r),provider,root,lean,m,work,n); }'),
@@ -71,6 +71,11 @@ def store_source(source):
       allow_root_list=1;
       arch_mode=1;
       arch_read_claim();
+      return send_target(number_arg(3));
+    }
+    if is(want,c,"desktop-target") && argc()==8 {
+      allow_root_list=1;
+      send_bound=1;
       return send_target(number_arg(3));
     }
     if is(want,c,"send-target") && argc()==5 {

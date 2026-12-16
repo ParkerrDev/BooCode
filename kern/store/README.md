@@ -699,6 +699,15 @@ forced stops during replacement of the panes table and log. Compaction
 requires valid positions, distinct final threads and a matching thread
 for each pane. It reads the replayed thread index under the same lock.
 
+### Preview binding
+
+`store DIR preview-current THREAD PANE` reads a 32-byte lowercase hex
+turn ID on standard input before acquiring the shared lock. It checks
+the saved one-based pane and the matching live turn against one committed
+log prefix. Both stop flags must be zero. The only output is `1` and an
+LF for a current binding or `0` and an LF for a mismatch. A failed read
+is an error. The command never changes a turn or returns the live table.
+
 ### Local report writes
 
 The standalone store and the composed branch store accept the same calls.

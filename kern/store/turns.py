@@ -10,6 +10,7 @@ import time
 
 from compact import ORIGINAL, compact, fixture, verify_images
 from freeze_turns import normalize
+from recovery import blocked, process
 from replay import MAGIC, STORE, Put, apply, decode, encode, read, record, run
 from writes import REF, image, tables
 from forms.table import parse
@@ -290,6 +291,50 @@ def watched(work):
     assert accepted(run(store, "begin", "62", "Codex", data=b"/brainstorm"))[-2:] == (0, "/brainstorm")
 
 
+def preview_binding(work):
+    store, _ = prepare(work, "preview-binding")
+    assert run(store, "save-layout", "61", "62").returncode == 0
+    _, key, *_ = accepted(run(store, "begin", "61", data=b"first"))
+    _, other, *_ = accepted(run(store, "begin", "62", data=b"second"))
+
+    def check(thread, pane, value, current=False):
+        before = image(store)
+        result = run(store, "preview-current", str(thread), str(pane), data=value.encode())
+        assert (result.returncode, result.stderr) == (0, b""), result
+        assert result.stdout == (b"1\n" if current else b"0\n"), result
+        assert image(store) == before
+
+    check(61, 1, key, True)
+    check(62, 2, other, True)
+    for bad in (other, "", key[:-1], key+"x", "A"*32, "g"*32, "雪"*32):
+        check(61, 1, bad)
+    for pane in (-1, 0, 2, 3, 9223372036854775807):
+        check(61, pane, key)
+    assert run(store, "save-layout", "62", "61").returncode == 0
+    check(61, 1, key)
+    check(61, 2, key, True)
+    compact(store)
+    check(61, 2, key, True)
+    accepted(run(store, "finish", "61", key, "assistant", "0", data=b"done"))
+    check(61, 2, key)
+    # Hold the writer lock and publish a cancellation while the read waits.
+    with process(STORE, store, "preview-current", "62", "1") as child:
+        with (store / "lock").open("a+b") as gate:
+            fcntl.flock(gate, fcntl.LOCK_EX)
+            child.stdin.write(other.encode())
+            child.stdin.close()
+            blocked(child)
+            change = Put("live_turns", 1, (62, other, 0, 1))
+            (store / "log.ktl").write_bytes(image(store) + record([change]))
+        assert child.wait(timeout=10) == 0
+        assert child.stdout.read() == b"0\n" and not child.stderr.read()
+    for remote, stopping in ((1, 0), (0, 1)):
+        changes = [Put("live_turns", 1, (62, other, remote, stopping))]
+        (store / "log.ktl").write_bytes(image(store) + record(changes))
+        check(62, 1, other)
+    print("preview: saved pane, turn identity, compaction, finish and both stop flags passed")
+
+
 def cleanup(work):
     for action in ("finish", "recover"):
         store, _ = prepare(work, f"cleanup-{action}")
@@ -324,6 +369,7 @@ if __name__ == "__main__":
         context_edges(work)
         contention(work)
         interrupted(work)
+        preview_binding(work)
         cleanup(work)
         watched(work)
     print("turns: 6 Rust turns, restart, refusals, stale replies, locks, races, torn commits and cleanup passed")

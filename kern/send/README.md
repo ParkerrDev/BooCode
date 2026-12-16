@@ -646,13 +646,19 @@ window open on a failed save and recheck its draft before closing.
 
 ### Events and results
 
-`delivery.target(editor)` reads `store DIR send-target THREAD desktop`.
-One locked snapshot returns the columns `workspace project thread pane
-provider route predecessor`. The adapter checks the open top-level
-identity and opt-in provider, then returns a typed `Target`. The store
-initializes the ledger on the first query. The original query taking a
-provider name retains its three columns. The host never supplies a
-digest, profile choice, turn ID or prompt for release. Both submit and
+`delivery.target(editor)` calls
+`store DIR desktop-target THREAD WORKSPACE PROJECT PANE PARENT`.
+Under the store lock, SlopLang checks that the editor still names the
+same workspace, project and open top-level thread in its saved pane.
+The parent must be zero. A stale editor cannot initialize the ticket
+ledger. On success the store returns one row with the quoted provider,
+quoted route digest and either a quoted predecessor digest or `~`.
+The adapter checks the row format and the enabled executable, then
+returns a typed `Target`.
+
+`send-target THREAD desktop` still returns its seven-column table and
+`send-target THREAD PROVIDER` retains its three columns. The host never
+supplies a digest, profile choice, turn ID or prompt for release. Both submit and
 release query the destination. The store binds the actual transaction
 to the saved route, predecessor, thread, workspace, ticket and prompt.
 

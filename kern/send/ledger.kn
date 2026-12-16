@@ -1,6 +1,7 @@
   # Append-only ticket decisions share the store log and compactor.
   # A small synced record remembers how many decisions may have escaped
   # on a pipe. A lost log or an older table must not prove absence.
+  var send_bound;
   var send_workspace;
   var send_rows;
   var send_header;
@@ -69,8 +70,7 @@
   }
 
   # Mode 2 only checks existing evidence under a shared lock.
-  proc send_ledger(init) {
-    send_identity();
+  proc send_workspace_ledger(init) {
     let marked=regular(put(path,dir_n,"/send-count"));
     let n=put(path,dir_n,"/send_tickets.ktb");
     if regular(n)==0 {
@@ -109,6 +109,11 @@
     if init==2 && (marked==0 || send_rows!=floor) { fail("send: unconfirmed decision count"); }
     if marked==0 || send_rows>floor { send_mark(send_rows); }
     return t;
+  }
+
+  proc send_ledger(init) {
+    send_identity();
+    return send_workspace_ledger(init);
   }
 
   proc send_hex(off,n) {

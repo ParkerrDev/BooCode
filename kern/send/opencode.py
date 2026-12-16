@@ -147,6 +147,7 @@ def stale(work):
             (store / "log.ktl").write_bytes(before)
             for profile in ("OpenCode", "desktop"):
                 refused(run(store, "send-target", "61", profile))
+            refused(run(store, "desktop-target", "61", address[0], "3", "1", "0"))
             refused(run(store, "watch-start", "61", "OpenCode", data=b"x"))
             refused(launch_store(store, launch, "OpenCode"))
             assert image(store) == before

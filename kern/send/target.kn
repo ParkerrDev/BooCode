@@ -65,6 +65,16 @@
     return -1;
   }
 
+  # The host supplies the editor snapshot. Refuse a replaced workspace
+  # or reordered pane before initializing any delivery files.
+  proc send_editor(project,pane) {
+    if number_arg(5)!=project || number_arg(6)!=pane || number_arg(7)!=0 ||
+       arg(4,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 {
+      fail("The workspace or pane changed. Reload before sending.");
+    }
+    return 0;
+  }
+
   proc send_target(thread) {
     begin_write();
     let t=write_threads();
@@ -75,9 +85,8 @@
     let root=turn_scope(thread,project,provider);
     # Desktop readers have a native editor identity but no provider
     # field. Resolve its saved slot and profile in this same snapshot.
-    let option=arg(4,want);
     var pane=0;
-    if is(want,option,"desktop") {
+    if send_bound==1 || is(want,arg(4,want),"desktop") {
       let panes=panes_table();
       check_panes(panes,t);
       var i=0;
@@ -99,16 +108,20 @@
       route=pick_route(thread,project,m,provider,route);
     }
     let pred=send_previous(thread,m,work_table());
-    if send_ledger(1)<0 { fail("send: missing ledger"); }
-    if pane==0 {
-      out_n=put(out,0,"workspace route predecessor"); emit(10);
-      emit_text(send_workspace,32); emit(32);
-    } else {
-      out_n=put(out,0,"workspace project thread pane provider route predecessor"); emit(10);
-      emit_text(send_workspace,32); emit(32); emit_int(project); emit(32);
-      emit_int(thread); emit(32); emit_int(pane); emit(32);
-      emit_text(cv[provider],cl[provider]); emit(32);
+    send_identity();
+    if send_bound==1 { send_editor(project,pane); }
+    if send_workspace_ledger(1)<0 { fail("send: missing ledger"); }
+    out_n=0;
+    if send_bound==0 {
+      if pane==0 {
+        out_n=put(out,0,"workspace route predecessor");
+      } else {
+        out_n=put(out,0,"workspace project thread pane provider route predecessor");
+      }
+      emit(10); emit_text(send_workspace,32); emit(32);
+      if pane!=0 { emit_int(project); emit(32); emit_int(thread); emit(32); emit_int(pane); emit(32); }
     }
+    if pane!=0 { emit_text(cv[provider],cl[provider]); emit(32); }
     emit_text(route,64); emit(32);
     if pred<0 { emit(126); } else { emit_text(pred,64); }
     emit(10);

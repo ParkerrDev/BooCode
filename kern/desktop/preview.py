@@ -1,6 +1,5 @@
 """One accepted delivery, one renderer. Keep all preview text on the private pipe."""
 from dataclasses import dataclass, field
-import re
 import struct
 
 from delivery import Outcome, Phase
@@ -24,14 +23,10 @@ class Preview:
         if (outbox.bound.get(editor.thread) is not update or p.thread != editor.thread
                 or update.outcome != Outcome.ACCEPTED or p.phase != Phase.ACTIVE
                 or p.stopping or update.reopen or not 0 < p.token < 2**63
-                or not re.fullmatch("[a-f0-9]{32}", update.turn or "")):
+                or not isinstance(update.turn, str) or len(update.turn) != 32 or not update.turn.isascii()):
             return None
-        directory = outbox.delivery.directory
-        order = store(directory, "layout").splitlines()
-        if not 1 <= editor.pane < len(order) or order[editor.pane] != str(p.thread).encode():
-            return None
-        rows = store(directory, "table", "live_turns", 1).splitlines()
-        if f'{p.thread} "{update.turn}" 0 0'.encode() not in rows[1:]:
+        if store(outbox.delivery.directory, "preview-current", p.thread, editor.pane,
+                 data=update.turn.encode()) != b"1\n":
             return None
         return cls(editor.pane, p.thread, p.token, update.turn)
 
