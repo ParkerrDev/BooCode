@@ -198,6 +198,14 @@ class Controller:
         return self.request(verb + "+", pane.slot, pane.thread, route=len(route),
                             after=len(after), data=data + route + after, **args)
 
+    def settle(self, pane, proof, watcher):
+        if len(proof) != 160:
+            return "incomplete", pane
+        if watcher is None:
+            return self.event(pane, "settle", key=pane.token, data=proof)
+        turn = (watcher.turn or "").encode("ascii")
+        return self.event(pane, "settle-watch", key=pane.token, data=proof + turn)
+
     def packet(self, pane, verb):
         return self.request(verb, pane.slot, pane.thread, key=pane.token)
 

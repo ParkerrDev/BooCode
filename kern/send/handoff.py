@@ -149,6 +149,7 @@ def accepted_history(work):
     assert watch(store, launch).returncode and image(store) == MAGIC
     with window(store, address) as w:
         assert not packet(w, "dispatch") and packet(w, "probe") == query
+        w.call("settle-watch", "stale", proof + key.encode())
         w.call("settle", "stale", proof[:90])
         w.call("settle", "uncertain", proof[:-1] + b"!")
         w.call("settle", "reconciled", proof)
@@ -266,6 +267,8 @@ def stale(work):
         refused(launch_store(store, launch), b"intervening turn")
         assert image(store) == before
         absent = resolve(store, query)
+        w.call("settle-watch", "disagree", absent + bytes(32))
+        assert packet(w, "probe") == query
         w.call("settle", "recovered", absent)
     with window(store, after) as w:
         launch, query = release(w, NEXT)
@@ -279,8 +282,14 @@ def stale(work):
         launch, query = release(w, NEXT)
         result = success(launch_store(store, launch))
         turn = result[:32].decode()
-        assert resolve(store, query)[64:96] == turn.encode()
-        w.call("settle", "active", resolve(store, query))
+        proof = resolve(store, query)
+        assert proof[64:96] == turn.encode()
+        other = (b"0" if turn[0] != "0" else b"1") + turn[1:].encode()
+        w.call("settle-watch", "stale", proof)
+        w.call("settle-watch", "disagree", proof + other)
+        w.call("settle-watch", "uncertain", proof[:-1] + b"!" + turn.encode())
+        assert packet(w, "probe") == query and not packet(w, "dispatch")
+        w.call("settle-watch", "active", proof + turn.encode())
         accepted(run(store, "recover", "61", turn))
         w.call("done", "idle")
     receipt = rows(store, "send_tickets")[-1]

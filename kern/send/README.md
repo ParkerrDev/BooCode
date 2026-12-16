@@ -540,11 +540,13 @@ and the same store directory for all participants in a workspace.
    acceptance has not committed, resolution permanently closes the
    ticket against any later launch. Do not race it against an intended
    start unless willing to cancel that start.
-5. Only on exit zero with exactly 160 reply bytes send those bytes
-   unchanged as the body of `settle` with the original PANE, THREAD
-   and TOKEN. A live acceptance returns `active`. Check that bytes
-   64 through 95 agree with the watcher's turn before applying its
-   completion. Use `done` or `error` only on a matching final store
+5. Require exit zero and exactly 160 reply bytes. Keep the original
+   PANE, THREAD and TOKEN. For a watcher that reported `started`, append
+   its 32 ASCII turn bytes to the reply and send `settle-watch`. The
+   controller checks the dispatch, receipt and turn together. A mismatch
+   or sealed absence returns `disagree` and leaves the release pending.
+   Without a live watcher, send the unchanged reply to `settle`.
+   A live acceptance returns `active`. Use `done` or `error` only on a matching final store
    result. A lost watcher may leave a running turn. Inspect the store
    and use its explicit recovery protocol after the thread lock clears.
    Reopening the controller before settlement returns `reconciled`

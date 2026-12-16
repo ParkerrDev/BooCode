@@ -294,16 +294,11 @@ class Delivery:
         query = self._pipe.packet(pane, "probe")
         try:
             proof = store(self.directory, "send-resolve", pane.thread, data=query)
-            if len(proof) != 160:
-                raise ValueError("Incomplete send decision.")
-            turn = proof[64:96].decode("ascii") if any(proof[64:96]) else None
-            if watcher and turn != watcher.turn:
-                raise ValueError("Watcher and store disagree on the accepted turn.")
         except ERRORS as error:
             if watcher:
                 self._watch.pop(pane.thread).close()
             return self._publish(pane, Outcome.UNCERTAIN, str(error))
-        result, pane = self._pipe.event(pane, "settle", key=pane.token, data=proof)
+        result, pane = self._pipe.settle(pane, proof, watcher)
         if result == "recovered" and pane.thread in self._conflicts:
             return self._publish(pane, Outcome.RECOVERED, "draft-conflict")
         if result == "recovered":
@@ -311,7 +306,10 @@ class Delivery:
         if result not in ("active", "reconciled"):
             if watcher:
                 self._watch.pop(pane.thread).close()
-            return self._publish(pane, Outcome.UNCERTAIN, result)
+            reason = {"incomplete": "Incomplete send decision.",
+                      "disagree": "Watcher and store disagree on the accepted turn."}.get(result, result)
+            return self._publish(pane, Outcome.UNCERTAIN, reason)
+        turn = proof[64:96].decode("ascii")
         if watcher:
             return self._publish(pane, Outcome.ACCEPTED, result, turn)
         if result == "active":

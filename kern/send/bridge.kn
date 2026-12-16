@@ -46,7 +46,17 @@
   # The trusted store's fixed receipt includes the query binding, the
   # accepted turn (zero bytes for sealed absence) and a transport check.
   proc settle() {
-    if phase[p]!=4 || key!=token[p] || size!=160 { return put(response,0,"stale"); }
+    let watched=is(header,verb,"settle-watch");
+    if phase[p]!=4 || key!=token[p] { return put(response,0,"stale"); }
+    if watched {
+      if size!=192 || issued[p]==0 || unresolved[p]!=0 { return put(response,0,"stale"); }
+      # Refuse a conflicting watcher before interpreting the store proof.
+      if incoming[64]==0 || cmpbytes(incoming,160,incoming,64,32)!=0 {
+        return put(response,0,"disagree");
+      }
+    } else {
+      if size!=160 { return put(response,0,"stale"); }
+    }
     let binding=make_envelope(2);
     if cmpbytes(incoming,0,arena,binding,64)!=0 { return put(response,0,"stale"); }
     copybytes(arena,0,incoming,0,96);

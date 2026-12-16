@@ -154,7 +154,9 @@
       return put(response,0,"interrupted");
     }
     if bound_mode==1 && is(header,verb,"shelve") { return shelve(); }
-    if bound_mode==1 && is(header,verb,"settle") { return settle(); }
+    if bound_mode==1 && (is(header,verb,"settle") || is(header,verb,"settle-watch")) {
+      return settle();
+    }
     if is(header,verb,"confirm") || is(header,verb,"absent") {
       if bound_mode==1 { return put(response,0,"receipt"); }
       return receipt();

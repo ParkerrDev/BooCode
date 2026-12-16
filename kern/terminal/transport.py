@@ -182,9 +182,9 @@ class Transport:
             proof = wire.store(self.store, "send-resolve", self.thread, data=probe)
         except wire.ERRORS:
             return "uncertain"
-        if len(proof) != 160 or (watch and proof[64:96] != watch.turn.encode()):
+        result, self.panes[self.thread] = self.controller.settle(pane, proof, watch)
+        if result not in ("active", "reconciled", "recovered"):
             return "uncertain"
-        result = self.event(pane, "settle", key=pane.token, data=proof)
         if pane.job.files:
             self.pick_images.pop(self.thread, None)
             if result in ("active", "reconciled"):
