@@ -13,6 +13,22 @@ a separate build, set `P3_DESKTOP_DEPS` to a debug/deps directory with a
 single build of each dependency. The check uses synthetic inputs and opens
 no windows.
 
+### Check the desktop inventory
+
+The replay compares the [survey](survey.py) with [usage.txt](usage.txt)
+after checking the Rune revision in Cargo.lock and the local checkout.
+To review changes, set `RUNE_ROOT` to that checkout and run the following
+from the repository root.
+
+```sh
+python3 -B kern/rune-needs/survey.py "$RUNE_ROOT" | diff -u kern/rune-needs/usage.txt -
+```
+
+Review the sample and other desktop counts separately. A new reference
+probe can exercise a method that the application never calls. Update the
+[feature mapping](../rune-needs.md) for new application requirements before
+regenerating the inventory.
+
 ## Results on both CPUs
 
 The [replay](replay.py) ran on Linux x86-64 and ARM64 under QEMU. Public
@@ -38,6 +54,7 @@ The pins also differ in [other behaviors](../rune-needs.md).
 | 9059061, rune/rtl_nav hard breaks | frozen Kern results for both profiles, 441 layouts and 315534 transitions per profile | optional stress replay checks x86-64 against emulated ARM64, including empty paragraphs |
 | 87a4417, rune/visual | 78012 steps per pin with the measured layout, 62664 also from native Inter measurement and wrapping | 8 controls, 40 rejections, 4 mutations and 8 unsupported shaping inputs per pin |
 | be20e7c, rune/word | both pins, 34640 positions and 14976 chords by default, 77652 positions and 39728 chords with the dictionary and ICU corpus | 10 boundary controls, 26 rejections and 3 law mutations |
+| 8dd0cb57, rune/word | both pins across Linux, macOS and Windows key rules, 103920 positions and 44928 chords per CPU with the default fixtures | 15 boundary controls, 29 rejections and 3 law mutations |
 | 49d700e and 76da79e, rune/field_scroll | runtime/commit/text_layout.rs and runtime/scroll/edge.rs, 240 shifts and 120 deltas | 11 invalid requests |
 | de65d6f, rune/virtual | el/virtual_list/window.rs and RowExtentIndex, 240 windows across 5 lists | 4 boundaries, 14 malformed requests |
 

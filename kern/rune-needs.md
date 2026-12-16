@@ -1,6 +1,6 @@
 # What P3's desktop needs from Rune in Kern
 
-The desktop crate (`desktop/src`, 102 Rust files) is built on Rune at
+The desktop crate (`desktop/src`, 103 Rust files) is built on Rune at
 `30b9bd61eef04f10d510a97c65446ed38aa895b8` with the features svg, accessibility,
 embedded-fonts, dbus, metal-backend and native-file-dialog, plus rune-kit-core with
 markdown. Kern's Rune port in the shared Kern checkout (`rune/`) is pinned to the newer
@@ -13,9 +13,13 @@ pure decisions with external laws and bounded tasks for rows, paragraphs and
 windows. Each public interface lives in its own Rune README. The
 [desktop mapping and checks](rune-needs/README.md) stay here.
 
-The survey script is [rune-needs/survey.py](rune-needs/survey.py). It counts every
-`rune::` and `rune_kit_core::` path and every builder method of Rune's element type that
-the desktop calls. Its output is [rune-needs/usage.txt](rune-needs/usage.txt).
+The [inventory](rune-needs/usage.txt) counts files that mention Rune paths
+or methods with names found in Rune. Of the 103 files, 99 are outside
+the samples module. The other four are `samples.rs` and the files under
+`samples/`, including the Rust reference probes. The [survey](rune-needs/survey.py)
+counts each file once per name. It scans source text, so a method name can
+also match an unrelated type. The [replay](rune-needs/replay.py) checks the
+inventory against the pinned desktop checkout before running the layout tests.
 
 ## Priorities
 
@@ -24,8 +28,8 @@ sidebar, panels). P2 is secondary or host-only.
 
 | Need | Where P3 uses it | Kern `rune/` today | Priority |
 | --- | --- | --- | --- |
-| Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | Every view: 60 files build `El` trees with `row`, `col`, `el`; `grid.rs` splits panes with grow shares | `line` resolves a forward line with bounds, margins, gaps and fractional factors | P0, integrate with tree measurement |
-| Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files call `text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `font` measures static faces and supports ordered fallback for selected Latin, Greek and Cyrillic clusters, `linebreak` computes Unicode opportunities and wraps shaped atoms through `greedy`, `text` maps caret offsets and `justify` fits lines | P0, integrate Unicode fallback and selection |
+| Element tree, row and column with gap, padding, fixed, minimum and maximum sizes, grow and shrink | 59 files outside samples mention `El`; `grid.rs` splits panes with grow shares | `line` resolves a forward line with bounds, margins, gaps and fractional factors | P0, integrate with tree measurement |
+| Text runs with style (size, weight, line height, mono), wrapping, wrap anywhere, truncation, selectable text | 56 files outside samples mention `rune::text`; `controls.rs` styles; `view.rs` message bodies use `wrap_anywhere` and `selectable` | `font` measures static faces and supports ordered fallback for selected Latin, Greek and Cyrillic clusters, `linebreak` computes Unicode opportunities and wraps shaped atoms through `greedy`, `text` maps caret offsets and `justify` fits lines | P0, integrate Unicode fallback and selection |
 | Text field and editor (`TextEdit`, `text_input`): caret moves, selection, deletion, single line, placeholder, max length, submit, paste, copy, undo, pills and marks | 18 files; the composer in `view.rs`, every form field (`panels.rs`, `settings.rs`, `find/view.rs`, `profiles.rs`), pills in `references.rs` | `field` handles keys and edits, `grapheme` and `word` supply byte targets, `field_scroll` shifts text and reveals the caret | P0, wire into focus and IME |
 | Scroll containers: default and stick to bottom, scroll anchoring, scroll to an offset or a key with a margin, center a highlighted row, tail gap, scroll source | `reading.rs` (conversation), `find.rs`, `citations/jump.rs`, `minimap.rs`, 7 lists with `ScrollSpec::default()` | `scroll` reveals and centers a row, `stick` handles settling and anchoring | P0, spring transitions remain |
 | Pointer and keyboard routing: press, secondary press, drag with phases and click count, hover, cursor, focus order, key events with modifiers | `grid.rs` dividers, `sidebar.rs`, `presets`, `minimap/controls.rs`, every button | `routing` (press cancel, capture, gestures), `focus`, `controls` | P1: double click count and drag deltas need a check |

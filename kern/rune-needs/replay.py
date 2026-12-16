@@ -257,6 +257,10 @@ def main():
     checkout, = (Path.home()/".cargo/git/checkouts").glob(f"rune-*/{PIN[:7]}")
     if output("git", "-C", checkout, "rev-parse", "HEAD").decode().strip() != PIN:
         raise ValueError("wrong Rune checkout")
+    inventory = output(sys.executable, "-B", HERE/"survey.py", checkout)
+    if inventory != (HERE/"usage.txt").read_bytes():
+        raise SystemExit("Desktop Rune inventory changed. Review the output of "
+                         f"python3 -B {HERE/'survey.py'} {checkout} against {HERE/'usage.txt'}.")
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         live = verify_rust(folder, checkout) if args.rust else None

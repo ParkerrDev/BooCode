@@ -1,276 +1,307 @@
-# Rune paths: files, name
-  60 rune::El
-  56 rune::text
-  53 rune::row
-  50 rune::col
-  44 rune::Tx
-  27 rune::el
-  18 rune::TextEdit
-  17 rune::Color
-  15 rune::TextStyle
-  12 rune::Key
-  12 rune::Runtime
-  11 rune::text_input
-  10 rune::KeyEvent
-   7 rune::ScrollSpec
-   5 rune::TextEdit::new
-   4 rune::Align
-   4 rune::Side
-   4 rune::Waker
-   3 rune::Cursor
-   3 rune::Cx
-   3 rune::Drag
-   3 rune::FileDialogOptions::default
-   3 rune::Gpu
-   3 rune::Icon
-   3 rune::LiveRegion::Polite
-   3 rune::Mods
-   3 rune::Mods::NONE
-   3 rune::Offscreen
-   3 rune::Phase
-   3 rune::Renderer
-   3 rune::icon
-   3 rune::render
-   3 rune::write_png
-   3 rune_kit_core::markdown
-   2 rune::Curve
-   2 rune::Easing
-   2 rune::Env::new
-   2 rune::Key::Escape
-   2 rune::OFFSCREEN_FORMAT
-   2 rune::TextStyle::new
-   2 rune_kit_core::MarkdownStyle
-   1 rune::Align::End
-   1 rune::App
-   1 rune::AppSpec
-   1 rune::ChromeInsets
-   1 rune::ChromeInsets::default
-   1 rune::ClipboardContent
-   1 rune::CloseResponse::Defer
-   1 rune::Color::BLACK
-   1 rune::Color::WHITE
-   1 rune::Color::srgb
-   1 rune::ElementInfo
-   1 rune::Env
-   1 rune::FileDialogOptions
-   1 rune::FontSmoothing
-   1 rune::Icon::svg
-   1 rune::IntersectionSpec
-   1 rune::Key::Down
-   1 rune::Key::Enter
-   1 rune::Key::Left
-   1 rune::Key::Right
-   1 rune::Key::Up
-   1 rune::LineCap
-   1 rune::Mark
-   1 rune::MarkRange
-   1 rune::MemoryClipboard
-   1 rune::Mods::CMD
-   1 rune::QuitResponse::Defer
-   1 rune::ScrollSource
-   1 rune::ScrollSpec::default
-   1 rune::Shape
-   1 rune::Side::Top
-   1 rune::Spring::NONE
-   1 rune::TextSelection
-   1 rune::Titlebar
-   1 rune::Titlebar::new
-   1 rune::TitlebarAction
-   1 rune::Transition
-   1 rune::canvas_with
-   1 rune::clipboard
-   1 rune::clipboard::memory
-   1 rune::set_app_id
-   1 rune::text::advance
-   1 rune::text::with_fonts
-   1 rune_kit_core::Fold
-   1 rune_kit_core::Highlight
-   1 rune_kit_core::Markdown
-   1 rune_kit_core::Markdown::new
-   1 rune_kit_core::MarkdownStyle::neutral
-   1 rune_kit_core::Rendered
-   1 rune_kit_core::search
+# Desktop Rust files (all, outside samples, samples)
+ 103   99    4
 
-# Rune builder and runtime methods: files, name
-  73 is_empty
-  71 take
-  68 get
-  62 child
-  60 color
-  60 font
-  59 len
-  57 find
-  57 key
-  56 gap
-  50 fill
-  49 truncate
-  43 radius
-  39 contains
-  36 help
-  35 as_str
-  33 push
-  31 insert
-  30 label
-  28 any
-  28 padding
-  26 context
-  26 disabled
-  23 path
-  22 frame
-  22 update
-  21 clear
-  20 focus
-  18 paste
-  18 settle
-  16 wrap_anywhere
-  15 center
-  11 push_str
-  10 placeholder
-  10 replace
-  10 wake_after
-   9 on_edit
-   8 fold
-   8 hover
-   8 single_line
-   7 as_slice
-   7 copy
-   7 count
-   7 display
-   7 modal_tx
-   7 select
-   7 set_caret
-   6 focusable
-   6 id
-   6 pointer_down
-   6 pointer_up
-   6 reset
-   6 selectable
-   6 set_selection
-   5 anchored_fit
-   5 cursor
-   5 elements
-   5 file_name
-   5 group_opacity
-   5 ink
-   5 marks
-   5 pointer_move
-   5 ready
-   5 scroll_to_instant
-   5 title
-   4 on_press
-   4 on_submit
-   4 presented_focus_key
-   4 range
-   4 replace_text
-   4 rewind
-   4 scroll_center_highlight_in_instant
-   4 text
-   4 warning
-   3 announce
-   3 cancel
-   3 hit
-   3 hover_group
-   3 invalidate
-   3 layout
-   3 live_only
-   3 local
-   3 max_len
-   3 name
-   3 on_drag
-   3 poll
-   3 press
-   3 scroll_key_to
-   3 selection
-   3 settle_all
-   2 add
-   2 bytes
-   2 cancelled
-   2 current
-   2 dispatch
-   2 edge
-   2 env
-   2 focus_ring
-   2 on_edit_opt
-   2 on_hover_change
-   2 on_mount
-   2 on_step
-   2 pills
-   2 quit
-   2 range_step
-   2 range_value
-   2 row_key
-   2 scroll_into_view
-   2 scroll_offset_f64
-   2 set_font_families
-   1 amend_text
-   1 at
-   1 chrome_insets
-   1 clear_text_selection
-   1 dragging
-   1 focus_ring_always
-   1 focused
-   1 font_smoothing
-   1 grid
-   1 group_color
-   1 height
-   1 insert_pill
-   1 instances
-   1 is_full_screen
-   1 is_selected
-   1 keeps_text_selection
-   1 keys
-   1 link
-   1 live_text
-   1 mark
-   1 max_lines
-   1 motion
-   1 on_any_press
-   1 on_background_press
-   1 on_intersection
-   1 on_layout_tx
-   1 on_pill_press
-   1 on_pointer_move_local
-   1 on_scroll_offset
-   1 on_scroll_tail_gap_if
-   1 on_secondary_press
-   1 on_selection_change
-   1 pending
-   1 pill_colors
-   1 pill_icon
-   1 plain
-   1 point
-   1 prefix
-   1 progress
-   1 redo
-   1 request_poll
-   1 rest
-   1 revision
-   1 scroll_to_bottom
-   1 scroll_to_bottom_instant
-   1 secondary_down
-   1 secondary_up
-   1 selected
-   1 selected_text
-   1 selection_group
-   1 selection_rects
-   1 set_chrome_insets
-   1 set_font_smoothing
-   1 set_full_screen
-   1 set_full_screen_top_inset
-   1 set_marks
-   1 set_viewport
-   1 spellcheck
-   1 start
-   1 step
-   1 take_titlebar_action
-   1 text_highlights
-   1 texts
-   1 truncated
-   1 try_click
-   1 use_clipboard
-   1 wheel
-   1 wheel_passes_below
-   1 window_drag
-   1 window_layout
-   1 window_size
-   1 zoom
+# Rune paths (all files, outside samples, samples, name)
+  60   59    1 rune::El
+  58   56    2 rune::text
+  53   53    0 rune::row
+  50   49    1 rune::col
+  44   44    0 rune::Tx
+  27   27    0 rune::el
+  18   18    0 rune::TextEdit
+  17   17    0 rune::Color
+  15   14    1 rune::TextStyle
+  13   12    1 rune::Key
+  12    9    3 rune::Runtime
+  11   10    1 rune::KeyEvent
+  11   11    0 rune::text_input
+   7    7    0 rune::ScrollSpec
+   6    4    2 rune::TextEdit::new
+   4    4    0 rune::Align
+   4    3    1 rune::Mods
+   4    3    1 rune::Mods::NONE
+   4    4    0 rune::Side
+   4    4    0 rune::Waker
+   3    3    0 rune::Cursor
+   3    3    0 rune::Cx
+   3    3    0 rune::Drag
+   3    3    0 rune::FileDialogOptions::default
+   3    1    2 rune::Gpu
+   3    3    0 rune::Icon
+   3    3    0 rune::LiveRegion::Polite
+   3    1    2 rune::Offscreen
+   3    3    0 rune::Phase
+   3    1    2 rune::Renderer
+   3    3    0 rune::icon
+   3    1    2 rune::render
+   3    1    2 rune::write_png
+   3    3    0 rune_kit_core::markdown
+   2    2    0 rune::Curve
+   2    2    0 rune::Easing
+   2    1    1 rune::Env::new
+   2    2    0 rune::Key::Escape
+   2    1    1 rune::OFFSCREEN_FORMAT
+   2    0    2 rune::RichLayoutOptions
+   2    1    1 rune::TextStyle::new
+   2    0    2 rune::text_width
+   2    2    0 rune_kit_core::MarkdownStyle
+   1    0    1 rune::Affinity
+   1    1    0 rune::Align::End
+   1    1    0 rune::App
+   1    1    0 rune::AppSpec
+   1    0    1 rune::BoundingBox
+   1    1    0 rune::ChromeInsets
+   1    1    0 rune::ChromeInsets::default
+   1    1    0 rune::ClipboardContent
+   1    1    0 rune::CloseResponse::Defer
+   1    1    0 rune::Color::BLACK
+   1    1    0 rune::Color::WHITE
+   1    1    0 rune::Color::srgb
+   1    1    0 rune::ElementInfo
+   1    1    0 rune::Env
+   1    1    0 rune::FileDialogOptions
+   1    1    0 rune::FontSmoothing
+   1    1    0 rune::Icon::svg
+   1    0    1 rune::Ink
+   1    1    0 rune::IntersectionSpec
+   1    1    0 rune::Key::Down
+   1    1    0 rune::Key::Enter
+   1    1    0 rune::Key::Left
+   1    1    0 rune::Key::Right
+   1    1    0 rune::Key::Up
+   1    0    1 rune::Layout
+   1    1    0 rune::LineCap
+   1    1    0 rune::Mark
+   1    1    0 rune::MarkRange
+   1    1    0 rune::MemoryClipboard
+   1    1    0 rune::Mods::CMD
+   1    0    1 rune::Mods::SHIFT
+   1    0    1 rune::PhysicalInput::Modifiers
+   1    0    1 rune::Pick::new
+   1    1    0 rune::QuitResponse::Defer
+   1    1    0 rune::ScrollSource
+   1    1    0 rune::ScrollSpec::default
+   1    1    0 rune::Shape
+   1    1    0 rune::Side::Top
+   1    1    0 rune::Spring::NONE
+   1    0    1 rune::TextFlow
+   1    1    0 rune::TextSelection
+   1    0    1 rune::TextSystem
+   1    1    0 rune::Titlebar
+   1    1    0 rune::Titlebar::new
+   1    1    0 rune::TitlebarAction
+   1    1    0 rune::Transition
+   1    1    0 rune::canvas_with
+   1    1    0 rune::clipboard
+   1    1    0 rune::clipboard::memory
+   1    0    1 rune::cursor_from_point
+   1    0    1 rune::parley
+   1    0    1 rune::range_boxes
+   1    1    0 rune::set_app_id
+   1    0    1 rune::spec_height
+   1    0    1 rune::text::FontConfig::new
+   1    0    1 rune::text::TextSystem
+   1    0    1 rune::text::TextSystem::with_config
+   1    0    1 rune::text::advance
+   1    0    1 rune::text::parley
+   1    0    1 rune::text::parley::Cluster::from_byte_index
+   1    0    1 rune::text::parley::LineMetrics
+   1    1    0 rune::text::with_fonts
+   1    1    0 rune_kit_core::Fold
+   1    1    0 rune_kit_core::Highlight
+   1    1    0 rune_kit_core::Markdown
+   1    0    1 rune_kit_core::Markdown::new
+   1    0    1 rune_kit_core::MarkdownStyle::neutral
+   1    1    0 rune_kit_core::Rendered
+   1    1    0 rune_kit_core::search
+
+# Rune builder and runtime methods (all files, outside samples, samples, name)
+  74   73    1 is_empty
+  73   70    3 take
+  69   66    3 get
+  62   61    1 child
+  61   60    1 font
+  60   60    0 color
+  60   57    3 len
+  58   55    3 find
+  58   57    1 key
+  56   56    0 gap
+  50   50    0 fill
+  50   47    3 truncate
+  43   43    0 radius
+  40   39    1 contains
+  36   34    2 as_str
+  36   36    0 help
+  34   30    4 push
+  32   29    3 insert
+  30   30    0 label
+  28   28    0 any
+  28   28    0 padding
+  27   23    4 context
+  26   26    0 disabled
+  23   21    2 path
+  23   20    3 update
+  22   19    3 clear
+  22   19    3 frame
+  20   20    0 focus
+  19   17    2 paste
+  19   16    3 settle
+  18   16    2 wrap_anywhere
+  15   15    0 center
+  12   10    2 push_str
+  10   10    0 placeholder
+  10    9    1 replace
+  10   10    0 wake_after
+   9    9    0 on_edit
+   8    7    1 as_slice
+   8    7    1 count
+   8    8    0 fold
+   8    8    0 hover
+   8    8    0 single_line
+   7    7    0 copy
+   7    7    0 display
+   7    7    0 modal_tx
+   7    5    2 pointer_down
+   7    5    2 pointer_up
+   7    7    0 select
+   7    6    1 set_caret
+   6    5    1 file_name
+   6    6    0 focusable
+   6    6    0 id
+   6    4    2 pointer_move
+   6    5    1 reset
+   6    5    1 scroll_to_instant
+   6    6    0 selectable
+   6    5    1 set_selection
+   5    5    0 anchored_fit
+   5    5    0 cursor
+   5    3    2 elements
+   5    5    0 group_opacity
+   5    5    0 ink
+   5    5    0 marks
+   5    4    1 ready
+   5    5    0 title
+   4    4    0 on_press
+   4    4    0 on_submit
+   4    4    0 presented_focus_key
+   4    4    0 range
+   4    3    1 replace_text
+   4    4    0 rewind
+   4    4    0 scroll_center_highlight_in_instant
+   4    4    0 text
+   4    4    0 warning
+   3    3    0 announce
+   3    3    0 cancel
+   3    3    0 hit
+   3    3    0 hover_group
+   3    3    0 invalidate
+   3    3    0 layout
+   3    3    0 live_only
+   3    3    0 local
+   3    3    0 max_len
+   3    3    0 name
+   3    3    0 on_drag
+   3    3    0 poll
+   3    3    0 press
+   3    3    0 scroll_key_to
+   3    2    1 scroll_offset_f64
+   3    3    0 selection
+   3    2    1 settle_all
+   2    2    0 add
+   2    2    0 bytes
+   2    2    0 cancelled
+   2    2    0 current
+   2    2    0 dispatch
+   2    2    0 edge
+   2    2    0 env
+   2    2    0 focus_ring
+   2    1    1 height
+   2    0    2 metrics
+   2    2    0 on_edit_opt
+   2    2    0 on_hover_change
+   2    2    0 on_mount
+   2    2    0 on_step
+   2    2    0 pills
+   2    2    0 quit
+   2    2    0 range_step
+   2    2    0 range_value
+   2    2    0 row_key
+   2    2    0 scroll_into_view
+   2    1    1 scroll_to_bottom_instant
+   2    1    1 set_font_families
+   2    1    1 set_viewport
+   1    1    0 amend_text
+   1    1    0 at
+   1    0    1 cancel_pointer
+   1    0    1 caret
+   1    1    0 chrome_insets
+   1    1    0 clear_text_selection
+   1    1    0 dragging
+   1    0    1 element_at_with
+   1    1    0 focus_ring_always
+   1    1    0 focused
+   1    1    0 font_smoothing
+   1    1    0 grid
+   1    1    0 group_color
+   1    1    0 insert_pill
+   1    0    1 instances
+   1    0    1 interactive
+   1    1    0 is_full_screen
+   1    1    0 is_selected
+   1    1    0 keeps_text_selection
+   1    1    0 keys
+   1    1    0 link
+   1    1    0 live_text
+   1    1    0 mark
+   1    1    0 max_lines
+   1    1    0 motion
+   1    1    0 on_any_press
+   1    1    0 on_background_press
+   1    1    0 on_intersection
+   1    1    0 on_layout_tx
+   1    1    0 on_pill_press
+   1    1    0 on_pointer_move_local
+   1    1    0 on_scroll_offset
+   1    1    0 on_scroll_tail_gap_if
+   1    1    0 on_secondary_press
+   1    1    0 on_selection_change
+   1    1    0 pending
+   1    0    1 physical_input
+   1    1    0 pill_colors
+   1    1    0 pill_icon
+   1    1    0 plain
+   1    1    0 point
+   1    1    0 prefix
+   1    1    0 progress
+   1    1    0 redo
+   1    1    0 request_poll
+   1    1    0 rest
+   1    1    0 revision
+   1    0    1 scroll_max_f64
+   1    1    0 scroll_to_bottom
+   1    1    0 secondary_down
+   1    1    0 secondary_up
+   1    1    0 selected
+   1    1    0 selected_text
+   1    1    0 selection_group
+   1    1    0 selection_rects
+   1    1    0 set_chrome_insets
+   1    1    0 set_font_smoothing
+   1    1    0 set_full_screen
+   1    1    0 set_full_screen_top_inset
+   1    1    0 set_marks
+   1    1    0 spellcheck
+   1    1    0 start
+   1    1    0 step
+   1    1    0 take_titlebar_action
+   1    1    0 text_highlights
+   1    1    0 texts
+   1    1    0 truncated
+   1    1    0 try_click
+   1    1    0 use_clipboard
+   1    1    0 wheel
+   1    1    0 wheel_passes_below
+   1    1    0 window_drag
+   1    1    0 window_layout
+   1    1    0 window_size
+   1    1    0 zoom

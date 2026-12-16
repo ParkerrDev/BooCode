@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Count the Rune paths and element builder methods the desktop crate calls.
+"""Count desktop Rust files mentioning Rune paths and matching method names.
 
 Usage: python3 -B kern/rune-needs/survey.py [RUNE_CHECKOUT] > kern/rune-needs/usage.txt
 
@@ -27,7 +27,7 @@ def paths():
     files = collections.defaultdict(set)
     for path in sources():
         text = path.read_text()
-        name = str(path.relative_to(DESKTOP))
+        name = path.relative_to(DESKTOP).as_posix()
         for match in USE.finditer(text):
             for word in re.findall(r"[A-Za-z_]\w*", match.group(2)):
                 if word not in ("self", "super", "crate"):
@@ -46,20 +46,30 @@ def builders(checkout):
                 names.update(DEFINED.findall(path.read_text(errors="replace")))
     files = collections.defaultdict(set)
     for path in sources():
-        name = str(path.relative_to(DESKTOP))
+        name = path.relative_to(DESKTOP).as_posix()
         for match in CALL.finditer(path.read_text()):
             if match.group(1) in names:
                 files[match.group(1)].add(name)
     return files
 
 
+def is_sample(name):
+    return name == "samples.rs" or name.startswith("samples/")
+
+
 def report(title, files):
-    print(f"# {title}: files, name")
+    print(f"# {title} (all files, outside samples, samples, name)")
     for key, where in sorted(files.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        print(f"{len(where):4} {key}")
+        samples = sum(map(is_sample, where))
+        print(f"{len(where):4} {len(where)-samples:4} {samples:4} {key}")
 
 
 def main():
+    files = sources()
+    samples = sum(is_sample(path.relative_to(DESKTOP).as_posix()) for path in files)
+    print("# Desktop Rust files (all, outside samples, samples)")
+    print(f"{len(files):4} {len(files)-samples:4} {samples:4}")
+    print()
     report("Rune paths", paths())
     if len(sys.argv) > 1:
         print()
