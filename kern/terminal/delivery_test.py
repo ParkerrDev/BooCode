@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from compare import CLEAR, HERE, MAGIC, Put, QUIT, TAB, frame, synthetic
-from editor_test import BEGIN, END, saved
+from editor_test import BEGIN, END, saved, workspace_files
 from forms.log import apply
 from forms.storage import decode, encode
 from forms.table import parse
@@ -149,6 +149,36 @@ def stale(root):
     print("terminal send: changed destination, intervening turn, child thread and mismatched profile")
 
 
+def slot_handoff(root):
+    store, private = fixture(root, "handoff")
+    before = workspace_files(store)
+    offline = "--edit", private, "--slot", "16", store, "61"
+    configured = args(store, private, 61, slot=16)
+    secret = "private 雪"
+    with window(CLI, *offline) as first:
+        assert "Slot 16" in first.screen()[0, 21][1]
+        first.screen(secret.encode())
+        with window(CLI, *configured) as busy:
+            busy.finish(2)
+        first.finish(128+signal.SIGTERM, sig=signal.SIGTERM)
+    assert saved(private, store, 16)[61][-1] == secret
+    with window(CLI, *configured) as second:
+        assert second.screen()[0, 20][1] == f"> {secret}▏"
+        second.screen(b" kept")
+        with window(CLI, *offline) as busy:
+            busy.finish(2)
+        second.finish(0, QUIT)
+    with window(CLI, store, "61") as reader:
+        assert all(secret not in text for _, text in reader.screen().values())
+        reader.finish(0, QUIT)
+    with window(CLI, *offline) as reopened:
+        assert reopened.screen()[0, 20][1] == f"> {secret} kept▏"
+        reopened.finish(0, QUIT)
+    assert saved(private, store, 16)[61][-1] == secret+" kept"
+    assert workspace_files(store) == before
+    print("terminal slot 16: exclusive offline and configured edits, signal restart and read-only isolation")
+
+
 def competing(root):
     store, private = fixture(root, "competing")
     with window(CLI, *args(store, private, 61, slot=1)) as first:
@@ -251,7 +281,7 @@ if __name__ == "__main__":
     for name in ("terminal.py", "transport.py"):
         shutil.copyfile(HERE / name, CLI / name)
     failures = []
-    for case in (success, cancel, stale, competing, interrupted, absent, profiles):
+    for case in (success, cancel, stale, slot_handoff, competing, interrupted, absent, profiles):
         try:
             case(root)
         except Exception as failure:
