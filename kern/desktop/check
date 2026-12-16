@@ -16,6 +16,7 @@ compare_desktop_scenes() {
 if [[ ${1:-} == --arm-scenes ]]; then
   work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-scenes.XXXXXXXX")
   trap 'rm -r "$work"' EXIT
+  python3 -B markdown_budget_test.py --arm
   export KERN="$here/../arm_check.py"
   programs="$work/desktop/build"
   python3 -B build.py --out "$programs"
@@ -87,6 +88,7 @@ timeout 45s python3 -B recovery_test.py || status=1
 timeout 30s python3 -B transfer_test.py || status=1
 timeout 45s python3 -B delivery_change_test.py || status=1
 timeout 90s python3 -B delivery_test.py || status=1
+timeout 60s python3 -B markdown_budget_test.py || status=1
 timeout 90s python3 -B outbox_test.py || status=1
 timeout 60s python3 -B queue_test.py || status=1
 timeout 60s python3 -B preview_wire_test.py || status=1

@@ -83,6 +83,21 @@ def long_scene(count):
     return header + "table messages {\n  thread id role body\n" + "\n".join(rows) + "\n}\n"
 
 
+def dense_replies(path):
+    # Each document would exhaust the tree by itself. The second pane
+    # still has room for its ordinary formatted reply.
+    for source in ("**x**\n\n"*4200, "```\nx\n```\n"*2200):
+        data = long_scene(1).replace('"user" "Prompt 1"', '"assistant" '+json.dumps(source), 1)
+        path.write_text(data.replace('"user" "Prompt 1"', '"assistant" "**neighbor**"'))
+        with connect(path) as window:
+            original = drafts(window)
+            for width in (2240, 2100):
+                window.send(16, 0, width, 550)
+                assert any(n.text == source for n in window.tree)
+                assert any(n.text == "neighbor" for n in window.tree)
+                assert drafts(window) == original
+
+
 def refuse(path, packet=b""):
     result = subprocess.run(["build/desktop", path, "--live"], input=packet,
                             capture_output=True, timeout=10)
@@ -92,6 +107,7 @@ def refuse(path, packet=b""):
 
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "long.kn"
+    dense_replies(path)
     path.write_text(long_scene(2048))
     with connect(path) as window:
         original = drafts(window)

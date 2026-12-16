@@ -163,6 +163,7 @@ def source():
     libraries.append((HERE / "src/queue_cursor.kn").read_text())
     libraries.append((HERE / "src/send_policy.kn").read_text())
     libraries.append((HERE / "src/send_deadline.kn").read_text())
+    libraries.append((HERE / "src/markdown_room.kn").read_text())
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
     imports = [(HERE / "src/rewind_storage.kn").read_text(),
                (HERE / "src/search_storage.kn").read_text(),

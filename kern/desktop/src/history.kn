@@ -39,6 +39,8 @@
   proc measure_message(i, ps, pn, width_: f32) {
     let start = nodes;
     let saved = ap;
+    prose_nodes = len(np) - nodes - 128;
+    prose_bytes = len(rf) - ap - 65536;
     cur = -1;
     bubble(history_row[i], ps, pn);
     var n = nodes - 1;

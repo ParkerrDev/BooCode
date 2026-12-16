@@ -1,0 +1,8 @@
+law valid(r,u,s,n) =
+  (main(r,u,s,n) >= 0) ==
+  (0 <= u <= r <= 4096 && 0 <= n <= s <= 1048576 && u*16 <= s-n)
+law bounded(r,u,s,n) =
+  main(r,u,s,n) == -1 ||
+  (main(r,u,s,n) >= 0 && main(r,u,s,n)+u <= r && (main(r,u,s,n)+u)*16 <= s-n)
+law maximal(r,u,s,n) =
+  main(r,u,s,n) < 0 || main(r,u,s,n)+u == r || (main(r,u,s,n)+u+1)*16 > s-n

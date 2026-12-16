@@ -46,8 +46,7 @@
     return up();
   }
 
-  # One build of the tree from the state, laid out at the window's size.
-  proc build() {
+  proc build_tree() {
     cur = -1;
     nodes = 0;
     ap = base_ap;
@@ -63,6 +62,22 @@
     }
     let local = find_table(put(name, 0, "local_project"));
     if local >= 0 { project_view(local); } else { workspace(); }
+    return 0;
+  }
+
+  # Reserve the complete workspace before expanding Markdown. No shaping
+  # or layout runs on the provisional tree. Keep detached measurement
+  # space and the same 64 KiB reserve used to admit a live reply.
+  proc build() {
+    prose_plan = 1;
+    build_tree();
+    if prose_plan == 2 {
+      prose_nodes = len(np) - nodes - 128;
+      prose_bytes = len(rf) - ap - 65536;
+      prose_plan = 0;
+      build_tree();
+    }
+    prose_plan = 0;
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
 

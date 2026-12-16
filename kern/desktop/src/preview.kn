@@ -229,9 +229,9 @@
       if ar[i] == 10 { lines = lines + 1; }
       i = i + 1;
     }
-    if n <= 4096 && lines <= 32 && nodes + 128 < len(np) &&
-       ap + 32768 < len(rf) && formatted(s, n) == 1 {
-      document(s, n);
+    if n <= 4096 && lines <= 32 {
+      prose_body(s,n);
+      if nrole[made] == 2 { nhit[made] = 0; }
     } else {
       text_at(3, s, n);
       nwrap[made] = 1;

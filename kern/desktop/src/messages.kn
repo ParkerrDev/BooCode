@@ -139,13 +139,7 @@
     keyed(cur, putnum(ar, put(ar, ap, "response-"), id));
     full_w(cur);
     nmaxw[cur] = f32(810);
-    if formatted(s, n) == 1 {
-      document(s, n);
-    } else {
-      text_at(3, s, n);
-      nwrap[made] = 1;
-      nhit[made] = 1;
-    }
+    prose_body(s,n);
     return up();
   }
 

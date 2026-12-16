@@ -66,6 +66,9 @@
   # Styles for rich runs, indexed by arena byte. One scratch cluster
   # per possible byte, plus the ellipsis in a truncation probe.
   buf rf[1048576];
+  var prose_plan;
+  var prose_nodes;
+  var prose_bytes;
   buf atoms: FontCluster[2097153];
   var atom_count;
   # Short repeated labels survive arena reuse. Stops are run-relative.
