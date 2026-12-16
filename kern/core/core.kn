@@ -77,6 +77,9 @@ task {
   var compactv;
   var recentv;
   var body_end;
+  var word_at;
+  var word_s;
+  var word_e;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -2521,6 +2524,94 @@ task {
     return settings_out();
   }
 
+  # The script word after the last one: sets word_s and word_e and
+  # returns 1, or 0 when none is left. Words are split at every space, as
+  # Rust's split(' ') does, so two spaces make an empty word.
+  proc next_word(e) {
+    if word_at<0 { return 0; }
+    word_s=word_at;
+    word_e=findbyte(inp,word_at,e-word_at,32);
+    word_at=-1;
+    if word_e<e { word_at=word_e+1; }
+    return 1;
+  }
+
+  # The u64 time in the current word, as Rust parses one (an optional +,
+  # then digits), or -1. The cases stay below 2^63.
+  proc nanos() {
+    var i=word_s;
+    if i<word_e && inp[i]==43 { i=i+1; }
+    if i==word_e { return -1; }
+    var v=0;
+    while i<word_e {
+      if digit(inp[i])==0 { return -1; }
+      let d=inp[i]-48;
+      if v>(9223372036854775807-d)/10 { fail("draft_wait: time past 2^63"); }
+      v=v*10+d;
+      i=i+1;
+    }
+    return v;
+  }
+
+  # What is left of delay once since..now has passed, never below zero.
+  proc left_after(delay,since,now) {
+    var gone=0;
+    if now>since { gone=now-since; }
+    if gone>=delay { return 0; }
+    return delay-gone;
+  }
+
+  # draft_wait: DraftSave in src/session/drafts.rs, driven by a script of
+  # nanosecond times after one instant: e T typing, f T a failed save, s
+  # a save, r T the wait then, written as nanoseconds or -.
+  proc draft_wait(s,n) {
+    let e=s+n;
+    var state=0;
+    var first=0;
+    var last=0;
+    var at=0;
+    var reads=0;
+    word_at=s;
+    while next_word(e)==1 {
+      if same(word_s,word_e,put(lit,0,"s"))==1 {
+        state=0;
+      } else {
+        let op_s=word_s;
+        let op_e=word_e;
+        if next_word(e)==0 { return 0; }
+        let t=nanos();
+        if t<0 { return 0; }
+        var op=0;
+        if same(op_s,op_e,put(lit,0,"e"))==1 {
+          if state!=1 { first=t; }
+          state=1;
+          last=t;
+          op=1;
+        }
+        if same(op_s,op_e,put(lit,0,"f"))==1 {
+          state=2;
+          at=t;
+          op=1;
+        }
+        if same(op_s,op_e,put(lit,0,"r"))==1 {
+          if reads>0 { chr(32); }
+          reads=reads+1;
+          if state==0 { chr(45); }
+          if state==1 {
+            var w=left_after(400000000,last,t);
+            let cap=left_after(2000000000,first,t);
+            if cap<w { w=cap; }
+            o=putnum(out,o,w);
+          }
+          if state==2 { o=putnum(out,o,left_after(5000000000,at,t)); }
+          op=1;
+        }
+        if op==0 { return 0; }
+      }
+    }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -2542,7 +2633,8 @@ task {
     if id==18 { return providers_file(fs[0],fl[0],fs[1],fl[1]); }
     if id==19 { return model_args(); }
     if id==20 { return interface_read(fs[0],fl[0]); }
-    return legacy_interface(fs[0],fl[0],fs[1],fl[1]);
+    if id==21 { return legacy_interface(fs[0],fl[0],fs[1],fl[1]); }
+    return draft_wait(fs[0],fl[0]);
   }
 
   proc main() {
@@ -2572,6 +2664,7 @@ task {
     if is(name,m,"model_args") { id=19; fields=5; }
     if is(name,m,"interface_read") { id=20; }
     if is(name,m,"legacy_interface") { id=21; fields=2; text=0; }
+    if is(name,m,"draft_wait") { id=22; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

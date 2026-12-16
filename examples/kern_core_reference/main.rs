@@ -23,6 +23,7 @@ mod quotes;
 mod settings;
 mod shim;
 mod turns;
+mod typing;
 use cases::{Cases, Rule, malformed, sample};
 use shim::{Comparison, Profile, Store, Target, check, rpc};
 
@@ -117,6 +118,7 @@ fn main() -> anyhow::Result<()> {
     pieces.extend(providers::pieces());
     pieces.extend(turns::pieces()?);
     pieces.extend(settings::pieces());
+    pieces.extend(typing::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

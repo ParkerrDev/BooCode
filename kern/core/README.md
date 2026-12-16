@@ -30,6 +30,7 @@ thousands of cases.
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 547 |
 | `model_args` | `src/model.rs` `Profile::apply_model`, `apply_effort`, `apply_speed`, applied in turn order | 6,343 |
 | `interface_read` | `src/interface.rs` `read` (serde into `Interface`, then `Interface::validate`) and the body `write` stores | 737 |
+| `draft_wait` | `src/session/drafts.rs` `DraftSave` (`record`, `remaining`, `failed`, `saved`): when a private draft save runs after typing | 1,525 |
 | `legacy_interface` | `src/interface.rs` `Store::interface` with nothing saved: the old window file `desktop-1.json` (`Legacy`, `WindowModels`, `LegacyDisplay`) through `src/session.rs` `read` | 474 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
@@ -176,6 +177,13 @@ range, a missing surrogate check) each fail the check.
   `model_reasoning_effort` are valid model IDs, and the cases include
   both. One mutant survives and is equivalent: an empty provider before
   the `/` of an OpenCode model, which a valid model ID can never have.
+- `draft_wait` is a small clock rule: typing waits 400 ms for a pause
+  but never more than 2 s from the first keystroke, and a failed save
+  waits 5 s. The example includes `src/session/drafts.rs` with
+  `include!` inside its own module, so its private clock-taking
+  functions run with chosen instants; `failed` reads the clock, so the
+  driver sets its state to a retry at the chosen time instead. Times are
+  nanoseconds below 2^63, so Kern words hold them.
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys
