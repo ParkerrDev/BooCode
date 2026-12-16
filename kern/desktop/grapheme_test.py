@@ -47,6 +47,28 @@ def replay(w, logical=None):
     return actions
 
 
+def backspace(w):
+    # Additional terminal fixtures replayed with Rune 30b9bd61 TextEdit on Linux.
+    # Each pair gives the caret byte before and after Backspace.
+    cases = (
+        ("a猫é", ((1, 0), (4, 1), (7, 5))),
+        ("́̈b", ((4, 2), (5, 4))),
+        ("x\r\ny\r\n", ((1, 0), (3, 1), (4, 3), (6, 4))),
+        ("👋🏿🇬🇷🇮🇳🇨", ((8, 0), (16, 8), (24, 16), (28, 24))),
+        ("a\u200d💻", ((4, 1), (8, 4))),
+        ("ক্কക്ഷ", ((9, 6), (18, 15))),
+        ("ご日本語", ((6, 3), (9, 6), (12, 9), (15, 12))),
+        ("각각", ((9, 6), (15, 12))),
+    )
+    for text, stops in cases:
+        data = text.encode()
+        for pos, start in stops:
+            select(w, data, pos)
+            w.send(6)
+            assert (w.anchor, w.focus) == (start, start), (text, pos)
+            assert w.record()[1] == data[:start] + data[pos:], (text, pos)
+
+
 def check():
     # The grapheme oracle is a logical field with no directional layout.
     # Run it unchanged on the original four faces. With Arabic enabled,
@@ -64,10 +86,12 @@ def check():
         (build/"desktop.faces").write_bytes(pack("<I", 4)+bank[4:pos])
         with patch("host.HERE", root), connect("empty-light") as window:
             original = replay(window)
+            backspace(window)
     print(f"desktop graphemes: {len(original)} logical actions match Unicode 18")
     if pos < len(bank):
         with connect("empty-light") as window:
             replay(window, original)
+            backspace(window)
         print("desktop graphemes: 1340 unchanged actions with the Arabic face")
 
 
