@@ -80,6 +80,40 @@ task {
   var word_at;
   var word_s;
   var word_e;
+  words rseq[4096];
+  words rps[4096];
+  words rpl[4096];
+  words ris[4096];
+  words ril[4096];
+  words rbs[4096];
+  words rbl[4096];
+  words rfs[4096];
+  words rfl[4096];
+  words bseq[4096];
+  words bps[4096];
+  words bpl[4096];
+  words bis[4096];
+  words bil[4096];
+  words bbs[4096];
+  words bbl[4096];
+  words bfs[4096];
+  words bfl[4096];
+  words cseq[33];
+  words cps[33];
+  words cpl[33];
+  words cis[33];
+  words cil[33];
+  words cbs[33];
+  words cbl[33];
+  words cfs[33];
+  words cfl[33];
+  var nrows;
+  var seqmax;
+  var bnrows;
+  var bseqmax;
+  var pc_s;
+  var pc_l;
+  var iv;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -2612,6 +2646,323 @@ task {
     return 1;
   }
 
+  # Draft sync (src/drafts.rs): rows of project_drafts and draft_families
+  # held in words, with the AUTOINCREMENT counter, so a page that fails
+  # rolls back as its transaction does.
+
+  # Reads the piece at i (LEN:bytes or -) into pc_s and pc_l, -1 for
+  # none. Returns where it ends, or -1.
+  proc read_piece(i,e) {
+    if i<e && inp[i]==45 {
+      pc_s=i;
+      pc_l=-1;
+      return i+1;
+    }
+    var j=i;
+    var v=0;
+    while j<e && digit(inp[j])==1 {
+      v=v*10+inp[j]-48;
+      if v>16777216 { return -1; }
+      j=j+1;
+    }
+    if j==i || j>=e || inp[j]!=58 || v>e-j-1 { return -1; }
+    pc_s=j+1;
+    pc_l=v;
+    return j+1+v;
+  }
+
+  # The i64 in inp[s,e), as Rust parses one, into iv: 1, or 0.
+  proc read_int(s,e) {
+    var i=s;
+    var sign=1;
+    if i<e && (inp[i]==43 || inp[i]==45) {
+      if inp[i]==45 { sign=-1; }
+      i=i+1;
+    }
+    if i==e { return 0; }
+    var v=0;
+    while i<e {
+      if digit(inp[i])==0 { return 0; }
+      let d=inp[i]-48;
+      if v>(9223372036854775807-d)/10 { return 0; }
+      v=v*10+d;
+      i=i+1;
+    }
+    iv=sign*v;
+    return 1;
+  }
+
+  # inp[s,s+n) and inp[t,t+m) hold the same bytes.
+  proc teq(s,n,t,m) {
+    if n!=m { return 0; }
+    if cmpbytes(inp,s,inp,t,n)==0 { return 1; }
+    return 0;
+  }
+
+  # 32 ASCII hex digits, either case.
+  proc hex32(s,n) {
+    if n!=32 { return 0; }
+    var i=s;
+    while i<s+n {
+      let b=alower(inp[i]);
+      if digit(b)==0 && (b<97 || b>102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # The word of list [ls,le), split at byte sep, that equals inp[s,s+n):
+  # 1 when there is one. Empty words never match.
+  proc listed_in(ls,le,sep,s,n) {
+    var j=ls;
+    while j<=le {
+      let z=findbyte(inp,j,le-j,sep);
+      if z>j && teq(j,z-j,s,n)==1 { return 1; }
+      j=z+1;
+    }
+    return 0;
+  }
+
+  # Keeps the rows and the counter, for a page that fails.
+  proc keep_rows() {
+    var r=0;
+    while r<nrows {
+      bseq[r]=rseq[r]; bps[r]=rps[r]; bpl[r]=rpl[r]; bis[r]=ris[r]; bil[r]=ril[r];
+      bbs[r]=rbs[r]; bbl[r]=rbl[r]; bfs[r]=rfs[r]; bfl[r]=rfl[r];
+      r=r+1;
+    }
+    bnrows=nrows;
+    bseqmax=seqmax;
+    return 0;
+  }
+
+  proc restore_rows() {
+    nrows=bnrows;
+    seqmax=bseqmax;
+    var r=0;
+    while r<nrows {
+      rseq[r]=bseq[r]; rps[r]=bps[r]; rpl[r]=bpl[r]; ris[r]=bis[r]; ril[r]=bil[r];
+      rbs[r]=bbs[r]; rbl[r]=bbl[r]; rfs[r]=bfs[r]; rfl[r]=bfl[r];
+      r=r+1;
+    }
+    return 0;
+  }
+
+  # INSERT OR REPLACE of change c: the old row with its id goes, and its
+  # family with it, then the row is added with the next sequence number.
+  proc replace_row(c) {
+    var r=0;
+    var w=0;
+    while r<nrows {
+      if teq(ris[r],ril[r],cis[c],cil[c])==0 {
+        rseq[w]=rseq[r]; rps[w]=rps[r]; rpl[w]=rpl[r]; ris[w]=ris[r]; ril[w]=ril[r];
+        rbs[w]=rbs[r]; rbl[w]=rbl[r]; rfs[w]=rfs[r]; rfl[w]=rfl[r];
+        w=w+1;
+      }
+      r=r+1;
+    }
+    if w==len(rseq) { fail("draft_sync: too many rows"); }
+    seqmax=seqmax+1;
+    rseq[w]=seqmax;
+    rps[w]=cps[c];
+    rpl[w]=cpl[c];
+    ris[w]=cis[c];
+    ril[w]=cil[c];
+    rbs[w]=cbs[c];
+    rbl[w]=cbl[c];
+    rfs[w]=cfs[c];
+    rfl[w]=cfl[c];
+    nrows=w+1;
+    return 0;
+  }
+
+  # merge in src/drafts.rs for change c: 0 when it applies, or the error:
+  # 1 invalid family, 2 another project's draft, 3 conflicting family,
+  # 4 conflicting contents.
+  proc merge_change(c) {
+    if cfl[c]>=0 {
+      if cbl[c]<0 || hex32(cfs[c],cfl[c])==0 || teq(cfs[c],cfl[c],cis[c],cil[c])==1 { return 1; }
+    }
+    var r=0;
+    var found=-1;
+    while r<nrows {
+      if teq(ris[r],ril[r],cis[c],cil[c])==1 { found=r; }
+      r=r+1;
+    }
+    if found>=0 {
+      if teq(rps[found],rpl[found],cps[c],cpl[c])==0 { return 2; }
+      if rbl[found]<0 { return 0; }
+      if cbl[c]>=0 && teq(rbs[found],rbl[found],cbs[c],cbl[c])==1 {
+        if cfl[c]<0 { return 0; }
+        if rfl[found]>=0 && teq(rfs[found],rfl[found],cfs[c],cfl[c])==1 { return 0; }
+        if rfl[found]>=0 { return 3; }
+      } else {
+        if cbl[c]>=0 { return 4; }
+      }
+    }
+    replace_row(c);
+    return 0;
+  }
+
+  # The error of a failed change, after the page rolls back.
+  proc page_error(m) {
+    restore_rows();
+    if m==1 { o=put(out,o,"Invalid draft family"); }
+    if m==2 { o=put(out,o,"Saved draft belongs to another project"); }
+    if m==3 { o=put(out,o,"Conflicting draft family"); }
+    if m==4 { o=put(out,o,"Conflicting draft contents"); }
+    if m==5 { o=put(out,o,"Invalid draft change"); }
+    if m==6 { o=put(out,o,"Unexpected draft project"); }
+    if m==7 { o=put(out,o,"Enter between 1 and 131072 bytes of text without NUL characters"); }
+    if m==8 { o=put(out,o,"Draft page too large"); }
+    return 0;
+  }
+
+  # Store::import_drafts for one page of count changes, with the shared
+  # project list inp[ss,se) and the eligible list in field 0.
+  proc import_page(after,ss,se,nch) {
+    if after<0 || nch>32 {
+      o=put(out,o,"Invalid draft page");
+      return 0;
+    }
+    let shared=countbyte(inp,ss,se-ss,44)+1;
+    if shared>2048 {
+      o=put(out,o,"Too many shared projects");
+      return 0;
+    }
+    var j=ss;
+    while j<=se {
+      let z=findbyte(inp,j,se-j,44);
+      if z>j && listed_in(fs[0],fs[0]+fl[0],32,j,z-j)==0 {
+        o=put(out,o,"Project changed. Sync again.");
+        return 0;
+      }
+      j=z+1;
+    }
+    keep_rows();
+    var next=after;
+    var spent=0;
+    var c=0;
+    while c<nch {
+      if cseq[c]<=next || hex32(cis[c],cil[c])==0 { return page_error(5); }
+      if listed_in(ss,se,44,cps[c],cpl[c])==0 { return page_error(6); }
+      if cbl[c]>=0 {
+        let e=cbs[c]+cbl[c];
+        if lstrip(cbs[c],e)==e || cbl[c]>131072 || findbyte(inp,cbs[c],cbl[c],0)<e { return page_error(7); }
+        spent=spent+cbl[c];
+        if spent>393216 { return page_error(8); }
+      }
+      let m=merge_change(c);
+      if m!=0 { return page_error(m); }
+      next=cseq[c];
+      c=c+1;
+    }
+    o=put(out,o,"ok ");
+    o=putnum(out,o,next);
+    return 0;
+  }
+
+  # Store::draft_changes from 0 until it is empty: at most 32 rows and
+  # 384 KiB of bodies a page, each row a line and each page ending in |.
+  proc listing() {
+    var at=0;
+    while at<nrows {
+      var spent=0;
+      var k=0;
+      var full=0;
+      while full==0 && at+k<nrows && k<32 {
+        if rbl[at+k]>0 { spent=spent+rbl[at+k]; }
+        if spent>393216 { full=1; } else { k=k+1; }
+      }
+      var r=at;
+      while r<at+k {
+        o=putnum(out,o,rseq[r]);
+        chr(32);
+        piece(rps[r],rpl[r]);
+        chr(32);
+        piece(ris[r],ril[r]);
+        chr(32);
+        if rbl[r]>=0 { piece(rbs[r],rbl[r]); } else { chr(45); }
+        chr(32);
+        if rfl[r]>=0 { piece(rfs[r],rfl[r]); } else { chr(45); }
+        chr(10);
+        r=r+1;
+      }
+      chr(124);
+      chr(10);
+      at=at+k;
+    }
+    return 0;
+  }
+
+  # Reads change line C SEQ PROJECT ID BODY FAMILY at i into slot c when
+  # c is under 33. Returns where it ends, or -1.
+  proc read_change(c,i,e) {
+    let gap=findbyte(inp,i,e-i,32);
+    if gap>=e || read_int(i,gap)==0 { return -1; }
+    var j=read_piece(gap+1,e);
+    if j<0 || pc_l<0 { return -1; }
+    if c<33 {
+      cseq[c]=iv;
+      cps[c]=pc_s;
+      cpl[c]=pc_l;
+    }
+    if j>=e || inp[j]!=32 { return -1; }
+    j=read_piece(j+1,e);
+    if j<0 || pc_l<0 { return -1; }
+    if c<33 {
+      cis[c]=pc_s;
+      cil[c]=pc_l;
+    }
+    if j>=e || inp[j]!=32 { return -1; }
+    j=read_piece(j+1,e);
+    if j<0 { return -1; }
+    if c<33 {
+      cbs[c]=pc_s;
+      cbl[c]=pc_l;
+    }
+    if j>=e || inp[j]!=32 { return -1; }
+    j=read_piece(j+1,e);
+    if j<0 { return -1; }
+    if c<33 {
+      cfs[c]=pc_s;
+      cfl[c]=pc_l;
+    }
+    if j>=e || inp[j]!=10 { return -1; }
+    return j+1;
+  }
+
+  # draft_sync: pages of changes imported into a fresh store with
+  # Store::import_drafts, then the rows Store::draft_changes lists.
+  # Fields: the eligible project aliases and the script.
+  proc draft_sync(s,n) {
+    let e=s+n;
+    nrows=0;
+    seqmax=0;
+    var i=s;
+    while i<e {
+      if i+2>e || inp[i]!=80 || inp[i+1]!=32 { return 0; }
+      let he=findbyte(inp,i+2,e-i-2,10);
+      if he>=e { return 0; }
+      let gap=findbyte(inp,i+2,he-i-2,32);
+      if read_int(i+2,gap)==0 { return 0; }
+      let after=iv;
+      var ss=he;
+      if gap<he { ss=gap+1; }
+      i=he+1;
+      var nch=0;
+      while i+2<=e && inp[i]==67 && inp[i+1]==32 {
+        i=read_change(nch,i+2,e);
+        if i<0 { return 0; }
+        nch=nch+1;
+      }
+      import_page(after,ss,he,nch);
+      chr(10);
+    }
+    listing();
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -2634,7 +2985,8 @@ task {
     if id==19 { return model_args(); }
     if id==20 { return interface_read(fs[0],fl[0]); }
     if id==21 { return legacy_interface(fs[0],fl[0],fs[1],fl[1]); }
-    return draft_wait(fs[0],fl[0]);
+    if id==22 { return draft_wait(fs[0],fl[0]); }
+    return draft_sync(fs[1],fl[1]);
   }
 
   proc main() {
@@ -2665,6 +3017,7 @@ task {
     if is(name,m,"interface_read") { id=20; }
     if is(name,m,"legacy_interface") { id=21; fields=2; text=0; }
     if is(name,m,"draft_wait") { id=22; }
+    if is(name,m,"draft_sync") { id=23; fields=2; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

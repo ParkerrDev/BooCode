@@ -22,6 +22,7 @@ mod providers;
 mod quotes;
 mod settings;
 mod shim;
+mod sync;
 mod turns;
 mod typing;
 use cases::{Cases, Rule, malformed, sample};
@@ -107,8 +108,10 @@ fn main() -> anyhow::Result<()> {
     let dir = std::env::args_os()
         .nth(1)
         .context("usage: kern_core_reference OUTDIR")?;
-    let dir = Path::new(&dir);
-    fs::create_dir_all(dir)?;
+    fs::create_dir_all(&dir)?;
+    // Absolute, since the draft sync cases change the working folder.
+    let dir = fs::canonicalize(&dir)?;
+    let dir = dir.as_path();
     let mut pieces = vec![(Rule::text("pull_label", 1, pull_label), pull_inputs())];
     pieces.extend(links::pieces());
     pieces.extend(names::pieces());
@@ -119,6 +122,7 @@ fn main() -> anyhow::Result<()> {
     pieces.extend(turns::pieces()?);
     pieces.extend(settings::pieces());
     pieces.extend(typing::pieces());
+    pieces.extend(sync::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

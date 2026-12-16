@@ -30,6 +30,7 @@ thousands of cases.
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 547 |
 | `model_args` | `src/model.rs` `Profile::apply_model`, `apply_effort`, `apply_speed`, applied in turn order | 6,343 |
 | `interface_read` | `src/interface.rs` `read` (serde into `Interface`, then `Interface::validate`) and the body `write` stores | 737 |
+| `draft_sync` | `src/drafts.rs` `Store::import_drafts`, `merge`, `eligible` and `Store::draft_changes`: draft sync pages between devices | 541 |
 | `draft_wait` | `src/session/drafts.rs` `DraftSave` (`record`, `remaining`, `failed`, `saved`): when a private draft save runs after typing | 1,525 |
 | `legacy_interface` | `src/interface.rs` `Store::interface` with nothing saved: the old window file `desktop-1.json` (`Legacy`, `WindowModels`, `LegacyDisplay`) through `src/session.rs` `read` | 474 |
 
@@ -177,6 +178,19 @@ range, a missing surrogate check) each fail the check.
   `model_reasoning_effort` are valid model IDs, and the cases include
   both. One mutant survives and is equivalent: an empty provider before
   the `/` of an OpenCode model, which a valid model ID can never have.
+- `draft_sync` keeps the merge rules of draft sync: a page is checked
+  whole (cursor, size, every shared project known here), each change in
+  order (sequence, id, project, body, the 384 KiB budget, family), and a
+  failed page rolls back. Removal wins over any older copy, equal text
+  may gain a family once, and other differences are conflicts. The
+  reference runs the public `import_drafts` and `draft_changes` on a
+  fresh private store per case whose projects have fixed names; scripts
+  name projects by alias, so Kern never needs the BLAKE3 keys. Kern
+  holds the rows in words with SQLite's behavior the reference shows: a
+  replaced draft gets the next AUTOINCREMENT number, and its family row
+  goes with it (the foreign key cascades on REPLACE), and a rollback
+  restores the counter. Writing those rows to the database is the store
+  slice's work.
 - `draft_wait` is a small clock rule: typing waits 400 ms for a pause
   but never more than 2 s from the first keystroke, and a failed save
   waits 5 s. The example includes `src/session/drafts.rs` with
