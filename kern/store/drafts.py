@@ -137,6 +137,21 @@ def desktop_limits(work):
     assert large.startswith(shelf_header(1, False, True)) and len(ids(large)) == 1
     assert large.count(b"\\u0001") == 131072
 
+    # The first escaped row alone exceeds the page limit. Discard a
+    # different save and undo it without disclosing its body in between.
+    hidden = b"private undo text"
+    target = ids(invoke(store, "save", data=hidden))[0]
+    frame = b"\0" + TITLE.encode()
+    removed = run(store, "draft-page", "1", "discard", target, data=frame)
+    assert not removed.returncode and not removed.stderr
+    assert removed.stdout == page(store) == large[:-2] + b'"' + target + b'" 0\n}\n'
+    assert hidden not in removed.stdout
+    restored = run(store, "draft-page", "1", "undo", target, data=frame)
+    assert not restored.returncode and not restored.stderr
+    assert restored.stdout == page(store) and restored.stdout.startswith(shelf_header(1, False, True))
+    assert hidden in restored.stdout and target not in restored.stdout
+    assert len(ids(restored.stdout)) == 1 and restored.stdout.endswith(b"table undo {\nid edit\n}\n")
+
 
 def limits(work):
     store = fixture(work, "limits", None)

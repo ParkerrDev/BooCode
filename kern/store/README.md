@@ -1135,6 +1135,20 @@ discarded body never appears in the undo table. Errors exit 2 without
 a page. Save and edit read at most 131073 bytes and accept up to 131072
 bytes of nonblank UTF-8 without NUL. Whitespace is preserved.
 
+The desktop uses `store DIR draft-page PROJECT` with the same operations.
+Send the body, one NUL byte and a display title on stdin. Only save and
+edit take a nonempty body. The title holds up to 96 Unicode scalars in
+384 UTF-8 bytes. The host replaces nonprinting characters with spaces.
+
+The store prepends a `shelf` table with `project older more title`.
+A positive list cursor sets `older`. The store sets `more` when it returns
+16 rows or omits a row for size. It always returns the first matching
+row whole, even if escaping takes it over the 393,216-byte limit. Each
+additional row must fit within that limit, counting intervening line
+breaks and excluding the final LF. A shortened page still includes
+the `undo` table with the ID and edit flag for any unexpired undo.
+The two-table `drafts` command retains its original output.
+
 The exclusive lock covers replay, checking the selected version,
 expiring old undo rows, validating the proposed changes and returning
 the resulting page. All changes share one synced KTL1 record. A no-op
