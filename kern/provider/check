@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Kern provider runner and compare it with the Rust reference.
+# Build the Kern provider runners and compare them with the Rust reference.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
@@ -9,7 +9,11 @@ python3 "$here/pow10.py" --check
 cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
 rm -f "$build/claude"
 "$KERN" build "$build/claude.kn" --io --spawn -o "$build/claude"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/codex.kn" > "$build/codex.kn"
+rm -f "$build/codex"
+"$KERN" build "$build/codex.kn" --io --spawn -o "$build/codex"
 python3 "$here/compare.py" "$build/claude"
+python3 "$here/compare.py" --codex "$build/codex"
 
 # Command lines this runner does not handle must be refused, not run.
 refuse() {
@@ -32,3 +36,29 @@ refuse "$fake" -p --model a --model b --model c --model d
 P3_CANCEL_FD=x refuse "$fake" -p
 P3_CANCEL_FD=-3 refuse "$fake" -p
 echo "7 unsupported command lines and 2 bad cancel descriptors refused"
+
+# Codex profiles that codex::active rejects never reach the app server.
+refuse_codex() {
+  local status=0
+  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/codex/basic.jsonl" "$build/codex" "$@" >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || [ "$(wc -c <"$build/refused.out")" -eq 0 ]; then
+    echo "expected a refusal for: $*" >&2
+    exit 1
+  fi
+}
+codex=$here/fake/codex
+base=(exec --skip-git-repo-check --sandbox workspace-write)
+refuse_codex
+refuse_codex "$here"
+refuse_codex "$here" "$codex"
+refuse_codex "$here" "$codex" "${base[@]}"
+refuse_codex "$here" "$codex" exec --skip-git-repo-check --sandbox read-only -
+refuse_codex "$here" "$codex" "${base[@]}" --model -
+refuse_codex "$here" "$codex" "${base[@]}" -c other=1 -
+refuse_codex "$here" "$codex" "${base[@]}" -c service_tier=a extra -
+refuse_codex "$here" "$codex" "${base[@]}" -c service_tier=a -c service_tier=b -c service_tier=c -
+refuse_codex "$here" "$codex" "${base[@]}" -c -
+refuse_codex "$here" "$codex" "${base[@]}" --model m --model n -
+refuse_codex "" "$codex" "${base[@]}" -
+P3_CANCEL_FD=x refuse_codex "$here" "$codex" "${base[@]}" -
+echo "12 unsupported Codex command lines and 1 bad cancel descriptor refused"

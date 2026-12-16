@@ -2,7 +2,7 @@
 """Run the Kern provider runner on every transcript and compare its events
 with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
-Usage: compare.py RUNNER [NAME...]
+Usage: compare.py [--codex] RUNNER [NAME...]
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
 every transcript runs once per seed, split into different chunks.
@@ -11,6 +11,12 @@ Each transcript runs as a fake Claude command line under the runner, with
 the prompt and arguments from its .case file. The output must match the
 reference byte for byte, except that a string longer than 4096 bytes is
 compared by its length and FNV-1a hash, as the reference stores it.
+
+With --codex the scripts under transcripts/codex run as a fake Codex app
+server. Its log of the request lines the runner sent is appended as "sent"
+events, with the project folder written as @ROOT@, as the reference does.
+A script whose case has "kern": "refuse" must instead end with status 2
+and a message, because P3's error text there comes from serde_json.
 """
 import concurrent.futures
 import json
@@ -21,8 +27,10 @@ import tempfile
 import threading
 import time
 
-here = os.path.dirname(os.path.abspath(__file__))
+here = os.path.dirname(os.path.realpath(__file__))
 LONG = 4096
+CODEX_ARGS = ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-"]
+codex = False
 
 
 def fnv(data):
@@ -43,7 +51,51 @@ def digest(line):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode() if changed else line
 
 
+def sent(log):
+    """The request lines the fake logged, as the reference writes them."""
+    lines = []
+    if not os.path.exists(log):
+        return lines
+    folder = json.dumps(here, ensure_ascii=False)[1:-1]
+    with open(log, "rb") as f:
+        for raw in f.read().decode().split("\n")[:-1]:
+            text = raw.replace(folder, "@ROOT@")
+            data = text.encode()
+            if len(data) > LONG:
+                text = f"@digest bytes={len(data)} fnv1a64={fnv(data):016x}"
+            lines.append(json.dumps({"event": "sent", "text": text}, ensure_ascii=False, separators=(",", ":")).encode())
+    return lines
+
+
+def run_codex(runner, name, seed):
+    script = os.path.join(here, "transcripts", "codex", name + ".jsonl")
+    case = {}
+    if os.path.exists(script[:-6] + ".case"):
+        with open(script[:-6] + ".case", encoding="utf-8") as f:
+            case = json.load(f)
+    prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
+    with tempfile.TemporaryDirectory() as scratch:
+        log = os.path.join(scratch, "requests")
+        env = dict(os.environ, FAKE_TRANSCRIPT=script, FAKE_SEED=seed, FAKE_LOG=log)
+        cmd = [runner, here, os.path.join(here, "fake", "codex")] + case.get("args", CODEX_ARGS)
+        got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
+        requests = sent(log)
+    if case.get("kern") == "refuse":
+        if got.returncode != 2 or not got.stderr:
+            return f"{name} (seed {seed}): expected a refusal, got status {got.returncode}, stderr {got.stderr[:300]!r}"
+        return None
+    with open(os.path.join(here, "reference", "codex", name + ".jsonl"), "rb") as f:
+        want = f.read()
+    lines = [digest(line) if len(line) > LONG else line for line in got.stdout.split(b"\n")]
+    out = b"\n".join(lines[:-1] + requests + [b""]) if lines and lines[-1] == b"" else b"\n".join(lines)
+    if got.returncode != 0 or got.stderr or out != want:
+        return f"{name} (seed {seed}): status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
+    return None
+
+
 def run(runner, name, seed):
+    if codex:
+        return run_codex(runner, name, seed)
     transcript = os.path.join(here, "transcripts", name + ".jsonl")
     case = {}
     if os.path.exists(transcript[:-6] + ".case"):
@@ -107,15 +159,22 @@ def first_difference(want, got):
 
 
 def main():
-    runner = sys.argv[1]
-    names = sys.argv[2:] or sorted(n[:-6] for n in os.listdir(os.path.join(here, "transcripts")) if n.endswith(".jsonl"))
+    global codex
+    argv = sys.argv[1:]
+    if argv and argv[0] == "--codex":
+        codex = True
+        argv = argv[1:]
+    runner = argv[0]
+    folder = os.path.join(here, "transcripts", "codex") if codex else os.path.join(here, "transcripts")
+    names = argv[1:] or sorted(n[:-6] for n in os.listdir(folder) if n.endswith(".jsonl"))
     seeds = os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
     jobs = [(n, s) for s in seeds for n in names]
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} transcripts, "
+    kind = "Codex scripts" if codex else "transcripts"
+    print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)
 
