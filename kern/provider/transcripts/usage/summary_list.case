@@ -1,0 +1,20 @@
+{
+ "op": "usage",
+ "command": "codex",
+ "home": "@BASE@/home",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":1}},\"rateLimitResetCredits\":[{\"availableCount\":1}]}}"
+  ]
+ }
+}

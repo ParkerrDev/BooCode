@@ -204,6 +204,9 @@ def codex_starts():
     # Only the twelve seconds end these.
     case("codex_start_hang", "codex", {"app-server": [READ, HANG]})
     codex("list_hang", READ, HANG)
+    # The page comes 0.2 seconds before the twelve seconds end, so they run
+    # out while the server is being closed.
+    codex("close_late", READ, {"do": "sleep", "seconds": 11.8}, page(2, [row("a")]), HANG)
 
 
 def codex_args():

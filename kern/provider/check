@@ -53,6 +53,7 @@ rm -f "$build/discovery"
 "$KERN" build "$build/discovery.kn" --io --spawn -o "$build/discovery"
 python3 "$here/compare.py" --account "$build/discovery"
 python3 "$here/compare.py" --models "$build/discovery"
+python3 "$here/compare.py" --usage "$build/discovery"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived its run" >&2

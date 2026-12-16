@@ -1,0 +1,2 @@
+{"event":"error","message":"Codex closed the connection"}
+{"args": ["app-server"], "cwd": "/", "env": {"CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "@BASE@/home", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "USER": "tester"}, "program": "codex", "stdin": ""}

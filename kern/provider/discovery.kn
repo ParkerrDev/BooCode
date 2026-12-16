@@ -1,6 +1,7 @@
 # Report a provider account's status, after signing it in or out when
-# asked, as P3's Profile::account does, or list the models a profile can
-# choose, as Profile::codex_catalog and Profile::opencode_models do.
+# asked, as P3's Profile::account does, list the models a profile can
+# choose, as Profile::codex_catalog and Profile::opencode_models do, or
+# read a Codex account's quota, as Store::refresh_codex_usage does.
 #
 # This ports `Profile::account`, `invoke`, `arguments`, `status` and
 # `opencode_status` in src/provider/auth.rs, the Codex client in
@@ -8,12 +9,13 @@
 # `account`, `models` and `close`, with `parse_model`, `challenge`,
 # `account` and `codex_catalog`, and src/provider/discovery/opencode.rs
 # with `rpc::exchange` and `rpc::bounded`, `names::model_name`, and
-# `accepts_model`, `apply_effort` and `valid_model_id` in src/model.rs.
+# `accepts_model`, `apply_effort` and `valid_model_id` in src/model.rs,
+# and `reading` and `next_expiry` in src/provider/discovery/limits.rs.
 # Usage:
 #
 #   discovery [--home DIR] OP COMMAND [ARG...]
 #
-# OP is status, signin, device, signout or models, COMMAND the profile's
+# OP is status, signin, device, signout, models or usage, COMMAND the profile's
 # command, found on PATH, and the ARGs its arguments, which only decide
 # the models and reasoning efforts it accepts. DIR is the profile's
 # account folder, given to the provider in place of the credentials in
@@ -28,7 +30,11 @@
 # provider does not see it. A model list asks Codex's app server for up to
 # 16 pages within 12 seconds, or runs `opencode models` and then, for the
 # names and options, `opencode api model.list`. It writes one line for
-# each model, then `done`, or the error. Put text/props/white_space.kn
+# each model, then `done`, or the error. A quota reading asks Codex's app
+# server for `account/rateLimits/read` within 20 seconds and writes one
+# line for each window, its percentage as the bits of its binary64 value,
+# then the plan and the reset credits, or the error. The store finds the
+# linked profile and keeps the reading. Put text/props/white_space.kn
 # from the Kern tree and pow10.kn before this file, and splice serde.kn in
 # place of its marker.
 
@@ -61,8 +67,13 @@ layout Details { providerID: Value, id: Value, name: Value, limit: Value, varian
 layout Window { context: Value }
 layout Variant { id: Value }
 
-# One output line: a challenge, an account, a model or an error.
-layout Out { event: Text, url: Text, code: Text, id: Text, label: Text, message: Text, default: Text, levels: Value, preferred: Value, context: Value, variants: Value, present: u64 }
+# Codex's quota reading, read through one layout at each level: the
+# result, its rate limits, a window, the reset credits and one credit.
+layout Rate { rateLimits: Value, rateLimitResetCredits: Value, primary: Value, secondary: Value, planType: Value, usedPercent: Value, windowDurationMins: Value, resetsAt: Value, availableCount: Value, credits: Value, status: Value, expiresAt: Value }
+
+# One output line: a challenge, an account, a model, a quota window, the
+# quota's summary or an error.
+layout Out { event: Text, url: Text, code: Text, id: Text, label: Text, message: Text, default: Text, levels: Value, preferred: Value, context: Value, variants: Value, percent: Value, resetsAt: Text, minutes: Value, tier: Text, available: Value, expires: Text, present: u64 }
 
 task {
   # Standard output: Codex's stream, of which the client reads 4 MiB, or
@@ -213,6 +224,33 @@ task {
   # Whether the profile's arguments set the model or the reasoning effort.
   var model_set;
   var effort_set;
+  # Codex's quota: the result, its rate limits or credits, and a window or
+  # a credit, each level decoded into its own record and arena.
+  buf rt0: Rate[1];
+  buf rt1: Rate[1];
+  buf rt2: Rate[1];
+  # Up to two windows, each with its label at 64k and its reset time at
+  # 64k + 32, and the plan, the reset credits and their soonest expiry.
+  buf w_text[128];
+  words w_label_n[2];
+  words w_stamp_n[2];
+  words w_pct:f64[2];
+  words w_min[2];
+  var w_n;
+  buf tierb[64];
+  var tier_n;
+  buf availb[32];
+  var avail_n;
+  buf expb[32];
+  var exp_n;
+  buf stampb[32];
+  # A number being read: its buffer (see byte_at), where reading is and
+  # where it ends, and its binary64 or i64 value.
+  var nw;
+  var pi;
+  var nend;
+  var fval:f64;
+  var ival;
   # serde.kn
 
   # ---- Output ----
@@ -340,6 +378,9 @@ task {
     if which == 46 { e = put(otext, m, "RPC timed out"); }
     if which == 48 { e = put(otext, m, "RPC response exceeds one MiB"); }
     if which == 49 { e = put(otext, m, "RPC process failed"); }
+    if which == 50 { e = put(otext, m, "Timed out checking Codex usage"); }
+    if which == 51 { e = put(otext, m, "No Codex rate limits reported"); }
+    if which == 52 { e = put(otext, m, "Codex reported no usable quota windows"); }
     if e == m { fail("a fault has no message"); }
     return e;
   }
@@ -1769,9 +1810,10 @@ task {
         reaped = 1;
       } else {
         try let now = monotonic() else { fail("no monotonic clock"); }
-        if op == 5 && now >= deadline {
-          # The model list's twelve seconds end during the close.
-          fault = 40;
+        if (op == 5 || op == 6) && now >= deadline {
+          # The model list's twelve seconds, or the quota's twenty, end
+          # during the close.
+          fault = late;
           stop_child(0);
         } else {
           if now >= until { stop_child(0); }
@@ -2134,6 +2176,458 @@ task {
         close_codex();
         if fault == 40 { return 40; }
         return r;
+      }
+    }
+    stop_child(0);
+    shut(0);
+    shut(1);
+    return r;
+  }
+
+  # ---- Codex's quota ----
+
+  # The digit at i of the number being read, or -1.
+  proc digit_at(i) {
+    if i < nend {
+      let b = byte_at(nw, i);
+      if b >= 48 && b <= 57 { return b - 48; }
+    }
+    return -1;
+  }
+
+  proc overflows(sig:u64, d) {
+    if sig > 1844674407370955161u { return 1; }
+    if sig == 1844674407370955161u && d > 5 { return 1; }
+    return 0;
+  }
+
+  # f64_from_parts: 1 with the value in fval, or -1 when serde_json
+  # reports the number out of range.
+  proc from_parts(positive, sig:u64, exponent) {
+    var f = f64(sig);
+    var e = exponent;
+    var steps = 0;
+    var done = 0;
+    while done == 0 && steps < 64 {
+      steps = steps + 1;
+      var a = e;
+      if a < 0 { a = 0 - a; }
+      if a <= 308 {
+        let p = sj_power(a);
+        if e >= 0 {
+          f = f * p;
+          if !isfinite(f) { return -1; }
+        } else {
+          f = f / p;
+        }
+        done = 1;
+      } else {
+        if f == f64(0) {
+          done = 1;
+        } else {
+          if e >= 0 { return -1; }
+          f = f / sj_power(308);
+          e = e + 308;
+        }
+      }
+    }
+    if positive == 1 { fval = f; } else { fval = -f; }
+    return 1;
+  }
+
+  proc clamp32(x) {
+    if x > 2147483647 { return 2147483647; }
+    if x < -2147483648 { return -2147483648; }
+    return x;
+  }
+
+  # parse_exponent from the e at pi.
+  proc exponent_part(positive, sig:u64, shift) {
+    pi = pi + 1;
+    var up = 1;
+    let sb = byte_at(nw, pi);
+    if sb == 43 { pi = pi + 1; } else {
+      if sb == 45 { up = 0; pi = pi + 1; }
+    }
+    var x = digit_at(pi);
+    pi = pi + 1;
+    var d = digit_at(pi);
+    while d >= 0 {
+      pi = pi + 1;
+      if x >= 214748364 && (x > 214748364 || d > 7) {
+        if sig != 0u && up == 1 { return -1; }
+        if positive == 1 { fval = f64(0); } else { fval = -f64(0); }
+        return 1;
+      }
+      x = x * 10 + d;
+      d = digit_at(pi);
+    }
+    if up == 1 { return from_parts(positive, sig, clamp32(shift + x)); }
+    return from_parts(positive, sig, clamp32(shift - x));
+  }
+
+  # parse_decimal from the point at pi.
+  proc decimal_part(positive, whole_sig:u64, shift) {
+    pi = pi + 1;
+    var sig = whole_sig;
+    var after = 0;
+    var d = digit_at(pi);
+    var going = 1;
+    while going == 1 && d >= 0 {
+      if overflows(sig, d) == 1 {
+        while digit_at(pi) >= 0 { pi = pi + 1; }
+        going = 0;
+      } else {
+        sig = sig * 10u + u64(d);
+        after = after - 1;
+        pi = pi + 1;
+        d = digit_at(pi);
+      }
+    }
+    if pi < nend && (byte_at(nw, pi) == 101 || byte_at(nw, pi) == 69) {
+      return exponent_part(positive, sig, shift + after);
+    }
+    return from_parts(positive, sig, shift + after);
+  }
+
+  # The JSON number at s in buffer `which` (see byte_at) as Value::as_f64
+  # sees it: 1 with the value in fval, 0 for a negative integer, which no
+  # quota field accepts, and -1 when serde_json rejects it as out of range.
+  proc as_f64(which, s, n) {
+    nw = which;
+    pi = s;
+    nend = s + n;
+    var positive = 1;
+    if byte_at(nw, pi) == 45 { positive = 0; pi = pi + 1; }
+    let lead = byte_at(nw, pi);
+    pi = pi + 1;
+    var sig = 0u;
+    var exponent = 0;
+    var long = 0;
+    if lead != 48 {
+      sig = u64(lead - 48);
+      var d = digit_at(pi);
+      while d >= 0 && long == 0 {
+        if overflows(sig, d) == 1 {
+          long = 1;
+          while digit_at(pi) >= 0 {
+            pi = pi + 1;
+            exponent = exponent + 1;
+          }
+        } else {
+          sig = sig * 10u + u64(d);
+          pi = pi + 1;
+          d = digit_at(pi);
+        }
+      }
+    }
+    if pi < nend && byte_at(nw, pi) == 46 { return decimal_part(positive, sig, exponent); }
+    if pi < nend && (byte_at(nw, pi) == 101 || byte_at(nw, pi) == 69) { return exponent_part(positive, sig, exponent); }
+    if long == 1 { return from_parts(positive, sig, exponent); }
+    if positive == 1 { fval = f64(sig); return 1; }
+    if sig == 0u { fval = -f64(0); return 1; }
+    if sig > 9223372036854775808u { fval = -f64(sig); return 1; }
+    return 0;
+  }
+
+  # Value::as_u64 of the JSON number at s in buffer `which`: 1 with the
+  # value in num when serde_json reads it as an unsigned integer.
+  proc as_u64n(which, s, n) {
+    if n <= 0 || n > 20 { return 0; }
+    var v = 0u;
+    var i = s;
+    while i < s + n {
+      let b = byte_at(which, i);
+      if b < 48 || b > 57 { return 0; }
+      let dv = u64(b - 48);
+      if v > 1844674407370955161u || (v == 1844674407370955161u && dv > 5u) { return 0; }
+      v = v * 10u + dv;
+      i = i + 1;
+    }
+    num = v;
+    return 1;
+  }
+
+  # Value::as_i64 of the JSON number at s in buffer `which`: 1 with the
+  # value in ival. serde_json reads -0 and integers past u64 as floats.
+  proc as_i64n(which, s, n) {
+    if n <= 0 || n > 21 { return 0; }
+    var i = s;
+    var neg = 0;
+    if byte_at(which, s) == 45 {
+      neg = 1;
+      i = s + 1;
+    }
+    if i >= s + n { return 0; }
+    var v = 0u;
+    while i < s + n {
+      let b = byte_at(which, i);
+      if b < 48 || b > 57 { return 0; }
+      let dv = u64(b - 48);
+      if v > 1844674407370955161u || (v == 1844674407370955161u && dv > 5u) { return 0; }
+      v = v * 10u + dv;
+      i = i + 1;
+    }
+    if neg == 0 {
+      if v > 9223372036854775807u { return 0; }
+      ival = i64(v);
+      return 1;
+    }
+    if v == 0u || v > 9223372036854775808u { return 0; }
+    if v == 9223372036854775808u {
+      ival = -9223372036854775807 - 1;
+      return 1;
+    }
+    ival = 0 - i64(v);
+    return 1;
+  }
+
+  # v in w decimal digits at `at` in stampb, with leading zeros.
+  proc zpad(at, v, w) {
+    var k = 0;
+    var x = v;
+    while k < w {
+      stampb[at + w - 1 - k] = 48 + x % 10;
+      x = x / 10;
+      k = k + 1;
+    }
+    return at + w;
+  }
+
+  # OffsetDateTime::from_unix_timestamp(t) formatted as Rfc3339 in stampb:
+  # its length, or -1 when the time is out of range or its year is not
+  # 0 to 9999, which Rfc3339 cannot write. The date comes from the days
+  # since 1970 by the civil calendar's 400-year eras.
+  proc stamp(t) {
+    if t < -62167219200 || t > 253402300799 { return -1; }
+    var days = t / 86400;
+    var secs = t - days * 86400;
+    if secs < 0 {
+      days = days - 1;
+      secs = secs + 86400;
+    }
+    let z = days + 719468;
+    var era = z / 146097;
+    if z < 0 { era = (z - 146096) / 146097; }
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    var month = mp + 3;
+    if mp >= 10 { month = mp - 9; }
+    var year = yoe + era * 400;
+    if month <= 2 { year = year + 1; }
+    var e = zpad(0, year, 4);
+    stampb[e] = 45;
+    e = zpad(e + 1, month, 2);
+    stampb[e] = 45;
+    e = zpad(e + 1, day, 2);
+    stampb[e] = 84;
+    e = zpad(e + 1, secs / 3600, 2);
+    stampb[e] = 58;
+    e = zpad(e + 1, secs / 60 % 60, 2);
+    stampb[e] = 58;
+    e = zpad(e + 1, secs % 60, 2);
+    stampb[e] = 90;
+    return e + 1;
+  }
+
+  proc ask_rate() {
+    let a = put(strs, 0, "account/rateLimits/read");
+    return ask(2, a, 7u, 0u);
+  }
+
+  # The request's result, an object, into rt0 with its text in arena2.
+  proc rate0() {
+    cursor[0] = 0;
+    try let k = json(rt0, arena2, cursor, arena, line[0].result.start, line[0].result.length) else { fail("the decoder rejects a result serde_json reads"); }
+    if k != 1 { fail("the decoder read a result as several values"); }
+    return 0;
+  }
+
+  # The object at s in arena2 into rt1, with its text in arena3.
+  proc rate1(s, n) {
+    cursor[0] = 0;
+    try let k = json(rt1, arena3, cursor, arena2, s, n) else { fail("the decoder rejects an object serde_json reads"); }
+    if k != 1 { fail("the decoder read an object as several values"); }
+    return 0;
+  }
+
+  # The object at s in arena3 into rt2, with its text in arena4.
+  proc rate2(s, n) {
+    cursor[0] = 0;
+    try let k = json(rt2, arena4, cursor, arena3, s, n) else { fail("the decoder rejects an object serde_json reads"); }
+    if k != 1 { fail("the decoder read an object as several values"); }
+    return 0;
+  }
+
+  # The primary (1) or secondary (2) window of the rate limits in rt1, kept
+  # when it is an object whose usedPercent is from 0 to 100: its label
+  # from windowDurationMins, or Session or Weekly, the percentage as a
+  # fraction, its reset time and its length of 1 to 525,600 minutes.
+  proc quota_window(which) {
+    var s = rt1[0].primary.start;
+    var n = rt1[0].primary.length;
+    var wk = rt1[0].primary.kind;
+    if which == 2 {
+      s = rt1[0].secondary.start;
+      n = rt1[0].secondary.length;
+      wk = rt1[0].secondary.kind;
+    }
+    if wk != 5 { return 0; }
+    rate2(s, n);
+    if rt2[0].usedPercent.kind != 2 { return 0; }
+    if as_f64(6, rt2[0].usedPercent.start, rt2[0].usedPercent.length) != 1 { return 0; }
+    if !(fval >= f64(0) && fval <= f64(100)) { return 0; }
+    let k = w_n;
+    let at = k * 64;
+    w_pct[k] = fval / f64(100);
+    var have = 0;
+    if rt2[0].windowDurationMins.kind == 2 && as_u64n(6, rt2[0].windowDurationMins.start, rt2[0].windowDurationMins.length) == 1 { have = 1; }
+    var e = at;
+    if have == 1 && num == 300u {
+      e = put(w_text, at, "5h");
+    } else {
+      if have == 1 && num == 10080u {
+        e = put(w_text, at, "Weekly");
+      } else {
+        if have == 1 && num > 0u {
+          let ds = rt2[0].windowDurationMins.start;
+          let dn = rt2[0].windowDurationMins.length;
+          copybytes(w_text, at, arena4, ds, dn);
+          e = put(w_text, at + dn, " min");
+        } else {
+          if which == 1 { e = put(w_text, at, "Session"); } else { e = put(w_text, at, "Weekly"); }
+        }
+      }
+    }
+    w_label_n[k] = e - at;
+    w_min[k] = -1;
+    if have == 1 && num >= 1u && num <= 525600u { w_min[k] = i64(num); }
+    w_stamp_n[k] = -1;
+    if rt2[0].resetsAt.kind == 2 && as_i64n(6, rt2[0].resetsAt.start, rt2[0].resetsAt.length) == 1 {
+      let stn = stamp(ival);
+      if stn > 0 {
+        copybytes(w_text, at + 32, stampb, 0, stn);
+        w_stamp_n[k] = stn;
+      }
+    }
+    w_n = k + 1;
+    return 0;
+  }
+
+  # next_expiry: the soonest expiresAt among the first 128 credits in rt1
+  # whose status is "available", formatted, in expb.
+  proc credit_scan() {
+    let s = rt1[0].credits.start;
+    let n = rt1[0].credits.length;
+    let an = put(tmp, 0, "available");
+    var at = s + 1;
+    var taken = 0;
+    var best = 0;
+    var seen = 0;
+    while taken < 128 {
+      let e = next_elem(3, at, s + n - 1);
+      if e < 0 {
+        taken = 128;
+      } else {
+        at = item_next;
+        taken = taken + 1;
+        if byte_at(3, e) == 123 {
+          rate2(e, item_n);
+          let ss = rt2[0].status.start;
+          if rt2[0].status.kind == 1 && rt2[0].status.length == an && cmpbytes(arena4, ss, tmp, 0, an) == 0 {
+            if rt2[0].expiresAt.kind == 2 && as_i64n(6, rt2[0].expiresAt.start, rt2[0].expiresAt.length) == 1 {
+              if seen == 0 || ival < best {
+                best = ival;
+                seen = 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    if seen == 1 {
+      let stn = stamp(best);
+      if stn > 0 {
+        copybytes(expb, 0, stampb, 0, stn);
+        exp_n = stn;
+      }
+    }
+    return 0;
+  }
+
+  # limits::reading: the windows, the plan and the reset credits of the
+  # request's result, or fault 51 when it holds no rate limits object and
+  # 52 when it has neither a window nor a credit count.
+  proc quota_read() {
+    if line[0].result.kind != 5 {
+      fault = 51;
+      return 51;
+    }
+    rate0();
+    if rt0[0].rateLimits.kind != 5 {
+      fault = 51;
+      return 51;
+    }
+    rate1(rt0[0].rateLimits.start, rt0[0].rateLimits.length);
+    w_n = 0;
+    quota_window(1);
+    quota_window(2);
+    tier_n = -1;
+    let ts = rt1[0].planType.start;
+    let tn = rt1[0].planType.length;
+    if rt1[0].planType.kind == 1 && tn <= 48 {
+      var plain = 1;
+      var i = ts;
+      while i < ts + tn {
+        if is_alnum(arena3[i]) == 0 && arena3[i] != 95 { plain = 0; }
+        i = i + 1;
+      }
+      if plain == 1 {
+        copybytes(tierb, 0, arena3, ts, tn);
+        tier_n = tn;
+      }
+    }
+    avail_n = -1;
+    exp_n = -1;
+    let ck = rt0[0].rateLimitResetCredits.kind;
+    if ck == 5 {
+      rate1(rt0[0].rateLimitResetCredits.start, rt0[0].rateLimitResetCredits.length);
+      let cs = rt1[0].availableCount.start;
+      let cn = rt1[0].availableCount.length;
+      if rt1[0].availableCount.kind == 2 && as_u64n(3, cs, cn) == 1 {
+        copybytes(availb, 0, arena3, cs, cn);
+        avail_n = cn;
+      }
+    }
+    if w_n == 0 && avail_n < 0 {
+      fault = 52;
+      return 52;
+    }
+    if ck == 5 && rt1[0].credits.kind == 6 { credit_scan(); }
+    return 0;
+  }
+
+  # Store::refresh_codex_usage once the store has found the linked
+  # profile: the app server's quota reading within 20 seconds. A failed
+  # start or the time limit drops the client, killing the server;
+  # otherwise it closes as Client::close does, whatever the answer was.
+  proc codex_quota() {
+    if is_cmd(3) == 0 {
+      fault = 41;
+      return 41;
+    }
+    limit(20, 50, 0);
+    var r = start_codex();
+    if r == 0 {
+      r = request(2, ask_rate());
+      if fault != 50 {
+        close_codex();
+        if fault == 50 { return 50; }
+        if r != 0 { return r; }
+        return quota_read();
       }
     }
     stop_child(0);
@@ -2808,6 +3302,71 @@ task {
     return flush();
   }
 
+  # A quota window: its label, the bits of its fraction, its reset time
+  # and its length in minutes, null when it has none.
+  proc emit_window(k) {
+    let e = put(otext, 0, "window");
+    set_event(0, e);
+    copybytes(otext, e, w_text, k * 64, w_label_n[k]);
+    text_field(3, e, w_label_n[k]);
+    let pa = e + w_label_n[k];
+    let pe = putnum(otext, pa, to_bits(w_pct[k]));
+    outrec[0].percent.start = pa;
+    outrec[0].percent.length = pe - pa;
+    outrec[0].percent.kind = 2;
+    outrec[0].resetsAt.start = pe;
+    outrec[0].resetsAt.length = w_stamp_n[k];
+    var at = pe;
+    if w_stamp_n[k] > 0 {
+      copybytes(otext, pe, w_text, k * 64 + 32, w_stamp_n[k]);
+      at = pe + w_stamp_n[k];
+    }
+    outrec[0].minutes.start = at;
+    outrec[0].minutes.length = -1;
+    outrec[0].minutes.kind = 0;
+    if w_min[k] >= 0 {
+      let me = putnum(otext, at, w_min[k]);
+      outrec[0].minutes.length = me - at;
+      outrec[0].minutes.kind = 2;
+    }
+    # event, label, percent, resetsAt and minutes.
+    outrec[0].present = 14353u;
+    return flush();
+  }
+
+  # The windows, then the plan, the reset credits and their soonest expiry.
+  proc emit_quota() {
+    var k = 0;
+    while k < w_n {
+      emit_window(k);
+      k = k + 1;
+    }
+    let e = put(otext, 0, "usage");
+    set_event(0, e);
+    outrec[0].tier.start = e;
+    outrec[0].tier.length = tier_n;
+    var at = e;
+    if tier_n > 0 {
+      copybytes(otext, e, tierb, 0, tier_n);
+      at = e + tier_n;
+    }
+    outrec[0].available.start = at;
+    outrec[0].available.length = -1;
+    outrec[0].available.kind = 0;
+    if avail_n > 0 {
+      copybytes(otext, at, availb, 0, avail_n);
+      outrec[0].available.length = avail_n;
+      outrec[0].available.kind = 2;
+      at = at + avail_n;
+    }
+    outrec[0].expires.start = at;
+    outrec[0].expires.length = exp_n;
+    if exp_n > 0 { copybytes(otext, at, expb, 0, exp_n); }
+    # event, tier, available and expires.
+    outrec[0].present = 114689u;
+    return flush();
+  }
+
   proc emit_models() {
     var k = 0;
     while k < m_n {
@@ -2882,7 +3441,7 @@ task {
   }
 
   proc usage() {
-    fail("usage: discovery [--home DIR] status|signin|device|signout|models COMMAND [ARG...]");
+    fail("usage: discovery [--home DIR] status|signin|device|signout|models|usage COMMAND [ARG...]");
   }
 
   # The request named by argument i.
@@ -2898,6 +3457,8 @@ task {
     if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 4; }
     m = put(tmp, 0, "models");
     if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 5; }
+    m = put(tmp, 0, "usage");
+    if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 6; }
     return usage();
   }
 
@@ -2931,12 +3492,16 @@ task {
     fds[2] = -1;
     fds[3] = cancel_fd();
     var r = 0;
-    if op == 5 { r = models(); } else { r = account(); }
+    if op == 5 {
+      r = models();
+    } else {
+      if op == 6 { r = codex_quota(); } else { r = account(); }
+    }
     if r != 0 && fault == 0 { fail("a step failed without a fault"); }
     if op == 5 && fault == 0 {
       emit_models();
     } else {
-      emit_outcome();
+      if op == 6 && fault == 0 { emit_quota(); } else { emit_outcome(); }
     }
     return 0;
   }

@@ -11,9 +11,15 @@
 //! `models`, lists the models of a profile whose command is `opencode`
 //! through `Profile::opencode_models` and any other profile's through
 //! `Profile::codex_catalog`, with the profile's `args`: one line for each
-//! model, then `done`, or the error.
+//! model, then `done`, or the error. A case under `transcripts/usage`,
+//! whose `op` is `usage`, links its profile to a store in BASE/store and
+//! reads the account's quota through `Store::refresh_codex_usage`: one line
+//! for each window the store saves, then the plan and the reset credits,
+//! or the error.
 use super::{Field, cancel_when_hung, named, object, settle, transcripts, writing};
-use crate::{AccountRequest, AccountStatus, AvailableModel, Challenge, OpenCodeModel, Profile};
+use crate::{
+    AccountRequest, AccountStatus, AvailableModel, Challenge, OpenCodeModel, Profile, Store,
+};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -192,6 +198,73 @@ fn models(p: &Profile) -> anyhow::Result<Vec<String>> {
     }
 }
 
+/// A string member of `value`, or null.
+fn text_or_null<'a>(value: &'a Value, key: &str) -> Field<'a> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map_or(Field::Raw("null"), Field::Text)
+}
+
+/// The quota the store saved: a line for each window, with its percentage
+/// as the bits of the binary64 value `serde_json` wrote, read back from the
+/// file's text by Rust's exact parser, then the plan and the reset credits.
+fn saved(text: &str) -> anyhow::Result<Vec<String>> {
+    let data: Value = serde_json::from_str(text)?;
+    let mut percents = text.split("\"percent\":").skip(1).map(|rest| {
+        let end = rest.find([',', '}']).unwrap_or(rest.len());
+        rest.get(..end).unwrap_or_default().parse::<f64>()
+    });
+    let mut lines = Vec::new();
+    let windows = data.get("limits").and_then(Value::as_array);
+    for w in windows.into_iter().flatten() {
+        let percent = percents
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("a window without its percentage"))??;
+        let minutes = w.get("minutes").and_then(Value::as_u64);
+        lines.push(object(&[
+            ("event", Field::Text("window")),
+            ("label", text_or_null(w, "label")),
+            ("percent", Field::Number(percent.to_bits())),
+            ("resetsAt", text_or_null(w, "resetsAt")),
+            ("minutes", minutes.map_or(Field::Raw("null"), Field::Number)),
+        ])?);
+    }
+    let credits = data.get("resetCredits").unwrap_or(&Value::Null);
+    let available = credits.get("available").and_then(Value::as_u64);
+    lines.push(object(&[
+        ("event", Field::Text("usage")),
+        ("tier", text_or_null(&data, "tierLabel")),
+        (
+            "available",
+            available.map_or(Field::Raw("null"), Field::Number),
+        ),
+        ("expires", text_or_null(credits, "nextExpiresAt")),
+    ])?);
+    Ok(lines)
+}
+
+/// The case's profile linked to a store in BASE/store, its quota refreshed
+/// as P3 refreshes it, then the saved quota's lines or the error.
+fn usage(spec: &Value, base: &Path) -> anyhow::Result<Vec<String>> {
+    let store = Store::at(base.join("store"))?;
+    let mut p = profile(spec, base);
+    p.usage_file = store.codex_cache(&p);
+    let file = p.usage_file.clone();
+    std::fs::write(
+        store.directory().join("providers.json"),
+        serde_json::to_vec(&[&p])?,
+    )?;
+    match (store.refresh_codex_usage(&p.name), file) {
+        (Ok(_), Some(file)) => saved(&std::fs::read_to_string(file)?),
+        (Ok(_), None) => Err(anyhow::anyhow!("a refresh without a usage file")),
+        (Err(e), _) => Ok(vec![object(&[
+            ("event", Field::Text("error")),
+            ("message", Field::Text(&e.to_string())),
+        ])?]),
+    }
+}
+
 /// One case through `Profile::account`, run by
 /// `accounts_match_the_kern_reference` with BASE/bin as its path. It writes
 /// the lines to BASE/events.
@@ -208,8 +281,13 @@ fn account_case() -> anyhow::Result<()> {
         return Ok(());
     };
     let spec: Value = serde_json::from_slice(&spec)?;
-    if spec.get("op").and_then(Value::as_str) == Some("models") {
-        let mut text = models(&profile(&spec, &base))?.join("\n");
+    let listed = match spec.get("op").and_then(Value::as_str) {
+        Some("models") => Some(models(&profile(&spec, &base))?),
+        Some("usage") => Some(usage(&spec, &base)?),
+        _ => None,
+    };
+    if let Some(lines) = listed {
+        let mut text = lines.join("\n");
         text.push('\n');
         std::fs::write(base.join("events"), text)?;
         return Ok(());
@@ -301,4 +379,10 @@ async fn accounts_match_the_kern_reference() -> anyhow::Result<()> {
 #[tokio::test]
 async fn models_match_the_kern_reference() -> anyhow::Result<()> {
     compare("models").await
+}
+
+/// The quota readings under `transcripts/usage`.
+#[tokio::test]
+async fn usage_matches_the_kern_reference() -> anyhow::Result<()> {
+    compare("usage").await
 }

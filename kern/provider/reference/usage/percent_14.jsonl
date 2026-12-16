@@ -1,0 +1,6 @@
+{"event":"window","label":"Session","percent":0,"resetsAt":null,"minutes":null}
+{"event":"usage","tier":null,"available":null,"expires":null}
+{"args": ["app-server"], "cwd": "/", "env": {"CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "@BASE@/home", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "USER": "tester"}, "program": "codex", "stdin": ""}
+{"read": "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n"}
+{"read": "{\"method\":\"initialized\"}\n"}
+{"read": "{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}\n"}
