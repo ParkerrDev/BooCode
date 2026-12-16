@@ -1,0 +1,9 @@
+{"event":"tool","name":"read","state":"completed","detail":""}
+{"event":"tool","name":"sh","state":"failed","detail":""}
+{"event":"tool","name":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state":"completed","detail":""}
+{"event":"text","text":"\u001b[36m▸ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u001b[0m d \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ bad name\u001b[0m e \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ \u001b[0m f \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ é\u001b[0m g \u001b[2m✓ 3 lines\u001b[0m"}
+{"event":"tool","name":"x_./:-9","state":"completed","detail":""}
+{"event":"text","text":"\n\u001b[36m▸ read\u001b[0m x 3 lines\u001b[0m\n\u001b[36m▸ read\u001b[0m x \u001b[2m✓ 3 lines\n\u001b[36m▸ read x \u001b[2m✓ 3 lines\u001b[0m"}
+{"event":"tool","name":"two","state":"failed","detail":""}
+{"event":"text","text":"\ndone"}
+{"event":"reply","text":"\u001b[36m▸ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u001b[0m d \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ bad name\u001b[0m e \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ \u001b[0m f \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ é\u001b[0m g \u001b[2m✓ 3 lines\u001b[0m\n\u001b[36m▸ read\u001b[0m x 3 lines\u001b[0m\n\u001b[36m▸ read\u001b[0m x \u001b[2m✓ 3 lines\n\u001b[36m▸ read x \u001b[2m✓ 3 lines\u001b[0m\ndone"}

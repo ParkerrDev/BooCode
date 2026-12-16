@@ -59,7 +59,7 @@ limit = False
 # case uses leads to the Claude fake.
 BIN = tempfile.mkdtemp(prefix="kern-provider-bin.")
 atexit.register(shutil.rmtree, BIN, True)
-for command in ["claude", "agent", "opencode", "codex", "grok", "agy"]:
+for command in ["claude", "agent", "opencode", "codex", "grok", "agy", "bs"]:
     os.symlink(os.path.join(here, "fake", "claude"), os.path.join(BIN, command))
 PATH = BIN + os.pathsep + os.environ.get("PATH", "")
 

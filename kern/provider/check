@@ -46,8 +46,6 @@ refuse() {
 refuse
 refuse claude -p --tools ''
 refuse agent run ''
-refuse bs
-refuse bs --help
 refuse opencode run --model ''
 refuse p3code
 refuse tasto x
@@ -66,7 +64,28 @@ if [ "$status" -ne 2 ] || ! grep -q "dump core" "$build/refused.out"; then
   echo "expected a refusal for a provider stopped by SIGABRT" >&2
   exit 1
 fi
-echo "8 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
+echo "6 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
+
+# The legacy brainshell is refused when bs is missing, because P3 names the
+# provider profile then, and when its usage offers the structured protocol,
+# whose path is not ported. Words are split at Unicode white space.
+refuse_bs() {
+  local path=$1 want=$2 status=0
+  printf 'x' | PATH="$path" FAKE_TRANSCRIPT="$build/structured.out" "$build/claude" bs >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || ! grep -q "$want" "$build/refused.out"; then
+    echo "expected a refusal saying '$want' for bs on $path" >&2
+    exit 1
+  fi
+}
+mkdir -p "$build/nobs"
+ln -sf "$here/fake/claude" "$build/bin/bs"
+printf 'x' >"$build/structured.out"
+echo '{"command": "bs", "usage": "Usage:\n  bs protocol  Print it\n  bs rpc\n"}' >"$build/structured.case"
+refuse_bs "$build/nobs" "not installed"
+refuse_bs "$build/bin:$PATH" "structured protocol"
+echo '{"command": "bs", "usage": "bs\u2003protocol\r\n\u00a0bs\u0085rpc x"}' >"$build/structured.case"
+refuse_bs "$build/bin:$PATH" "structured protocol"
+echo "a missing bs and 2 structured ones refused"
 
 # Codex profiles that codex::active rejects never reach the app server.
 refuse_codex() {

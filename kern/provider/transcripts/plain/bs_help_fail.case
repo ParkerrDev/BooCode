@@ -1,0 +1,5 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "help_exit": 1
+}

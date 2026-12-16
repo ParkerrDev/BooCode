@@ -1,0 +1,8 @@
+
+[36m▸ read[0m sample.txt [2m✓ 3 lines[0m
+An answer.
+
+Unformatted 2 steps · 0.7s
+[36m▸ sh[0m private argument [31m✗ 3 lines[0m
+More text
+[2m2 steps · 0.7s[0m

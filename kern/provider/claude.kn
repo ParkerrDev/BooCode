@@ -3,7 +3,8 @@
 # This ports P3's `communicate` in src/provider.rs, with `read`,
 # `Answer::claude` and `Answer::opencode` in src/provider/native.rs for
 # Claude's stream-json and OpenCode's JSON formats, and `decode`, `stream`,
-# `ended` and `refused` for every other command line. Usage:
+# `ended` and `refused` for every other command line, with the brainshell
+# decoder in src/provider/brainshell.rs for the legacy `bs`. Usage:
 #
 #   claude PROGRAM ARGS... < PROMPT
 #
@@ -11,7 +12,9 @@
 # and ARGS are its arguments. "claude -p" with up to three of "--model M"
 # and "--effort E" runs with the stream-json flags, "opencode run" with up
 # to three of "--model M" runs with "--format json", and each line becomes
-# thread events. Any other command line streams its output as text. The program starts in a new process group and gets the prompt on
+# thread events. "bs" whose usage lacks the structured protocol takes the
+# prompt as a "Task: " argument and its output is decoded into text and
+# tools. Any other command line streams its output as text. The program starts in a new process group and gets the prompt on
 # its input while both output streams are read. Every event is written to
 # standard output as one JSON object per line, ending with the reply or the
 # error that P3 would show. Append text/props/white_space.kn from the Kern
@@ -59,6 +62,14 @@ task {
   buf prompt[16777216];
   buf spec[4194304];
   buf abuf[131072];
+  # The legacy brainshell: the line held back, the answer, the patterns
+  # its lines are matched against, and what `bs --help` prints.
+  buf bpend[2097152];
+  buf bans[2097152];
+  buf pat[64];
+  buf hspec[64];
+  buf helptext[1048577];
+  words hids[4];
   # Unread standard output: at most the 32 MiB plus one byte P3 reads.
   buf data[33554433];
   # Decoded strings of one line, and of its content parts or usage report.
@@ -139,6 +150,19 @@ task {
   var oc_reasoning:u64;
   var oc_has_cost;
   var oc_cost:f64;
+  # The legacy brainshell: whether it runs, whether the current line is
+  # plain text, the held line, the answer, the line breaks not yet added,
+  # the last tool name, a prompt too long for its argument, the help run.
+  var bs;
+  var bs_plain;
+  var bpend_n;
+  var balen;
+  var bs_breaks;
+  var bs_name;
+  var bs_name_n;
+  var task_fault;
+  var hpid;
+  var hused;
 
   # Kill the provider's whole process group, as execute does after a fault.
   proc halt() {
@@ -1228,6 +1252,245 @@ task {
   # `stream`: read at most 8 KiB at a time into the reply, which holds at
   # most 2 MiB, and show what has become UTF-8. An invalid sequence ends the
   # run with Rust's error, its index counted from the first byte not shown.
+  # ---- The legacy brainshell's output ----
+
+  # ESC [ at `at` in pat.
+  proc esc(at) {
+    pat[at] = 27;
+    pat[at + 1] = 91;
+    return at + 2;
+  }
+
+  # A U+00B7 middle dot between two spaces at `at` in pat.
+  proc dot(at) {
+    pat[at] = 32;
+    pat[at + 1] = 194;
+    pat[at + 2] = 183;
+    pat[at + 3] = 32;
+    return at + 4;
+  }
+
+  # A three-byte UTF-8 mark and a space at `at` in pat.
+  proc mark(at, b2, b3) {
+    pat[at] = 226;
+    pat[at + 1] = b2;
+    pat[at + 2] = b3;
+    pat[at + 3] = 32;
+    return at + 4;
+  }
+
+  # The text the decoder looks for, written to pat: 1 the start of a tool
+  # line, 2 the end of its name, 3 its end, 4 the failed mark, 5 the done
+  # mark, 6 dim, 7 reset, 8 to 11 the parts of the footers. Its length.
+  proc pattern(which) {
+    var e = 0;
+    if which == 1 { e = mark(put(pat, esc(0), "36m"), 150, 184); }
+    if which == 2 { e = put(pat, esc(0), "0m "); }
+    if which == 3 { e = put(pat, esc(put(pat, 0, " lines")), "0m"); }
+    if which == 4 { e = mark(put(pat, esc(0), "31m"), 156, 151); }
+    if which == 5 { e = mark(put(pat, esc(0), "2m"), 156, 147); }
+    if which == 6 { e = put(pat, esc(0), "2m"); }
+    if which == 7 { e = put(pat, esc(0), "0m"); }
+    if which == 8 { e = put(pat, dot(put(pat, 0, " calls")), "read "); }
+    if which == 9 { e = put(pat, dot(put(pat, 0, " cached")), "wrote "); }
+    if which == 10 { e = put(pat, dot(0), "window "); }
+    if which == 11 { e = dot(put(pat, 0, " steps")); }
+    return e;
+  }
+
+  # The first place in bpend[s, e) that holds pat[0, m), or -1.
+  proc find_pat(s, e, m) {
+    var i = s;
+    while i + m <= e {
+      let f = findbyte(bpend, i, e - i, pat[0]);
+      if f + m > e { return -1; }
+      if cmpbytes(bpend, f, pat, 0, m) == 0 { return f; }
+      i = f + 1;
+    }
+    return -1;
+  }
+
+  proc starts(s, e, m) {
+    if e - s >= m && cmpbytes(bpend, s, pat, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  proc ends(s, e, m) {
+    if e - s >= m && cmpbytes(bpend, e - m, pat, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  # Whether bpend[s, e) is a number Rust's from_str reads as a u32 (wide 0)
+  # or u64 (wide 1): an optional plus, then digits whose value fits.
+  proc unsigned(s, e, wide) {
+    var i = s;
+    if i < e && bpend[i] == 43 { i = i + 1; }
+    if i == e { return 0; }
+    var limit = 4294967295u;
+    if wide == 1 { limit = 18446744073709551615u; }
+    var v = 0u;
+    while i < e {
+      let b = bpend[i];
+      if b < 48 || b > 57 { return 0; }
+      let d = u64(b - 48);
+      if v > (limit - d) / 10u { return 0; }
+      v = v * 10u + d;
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  # brainshell's `tool` on the line bpend[0, n): 1 done, 2 failed, 0 when it
+  # is no tool line. The name is left at bs_name.
+  proc bs_tool(n) {
+    var m = pattern(1);
+    if starts(0, n, m) == 0 { return 0; }
+    let rs = m;
+    m = pattern(2);
+    let cut = find_pat(rs, n, m);
+    if cut < 0 { return 0; }
+    let after = cut + m;
+    m = pattern(3);
+    if ends(after, n, m) == 0 { return 0; }
+    let re = n - m;
+    m = pattern(4);
+    let failed = find_pat(after, re, m) >= 0;
+    m = pattern(5);
+    let done = find_pat(after, re, m) >= 0;
+    if !failed && !done { return 0; }
+    if cut == rs || cut - rs > 96 { return 0; }
+    var i = rs;
+    while i < cut {
+      let b = bpend[i];
+      let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 46 || b == 47 || b == 58 || b == 45;
+      if !ok { return 0; }
+      i = i + 1;
+    }
+    bs_name = rs;
+    bs_name_n = cut - rs;
+    if failed { return 2; }
+    return 1;
+  }
+
+  # brainshell's `summary`: a dim footer with the call counts, or a time
+  # with or without its steps.
+  proc bs_summary(n) {
+    var m = pattern(6);
+    if starts(0, n, m) == 0 { return 0; }
+    let s = m;
+    m = pattern(7);
+    if ends(s, n, m) == 0 { return 0; }
+    let e = n - m;
+    m = pattern(8);
+    let calls = find_pat(s, e, m);
+    if calls >= 0 {
+      if unsigned(s, calls, 0) == 0 { return 0; }
+      let rest = calls + m;
+      m = pattern(9);
+      if find_pat(rest, e, m) < 0 { return 0; }
+      m = pattern(10);
+      if find_pat(rest, e, m) < 0 { return 0; }
+      return 1;
+    }
+    var d = s;
+    m = pattern(11);
+    let steps = find_pat(s, e, m);
+    if steps >= 0 && unsigned(s, steps, 0) == 1 { d = steps + m; }
+    if e - d < 1 || bpend[e - 1] != 115 { return 0; }
+    let t = e - 1;
+    let point = findbyte(bpend, d, t - d, 46);
+    if point >= t || unsigned(d, point, 1) == 0 || t - point != 2 { return 0; }
+    let c = bpend[point + 1];
+    if c < 48 || c > 57 { return 0; }
+    return 1;
+  }
+
+  # Answer text shown as it grows, from bans.
+  proc emit_bs(s, n) {
+    let e = put(otext, 0, "text");
+    copybytes(otext, e, bans, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = n;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # A brainshell tool, which has no id.
+  proc emit_bs_tool(state) {
+    tool_head(state);
+    copybytes(otext, ot, bpend, bs_name, bs_name_n);
+    outrec[0].name.start = ot;
+    outrec[0].name.length = bs_name_n;
+    outrec[0].present = 57u;
+    return flush();
+  }
+
+  # Decoder::text: the line breaks held back, then the text, both shown.
+  # The text is in reply (from 0) or bpend (from 1).
+  proc bs_text(from, s, n) {
+    if n == 0 { return 0; }
+    let start = balen;
+    if start != 0 {
+      var k = 0;
+      while k < bs_breaks {
+        bans[balen] = 10;
+        balen = balen + 1;
+        k = k + 1;
+      }
+    }
+    bs_breaks = 0;
+    if from == 0 { copybytes(bans, balen, reply, s, n); } else { copybytes(bans, balen, bpend, s, n); }
+    balen = balen + n;
+    return emit_bs(start, balen - start);
+  }
+
+  # Decoder::end_line: a tool, a footer, or text followed by a line break.
+  proc bs_end_line() {
+    let n = bpend_n;
+    bpend_n = 0;
+    bs_plain = 0;
+    let t = bs_tool(n);
+    if t > 0 { return emit_bs_tool(t); }
+    if bs_summary(n) == 1 { return 0; }
+    bs_text(1, 0, n);
+    bs_breaks = bs_breaks + 1;
+    return 0;
+  }
+
+  # Decoder::push for the text reply[s, s + n): a line that does not start
+  # with ESC is shown as it comes, any other is held until it ends.
+  proc bs_push(s, n) {
+    var i = s;
+    let end = s + n;
+    while i < end {
+      let nl = findbyte(reply, i, end - i, 10);
+      if bpend_n == 0 && nl > i && reply[i] != 27 { bs_plain = 1; }
+      if bs_plain == 1 {
+        bs_text(0, i, nl - i);
+      } else {
+        copybytes(bpend, bpend_n, reply, i, nl - i);
+        bpend_n = bpend_n + nl - i;
+      }
+      if nl < end {
+        bs_end_line();
+        i = nl + 1;
+      } else {
+        i = end;
+      }
+    }
+    return 0;
+  }
+
+  # Decoder::finish: a held line ends, and the answer becomes the reply.
+  proc bs_finish() {
+    if bpend_n > 0 { bs_end_line(); }
+    copybytes(reply, 0, bans, 0, balen);
+    rlen = balen;
+    return 0;
+  }
+
   proc pump_plain() {
     let got = read(fds[1], data, 0, 8192);
     if got <= 0 {
@@ -1239,6 +1502,7 @@ task {
         fault_b = 0;
         return 9;
       }
+      if bs == 1 { return bs_finish(); }
       return 0;
     }
     if rlen + got > 2097152 { fault = 17; return 17; }
@@ -1260,7 +1524,7 @@ task {
       }
     }
     if p > sent {
-      emit_text(sent, p - sent);
+      if bs == 1 { bs_push(sent, p - sent); } else { emit_text(sent, p - sent); }
       sent = p;
     }
     return 0;
@@ -1534,6 +1798,10 @@ task {
     if fault == 21 { m = put(otext, e, "OpenCode stopped early"); }
     if fault == 22 { m = put(otext, e, "OpenCode failed. Check account, model and project settings."); }
     if fault == 23 { m = put(otext, e, "Antigravity prompt exceeds the argument limit"); }
+    if fault == 24 { m = put(otext, e, "Brainshell prompt exceeds the argument limit"); }
+    if fault == 25 { m = put(otext, e, "RPC timed out"); }
+    if fault == 26 { m = put(otext, e, "RPC response exceeds one MiB"); }
+    if fault == 27 { m = put(otext, e, "RPC process failed"); }
     if fault == 15 {
       m = put(otext, e, "Could not launch the provider (os error ");
       m = putnum(otext, m, fault_a);
@@ -1554,7 +1822,10 @@ task {
   proc program(n) {
     if n > 16 { return 0; }
     copybytes(tmp, 0, abuf, 0, n);
-    if is(tmp, n, "bs") { quit(); fail("bs runs through the structured provider path, which is not ported"); }
+    if is(tmp, n, "bs") {
+      bs = 1;
+      return 0;
+    }
     if is(tmp, n, "p3code") || is(tmp, n, "tasto") || is(tmp, n, "pbraincode") || is(tmp, n, "omarchycode") {
       quit(); fail("this command runs P3 itself, which is not ported");
     }
@@ -1577,6 +1848,19 @@ task {
     if plen >= 120000 { fault = 23; return 0; }
     if findbyte(prompt, 0, plen, 0) < plen { quit(); fail("a prompt with a NUL byte cannot be an argument"); }
     let at = put(spec, slen, "--print=");
+    copybytes(spec, at, prompt, 0, plen);
+    spec[at + plen] = 0;
+    slen = at + plen + 1;
+    plen = 0;
+    return 0;
+  }
+
+  # The legacy brainshell takes the prompt as one "Task: " argument, with
+  # the prompt under 120,000 bytes, and nothing on standard input.
+  proc task_arg() {
+    if plen >= 120000 { task_fault = 24; return 0; }
+    if findbyte(prompt, 0, plen, 0) < plen { quit(); fail("a prompt with a NUL byte cannot be an argument"); }
+    let at = put(spec, slen, "Task: ");
     copybytes(spec, at, prompt, 0, plen);
     spec[at + plen] = 0;
     slen = at + plen + 1;
@@ -1627,6 +1911,7 @@ task {
       plain = 1;
       slen = at;
       if agy == 1 && printed == 0 { return print_arg(); }
+      if bs == 1 { return task_arg(); }
       return 0;
     }
     if shape == 2 {
@@ -1678,6 +1963,141 @@ task {
     return 0;
   }
 
+  # ---- The legacy brainshell's usage ----
+
+  # The code point of valid UTF-8 at i in usage, with its width in `width`.
+  proc cp_usage(i) {
+    let b = helptext[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + helptext[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + helptext[i + 1] - 128) * 64 + helptext[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + helptext[i + 1] - 128) * 64 + helptext[i + 2] - 128) * 64 + helptext[i + 3] - 128;
+  }
+
+  # Past the white space, or the word, that starts at i in helptext[i, e).
+  proc skip(i, e, word) {
+    var j = i;
+    while j < e {
+      let c = cp_usage(j);
+      if is_white_space(c) == (word == 1) { return j; }
+      j = j + width;
+    }
+    return e;
+  }
+
+  # Whether the line helptext[s, e) starts with the words "bs" and "protocol"
+  # (which 1) or "rpc" (which 2), as split_whitespace reads them.
+  proc line_hint(s, e, which) {
+    let a = skip(s, e, 0);
+    let b = skip(a, e, 1);
+    let c = skip(b, e, 0);
+    let d = skip(c, e, 1);
+    if b - a != 2 || helptext[a] != 98 || helptext[a + 1] != 115 { return 0; }
+    var m = 0;
+    if which == 1 { m = put(tmp, 0, "protocol"); } else { m = put(tmp, 0, "rpc"); }
+    if d - c == m && cmpbytes(helptext, c, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  proc hint(which) {
+    var i = 0;
+    while i < hused {
+      let nl = findbyte(helptext, i, hused - i, 10);
+      if line_hint(i, nl, which) == 1 { return 1; }
+      i = nl + 1;
+    }
+    return 0;
+  }
+
+  # The help run's fault: it is killed and reaped, as dropping it does.
+  proc help_fault(f) {
+    try kill(hpid, 9) else { quit(); fail("could not stop bs --help"); }
+    try let status = reap(hpid, 1) else { quit(); fail("could not reap bs --help"); }
+    if status < 0 { quit(); fail("could not reap bs --help"); }
+    shut(1);
+    fault = f;
+    return f;
+  }
+
+  # The exit status of `bs --help`, or -1 while it runs.
+  proc help_status() {
+    try let status = reap(hpid, 0) else {
+      if errno() == 11 { return -1; }
+      quit(); fail("could not reap bs --help");
+    }
+    if status < 0 { quit(); fail("could not reap bs --help"); }
+    return status;
+  }
+
+  # Read what `bs --help` prints, at most 1 MiB and one byte, then wait for
+  # it to exit, all within `limit`. A cancellation stops it.
+  proc help_run(limit) {
+    var tries = 0;
+    while tries < 16777216 {
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
+      if now >= limit { return help_fault(25); }
+      if fds[1] >= 0 {
+        try let ready = waitfds(fds, 4, 0, (limit - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
+        if bit(ready, 8) != 0 { return help_fault(16); }
+        if bit(ready, 2) != 0 {
+          var want = 1048577 - hused;
+          if want > 65536 { want = 65536; }
+          let got = read(fds[1], helptext, hused, want);
+          if got > 0 { hused = hused + got; }
+          if got <= 0 || hused == 1048577 {
+            shut(1);
+            let p = utf8(helptext, 0, hused);
+            if p < hused {
+              var second = 0;
+              var third = 0;
+              if hused - p >= 2 { second = helptext[p + 1]; }
+              if hused - p >= 3 { third = helptext[p + 2]; }
+              fault_a = p;
+              fault_b = bad_length(helptext[p], second, third, hused - p);
+              return help_fault(9);
+            }
+            if hused > 1048576 { return help_fault(26); }
+          }
+        }
+      } else {
+        let status = help_status();
+        if status >= 0 {
+          if status != 0 { fault = 27; return 27; }
+          return 0;
+        }
+        try let ready2 = waitfds(fds, 4, 0, 10) else { quit(); fail("waitfds failed"); }
+        if bit(ready2, 8) != 0 { return help_fault(16); }
+      }
+      tries = tries + 1;
+    }
+    return help_fault(25);
+  }
+
+  # structured::available for `bs`: its usage, from `bs --help` with its
+  # input closed and its errors discarded, must come within 12 seconds. A
+  # usage naming both `bs protocol` and `bs rpc` means the structured path.
+  proc probe() {
+    var at = put(hspec, 0, "bs");
+    hspec[at] = 0;
+    at = put(hspec, at + 1, "--help");
+    hspec[at] = 0;
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
+    try let p = spawn(hspec, at + 1, 16, hids) else {
+      if errno() == 2 { quit(); fail("bs is not installed, and P3 names the provider profile in that message, which this runner is not given"); }
+      quit(); fail("bs --help could not be started");
+    }
+    hpid = p;
+    try close(hids[1]) else { quit(); fail("could not close the input of bs --help"); }
+    fds[1] = hids[2];
+    let r = help_run(t0 + 12000000000);
+    if r != 0 { return r; }
+    if hint(1) == 1 && hint(2) == 1 {
+      quit(); fail("this bs speaks the structured protocol, whose path is not ported");
+    }
+    return 0;
+  }
+
   proc main() {
     if argc() < 2 { quit(); fail("usage: claude PROGRAM [ARGS...] < PROMPT"); }
     mlen = -1;
@@ -1696,6 +2116,13 @@ task {
       fault = 16;
       emit_error();
       return 0;
+    }
+    if bs == 1 {
+      if probe() != 0 {
+        emit_error();
+        return 0;
+      }
+      fault = task_fault;
     }
     if fault != 0 {
       emit_error();

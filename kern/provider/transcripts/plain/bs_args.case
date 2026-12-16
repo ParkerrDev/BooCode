@@ -1,0 +1,8 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "args": [
+  "-m",
+  "fast"
+ ]
+}

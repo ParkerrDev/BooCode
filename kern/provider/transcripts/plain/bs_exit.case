@@ -1,0 +1,6 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "exit": 1,
+ "stderr": "bs failed\n"
+}

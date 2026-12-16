@@ -98,10 +98,16 @@ fn state(state: ToolState) -> &'static str {
 /// hash the tool's debug form shows.
 fn tool(t: &Tool, ids: &[String]) -> anyhow::Result<String> {
     let debug = format!("{t:?}");
-    let id = ids
-        .iter()
-        .find(|id| debug.contains(blake3::hash(id.as_bytes()).to_hex().as_str()))
-        .ok_or_else(|| anyhow::anyhow!("no transcript string matches {debug}"))?;
+    // A tool without a key, as brainshell reports them, has no id.
+    let id = if debug.contains("key: None") {
+        None
+    } else {
+        Some(
+            ids.iter()
+                .find(|id| debug.contains(blake3::hash(id.as_bytes()).to_hex().as_str()))
+                .ok_or_else(|| anyhow::anyhow!("no transcript string matches {debug}"))?,
+        )
+    };
     let mut fields = vec![
         ("event", Field::Text("tool")),
         ("name", Field::Text(&t.name)),
@@ -111,7 +117,9 @@ fn tool(t: &Tool, ids: &[String]) -> anyhow::Result<String> {
     if let Some(ms) = t.elapsed_ms {
         fields.push(("elapsed", Field::Number(u64::from(ms))));
     }
-    fields.push(("id", Field::Text(id)));
+    if let Some(id) = id {
+        fields.push(("id", Field::Text(id)));
+    }
     object(&fields)
 }
 

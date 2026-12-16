@@ -6,8 +6,15 @@ command line that is not stream-json. A .case file beside it may hold a JSON
 object with these optional keys:
 
   command    the profile's command; "opencode" expects OpenCode's JSON flags,
-             and "agy" without a print flag expects the prompt as a
-             --print= argument and nothing on standard input
+             "agy" without a print flag expects the prompt as a --print=
+             argument and nothing on standard input, and "bs" the prompt as
+             a "Task: " argument; "bs --help" prints the usage below
+  usage      what "bs --help" prints (default none)
+  usage_hex  bytes, in hexadecimal, that "bs --help" prints after that
+  usage_times how many times "bs --help" prints the usage (default 1)
+  help_exit  the exit status of "bs --help" (default 0)
+  help_hang  seconds "bs --help" waits after printing, streams open; the
+             file FAKE_HUNG names, when set, is created once it waits
   args       arguments expected before the stream-json flags (default ["-p"]),
              or all the arguments for a .out file (default none)
   prompt     the exact standard input expected (default "Say hello.")
@@ -65,15 +72,38 @@ def stream(path, case):
     return data
 
 
+def help_text(case):
+    """bs --help: the usage, then the case's status."""
+    out = sys.stdout.buffer
+    try:
+        out.write(case.get("usage", "").encode() * case.get("usage_times", 1))
+        out.write(bytes.fromhex(case.get("usage_hex", "")))
+        out.flush()
+    except BrokenPipeError:
+        sys.exit(0)
+    if case.get("help_hang"):
+        hung = os.environ.get("FAKE_HUNG")
+        if hung:
+            with open(hung, "w", encoding="utf-8"):
+                pass
+        time.sleep(case["help_hang"])
+    sys.exit(case.get("help_exit", 0))
+
+
 def main():
     path = os.environ["FAKE_TRANSCRIPT"]
     case = load(path)
+    if case.get("command") == "bs" and sys.argv[1:] == ["--help"]:
+        help_text(case)
     prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
     if path.endswith(".out"):
         want = case.get("args", [])
         printed = any(a in ("-p", "--print", "--prompt") or a.startswith("--print=") for a in want)
         if case.get("command") == "agy" and not printed:
             want = want + ["--print=" + prompt.decode()]
+            prompt = b""
+        if case.get("command") == "bs":
+            want = want + ["Task: " + prompt.decode()]
             prompt = b""
     elif case.get("command") == "opencode":
         want = case.get("args", ["run"]) + ["--format", "json"]

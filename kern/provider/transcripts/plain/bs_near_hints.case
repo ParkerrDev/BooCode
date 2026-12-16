@@ -1,0 +1,5 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "usage": "bs protocols\nbs\nbs  rpcs\nbsrpc\nxbs protocol\n"
+}
