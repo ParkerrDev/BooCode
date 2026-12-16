@@ -1,0 +1,19 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"data\":5,\"data\":[]}}"
+  ]
+ }
+}

@@ -1,0 +1,41 @@
+{"event":"model","id":"a/gpt-5.1-codex","label":"a/GPT-5.1-Codex","context":null,"variants":[]}
+{"event":"model","id":"a/GPT-4o","label":"a/GPT-4o","context":null,"variants":[]}
+{"event":"model","id":"a/gpt-oss-120b","label":"a/gpt-oss-120b","context":null,"variants":[]}
+{"event":"model","id":"a/gpt-5-mini","label":"a/GPT-5-Mini","context":null,"variants":[]}
+{"event":"model","id":"a/Gpt-5.2-pro-max","label":"a/GPT-5.2-Pro-Max","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-4-5","label":"a/Claude Opus 4.5","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-4-5-20251101","label":"a/Claude Opus 4.5 20251101","context":null,"variants":[]}
+{"event":"model","id":"a/claude-sonnet-4","label":"a/Claude Sonnet 4","context":null,"variants":[]}
+{"event":"model","id":"a/claude-3-5-sonnet","label":"a/claude-3-5-sonnet","context":null,"variants":[]}
+{"event":"model","id":"a/Claude-Opus-4-5","label":"a/Claude Opus 4.5","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-4-123","label":"a/Claude Opus 4 123","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-4-5:thinking","label":"a/Claude Opus 4 5:thinking","context":null,"variants":[]}
+{"event":"model","id":"a/claude-haiku-4-5-x","label":"a/Claude Haiku 4.5 X","context":null,"variants":[]}
+{"event":"model","id":"a/claude-fable-5-2","label":"a/Claude Fable 5.2","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus4-5","label":"a/claude-opus4-5","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-x-5","label":"a/claude-opus-x-5","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus--4-5","label":"a/claude-opus--4-5","context":null,"variants":[]}
+{"event":"model","id":"a/gemini-2.5-pro","label":"a/Gemini 2.5 Pro","context":null,"variants":[]}
+{"event":"model","id":"a/gemini-2.5-flash--lite","label":"a/Gemini 2.5 Flash  Lite","context":null,"variants":[]}
+{"event":"model","id":"a/grok-4","label":"a/Grok 4","context":null,"variants":[]}
+{"event":"model","id":"a/grok-code","label":"a/grok-code","context":null,"variants":[]}
+{"event":"model","id":"a/composer-1","label":"a/Composer 1","context":null,"variants":[]}
+{"event":"model","id":"a/llama-3","label":"a/llama-3","context":null,"variants":[]}
+{"event":"model","id":"a/b/claude-opus-4-1","label":"a/b/Claude Opus 4.1","context":null,"variants":[]}
+{"event":"model","id":"a/b/","label":"a/b/","context":null,"variants":[]}
+{"event":"model","id":"a/opus","label":"a/opus","context":null,"variants":[]}
+{"event":"model","id":"a/gpt-","label":"a/gpt-","context":null,"variants":[]}
+{"event":"model","id":"a/gpt-5","label":"a/GPT-5","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-4","label":"a/Claude Opus 4","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-1-22","label":"a/Claude Opus 1.22","context":null,"variants":[]}
+{"event":"model","id":"a/gemini-3-pro-preview-2025","label":"a/Gemini 3 Pro Preview 2025","context":null,"variants":[]}
+{"event":"model","id":"a/grok-4.1-fast-reasoning","label":"a/Grok 4.1 Fast Reasoning","context":null,"variants":[]}
+{"event":"model","id":"a/claude-opus-4-5-p0-p1-p2-p3-p4-p5-p6-p7-p8-p9-p10-p11-p12-p13-p14-p15-p16-p17-p18-p19-p20-p21-p22-p23-p24-p25-p26-p27-p28-p29-p30-p31-p32-p33-p34-p35-p36-p37-p38-p39","label":"a/Claude Opus 4.5 P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27","context":null,"variants":[]}
+{"event":"model","id":"a/gpt-5-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x","label":"a/GPT-5-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X-X","context":null,"variants":[]}
+{"event":"model","id":"a/claude-sonnet-4-5-latest-thinking","label":"a/Claude Sonnet 4.5 Latest Thinking","context":null,"variants":[]}
+{"event":"model","id":"a/GEMINI-2-x","label":"a/GEMINI 2 X","context":null,"variants":[]}
+{"event":"done"}
+{"args": ["models"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "NO_COLOR": "1", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "opencode", "stdin": ""}
+{"args": ["api", "model.list"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "NO_COLOR": "1", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "opencode", "stdin": ""}
+{"args": ["api", "model.list"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "NO_COLOR": "1", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "opencode", "stdin": ""}
+{"args": ["api", "model.list"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "NO_COLOR": "1", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "opencode", "stdin": ""}

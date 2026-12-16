@@ -7,9 +7,13 @@
 //! it read, to BASE/report.jsonl. The reference holds the challenge, the
 //! outcome, then the report lines, with BASE written as `@BASE@`. A case
 //! whose `cancel` is `before` is cancelled before it starts, and `hung`
-//! once the fake waits.
+//! once the fake waits. A case under `transcripts/models`, whose `op` is
+//! `models`, lists the models of a profile whose command is `opencode`
+//! through `Profile::opencode_models` and any other profile's through
+//! `Profile::codex_catalog`, with the profile's `args`: one line for each
+//! model, then `done`, or the error.
 use super::{Field, cancel_when_hung, named, object, settle, transcripts, writing};
-use crate::{AccountRequest, AccountStatus, Challenge, Profile};
+use crate::{AccountRequest, AccountStatus, AvailableModel, Challenge, OpenCodeModel, Profile};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -76,10 +80,20 @@ fn profile(spec: &Value, base: &Path) -> Profile {
             .unwrap_or_default()
             .replace("@BASE@", &base.display().to_string())
     };
+    let args = spec
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
     Profile {
         name: String::from("Tester"),
         command: text("command"),
-        args: Vec::new(),
+        args,
         home: spec.get("home").map(|_| PathBuf::from(text("home"))),
         usage_file: None,
         usage_account: None,
@@ -125,6 +139,59 @@ fn lines(
     Ok(lines)
 }
 
+/// A Codex model's line.
+fn codex_model(m: &AvailableModel) -> anyhow::Result<String> {
+    let levels = serde_json::to_string(&m.levels)?;
+    object(&[
+        ("event", Field::Text("model")),
+        ("id", Field::Text(&m.id)),
+        ("label", Field::Text(&m.label)),
+        ("default", Field::Text(&m.default)),
+        ("levels", Field::Raw(&levels)),
+        (
+            "preferred",
+            Field::Raw(if m.preferred { "true" } else { "false" }),
+        ),
+    ])
+}
+
+/// The line for a model `opencode` lists.
+fn opencode_model(m: &OpenCodeModel) -> anyhow::Result<String> {
+    let context = m
+        .context
+        .map_or_else(|| String::from("null"), |n| n.to_string());
+    let variants = serde_json::to_string(&m.variants)?;
+    object(&[
+        ("event", Field::Text("model")),
+        ("id", Field::Text(&m.id)),
+        ("label", Field::Text(&m.label)),
+        ("context", Field::Raw(&context)),
+        ("variants", Field::Raw(&variants)),
+    ])
+}
+
+/// The model list's lines, then `done`, or the error.
+fn models(p: &Profile) -> anyhow::Result<Vec<String>> {
+    let listed = if p.command == "opencode" {
+        p.opencode_models()
+            .map(|list| list.iter().map(opencode_model).collect::<Vec<_>>())
+    } else {
+        p.codex_catalog()
+            .map(|list| list.iter().map(codex_model).collect::<Vec<_>>())
+    };
+    match listed {
+        Ok(lines) => {
+            let mut lines = lines.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
+            lines.push(object(&[("event", Field::Text("done"))])?);
+            Ok(lines)
+        }
+        Err(e) => Ok(vec![object(&[
+            ("event", Field::Text("error")),
+            ("message", Field::Text(&e.to_string())),
+        ])?]),
+    }
+}
+
 /// One case through `Profile::account`, run by
 /// `accounts_match_the_kern_reference` with BASE/bin as its path. It writes
 /// the lines to BASE/events.
@@ -141,6 +208,12 @@ fn account_case() -> anyhow::Result<()> {
         return Ok(());
     };
     let spec: Value = serde_json::from_slice(&spec)?;
+    if spec.get("op").and_then(Value::as_str) == Some("models") {
+        let mut text = models(&profile(&spec, &base))?.join("\n");
+        text.push('\n');
+        std::fs::write(base.join("events"), text)?;
+        return Ok(());
+    }
     let when = spec.get("cancel").and_then(Value::as_str);
     let cancel = AtomicBool::new(when == Some("before"));
     let done = AtomicBool::new(false);
@@ -193,14 +266,14 @@ async fn account(root: &Path, case: &Path) -> anyhow::Result<Vec<String>> {
     Ok(text.lines().map(String::from).collect())
 }
 
-/// The cases under `transcripts/account`, side by side.
-#[tokio::test]
-async fn accounts_match_the_kern_reference() -> anyhow::Result<()> {
+/// The cases under `transcripts/KIND`, side by side, against
+/// `reference/KIND`.
+async fn compare(kind: &str) -> anyhow::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("kern/provider")
         .canonicalize()?;
     let mut runs = tokio::task::JoinSet::new();
-    for case in transcripts(&root.join("transcripts/account"), "case")? {
+    for case in transcripts(&root.join("transcripts").join(kind), "case")? {
         let root = root.clone();
         runs.spawn(async move {
             let lines = account(&root, &case).await;
@@ -211,9 +284,21 @@ async fn accounts_match_the_kern_reference() -> anyhow::Result<()> {
     while let Some(joined) = runs.join_next().await {
         let (case, lines) = joined?;
         let name = case.with_extension("jsonl");
-        let reference = named(&root.join("reference/account"), &name)?;
+        let reference = named(&root.join("reference").join(kind), &name)?;
         settle(&lines?, &reference, writing(), &mut mismatched)?;
     }
     anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
     Ok(())
+}
+
+/// The account requests under `transcripts/account`.
+#[tokio::test]
+async fn accounts_match_the_kern_reference() -> anyhow::Result<()> {
+    compare("account").await
+}
+
+/// The model lists under `transcripts/models`.
+#[tokio::test]
+async fn models_match_the_kern_reference() -> anyhow::Result<()> {
+    compare("models").await
 }

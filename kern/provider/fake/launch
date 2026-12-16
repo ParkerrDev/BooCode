@@ -13,8 +13,9 @@ emptied by the caller, so the script reads nothing from it.
 
 What it then does depends on the arguments, as the real programs differ:
 
-* With an `account` script in BASE/case.json, `app-server` and `auth ...`
-  play it as an account command (see `account`).
+* With an `account` script in BASE/case.json, `app-server`, `auth ...`,
+  `models` and `api ...` play it as an account or model list command (see
+  `account`).
 * `--help` prints a usage without the structured protocol, as the legacy
   brainshell does, unless the case has a `shell` script.
 * With a `shell` script in BASE/case.json, `bs` plays a structured
@@ -269,13 +270,21 @@ def step(item):
 
 
 def account(args, scripts):
-    """An account command: Codex's `app-server`, or `auth` with a verb,
-    whose script is the one named `app-server` or by the verb. It reports
-    how it started, plays the script, then notes each line of input until
-    the input ends and exits with status 0."""
-    key = "app-server" if args[:1] == ["app-server"] else (args[1:2] or [""])[0]
+    """An account or model list command: Codex's `app-server`, OpenCode's
+    `models`, or `auth` or `api` with a verb, whose script is the one named
+    `app-server` or `models` or by the verb. The script named KEY#N, when
+    there is one, plays instead on the Nth start with that key, counted in
+    BASE/starts. It reports how it started, plays the script, then notes
+    each line of input until the input ends and exits with status 0."""
+    first = args[:1]
+    key = first[0] if first in (["app-server"], ["models"]) else (args[1:2] or [""])[0]
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    with open(os.path.join(here, "..", "starts"), "a+", encoding="utf-8") as f:
+        f.seek(0)
+        count = f.read().split("\n").count(key) + 1
+        f.write(key + "\n")
     report(args, b"")
-    for item in scripts.get(key, []):
+    for item in scripts.get(f"{key}#{count}", scripts.get(key, [])):
         step(item)
     for line in iter(sys.stdin.buffer.readline, b""):
         note(line)
@@ -285,7 +294,7 @@ def account(args, scripts):
 def main():
     args = sys.argv[1:]
     scripts = case().get("account")
-    if scripts is not None and (args[:1] in (["app-server"], ["auth"])):
+    if scripts is not None and (args[:1] in (["app-server"], ["auth"], ["models"], ["api"])):
         return account(args, scripts)
     script = case().get("shell")
     if script is not None and os.path.basename(sys.argv[0]) == "bs" and (

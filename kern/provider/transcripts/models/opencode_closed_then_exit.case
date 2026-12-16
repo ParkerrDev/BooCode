@@ -1,0 +1,19 @@
+{
+ "op": "models",
+ "command": "opencode",
+ "account": {
+  "models": [
+   {
+    "do": "raw",
+    "hex": "612f6d310a"
+   },
+   {
+    "do": "close"
+   },
+   {
+    "do": "sleep",
+    "seconds": 0.3
+   }
+  ]
+ }
+}

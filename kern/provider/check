@@ -8,7 +8,7 @@ mkdir -p "$build"
 python3 "$here/pow10.py" --check
 # launch_layouts.kn goes among a runner's layouts, and launch_vars.kn,
 # launch.kn, serde.kn and shell.kn inside its task, each in place of its
-# marker line. account.kn takes serde.kn the same way.
+# marker line. discovery.kn takes serde.kn the same way.
 splice() {
   sed -e '/^# launch_layouts.kn$/{r '"$here/launch_layouts.kn" -e 'd}' \
     -e '/^  # launch_vars.kn$/{r '"$here/launch_vars.kn" -e 'd}' \
@@ -48,10 +48,11 @@ python3 "$here/compare.py" --limit "$build/claude_limit" "$build/codex_limit"
 rm -f "$build/dispatch"
 "$KERN" build "$here/dispatch.kn" --io --spawn -o "$build/dispatch"
 python3 "$here/compare.py" --launch "$build/dispatch"
-{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/account.kn"; } > "$build/account.kn"
-rm -f "$build/account"
-"$KERN" build "$build/account.kn" --io --spawn -o "$build/account"
-python3 "$here/compare.py" --account "$build/account"
+{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/discovery.kn"; } > "$build/discovery.kn"
+rm -f "$build/discovery"
+"$KERN" build "$build/discovery.kn" --io --spawn -o "$build/discovery"
+python3 "$here/compare.py" --account "$build/discovery"
+python3 "$here/compare.py" --models "$build/discovery"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived its run" >&2

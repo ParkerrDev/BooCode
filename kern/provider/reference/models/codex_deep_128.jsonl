@@ -1,0 +1,5 @@
+{"event":"error","message":"Invalid Codex response"}
+{"args": ["app-server"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "codex", "stdin": ""}
+{"read": "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n"}
+{"read": "{\"method\":\"initialized\"}\n"}
+{"read": "{\"id\":2,\"method\":\"model/list\",\"params\":{\"cursor\":null,\"limit\":100}}\n"}

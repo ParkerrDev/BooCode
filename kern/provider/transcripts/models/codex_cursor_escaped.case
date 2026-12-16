@@ -1,0 +1,23 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"data\":[{\"model\":\"a\",\"displayName\":\"A\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"a\\\"b\\\\c/é\\u0001 😀\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":3,\"result\":{\"data\":[{\"model\":\"b\",\"displayName\":\"B\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":null}}"
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "exit",
+    "status": 0
+   }
+  ]
+ }
+}

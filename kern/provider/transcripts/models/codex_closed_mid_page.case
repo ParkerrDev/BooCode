@@ -1,0 +1,22 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   {
+    "do": "raw",
+    "hex": "7b226964223a322c22726573756c74223a7b2264617461223a5b"
+   }
+  ]
+ }
+}

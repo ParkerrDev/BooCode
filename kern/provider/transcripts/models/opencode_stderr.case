@@ -1,0 +1,16 @@
+{
+ "op": "models",
+ "command": "opencode",
+ "account": {
+  "models": [
+   {
+    "do": "stderr",
+    "bytes": 200000
+   },
+   {
+    "do": "raw",
+    "hex": "612f6d310a"
+   }
+  ]
+ }
+}

@@ -1,0 +1,11 @@
+{"event":"model","id":"a.b","label":"A.B","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","label":"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"a:b@c+d#e/f_g-h.i","label":"A:B@C+D#E/F_G-H.I","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"9z","label":"9Z","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"A","label":"A","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"a/b","label":"A/B","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"done"}
+{"args": ["app-server"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "codex", "stdin": ""}
+{"read": "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n"}
+{"read": "{\"method\":\"initialized\"}\n"}
+{"read": "{\"id\":2,\"method\":\"model/list\",\"params\":{\"cursor\":null,\"limit\":100}}\n"}

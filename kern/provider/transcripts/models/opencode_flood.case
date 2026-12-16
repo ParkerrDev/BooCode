@@ -1,0 +1,12 @@
+{
+ "op": "models",
+ "command": "opencode",
+ "account": {
+  "models": [
+   {
+    "do": "out",
+    "bytes": 3000000
+   }
+  ]
+ }
+}

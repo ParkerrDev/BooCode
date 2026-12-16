@@ -15,8 +15,9 @@
 //! `transcripts/limit` run until `execute`'s hour limit ends them, so their
 //! test runs only when asked. The cases under `transcripts/launch` check how
 //! `execute` starts a command line, in the `launch` module, and the cases
-//! under `transcripts/account` what `Profile::account` reports, in the
-//! `account` module.
+//! under `transcripts/account` what `Profile::account` reports, and those
+//! under `transcripts/models` the model lists `Profile::codex_catalog` and
+//! `Profile::opencode_models` read, in the `account` module.
 mod account;
 mod launch;
 
@@ -53,6 +54,8 @@ const CODEX_ARGS: [&str; 5] = [
 enum Field<'a> {
     Text(&'a str),
     Number(u64),
+    /// JSON written as it is: a list, a Boolean or null.
+    Raw(&'a str),
 }
 
 struct Case {
@@ -84,6 +87,7 @@ fn object(fields: &[(&str, Field<'_>)]) -> anyhow::Result<String> {
             ))?,
             Field::Text(text) => serde_json::to_string(text)?,
             Field::Number(n) => n.to_string(),
+            Field::Raw(json) => (*json).to_owned(),
         };
         parts.push(format!("{}:{value}", serde_json::to_string(key)?));
     }

@@ -1,16 +1,23 @@
 # Report a provider account's status, after signing it in or out when
-# asked, as P3's Profile::account does.
+# asked, as P3's Profile::account does, or list the models a profile can
+# choose, as Profile::codex_catalog and Profile::opencode_models do.
 #
 # This ports `Profile::account`, `invoke`, `arguments`, `status` and
-# `opencode_status` in src/provider/auth.rs, and the Codex account client
-# in src/provider/discovery.rs: `Client::start`, `event`, `request`,
-# `login`, `account` and `close`, with `challenge` and `account`. Usage:
+# `opencode_status` in src/provider/auth.rs, the Codex client in
+# src/provider/discovery.rs: `Client::start`, `event`, `request`, `login`,
+# `account`, `models` and `close`, with `parse_model`, `challenge`,
+# `account` and `codex_catalog`, and src/provider/discovery/opencode.rs
+# with `rpc::exchange` and `rpc::bounded`, `names::model_name`, and
+# `accepts_model`, `apply_effort` and `valid_model_id` in src/model.rs.
+# Usage:
 #
-#   account [--home DIR] OP COMMAND
+#   discovery [--home DIR] OP COMMAND [ARG...]
 #
-# OP is status, signin, device or signout and COMMAND the profile's
-# command, found on PATH. DIR is the profile's account folder, given to
-# the provider in place of the credentials in its environment. Claude Code
+# OP is status, signin, device, signout or models, COMMAND the profile's
+# command, found on PATH, and the ARGs its arguments, which only decide
+# the models and reasoning efforts it accepts. DIR is the profile's
+# account folder, given to the provider in place of the credentials in
+# its environment. Claude Code
 # and OpenCode answer through their `auth` commands, with no input, in a
 # new process group, within 15 seconds, or 5 minutes for a sign-in. Codex
 # answers through its app server over JSON-RPC, with 10 seconds to start
@@ -18,9 +25,12 @@
 # account status or the error P3 would show, is written to standard output
 # as one JSON object per line. P3_CANCEL_FD names a descriptor that turns
 # readable, with data or at its end, when the request is cancelled; the
-# provider does not see it. Put text/props/white_space.kn from the Kern
-# tree and pow10.kn before this file, and splice serde.kn in place of its
-# marker.
+# provider does not see it. A model list asks Codex's app server for up to
+# 16 pages within 12 seconds, or runs `opencode models` and then, for the
+# names and options, `opencode api model.list`. It writes one line for
+# each model, then `done`, or the error. Put text/props/white_space.kn
+# from the Kern tree and pow10.kn before this file, and splice serde.kn in
+# place of its marker.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -33,21 +43,26 @@ layout Done { loginId: Value, success: Value }
 layout Read { account: Value, present: u64 }
 layout Account { type: Value, email: Value, planType: Value }
 
-# What the client sends. Fields are in serde_json's sorted key order.
+# What the client sends, fields in serde_json's sorted key order: every
+# request but a sign-out is a Request whose `present` masks pick its fields
+# and its params' fields. A sign-out's params are null.
 layout Client { name: Text, title: Text, version: Text }
-layout InitParams { clientInfo: Client }
-layout Init { id: i64, method: Text, params: InitParams }
-layout Notice { method: Text }
-layout Kind { type: Text }
-layout Begin { id: i64, method: Text, params: Kind }
+layout Params { clientInfo: Client, cursor: Text, limit: i64, loginId: Text, refreshToken: Value, type: Text, present: u64 }
+layout Request { id: i64, method: Text, params: Params, present: u64 }
 layout Logout { id: i64, method: Text, params: Value }
-layout Refresh { refreshToken: Value }
-layout Ask { id: i64, method: Text, params: Refresh }
-layout Cancel { loginId: Text }
-layout Stop { id: i64, method: Text, params: Cancel }
 
-# One output line.
-layout Out { event: Text, url: Text, code: Text, label: Text, message: Text, present: u64 }
+# Model lists: a page of Codex's models, one model and one of its
+# reasoning efforts, then OpenCode's details of a model, as an object or a
+# list, its limit and one of its variants.
+layout Page { data: Value, nextCursor: Value }
+layout Offer { model: Value, hidden: Value, displayName: Value, supportedReasoningEfforts: Value, defaultReasoningEffort: Value, isDefault: Value }
+layout Effort { reasoningEffort: Value }
+layout Details { providerID: Value, id: Value, name: Value, limit: Value, variants: Value, present: u64 }
+layout Window { context: Value }
+layout Variant { id: Value }
+
+# One output line: a challenge, an account, a model or an error.
+layout Out { event: Text, url: Text, code: Text, id: Text, label: Text, message: Text, default: Text, levels: Value, preferred: Value, context: Value, variants: Value, present: u64 }
 
 task {
   # Standard output: Codex's stream, of which the client reads 4 MiB, or
@@ -60,9 +75,11 @@ task {
   buf arena[4259841];
   buf arena2[4259841];
   buf arena3[4259841];
-  # A request, the strings it quotes, and the login being waited for.
-  buf wire[65536];
-  buf strs[4096];
+  # A request, the strings it quotes, and the login being waited for. A
+  # model list's cursor can be as long as a line, and six times that once
+  # escaped.
+  buf wire[25166000];
+  buf strs[4194560];
   buf login[256];
   # The login ids of the completed sign-ins seen, 256 bytes each, with
   # their length (-1 when none can match) and whether they succeeded.
@@ -90,13 +107,15 @@ task {
   buf fin: Done[1];
   buf rd: Read[1];
   buf acct: Account[1];
-  buf q_init: Init[1];
-  buf q_note: Notice[1];
-  buf q_begin: Begin[1];
+  buf q_req: Request[1];
   buf q_logout: Logout[1];
-  buf q_read: Ask[1];
-  buf q_cancel: Stop[1];
   buf outrec: Out[1];
+  buf pg: Page[1];
+  buf orow: Offer[1];
+  buf eff: Effort[1];
+  buf det: Details[1];
+  buf win: Window[1];
+  buf vrow: Variant[1];
   words cursor[1];
   words ids[4];
   # The provider's stdin, stdout and stderr, then the cancel descriptor.
@@ -148,6 +167,52 @@ task {
   var pend;
   var tally;
   var sn;
+  # ---- Model lists ----
+  # A reasoning effort's strings, the next page's cursor (-1 when there is
+  # none), a list of OpenCode details rewritten as an object, and a cleaned
+  # name.
+  buf arena4[4259841];
+  buf curs[4194305];
+  var curs_n;
+  buf objt[1048704];
+  buf tlab[512];
+  # The models: each id, its label, default effort, levels or variants as
+  # a JSON list, context window as decimal digits (none when 0) and whether
+  # it is preferred.
+  buf m_id[98304];
+  words m_id_n[512];
+  buf m_label[262144];
+  words m_label_n[512];
+  buf m_def[12288];
+  words m_def_n[512];
+  buf m_list[3276800];
+  words m_list_n[512];
+  buf m_ctx[12288];
+  words m_ctx_n[512];
+  words m_pref[512];
+  var m_n;
+  # The kept variants of one model: where each is in m_list and its length.
+  words v_at[32];
+  words v_n[32];
+  # A context window read from a limit.
+  buf ctxb[32];
+  var ctx_n;
+  # The first 2048 entries of OpenCode's details and how many there are.
+  words el_at[2048];
+  words el_len[2048];
+  var el_count;
+  # The element next_elem found: its length and where the next one starts.
+  var item_n;
+  var item_next;
+  # trimmed's result.
+  var trim_at;
+  var trim_n;
+  # The parts of a model name, split at dashes.
+  words p_at[32];
+  words p_end[32];
+  # Whether the profile's arguments set the model or the reasoning effort.
+  var model_set;
+  var effort_set;
   # serde.kn
 
   # ---- Output ----
@@ -188,6 +253,31 @@ task {
     }
     outrec[0].present = mask;
     return flush();
+  }
+
+  # glibc's text for an errno, as Rust's io::Error shows it, at m in otext:
+  # its end. An errno without a known text stops the program.
+  proc strerror(m, code) {
+    var e = m;
+    if code == 1 { e = put(otext, m, "Operation not permitted"); }
+    if code == 2 { e = put(otext, m, "No such file or directory"); }
+    if code == 5 { e = put(otext, m, "Input/output error"); }
+    if code == 7 { e = put(otext, m, "Argument list too long"); }
+    if code == 8 { e = put(otext, m, "Exec format error"); }
+    if code == 11 { e = put(otext, m, "Resource temporarily unavailable"); }
+    if code == 12 { e = put(otext, m, "Cannot allocate memory"); }
+    if code == 13 { e = put(otext, m, "Permission denied"); }
+    if code == 20 { e = put(otext, m, "Not a directory"); }
+    if code == 21 { e = put(otext, m, "Is a directory"); }
+    if code == 23 { e = put(otext, m, "Too many open files in system"); }
+    if code == 24 { e = put(otext, m, "Too many open files"); }
+    if code == 26 { e = put(otext, m, "Text file busy"); }
+    if code == 36 { e = put(otext, m, "File name too long"); }
+    if code == 40 { e = put(otext, m, "Too many levels of symbolic links"); }
+    if e == m { fail("a program could not start, with an errno whose text is not known"); }
+    e = put(otext, e, " (os error ");
+    e = putnum(otext, e, code);
+    return put(otext, e, ")");
   }
 
   # The message of a fault, at m in otext: its end.
@@ -241,6 +331,15 @@ task {
       e = putnum(otext, e, fault_a);
     }
     if which == 38 { e = put(otext, m, "Broken pipe (os error 32)"); }
+    if which == 40 { e = put(otext, m, "Codex model discovery timed out"); }
+    if which == 41 { e = put(otext, m, "Expected a Codex profile"); }
+    if which == 42 { e = put(otext, m, "Invalid model list"); }
+    if which == 43 { e = put(otext, m, "Model pagination limit reached"); }
+    if which == 44 { e = put(otext, m, "Expected a local OpenCode profile"); }
+    if which == 45 { e = strerror(m, fault_a); }
+    if which == 46 { e = put(otext, m, "RPC timed out"); }
+    if which == 48 { e = put(otext, m, "RPC response exceeds one MiB"); }
+    if which == 49 { e = put(otext, m, "RPC process failed"); }
     if e == m { fail("a fault has no message"); }
     return e;
   }
@@ -252,7 +351,7 @@ task {
       set_event(0, e);
       let m = message(e, fault);
       text_field(4, e, m - e);
-      outrec[0].present = 17u;
+      outrec[0].present = 33u;
       return flush();
     }
     if outcome == 2 {
@@ -265,7 +364,7 @@ task {
     let h = put(otext, label_n, "connected");
     set_event(label_n, h - label_n);
     text_field(3, 0, label_n);
-    outrec[0].present = 9u;
+    outrec[0].present = 17u;
     return flush();
   }
 
@@ -288,25 +387,28 @@ task {
     return 0;
   }
 
-  # The code point of the valid UTF-8 sequence at i in arena2 (1) or sbuf
-  # (2), with its length in `width`.
+  # The byte at i in arena2 (1), sbuf (2), arena3 (3), arena (4), data
+  # (5), arena4 (6) or tlab (7).
+  proc byte_at(which, i) {
+    if which == 1 { return arena2[i]; }
+    if which == 2 { return sbuf[i]; }
+    if which == 3 { return arena3[i]; }
+    if which == 4 { return arena[i]; }
+    if which == 6 { return arena4[i]; }
+    if which == 7 { return tlab[i]; }
+    return data[i];
+  }
+
+  # The code point of the valid UTF-8 sequence at i in buffer `which`, as
+  # byte_at names them, with its length in `width`.
   proc cp(which, i) {
-    var b0 = 0;
+    let b0 = byte_at(which, i);
     var b1 = 0;
     var b2 = 0;
     var b3 = 0;
-    if which == 1 {
-      b0 = arena2[i];
-      if b0 >= 192 { b1 = arena2[i + 1]; }
-      if b0 >= 224 { b2 = arena2[i + 2]; }
-      if b0 >= 240 { b3 = arena2[i + 3]; }
-    }
-    if which == 2 {
-      b0 = sbuf[i];
-      if b0 >= 192 { b1 = sbuf[i + 1]; }
-      if b0 >= 224 { b2 = sbuf[i + 2]; }
-      if b0 >= 240 { b3 = sbuf[i + 3]; }
-    }
+    if b0 >= 192 { b1 = byte_at(which, i + 1); }
+    if b0 >= 224 { b2 = byte_at(which, i + 2); }
+    if b0 >= 240 { b3 = byte_at(which, i + 3); }
     if b0 < 128 { width = 1; return b0; }
     if b0 < 224 { width = 2; return (b0 - 192) * 64 + b1 - 128; }
     if b0 < 240 { width = 3; return ((b0 - 224) * 64 + b1 - 128) * 64 + b2 - 128; }
@@ -869,11 +971,12 @@ task {
     return 1;
   }
 
-  # Whether the key in sbuf is "id" (1) or "connections" (2).
+  # Whether the key in sbuf is "id" (1), "connections" (2) or "data" (3).
   proc key_is(which) {
     var n = 0;
     if which == 1 { n = put(tmp, 0, "id"); }
     if which == 2 { n = put(tmp, 0, "connections"); }
+    if which == 3 { n = put(tmp, 0, "data"); }
     if sn == n && cmpbytes(sbuf, 0, tmp, 0, n) == 0 { return 1; }
     return 0;
   }
@@ -1350,43 +1453,43 @@ task {
     return w + 1;
   }
 
+  # The request with this id whose method starts strs and ends at m,
+  # with the fields `mask` and params' fields `fields` marks: its length.
+  proc ask(rid, m, mask:u64, fields:u64) {
+    q_req[0].id = rid;
+    q_req[0].method.start = 0;
+    q_req[0].method.length = m;
+    q_req[0].present = mask;
+    q_req[0].params.present = fields;
+    try let w = jsonwrite(wire, 0, q_req, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
   proc ask_init() {
     let a = put(strs, 0, "initialize");
     let b = put(strs, a, "tasto");
     let c = put(strs, b, "P3 Code");
     let d = put(strs, c, "0.1.0");
-    q_init[0].id = 1;
-    q_init[0].method.start = 0;
-    q_init[0].method.length = a;
-    q_init[0].params.clientInfo.name.start = a;
-    q_init[0].params.clientInfo.name.length = b - a;
-    q_init[0].params.clientInfo.title.start = b;
-    q_init[0].params.clientInfo.title.length = c - b;
-    q_init[0].params.clientInfo.version.start = c;
-    q_init[0].params.clientInfo.version.length = d - c;
-    try let w = jsonwrite(wire, 0, q_init, 0, strs) else { fail("a request does not fit its buffer"); }
-    return wrote(w);
+    q_req[0].params.clientInfo.name.start = a;
+    q_req[0].params.clientInfo.name.length = b - a;
+    q_req[0].params.clientInfo.title.start = b;
+    q_req[0].params.clientInfo.title.length = c - b;
+    q_req[0].params.clientInfo.version.start = c;
+    q_req[0].params.clientInfo.version.length = d - c;
+    return ask(1, a, 7u, 1u);
   }
 
   proc ask_initialized() {
-    let a = put(strs, 0, "initialized");
-    q_note[0].method.start = 0;
-    q_note[0].method.length = a;
-    try let w = jsonwrite(wire, 0, q_note, 0, strs) else { fail("a request does not fit its buffer"); }
-    return wrote(w);
+    return ask(0, put(strs, 0, "initialized"), 2u, 0u);
   }
 
   proc ask_begin(device) {
     let a = put(strs, 0, "account/login/start");
     var b = 0;
     if device == 1 { b = put(strs, a, "chatgptDeviceCode"); } else { b = put(strs, a, "chatgpt"); }
-    q_begin[0].id = 2;
-    q_begin[0].method.start = 0;
-    q_begin[0].method.length = a;
-    q_begin[0].params.type.start = a;
-    q_begin[0].params.type.length = b - a;
-    try let w = jsonwrite(wire, 0, q_begin, 0, strs) else { fail("a request does not fit its buffer"); }
-    return wrote(w);
+    q_req[0].params.type.start = a;
+    q_req[0].params.type.length = b - a;
+    return ask(2, a, 7u, 32u);
   }
 
   proc ask_logout() {
@@ -1404,26 +1507,18 @@ task {
   proc ask_read() {
     let a = put(strs, 0, "account/read");
     let b = put(strs, a, "false");
-    q_read[0].id = 3;
-    q_read[0].method.start = 0;
-    q_read[0].method.length = a;
-    q_read[0].params.refreshToken.start = a;
-    q_read[0].params.refreshToken.length = b - a;
-    q_read[0].params.refreshToken.kind = 4;
-    try let w = jsonwrite(wire, 0, q_read, 0, strs) else { fail("a request does not fit its buffer"); }
-    return wrote(w);
+    q_req[0].params.refreshToken.start = a;
+    q_req[0].params.refreshToken.length = b - a;
+    q_req[0].params.refreshToken.kind = 4;
+    return ask(3, a, 7u, 16u);
   }
 
   proc ask_cancel() {
     let a = put(strs, 0, "account/login/cancel");
     copybytes(strs, a, login, 0, login_n);
-    q_cancel[0].id = 4;
-    q_cancel[0].method.start = 0;
-    q_cancel[0].method.length = a;
-    q_cancel[0].params.loginId.start = a;
-    q_cancel[0].params.loginId.length = login_n;
-    try let w = jsonwrite(wire, 0, q_cancel, 0, strs) else { fail("a request does not fit its buffer"); }
-    return wrote(w);
+    q_req[0].params.loginId.start = a;
+    q_req[0].params.loginId.length = login_n;
+    return ask(4, a, 7u, 8u);
   }
 
   # ---- Codex's account ----
@@ -1674,9 +1769,14 @@ task {
         reaped = 1;
       } else {
         try let now = monotonic() else { fail("no monotonic clock"); }
-        if now >= until {
+        if op == 5 && now >= deadline {
+          # The model list's twelve seconds end during the close.
+          fault = 40;
           stop_child(0);
         } else {
+          if now >= until { stop_child(0); }
+        }
+        if reaped == 0 {
           pollfds[0] = -1;
           pollfds[1] = -1;
           pollfds[2] = -1;
@@ -1709,6 +1809,1052 @@ task {
     return r;
   }
 
+  # ---- Model lists: shared ----
+
+  # The element of a valid JSON list in buffer `which` (see byte_at) that
+  # starts at or after `at`, before `end`, the list's closing bracket: its
+  # start, with its length in item_n and where the next one starts in
+  # item_next; -1 when the list has no more.
+  proc next_elem(which, at, end) {
+    var i = at;
+    while i < end && ws(byte_at(which, i)) == 1 { i = i + 1; }
+    if i >= end { return -1; }
+    let lead_at = i;
+    var depth = 0;
+    var quoted = 0;
+    var done = 0;
+    while i < end && done == 0 {
+      let b = byte_at(which, i);
+      if quoted == 1 {
+        if b == 92 { i = i + 1; }
+        if b == 34 { quoted = 0; }
+      } else {
+        if b == 34 { quoted = 1; }
+        if b == 91 || b == 123 { depth = depth + 1; }
+        if b == 93 || b == 125 { depth = depth - 1; }
+        if b == 44 && depth == 0 { done = 1; }
+      }
+      if done == 0 { i = i + 1; }
+    }
+    var e = i;
+    while e > lead_at && ws(byte_at(which, e - 1)) == 1 { e = e - 1; }
+    item_n = e - lead_at;
+    if i < end { i = i + 1; }
+    item_next = i;
+    return lead_at;
+  }
+
+  # valid_model_id: 1 to 192 bytes led by a letter or digit, of letters,
+  # digits and ._-:/#@+ without "..".
+  proc valid_id(which, s, n) {
+    if n < 1 || n > 192 { return 0; }
+    if is_alnum(byte_at(which, s)) == 0 { return 0; }
+    var prev = 0;
+    var i = s;
+    while i < s + n {
+      let b = byte_at(which, i);
+      if is_alnum(b) == 0 && b != 46 && b != 95 && b != 45 && b != 58 && b != 47 && b != 35 && b != 64 && b != 43 { return 0; }
+      if b == 46 && prev == 46 { return 0; }
+      prev = b;
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  # accepts_model: a valid id the profile's arguments do not override,
+  # written provider/model for OpenCode.
+  proc accepts(which, s, n) {
+    if model_set == 1 || valid_id(which, s, n) == 0 { return 0; }
+    if is_cmd(2) == 0 { return 1; }
+    var slash = -1;
+    var i = s;
+    while i < s + n && slash < 0 {
+      if byte_at(which, i) == 47 { slash = i; }
+      i = i + 1;
+    }
+    if slash <= s || slash >= s + n - 1 { return 0; }
+    return 1;
+  }
+
+  # The characters of a string in buffer `which` that are not control
+  # characters, at most 96, copied to tlab: their length in bytes.
+  proc clean_text(which, s, n) {
+    var o = 0;
+    var kept = 0;
+    var i = s;
+    while i < s + n && kept < 96 {
+      let c = cp(which, i);
+      let w = width;
+      if c >= 32 && (c < 127 || c > 159) {
+        var j = 0;
+        while j < w {
+          tlab[o + j] = byte_at(which, i + j);
+          j = j + 1;
+        }
+        o = o + w;
+        kept = kept + 1;
+      }
+      i = i + w;
+    }
+    return o;
+  }
+
+  # str::trim of a string in buffer `which`: its start in trim_at and its
+  # length in trim_n.
+  proc trimmed(which, s, n) {
+    var lead = -1;
+    var tail = s;
+    var i = s;
+    while i < s + n {
+      let c = cp(which, i);
+      let w = width;
+      if !is_white_space(c) {
+        if lead < 0 { lead = i; }
+        tail = i + w;
+      }
+      i = i + w;
+    }
+    if lead < 0 {
+      trim_at = s;
+      trim_n = 0;
+      return 0;
+    }
+    trim_at = lead;
+    trim_n = tail - lead;
+    return 0;
+  }
+
+  # A new model in the next slot, with its id at s in buffer `which`: the
+  # slot.
+  proc new_model(which, s, n) {
+    if m_n >= 512 { fail("more models than the lists can hold"); }
+    let slot = m_n;
+    var i = 0;
+    while i < n {
+      m_id[slot * 192 + i] = byte_at(which, s + i);
+      i = i + 1;
+    }
+    m_id_n[slot] = n;
+    m_label_n[slot] = 0;
+    m_def_n[slot] = 0;
+    m_list[slot * 6400] = 91;
+    m_list[slot * 6400 + 1] = 93;
+    m_list_n[slot] = 2;
+    m_ctx_n[slot] = 0;
+    m_pref[slot] = 0;
+    m_n = m_n + 1;
+    return slot;
+  }
+
+  # Wait `ms` milliseconds.
+  proc rest_ms(ms) {
+    try let t0 = monotonic() else { fail("no monotonic clock"); }
+    let until = t0 + ms * 1000000;
+    var tries = 0;
+    while tries < 1048576 {
+      tries = tries + 1;
+      try let now = monotonic() else { fail("no monotonic clock"); }
+      if now >= until { return 0; }
+      pollfds[0] = -1;
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      pollfds[3] = -1;
+      try let ready = waitfds(pollfds, 4, 0, (until - now) / 1000000 + 1) else { fail("waitfds failed"); }
+      if ready != 0 { fail("waitfds woke without a descriptor"); }
+    }
+    return 0;
+  }
+
+  # ---- Codex's model list ----
+
+  proc ask_list(rid) {
+    let a = put(strs, 0, "model/list");
+    if curs_n > 0 { copybytes(strs, a, curs, 0, curs_n); }
+    q_req[0].params.cursor.start = a;
+    q_req[0].params.cursor.length = curs_n;
+    q_req[0].params.limit = 100;
+    return ask(rid, a, 7u, 6u);
+  }
+
+  # Whether the effort at s in arena4 is one Codex's apply_effort takes.
+  proc level_ok(s, n) {
+    if effort_set == 1 { return 0; }
+    var which = 0;
+    while which < 9 {
+      var m = 0;
+      if which == 0 { m = put(tmp, 0, "low"); }
+      if which == 1 { m = put(tmp, 0, "medium"); }
+      if which == 2 { m = put(tmp, 0, "high"); }
+      if which == 3 { m = put(tmp, 0, "max"); }
+      if which == 4 { m = put(tmp, 0, "xhigh"); }
+      if which == 5 { m = put(tmp, 0, "none"); }
+      if which == 6 { m = put(tmp, 0, "minimal"); }
+      if which == 7 { m = put(tmp, 0, "ultra"); }
+      if which == 8 { m = put(tmp, 0, "persistent"); }
+      if n == m && cmpbytes(arena4, s, tmp, 0, m) == 0 { return 1; }
+      which = which + 1;
+    }
+    return 0;
+  }
+
+  # The reasoning efforts of the offer in arena3 that the profile takes,
+  # at most 12, as a JSON list in the slot's m_list: its length.
+  proc effort_list(slot) {
+    let s = orow[0].supportedReasoningEfforts.start;
+    let n = orow[0].supportedReasoningEfforts.length;
+    var o = slot * 6400;
+    m_list[o] = 91;
+    o = o + 1;
+    var kept = 0;
+    var at = s + 1;
+    var more = 1;
+    while more == 1 && kept < 12 {
+      let e = next_elem(3, at, s + n - 1);
+      if e < 0 {
+        more = 0;
+      } else {
+        at = item_next;
+        if arena3[e] == 123 {
+          cursor[0] = 0;
+          try let k = json(eff, arena4, cursor, arena3, e, item_n) else { fail("the decoder rejects an effort serde_json reads"); }
+          if k != 1 { fail("the decoder read an effort as several values"); }
+          let ls = eff[0].reasoningEffort.start;
+          let ln2 = eff[0].reasoningEffort.length;
+          if eff[0].reasoningEffort.kind == 1 && level_ok(ls, ln2) == 1 {
+            if kept > 0 {
+              m_list[o] = 44;
+              o = o + 1;
+            }
+            m_list[o] = 34;
+            copybytes(m_list, o + 1, arena4, ls, ln2);
+            m_list[o + 1 + ln2] = 34;
+            o = o + ln2 + 2;
+            kept = kept + 1;
+          }
+        }
+      }
+    }
+    m_list[o] = 93;
+    return o + 1 - slot * 6400;
+  }
+
+  # parse_model: the offer at s in arena2, kept when it is a visible model
+  # the profile takes, with a name, efforts and a default effort.
+  proc codex_row(s, n) {
+    if arena2[s] != 123 { return 0; }
+    cursor[0] = 0;
+    try let k = json(orow, arena3, cursor, arena2, s, n) else { fail("the decoder rejects a model serde_json reads"); }
+    if k != 1 { fail("the decoder read a model as several values"); }
+    if orow[0].model.kind != 1 || orow[0].hidden.kind != 4 { return 0; }
+    let id_at = orow[0].model.start;
+    let id_len = orow[0].model.length;
+    if accepts(3, id_at, id_len) == 0 { return 0; }
+    if orow[0].displayName.kind != 1 || orow[0].supportedReasoningEfforts.kind != 6 { return 0; }
+    if orow[0].defaultReasoningEffort.kind != 1 { return 0; }
+    let slot = new_model(3, id_at, id_len);
+    let ln2 = clean_text(3, orow[0].displayName.start, orow[0].displayName.length);
+    copybytes(m_label, slot * 512, tlab, 0, ln2);
+    m_label_n[slot] = ln2;
+    m_list_n[slot] = effort_list(slot);
+    let ds = orow[0].defaultReasoningEffort.start;
+    let dn = orow[0].defaultReasoningEffort.length;
+    var o = 0;
+    var i = ds;
+    while i < ds + dn && o < 24 {
+      let b = arena3[i];
+      if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) {
+        m_def[slot * 24 + o] = b;
+        o = o + 1;
+      }
+      i = i + 1;
+    }
+    m_def_n[slot] = o;
+    if orow[0].isDefault.kind == 3 { m_pref[slot] = 1; }
+    return 0;
+  }
+
+  # Client::models: up to 16 pages of 256 offers, until one has no cursor
+  # or 256 models are kept.
+  proc list_models() {
+    curs_n = -1;
+    var rid = 2;
+    while rid <= 17 {
+      let r = request(rid, ask_list(rid));
+      if r != 0 { return r; }
+      if line[0].result.kind != 5 {
+        fault = 42;
+        return 42;
+      }
+      cursor[0] = 0;
+      try let k = json(pg, arena2, cursor, arena, line[0].result.start, line[0].result.length) else { fail("the decoder rejects a result serde_json reads"); }
+      if k != 1 { fail("the decoder read a result as several values"); }
+      if pg[0].data.kind != 6 {
+        fault = 42;
+        return 42;
+      }
+      let s = pg[0].data.start;
+      let n = pg[0].data.length;
+      var at = s + 1;
+      var taken = 0;
+      while taken < 256 {
+        let e = next_elem(1, at, s + n - 1);
+        if e < 0 {
+          taken = 256;
+        } else {
+          at = item_next;
+          taken = taken + 1;
+          codex_row(e, item_n);
+        }
+      }
+      curs_n = -1;
+      if pg[0].nextCursor.kind == 1 {
+        curs_n = pg[0].nextCursor.length;
+        copybytes(curs, 0, arena2, pg[0].nextCursor.start, curs_n);
+      }
+      if curs_n < 0 || m_n >= 256 { return 0; }
+      rid = rid + 1;
+    }
+    fault = 43;
+    return 43;
+  }
+
+  # Profile::codex_catalog: the app server's models within 12 seconds. A
+  # failed start or the time limit drops the client, killing the server;
+  # otherwise it closes as Client::close does.
+  proc codex_models() {
+    if is_cmd(3) == 0 {
+      fault = 41;
+      return 41;
+    }
+    limit(12, 40, 0);
+    var r = start_codex();
+    if r == 0 {
+      r = list_models();
+      if fault != 40 {
+        close_codex();
+        if fault == 40 { return 40; }
+        return r;
+      }
+    }
+    stop_child(0);
+    shut(0);
+    shut(1);
+    return r;
+  }
+
+  # ---- OpenCode's model list ----
+
+  # rpc::bounded with no input: `opencode models` (1) or `opencode api
+  # model.list` (2) in "/", with NO_COLOR=1 added to the environment, its
+  # standard output read to its end or one MiB and one byte within
+  # `seconds`, then its exit awaited. A failure kills the program, not its
+  # group, as dropping a child does. 0 with the output in data[0, out_n).
+  proc rpc(which, seconds) {
+    var e = field_end(put(spec, 0, "opencode"));
+    if which == 1 {
+      e = field_end(put(spec, e, "models"));
+    } else {
+      e = field_end(put(spec, e, "api"));
+      e = field_end(put(spec, e, "model.list"));
+    }
+    e = field_end(e);
+    e = field_end(put(spec, e, "NO_COLOR=1"));
+    e = field_end(e);
+    e = field_end(put(spec, e, "/"));
+    try let child = spawn(spec, e, 16, ids) else {
+      fault_a = errno();
+      fault = 45;
+      return 45;
+    }
+    pid = child;
+    reaped = 0;
+    fds[0] = ids[1];
+    fds[1] = ids[2];
+    shut(0);
+    limit(seconds, 46, 0);
+    out_n = 0;
+    out_end = 0;
+    var r = 0;
+    var steps = 0;
+    while out_end == 0 && r == 0 && steps < 4194304 {
+      steps = steps + 1;
+      pollfds[0] = -1;
+      pollfds[1] = fds[1];
+      pollfds[2] = -1;
+      let ready = wait_ready(0);
+      if ready == 0 {
+        r = fault;
+      } else {
+        let got = read(fds[1], data, out_n, 1048577 - out_n);
+        if got <= 0 {
+          out_end = 1;
+        } else {
+          out_n = out_n + got;
+          if out_n == 1048577 { out_end = 1; }
+        }
+      }
+    }
+    if r == 0 { r = check_utf8(0, out_n); }
+    if r == 0 && out_n > 1048576 {
+      fault = 48;
+      r = 48;
+    }
+    if r == 0 { r = await_exit(); }
+    if r == 0 && exit_code != 0 {
+      fault = 49;
+      r = 49;
+    }
+    if r != 0 { stop_child(0); }
+    shut(1);
+    return r;
+  }
+
+  # Whether the name at ns in m_id, nn bytes long, starts with `family`
+  # in any case and then a digit: "gpt-" (0), or claude-opus- and the
+  # others names::model_name words (1 to 7).
+  proc family(ns, nn, which) {
+    var m = 0;
+    if which == 0 { m = put(tmp, 0, "gpt-"); }
+    if which == 1 { m = put(tmp, 0, "claude-opus-"); }
+    if which == 2 { m = put(tmp, 0, "claude-sonnet-"); }
+    if which == 3 { m = put(tmp, 0, "claude-haiku-"); }
+    if which == 4 { m = put(tmp, 0, "claude-fable-"); }
+    if which == 5 { m = put(tmp, 0, "gemini-"); }
+    if which == 6 { m = put(tmp, 0, "grok-"); }
+    if which == 7 { m = put(tmp, 0, "composer-"); }
+    if nn <= m { return 0; }
+    var i = 0;
+    while i < m {
+      var b = m_id[ns + i];
+      if b >= 65 && b <= 90 { b = b + 32; }
+      if b != tmp[i] { return 0; }
+      i = i + 1;
+    }
+    return is_digit(m_id[ns + m]);
+  }
+
+  # gpt_name: "GPT", then the name after its first three characters, at
+  # most 96, with a letter after a dash capitalized. The label's end.
+  proc gpt_label(ns, nn, o) {
+    var e = put(m_label, o, "GPT");
+    var after = 0;
+    var j = 3;
+    while j < nn && j < 99 {
+      var c = m_id[ns + j];
+      if after == 1 && c >= 97 && c <= 122 { c = c - 32; }
+      after = 0;
+      if c == 45 { after = 1; }
+      m_label[e] = c;
+      e = e + 1;
+      j = j + 1;
+    }
+    return e;
+  }
+
+  # The part at p_at[q], p_end[q] of m_id, with its first letter a capital,
+  # at e in m_label: the end.
+  proc capital(q, e) {
+    var i = p_at[q];
+    var o = e;
+    while i < p_end[q] {
+      var c = m_id[i];
+      if i == p_at[q] && c >= 97 && c <= 122 { c = c - 32; }
+      m_label[o] = c;
+      o = o + 1;
+      i = i + 1;
+    }
+    return o;
+  }
+
+  # Whether part q holds only letters (1) or only digits (2), and is not
+  # empty.
+  proc part_is(q, which) {
+    if p_end[q] <= p_at[q] { return 0; }
+    var i = p_at[q];
+    while i < p_end[q] {
+      let b = m_id[i];
+      if which == 1 && !((b >= 65 && b <= 90) || (b >= 97 && b <= 122)) { return 0; }
+      if which == 2 && is_digit(b) == 0 { return 0; }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  # worded_name: the name's first 32 dash separated parts, each with a
+  # capital, joined by spaces, a Claude version's major and minor joined by
+  # a dot. The label's end.
+  proc worded_label(ns, nn, o) {
+    var parts = 0;
+    var i = ns;
+    p_at[0] = ns;
+    var going = 1;
+    while i < ns + nn && going == 1 {
+      if m_id[i] == 45 {
+        p_end[parts] = i;
+        parts = parts + 1;
+        if parts == 32 {
+          going = 0;
+        } else {
+          p_at[parts] = i + 1;
+        }
+      }
+      i = i + 1;
+    }
+    if going == 1 {
+      p_end[parts] = ns + nn;
+      parts = parts + 1;
+    }
+    var q = 0;
+    var e = o;
+    let m = put(tmp, 0, "claude");
+    if parts >= 4 && p_end[0] - p_at[0] == m && part_is(1, 1) == 1 && part_is(2, 2) == 1 && part_is(3, 2) == 1 && p_end[3] - p_at[3] <= 2 {
+      var same = 1;
+      var j = 0;
+      while j < m {
+        var b = m_id[p_at[0] + j];
+        if b >= 65 && b <= 90 { b = b + 32; }
+        if b != tmp[j] { same = 0; }
+        j = j + 1;
+      }
+      if same == 1 {
+        e = capital(0, e);
+        m_label[e] = 32;
+        e = capital(1, e + 1);
+        m_label[e] = 32;
+        copybytes(m_label, e + 1, m_id, p_at[2], p_end[2] - p_at[2]);
+        e = e + 1 + p_end[2] - p_at[2];
+        m_label[e] = 46;
+        copybytes(m_label, e + 1, m_id, p_at[3], p_end[3] - p_at[3]);
+        e = e + 1 + p_end[3] - p_at[3];
+        q = 4;
+      }
+    }
+    while q < parts {
+      if e > o {
+        m_label[e] = 32;
+        e = e + 1;
+      }
+      e = capital(q, e);
+      q = q + 1;
+    }
+    return e;
+  }
+
+  # names::model_name for the slot's id: the part after its last slash
+  # named for a GPT or another known family, after the rest, or the id as
+  # it is. A short Claude alias has no slash, so OpenCode never lists one.
+  proc model_name(slot) {
+    let at = slot * 192;
+    let n = m_id_n[slot];
+    var ns = at;
+    var i = at;
+    while i < at + n {
+      if m_id[i] == 47 { ns = i + 1; }
+      i = i + 1;
+    }
+    let nn = at + n - ns;
+    let o = slot * 512;
+    copybytes(m_label, o, m_id, at, ns - at);
+    var e = o + ns - at;
+    if family(ns, nn, 0) == 1 {
+      e = gpt_label(ns, nn, e);
+    } else {
+      var known = 0;
+      var which = 1;
+      while which <= 7 {
+        if family(ns, nn, which) == 1 { known = 1; }
+        which = which + 1;
+      }
+      if known == 1 {
+        e = worded_label(ns, nn, e);
+      } else {
+        copybytes(m_label, e, m_id, ns, nn);
+        e = e + nn;
+      }
+    }
+    m_label_n[slot] = e - o;
+    return 0;
+  }
+
+  # available_models: up to 256 distinct ids from the first 8192 lines,
+  # each trimmed, without a #, that the profile takes.
+  proc available() {
+    m_n = 0;
+    var i = 0;
+    var lines = 0;
+    while i < out_n && lines < 8192 && m_n < 256 {
+      lines = lines + 1;
+      let nl = findbyte(data, i, out_n - i, 10);
+      trimmed(5, i, nl - i);
+      let s = trim_at;
+      let n = trim_n;
+      if findbyte(data, s, n, 35) == s + n && accepts(5, s, n) == 1 {
+        var seen = 0;
+        var k = 0;
+        while k < m_n {
+          if m_id_n[k] == n && cmpbytes(m_id, k * 192, data, s, n) == 0 { seen = 1; }
+          k = k + 1;
+        }
+        if seen == 0 { model_name(new_model(5, s, n)); }
+      }
+      i = nl + 1;
+    }
+    return 0;
+  }
+
+  # ---- OpenCode's model details ----
+
+  # The deepest nesting of the valid JSON value at s in data.
+  proc nesting(s, n) {
+    var depth = 0;
+    var most = 0;
+    var quoted = 0;
+    var i = s;
+    while i < s + n {
+      let b = data[i];
+      if quoted == 1 {
+        if b == 92 { i = i + 1; }
+        if b == 34 { quoted = 0; }
+      } else {
+        if b == 34 { quoted = 1; }
+        if b == 91 || b == 123 {
+          depth = depth + 1;
+          if depth > most { most = depth; }
+        }
+        if b == 93 || b == 125 { depth = depth - 1; }
+      }
+      i = i + 1;
+    }
+    return most;
+  }
+
+  # The list of Values in `data`: each element is read as serde_json reads
+  # a Value two levels deep, so it nests at most 125 deep, and the first
+  # 2048 are kept in el_at and el_len. 0 when it parsed.
+  proc value_list() {
+    skip_ws();
+    if pos >= pend || data[pos] != 91 { return 1; }
+    pos = pos + 1;
+    var first = 1;
+    var steps = 0;
+    while steps <= pend {
+      steps = steps + 1;
+      let k = next_item(first);
+      if k < 0 { return 1; }
+      if k == 0 {
+        pos = pos + 1;
+        return 0;
+      }
+      first = 0;
+      let s = pos;
+      if skip_value() != 0 { return 1; }
+      if sj_check(s, pos - s) != 0 || nesting(s, pos - s) > 125 { return 1; }
+      if el_count < 2048 {
+        el_at[el_count] = s;
+        el_len[el_count] = pos - s;
+      }
+      el_count = el_count + 1;
+    }
+    return 1;
+  }
+
+  # The Listing serde_json reads from the output: a struct of one field,
+  # `data`, as an object or a list, then only white space. 0 when it parsed.
+  proc catalog() {
+    pos = 0;
+    pend = out_n;
+    el_count = 0;
+    skip_ws();
+    if pos >= pend { return 1; }
+    if data[pos] == 91 {
+      pos = pos + 1;
+      if next_item(1) != 1 || value_list() != 0 || end_list() != 0 { return 1; }
+    } else {
+      if data[pos] != 123 { return 1; }
+      pos = pos + 1;
+      var have = 0;
+      var first = 1;
+      var going = 1;
+      var steps = 0;
+      while going == 1 && steps <= pend {
+        steps = steps + 1;
+        let k = next_key(first);
+        if k < 0 { return 1; }
+        if k == 0 {
+          if have == 0 { return 1; }
+          pos = pos + 1;
+          going = 0;
+        } else {
+          first = 0;
+          if key_is(3) == 1 {
+            if have == 1 || value_list() != 0 { return 1; }
+            have = 1;
+          } else {
+            if skip_value() != 0 { return 1; }
+          }
+        }
+      }
+      if going == 1 { return 1; }
+    }
+    skip_ws();
+    if pos != pend { return 1; }
+    return 0;
+  }
+
+  # `"NAME":` for Details' field q at o in objt: the end.
+  proc field_key(q, o) {
+    objt[o] = 34;
+    var e = o + 1;
+    if q == 0 { e = put(objt, e, "providerID"); }
+    if q == 1 { e = put(objt, e, "id"); }
+    if q == 2 { e = put(objt, e, "name"); }
+    if q == 3 { e = put(objt, e, "limit"); }
+    if q == 4 { e = put(objt, e, "variants"); }
+    objt[e] = 34;
+    objt[e + 1] = 58;
+    return e + 2;
+  }
+
+  # Details given as a list at s in data, rewritten in objt as the object
+  # with the same fields, which serde reads alike: its length, or -1 when
+  # the list has not four or five elements.
+  proc seq_object(s, n) {
+    objt[0] = 123;
+    var o = 1;
+    var count = 0;
+    var at = s + 1;
+    var more = 1;
+    while more == 1 && count < 6 {
+      let e = next_elem(5, at, s + n - 1);
+      if e < 0 {
+        more = 0;
+      } else {
+        at = item_next;
+        if count < 5 {
+          if count > 0 {
+            objt[o] = 44;
+            o = o + 1;
+          }
+          o = field_key(count, o);
+          copybytes(objt, o, data, e, item_n);
+          o = o + item_n;
+        }
+        count = count + 1;
+      }
+    }
+    if count < 4 || count > 5 { return -1; }
+    objt[o] = 125;
+    return o + 1;
+  }
+
+  # A context window as u64 reads it: digits alone that fit, kept in ctxb
+  # unless zero. 0 when it is one.
+  proc window(which, s, n) {
+    if n < 1 || n > 20 { return 1; }
+    var zero = 1;
+    var i = 0;
+    while i < n {
+      let b = byte_at(which, s + i);
+      if is_digit(b) == 0 { return 1; }
+      if b != 48 { zero = 0; }
+      ctxb[i] = b;
+      i = i + 1;
+    }
+    if n == 20 {
+      let m = put(tmp, 0, "18446744073709551615");
+      if cmpbytes(ctxb, 0, tmp, 0, m) > 0 { return 1; }
+    }
+    ctx_n = n;
+    if zero == 1 { ctx_n = 0; }
+    return 0;
+  }
+
+  # Option<Limit>: null, an object whose `context` is null, missing or a
+  # u64, or a list of that one value. 0 when it is one, with the window in
+  # ctxb[0, ctx_n).
+  proc limit_value() {
+    ctx_n = 0;
+    if bit(det[0].present, 8u) == 0u { return 0; }
+    let lk = det[0].limit.kind;
+    let s = det[0].limit.start;
+    let n = det[0].limit.length;
+    if lk == 0 { return 0; }
+    if lk == 5 {
+      cursor[0] = 0;
+      try let k = json(win, arena2, cursor, arena, s, n) else { fail("the decoder rejects a limit serde_json reads"); }
+      if k != 1 { fail("the decoder read a limit as several values"); }
+      if win[0].context.kind == 0 { return 0; }
+      if win[0].context.kind != 2 { return 1; }
+      return window(1, win[0].context.start, win[0].context.length);
+    }
+    if lk != 6 { return 1; }
+    let e = next_elem(4, s + 1, s + n - 1);
+    if e < 0 { return 1; }
+    let en = item_n;
+    if next_elem(4, item_next, s + n - 1) >= 0 { return 1; }
+    if arena[e] == 110 { return 0; }
+    return window(4, e, en);
+  }
+
+  # The first model whose id is the details' providerID, a slash and id,
+  # or -1.
+  proc matching() {
+    let ps = det[0].providerID.start;
+    let pn = det[0].providerID.length;
+    let qs = det[0].id.start;
+    let qn = det[0].id.length;
+    var k = 0;
+    while k < m_n {
+      let at = k * 192;
+      let n = m_id_n[k];
+      let slash = findbyte(m_id, at, n, 47);
+      if slash - at == pn && n - pn - 1 == qn {
+        if cmpbytes(m_id, at, arena, ps, pn) == 0 && cmpbytes(m_id, slash + 1, arena, qs, qn) == 0 { return k; }
+      }
+      k = k + 1;
+    }
+    return -1;
+  }
+
+  # The details' name, cleaned and trimmed, as the slot's label unless it
+  # is empty.
+  proc relabel(slot) {
+    let n = clean_text(4, det[0].name.start, det[0].name.length);
+    trimmed(7, 0, n);
+    if trim_n == 0 { return 0; }
+    copybytes(m_label, slot * 512, tlab, trim_at, trim_n);
+    m_label_n[slot] = trim_n;
+    return 0;
+  }
+
+  # Whether the variant name at s in arena2 is new among the kept ones.
+  proc fresh(s, n, kept) {
+    var q = 0;
+    while q < kept {
+      if v_n[q] == n && cmpbytes(m_list, v_at[q], arena2, s, n) == 0 { return 0; }
+      q = q + 1;
+    }
+    return 1;
+  }
+
+  # variants: the ids of the first 256 offered variants that are model ids
+  # without # or / and fit the slot's id after a #, at most 32 and each
+  # once, as a JSON list in the slot's m_list: its length.
+  proc variant_list(slot) {
+    var o = slot * 6400;
+    m_list[o] = 91;
+    o = o + 1;
+    if bit(det[0].present, 16u) != 0u {
+      let s = det[0].variants.start;
+      let n = det[0].variants.length;
+      let idn = m_id_n[slot];
+      var at = s + 1;
+      var taken = 0;
+      var kept = 0;
+      while taken < 256 && kept < 32 {
+        let e = next_elem(4, at, s + n - 1);
+        if e < 0 {
+          taken = 256;
+        } else {
+          at = item_next;
+          taken = taken + 1;
+          if arena[e] == 123 {
+            cursor[0] = 0;
+            try let k = json(vrow, arena2, cursor, arena, e, item_n) else { fail("the decoder rejects a variant serde_json reads"); }
+            if k != 1 { fail("the decoder read a variant as several values"); }
+            let vs = vrow[0].id.start;
+            let vn = vrow[0].id.length;
+            if vrow[0].id.kind == 1 && valid_id(1, vs, vn) == 1 && idn + 1 + vn <= 192 {
+              if findbyte(arena2, vs, vn, 35) == vs + vn && findbyte(arena2, vs, vn, 47) == vs + vn && fresh(vs, vn, kept) == 1 {
+                if kept > 0 {
+                  m_list[o] = 44;
+                  o = o + 1;
+                }
+                m_list[o] = 34;
+                v_at[kept] = o + 1;
+                v_n[kept] = vn;
+                copybytes(m_list, o + 1, arena2, vs, vn);
+                m_list[o + 1 + vn] = 34;
+                o = o + vn + 2;
+                kept = kept + 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    m_list[o] = 93;
+    return o + 1 - slot * 6400;
+  }
+
+  # One entry of the details, read as serde_json reads Details from a
+  # Value, applied to the first model it names. Entries it cannot read are
+  # skipped.
+  proc detail_row(s, n) {
+    # Both forms are decoded from objt, so that the program holds one
+    # decoder for them.
+    var m = -1;
+    if data[s] == 91 { m = seq_object(s, n); }
+    if data[s] == 123 {
+      copybytes(objt, 0, data, s, n);
+      m = n;
+    }
+    if m < 0 { return 0; }
+    cursor[0] = 0;
+    try let k = json(det, arena, cursor, objt, 0, m) else { fail("the decoder rejects details serde_json reads"); }
+    if k != 1 { fail("the decoder read details as several values"); }
+    if det[0].providerID.kind != 1 || det[0].id.kind != 1 { return 0; }
+    let nk = det[0].name.kind;
+    if nk != 0 && nk != 1 { return 0; }
+    if bit(det[0].present, 16u) != 0u && det[0].variants.kind != 6 { return 0; }
+    if limit_value() != 0 { return 0; }
+    let slot = matching();
+    if slot < 0 { return 0; }
+    if nk == 1 { relabel(slot); }
+    copybytes(m_ctx, slot * 24, ctxb, 0, ctx_n);
+    m_ctx_n[slot] = ctx_n;
+    m_list_n[slot] = variant_list(slot);
+    return 0;
+  }
+
+  # details: up to three tries, 300 then 700 ms apart, of `opencode api
+  # model.list` within 4 seconds each, until one lists details. A failed
+  # try or one serde_json cannot read ends the search quietly.
+  proc details() {
+    var tries = 0;
+    while tries < 3 {
+      if tries == 1 { rest_ms(300); }
+      if tries == 2 { rest_ms(700); }
+      if rpc(2, 4) != 0 {
+        fault = 0;
+        return 0;
+      }
+      if catalog() != 0 { return 0; }
+      if el_count > 0 {
+        var j = 0;
+        while j < el_count && j < 2048 {
+          detail_row(el_at[j], el_len[j]);
+          j = j + 1;
+        }
+        return 0;
+      }
+      tries = tries + 1;
+    }
+    return 0;
+  }
+
+  # Profile::opencode_models.
+  proc opencode_models() {
+    if is_cmd(2) == 0 || home_n >= 0 {
+      fault = 44;
+      return 44;
+    }
+    let r = rpc(1, 12);
+    if r != 0 { return r; }
+    available();
+    if m_n > 0 { details(); }
+    return 0;
+  }
+
+  # ---- Writing the models ----
+
+  # One model's line: Codex's with its default effort, levels and whether
+  # it is preferred, OpenCode's with its context window and variants.
+  proc emit_model(k) {
+    var e = put(otext, 0, "model");
+    set_event(0, e);
+    copybytes(otext, e, m_id, k * 192, m_id_n[k]);
+    outrec[0].id.start = e;
+    outrec[0].id.length = m_id_n[k];
+    e = e + m_id_n[k];
+    copybytes(otext, e, m_label, k * 512, m_label_n[k]);
+    text_field(3, e, m_label_n[k]);
+    e = e + m_label_n[k];
+    copybytes(otext, e, m_list, k * 6400, m_list_n[k]);
+    outrec[0].levels.start = e;
+    outrec[0].levels.length = m_list_n[k];
+    outrec[0].levels.kind = 6;
+    outrec[0].variants.start = e;
+    outrec[0].variants.length = m_list_n[k];
+    outrec[0].variants.kind = 6;
+    e = e + m_list_n[k];
+    if is_cmd(2) == 1 {
+      outrec[0].context.start = e;
+      outrec[0].context.length = -1;
+      outrec[0].context.kind = 0;
+      if m_ctx_n[k] > 0 {
+        copybytes(otext, e, m_ctx, k * 24, m_ctx_n[k]);
+        outrec[0].context.length = m_ctx_n[k];
+        outrec[0].context.kind = 2;
+      }
+      # event, id, label, context and variants.
+      outrec[0].present = 1561u;
+      return flush();
+    }
+    copybytes(otext, e, m_def, k * 24, m_def_n[k]);
+    outrec[0].default.start = e;
+    outrec[0].default.length = m_def_n[k];
+    e = e + m_def_n[k];
+    outrec[0].preferred.start = e;
+    if m_pref[k] == 1 {
+      outrec[0].preferred.length = put(otext, e, "true") - e;
+      outrec[0].preferred.kind = 3;
+    } else {
+      outrec[0].preferred.length = put(otext, e, "false") - e;
+      outrec[0].preferred.kind = 4;
+    }
+    # event, id, label, default, levels and preferred.
+    outrec[0].present = 473u;
+    return flush();
+  }
+
+  proc emit_models() {
+    var k = 0;
+    while k < m_n {
+      emit_model(k);
+      k = k + 1;
+    }
+    let e = put(otext, 0, "done");
+    set_event(0, e);
+    outrec[0].present = 1u;
+    return flush();
+  }
+
+  # The model list for an OpenCode profile, or from Codex's app server.
+  proc models() {
+    if is_cmd(2) == 1 { return opencode_models(); }
+    return codex_models();
+  }
+
+  # ---- The profile's arguments ----
+
+  # Whether abuf[0, n) starts with `text` (1 to 5 as named below).
+  proc leads(n, which) {
+    var m = 0;
+    if which == 1 { m = put(tmp, 0, "--model="); }
+    if which == 2 { m = put(tmp, 0, "-m"); }
+    if which == 3 { m = put(tmp, 0, "--effort"); }
+    if which == 4 { m = put(tmp, 0, "--reasoning-effort"); }
+    if which == 5 { m = put(tmp, 0, "--thinking"); }
+    if n >= m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  # Note what argument abuf[0, n) sets, as apply_model and apply_effort
+  # check the profile's arguments.
+  proc profile_flag(n) {
+    let m = put(tmp, 0, "--model");
+    if (n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0) || leads(n, 1) == 1 || leads(n, 2) == 1 { model_set = 1; }
+    if leads(n, 3) == 1 || leads(n, 4) == 1 || leads(n, 5) == 1 { effort_set = 1; }
+    let pat = put(tmp, 0, "model_reasoning_effort");
+    var i = 0;
+    while i + pat <= n {
+      if cmpbytes(abuf, i, tmp, 0, pat) == 0 { effort_set = 1; }
+      i = i + 1;
+    }
+    return 0;
+  }
+
   # ---- Profile::account ----
 
   proc account() {
@@ -1736,7 +2882,7 @@ task {
   }
 
   proc usage() {
-    fail("usage: account [--home DIR] status|signin|device|signout COMMAND");
+    fail("usage: discovery [--home DIR] status|signin|device|signout|models COMMAND [ARG...]");
   }
 
   # The request named by argument i.
@@ -1750,6 +2896,8 @@ task {
     if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 3; }
     m = put(tmp, 0, "signout");
     if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 4; }
+    m = put(tmp, 0, "models");
+    if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 5; }
     return usage();
   }
 
@@ -1768,17 +2916,28 @@ task {
         i = 3;
       }
     }
-    if argn - i != 2 { return usage(); }
+    if argn - i < 2 { return usage(); }
     op = request_op(i);
     try let c = arg(i + 1, cmd) else { fail("the command exceeds 128 KiB"); }
     cmd_n = c;
+    var j = i + 2;
+    while j < argn {
+      try let an = arg(j, abuf) else { fail("an argument exceeds 128 KiB"); }
+      profile_flag(an);
+      j = j + 1;
+    }
     fds[0] = -1;
     fds[1] = -1;
     fds[2] = -1;
     fds[3] = cancel_fd();
-    let r = account();
+    var r = 0;
+    if op == 5 { r = models(); } else { r = account(); }
     if r != 0 && fault == 0 { fail("a step failed without a fault"); }
-    emit_outcome();
+    if op == 5 && fault == 0 {
+      emit_models();
+    } else {
+      emit_outcome();
+    }
     return 0;
   }
 }

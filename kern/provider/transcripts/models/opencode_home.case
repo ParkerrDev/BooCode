@@ -1,0 +1,13 @@
+{
+ "op": "models",
+ "command": "opencode",
+ "account": {
+  "models": [
+   {
+    "do": "raw",
+    "hex": "612f6d310a"
+   }
+  ]
+ },
+ "home": "@BASE@/home"
+}

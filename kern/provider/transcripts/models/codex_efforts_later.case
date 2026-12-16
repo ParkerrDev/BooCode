@@ -1,0 +1,19 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"data\":[{\"model\":\"a\",\"displayName\":\"A\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"bad\"},{\"reasoningEffort\":\"none\"},{\"reasoningEffort\":\"minimal\"},{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"},{\"reasoningEffort\":\"xhigh\"},{\"reasoningEffort\":\"max\"},{\"reasoningEffort\":\"ultra\"},{\"reasoningEffort\":\"persistent\"},{\"reasoningEffort\":\"none\"},{\"reasoningEffort\":\"minimal\"},{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"},{\"reasoningEffort\":\"xhigh\"},{\"reasoningEffort\":\"max\"},{\"reasoningEffort\":\"ultra\"},{\"reasoningEffort\":\"persistent\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":null}}"
+  ]
+ }
+}

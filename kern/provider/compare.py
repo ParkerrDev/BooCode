@@ -5,7 +5,8 @@ with the reference the Rust code produced (see src/provider/kern_reference.rs).
 Usage: compare.py [--codex | --grok | --plain] RUNNER [NAME...]
        compare.py --limit RUNNER CODEX_RUNNER [NAME...]
        compare.py --launch DISPATCH [NAME...]
-       compare.py --account ACCOUNT [NAME...]
+       compare.py --account DISCOVERY [NAME...]
+       compare.py --models DISCOVERY [NAME...]
        compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
@@ -45,14 +46,16 @@ the events, then what is left in BASE/tmp, with the folder written as @BASE@
 and the random part of a turn's file folder as XXXXXX. Attached files are
 written under BASE/src and given to the runner with --file.
 
-With --account the requests under transcripts/account run through ACCOUNT
-(account.kn) in a fresh folder laid out as
+With --account the requests under transcripts/account, or with --models
+those under transcripts/models, run through DISCOVERY (discovery.kn) in a
+fresh folder laid out as
 src/provider/kern_reference/account.rs lays it out, with only the
 environment it gives. Every provider command there is fake/launch, which
 plays the case's scripts and reports how it started and what it read. Its
 report follows the events, with the folder written as @BASE@. A case that
 cancels gets P3_CANCEL_FD, closed before the run or once the fake marks
-BASE/hung.
+BASE/hung. A model list passes the profile's arguments after its
+command.
 
 With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
 and must print "ok" or serde_json's message for each, as the Rust reference
@@ -91,6 +94,7 @@ PATH = BIN
 LAUNCH = ["--root", here, "--thread", "1", "--name", "Claude"]
 launch = False
 account = False
+models = False
 
 
 def fnv(data):
@@ -394,7 +398,8 @@ def account_environment(base):
 
 
 def run_account(program, name):
-    path = os.path.join(here, "transcripts", "account", name + ".case")
+    kind = "models" if models else "account"
+    path = os.path.join(here, "transcripts", kind, name + ".case")
     with open(path, encoding="utf-8") as f:
         case = json.load(f)
     with tempfile.TemporaryDirectory() as scratch:
@@ -405,7 +410,7 @@ def run_account(program, name):
         cmd = [program]
         if "home" in case:
             cmd += ["--home", at(case["home"])]
-        cmd += [case["op"], at(case["command"])]
+        cmd += [case["op"], at(case["command"])] + case.get("args", [])
         env = account_environment(base)
         when = case.get("cancel")
         r, w = os.pipe()
@@ -442,7 +447,7 @@ def run_account(program, name):
                 lines += f.read().split(b"\n")[:-1]
         out = b"\n".join(lines + [b""]).replace(base.encode(), b"@BASE@")
         alive = survivors(base)
-    with open(os.path.join(here, "reference", "account", name + ".jsonl"), "rb") as f:
+    with open(os.path.join(here, "reference", kind, name + ".jsonl"), "rb") as f:
         want = f.read()
     if alive:
         return f"{name}: {alive} provider processes outlived the run"
@@ -517,7 +522,7 @@ def serde(checker):
 
 
 def main():
-    global codex, grok, plain, limit, launch, account
+    global codex, grok, plain, limit, launch, account, models
     argv = sys.argv[1:]
     if argv and argv[0] == "--serde":
         serde(argv[1])
@@ -539,6 +544,9 @@ def main():
     if argv and argv[0] == "--account":
         account = True
         argv = argv[1:]
+    if argv and argv[0] == "--models":
+        account = models = True
+        argv = argv[1:]
     runner = argv[0]
     folder = os.path.join(here, "transcripts", "codex" if codex else "grok" if grok else "")
     extension = ".jsonl"
@@ -549,7 +557,7 @@ def main():
     if launch:
         folder, extension = os.path.join(here, "transcripts", "launch"), ".case"
     if account:
-        folder, extension = os.path.join(here, "transcripts", "account"), ".case"
+        folder, extension = os.path.join(here, "transcripts", "models" if models else "account"), ".case"
     names = argv[1:] or sorted(n[:-len(extension)] for n in os.listdir(folder) if n.endswith(extension))
     seeds = ["-"] if launch or account else os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
     jobs = [(n, s) for s in seeds for n in names]
@@ -557,7 +565,7 @@ def main():
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "requests" if launch else "account requests" if account else "transcripts"
+    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "requests" if launch else "model lists" if models else "account requests" if account else "transcripts"
     print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)
