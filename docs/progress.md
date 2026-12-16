@@ -17,6 +17,37 @@ checking the recorded inputs, `bin/goal` counts four verified, 37 partial
 and one stale. The tables group many workflows together. They do not
 measure a percentage of effort.
 
+## G13-statistics. Model charts and period totals, December 16
+
+On strixy, Rust revision `863f4c3` adds an hourly or daily chart inside
+each expanded model. Switching between Cost and Tokens keeps the same
+model open when its position changes. An unpriced model shows processed
+tokens. Cost charts leave gaps where activity has no price, and a reported
+zero stays visible. Hover shows the period and the selected model's value.
+
+The Day and Hour tables show cost and tokens together on both tabs.
+Each period lists the active providers below the total. Previously only
+the first six providers contributed to that total. The report reads the
+provider and model series in one database snapshot. A partial cost counts
+only priced reports.
+
+Run `bin/build-quiet usage-test` on Omarchy. All eight checks passed.
+The store fixture covers four ranges, seven active providers, two models
+in one reply, identical names across providers, a missing report, an
+unpriced day, a reported zero and a future reply. Offscreen Rune clicks
+at 680 and 1420 pixels verified model selection through a change in order,
+separate hover targets and the cost column on Tokens. A separate SQLite
+check used one token per model per day for 257 models over 90 days.
+All 256 displayed models had 90 points and each provider total included
+all 257 tokens for its day.
+
+Clippy with warnings denied passed for the core library and desktop test
+target. Workspace formatting and the file inventory passed. The job used
+idle scheduling, half a CPU, a 6 GiB memory limit and no swap. No installed
+apps, public files or live accounts changed. The full suite and native Mac
+checks remain open. Price estimates, cache savings, imported history and
+live provider comparisons still need evidence. D4-C stays stale.
+
 ## Rust desktop Usage and the website, December 15
 
 The desktop in `d375bc6` switches between Cost, Tokens and Limits with

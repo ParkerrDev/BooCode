@@ -20,6 +20,14 @@ on disk. Defer heavy work when another measurement is running.
 
 From the checkout, run `bin/goal` for the current evidence inventory or
 `bin/goal --open` for outstanding rows and changed upstream files.
+For changes to the Rust desktop Usage report, run `bin/build-quiet usage-test`.
+This exercises the store and Rune together with disposable profiles.
+
+Some reproduction commands below refer to [retired test scripts](progress.md#g13-tests-test-purge-and-build-guard-december-13).
+Check the current tree before running them. The historical scripts are
+available at `20ef2c9`. A missing runner leaves its evidence stale until a
+current check covers the same behavior.
+
 `bin/goal --benchmarks` checks desktop input, [repeated edits and resource use](composer-benchmarks.md), terminal search,
 [Rewind timings under load and paired build checks](rewind-latency.md),
 including [160 timed branches on the skill update](skill-output-rewind.json)
