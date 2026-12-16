@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from grapheme_source import scanner
+
 PORT = Path(__file__).resolve().parent
 COMPILER = Path(os.environ["KERN"])
 TREE = Path(os.environ["KERN_TREE"])
@@ -40,6 +42,16 @@ def build(root, compiler):
     assert result.stdout == (reference/"body_valid.out").read_bytes() and not result.stderr
 
 
+def check_scanner():
+    # The terminal extracts the forward scan. The desktop also needs Backspace.
+    source = scanner(TREE / "rune")
+    assert 'include "grapheme/' not in source
+    markers = ("  proc gb_entry(", "  proc gb_scan(", "  proc gb_delete(", "  proc gb_seek(")
+    assert all(source.count(marker) == 1 for marker in markers)
+    positions = [source.index(marker) for marker in markers]
+    assert positions == sorted(positions)
+
+
 def check(root):
     (root/"dirname").symlink_to(which("dirname"))
     (root/"slop").symlink_to(COMPILER)
@@ -62,6 +74,7 @@ def check(root):
 
 
 if __name__ == "__main__":
+    check_scanner()
     with TemporaryDirectory(prefix="p3 tools ") as folder:
         check(Path(folder))
     print("compiler discovery, relative paths and two core replays passed")
