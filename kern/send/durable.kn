@@ -153,6 +153,10 @@
       pause();
       return put(response,0,"interrupted");
     }
+    if bound_mode==1 && is(header,verb,"finish-watch") { return finish_watch(); }
+    if phase[p]==5 && issued[p]==2 && (is(header,verb,"done") || is(header,verb,"error")) {
+      return put(response,0,"receipt");
+    }
     if bound_mode==1 && is(header,verb,"shelve") { return shelve(); }
     if bound_mode==1 && (is(header,verb,"settle") || is(header,verb,"settle-watch")) {
       return settle();

@@ -325,12 +325,10 @@
       return retire(p,6);
     }
     if is(wire,result_n,"idle") {
-      action(p,put(wire,0,"done"));
       if job_phase[p]==2 && following[p]==1 { delivery[p]=1; return 0; }
       return retire(p,7);
     }
     var status=9;
     if is(wire,result_n,"stopped") { status=8; }
-    action(p,put(wire,0,"error"));
     return retire(p,status);
   }

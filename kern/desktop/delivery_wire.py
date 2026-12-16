@@ -4,7 +4,6 @@ from enum import IntEnum
 import os
 from pathlib import Path
 import re
-from struct import Struct
 import subprocess
 from time import monotonic, monotonic_ns
 
@@ -21,8 +20,6 @@ PRESETS = ("Claude", "Codex", "Grok", "OpenCode")
 PROVIDERS = b"|".join(name.encode("ascii") for name in PRESETS)
 TARGET = re.compile(rb'"(' + PROVIDERS + rb')" "(' + HASH + rb')" (?:~|"(' + HASH + rb')")\n')
 START = re.compile(rb'started (\d+) (' + HEX + rb') ([01])\n')
-COMPLETION = Struct("<4sQ32sB")
-OUTCOMES = {1: "idle", 2: "failed", 3: "stopped"}
 
 
 class Phase(IntEnum):
@@ -314,10 +311,6 @@ class Watch:
                 return "waiting"
         if exited is None:
             return "waiting"
-        if exited or len(self.output) != COMPLETION.size:
+        if exited or len(self.output) != 45:
             raise ValueError("Watcher completion was interrupted.")
-        magic, thread, turn, status = COMPLETION.unpack(self.output)
-        if (magic != b"P3D1" or thread != self.thread or turn != self.turn.encode("ascii")
-                or status not in OUTCOMES):
-            raise ValueError("Watcher completion does not match the launch.")
-        return OUTCOMES[status]
+        return self.output

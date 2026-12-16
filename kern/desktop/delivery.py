@@ -340,7 +340,10 @@ class Delivery:
         if status == "started":
             return self._resolve(editor, pane, watcher)
         self._watch.pop(pane.thread).close()
-        verb = "done" if status == "idle" else "error"
-        _, pane = self._pipe.event(pane, verb, key=pane.token)
+        status, pane = self._pipe.event(pane, "finish-watch", key=pane.token, data=status)
         outcome = {"idle": Outcome.COMPLETED, "failed": Outcome.FAILED, "stopped": Outcome.STOPPED}
+        if status not in outcome:
+            _, pane = self._pipe.event(pane, "interrupted", key=pane.token)
+            return self._publish(pane, Outcome.INTERRUPTED, "Watcher completion does not match the launch.",
+                                 watcher.turn)
         return self._save(editor, pane, outcome[status], status, watcher.turn)

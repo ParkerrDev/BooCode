@@ -562,14 +562,12 @@ def watcher_completion(root):
                 if mode == "stopped":
                     watch.stop()
                 assert watch.task.wait(timeout=10) == 0
-                status = watch.poll()
-                assert status == (mode if mode in ("failed", "stopped") else "idle")
+                status = {"failed": 2, "stopped": 3}.get(mode, 1)
+                assert watch.poll() == b"P3D1" + pack("<Q", 62) + watch.turn.encode() + bytes([status])
                 if mode == "text":
                     frame = watch.output
                     assert frame == b"P3D1" + pack("<Q", 62) + watch.turn.encode() + b"\x01"
-                    for bad in (frame[:-1], frame + b"x", b"?" + frame[1:],
-                                frame[:4] + pack("<Q", 61) + frame[12:],
-                                frame[:12] + b"!" + frame[13:], frame[:-1] + b"\x04"):
+                    for bad in (frame[:-1], frame + b"x"):
                         watch.output = bad
                         try:
                             watch.poll()

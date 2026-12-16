@@ -23,7 +23,7 @@ TARGET = re.compile(rb'workspace route predecessor\n"(' + wire.HEX + rb')" "(' +
                     wire.HASH + rb')" (?:~|"(' + wire.HASH + rb')")\n')
 QUEUE = {"pause", "resume", "select", "earlier", "later", "withdraw", "begin", "amend"}
 EVENTS = QUEUE | {"edit", "start", "saved", "tick", "cancel", "release", "stop",
-          "interrupted", "done", "error", "shelve"}
+          "interrupted", "shelve"}
 
 
 class Transport:
@@ -348,6 +348,10 @@ class Transport:
                 status = watch.poll()
             except wire.ERRORS:
                 status = "lost"
+            if isinstance(status, bytes):
+                status = self.event(pane, "finish-watch", key=key, data=status)
+                if status not in ("idle", "failed", "stopped"):
+                    status = "lost"
             if status not in ("waiting", "started"):
                 self.watches.pop(thread).close()
                 if thread in self.staged:

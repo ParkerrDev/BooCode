@@ -291,7 +291,15 @@ def stale(work):
         assert packet(w, "probe") == query and not packet(w, "dispatch")
         w.call("settle-watch", "active", proof + turn.encode())
         accepted(run(store, "recover", "61", turn))
-        w.call("done", "idle")
+        completion = b"P3D1" + (61).to_bytes(8, "little") + turn.encode() + b"\x01"
+        w.call("done", "receipt")
+        w.call("error", "receipt")
+        for bad in (completion[:-1], completion + b"x", b"?" + completion[1:],
+                    completion[:4] + (62).to_bytes(8, "little") + completion[12:],
+                    completion[:12] + other + b"\x01", completion[:-1] + b"\x04"):
+            w.call("finish-watch", "invalid", bad)
+        w.call("finish-watch", "idle", completion)
+        w.call("finish-watch", "stale", completion)
     receipt = rows(store, "send_tickets")[-1]
     assert receipt[8] == edited[2].decode() and receipt[11:] == (NEXT.decode(), turn)
     success(run(store, "edit", str(receipt[10]), data=b"new text"))

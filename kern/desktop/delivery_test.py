@@ -849,9 +849,9 @@ def review_channels(root):
 def completion_splits(ask, clear, turn):
     # A single read can end a review and complete a turn, or split either frame.
     from types import SimpleNamespace
-    from delivery_wire import COMPLETION, Watch
+    from delivery_wire import Watch
 
-    result = COMPLETION.pack(b"P3D1", 61, turn.encode(), 1)
+    result = b"P3D1" + (61).to_bytes(8, "little") + turn.encode() + b"\x01"
     payload = ask + clear + result
     for split in range(len(payload) + 1):
         reader, writer = os.pipe()
@@ -867,7 +867,7 @@ def completion_splits(ask, clear, turn):
             assert bool(watch.reviews.current) == (len(ask) <= split < len(ask) + len(clear))
             sink.write(payload[split:])
             watch.task.poll = lambda: 0
-            assert watch.poll() == "idle" and watch.reviews.closed and watch.reviews.current is None
+            assert watch.poll() == result and watch.reviews.closed and watch.reviews.current is None
 
 
 def review_frames(root):

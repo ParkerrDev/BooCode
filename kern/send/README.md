@@ -546,8 +546,13 @@ and the same store directory for all participants in a workspace.
    controller checks the dispatch, receipt and turn together. A mismatch
    or sealed absence returns `disagree` and leaves the release pending.
    Without a live watcher, send the unchanged reply to `settle`.
-   A live acceptance returns `active`. Use `done` or `error` only on a matching final store
-   result. A lost watcher may leave a running turn. Inspect the store
+   A live acceptance returns `active`. After `settle-watch`, forward the
+   watcher's 45-byte `P3D1` record on exit zero to `finish-watch` with
+   the same PANE, THREAD and TOKEN. The controller matches the accepted
+   turn and applies the result before replying `idle`, `failed` or
+   `stopped`. Only `idle` can advance a queue. A mismatched record leaves
+   the job active. Use `interrupted` on loss of the watcher or its proof.
+   A lost watcher may leave a running turn. Inspect the store
    and use its explicit recovery protocol after the thread lock clears.
    Reopening the controller before settlement returns `reconciled`
    for acceptance and leaves siblings paused. Sealed absence returns
