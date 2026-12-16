@@ -436,7 +436,12 @@ def wait(name):
 
 
 case = sys.stdin.read()
-if case == "pressure":
+if case == "desktop-long":
+    for step in range(18):
+        wait(case + str(step))
+        os.write(1, delta("π" * 2000))
+    wait(case + "-end")
+elif case == "pressure":
     wait("go")
     sys.stdout.buffer.write(delta("x" * 200000))
 else:
@@ -455,6 +460,8 @@ else:
             result = dict(type="tool_result", tool_use_id=key, content="private output")
             print(json.dumps(dict(type="user", message=dict(content=[result]),
                                   tool_use_result=dict(exitCode=3 if key=="y" else 0))), flush=True)
+    if case in ("activity-completed", "activity-failed"):
+        wait(case + "-text")
     os.write(1, delta("!"))
     wait(case + "-end")
 print('{"type":"result","subtype":"success","result":"saved answer"}', flush=True)

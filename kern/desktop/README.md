@@ -2242,9 +2242,11 @@ Opening the list during work keeps it open when that turn finishes,
 fails or stops. The new list comes entirely from the saved reply.
 
 The [worker](delivery.py) uses `preview=True, activity=True`. After
-acceptance, `Update.activity` carries only new, complete [tool frames](../watch/README.md#live-tool-activity).
-Text uses its own offset and limit. A single reader keeps at most 512 KiB
-of tool frames per turn for replay on a verified renderer replacement.
+acceptance, the desktop outbox delivers complete [tool frames](../watch/README.md#live-tool-activity)
+and text together in `Update.batch`. Direct delivery callers still receive
+`Update.activity` and `Update.preview`. Text uses its own offset and limit.
+The SlopLang decoder keeps at most 512 KiB of tool frames per turn for
+replay on a verified renderer replacement.
 If the pipe fills or this limit is reached, the list may stay incomplete
 until the final refresh. A fast turn can finish before the first preview.
 Activity never enters the message body, draft, private session or queue.
@@ -2303,18 +2305,46 @@ The [preview adapter](preview.py) and renderer handle a single active
 turn per visible or hidden pane. The GTK [schedule](outbox.py) opts
 into [watcher previews](../watch/README.md#live-assistant-preview).
 Each accepted turn binds to the saved prompt after a transcript refresh.
-The worker supplies a cumulative prefix. The UI sends only the new bytes
-to the renderer and can replay the prefix after a verified reload.
-A blocked pipe, 512 records or 64 KiB ends preview collection. The final
+The [decoder](../watch/preview.kn) retains the prefix and tool history
+until the watch closes. The UI forwards each poll to the renderer in one event.
+After a reload, the worker requests a full batch from the decoder.
+The new renderer must bind to the same accepted turn before the UI can
+apply it. The UI keeps the expansion choice across a refresh.
+The desktop collects up to 2 MiB of UTF-8 per pane. A blocked pipe
+ends preview collection early. The final
 saved reply replaces the preview even if their text differs.
 
-Other hosts can use the same adapter. It never starts or stops a job.
+Event 107 applies a poll. It takes the same identity and optional batch
+as event 106. The third word holds elapsed seconds plus one, or zero
+to leave status alone. Bits zero through two of the fourth word request
+tool expansion, show a pending review and bind the turn. The
+[poll rule](src/preview_poll.kn) checks the state, flags, monotonic clock
+and batch length. The renderer checks identity even on unchanged polls.
+A rejected first replay leaves the pane available for binding. A later
+failure leaves both cursors and the clock intact. Acknowledgement 0
+means refusal, 1 introduces a single new frame and 3 means no change.
+The [laws](src/preview_poll.laws.kn) cover the three outcomes.
+The desktop tests compare published trees and layout against
+the separate bind, status and batch events.
+
+Event 106 applies a batch after checking the same 48-byte identity as
+event 47. The third envelope word must be zero. The fourth can be one
+to reopen a previously expanded list on the first tool batch. The body
+contains complete tool frames followed by complete UTF-8 text and three
+little-endian u32 values giving the previous tool byte count, previous
+text byte count and incoming tool byte count. Both offsets must match.
+The renderer validates the entire batch before changing either stream
+and emits one frame on success. A refused update leaves both offsets
+unchanged. A full batch carries up to 512 KiB of tools and 2 MiB of text.
+
+Other hosts can use the single-stream adapter. It never starts or stops a job.
 
 1. On the serialized worker, call `Preview.accept(outbox, editor, update)`
    after a poll returns an accepted update. Use the exact object returned
    by the outbox and the editor from the current workspace snapshot.
-   The method checks the active controller token, saved pane order and
-   matching open native turn. A stale, stopped or completed job returns
+   The worker checks the active controller token. One SlopLang
+   [store read](../store/README.md#preview-binding) checks the saved
+   pane order and matching open turn under the same shared lock. A stale, stopped or completed job returns
    `None`. Treat a failed store read as unavailable preview and keep
    polling delivery. Check once per binding, outside the paint loop.
 2. Pass the result to the renderer owner only while the same delivery
@@ -2354,8 +2384,9 @@ are separate reads and the pipe carries no independent store authority.
 [Live::apply](../../desktop/src/work.rs) accumulates text, clipping at
 UTF-8 boundaries. [Studio::live_messages](../../desktop/src/view.rs)
 places it after history and suppresses it when the matching answer
-arrives. Kern keeps up to 64 KiB per pane, including up to three bytes
-of a pending scalar. Rust can retain 2 MiB. A filled buffer or low
+arrives. Four independent 2 MiB reply slices follow the 1 MiB styled
+text arena. Event 47 retains its 64 KiB limit and can hold three bytes
+of a pending scalar. A filled buffer or low
 layout arena space shows “Preview limit”. The live block uses the
 provider mark and a working label. The existing Markdown subset
 applies through 4 KiB and 32 lines when there is room, then wrapped

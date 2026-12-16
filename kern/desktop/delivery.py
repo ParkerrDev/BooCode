@@ -41,6 +41,7 @@ class Update:
     activity: bytes = field(default=b"", repr=False)
     seconds: int | None = None
     review: Review | None = field(default=None, repr=False)
+    batch: bytes = field(default=b"", repr=False)
 
 
 QUEUE = {"begin", "amend", "withdraw", "discard", "earlier", "later", "pause", "resume"}
@@ -56,7 +57,7 @@ class Delivery:
     """One desktop session. No profile discovery, background retry or GTK dependency."""
 
     def __init__(self, scene: Workspace, recovery: Recovery, *, executables: Mapping[str, Path],
-                 timeout_ms=60_000, clock=now_ms, preview=False, activity=False, review_ms=None):
+                 timeout_ms=60_000, clock=now_ms, preview=False, activity=False, review_ms=None, desktop=False):
         if review_ms is not None and (type(review_ms) is not int or not 1 <= review_ms <= 120_000):
             raise ValueError("Grok review requires a wait of 1 to 120000 milliseconds.")
         self._review_ms = review_ms
@@ -64,6 +65,9 @@ class Delivery:
             raise ValueError("Preview requires an explicit boolean.")
         if type(activity) is not bool or (activity and not preview):
             raise ValueError("Tool activity requires preview.")
+        if desktop and not activity:
+            raise ValueError("Desktop replay requires activity.")
+        self._desktop = desktop
         self._activity = activity
         self._preview = preview
         if not isinstance(scene, Workspace) or not scene.editable or not isinstance(recovery, Recovery):
@@ -185,7 +189,7 @@ class Delivery:
             return self._publish(pane, Outcome.BLOCKED, str(error), turn)
         return self._publish(pane, outcome, reason, turn, change)
 
-    def act(self, editor: Editor, pane: Pane, action: str, *, index=0, text="") -> Update:
+    def act(self, editor: Editor, pane: Pane, action: str, *, index=0, text="", replay=None) -> Update:
         """Pass the last returned Pane, including on a timer or watcher callback."""
         current = self._current.get(pane.thread)
         if current is not pane or editor.thread != pane.thread:
@@ -207,14 +211,14 @@ class Delivery:
             if len(data) > 262145:
                 return Update(Outcome.BLOCKED, pane, "invalid")
         try:
-            return self._act(editor, pane, action, index, data)
+            return self._act(editor, pane, action, index, data, replay)
         except ERRORS as error:
             # A broken request/reply pair may have crossed a commit boundary.
             # No later callback can reuse this process or its handles.
             self.close()
             return Update(Outcome.UNCERTAIN, pane, str(error), reopen=True)
 
-    def _act(self, editor, pane, action, index, data):
+    def _act(self, editor, pane, action, index, data, replay):
         warning = ""
         if pane.thread in self._conflicts:
             if action == "reconcile" and pane.phase == Phase.RELEASED:
@@ -239,7 +243,7 @@ class Delivery:
         if action in ("sync", "preserve"):
             return self._publish(pane, Outcome.READY)
         if action == "poll":
-            return self._poll(editor, pane)
+            return self._poll(editor, pane, replay)
         if action == "reconcile":
             if pane.thread in self._watch or pane.phase != Phase.RELEASED:
                 return self._publish(pane, Outcome.BLOCKED, "no abandoned release")
@@ -281,7 +285,7 @@ class Delivery:
             self._watch[pane.thread] = Watch(self.directory, pane.thread, destination.provider,
                                              self.executables[destination.provider], self.timeout_ms,
                                              packet, preview=self._preview, activity=self._activity,
-                                             review_ms=self._review_ms)
+                                             review_ms=self._review_ms, desktop=self._desktop)
         except ERRORS as error:
             return self._resolve(editor, pane, None, str(error))
         return self._publish(pane, Outcome.STARTING)
@@ -314,7 +318,7 @@ class Delivery:
             _, pane = self._pipe.event(pane, "interrupted", key=pane.token)
         return self._publish(pane, Outcome.INTERRUPTED, reason or result, turn)
 
-    def _poll(self, editor, pane):
+    def _poll(self, editor, pane, replay):
         watcher = self._watch.get(pane.thread)
         if not watcher:
             return self._publish(pane, Outcome.BLOCKED, "no watcher")
@@ -330,9 +334,10 @@ class Delivery:
             outcome = Outcome.ACCEPTED if watcher.turn else Outcome.STARTING
             update = self._publish(pane, outcome, turn=watcher.turn)
             if self._preview and watcher.turn and pane.phase == Phase.ACTIVE and not pane.stopping:
-                text = watcher.preview.read(watcher.turn)
+                text = watcher.preview.read(watcher.turn, replay)
                 seconds = watcher.elapsed_seconds() if self._activity else None
-                return replace(update, preview=text, activity=watcher.preview.activity, seconds=seconds)
+                return replace(update, preview=text, activity=watcher.preview.activity,
+                               batch=watcher.preview.events, seconds=seconds)
             return update
         if status == "started":
             return self._resolve(editor, pane, watcher)

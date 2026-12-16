@@ -159,6 +159,7 @@ def source():
     projection = paragraph[:paragraph.index("  proc lb_wrap(")].rstrip()
     line_atoms = (rune / "linebreak/paragraph_storage.kn").read_text()
     line_atoms = line_atoms[:line_atoms.index("  buf lb_ends:")]
+    libraries.append((HERE / "src/preview_poll.kn").read_text())
     libraries.append((HERE / "src/queue_position.kn").read_text())
     libraries.append((HERE / "src/queue_cursor.kn").read_text())
     libraries.append((HERE / "src/send_policy.kn").read_text())
@@ -171,9 +172,9 @@ def source():
                (HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),
                storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
                'include "rune/linebreak/storage.kn"', line_atoms,
-               "  buf gb_text[1048576];", "  buf gb_stops: GraphemeStops[1];",
+               "  buf gb_text[2097152];", "  buf gb_stops: GraphemeStops[1];",
                "  buf break_bytes[131072];", "  buf break_flags[131072];", "  words break_size[512];",
-               "  buf atom_face[1048577];", "  buf cached_face[131072];",
+               "  buf atom_face[2097153];", "  buf cached_face[131072];",
                'include "rune/visual/storage.kn"',
                'include "rune/word/storage.kn"', scan,
                'include "rune/line/solve.kn"']

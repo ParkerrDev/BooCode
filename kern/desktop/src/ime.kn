@@ -64,7 +64,7 @@
     if n > 16384 || (x == 4294967295 && y != x) || (y == 4294967295 && x != y) { return 0; }
     let cell = draft_cell(im_row);
     let size_ = cb[cell] - (im_stop - im_start) + n;
-    if n > 0 && (size_ > len(im_display) || base_ap + size_ + 65536 > len(ar)) { return 0; }
+    if n > 0 && (size_ > len(im_display) || base_ap + size_ + 65536 > len(rf)) { return 0; }
     im_reset(0, n);
     if im_n == 0 { return 1; }
     im_size = size_;
@@ -114,7 +114,7 @@
     let r = im_row;
     let cell = draft_cell(r);
     let size_ = cb[cell] - (im_stop - im_start) + used;
-    if size_ > len(im_display) || base_ap + size_ + used + 65536 > len(ar) ||
+    if size_ > len(im_display) || base_ap + size_ + used + 65536 > len(rf) ||
        fits_edit(r, size_) == 0 { return 0; }
     var result = 2;
     if used == im_stop - im_start && cmpbytes(ar, ca[cell]+im_start, im_input, 0, used) == 0 {

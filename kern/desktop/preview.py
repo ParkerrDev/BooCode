@@ -31,7 +31,8 @@ class Preview:
         return cls(editor.pane, p.thread, p.token, update.turn)
 
     def _send(self, window, key, offset=0, chunk=b"", flag=False):
-        if (key != 46 and self._window is not window) or window.task.poll() is not None:
+        binding = key == 46 or (key == 107 and bool(flag & 4))
+        if self._window is not (None if binding else window) or window.task.poll() is not None:
             return False
         identity = struct.pack("<qq32s", self.thread, self.token, self.turn.encode("ascii"))
         header = struct.pack("<5I", key, self.pane, offset, int(flag), len(identity) + len(chunk))
@@ -40,8 +41,12 @@ class Preview:
         ack = window.task.stdout.read(4)
         if ack == bytes(4):
             return False
-        if ack not in (b"\1\0\0\0", b"\2\0\0\0"):
+        if key == 107 and not binding and ack == struct.pack("<I", 3):
+            return True
+        if ack != b"\1\0\0\0" and (key != 47 or ack != b"\2\0\0\0"):
             raise ValueError("Invalid preview response.")
+        if binding:
+            self._window = window
         if key == 47:
             self.full = ack[0] == 2
         window.receive()
@@ -49,12 +54,12 @@ class Preview:
 
     def bind(self, window):
         """Renderer owner only, on a refreshed running snapshot after status 44."""
-        if self._window is not None:
-            return False
-        if not self._send(window, 46):
-            return False
-        self._window = window
-        return True
+        return self._send(window, 46)
+
+    def poll(self, window, update, bind, expanded):
+        clock = 0 if update.seconds is None else update.seconds + 1
+        flags = int(expanded) | (2 if clock and update.review is not None else 0) | (4 if bind else 0)
+        return self._send(window, 107, clock, update.batch, flags)
 
     def append(self, window, offset, chunk):
         if (self.full or type(offset) is not int or not 0 <= offset < 65536
@@ -69,6 +74,9 @@ class Preview:
             return False
         return self._send(window, 84, offset, frames, expand)
 
+    def batch(self, window, data, expanded):
+        return self._send(window, 106, chunk=data, flag=expanded)
+
     def status(self, window, seconds, waiting):
         if type(seconds) is not int or not 0 <= seconds <= 4294967 or type(waiting) is not bool:
             return False
@@ -80,90 +88,39 @@ class Preview:
 
 @dataclass
 class LiveReply:
-    """UI-owned prefix for one confirmed turn across renderer replacements."""
+    """A UI binding to one confirmed turn. The decoder owns replay data."""
     thread: int
     token: int
     turn: str
-    data: bytes = field(default=b"", repr=False)
     handle: Preview | None = None
-    offset: int = 0
     needs_binding: bool = False
-    # Keep complete frames in bounded blocks for replay after a pane refresh.
-    blocks: list[bytearray] = field(default_factory=list, repr=False)
-    tool_bytes: int = 0
     expanded: bool = False
-    last_status: tuple[int, bool] | None = None
 
     def reset(self):
         self.handle = None
         self.needs_binding = True
-        self.last_status = None
-        self.offset = 0
 
     def retire(self, window):
         handle, self.handle = self.handle, None
-        self.data = b""
-        self.blocks.clear()
-        self.tool_bytes = 0
         self.expanded = False
         self.needs_binding = False
         if handle:
             handle.clear(window)
 
     def capture(self, window):
-        if self.tool_bytes and self.handle:
+        if self.handle:
             key = f"live-calls-{self.thread}"
             self.expanded = any(node.key == key for node in window.tree)
         return self.expanded
-
-    def _tools(self, window, frames, replay):
-        offset = self.tool_bytes
-        if frames:
-            if len(frames) > 65536 or offset + len(frames) > MAX_ACTIVITY:
-                return False
-            if not self.blocks or len(self.blocks[-1]) + len(frames) > 65536:
-                self.blocks.append(bytearray())
-            self.blocks[-1].extend(frames)
-            self.tool_bytes += len(frames)
-        if replay:
-            offset = 0
-            for block in self.blocks:
-                if not self.handle.activity(window, offset, bytes(block), self.expanded and not offset):
-                    return False
-                offset += len(block)
-        elif self.handle and frames:
-            return self.handle.activity(window, offset, frames)
-        return True
 
     def receive(self, window, update, grant):
         identity = self.thread, self.token, self.turn
         if (update.pane.thread, update.pane.token, update.turn) != identity:
             return
-        replay = False
-        if self.needs_binding:
-            self.needs_binding = False
-            if (grant and (grant.thread, grant.token, grant.turn) == identity
-                    and grant.bind(window)):
-                self.handle = grant
-                replay = True
-        status = update.seconds, update.review is not None
-        if self.handle and update.seconds is not None and self.last_status != status:
-            if self.handle.status(window, *status):
-                self.last_status = status
-        if not self._tools(window, update.activity, replay):
-            self.retire(window)
-            return
-        if update.preview is not None:
-            data = update.preview.encode()
-            if len(data) > 65536 or not data.startswith(self.data):
-                self.retire(window)
+        bind, self.needs_binding = self.needs_binding, False
+        if bind:
+            if not grant or (grant.thread, grant.token, grant.turn) != identity:
                 return
-            self.data = data
-        # The worker reports the cumulative prefix. Only submit the unseen
-        # tail, in at most four renderer frames even after a full reload.
-        while self.handle and not self.handle.full and self.offset < len(self.data):
-            chunk = self.data[self.offset:self.offset + 16384]
-            if not self.handle.append(window, self.offset, chunk):
-                self.retire(window)
-                break
-            self.offset += len(chunk)
+            self.handle = grant
+        if self.handle and not self.handle.poll(window, update, bind, self.expanded):
+            self.retire(window)

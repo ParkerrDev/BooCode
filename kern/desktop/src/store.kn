@@ -1,6 +1,7 @@
   # Text arena: the state file with strings decoded in place, then the keys
   # and labels the view sets. A text is a start offset and a byte length.
-  buf ar[1048576];
+  # Keep the 1 MiB styled arena separate from four 2 MiB live reply slices.
+  buf ar[9437184];
   var ap;
   # A name to look up, written with put before the call.
   buf name[64];
@@ -65,7 +66,7 @@
   # Styles for rich runs, indexed by arena byte. One scratch cluster
   # per possible byte, plus the ellipsis in a truncation probe.
   buf rf[1048576];
-  buf atoms: FontCluster[1048577];
+  buf atoms: FontCluster[2097153];
   var atom_count;
   # Short repeated labels survive arena reuse. Stops are run-relative.
   buf run_bytes[131072];

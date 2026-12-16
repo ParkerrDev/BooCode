@@ -59,8 +59,12 @@
       if op + length_ > len(out) {
         flush();
       }
-      copybytes(out, op, ar, start, length_);
-      op = op + length_;
+      if length_ > len(out) {
+        write(1,ar,start,length_);
+      } else {
+        copybytes(out, op, ar, start, length_);
+        op = op + length_;
+      }
       n = n + 1;
     }
     return flush();
@@ -97,7 +101,7 @@
       }
       r = r + 1;
     }
-    if base + used > len(ar) {
+    if base + used > len(rf) {
       fail("live text exceeds arena");
     }
     copybytes(ar, base, drafts, 0, used);
@@ -173,8 +177,9 @@
       }
       return 1;
     }
-    if key == 84 || key == 85 || key == 86 || (key >= 46 && key <= 48) {
-      if size_ > len(preview_input) || (key != 84 && size_ > 16432) { fail("preview packet too large"); }
+    if key == 84 || key == 85 || key == 86 || key == 106 || key == 107 || (key >= 46 && key <= 48) {
+      if size_ > len(preview_input) || (key == 84 && size_ > 65584) ||
+         (key != 84 && key != 106 && key != 107 && size_ > 16432) { fail("preview packet too large"); }
       got = 0;
       while got < size_ {
         let n = read(0, preview_input, got, size_ - got);
@@ -189,7 +194,7 @@
       fail("unexpected window text");
     }
     if (key != 31 && size_ > 65536 && ((key != 14 && key != 45) || size_ > 131072)) ||
-       size_ > len(drafts) || (key != 45 && key != 112 && key != 116 && size_ > len(ar) - base_ap) {
+       size_ > len(drafts) || (key != 45 && key != 112 && key != 116 && size_ > len(rf) - base_ap) {
       fail("window event too large");
     }
     # Keep the current frame intact until a text event is accepted.
@@ -260,7 +265,7 @@
     }
     let cell = cell_at(st_messages, history_row[i], msg_col(put(name, 0, "body")));
     let old = append_ * cb[cell];
-    if old + size_ > 65536 || base_ap + old + size_ > len(ar) {
+    if old + size_ > 65536 || base_ap + old + size_ > len(rf) {
       fail("history body too large");
     }
     copybytes(ar, base_ap, ar, ca[cell], old);
@@ -543,13 +548,13 @@
       }
       if key >= 55 && key <= 59 { im_dispatch(key); }
       if key == 85 { resume_calls(); }
-      if key == 83 || key == 84 || key == 86 || (key >= 46 && key <= 48) {
+      if key == 83 || key == 84 || key == 86 || key == 106 || key == 107 || (key >= 46 && key <= 48) {
         var result = 0;
         if key == 83 { result = calls_install(load32(packet, 16)); }
         else { result = preview_event(key); }
         store32(out, 0, result);
         write(1, out, 0, 4);
-        if result > 0 {
+        if result > 0 && result != 3 {
           refresh();
           if key == 83 { calls_reveal(); }
           reply_pending = 0;
@@ -557,7 +562,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 108 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

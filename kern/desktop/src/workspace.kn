@@ -414,7 +414,7 @@
     if utf8(out, s, n) != s + n || utf8(out, s, anchor) != s + anchor || utf8(out, s, caret) != s + caret {
       fail("invalid editor boundary");
     }
-    if base_ap + n > len(ar) { fail("drafts do not fit in the replacement window"); }
+    if base_ap + n > len(rf) { fail("drafts do not fit in the replacement window"); }
     let cell = draft_cell(r);
     copybytes(ar, base_ap, out, s, n);
     ca[cell] = base_ap;

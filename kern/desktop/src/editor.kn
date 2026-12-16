@@ -92,7 +92,7 @@
       if ca[cell] >= live_base { used = used + cb[cell]; }
       i = i + 1;
     }
-    if used > len(drafts) || base_ap + size_ > len(ar) { return 0; }
+    if used > len(drafts) || base_ap + size_ > len(rf) { return 0; }
     return 1;
   }
 
@@ -111,7 +111,7 @@
     let next = patch_edit(at, n, redo);
     if next < 0 { return clear_edits(r); }
     if fits_edit(r, next) == 0 { return 0; }
-    if base_ap + next > len(ar) { fail("draft exceeds arena"); }
+    if base_ap + next > len(rf) { fail("draft exceeds arena"); }
     remember_edit(r, next);
     copybytes(ar, base_ap, gb_text, 0, next);
     ca[cell] = base_ap;

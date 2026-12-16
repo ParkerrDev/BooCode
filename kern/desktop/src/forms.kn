@@ -267,13 +267,13 @@
     }
     let fd = open(path, n);
     var total = 0;
-    var got = read(fd, ar, 0, len(ar));
+    var got = read(fd, ar, 0, len(rf));
     while got > 0 {
       total = total + got;
-      if total == len(ar) {
+      if total == len(rf) {
         fail("the state file is too large for the text arena");
       }
-      got = read(fd, ar, total, len(ar) - total);
+      got = read(fd, ar, total, len(rf) - total);
     }
     close(fd);
     if utf8(ar, 0, total) != total {

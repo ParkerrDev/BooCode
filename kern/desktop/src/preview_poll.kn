@@ -1,0 +1,9 @@
+# Clock zero omits status. Other values encode elapsed seconds plus one.
+# Flags carry expansion, waiting for review and initial binding, in order.
+# Return 0 to reject, 1 to render, or 3 to acknowledge without layout.
+fn preview_poll(state,prior,waiting,clock,flags,bytes_) =
+  if ((state == 1 && 0 <= flags <= 3) || (state == 0 && 4 <= flags <= 7)) &&
+     0 <= prior <= 4294968 && 0 <= waiting <= 1 && (bytes_ == 0 || 13 <= bytes_ <= 2621452) &&
+     ((clock == 0 && flags%4 < 2) || (1 <= clock <= 4294968 && clock >= prior)) {
+    if state == 1 && bytes_ == 0 && (clock == 0 || (clock == prior && flags/2 == waiting)) { 3 } else { 1 }
+  } else { 0 }

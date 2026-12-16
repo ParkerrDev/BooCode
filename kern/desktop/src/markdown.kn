@@ -40,7 +40,7 @@
 
   # Appends ar[s, s+n) to the arena in face f.
   proc rich_copy(s, n, f) {
-    if ap + n > len(ar) {
+    if ap + n > len(rf) {
       fail("the text arena is full");
     }
     copybytes(ar, ap, ar, s, n);
@@ -56,7 +56,7 @@
   # The two narrow no-break spaces (U+202F) rune-kit sets each side of
   # inline code.
   proc code_pad() {
-    if ap + 6 > len(ar) {
+    if ap + 6 > len(rf) {
       fail("the text arena is full");
     }
     var i = 0;

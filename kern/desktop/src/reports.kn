@@ -7,7 +7,7 @@
   proc report_label(at, r, length_) {
     let c = column(reports_table, length_);
     let n = text_n(reports_table, r, c);
-    if n > 4096 || at > len(ar) - n - 128 { fail("report label too long"); }
+    if n > 4096 || at > len(rf) - n - 128 { fail("report label too long"); }
     let end = copy_at(at, text_s(reports_table, r, c), n);
     var i = at;
     while i < end {

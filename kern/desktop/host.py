@@ -201,7 +201,7 @@ class Window:
             lines.append(line)
             parent, role, key, x, y, w, h, _ = line.rstrip("\n").split("\t")
             kind, face, clip, wrap, size = map(int, stream.readline().split())
-            if not 0 <= size <= 1048576:
+            if not 0 <= size <= (2097152 if role == "2" else 1048576):
                 raise ValueError("bad desktop run length")
             rect = tuple(int(v) / 64 for v in (x, y, w, h))
             run = stream.read(size)

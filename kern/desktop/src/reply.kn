@@ -128,7 +128,7 @@
     if n == 0 { return 0; }
     let r = reply_slot - 1;
     let next = cb[draft_cell(r)] + n;
-    if next > 131072 || fits_edit(r, next) == 0 || base_ap + next + 65536 > len(ar) {
+    if next > 131072 || fits_edit(r, next) == 0 || base_ap + next + 65536 > len(rf) {
       editor_warning = 6;
       return 0;
     }

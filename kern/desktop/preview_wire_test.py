@@ -230,6 +230,14 @@ def unavailable(program):
 def laws():
     with TemporaryDirectory() as folder:
         src = Path(folder)/"extent.kn"
+        poll = (HERE/"src/preview_poll.kn").read_text()
+        src.write_text(poll+"\nfn main(s,p,w,c,f,n) = preview_poll(s,p,w,c,f,n)\n")
+        check = [Path(os.environ["KERN_TREE"])/"kern-cross", "check", src, "--strict",
+                 "--laws", HERE/"src/preview_poll.laws.kn"]
+        run(check, check=True, timeout=15)
+        src.write_text(src.read_text().replace("clock >= prior", "clock > prior"))
+        wrong = run(check, capture_output=True, timeout=15)
+        assert wrong.returncode == 1 and b"E34" in wrong.stderr
         rules = (WATCH/"extent.kn").read_text()
         src.write_text(rules+"\nfn main(flags,count) = preview_mode(flags,count)\n")
         run([Path(os.environ["KERN_TREE"])/"kern-cross", "check", src, "--strict",

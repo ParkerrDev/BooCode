@@ -112,7 +112,7 @@ class OutboxTest(unittest.TestCase):
                         break
                     self.assertIn(update.outcome, ("starting", "accepted", "stopping"))
                     accepted |= update.outcome == "accepted"
-                    if case == "stopmeta" and update.preview == "waiting" and not stopped:
+                    if case == "stopmeta" and update.batch == b"waiting"+bytes(12) and not stopped:
                         self.assertTrue(accepted)
                         self.assertEqual(view.press("stop").outcome, "stopping")
                         stopped = True

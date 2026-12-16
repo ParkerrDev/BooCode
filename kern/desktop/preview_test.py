@@ -4,7 +4,9 @@ from dataclasses import replace
 from pathlib import Path
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import time
 
 from harness_test import draw
@@ -61,6 +63,11 @@ def accepted(root):
         assert Preview.accept(view.outbox, view.editor(2), update) is None
         assert Preview.accept(view.outbox, replace(editor, pane=2), update) is None
         assert Preview.accept(view.outbox, editor, replace(update, turn=OTHER)) is None
+        # Present the exact object as current to reach the store check.
+        for turn in (OTHER, "G"*32, "\ud800"*32):
+            mismatch = replace(update, turn=turn)
+            bound = SimpleNamespace(bound={editor.thread: mismatch}, delivery=view.outbox.delivery)
+            assert Preview.accept(bound, editor, mismatch) is None
         fresh = poll(view, "accepted")
         assert Preview.accept(view.outbox, editor, update) is None
         preview = Preview.accept(view.outbox, editor, fresh)
@@ -162,6 +169,28 @@ def watched(root):
     print("preview: bound watcher to active renderer, replay on reload, stop, failure and final replacement")
 
 
+def desktop_long(root):
+    scene = workspace(root, "desktop-long")
+    with screen(scene, client=preview_child(root), preview=True, activity=True) as view, ExitStack() as stack:
+        view.type("desktop-long")
+        view.press("submit")
+        view.press("now")
+        poll(view, "accepted")
+        refresh(view, stack)
+        expected = ""
+        for step in range(18):
+            (root / "project" / f"desktop-long{step}").touch()
+            expected += "π"*2000
+            wait_for_prefix(view, expected)
+        refresh(view, stack)
+        wait_for_prefix(view, expected)
+        (root / "project" / "desktop-long-end").touch()
+        poll(view, "completed")
+        assert not body(view.window)
+        assert rows(scene, "messages")[-1][3] == "saved answer"
+    print("preview: provider through desktop, 72000 UTF-8 bytes, rebind and final replacement")
+
+
 def present(w, key):
     return any(node.key == key for node in w.tree)
 
@@ -175,12 +204,13 @@ def toggle(w, key):
     w.send(16, 0, *map(int, w.tree[0].rect[2:]))
 
 
-def wait_tools(view, expected):
+def wait_tools(view, expected, *, completed=False):
     for _ in range(250):
         update = view.advance(125, "poll")
         assert update.outcome == "accepted", update
-        assert "x.rs" not in repr(update) and b"/private/" not in update.activity
-        if expected in labels(view.window, "live-tools-61"):
+        assert "x.rs" not in repr(update) and b"/private/" not in update.batch
+        if expected in labels(view.window, "live-tools-61") and (
+                not completed or "Completed" in labels(view.window, "live-call-61-0")):
             return
         time.sleep(.005)
     raise AssertionError((expected, labels(view.window, "live-tools-61")))
@@ -245,10 +275,14 @@ def activity(root):
                 view.press("stop")
             else:
                 (root / "project" / case).touch()
-                wait_tools(view, "2 tool calls · 1 issue")
+                wait_tools(view, "2 tool calls · 1 issue", completed=True)
                 assert labels(w, "live-call-61-1")[-1] == "Failed"
                 assert labels(w, "live-call-61-0")[-1] == "Completed"
-                assert body(w).endswith("!")
+                # The tool results and the following text are independent writes.
+                prefix = body(w)
+                assert prefix.endswith(case), prefix
+                (root / "project" / (case + "-text")).touch()
+                wait_for_prefix(view, prefix + "!")
                 (root / "project" / (case + "-end")).touch()
             poll(view, outcome)
             assert not present(w, "live-tools-61")
@@ -323,6 +357,127 @@ def activity_packets(scene):
         assert not left.activity(w, len(first)+len(late), tool(70, 2, 1))
         assert not present(w, "live-tools-61") and present(w, "live-tools-62")
     print("activity: packet validation, atomic batches, late results, 64-call paging and narrow paint")
+
+
+def renderer_poll(scene):
+    identity = struct.pack("<qq32s", 61, 42, TURN.encode())
+    first = tool(1)
+    replay = first+b"prefix"+struct.pack("<III", 0, 0, len(first))
+    delta = b"!"+struct.pack("<III", len(first), 6, 0)
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        w.send(44, 1, 5)
+        before = w.editors()
+        for clock, flags, data in ((1, 0, replay), (1, 8, replay), (0, 6, replay),
+                                   (4294969, 4, replay), (1, 4, delta), (1, 4, bytes(12)),
+                                   (1, 4, replay.replace(b"prefix", b"\xff"))):
+            bad_packet(w, 107, 1, identity+data, clock, flags)
+        grant = Preview(1, 61, 42, TURN)
+        update = SimpleNamespace(seconds=7, review=True, batch=replay)
+        assert grant.poll(w, update, True, True)
+        assert body(w) == "prefix" and present(w, "live-calls-61")
+        assert "Waiting for approval" in labels(w, "working-61")
+        first_frame = w.tree
+        update.batch = b""
+        for _ in range(8):
+            assert grant.poll(w, update, False, True) and w.tree is first_frame
+        bad_packet(w, 107, 1, identity, 8, 4)
+        bad_packet(w, 107, 1, identity[:16]+OTHER.encode(), 8, 2)
+        bad_packet(w, 107, 1, identity+delta, 7, 0)
+        bad_packet(w, 107, 1, identity+replay, 100, 0)
+        update.review = None
+        update.batch = delta
+        assert grant.poll(w, update, False, False)
+        assert body(w) == "prefix!" and "Waiting for approval" not in labels(w, "working-61")
+        assert w.editors() == before and grant.clear(w)
+        bad_packet(w, 107, 1, identity, 8, 0)
+        bad_packet(w, 107, 1, identity+replay, 8, 4)
+
+    # Compare every published tree with the separate bind, status and batch events.
+    with closing(Display(scene, page=snapshot())) as old, closing(Display(scene, page=snapshot())) as new:
+        a, b = old.window, new.window
+        for w in (a, b):
+            w.send(44, 1, 5)
+        left, right = (Preview(1, 61, 42, TURN) for _ in range(2))
+        frames = [0, 0]
+        def count(index, receive):
+            def counted():
+                frames[index] += 1
+                receive()
+            return counted
+        a.receive, b.receive = count(0, a.receive), count(1, b.receive)
+        assert left.bind(a)
+        for i, (seconds, waiting, batch) in enumerate(((7, True, replay), (8, False, delta),
+                                                        (9, True, b""), (9, False, b""))):
+            assert left.status(a, seconds, waiting)
+            if batch:
+                assert left.batch(a, batch, True)
+            update = SimpleNamespace(seconds=seconds, review=True if waiting else None, batch=batch)
+            assert right.poll(b, update, i == 0, True)
+            assert a.tree == b.tree and a.layout == b.layout
+        assert frames == [7, 4]
+    print("preview: four identical poll results in four frames, eight unchanged polls skipped")
+
+
+def renderer_batch(scene):
+    def batch(tools, text, prior=0, pos=0):
+        return tools+text+struct.pack("<III", prior, pos, len(tools))
+
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        handle = bind(w)
+        identity = struct.pack("<qq32s", 61, 42, TURN.encode())
+        first = tool(1)
+        valid = batch(first, b"saved")
+        for bad in (b"", bytes(12), batch(first, b"\xff"), batch(first, b"\0"),
+                    batch(tool(2), b"bad"), batch(first, b"x", 1), batch(first, b"x", pos=2),
+                    valid[:-4]+bytes([255])*4, batch(b"", b"x"*2097153)):
+            bad_packet(w, 106, 1, identity+bad)
+        for index in (0, 8, 16):
+            bad_packet(w, 106, 1, identity[:index]+b"!"+identity[index+1:]+valid)
+        bad_packet(w, 106, 1, identity+valid, x=1)
+        bad_packet(w, 106, 1, identity+valid, y=2)
+        assert handle.batch(w, valid, True)
+        assert body(w) == "saved" and present(w, "live-calls-61")
+        bad_packet(w, 106, 1, identity+valid)
+        last = tool(1, 2, 42)
+        bad_packet(w, 106, 1, identity+batch(last+last, b"changed", len(first), 5))
+        assert handle.batch(w, batch(last, b"!", len(first), 5), False)
+        assert body(w) == "saved!" and labels(w, "live-call-61-0")[-1] == "Completed"
+        assert handle.clear(w)
+        bad_packet(w, 106, 1, identity+valid)
+
+    with closing(Display(scene, page=snapshot())) as page:
+        w = page.window
+        w.send(44, 1, 5)
+        handle = Preview(1, 61, 42, TURN)
+        history = b"".join(tool(i, state, ms, b"x"*16, b"y"*16) for i in range(1, 4097)
+                           for state, ms in ((1, -1), (2, 42)))
+        text = b"a "*1048574+"🦀".encode()
+        assert len(history) == 524288
+        update = SimpleNamespace(seconds=4294967, review=None, batch=batch(history, text))
+        assert handle.poll(w, update, True, True)
+        assert body(w).encode() == text
+        assert labels(w, "live-tools-61") == ["⌄", "4096 tool calls"]
+        assert labels(w, "live-call-61-63")[-2:] == ["42 ms", "Completed"]
+    print("preview: atomic tool and text replay, refusal preserves both cursors, maximum batch")
+
+
+def large_panes(scene):
+    data = snapshot(panes=4)
+    with closing(Display(scene, page=data)) as page:
+        w = page.window
+        handles = [bind(w, i, 60+i, f"{i:032x}") for i in range(1, 5)]
+        before = w.editors()
+        for i, handle in enumerate(handles):
+            text = bytes([65+i])*2097152
+            assert handle.batch(w, text+bytes(12), False)
+        for i in range(4):
+            assert body(w, 61+i) == chr(65+i)*2097152
+        assert handles[1].clear(w)
+        assert not body(w, 62) and body(w, 64) == "D"*2097152
+        assert w.editors() == before
+    print("preview: four independent 2 MiB panes, isolated retirement and untouched editors")
 
 
 def activity_capacity(scene):
@@ -654,9 +809,15 @@ def limits(scene):
 if __name__ == "__main__":
     with TemporaryDirectory() as temp:
         root = Path(temp)
+        if sys.argv[1:] == ["--batch"]:
+            renderer_poll(workspace(root, "poll"))
+            renderer_batch(workspace(root, "batch"))
+            large_panes(workspace(root, "panes"))
+            sys.exit(0)
         replay(workspace(root, "replay"))
         accepted(root)
         watched(root)
+        desktop_long(root)
         activity(root)
         awaiting_review(root)
         four_panes(root)
@@ -668,4 +829,7 @@ if __name__ == "__main__":
         scrolling(scene, 2048)
         limits(scene)
         activity_packets(scene)
+        renderer_poll(scene)
+        renderer_batch(scene)
+        large_panes(scene)
         activity_capacity(scene)

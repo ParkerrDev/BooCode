@@ -26,7 +26,7 @@
     let size_ = n - removed + added;
     if search_table >= 0 && size_ > 512 { editor_warning = 3; return 0; }
     if live_base > 0 && fits_edit(r, size_) == 0 { editor_warning = 3; return 0; }
-    if base_ap + size_ > len(ar) {
+    if base_ap + size_ > len(rf) {
       fail("draft exceeds arena");
     }
     let after = start + removed;
@@ -127,7 +127,7 @@
       return replace_draft(r, 11, s, n, 0);
     }
     if key == 15 && mods == 1 {
-      if base_ap >= len(ar) {
+      if base_ap >= len(rf) {
         fail("draft exceeds arena");
       }
       ar[base_ap] = 10;

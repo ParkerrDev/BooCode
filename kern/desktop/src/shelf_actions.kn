@@ -21,7 +21,7 @@
     }
     if sent_table >= 0 || search_table >= 0 { limit = 512; }
     if n <= 0 || n > 131072 || next > limit || fits_edit(r, next) == 0 ||
-       base_ap + next + n + 65536 > len(ar) {
+       base_ap + next + n + 65536 > len(rf) {
       return workspace_reply(put(out, 0, "limit"));
     }
     return workspace_reply(put(out, 0, "fits"));

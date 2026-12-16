@@ -94,7 +94,8 @@ class Outbox:
     def __init__(self, scene, recovery, executables, **options):
         self.recovery = recovery
         self.preview = options.get("preview", False)
-        self.delivery = Delivery(scene, recovery, executables=executables, **options)
+        self.delivery = Delivery(scene, recovery, executables=executables,
+                                 desktop=options.get("activity", False), **options)
         self.bound = {}
         try:
             self.task = subprocess.Popen([BIN / "outbox"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -146,7 +147,7 @@ class Outbox:
                 if result.outcome != Outcome.READY:
                     raise ValueError(result.reason or "Could not update the private send draft.")
 
-    def act(self, editor, command):
+    def act(self, editor, command, *, replay=False):
         current = self.bound.get(editor.thread)
         if current is None:
             raise ValueError("Reopen the workspace to restore the private send queue.")
@@ -159,13 +160,13 @@ class Outbox:
             update = self.delivery.act(editor, current.pane, command.action,
                                        index=command.source.index, text=command.text)
         else:
-            update = self.delivery.act(editor, current.pane, command)
+            update = self.delivery.act(editor, current.pane, command, replay=replay)
         update = present(self.task, update, isinstance(command, QueueAction))
         self.bound[editor.thread] = update
         return update
 
     def poll(self, editor, bind):
-        update = self.act(editor, "poll")
+        update = self.act(editor, "poll", replay=bind)
         grant = None
         if self.preview and bind:
             try:
