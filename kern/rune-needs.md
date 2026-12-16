@@ -57,16 +57,20 @@ sidebar, panels). P2 is secondary or host-only.
 ## Status
 
 Each row names the Kern commit that landed the piece. The desktop agent reads the
-interface in the piece's README in the Kern tree.
+interface in the piece's README in the Kern tree. The Kern tree's language was renamed
+`metal` on 2026-12-15; `kern` and `kern-cross` are the same binaries as `metal` and
+`metal-cross`.
 
 | Need | State | Kern piece | Kern commit |
 | --- | --- | --- | --- |
 | Text field key step | done: keys, caret and word motion, Backspace clusters, single-caret edits | `rune/field` | 4acfdab |
-| Field scrolling | open | | |
+| Field scrolling | done by another agent: caret kept in view across focus and flow changes | `rune/field_scroll` | 76da79ee |
 | Popover placement | done: `anchored`, `anchored_fit`, `anchored_round`, margin | `rune/anchor` | ef205a9 |
 | Stick to bottom and anchoring | done: settle offset, follow bit, anchor scan, tail gap; spring-decided shrinks flagged | `rune/stick` | 32937f8 |
-| N-child flex line | open | | |
-| Greedy line breaking | open | | |
-| SVG path data | open | | |
-| Markdown blocks | open | | |
-| Virtualized list window | open | | |
+| N-child flex line | done by another agent: replayed against taffy 0.15.0 | `rune/line` | ce2410c0 |
+| Greedy line breaking | done by another agent: Unicode opportunities plus greedy wrapping of shaped atoms | `rune/linebreak`, `rune/greedy` | a5c1fd53 |
+| SVG path data | in progress by another agent, not yet committed | `rune/svg` | |
+| Markdown blocks | in progress by another agent, not yet committed | `rune/markdown` | |
+| Virtualized list window | done by another agent: visible and overscan ranges for variable rows | `rune/virtual` | de65d6fa |
+| Word stops and selection | done by another agent | `rune/word` | 8dd0cb57 |
+| Color contrast and legibility | done by another agent | `rune/color` | 400e9086 |
