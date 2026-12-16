@@ -13,6 +13,8 @@ emptied by the caller, so the script reads nothing from it.
 
 What it then does depends on the arguments, as the real programs differ:
 
+* With an `account` script in BASE/case.json, `app-server` and `auth ...`
+  play it as an account command (see `account`).
 * `--help` prints a usage without the structured protocol, as the legacy
   brainshell does, unless the case has a `shell` script.
 * With a `shell` script in BASE/case.json, `bs` plays a structured
@@ -221,8 +223,70 @@ def shell(args, script):
     return script.get("status", 0)
 
 
+def step(item):
+    """One step of an account script. A string is written as a line, and
+    `do` names an action: `read` reads a line of input and notes it, `raw`
+    writes the bytes `hex`, `out` writes `bytes` copies of `fill`, `stderr`
+    writes `bytes` bytes of diagnostics, `repeat` writes the line `line`
+    `count` times, `sleep` waits `seconds`, `hang` marks BASE/hung and
+    waits until it is stopped, `close` closes standard output and error,
+    `orphan` leaves a child of its own holding them, `exit` ends with
+    `status` at once and `kill` sends itself `signal`."""
+    if isinstance(item, str):
+        emit(item.encode() + b"\n")
+        return
+    action = item["do"]
+    if action == "read":
+        note(sys.stdin.buffer.readline())
+    elif action == "raw":
+        emit(bytes.fromhex(item["hex"]))
+    elif action == "out":
+        emit(item.get("fill", "x").encode() * item["bytes"])
+    elif action == "stderr":
+        sys.stderr.buffer.write(b"x" * item["bytes"])
+        sys.stderr.buffer.flush()
+    elif action == "repeat":
+        emit((item["line"] + "\n").encode() * item["count"])
+    elif action == "sleep":
+        time.sleep(item["seconds"])
+    elif action == "hang":
+        here = os.path.dirname(os.path.abspath(sys.argv[0]))
+        with open(os.path.join(here, "..", "hung"), "w"):
+            pass
+        time.sleep(120)
+    elif action == "close":
+        os.close(1)
+        os.close(2)
+    elif action == "orphan":
+        if os.fork() == 0:
+            time.sleep(120)
+            os._exit(0)
+    elif action == "exit":
+        os._exit(item["status"])
+    elif action == "kill":
+        os.kill(os.getpid(), item["signal"])
+        time.sleep(10)
+
+
+def account(args, scripts):
+    """An account command: Codex's `app-server`, or `auth` with a verb,
+    whose script is the one named `app-server` or by the verb. It reports
+    how it started, plays the script, then notes each line of input until
+    the input ends and exits with status 0."""
+    key = "app-server" if args[:1] == ["app-server"] else (args[1:2] or [""])[0]
+    report(args, b"")
+    for item in scripts.get(key, []):
+        step(item)
+    for line in iter(sys.stdin.buffer.readline, b""):
+        note(line)
+    return 0
+
+
 def main():
     args = sys.argv[1:]
+    scripts = case().get("account")
+    if scripts is not None and (args[:1] in (["app-server"], ["auth"])):
+        return account(args, scripts)
     script = case().get("shell")
     if script is not None and os.path.basename(sys.argv[0]) == "bs" and (
             args == ["--help"] or args[:1] in (["protocol"], ["rpc"])):

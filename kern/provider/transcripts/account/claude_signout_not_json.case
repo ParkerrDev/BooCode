@@ -1,0 +1,10 @@
+{
+ "op": "signout",
+ "command": "claude",
+ "account": {
+  "status": [
+   "signed out"
+  ],
+  "logout": []
+ }
+}

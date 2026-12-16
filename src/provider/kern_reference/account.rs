@@ -1,0 +1,219 @@
+//! Freezes what `Profile::account` reports for a provider account: the
+//! sign-in challenge it passes on, then the account status or the error.
+//! Each case under `transcripts/account` runs in a fresh folder BASE, in a
+//! child test process whose environment is exactly `environment`, with
+//! `fake/launch` as every provider command on BASE/bin. The fake plays the
+//! case's `account` scripts and appends how it was started, and each line
+//! it read, to BASE/report.jsonl. The reference holds the challenge, the
+//! outcome, then the report lines, with BASE written as `@BASE@`. A case
+//! whose `cancel` is `before` is cancelled before it starts, and `hung`
+//! once the fake waits.
+use super::{Field, cancel_when_hung, named, object, settle, transcripts, writing};
+use crate::{AccountRequest, AccountStatus, Challenge, Profile};
+use serde_json::Value;
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::atomic::AtomicBool,
+};
+use tokio::process::Command;
+
+/// The ignored test that runs one case.
+const CHILD: &str = "provider::kern_reference::account::account_case";
+/// The commands the fake answers to.
+const NAMES: [&str; 4] = ["claude", "codex", "opencode", "grok"];
+/// The interpreter `fake/launch` names through `env`.
+const PYTHON: &str = "/usr/bin/python3";
+
+/// The folders, link and programs every case starts from.
+fn layout(root: &Path, base: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::symlink;
+    for dir in ["home", "bin"] {
+        std::fs::create_dir_all(base.join(dir))?;
+    }
+    symlink("home", base.join("link"))?;
+    std::fs::write(base.join("file"), "not a folder\n")?;
+    for name in NAMES {
+        symlink(root.join("fake/launch"), base.join("bin").join(name))?;
+    }
+    // The fake's interpreter, so that the path holds nothing else and no
+    // real provider is ever found on it.
+    symlink(PYTHON, base.join("bin/python3"))
+}
+
+/// The whole environment a case starts with. Stale values and
+/// placeholders show which variables `configure_home` replaces or removes.
+fn environment(base: &Path) -> Vec<(String, String)> {
+    let at = |rest: &str| format!("{}{rest}", base.display());
+    let mut env = vec![
+        (String::from("PATH"), at("/bin")),
+        (String::from("HOME"), at("")),
+    ];
+    for (key, value) in [
+        ("LANG", "C.UTF-8"),
+        ("USER", "tester"),
+        ("FAKE_CANARY", "kept"),
+        ("CODEX_HOME", "stale"),
+        ("CLAUDE_CONFIG_DIR", "stale"),
+        ("GROK_HOME", "stale"),
+        ("OPENAI_API_KEY", "placeholder"),
+        ("ANTHROPIC_API_KEY", "placeholder"),
+        ("ANTHROPIC_AUTH_TOKEN", "placeholder"),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "placeholder"),
+        ("XAI_API_KEY", "placeholder"),
+        ("CODEX_API_KEY", "placeholder"),
+    ] {
+        env.push((String::from(key), String::from(value)));
+    }
+    env
+}
+
+/// The case's profile, with `@BASE@` in its strings replaced by BASE.
+fn profile(spec: &Value, base: &Path) -> Profile {
+    let text = |key: &str| {
+        spec.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .replace("@BASE@", &base.display().to_string())
+    };
+    Profile {
+        name: String::from("Tester"),
+        command: text("command"),
+        args: Vec::new(),
+        home: spec.get("home").map(|_| PathBuf::from(text("home"))),
+        usage_file: None,
+        usage_account: None,
+    }
+}
+
+fn request(spec: &Value) -> AccountRequest {
+    match spec.get("op").and_then(Value::as_str) {
+        Some("signin") => AccountRequest::SignIn,
+        Some("device") => AccountRequest::Device,
+        Some("signout") => AccountRequest::SignOut,
+        _ => AccountRequest::Status,
+    }
+}
+
+/// The challenge line, then the outcome's.
+fn lines(
+    challenge: Option<&Challenge>,
+    outcome: &crate::Result<AccountStatus>,
+) -> anyhow::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    if let Some(c) = challenge {
+        let mut fields = vec![
+            ("event", Field::Text("challenge")),
+            ("url", Field::Text(&c.url)),
+        ];
+        if let Some(code) = &c.code {
+            fields.push(("code", Field::Text(code)));
+        }
+        lines.push(object(&fields)?);
+    }
+    lines.push(match outcome {
+        Ok(AccountStatus::Connected(label)) => object(&[
+            ("event", Field::Text("connected")),
+            ("label", Field::Text(label)),
+        ])?,
+        Ok(AccountStatus::SignedOut) => object(&[("event", Field::Text("signed_out"))])?,
+        Err(e) => object(&[
+            ("event", Field::Text("error")),
+            ("message", Field::Text(&e.to_string())),
+        ])?,
+    });
+    Ok(lines)
+}
+
+/// One case through `Profile::account`, run by
+/// `accounts_match_the_kern_reference` with BASE/bin as its path. It writes
+/// the lines to BASE/events.
+#[test]
+#[ignore = "the account reference test runs it for each case"]
+fn account_case() -> anyhow::Result<()> {
+    let Some(base) = std::env::var_os("PATH")
+        .map(PathBuf::from)
+        .and_then(|bin| bin.parent().map(Path::to_path_buf))
+    else {
+        return Ok(());
+    };
+    let Ok(spec) = std::fs::read(base.join("case.json")) else {
+        return Ok(());
+    };
+    let spec: Value = serde_json::from_slice(&spec)?;
+    let when = spec.get("cancel").and_then(Value::as_str);
+    let cancel = AtomicBool::new(when == Some("before"));
+    let done = AtomicBool::new(false);
+    let mut challenge = None;
+    let outcome = std::thread::scope(|scope| {
+        if when == Some("hung") {
+            scope.spawn(|| cancel_when_hung(&base.join("hung"), &cancel, &done));
+        }
+        let outcome = profile(&spec, &base).account(request(&spec), &cancel, |c| {
+            challenge = Some(c);
+        });
+        done.store(true, std::sync::atomic::Ordering::Release);
+        outcome
+    });
+    let mut text = lines(challenge.as_ref(), &outcome)?.join("\n");
+    text.push('\n');
+    std::fs::write(base.join("events"), text)?;
+    Ok(())
+}
+
+/// Lay out a fresh BASE for one case, run it and return its lines.
+async fn account(root: &Path, case: &Path) -> anyhow::Result<Vec<String>> {
+    let dir = tempfile::tempdir()?;
+    let base = dir.path().canonicalize()?;
+    layout(root, &base)?;
+    std::fs::copy(case, base.join("case.json"))?;
+    let spec: Value = serde_json::from_slice(&std::fs::read(case)?)?;
+    let unlink: Vec<String> = match spec.get("unlink") {
+        Some(names) => serde_json::from_value(names.clone())?,
+        None => Vec::new(),
+    };
+    for name in unlink {
+        std::fs::remove_file(base.join("bin").join(name))?;
+    }
+    let status = Command::new(std::env::current_exe()?)
+        .args(["--exact", CHILD, "--ignored", "--quiet", "--test-threads=1"])
+        .env_clear()
+        .envs(environment(&base))
+        .stdout(Stdio::null())
+        .status()
+        .await?;
+    anyhow::ensure!(status.success(), "{CHILD} failed for {}", case.display());
+    let mut text = std::fs::read_to_string(base.join("events"))?;
+    match std::fs::read_to_string(base.join("report.jsonl")) {
+        Ok(report) => text.push_str(&report),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    let text = text.replace(&base.display().to_string(), "@BASE@");
+    Ok(text.lines().map(String::from).collect())
+}
+
+/// The cases under `transcripts/account`, side by side.
+#[tokio::test]
+async fn accounts_match_the_kern_reference() -> anyhow::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("kern/provider")
+        .canonicalize()?;
+    let mut runs = tokio::task::JoinSet::new();
+    for case in transcripts(&root.join("transcripts/account"), "case")? {
+        let root = root.clone();
+        runs.spawn(async move {
+            let lines = account(&root, &case).await;
+            (case, lines)
+        });
+    }
+    let mut mismatched = Vec::new();
+    while let Some(joined) = runs.join_next().await {
+        let (case, lines) = joined?;
+        let name = case.with_extension("jsonl");
+        let reference = named(&root.join("reference/account"), &name)?;
+        settle(&lines?, &reference, writing(), &mut mismatched)?;
+    }
+    anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
+    Ok(())
+}

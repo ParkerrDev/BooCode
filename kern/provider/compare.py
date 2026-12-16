@@ -5,6 +5,7 @@ with the reference the Rust code produced (see src/provider/kern_reference.rs).
 Usage: compare.py [--codex | --grok | --plain] RUNNER [NAME...]
        compare.py --limit RUNNER CODEX_RUNNER [NAME...]
        compare.py --launch DISPATCH [NAME...]
+       compare.py --account ACCOUNT [NAME...]
        compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
@@ -44,6 +45,15 @@ the events, then what is left in BASE/tmp, with the folder written as @BASE@
 and the random part of a turn's file folder as XXXXXX. Attached files are
 written under BASE/src and given to the runner with --file.
 
+With --account the requests under transcripts/account run through ACCOUNT
+(account.kn) in a fresh folder laid out as
+src/provider/kern_reference/account.rs lays it out, with only the
+environment it gives. Every provider command there is fake/launch, which
+plays the case's scripts and reports how it started and what it read. Its
+report follows the events, with the folder written as @BASE@. A case that
+cancels gets P3_CANCEL_FD, closed before the run or once the fake marks
+BASE/hung.
+
 With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
 and must print "ok" or serde_json's message for each, as the Rust reference
 in reference/serde.jsonl records P3 reporting it.
@@ -80,6 +90,7 @@ PATH = BIN
 # What every runner is told about the request: a watched turn in this folder.
 LAUNCH = ["--root", here, "--thread", "1", "--name", "Claude"]
 launch = False
+account = False
 
 
 def fnv(data):
@@ -163,6 +174,8 @@ def joined(lines):
 
 
 def run(runner, name, seed):
+    if account:
+        return run_account(runner, name)
     if launch:
         return run_launch(runner, name)
     if codex:
@@ -324,8 +337,115 @@ def run_launch(dispatch, name):
         lines += left(base)
         out = b"\n".join(lines + [b""]).replace(base.encode(), b"@BASE@")
         out = re.sub(rb"tasto-files-[A-Za-z0-9]{6}", b"tasto-files-XXXXXX", out)
+        alive = survivors(base)
     with open(os.path.join(here, "reference", "launch", name + ".jsonl"), "rb") as f:
         want = f.read()
+    if alive:
+        return f"{name}: {alive} provider processes outlived the run"
+    if got.returncode != 0 or got.stderr or out != want:
+        return f"{name}: status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
+    return None
+
+
+def survivors(base):
+    """Kill every process whose command line names the case's folder, as
+    the fakes run from it, and say how many there were: a run must stop
+    every program it started, a provider's own children included."""
+    found = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmdline = f.read()
+        except OSError:
+            continue
+        if base.encode() + b"/" in cmdline:
+            found += 1
+            try:
+                os.kill(int(pid), 9)
+            except OSError:
+                pass
+    return found
+
+
+def account_layout(base, unlink):
+    """The folders, link and programs every account case starts from."""
+    for folder in ["home", "bin"]:
+        os.makedirs(os.path.join(base, folder))
+    os.symlink("home", os.path.join(base, "link"))
+    with open(os.path.join(base, "file"), "w") as f:
+        f.write("not a folder\n")
+    for name in ["claude", "codex", "opencode", "grok"]:
+        os.symlink(os.path.join(here, "fake", "launch"), os.path.join(base, "bin", name))
+    os.symlink(PYTHON, os.path.join(base, "bin", "python3"))
+    for name in unlink:
+        os.remove(os.path.join(base, "bin", name))
+
+
+def account_environment(base):
+    env = {"PATH": base + "/bin", "HOME": base}
+    env.update(LANG="C.UTF-8", USER="tester", FAKE_CANARY="kept",
+               CODEX_HOME="stale", CLAUDE_CONFIG_DIR="stale", GROK_HOME="stale")
+    for key in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+                "CLAUDE_CODE_OAUTH_TOKEN", "XAI_API_KEY", "CODEX_API_KEY"]:
+        env[key] = "placeholder"
+    return env
+
+
+def run_account(program, name):
+    path = os.path.join(here, "transcripts", "account", name + ".case")
+    with open(path, encoding="utf-8") as f:
+        case = json.load(f)
+    with tempfile.TemporaryDirectory() as scratch:
+        base = os.path.realpath(scratch)
+        account_layout(base, case.get("unlink", []))
+        shutil.copy(path, os.path.join(base, "case.json"))
+        at = lambda text: text.replace("@BASE@", base)
+        cmd = [program]
+        if "home" in case:
+            cmd += ["--home", at(case["home"])]
+        cmd += [case["op"], at(case["command"])]
+        env = account_environment(base)
+        when = case.get("cancel")
+        r, w = os.pipe()
+        if when == "before":
+            os.close(w)
+
+        def watch():
+            hung = os.path.join(base, "hung")
+            for _ in range(3000):
+                if os.path.exists(hung):
+                    time.sleep(0.3)
+                    break
+                time.sleep(0.01)
+            os.close(w)
+
+        waiter = threading.Thread(target=watch) if when == "hung" else None
+        if waiter:
+            waiter.start()
+        try:
+            if when:
+                env["P3_CANCEL_FD"] = str(r)
+            got = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env, capture_output=True, timeout=600,
+                                 pass_fds=(r,) if when else ())
+        finally:
+            os.close(r)
+            if waiter:
+                waiter.join()
+            elif when != "before":
+                os.close(w)
+        lines = [digest(line) if len(line) > LONG else line for line in got.stdout.split(b"\n")[:-1]]
+        report = os.path.join(base, "report.jsonl")
+        if os.path.exists(report):
+            with open(report, "rb") as f:
+                lines += f.read().split(b"\n")[:-1]
+        out = b"\n".join(lines + [b""]).replace(base.encode(), b"@BASE@")
+        alive = survivors(base)
+    with open(os.path.join(here, "reference", "account", name + ".jsonl"), "rb") as f:
+        want = f.read()
+    if alive:
+        return f"{name}: {alive} provider processes outlived the run"
     if got.returncode != 0 or got.stderr or out != want:
         return f"{name}: status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
     return None
@@ -397,7 +517,7 @@ def serde(checker):
 
 
 def main():
-    global codex, grok, plain, limit, launch
+    global codex, grok, plain, limit, launch, account
     argv = sys.argv[1:]
     if argv and argv[0] == "--serde":
         serde(argv[1])
@@ -416,6 +536,9 @@ def main():
     if argv and argv[0] == "--launch":
         launch = True
         argv = argv[1:]
+    if argv and argv[0] == "--account":
+        account = True
+        argv = argv[1:]
     runner = argv[0]
     folder = os.path.join(here, "transcripts", "codex" if codex else "grok" if grok else "")
     extension = ".jsonl"
@@ -425,14 +548,16 @@ def main():
         folder, extension = os.path.join(here, "transcripts", "limit"), ".case"
     if launch:
         folder, extension = os.path.join(here, "transcripts", "launch"), ".case"
+    if account:
+        folder, extension = os.path.join(here, "transcripts", "account"), ".case"
     names = argv[1:] or sorted(n[:-len(extension)] for n in os.listdir(folder) if n.endswith(extension))
-    seeds = ["-"] if launch else os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
+    seeds = ["-"] if launch or account else os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
     jobs = [(n, s) for s in seeds for n in names]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16 if account else 6) as pool:
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "requests" if launch else "transcripts"
+    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "requests" if launch else "account requests" if account else "transcripts"
     print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)

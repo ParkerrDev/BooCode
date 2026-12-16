@@ -14,7 +14,10 @@
 //! in `serde/inputs.jsonl` when a Codex event line holds it. The turns under
 //! `transcripts/limit` run until `execute`'s hour limit ends them, so their
 //! test runs only when asked. The cases under `transcripts/launch` check how
-//! `execute` starts a command line, in the `launch` module.
+//! `execute` starts a command line, in the `launch` module, and the cases
+//! under `transcripts/account` what `Profile::account` reports, in the
+//! `account` module.
+mod account;
 mod launch;
 
 use super::{arguments, codex, communicate, execute, grok, native::Format};

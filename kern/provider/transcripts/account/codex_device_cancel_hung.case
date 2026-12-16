@@ -1,0 +1,23 @@
+{
+ "op": "device",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"loginId\":\"L1\",\"type\":\"chatgptDeviceCode\",\"verificationUrl\":\"https://auth.openai.com/codex/device\",\"userCode\":\"ABCD-1234\"}}",
+   {
+    "do": "hang"
+   }
+  ]
+ },
+ "cancel": "hung"
+}

@@ -1,0 +1,14 @@
+{
+ "op": "status",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   {
+    "do": "hang"
+   }
+  ]
+ }
+}

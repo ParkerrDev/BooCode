@@ -1,0 +1,2 @@
+{"event":"connected","label":"a@b.test"}
+{"args": ["auth", "status", "--json"], "cwd": "/", "env": {"CLAUDE_CONFIG_DIR": "@BASE@/home", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "USER": "tester"}, "program": "claude", "stdin": ""}

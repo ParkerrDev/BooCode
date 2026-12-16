@@ -1,0 +1,24 @@
+{
+ "op": "signin",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"loginId\":\"L1\",\"type\":\"chatgpt\",\"authUrl\":\"https://auth.openai.com/codex/device\"}}",
+   "{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"L1\",\"success\":false,\"success\":true}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":3,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"a@b.test\",\"planType\":\"plus\"}}}"
+  ]
+ }
+}

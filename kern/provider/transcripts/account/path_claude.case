@@ -1,0 +1,9 @@
+{
+ "op": "status",
+ "command": "@BASE@/bin/claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":true,\"email\":\"a@b.test\"}"
+  ]
+ }
+}

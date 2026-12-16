@@ -1,0 +1,5 @@
+{
+ "op": "status",
+ "command": "@BASE@/bin/codex",
+ "account": {}
+}

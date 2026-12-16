@@ -1,0 +1,1784 @@
+# Report a provider account's status, after signing it in or out when
+# asked, as P3's Profile::account does.
+#
+# This ports `Profile::account`, `invoke`, `arguments`, `status` and
+# `opencode_status` in src/provider/auth.rs, and the Codex account client
+# in src/provider/discovery.rs: `Client::start`, `event`, `request`,
+# `login`, `account` and `close`, with `challenge` and `account`. Usage:
+#
+#   account [--home DIR] OP COMMAND
+#
+# OP is status, signin, device or signout and COMMAND the profile's
+# command, found on PATH. DIR is the profile's account folder, given to
+# the provider in place of the credentials in its environment. Claude Code
+# and OpenCode answer through their `auth` commands, with no input, in a
+# new process group, within 15 seconds, or 5 minutes for a sign-in. Codex
+# answers through its app server over JSON-RPC, with 10 seconds to start
+# and then 12, or 5 minutes for a sign-in. A sign-in's challenge, then the
+# account status or the error P3 would show, is written to standard output
+# as one JSON object per line. P3_CANCEL_FD names a descriptor that turns
+# readable, with data or at its end, when the request is cancelled; the
+# provider does not see it. Put text/props/white_space.kn from the Kern
+# tree and pow10.kn before this file, and splice serde.kn in place of its
+# marker.
+
+layout Text { start: i64, length: i64 }
+layout Value { start: i64, length: i64, kind: u8 }
+
+# What the providers print.
+layout Status { loggedIn: Value, email: Value }
+layout Line { id: Value, method: Value, params: Value, result: Value, present: u64 }
+layout Login { loginId: Value, type: Value, authUrl: Value, verificationUrl: Value, userCode: Value }
+layout Done { loginId: Value, success: Value }
+layout Read { account: Value, present: u64 }
+layout Account { type: Value, email: Value, planType: Value }
+
+# What the client sends. Fields are in serde_json's sorted key order.
+layout Client { name: Text, title: Text, version: Text }
+layout InitParams { clientInfo: Client }
+layout Init { id: i64, method: Text, params: InitParams }
+layout Notice { method: Text }
+layout Kind { type: Text }
+layout Begin { id: i64, method: Text, params: Kind }
+layout Logout { id: i64, method: Text, params: Value }
+layout Refresh { refreshToken: Value }
+layout Ask { id: i64, method: Text, params: Refresh }
+layout Cancel { loginId: Text }
+layout Stop { id: i64, method: Text, params: Cancel }
+
+# One output line.
+layout Out { event: Text, url: Text, code: Text, label: Text, message: Text, present: u64 }
+
+task {
+  # Standard output: Codex's stream, of which the client reads 4 MiB, or
+  # an auth command's, of which it reads 64 KiB and one byte.
+  buf data[4194305];
+  # An auth command's standard error, counted but not kept.
+  buf errb[65537];
+  # The strings and raw values of a line, of a value in it, and of a value
+  # in that.
+  buf arena[4259841];
+  buf arena2[4259841];
+  buf arena3[4259841];
+  # A request, the strings it quotes, and the login being waited for.
+  buf wire[65536];
+  buf strs[4096];
+  buf login[256];
+  # The login ids of the completed sign-ins seen, 256 bytes each, with
+  # their length (-1 when none can match) and whether they succeeded.
+  buf dones[4096];
+  words done_n[16];
+  words done_ok[16];
+  # A JSON string of the OpenCode list, decoded.
+  buf sbuf[65537];
+  # The containers a skipped OpenCode value has open.
+  buf frames[65537];
+  # The spawn spec, an argument or variable, the command and the account
+  # folder.
+  buf spec[409600];
+  buf abuf[131072];
+  buf home[131072];
+  buf cmd[131072];
+  buf tmp[64];
+  words info[12];
+  # One output event: its strings, then its JSON.
+  buf otext[16384];
+  buf out[98304];
+  buf st: Status[1];
+  buf line: Line[1];
+  buf begun: Login[1];
+  buf fin: Done[1];
+  buf rd: Read[1];
+  buf acct: Account[1];
+  buf q_init: Init[1];
+  buf q_note: Notice[1];
+  buf q_begin: Begin[1];
+  buf q_logout: Logout[1];
+  buf q_read: Ask[1];
+  buf q_cancel: Stop[1];
+  buf outrec: Out[1];
+  words cursor[1];
+  words ids[4];
+  # The provider's stdin, stdout and stderr, then the cancel descriptor.
+  words fds[4];
+  words pollfds[4];
+
+  # 1 status, 2 signin, 3 device, 4 signout.
+  var op;
+  var cmd_n;
+  # -1 when the profile has no account folder.
+  var home_n;
+  var pid;
+  var reaped;
+  var exit_code;
+  var deadline;
+  # The fault a deadline gives, and whether a cancellation counts.
+  var late;
+  var watching;
+  var fault;
+  var fault_a;
+  var fault_b;
+  # Codex's stream: what has arrived, where the scan for a line feed
+  # stands, where the next line starts and whether the stream ended, then
+  # the current line, its length and whether it had a line feed.
+  var used;
+  var scan;
+  var head_at;
+  var eof;
+  var lat;
+  var ln;
+  var lnl;
+  # Whether the current line is an object, decoded into `line`.
+  var obj;
+  var dones_n;
+  var login_n;
+  # An auth command's output, and whether its streams have ended.
+  var out_n;
+  var err_n;
+  var out_end;
+  var err_end;
+  # The account: 1 connected with otext[0, label_n), 2 signed out.
+  var outcome;
+  var label_n;
+  var num:u64;
+  var width;
+  # The OpenCode list: the position, its end, the connections counted and
+  # the length of the string in sbuf.
+  var pos;
+  var pend;
+  var tally;
+  var sn;
+  # serde.kn
+
+  # ---- Output ----
+
+  proc flush() {
+    try let e = jsonwrite(out, 0, outrec, 0, otext) else { fail("an event does not fit the output buffer"); }
+    out[e] = 10;
+    write(1, out, 0, e + 1);
+    return 0;
+  }
+
+  proc text_field(which, s, n) {
+    if which == 1 { outrec[0].url.start = s; outrec[0].url.length = n; }
+    if which == 2 { outrec[0].code.start = s; outrec[0].code.length = n; }
+    if which == 3 { outrec[0].label.start = s; outrec[0].label.length = n; }
+    if which == 4 { outrec[0].message.start = s; outrec[0].message.length = n; }
+    return 0;
+  }
+
+  proc set_event(s, n) {
+    outrec[0].event.start = s;
+    outrec[0].event.length = n;
+    return 0;
+  }
+
+  # A sign-in challenge: the address at s in arena2 and, when cn is
+  # positive, the device code at c.
+  proc emit_challenge(s, n, c, cn) {
+    let e = put(otext, 0, "challenge");
+    set_event(0, e);
+    copybytes(otext, e, arena2, s, n);
+    text_field(1, e, n);
+    var mask = 3u;
+    if cn > 0 {
+      copybytes(otext, e + n, arena2, c, cn);
+      text_field(2, e + n, cn);
+      mask = 7u;
+    }
+    outrec[0].present = mask;
+    return flush();
+  }
+
+  # The message of a fault, at m in otext: its end.
+  proc message(m, which) {
+    var e = m;
+    if which == 1 { e = put(otext, m, "Account request timed out. Try again."); }
+    if which == 2 { e = put(otext, m, "Stopped"); }
+    if which == 3 { e = put(otext, m, "Provider exceeded the sign-in response limit"); }
+    if which == 4 { e = put(otext, m, "Provider CLI unavailable. Check the installation and PATH."); }
+    if which == 5 { e = put(otext, m, "OpenCode could not read its local connections"); }
+    if which == 6 { e = put(otext, m, "OpenCode did not return a connection list"); }
+    if which == 7 { e = put(otext, m, "Claude returned no account status"); }
+    if which == 8 { e = put(otext, m, "Claude could not confirm the account"); }
+    if which == 9 { e = put(otext, m, "The provider did not finish. Check your account or retry."); }
+    if which == 10 {
+      # The apostrophe is U+2019.
+      e = put(otext, m, "Use this provider");
+      otext[e] = 226;
+      otext[e + 1] = 128;
+      otext[e + 2] = 153;
+      e = put(otext, e + 3, "s own sign-in tool");
+    }
+    if which == 11 { e = put(otext, m, "The account directory is unavailable"); }
+    if which == 12 { e = put(otext, m, "The provider still reports signed out"); }
+    if which == 13 { e = put(otext, m, "The provider still reports a signed-in account"); }
+    if which == 20 { e = put(otext, m, "Codex unavailable. Check the installation and PATH."); }
+    if which == 21 { e = put(otext, m, "Codex did not start"); }
+    if which == 22 { e = put(otext, m, "Codex closed the connection"); }
+    if which == 23 { e = put(otext, m, "Invalid Codex response"); }
+    if which == 24 { e = put(otext, m, "Too many sign-in responses"); }
+    if which == 25 { e = put(otext, m, "Codex declined the request. Check your account or try another sign-in method."); }
+    if which == 26 { e = put(otext, m, "Codex response limit reached"); }
+    if which == 27 { e = put(otext, m, "Malformed RPC event"); }
+    if which == 28 { e = put(otext, m, "Invalid login identifier"); }
+    if which == 29 { e = put(otext, m, "Unexpected sign-in method"); }
+    if which == 30 { e = put(otext, m, "Unexpected Codex sign-in address"); }
+    if which == 31 { e = put(otext, m, "Invalid device code"); }
+    if which == 32 { e = put(otext, m, "Codex sign-in failed. Try another method or start again."); }
+    if which == 33 { e = put(otext, m, "Too many updates during sign-in"); }
+    if which == 34 { e = put(otext, m, "Missing Codex account"); }
+    if which == 35 { e = put(otext, m, "Unrecognized Codex account"); }
+    if which == 36 { e = put(otext, m, "Account request timed out"); }
+    if which == 37 && fault_b == 0 {
+      e = put(otext, m, "incomplete utf-8 byte sequence from index ");
+      e = putnum(otext, e, fault_a);
+    }
+    if which == 37 && fault_b > 0 {
+      e = put(otext, m, "invalid utf-8 sequence of ");
+      e = putnum(otext, e, fault_b);
+      e = put(otext, e, " bytes from index ");
+      e = putnum(otext, e, fault_a);
+    }
+    if which == 38 { e = put(otext, m, "Broken pipe (os error 32)"); }
+    if e == m { fail("a fault has no message"); }
+    return e;
+  }
+
+  # The outcome, or the fault, as P3 reports it.
+  proc emit_outcome() {
+    if fault != 0 {
+      let e = put(otext, 0, "error");
+      set_event(0, e);
+      let m = message(e, fault);
+      text_field(4, e, m - e);
+      outrec[0].present = 17u;
+      return flush();
+    }
+    if outcome == 2 {
+      let g = put(otext, 0, "signed_out");
+      set_event(0, g);
+      outrec[0].present = 1u;
+      return flush();
+    }
+    # The label starts otext, so the event name goes after it.
+    let h = put(otext, label_n, "connected");
+    set_event(label_n, h - label_n);
+    text_field(3, 0, label_n);
+    outrec[0].present = 9u;
+    return flush();
+  }
+
+  # ---- Bytes ----
+
+  proc ws(b) {
+    if b == 32 || b == 10 || b == 9 || b == 13 { return 1; }
+    return 0;
+  }
+
+  proc is_alnum(b) {
+    if b >= 48 && b <= 57 { return 1; }
+    if b >= 65 && b <= 90 { return 1; }
+    if b >= 97 && b <= 122 { return 1; }
+    return 0;
+  }
+
+  proc is_digit(b) {
+    if b >= 48 && b <= 57 { return 1; }
+    return 0;
+  }
+
+  # The code point of the valid UTF-8 sequence at i in arena2 (1) or sbuf
+  # (2), with its length in `width`.
+  proc cp(which, i) {
+    var b0 = 0;
+    var b1 = 0;
+    var b2 = 0;
+    var b3 = 0;
+    if which == 1 {
+      b0 = arena2[i];
+      if b0 >= 192 { b1 = arena2[i + 1]; }
+      if b0 >= 224 { b2 = arena2[i + 2]; }
+      if b0 >= 240 { b3 = arena2[i + 3]; }
+    }
+    if which == 2 {
+      b0 = sbuf[i];
+      if b0 >= 192 { b1 = sbuf[i + 1]; }
+      if b0 >= 224 { b2 = sbuf[i + 2]; }
+      if b0 >= 240 { b3 = sbuf[i + 3]; }
+    }
+    if b0 < 128 { width = 1; return b0; }
+    if b0 < 224 { width = 2; return (b0 - 192) * 64 + b1 - 128; }
+    if b0 < 240 { width = 3; return ((b0 - 224) * 64 + b1 - 128) * 64 + b2 - 128; }
+    width = 4;
+    return (((b0 - 240) * 64 + b1 - 128) * 64 + b2 - 128) * 64 + b3 - 128;
+  }
+
+  # An email P3 shows: at most 160 bytes with an @ and no control
+  # character, in arena (0) or arena3 (3).
+  proc email_ok(which, s, n) {
+    if n < 0 || n > 160 { return 0; }
+    var has_at = 0;
+    var i = 0;
+    while i < n {
+      var b = 0;
+      var nb = 0;
+      if which == 0 {
+        b = arena[s + i];
+        if i + 1 < n { nb = arena[s + i + 1]; }
+      } else {
+        b = arena3[s + i];
+        if i + 1 < n { nb = arena3[s + i + 1]; }
+      }
+      if b == 64 { has_at = 1; }
+      if b < 32 || b == 127 || (b == 194 && nb >= 128 && nb <= 159) { return 0; }
+      i = i + 1;
+    }
+    return has_at;
+  }
+
+  # ---- Waiting ----
+
+  # P3_CANCEL_FD, or -1 when there is none.
+  proc cancel_fd() {
+    let n = put(tmp, 0, "P3_CANCEL_FD");
+    try let v = getenv(tmp, n, abuf) else { return -1; }
+    try let fd = parse64(abuf, 0, v) else { fail("P3_CANCEL_FD is not a descriptor number"); }
+    if fd < 0 { fail("P3_CANCEL_FD is not a descriptor number"); }
+    return fd;
+  }
+
+  proc cancelled() {
+    if fds[3] < 0 { return 0; }
+    pollfds[0] = -1;
+    pollfds[1] = -1;
+    pollfds[2] = -1;
+    pollfds[3] = fds[3];
+    try let ready = waitfds(pollfds, 4, 0, 0) else { fail("waitfds failed"); }
+    if bit(ready, 8) != 0 { return 1; }
+    return 0;
+  }
+
+  # A deadline `seconds` from now, whose passing is fault `which`, and
+  # whether a cancellation ends the wait.
+  proc limit(seconds, which, cancels) {
+    try let now = monotonic() else { fail("no monotonic clock"); }
+    deadline = now + seconds * 1000000000;
+    late = which;
+    watching = cancels;
+    return 0;
+  }
+
+  # Wait for pollfds[0, 3), with room to write in pollfds[0] when
+  # `writing` is 1: the mask of the ready ones, or 0 with the fault the
+  # deadline or a cancellation gives.
+  proc wait_ready(writing) {
+    var tries = 0;
+    while tries < 1048576 {
+      try let now = monotonic() else { fail("no monotonic clock"); }
+      if now >= deadline {
+        fault = late;
+        return 0;
+      }
+      pollfds[3] = -1;
+      if watching == 1 { pollfds[3] = fds[3]; }
+      try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { fail("waitfds failed"); }
+      if bit(ready, 8) != 0 {
+        fault = 2;
+        return 0;
+      }
+      if bit(ready, 7) != 0 { return ready; }
+      tries = tries + 1;
+    }
+    fault = late;
+    return 0;
+  }
+
+  # The provider's exit status, or -1 while it runs.
+  proc exit_status() {
+    try let status = reap(pid, 0) else {
+      if errno() == 11 { return -1; }
+      fail("could not reap the provider");
+    }
+    return status;
+  }
+
+  # Wait for the provider to exit, as `child.wait()` does within the
+  # deadline: 0 with its status in exit_code.
+  proc await_exit() {
+    var tries = 0;
+    while tries < 1048576 {
+      let s = exit_status();
+      if s >= 0 {
+        reaped = 1;
+        exit_code = s;
+        return 0;
+      }
+      try let now = monotonic() else { fail("no monotonic clock"); }
+      if now >= deadline {
+        fault = late;
+        return late;
+      }
+      pollfds[0] = -1;
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      pollfds[3] = -1;
+      if watching == 1 { pollfds[3] = fds[3]; }
+      try let ready = waitfds(pollfds, 4, 0, 10) else { fail("waitfds failed"); }
+      if bit(ready, 8) != 0 {
+        fault = 2;
+        return 2;
+      }
+      tries = tries + 1;
+    }
+    fault = late;
+    return late;
+  }
+
+  proc kill9(victim) {
+    try kill(victim, 9) else { return 0; }
+    return 0;
+  }
+
+  # Kill the provider, its process group too when `group` is 1, and reap
+  # it, unless it was reaped already.
+  proc stop_child(group) {
+    if pid <= 0 || reaped == 1 { return 0; }
+    if group == 1 { kill9(0 - pid); }
+    kill9(pid);
+    try let status = reap(pid, 1) else { fail("could not reap the provider"); }
+    if status < 0 { fail("could not reap the provider"); }
+    reaped = 1;
+    return 0;
+  }
+
+  proc shut(i) {
+    if fds[i] < 0 { return 0; }
+    try close(fds[i]) else {
+      fds[i] = -1;
+      return 0;
+    }
+    fds[i] = -1;
+    return 0;
+  }
+
+  # ---- Starting a provider ----
+
+  # Whether the command is claude (1), opencode (2) or codex (3).
+  proc is_cmd(which) {
+    var n = 0;
+    if which == 1 { n = put(tmp, 0, "claude"); }
+    if which == 2 { n = put(tmp, 0, "opencode"); }
+    if which == 3 { n = put(tmp, 0, "codex"); }
+    if cmd_n == n && cmpbytes(cmd, 0, tmp, 0, n) == 0 { return 1; }
+    return 0;
+  }
+
+  # configure_home's check: no folder, or a folder.
+  proc home_ok() {
+    if home_n < 0 { return 1; }
+    try diskmeta(home, home_n, 1, info) else { return 0; }
+    if bit(info[0], 61440) != 16384 { return 0; }
+    return 1;
+  }
+
+  proc field_end(e) {
+    spec[e] = 0;
+    return e + 1;
+  }
+
+  # The environment edits and folder after the arguments that end at
+  # `at`: the cancel descriptor is not the provider's, and an account
+  # folder takes the place of the credentials, as configure_home does.
+  # Then the folder "/". The spec's end.
+  proc edits(at) {
+    var e = field_end(at);
+    e = field_end(put(spec, e, "P3_CANCEL_FD"));
+    if home_n >= 0 {
+      e = field_end(put(spec, e, "OPENAI_API_KEY"));
+      e = field_end(put(spec, e, "ANTHROPIC_API_KEY"));
+      e = field_end(put(spec, e, "ANTHROPIC_AUTH_TOKEN"));
+      e = field_end(put(spec, e, "CLAUDE_CODE_OAUTH_TOKEN"));
+      e = field_end(put(spec, e, "XAI_API_KEY"));
+      e = field_end(put(spec, e, "CODEX_API_KEY"));
+      if is_cmd(3) == 1 {
+        e = put(spec, e, "CODEX_HOME=");
+      } else {
+        if is_cmd(1) == 1 { e = put(spec, e, "CLAUDE_CONFIG_DIR="); } else { e = put(spec, e, "GROK_HOME="); }
+      }
+      copybytes(spec, e, home, 0, home_n);
+      e = field_end(e + home_n);
+    }
+    e = field_end(e);
+    return field_end(put(spec, e, "/"));
+  }
+
+  # The command and "auth", then the arguments `arguments` gives for
+  # invocation `which` (1 status, 2 signin, 4 signout): the end of the
+  # arguments, or -1 when the provider has none.
+  proc auth_args(which) {
+    copybytes(spec, 0, cmd, 0, cmd_n);
+    var e = field_end(cmd_n);
+    e = field_end(put(spec, e, "auth"));
+    if is_cmd(1) == 1 {
+      if which == 1 {
+        e = field_end(put(spec, e, "status"));
+        return field_end(put(spec, e, "--json"));
+      }
+      if which == 2 { return field_end(put(spec, e, "login")); }
+      if which == 4 { return field_end(put(spec, e, "logout")); }
+    }
+    if is_cmd(2) == 1 && which == 1 {
+      e = field_end(put(spec, e, "list"));
+      e = field_end(put(spec, e, "--format"));
+      e = field_end(put(spec, e, "json"));
+      return field_end(put(spec, e, "--standalone"));
+    }
+    return -1;
+  }
+
+  # ---- Claude Code's status ----
+
+  # status: serde_json reads a Value, whose `loggedIn` decides.
+  proc claude_status() {
+    if utf8(data, 0, out_n) != out_n || sj_check(0, out_n) != 0 {
+      fault = 7;
+      return 7;
+    }
+    var i = 0;
+    while ws(data[i]) == 1 { i = i + 1; }
+    if data[i] != 123 {
+      fault = 8;
+      return 8;
+    }
+    cursor[0] = 0;
+    try let k = json(st, arena, cursor, data, 0, out_n) else { fail("the decoder rejects a status serde_json reads"); }
+    if k != 1 { fail("the decoder read a status as several values"); }
+    let logged = st[0].loggedIn.kind;
+    if logged == 3 && exit_code == 0 {
+      if st[0].email.kind == 1 && email_ok(0, st[0].email.start, st[0].email.length) == 1 {
+        copybytes(otext, 0, arena, st[0].email.start, st[0].email.length);
+        label_n = st[0].email.length;
+      } else {
+        label_n = put(otext, 0, "Claude");
+      }
+      outcome = 1;
+      return 0;
+    }
+    if logged == 4 {
+      outcome = 2;
+      return 0;
+    }
+    fault = 8;
+    return 8;
+  }
+
+  # ---- OpenCode's connection list ----
+  #
+  # serde_json reads it from the bytes as a list of integrations, each
+  # holding a list of connections that each hold a string `id`. A struct
+  # is an object or a list of its fields, an unknown member is skipped as
+  # ignore_value skips it, without checking UTF-8 or nesting, and a
+  # repeated or missing field is an error.
+
+  proc skip_ws() {
+    while pos < pend && ws(data[pos]) == 1 { pos = pos + 1; }
+    return 0;
+  }
+
+  # Four hex digits at pos, or -1.
+  proc hex4() {
+    if pos + 4 > pend { return -1; }
+    var v = 0;
+    var i = 0;
+    while i < 4 {
+      let b = data[pos + i];
+      var dv = -1;
+      if b >= 48 && b <= 57 { dv = b - 48; }
+      if b >= 65 && b <= 70 { dv = b - 55; }
+      if b >= 97 && b <= 102 { dv = b - 87; }
+      if dv < 0 { return -1; }
+      v = v * 16 + dv;
+      i = i + 1;
+    }
+    pos = pos + 4;
+    return v;
+  }
+
+  proc push_cp(c) {
+    if c < 128 {
+      sbuf[sn] = c;
+      sn = sn + 1;
+      return 0;
+    }
+    if c < 2048 {
+      sbuf[sn] = 192 + c / 64;
+      sbuf[sn + 1] = 128 + c % 64;
+      sn = sn + 2;
+      return 0;
+    }
+    if c < 65536 {
+      sbuf[sn] = 224 + c / 4096;
+      sbuf[sn + 1] = 128 + (c / 64) % 64;
+      sbuf[sn + 2] = 128 + c % 64;
+      sn = sn + 3;
+      return 0;
+    }
+    sbuf[sn] = 240 + c / 262144;
+    sbuf[sn + 1] = 128 + (c / 4096) % 64;
+    sbuf[sn + 2] = 128 + (c / 64) % 64;
+    sbuf[sn + 3] = 128 + c % 64;
+    sn = sn + 4;
+    return 0;
+  }
+
+  # A \u escape of a str, after the u: surrogates must pair. 0 when valid.
+  proc unicode() {
+    let hi = hex4();
+    if hi < 0 { return 1; }
+    if hi >= 56320 && hi <= 57343 { return 1; }
+    if hi < 55296 || hi > 56319 { return push_cp(hi); }
+    if pos >= pend || data[pos] != 92 { return 1; }
+    pos = pos + 1;
+    if pos >= pend || data[pos] != 117 { return 1; }
+    pos = pos + 1;
+    let lo = hex4();
+    if lo < 56320 || lo > 57343 { return 1; }
+    return push_cp((hi - 55296) * 1024 + lo - 56320 + 65536);
+  }
+
+  # The byte a one-letter escape stands for, or -1.
+  proc unescape(b) {
+    if b == 34 || b == 92 || b == 47 { return b; }
+    if b == 98 { return 8; }
+    if b == 102 { return 12; }
+    if b == 110 { return 10; }
+    if b == 114 { return 13; }
+    if b == 116 { return 9; }
+    return -1;
+  }
+
+  # A string read as a str, after its opening quote, decoded into sbuf:
+  # 0 when it is valid UTF-8 without control characters.
+  proc take_str() {
+    sn = 0;
+    while pos < pend {
+      let b = data[pos];
+      pos = pos + 1;
+      if b == 34 {
+        if utf8(sbuf, 0, sn) != sn { return 1; }
+        return 0;
+      }
+      if b < 32 { return 1; }
+      if b == 92 {
+        if pos >= pend { return 1; }
+        let x = data[pos];
+        pos = pos + 1;
+        if x == 117 {
+          if unicode() != 0 { return 1; }
+        } else {
+          let u = unescape(x);
+          if u < 0 { return 1; }
+          sbuf[sn] = u;
+          sn = sn + 1;
+        }
+      } else {
+        sbuf[sn] = b;
+        sn = sn + 1;
+      }
+    }
+    return 1;
+  }
+
+  # ignore_str, after the opening quote: no UTF-8 or surrogate check.
+  proc skip_str() {
+    while pos < pend {
+      let b = data[pos];
+      pos = pos + 1;
+      if b == 34 { return 0; }
+      if b < 32 { return 1; }
+      if b == 92 {
+        if pos >= pend { return 1; }
+        let x = data[pos];
+        pos = pos + 1;
+        if x == 117 {
+          if hex4() < 0 { return 1; }
+        } else {
+          if unescape(x) < 0 { return 1; }
+        }
+      }
+    }
+    return 1;
+  }
+
+  # The rest of null (1), true (2) or false (3) after its first letter.
+  proc ident(which) {
+    var n = 0;
+    if which == 1 { n = put(tmp, 0, "ull"); }
+    if which == 2 { n = put(tmp, 0, "rue"); }
+    if which == 3 { n = put(tmp, 0, "alse"); }
+    if pos + n > pend || cmpbytes(data, pos, tmp, 0, n) != 0 { return 1; }
+    pos = pos + n;
+    return 0;
+  }
+
+  # ignore_integer with ignore_decimal and ignore_exponent, after any
+  # minus sign.
+  proc skip_number() {
+    if pos >= pend { return 1; }
+    let b = data[pos];
+    pos = pos + 1;
+    if b == 48 {
+      if pos < pend && is_digit(data[pos]) == 1 { return 1; }
+    } else {
+      if b < 49 || b > 57 { return 1; }
+      while pos < pend && is_digit(data[pos]) == 1 { pos = pos + 1; }
+    }
+    if pos < pend && data[pos] == 46 {
+      pos = pos + 1;
+      if pos >= pend || is_digit(data[pos]) == 0 { return 1; }
+      while pos < pend && is_digit(data[pos]) == 1 { pos = pos + 1; }
+    }
+    if pos < pend && (data[pos] == 101 || data[pos] == 69) {
+      pos = pos + 1;
+      if pos < pend && (data[pos] == 43 || data[pos] == 45) { pos = pos + 1; }
+      if pos >= pend || is_digit(data[pos]) == 0 { return 1; }
+      while pos < pend && is_digit(data[pos]) == 1 { pos = pos + 1; }
+    }
+    return 0;
+  }
+
+  # One scalar at pos: 0 skipped, 1 an error, 2 a list or object opened
+  # and pushed onto frames at `depth`.
+  proc skip_scalar(depth) {
+    let b = data[pos];
+    if b == 110 { pos = pos + 1; return ident(1); }
+    if b == 116 { pos = pos + 1; return ident(2); }
+    if b == 102 { pos = pos + 1; return ident(3); }
+    if b == 45 { pos = pos + 1; return skip_number(); }
+    if b >= 48 && b <= 57 { return skip_number(); }
+    if b == 34 { pos = pos + 1; return skip_str(); }
+    if b == 91 || b == 123 {
+      frames[depth] = b;
+      pos = pos + 1;
+      return 2;
+    }
+    return 1;
+  }
+
+  # serde_json's ignore_value from pos: 0 when a value was skipped.
+  proc skip_value() {
+    var depth = 0;
+    var steps = 0;
+    while steps <= pend {
+      steps = steps + 1;
+      skip_ws();
+      if pos >= pend { return 1; }
+      let r0 = skip_scalar(depth);
+      if r0 == 1 { return 1; }
+      var comma = 1;
+      if r0 == 2 {
+        depth = depth + 1;
+        comma = 0;
+      } else {
+        if depth == 0 { return 0; }
+      }
+      # Close what ends here, then find the next member or element.
+      var more = 1;
+      while more == 1 {
+        skip_ws();
+        if pos >= pend { return 1; }
+        let c = data[pos];
+        let top = frames[depth - 1];
+        if comma == 1 && c == 44 {
+          pos = pos + 1;
+          more = 0;
+        } else {
+          if (c == 93 && top == 91) || (c == 125 && top == 123) {
+            pos = pos + 1;
+            depth = depth - 1;
+            if depth == 0 { return 0; }
+            comma = 1;
+          } else {
+            if comma == 1 { return 1; }
+            more = 0;
+          }
+        }
+      }
+      if frames[depth - 1] == 123 {
+        skip_ws();
+        if pos >= pend || data[pos] != 34 { return 1; }
+        pos = pos + 1;
+        if skip_str() != 0 { return 1; }
+        skip_ws();
+        if pos >= pend || data[pos] != 58 { return 1; }
+        pos = pos + 1;
+      }
+    }
+    return 1;
+  }
+
+  # SeqAccess::next_element: 1 when an element follows at pos, 0 at the
+  # closing bracket, -1 on an error.
+  proc next_item(first) {
+    skip_ws();
+    if pos >= pend { return -1; }
+    let c = data[pos];
+    if c == 93 { return 0; }
+    if c == 44 && first == 0 {
+      pos = pos + 1;
+      skip_ws();
+      if pos >= pend || data[pos] == 93 { return -1; }
+      return 1;
+    }
+    if first == 0 { return -1; }
+    return 1;
+  }
+
+  # end_seq: the closing bracket.
+  proc end_list() {
+    skip_ws();
+    if pos < pend && data[pos] == 93 {
+      pos = pos + 1;
+      return 0;
+    }
+    return 1;
+  }
+
+  # MapAccess::next_key with the colon after it: 1 with the key in sbuf,
+  # 0 at the closing brace, -1 on an error.
+  proc next_key(first) {
+    skip_ws();
+    if pos >= pend { return -1; }
+    var c = data[pos];
+    if c == 125 { return 0; }
+    if c == 44 && first == 0 {
+      pos = pos + 1;
+      skip_ws();
+      if pos >= pend { return -1; }
+      c = data[pos];
+    } else {
+      if first == 0 { return -1; }
+    }
+    if c != 34 { return -1; }
+    pos = pos + 1;
+    if take_str() != 0 { return -1; }
+    skip_ws();
+    if pos >= pend || data[pos] != 58 { return -1; }
+    pos = pos + 1;
+    return 1;
+  }
+
+  # Whether the key in sbuf is "id" (1) or "connections" (2).
+  proc key_is(which) {
+    var n = 0;
+    if which == 1 { n = put(tmp, 0, "id"); }
+    if which == 2 { n = put(tmp, 0, "connections"); }
+    if sn == n && cmpbytes(sbuf, 0, tmp, 0, n) == 0 { return 1; }
+    return 0;
+  }
+
+  # A connection's id, counted unless it is only white space.
+  proc id_value() {
+    skip_ws();
+    if pos >= pend || data[pos] != 34 { return 1; }
+    pos = pos + 1;
+    if take_str() != 0 { return 1; }
+    var i = 0;
+    while i < sn {
+      let c = cp(2, i);
+      if !is_white_space(c) {
+        tally = tally + 1;
+        return 0;
+      }
+      i = i + width;
+    }
+    return 0;
+  }
+
+  # A struct of one field, as an object or a list: 0 when it parsed. The
+  # field is an id (1) or a list of connections (2), read by `member`.
+  proc connection() {
+    skip_ws();
+    if pos >= pend { return 1; }
+    if data[pos] == 91 {
+      pos = pos + 1;
+      if next_item(1) != 1 || id_value() != 0 { return 1; }
+      return end_list();
+    }
+    if data[pos] != 123 { return 1; }
+    pos = pos + 1;
+    var have = 0;
+    var first = 1;
+    var steps = 0;
+    while steps <= pend {
+      steps = steps + 1;
+      let k = next_key(first);
+      if k < 0 { return 1; }
+      if k == 0 {
+        if have == 0 { return 1; }
+        pos = pos + 1;
+        return 0;
+      }
+      first = 0;
+      if key_is(1) == 1 {
+        if have == 1 || id_value() != 0 { return 1; }
+        have = 1;
+      } else {
+        if skip_value() != 0 { return 1; }
+      }
+    }
+    return 1;
+  }
+
+  proc connections() {
+    skip_ws();
+    if pos >= pend || data[pos] != 91 { return 1; }
+    pos = pos + 1;
+    var first = 1;
+    var steps = 0;
+    while steps <= pend {
+      steps = steps + 1;
+      let k = next_item(first);
+      if k < 0 { return 1; }
+      if k == 0 {
+        pos = pos + 1;
+        return 0;
+      }
+      first = 0;
+      if connection() != 0 { return 1; }
+    }
+    return 1;
+  }
+
+  proc integration() {
+    skip_ws();
+    if pos >= pend { return 1; }
+    if data[pos] == 91 {
+      pos = pos + 1;
+      if next_item(1) != 1 || connections() != 0 { return 1; }
+      return end_list();
+    }
+    if data[pos] != 123 { return 1; }
+    pos = pos + 1;
+    var have = 0;
+    var first = 1;
+    var steps = 0;
+    while steps <= pend {
+      steps = steps + 1;
+      let k = next_key(first);
+      if k < 0 { return 1; }
+      if k == 0 {
+        if have == 0 { return 1; }
+        pos = pos + 1;
+        return 0;
+      }
+      first = 0;
+      if key_is(2) == 1 {
+        if have == 1 || connections() != 0 { return 1; }
+        have = 1;
+      } else {
+        if skip_value() != 0 { return 1; }
+      }
+    }
+    return 1;
+  }
+
+  # The whole list, then nothing but white space: 0 with the connections
+  # counted in `tally`.
+  proc listing() {
+    pos = 0;
+    pend = out_n;
+    tally = 0;
+    skip_ws();
+    if pos >= pend || data[pos] != 91 { return 1; }
+    pos = pos + 1;
+    var first = 1;
+    var steps = 0;
+    while steps <= pend {
+      steps = steps + 1;
+      let k = next_item(first);
+      if k < 0 { return 1; }
+      if k == 0 {
+        pos = pos + 1;
+        skip_ws();
+        if pos != pend { return 1; }
+        return 0;
+      }
+      first = 0;
+      if integration() != 0 { return 1; }
+    }
+    return 1;
+  }
+
+  proc opencode_status() {
+    if exit_code != 0 {
+      fault = 5;
+      return 5;
+    }
+    if listing() != 0 {
+      fault = 6;
+      return 6;
+    }
+    if tally == 0 {
+      outcome = 2;
+      return 0;
+    }
+    if tally == 1 {
+      label_n = put(otext, 0, "1 saved connection");
+    } else {
+      label_n = put(otext, putnum(otext, 0, tally), " saved connections");
+    }
+    outcome = 1;
+    return 0;
+  }
+
+  # ---- Claude Code and OpenCode: invoke ----
+
+  # Read both output streams to their end or their 64 KiB and one byte.
+  proc drain() {
+    var steps = 0;
+    while (out_end == 0 || err_end == 0) && steps < 4194304 {
+      steps = steps + 1;
+      pollfds[0] = -1;
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      if out_end == 0 { pollfds[1] = fds[1]; }
+      if err_end == 0 { pollfds[2] = fds[2]; }
+      let ready = wait_ready(0);
+      if ready == 0 { return fault; }
+      if bit(ready, 2) != 0 {
+        let got = read(fds[1], data, out_n, 65537 - out_n);
+        if got <= 0 {
+          out_end = 1;
+        } else {
+          out_n = out_n + got;
+          if out_n == 65537 { out_end = 1; }
+        }
+      }
+      if bit(ready, 4) != 0 {
+        let more = read(fds[2], errb, 0, 65537 - err_n);
+        if more <= 0 {
+          err_end = 1;
+        } else {
+          err_n = err_n + more;
+          if err_n == 65537 { err_end = 1; }
+        }
+      }
+    }
+    return 0;
+  }
+
+  # One auth command: `which` is 1 for the status, 2 to sign in and 4 to
+  # sign out.
+  proc invoke(which) {
+    let a = auth_args(which);
+    if a < 0 {
+      fault = 10;
+      return 10;
+    }
+    if home_ok() == 0 {
+      fault = 11;
+      return 11;
+    }
+    if cancelled() == 1 {
+      fault = 2;
+      return 2;
+    }
+    let s = edits(a);
+    try let child = spawn(spec, s, 129, ids) else {
+      fault = 4;
+      return 4;
+    }
+    pid = child;
+    reaped = 0;
+    fds[1] = ids[2];
+    fds[2] = ids[3];
+    var seconds = 15;
+    if which == 2 { seconds = 300; }
+    limit(seconds, 1, 1);
+    out_n = 0;
+    err_n = 0;
+    out_end = 0;
+    err_end = 0;
+    var r = drain();
+    if r == 0 && (out_n > 65536 || err_n > 65536) {
+      fault = 3;
+      r = 3;
+    }
+    if r == 0 { r = await_exit(); }
+    if r != 0 { stop_child(1); }
+    shut(1);
+    shut(2);
+    if r != 0 { return r; }
+    if which != 1 {
+      if exit_code != 0 {
+        fault = 9;
+        return 9;
+      }
+      return 0;
+    }
+    if is_cmd(2) == 1 { return opencode_status(); }
+    return claude_status();
+  }
+
+  # ---- Codex's stream ----
+
+  # The length of the invalid sequence at p, as Rust's Utf8Error::error_len
+  # reports it, or 0 when the slice ends before the sequence does.
+  proc bad_length(lead, second, third, have) {
+    var need = 0;
+    var lo = 128;
+    var hi = 191;
+    if lead >= 194 && lead <= 223 { need = 2; }
+    if lead >= 224 && lead <= 239 { need = 3; }
+    if lead >= 240 && lead <= 244 { need = 4; }
+    if lead == 224 { lo = 160; }
+    if lead == 237 { hi = 159; }
+    if lead == 240 { lo = 144; }
+    if lead == 244 { hi = 143; }
+    if need == 0 { return 1; }
+    if have < 2 { return 0; }
+    if second < lo || second > hi { return 1; }
+    if need == 2 { return 1; }
+    if have < 3 { return 0; }
+    if third < 128 || third > 191 { return 2; }
+    if need == 3 { return 2; }
+    if have < 4 { return 0; }
+    return 3;
+  }
+
+  # A line as tokio's read_line checks it: the bytes through the line
+  # feed must be UTF-8.
+  proc check_utf8(at, n) {
+    let bad = utf8(data, at, n);
+    if bad == at + n { return 0; }
+    let have = at + n - bad;
+    var second = 0;
+    var third = 0;
+    if have >= 2 { second = data[bad + 1]; }
+    if have >= 3 { third = data[bad + 2]; }
+    fault = 37;
+    fault_a = bad - at;
+    fault_b = bad_length(data[bad], second, third, have);
+    return 37;
+  }
+
+  # Read more of standard output, within the 4 MiB the client takes.
+  proc fill() {
+    pollfds[0] = -1;
+    pollfds[1] = fds[1];
+    pollfds[2] = -1;
+    let ready = wait_ready(0);
+    if ready == 0 { return fault; }
+    var want = 4194304 - used;
+    if want > 65536 { want = 65536; }
+    let got = read(fds[1], data, used, want);
+    if got <= 0 {
+      eof = 1;
+      return 0;
+    }
+    used = used + got;
+    if used >= 4194304 { eof = 1; }
+    return 0;
+  }
+
+  # The next line into lat, ln and lnl, as next_line reads it.
+  proc next_line() {
+    var steps = 0;
+    while steps < 4194306 {
+      steps = steps + 1;
+      let end = findbyte(data, scan, used - scan, 10);
+      if end < used {
+        lat = head_at;
+        ln = end + 1 - head_at;
+        lnl = 1;
+        head_at = end + 1;
+        scan = head_at;
+        return 0;
+      }
+      scan = used;
+      if eof == 1 {
+        if head_at < used {
+          lat = head_at;
+          ln = used - head_at;
+          lnl = 0;
+          head_at = used;
+          return 0;
+        }
+        fault = 22;
+        return 22;
+      }
+      let r = fill();
+      if r != 0 { return r; }
+    }
+    fail("the stream ran past its bound");
+  }
+
+  # Whether the line is the notice of a completed sign-in with params.
+  proc completion() {
+    if bit(line[0].present, 2u) == 0u || line[0].method.kind != 1 { return 0; }
+    if bit(line[0].present, 4u) == 0u { return 0; }
+    let n = put(tmp, 0, "account/login/completed");
+    if line[0].method.length != n || cmpbytes(arena, line[0].method.start, tmp, 0, n) != 0 { return 0; }
+    return 1;
+  }
+
+  # Keep a completed sign-in's login id and whether it succeeded.
+  proc record() {
+    let at = dones_n;
+    done_n[at] = -1;
+    done_ok[at] = 0;
+    dones_n = dones_n + 1;
+    if line[0].params.kind != 5 { return 0; }
+    cursor[0] = 0;
+    try let k = json(fin, arena2, cursor, arena, line[0].params.start, line[0].params.length) else { fail("the decoder rejects params serde_json reads"); }
+    if k != 1 { fail("the decoder read params as several values"); }
+    if fin[0].loginId.kind == 1 && fin[0].loginId.length <= 256 {
+      copybytes(dones, at * 256, arena2, fin[0].loginId.start, fin[0].loginId.length);
+      done_n[at] = fin[0].loginId.length;
+    }
+    if fin[0].success.kind == 3 { done_ok[at] = 1; }
+    return 0;
+  }
+
+  # Client::event: the next line, read as a Value, into `line` when it is
+  # an object.
+  proc event() {
+    let r = next_line();
+    if r != 0 { return r; }
+    if check_utf8(lat, ln) != 0 { return fault; }
+    var m = ln;
+    if lnl == 1 {
+      m = m - 1;
+      if m > 0 && data[lat + m - 1] == 13 { m = m - 1; }
+    }
+    if sj_check(lat, m) != 0 {
+      # P3 shows its own message, not serde_json's.
+      if sj_message(lat) <= 0 { fail("serde_json's message is empty"); }
+      fault = 23;
+      return 23;
+    }
+    obj = 0;
+    var i = lat;
+    while ws(data[i]) == 1 { i = i + 1; }
+    if data[i] != 123 { return 0; }
+    obj = 1;
+    cursor[0] = 0;
+    try let k = json(line, arena, cursor, data, lat, m) else { fail("the decoder rejects a line serde_json reads"); }
+    if k != 1 { fail("the decoder read a line as several values"); }
+    if completion() == 1 {
+      if dones_n >= 16 {
+        fault = 24;
+        return 24;
+      }
+      record();
+    }
+    return 0;
+  }
+
+  # Value::as_u64 of the line's id equals `want`.
+  proc is_id(want) {
+    if bit(line[0].present, 1u) == 0u || line[0].id.kind != 2 { return 0; }
+    let n = line[0].id.length;
+    let s = line[0].id.start;
+    if n <= 0 { return 0; }
+    var v = 0u;
+    var i = s;
+    while i < s + n {
+      let b = arena[i];
+      if b < 48 || b > 57 { return 0; }
+      let dv = u64(b - 48);
+      if v > 1844674407370955161u || (v == 1844674407370955161u && dv > 5u) { return 0; }
+      v = v * 10u + dv;
+      i = i + 1;
+    }
+    num = v;
+    if num == u64(want) { return 1; }
+    return 0;
+  }
+
+  # Write wire[0, n) to the server, as `send` awaits write_all.
+  proc send(n) {
+    var at = 0;
+    while at < n {
+      pollfds[0] = fds[0];
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      let ready = wait_ready(1);
+      if ready == 0 { return fault; }
+      var k = n - at;
+      if k > 4096 { k = 4096; }
+      try write(fds[0], wire, at, k) else {
+        if errno() == 32 {
+          fault = 38;
+          return 38;
+        }
+        fail("a request could not be written");
+      }
+      at = at + k;
+    }
+    return 0;
+  }
+
+  # Client::request: send the n bytes in wire, then read up to 256 events
+  # for the answer with this id, whose result is then line[0].result.
+  proc request(want, n) {
+    let s = send(n);
+    if s != 0 { return s; }
+    var i = 0;
+    while i < 256 {
+      let r = event();
+      if r != 0 { return r; }
+      if obj == 1 && is_id(want) == 1 && bit(line[0].present, 2u) == 0u {
+        if bit(line[0].present, 8u) == 0u {
+          fault = 25;
+          return 25;
+        }
+        return 0;
+      }
+      i = i + 1;
+    }
+    fault = 26;
+    return 26;
+  }
+
+  # ---- Codex's requests ----
+
+  proc wrote(w) {
+    wire[w] = 10;
+    return w + 1;
+  }
+
+  proc ask_init() {
+    let a = put(strs, 0, "initialize");
+    let b = put(strs, a, "tasto");
+    let c = put(strs, b, "P3 Code");
+    let d = put(strs, c, "0.1.0");
+    q_init[0].id = 1;
+    q_init[0].method.start = 0;
+    q_init[0].method.length = a;
+    q_init[0].params.clientInfo.name.start = a;
+    q_init[0].params.clientInfo.name.length = b - a;
+    q_init[0].params.clientInfo.title.start = b;
+    q_init[0].params.clientInfo.title.length = c - b;
+    q_init[0].params.clientInfo.version.start = c;
+    q_init[0].params.clientInfo.version.length = d - c;
+    try let w = jsonwrite(wire, 0, q_init, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
+  proc ask_initialized() {
+    let a = put(strs, 0, "initialized");
+    q_note[0].method.start = 0;
+    q_note[0].method.length = a;
+    try let w = jsonwrite(wire, 0, q_note, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
+  proc ask_begin(device) {
+    let a = put(strs, 0, "account/login/start");
+    var b = 0;
+    if device == 1 { b = put(strs, a, "chatgptDeviceCode"); } else { b = put(strs, a, "chatgpt"); }
+    q_begin[0].id = 2;
+    q_begin[0].method.start = 0;
+    q_begin[0].method.length = a;
+    q_begin[0].params.type.start = a;
+    q_begin[0].params.type.length = b - a;
+    try let w = jsonwrite(wire, 0, q_begin, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
+  proc ask_logout() {
+    let a = put(strs, 0, "account/logout");
+    q_logout[0].id = 2;
+    q_logout[0].method.start = 0;
+    q_logout[0].method.length = a;
+    q_logout[0].params.start = 0;
+    q_logout[0].params.length = -1;
+    q_logout[0].params.kind = 0;
+    try let w = jsonwrite(wire, 0, q_logout, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
+  proc ask_read() {
+    let a = put(strs, 0, "account/read");
+    let b = put(strs, a, "false");
+    q_read[0].id = 3;
+    q_read[0].method.start = 0;
+    q_read[0].method.length = a;
+    q_read[0].params.refreshToken.start = a;
+    q_read[0].params.refreshToken.length = b - a;
+    q_read[0].params.refreshToken.kind = 4;
+    try let w = jsonwrite(wire, 0, q_read, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
+  proc ask_cancel() {
+    let a = put(strs, 0, "account/login/cancel");
+    copybytes(strs, a, login, 0, login_n);
+    q_cancel[0].id = 4;
+    q_cancel[0].method.start = 0;
+    q_cancel[0].method.length = a;
+    q_cancel[0].params.loginId.start = a;
+    q_cancel[0].params.loginId.length = login_n;
+    try let w = jsonwrite(wire, 0, q_cancel, 0, strs) else { fail("a request does not fit its buffer"); }
+    return wrote(w);
+  }
+
+  # ---- Codex's account ----
+
+  # Client::start: the app server, the handshake and its notice.
+  proc start_codex() {
+    if home_ok() == 0 {
+      fault = 11;
+      return 11;
+    }
+    copybytes(spec, 0, cmd, 0, cmd_n);
+    let e = field_end(put(spec, field_end(cmd_n), "app-server"));
+    let s = edits(e);
+    try let child = spawn(spec, s, 16, ids) else {
+      fault = 20;
+      return 20;
+    }
+    pid = child;
+    reaped = 0;
+    fds[0] = ids[1];
+    fds[1] = ids[2];
+    let r = request(1, ask_init());
+    if r != 0 { return r; }
+    return send(ask_initialized());
+  }
+
+  # The index of the first completed sign-in for the pending login, or -1.
+  proc found() {
+    var i = 0;
+    while i < dones_n {
+      if done_n[i] == login_n && cmpbytes(dones, i * 256, login, 0, login_n) == 0 { return i; }
+      i = i + 1;
+    }
+    return -1;
+  }
+
+  # challenge: the address, and for a device sign-in the code with white
+  # space trimmed.
+  proc challenge(device) {
+    var kind = begun[0].authUrl.kind;
+    var s = begun[0].authUrl.start;
+    var n = begun[0].authUrl.length;
+    if device == 1 {
+      kind = begun[0].verificationUrl.kind;
+      s = begun[0].verificationUrl.start;
+      n = begun[0].verificationUrl.length;
+    }
+    if kind != 1 {
+      fault = 27;
+      return 27;
+    }
+    let prefix = put(tmp, 0, "https://auth.openai.com/");
+    if n > 8192 || n < prefix || cmpbytes(arena2, s, tmp, 0, prefix) != 0 {
+      fault = 30;
+      return 30;
+    }
+    var i = s;
+    while i < s + n {
+      let b = arena2[i];
+      if b < 33 || b > 126 || b == 92 {
+        fault = 30;
+        return 30;
+      }
+      i = i + 1;
+    }
+    if device == 0 { return emit_challenge(s, n, 0, 0); }
+    if begun[0].userCode.kind != 1 {
+      fault = 27;
+      return 27;
+    }
+    let cs = begun[0].userCode.start;
+    let cn = begun[0].userCode.length;
+    var first = -1;
+    var last = -1;
+    var j = cs;
+    while j < cs + cn {
+      let c = cp(1, j);
+      if !is_white_space(c) {
+        if first < 0 { first = j; }
+        last = j + width;
+      }
+      j = j + width;
+    }
+    if first < 0 || last - first > 64 {
+      fault = 31;
+      return 31;
+    }
+    var k = first;
+    while k < last {
+      let b2 = arena2[k];
+      if is_alnum(b2) == 0 && b2 != 45 {
+        fault = 31;
+        return 31;
+      }
+      k = k + 1;
+    }
+    return emit_challenge(s, n, first, last - first);
+  }
+
+  # Client::login: start the sign-in, pass on its challenge and wait for
+  # its completion.
+  proc codex_login(device) {
+    let r = request(2, ask_begin(device));
+    if r != 0 { return r; }
+    if line[0].result.kind != 5 {
+      fault = 27;
+      return 27;
+    }
+    cursor[0] = 0;
+    try let k = json(begun, arena2, cursor, arena, line[0].result.start, line[0].result.length) else { fail("the decoder rejects a result serde_json reads"); }
+    if k != 1 { fail("the decoder read a result as several values"); }
+    if begun[0].loginId.kind != 1 {
+      fault = 27;
+      return 27;
+    }
+    let n = begun[0].loginId.length;
+    if n == 0 || n > 256 {
+      fault = 28;
+      return 28;
+    }
+    copybytes(login, 0, arena2, begun[0].loginId.start, n);
+    login_n = n;
+    if begun[0].type.kind != 1 {
+      fault = 27;
+      return 27;
+    }
+    var m = 0;
+    if device == 1 { m = put(tmp, 0, "chatgptDeviceCode"); } else { m = put(tmp, 0, "chatgpt"); }
+    if begun[0].type.length != m || cmpbytes(arena2, begun[0].type.start, tmp, 0, m) != 0 {
+      fault = 29;
+      return 29;
+    }
+    let c = challenge(device);
+    if c != 0 { return c; }
+    var i = 0;
+    while i < 4096 {
+      let f = found();
+      if f >= 0 {
+        login_n = -1;
+        if done_ok[f] == 1 { return 0; }
+        fault = 32;
+        return 32;
+      }
+      let e = event();
+      if e != 0 { return e; }
+      i = i + 1;
+    }
+    fault = 33;
+    return 33;
+  }
+
+  # Client::account's reading of account/read.
+  proc codex_read() {
+    let r = request(3, ask_read());
+    if r != 0 { return r; }
+    if line[0].result.kind != 5 {
+      fault = 34;
+      return 34;
+    }
+    cursor[0] = 0;
+    try let k = json(rd, arena2, cursor, arena, line[0].result.start, line[0].result.length) else { fail("the decoder rejects a result serde_json reads"); }
+    if k != 1 { fail("the decoder read a result as several values"); }
+    if bit(rd[0].present, 1u) == 0u {
+      fault = 34;
+      return 34;
+    }
+    if rd[0].account.kind == 0 {
+      outcome = 2;
+      return 0;
+    }
+    if rd[0].account.kind != 5 {
+      fault = 27;
+      return 27;
+    }
+    cursor[0] = 0;
+    try let k2 = json(acct, arena3, cursor, arena2, rd[0].account.start, rd[0].account.length) else { fail("the decoder rejects an account serde_json reads"); }
+    if k2 != 1 { fail("the decoder read an account as several values"); }
+    if acct[0].type.kind != 1 {
+      fault = 27;
+      return 27;
+    }
+    let ts = acct[0].type.start;
+    let tn = acct[0].type.length;
+    var n = put(tmp, 0, "apiKey");
+    if tn == n && cmpbytes(arena3, ts, tmp, 0, n) == 0 {
+      label_n = put(otext, 0, "API key");
+      outcome = 1;
+      return 0;
+    }
+    n = put(tmp, 0, "chatgpt");
+    if tn != n || cmpbytes(arena3, ts, tmp, 0, n) != 0 {
+      fault = 35;
+      return 35;
+    }
+    if acct[0].email.kind == 1 && email_ok(3, acct[0].email.start, acct[0].email.length) == 1 {
+      copybytes(otext, 0, arena3, acct[0].email.start, acct[0].email.length);
+      label_n = acct[0].email.length;
+    } else {
+      label_n = put(otext, 0, "ChatGPT");
+    }
+    let ps = acct[0].planType.start;
+    let pn = acct[0].planType.length;
+    var plan = 0;
+    if acct[0].planType.kind == 1 && pn < 40 {
+      plan = 1;
+      var i = ps;
+      while i < ps + pn {
+        if is_alnum(arena3[i]) == 0 && arena3[i] != 95 { plan = 0; }
+        i = i + 1;
+      }
+    }
+    if plan == 1 {
+      # " · " with U+00B7.
+      otext[label_n] = 32;
+      otext[label_n + 1] = 194;
+      otext[label_n + 2] = 183;
+      otext[label_n + 3] = 32;
+      copybytes(otext, label_n + 4, arena3, ps, pn);
+      label_n = label_n + 4 + pn;
+    }
+    outcome = 1;
+    return 0;
+  }
+
+  # Client::close: cancel a pending sign-in, given two seconds, then close
+  # the server's input and give it 350 ms to exit before killing it.
+  proc close_codex() {
+    if login_n > 0 {
+      let saved = fault;
+      let saved_a = fault_a;
+      let saved_b = fault_b;
+      limit(2, 39, 0);
+      let r = request(4, ask_cancel());
+      if r != 0 || r == 0 {
+        fault = saved;
+        fault_a = saved_a;
+        fault_b = saved_b;
+      }
+    }
+    shut(0);
+    try let t0 = monotonic() else { fail("no monotonic clock"); }
+    let until = t0 + 350000000;
+    var tries = 0;
+    while reaped == 0 && tries < 1048576 {
+      tries = tries + 1;
+      let s = exit_status();
+      if s >= 0 {
+        reaped = 1;
+      } else {
+        try let now = monotonic() else { fail("no monotonic clock"); }
+        if now >= until {
+          stop_child(0);
+        } else {
+          pollfds[0] = -1;
+          pollfds[1] = -1;
+          pollfds[2] = -1;
+          pollfds[3] = -1;
+          try let ready = waitfds(pollfds, 4, 0, 10) else { fail("waitfds failed"); }
+          if ready != 0 { fail("waitfds woke without a descriptor"); }
+        }
+      }
+    }
+    return shut(1);
+  }
+
+  # discovery::account.
+  proc codex_account() {
+    limit(10, 21, 0);
+    var r = start_codex();
+    if r != 0 {
+      stop_child(0);
+      shut(0);
+      shut(1);
+      return r;
+    }
+    var seconds = 12;
+    if op == 2 || op == 3 { seconds = 300; }
+    limit(seconds, 36, 1);
+    if op == 2 || op == 3 { r = codex_login(op - 2); }
+    if r == 0 && op == 4 { r = request(2, ask_logout()); }
+    if r == 0 { r = codex_read(); }
+    close_codex();
+    return r;
+  }
+
+  # ---- Profile::account ----
+
+  proc account() {
+    if cancelled() == 1 {
+      fault = 2;
+      return 2;
+    }
+    var r = 0;
+    if is_cmd(3) == 1 {
+      r = codex_account();
+    } else {
+      if op != 1 { r = invoke(op); }
+      if r == 0 { r = invoke(1); }
+    }
+    if r != 0 { return r; }
+    if (op == 2 || op == 3) && outcome == 2 {
+      fault = 12;
+      return 12;
+    }
+    if op == 4 && outcome == 1 {
+      fault = 13;
+      return 13;
+    }
+    return 0;
+  }
+
+  proc usage() {
+    fail("usage: account [--home DIR] status|signin|device|signout COMMAND");
+  }
+
+  # The request named by argument i.
+  proc request_op(i) {
+    try let n = arg(i, abuf) else { return usage(); }
+    var m = put(tmp, 0, "status");
+    if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 1; }
+    m = put(tmp, 0, "signin");
+    if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 2; }
+    m = put(tmp, 0, "device");
+    if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 3; }
+    m = put(tmp, 0, "signout");
+    if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 { return 4; }
+    return usage();
+  }
+
+  proc main() {
+    home_n = -1;
+    login_n = -1;
+    let argn = argc();
+    var i = 1;
+    if argn > 1 {
+      try let n = arg(1, abuf) else { return usage(); }
+      let m = put(tmp, 0, "--home");
+      if n == m && cmpbytes(abuf, 0, tmp, 0, m) == 0 {
+        if argn < 3 { return usage(); }
+        try let h = arg(2, home) else { fail("the account folder exceeds 128 KiB"); }
+        home_n = h;
+        i = 3;
+      }
+    }
+    if argn - i != 2 { return usage(); }
+    op = request_op(i);
+    try let c = arg(i + 1, cmd) else { fail("the command exceeds 128 KiB"); }
+    cmd_n = c;
+    fds[0] = -1;
+    fds[1] = -1;
+    fds[2] = -1;
+    fds[3] = cancel_fd();
+    let r = account();
+    if r != 0 && fault == 0 { fail("a step failed without a fault"); }
+    emit_outcome();
+    return 0;
+  }
+}

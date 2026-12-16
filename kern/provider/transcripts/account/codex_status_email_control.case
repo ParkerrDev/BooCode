@@ -1,0 +1,19 @@
+{
+ "op": "status",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":3,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"a@b\",\"planType\":\"plus\"}}}"
+  ]
+ }
+}
