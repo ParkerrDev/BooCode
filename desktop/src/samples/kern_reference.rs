@@ -121,15 +121,16 @@ fn messages(s: &Studio, out: &mut String) -> Result<()> {
 }
 
 fn panes(s: &Studio, out: &mut String) -> Result<()> {
-    out.push_str("\ntable panes {\n  number project thread provider\n");
+    out.push_str("\ntable panes {\n  number project thread provider focused\n");
     for p in s.panes() {
         writeln!(
             out,
-            "  {} {} {} {}",
+            "  {} {} {} {} {}",
             p.number,
             p.target.project,
             p.target.thread.map_or("~".into(), |t| t.to_string()),
             cell(Some(&p.provider))?,
+            i64::from(p.draft.focused),
         )?;
     }
     out.push_str("}\n");
@@ -166,6 +167,27 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
     projects_and_threads(s, &mut out)?;
     panes(s, &mut out)?;
     messages(s, &mut out)?;
+    Ok(out)
+}
+
+fn micro(v: f32) -> i64 {
+    (f64::from(v) * 1e6).round().to_i64().unwrap_or(i64::MIN)
+}
+
+/// Rune's rect instances (kind 0) in paint order, each field in millionths:
+/// what the Kern window's own paint records must match.
+fn rects(rt: &Runtime<Studio>) -> Result<String> {
+    let mut out = String::from(
+        "# Rune's rect instances in paint order, every field in millionths.\n\
+         table rects {\n  x y w h r0 r1 r2 r3 fill_r fill_g fill_b fill_a stroke_r stroke_g \
+         stroke_b stroke_a stroke kind soft opacity u0 u1 u2 u3 clip_x0 clip_y0 clip_x1 clip_y1\n",
+    );
+    for i in rt.instances().iter().filter(|i| i.params[1].abs() < 0.5) {
+        let fields = [i.rect, i.radii, i.fill, i.border, i.params, i.uv, i.clip];
+        let row: Vec<String> = fields.iter().flatten().map(|v| micro(*v).to_string()).collect();
+        writeln!(out, "  {}", row.join(" "))?;
+    }
+    out.push_str("}\n");
     Ok(out)
 }
 
@@ -260,6 +282,10 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     std::fs::write(
         dir.join(format!("{name}.kn")),
         head.clone() + &state(&rt, points, theme)?,
+    )?;
+    std::fs::write(
+        dir.join(format!("{name}.rects.kn")),
+        head.clone() + &rects(&rt)?,
     )?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),

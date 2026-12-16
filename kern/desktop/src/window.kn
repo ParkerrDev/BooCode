@@ -8,6 +8,7 @@
     keyed(cur, put(ar, ap, "workspace"));
     full_w(cur);
     full_h(cur);
+    fill(cur, c_background);
     var rail = 0;
     if win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
       rail = 1;
@@ -25,6 +26,8 @@
     leaf(0);
     keyed(made, put(ar, ap, "window-edge"));
     npin[made] = 1;
+    radius(made, f32(12));
+    stroke(made, alpha(c_text, f32(16) / f32(100)));
     return up();
   }
 
@@ -33,7 +36,9 @@
     cur = -1;
     nodes = 0;
     ap = base_ap;
+    colors = base_colors;
     tl_node = -1;
+    caret_node = -1;
     workspace();
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
@@ -42,6 +47,7 @@
     load_faces();
     read_file(1);
     state_tables();
+    palette();
     base_ap = ap;
     build();
     if tl_node >= 0 {
@@ -51,5 +57,5 @@
       build();
     }
     emit();
-    return 0;
+    return paint();
   }

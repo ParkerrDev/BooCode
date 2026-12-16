@@ -145,6 +145,10 @@
     block_key(i, 12, prev);
     full_w(cur);
     pad(cur, 13, 13, 13, 13);
+    radius(cur, f32(10));
+    fill(cur, c_surface);
+    stroke(cur, c_line);
+    truncate(cur);
     var n = e - s;
     if n > 0 && ar[e - 1] == 10 {
       n = n - 1;

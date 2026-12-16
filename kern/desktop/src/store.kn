@@ -118,6 +118,38 @@
   var st_providers;
   var st_panes;
   var st_messages;
+  var st_palette;
+
+  # Colors (color.kn): linear sRGB channels with straight alpha, and the
+  # palette's slots.
+  words cl_r:f32[1024];
+  words cl_g:f32[1024];
+  words cl_b:f32[1024];
+  words cl_a:f32[1024];
+  var colors;
+  var base_colors;
+  var c_background;
+  var c_rail;
+  var c_surface;
+  var c_text;
+  var c_muted;
+  var c_line;
+  var c_accent;
+  var c_tint;
+  var c_signal;
+
+  # Paint (paint.kn): each node's fill and border slots (-1 for none), its
+  # border width and corner radius, and its clip.
+  words nfill[4096];
+  words nstroke[4096];
+  words nbw:f32[4096];
+  words nrad:f32[4096];
+  words ncx0:f32[4096];
+  words ncy0:f32[4096];
+  words ncx1:f32[4096];
+  words ncy1:f32[4096];
+  # The text box that shows the caret, or -1.
+  var caret_node;
 
   buf out[1048576];
   var op;

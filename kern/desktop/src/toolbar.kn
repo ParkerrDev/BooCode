@@ -78,6 +78,8 @@
     small(put(ar, ap, "reload"));
     if space {
       button(put(ar, ap, "split"));
+      fill(cur, c_surface);
+      stroke(cur, c_line);
     } else {
       row();
       keyed(cur, put(ar, ap, "split-full"));
@@ -86,6 +88,8 @@
       padx(cur, 9);
       gap(cur, 8);
       center_y(cur);
+      radius(cur, f32(7));
+      stroke(cur, c_line);
     }
     labeled(put(ar, ap, "Split"));
     var available = width_;
@@ -94,6 +98,11 @@
     }
     if available >= f32(655) + win_points(put(name, 0, "inspector")) {
       small(put(ar, ap, "inspector"));
+      var shade = alpha(c_text, f32(0));
+      if win(put(name, 0, "details")) == 1 {
+        shade = c_tint;
+      }
+      fill(made, shade);
     }
     return up();
   }

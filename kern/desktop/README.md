@@ -6,8 +6,8 @@ what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `./check`. It builds the Kern task and compares every box of the
-window, and the widest line of every wrapping text, for each sample scene.
-With `P3_KERN_FRAMES` set to the folder the generator wrote, it also draws
+window, the widest line of every wrapping text and every rect the window
+paints, for each sample scene. With `P3_KERN_FRAMES` set to the folder the generator wrote, it also draws
 each scene through Kern's CPU renderer (see Rendering).
 
 ## How it works
@@ -29,6 +29,8 @@ widths with the reference.
 | `tree.kn` | `rune::El` builders | The element tree in preorder arrays, setters, text styles |
 | `flex.kn` | rune-taffy (Taffy 0.15 flexbox) | Four passes over the preorder arrays in place of recursive layout; top margins, absolute children, columns scrolled to their end |
 | `emit.kn` | Rune element rects | Rounds each box to a 64th of a point and prints it |
+| `color.kn` | rune-core `Color` (`srgb`, `alpha`, `mix`, sRGB transfer), `theme.rs` `Colors::current` | Color slots in linear light and the palette's |
+| `paint.kn` | rune `paint/build/primitives.rs` (fill and border), `bands.rs` (rings), `helpers.rs` (caret) | The rect instances of every box that fills or strokes, in paint order, with their clips |
 | `controls.kn` | `controls.rs` | `button`, `small`, `named`, `scroll` |
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
@@ -52,6 +54,7 @@ P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
+| `SCENE.rects.kn` | Rune's rect instances in paint order, every field in millionths |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and the height of a message line holding inline code |
 
 Scenes: `chat-black` and `chat-light` (1420 by 900, the sample conversation)
@@ -106,6 +109,20 @@ desktop's 8-bit targets blend in encoded sRGB (Rune's `default_srgb_blend`),
 which Kern's renderer does not offer yet; `render.py` moves the colors into
 linear light, so solid areas match and only blended pixels differ.
 
+The Kern window paints its own rects: after the element lines it prints
+one `P` line per Rune instance, the 28 binary32 fields as bits. Fills and
+borders come from the ported views and the palette, premultiplied in
+encoded sRGB as Rune does for 8-bit targets; boxes snap to whole pixels, a
+clipping element clips its own paint and its subtree, a box wholly outside
+its clip draws nothing, and a border with nothing inside it splits into
+four bands once its middle is 96 pixels both ways. `compare.py` matches
+each record to the next of Rune's rects in order: geometry exactly, colors
+within 3 millionths (Kern computes the sRGB transfer with Newton roots
+where Rune calls `powf`). `compare.py --paint OUT` writes the records for
+`render.py --records`. Glyphs and icons are not the window's yet: Kern has
+no glyph rasterizer, so a frame of the window's own records shows its boxes
+only.
+
 ## Ported
 
 | Region | Rust source replaced | Check |
@@ -118,14 +135,17 @@ linear light, so solid areas match and only blended pixels differ.
 | Markdown in replies (subset) | rune-kit `Markdown::render` for paragraphs, `**strong**`, `` `code` `` and fenced code | `./check` |
 | Turn map | `minimap.rs` `Strip`, `with_minimap`; `minimap/controls.rs` `minimap`, `marks`, `track`, `turn_arrow` | `./check` |
 | Drawing a frame from Rune's paint instances | the GPU renderer, through Kern's `rune/paint` | `P3_KERN_FRAMES=... ./check`, every pixel within 2 in linear light |
+| Rect paint: fills, borders, radii, ring bands, clips, the caret | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-core `Color`; `theme.rs` | `./check`, 25 of 27 rects (chat) and 12 of 14 (compact) |
 
 All three scenes match in full: 282, 282 and 127 boxes.
 
 Not yet: split panes, tabs and pane headers, the blank draft and welcome
 views, edited and redone messages, saved work, attachments and quotes,
 markdown beyond the subset (headings, lists, quotes, links, emphasis,
-tables), the inspector, pages and popups, hit testing and actions, the
-window's own paint records (it draws Rune's so far), and a running window.
+tables), the inspector, pages and popups, hit testing and actions, inline
+code backgrounds (they need each run's place in its line and the mono
+face's vertical metrics), the caret past a draft's start, glyph and icon
+records, and a running window.
 Text wraps at spaces only, where Rune's `wrap_anywhere` also breaks inside
 a word too wide for its line.
 
@@ -138,6 +158,8 @@ a word too wide for its line.
 | No imports between Kern files | `build.py` joins fragments into one task | Open |
 | No text cells in native tables | `forms.kn` reads the state file at run time | The store agent is making forms tables native; read from its work when it lands |
 | No text shaping or font files | Advances and pairs frozen from Rune | Rune agent |
+| No glyph rasterizer, so the window cannot draw its own text or icons | Rects only; Rune's frames for the rest | Rune agent |
+| No `pow`, `exp` or `log` for floats in tasks | `color.kn` takes fifth and cube roots by Newton's method, which can differ from `powf` in the last bits | Open |
 | A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`, `close`) reports only `E03 expected a name` | Renamed | Open |
 | A procedure call standing as a statement that returns nonzero compiles, then fails at run time as `task failed (I/O, range or overflow)` with no location | Assign the result; found by bisecting with `warn` | Open |
 | Run-time failures name no procedure or line | `warn` markers in a scratch copy | Open |

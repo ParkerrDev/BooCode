@@ -31,6 +31,8 @@
 
   proc sidebar_search() {
     button(put(ar, ap, "find"));
+    fill(cur, alpha(c_text, f32(45) / f32(1000)));
+    stroke(cur, alpha(c_text, f32(6) / f32(100)));
     draw_icon(16);
     text(1, put(ar, ap, "Search"));
     grow(made);
@@ -50,9 +52,15 @@
     return up();
   }
 
-  proc order_button(end) {
+  # An order toggle, shaded when on.
+  proc order_button(end, on) {
     button(end);
     height(cur, 27);
+    var shade = f32(0);
+    if on == 1 {
+      shade = f32(7) / f32(100);
+    }
+    fill(cur, alpha(c_text, shade));
     return padx(cur, 7);
   }
 
@@ -60,10 +68,11 @@
     row();
     center_y(cur);
     gap(cur, 2);
-    order_button(put(ar, ap, "project-order"));
+    let recent = win(put(name, 0, "recent"));
+    order_button(put(ar, ap, "project-order"), 1 - recent);
     text(0, put(ar, ap, "Projects"));
     up();
-    order_button(put(ar, ap, "recent-order"));
+    order_button(put(ar, ap, "recent-order"), recent);
     text(0, put(ar, ap, "Recent"));
     up();
     leaf(0);
@@ -85,6 +94,10 @@
     grow(cur);
     min_w0(cur);
     shrink(cur);
+    let active = active_row();
+    if pane_thread(active) < 0 && int_cell(st_panes, active, column(st_panes, put(name, 0, "project"))) == id {
+      fill(cur, c_tint);
+    }
     monogram(s, n, 20);
     text_at(2, s, n);
     truncate(made);
@@ -157,6 +170,8 @@
       node(0);
       size(cur, 18, 18);
       center(cur);
+      radius(cur, f32(5));
+      fill(cur, alpha(c_text, f32(6) / f32(100)));
       text(7, putnum(ar, ap, pane_no));
       up();
     }
@@ -168,6 +183,12 @@
     row();
     keyed(cur, putnum(ar, put(ar, ap, "thread-row-"), id));
     center_y(cur);
+    radius(cur, f32(7));
+    var shade = f32(0);
+    if pane_thread(active_row()) == id {
+      shade = f32(9) / f32(100);
+    }
+    fill(cur, alpha(c_text, shade));
     thread_button(r);
     grow(made);
     min_w0(made);
@@ -243,6 +264,7 @@
     }
     leaf(0);
     height(made, 1);
+    fill(made, alpha(c_line, f32(6) / f32(10)));
     row();
     center_y(cur);
     gap(cur, 4);
@@ -268,6 +290,7 @@
     leaf(0);
     width(made, 1);
     full_h(made);
+    fill(made, c_line);
     return up();
   }
 
@@ -282,10 +305,14 @@
     full_h(cur);
     padx(cur, 12);
     gap(cur, 5);
+    fill(cur, c_rail);
     rail_title();
     sidebar_search();
     quick_actions();
+    # Shaded with the tint while the actions page is open; the samples
+    # open no page.
     button(put(ar, ap, "actions"));
+    fill(cur, c_rail);
     labeled(put(ar, ap, "Actions"));
     leaf(0);
     height(made, 6);

@@ -1,13 +1,14 @@
   # controls.rs: buttons, icon buttons and the tool frame.
 
   # A button (controls::button): a row 34 high, items centered, gap 8 and 9
-  # a side. Leaves it open for its children.
+  # a side, corners of 7. Leaves it open for its children.
   proc button(end) {
     row();
     keyed(cur, end);
     nrole[cur] = 1;
     height(cur, 34);
     center_y(cur);
+    radius(cur, f32(7));
     gap(cur, 8);
     return padx(cur, 9);
   }

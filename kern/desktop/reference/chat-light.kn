@@ -39,8 +39,8 @@ table providers {
 }
 
 table panes {
-  number project thread provider
-  1 1 8 "Claude"
+  number project thread provider focused
+  1 1 8 "Claude" 1
 }
 
 table messages {

@@ -85,6 +85,47 @@
     return round_pt(f32(index) / f32(steps) * tall_);
   }
 
+  # The turn holding message id, or -1: the last turn starting at or
+  # before it.
+  proc turn_of(id, count) {
+    var i = 0;
+    while i < count && mid[turn_at(i)] <= id {
+      i = i + 1;
+    }
+    return i - 1;
+  }
+
+  # The mark of turn i among many marks.
+  proc mark_of(i, count, many) {
+    let steps = fmax(f32(count - 1), f32(1));
+    return i64(round_pt(f32(i) * f32(many - 1) / steps));
+  }
+
+  # A tick's color: bright while its turns show, faint otherwise (no turn
+  # is selected in the samples).
+  proc tick_color(n, count, many) {
+    var low = -1;
+    var high = -1;
+    var k = 0;
+    while k < mcount {
+      if mvis[k] == 1 {
+        if low < 0 || mid[k] < low {
+          low = mid[k];
+        }
+        if high < 0 || mid[k] > high {
+          high = mid[k];
+        }
+      }
+      k = k + 1;
+    }
+    if low >= 0 && turn_of(low, count) >= 0 && turn_of(high, count) >= 0 {
+      if n >= mark_of(turn_of(low, count), count, many) && n <= mark_of(turn_of(high, count), count, many) {
+        return alpha(c_text, f32(64) / f32(100));
+      }
+    }
+    return alpha(c_muted, f32(28) / f32(100));
+  }
+
   # The marks layer: one tick per mark, none selected.
   proc marks(count, tall_: f32) {
     var many = i64(floor_pt(tall_ / f32(5))) + 1;
@@ -99,6 +140,8 @@
     while n < many {
       placed(0, f32(0), mark_y(n, many, tall_) - f32(1), f32(8), f32(2));
       keyed(cur, putnum(ar, put(ar, ap, "tick-"), n));
+      radius(cur, f32(1));
+      fill(cur, tick_color(n, count, many));
       up();
       n = n + 1;
     }

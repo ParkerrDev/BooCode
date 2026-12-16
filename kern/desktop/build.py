@@ -16,6 +16,8 @@ FRAGMENTS = (
     "tree",
     "flex",
     "emit",
+    "color",
+    "paint",
     "controls",
     "identity",
     "sidebar",

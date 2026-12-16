@@ -54,6 +54,34 @@
     return e;
   }
 
+  # The monogram's tone: one of six, by a 32-bit hash of the name's first
+  # 128 bytes.
+  proc ink(s, n) {
+    var hash = 0;
+    var i = 0;
+    while i < n && i < 128 {
+      hash = (hash * 31 + ar[s + i]) % 4294967296;
+      i = i + 1;
+    }
+    let k = hash % 6;
+    if k == 0 {
+      return srgb(5687467);
+    }
+    if k == 1 {
+      return srgb(10982903);
+    }
+    if k == 2 {
+      return srgb(7385851);
+    }
+    if k == 3 {
+      return srgb(15772789);
+    }
+    if k == 4 {
+      return srgb(14977965);
+    }
+    return srgb(8963446);
+  }
+
   # identity::monogram at 20 points, the one size the frozen faces cover.
   proc monogram(s, n, size_) {
     if size_ != 20 {
@@ -62,6 +90,8 @@
     node(0);
     size(cur, size_, size_);
     center(cur);
+    radius(cur, f32(size_) * (f32(27) / f32(100)));
+    fill(cur, alpha(ink(s, n), f32(14) / f32(100)));
     text(4, initials(s, n, size_));
     truncate(made);
     return up();

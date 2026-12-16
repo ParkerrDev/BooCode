@@ -1,16 +1,25 @@
 """Compare the boxes the Kern window lays out with the boxes Rune laid out.
 
-usage: compare.py BINARY STATE BOXES [PREFIX...]
+usage: compare.py BINARY STATE BOXES [--rects RECTS --undrawn N] [--paint OUT] [PREFIX...]
 
 Runs BINARY on the STATE file, rebuilds each element's Rune path from the
 parent, key and child index it prints, and checks every box under the given
 path prefixes (all boxes without any) against BOXES, exactly, in thousandths
 of a point, and the widest line of each wrapping text against the text size
-Rune reported for it. A prefix starting with = names one path only. Prints
+Rune reported for it. A prefix starting with = names one path only.
+
+With --rects, also checks the window's paint records against Rune's rect
+instances in RECTS: each record must be the next of Rune's in paint order,
+skipping only rects the window does not draw yet, exactly N of them.
+Geometry must match to the millionth, colors to 3 millionths (Kern raises to
+powers by Newton's method where Rune calls powf). With --paint, writes the
+records as Rune instances (128 bytes each) for render.py --records. Prints
 the differences and exits 1 if there are any."""
 
+import argparse
 import json
 import re
+import struct
 import subprocess
 import sys
 from fractions import Fraction
@@ -40,13 +49,24 @@ def milli(sixty_fourths):
     return whole if v >= 0 else -whole
 
 
-def kern_boxes(binary, state):
-    """Boxes by path, and the widest line of each wrapping text by path."""
+def kern_run(binary, state):
+    """The element lines and the paint records the window prints."""
     done = subprocess.run([binary, state], capture_output=True, timeout=60)
     if done.returncode != 0:
         sys.exit(f"{binary} failed ({done.returncode}): {done.stderr.decode(errors='replace')}")
+    lines = done.stdout.decode().splitlines()
+    records = []
+    for line in lines:
+        if line.startswith("P\t"):
+            bits = [int(v) for v in line.split("\t")[1:]]
+            records.append([struct.unpack("<f", struct.pack("<I", b))[0] for b in bits])
+    return [l for l in lines if not l.startswith("P\t")], records
+
+
+def kern_boxes(lines):
+    """Boxes by path, and the widest line of each wrapping text by path."""
     paths, children, boxes, widths = [], {}, {}, {}
-    for line in done.stdout.decode().splitlines():
+    for line in lines:
         parent, role, key, x, y, w, h, tw = line.split("\t")
         parent = int(parent)
         index = children.get(parent, 0)
@@ -70,6 +90,49 @@ def rune_boxes(path):
         boxes[p] = (m.group(3), *(int(m.group(i)) for i in range(4, 8)))
     widths = {paths[m.group(1)]: int(m.group(2)) for m in TEXT.finditer(tail) if m.group(3) == "1"}
     return boxes, widths
+
+
+def rune_rects(path):
+    """Rune's rect instances, each 28 fields in millionths."""
+    body = open(path).read().partition("table rects {")[2].partition("}")[0]
+    return [[int(v) for v in line.split()] for line in body.strip().splitlines()[1:]]
+
+
+COLORS = range(8, 16)
+
+
+def same(mine, theirs):
+    """Whether a record in floats matches one of Rune's in millionths."""
+    for i, (a, b) in enumerate(zip(mine, theirs)):
+        v = round(a * 1e6)
+        if (abs(v - b) > 3) if i in COLORS else (v != b):
+            return False
+    return True
+
+
+def show(fields):
+    return " ".join(f"{v:g}" for v in fields)
+
+
+def check_rects(records, rects, undrawn):
+    """Matches records to Rune's rects in order; returns the problems."""
+    bad, j, skipped = 0, 0, []
+    for k, mine in enumerate(records):
+        at = next((i for i in range(j, len(rects)) if same(mine, rects[i])), None)
+        if at is None:
+            bad += 1
+            near = min(rects, key=lambda r: sum(abs(round(a * 1e6) - b) for a, b in zip(mine[:4], r[:4])))
+            print(f"  paint record {k} matches no rect of Rune's\n    kern {show(mine)}\n"
+                  f"    rune {show(v / 1e6 for v in near)}")
+            continue
+        skipped += range(j, at)
+        j = at + 1
+    skipped += range(j, len(rects))
+    if len(skipped) != undrawn:
+        bad += 1
+        for i in skipped:
+            print(f"  rect {i} not drawn: {show(v / 1e6 for v in rects[i])}")
+    return bad, len(rects) - len(skipped)
 
 
 def within(path, prefixes):
@@ -99,16 +162,35 @@ def differ(ours, theirs, what):
 
 
 def main():
-    binary, state, reference, *prefixes = sys.argv[1:]
-    our_boxes, our_widths = kern_boxes(binary, state)
-    their_boxes, their_widths = rune_boxes(reference)
-    pick = lambda table: {p: v for p, v in table.items() if within(p, prefixes)}
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("binary")
+    cli.add_argument("state")
+    cli.add_argument("reference")
+    cli.add_argument("--rects")
+    cli.add_argument("--undrawn", type=int, default=0)
+    cli.add_argument("--paint")
+    cli.add_argument("prefixes", nargs="*")
+    args = cli.parse_args()
+    lines, records = kern_run(args.binary, args.state)
+    if args.paint:
+        with open(args.paint, "wb") as f:
+            for r in records:
+                f.write(struct.pack("<28f4I", *r, 0, 0, 0, 0))
+    our_boxes, our_widths = kern_boxes(lines)
+    their_boxes, their_widths = rune_boxes(args.reference)
+    pick = lambda table: {p: v for p, v in table.items() if within(p, args.prefixes)}
     boxes = differ(pick(our_boxes), pick(their_boxes), "box")
     widths = differ(pick(our_widths), pick(their_widths), "text width")
     total = len(pick(their_boxes))
     texts = len(pick(their_widths))
-    print(f"{reference}: {total - boxes} of {total} boxes and {texts - widths} of {texts} wrapped text widths match")
-    sys.exit(1 if boxes or widths else 0)
+    report = f"{total - boxes} of {total} boxes and {texts - widths} of {texts} wrapped text widths match"
+    paint = 0
+    if args.rects:
+        rects = rune_rects(args.rects)
+        paint, drawn = check_rects(records, rects, args.undrawn)
+        report += f"; {drawn} of {len(rects)} rects drawn and matched"
+    print(f"{args.reference}: {report}")
+    sys.exit(1 if boxes or widths or paint else 0)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@
     padx(cur, 0);
     size(cur, 28, 24);
     center(cur);
+    radius(cur, f32(8));
     draw_icon(12);
     return up();
   }
@@ -75,6 +76,8 @@
     min_w0(cur);
     nmaxw[cur] = f32(640);
     pad(cur, 16, 11, 16, 11);
+    radius(cur, f32(16));
+    fill(cur, c_surface);
     text_at(3, s, n);
     nwrap[made] = 1;
     up();

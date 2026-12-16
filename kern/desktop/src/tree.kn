@@ -25,6 +25,10 @@
     nax[n] = f32(0);
     nay[n] = f32(0);
     nscroll[n] = 0;
+    nfill[n] = -1;
+    nstroke[n] = -1;
+    nbw[n] = f32(0);
+    nrad[n] = f32(0);
     return 0;
   }
 

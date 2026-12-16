@@ -97,6 +97,12 @@
     nwrap[cur] = 1;
     ntext_s[cur] = text_s(st_window, 0, c);
     ntext_n[cur] = text_n(st_window, 0, c);
+    # The caret of a focused draft. Past the draft's start it would need
+    # the caret's place in the laid out text, which is not ported yet.
+    if int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "focused"))) == 1
+      && ntext_n[cur] == 0 {
+      caret_node = cur;
+    }
     up();
     return up();
   }
@@ -126,6 +132,20 @@
     return up();
   }
 
+  # Whether the draft is empty once trimmed.
+  proc empty_draft() {
+    let c = column(st_window, put(name, 0, "draft"));
+    let s = text_s(st_window, 0, c);
+    var i = 0;
+    while i < text_n(st_window, 0, c) {
+      if blank(ar[s + i]) == 0 {
+        return 0;
+      }
+      i = i + 1;
+    }
+    return 1;
+  }
+
   # view.rs prompt_tools: insert tools, a spacer, models, the trigger, send.
   proc prompt_tools(n, thread, ps, pn) {
     row();
@@ -145,6 +165,14 @@
     size(cur, 32, 32);
     center(cur);
     padx(cur, 0);
+    radius(cur, f32(16));
+    # Enabled with a draft, files or quotes; the samples hold none of the
+    # last two.
+    var shade = c_line;
+    if empty_draft() == 0 {
+      shade = c_accent;
+    }
+    fill(cur, shade);
     draw_icon(19);
     up();
     return up();
@@ -161,6 +189,13 @@
     full_w(cur);
     gap(cur, 16);
     pad(cur, 12, 12, 12, 12);
+    radius(cur, f32(18));
+    fill(cur, mix(c_surface, c_background, f32(3) / f32(10)));
+    var border = c_line;
+    if int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "focused"))) == 1 {
+      border = alpha(c_signal, f32(36) / f32(100));
+    }
+    stroke(cur, border);
     prompt_editor(n);
     prompt_tools(n, thread, ps, pn);
     up();
