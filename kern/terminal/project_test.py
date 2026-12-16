@@ -42,11 +42,14 @@ def initial(root):
     (folders[0] / "note").write_bytes(b"unchanged")
     with window(d.CLI, "--edit", private, NEW, destination) as w:
         assert "New workspace" in visible(w.screen(marker=EDIT))
-        assert "source code" in visible(w.screen(paths(folders), marker=EDIT))
+        # Only continuation rows belong to the preceding path. A new folder starts with "| ".
+        entered = visible(w.screen(paths(folders), marker=EDIT)).replace("\n+ ", "")
+        assert all(str(p) in entered for p in folders), entered
         w.screen(TAB + "  My work  ".encode(), marker=EDIT)
         reviewed = visible(w.screen(ENTER, marker=REVIEW))
         assert "Project    My work" in reviewed and "New idle Codex thread 1" in reviewed, reviewed
-        assert all(str(p) in reviewed for p in folders)
+        resolved = reviewed.replace("\n+ ", "")
+        assert all(str(p) in resolved for p in folders), resolved
         for extra in (ENTER*2, d.paste(ENTER), d.SEND, b"bad"+ENTER):
             assert visible(w.screen(extra, marker=REVIEW)) == reviewed
         assert not private.exists() and not destination.exists()
