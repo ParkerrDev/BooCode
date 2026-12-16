@@ -64,7 +64,7 @@ def trace(scene, rows):
 
 def parity(scene):
     starts = [i for i, row in enumerate(FROZEN) if row[0] == "begin"]
-    assert len(starts) == 5 and len(FROZEN) == 33
+    assert len(starts) == 6 and len(FROZEN) == 43
     for i, j in zip(starts, starts[1:]+[len(FROZEN)]):
         trace(scene, FROZEN[i:j])
 
@@ -333,4 +333,4 @@ if __name__ == "__main__":
         scalar_marks(scene)
         refusals(scene)
         assert image(scene) == before
-    print("ime: 33 pinned Rune states, pane and renderer isolation, geometry, refusal and undo passed")
+    print(f"ime: {len(FROZEN)} pinned Rune states, pane and renderer isolation, geometry, refusal and undo passed")

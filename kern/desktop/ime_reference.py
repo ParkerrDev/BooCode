@@ -16,6 +16,8 @@ TRACES = (
                       ("mark", ""), ("mark", "語"), ("cancel",), ("commit", ""))),
     ("paste", 5, 5, (("commit", "é"), ("mark", "A", 0, 0), ("undo",), ("undo",), ("redo",))),
     ("a", 1, 1, (("mark", "\u0308"), ("commit", "\u0308"), ("undo",), ("redo",))),
+    ("a🙂b", 5, 1, (("mark", "仮", 0, 3), ("commit", ""), ("mark", "かな"),
+                    ("commit", "語"), ("undo",), ("mark", "別"), ("redo",), ("redo",), ("undo",))),
 )
 MODEL = """
 use rune_edit::{Ime, TextEdit};

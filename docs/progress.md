@@ -579,8 +579,8 @@ Wayland desks, disposable directories and offline provider children.
   key then e in one pane and the circumflex dead key then o in the other.
   Start another mark, press Enter and Escape, reload and close. The
   private table held `é` and `ô` with no new ticket or turn. The automated
-  check covers 33 pinned Rune states, preedit end before commit, late
-  callbacks, focus loss, rejected marks, empty marks, Undo and candidate
+  check covers 43 pinned Rune states, preedit end before commit, late
+  callbacks, focus loss, rejected marks, empty commits, Undo, Redo and candidate
   positioning. External candidate services and detached forms remain open.
 * **Right-to-left geometry.** At `cea2dbf` the ordinary
   [multiline replay](../kern/rune-needs/README.md#multiline-comparison)
